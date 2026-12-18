@@ -78,6 +78,7 @@ const host = {
 }
 const context = {
   ...react,
+  useEacStatus: () => ({ checking: false, error: undefined, manual: false, status: undefined, refresh: async () => {} }),
   h: react.createElement,
   Fragment: react.Fragment,
   providers: [],

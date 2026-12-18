@@ -3,6 +3,14 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { GUIDE_TASKS, guideFiltersFor, guideAvailability, guideMeasurement, selectGuideModels } from '../src/model-guide.js'
 import { readClientSource } from './build-client.mjs'
+import { buildAggregateCatalog } from '../src/aggregate.js'
+
+test('NVIDIA embedding entries stay out of all chat recommendations', () => {
+  const catalog = buildAggregateCatalog({ providers: { nvidia_nim: { enabled: true, apiKey: 'fixture' } } })
+  const embeddings = catalog.filter(row => row.kind === 'embedding').map(row => ({ ...row, routable: true }))
+  assert.equal(embeddings.length, 2)
+  for (const task of GUIDE_TASKS) assert.equal(selectGuideModels(embeddings, guideFiltersFor(task)).total, 0)
+})
 
 const model = (id, facts = {}) => ({ id, name: id, channel: 'test', routable: true, reasoning: true, contextWindow: 262144, maxOutput: 32768, ...facts })
 
@@ -74,5 +82,64 @@ test('the plugin embeds the same pure rules consumed by the desktop', () => {
   const catalog = [model('vision', { vision: true }), model('text')]
   for (const task of GUIDE_TASKS) {
     assert.deepEqual(JSON.parse(JSON.stringify(shared.selectGuideModels(catalog, shared.guideFiltersFor(task)))), selectGuideModels(catalog, guideFiltersFor(task)))
+  }
+})
+
+test('the plugin guide opens the owning page even when several channels share a picker route', () => {
+  let bundle
+  const window = {
+    __ModuleLoader__: { load: value => { bundle = value } },
+    localStorage: { getItem: key => key === 'ofm.tab' ? 'guide' : null },
+  }
+  vm.runInNewContext(readClientSource().bytes.toString('utf8'), { window })
+  let cursor = 0
+  const state = []
+  const actions = []
+  const react = {
+    createElement(type, props, ...children) {
+      if (children.includes('guide.openModels')) actions.push(props.onClick)
+      return { type, props, children }
+    },
+    useState(initial) {
+      const index = cursor++
+      if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial
+      return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value }]
+    },
+    useRef: current => ({ current }),
+    useCallback: callback => callback,
+    useMemo: compute => compute(),
+    useEffect() {},
+  }
+  const { Shell } = bundle.factory(() => react).__test
+  const cases = [
+    [{ channel: 'combo' }, 'routing'],
+    [{ channel: 'subscription', nativeProvider: true }, 'studio'],
+    [{ channel: 'subscription' }, 'workspace'],
+    [{ channel: 'trae', accountChannel: true }, 'channels'],
+    [{ channel: 'aggregate' }, 'aggregate'],
+    [{ channel: 'eac' }, 'eac'],
+    [{ channel: 'anonymous' }, 'free'],
+    [{ channel: 'extension' }, 'free'],
+    [{ channel: 'kilo' }, 'free'],
+    [{ channel: undefined }, 'free'],
+  ]
+  for (const route of ['our-free-model', 'our-free-model-region']) {
+    for (const [facts, target] of cases) {
+      state.length = 0
+      const data = { settings: { enabled: true }, catalog: [model('candidate', { route, ...facts })] }
+      const render = () => {
+        cursor = 0
+        return Shell({ t: key => key, data }).children.find(node => node?.props?.role === 'tabpanel')
+      }
+      const guide = render().children[0]
+      guide.type(guide.props)
+      assert.equal(actions.length, 1)
+      actions.pop()()
+      const selected = render()
+      assert.equal(selected.props['aria-labelledby'], `ofm-tab-${target}`, `${route}: ${JSON.stringify(facts)}`)
+      const page = selected.children[0]
+      if (target === 'workspace') assert.equal(page.props.section, 'accounts')
+      if (target === 'studio') assert.match(page.type(page.props).props.src, /\/studio\/\?page=native$/)
+    }
   }
 })

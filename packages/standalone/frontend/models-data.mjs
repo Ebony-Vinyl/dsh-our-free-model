@@ -24,9 +24,24 @@ export function filterProviderDirectory(registry, query = '') {
   })
 }
 
+/** Keep the same freshness window as freshNvidiaAuthorization in src/aggregate.js. */
+export function discoveryAccessStatus(auth, now = Date.now()) {
+  if (auth?.verificationFailure === 'gateway-unreachable' || auth?.network?.gateway === 'unreachable') return 'unreachable'
+  if (!auth || auth.unverified || auth.verificationFailure != null) return 'unverified'
+  if (auth.available === false || auth.mode === null || auth.mode === 'direct') return 'noLane'
+  if (auth.reason === 'unstarred') return 'needStar'
+  if (auth.authorized === false && (!auth.local || auth.reason)) return 'loginRequired'
+  if (auth.starred === false && (auth.local || auth.authorized === true)) return 'needStar'
+  if (auth.authorized === false) return 'loginRequired'
+  const age = now - auth.checkedAt
+  if (auth.available === true && auth.mode === 'worker' && auth.authorized === true && auth.starred === true
+      && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000) return 'verified'
+  return 'unverified'
+}
+
 /** Local state labels stay conservative when no provider/model is in the active roster. */
 export function providerDirectoryState(provider, configuration, activeModels, eac = {}) {
-  if (provider.id === 'nvidia_nim' && (eac?.authorized !== true || eac?.starred !== true || eac.unverified)) return 'star-required'
+  if (provider.id === 'nvidia_nim' && discoveryAccessStatus(eac) !== 'verified') return 'star-required'
   if (configuration?.enabled === false) return 'disabled'
   if (provider.authKind === 'apiKey' && !configuration?.hasKey) return 'unconfigured'
   if (activeModels > 0) return 'available'

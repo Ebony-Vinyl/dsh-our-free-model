@@ -5,6 +5,8 @@ import { acceptEvent, readEventStream } from './events'
 import { capabilityState, mergeJob } from './policy'
 import type { Capability, HubEvent, HubStatus, Job } from './types'
 import type { Host } from '../types'
+import { discoveryAccessStatus } from '../models-data.mjs'
+import { useEacStatus } from '../use-eac-status'
 
 export function useHubResource<T>(path: string | null) {
   const [data, setData] = useState<T>(), [error, setError] = useState(''), [loading, setLoading] = useState(false)
@@ -41,20 +43,15 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
   const [status, setStatus] = useState<HubStatus>(), [capabilities, setCapabilities] = useState<Capability[]>([]), [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [connection, setConnection] = useState<HubContextValue['connection']>('connecting')
   const [revision, setRevision] = useState(0), [pending, setPending] = useState(''), [toast, setToast] = useState('')
-  const [nvidia, setNvidia] = useState<HubContextValue['nvidia']>({ checked: false, available: false, authorized: false, starred: false, error: '', locked: false })
+  const { status: auth, error: authError, refresh: refreshNvidia } = useEacStatus(host, { active: true, poll: true, refreshSummary: false })
+  const nvidia = {
+    checked: !!(auth || authError), available: auth?.available === true, authorized: auth?.authorized === true,
+    starred: auth?.starred === true, repo: typeof auth?.repo === 'string' ? auth.repo : undefined,
+    error: authError ? hubFailure(authError) : '', locked: discoveryAccessStatus(auth) !== 'verified',
+  }
   const lifecycle = useRef<AbortController | null>(null), operation = useRef<AbortController | null>(null), refreshId = useRef(0)
+  const incomplete = useRef(false)
   const addJob = useCallback((job: Job) => { setJobs(rows => mergeJob(rows, job)) }, [])
-  const refreshNvidia = useCallback(async () => {
-    const signal = lifecycle.current?.signal
-    if (!signal || signal.aborted) return
-    try {
-      const status = await host.request<{ available?: boolean; authorized?: boolean; starred?: boolean; repo?: string }>('/eac/status', undefined, 20000, signal)
-      if (!signal.aborted) setNvidia({ checked: true, available: status?.available === true, authorized: status?.authorized === true,
-        starred: status?.starred === true, repo: typeof status?.repo === 'string' ? status.repo : undefined, error: '', locked: status?.authorized !== true || status?.starred !== true })
-    } catch (reason) {
-      if (!signal.aborted) setNvidia(previous => ({ ...previous, checked: true, error: hubFailure(reason), locked: true }))
-    }
-  }, [host])
   const refresh = useCallback(async () => {
     const signal = lifecycle.current?.signal
     if (!signal || signal.aborted) return
@@ -66,13 +63,12 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
     if (capabilityValue.status === 'fulfilled') setCapabilities(capabilityValue.value.capabilities)
     if (jobsValue.status === 'fulfilled') setJobs(rows => jobsValue.value.jobs.reduce(mergeJob, rows))
     const failed = values.find(value => value.status === 'rejected')
+    incomplete.current = !!failed
     setError(failed?.status === 'rejected' ? hubFailure(failed.reason) : '')
     setLoading(false); setRevision(value => value + 1)
   }, [])
   useEffect(() => {
     const controller = new AbortController(); lifecycle.current = controller
-    void refreshNvidia()
-    const nvidiaTimer = setInterval(() => { void refreshNvidia() }, 60_000)
     let cursor = '', attempt = 0, refreshTimer: ReturnType<typeof setTimeout> | undefined, progressTimer: ReturnType<typeof setTimeout> | undefined
     const stagedJobs = new Map<string, Job>()
     const flushJobs = () => { progressTimer = undefined; const batch = [...stagedJobs.values()]; stagedJobs.clear(); setJobs(rows => batch.reduce(mergeJob, rows)) }
@@ -100,6 +96,9 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
           const response = await hubStream(`/events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`, controller.signal)
           if (controller.signal.aborted) break
           setConnection('live'); attempt = 0
+          // Cold start may return 503 before the hub is ready. An idle stream
+          // sends no events to repair that partial initial snapshot.
+          if (incomplete.current) void refresh()
           await readEventStream(response, controller.signal, frame => {
             let value: unknown
             try { value = JSON.parse(frame.data) } catch { return }
@@ -116,8 +115,8 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
         await delay(Math.min(15000, 1000 * 2 ** Math.min(attempt++, 4)))
       }
     })()
-    return () => { controller.abort(); operation.current?.abort(); clearInterval(nvidiaTimer); if (refreshTimer) clearTimeout(refreshTimer); if (progressTimer) clearTimeout(progressTimer); lifecycle.current = null; refreshId.current++ }
-  }, [addJob, refresh, refreshNvidia])
+    return () => { controller.abort(); operation.current?.abort(); if (refreshTimer) clearTimeout(refreshTimer); if (progressTimer) clearTimeout(progressTimer); lifecycle.current = null; refreshId.current++ }
+  }, [refresh])
   const run = useCallback(async <T,>(name: string, action: (signal: AbortSignal) => Promise<T>, apply?: (value: T) => void) => {
     if (operation.current || !lifecycle.current || lifecycle.current.signal.aborted) return
     const controller = new AbortController(); operation.current = controller

@@ -137,13 +137,15 @@ AGY/Grok CLI的helper仍明确NOT_READY：缺reviewed许可、平台可执行文
 
 | 字段 | 本轮记录 |
 |---|---|
-| 当前用户任务 | 用户要求完成全部交付目标到计划终态。并发上限 **8**（用户硬要求） |
-| 本轮最后落盘 | **137 个 schema-3 包全部完成**（registry `IMPLEMENT` 全覆盖）：测试 + 产物 + 真实宿主加载 + 生产工厂解析。清单见 `.ofm-task-data/wave2/FINAL-137.md` |
-| 后续首个实现动作 | 真实上游验收（需专用授权账号，当前全部 `NOT_RUN`）；生产接线（普遍 `NOT_CONNECTED`） |
-| 真实外部依赖 | 专用授权账号及同条件参考、Zen可用配额、正式统计服务、reviewed Magpie信任key/launcher/runtime、CLI许可/平台SHA与跨平台环境；不读取私人凭据 |
-| 本轮业务命令 | 每包四步：`check-packages --fixtures` → `build-packages --out artifacts` → `--check` → 真实宿主加载探针。全仓：入口图 **137/137 零违规**，**379** 个 worker 可达模块禁用模式零命中，真实加载 **137/137 OK**，生产工厂端到端解析 **136/136** |
-| 最近通知 | 已说明 137 包完成；已说明生产工厂登记、探针缺陷、Windows `-e` 传参缺陷、`middleware-reserve` 贡献类型错配、`page-agent-console` 的 VM 测试缺口 |
-| Git保护 | 主仓fix/visibility-policy、扩展仓main；现有大量未提交修改保留，不add/commit/push/reset/clean |
+| 当前用户任务 | 接续 2026-12-12 反馈开发，修复更新器、Windows 启动和 EAC 缺陷，补插件/桌面模型目录、选模、路由导入导出、EAC 高级设置和 Studio 入口；提供独立 UI、安全和代码复核。本轮并发峰值不超过 8 个代理。用户授权 21:30 前推送主仓开发分支及扩展仓 TRAE 分支；不推送 main 或发布 |
+| 主仓基线 | 2026-12-13 fetch 得官方 `main` `6f186d8db0539f7deb2cc53808619790c9d0f49f`。集成树 `feat/feedback-2026-12-12` 当前 `21783a9f` 以 `1e0250a63901e159a8a10a7dca49c74472db9ad5` 为共同基线；`main` 后续仅更新中英文 README 和移除旧群图，不影响源码。本分支为便于开发基线保持不含这些 README 更改 |
+| 集成树现场 | `D:\our free model\.ofm-work\integration`，已有 86 个本地提交位于目标分支上。本轮综合改动已暂存并等待形成一笔集成提交；`PROJECT_STATE.md`、`scripts/standalone-frontend-test.mjs`、TRAE 资源清理测试与 `src/plugin-platform/production.mjs` 最后清理改动仍未暂存。`Microsoft/Windows/PowerShell/ModuleAnalysisCache` 为测试过程中本机生成，不入版本库。临时 `bundle-e0cdc9aa...` 留在工作区供迁移复核，正式 npm 文件清单已排除 |
+| 已落盘实现与证据 | Windows 更新器旧事务修复离线 169 项；更新转输/回滚与宿主 UI 回归有另批 201 项记录；Windows 文件锁 6 项；升级组件 24 项；主机升级 UI 29 项；插件模型卡 13 项及 5 个入口类别；选模导航两路各 10 次；路由导入、策略预览和宿主反馈分别 13/13 与 6/6。TRAE 0.1.0→0.1.1 同目录迁移通过，锁定/禁用状态保留，22 个包与 25 个渠道再次重启正常。最新完整目标回归仍在集成树复核 |
+| 双仓状态 | 主仓正在 `feat/feedback-2026-12-12`。扩展仓 fetch 到最新 `main` `5a692683`，以此为基线的 `feat/trae-context-errors` 已提交并推到 `origin/feat/feedback-2026-12-12`，远端 SHA `91ba999749d579eaf86aa3accdbd6baf81e3dc71` |
+| 已重建产物 | 插件 `client.js` 由 39 源片段重建；桌面 web 重建 96 个资源；Magpie 旧单文件/11 分片/发布 bundle 校验通过；native release platform 15 个 bundle 文件重建；TRAE 新 bundle `76a8daa2…`。最终安装包复制、签名及正式桌面发行构建没有执行 |
+| 外部验证边界 | Windows 本地服务和同目录旧包迁移有实测；未覆盖真实 OAuth/Star、EAC 真实上游授权、TRAE 登录、真实模型推理、Tauri 桌面窗口及签名发行包。UI 浏览器验收与安全/代码 review 正在进行 |
+| 当前待办 | 收取独立 UI、安全、代码审查结果；修复其中确认的问题；重跑 release-package/启动测试，双仓核对 staging 与版本库内容，补充交接说明；21:30 前分别提交并推送授权的主仓开发分支。所有功能的真实外部账号、Tauri 安装器验收不作已完成声明 |
+| Git保护 | 只在两个对应 Git 仓库中操作。保留工作区旧归档与用户本地文件。不提交 `Microsoft/` 测试缓存、临时 `e0cdc9aa` bundle、测试数据、签名或凭据；不推 main、不发版 |
 
 ### 最终状态（2026-11-29）
 

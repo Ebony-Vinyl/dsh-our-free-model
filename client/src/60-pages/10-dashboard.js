@@ -178,27 +178,56 @@
         rememberEacLogin(value)
         setPending(value)
       }
-      const statusRequest = useRef(0)
-      const refresh = useCallback(async () => {
-        const request = ++statusRequest.current
-        let data
-        try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
-        if (request !== statusRequest.current) return
-        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
-        else onAuth(previous => ({
-          ...data, ...previous, authorized: previous?.authorized, unverified: true,
-          ...(data?.unverified === true ? {
-            verificationFailure: data.verificationFailure,
-            regionUnavailable: data.regionUnavailable === true,
-            network: data.network,
-          } : {}),
-        }))
-      }, [onAuth])
+      const statusCheck = useRef(null)
+      const refresh = useCallback(() => statusCheck.current?.refresh(), [])
       useEffect(() => {
-        void refresh()
-        const timer = setInterval(refresh, 60_000)
-        return () => { statusRequest.current++; clearInterval(timer) }
-      }, [refresh])
+        let timer, flight, controller
+        const cancel = () => {
+          clearTimeout(timer)
+          controller?.abort()
+          flight = null
+        }
+        const check = async signal => {
+          let data
+          try { data = await api('/eac/status', { timeout: 20_000, signal }) }
+          catch { /* Keep the last confirmed identity for the account badge. */ }
+          if (signal.aborted) return
+          if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+          else onAuth(previous => ({
+            ...data, ...previous, authorized: previous?.authorized, unverified: true,
+            ...(data?.unverified === true ? {
+              verificationFailure: data.verificationFailure,
+              regionUnavailable: data.regionUnavailable === true,
+              network: data.network,
+            } : {}),
+          }))
+          // Keep ten seconds of headroom within the server's 30s Star verdict.
+          const delay = discoveryAccessStatus(data) === 'verified'
+            ? Math.max(1000, data.checkedAt + 20_000 - Date.now()) : 60_000
+          if (!document.hidden) timer = setTimeout(resume, delay)
+          flight = null
+          return data ?? { unverified: true, verificationFailure: 'gateway-unreachable' }
+        }
+        const request = () => {
+          if (flight) return flight
+          clearTimeout(timer)
+          controller = new AbortController()
+          flight = check(controller.signal)
+          return flight
+        }
+        const resume = () => {
+          clearTimeout(timer)
+          if (!document.hidden) return request()
+        }
+        statusCheck.current = { refresh: request, cancel }
+        document.addEventListener?.('visibilitychange', resume)
+        void resume()
+        return () => {
+          document.removeEventListener?.('visibilitychange', resume)
+          statusCheck.current = null
+          cancel()
+        }
+      }, [onAuth])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
@@ -214,6 +243,8 @@
       }
 
       const loginSaved = result => {
+        if (!statusCheck.current) return
+        statusCheck.current.cancel()
         onAuth({ available: true, authorized: true, local: true, login: result.login ?? '' })
         void refresh()
         latest.current?.reload?.()
@@ -298,13 +329,15 @@
       }
       const logout = async () => {
         attempt.current++; updatePending(null); setBusy(true)
+        statusCheck.current?.cancel()
         try {
           const result = await post('/eac/logout')
           if (result.ok !== true) throw new Error('logout unconfirmed')
+          if (!statusCheck.current) return
+          statusCheck.current.cancel()
           onAuth({ available: true, authorized: false, local: false, login: '' })
-          void refresh()
           latest.current?.reload?.()
-        } catch (error) { setNotice(eacFailureText(error, t)) } finally { setBusy(false) }
+        } catch (error) { setNotice(eacFailureText(error, t)) } finally { setBusy(false); void refresh() }
       }
       return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
         diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics }
@@ -336,7 +369,10 @@
             h('dt', null, t('eac.network.egress')), h('dd', null, egress === null ? t('eac.network.unknown')
               : egressMessage ? egressMessage : failed ? t('eac.network.egressFailedLabel') : egress.active ? t('eac.network.enabled') : t('eac.network.disabledLabel')),
             h('dt', null, t('eac.network.mode')), h('dd', null, egress?.mode === 'client' ? t('eac.network.mode.client') : egress?.mode === 'subscription' ? t('eac.network.mode.subscription') : t('eac.network.mode.system')),
-            h('dt', null, t('eac.network.source')), h('dd', null, t(`eac.network.source.${egress?.source ?? 'direct'}`)),
+            h('dt', null, t('eac.network.source')), h('dd', null, egress?.source === 'custom' ? t('eac.network.source.custom')
+              : egress?.source === 'environment' ? t('eac.network.source.environment')
+              : egress?.source === 'system' ? t('eac.network.source.system')
+              : egress?.source === 'direct' ? t('eac.network.source.direct') : t('eac.network.unknown')),
             h('dt', null, t('eac.network.lastError')), h('dd', null, failed ? t('eac.network.egressFailedLabel') : t('eac.network.noError'))),
           h('p', { className: 'ofm_note' }, t('eac.network.region')),
           h('p', { className: 'ofm_note' }, t('eac.network.proxyHelp')),

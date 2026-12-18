@@ -187,6 +187,8 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
   checkThat('the free lane is in the catalog', byId.has('deepseek-v4-flash-free'), [...byId.keys()].join(', '))
+  const free = byId.get('deepseek-v4-flash-free')
+  check('task selection sees a channel and the route verdict for free models', [free.channel, free.routable], ['anonymous', Boolean(free.route)])
   const aggregate = byId.get('open_router/alpha-model')
   checkThat('an aggregate row reached the catalog', aggregate !== undefined, [...byId.keys()].join(', '))
   check('the aggregate row names its lane', aggregate?.channel, 'aggregate')
@@ -458,6 +460,11 @@ let boundPort = 0
   check('with its registry row', one.json.provider.id, 'open_router')
   const unknown = await get('/providers?id=not_a_provider')
   check('an unknown provider is a 404', unknown.status, 404)
+  check('Local Studio manages its own registry entry', providers.json.registry.some(row => row.id === 'ofm_local'), false)
+  check('a managed provider has no manual configuration view', (await get('/providers?id=ofm_local')).status, 404)
+  for (const endpoint of ['/providers', '/providers/remove', '/providers/test', '/providers/discover']) {
+    check(`managed provider refused by ${endpoint}`, (await post(endpoint, { providerId: ' ofm_local ' })).status, 403)
+  }
 
   // `groq`'s listing sits under its base URL, so the override reaches it — the
   // registry deliberately does NOT rewrite a listing URL that lives elsewhere

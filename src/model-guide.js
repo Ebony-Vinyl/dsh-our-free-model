@@ -1,4 +1,4 @@
-/** @typedef {{ id: string, testModelId?: string, name?: string, channel?: string, route?: string | null, routable?: boolean, vision?: boolean, reasoning?: boolean, contextWindow?: number, maxOutput?: number, availability?: string, availabilityState?: string, availabilitySource?: string, ttftMs?: number | null, probedAt?: number, sample?: string }} GuideModel */
+/** @typedef {{ id: string, kind?: string, testModelId?: string, name?: string, channel?: string, route?: string | null, routable?: boolean, vision?: boolean, reasoning?: boolean, contextWindow?: number, maxOutput?: number, availability?: string, availabilityState?: string, availabilitySource?: string, ttftMs?: number | null, probedAt?: number, sample?: string }} GuideModel */
 /** @typedef {{ availability: string, routable: string, vision: string, reasoning: string, minContext: number, minOutput: number }} GuideFilters */
 
 export const GUIDE_TASKS = Object.freeze(['code', 'creative', 'document', 'vision'])
@@ -67,7 +67,8 @@ export function compareGuideModels(left, right) {
 export function selectGuideModels(catalog, filters) {
   const threshold = (/** @type {unknown} */ value) => guidePositive(value) ?? 0
   const matches = catalog.filter(model =>
-    (filters.availability === 'all' || guideAvailability(model) === filters.availability)
+    model.kind !== 'embedding'
+    && (filters.availability === 'all' || guideAvailability(model) === filters.availability)
     && (filters.routable === 'all' || model.routable === (filters.routable === 'yes'))
     && (filters.vision === 'all' || model.vision === (filters.vision === 'yes'))
     && (filters.reasoning === 'all' || model.reasoning === (filters.reasoning === 'yes'))

@@ -91,7 +91,7 @@ function loadAssets(directory) {
 export function createPluginStudio({
   dataDir, logger = console, settings, runtime, nvidia, nvidiaAccess,
   gateway, localHubOptions, nativeCandidate, eacAuth, testModel, onReady, assetsDirectory = webRoot,
-  getForward, forwardKey, getAgentOrigin, version, accounts = () => [], workbenchOptions = {},
+  getForward, forwardKey, getAgentOrigin, version, usageStats, workbenchOptions = {},
 }) {
   let assets
   const staticAssets = () => {
@@ -205,9 +205,19 @@ export function createPluginStudio({
       if (routePath === '/api/info' && method === 'GET') return json(res, 200, {
         product: 'our-free-model', ...health(),
       })
+      if (routePath === '/api/summary' && method === 'GET') {
+        // Match the same public model list the workbench validates on save.
+        const catalog = (runtime?.publicModelRows() ?? []).map(({ id, name }) => ({ id, name: name ?? id, routable: true }))
+        return json(res, 200, { catalog })
+      }
+      if (routePath === '/api/stats' && method === 'GET') {
+        if (!usageStats) return json(res, 503, { error: { code: 'STATS_UNAVAILABLE' } })
+        return json(res, 200, usageStats())
+      }
       if (routePath === '/api/eac/status' && method === 'GET') {
         if (typeof eacAuth?.status !== 'function') return json(res, 503, { error: { code: 'EAC_UNAVAILABLE' } })
-        return json(res, 200, await eacAuth.status())
+        const { available, authorized, starred, repo } = await eacAuth.status() ?? {}
+        return json(res, 200, { available, authorized, starred, repo })
       }
       if ((routePath === '/api/models/test' || routePath === '/api/bench') && method === 'POST') {
         const body = await readJson(req, 64 * 1024)
@@ -227,7 +237,7 @@ export function createPluginStudio({
       }
       if (routePath === '/api/workbench' && method === 'GET') {
         if (!workbench) return json(res, 503, { error: { code: 'WORKBENCH_UNAVAILABLE' } })
-        return json(res, 200, { clients: workbench.clients(), accounts: accounts() })
+        return json(res, 200, { clients: workbench.clients() })
       }
       if (routePath.startsWith('/api/workbench/clients/') && method === 'POST') {
         if (!workbench) return json(res, 503, { error: { code: 'WORKBENCH_UNAVAILABLE' } })

@@ -122,6 +122,13 @@ test('desktop settings persist EAC egress without returning its credentials', as
     method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ egress: patch }),
   })
   try {
+    const bearerSave = patch => fetch(`${base}/api/management/settings`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer fixture-forward-key' }, body: JSON.stringify(patch),
+    })
+    const original = stores.settings.get().egress
+    const forbidden = await bearerSave({ egress: { mode: 'client', enabled: true, url: address, mihomoPath: 'private-path' } })
+    assert.equal(forbidden.status, 403)
+    assert.deepEqual(stores.settings.get().egress, original)
     const saved = await requestSettings({ enabled: true, mode: 'client', url: address })
     assert.equal(saved.status, 200)
     const payload = await saved.json()
@@ -129,6 +136,10 @@ test('desktop settings persist EAC egress without returning its credentials', as
     assert.equal(payload.settings.egress.urlLabel, 'http://127.0.0.1:7890')
     assert.equal(payload.settings.egress.hasUrl, true)
     assert.equal(payload.settings.egress.active, true)
+    assert.equal(Object.hasOwn(payload.settings.egress, 'mihomoPath'), false)
+    const ordinary = await bearerSave({ standaloneProbe: false })
+    assert.equal(ordinary.status, 200)
+    assert.equal(Object.hasOwn((await ordinary.json()).settings, 'egress'), false)
     assert.ok(!JSON.stringify(payload).includes('fixture-user'))
     assert.ok(!JSON.stringify(payload).includes('fixture-password'))
 

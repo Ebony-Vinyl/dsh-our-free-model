@@ -679,6 +679,7 @@ const recalculateVisibility = () => {
 recalculateVisibility()
 const context = {
   ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  useEacStatus: () => ({ checking: false, error: undefined, manual: false, status: undefined, refresh: async () => {} }),
   URL,
   document: { documentElement: { lang: 'en' } },
   window: { confirm: () => true, location: { href: 'http://localhost/' } },

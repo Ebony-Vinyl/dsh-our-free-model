@@ -21,6 +21,29 @@ import { officialSources, officialTrust } from './sources/config.mjs'
 
 export const BUILTIN_SOURCE_ID = 'builtin-bundle'
 export const BUILTIN_AUTHORITY = 'ofm-bundled'
+// The previous production release used a digest-addressed local source in its
+// directory marker. Only these reviewed bytes can supply a pinned old adapter.
+const PREVIOUS_BUNDLE = '52dc82d939b03c26ca1035820ac0b12bcefe7ceffbc56321dd15e2ae812011f4'
+export const PREVIOUS_TRAE = 'e5627ad150e0bb00e42c69420978893fa7f2fb8eaec883a6b7ef88ec6c9adaf4'
+const UPDATED_BUNDLE = '76a8daa29084f7138c08a489445d015559ff48677982754b2023daf08742b27a'
+const UPDATED_TRAE = '09512bd993d05d0853c013a52d3856af0f662740da7d5f43da0ab174371d29ef'
+
+// Only the host that verified the complete replacement archive can mint this
+// transition. Never derive either identity from the writable installation store.
+const upgrades = new WeakMap()
+export const builtinUpgrade = installation => upgrades.get(installation)
+export function registerBuiltinUpgrade(installation, bundle, directory) {
+  if (bundle.digest !== UPDATED_BUNDLE) return installation
+  const current = bundle.initialRequests
+  const previous = current.map(item => item.id === 'trae' ? { ...item, version: '0.1.0' } : item)
+  upgrades.set(installation, {
+    directory,
+    previous: { catalog: builtinSources(`${directory}-artifacts-builtin`, PREVIOUS_BUNDLE), initialRequests: previous },
+    current: { catalog: structuredClone(bundle.catalog), initialRequests: structuredClone(current) },
+    request: { ...current.find(item => item.id === 'trae'), artifactDigest: UPDATED_TRAE },
+  })
+  return installation
+}
 const METADATA_DIRECTORIES = new Set(['_staging', '_journals', '_locks'])
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -129,7 +152,17 @@ export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
   const artifactsRoot = stage(directory, bundle, checkCancelled)
   const indexFile = path.join(directory, `builtin-registry-${bundle.digest}.json`)
   fs.writeFileSync(indexFile, documentBytes(project(artifactsRoot, bundle, checkCancelled)))
-  const artifactBase = pathToFileURL(artifactsRoot + path.sep).href
+  return {
+    catalog: builtinSources(directory, bundle.digest),
+    initialRequests: bundle.packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
+    packages: bundle.packages,
+    digest: bundle.digest,
+  }
+}
+
+function builtinSources(directory, digest) {
+  const indexFile = path.join(directory, `builtin-registry-${digest}.json`)
+  const artifactBase = pathToFileURL(path.join(directory, 'artifacts', digest, 'packages') + path.sep).href
   const indexBase = pathToFileURL(directory + path.sep).href
   // The built-in bundle is one source among the official ones, not the whole
   // catalogue. The product has to resolve market packages too, so the official
@@ -140,25 +173,17 @@ export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
   // pinned key the published index is verified against.
   const official = officialSources(), officialKeys = officialTrust()
   return {
-    catalog: {
-      sources: [{
-        id: BUILTIN_SOURCE_ID, authority: BUILTIN_AUTHORITY, priority: 100, kind: 'local', format: 'native',
-        mirrors: [{ id: 'bundle-mirror', indexUrl: pathToFileURL(indexFile).href, artifactBaseUrl: artifactBase, allowedUrls: [artifactBase, indexBase] }],
-      }, ...official],
-      trust: { authorities: [...officialKeys.authorities] },
-      grants: [
-        // No authority key for the bundle: it is admitted as unsigned local
-        // development only, and this grant is the matching explicit opt-in.
-        { sourceId: BUILTIN_SOURCE_ID, enabled: true, unsignedLocal: true },
-        ...official.map(source => ({ sourceId: source.id, enabled: true })),
-      ],
-      network: {}, environment: {}, limits: {},
-    },
-    // Built-ins name their source explicitly. Once the official sources are
-    // present the same package id exists twice (bundled bytes and the published
-    // index), and an unqualified request would be SOURCE_AMBIGUOUS by design —
-    // the resolver refuses to guess which authority owns an install.
-    initialRequests: bundle.packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
-    packages: bundle.packages,
+    sources: [{
+      id: BUILTIN_SOURCE_ID, authority: BUILTIN_AUTHORITY, priority: 100, kind: 'local', format: 'native',
+      mirrors: [{ id: 'bundle-mirror', indexUrl: pathToFileURL(indexFile).href, artifactBaseUrl: artifactBase, allowedUrls: [artifactBase, indexBase] }],
+    }, ...official],
+    trust: { authorities: [...officialKeys.authorities] },
+    grants: [
+      // No authority key for the bundle: it is admitted as unsigned local
+      // development only, and this grant is the matching explicit opt-in.
+      { sourceId: BUILTIN_SOURCE_ID, enabled: true, unsignedLocal: true },
+      ...official.map(source => ({ sourceId: source.id, enabled: true })),
+    ],
+    network: {}, environment: {}, limits: {},
   }
 }

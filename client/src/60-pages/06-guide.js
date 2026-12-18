@@ -57,7 +57,7 @@
           h('div', { className: 'ofm_modalfoot' }, h(Button, { onClick: onClose }, t('guide.close'))))), document.body)
     }
 
-    function GuidePage({ t, data }) {
+    function GuidePage({ t, data, go, goStudio }) {
       const [task, setTask] = useState('code')
       const [filters, setFilters] = useState(() => guideFiltersFor('code'))
       const [catalog, setCatalog] = useState(() => data.catalog ?? [])
@@ -101,15 +101,13 @@
       const patch = value => setFilters(previous => ({ ...previous, ...value }))
       const prompt = guidePrompts(t)[task]
       const showModel = model => {
-        const freeLaneRoute = model.route === 'our-free-model' || model.route === 'our-free-model-region'
-        const tab = model.channel === 'eac' ? 'eac' : model.channel === 'aggregate' ? 'aggregate'
-          : model.channel === 'subscription' ? 'workspace'
-            : freeLaneRoute || !model.channel || ['anonymous', 'kilo', 'extension'].includes(model.channel) ? 'free' : 'channels'
-        const target = () => document.getElementById(`ofm-tab-${tab}`)
-        if (target()) { target().click(); return }
-        const group = [...document.querySelectorAll('.ofm_navgroup')].find(item => item.dataset.pages?.split(',').includes(tab))
-        group?.click()
-        requestAnimationFrame(() => target()?.click())
+        // Picker routes are shared across channels. Open the page that owns this model.
+        if (model.nativeProvider === true) return goStudio('native')
+        if (model.accountChannel === true) return go('channels')
+        if (model.channel === 'combo') return go('routing')
+        if (model.channel === 'subscription') return go('subscriptions')
+        if (model.channel === 'eac' || model.channel === 'aggregate') return go(model.channel)
+        go(isFreePoolModel(model) ? 'free' : 'channels')
       }
       const select = (key, label, options) => h('label', { key }, label, h('select', { value: String(filters[key]), onChange: event => patch({ [key]: event.target.value }) },
         Object.entries(options).map(([value, name]) => h('option', { value, key: value }, name))))

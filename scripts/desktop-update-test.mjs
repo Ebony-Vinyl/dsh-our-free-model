@@ -4,6 +4,7 @@ import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createDesktopUpdater, selectDesktopRelease, newerVersion, installerChecksum } from '../packages/standalone/desktop-update.mjs'
 
 // `realpath` because macOS hands out a temp dir under `/var`, which is a symlink
@@ -34,6 +35,21 @@ let checks = 0
 const check = async (name, run) => { await run(); console.log(`ok ${++checks} - ${name}`) }
 const manager = (name, extra = {}) => createDesktopUpdater({ dataDir: path.join(scratch, name), version: '2.7.1', platform: 'win32', arch: 'x64', fetchImpl: fixtureFetch, ...extra })
 const runCheck = async updater => { updater.check(); const state = await updater.settled(); assert.equal(state.phase, 'idle'); return state }
+const installerManager = (name, installerFetch, timeouts) => manager(name, {
+  timeouts,
+  fetchImpl: (url, options) => url.endsWith('.exe') ? installerFetch(url, options) : fixtureFetch(url, options),
+})
+const cache = name => path.join(scratch, name, 'desktop-updates')
+const runDownload = async updater => {
+  await runCheck(updater)
+  updater.download()
+  return updater.settled()
+}
+const split = 9
+const resumedResponse = (body = bytes.subarray(split), range = `bytes ${split}-${bytes.length - 1}/${bytes.length}`) => new Response(body, {
+  status: 206,
+  headers: { 'content-range': range, 'content-length': String(body.length) },
+})
 try {
   await check('跳过仅插件、预发布与旧版本，按真实桌面包选择最高版本', async () => {
     const updater = manager('versions'); const state = await runCheck(updater)
@@ -42,6 +58,201 @@ try {
     assert.equal(newerVersion('2.7.1', '2.7.1'), false)
     assert.equal(selectDesktopRelease([{ tag_name: 'v3.0.0', assets: [{ name: 'plugin.tgz' }] }]), null)
     assert.equal(selectDesktopRelease([release('2.7.3')], 'arm64'), null)
+  })
+  await check('单次请求保留 100 条扫描范围，跳过置顶插件与预发布版本', async () => {
+    const urls = []
+    const updater = manager('single-page', { fetchImpl: async url => {
+      urls.push(url)
+      const rows = Array.from({ length: 100 }, () => ({ tag_name: 'v9.9.9', assets: [] }))
+      rows[1] = release('2.7.2')
+      rows[2] = { ...release('3.0.0'), prerelease: true }
+      rows[99] = release('2.7.3')
+      return Response.json(rows)
+    } })
+    assert.equal((await runCheck(updater)).latest.version, '2.7.3')
+    assert.equal(urls.length, 1)
+    assert.equal(new URL(urls[0]).searchParams.get('per_page'), '100')
+  })
+  await check('发布列表断流后清空已读数据，短暂 503 后重新检查成功', async () => {
+    let attempts = 0
+    const updater = manager('list-retry', { fetchImpl: url => {
+      attempts++
+      if (attempts === 1) return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(Buffer.from('[{"tag_name":')) },
+        pull(controller) { controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } })) },
+      }))
+      if (attempts === 2) return new Response(null, { status: 503 })
+      return fixtureFetch(url)
+    } })
+    assert.equal((await runCheck(updater)).latest.version, '2.7.3')
+    assert.equal(attempts, 3)
+  })
+  await check('摘要跳转后连接超时，从原始官方地址重新获取跳转并完成校验', async () => {
+    const sumsURL = release('2.7.3').assets[1].browser_download_url
+    const requests = []
+    let redirects = 0
+    const updater = manager('sums-retry', { fetchImpl: url => {
+      if (url === sumsURL) {
+        requests.push(url)
+        return Response.redirect(`https://release-assets.githubusercontent.com/fixture-${++redirects}`)
+      }
+      if (new URL(url).hostname === 'release-assets.githubusercontent.com') {
+        requests.push(url)
+        if (redirects === 1) throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } })
+        return fixtureFetch(sumsURL)
+      }
+      return fixtureFetch(url)
+    } })
+    const state = await runDownload(updater)
+    assert.equal(state.phase, 'ready', state.error)
+    assert.deepEqual(requests, [sumsURL, 'https://release-assets.githubusercontent.com/fixture-1',
+      sumsURL, 'https://release-assets.githubusercontent.com/fixture-2'])
+    assert.deepEqual(fs.readFileSync(path.join(cache('sums-retry'), `installer-${sha}.exe`)), bytes)
+  })
+  await check('摘要持续超时最多尝试三次，关闭可中断重试等待', async () => {
+    for (const name of ['sums-timeout', 'sums-cancel']) {
+      let attempts = 0
+      const updater = manager(name, { fetchImpl: url => {
+        if (!url.endsWith('/SHA256SUMS')) return fixtureFetch(url)
+        attempts++
+        if (name === 'sums-cancel') setImmediate(() => updater.close())
+        throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } })
+      } })
+      const state = await runDownload(updater)
+      assert.equal(state.phase, 'error')
+      assert.match(state.error, name === 'sums-cancel' ? /已停止/ : /UND_ERR_CONNECT_TIMEOUT/)
+      assert.equal(attempts, name === 'sums-cancel' ? 1 : 3)
+      assert.deepEqual(fs.readdirSync(cache(name)), [])
+    }
+  })
+  await check('发布列表格式、摘要与证书校验失败立即终止', async () => {
+    for (const [name, reason] of [['invalid-json', /格式无效/], ['invalid-sums', /唯一/], ['invalid-cert', /CERT_HAS_EXPIRED/]]) {
+      let attempts = 0
+      const updater = manager(name, { fetchImpl: url => {
+        if (name === 'invalid-sums' && url.startsWith('https://api.github.com/')) return fixtureFetch(url)
+        attempts++
+        if (name === 'invalid-cert') throw new TypeError('fetch failed', { cause: { code: 'CERT_HAS_EXPIRED' } })
+        return new Response('invalid')
+      } })
+      if (name === 'invalid-sums') {
+        await runCheck(updater)
+        updater.download()
+      } else {
+        updater.check()
+      }
+      const state = await updater.settled()
+      assert.equal(state.phase, 'error')
+      assert.match(state.error, reason)
+      assert.equal(attempts, 1)
+    }
+  })
+  await check('响应头到达后持续收到分块，慢速下载可跨越响应头与空闲时限', async () => {
+    let offset = 0
+    const updater = installerManager('slow', (_url, { signal }) => new Response(new ReadableStream({
+      async pull(controller) {
+        await delay(160)
+        signal.throwIfAborted()
+        controller.enqueue(bytes.subarray(offset, offset + split))
+        offset += split
+        if (offset >= bytes.length) controller.close()
+      },
+    })), { headers: 80, idle: 500 })
+    const state = await runDownload(updater)
+    assert.equal(state.phase, 'ready', state.error)
+    assert.deepEqual(fs.readFileSync(path.join(cache('slow'), `installer-${sha}.exe`)), bytes)
+  })
+  await check('正文停顿会取消旧连接，保留偏移并跨官方重定向续传', async () => {
+    let cancelled = false
+    const requested = []
+    const updater = installerManager('resume', (url, { headers }) => {
+      requested.push(headers.range)
+      assert.equal(headers['accept-encoding'], 'identity')
+      if (requested.length === 1) return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(bytes.subarray(0, split)) },
+        cancel() { cancelled = true },
+      }))
+      if (new URL(url).hostname === 'github.com') return Response.redirect('https://release-assets.githubusercontent.com/fixture.exe')
+      return resumedResponse()
+    }, { idle: 150 })
+    const state = await runDownload(updater)
+    assert.equal(state.phase, 'ready', state.error)
+    assert.equal(cancelled, true)
+    assert.deepEqual(requested, [undefined, `bytes=${split}-`, `bytes=${split}-`])
+    assert.deepEqual(fs.readFileSync(path.join(cache('resume'), `installer-${sha}.exe`)), bytes)
+  })
+  await check('断流续传遇到 200 从零覆盖并重算摘要', async () => {
+    let attempts = 0
+    const updater = installerManager('restart', (_url, { headers }) => {
+      attempts++
+      if (attempts === 1) return new Response(Buffer.alloc(split))
+      assert.equal(headers.range, `bytes=${split}-`)
+      return new Response(bytes)
+    })
+    const state = await runDownload(updater)
+    assert.equal(state.phase, 'ready', state.error)
+    assert.equal(attempts, 2)
+    assert.deepEqual(fs.readFileSync(path.join(cache('restart'), `installer-${sha}.exe`)), bytes)
+  })
+  await check('Node fetch 正文连接被重置后按已保存字节续传', async () => {
+    let attempts = 0
+    const updater = installerManager('socket-reset', (_url, { headers }) => {
+      attempts++
+      if (attempts === 1) return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(bytes.subarray(0, split)) },
+        pull(controller) { controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } })) },
+      }))
+      assert.equal(headers.range, `bytes=${split}-`)
+      return resumedResponse()
+    })
+    const state = await runDownload(updater)
+    assert.equal(state.phase, 'ready', state.error)
+    assert.equal(attempts, 2)
+    assert.deepEqual(fs.readFileSync(path.join(cache('socket-reset'), `installer-${sha}.exe`)), bytes)
+  })
+  await check('续传拒绝错误区间和篡改内容，失败后清理凭据和临时文件', async () => {
+    for (const [name, response, reason] of [
+      ['invalid-range', resumedResponse(bytes.subarray(split), `bytes 0-${bytes.length - 1}/${bytes.length}`), /续传区间/],
+      ['invalid-length', resumedResponse(bytes.subarray(split + 1)), /大小/],
+      ['invalid-digest', resumedResponse(Buffer.alloc(bytes.length - split)), /SHA-256/],
+    ]) {
+      let attempts = 0
+      const updater = installerManager(name, () => ++attempts === 1 ? new Response(bytes.subarray(0, split)) : response)
+      const state = await runDownload(updater)
+      assert.equal(state.phase, 'error')
+      assert.match(state.error, reason)
+      assert.equal(attempts, 2)
+      assert.deepEqual(fs.readdirSync(cache(name)), [])
+    }
+  })
+  await check('响应头超时仅尝试三次，清理未完成安装包', async () => {
+    let attempts = 0
+    const updater = installerManager('headers-timeout', (_url, { signal }) => new Promise((_, reject) => {
+      attempts++
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }), { headers: 100 })
+    const state = await runDownload(updater)
+    assert.match(state.error, /响应超时/)
+    assert.equal(attempts, 3)
+    assert.deepEqual(fs.readdirSync(cache('headers-timeout')), [])
+  })
+  await check('关闭与总时限均能停止下载并清理临时文件', async () => {
+    for (const name of ['closed', 'deadline']) {
+      let attempts = 0
+      let cancelled = false
+      const updater = installerManager(name, () => new Response(new ReadableStream({
+        start(controller) {
+          attempts++
+          controller.enqueue(bytes.subarray(0, split))
+          if (name === 'closed') setImmediate(() => updater.close())
+        },
+        cancel() { cancelled = true },
+      })), { download: 750 })
+      const state = await runDownload(updater)
+      assert.match(state.error, name === 'closed' ? /已停止/ : /总时限/)
+      assert.equal(attempts, 1)
+      assert.equal(cancelled, true)
+      assert.deepEqual(fs.readdirSync(cache(name)), [])
+    }
   })
   await check('SHA 校验成功后才生成原生安装凭据，并保留配置', async () => {
     const updater = manager('download'); await runCheck(updater)

@@ -115,7 +115,7 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
       }}><RefreshCw size={14} className={refreshing ? 'spinning' : ''} />{refreshing ? t('ov.updating') : t('ov.update')}</Button></header>
 
     <Card className="ov-studio-shortcuts" style={{ display: 'grid', gap: 10 }}>
-      <div className="card-heading"><div><h2>{t('lh.nav.title')}</h2><p>{t('mdl.discovery.studioSubtitle')}</p></div><ArrowUpRight size={16} /></div>
+      <div className="card-heading"><h2>{t('lh.nav.title')}</h2><ArrowUpRight size={16} /></div>
       <div className="ov-studio-shortcut-list" style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
         {(['models', 'router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'] as const).map(page =>
           <Button key={page} variant="outline" size="sm" onClick={() => openStudio(page)}>{t(`lh.nav.${page}`)}</Button>)}

@@ -19,8 +19,6 @@ import {
   hashFile,
   managerLock,
   plain,
-  powershell,
-  processOptions,
   protectDirectory,
   refOf,
   removeOwned,
@@ -31,25 +29,13 @@ import {
   timeout,
   waitFor as waitFor2,
   waitFor2 as waitFor3,
-  windowsSystem,
   workbenchHttpFailure,
-  writeAtomic
-} from "./chunk-B4JWYLIT.mjs";
+  writeAtomic as writeAtomic2
+} from "./chunk-TGNZ5YW7.mjs";
 import {
-  TransportError,
-  fail,
-  lifetime,
-  officialSources,
-  officialTrust,
-  openResponse,
-  publicError,
   readIndex,
-  redact,
-  safeError,
-  validateNetwork,
-  verifyArtifact,
-  waitFor
-} from "./chunk-DVOGKEEZ.mjs";
+  writeAtomic
+} from "./chunk-U2Y45WFP.mjs";
 import {
   bounded,
   canonical,
@@ -72,6 +58,30 @@ import {
   platformError,
   requireAdmission
 } from "./chunk-UBS7ZLLK.mjs";
+import {
+  PREVIOUS_TRAE,
+  TransportError,
+  builtinUpgrade,
+  defaultProductionBundleRoot,
+  fail,
+  lifetime,
+  openResponse,
+  publicError,
+  readProductionBundle,
+  redact,
+  registerBuiltinUpgrade,
+  safeError,
+  validateNetwork,
+  verifyArtifact,
+  waitFor
+} from "./chunk-GVF5JO2P.mjs";
+import {
+  powershell,
+  processOptions,
+  protectWindowsDirectory,
+  verifyWindowsPrivatePaths,
+  windowsSystem
+} from "./chunk-LEZ5ZZNF.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -94,8 +104,6 @@ import { accountKey, assertContract } from "../../../packages/plugin-sdk/src/ind
 // src/plugin-platform/auth/security.mjs
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 
 // src/plugin-platform/auth/errors.mjs
@@ -130,43 +138,27 @@ var messages = Object.freeze({
   AUTH_POLICY_DENIED: "The host account policy does not permit this operation."
 });
 var AuthError = class extends Error {
-  constructor(code2) {
-    super(messages[code2] ?? "Authentication operation failed.");
+  constructor(code) {
+    super(messages[code] ?? "Authentication operation failed.");
     this.name = "AuthError";
-    this.code = Object.hasOwn(messages, code2) ? code2 : "AUTH_ADAPTER_FAILED";
+    this.code = Object.hasOwn(messages, code) ? code : "AUTH_ADAPTER_FAILED";
   }
   toJSON() {
     return { code: this.code, message: this.message };
   }
 };
-function fail4(code2) {
-  throw new AuthError(code2);
+function fail4(code) {
+  throw new AuthError(code);
 }
 function safeError3(error, fallback = "AUTH_ADAPTER_FAILED") {
   return error instanceof AuthError ? new AuthError(error.code) : new AuthError(fallback);
 }
-function contractError(code2) {
-  const error = new AuthError(code2);
+function contractError(code) {
+  const error = new AuthError(code);
   return { code: error.code, message: error.message, stage: "auth", retryable: false };
 }
 
 // src/plugin-platform/auth/security.mjs
-var execute = promisify(execFile);
-var processOptions2 = { timeout: 3e4, windowsHide: true, maxBuffer: 64 * 1024 };
-var sidPromise;
-function systemCommand(name) {
-  const root = process.env.SystemRoot;
-  if (typeof root !== "string" || !path.win32.isAbsolute(root) || root.startsWith("\\\\")) fail4("AUTH_STORAGE_UNSAFE");
-  return path.join(root, "System32", ...name === "powershell.exe" ? ["WindowsPowerShell", "v1.0", name] : [name]);
-}
-async function currentSid() {
-  sidPromise ??= execute(systemCommand("whoami.exe"), ["/user", "/fo", "csv", "/nh"], processOptions2).then(({ stdout }) => {
-    const sid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0];
-    if (!sid) fail4("AUTH_STORAGE_UNSAFE");
-    return sid;
-  });
-  return sidPromise;
-}
 async function assertPlainFile(file, { directory = false, missing = false } = {}) {
   let stat2;
   try {
@@ -186,9 +178,11 @@ async function preparePrivateDirectory(input) {
   if (!stat2.isDirectory() || stat2.isSymbolicLink()) fail4("AUTH_STORAGE_UNSAFE");
   const directory = await fs.realpath(input);
   if (process.platform === "win32") {
-    const sid = await currentSid();
-    await execute(systemCommand("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], processOptions2);
-    await verifyPrivatePaths([directory]);
+    try {
+      await protectWindowsDirectory(directory);
+    } catch {
+      fail4("AUTH_STORAGE_UNSAFE");
+    }
   } else {
     await assertPlainFile(directory, { directory: true });
   }
@@ -202,26 +196,10 @@ async function verifyPrivatePaths(paths) {
     }
     return;
   }
-  const sid = await currentSid();
-  const script = `$ErrorActionPreference='Stop'; $paths=ConvertFrom-Json $env:OFM_AUTH_ACL_PATHS; $rows=@(foreach($p in $paths) { $a=if([System.IO.Directory]::Exists($p)){[System.IO.Directory]::GetAccessControl($p)}else{[System.IO.File]::GetAccessControl($p)}; [pscustomobject]@{ owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; rules=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} }) } }); ConvertTo-Json -InputObject $rows -Depth 5 -Compress`;
-  const encoded = Buffer.from(script, "utf16le").toString("base64");
   try {
-    const { stdout } = await execute(systemCommand("powershell.exe"), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
-      ...processOptions2,
-      env: { ...process.env, OFM_AUTH_ACL_PATHS: JSON.stringify(paths) }
-    });
-    const rows = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
-    if (!Array.isArray(rows) || rows.length !== paths.length) fail4("AUTH_STORAGE_UNSAFE");
-    for (const row of rows) {
-      if (row.owner !== sid || !Array.isArray(row.rules) || !row.rules.some((rule) => rule.sid === sid && rule.type === "Allow")) fail4("AUTH_STORAGE_UNSAFE");
-      if (row.rules.some((rule) => rule.type !== "Allow" || ![sid, "S-1-5-18"].includes(rule.sid))) fail4("AUTH_STORAGE_UNSAFE");
-    }
+    await verifyWindowsPrivatePaths(paths);
   } catch {
     fail4("AUTH_STORAGE_UNSAFE");
-  }
-  for (const file of paths) {
-    const stat2 = await fs.lstat(file);
-    if (stat2.isSymbolicLink() || !stat2.isDirectory() && (!stat2.isFile() || stat2.nlink !== 1)) fail4("AUTH_STORAGE_UNSAFE");
   }
 }
 async function writeExclusive(file, value) {
@@ -1115,7 +1093,7 @@ var AuthAuthority = class {
     const current = this.#session(input.transactionId);
     this.#correlate(current, input);
     if (terminal.has(current.public.state)) return this.#publicSession(current);
-    const cancelled3 = clone(current);
+    const cancelled4 = clone(current);
     const result = await this.#transact((state) => {
       const row = this.#session(input.transactionId, state);
       this.#correlate(row, input);
@@ -1128,10 +1106,10 @@ var AuthAuthority = class {
     this.#jobs.get(input.transactionId)?.controller.abort(new AuthError(result.state === "expired" ? "AUTH_EXPIRED" : "AUTH_CANCELLED"));
     this.#clock.clearTimeout(this.#timers.get(input.transactionId));
     this.#timers.delete(input.transactionId);
-    await this.#cancelAdapter(cancelled3, result.state);
+    await this.#cancelAdapter(cancelled4, result.state);
     return result;
   }
-  async #runAuth(id, stage2, input, signal) {
+  async #runAuth(id, stage, input, signal) {
     if (this.#jobs.has(id)) fail4("AUTH_BUSY");
     const row = this.#session(id), { provider } = this.#registration(row.public, row.public.methodId);
     if (terminal.has(row.public.state)) fail4("AUTH_SESSION_TERMINAL");
@@ -1146,7 +1124,7 @@ var AuthAuthority = class {
       if (controller.signal.aborted) throw controller.signal.reason;
       const response = await waitFor4(Promise.resolve().then(() => {
         if (controller.signal.aborted) throw controller.signal.reason;
-        return provider.adapter[stage2]({
+        return provider.adapter[stage]({
           packageId: row.public.packageId,
           providerId: row.public.providerId,
           transactionId: id,
@@ -1288,7 +1266,7 @@ import http from "node:http";
 import { assertContract as assertContract3 } from "../../../packages/plugin-sdk/src/index.mjs";
 
 // src/plugin-platform/transport/protocols.mjs
-async function* lines(bytes2, { maxFrameBytes = 1024 * 1024 } = {}) {
+async function* lines(bytes, { maxFrameBytes = 1024 * 1024 } = {}) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let held = "";
   function* drain(final) {
@@ -1305,7 +1283,7 @@ async function* lines(bytes2, { maxFrameBytes = 1024 * 1024 } = {}) {
     if (Buffer.byteLength(held) > maxFrameBytes) fail("FRAME_TOO_LARGE");
   }
   try {
-    for await (const chunk of bytes2) {
+    for await (const chunk of bytes) {
       held += decoder.decode(chunk, { stream: true });
       yield* drain(false);
     }
@@ -1317,10 +1295,10 @@ async function* lines(bytes2, { maxFrameBytes = 1024 * 1024 } = {}) {
   yield* drain(true);
   if (held !== "") yield held;
 }
-async function* sse(bytes2, options = {}) {
+async function* sse(bytes, options = {}) {
   const max = options.maxFrameBytes ?? 1024 * 1024;
   let data = [], event = "", id, size = 0;
-  for await (const line of lines(bytes2, options)) {
+  for await (const line of lines(bytes, options)) {
     if (line === "") {
       if (data.length) yield { data: data.join("\n"), ...event ? { event } : {}, ...id === void 0 ? {} : { id } };
       data = [];
@@ -1347,13 +1325,13 @@ function parseJson(text) {
     fail("INVALID_JSON");
   }
 }
-async function* ndjson(bytes2, options = {}) {
-  for await (const line of lines(bytes2, options)) if (line.trim() !== "") yield parseJson(line);
+async function* ndjson(bytes, options = {}) {
+  for await (const line of lines(bytes, options)) if (line.trim() !== "") yield parseJson(line);
 }
-async function readJson(bytes2, { maxJsonBytes = 4 * 1024 * 1024 } = {}) {
+async function readJson(bytes, { maxJsonBytes = 4 * 1024 * 1024 } = {}) {
   const chunks2 = [];
   let size = 0;
-  for await (const chunk of bytes2) {
+  for await (const chunk of bytes) {
     size += chunk.byteLength;
     if (size > maxJsonBytes) fail("JSON_TOO_LARGE");
     chunks2.push(chunk);
@@ -1671,9 +1649,9 @@ async function pause(ms, signal) {
 }
 async function* transformedBytes(body, trusted, context) {
   try {
-    const bytes2 = trusted.transform(body, context);
-    if (!bytes2 || typeof bytes2[Symbol.asyncIterator] !== "function") fail("INVALID_RESPONSE_TRANSFORM");
-    yield* bytes2;
+    const bytes = trusted.transform(body, context);
+    if (!bytes || typeof bytes[Symbol.asyncIterator] !== "function") fail("INVALID_RESPONSE_TRANSFORM");
+    yield* bytes;
   } catch (error) {
     if (error instanceof TransportError) throw error;
     if (typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{1,100}$/.test(error.code)) {
@@ -1986,9 +1964,9 @@ var NativeTransport = class {
           try {
             active = await transport.request(plan, { ...options, signal: scope.signal, retry: { ...options.retry, maxAttempts: 1 } });
             const trusted = options.trustedResponseTransform;
-            const bytes2 = trusted ? transformedBytes(active.body, trusted, { signal: scope.signal, requestId, responseProtocol: wire }) : active.body;
-            const source = plan.transport === "sse" ? sse(bytes2, { maxFrameBytes: options.maxFrameBytes ?? transport.maxFrameBytes }) : plan.transport === "ndjson" ? ndjson(bytes2, { maxFrameBytes: options.maxFrameBytes ?? transport.maxFrameBytes }) : (async function* () {
-              yield await readJson(bytes2, { maxJsonBytes: options.maxJsonBytes ?? transport.maxJsonBytes });
+            const bytes = trusted ? transformedBytes(active.body, trusted, { signal: scope.signal, requestId, responseProtocol: wire }) : active.body;
+            const source = plan.transport === "sse" ? sse(bytes, { maxFrameBytes: options.maxFrameBytes ?? transport.maxFrameBytes }) : plan.transport === "ndjson" ? ndjson(bytes, { maxFrameBytes: options.maxFrameBytes ?? transport.maxFrameBytes }) : (async function* () {
+              yield await readJson(bytes, { maxJsonBytes: options.maxJsonBytes ?? transport.maxJsonBytes });
             })();
             for await (const frame of source) {
               const payload = plan.transport === "sse" ? frame.data === "[DONE]" ? frame.data : parseJson(frame.data) : frame;
@@ -2083,8 +2061,8 @@ import { accountKey as accountKey3, assertContract as assertContract4 } from "..
 var FORMAT2 = "ofm-provider-state/1";
 var MAX_BYTES2 = 8 * 1024 * 1024;
 var keyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-var fail5 = (code2) => {
-  throw platformError(code2);
+var fail5 = (code) => {
+  throw platformError(code);
 };
 var clone2 = (value) => structuredClone(value);
 var cancelled = (signal) => {
@@ -2151,7 +2129,7 @@ async function openProviderState({ directory }) {
     root = await preparePrivateDirectory(directory);
     if (root !== path3.resolve(directory)) fail5("HOST_STATE_UNSAFE");
     release = await acquireAuthorityLock(root);
-    const file = path3.join(root, "state.json"), stage2 = path3.join(root, ".state.next");
+    const file = path3.join(root, "state.json"), stage = path3.join(root, ".state.next");
     const exists = (target) => fs3.lstat(target).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error));
     const original = await exists(file);
     if (original) {
@@ -2164,9 +2142,9 @@ async function openProviderState({ directory }) {
         fail5("HOST_STATE_CORRUPT");
       }
     } else document = { format: FORMAT2, revision: 0, epochs: {}, rows: [] };
-    if (await exists(stage2)) {
-      await assertPlainFile(stage2);
-      await fs3.unlink(stage2);
+    if (await exists(stage)) {
+      await assertPlainFile(stage);
+      await fs3.unlink(stage);
     }
     const assertOpen = () => {
       if (closing) fail5("HOST_STATE_CLOSED");
@@ -2184,21 +2162,21 @@ async function openProviderState({ directory }) {
     };
     async function persist(draft) {
       validate2(draft);
-      const bytes2 = JSON.stringify(draft);
-      if (Buffer.byteLength(bytes2) > MAX_BYTES2) fail5("HOST_STATE_LIMIT");
+      const bytes = JSON.stringify(draft);
+      if (Buffer.byteLength(bytes) > MAX_BYTES2) fail5("HOST_STATE_LIMIT");
       await absolute(root);
       await assertPlainFile(root, { directory: true });
       await verifyPrivatePaths([root]);
       if (await exists(file)) await assertPlainFile(file);
       let handle, created = false, renamed = false;
       try {
-        handle = await fs3.open(stage2, "wx", 384);
+        handle = await fs3.open(stage, "wx", 384);
         created = true;
-        await handle.writeFile(bytes2);
+        await handle.writeFile(bytes);
         await handle.sync();
         await handle.close();
         handle = null;
-        await fs3.rename(stage2, file);
+        await fs3.rename(stage, file);
         renamed = true;
         if (process.platform !== "win32") {
           const parent = await fs3.open(root, "r");
@@ -2218,7 +2196,7 @@ async function openProviderState({ directory }) {
       } finally {
         await handle?.close().catch(() => {
         });
-        if (created && !renamed) await fs3.unlink(stage2).catch(() => {
+        if (created && !renamed) await fs3.unlink(stage).catch(() => {
         });
       }
     }
@@ -2407,7 +2385,7 @@ var HookHost = class {
     });
     const ordering = sortHooks(rows.map((row) => row.descriptor)), remaining = [...rows];
     const ordered = ordering.map((descriptor) => remaining.splice(remaining.findIndex((row) => row.descriptor === descriptor), 1)[0]);
-    let current = structuredClone(event), cancelled3 = false;
+    let current = structuredClone(event), cancelled4 = false;
     const outcomes = [];
     for (const row of ordered) {
       if (signal?.aborted) throw fault("CANCELLED");
@@ -2426,7 +2404,7 @@ var HookHost = class {
         if (Object.hasOwn(result, "payload")) current = { ...current, payload: result.payload };
         outcomes.push({ packageId: row.packageId, id: row.id, status: "applied" });
         if (result.cancel === true && row.descriptor.cancellable) {
-          cancelled3 = true;
+          cancelled4 = true;
           break;
         }
       } catch (error) {
@@ -2436,7 +2414,7 @@ var HookHost = class {
         if (row.descriptor.errorPolicy !== "fail-open") throw Object.assign(fault("HOOK_FAILED_CLOSED"), { outcomes });
       }
     }
-    return { event: current, cancelled: cancelled3, outcomes };
+    return { event: current, cancelled: cancelled4, outcomes };
   }
 };
 
@@ -2558,9 +2536,9 @@ var PageHost = class {
     }
     const real = fs4.realpathSync(cursor), relative = path4.relative(realRoot, real);
     requireThat(relative && relative !== ".." && !relative.startsWith(`..${path4.sep}`) && !path4.isAbsolute(relative) && fs4.lstatSync(real).isFile(), "PAGE_RESOURCE_DENIED");
-    const bytes2 = fs4.readFileSync(real);
-    requireThat(contentHash(bytes2) === installed.files[resourcePath], "PAGE_RESOURCE_CHANGED");
-    return { bytes: bytes2, mimeType: mime(resourcePath), headers: headers2() };
+    const bytes = fs4.readFileSync(real);
+    requireThat(contentHash(bytes) === installed.files[resourcePath], "PAGE_RESOURCE_CHANGED");
+    return { bytes, mimeType: mime(resourcePath), headers: headers2() };
   }
   async rpc({ viewId, token, scope, method, input, signal, timeoutMs = 5e3, hostContext } = {}) {
     const { view, row } = this.#validate({ viewId, token, scope });
@@ -2678,7 +2656,7 @@ var AgentLoop = class {
     const checkpoint = clone3(session.messages);
     let state = "failed", rounds = 0, calls = 0;
     try {
-      const execute4 = async (turnSignal) => {
+      const execute3 = async (turnSignal) => {
         await this.#emit(session, "turn-start", { turnNumber: session.turnNumber }, { signal: turnSignal, turnId });
         session.messages.push(clone3(message));
         let messages2 = await this.#emit(session, "messages", clone3(session.messages), { signal: turnSignal, turnId });
@@ -2731,7 +2709,7 @@ var AgentLoop = class {
         }
         throw fault("MODEL_ROUND_BUDGET_EXCEEDED");
       };
-      return await execute4(controller.signal);
+      return await execute3(controller.signal);
     } catch (error) {
       state = !expired && (signal?.aborted || error.code === "CANCELLED" || error.code === "HOOK_CANCELLED") ? "cancelled" : "failed";
       session.messages = checkpoint;
@@ -2852,7 +2830,7 @@ async function modelResponse(stream) {
     await stream.return?.();
   }
 }
-function createCandidateAgentServices({ runtime, permissionGrants = {}, checkPackage, checkAccount, execute: execute4 }) {
+function createCandidateAgentServices({ runtime, permissionGrants = {}, checkPackage, checkAccount, execute: execute3 }) {
   exactObject(permissionGrants, Object.keys(permissionGrants), "INVALID_SCOPE");
   const grants = new Map(Object.entries(permissionGrants).map(([packageId, permissions]) => [packageId, scopeView({ packageIds: [packageId], permissions }).permissions]));
   const tools = new NativeTools({ runtime }), hooks = new HookHost({ runtime }), events = new HostEvents({ hooks }), pages = new PageHost({ runtime });
@@ -2955,7 +2933,7 @@ function createCandidateAgentServices({ runtime, permissionGrants = {}, checkPac
       const ref2 = structuredClone(scope.accountRef);
       const loop = new AgentLoop({ tools, events, runtime, maxSessions: 1, model: async ({ signal: modelSignal, ...input }) => {
         scopeFor(packageId, providerId, ref2);
-        return modelResponse(await execute4({ requestId: randomUUID6(), accountRef: ref2, kind: "chat", input }, { signal: modelSignal }));
+        return modelResponse(await execute3({ requestId: randomUUID6(), accountRef: ref2, kind: "chat", input }, { signal: modelSignal }));
       } });
       const controller = new AbortController(), abort = () => controller.abort();
       signal?.addEventListener("abort", abort, { once: true });
@@ -3031,14 +3009,14 @@ import { randomUUID as randomUUID7 } from "node:crypto";
 
 // src/plugin-platform/operations/errors.mjs
 var OperationError = class extends Error {
-  constructor(code2) {
-    super(code2);
+  constructor(code) {
+    super(code);
     this.name = "OperationError";
-    this.code = code2;
+    this.code = code;
   }
 };
-var fail6 = (code2) => {
-  throw new OperationError(code2);
+var fail6 = (code) => {
+  throw new OperationError(code);
 };
 function safe2(error, signal) {
   if (signal?.aborted) return signal.reason instanceof OperationError ? signal.reason : new OperationError("CANCELLED");
@@ -3313,8 +3291,8 @@ var ResourceStore = class {
         }
       }
       await response.completion;
-      const sha2563 = hash2.digest("hex");
-      if (byteLength !== void 0 && size !== byteLength || expectedSha256 !== void 0 && sha2563 !== expectedSha256) fail6("RESOURCE_INTEGRITY_MISMATCH");
+      const sha256 = hash2.digest("hex");
+      if (byteLength !== void 0 && size !== byteLength || expectedSha256 !== void 0 && sha256 !== expectedSha256) fail6("RESOURCE_INTEGRITY_MISMATCH");
       await handle.sync();
       await handle.close();
       handle = null;
@@ -3324,7 +3302,7 @@ var ResourceStore = class {
         accountRef: job.accountRef,
         mimeType,
         byteLength: size,
-        sha256: sha2563,
+        sha256,
         expiresAt,
         source: { packageId: job.accountRef.packageId, providerId: job.accountRef.providerId, operationId: job.jobId },
         download: { kind: "host", resourceId: id }
@@ -3775,14 +3753,14 @@ var openOperations = async (options) => new NativeOperations(options).open();
 // src/plugin-platform/mcp/index.mjs
 import { createHash as createHash4, createHmac, randomBytes as randomBytes4, randomUUID as randomUUID10, timingSafeEqual as timingSafeEqual3 } from "node:crypto";
 var McpError = class extends Error {
-  constructor(code2, reason) {
+  constructor(code, reason) {
     super(reason);
-    this.code = code2;
+    this.code = code;
     this.reason = reason;
   }
 };
-var reject = (code2, reason) => {
-  throw new McpError(code2, reason);
+var reject = (code, reason) => {
+  throw new McpError(code, reason);
 };
 var fingerprint2 = (value) => createHash4("sha256").update(JSON.stringify(value)).digest("hex");
 var own = (value, key) => Object.hasOwn(value, key);
@@ -4029,9 +4007,9 @@ data: ${JSON.stringify(message)}
       for await (const chunk of response.body) {
         size += chunk.byteLength;
         if (size > this.maxResourceBytes) throw new Error("RESOURCE_TOO_LARGE");
-        const bytes2 = held.length ? Buffer.concat([held, chunk]) : chunk, end = bytes2.length - bytes2.length % 3;
-        if (end) await write(output, bytes2.subarray(0, end).toString("base64"), result.signal);
-        held = bytes2.subarray(end);
+        const bytes = held.length ? Buffer.concat([held, chunk]) : chunk, end = bytes.length - bytes.length % 3;
+        if (end) await write(output, bytes.subarray(0, end).toString("base64"), result.signal);
+        held = bytes.subarray(end);
       }
       if (held.length) await write(output, held.toString("base64"), result.signal);
       await write(output, '"}]}}' + newline, result.signal);
@@ -4230,10 +4208,10 @@ data: ${JSON.stringify(notification)}
     session.sendNotification = (message) => {
       void send(message);
     };
-    const processLine = async (bytes2) => {
+    const processLine = async (bytes) => {
       let message;
       try {
-        message = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes2));
+        message = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       } catch {
         await send(rpcError(null, new McpError(-32700, "PARSE_ERROR")));
         return;
@@ -4323,7 +4301,7 @@ async function openCandidateOperations({ directory, runtime, transport, tools, r
   try {
     for (const registration of registrations) {
       const { packageId, providerId, artifactDigest, kinds, adapter, async: asynchronous = false } = registration;
-      const provider = checkProvider(packageId, providerId), key = JSON.stringify([packageId, providerId]);
+      const provider = checkProvider(packageId, providerId, "use", true), key = JSON.stringify([packageId, providerId]);
       requireThat(!bindings.has(key) && provider.installed.artifactDigest === artifactDigest && artifactDigest && Array.isArray(kinds) && kinds.every((kind) => provider.descriptor.operationKinds.includes(kind)), "CANDIDATE_ADAPTER_IDENTITY_MISMATCH");
       bindings.set(key, artifactDigest);
       const wrapped = {};
@@ -4547,6 +4525,7 @@ function createCandidateLifecycle({ drainTimeoutMs = 3e4 } = {}) {
 }
 
 // src/plugin-platform/candidate.mjs
+var pendingBindings = /* @__PURE__ */ new WeakMap();
 var canonical2 = (value) => Array.isArray(value) ? `[${value.map(canonical2).join(",")}]` : value && typeof value === "object" ? `{${Object.keys(value).sort().filter((key) => value[key] !== void 0).map((key) => `${JSON.stringify(key)}:${canonical2(value[key])}`).join(",")}}` : JSON.stringify(value);
 var digest2 = (value) => crypto.createHash("sha256").update(canonical2(value)).digest("hex");
 var idPattern = /^[a-z][a-z0-9-]{1,63}$/;
@@ -4704,7 +4683,13 @@ function prepareCandidateDirectory(directory, options) {
     if (fs7.existsSync(marker)) {
       if (!fs7.lstatSync(marker).isFile() || fs7.lstatSync(marker).isSymbolicLink() || fs7.statSync(marker).size > 4096) throw platformError("CANDIDATE_DIRECTORY_UNSAFE");
       const previous = JSON.parse(fs7.readFileSync(marker, "utf8"));
-      if (canonical2(previous) !== canonical2(binding)) throw platformError("CANDIDATE_DIRECTORY_BINDING_MISMATCH");
+      if (canonical2(previous) !== canonical2(binding)) {
+        const upgrade = builtinUpgrade(options.installation);
+        if (!upgrade || options.purpose !== "product" || options.id !== `production-${process.platform}-${process.arch}` || upgrade.directory !== root || digest2(upgrade.current) !== binding.installationSha256 || canonical2(previous) !== canonical2({ ...binding, installationSha256: digest2(upgrade.previous) })) {
+          throw platformError("CANDIDATE_DIRECTORY_BINDING_MISMATCH");
+        }
+        pendingBindings.set(options.installation, { root, previous, binding });
+      }
       return binding;
     }
     if (fs7.readdirSync(root).length) throw platformError("CANDIDATE_REQUIRES_EMPTY_ISOLATED_DIRECTORY");
@@ -4721,7 +4706,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-LMBM25HO.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-SUNZJZK4.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -4734,6 +4719,23 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
           transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter((item) => item.enabled).flatMap((item) => item.manifest.permissions.network))].filter((origin2) => /^https?:/.test(origin2)));
         }
       });
+      const pending = pendingBindings.get(options.installation);
+      if (pending) {
+        if (pending.root !== path7.resolve(directory)) throw platformError("CANDIDATE_DIRECTORY_BINDING_MISMATCH");
+        const name = ".ofm-native-candidate.json";
+        const previous = JSON.parse(fs7.readFileSync(path7.join(pending.root, name), "utf8"));
+        if (canonical2(previous) !== canonical2(pending.previous)) throw platformError("CANDIDATE_DIRECTORY_BINDING_MISMATCH");
+        const staged = `candidate-${crypto.randomUUID()}.json`;
+        await writeAtomic(pending.root, staged, pending.binding);
+        try {
+          await fs7.promises.rename(path7.join(pending.root, staged), path7.join(pending.root, name));
+        } finally {
+          await fs7.promises.unlink(path7.join(pending.root, staged)).catch(() => {
+          });
+        }
+        pendingBindings.delete(options.installation);
+      }
+      await options.reconcileBuiltins?.(runtime.listInstalled());
     }
     for (const item of runtime.listInstalled()) for (const kind of ["providers", "channels"]) for (const row of item.manifest.contributes[kind] ?? []) {
       providers.set(JSON.stringify([item.manifest.id, row.id]), { kind, descriptor: row });
@@ -4801,12 +4803,12 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
       await providerState.reconcilePackagePurges(epochs);
     }
     options.bindAuthAuthority?.(authority);
-    await options.initialize?.();
+    await options.initialize?.({ isPackageEnabled: (packageId) => runtime.describe(packageId).enabled });
     const bindings = /* @__PURE__ */ new Map(), registrations = /* @__PURE__ */ new Map();
     for (const registration of options.trustedProviders ?? []) {
       const { packageId, providerId, artifactDigest, adapter, credentialBindings, callbackUris, requirements, requestProfiles, services } = registration;
       const installed = runtime.describe(packageId), provider = providers.get(JSON.stringify([packageId, providerId]));
-      if (!provider || !installed.enabled || !artifactDigest || installed.artifactDigest !== artifactDigest) throw platformError("CANDIDATE_ADAPTER_IDENTITY_MISMATCH");
+      if (!provider || !artifactDigest || installed.artifactDigest !== artifactDigest) throw platformError("CANDIDATE_ADAPTER_IDENTITY_MISMATCH");
       if (!(installed.manifest.kind === "tool" && adapter == null && provider.descriptor.authMethods.length === 0)) {
         requireAdmission(installed.manifest, "authenticate", identityPolicy);
         authority.registerProvider({ packageId, providerId, methods: provider.descriptor.authMethods, adapter, callbackUris, requirements });
@@ -4816,19 +4818,19 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
     }
     let closed = false;
     const failures = [];
-    const recordFailure = (code2) => {
-      if (!/^[A-Z][A-Z0-9_]{1,100}$/.test(code2)) return;
-      failures.push({ code: code2, occurredAt: Date.now() });
+    const recordFailure = (code) => {
+      if (!/^[A-Z][A-Z0-9_]{1,100}$/.test(code)) return;
+      failures.push({ code, occurredAt: Date.now() });
       if (failures.length > 64) failures.shift();
     };
-    const check = (packageId, providerId, action = "use") => {
+    const check = (packageId, providerId, action = "use", registering = false) => {
       if (closed) throw platformError("CANDIDATE_CLOSED");
       packageServices?.assertUsable();
       assertContract12("AccountRef", { packageId, providerId, accountId: "scope" });
       assertIdentityAllowed({ packageId, providerId }, action, identityPolicy);
       const installed = runtime.describe(packageId);
       const matches = ["providers", "channels"].flatMap((kind) => (installed.manifest.contributes[kind] ?? []).filter((row) => row.id === providerId).map((descriptor) => ({ kind, descriptor })));
-      if (matches.length !== 1 || !installed.enabled) throw platformError("CANDIDATE_PROVIDER_UNAVAILABLE");
+      if (matches.length !== 1 || !installed.enabled && !registering) throw platformError("CANDIDATE_PROVIDER_UNAVAILABLE");
       requireAdmission(installed.manifest, action, identityPolicy);
       return { ...matches[0], installed };
     };
@@ -4957,9 +4959,9 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
               if (event.requestId !== request.requestId || event.sequence !== sequence++) throw platformError("CANDIDATE_EXECUTE_BINDING_MISMATCH");
               if (event.type === "usage" && canonical2(event.usage.accountRef) !== canonical2(request.accountRef)) throw platformError("CANDIDATE_ACCOUNT_SCOPE_DENIED");
               if (event.type === "error") {
-                const code2 = /^[A-Z][A-Z0-9_]{1,100}$/.test(event.error.code) ? event.error.code : "CANDIDATE_EXECUTE_FAILED";
+                const code = /^[A-Z][A-Z0-9_]{1,100}$/.test(event.error.code) ? event.error.code : "CANDIDATE_EXECUTE_FAILED";
                 const status2 = event.error.details?.status;
-                yield { ...event, error: { code: code2, message: code2, stage: "request", retryable: event.error.retryable === true, requestId: request.requestId, ...Number.isInteger(status2) && status2 >= 400 && status2 <= 599 ? { details: { status: status2 } } : {} } };
+                yield { ...event, error: { code, message: code, stage: "request", retryable: event.error.retryable === true, requestId: request.requestId, ...Number.isInteger(status2) && status2 >= 400 && status2 <= 599 ? { details: { status: status2 } } : {} } };
               } else yield event;
             }
           } finally {
@@ -5245,8 +5247,8 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
 
 // src/plugin-platform/candidate-pages.mjs
 import { randomBytes as randomBytes5, timingSafeEqual as timingSafeEqual4 } from "node:crypto";
-var fail7 = (code2) => {
-  throw Object.assign(new Error(code2), { code: code2 });
+var fail7 = (code) => {
+  throw Object.assign(new Error(code), { code });
 };
 var validPath = (value) => typeof value === "string" && value.length <= 2048 && /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(value) && value.split("/").every((part) => ![".", ".."].includes(part));
 var tokenMatches = (expected, value) => typeof value === "string" && value.length <= 128 && Buffer.byteLength(value) === Buffer.byteLength(expected) && timingSafeEqual4(Buffer.from(value), Buffer.from(expected));
@@ -5345,10 +5347,10 @@ function createCandidatePagesBridge({ candidate } = {}) {
     return release(view(input));
   };
   const serveResource = async (req, res, ticket, resourcePath) => {
-    const send = (status, code2) => {
+    const send = (status, code) => {
       if (!res.destroyed && !res.headersSent) {
         res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-        res.end(req.method === "HEAD" ? void 0 : code2);
+        res.end(req.method === "HEAD" ? void 0 : code);
       }
     };
     if (!["GET", "HEAD"].includes(req.method)) {
@@ -5367,8 +5369,8 @@ function createCandidatePagesBridge({ candidate } = {}) {
       }
       const resource = await inView(entry, (signal) => dispatch(entry, "pages.resource", { ...paramsOf(entry), resourcePath }, { signal }), { signal: controller.signal });
       if (!resource || typeof resource.contentBase64 !== "string" || resource.contentBase64.length > 6 * 1024 * 1024 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(resource.contentBase64) || typeof resource.mimeType !== "string" || !/^[\w.+-]+\/[\w.+-]+(?:; charset=utf-8)?$/.test(resource.mimeType)) fail7("PAGE_RESOURCE_INVALID");
-      const bytes2 = Buffer.from(resource.contentBase64, "base64");
-      if (bytes2.toString("base64") !== resource.contentBase64) fail7("PAGE_RESOURCE_INVALID");
+      const bytes = Buffer.from(resource.contentBase64, "base64");
+      if (bytes.toString("base64") !== resource.contentBase64) fail7("PAGE_RESOURCE_INVALID");
       const marker = `/native/pages/assets/${ticket}/`, pathname = new URL(req.url, "http://localhost").pathname, offset = pathname.indexOf(marker);
       const mount = offset >= 0 ? pathname.slice(0, offset) : "";
       if (offset < 0 || !/^(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/.test(mount) || pathname !== mount + marker + resourcePath || !/^[A-Za-z0-9.[\]:-]+$/.test(String(req.headers.host ?? ""))) fail7("PAGE_RESOURCE_DENIED");
@@ -5377,11 +5379,11 @@ function createCandidatePagesBridge({ candidate } = {}) {
       const source = origin2 + assetBase;
       const csp = `default-src 'none'; script-src ${source}; style-src ${source}; img-src ${source} data:; font-src ${source}; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms`;
       if (controller.signal.aborted || res.destroyed) return;
-      res.writeHead(200, { "content-type": resource.mimeType, "content-length": bytes2.length, "content-security-policy": csp, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });
-      res.end(req.method === "HEAD" ? void 0 : bytes2);
+      res.writeHead(200, { "content-type": resource.mimeType, "content-length": bytes.length, "content-security-policy": csp, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });
+      res.end(req.method === "HEAD" ? void 0 : bytes);
     } catch (error) {
-      const code2 = codeOf(error);
-      send(/EXPIRED/.test(code2) ? 410 : /INVALID/.test(code2) ? 400 : /NOT_ENABLED|CLOSED/.test(code2) ? 503 : 403, code2);
+      const code = codeOf(error);
+      send(/EXPIRED/.test(code) ? 410 : /INVALID/.test(code) ? 400 : /NOT_ENABLED|CLOSED/.test(code) ? 503 : 403, code);
     } finally {
       req.removeListener("aborted", abort);
       res.removeListener("close", abort);
@@ -5476,9 +5478,9 @@ async function serveCandidateRpc(candidatePromise, req, res, action) {
         "x-ofm-byte-length": String(response.resource.byteLength)
       });
       try {
-        for await (const bytes2 of stream) {
+        for await (const bytes of stream) {
           if (controller.signal.aborted) break;
-          if (!res.write(bytes2)) await writable(res, controller.signal);
+          if (!res.write(bytes)) await writable(res, controller.signal);
         }
         if (!controller.signal.aborted) res.end();
       } finally {
@@ -5495,10 +5497,10 @@ async function serveCandidateRpc(candidatePromise, req, res, action) {
     }
     res.end();
   } catch (error) {
-    const code2 = /^[A-Z][A-Z0-9_]{1,100}$/.test(error?.code) ? error.code : "NATIVE_CANDIDATE_FAILED";
-    candidate?.recordFailure?.(code2);
+    const code = /^[A-Z][A-Z0-9_]{1,100}$/.test(error?.code) ? error.code : "NATIVE_CANDIDATE_FAILED";
+    candidate?.recordFailure?.(code);
     if (res.destroyed) return;
-    if (!res.headersSent) send(/TOO_LARGE/.test(code2) ? 413 : /NOT_FOUND/.test(code2) ? 404 : /NOT_READY|NOT_ENABLED|CHANGING|BUSY/.test(code2) ? 503 : /FORBIDDEN|DENIED|SCOPE|UNAVAILABLE/.test(code2) ? 403 : /EXPIRED/.test(code2) ? 410 : /INVALID|CONTRACT/.test(code2) ? 400 : 500, { error: code2 });
+    if (!res.headersSent) send(/TOO_LARGE/.test(code) ? 413 : /NOT_FOUND/.test(code) ? 404 : /NOT_READY|NOT_ENABLED|CHANGING|BUSY/.test(code) ? 503 : /FORBIDDEN|DENIED|SCOPE|UNAVAILABLE/.test(code) ? 403 : /EXPIRED/.test(code) ? 410 : /INVALID|CONTRACT/.test(code) ? 400 : 500, { error: code });
     else res.destroy();
   } finally {
     controller.abort();
@@ -5544,8 +5546,8 @@ function endpointUrl(endpoint) {
 }
 async function atomicJson(file, value) {
   await fs8.mkdir(path8.dirname(file), { recursive: true, mode: 448 });
-  const stage2 = `${file}.${process.pid}.${crypto2.randomUUID()}.next`;
-  const handle = await fs8.open(stage2, "wx", 384);
+  const stage = `${file}.${process.pid}.${crypto2.randomUUID()}.next`;
+  const handle = await fs8.open(stage, "wx", 384);
   try {
     await handle.writeFile(JSON.stringify(value));
     await handle.sync();
@@ -5553,9 +5555,9 @@ async function atomicJson(file, value) {
     await handle.close();
   }
   try {
-    await fs8.rename(stage2, file);
+    await fs8.rename(stage, file);
   } finally {
-    await fs8.rm(stage2, { force: true });
+    await fs8.rm(stage, { force: true });
   }
 }
 async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS_ENDPOINT, identityPath, fetchImpl = globalThis.fetch, timeoutMs = 1e4, now = () => (/* @__PURE__ */ new Date()).toISOString() } = {}) {
@@ -5564,13 +5566,6 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
   const cacheFile = stateFile === null ? null : `${stateFile}.stats-cache.json`;
   const cacheTtlMs = 24 * 60 * 60 * 1e3;
   let identity2 = null;
-  if (stateFile) {
-    try {
-      const parsed = JSON.parse(await fs8.readFile(stateFile, "utf8"));
-      if (ACTOR.test(parsed.actorId) && typeof parsed.credential === "string") identity2 = parsed;
-    } catch {
-    }
-  }
   const unknown = (reason) => unknownStats(reason, now());
   const request = async (route, options = {}) => {
     if (normalizedEndpoint === null) return { ok: false, value: unknown("endpoint-unconfigured") };
@@ -5588,7 +5583,17 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
       clearTimeout(timer);
     }
   };
-  const ensureIdentity = async ({ force = false } = {}) => {
+  const ensureIdentity = async ({ force = false, create = true } = {}) => {
+    if (!identity2 && stateFile) {
+      try {
+        const stored = JSON.parse(await fs8.readFile(stateFile, "utf8"));
+        if (ACTOR.test(stored.actorId) && typeof stored.credential === "string" && stored.credential.length > 0) {
+          identity2 ??= stored;
+        }
+      } catch {
+      }
+    }
+    if (!identity2 && !create) return null;
     const expired = (value) => {
       try {
         const payload = JSON.parse(Buffer.from(value.credential.split(".")[0], "base64url").toString("utf8"));
@@ -5726,27 +5731,27 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
       if (!Array.isArray(itemIds) || itemIds.length > 100) throw new TypeError("MARKET_STATS_INVALID_ITEM_LIST");
       itemIds.forEach(validateItemId);
       if (normalizedEndpoint === null) return unknown("endpoint-unconfigured");
-      let actor;
-      try {
-        actor = await ensureIdentity();
-      } catch (error) {
-        return unknown(error.message);
-      }
       const route = `/v1/stats?ids=${encodeURIComponent(itemIds.join(","))}`;
-      const send = () => request(route, { headers: { authorization: `Bearer ${actor.credential}` } });
-      let result = await send();
-      if (result.status === 401) {
-        try {
+      let actor, result;
+      try {
+        actor = await ensureIdentity({ create: false });
+        const readForActor = () => request(route, { headers: { authorization: `Bearer ${actor.credential}` } });
+        result = actor ? await readForActor() : await request(route);
+        if (actor && result.status === 401) {
           actor = await ensureIdentity({ force: true });
-          result = await send();
-        } catch (error) {
-          return unknown(error.message);
+          result = await readForActor();
         }
+      } catch (error) {
+        result = { ok: false, value: unknown(error.message) };
       }
+      const localVotes = (items) => {
+        if (actor !== null) return items;
+        return items.map((row) => row?.known === true ? { ...row, liked: false } : row);
+      };
       if (result.ok && result.value?.known === true && Array.isArray(result.value.items)) {
         if (cacheFile) await atomicJson(cacheFile, { savedAt: now(), value: result.value }).catch(() => {
         });
-        return { ...result.value, freshness: "fresh" };
+        return { ...result.value, items: localVotes(result.value.items), freshness: "fresh" };
       }
       if (cacheFile) {
         try {
@@ -5754,7 +5759,7 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
           if (Date.parse(now()) - Date.parse(cached.savedAt) <= cacheTtlMs && Array.isArray(cached.value?.items)) {
             const allowed = new Set(itemIds);
             const items = cached.value.items.filter((row) => allowed.has(row.itemId));
-            if (items.length === itemIds.length) return { ...cached.value, items, freshness: "stale", staleReason: result.value.reason ?? "unavailable", lastUpdatedAt: cached.value.sampledAt };
+            if (items.length === itemIds.length) return { ...cached.value, items: localVotes(items), freshness: "stale", staleReason: result.value.reason ?? "unavailable", lastUpdatedAt: cached.value.sampledAt };
           }
         } catch {
         }
@@ -5942,10 +5947,10 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
 }
 
 // src/plugin-platform/production.mjs
-import fs13 from "node:fs";
-import path14 from "node:path";
-import crypto7 from "node:crypto";
-import { fileURLToPath as fileURLToPath2, pathToFileURL as pathToFileURL2 } from "node:url";
+import fs12 from "node:fs";
+import path13 from "node:path";
+import crypto6 from "node:crypto";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // src/plugin-platform/production-auth.mjs
 import http2 from "node:http";
@@ -5957,7 +5962,7 @@ import fs9 from "node:fs/promises";
 import path10 from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
-var failure = (code2) => Object.assign(new Error(code2), { code: code2 });
+var failure = (code) => Object.assign(new Error(code), { code });
 var pause3 = (ms, signal) => new Promise((resolve, reject2) => {
   const abort = () => {
     clearTimeout(timer);
@@ -6115,8 +6120,8 @@ async function authorizeBrowserSession(input, { executable, signal = input.signa
 }
 
 // src/plugin-platform/production-auth.mjs
-var fail8 = (code2) => {
-  throw Object.assign(new Error(code2), { code: code2 });
+var fail8 = (code) => {
+  throw Object.assign(new Error(code), { code });
 };
 var record2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var same = (a, b) => typeof a === "string" && typeof b === "string" && Buffer.byteLength(a) === Buffer.byteLength(b) && crypto4.timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -6235,10 +6240,10 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
       }
       const chunks2 = [];
       let size = 0;
-      for await (const bytes2 of response.body) {
-        size += bytes2.byteLength;
+      for await (const bytes of response.body) {
+        size += bytes.byteLength;
         if (size > 4 * 1024 * 1024) fail8("NATIVE_AUTH_RESPONSE_TOO_LARGE");
-        chunks2.push(bytes2);
+        chunks2.push(bytes);
       }
       const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks2, size));
       return { text, status: response.status, headers: { ...response.headers["content-type"] ? { "content-type": response.headers["content-type"] } : {}, ...profile.redirectMode === "manual" && typeof response.headers.location === "string" ? { location: response.headers.location } : {}, ...response.headers["set-cookie"] ? { "set-cookie": Array.isArray(response.headers["set-cookie"]) ? [...response.headers["set-cookie"]] : [response.headers["set-cookie"]] } : {} } };
@@ -6309,10 +6314,10 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
           if (type !== (bodyEncoding === "form" ? "application/x-www-form-urlencoded" : "application/json")) throw Error();
           const chunks2 = [];
           let length = 0;
-          for await (const bytes2 of req) {
-            length += bytes2.length;
+          for await (const bytes of req) {
+            length += bytes.length;
             if (length > 128 * 1024) throw Error();
-            chunks2.push(bytes2);
+            chunks2.push(bytes);
           }
           const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks2));
           if (bodyEncoding === "form") params = new URLSearchParams(text);
@@ -6491,221 +6496,82 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
 // src/plugin-platform/production.mjs
 import { openExternal as openExternal2 } from "../../open-external.js";
 
-// src/plugin-platform/production-bundle.mjs
-import fs10 from "node:fs";
+// src/plugin-platform/builtin-catalog-async.mjs
+import fs10 from "node:fs/promises";
 import path11 from "node:path";
-import crypto5 from "node:crypto";
-import os2 from "node:os";
-import zlib from "node:zlib";
-import { fileURLToPath } from "node:url";
-var defaultProductionBundleRoot = () => fileURLToPath(new URL("../../vendor/ofm-native/", new URL("../production-bundle.mjs", import.meta.url).href));
-var canonical3 = (value) => Array.isArray(value) ? `[${value.map(canonical3).join(",")}]` : value && typeof value === "object" ? `{${Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${canonical3(value[key])}`).join(",")}}` : JSON.stringify(value);
-var sha256 = (bytes2) => crypto5.createHash("sha256").update(bytes2).digest("hex");
-var need = (value, code2) => {
-  if (!value) throw Object.assign(new Error(code2), { code: code2 });
-};
-var archives = /* @__PURE__ */ new Map();
-var archiveName = (digest4) => `bundle-${digest4}.json.gz`;
-function materializeArchive(root, active) {
-  const key = `${root}:${active.bundleDigest}`;
-  if (archives.has(key)) return archives.get(key);
-  const compressed = bytes(root, archiveName(active.bundleDigest));
-  const document = JSON.parse(zlib.gunzipSync(compressed, { maxOutputLength: 64 * 1024 * 1024 }));
-  need(document.format === "ofm-native-archive/1" && document.bundleDigest === active.bundleDigest && Array.isArray(document.files) && document.files.length > 0 && document.files.length <= 4096, "NATIVE_BUNDLE_ARCHIVE_INVALID");
-  const directory = fs10.realpathSync(fs10.mkdtempSync(path11.join(os2.tmpdir(), "ofm-native-archive-"))), seen = /* @__PURE__ */ new Set();
+import { Worker } from "node:worker_threads";
+var cancelled2 = () => Object.assign(new Error("NATIVE_BUILTIN_PREPARATION_CANCELLED"), { code: "NATIVE_BUILTIN_PREPARATION_CANCELLED" });
+async function removeInterruptedArchives(cacheDirectory) {
+  for (const entry of await fs10.readdir(cacheDirectory, { withFileTypes: true })) {
+    if (/^ofm-native-archive-[A-Za-z0-9]{6}$/.test(entry.name)) await removeOwned(cacheDirectory, path11.join(cacheDirectory, entry.name));
+  }
+}
+async function prepareBuiltinCatalog(options, { onPhase, signal } = {}) {
+  if (signal?.aborted) throw cancelled2();
+  const directory = await protectDirectory(options.directory);
+  if (signal?.aborted) throw cancelled2();
+  const release = await managerLock(directory);
   try {
-    let total = 0;
-    for (const row of document.files) {
-      need(typeof row.path === "string" && /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(row.path) && row.path.split("/").every((part) => ![".", ".."].includes(part)) && !seen.has(row.path.toLowerCase()) && typeof row.base64 === "string", "NATIVE_BUNDLE_ARCHIVE_PATH_INVALID");
-      seen.add(row.path.toLowerCase());
-      const content = Buffer.from(row.base64, "base64");
-      total += content.length;
-      need(content.toString("base64") === row.base64 && content.length <= 4 * 1024 * 1024 && total <= 48 * 1024 * 1024, "NATIVE_BUNDLE_ARCHIVE_SIZE_INVALID");
-      const file = path11.join(directory, ...row.path.split("/"));
-      fs10.mkdirSync(path11.dirname(file), { recursive: true, mode: 448 });
-      fs10.writeFileSync(file, content, { flag: "wx", mode: 384 });
+    const cacheDirectory = await protectDirectory(path11.join(directory, "bundle-cache"));
+    await removeInterruptedArchives(cacheDirectory);
+    onPhase?.({ phase: "bundle-verification" });
+    if (signal?.aborted) throw cancelled2();
+    try {
+      return await runWorker({ ...options, directory }, onPhase, signal);
+    } catch (error) {
+      await removeInterruptedArchives(cacheDirectory);
+      throw error;
     }
-    need(fs10.readFileSync(path11.join(directory, "active.json")).equals(bytes(root, "active.json")), "NATIVE_BUNDLE_ACTIVE_INVALID");
-    const loaded = readProductionBundle(directory);
-    need(canonical3([...seen].sort()) === canonical3(loaded.files.map((file) => file.toLowerCase()).sort()), "NATIVE_BUNDLE_ARCHIVE_CLOSURE_INVALID");
-    archives.set(key, loaded);
-    process.once("exit", () => {
-      try {
-        fs10.rmSync(directory, { recursive: true, force: true });
-      } catch {
-      }
+  } finally {
+    await release();
+  }
+}
+function runWorker(options, onPhase, signal) {
+  return new Promise((resolve, reject2) => {
+    const cancellation = new Int32Array(new SharedArrayBuffer(4));
+    const worker = new Worker(new URL("./builtin-catalog-worker.mjs", import.meta.url), {
+      workerData: { options, cancellation },
+      execArgv: [],
+      resourceLimits: { maxOldGenerationSizeMb: 256 }
     });
-    return loaded;
-  } catch (error) {
-    fs10.rmSync(directory, { recursive: true, force: true });
-    throw error;
-  }
-}
-function normalizeRoot(root) {
-  need(typeof root === "string" && path11.isAbsolute(root), "NATIVE_BUNDLE_ROOT_INVALID");
-  const resolved = path11.resolve(root), stat2 = fs10.lstatSync(resolved);
-  need(stat2.isDirectory() && !stat2.isSymbolicLink(), "NATIVE_BUNDLE_PATH_UNSAFE");
-  return fs10.realpathSync(resolved);
-}
-function member(root, relative) {
-  need(typeof relative === "string" && /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(relative) && relative.split("/").every((part) => ![".", ".."].includes(part)), "NATIVE_BUNDLE_PATH_UNSAFE");
-  let cursor = root;
-  for (const part of relative.split("/")) {
-    cursor = path11.join(cursor, part);
-    need(!fs10.lstatSync(cursor).isSymbolicLink(), "NATIVE_BUNDLE_PATH_UNSAFE");
-  }
-  return cursor;
-}
-function bytes(root, relative) {
-  const target = member(root, relative), stat2 = fs10.lstatSync(target);
-  need(stat2.isFile() && !stat2.isSymbolicLink() && stat2.size <= 4 * 1024 * 1024, "NATIVE_BUNDLE_FILE_UNSAFE");
-  const content = fs10.readFileSync(target);
-  need(content.length === stat2.size, "NATIVE_BUNDLE_FILE_UNSAFE");
-  return content;
-}
-function readProductionBundle(root = defaultProductionBundleRoot()) {
-  const bundleRoot = normalizeRoot(root);
-  const active = JSON.parse(bytes(bundleRoot, "active.json"));
-  need(active.format === "ofm-native-active/1" && /^[a-f0-9]{64}$/.test(active.bundleDigest ?? ""), "NATIVE_BUNDLE_ACTIVE_INVALID");
-  if (!fs10.existsSync(path11.join(bundleRoot, "bundles", active.bundleDigest)) && fs10.existsSync(path11.join(bundleRoot, archiveName(active.bundleDigest)))) {
-    const loaded = materializeArchive(bundleRoot, active);
-    return { ...loaded, files: ["active.json", archiveName(active.bundleDigest)] };
-  }
-  const prefix2 = `bundles/${active.bundleDigest}`, directory = member(bundleRoot, prefix2);
-  const bundle = JSON.parse(bytes(directory, "bundle.json")), { digest: digest4, ...core } = bundle;
-  need(core.format === "ofm-builtin-bundle/1" && core.fixture === false && digest4 === active.bundleDigest && sha256(canonical3(core)) === digest4, "NATIVE_BUNDLE_DIGEST_MISMATCH");
-  const profileBytes = bytes(directory, "builtin-profile.json"), lockBytes = bytes(directory, "ofm-packages.lock.json");
-  need(sha256(profileBytes) === bundle.profileSha256 && sha256(lockBytes) === bundle.packageLockSha256, "NATIVE_BUNDLE_PROFILE_MISMATCH");
-  const profile = JSON.parse(profileBytes), lock = JSON.parse(lockBytes);
-  need(profile.schemaVersion === 1 && lock.schemaVersion === 1 && lock.profileSha256 === bundle.profileSha256 && canonical3(lock.sdk) === canonical3(bundle.sdk), "NATIVE_BUNDLE_PROFILE_MISMATCH");
-  need(Array.isArray(core.packages) && core.packages.length > 0 && core.packages.length <= 256 && new Set(core.packages.map((row) => row.id)).size === core.packages.length, "NATIVE_BUNDLE_PACKAGES_INVALID");
-  need(canonical3([...profile.packages].sort()) === canonical3(core.packages.map((row) => row.id).sort()) && lock.packages.length === core.packages.length, "NATIVE_BUNDLE_PROFILE_MISMATCH");
-  const files = ["active.json", ...["bundle.json", "builtin-profile.json", "ofm-packages.lock.json"].map((file) => `${prefix2}/${file}`)];
-  const packages = core.packages.map((row) => {
-    need(/^[a-z][a-z0-9-]{1,47}$/.test(row.id) && /^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(row.version) && row.path === `packages/${row.id}/${row.version}`, "NATIVE_BUNDLE_PACKAGE_PATH_INVALID");
-    need(lock.packages.some((entry) => entry.id === row.id && entry.version === row.version && entry.digest === row.digest), "NATIVE_BUNDLE_PACKAGE_LOCK_MISMATCH");
-    const artifactRoot = member(directory, row.path), checked2 = verifyArtifact(artifactRoot, { expectedDigest: row.digest });
-    need(checked2.descriptor.id === row.id && checked2.descriptor.version === row.version && checked2.descriptor.runtimeContentSha256 === row.runtimeContentSha256, "NATIVE_BUNDLE_ARTIFACT_MISMATCH");
-    files.push(`${prefix2}/${row.path}/artifact.json`, ...checked2.descriptor.files.map((file) => `${prefix2}/${row.path}/files/${file.path}`));
-    return { id: row.id, root: artifactRoot, checked: checked2 };
+    let failure4, result;
+    const stop = (error) => {
+      failure4 ??= error;
+      Atomics.store(cancellation, 0, 1);
+    };
+    const timer = setTimeout(() => stop(Object.assign(new Error("NATIVE_BUILTIN_PREPARATION_TIMEOUT"), { code: "NATIVE_BUILTIN_PREPARATION_TIMEOUT" })), 3e5);
+    const abort = () => stop(cancelled2());
+    signal?.addEventListener("abort", abort, { once: true });
+    worker.once("error", stop);
+    worker.once("exit", () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      if (failure4) reject2(failure4);
+      else if (result) resolve(result);
+      else reject2(Object.assign(new Error("NATIVE_BUILTIN_PREPARATION_FAILED"), { code: "NATIVE_BUILTIN_PREPARATION_FAILED" }));
+    });
+    worker.on("message", (message) => {
+      if (message.started === true) {
+        try {
+          onPhase?.({ phase: "bundle-verification-running" });
+        } catch (error) {
+          stop(error);
+        }
+        return;
+      }
+      if (message.error) stop(Object.assign(new Error(message.error), { code: message.error }));
+      else result = message.result;
+    });
   });
-  return { directory, digest: digest4, candidate: core.candidate === true, packages, files: files.sort() };
 }
 
-// src/plugin-platform/builtin-catalog.mjs
-import fs11 from "node:fs";
-import path12 from "node:path";
-import { createHash as createHash5 } from "node:crypto";
-import { pathToFileURL } from "node:url";
-var BUILTIN_SOURCE_ID = "builtin-bundle";
-var BUILTIN_AUTHORITY = "ofm-bundled";
-var METADATA_DIRECTORIES = /* @__PURE__ */ new Set(["_staging", "_journals", "_locks"]);
-var cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-var sha2562 = (bytes2) => createHash5("sha256").update(bytes2).digest("hex");
-var documentBytes = (document) => Buffer.from(`${JSON.stringify(document, null, 2)}
-`);
-function project(artifactsRoot, sdk) {
-  const packages = [];
-  for (const name of fs11.readdirSync(artifactsRoot).sort(cmp)) {
-    if (METADATA_DIRECTORIES.has(name)) continue;
-    const directory = path12.join(artifactsRoot, name);
-    const stat2 = fs11.lstatSync(directory);
-    if (!stat2.isDirectory() || stat2.isSymbolicLink()) throw code("NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID");
-    const versions = [];
-    for (const version of fs11.readdirSync(directory).sort(cmp)) {
-      const relative = `${name}/${version}`, target = path12.join(directory, version);
-      const versionStat = fs11.lstatSync(target);
-      if (!versionStat.isDirectory() || versionStat.isSymbolicLink()) throw code("NATIVE_BUILTIN_VERSION_DIRECTORY_INVALID");
-      const declared = JSON.parse(fs11.readFileSync(path12.join(target, "artifact.json"), "utf8"));
-      const checked2 = verifyArtifact(target, { expectedDigest: declared.digest });
-      const descriptor = checked2.descriptor;
-      if (descriptor.id !== name || descriptor.version !== version) throw code("NATIVE_BUILTIN_IDENTITY_MISMATCH");
-      versions.push({
-        version: descriptor.version,
-        artifactPath: relative,
-        artifactDigest: descriptor.digest,
-        artifactDescriptor: { path: `${relative}/artifact.json`, bytes: checked2.descriptorBytes.length, sha256: sha2562(checked2.descriptorBytes) },
-        runtimeContentSha256: descriptor.runtimeContentSha256,
-        manifestSchemaVersion: descriptor.manifest.schemaVersion,
-        manifest: checked2.runtime.manifest,
-        sdk: descriptor.sdk,
-        dependencies: { ...descriptor.dependencies, lock: descriptor.dependencies.lockPath ? JSON.parse(checked2.resources.get(descriptor.dependencies.lockPath)) : null },
-        license: descriptor.license,
-        licenseFiles: descriptor.licenseFiles,
-        noticeFiles: descriptor.noticeFiles,
-        files: descriptor.files.map((row) => ({ ...row, artifactPath: `${relative}/files/${row.path}` }))
-      });
-    }
-    if (!versions.length) throw code("NATIVE_BUILTIN_PACKAGE_EMPTY");
-    packages.push({ id: name, versions });
-  }
-  if (!packages.length) throw code("NATIVE_BUILTIN_INDEX_EMPTY");
-  return { format: "ofm-native-registry/1", generatedAt: (/* @__PURE__ */ new Date()).toISOString(), sdk, packages };
-}
-function code(name) {
-  return Object.assign(new Error(name), { code: name });
-}
-function stage(directory, bundle) {
-  const root = path12.join(directory, "artifacts", bundle.digest);
-  const marker = path12.join(root, "packages");
-  if (fs11.existsSync(marker)) return marker;
-  const source = path12.join(bundle.directory, "packages");
-  if (!fs11.existsSync(source)) throw code("NATIVE_BUILTIN_ARTIFACTS_MISSING");
-  const staging = `${root}.${process.pid}.tmp`;
-  fs11.rmSync(staging, { recursive: true, force: true });
-  fs11.mkdirSync(staging, { recursive: true, mode: 448 });
-  try {
-    fs11.cpSync(source, path12.join(staging, "packages"), { recursive: true, dereference: false, errorOnExist: true });
-    fs11.renameSync(staging, root);
-  } finally {
-    fs11.rmSync(staging, { recursive: true, force: true });
-  }
-  return marker;
-}
-function builtinCatalog({ bundleRoot, directory }) {
-  const bundle = readProductionBundle(bundleRoot);
-  fs11.mkdirSync(directory, { recursive: true, mode: 448 });
-  const artifactsRoot = stage(directory, bundle);
-  const indexFile = path12.join(directory, `builtin-registry-${bundle.digest}.json`);
-  const sdk = bundle.packages[0].checked.descriptor.sdk;
-  fs11.writeFileSync(indexFile, documentBytes(project(artifactsRoot, sdk)));
-  const artifactBase = pathToFileURL(artifactsRoot + path12.sep).href;
-  const indexBase = pathToFileURL(directory + path12.sep).href;
-  const official = officialSources(), officialKeys = officialTrust();
-  return {
-    catalog: {
-      sources: [{
-        id: BUILTIN_SOURCE_ID,
-        authority: BUILTIN_AUTHORITY,
-        priority: 100,
-        kind: "local",
-        format: "native",
-        mirrors: [{ id: "bundle-mirror", indexUrl: pathToFileURL(indexFile).href, artifactBaseUrl: artifactBase, allowedUrls: [artifactBase, indexBase] }]
-      }, ...official],
-      trust: { authorities: [...officialKeys.authorities] },
-      grants: [
-        // No authority key for the bundle: it is admitted as unsigned local
-        // development only, and this grant is the matching explicit opt-in.
-        { sourceId: BUILTIN_SOURCE_ID, enabled: true, unsignedLocal: true },
-        ...official.map((source) => ({ sourceId: source.id, enabled: true }))
-      ],
-      network: {},
-      environment: {},
-      limits: {}
-    },
-    // Built-ins name their source explicitly. Once the official sources are
-    // present the same package id exists twice (bundled bytes and the published
-    // index), and an unqualified request would be SOURCE_AMBIGUOUS by design —
-    // the resolver refuses to guess which authority owns an install.
-    initialRequests: bundle.packages.map((row) => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
-    packages: bundle.packages
-  };
-}
+// src/plugin-platform/production.mjs
+import { setImmediate as yieldThread } from "node:timers/promises";
 
 // src/plugin-platform/production-process.mjs
 import { assertContract as assertContract14 } from "../../../packages/plugin-sdk/src/index.mjs";
-var fail9 = (code2) => {
-  throw Object.assign(new Error(code2), { code: code2 });
+var fail9 = (code) => {
+  throw Object.assign(new Error(code), { code });
 };
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function createProductionProcessPorts({ manager, profiles = {}, packageId, artifactDigest, manifest, validateScope }) {
@@ -6754,21 +6620,21 @@ function validateProcessAccount(authority, packageId, input) {
 }
 
 // src/plugin-platform/production-ports.mjs
-import fs12 from "node:fs";
-import path13 from "node:path";
-import crypto6 from "node:crypto";
+import fs11 from "node:fs";
+import path12 from "node:path";
+import crypto5 from "node:crypto";
 
 // src/plugin-platform/adapters/sse.mjs
 var DEFAULT_MAX_BUFFER_BYTES = 1024 * 1024;
 var textEncoder = new TextEncoder();
-function failure2(code2) {
-  return Object.assign(new Error(code2), { code: code2 });
+function failure2(code) {
+  return Object.assign(new Error(code), { code });
 }
 function bufferLimit(value) {
   if (!Number.isSafeInteger(value) || value < 1) throw failure2("SSE_BUFFER_LIMIT_INVALID");
   return value;
 }
-function cancelled2() {
+function cancelled3() {
   return failure2("CANCELLED");
 }
 function sourceFor(chunks2) {
@@ -6822,10 +6688,10 @@ function sourceFor(chunks2) {
 }
 async function nextWithSignal(iterator, signal) {
   if (!signal) return iterator.next();
-  if (signal.aborted) throw cancelled2();
+  if (signal.aborted) throw cancelled3();
   let onAbort;
   const aborted4 = new Promise((_, reject2) => {
-    onAbort = () => reject2(cancelled2());
+    onAbort = () => reject2(cancelled3());
     signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
@@ -7168,10 +7034,10 @@ function stableCode(normalizedCode, rawCode, verdict) {
   return "UPSTREAM_FAILURE";
 }
 var AdapterError = class extends Error {
-  constructor(code2, verdict, status) {
-    super(code2);
+  constructor(code, verdict, status) {
+    super(code);
     this.name = "AdapterError";
-    this.code = code2;
+    this.code = code;
     this.kind = verdict.kind;
     this.scope = verdict.scope;
     this.retryable = verdict.retryable === true;
@@ -7208,8 +7074,8 @@ var DEFAULT_TIMEOUT_MS = 3e4;
 var DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 var MAX_TIMEOUT_MS = 12e4;
 var MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
-function failure3(code2) {
-  return Object.assign(new Error(code2), { code: code2 });
+function failure3(code) {
+  return Object.assign(new Error(code), { code });
 }
 function headersToRecord(headers3) {
   const result = /* @__PURE__ */ Object.create(null);
@@ -7332,17 +7198,17 @@ async function readLimited(body, { signal, maximumBytes }) {
     if (size > maximumBytes) throw failure3("HTTP_RESPONSE_TOO_LARGE");
     chunks2.push(chunk);
   }
-  const bytes2 = new Uint8Array(size);
+  const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks2) {
-    bytes2.set(chunk, offset);
+    bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return bytes2;
+  return bytes;
 }
-function decodeText(bytes2) {
+function decodeText(bytes) {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes2);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (error) {
     throw Object.assign(failure3("HTTP_RESPONSE_INVALID_UTF8"), { cause: error });
   }
@@ -7468,8 +7334,8 @@ function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [], now = 
         let body2 = null;
         if (!exceeds(diagnosticCap)) {
           try {
-            const bytes3 = await readLimited(response.body, { signal: controller.signal, maximumBytes: diagnosticCap });
-            const text = decodeText(bytes3);
+            const bytes2 = await readLimited(response.body, { signal: controller.signal, maximumBytes: diagnosticCap });
+            const text = decodeText(bytes2);
             if (text) {
               try {
                 body2 = JSON.parse(text);
@@ -7545,11 +7411,11 @@ function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [], now = 
         };
         return { status, headers: headers3, body: body2, cancel: cancel2 };
       }
-      const bytes2 = await readLimited(response.body, { signal: controller.signal, maximumBytes: maxResponseBytes });
+      const bytes = await readLimited(response.body, { signal: controller.signal, maximumBytes: maxResponseBytes });
       let body;
-      if (responseType === "bytes") body = bytes2;
+      if (responseType === "bytes") body = bytes;
       else {
-        const text = decodeText(bytes2);
+        const text = decodeText(bytes);
         if (responseType === "text") body = text;
         else if (!text.trim()) body = null;
         else {
@@ -7775,8 +7641,8 @@ function createAdapterKit({ fetch: fetch2, allowedOrigins = [], now = Date.now }
 }
 
 // src/plugin-platform/production-ports.mjs
-var fail10 = (code2) => {
-  throw Object.assign(new Error(code2), { code: code2 });
+var fail10 = (code) => {
+  throw Object.assign(new Error(code), { code });
 };
 var PAGE_PORTS = Object.freeze({
   "page-agent-console": "agentConsole",
@@ -7794,7 +7660,7 @@ async function privateFetch(packageId, origins, url, options = {}, hostNetwork =
   try {
     response = await transport.request(
       {
-        requestId: crypto6.randomUUID(),
+        requestId: crypto5.randomUUID(),
         transport: "http",
         url,
         method: options.method ?? "GET",
@@ -7870,7 +7736,7 @@ function productionFactoryOptions({ packageId, manifest, common, transportOption
   const configured = { ...integrationOptions };
   delete configured.adapters;
   const requestJson = (plan, options) => authPorts.bootstrapJson(plan, options);
-  if (STRICT_AUTH.has(packageId)) return { configuration: common.configuration, authPorts, clock, randomId: crypto6.randomUUID, ...configured };
+  if (STRICT_AUTH.has(packageId)) return { configuration: common.configuration, authPorts, clock, randomId: crypto5.randomUUID, ...configured };
   if (packageId.startsWith("agent-")) {
     const native = Object.fromEntries(["snapshot", "gateway", "apply", "commit", "execute"].map((method) => [method, delegate("nativeConfiguration", method)]));
     return {
@@ -7891,22 +7757,22 @@ function productionFactoryOptions({ packageId, manifest, common, transportOption
   if (packageId === "aws-bedrock-sso") return { clock, awsSso: { authorize: delegate("awsSso", "authorize"), credentialsFor: delegate("awsSso", "credentialsFor") }, ...configured };
   if (packageId === "aws-quick") return { authPorts, clock, webSocket: { open: delegate("webSocket", "open") }, ...configured };
   if (packageId === "deepaicode") {
-    const file = path13.join(directory, "device.json");
-    fs12.mkdirSync(directory, { recursive: true, mode: 448 });
+    const file = path12.join(directory, "device.json");
+    fs11.mkdirSync(directory, { recursive: true, mode: 448 });
     let id;
     try {
-      const stat2 = fs12.lstatSync(file);
+      const stat2 = fs11.lstatSync(file);
       if (!stat2.isFile() || stat2.isSymbolicLink()) fail10("NATIVE_DEVICE_FILE_UNSAFE");
-      id = JSON.parse(fs12.readFileSync(file)).id;
+      id = JSON.parse(fs11.readFileSync(file)).id;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
-      id = crypto6.randomUUID();
-      fs12.writeFileSync(file, JSON.stringify({ id }), { flag: "wx", mode: 384 });
+      id = crypto5.randomUUID();
+      fs11.writeFileSync(file, JSON.stringify({ id }), { flag: "wx", mode: 384 });
     }
     if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) fail10("NATIVE_DEVICE_FILE_INVALID");
-    return { configuration: common.configuration, clock, deviceIdentity: () => id, randomId: () => crypto6.randomBytes(16).toString("hex"), ...configured };
+    return { configuration: common.configuration, clock, deviceIdentity: () => id, randomId: () => crypto5.randomBytes(16).toString("hex"), ...configured };
   }
-  if (packageId === "teleagent") return { clock, randomId: crypto6.randomUUID, ...configured };
+  if (packageId === "teleagent") return { clock, randomId: crypto5.randomUUID, ...configured };
   if (packageId === "providers-hub") return { requestJson, withCredential: authPorts.withCredential, ...configured };
   if (packageId === "middleware-deja") return {
     config: common.configuration,
@@ -8118,12 +7984,12 @@ var PRODUCTION_HOSTLESS_PACKAGES = Object.freeze(["middleware-powercontext"]);
 var record5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var clone5 = (value) => structuredClone(value);
 function defaultExtensionsRoot() {
-  return path14.resolve(path14.dirname(fileURLToPath2(new URL("../production.mjs", import.meta.url).href)), "..", "..", "..", "ofm-extensions");
+  return path13.resolve(path13.dirname(fileURLToPath(new URL("../production.mjs", import.meta.url).href)), "..", "..", "..", "ofm-extensions");
 }
 function statePort(file) {
   let values = /* @__PURE__ */ new Map();
   try {
-    const raw = JSON.parse(fs13.readFileSync(file, "utf8"));
+    const raw = JSON.parse(fs12.readFileSync(file, "utf8"));
     if (!record5(raw) || raw.version !== 1 || !record5(raw.values)) throw new Error("invalid production state document");
     for (const [key, row] of Object.entries(raw.values)) {
       if (!record5(row) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !Object.hasOwn(row, "value")) throw new Error("invalid production state row");
@@ -8133,15 +7999,15 @@ function statePort(file) {
     if (cause.code !== "ENOENT") throw Object.assign(new Error("HOST_STATE_CORRUPT", { cause }), { code: "HOST_STATE_CORRUPT" });
   }
   const persist = (draft) => {
-    fs13.mkdirSync(path14.dirname(file), { recursive: true });
+    fs12.mkdirSync(path13.dirname(file), { recursive: true });
     const next = { version: 1, values: Object.fromEntries(draft) };
     const temp = `${file}.tmp`;
     try {
-      fs13.writeFileSync(temp, JSON.stringify(next), { mode: 384 });
-      fs13.renameSync(temp, file);
+      fs12.writeFileSync(temp, JSON.stringify(next), { mode: 384 });
+      fs12.renameSync(temp, file);
     } finally {
       try {
-        fs13.unlinkSync(temp);
+        fs12.unlinkSync(temp);
       } catch {
       }
     }
@@ -8183,15 +8049,17 @@ function statePort(file) {
   };
 }
 function randomBytes6(size) {
-  return crypto7.randomBytes(size);
+  return crypto6.randomBytes(size);
 }
 function hash(value, { algorithm = "sha256" } = {}) {
   if (!["sha256", "md5"].includes(algorithm)) throw new TypeError("unsupported native digest algorithm");
-  return crypto7.createHash(algorithm).update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
+  return crypto6.createHash(algorithm).update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
 }
-async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = "unknown", usageReadModel, logger = console } = {}) {
-  if (extensionsRoot !== void 0 && (typeof extensionsRoot !== "string" || !path14.isAbsolute(extensionsRoot))) throw new TypeError("extensionsRoot must be absolute");
-  if (typeof dataDir !== "string" || !path14.isAbsolute(dataDir)) throw new TypeError("dataDir must be absolute");
+async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = "unknown", usageReadModel, logger = console, onPhase, signal } = {}) {
+  await yieldThread();
+  signal?.throwIfAborted();
+  if (extensionsRoot !== void 0 && (typeof extensionsRoot !== "string" || !path13.isAbsolute(extensionsRoot))) throw new TypeError("extensionsRoot must be absolute");
+  if (typeof dataDir !== "string" || !path13.isAbsolute(dataDir)) throw new TypeError("dataDir must be absolute");
   if (!record5(hostPorts)) throw new TypeError("hostPorts must be a trusted host integration object");
   if (!record5(networkGrants) || Object.entries(networkGrants).some(([id, values]) => !Object.hasOwn(PACKAGE_FACTORIES, id) && !PRODUCTION_HOSTLESS_PACKAGES.includes(id) || !Array.isArray(values) || values.length > 64 || values.some((value) => {
     try {
@@ -8201,24 +8069,24 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
       return true;
     }
   }))) throw new Error("NATIVE_NETWORK_GRANT_INVALID");
-  const artifactsRoot = path14.join(path14.dirname(dataDir), `${path14.basename(dataDir)}-artifacts`);
-  const sourceState = statePort(path14.join(path14.dirname(dataDir), `${path14.basename(dataDir)}-state.json`));
+  const artifactsRoot = path13.join(path13.dirname(dataDir), `${path13.basename(dataDir)}-artifacts`);
+  const sourceState = statePort(path13.join(path13.dirname(dataDir), `${path13.basename(dataDir)}-state.json`));
   let selected, builtinSource;
   if (extensionsRoot) {
-    const root = path14.resolve(extensionsRoot);
-    const { buildPackage, verifyArtifact: verifyArtifact2 } = await import(pathToFileURL2(path14.join(root, "scripts", "artifact-lib", "index.mjs")).href);
+    const root = path13.resolve(extensionsRoot);
+    const { buildPackage, verifyArtifact: verifyArtifact2 } = await import(pathToFileURL(path13.join(root, "scripts", "artifact-lib", "index.mjs")).href);
     selected = (packageIds ?? [...Object.keys(PACKAGE_FACTORIES), ...PRODUCTION_HOSTLESS_PACKAGES]).map((id) => {
       if (!PACKAGE_FACTORIES[id] && !PRODUCTION_HOSTLESS_PACKAGES.includes(id)) throw new Error(`unknown trusted production factory: ${id}`);
-      const built = buildPackage({ sourceDirectory: path14.join(root, "packages", id), artifactsRoot });
+      const built = buildPackage({ sourceDirectory: path13.join(root, "packages", id), artifactsRoot });
       return { id, root: built.path, checked: verifyArtifact2(built.path) };
     });
   } else {
-    builtinSource = builtinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` });
+    builtinSource = await prepareBuiltinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` }, { onPhase, signal });
     const wanted = packageIds ? new Set(packageIds) : void 0;
     selected = builtinSource.packages.filter((row) => !wanted || wanted.has(row.id));
     if (wanted && wanted.size !== selected.length) throw new Error("NATIVE_BUNDLE_PACKAGE_NOT_FOUND");
   }
-  const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], initializers = [], importSelections = /* @__PURE__ */ new Map();
+  const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], cleanupsByPackage = /* @__PURE__ */ new Map(), initializers = [], importSelections = /* @__PURE__ */ new Map();
   let credentialAuthority;
   const withCredential = (...args) => {
     if (!credentialAuthority) throw Object.assign(new Error("NATIVE_AUTHORITY_NOT_READY"), { code: "NATIVE_AUTHORITY_NOT_READY" });
@@ -8228,80 +8096,86 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     if (!credentialAuthority) throw Object.assign(new Error("NATIVE_AUTHORITY_NOT_READY"), { code: "NATIVE_AUTHORITY_NOT_READY" });
     return credentialAuthority.refresh(...args);
   };
-  try {
-    for (const { id: packageId, root, checked: checked2 } of selected) {
-      if (!PACKAGE_FACTORIES[packageId] && !PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)) throw new Error(`unknown trusted production factory: ${packageId}`);
-      snapshotPackages.push({ root: path14.join(root, "files"), manifest: checked2.runtime.manifest, files: checked2.runtime.files, runtimeContentSha256: checked2.descriptor.runtimeContentSha256, artifactDigest: checked2.descriptor.digest, enabled: true });
-      const hostless = PRODUCTION_HOSTLESS_PACKAGES.includes(packageId);
-      const hostModule = await import(pathToFileURL2(path14.join(root, "files", hostless ? "protocol.mjs" : "host.mjs")).href);
-      const factory = hostless ? (options) => powerContextHost(hostModule, { ...options, origin: requestOrigin, service: hostPorts[packageId]?.powerContext }) : hostModule[PACKAGE_FACTORIES[packageId]];
-      if (typeof factory !== "function") throw new Error(`missing trusted host factory for ${packageId}`);
-      let host;
-      const grants = [...new Set(networkGrants[packageId] ?? [])];
-      const manifest = { ...checked2.runtime.manifest, permissions: { ...checked2.runtime.manifest.permissions, network: [.../* @__PURE__ */ new Set([...checked2.runtime.manifest.permissions.network, ...grants])] } };
-      const selectedImports = { desktop: { ...auth.selectedImports?.[packageId]?.desktop ?? {} }, cli: { ...auth.selectedImports?.[packageId]?.cli ?? {} } };
-      importSelections.set(packageId, selectedImports);
-      const authPorts = createProductionAuthPorts({ ...auth, selectedImports, packageId, manifest, host: () => host, withCredential, refreshAccount });
-      cleanups.push(async () => {
-        await authPorts.close();
-        await host?.close?.();
-      });
-      const settingsKey = `package:${packageId}:settings`;
-      const processPorts = createProductionProcessPorts({ manager: helpers.manager, profiles: helpers.profiles?.[packageId], packageId, artifactDigest: checked2.descriptor.digest, manifest, validateScope: (input) => validateProcessAccount(credentialAuthority, packageId, input) });
-      const defaults2 = Object.fromEntries((manifest.config ?? []).filter((row) => Object.hasOwn(row, "default")).map((row) => [row.key, row.default]));
-      const commonPorts = {
-        configuration: { ...defaults2, ...configuration[packageId] ?? {} },
-        authPorts,
-        processPorts,
-        state: sourceState,
-        clock: () => Date.now(),
-        random: randomBytes6,
-        hash,
-        usageReadModel: { query: (...args) => {
-          if (typeof usageReadModel?.query !== "function" || !manifest.requires?.includes("usage.read")) throw Object.assign(new Error("USAGE_READ_MODEL_UNAVAILABLE"), { code: "USAGE_READ_MODEL_UNAVAILABLE" });
-          return usageReadModel.query(...args);
-        } },
-        settings: { read: () => sourceState.read(settingsKey), compareAndSwap: (revision, value) => sourceState.compareAndSwap(settingsKey, revision, value) },
-        packageSecrets: {
-          withValue: (name, operation, options) => {
-            if (!credentialAuthority) throw Object.assign(new Error("NATIVE_AUTHORITY_NOT_READY"), { code: "NATIVE_AUTHORITY_NOT_READY" });
-            return credentialAuthority.withPackageSecret(packageId, name, operation, options);
-          },
-          set: (name, value) => {
-            if (!credentialAuthority) throw Object.assign(new Error("NATIVE_AUTHORITY_NOT_READY"), { code: "NATIVE_AUTHORITY_NOT_READY" });
-            return credentialAuthority.setPackageSecret(packageId, name, value);
-          }
+  let bound = 0;
+  async function bindPackage({ id: packageId, root, checked: checked2 }) {
+    signal?.throwIfAborted();
+    onPhase?.({ phase: "host-bindings", completed: bound++, total: selected.length });
+    if (!PACKAGE_FACTORIES[packageId] && !PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)) throw new Error(`unknown trusted production factory: ${packageId}`);
+    snapshotPackages.push({ root: path13.join(root, "files"), manifest: checked2.runtime.manifest, files: checked2.runtime.files, runtimeContentSha256: checked2.descriptor.runtimeContentSha256, artifactDigest: checked2.descriptor.digest, enabled: true });
+    const hostless = PRODUCTION_HOSTLESS_PACKAGES.includes(packageId);
+    const hostModule = await import(pathToFileURL(path13.join(root, "files", hostless ? "protocol.mjs" : "host.mjs")).href);
+    const factory = hostless ? (options) => powerContextHost(hostModule, { ...options, origin: requestOrigin, service: hostPorts[packageId]?.powerContext }) : hostModule[PACKAGE_FACTORIES[packageId]];
+    if (typeof factory !== "function") throw new Error(`missing trusted host factory for ${packageId}`);
+    let host;
+    const grants = [...new Set(networkGrants[packageId] ?? [])];
+    const manifest = { ...checked2.runtime.manifest, permissions: { ...checked2.runtime.manifest.permissions, network: [.../* @__PURE__ */ new Set([...checked2.runtime.manifest.permissions.network, ...grants])] } };
+    const selectedImports = { desktop: { ...auth.selectedImports?.[packageId]?.desktop ?? {} }, cli: { ...auth.selectedImports?.[packageId]?.cli ?? {} } };
+    importSelections.set(packageId, selectedImports);
+    const authPorts = createProductionAuthPorts({ ...auth, selectedImports, packageId, manifest, host: () => host, withCredential, refreshAccount });
+    const cleanup = async () => {
+      await authPorts.close();
+      await host?.close?.();
+    };
+    cleanups.push(cleanup);
+    cleanupsByPackage.set(packageId, cleanup);
+    const settingsKey = `package:${packageId}:settings`;
+    const processPorts = createProductionProcessPorts({ manager: helpers.manager, profiles: helpers.profiles?.[packageId], packageId, artifactDigest: checked2.descriptor.digest, manifest, validateScope: (input) => validateProcessAccount(credentialAuthority, packageId, input) });
+    const defaults2 = Object.fromEntries((manifest.config ?? []).filter((row) => Object.hasOwn(row, "default")).map((row) => [row.key, row.default]));
+    const commonPorts = {
+      configuration: { ...defaults2, ...configuration[packageId] ?? {} },
+      authPorts,
+      processPorts,
+      state: sourceState,
+      clock: () => Date.now(),
+      random: randomBytes6,
+      hash,
+      usageReadModel: { query: (...args) => {
+        if (typeof usageReadModel?.query !== "function" || !manifest.requires?.includes("usage.read")) throw Object.assign(new Error("USAGE_READ_MODEL_UNAVAILABLE"), { code: "USAGE_READ_MODEL_UNAVAILABLE" });
+        return usageReadModel.query(...args);
+      } },
+      settings: { read: () => sourceState.read(settingsKey), compareAndSwap: (revision, value) => sourceState.compareAndSwap(settingsKey, revision, value) },
+      packageSecrets: {
+        withValue: (name, operation, options) => {
+          if (!credentialAuthority) throw Object.assign(new Error("NATIVE_AUTHORITY_NOT_READY"), { code: "NATIVE_AUTHORITY_NOT_READY" });
+          return credentialAuthority.withPackageSecret(packageId, name, operation, options);
         },
-        approvedOrigins: [...manifest.permissions.network]
-      };
-      host = await factory(hostless ? commonPorts : productionFactoryOptions({
-        packageId,
-        manifest,
-        common: commonPorts,
-        transportOptions: { network: auth.network, environment: auth.environment, resolveNetwork: auth.resolveNetwork },
-        directory: path14.join(path14.dirname(dataDir), `${path14.basename(dataDir)}-ports`, packageId),
-        integrations: hostPorts,
-        helpers
-      }));
-      initializers.push(async () => {
-        await host.initialize?.();
-        if ((host.requiredNetworkOrigins ?? []).some((origin2) => !manifest.permissions.network.includes(origin2))) throw new Error("NATIVE_NETWORK_GRANT_REQUIRED");
-      });
-      const providerIds = (checked2.runtime.manifest.contributes.providers ?? []).map((row) => row.id);
-      trustedPackages.push({ packageId, artifactDigest: checked2.descriptor.digest, services: host.services });
-      const contributions = manifest.contributes;
-      permissionGrants[packageId] = [.../* @__PURE__ */ new Set([
-        ...contributions.hooks?.length || contributions.enhancements?.length ? ["hooks"] : [],
-        ...["pages", "panels", "menus"].filter((kind) => contributions[kind]?.length),
-        ...[...contributions.pages ?? [], ...contributions.panels ?? []].flatMap((row) => row.rpcMethods.map((method) => `rpc:${method}`)),
-        ...(contributions.tools ?? []).flatMap((row) => row.permissions),
-        ...host.operations ? ["operations", "resources"] : []
-      ])];
-      for (const providerId of providerIds) {
-        trustedProviders.push({ packageId, providerId, artifactDigest: checked2.descriptor.digest, adapter: host.adapter, credentialBindings: host.credentialBindings, requestProfiles: host.requestProfiles, signers: host.signers, services: host, onHttpFailure: host.onHttpFailure, callbackUris: host.callbackUris, requirements: host.requirements, networkGrants: grants });
-        if (host.operations) trustedOperations.push({ packageId, providerId, artifactDigest: checked2.descriptor.digest, ...host.operations });
-      }
+        set: (name, value) => {
+          if (!credentialAuthority) throw Object.assign(new Error("NATIVE_AUTHORITY_NOT_READY"), { code: "NATIVE_AUTHORITY_NOT_READY" });
+          return credentialAuthority.setPackageSecret(packageId, name, value);
+        }
+      },
+      approvedOrigins: [...manifest.permissions.network]
+    };
+    host = await factory(hostless ? commonPorts : productionFactoryOptions({
+      packageId,
+      manifest,
+      common: commonPorts,
+      transportOptions: { network: auth.network, environment: auth.environment, resolveNetwork: auth.resolveNetwork },
+      directory: path13.join(path13.dirname(dataDir), `${path13.basename(dataDir)}-ports`, packageId),
+      integrations: hostPorts,
+      helpers
+    }));
+    initializers.push({ packageId, initialize: async () => {
+      await host.initialize?.();
+      if ((host.requiredNetworkOrigins ?? []).some((origin2) => !manifest.permissions.network.includes(origin2))) throw new Error("NATIVE_NETWORK_GRANT_REQUIRED");
+    } });
+    const providerIds = (checked2.runtime.manifest.contributes.providers ?? []).map((row) => row.id);
+    trustedPackages.push({ packageId, artifactDigest: checked2.descriptor.digest, services: host.services });
+    const contributions = manifest.contributes;
+    permissionGrants[packageId] = [.../* @__PURE__ */ new Set([
+      ...contributions.hooks?.length || contributions.enhancements?.length ? ["hooks"] : [],
+      ...["pages", "panels", "menus"].filter((kind) => contributions[kind]?.length),
+      ...[...contributions.pages ?? [], ...contributions.panels ?? []].flatMap((row) => row.rpcMethods.map((method) => `rpc:${method}`)),
+      ...(contributions.tools ?? []).flatMap((row) => row.permissions),
+      ...host.operations ? ["operations", "resources"] : []
+    ])];
+    for (const providerId of providerIds) {
+      trustedProviders.push({ packageId, providerId, artifactDigest: checked2.descriptor.digest, adapter: host.adapter, credentialBindings: host.credentialBindings, requestProfiles: host.requestProfiles, signers: host.signers, services: host, onHttpFailure: host.onHttpFailure, callbackUris: host.callbackUris, requirements: host.requirements, networkGrants: grants });
+      if (host.operations) trustedOperations.push({ packageId, providerId, artifactDigest: checked2.descriptor.digest, ...host.operations });
     }
+  }
+  try {
+    for (const item of selected) await bindPackage(item);
     if (snapshotPackages.length === 0 && !builtinSource) throw new Error("NATIVE_PRODUCTION_PACKAGES_EMPTY");
   } catch (error) {
     for (const close of cleanups.reverse()) await close().catch(() => {
@@ -8309,6 +8183,14 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     throw error;
   }
   logger.info?.(`our-free-model: prepared ${(builtinSource?.packages ?? snapshotPackages).length} native production package(s)`);
+  const installation = builtinSource && registerBuiltinUpgrade({
+    catalog: builtinSource.catalog,
+    initialRequests: builtinSource.initialRequests,
+    authorize: () => true,
+    signal,
+    onPhase: (row) => onPhase?.({ phase: `installation-${row.phase}`, total: builtinSource.initialRequests.length }),
+    onStartup: onPhase
+  }, builtinSource, path13.resolve(dataDir));
   return {
     id: `production-${process.platform}-${process.arch}`,
     purpose: "product",
@@ -8317,11 +8199,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     // `packages.*` surface that installs market packages also owns them. A host
     // that supplies `extensionsRoot` builds from source instead and keeps the
     // snapshot path: those artifacts are not published anywhere to install from.
-    ...builtinSource ? { installation: {
-      catalog: builtinSource.catalog,
-      initialRequests: builtinSource.initialRequests,
-      authorize: () => true
-    } } : { snapshot: { contract: "ofm-native-mechanism/1", packages: snapshotPackages } },
+    ...installation ? { installation } : { snapshot: { contract: "ofm-native-mechanism/1", packages: snapshotPackages } },
     trustedProviders,
     trustedOperations,
     trustedPackages,
@@ -8339,8 +8217,37 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
       if (typeof port?.query !== "function") throw new TypeError("usage read model required");
       usageReadModel = port;
     },
-    async initialize() {
-      for (const initialize of initializers) await initialize();
+    async initialize({ isPackageEnabled = () => true } = {}) {
+      for (const { packageId, initialize } of initializers) {
+        if (isPackageEnabled(packageId)) await initialize();
+      }
+    },
+    async reconcileBuiltins(installed) {
+      const active = new Map(installed.map((row) => [row.manifest.id, row]));
+      for (const binding of [...trustedPackages]) {
+        const { packageId } = binding;
+        const current = active.get(packageId);
+        if (binding.artifactDigest === current?.artifactDigest) continue;
+        for (const rows of [trustedPackages, trustedProviders, trustedOperations, initializers]) {
+          for (let i = rows.length - 1; i >= 0; i--) if (rows[i].packageId === packageId) rows.splice(i, 1);
+        }
+        const index2 = snapshotPackages.findIndex((item) => item.manifest.id === packageId);
+        if (index2 !== -1) snapshotPackages.splice(index2, 1);
+        delete permissionGrants[packageId];
+        importSelections.delete(packageId);
+        const cleanup = cleanupsByPackage.get(packageId);
+        if (cleanup) {
+          await cleanup().catch(() => {
+          });
+          cleanupsByPackage.delete(packageId);
+          const cleanupIndex = cleanups.indexOf(cleanup);
+          if (cleanupIndex !== -1) cleanups.splice(cleanupIndex, 1);
+        }
+        if (!builtinUpgrade(installation) || packageId !== "trae" || current?.artifactDigest !== PREVIOUS_TRAE) continue;
+        const root = path13.join(dataDir, "native-installation", "artifacts", PREVIOUS_TRAE);
+        const checked2 = verifyArtifact(root, { expectedDigest: PREVIOUS_TRAE });
+        await bindPackage({ id: packageId, root, checked: checked2 });
+      }
     },
     selectImport({ packageId, kind, value }) {
       const selected2 = importSelections.get(packageId)?.[kind];
@@ -8348,7 +8255,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
       const now = Date.now();
       for (const [key, read2] of Object.entries(selected2)) if (read2.expiresAt && read2.expiresAt <= now) delete selected2[key];
       if (Object.keys(selected2).length >= 16) throw Object.assign(new Error("NATIVE_IMPORT_SELECTION_LIMIT"), { code: "NATIVE_IMPORT_SELECTION_LIMIT" });
-      const selection = crypto7.randomUUID(), expiresAt = now + 15 * 60 * 1e3, snapshot = structuredClone(value);
+      const selection = crypto6.randomUUID(), expiresAt = now + 15 * 60 * 1e3, snapshot = structuredClone(value);
       const read = async () => {
         if (Date.now() >= expiresAt) throw Object.assign(new Error("NATIVE_AUTH_IMPORT_SELECTION_REQUIRED"), { code: "NATIVE_AUTH_IMPORT_SELECTION_REQUIRED" });
         return structuredClone(snapshot);
@@ -8367,8 +8274,8 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
 
 // src/plugin-platform/usage-read-model.mjs
 import { dayKey } from "../../store.js";
-var fail11 = (code2) => {
-  throw Object.assign(new Error(code2), { code: code2 });
+var fail11 = (code) => {
+  throw Object.assign(new Error(code), { code });
 };
 var count = (value) => Number.isFinite(value) && value >= 0 ? value : 0;
 var empty = () => ({ calls: 0, errors: 0, tokens: { input: 0, output: 0, total: 0, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, costs: [], unknownCostCalls: 0 });
@@ -8465,33 +8372,33 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
 }
 
 // src/magpie/launcher.mjs
-import fs17 from "node:fs/promises";
-import path18 from "node:path";
-import { fileURLToPath as fileURLToPath5 } from "node:url";
+import fs16 from "node:fs/promises";
+import path17 from "node:path";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { randomUUID as randomUUID13 } from "node:crypto";
-import { execFile as execFile3 } from "node:child_process";
-import { promisify as promisify3, inspect as inspect6 } from "node:util";
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2, inspect as inspect6 } from "node:util";
 
 // src/plugin-platform/helpers/index.mjs
-import * as fs15 from "node:fs/promises";
+import * as fs14 from "node:fs/promises";
 import { createReadStream as createReadStream2 } from "node:fs";
-import path16 from "node:path";
-import { createHash as createHash6, randomUUID as randomUUID12 } from "node:crypto";
+import path15 from "node:path";
+import { createHash as createHash5, randomUUID as randomUUID12 } from "node:crypto";
 import { inspect as inspect3 } from "node:util";
 import { assertContract as assertContract16 } from "../../../packages/plugin-sdk/src/index.mjs";
 
 // src/plugin-platform/helpers/process.mjs
-import * as fs14 from "node:fs/promises";
-import path15 from "node:path";
+import * as fs13 from "node:fs/promises";
+import path14 from "node:path";
 import net from "node:net";
-import { spawn as spawn2, execFile as execFile2 } from "node:child_process";
-import { promisify as promisify2, inspect as inspect2 } from "node:util";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { spawn as spawn2, execFile } from "node:child_process";
+import { promisify, inspect as inspect2 } from "node:util";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { randomUUID as randomUUID11, randomBytes as randomBytes7 } from "node:crypto";
 import { assertContract as assertContract15 } from "../../../packages/plugin-sdk/src/index.mjs";
-var execute2 = promisify2(execFile2);
-var jobScript = fileURLToPath3(new URL("./windows-job.ps1", new URL("../helpers/process.mjs", import.meta.url).href));
-var posixScript = fileURLToPath3(new URL("./posix-supervisor.mjs", new URL("../helpers/process.mjs", import.meta.url).href));
+var execute = promisify(execFile);
+var jobScript = fileURLToPath2(new URL("./windows-job.ps1", new URL("../helpers/process.mjs", import.meta.url).href));
+var posixScript = fileURLToPath2(new URL("./posix-supervisor.mjs", new URL("../helpers/process.mjs", import.meta.url).href));
 var deferred2 = () => {
   let resolve, reject2;
   const promise = new Promise((a, b) => {
@@ -8506,7 +8413,7 @@ var json = (value) => {
   try {
     assertContract15("JsonValue", value);
   } catch {
-    fail3("HELPER_INVALID_INPUT");
+    fail2("HELPER_INVALID_INPUT");
   }
   ;
   return structuredClone(value);
@@ -8515,73 +8422,73 @@ var authOperations = /* @__PURE__ */ new Set(["auth.begin", "auth.step", "auth.c
 async function verifyRootPid(pid, supervisorPid, executable) {
   if (process.platform === "linux") {
     try {
-      const status = await fs14.readFile(`/proc/${pid}/status`, "utf8");
-      if (Number(status.match(/^PPid:\s+(\d+)$/m)?.[1]) !== supervisorPid || await fs14.realpath(`/proc/${pid}/exe`) !== await fs14.realpath(executable)) fail3("HELPER_PROTOCOL_ERROR");
+      const status = await fs13.readFile(`/proc/${pid}/status`, "utf8");
+      if (Number(status.match(/^PPid:\s+(\d+)$/m)?.[1]) !== supervisorPid || await fs13.realpath(`/proc/${pid}/exe`) !== await fs13.realpath(executable)) fail2("HELPER_PROTOCOL_ERROR");
       return;
     } catch {
-      fail3("HELPER_PROTOCOL_ERROR");
+      fail2("HELPER_PROTOCOL_ERROR");
     }
   }
   if (process.platform !== "win32") {
     try {
-      const { stdout } = await execute2("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "txt", "-FpRn"], { timeout: 2e3, maxBuffer: 262144 });
-      const expected = await fs14.realpath(executable), fields2 = stdout.split("\n");
-      if (!fields2.includes(`R${supervisorPid}`) || !fields2.includes(`n${expected}`)) fail3("HELPER_PROTOCOL_ERROR");
+      const { stdout } = await execute("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "txt", "-FpRn"], { timeout: 2e3, maxBuffer: 262144 });
+      const expected = await fs13.realpath(executable), fields2 = stdout.split("\n");
+      if (!fields2.includes(`R${supervisorPid}`) || !fields2.includes(`n${expected}`)) fail2("HELPER_PROTOCOL_ERROR");
       return;
     } catch {
-      fail3("HELPER_PROTOCOL_ERROR");
+      fail2("HELPER_PROTOCOL_ERROR");
     }
   }
   const script = `$ErrorActionPreference='Stop';Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress`;
   try {
-    const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+    const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
     const actual = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
-    if (actual.ParentProcessId !== supervisorPid || typeof actual.ExecutablePath !== "string" || path15.resolve(actual.ExecutablePath).toLowerCase() !== path15.resolve(executable).toLowerCase()) fail3("HELPER_PROTOCOL_ERROR");
+    if (actual.ParentProcessId !== supervisorPid || typeof actual.ExecutablePath !== "string" || path14.resolve(actual.ExecutablePath).toLowerCase() !== path14.resolve(executable).toLowerCase()) fail2("HELPER_PROTOCOL_ERROR");
   } catch {
-    fail3("HELPER_PROTOCOL_ERROR");
+    fail2("HELPER_PROTOCOL_ERROR");
   }
 }
 async function verifyPort(port, pid, nonce, sessionId, signal) {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) fail3("HELPER_PORT_BOUNDARY");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) fail2("HELPER_PORT_BOUNDARY");
   if (process.platform === "linux") {
     try {
-      const descriptors = await fs14.readdir(`/proc/${pid}/fd`), sockets = /* @__PURE__ */ new Set();
+      const descriptors = await fs13.readdir(`/proc/${pid}/fd`), sockets = /* @__PURE__ */ new Set();
       for (const descriptor of descriptors) {
         try {
-          const inode = (await fs14.readlink(`/proc/${pid}/fd/${descriptor}`)).match(/^socket:\[(\d+)\]$/)?.[1];
+          const inode = (await fs13.readlink(`/proc/${pid}/fd/${descriptor}`)).match(/^socket:\[(\d+)\]$/)?.[1];
           if (inode) sockets.add(inode);
         } catch {
         }
       }
-      const table = (await Promise.all(["tcp", "tcp6"].map((name) => fs14.readFile(`/proc/${pid}/net/${name}`, "utf8")))).join("\n");
+      const table = (await Promise.all(["tcp", "tcp6"].map((name) => fs13.readFile(`/proc/${pid}/net/${name}`, "utf8")))).join("\n");
       const listeners = table.split("\n").map((line) => line.trim().split(/\s+/)).filter((row) => row[3] === "0A" && parseInt(row[1]?.split(":")[1], 16) === port);
-      if (listeners.length !== 1 || !sockets.has(listeners[0][9])) fail3("HELPER_PORT_BOUNDARY");
+      if (listeners.length !== 1 || !sockets.has(listeners[0][9])) fail2("HELPER_PORT_BOUNDARY");
     } catch {
-      fail3("HELPER_PORT_BOUNDARY");
+      fail2("HELPER_PORT_BOUNDARY");
     }
   } else if (process.platform !== "win32") {
     let owners;
     try {
-      const { stdout } = await execute2("/usr/sbin/lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { timeout: 2e3, maxBuffer: 65536 });
+      const { stdout } = await execute("/usr/sbin/lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { timeout: 2e3, maxBuffer: 65536 });
       owners = [...new Set(stdout.trim().split(/\s+/).map(Number))];
     } catch {
-      fail3("HELPER_PORT_BOUNDARY");
+      fail2("HELPER_PORT_BOUNDARY");
     }
-    if (owners.length !== 1 || owners[0] !== pid) fail3("HELPER_PORT_BOUNDARY");
+    if (owners.length !== 1 || owners[0] !== pid) fail2("HELPER_PORT_BOUNDARY");
   } else {
     const script = `$ErrorActionPreference='Stop'; @(Get-NetTCPConnection -State Listen -LocalPort ${port} | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -ExpandProperty OwningProcess) | ConvertTo-Json -Compress`;
     let owner;
     try {
-      const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
+      const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], processOptions);
       owner = JSON.parse(stdout.trim());
     } catch {
-      fail3("HELPER_PORT_BOUNDARY");
+      fail2("HELPER_PORT_BOUNDARY");
     }
-    if ((Array.isArray(owner) ? owner : [owner]).some((value) => value !== pid) || !(Array.isArray(owner) ? owner : [owner]).includes(pid)) fail3("HELPER_PORT_BOUNDARY");
+    if ((Array.isArray(owner) ? owner : [owner]).some((value) => value !== pid) || !(Array.isArray(owner) ? owner : [owner]).includes(pid)) fail2("HELPER_PORT_BOUNDARY");
   }
-  await waitFor3(new Promise((resolve, reject2) => {
+  await waitFor2(new Promise((resolve, reject2) => {
     const socket = net.connect({ host: "127.0.0.1", port }), timer = setTimeout(() => finish(new HelperError("HELPER_PORT_BOUNDARY")), 2e3);
-    let bytes2 = Buffer.alloc(0), done = false;
+    let bytes = Buffer.alloc(0), done = false;
     const finish = (error) => {
       if (done) return;
       done = true;
@@ -8591,11 +8498,11 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
     };
     socket.once("connect", () => socket.write(JSON.stringify({ protocol: "ofm-helper-port/1", nonce, sessionId }) + "\n"));
     socket.on("data", (chunk) => {
-      bytes2 = Buffer.concat([bytes2, chunk]);
-      if (bytes2.length > 4096) return finish(new HelperError("HELPER_PORT_BOUNDARY"));
-      if (bytes2.includes(10)) {
+      bytes = Buffer.concat([bytes, chunk]);
+      if (bytes.length > 4096) return finish(new HelperError("HELPER_PORT_BOUNDARY"));
+      if (bytes.includes(10)) {
         try {
-          const reply = JSON.parse(bytes2.toString("utf8").trim());
+          const reply = JSON.parse(bytes.toString("utf8").trim());
           if (reply.nonce !== nonce || reply.sessionId !== sessionId) throw Error();
           finish();
         } catch {
@@ -8644,7 +8551,7 @@ var HelperSession = class {
     this.#closed = onClose;
     this.#signal = signal;
     this.#nonce = randomBytes7(32).toString("base64url");
-    this.#launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path15.join(directory, ".process-owner"), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes };
+    this.#launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path14.join(directory, ".process-owner"), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes };
     this.#readyTimer = setTimeout(() => this.#break(new HelperError("HELPER_TIMEOUT")), timeout(readyTimeoutMs, 2e4, 3e4));
     this.#readyTimer.unref();
     this.#lifetime = setTimeout(() => this.stop(), timeout(lifetimeMs, 5 * 6e4, 24 * 60 * 6e4));
@@ -8675,16 +8582,16 @@ var HelperSession = class {
       OFM_HELPER_NONCE: this.#nonce,
       OFM_HELPER_SESSION: this.#scope.sessionId
     };
-    await writeAtomic(this.#directory, ".launch.json", this.#launch);
+    await writeAtomic2(this.#directory, ".launch.json", this.#launch);
     throwIfAborted(this.#signal);
-    if (this.#controller.signal.aborted) fail3("HELPER_CANCELLED");
+    if (this.#controller.signal.aborted) fail2("HELPER_CANCELLED");
     const command = process.platform === "win32" ? powershell() : process.execPath;
-    const args = process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", jobScript, "-Spec", path15.join(this.#directory, ".launch.json")] : [posixScript, path15.join(this.#directory, ".launch.json")];
+    const args = process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", jobScript, "-Spec", path14.join(this.#directory, ".launch.json")] : [posixScript, path14.join(this.#directory, ".launch.json")];
     this.#process = spawn2(command, args, { cwd: this.#directory, env: environment, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     this.#process.stdin.on("error", () => this.#break(new HelperError("HELPER_PROCESS_FAILED")));
-    this.#process.stdout.on("data", (bytes2) => this.#receive(bytes2));
-    this.#process.stderr.on("data", (bytes2) => {
-      this.#stderrBytes += bytes2.length;
+    this.#process.stdout.on("data", (bytes) => this.#receive(bytes));
+    this.#process.stderr.on("data", (bytes) => {
+      this.#stderrBytes += bytes.length;
       if (this.#stderrBytes > this.#entry.rpc.maxFrameBytes) this.#break(new HelperError("HELPER_FRAME_LIMIT"));
     });
     this.#process.once("error", () => this.#break(new HelperError("HELPER_PROCESS_FAILED")));
@@ -8693,7 +8600,7 @@ var HelperSession = class {
       if (this.#state !== "stopped") this.#break(new HelperError("HELPER_PROCESS_EXITED"));
     });
     try {
-      await waitFor3(this.#ready.promise, this.#signal);
+      await waitFor2(this.#ready.promise, this.#signal);
       return this;
     } catch (error) {
       await this.stop();
@@ -8704,7 +8611,7 @@ var HelperSession = class {
     try {
       requireDecision(this.#policy(structuredClone(this.#scope.accountRef ?? { packageId: this.#scope.packageId, ...this.#scope.providerId ? { providerId: this.#scope.providerId } : {} }), "use"), "HELPER_POLICY_DENIED");
     } catch {
-      fail3("HELPER_POLICY_DENIED");
+      fail2("HELPER_POLICY_DENIED");
     }
   }
   #receive(chunk) {
@@ -8730,31 +8637,31 @@ var HelperSession = class {
   }
   async #message(message) {
     if (this.#state === "starting") {
-      if (message.type !== "ready" || message.protocol !== "ofm-helper-rpc/1" || message.nonce !== this.#nonce || message.sessionId !== this.#scope.sessionId || !Number.isSafeInteger(message.pid)) fail3("HELPER_PROTOCOL_ERROR");
+      if (message.type !== "ready" || message.protocol !== "ofm-helper-rpc/1" || message.nonce !== this.#nonce || message.sessionId !== this.#scope.sessionId || !Number.isSafeInteger(message.pid)) fail2("HELPER_PROTOCOL_ERROR");
       this.#state = "verifying";
       {
-        const pid = Number(await fs14.readFile(this.#launch.ownerFile, "utf8"));
-        if (!Number.isSafeInteger(pid) || pid !== message.pid) fail3("HELPER_PROTOCOL_ERROR");
+        const pid = Number(await fs13.readFile(this.#launch.ownerFile, "utf8"));
+        if (!Number.isSafeInteger(pid) || pid !== message.pid) fail2("HELPER_PROTOCOL_ERROR");
         await verifyRootPid(pid, this.#process.pid, this.#launch.executable);
         this.#pid = pid;
       }
       if (message.port !== void 0) {
-        if (this.#entry.permissions.ports !== "loopback") fail3("HELPER_PORT_BOUNDARY");
+        if (this.#entry.permissions.ports !== "loopback") fail2("HELPER_PORT_BOUNDARY");
         await verifyPort(message.port, this.#pid, this.#nonce, this.#scope.sessionId, this.#controller.signal);
         this.#port = message.port;
-      } else if (this.#entry.permissions.ports === "loopback") fail3("HELPER_PORT_BOUNDARY");
+      } else if (this.#entry.permissions.ports === "loopback") fail2("HELPER_PORT_BOUNDARY");
       this.#checkPolicy();
-      if (this.#controller.signal.aborted) fail3("HELPER_CANCELLED");
+      if (this.#controller.signal.aborted) fail2("HELPER_CANCELLED");
       this.#state = "ready";
       clearTimeout(this.#readyTimer);
       this.#ready.resolve();
       return;
     }
-    if (this.#state !== "ready") fail3("HELPER_PROTOCOL_ERROR");
+    if (this.#state !== "ready") fail2("HELPER_PROTOCOL_ERROR");
     if (message.type === "host-call") return this.#hostCall(message);
-    if (message.type !== "result" || typeof message.id !== "string") fail3("HELPER_PROTOCOL_ERROR");
+    if (message.type !== "result" || typeof message.id !== "string") fail2("HELPER_PROTOCOL_ERROR");
     const pending = this.#pending.get(message.id);
-    if (!pending) fail3("HELPER_PROTOCOL_ERROR");
+    if (!pending) fail2("HELPER_PROTOCOL_ERROR");
     this.#checkPolicy();
     this.#pending.delete(message.id);
     pending.cleanup();
@@ -8762,14 +8669,14 @@ var HelperSession = class {
     else pending.reject(new HelperError("HELPER_REMOTE_FAILED"));
   }
   async #send(message) {
-    const bytes2 = Buffer.from(JSON.stringify(message) + "\n");
-    if (bytes2.length > this.#entry.rpc.maxFrameBytes) fail3("HELPER_FRAME_LIMIT");
-    if (!this.#process?.stdin.writable) fail3("HELPER_PROCESS_EXITED");
-    await new Promise((resolve, reject2) => this.#process.stdin.write(bytes2, (error) => error ? reject2(new HelperError("HELPER_PROCESS_FAILED")) : resolve()));
+    const bytes = Buffer.from(JSON.stringify(message) + "\n");
+    if (bytes.length > this.#entry.rpc.maxFrameBytes) fail2("HELPER_FRAME_LIMIT");
+    if (!this.#process?.stdin.writable) fail2("HELPER_PROCESS_EXITED");
+    await new Promise((resolve, reject2) => this.#process.stdin.write(bytes, (error) => error ? reject2(new HelperError("HELPER_PROCESS_FAILED")) : resolve()));
   }
   async #hostCall(message) {
     const allowed = this.#entry.rpc.hostOperations;
-    if (typeof message.id !== "string" || this.#reverse.has(message.id) || this.#reverse.size >= this.#entry.rpc.maxPending) fail3("HELPER_RPC_LIMIT");
+    if (typeof message.id !== "string" || this.#reverse.has(message.id) || this.#reverse.size >= this.#entry.rpc.maxPending) fail2("HELPER_RPC_LIMIT");
     const controller = new AbortController(), abort = () => controller.abort();
     this.#controller.signal.addEventListener("abort", abort, { once: true });
     this.#reverse.set(message.id, controller);
@@ -8777,12 +8684,12 @@ var HelperSession = class {
     timer.unref();
     try {
       this.#checkPolicy();
-      if (!authOperations.has(message.operation) || !allowed.includes(message.operation)) fail3("HELPER_CAPABILITY_DENIED");
-      if (typeof this.#hostAuth !== "function") fail3("HELPER_AUTH_NOT_READY");
+      if (!authOperations.has(message.operation) || !allowed.includes(message.operation)) fail2("HELPER_CAPABILITY_DENIED");
+      if (typeof this.#hostAuth !== "function") fail2("HELPER_AUTH_NOT_READY");
       const accountRef = this.#scope.accountRef, providerId = accountRef?.providerId ?? this.#scope.providerId;
-      if (!providerId || !accountRef && message.operation.startsWith("credential.")) fail3("HELPER_CAPABILITY_DENIED");
-      if ((accountRef || message.expectedRevision !== void 0) && (!Number.isSafeInteger(message.expectedRevision) || message.expectedRevision < 0)) fail3("HELPER_INVALID_INPUT");
-      const result = await waitFor3(Promise.resolve().then(() => this.#hostAuth({ operation: message.operation, ...message.expectedRevision !== void 0 ? { expectedRevision: message.expectedRevision } : {}, input: json(message.input), packageId: this.#scope.packageId, providerId, ...accountRef ? { accountRef: structuredClone(accountRef) } : {}, sessionId: this.#scope.sessionId, signal: controller.signal })), controller.signal);
+      if (!providerId || !accountRef && message.operation.startsWith("credential.")) fail2("HELPER_CAPABILITY_DENIED");
+      if ((accountRef || message.expectedRevision !== void 0) && (!Number.isSafeInteger(message.expectedRevision) || message.expectedRevision < 0)) fail2("HELPER_INVALID_INPUT");
+      const result = await waitFor2(Promise.resolve().then(() => this.#hostAuth({ operation: message.operation, ...message.expectedRevision !== void 0 ? { expectedRevision: message.expectedRevision } : {}, input: json(message.input), packageId: this.#scope.packageId, providerId, ...accountRef ? { accountRef: structuredClone(accountRef) } : {}, sessionId: this.#scope.sessionId, signal: controller.signal })), controller.signal);
       this.#checkPolicy();
       await this.#send({ type: "host-result", id: message.id, ok: true, result: json(result) });
     } catch (error) {
@@ -8815,16 +8722,16 @@ var HelperSession = class {
   }
   async readFile(relative, { maxBytes = 1024 * 1024 } = {}) {
     this.#checkPolicy();
-    if (this.#state !== "ready" || !Number.isInteger(maxBytes) || maxBytes < 0 || maxBytes > 4 * 1024 * 1024) fail3("HELPER_FILE_BOUNDARY");
-    const file = await boundary(this.#directory, relative), stat2 = await fs14.stat(file);
-    if (stat2.size > maxBytes) fail3("HELPER_FILE_BOUNDARY");
-    return fs14.readFile(file);
+    if (this.#state !== "ready" || !Number.isInteger(maxBytes) || maxBytes < 0 || maxBytes > 4 * 1024 * 1024) fail2("HELPER_FILE_BOUNDARY");
+    const file = await boundary(this.#directory, relative), stat2 = await fs13.stat(file);
+    if (stat2.size > maxBytes) fail2("HELPER_FILE_BOUNDARY");
+    return fs13.readFile(file);
   }
-  async writeFile(relative, bytes2) {
+  async writeFile(relative, bytes) {
     this.#checkPolicy();
-    if (this.#state !== "ready" || !(typeof bytes2 === "string" || Buffer.isBuffer(bytes2)) || Buffer.byteLength(bytes2) > 4 * 1024 * 1024 || relative.startsWith(".")) fail3("HELPER_FILE_BOUNDARY");
+    if (this.#state !== "ready" || !(typeof bytes === "string" || Buffer.isBuffer(bytes)) || Buffer.byteLength(bytes) > 4 * 1024 * 1024 || relative.startsWith(".")) fail2("HELPER_FILE_BOUNDARY");
     const target = await boundary(this.#directory, relative, { createParents: true });
-    await fs14.writeFile(target, bytes2, { flag: "wx", mode: 384 });
+    await fs13.writeFile(target, bytes, { flag: "wx", mode: 384 });
   }
   #break(error) {
     if (this.#state === "stopped" || this.#state === "failed") return;
@@ -8864,7 +8771,7 @@ var HelperSession = class {
         })]);
         clearTimeout(timer);
         if (this.#process.exitCode === null && this.#process.signalCode === null && process.platform === "win32") {
-          await execute2(windowsSystem("taskkill.exe"), ["/PID", String(this.#process.pid), "/T", "/F"], processOptions).catch(() => {
+          await execute(windowsSystem("taskkill.exe"), ["/PID", String(this.#process.pid), "/T", "/F"], processOptions).catch(() => {
           });
         }
       }
@@ -8881,8 +8788,8 @@ async function startProcess(options) {
 async function startByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate: validate3, onClose, lifetimeMs }) {
   throwIfAborted(signal);
   await validate3();
-  const launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path15.join(directory, ".process-owner"), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes };
-  await writeAtomic(directory, ".launch.json", launch);
+  const launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path14.join(directory, ".process-owner"), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes };
+  await writeAtomic2(directory, ".launch.json", launch);
   const env = {
     ...process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows", WINDIR: process.env.SystemRoot ?? "C:\\Windows", COMSPEC: windowsSystem("cmd.exe") } : {},
     ...environment,
@@ -8900,7 +8807,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
     TMPDIR: directory
   };
   const command = process.platform === "win32" ? powershell() : process.execPath;
-  const parameters = process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", jobScript, "-Spec", path15.join(directory, ".launch.json")] : [posixScript, path15.join(directory, ".launch.json")];
+  const parameters = process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", jobScript, "-Spec", path14.join(directory, ".launch.json")] : [posixScript, path14.join(directory, ".launch.json")];
   let child, stopPromise, lifetime2, poll, ended = false, validating = false;
   const done = deferred2();
   const close = () => {
@@ -8917,7 +8824,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
           timer = setTimeout(resolve, 2500);
         })]);
         clearTimeout(timer);
-        if (!ended && process.platform === "win32") await execute2(windowsSystem("taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], processOptions).catch(() => {
+        if (!ended && process.platform === "win32") await execute(windowsSystem("taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], processOptions).catch(() => {
         });
       }
       await onClose();
@@ -8931,7 +8838,7 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
   const check = async () => {
     throwIfAborted(signal);
     await validate3();
-    if (stopPromise) fail3("HELPER_PROCESS_EXITED");
+    if (stopPromise) fail2("HELPER_PROCESS_EXITED");
   };
   try {
     await check();
@@ -8942,9 +8849,9 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
       done.resolve({ code: 127, signal: null });
       abort();
     });
-    child.once("exit", (code2, childSignal) => {
+    child.once("exit", (code, childSignal) => {
       ended = true;
-      done.resolve({ code: code2, signal: childSignal });
+      done.resolve({ code, signal: childSignal });
       clearTimeout(lifetime2);
       clearInterval(poll);
     });
@@ -8975,18 +8882,18 @@ async function startByteProcess({ entry, directory, home, executable, args, envi
       exit: done.promise,
       close,
       status: () => ({ state: ended || stopPromise ? "stopped" : "ready" }),
-      async write(bytes2) {
+      async write(bytes) {
         await check();
-        if (!(bytes2 instanceof Uint8Array) || bytes2.byteLength > 4 * 1024 * 1024 || !child.stdin.writable) fail3("HELPER_INVALID_INPUT");
-        await new Promise((resolve, reject2) => child.stdin.write(bytes2, (error) => error ? reject2(new HelperError("HELPER_PROCESS_FAILED")) : resolve()));
+        if (!(bytes instanceof Uint8Array) || bytes.byteLength > 4 * 1024 * 1024 || !child.stdin.writable) fail2("HELPER_INVALID_INPUT");
+        await new Promise((resolve, reject2) => child.stdin.write(bytes, (error) => error ? reject2(new HelperError("HELPER_PROCESS_FAILED")) : resolve()));
       },
       async readPrivateFile({ root, path: relative }) {
         await validate3();
         throwIfAborted(signal);
-        if (stopPromise || !["home", "workspace"].includes(root)) fail3("HELPER_FILE_BOUNDARY");
-        const file = await boundary(root === "home" ? home : directory, relative), stat2 = await fs14.stat(file);
-        if (stat2.size > 4 * 1024 * 1024) fail3("HELPER_FILE_BOUNDARY");
-        return fs14.readFile(file, "utf8");
+        if (stopPromise || !["home", "workspace"].includes(root)) fail2("HELPER_FILE_BOUNDARY");
+        const file = await boundary(root === "home" ? home : directory, relative), stat2 = await fs13.stat(file);
+        if (stat2.size > 4 * 1024 * 1024) fail2("HELPER_FILE_BOUNDARY");
+        return fs13.readFile(file, "utf8");
       }
     };
   } catch (error) {
@@ -9025,7 +8932,7 @@ var HelperManager = class {
     this.#platform = options.platform ?? PLATFORM;
     this.#maxSessions = options.maxSessions ?? 8;
     this.#perPackage = options.maxSessionsPerPackage ?? 4;
-    if (!Number.isInteger(this.#maxSessions) || this.#maxSessions < 1 || this.#maxSessions > 32 || !Number.isInteger(this.#perPackage) || this.#perPackage < 1 || this.#perPackage > this.#maxSessions) fail3("HELPER_INVALID_INPUT");
+    if (!Number.isInteger(this.#maxSessions) || this.#maxSessions < 1 || this.#maxSessions > 32 || !Number.isInteger(this.#perPackage) || this.#perPackage < 1 || this.#perPackage > this.#maxSessions) fail2("HELPER_INVALID_INPUT");
   }
   [inspect3.custom]() {
     return this.snapshot();
@@ -9034,35 +8941,35 @@ var HelperManager = class {
     return this.snapshot();
   }
   #assertOpen() {
-    if (this.#closed || this.#closing) fail3("HELPER_CLOSED");
+    if (this.#closed || this.#closing) fail2("HELPER_CLOSED");
   }
   #directory(entry) {
-    return contained(this.#root, path16.join(this.#root, "installed", entry.descriptor.sha256));
+    return contained(this.#root, path15.join(this.#root, "installed", entry.descriptor.sha256));
   }
   #set(entry, state, fields2 = {}) {
     this.#records.set(dependencyKey(refOf(entry)), { ...refOf(entry), state, ...fields2 });
   }
   async #save() {
-    await writeAtomic(this.#root, "state.json", { version: 1, entries: [...this.#records.values()] });
+    await writeAtomic2(this.#root, "state.json", { version: 1, entries: [...this.#records.values()] });
   }
   async restore() {
-    for (const name of ["installed", "staging", "sessions", "homes"]) await fs15.mkdir(path16.join(this.#root, name), { mode: 448 }).catch((error) => {
+    for (const name of ["installed", "staging", "sessions", "homes"]) await fs14.mkdir(path15.join(this.#root, name), { mode: 448 }).catch((error) => {
       if (error.code !== "EEXIST") throw error;
     });
-    const file = path16.join(this.#root, "state.json");
+    const file = path15.join(this.#root, "state.json");
     if (await plain(file, { missing: true })) {
       let state;
       try {
-        state = JSON.parse(await fs15.readFile(file, "utf8"));
+        state = JSON.parse(await fs14.readFile(file, "utf8"));
       } catch {
-        fail3("HELPER_STORAGE_UNSAFE");
+        fail2("HELPER_STORAGE_UNSAFE");
       }
-      if (state?.version !== 1 || !Array.isArray(state.entries) || state.entries.length > 512) fail3("HELPER_RECOVERY_REQUIRED");
+      if (state?.version !== 1 || !Array.isArray(state.entries) || state.entries.length > 512) fail2("HELPER_RECOVERY_REQUIRED");
     }
     for (const name of ["staging", "sessions"]) {
-      const parent = path16.join(this.#root, name);
+      const parent = path15.join(this.#root, name);
       await plain(parent, { directory: true });
-      for (const child of await fs15.readdir(parent)) await removeOwned(this.#root, path16.join(parent, child));
+      for (const child of await fs14.readdir(parent)) await removeOwned(this.#root, path15.join(parent, child));
     }
     for (const entry of this.#lock.entries.values()) if (entry.platform === this.#platform) this.#set(entry, await this.#valid(entry) ? "ready" : "missing");
     await this.#save();
@@ -9074,9 +8981,9 @@ var HelperManager = class {
       const expected = /* @__PURE__ */ new Set([".install.json", ...entry.files.map((file) => file.path)]);
       const found = [];
       const visit = async (current, prefix2 = "") => {
-        for (const name of await fs15.readdir(current)) {
-          const absolute2 = path16.join(current, name), relative = prefix2 + name, stat2 = await fs15.lstat(absolute2);
-          if (stat2.isSymbolicLink()) fail3("HELPER_STORAGE_UNSAFE");
+        for (const name of await fs14.readdir(current)) {
+          const absolute2 = path15.join(current, name), relative = prefix2 + name, stat2 = await fs14.lstat(absolute2);
+          if (stat2.isSymbolicLink()) fail2("HELPER_STORAGE_UNSAFE");
           if (stat2.isDirectory()) await visit(absolute2, relative + "/");
           else {
             await plain(absolute2);
@@ -9086,7 +8993,7 @@ var HelperManager = class {
       };
       await visit(directory);
       if (found.length !== expected.size || found.some((file) => !expected.has(file))) return false;
-      const marker = JSON.parse(await fs15.readFile(path16.join(directory, ".install.json"), "utf8"));
+      const marker = JSON.parse(await fs14.readFile(path15.join(directory, ".install.json"), "utf8"));
       if (marker.format !== "ofm-helper-install/1" || marker.dependency?.sha256 !== entry.descriptor.sha256) return false;
       for (const artifact of entry.files) {
         const actual = await hashFile(await boundary(directory, artifact.path), { executable: artifact.executable });
@@ -9165,45 +9072,45 @@ var HelperManager = class {
       this.#set(entry, "ready");
       return;
     }
-    const stage2 = contained(this.#root, path16.join(this.#root, "staging", randomUUID12())), target = this.#directory(entry);
+    const stage = contained(this.#root, path15.join(this.#root, "staging", randomUUID12())), target = this.#directory(entry);
     this.#set(entry, "preparing");
     await this.#save();
-    await fs15.mkdir(stage2, { mode: 448 });
+    await fs14.mkdir(stage, { mode: 448 });
     let written = 0, moved = false;
     try {
       for (const artifact of entry.files) {
         throwIfAborted(signal);
-        const output = await boundary(stage2, artifact.path, { createParents: true });
+        const output = await boundary(stage, artifact.path, { createParents: true });
         let source, iterator, handle;
         try {
           if (artifact.source.kind === "local") {
             const stat2 = await plain(artifact.source.path);
-            if (stat2.size !== artifact.size) fail3("HELPER_SIZE_MISMATCH");
+            if (stat2.size !== artifact.size) fail2("HELPER_SIZE_MISMATCH");
             source = createReadStream2(artifact.source.path, { highWaterMark: 256 * 1024 });
           } else {
-            if (typeof this.#source !== "function") fail3("HELPER_SOURCE_NOT_READY");
-            source = await waitFor3(Promise.resolve().then(() => this.#source({ dependency: refOf(entry), artifact: structuredClone(artifact), signal })), signal);
+            if (typeof this.#source !== "function") fail2("HELPER_SOURCE_NOT_READY");
+            source = await waitFor2(Promise.resolve().then(() => this.#source({ dependency: refOf(entry), artifact: structuredClone(artifact), signal })), signal);
             if (Buffer.isBuffer(source) || source instanceof Uint8Array) source = [source];
           }
-          if (!source || !source[Symbol.asyncIterator] && !source[Symbol.iterator]) fail3("HELPER_SOURCE_NOT_READY");
+          if (!source || !source[Symbol.asyncIterator] && !source[Symbol.iterator]) fail2("HELPER_SOURCE_NOT_READY");
           iterator = source[Symbol.asyncIterator]?.() ?? source[Symbol.iterator]();
-          handle = await fs15.open(output, "wx", artifact.executable ? 448 : 384);
-          const hash2 = createHash6("sha256");
+          handle = await fs14.open(output, "wx", artifact.executable ? 448 : 384);
+          const hash2 = createHash5("sha256");
           let size = 0;
           for (; ; ) {
-            const chunk = await waitFor3(Promise.resolve(iterator.next()), signal);
+            const chunk = await waitFor2(Promise.resolve(iterator.next()), signal);
             if (chunk.done) break;
-            if (!(chunk.value instanceof Uint8Array)) fail3("HELPER_SOURCE_NOT_READY");
+            if (!(chunk.value instanceof Uint8Array)) fail2("HELPER_SOURCE_NOT_READY");
             size += chunk.value.byteLength;
-            if (size > artifact.size) fail3("HELPER_SIZE_MISMATCH");
+            if (size > artifact.size) fail2("HELPER_SIZE_MISMATCH");
             throwIfAborted(signal);
             hash2.update(chunk.value);
             await handle.writeFile(chunk.value);
             written += chunk.value.byteLength;
             progress({ ...refOf(entry), state: "preparing", bytes: written, totalBytes: entry.files.reduce((sum, file) => sum + file.size, 0) });
           }
-          if (size !== artifact.size) fail3("HELPER_SIZE_MISMATCH");
-          if (hash2.digest("hex") !== artifact.sha256) fail3("HELPER_DIGEST_MISMATCH");
+          if (size !== artifact.size) fail2("HELPER_SIZE_MISMATCH");
+          if (hash2.digest("hex") !== artifact.sha256) fail2("HELPER_DIGEST_MISMATCH");
           await handle.sync();
         } finally {
           source?.destroy?.();
@@ -9213,9 +9120,9 @@ var HelperManager = class {
         }
       }
       throwIfAborted(signal);
-      await writeAtomic(stage2, ".install.json", { format: "ofm-helper-install/1", dependency: refOf(entry) });
+      await writeAtomic2(stage, ".install.json", { format: "ofm-helper-install/1", dependency: refOf(entry) });
       if (await plain(target, { directory: true, missing: true })) await removeOwned(this.#root, target);
-      await fs15.rename(stage2, target);
+      await fs14.rename(stage, target);
       moved = true;
       this.#set(entry, "ready");
       await this.#save();
@@ -9227,28 +9134,28 @@ var HelperManager = class {
       });
       throw signal.aborted ? new HelperError("HELPER_CANCELLED") : error;
     } finally {
-      if (!moved) await removeOwned(this.#root, stage2).catch(() => {
+      if (!moved) await removeOwned(this.#root, stage).catch(() => {
       });
     }
   }
   #checkScope(scope, entry) {
     try {
-      if (!scope || typeof scope.packageId !== "string" || !scope.packageId || typeof scope.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(scope.sessionId)) fail3("HELPER_INVALID_INPUT");
+      if (!scope || typeof scope.packageId !== "string" || !scope.packageId || typeof scope.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(scope.sessionId)) fail2("HELPER_INVALID_INPUT");
       assertContract16("AccountRef", { packageId: scope.packageId, providerId: "helper", accountId: "helper" });
       if (scope.providerId !== void 0) assertContract16("AccountRef", { packageId: scope.packageId, providerId: scope.providerId, accountId: "helper" });
       if (scope.accountRef) {
         assertContract16("AccountRef", scope.accountRef);
-        if (scope.accountRef.packageId !== scope.packageId || scope.providerId !== void 0 && scope.providerId !== scope.accountRef.providerId) fail3("HELPER_CAPABILITY_DENIED");
+        if (scope.accountRef.packageId !== scope.packageId || scope.providerId !== void 0 && scope.providerId !== scope.accountRef.providerId) fail2("HELPER_CAPABILITY_DENIED");
       }
       const subject = scope.accountRef ?? { packageId: scope.packageId, ...scope.providerId ? { providerId: scope.providerId } : {} };
-      if (typeof this.#policy !== "function") fail3("HELPER_POLICY_DENIED");
+      if (typeof this.#policy !== "function") fail2("HELPER_POLICY_DENIED");
       requireDecision(this.#policy(structuredClone(subject), "use"), "HELPER_POLICY_DENIED");
-      if (typeof this.#authorize !== "function") fail3("HELPER_AUTHORIZATION_REQUIRED");
+      if (typeof this.#authorize !== "function") fail2("HELPER_AUTHORIZATION_REQUIRED");
       const dependencies = this.#lock.closure(refOf(entry)).map((current) => ({ dependency: refOf(current), permissions: structuredClone(current.permissions), purpose: current.purpose }));
       const permissions = { process: true, files: "session", ports: dependencies.some((current) => current.permissions.ports === "loopback") ? "loopback" : "none", network: [...new Set(dependencies.flatMap((current) => current.permissions.network))] };
       requireDecision(this.#authorize(structuredClone(subject), { dependency: refOf(entry), permissions, dependencies, hostOperations: [...entry.rpc?.hostOperations ?? []] }), "HELPER_AUTHORIZATION_REQUIRED");
-      if (!scope.permissions?.helpers?.includes(entry.descriptor.id) || scope.permissions.storage !== true || !permissions.network.every((origin2) => scope.permissions.network?.includes(origin2))) fail3("HELPER_CAPABILITY_DENIED");
-      if (entry.rpc?.hostOperations.length && (typeof this.#authPort !== "function" || !scope.accountRef && !scope.providerId)) fail3("HELPER_AUTH_NOT_READY");
+      if (!scope.permissions?.helpers?.includes(entry.descriptor.id) || scope.permissions.storage !== true || !permissions.network.every((origin2) => scope.permissions.network?.includes(origin2))) fail2("HELPER_CAPABILITY_DENIED");
+      if (entry.rpc?.hostOperations.length && (typeof this.#authPort !== "function" || !scope.accountRef && !scope.providerId)) fail2("HELPER_AUTH_NOT_READY");
     } catch (error) {
       throw safeError2(error, "HELPER_CAPABILITY_DENIED");
     }
@@ -9258,22 +9165,22 @@ var HelperManager = class {
     throwIfAborted(options.signal);
     const entry = this.#lock.resolve(dependency), closure = this.#lock.closure(dependency);
     this.#checkScope(scope, entry);
-    if (!entry.launch || !entry.rpc) fail3("HELPER_NOT_READY");
-    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail3("HELPER_BUSY");
+    if (!entry.launch || !entry.rpc) fail2("HELPER_NOT_READY");
+    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail2("HELPER_BUSY");
     const handleId = randomUUID12(), controller = new AbortController(), abort = () => controller.abort();
     options.signal?.addEventListener("abort", abort, { once: true });
-    const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path16.join(this.#root, "sessions", handleId)) };
+    const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path15.join(this.#root, "sessions", handleId)) };
     this.#sessions.set(handleId, record6);
     try {
       return await this.#withEntries(closure, async () => {
-        for (const current of closure) if (!await this.#valid(current)) fail3("HELPER_NOT_READY");
+        for (const current of closure) if (!await this.#valid(current)) fail2("HELPER_NOT_READY");
         this.#assertOpen();
         this.#checkScope(scope, entry);
         throwIfAborted(controller.signal);
-        await fs15.mkdir(record6.directory, { mode: 448 });
+        await fs14.mkdir(record6.directory, { mode: 448 });
         const runtime = entry.launch.runtime ? this.#lock.resolve(entry.launch.runtime) : entry;
         const executableArtifact = runtime.files.find((file) => file.path === entry.launch.executable);
-        if (!executableArtifact?.executable) fail3("HELPER_NOT_READY");
+        if (!executableArtifact?.executable) fail2("HELPER_NOT_READY");
         const executable = await boundary(this.#directory(runtime), entry.launch.executable);
         const args = await Promise.all(entry.launch.args.map((arg) => typeof arg === "string" ? arg : boundary(this.#directory(entry), arg.file)));
         record6.startPromise = startProcess({ entry, scope: record6.scope, directory: record6.directory, executable, args, authPort: this.#authPort, policy: this.#policy, signal: controller.signal, readyTimeoutMs: options.readyTimeoutMs, lifetimeMs: options.lifetimeMs, onClose: async () => {
@@ -9300,13 +9207,13 @@ var HelperManager = class {
     throwIfAborted(signal);
     const entry = this.#lock.resolve(dependency), closure = this.#lock.closure(dependency);
     this.#checkScope(scope, entry);
-    if (!entry.launch || !/^[a-f0-9]{64}$/.test(artifactDigest ?? "") || !/^[A-Za-z0-9_-]{1,128}$/.test(homeId ?? "") || !scope.accountRef) fail3("HELPER_INVALID_INPUT");
-    if (!Array.isArray(privateFiles) || privateFiles.length > 32 || privateFiles.some((file) => !file || !["home", "workspace"].includes(file.root) || typeof file.text !== "string" || Buffer.byteLength(file.text) > 1024 * 1024) || privateFiles.reduce((n, file) => n + Buffer.byteLength(file.text), 0) > 4 * 1024 * 1024) fail3("HELPER_INVALID_INPUT");
-    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail3("HELPER_BUSY");
+    if (!entry.launch || !/^[a-f0-9]{64}$/.test(artifactDigest ?? "") || !/^[A-Za-z0-9_-]{1,128}$/.test(homeId ?? "") || !scope.accountRef) fail2("HELPER_INVALID_INPUT");
+    if (!Array.isArray(privateFiles) || privateFiles.length > 32 || privateFiles.some((file) => !file || !["home", "workspace"].includes(file.root) || typeof file.text !== "string" || Buffer.byteLength(file.text) > 1024 * 1024) || privateFiles.reduce((n, file) => n + Buffer.byteLength(file.text), 0) > 4 * 1024 * 1024) fail2("HELPER_INVALID_INPUT");
+    if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail2("HELPER_BUSY");
     const handleId = randomUUID12(), controller = new AbortController(), abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-    const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path16.join(this.#root, "sessions", handleId)) };
+    const record6 = { handle: null, controller, startPromise: null, scope: { ...structuredClone(scope), handleId, dependency: refOf(entry) }, closure: closure.map(refOf), directory: contained(this.#root, path15.join(this.#root, "sessions", handleId)) };
     this.#sessions.set(handleId, record6);
     const cleanup = async () => {
       signal?.removeEventListener("abort", abort);
@@ -9321,23 +9228,23 @@ var HelperManager = class {
     };
     try {
       return await this.#withEntries(closure, async () => {
-        for (const current of closure) if (!await this.#valid(current)) fail3("HELPER_NOT_READY");
+        for (const current of closure) if (!await this.#valid(current)) fail2("HELPER_NOT_READY");
         await live();
-        const identity2 = createHash6("sha256").update(JSON.stringify([artifactDigest, scope.accountRef, homeId])).digest("hex");
-        const home = contained(this.#root, path16.join(this.#root, "homes", identity2));
-        await plain(path16.join(this.#root, "homes"), { directory: true });
-        await fs15.mkdir(home, { mode: 448 }).catch((error) => {
+        const identity2 = createHash5("sha256").update(JSON.stringify([artifactDigest, scope.accountRef, homeId])).digest("hex");
+        const home = contained(this.#root, path15.join(this.#root, "homes", identity2));
+        await plain(path15.join(this.#root, "homes"), { directory: true });
+        await fs14.mkdir(home, { mode: 448 }).catch((error) => {
           if (error.code !== "EEXIST") throw error;
         });
         await plain(home, { directory: true });
-        await fs15.mkdir(record6.directory, { mode: 448 });
+        await fs14.mkdir(record6.directory, { mode: 448 });
         for (const file of privateFiles) {
           const target = await boundary(file.root === "home" ? home : record6.directory, file.path, { createParents: true });
           if (await plain(target, { missing: true })) continue;
-          await fs15.writeFile(target, file.text, { flag: "wx", mode: 384 });
+          await fs14.writeFile(target, file.text, { flag: "wx", mode: 384 });
         }
         const runtime = entry.launch.runtime ? this.#lock.resolve(entry.launch.runtime) : entry;
-        if (!runtime.files.some((file) => file.path === entry.launch.executable && file.executable)) fail3("HELPER_NOT_READY");
+        if (!runtime.files.some((file) => file.path === entry.launch.executable && file.executable)) fail2("HELPER_NOT_READY");
         const executable = await boundary(this.#directory(runtime), entry.launch.executable);
         const args = await Promise.all(entry.launch.args.map((arg) => typeof arg === "string" ? arg : boundary(this.#directory(entry), arg.file)));
         record6.startPromise = startByteProcess({ entry, directory: record6.directory, home, executable, args, environment, homeEnvironment, validate: live, signal: controller.signal, lifetimeMs, onClose: cleanup });
@@ -9355,9 +9262,9 @@ var HelperManager = class {
     this.#assertOpen();
     const entry = this.#lock.resolve(ref2), key = dependencyKey(ref2);
     return this.#queue(entry, async () => {
-      for (const other of this.#lock.entries.values()) if (dependencyKey(refOf(other)) !== key && other.requires.some((child) => dependencyKey(child) === key) && await this.#valid(other)) fail3("HELPER_IN_USE");
+      for (const other of this.#lock.entries.values()) if (dependencyKey(refOf(other)) !== key && other.requires.some((child) => dependencyKey(child) === key) && await this.#valid(other)) fail2("HELPER_IN_USE");
       for (const record6 of [...this.#sessions.values()]) if (record6.closure.some((child) => dependencyKey(child) === key)) {
-        if (!record6.handle) fail3("HELPER_BUSY");
+        if (!record6.handle) fail2("HELPER_BUSY");
         await record6.handle.stop();
       }
       this.#set(entry, "removing");
@@ -9390,7 +9297,7 @@ var HelperManager = class {
 async function openHelperManager(options) {
   let release;
   try {
-    if (!options || typeof options !== "object") fail3("HELPER_INVALID_INPUT");
+    if (!options || typeof options !== "object") fail2("HELPER_INVALID_INPUT");
     const lock = compileLock(options.lock, options.platform ?? PLATFORM);
     const directory = await protectDirectory(options.directory);
     release = await managerLock(directory);
@@ -9431,9 +9338,9 @@ function workbenchConnection(info, owned, fail14) {
     origin: "http://127.0.0.1:" + info.webPort,
     gatewayOrigin: "http://127.0.0.1:" + info.gatewayPort,
     pid: info.pid,
-    headersFor({ method, path: path21 } = {}) {
+    headersFor({ method, path: path20 } = {}) {
       if (!owned()) fail14("MAGPIE_LAUNCHER_NOT_READY");
-      requestPath(method, path21, fail14);
+      requestPath(method, path20, fail14);
       return new PrivateHeaders(`magpie_web_${info.webPort}=${info.token}`);
     },
     toJSON: () => ({ connected: owned() }),
@@ -9443,27 +9350,27 @@ function workbenchConnection(info, owned, fail14) {
 
 // src/magpie/posix-launcher.mjs
 import { fork } from "node:child_process";
-import fs16 from "node:fs/promises";
-import path17 from "node:path";
-import { fileURLToPath as fileURLToPath4 } from "node:url";
+import fs15 from "node:fs/promises";
+import path16 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { inspect as inspect5 } from "node:util";
-var supervisorPath = fileURLToPath4(new URL("../plugin-platform/dist/magpie-posix.mjs", new URL("../../magpie/posix-launcher.mjs", import.meta.url).href));
+var supervisorPath = fileURLToPath3(new URL("../plugin-platform/dist/magpie-posix.mjs", new URL("../../magpie/posix-launcher.mjs", import.meta.url).href));
 var posixWorkbench = ["darwin", "linux"].includes(process.platform);
 var platform = process.platform + "-" + process.arch;
 var unconfirmed = "MAGPIE_STOP_UNCONFIRMED";
 var validPort = (value) => Number.isSafeInteger(value) && value >= 1 && value <= 65535;
 var validInfo = (info) => Number.isSafeInteger(info?.pid) && info.pid > 1 && validPort(info.webPort) && validPort(info.gatewayPort) && info.webPort !== info.gatewayPort && /^[a-f0-9]{64}$/.test(info.token);
-var knownCode = (code2, fallback) => typeof code2 === "string" && /^MAGPIE_[A-Z0-9_]{1,90}$/.test(code2) ? code2 : fallback;
+var knownCode = (code, fallback) => typeof code === "string" && /^MAGPIE_[A-Z0-9_]{1,90}$/.test(code) ? code : fallback;
 function supervise(directory, input, timeoutMs, released) {
   const initial = Promise.withResolvers();
   initial.promise.catch(() => {
   });
-  let worker, stopping, connection, state = "starting", code2 = null, timer;
-  const status = () => ({ state, owned: state === "ready" && worker?.connected === true, error: code2, version: input.version });
+  let worker, stopping, connection, state = "starting", code = null, timer;
+  const status = () => ({ state, owned: state === "ready" && worker?.connected === true, error: code, version: input.version });
   const reject2 = (failure4) => initial.reject(new WorkbenchError(failure4));
   const unverified = () => {
     state = "cleanup-required";
-    code2 = unconfirmed;
+    code = unconfirmed;
     reject2(unconfirmed);
     stopping?.reject(new WorkbenchError(unconfirmed));
     stopping = null;
@@ -9471,8 +9378,8 @@ function supervise(directory, input, timeoutMs, released) {
   const settled = (reason) => {
     clearTimeout(timer);
     state = "stopped";
-    code2 = knownCode(reason, null);
-    reject2(code2 || "MAGPIE_LAUNCHER_NOT_READY");
+    code = knownCode(reason, null);
+    reject2(code || "MAGPIE_LAUNCHER_NOT_READY");
     stopping?.resolve({ stopped: true });
     stopping = null;
     released();
@@ -9506,7 +9413,7 @@ function supervise(directory, input, timeoutMs, released) {
           }
           clearTimeout(timer);
           state = "ready";
-          connection = workbenchConnection(message.info, () => status().owned, fail2);
+          connection = workbenchConnection(message.info, () => status().owned, fail3);
           initial.resolve({ ready: true, owned: true });
           break;
         case "stopping":
@@ -9567,14 +9474,14 @@ function supervise(directory, input, timeoutMs, released) {
   timer.unref();
   return {
     async ready({ signal } = {}) {
-      const result = await (signal ? waitFor2(initial.promise, signal) : initial.promise);
-      if (!status().owned) fail2(code2 || "MAGPIE_LAUNCHER_NOT_READY");
+      const result = await (signal ? waitFor3(initial.promise, signal) : initial.promise);
+      if (!status().owned) fail3(code || "MAGPIE_LAUNCHER_NOT_READY");
       return result;
     },
     status,
     stop,
     connection() {
-      if (!status().owned) fail2("MAGPIE_LAUNCHER_NOT_READY");
+      if (!status().owned) fail3("MAGPIE_LAUNCHER_NOT_READY");
       return connection;
     },
     toJSON: status,
@@ -9582,20 +9489,20 @@ function supervise(directory, input, timeoutMs, released) {
   };
 }
 function createPosixWorkbenchLauncher({ directory, readyTimeoutMs } = {}) {
-  if (!posixWorkbench || typeof directory !== "string" || !path17.isAbsolute(directory)) fail2("MAGPIE_LAUNCHER_INVALID");
+  if (!posixWorkbench || typeof directory !== "string" || !path16.isAbsolute(directory)) fail3("MAGPIE_LAUNCHER_INVALID");
   const timeoutMs = bounded2(readyTimeoutMs, 15e3, 3e4);
   let current, closed = false;
   const status = () => ({ state: closed ? "closed" : "available", platform, active: current ? 1 : 0 });
   return {
     async start(input = {}) {
       aborted(input.signal);
-      if (closed) fail2("MAGPIE_LAUNCHER_CLOSED");
-      if (current) fail2("MAGPIE_BUSY");
-      if (input.platform !== platform || !/^v\d+\.\d+\.\d+$/.test(input.version) || !/^[a-f0-9]{64}$/.test(input.sha256) || JSON.stringify(input.args) !== '["web"]' || ![input.executable, input.dataDir].every((file) => typeof file === "string" && path17.isAbsolute(file))) fail2("MAGPIE_LAUNCHER_INVALID");
-      const privateDir = await protectDirectory(directory).catch(() => fail2("MAGPIE_POSIX_PROFILE_UNSAFE"));
-      await fs16.access(supervisorPath).catch(() => fail2("MAGPIE_LAUNCHER_NOT_READY"));
-      if (current) fail2("MAGPIE_BUSY");
-      if (closed) fail2("MAGPIE_LAUNCHER_CLOSED");
+      if (closed) fail3("MAGPIE_LAUNCHER_CLOSED");
+      if (current) fail3("MAGPIE_BUSY");
+      if (input.platform !== platform || !/^v\d+\.\d+\.\d+$/.test(input.version) || !/^[a-f0-9]{64}$/.test(input.sha256) || JSON.stringify(input.args) !== '["web"]' || ![input.executable, input.dataDir].every((file) => typeof file === "string" && path16.isAbsolute(file))) fail3("MAGPIE_LAUNCHER_INVALID");
+      const privateDir = await protectDirectory(directory).catch(() => fail3("MAGPIE_POSIX_PROFILE_UNSAFE"));
+      await fs15.access(supervisorPath).catch(() => fail3("MAGPIE_LAUNCHER_NOT_READY"));
+      if (current) fail3("MAGPIE_BUSY");
+      if (closed) fail3("MAGPIE_LAUNCHER_CLOSED");
       aborted(input.signal);
       current = supervise(privateDir, input, timeoutMs, () => {
         current = null;
@@ -9613,17 +9520,17 @@ function createPosixWorkbenchLauncher({ directory, readyTimeoutMs } = {}) {
 }
 
 // src/magpie/launcher.mjs
-var execute3 = promisify3(execFile3);
+var execute2 = promisify2(execFile2);
 var SHA = /^[a-f0-9]{64}$/;
-var workerPath = fileURLToPath5(new URL("./launcher-worker.mjs", new URL("../../magpie/launcher.mjs", import.meta.url).href));
-var fail12 = (code2) => {
-  throw new WorkbenchLauncherError(code2);
+var workerPath = fileURLToPath4(new URL("./launcher-worker.mjs", new URL("../../magpie/launcher.mjs", import.meta.url).href));
+var fail12 = (code) => {
+  throw new WorkbenchLauncherError(code);
 };
 var WorkbenchLauncherError = class extends Error {
-  constructor(code2) {
-    super(code2);
+  constructor(code) {
+    super(code);
     this.name = "WorkbenchLauncherError";
-    this.code = code2;
+    this.code = code;
   }
   toJSON() {
     return { code: this.code, message: this.code };
@@ -9639,22 +9546,22 @@ var bounded4 = (value, fallback, maximum) => {
 };
 var helperFailures = { HELPER_CANCELLED: "MAGPIE_LAUNCHER_CANCELLED", HELPER_TIMEOUT: "MAGPIE_LAUNCHER_TIMEOUT", HELPER_REMOTE_FAILED: "MAGPIE_LAUNCHER_NOT_READY", HELPER_PROCESS_EXITED: "MAGPIE_LAUNCHER_PROCESS_EXITED", HELPER_PORT_BOUNDARY: "MAGPIE_LAUNCHER_ADAPTER_OWNERSHIP_FAILED" };
 var safe3 = (error) => error instanceof WorkbenchLauncherError ? error : new WorkbenchLauncherError(Object.hasOwn(helperFailures, error?.code) ? helperFailures[error.code] : "MAGPIE_LAUNCHER_FAILED");
-var equalPath = (a, b) => typeof a === "string" && typeof b === "string" && path18.resolve(a).toLowerCase() === path18.resolve(b).toLowerCase();
-async function canonical4(directory) {
-  if (typeof directory !== "string" || !path18.isAbsolute(directory)) fail12("MAGPIE_LAUNCHER_INVALID");
+var equalPath = (a, b) => typeof a === "string" && typeof b === "string" && path17.resolve(a).toLowerCase() === path17.resolve(b).toLowerCase();
+async function canonical3(directory) {
+  if (typeof directory !== "string" || !path17.isAbsolute(directory)) fail12("MAGPIE_LAUNCHER_INVALID");
   await plain(directory, { directory: true });
-  if (!equalPath(await fs17.realpath(directory), directory)) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
-  return path18.resolve(directory);
+  if (!equalPath(await fs16.realpath(directory), directory)) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
+  return path17.resolve(directory);
 }
 async function checked(file, expected) {
-  if (typeof file !== "string" || !path18.isAbsolute(file) || !SHA.test(expected.sha256) || !Number.isSafeInteger(expected.size) || expected.size < 1) fail12("MAGPIE_LAUNCHER_INVALID");
-  if (!equalPath(await fs17.realpath(file), file)) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
+  if (typeof file !== "string" || !path17.isAbsolute(file) || !SHA.test(expected.sha256) || !Number.isSafeInteger(expected.size) || expected.size < 1) fail12("MAGPIE_LAUNCHER_INVALID");
+  if (!equalPath(await fs16.realpath(file), file)) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
   const actual = await hashFile(file);
   if (actual.sha256 !== expected.sha256 || actual.size !== expected.size) fail12("MAGPIE_LAUNCHER_DIGEST_MISMATCH");
   return actual;
 }
 async function oracle(script) {
-  const { stdout } = await execute3(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], processOptions);
+  const { stdout } = await execute2(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ErrorActionPreference='Stop';${script}`, "utf16le").toString("base64")], processOptions);
   return JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
 }
 async function verifyChild(info, rootPid, executable) {
@@ -9731,7 +9638,7 @@ async function initializeLauncher(options) {
     async start(input = {}) {
       if (closed) fail12("MAGPIE_LAUNCHER_CLOSED");
       aborted3(input.signal);
-      if (input.platform !== PLATFORM || !/^v\d+\.\d+\.\d+$/.test(input.version) || !SHA.test(input.sha256) || JSON.stringify(input.args) !== '["web"]' || typeof input.executable !== "string" || !path18.isAbsolute(input.executable)) fail12("MAGPIE_LAUNCHER_INVALID");
+      if (input.platform !== PLATFORM || !/^v\d+\.\d+\.\d+$/.test(input.version) || !SHA.test(input.sha256) || JSON.stringify(input.args) !== '["web"]' || typeof input.executable !== "string" || !path17.isAbsolute(input.executable)) fail12("MAGPIE_LAUNCHER_INVALID");
       const controller = new AbortController(), abort = () => controller.abort(), timer = setTimeout(abort, readyTimeoutMs);
       input.signal?.addEventListener("abort", abort, { once: true });
       timer.unref();
@@ -9793,9 +9700,9 @@ async function initializeLauncher(options) {
           const stat2 = await plain(input.executable);
           await checked(input.executable, { sha256: input.sha256, size: stat2.size });
           aborted3(controller.signal);
-          await canonical4(path18.dirname(input.executable));
-          for (const name of ["data", ".portable"]) if (await fs17.lstat(path18.join(path18.dirname(input.executable), name)).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error))) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
-          const dataDir = await canonical4(input.dataDir);
+          await canonical3(path17.dirname(input.executable));
+          for (const name of ["data", ".portable"]) if (await fs16.lstat(path17.join(path17.dirname(input.executable), name)).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error))) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
+          const dataDir = await canonical3(input.dataDir);
           await protectDirectory(dataDir);
           release = await managerLock(dataDir);
           aborted3(controller.signal);
@@ -9854,18 +9761,18 @@ async function initializeLauncher(options) {
 }
 
 // src/magpie/product.mjs
-import path20 from "node:path";
+import path19 from "node:path";
 
 // src/magpie/index.mjs
 import { inspect as inspect7 } from "node:util";
 
 // src/magpie/store.mjs
-import * as fs18 from "node:fs/promises";
-import path19 from "node:path";
-import { randomUUID as randomUUID14, createHash as createHash8 } from "node:crypto";
+import * as fs17 from "node:fs/promises";
+import path18 from "node:path";
+import { randomUUID as randomUUID14, createHash as createHash7 } from "node:crypto";
 
 // src/magpie/source.mjs
-import { createHash as createHash7, createPublicKey, verify } from "node:crypto";
+import { createHash as createHash6, createPublicKey, verify } from "node:crypto";
 var OFFICIAL_REPOSITORY = "https://github.com/yetone/magpie-releases";
 var LATEST_URL = "https://api.github.com/repos/yetone/magpie-releases/releases/latest";
 var SIGNATURE_SCHEME = "magpie-release-ed25519-v1";
@@ -9877,104 +9784,104 @@ var SHA2 = /^[a-f0-9]{64}$/;
 var TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 var osName = { win32: "windows", linux: "linux", darwin: "darwin" };
 var archName = { x64: "amd64", arm64: "arm64" };
-var digest3 = (value) => createHash7("sha256").update(value).digest("hex");
+var digest3 = (value) => createHash6("sha256").update(value).digest("hex");
 var slotId = (plan) => digest3(JSON.stringify([plan.releaseId, plan.tag, plan.platform, plan.asset.id, plan.asset.sha256, plan.asset.size]));
 function assetName(platform2) {
-  const [os3, arch, extra] = String(platform2).split("-");
-  if (!osName[os3] || !archName[arch] || extra) fail2("MAGPIE_PLATFORM_UNAVAILABLE");
-  return `magpie-cli-${osName[os3]}-${archName[arch]}${os3 === "win32" ? ".exe" : ""}`;
+  const [os2, arch, extra] = String(platform2).split("-");
+  if (!osName[os2] || !archName[arch] || extra) fail3("MAGPIE_PLATFORM_UNAVAILABLE");
+  return `magpie-cli-${osName[os2]}-${archName[arch]}${os2 === "win32" ? ".exe" : ""}`;
 }
 function officialUrl(value) {
   let url;
   try {
     url = new URL(value);
   } catch {
-    fail2("MAGPIE_SOURCE_INVALID");
+    fail3("MAGPIE_SOURCE_INVALID");
   }
-  if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) fail2("MAGPIE_SOURCE_INVALID");
+  if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) fail3("MAGPIE_SOURCE_INVALID");
   return url;
 }
 function assertRequestUrl(value, { kind, initial, redirects: redirects2 = 0 } = {}) {
   const url = officialUrl(value);
   if (kind === "metadata") {
-    if (url.href !== LATEST_URL) fail2("MAGPIE_SOURCE_DENIED");
+    if (url.href !== LATEST_URL) fail3("MAGPIE_SOURCE_DENIED");
     return url.href;
   }
   const locked = officialUrl(initial);
-  if (locked.origin !== "https://github.com" || !/^\/yetone\/magpie-releases\/releases\/download\/v\d+\.\d+\.\d+\/[A-Za-z0-9._-]+$/.test(locked.pathname) || locked.search) fail2("MAGPIE_SOURCE_DENIED");
+  if (locked.origin !== "https://github.com" || !/^\/yetone\/magpie-releases\/releases\/download\/v\d+\.\d+\.\d+\/[A-Za-z0-9._-]+$/.test(locked.pathname) || locked.search) fail3("MAGPIE_SOURCE_DENIED");
   if (url.href === locked.href) return url.href;
-  if (redirects2 < 1 || !["release-assets.githubusercontent.com", "objects.githubusercontent.com"].includes(url.hostname) || !url.pathname.startsWith("/github-production-release-asset/")) fail2("MAGPIE_REDIRECT_DENIED");
+  if (redirects2 < 1 || !["release-assets.githubusercontent.com", "objects.githubusercontent.com"].includes(url.hostname) || !url.pathname.startsWith("/github-production-release-asset/")) fail3("MAGPIE_REDIRECT_DENIED");
   return url.href;
 }
 function asset(row, tag, name, maxBytes) {
-  if (!row || !Number.isSafeInteger(row.id) || row.id < 1 || row.name !== name || !Number.isSafeInteger(row.size) || row.size < 1 || row.size > maxBytes || !/^sha256:[a-f0-9]{64}$/.test(row.digest ?? "")) fail2("MAGPIE_ASSET_INVALID");
+  if (!row || !Number.isSafeInteger(row.id) || row.id < 1 || row.name !== name || !Number.isSafeInteger(row.size) || row.size < 1 || row.size > maxBytes || !/^sha256:[a-f0-9]{64}$/.test(row.digest ?? "")) fail3("MAGPIE_ASSET_INVALID");
   const url = `${OFFICIAL_REPOSITORY}/releases/download/${tag}/${name}`;
-  if (row.browser_download_url !== url) fail2("MAGPIE_SOURCE_DENIED");
+  if (row.browser_download_url !== url) fail3("MAGPIE_SOURCE_DENIED");
   return { id: row.id, name, size: row.size, sha256: row.digest.slice(7), url };
 }
 function lockRelease(metadata, { platform: platform2 = `${process.platform}-${process.arch}`, maxBytes = 256 * 1024 * 1024, capturedAt = (/* @__PURE__ */ new Date()).toISOString(), metadataSha256 } = {}) {
-  if (!metadata || !TAG.test(metadata.tag_name ?? "") || metadata.draft !== false || metadata.prerelease !== false || !Number.isSafeInteger(metadata.id) || metadata.id < 1 || !Array.isArray(metadata.assets) || metadata.assets.length > 128) fail2("MAGPIE_RELEASE_INVALID");
+  if (!metadata || !TAG.test(metadata.tag_name ?? "") || metadata.draft !== false || metadata.prerelease !== false || !Number.isSafeInteger(metadata.id) || metadata.id < 1 || !Array.isArray(metadata.assets) || metadata.assets.length > 128) fail3("MAGPIE_RELEASE_INVALID");
   const names = /* @__PURE__ */ new Set(), ids = /* @__PURE__ */ new Set();
   for (const row of metadata.assets) {
-    if (!row || typeof row.name !== "string" || row.name.length > 512 || !Number.isSafeInteger(row.id) || row.id < 1) fail2("MAGPIE_ASSET_INVALID");
-    if (names.has(row.name) || ids.has(row.id)) fail2("MAGPIE_ASSET_AMBIGUOUS");
+    if (!row || typeof row.name !== "string" || row.name.length > 512 || !Number.isSafeInteger(row.id) || row.id < 1) fail3("MAGPIE_ASSET_INVALID");
+    if (names.has(row.name) || ids.has(row.id)) fail3("MAGPIE_ASSET_AMBIGUOUS");
     names.add(row.name);
     ids.add(row.id);
   }
   const select = (name2) => metadata.assets.find((row) => row.name === name2);
   const name = assetName(platform2), selected = select(name);
-  if (!selected) fail2("MAGPIE_PLATFORM_UNAVAILABLE");
+  if (!selected) fail3("MAGPIE_PLATFORM_UNAVAILABLE");
   const plan = { format: "ofm-magpie-plan/1", repository: OFFICIAL_REPOSITORY, selectedBy: LATEST_URL, releaseId: metadata.id, tag: metadata.tag_name, platform: platform2, capturedAt, metadataSha256: metadataSha256 ?? digest3(JSON.stringify(metadata)), asset: asset(selected, metadata.tag_name, name, maxBytes), checksum: select("SHA256SUMS") ? asset(select("SHA256SUMS"), metadata.tag_name, "SHA256SUMS", 1024 * 1024) : null, signature: select("SHA256SUMS.sig") ? asset(select("SHA256SUMS.sig"), metadata.tag_name, "SHA256SUMS.sig", 4096) : null, source: { ...SOURCE_NOTICE } };
   plan.planId = slotId(plan);
   return plan;
 }
 function validatePlan(plan, maxBytes = 256 * 1024 * 1024) {
-  if (plan?.format !== "ofm-magpie-plan/1" || plan.repository !== OFFICIAL_REPOSITORY || plan.selectedBy !== LATEST_URL || !SHA2.test(plan.metadataSha256 ?? "") || !TAG.test(plan.tag ?? "") || !Number.isSafeInteger(plan.releaseId) || plan.releaseId < 1 || typeof plan.capturedAt !== "string") fail2("MAGPIE_PLAN_INVALID");
+  if (plan?.format !== "ofm-magpie-plan/1" || plan.repository !== OFFICIAL_REPOSITORY || plan.selectedBy !== LATEST_URL || !SHA2.test(plan.metadataSha256 ?? "") || !TAG.test(plan.tag ?? "") || !Number.isSafeInteger(plan.releaseId) || plan.releaseId < 1 || typeof plan.capturedAt !== "string") fail3("MAGPIE_PLAN_INVALID");
   for (const [row, name, bound] of [[plan.asset, assetName(plan.platform), maxBytes], [plan.checksum, "SHA256SUMS", 1024 * 1024], [plan.signature, "SHA256SUMS.sig", 4096]]) {
     if (row === null && name !== assetName(plan.platform)) continue;
     asset({ ...row, digest: `sha256:${row?.sha256}`, browser_download_url: row?.url }, plan.tag, name, bound);
   }
-  if (plan.planId !== slotId(plan)) fail2("MAGPIE_PLAN_INVALID");
+  if (plan.planId !== slotId(plan)) fail3("MAGPIE_PLAN_INVALID");
   return plan;
 }
 function compileTrustedKeys(keys = []) {
-  if (!Array.isArray(keys) || keys.length > 16) fail2("MAGPIE_TRUST_INVALID");
+  if (!Array.isArray(keys) || keys.length > 16) fail3("MAGPIE_TRUST_INVALID");
   const seen = /* @__PURE__ */ new Set();
   return keys.map((row) => {
-    if (!row || typeof row.id !== "string" || !/^[A-Za-z0-9._-]{1,96}$/.test(row.id) || seen.has(row.id) || typeof row.source !== "string" || !row.source || row.source.length > 2048) fail2("MAGPIE_TRUST_INVALID");
+    if (!row || typeof row.id !== "string" || !/^[A-Za-z0-9._-]{1,96}$/.test(row.id) || seen.has(row.id) || typeof row.source !== "string" || !row.source || row.source.length > 2048) fail3("MAGPIE_TRUST_INVALID");
     seen.add(row.id);
     let key;
     try {
       key = createPublicKey(row.publicKey);
     } catch {
-      fail2("MAGPIE_TRUST_INVALID");
+      fail3("MAGPIE_TRUST_INVALID");
     }
-    if (key.asymmetricKeyType !== "ed25519") fail2("MAGPIE_TRUST_INVALID");
+    if (key.asymmetricKeyType !== "ed25519") fail3("MAGPIE_TRUST_INVALID");
     return { id: row.id, key, source: row.source, fingerprint: digest3(key.export({ format: "der", type: "spki" })) };
   });
 }
 function verifyReleaseSignature(plan, sums, signature, trustedKeys) {
-  if (sums && (!Buffer.isBuffer(sums) || sums.length !== plan.checksum?.size || digest3(sums) !== plan.checksum.sha256)) fail2("MAGPIE_CHECKSUM_MISMATCH");
-  if (signature && (!Buffer.isBuffer(signature) || signature.length !== plan.signature?.size || digest3(signature) !== plan.signature.sha256)) fail2("MAGPIE_CHECKSUM_MISMATCH");
+  if (sums && (!Buffer.isBuffer(sums) || sums.length !== plan.checksum?.size || digest3(sums) !== plan.checksum.sha256)) fail3("MAGPIE_CHECKSUM_MISMATCH");
+  if (signature && (!Buffer.isBuffer(signature) || signature.length !== plan.signature?.size || digest3(signature) !== plan.signature.sha256)) fail3("MAGPIE_CHECKSUM_MISMATCH");
   if (!sums) return { state: "NOT_READY", reason: "MAGPIE_SIGNATURE_MISSING", scheme: SIGNATURE_SCHEME };
   const lines2 = sums.toString("utf8").split("\n"), entries = /* @__PURE__ */ new Map();
   for (const line of lines2) {
     if (!line.trim()) continue;
     const match = /^([a-fA-F0-9]{64})[ \t]+\*?([A-Za-z0-9._-]+)\r?$/.exec(line);
-    if (!match || entries.has(match[2])) fail2("MAGPIE_CHECKSUM_INVALID");
+    if (!match || entries.has(match[2])) fail3("MAGPIE_CHECKSUM_INVALID");
     entries.set(match[2], match[1].toLowerCase());
   }
-  if (entries.get(plan.asset.name) !== plan.asset.sha256) fail2("MAGPIE_CHECKSUM_MISMATCH");
+  if (entries.get(plan.asset.name) !== plan.asset.sha256) fail3("MAGPIE_CHECKSUM_MISMATCH");
   if (!signature) return { state: "NOT_READY", reason: "MAGPIE_SIGNATURE_MISSING", scheme: SIGNATURE_SCHEME };
   const encoded = signature.toString("utf8").trim();
-  if (!/^[A-Za-z0-9+/]{86}==$/.test(encoded)) fail2("MAGPIE_SIGNATURE_INVALID");
-  const bytes2 = Buffer.from(encoded, "base64");
-  if (bytes2.length !== 64 || bytes2.toString("base64") !== encoded) fail2("MAGPIE_SIGNATURE_INVALID");
+  if (!/^[A-Za-z0-9+/]{86}==$/.test(encoded)) fail3("MAGPIE_SIGNATURE_INVALID");
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length !== 64 || bytes.toString("base64") !== encoded) fail3("MAGPIE_SIGNATURE_INVALID");
   if (!trustedKeys.length) return { state: "NOT_READY", reason: "MAGPIE_SIGNATURE_TRUST_MISSING", scheme: SIGNATURE_SCHEME };
   const message = Buffer.concat([Buffer.from(`magpie release ${plan.tag.slice(1)}
 `, "utf8"), sums]);
-  const matched = trustedKeys.find((key) => verify(null, message, key.key, bytes2));
-  if (!matched) fail2("MAGPIE_SIGNATURE_INVALID");
+  const matched = trustedKeys.find((key) => verify(null, message, key.key, bytes));
+  if (!matched) fail3("MAGPIE_SIGNATURE_INVALID");
   return { state: "VERIFIED", scheme: SIGNATURE_SCHEME, keyId: matched.id, keyFingerprint: matched.fingerprint, keySource: matched.source };
 }
 
@@ -9984,11 +9891,11 @@ var STAGE = /^[a-f0-9-]{36}$/;
 var empty2 = () => ({ format: "ofm-magpie-store/1", active: null, previous: null, records: [], journal: null, lastError: null });
 async function json2(file, maximum = 1024 * 1024) {
   const info = await plain(file);
-  if (info.size > maximum) fail2("MAGPIE_STORE_CORRUPT");
+  if (info.size > maximum) fail3("MAGPIE_STORE_CORRUPT");
   try {
-    return JSON.parse(await fs18.readFile(file, "utf8"));
+    return JSON.parse(await fs17.readFile(file, "utf8"));
   } catch {
-    fail2("MAGPIE_STORE_CORRUPT");
+    fail3("MAGPIE_STORE_CORRUPT");
   }
 }
 async function openEngineStore({ directory, maxVersions = 8, maxStoreBytes = 1024 * 1024 * 1024 } = {}) {
@@ -10019,14 +9926,14 @@ var EngineStore = class {
     this.#limits = limits;
   }
   #assert() {
-    if (this.#closed) fail2("MAGPIE_CLOSED");
+    if (this.#closed) fail3("MAGPIE_CLOSED");
   }
   #under(group, id) {
-    if (!["versions", "staging", "data"].includes(group) || !(group === "staging" ? STAGE : ID).test(id ?? "")) fail2("MAGPIE_STORE_CORRUPT");
-    return contained(this.#root, path19.join(this.#root, group, id));
+    if (!["versions", "staging", "data"].includes(group) || !(group === "staging" ? STAGE : ID).test(id ?? "")) fail3("MAGPIE_STORE_CORRUPT");
+    return contained(this.#root, path18.join(this.#root, group, id));
   }
   async #save() {
-    await writeAtomic(this.#root, "state.json", this.#state);
+    await writeAtomic2(this.#root, "state.json", this.#state);
   }
   snapshot() {
     this.#assert();
@@ -10034,38 +9941,38 @@ var EngineStore = class {
   }
   async restore() {
     for (const group of ["versions", "staging", "data"]) {
-      const directory = path19.join(this.#root, group);
-      await fs18.mkdir(directory, { mode: 448 }).catch((error) => {
+      const directory = path18.join(this.#root, group);
+      await fs17.mkdir(directory, { mode: 448 }).catch((error) => {
         if (error.code !== "EEXIST") throw error;
       });
       await plain(directory, { directory: true });
     }
-    const file = path19.join(this.#root, "state.json");
+    const file = path18.join(this.#root, "state.json");
     if (await plain(file, { missing: true })) this.#state = await json2(file);
     const state = this.#state;
-    if (state.format !== "ofm-magpie-store/1" || !Array.isArray(state.records) || state.records.length > this.#limits.maxVersions || state.active !== null && !ID.test(state.active) || state.previous !== null && !ID.test(state.previous)) fail2("MAGPIE_STORE_CORRUPT");
-    if (state.lastError !== null && (typeof state.lastError !== "string" || !/^MAGPIE_[A-Z_]{1,80}$/.test(state.lastError))) fail2("MAGPIE_STORE_CORRUPT");
+    if (state.format !== "ofm-magpie-store/1" || !Array.isArray(state.records) || state.records.length > this.#limits.maxVersions || state.active !== null && !ID.test(state.active) || state.previous !== null && !ID.test(state.previous)) fail3("MAGPIE_STORE_CORRUPT");
+    if (state.lastError !== null && (typeof state.lastError !== "string" || !/^MAGPIE_[A-Z_]{1,80}$/.test(state.lastError))) fail3("MAGPIE_STORE_CORRUPT");
     const seen = /* @__PURE__ */ new Set();
     for (const record6 of state.records) {
       validatePlan(record6.plan);
-      if (record6.id !== slotId(record6.plan) || seen.has(record6.id) || typeof record6.installedAt !== "string") fail2("MAGPIE_STORE_CORRUPT");
+      if (record6.id !== slotId(record6.plan) || seen.has(record6.id) || typeof record6.installedAt !== "string") fail3("MAGPIE_STORE_CORRUPT");
       seen.add(record6.id);
     }
-    if (state.active && !seen.has(state.active) || state.previous && !seen.has(state.previous)) fail2("MAGPIE_STORE_CORRUPT");
+    if (state.active && !seen.has(state.active) || state.previous && !seen.has(state.previous)) fail3("MAGPIE_STORE_CORRUPT");
     if (state.journal) {
       const journal = state.journal;
-      if (!["install", "activate", "remove"].includes(journal.kind) || !ID.test(journal.slot)) fail2("MAGPIE_STORE_CORRUPT");
+      if (!["install", "activate", "remove"].includes(journal.kind) || !ID.test(journal.slot)) fail3("MAGPIE_STORE_CORRUPT");
       if (journal.kind === "install" && !seen.has(journal.slot)) await removeOwned(this.#root, this.#under("versions", journal.slot));
       if (journal.kind === "remove") {
-        if (seen.has(journal.slot)) fail2("MAGPIE_STORE_CORRUPT");
+        if (seen.has(journal.slot)) fail3("MAGPIE_STORE_CORRUPT");
         await removeOwned(this.#root, this.#under("versions", journal.slot));
         if (journal.purgeData === true) await removeOwned(this.#root, this.#under("data", journal.slot));
       }
       state.journal = null;
       state.lastError = "MAGPIE_RECOVERY_INTERRUPTED";
     }
-    for (const id of await fs18.readdir(path19.join(this.#root, "staging"))) await removeOwned(this.#root, this.#under("staging", id));
-    for (const id of await fs18.readdir(path19.join(this.#root, "versions"))) {
+    for (const id of await fs17.readdir(path18.join(this.#root, "staging"))) await removeOwned(this.#root, this.#under("staging", id));
+    for (const id of await fs17.readdir(path18.join(this.#root, "versions"))) {
       const directory = this.#under("versions", id);
       await plain(directory, { directory: true });
       if (!seen.has(id)) await removeOwned(this.#root, directory);
@@ -10080,16 +9987,16 @@ var EngineStore = class {
     this.#assert();
     if (version === void 0 || version === null) return this.record(this.#state.active ?? this.#state.records.at(-1)?.id);
     const found = this.#state.records.filter((row) => row.id === version || row.plan.tag === version);
-    if (found.length !== 1) fail2("MAGPIE_VERSION_UNAVAILABLE");
+    if (found.length !== 1) fail3("MAGPIE_VERSION_UNAVAILABLE");
     return structuredClone(found[0]);
   }
   async beginInstall(plan) {
     this.#assert();
     validatePlan(plan);
-    if (this.#state.journal) fail2("MAGPIE_BUSY");
-    if (this.record(plan.planId)) fail2("MAGPIE_ALREADY_INSTALLED");
-    if (this.#state.records.some((row) => row.plan.platform === plan.platform && row.plan.tag === plan.tag && (row.plan.releaseId !== plan.releaseId || row.plan.asset.sha256 !== plan.asset.sha256 || row.plan.asset.id !== plan.asset.id || row.plan.asset.size !== plan.asset.size))) fail2("MAGPIE_VERSION_CONFLICT");
-    if (this.#state.records.length >= this.#limits.maxVersions || this.#state.records.reduce((sum, row) => sum + row.plan.asset.size + (row.plan.checksum?.size ?? 0) + (row.plan.signature?.size ?? 0), 0) + plan.asset.size + (plan.checksum?.size ?? 0) + (plan.signature?.size ?? 0) > this.#limits.maxStoreBytes) fail2("MAGPIE_STORE_LIMIT");
+    if (this.#state.journal) fail3("MAGPIE_BUSY");
+    if (this.record(plan.planId)) fail3("MAGPIE_ALREADY_INSTALLED");
+    if (this.#state.records.some((row) => row.plan.platform === plan.platform && row.plan.tag === plan.tag && (row.plan.releaseId !== plan.releaseId || row.plan.asset.sha256 !== plan.asset.sha256 || row.plan.asset.id !== plan.asset.id || row.plan.asset.size !== plan.asset.size))) fail3("MAGPIE_VERSION_CONFLICT");
+    if (this.#state.records.length >= this.#limits.maxVersions || this.#state.records.reduce((sum, row) => sum + row.plan.asset.size + (row.plan.checksum?.size ?? 0) + (row.plan.signature?.size ?? 0), 0) + plan.asset.size + (plan.checksum?.size ?? 0) + (plan.signature?.size ?? 0) > this.#limits.maxStoreBytes) fail3("MAGPIE_STORE_LIMIT");
     const id = randomUUID14();
     const prior = structuredClone(this.#state);
     this.#state.journal = { kind: "install", slot: plan.planId, stage: id, phase: "downloading" };
@@ -10102,7 +10009,7 @@ var EngineStore = class {
     }
     const directory = this.#under("staging", id);
     try {
-      await fs18.mkdir(directory, { mode: 448 });
+      await fs17.mkdir(directory, { mode: 448 });
     } catch (error) {
       this.#state = prior;
       await this.#save();
@@ -10110,58 +10017,58 @@ var EngineStore = class {
     }
     return { id, slot: plan.planId, directory };
   }
-  async writeBytes(stage2, name, bytes2) {
+  async writeBytes(stage, name, bytes) {
     this.#assert();
-    if (!["SHA256SUMS", "SHA256SUMS.sig"].includes(name) || !Buffer.isBuffer(bytes2) || bytes2.length > 1024 * 1024) fail2("MAGPIE_INVALID_INPUT");
-    const directory = this.#stage(stage2), handle = await fs18.open(path19.join(directory, name), "wx", 384);
+    if (!["SHA256SUMS", "SHA256SUMS.sig"].includes(name) || !Buffer.isBuffer(bytes) || bytes.length > 1024 * 1024) fail3("MAGPIE_INVALID_INPUT");
+    const directory = this.#stage(stage), handle = await fs17.open(path18.join(directory, name), "wx", 384);
     try {
-      await handle.writeFile(bytes2);
+      await handle.writeFile(bytes);
       await handle.sync();
     } finally {
       await handle.close();
     }
   }
-  #stage(stage2) {
-    if (!stage2 || this.#state.journal?.kind !== "install" || this.#state.journal.stage !== stage2.id || this.#state.journal.slot !== stage2.slot) fail2("MAGPIE_TRANSACTION_INVALID");
-    return this.#under("staging", stage2.id);
+  #stage(stage) {
+    if (!stage || this.#state.journal?.kind !== "install" || this.#state.journal.stage !== stage.id || this.#state.journal.slot !== stage.slot) fail3("MAGPIE_TRANSACTION_INVALID");
+    return this.#under("staging", stage.id);
   }
-  async writeExecutable(stage2, iterable, plan, signal) {
+  async writeExecutable(stage, iterable, plan, signal) {
     this.#assert();
     validatePlan(plan);
-    const directory = this.#stage(stage2);
-    if (stage2.slot !== plan.planId) fail2("MAGPIE_TRANSACTION_INVALID");
+    const directory = this.#stage(stage);
+    if (stage.slot !== plan.planId) fail3("MAGPIE_TRANSACTION_INVALID");
     await plain(directory, { directory: true });
-    const handle = await fs18.open(path19.join(directory, "engine"), "wx", 448), hash2 = createHash8("sha256");
+    const handle = await fs17.open(path18.join(directory, "engine"), "wx", 448), hash2 = createHash7("sha256");
     let size = 0;
     try {
       for await (const piece of iterable) {
         aborted(signal);
-        if (!(piece instanceof Uint8Array) || piece.byteLength > 65536) fail2("MAGPIE_BODY_INVALID");
+        if (!(piece instanceof Uint8Array) || piece.byteLength > 65536) fail3("MAGPIE_BODY_INVALID");
         size += piece.byteLength;
-        if (size > plan.asset.size) fail2("MAGPIE_SIZE_MISMATCH");
+        if (size > plan.asset.size) fail3("MAGPIE_SIZE_MISMATCH");
         hash2.update(piece);
         let offset = 0;
         while (offset < piece.byteLength) {
           const { bytesWritten } = await handle.write(piece, offset, piece.byteLength - offset);
-          if (!bytesWritten) fail2("MAGPIE_STORAGE_FAILED");
+          if (!bytesWritten) fail3("MAGPIE_STORAGE_FAILED");
           offset += bytesWritten;
         }
       }
       aborted(signal);
-      if (size !== plan.asset.size) fail2("MAGPIE_SIZE_MISMATCH");
-      if (hash2.digest("hex") !== plan.asset.sha256) fail2("MAGPIE_CHECKSUM_MISMATCH");
+      if (size !== plan.asset.size) fail3("MAGPIE_SIZE_MISMATCH");
+      if (hash2.digest("hex") !== plan.asset.sha256) fail3("MAGPIE_CHECKSUM_MISMATCH");
       await handle.sync();
     } finally {
       await handle.close();
     }
   }
-  async commitInstall(stage2, plan) {
+  async commitInstall(stage, plan) {
     this.#assert();
-    const directory = this.#stage(stage2), name = plan.platform.startsWith("win32-") ? "magpie.exe" : "magpie";
-    await fs18.rename(path19.join(directory, "engine"), path19.join(directory, name));
+    const directory = this.#stage(stage), name = plan.platform.startsWith("win32-") ? "magpie.exe" : "magpie";
+    await fs17.rename(path18.join(directory, "engine"), path18.join(directory, name));
     const record6 = { id: plan.planId, plan: structuredClone(plan), installedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    await writeAtomic(directory, "install.json", record6);
-    await fs18.rename(directory, this.#under("versions", plan.planId));
+    await writeAtomic2(directory, "install.json", record6);
+    await fs17.rename(directory, this.#under("versions", plan.planId));
     const before = structuredClone(this.#state);
     this.#state.records.push(record6);
     this.#state.journal = null;
@@ -10174,32 +10081,32 @@ var EngineStore = class {
     }
     return structuredClone(record6);
   }
-  async abortInstall(stage2, code2) {
+  async abortInstall(stage, code) {
     this.#assert();
-    if (this.#state.journal?.kind !== "install" || this.#state.journal.stage !== stage2?.id) return;
-    await removeOwned(this.#root, this.#under("staging", stage2.id));
-    if (!this.record(stage2.slot)) await removeOwned(this.#root, this.#under("versions", stage2.slot));
+    if (this.#state.journal?.kind !== "install" || this.#state.journal.stage !== stage?.id) return;
+    await removeOwned(this.#root, this.#under("staging", stage.id));
+    if (!this.record(stage.slot)) await removeOwned(this.#root, this.#under("versions", stage.slot));
     this.#state.journal = null;
-    this.#state.lastError = code2;
+    this.#state.lastError = code;
     await this.#save();
   }
   async inspect(id, trustedKeys) {
     this.#assert();
     const record6 = this.record(id);
-    if (!record6) fail2("MAGPIE_VERSION_UNAVAILABLE");
+    if (!record6) fail3("MAGPIE_VERSION_UNAVAILABLE");
     const directory = this.#under("versions", id), name = record6.plan.platform.startsWith("win32-") ? "magpie.exe" : "magpie";
     await plain(directory, { directory: true });
     const expected = ["install.json", name, ...record6.plan.checksum ? ["SHA256SUMS"] : [], ...record6.plan.signature ? ["SHA256SUMS.sig"] : []].sort();
-    if (JSON.stringify((await fs18.readdir(directory)).sort()) !== JSON.stringify(expected)) fail2("MAGPIE_STORE_CORRUPT");
-    const marker = await json2(path19.join(directory, "install.json"));
-    if (JSON.stringify(marker) !== JSON.stringify(record6)) fail2("MAGPIE_STORE_CORRUPT");
-    const executable = path19.join(directory, name), actual = await hashFile(executable, { executable: true });
-    if (actual.size !== record6.plan.asset.size || actual.sha256 !== record6.plan.asset.sha256) fail2("MAGPIE_CHECKSUM_MISMATCH");
+    if (JSON.stringify((await fs17.readdir(directory)).sort()) !== JSON.stringify(expected)) fail3("MAGPIE_STORE_CORRUPT");
+    const marker = await json2(path18.join(directory, "install.json"));
+    if (JSON.stringify(marker) !== JSON.stringify(record6)) fail3("MAGPIE_STORE_CORRUPT");
+    const executable = path18.join(directory, name), actual = await hashFile(executable, { executable: true });
+    if (actual.size !== record6.plan.asset.size || actual.sha256 !== record6.plan.asset.sha256) fail3("MAGPIE_CHECKSUM_MISMATCH");
     const readArtifact = async (entry, name2) => {
       if (!entry) return null;
-      const file = path19.join(directory, name2), stat2 = await plain(file);
-      if (stat2.size !== entry.size || stat2.size > 1024 * 1024) fail2("MAGPIE_SIZE_MISMATCH");
-      return fs18.readFile(file);
+      const file = path18.join(directory, name2), stat2 = await plain(file);
+      if (stat2.size !== entry.size || stat2.size > 1024 * 1024) fail3("MAGPIE_SIZE_MISMATCH");
+      return fs17.readFile(file);
     };
     const sums = await readArtifact(record6.plan.checksum, "SHA256SUMS"), signature = await readArtifact(record6.plan.signature, "SHA256SUMS.sig");
     const verification = verifyReleaseSignature(record6.plan, sums, signature, trustedKeys);
@@ -10207,9 +10114,9 @@ var EngineStore = class {
   }
   async dataDirectory(id) {
     this.#assert();
-    if (!this.record(id)) fail2("MAGPIE_VERSION_UNAVAILABLE");
+    if (!this.record(id)) fail3("MAGPIE_VERSION_UNAVAILABLE");
     const directory = this.#under("data", id);
-    await fs18.mkdir(directory, { mode: 448 }).catch((error) => {
+    await fs17.mkdir(directory, { mode: 448 }).catch((error) => {
       if (error.code !== "EEXIST") throw error;
     });
     await plain(directory, { directory: true });
@@ -10217,8 +10124,8 @@ var EngineStore = class {
   }
   async beginActivation(id) {
     this.#assert();
-    if (!this.record(id)) fail2("MAGPIE_VERSION_UNAVAILABLE");
-    if (this.#state.journal) fail2("MAGPIE_BUSY");
+    if (!this.record(id)) fail3("MAGPIE_VERSION_UNAVAILABLE");
+    if (this.#state.journal) fail3("MAGPIE_BUSY");
     this.#state.journal = { kind: "activate", slot: id };
     try {
       await this.#save();
@@ -10229,7 +10136,7 @@ var EngineStore = class {
   }
   async finishActivation(id, success) {
     this.#assert();
-    if (this.#state.journal?.kind !== "activate" || this.#state.journal.slot !== id) fail2("MAGPIE_TRANSACTION_INVALID");
+    if (this.#state.journal?.kind !== "activate" || this.#state.journal.slot !== id) fail3("MAGPIE_TRANSACTION_INVALID");
     const prior = structuredClone(this.#state);
     if (success && this.#state.active !== id) {
       this.#state.previous = this.#state.active;
@@ -10246,7 +10153,7 @@ var EngineStore = class {
   }
   async restoreSelection({ active, previous }) {
     this.#assert();
-    for (const id of [active, previous]) if (id !== null && !this.record(id)) fail2("MAGPIE_VERSION_UNAVAILABLE");
+    for (const id of [active, previous]) if (id !== null && !this.record(id)) fail3("MAGPIE_VERSION_UNAVAILABLE");
     this.#state.active = active;
     this.#state.previous = previous;
     this.#state.journal = null;
@@ -10255,8 +10162,8 @@ var EngineStore = class {
   }
   async remove(id, { purgeData = false } = {}) {
     this.#assert();
-    if (this.#state.journal) fail2("MAGPIE_BUSY");
-    if (!this.record(id)) fail2("MAGPIE_VERSION_UNAVAILABLE");
+    if (this.#state.journal) fail3("MAGPIE_BUSY");
+    if (!this.record(id)) fail3("MAGPIE_VERSION_UNAVAILABLE");
     this.#state.records = this.#state.records.filter((row) => row.id !== id);
     if (this.#state.active === id) this.#state.active = null;
     if (this.#state.previous === id) this.#state.previous = null;
@@ -10298,16 +10205,16 @@ async function requestOfficial(request, initial, { signal, kind = "asset", maxRe
       if (signal?.aborted) cancel(response2);
     }, () => {
     });
-    const response = await waitFor2(pending, signal);
+    const response = await waitFor3(pending, signal);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       try {
-        if (kind === "metadata" || redirects2 >= maxRedirects) fail2("MAGPIE_REDIRECT_DENIED");
+        if (kind === "metadata" || redirects2 >= maxRedirects) fail3("MAGPIE_REDIRECT_DENIED");
         const location = header(response, "location");
-        if (typeof location !== "string" || location.length > 8192) fail2("MAGPIE_REDIRECT_DENIED");
+        if (typeof location !== "string" || location.length > 8192) fail3("MAGPIE_REDIRECT_DENIED");
         try {
           url = new URL(location, url).href;
         } catch {
-          fail2("MAGPIE_REDIRECT_DENIED");
+          fail3("MAGPIE_REDIRECT_DENIED");
         }
         assertRequestUrl(url, { kind, initial, redirects: redirects2 + 1 });
       } finally {
@@ -10317,12 +10224,12 @@ async function requestOfficial(request, initial, { signal, kind = "asset", maxRe
     }
     if (response.status !== 200) {
       cancel(response);
-      fail2(response.status === 429 ? "MAGPIE_RATE_LIMITED" : "MAGPIE_HTTP_FAILED");
+      fail3(response.status === 429 ? "MAGPIE_RATE_LIMITED" : "MAGPIE_HTTP_FAILED");
     }
     const encoding = header(response, "content-encoding");
     if (encoding && encoding !== "identity") {
       cancel(response);
-      fail2("MAGPIE_ENCODING_INVALID");
+      fail3("MAGPIE_ENCODING_INVALID");
     }
     return response;
   }
@@ -10331,24 +10238,24 @@ async function* chunks(response, { signal, maxBytes, expectedSize, onProgress } 
   const length = header(response, "content-length");
   if (length !== null && length !== void 0 && (!/^\d+$/.test(String(length)) || Number(length) > maxBytes || expectedSize !== void 0 && Number(length) !== expectedSize)) {
     cancel(response);
-    fail2("MAGPIE_SIZE_MISMATCH");
+    fail3("MAGPIE_SIZE_MISMATCH");
   }
   const body = response.body;
-  if (!body || typeof body[Symbol.asyncIterator] !== "function") fail2("MAGPIE_BODY_INVALID");
+  if (!body || typeof body[Symbol.asyncIterator] !== "function") fail3("MAGPIE_BODY_INVALID");
   const iterator = body[Symbol.asyncIterator]();
   let size = 0, complete = false;
   try {
     for (; ; ) {
-      const next = await waitFor2(iterator.next(), signal);
+      const next = await waitFor3(iterator.next(), signal);
       aborted(signal);
       if (next.done) {
         complete = true;
         break;
       }
-      if (!(next.value instanceof Uint8Array)) fail2("MAGPIE_BODY_INVALID");
+      if (!(next.value instanceof Uint8Array)) fail3("MAGPIE_BODY_INVALID");
       const value = next.value;
       size += value.byteLength;
-      if (size > maxBytes || expectedSize !== void 0 && size > expectedSize) fail2("MAGPIE_SIZE_MISMATCH");
+      if (size > maxBytes || expectedSize !== void 0 && size > expectedSize) fail3("MAGPIE_SIZE_MISMATCH");
       for (let offset = 0; offset < value.length; offset += 65536) {
         aborted(signal);
         yield value.subarray(offset, offset + 65536);
@@ -10358,7 +10265,7 @@ async function* chunks(response, { signal, maxBytes, expectedSize, onProgress } 
       } catch {
       }
     }
-    if (expectedSize !== void 0 && size !== expectedSize) fail2("MAGPIE_SIZE_MISMATCH");
+    if (expectedSize !== void 0 && size !== expectedSize) fail3("MAGPIE_SIZE_MISMATCH");
   } finally {
     if (!complete) {
       Promise.resolve().then(() => iterator.return?.()).catch(() => {
@@ -10367,13 +10274,13 @@ async function* chunks(response, { signal, maxBytes, expectedSize, onProgress } 
     }
   }
 }
-async function readSmall(request, url, { signal, kind, maxBytes = 1024 * 1024, expectedSize, sha256: sha2563 } = {}) {
+async function readSmall(request, url, { signal, kind, maxBytes = 1024 * 1024, expectedSize, sha256 } = {}) {
   const response = await requestOfficial(request, url, { signal, kind });
   const pieces = [];
   for await (const piece of chunks(response, { signal, maxBytes, expectedSize })) pieces.push(Buffer.from(piece));
-  const bytes2 = Buffer.concat(pieces);
-  if (sha2563 && digest3(bytes2) !== sha2563) fail2("MAGPIE_CHECKSUM_MISMATCH");
-  return bytes2;
+  const bytes = Buffer.concat(pieces);
+  if (sha256 && digest3(bytes) !== sha256) fail3("MAGPIE_CHECKSUM_MISMATCH");
+  return bytes;
 }
 
 // src/magpie/index.mjs
@@ -10385,8 +10292,8 @@ async function openWorkbenchDownload(options = {}) {
   const timeoutMs = bounded2(options.timeoutMs, 12e4);
   const readyTimeoutMs = bounded2(options.readyTimeoutMs, 2e4, 12e4);
   const stopTimeoutMs = bounded2(options.stopTimeoutMs, 1e4, 3e4);
-  if (options.request !== void 0 && typeof options.request !== "function") fail2("MAGPIE_INVALID_INPUT");
-  if (options.launcher !== void 0 && typeof options.launcher?.start !== "function") fail2("MAGPIE_INVALID_INPUT");
+  if (options.request !== void 0 && typeof options.request !== "function") fail3("MAGPIE_INVALID_INPUT");
+  if (options.launcher !== void 0 && typeof options.launcher?.start !== "function") fail3("MAGPIE_INVALID_INPUT");
   const store = await openEngineStore(options);
   return new WorkbenchDownload(store, { ...options, platform: platform2, trustedKeys, maxBytes, timeoutMs, readyTimeoutMs, stopTimeoutMs });
 }
@@ -10419,7 +10326,7 @@ var WorkbenchDownload = class {
     return this.status();
   }
   #assert() {
-    if (this.#closed) fail2("MAGPIE_CLOSED");
+    if (this.#closed) fail3("MAGPIE_CLOSED");
   }
   #sessionStatus() {
     try {
@@ -10432,8 +10339,8 @@ var WorkbenchDownload = class {
     return this.#enabled && runtime?.state === "ready" && runtime.owned === true;
   }
   #runtimeError(runtime = this.#sessionStatus()) {
-    const code2 = runtime?.error;
-    return code2 === stopUnconfirmed || code2 === "MAGPIE_POSIX_PORT_OWNERSHIP" || code2 === "MAGPIE_POSIX_TOOLS_UNAVAILABLE" ? code2 : null;
+    const code = runtime?.error;
+    return code === stopUnconfirmed || code === "MAGPIE_POSIX_PORT_OWNERSHIP" || code === "MAGPIE_POSIX_TOOLS_UNAVAILABLE" ? code : null;
   }
   status() {
     const snapshot = this.#closed ? null : this.#store.snapshot();
@@ -10472,16 +10379,16 @@ var WorkbenchDownload = class {
   check({ action, signal, timeoutMs } = {}) {
     if (action !== "download") return Promise.reject(new WorkbenchError("MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED"));
     return this.#run("checking", async (current) => {
-      const bytes2 = await readSmall(this.#request, LATEST_URL, { signal: current, kind: "metadata", maxBytes: 1024 * 1024 });
+      const bytes = await readSmall(this.#request, LATEST_URL, { signal: current, kind: "metadata", maxBytes: 1024 * 1024 });
       let metadata;
       try {
-        metadata = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes2));
+        metadata = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       } catch {
-        fail2("MAGPIE_RELEASE_INVALID");
+        fail3("MAGPIE_RELEASE_INVALID");
       }
-      const plan = lockRelease(metadata, { platform: this.#options.platform, maxBytes: this.#options.maxBytes, metadataSha256: digest3(bytes2) });
+      const plan = lockRelease(metadata, { platform: this.#options.platform, maxBytes: this.#options.maxBytes, metadataSha256: digest3(bytes) });
       aborted(current);
-      if (this.#plans.size >= 16 && !this.#plans.has(plan.planId)) fail2("MAGPIE_PLAN_LIMIT");
+      if (this.#plans.size >= 16 && !this.#plans.has(plan.planId)) fail3("MAGPIE_PLAN_LIMIT");
       this.#plans.set(plan.planId, structuredClone(plan));
       this.#state = "available";
       return structuredClone(plan);
@@ -10491,7 +10398,7 @@ var WorkbenchDownload = class {
     if (action !== "download") return Promise.reject(new WorkbenchError("MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED"));
     return this.#run("downloading", async (current) => {
       const plan = this.#plans.get(planId);
-      if (!plan) fail2("MAGPIE_PLAN_UNAVAILABLE");
+      if (!plan) fail3("MAGPIE_PLAN_UNAVAILABLE");
       validatePlan(plan, this.#options.maxBytes);
       const installed = this.#store.record(planId);
       if (installed) {
@@ -10499,13 +10406,13 @@ var WorkbenchDownload = class {
         this.#state = this.#runtimeReady() ? "ready" : "installed";
         return this.#version(checked2);
       }
-      const stage2 = await this.#store.beginInstall(plan);
+      const stage = await this.#store.beginInstall(plan);
       try {
         const small = async (entry, name) => {
           if (!entry) return null;
-          const bytes2 = await readSmall(this.#request, entry.url, { signal: current, expectedSize: entry.size, sha256: entry.sha256, maxBytes: name === "SHA256SUMS" ? 1024 * 1024 : 4096 });
-          await this.#store.writeBytes(stage2, name, bytes2);
-          return bytes2;
+          const bytes = await readSmall(this.#request, entry.url, { signal: current, expectedSize: entry.size, sha256: entry.sha256, maxBytes: name === "SHA256SUMS" ? 1024 * 1024 : 4096 });
+          await this.#store.writeBytes(stage, name, bytes);
+          return bytes;
         };
         const sums = await small(plan.checksum, "SHA256SUMS"), signature = await small(plan.signature, "SHA256SUMS.sig");
         const verification = verifyReleaseSignature(plan, sums, signature, this.#options.trustedKeys);
@@ -10518,15 +10425,15 @@ var WorkbenchDownload = class {
           }
         };
         progress(0);
-        await this.#store.writeExecutable(stage2, chunks(response, { signal: current, maxBytes: this.#options.maxBytes, expectedSize: plan.asset.size, onProgress: progress }), plan, current);
+        await this.#store.writeExecutable(stage, chunks(response, { signal: current, maxBytes: this.#options.maxBytes, expectedSize: plan.asset.size, onProgress: progress }), plan, current);
         this.#state = "verifying";
         aborted(current);
         this.#state = "installing";
-        await this.#store.commitInstall(stage2, plan);
+        await this.#store.commitInstall(stage, plan);
         this.#state = this.#runtimeReady() ? "ready" : "installed";
         return { id: planId, version: plan.tag, platform: plan.platform, bytesReady: true, signature: verification, readiness: "READY_BYTES_ONLY", source: { ...SOURCE_NOTICE } };
       } catch (error) {
-        await this.#store.abortInstall(stage2, current.aborted ? "MAGPIE_CANCELLED" : safe(error).code);
+        await this.#store.abortInstall(stage, current.aborted ? "MAGPIE_CANCELLED" : safe(error).code);
         throw error;
       }
     }, { signal, timeoutMs });
@@ -10563,7 +10470,7 @@ var WorkbenchDownload = class {
   /** Private host callback; connection credentials never enter status DTOs. */
   async withConnection(operation) {
     this.#assert();
-    if (typeof operation !== "function" || !this.#runtimeReady() || typeof this.#session?.handle?.connection !== "function") fail2("MAGPIE_NOT_READY");
+    if (typeof operation !== "function" || !this.#runtimeReady() || typeof this.#session?.handle?.connection !== "function") fail3("MAGPIE_NOT_READY");
     return operation(this.#session.handle.connection());
   }
   async readiness({ version } = {}) {
@@ -10590,12 +10497,12 @@ var WorkbenchDownload = class {
     const timeout2 = AbortSignal.timeout(this.#options.stopTimeoutMs);
     let result;
     try {
-      result = await waitFor2(Promise.resolve().then(() => handle.stop()), timeout2);
+      result = await waitFor3(Promise.resolve().then(() => handle.stop()), timeout2);
     } catch (error) {
-      if (error instanceof WorkbenchError && error.code === stopUnconfirmed || timeout2.aborted && /^(?:darwin|linux)-/.test(this.#options.platform)) fail2(stopUnconfirmed);
-      fail2("MAGPIE_STOP_FAILED");
+      if (error instanceof WorkbenchError && error.code === stopUnconfirmed || timeout2.aborted && /^(?:darwin|linux)-/.test(this.#options.platform)) fail3(stopUnconfirmed);
+      fail3("MAGPIE_STOP_FAILED");
     }
-    if (result?.stopped !== true) fail2("MAGPIE_STOP_FAILED");
+    if (result?.stopped !== true) fail3("MAGPIE_STOP_FAILED");
   }
   async #stop() {
     this.#enabled = false;
@@ -10644,11 +10551,11 @@ var WorkbenchDownload = class {
   #activate(version, state, options) {
     return this.#run(state, async (current) => {
       const record6 = this.#store.resolve(version);
-      if (!record6) fail2("MAGPIE_NOT_INSTALLED");
-      if (record6.plan.platform !== this.#options.platform) fail2("MAGPIE_PLATFORM_UNAVAILABLE");
+      if (!record6) fail3("MAGPIE_NOT_INSTALLED");
+      if (record6.plan.platform !== this.#options.platform) fail3("MAGPIE_PLATFORM_UNAVAILABLE");
       const checked2 = await this.#store.inspect(record6.id, this.#options.trustedKeys);
-      if (checked2.verification.state !== "VERIFIED") fail2(checked2.verification.reason);
-      if (!this.#options.launcher) fail2("MAGPIE_LAUNCHER_MISSING");
+      if (checked2.verification.state !== "VERIFIED") fail3(checked2.verification.reason);
+      if (!this.#options.launcher) fail3("MAGPIE_LAUNCHER_MISSING");
       aborted(current);
       if (this.#session?.id === record6.id && this.#runtimeReady()) {
         this.#state = "ready";
@@ -10671,13 +10578,13 @@ var WorkbenchDownload = class {
           });
         }, () => {
         });
-        handle = await waitFor2(pending, readySignal);
-        if (!handle || typeof handle.ready !== "function" || typeof handle.stop !== "function" || typeof handle.status !== "function") fail2("MAGPIE_LAUNCHER_INVALID");
-        const ready = await waitFor2(handle.ready({ signal: readySignal }), readySignal);
+        handle = await waitFor3(pending, readySignal);
+        if (!handle || typeof handle.ready !== "function" || typeof handle.stop !== "function" || typeof handle.status !== "function") fail3("MAGPIE_LAUNCHER_INVALID");
+        const ready = await waitFor3(handle.ready({ signal: readySignal }), readySignal);
         aborted(readySignal);
-        if (ready?.ready !== true || ready.owned !== true) fail2("MAGPIE_NOT_READY");
+        if (ready?.ready !== true || ready.owned !== true) fail3("MAGPIE_NOT_READY");
         const actual = handle.status();
-        if (actual?.state !== "ready" || actual.owned !== true) fail2("MAGPIE_NOT_READY");
+        if (actual?.state !== "ready" || actual.owned !== true) fail3("MAGPIE_NOT_READY");
         clearTimeout(readyTimer);
         await this.#store.finishActivation(record6.id, true);
         committed = true;
@@ -10708,9 +10615,9 @@ var WorkbenchDownload = class {
   }
   async remove({ version, purgeData = false } = {}) {
     this.#assert();
-    if (typeof purgeData !== "boolean") fail2("MAGPIE_INVALID_INPUT");
+    if (typeof purgeData !== "boolean") fail3("MAGPIE_INVALID_INPUT");
     const record6 = this.#store.resolve(version);
-    if (!record6) fail2("MAGPIE_NOT_INSTALLED");
+    if (!record6) fail3("MAGPIE_NOT_INSTALLED");
     if (this.#session && (!this.#enabled || this.#session.id === record6.id) || this.#operation || this.#disabling) await this.disable();
     return this.#run("stopping", async () => {
       const result = await this.#store.remove(record6.id, { purgeData });
@@ -10760,12 +10667,12 @@ var fields = Object.freeze({
   remove: ["version", "purgeData"],
   cancel: []
 });
-var fail13 = (code2) => {
-  throw new WorkbenchError(code2);
+var fail13 = (code) => {
+  throw new WorkbenchError(code);
 };
 function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) {
-  if (typeof dataDir !== "string" || !path20.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== "object" || Array.isArray(managerOptions)) throw new TypeError("optional workbench requires an absolute dataDir and host options");
-  const directory = path20.join(dataDir, "optional-magpie");
+  if (typeof dataDir !== "string" || !path19.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== "object" || Array.isArray(managerOptions)) throw new TypeError("optional workbench requires an absolute dataDir and host options");
+  const directory = path19.join(dataDir, "optional-magpie");
   let manager, opening, closed = false, closing;
   const assertOpen = () => {
     if (closed) fail13("MAGPIE_CLOSED");
@@ -10778,7 +10685,7 @@ function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) 
     let launcher = managerOptions.launcher;
     const platform2 = process.platform + "-" + process.arch;
     if (launcher === void 0 && posixWorkbench && (managerOptions.platform ?? platform2) === platform2) {
-      launcher = createPosixWorkbenchLauncher({ directory: path20.join(directory, "posix-profile") });
+      launcher = createPosixWorkbenchLauncher({ directory: path19.join(directory, "posix-profile") });
     }
     opening ??= openWorkbenchDownload({
       ...managerOptions,

@@ -24,6 +24,7 @@
  */
 
 import os from 'node:os'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -56,25 +57,26 @@ import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setNvidiaAccessReader, testProvider } from './src/aggregate.js'
-import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
+import { COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo, pruneRotation } from './src/combos.js'
 import { getProvider, listProviders } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
 import { OPTIMIZATIONS } from './src/local-optimize.js'
-import { createModelRuntime, createRuntimeStores, openAiMediaRows } from './src/core.js'
+import { buildStats, createModelRuntime, createRuntimeStores, openAiMediaRows, routableModelIds } from './src/core.js'
 import { createSubscriptions } from './src/subscriptions.js'
 import { createSubscriptionRuntime } from './src/subscription-completion.js'
 import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
+import { readTraeMaxContextPreference, resolveTraeMaxContextHome, withTraeMaxContextPreference } from './src/trae-max-context.mjs'
 import { createGateway as createLocalGateway } from './packages/local-hub/gateway.mjs'
 import { createPluginStudio } from './packages/local-hub/shared/plugin-studio.mjs'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
-  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
+  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure, openMarketStats,
   serveCandidateRpc, isCandidatePageResource,
 } from './src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from './src/plugins.js'
@@ -82,7 +84,6 @@ import { createMagpieModels, combineSubscriptionRuntimes } from './src/magpie-mo
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from './src/disclaimer.js'
 
 export { fromOpenAiMessages } from './src/core.js'
-import { buildStats } from './src/core.js'
 export { buildStats }
 
 export const name = 'our-free-model'
@@ -572,6 +573,15 @@ export function apply(ctx, config) {
     logger.warn?.('our-free-model: private subscription storage is unavailable')
   }
   let nativeModels
+  let nativeModelTraeMaxContext
+  const readNativeTraeMaxContext = () => readTraeMaxContextPreference(resolveTraeMaxContextHome(ctx, home))
+  const refreshNativeModelsForTraePreference = async () => {
+    if (!nativeModels) return
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+      await nativeModels.refresh()
+    }
+  }
   const nativeModelProxy = { catalog: () => nativeModels?.catalog() ?? [], handles: id => nativeModels?.handles(id) === true, complete: (...args) => nativeModels.complete(...args) }
   subscriptionRuntime = combineSubscriptionRuntimes(nativeModelProxy, magpieModels, subscriptionRuntime)
   // The OFM extension platform: the marketplace's client side. Created before
@@ -587,6 +597,10 @@ export function apply(ctx, config) {
       try { modelRuntime.syncExtensionCatalog() } catch { /* the runtime may not exist yet during boot */ }
     },
   })
+  // The host owns the optional endpoint and anonymous identity. A missing or
+  // malformed endpoint leaves the local extension runtime fully operational.
+  const marketStatsClient = process.env.OFM_MARKET_STATS_ENDPOINT?.trim()
+    ? openMarketStats({ dataDir }).catch(() => undefined) : undefined
   // Built-ins register through the same kernel as installed plugins. The DSH
   // client renders channel/enhancement contributions; page contributions are
   // a desktop-console surface.
@@ -605,12 +619,15 @@ export function apply(ctx, config) {
     options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }))
     return openCandidateHost({ directory: options.dataDir, options, extensions, ready: extensionsReady, hostVersion: packageVersion })
   })
+  const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
+  managementCandidate?.catch(() => {}) // The product startup task reports the same failure below.
   nativeCandidateReady?.then(async candidate => {
     if (candidatePurpose !== 'product' || disposed) return
+    const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
     // Scopes come from the live runtime, not a boot-time snapshot: installing or
     // disabling a package through the store changes the provider set while the
     // process is up, and the catalog has to follow.
-    nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
+    nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
     await nativeModels.refresh()
   }).catch(error => logger.warn?.(`our-free-model: isolated native candidate unavailable (${error.code ?? 'CANDIDATE_FAILED'})`))
   extensionHookRuntime = extensions
@@ -651,6 +668,7 @@ export function apply(ctx, config) {
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
+    void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model: native TRAE model catalog refresh failed (${error.code ?? 'CATALOG_FAILED'})`))
   })
 
   // ── registration ────────────────────────────────────────────────────────────
@@ -1341,7 +1359,7 @@ export function apply(ctx, config) {
   const api = createApiRoutes({
     settings, stats, availability, catalog: () => modelRuntime.catalog, state,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
-    extensions, nativeCandidate: nativeCandidateReady, studio: () => pluginStudio,
+    extensions, marketStatsClient, nativeCandidate: managementCandidate, studio: () => pluginStudio,
     bunAvailable,
     onVisibilityChanged: emitTopology,
     pool: fetchPoolSnapshot,
@@ -1370,7 +1388,7 @@ export function apply(ctx, config) {
       configured: () => publicAggregate(settings.get().aggregate),
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
-        const id = String(patch.providerId ?? '').trim()
+        const id = manualProviderId(patch.providerId)
         const provider = getProvider(id)
         if (provider === null) throw httpError(400, `unknown provider "${id}"`)
         const section = settings.get().aggregate ?? {}
@@ -1398,14 +1416,14 @@ export function apply(ctx, config) {
       remove: async id => {
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        delete providers[String(id ?? '').trim()]
+        delete providers[manualProviderId(id)]
         settings.update({ aggregate: { ...section, providers } })
         settings.flush()
         syncAggregateCatalog()
         return publicAggregate(settings.get().aggregate)
       },
       test: async id => {
-        const providerId = String(id ?? '').trim()
+        const providerId = manualProviderId(id)
         if (getProvider(providerId) === null) throw httpError(400, `unknown provider "${providerId}"`)
         const result = await testProvider(settings.get().aggregate ?? {}, providerId)
         // The verdict is persisted so the page can show "verified 3 minutes ago"
@@ -1421,7 +1439,7 @@ export function apply(ctx, config) {
         return result
       },
       discover: async id => {
-        const providerId = String(id ?? '').trim()
+        const providerId = manualProviderId(id)
         if (getProvider(providerId) === null) throw httpError(400, `unknown provider "${providerId}"`)
         const ids = await fetchProviderModels(settings.get().aggregate ?? {}, providerId)
         if (ids === null) return { models: null, note: 'this provider declares no model listing' }
@@ -1456,12 +1474,15 @@ export function apply(ctx, config) {
           || patch.models.length > 1000 || patch.models.some(id => typeof id !== 'string' || id.length > 300)) {
           throw httpError(400, 'models must be an array of model ids')
         }
-        const entries = buildComboCatalog(normalizeCombos([{ name: 'preview', models: patch.models }]), state().catalog)
-        return { capacity: entries.length && entries[0].available !== false ? publicCombo(entries[0]) : null }
+        const strategy = patch.strategy ?? 'fallback'
+        if (!COMBO_STRATEGIES.includes(strategy)) throw httpError(400, 'invalid routing strategy')
+        const { entry, order } = previewCombo(normalizeCombos(settings.get().combos), patch.models, strategy, state())
+        return { capacity: entry ? publicCombo(entry) : null, order }
       },
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
         const rows = normalizeCombos(patch.combos)
+        if (hasComboCycle(rows)) throw httpError(400, '嵌套路由组形成循环引用')
         // Stored as entered. Links that name nothing right now are kept on purpose:
         // a chain that reaches an EAC model is still correct on a day the lane is
         // closed, and dropping the link would quietly rewrite the user's chain.
@@ -1476,6 +1497,50 @@ export function apply(ctx, config) {
         }
         const catalog = syncAggregateCatalog()
         return { combos: rows, usable: catalog.filter(isComboEntry).map(publicCombo) }
+      },
+      import: async patch => {
+        if (patch === null || typeof patch !== 'object' || !Array.isArray(patch.combos)
+          || patch.combos.length === 0 || patch.combos.length > 1000) {
+          throw httpError(400, '路由组配置无效')
+        }
+        const previous = normalizeCombos(settings.get().combos)
+        const rows = patch.combos
+        const names = new Set(previous.map(row => row.name.normalize('NFKC').trim().toLowerCase()))
+        for (const row of rows) {
+          if (row === null || typeof row !== 'object' || Array.isArray(row)
+            || Object.keys(row).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'enabled'].includes(key))
+            || typeof row.name !== 'string' || !row.name.trim() || row.name.length > 120 || /[\0\r\n]/.test(row.name)
+            || !Array.isArray(row.models) || row.models.length === 0 || row.models.length > 100
+            || row.models.some(id => typeof id !== 'string' || !id.trim() || id.length > 300 || id === row.id)
+            || new Set(row.models).size !== row.models.length
+            || row.strategy !== undefined && !COMBO_STRATEGIES.includes(row.strategy)
+            || row.stickyLimit !== undefined && (!Number.isInteger(row.stickyLimit) || row.stickyLimit < 1 || row.stickyLimit > 100)
+            || row.enabled !== undefined && typeof row.enabled !== 'boolean'
+            || row.id !== undefined && (typeof row.id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(row.id))) {
+            throw httpError(400, '路由组配置无效')
+          }
+          const key = row.name.normalize('NFKC').trim().toLowerCase()
+          if (names.has(key)) throw Object.assign(httpError(409, '路由组名称或 ID 重复，请修改后重试'), { code: 'ROUTING_IMPORT_CONFLICT' })
+          names.add(key)
+        }
+        const combined = normalizeCombos([...previous, ...rows])
+        if (combined.length !== previous.length + rows.length) {
+          throw Object.assign(httpError(409, '路由组名称或 ID 重复，请修改后重试'), { code: 'ROUTING_IMPORT_CONFLICT' })
+        }
+        const known = new Set([...state().catalog.map(entry => entry.id), ...combined.map(row => row.id)])
+        if (rows.some(row => row.models.some(id => !known.has(id)))) throw httpError(400, '所选模型或路由组已不存在，请刷新模型清单')
+        if (hasComboCycle(combined)) throw httpError(400, '嵌套路由组形成循环引用')
+        const previousSettings = settings.get()
+        try {
+          settings.update({ combos: combined })
+          settings.flush()
+          if (settings.writeFailed) throw new Error('could not persist routing settings')
+        } catch {
+          settings.value = previousSettings
+          throw Object.assign(httpError(500, '无法保存路由组，请检查数据目录权限和磁盘空间'), { code: 'ROUTING_PERSIST_FAILED' })
+        }
+        const catalog = syncAggregateCatalog()
+        return { combos: combined, usable: catalog.filter(isComboEntry).map(publicCombo), imported: rows.length }
       },
     },
     // ── token savers ────────────────────────────────────────────────────────
@@ -1718,10 +1783,10 @@ export function apply(ctx, config) {
         dataDir, logger, settings, runtime: modelRuntime, nvidia,
         nvidiaAccess: () => eacAuth.status(), gateway: localGateway,
         onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(nvidia) }) },
-        nativeCandidate: nativeCandidateReady,
+        nativeCandidate: managementCandidate,
         eacAuth: { status: () => eacAuth.status() },
+        usageStats: () => buildStats(stats.get(), modelRuntime.catalog),
         testModel: (id, effort, options) => modelRuntime.testModel(id, effort, options),
-        accounts: () => subscriptions?.list() ?? [],
         getForward: () => forward ? { url: baseUrl(), port: forward.port } : null,
         forwardKey,
         getAgentOrigin: baseUrl,
@@ -1757,12 +1822,13 @@ export function apply(ctx, config) {
     nativeModels?.close()
     const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => candidateOptions?.then(options => options.close?.()).catch(() => {}))
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
+    const marketClosing = marketStatsClient?.then(client => client?.close())
     magpieModels.close()
     const closing = magpieEngine.close()
     const studioClosing = pluginStudio?.close()
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing])
+    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing])
       .finally(() => localGateway.close())
   }, 'our-free-model: stores')
 
@@ -2131,6 +2197,36 @@ function perfSnapshot(root, fetchImpl) {
   return perfPending
 }
 
+// Only public registry IDs belong in the statistics request. Local installs,
+// store records and their configuration stay inside the host.
+async function readMarketStats(client, registry) {
+  const ids = [...new Set((registry?.plugins ?? []).map(row => row.id))]
+  const batches = []
+  for (let start = 0; start < ids.length; start += 100) batches.push(ids.slice(start, start + 100))
+  const chunks = await Promise.all(batches.map(async batch => {
+    try { return await client?.stats(batch) ?? { reason: 'endpoint-unconfigured' } }
+    catch { return { reason: 'unavailable' } }
+  }))
+  const items = chunks.flatMap((chunk, index) => {
+    const rows = new Map((Array.isArray(chunk.items) ? chunk.items : []).map(row => [row?.itemId, row]))
+    return batches[index].map(itemId => {
+      const row = rows.get(itemId)
+      if (row?.known === true) return { ...row, freshness: chunk.freshness ?? 'unknown' }
+      return {
+        itemId, known: false, reason: row?.reason ?? chunk.reason ?? 'unavailable',
+        sampledAt: chunk.sampledAt ?? null, likeCount: null, liked: null, downloads: null,
+        weekDownloads: null, weekUses: null, recommendedAt: null, updatedAt: null, externalMagpieUsers: null,
+      }
+    })
+  })
+  return {
+    items,
+    freshness: chunks.some(chunk => chunk.freshness === 'stale') ? 'stale'
+      : chunks.length && chunks.every(chunk => chunk.freshness === 'fresh') ? 'fresh' : 'unknown',
+    sampledAt: chunks.map(chunk => chunk.sampledAt).filter(Boolean).sort().at(-1) ?? null,
+  }
+}
+
 export function createApiRoutes(deps) {
   return async function handler(req, res, peer) {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -2270,7 +2366,7 @@ export function createApiRoutes(deps) {
         const id = url.searchParams.get('id')
         if (id !== null && id !== '') {
           const provider = getProvider(id)
-          if (provider === null) return send(404, { error: `unknown provider "${id}"` })
+          if (provider === null || provider.id === 'ofm_local') return send(404, { error: `unknown provider "${id}"` })
           return send(200, { provider, configured: publicAggregate(deps.settings.get().aggregate).providers[id] ?? null })
         }
         return send(200, { registry: deps.providers.registry(), configured: deps.providers.configured() })
@@ -2298,6 +2394,9 @@ export function createApiRoutes(deps) {
       if (method === 'POST' && routePath === '/combos') {
         const body = await readJson(req)
         return send(200, { ok: true, ...await deps.combos.save(body) })
+      }
+      if (method === 'POST' && routePath === '/combos/import') {
+        return send(200, { ok: true, ...await deps.combos.import(await readJson(req)) })
       }
       if (method === 'POST' && routePath === '/combos/preview') {
         return send(200, deps.combos.preview(await readJson(req)))
@@ -2644,10 +2743,13 @@ export function createApiRoutes(deps) {
           // one every `/native/rpc` call is 503 NATIVE_CANDIDATE_NOT_ENABLED),
           // and which package ids the store already owns, so an installed native
           // row reads 已安装 instead of offering 安装 forever.
-          const nativeStatus = await nativeMarketStatus(deps.nativeCandidate)
+          const [nativeStatus, marketStats] = await Promise.all([
+            nativeMarketStatus(deps.nativeCandidate), readMarketStats(await deps.marketStatsClient, status.registry),
+          ])
           return send(200, {
             installed: extensions.listInstalled().filter(record => record.builtin !== true),
             native: nativeStatus,
+            marketStats,
             registry: status.registry,
             registryError: status.error,
             updates: extensions.updatesAvailable(),
@@ -2655,6 +2757,25 @@ export function createApiRoutes(deps) {
             audit: extensions.auditTail(30),
             autoUpdate: deps.settings.get().autoUpdateExtensions === true,
           })
+        }
+        if (method === 'POST' && ['/extensions/market-stats/like', '/extensions/market-stats/unlike', '/extensions/market-stats/download'].includes(routePath)) {
+          const { id, idempotencyKey } = await readJson(req) ?? {}
+          if (typeof id !== 'string' || !extensions.registryView()?.plugins?.some(row => row.id === id)) {
+            return send(400, { error: 'MARKET_STATS_INVALID_ITEM' })
+          }
+          if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(idempotencyKey)) {
+            return send(400, { error: 'MARKET_STATS_EVENT_REQUIRED' })
+          }
+          const client = await deps.marketStatsClient
+          const operation = routePath.split('/').at(-1)
+          try {
+            const result = operation === 'download'
+              ? await client?.signal(id, 'download', idempotencyKey)
+              : await client?.[operation](id, idempotencyKey)
+            return send(200, result ?? { itemId: id, known: false, reason: 'endpoint-unconfigured', likeCount: null, liked: null, downloads: null })
+          } catch {
+            return send(503, { error: 'MARKET_STATS_UNAVAILABLE' })
+          }
         }
         if (method === 'POST' && routePath === '/extensions/registry/refresh') {
           try {
@@ -2676,15 +2797,19 @@ export function createApiRoutes(deps) {
             // the installation store instead, which plans against the digest the
             // signed index published and verifies the bytes before mounting.
             const nativeRow = nativeMarketRow(extensions, id)
-            if (nativeRow !== undefined) {
-              const record = await installNativeMarketRow(deps.nativeCandidate, nativeRow, { version: typeof body?.version === 'string' ? body.version : undefined })
-              // The marker is `nativeInstall`, not `native`: the page spreads
-              // this response over its state, and `native` is the store roster
-              // block — reusing that key would replace the roster with `true`.
-              return send(200, { ok: true, record, nativeInstall: true, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            const options = { version: typeof body?.version === 'string' ? body.version : undefined }
+            const record = nativeRow !== undefined
+              ? await installNativeMarketRow(deps.nativeCandidate, nativeRow, options)
+              : await extensions.install(id, options)
+            if (deps.marketStatsClient) {
+              // A committed install gets one download event, outside the install transaction.
+              void Promise.resolve(deps.marketStatsClient).then(client => {
+                if (extensions.registryView()?.plugins?.some(row => row.id === id)) {
+                  return client?.signal(id, 'download', `install-${randomUUID()}`)
+                }
+              }).catch(() => {})
             }
-            const record = await extensions.install(id, { version: typeof body?.version === 'string' ? body.version : undefined })
-            return send(200, { ok: true, record, nativeInstall: false, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            return send(200, { ok: true, record, nativeInstall: nativeRow !== undefined, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
           }
@@ -2920,7 +3045,7 @@ function publicAggregate(section) {
   const providers = section?.providers ?? {}
   const out = {}
   for (const [id, value] of Object.entries(providers)) {
-    if (value === null || typeof value !== 'object') continue
+    if (id.trim() === 'ofm_local' || value === null || typeof value !== 'object') continue
     const key = typeof value.apiKey === 'string' ? value.apiKey : ''
     out[id] = {
       enabled: value.enabled !== false,
@@ -2936,9 +3061,15 @@ function publicAggregate(section) {
   return { enabled: section?.enabled !== false, providers: out }
 }
 
+function manualProviderId(value) {
+  const id = String(value ?? '').trim()
+  if (id === 'ofm_local') throw httpError(403, 'OFM Local is managed by Local Studio')
+  return id
+}
+
 /** The provider registry, compact enough for one settings page to hold. */
 function publicProviderRegistry() {
-  return listProviders().map(provider => ({
+  return listProviders().filter(provider => provider.id !== 'ofm_local').map(provider => ({
     id: provider.id,
     name: provider.name,
     category: provider.category,
@@ -3165,6 +3296,7 @@ function publicSettings(settings, forwardInfo, egressInfo) {
 
 function buildSummary(deps) {
   const state = deps.state()
+  const routable = state.routableRows ?? routableModelIds(state)
   const snapshot = deps.availability.get()
   const forwardInfo = deps.forwardInfo()
   const update = deps.update.status()
@@ -3183,6 +3315,8 @@ function buildSummary(deps) {
   return {
     catalog: state.catalog.map(entry => ({
       ...entry,
+      channel: entry.channel || 'anonymous',
+      routable: routable.has(state.routableRows ? entry : entry.id),
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,
       hiddenIds: hiddenIdsFor(entry, state.visibility),
       visibleIds: visibleIdsFor(entry, state.visibility),

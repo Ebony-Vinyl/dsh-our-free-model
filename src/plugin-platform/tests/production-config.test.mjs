@@ -75,3 +75,8 @@ test('both distribution lists ship the shared production configuration module', 
   const standalonePack = fs.readFileSync(new URL('../../../scripts/pack-standalone.mjs', import.meta.url), 'utf8')
   assert.ok(standalonePack.includes(`'${modulePath}'`))
 })
+
+test('production host initializers are skipped for packages disabled in the restored installation', () => {
+  const source = fs.readFileSync(new URL('../production.mjs', import.meta.url), 'utf8')
+  assert.match(source, /async initialize\(\{ isPackageEnabled = \(\) => true \} = \{\}\)[\s\S]*?if \(isPackageEnabled\(packageId\)\) await initialize\(\)/)
+})

@@ -233,7 +233,7 @@ function validateFreeLane(value) {
   return out
 }
 
-export function managementSettings(value) {
+export function managementSettings(value, canManageEgress = false) {
   return {
     ...publicModelVisibility(value),
     enabled: value.enabled !== false,
@@ -252,15 +252,15 @@ export function managementSettings(value) {
       proxies: Array.isArray(value.freeLane?.proxies) ? value.freeLane.proxies.map(entry => outletMask(entry)) : [],
       maxTries: value.freeLane?.maxTries ?? 3,
     },
-    egress: {
+    ...(canManageEgress && { egress: {
       enabled: value.egress?.enabled === true,
       mode: value.egress?.mode === 'client' ? 'client' : 'subscription',
-      mihomoPath: String(value.egress?.mihomoPath ?? ''),
+      hasMihomoPath: Boolean(value.egress?.mihomoPath?.trim()),
       subscriptionIntervalSeconds: value.egress?.subscriptionIntervalSeconds ?? 86400,
       ...(value.egress?.url ? { urlLabel: outletLabel(value.egress.url) } : {}),
       hasUrl: String(value.egress?.url ?? '') !== '',
       active: egressOutlet() !== null || value.egress?.enabled === true && value.egress?.mode === 'client' && String(value.egress?.url ?? '') !== '',
-    },
+    } }),
   }
 }
 
@@ -476,7 +476,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
   const library = workbench ? createWorkbenchLibrary({ dataDir: info().dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
   workbench?.setLibrary(library)
-  const summary = () => {
+  const summary = req => {
     const state = runtime.state()
     const available = stores.availability.get()
     // The full service reports routability per concrete row. A core runtime
@@ -487,7 +487,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       ...info(),
       channels: channels?.state(),
       eacAuth: eac?.cached(),
-      settings: managementSettings(stores.settings.get()),
+      settings: managementSettings(stores.settings.get(), sessionAuthenticated(req)),
       catalogSyncedAt: stores.settings.get().catalogSyncedAt ?? 0,
       probedAt: available.at ?? 0,
       lane: available.lane ?? null,
@@ -506,6 +506,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        ...(entry.kind ? { kind: entry.kind } : {}),
         ...(testModelId === undefined ? {} : { testModelId }),
         needsReauth: entry.needsReauth === true,
         vision: entry.vision === true, reasoning: entry.reasoning === true || (entry.reasoning !== null && typeof entry.reasoning === 'object'),
@@ -913,7 +914,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       await readBody(req)
       json(res, 200, desktopUpdate.download())
     } else if (method === 'GET' && pathname === `${PREFIX}/summary`) {
-      json(res, 200, summary())
+      json(res, 200, summary(req))
     } else if (method === 'GET' && pathname === `${PREFIX}/stats`) {
       json(res, 200, buildStats(stores.stats.get(), runtime.catalog))
     } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
@@ -979,8 +980,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       json(res, 200, routingManagement.list())
     } else if (pathname.startsWith(`${PREFIX}/routing/`) && method === 'POST' && routingManagement) {
       const action = pathname.slice(`${PREFIX}/routing/`.length)
-      if (!['save', 'remove', 'preview'].includes(action)) throw fail(404, msg(req, '路由组操作不存在', 'Routing group operation not found'))
-      json(res, 200, routingManagement[action](await readBody(req, 128 * 1024)))
+      if (!['save', 'remove', 'preview', 'import'].includes(action)) throw fail(404, msg(req, '路由组操作不存在', 'Routing group operation not found'))
+      const limit = action === 'import' ? 2 * 1024 * 1024 + 8192 : 128 * 1024
+      json(res, 200, routingManagement[action](await readBody(req, limit)))
     } else if (pathname.startsWith(`${PREFIX}/library/`) && method === 'POST' && library) {
       const action = pathname.slice(`${PREFIX}/library/`.length)
       const actions = {
@@ -992,11 +994,11 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       json(res, 200, library[actions[action]](body))
     } else if (pathname === `${PREFIX}/providers` && method === 'GET' && providerManagement) {
       const view = providerManagement.list()
-      json(res, 200, { ...view, registry: view.registry.filter(row => row.id !== 'ofm_local'), configured: Object.fromEntries(Object.entries(view.configured).filter(([id]) => id !== 'ofm_local')) })
+      json(res, 200, { ...view, registry: view.registry.filter(row => row.id !== 'ofm_local'), configured: Object.fromEntries(Object.entries(view.configured).filter(([id]) => id.trim() !== 'ofm_local')) })
     } else if (pathname.startsWith(`${PREFIX}/providers/`) && method === 'POST' && providerManagement) {
       const action = pathname.slice(`${PREFIX}/providers/`.length)
       const body = await readBody(req, 128 * 1024)
-      if (body.providerId === 'ofm_local') throw fail(403, msg(req, 'OFM Local 由本地工坊管理', 'OFM Local is managed by Local Studio'))
+      if (String(body?.providerId ?? '').trim() === 'ofm_local') throw fail(403, msg(req, 'OFM Local 由本地工坊管理', 'OFM Local is managed by Local Studio'))
       if (!['save', 'remove', 'test', 'discover'].includes(action)) throw fail(404, msg(req, '供应商操作不存在', 'Provider operation not found'))
       const controller = new AbortController()
       const abort = () => controller.abort()
@@ -1089,10 +1091,15 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       persist({ disclaimerAck: DISCLAIMER_VERSION })
       json(res, 200, { ok: true, acknowledged: true })
     } else if (method === 'POST' && pathname === `${PREFIX}/settings`) {
-      const patch = validateSettings(await readBody(req), langOf(req), stores.settings.get().egress ?? {})
+      const body = await readBody(req)
+      const canManageEgress = sessionAuthenticated(req)
+      if (Object.hasOwn(body, 'egress') && !canManageEgress) {
+        throw fail(403, msg(req, '修改 EAC 出口需要已登录的本地管理会话', 'Changing the EAC outlet requires a local management session'))
+      }
+      const patch = validateSettings(body, langOf(req), stores.settings.get().egress ?? {})
       persist(patch)
       await onSettingsChanged()
-      json(res, 200, { settings: managementSettings(stores.settings.get()), lan: info().lan })
+      json(res, 200, { settings: managementSettings(stores.settings.get(), canManageEgress), lan: info().lan })
     } else if (method === 'POST' && pathname === `${PREFIX}/lane/echo`) {
       // Test one exit: dial a third-party echo service, never the free gateway,
       // so a test never spends quota. `proxy` names the exit to test; omitting it
@@ -1134,7 +1141,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       const body = await readBody(req)
       if (body.probe !== undefined && typeof body.probe !== 'boolean') throw fail(400, msg(req, 'probe 必须是布尔值', 'probe must be a boolean'))
       const { sources } = await runtime.refreshCatalog({ probe: body.probe === true, force: body.probe === true, report: true })
-      json(res, 200, { ...summary(), sources })
+      json(res, 200, { ...summary(req), sources })
     } else if (method === 'POST' && pathname === `${PREFIX}/models/test`) {
       const body = await readBody(req)
       if (stores.settings.get().enabled === false) throw fail(503, msg(req, '推理服务已暂停，请先在服务设置中启用', 'Inference service paused; enable it in settings first'))

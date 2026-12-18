@@ -650,8 +650,8 @@ try {
     legacyEacWorker = true
     try {
       const old = await api('/api/management/eac/login/start', {})
-      assert.equal(old.response.status, 502)
-      assert.deepEqual(old.value, { error: 'binding-unavailable' })
+      assert.equal(old.response.status, 409)
+      assert.deepEqual(old.value, { error: 'binding-unavailable', code: 'EAC_BINDING_UNCONFIRMED' })
       assert.equal(eacBindings.size, 0)
       assert.equal(fs.existsSync(path.join(dataDir, 'eac-user.json')), false)
     } finally {

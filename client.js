@@ -38,6 +38,114 @@ window.__ModuleLoader__.load({
     // ── copy ──────────────────────────────────────────────────────────────────
     const DICT = {
       zh: {
+        'guide.copyModelId': '复制模型 ID',
+        'guide.openModels': '查看模型页',
+        'guide.showMore': '显示更多',
+        'guide.showing': '已显示 {shown} / {total} 项',
+        'plugins.stats.counts': '喜欢 {likes} · 下载 {downloads} · 周下载 {weekDownloads} · 周使用 {weekUses} · 推荐 {recommended} · 更新 {updated} · 外部 Magpie 热度 {magpie} · {freshness}',
+        'plugins.stats.cached': '缓存数据',
+        'plugins.stats.live': '实时数据',
+        'plugins.stats.unknown': '市场统计未知',
+        'plugins.stats.like': '喜欢',
+        'plugins.stats.unlike': '取消喜欢',
+        'plugins.market.cachedTitle': '正在显示缓存的市场统计',
+        'plugins.market.connectedTitle': '市场统计已连接',
+        'plugins.market.unconfiguredTitle': '尚未配置市场统计服务',
+        'plugins.market.unknownTitle': '市场统计状态未知',
+        'plugins.sort.likes': '喜欢数',
+        'plugins.sort.downloads': '下载数',
+        'plugins.sort.weekDownloads': '本周下载',
+        'plugins.sort.weekUses': '本周使用',
+        'mdl.discovery.checking': '正在检查授权…',
+        'mdl.discovery.verified': '已确认 GitHub 登录和 Star。若模型仍不可用，请检查提供商的 API Key。',
+        'mdl.discovery.loginRequired': '请先使用 GitHub 登录，再检查授权。',
+        'mdl.discovery.needStar': '请给仓库点 Star，然后重新检查授权。',
+        'mdl.discovery.noLane': '当前未配置 EAC 授权通道，请前往 EAC 查看设置。',
+        'mdl.discovery.unreachable': '无法连接授权服务。请检查网络，或前往 EAC 运行诊断。',
+        'mdl.discovery.unverified': '授权未能通过校验，请重试或前往 EAC 重新登录。',
+        'mdl.discovery.title': '模型目录',
+        'mdl.discovery.count': '{shown} / {total} 家提供商',
+        'mdl.discovery.catalogNote': '可直接浏览预置模型。配置并启用提供商后，可用模型会出现在选择器中。',
+        'mdl.discovery.studio': '本地工坊',
+        'mdl.discovery.openEac': 'GitHub 登录',
+        'mdl.discovery.checkEac': '检查授权',
+        'mdl.discovery.openProviders': '配置提供商',
+        'mdl.discovery.search': '搜索提供商、模型名称或 ID',
+        'mdl.discovery.empty': '没有匹配的提供商或模型',
+        'mdl.discovery.starRequired': '需登录并 Star',
+        'mdl.discovery.browse': '浏览 {n} 个模型',
+        'mdl.discovery.available': '可用',
+        'mdl.discovery.disabled': '已停用',
+        'mdl.discovery.configured': '已配置，待启用',
+        'mdl.discovery.setup': '需配置',
+        'mdl.discovery.nimHelp': '使用 NVIDIA NIM 前，请登录 GitHub、给仓库点 Star 并配置 NVIDIA API Key。',
+        'mdl.discovery.setupHelp': '在提供商页面完成连接。',
+        'guide.title': '任务选模',
+        'guide.sub': '按目录能力与本机测量选择候选，不是编码或创作质量排名。',
+        'guide.code': '写代码',
+        'guide.creative': '3D 动画 / 创意编程',
+        'guide.document': '长文档',
+        'guide.images': '图片理解',
+        'guide.task': '选择任务预设',
+        'guide.filters': '组合筛选条件',
+        'guide.availability': '可用状态',
+        'guide.routable': '当前可路由',
+        'guide.vision': '图片输入',
+        'guide.reasoning': '推理能力',
+        'guide.minContext': '最小上下文（tokens）',
+        'guide.minOutput': '最小输出上限（tokens）',
+        'guide.all': '不限',
+        'guide.yes': '支持',
+        'guide.no': '不支持',
+        'guide.unknown': '未知',
+        'guide.available': '已测可用',
+        'guide.listed': '目录已列出 · 未实测',
+        'guide.unprobed': '未探测',
+        'guide.unavailable': '不可用',
+        'guide.throttled': '限流',
+        'guide.region': '地区受限',
+        'guide.transport': '本机传输未就绪',
+        'guide.manual': '本机手动测试',
+        'guide.probe': '本机自动探测',
+        'guide.passive': '本机实际调用',
+        'guide.listing': '渠道目录',
+        'guide.channel': '渠道',
+        'guide.context': '上下文窗口',
+        'guide.output': '最大输出',
+        'guide.source': '可用性来源',
+        'guide.ttft': '本机首字时间',
+        'guide.measuredAt': '测量时间',
+        'guide.sample': '测试回复样本',
+        'guide.cost': '成本',
+        'guide.refresh': '刷新目录',
+        'guide.retry': '重试',
+        'guide.clear': '清除条件',
+        'guide.compare': '比较候选',
+        'guide.addCompare': '加入比较',
+        'guide.remove': '移出比较',
+        'guide.close': '关闭比较',
+        'guide.compareNote': '最多比较三个候选；容量和延迟不是任务质量评分。',
+        'guide.fact': '目录与测量事实',
+        'guide.order': '可路由且已测可用项优先；同状态有本机 TTFT 的优先，再按首字时间、窗口、输出排序。预设门槛可调整，不代表质量评测。目录列出不保证调用成功，首字时间随机器、网络和请求变化。',
+        'guide.results': '匹配 {n} 项，显示最多三个候选',
+        'guide.loading': '正在读取目录…',
+        'guide.failed': '刷新失败，已保留上次结果。',
+        'guide.empty': '没有满足条件的模型。可清除条件或调整容量与能力要求。',
+        'guide.reasonVision': '满足图片输入',
+        'guide.reasonReasoning': '目录声明推理能力',
+        'guide.reasonContext': '窗口 ≥ {n}',
+        'guide.reasonOutput': '最大输出 ≥ {n}',
+        'guide.reasonRoutable': '当前目录可路由',
+        'guide.reasonFacts': '符合当前筛选条件',
+        'guide.prompt': '任务样板提示词',
+        'guide.copy': '复制提示词',
+        'guide.copied': '已复制',
+        'guide.copyFailed': '复制失败，请选择文本手动复制。',
+        'guide.creativeNote': '此任务输出代码或工具脚本，需在 Three.js、Blender 等环境运行和渲染，不承诺模型直接生成视频。',
+        'guide.promptCode': '请协助实现以下编程任务：[目标与语言/框架]。先列假设与缺失信息，再给最小可运行代码、文件结构、运行命令和验证方法。遵守现有接口，不编造运行结果。需求：[粘贴需求与必要代码]。',
+        'guide.promptCreative': '请用 [Three.js / Blender Python] 编写可运行的 ABC 字母歌球体动画脚本：球体按 A→Z 滚动，接触字母时触发散开粒子，提供可调节的节拍时间轴。先说明版本、依赖、坐标与碰撞规则，再给完整代码、运行/渲染步骤和验收点。音频由我提供；无音频时用可配置节拍，不编造歌曲资源。交付代码/脚本，不声称已生成视频。',
+        'guide.promptDocument': '请分析以下长文档：[粘贴内容]。先列章节与论点，再回答：[我的问题]。引用原句及章节位置，缺信息标未知，不编造引用。说明输入是否完整以及需要补充的材料。',
+        'guide.promptVision': '请分析附图并回答：[我的问题]。先描述可见事实，再分别列出推断和不确定处。文字看不清时说明，避免猜测。代码或操作步骤应基于图中实际可见内容。',
         'meta.title': 'Our Free Model',
         'meta.description': '在 DeepSeek Harness 内直连免密免费模型：清单随上游更新、地区可用性按需探测、思考强度真实生效，并附 Token 看板与 OpenAI 兼容转发端口。',
         'ann.pitch': '你只需在 dsh 里装上这个插件，无需登录、注册、填 API Key 或任何其它操作，就能用上包括 Muse Spark 1.3、MiMo V2.6 在内的前沿模型——完全免费，不限量。',
@@ -58,6 +166,9 @@ window.__ModuleLoader__.load({
         'state.unknown': '未探测',
         'state.listed': '已列出 · 未实测',
         'roster.selectable': '可选模型',
+        'roster.all': '全部模型',
+        'roster.search': '搜索已接入的模型、ID 或渠道',
+        'roster.empty': '没有匹配的已接入模型',
         'hint.listed': '来自渠道目录，未做逐模型推理测试；不代表对话或工具调用成功。',
         'hint.region': '该模型按出口地区放行。开启网络代理后，插件会在下一次探测自动把它移入可用分组。',
         'hint.unknown': '尚未探测，默认保持可达。',
@@ -143,6 +254,9 @@ window.__ModuleLoader__.load({
         'eac.pillRequired': '已开启强制',
         'eac.pillCompat': '兼容期',
         'eac.pillUnknown': '授权策略未确认',
+        'eac.starUnknown': 'Star 状态未核验',
+        'eac.starred': 'GitHub Star 已确认',
+        'eac.notStarred': '尚未给仓库点 Star',
         'eac.pollFailed': '领取授权失败（{reason}），正在自动重试；无需重新授权。',
         'eac.saveFailed': '授权已完成，但本机无法保存登录记录。请检查 DSH_HOME 目录权限；修复后将自动重试。',
         'eac.cancel': '取消此次登录',
@@ -167,6 +281,41 @@ window.__ModuleLoader__.load({
         'eac.openManually': '浏览器没有自动打开，请手动访问下面的地址完成授权。',
         'eac.startFailed': '无法发起登录（{reason}）。',
         'eac.bindingUnavailable': '登录网关不支持或未确认安全绑定。请让管理员先升级网关；若已升级，请检查反向代理是否保留绑定响应头。',
+        'eac.network.title': 'EAC 网络诊断',
+        'eac.network.open': '打开诊断',
+        'eac.network.retry': '重试诊断',
+        'eac.network.gateway': '网关可达性',
+        'eac.network.reachable': '网关可达',
+        'eac.network.unreachable': '网关不可达。请配置系统代理或自定义出口，再重试或打开诊断。',
+        'eac.network.unknown': '尚未确认',
+        'eac.network.unconfigured': '未配置 EAC 车道',
+        'eac.network.egress': '自定义出口',
+        'eac.network.enabled': '已启用且运行中',
+        'eac.network.disabledLabel': '未启用（可使用系统代理）',
+        'eac.network.disabled': '出口未启用。请启用自定义出口或配置系统代理，再重试或打开诊断。',
+        'eac.network.egressFailedLabel': '出口无响应',
+        'eac.network.egressFailed': '出口无响应。请检查代理是否运行及出口设置，再重试或打开诊断。',
+        'eac.network.egressAuth': '代理要求认证或拒绝了凭据。请检查保存的代理地址与认证信息。',
+        'eac.network.egressInactive': '订阅出口尚未运行。请检查订阅地址、Mihomo 设置和出口状态。',
+        'eac.network.egressInvalid': '出口地址格式无效。请检查协议、主机和代理地址。',
+        'eac.network.mode': '当前模式',
+        'eac.network.source': '实际选择',
+        'eac.network.source.custom': 'EAC 出口代理',
+        'eac.network.source.environment': '环境代理',
+        'eac.network.source.system': '系统代理',
+        'eac.network.source.direct': '直连',
+        'eac.network.mode.client': '自定义代理',
+        'eac.network.mode.subscription': '订阅出口',
+        'eac.network.mode.system': '系统代理 / 直连',
+        'eac.network.lastError': '最近出口错误',
+        'eac.network.noError': '未记录错误',
+        'eac.network.region': 'Issue #1237 报告了部分网络下的连接问题。本机登录成功或网关可达不等于上游模型请求成功；请结合模型调用的实际错误诊断出口。',
+        'eac.network.proxyHelp': '可开启代理软件的系统代理，或在免费模型页「出口代理」中配置自定义代理 / 订阅。修改后重试诊断；此处仅显示安全状态，不显示代理地址或凭据。',
+        'eac.network.authRequired': '需要重新授权。请重新发起 GitHub 登录。',
+        'eac.network.forbidden': '网关拒绝访问（HTTP 403）。请检查授权状态和当前出口，打开诊断后重试。',
+        'eac.network.invalid': '网关响应格式无效。请重试；持续失败时让管理员检查网关与反向代理。',
+        'eac.error.openCurrent': '打开当前授权页',
+        'eac.network.http': '网关返回 HTTP {status}。请稍后重试或打开诊断。',
         'eac.loggedIn': '已授权：@{login} · 上次复查 {when}',
         'eac.recheck': '重新检查',
         'eac.logout': '退出登录',
@@ -347,6 +496,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': '由宿主决定',
         'effect.hostDefined.hint': '宿主会说明更新可热重载还是必须重启；以页面当前提示为准。',
         'routing.capacity': '链路能力交集',
+        'routing.order': '预计候选顺序',
         'routing.capacityUnavailable': '暂时无法读取链路能力交集，请重试。',
         'pref.interval': '自动刷新间隔（分钟）',
         'pref.maxTokens': '单次输出上限（token）',
@@ -355,6 +505,9 @@ window.__ModuleLoader__.load({
         'pref.measuredAt': '最近测量',
         'bench.run': '测一次',
         'bench.running': '测量中…',
+        'bench.cancel': '取消测试',
+        'bench.cancelled': '测试已取消',
+        'bench.timeout': '测试超时，请稍后重试。',
         'bench.notSaved': '结果未能保存，请检查数据目录；刷新后可能丢失。',
         'bench.result': '文本响应通过 · 首帧 {ttft}ms · 输出 {tps} tok/s · 推理 {reasoning} tok',
         'ann.preamble': '前言',
@@ -438,6 +591,13 @@ window.__ModuleLoader__.load({
         'upgrade.done': '已升级到 {version}，插件已热重载生效。',
         'upgrade.doneRefresh': '已升级到 {version}。点击刷新页面加载新界面。',
         'upgrade.restart': '已升级到 {version}。文件已安全安装，请重启宿主应用后生效。',
+        'upgrade.checkFailed': '检查更新失败。请检查网络或代理设置，然后重试。',
+        'upgrade.busyFile': '安装文件正在使用。请关闭其他宿主窗口，重启应用后重试。',
+        'upgrade.integrity': '更新包校验失败。请重新下载官方发布包。',
+        'upgrade.network': '下载中断。请检查网络或代理设置，然后重试。',
+        'upgrade.retryHint': '请重启应用后重试，或从官方发布页获取安装包。',
+        'upgrade.official': '前往官方发布页',
+        'upgrade.details': '查看诊断代码',
         'upgrade.failed': '升级失败：{message}',
         'upgrade.history': '最近一次升级',
         'upgrade.from': '由 {from} 升级',
@@ -1156,7 +1316,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': '搜索模型 ID 或名称',
         'routing.noModel': '没有匹配的模型。',
         'routing.usable': '可用',
-        'routing.notUsable': '当前不可用',
+        'routing.notUsable': '已保存、暂不可用',
         'routing.missing': '不在清单中的成员：{ids}',
         'routing.notUsableWhy': '链路原样保存，不会因为某条车道今天关闭而被改写；这些 ID 回到清单里它就自己恢复。如果是拼写错误，编辑链路改正即可。',
         'routing.resolved': '解析为',
@@ -1168,12 +1328,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': '无法读取链路设置',
         'routing.ioExport': '导出 JSON',
         'routing.ioImport': '导入 JSON',
-        'routing.ioNote': '组合链 JSON 只包含链路定义，不含账号、密钥或其它设置。导入会整体替换当前链路，不会合并；导入后可在列表中检查实际解析结果。',
+        'routing.ioNote': '组合链 JSON 只包含链路定义，不含账号、密钥或其它设置。导入会追加到当前链路，不会覆盖已有内容；导入后可在列表中检查实际解析结果。',
         'routing.ioInvalid': '无法导入：文件不是有效的组合链 JSON，或格式不符合要求。',
         'routing.ioTooBig': '组合链 JSON 超过 2 MiB，未导入。',
         'routing.ioExported': '已开始下载组合链 JSON。',
         'routing.ioImported': '已导入 {n} 条组合链。',
-        'routing.ioConfirm': '导入会整体替换当前的 {n} 条组合链，不会合并，也不会改动账号、密钥或其它设置。继续？',
+        'routing.ioConfirm': '将新增 {n} 条组合链，现有链路会保留。账号、密钥或其它设置不会改动。继续？',
+        'routing.ioConflict': '路由组名称或 ID 重复。请修改导入文件后重试。',
         'routing.ioExportFailed': '导出组合链 JSON 失败。',
         'routing.ioImportFailed': '导入组合链失败：{reason}',
         'routing.cancel': '取消',
@@ -1194,6 +1355,114 @@ window.__ModuleLoader__.load({
         'gw.clientsModels': '可转发模型 {n} 个',
       },
       en: {
+        'guide.copyModelId': 'Copy model ID',
+        'guide.openModels': 'Open model list',
+        'guide.showMore': 'Show more',
+        'guide.showing': 'Showing {shown} of {total}',
+        'plugins.stats.counts': 'Likes {likes} · Downloads {downloads} · Weekly downloads {weekDownloads} · Weekly uses {weekUses} · Recommended {recommended} · Updated {updated} · External Magpie popularity {magpie} · {freshness}',
+        'plugins.stats.cached': 'Cached data',
+        'plugins.stats.live': 'Live data',
+        'plugins.stats.unknown': 'Market stats unknown',
+        'plugins.stats.like': 'Like',
+        'plugins.stats.unlike': 'Unlike',
+        'plugins.market.cachedTitle': 'Showing cached market stats',
+        'plugins.market.connectedTitle': 'Market stats connected',
+        'plugins.market.unconfiguredTitle': 'Market stats service not configured',
+        'plugins.market.unknownTitle': 'Market stats status unknown',
+        'plugins.sort.likes': 'Likes',
+        'plugins.sort.downloads': 'Downloads',
+        'plugins.sort.weekDownloads': 'Downloads this week',
+        'plugins.sort.weekUses': 'Uses this week',
+        'mdl.discovery.checking': 'Checking access…',
+        'mdl.discovery.verified': 'GitHub sign-in and Star verified. If models are still unavailable, check the provider API key.',
+        'mdl.discovery.loginRequired': 'Sign in with GitHub, then check access again.',
+        'mdl.discovery.needStar': 'Star the repository, then check access again.',
+        'mdl.discovery.noLane': 'The EAC authorization service is unavailable. Check your EAC settings.',
+        'mdl.discovery.unreachable': 'Cannot reach the authorization service. Check your network or open EAC diagnostics.',
+        'mdl.discovery.unverified': 'Access could not be verified. Retry or sign in again from EAC.',
+        'mdl.discovery.title': 'Model directory',
+        'mdl.discovery.count': '{shown} of {total} providers',
+        'mdl.discovery.catalogNote': 'Browse preset models here. Connect and enable a provider to add eligible models to the picker.',
+        'mdl.discovery.studio': 'Local Studio',
+        'mdl.discovery.openEac': 'Sign in with GitHub',
+        'mdl.discovery.checkEac': 'Check access',
+        'mdl.discovery.openProviders': 'Configure providers',
+        'mdl.discovery.search': 'Search providers, model names or IDs',
+        'mdl.discovery.empty': 'No matching providers or models',
+        'mdl.discovery.starRequired': 'Sign-in and Star required',
+        'mdl.discovery.browse': 'Browse {n} models',
+        'mdl.discovery.available': 'Available',
+        'mdl.discovery.disabled': 'Disabled',
+        'mdl.discovery.configured': 'Configured, pending activation',
+        'mdl.discovery.setup': 'Setup required',
+        'mdl.discovery.nimHelp': 'Sign in with GitHub, star the repository and configure an NVIDIA API key to use NVIDIA NIM.',
+        'mdl.discovery.setupHelp': 'Connect this provider on the Providers page.',
+        'guide.title': 'Choose by task',
+        'guide.sub': 'Choose candidates using catalog capabilities and local measurements, without ranking coding or creative quality.',
+        'guide.code': 'Coding',
+        'guide.creative': '3D animation / creative coding',
+        'guide.document': 'Long documents',
+        'guide.images': 'Image understanding',
+        'guide.task': 'Choose a task preset',
+        'guide.filters': 'Combined filters',
+        'guide.availability': 'Availability',
+        'guide.routable': 'Currently routable',
+        'guide.vision': 'Image input',
+        'guide.reasoning': 'Reasoning',
+        'guide.minContext': 'Minimum context (tokens)',
+        'guide.minOutput': 'Minimum output limit (tokens)',
+        'guide.all': 'Any',
+        'guide.yes': 'Supported',
+        'guide.no': 'Not supported',
+        'guide.unknown': 'Unknown',
+        'guide.available': 'Tested available',
+        'guide.listed': 'Listed, not tested',
+        'guide.unprobed': 'Not probed',
+        'guide.unavailable': 'Unavailable',
+        'guide.throttled': 'Throttled',
+        'guide.region': 'Region restricted',
+        'guide.transport': 'Local transport not ready',
+        'guide.manual': 'Local manual test',
+        'guide.probe': 'Local automatic probe',
+        'guide.passive': 'Local inference request',
+        'guide.listing': 'Channel listing',
+        'guide.channel': 'Channel',
+        'guide.context': 'Context window',
+        'guide.output': 'Maximum output',
+        'guide.source': 'Availability source',
+        'guide.ttft': 'Local time to first token',
+        'guide.measuredAt': 'Measured at',
+        'guide.sample': 'Test response sample',
+        'guide.cost': 'Cost',
+        'guide.refresh': 'Refresh catalog',
+        'guide.retry': 'Retry',
+        'guide.clear': 'Clear filters',
+        'guide.compare': 'Compare candidates',
+        'guide.addCompare': 'Add to comparison',
+        'guide.remove': 'Remove from comparison',
+        'guide.close': 'Close comparison',
+        'guide.compareNote': 'Compare up to three candidates. Capacity and latency are not task quality scores.',
+        'guide.fact': 'Catalog and measurement facts',
+        'guide.order': 'Routable, tested available models come first. Within a state, local TTFT readings precede unknown readings, then first token time, context and output decide. Preset limits are adjustable, not quality benchmarks. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.results': '{n} matches; showing up to three candidates',
+        'guide.loading': 'Reading catalog…',
+        'guide.failed': 'Refresh failed. Previous results are retained.',
+        'guide.empty': 'No models meet these conditions. Clear filters or adjust capacity and capability requirements.',
+        'guide.reasonVision': 'Accepts image input',
+        'guide.reasonReasoning': 'Reasoning declared in catalog',
+        'guide.reasonContext': 'Context ≥ {n}',
+        'guide.reasonOutput': 'Maximum output ≥ {n}',
+        'guide.reasonRoutable': 'Currently routable in catalog',
+        'guide.reasonFacts': 'Meets the current filters',
+        'guide.prompt': 'Task prompt template',
+        'guide.copy': 'Copy prompt',
+        'guide.copied': 'Copied',
+        'guide.copyFailed': 'Copy failed. Select the text and copy manually.',
+        'guide.creativeNote': 'This task produces code or tool scripts to run and render in Three.js, Blender or a similar environment. It does not promise direct video generation.',
+        'guide.promptCode': 'Help implement this coding task: [goal and language/framework]. State assumptions and missing information first, then give minimal runnable code, file layout, run commands and validation steps. Preserve existing interfaces and do not invent execution results. Requirements: [paste requirements and relevant code].',
+        'guide.promptCreative': 'Write a runnable [Three.js / Blender Python] ABC alphabet song animation script: a sphere rolls along A to Z, triggering dispersing particles on contact with each letter. Provide an adjustable beat timeline. State versions, dependencies, coordinates and collision rules, then complete code, run/render steps and acceptance checks. I supply audio; use configurable beats when audio is absent and do not invent song assets. Deliver code/scripts without claiming a video was generated.',
+        'guide.promptDocument': 'Analyze this long document: [paste content]. Outline sections and main claims, then answer: [my questions]. Quote original text with section locations. Mark missing information as unknown and do not invent citations. State whether the input is complete and what more is needed.',
+        'guide.promptVision': 'Analyze the attached image and answer: [my question]. Describe visible facts first, then separate inferences and uncertainties. Say when text is illegible instead of guessing. Base code or action steps on what is actually visible.',
         'meta.title': 'Our Free Model',
         'meta.description': 'Free no-key models inside DeepSeek Harness: a roster that follows upstream, on-demand regional availability, genuinely enforced thinking levels, a token dashboard and an OpenAI-compatible local forward port.',
         'ann.pitch': 'All you do is install this plugin in dsh — no login, no sign-up, no API key, no other step of any kind. The frontier models are simply there, Muse Spark 1.3 and MiMo V2.6 among them. Completely free, with no usage cap.',
@@ -1214,6 +1483,9 @@ window.__ModuleLoader__.load({
         'state.unknown': 'Not probed',
         'state.listed': 'Listed · not tested',
         'roster.selectable': 'Selectable models',
+        'roster.all': 'All models',
+        'roster.search': 'Search connected models, IDs or channels',
+        'roster.empty': 'No connected models match',
         'hint.listed': 'Listed by the channel; inference has not been tested. This does not confirm chat or tool use.',
         'hint.region': 'This model is gated by egress country. Once a proxy changes your egress, the next probe moves it into the available group by itself.',
         'hint.unknown': 'Not probed yet, so it stays reachable.',
@@ -1355,6 +1627,9 @@ window.__ModuleLoader__.load({
         'eac.pillRequired': 'enforced',
         'eac.pillCompat': 'grace period',
         'eac.pillUnknown': 'authorization policy unverified',
+        'eac.starUnknown': 'Star status unverified',
+        'eac.starred': 'GitHub Star confirmed',
+        'eac.notStarred': 'Repository not starred',
         'eac.pollFailed': 'Could not collect authorization ({reason}); retrying automatically. No new sign-in is needed.',
         'eac.saveFailed': 'Authorization completed, but this machine could not save it. Check DSH_HOME permissions; collection will retry automatically.',
         'eac.cancel': 'Cancel this sign-in',
@@ -1379,6 +1654,41 @@ window.__ModuleLoader__.load({
         'eac.openManually': 'The browser did not open automatically — visit the address below to finish.',
         'eac.startFailed': 'Could not start the login ({reason}).',
         'eac.bindingUnavailable': 'The login gateway did not confirm secure binding. Ask the administrator to upgrade the gateway first or, if already upgraded, check that the reverse proxy preserves the binding response header.',
+        'eac.network.title': 'EAC network diagnostics',
+        'eac.network.open': 'Open diagnostics',
+        'eac.network.retry': 'Retry diagnostics',
+        'eac.network.gateway': 'Gateway reachability',
+        'eac.network.reachable': 'Gateway reachable',
+        'eac.network.unreachable': 'The gateway is unreachable. Configure a system proxy or custom outlet, then retry or open diagnostics.',
+        'eac.network.unknown': 'Not checked yet',
+        'eac.network.unconfigured': 'EAC lane not configured',
+        'eac.network.egress': 'Custom outlet',
+        'eac.network.enabled': 'Enabled and running',
+        'eac.network.disabledLabel': 'Disabled (system proxy may apply)',
+        'eac.network.disabled': 'The outlet is disabled. Enable a custom outlet or configure a system proxy, then retry or open diagnostics.',
+        'eac.network.egressFailedLabel': 'Outlet not responding',
+        'eac.network.egressFailed': 'The outlet is not responding. Check that the proxy is running and review its settings, then retry or open diagnostics.',
+        'eac.network.egressAuth': 'The proxy requires authentication or rejected its credentials. Check the saved proxy address and credentials.',
+        'eac.network.egressInactive': 'The subscription outlet is not running. Check the subscription URL, Mihomo settings and outlet status.',
+        'eac.network.egressInvalid': 'The outlet address is invalid. Check the scheme, host and proxy address.',
+        'eac.network.mode': 'Current mode',
+        'eac.network.source': 'Selected route',
+        'eac.network.source.custom': 'EAC proxy',
+        'eac.network.source.environment': 'Environment proxy',
+        'eac.network.source.system': 'System proxy',
+        'eac.network.source.direct': 'Direct',
+        'eac.network.mode.client': 'Custom proxy',
+        'eac.network.mode.subscription': 'Subscription outlet',
+        'eac.network.mode.system': 'System proxy / direct',
+        'eac.network.lastError': 'Last outlet error',
+        'eac.network.noError': 'No error recorded',
+        'eac.network.region': 'Issue #1237 reports connection problems on some networks. Local sign-in or a reachable gateway does not confirm that an upstream model request will succeed. Diagnose the outlet against the actual model error.',
+        'eac.network.proxyHelp': 'Enable your proxy app’s system proxy, or configure a proxy / subscription in Free models → Egress outlet. Retry diagnostics after changing it. Only safe status is shown here; no proxy address or credentials.',
+        'eac.network.authRequired': 'Authorization is required. Start GitHub login again.',
+        'eac.network.forbidden': 'The gateway refused access (HTTP 403). Check authorization and the selected outlet, then open diagnostics and retry.',
+        'eac.network.invalid': 'The gateway returned an invalid response. Retry; if it persists, ask the administrator to check the gateway and reverse proxy.',
+        'eac.error.openCurrent': 'Open current authorization page',
+        'eac.network.http': 'The gateway returned HTTP {status}. Retry later or open diagnostics.',
         'eac.loggedIn': 'Authorized: @{login} · last checked {when}',
         'eac.recheck': 'Check again',
         'eac.logout': 'Sign out',
@@ -1503,6 +1813,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': 'Host-defined',
         'effect.hostDefined.hint': 'The host reports whether an update can hot reload or requires a restart; follow the current notice.',
         'routing.capacity': 'Chain capability intersection',
+        'routing.order': 'Expected candidate order',
         'routing.capacityUnavailable': 'Cannot load chain capacities right now. Please retry.',
         'pref.interval': 'Auto-refresh interval (minutes)',
         'pref.maxTokens': 'Output ceiling per call (tokens)',
@@ -1511,6 +1822,9 @@ window.__ModuleLoader__.load({
         'pref.measuredAt': 'Last measurement',
         'bench.run': 'Run once',
         'bench.running': 'Measuring…',
+        'bench.cancel': 'Cancel test',
+        'bench.cancelled': 'Test cancelled',
+        'bench.timeout': 'Test timed out. Try again later.',
         'bench.notSaved': 'The result could not be saved. Check the data directory; it may be lost after refresh.',
         'bench.result': 'Text response passed · first frame {ttft}ms · {tps} tok/s · {reasoning} reasoning tokens',
         'ann.preamble': 'Preamble',
@@ -1594,6 +1908,13 @@ window.__ModuleLoader__.load({
         'upgrade.phase.reload': 'Hot-reloading…',
         'upgrade.done': 'Upgraded to {version}; the plugin hot-reloaded into place.',
         'upgrade.doneRefresh': 'Upgraded to {version}. Reload the page to load the new UI.',
+        'upgrade.checkFailed': 'Could not check for updates. Check your network or proxy, then try again.',
+        'upgrade.busyFile': 'Installation files are in use. Close other host windows, restart the app and try again.',
+        'upgrade.integrity': 'Verification failed. Download a fresh copy from the official releases page.',
+        'upgrade.network': 'The download was interrupted. Check your network or proxy and retry.',
+        'upgrade.retryHint': 'Restart the app and retry, or download the package from the official releases page.',
+        'upgrade.official': 'Open official releases',
+        'upgrade.details': 'Show diagnostic codes',
         'upgrade.failed': 'Upgrade failed: {message}',
         'upgrade.history': 'Last upgrade',
         'upgrade.from': 'from {from}',
@@ -2311,7 +2632,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': 'Search model id or name',
         'routing.noModel': 'No model matches.',
         'routing.usable': 'Usable',
-        'routing.notUsable': 'Not usable now',
+        'routing.notUsable': 'Saved, temporarily unavailable',
         'routing.missing': 'Members not in the roster: {ids}',
         'routing.notUsableWhy': 'The chain is stored as written and is never rewritten because a lane is closed today; it comes back by itself once those ids are in the roster again. If an id is a typo, edit the chain and fix it.',
         'routing.resolved': 'Resolves to',
@@ -2323,12 +2644,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': 'Cannot read the chain settings',
         'routing.ioExport': 'Export JSON',
         'routing.ioImport': 'Import JSON',
-        'routing.ioNote': 'The chain JSON contains only chain definitions, with no accounts, secrets or other settings. Import replaces every current chain rather than merging them; review the resolved models in the list afterwards.',
+        'routing.ioNote': 'The chain JSON contains only chain definitions, with no accounts, secrets or other settings. Import adds chains and keeps existing ones; review the resolved models in the list afterwards.',
         'routing.ioInvalid': 'Cannot import: the file is not valid chain JSON or does not match the required shape.',
         'routing.ioTooBig': 'The chain JSON exceeds 2 MiB and was not imported.',
         'routing.ioExported': 'Chain JSON download started.',
         'routing.ioImported': 'Imported {n} chain(s).',
-        'routing.ioConfirm': 'Import will replace all {n} current chain(s) rather than merging them. Accounts, secrets and other settings are not changed. Continue?',
+        'routing.ioConfirm': 'Add {n} routing groups and keep the existing groups? Accounts, secrets and other settings are not changed.',
+        'routing.ioConflict': 'A routing group name or ID already exists. Edit the import file and try again.',
         'routing.ioExportFailed': 'Could not export the chain JSON.',
         'routing.ioImportFailed': 'Could not import the chains: {reason}',
         'routing.cancel': 'Cancel',
@@ -2349,6 +2671,114 @@ window.__ModuleLoader__.load({
         'gw.clientsModels': '{n} servable models',
       },
       ru: {
+        'guide.copyModelId': 'Копировать ID модели',
+        'guide.openModels': 'Открыть список моделей',
+        'guide.showMore': 'Показать ещё',
+        'guide.showing': 'Показано {shown} из {total}',
+        'plugins.stats.counts': 'Нравится {likes} · Загрузки {downloads} · Загрузки за неделю {weekDownloads} · Использования за неделю {weekUses} · Рекомендации {recommended} · Обновления {updated} · Популярность Magpie {magpie} · {freshness}',
+        'plugins.stats.cached': 'Данные из кэша',
+        'plugins.stats.live': 'Актуальные данные',
+        'plugins.stats.unknown': 'Статистика каталога недоступна',
+        'plugins.stats.like': 'Нравится',
+        'plugins.stats.unlike': 'Убрать отметку',
+        'plugins.market.cachedTitle': 'Отображается статистика из кэша',
+        'plugins.market.connectedTitle': 'Статистика подключена',
+        'plugins.market.unconfiguredTitle': 'Служба статистики не настроена',
+        'plugins.market.unknownTitle': 'Состояние сервиса статистики неизвестно',
+        'plugins.sort.likes': 'По отметкам «Нравится»',
+        'plugins.sort.downloads': 'По загрузкам',
+        'plugins.sort.weekDownloads': 'По загрузкам за неделю',
+        'plugins.sort.weekUses': 'По использованию за неделю',
+        'mdl.discovery.checking': 'Проверяем доступ…',
+        'mdl.discovery.verified': 'Вход в GitHub и звезда подтверждены. Если модели ещё недоступны, проверьте ключ API провайдера.',
+        'mdl.discovery.loginRequired': 'Войдите через GitHub и проверьте доступ ещё раз.',
+        'mdl.discovery.needStar': 'Поставьте звезду репозиторию и проверьте доступ ещё раз.',
+        'mdl.discovery.noLane': 'Канал авторизации EAC недоступен. Проверьте настройки EAC.',
+        'mdl.discovery.unreachable': 'Нет связи с сервисом авторизации. Проверьте сеть или запустите диагностику EAC.',
+        'mdl.discovery.unverified': 'Доступ не подтверждён. Повторите проверку или войдите в EAC заново.',
+        'mdl.discovery.title': 'Каталог моделей',
+        'mdl.discovery.count': 'Провайдеры: {shown} из {total}',
+        'mdl.discovery.catalogNote': 'Просматривайте модели без настройки. Подключите и включите провайдера, чтобы доступные модели появились в списке выбора.',
+        'mdl.discovery.studio': 'Локальная студия',
+        'mdl.discovery.openEac': 'Войти через GitHub',
+        'mdl.discovery.checkEac': 'Проверить доступ',
+        'mdl.discovery.openProviders': 'Настроить провайдеров',
+        'mdl.discovery.search': 'Найти провайдера, название или ID модели',
+        'mdl.discovery.empty': 'Провайдеры и модели не найдены',
+        'mdl.discovery.starRequired': 'Нужны вход и звезда',
+        'mdl.discovery.browse': 'Модели ({n})',
+        'mdl.discovery.available': 'Доступно',
+        'mdl.discovery.disabled': 'Отключено',
+        'mdl.discovery.configured': 'Настроено, ожидает активации',
+        'mdl.discovery.setup': 'Нужна настройка',
+        'mdl.discovery.nimHelp': 'Для NVIDIA NIM войдите через GitHub, поставьте звезду репозиторию и укажите ключ API NVIDIA.',
+        'mdl.discovery.setupHelp': 'Завершите подключение на странице провайдеров.',
+        'guide.title': 'Выбор по задаче',
+        'guide.sub': 'Кандидаты по возможностям каталога и локальным замерам, без рейтинга качества кода или творчества.',
+        'guide.code': 'Программирование',
+        'guide.creative': '3D-анимация / творческий код',
+        'guide.document': 'Длинные документы',
+        'guide.images': 'Понимание изображений',
+        'guide.task': 'Выберите шаблон задачи',
+        'guide.filters': 'Совместные фильтры',
+        'guide.availability': 'Доступность',
+        'guide.routable': 'Есть маршрут',
+        'guide.vision': 'Ввод изображений',
+        'guide.reasoning': 'Рассуждение',
+        'guide.minContext': 'Минимальный контекст (токены)',
+        'guide.minOutput': 'Минимальный лимит ответа (токены)',
+        'guide.all': 'Любой',
+        'guide.yes': 'Поддерживается',
+        'guide.no': 'Не поддерживается',
+        'guide.unknown': 'Неизвестно',
+        'guide.available': 'Проверено: доступна',
+        'guide.listed': 'Есть в каталоге, не проверена',
+        'guide.unprobed': 'Не проверена',
+        'guide.unavailable': 'Недоступна',
+        'guide.throttled': 'Ограничена частота',
+        'guide.region': 'Ограничение региона',
+        'guide.transport': 'Локальный транспорт не готов',
+        'guide.manual': 'Локальная ручная проверка',
+        'guide.probe': 'Локальная автопроверка',
+        'guide.passive': 'Локальный запрос к модели',
+        'guide.listing': 'Каталог канала',
+        'guide.channel': 'Канал',
+        'guide.context': 'Окно контекста',
+        'guide.output': 'Максимум ответа',
+        'guide.source': 'Источник доступности',
+        'guide.ttft': 'Локальное время до токена',
+        'guide.measuredAt': 'Время замера',
+        'guide.sample': 'Образец ответа проверки',
+        'guide.cost': 'Стоимость',
+        'guide.refresh': 'Обновить каталог',
+        'guide.retry': 'Повторить',
+        'guide.clear': 'Сбросить фильтры',
+        'guide.compare': 'Сравнить кандидатов',
+        'guide.addCompare': 'Добавить к сравнению',
+        'guide.remove': 'Убрать из сравнения',
+        'guide.close': 'Закрыть сравнение',
+        'guide.compareNote': 'Сравнение до трёх кандидатов. Лимиты и задержки не являются оценкой качества задачи.',
+        'guide.fact': 'Факты каталога и замеров',
+        'guide.order': 'Сначала доступные проверенные модели с маршрутом. Внутри состояния известный локальный TTFT выше неизвестного, затем учитываются время первого токена, контекст и ответ. Пороги можно менять: это не тест качества. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.results': 'Найдено {n}; показано до трёх кандидатов',
+        'guide.loading': 'Чтение каталога…',
+        'guide.failed': 'Обновление не удалось. Предыдущие результаты сохранены.',
+        'guide.empty': 'Подходящих моделей нет. Сбросьте фильтры или измените требования к лимитам и возможностям.',
+        'guide.reasonVision': 'Принимает изображения',
+        'guide.reasonReasoning': 'Рассуждение указано в каталоге',
+        'guide.reasonContext': 'Контекст ≥ {n}',
+        'guide.reasonOutput': 'Максимум ответа ≥ {n}',
+        'guide.reasonRoutable': 'Есть маршрут в текущем каталоге',
+        'guide.reasonFacts': 'Соответствует фильтрам',
+        'guide.prompt': 'Шаблон запроса для задачи',
+        'guide.copy': 'Копировать запрос',
+        'guide.copied': 'Скопировано',
+        'guide.copyFailed': 'Не удалось скопировать. Выделите текст и скопируйте вручную.',
+        'guide.creativeNote': 'Результат — код или скрипт для запуска и рендера в Three.js, Blender и подобных средах. Прямое создание видео не обещается.',
+        'guide.promptCode': 'Помоги реализовать задачу: [цель и язык/фреймворк]. Сначала укажи допущения и недостающие сведения, затем минимальный рабочий код, структуру файлов, команды запуска и проверки. Сохрани существующие интерфейсы и не выдумывай результаты выполнения. Требования: [вставьте требования и код].',
+        'guide.promptCreative': 'Напиши рабочий скрипт [Three.js / Blender Python] для анимации песни ABC: шар катится по пути от A до Z и при касании каждой буквы запускает разлетающиеся частицы. Дай настраиваемую шкалу ритма. Укажи версии, зависимости, координаты и правила столкновений, затем полный код, запуск/рендер и критерии проверки. Аудио предоставлю я; без него используй настраиваемый ритм, не выдумывай музыкальные файлы. Результат — код/скрипт, без заявления о готовом видео.',
+        'guide.promptDocument': 'Проанализируй длинный документ: [текст]. Дай структуру и основные тезисы, затем ответь: [вопросы]. Цитируй оригинал с разделами. Недостающие сведения пометь как неизвестные, не выдумывай цитаты. Укажи полноту ввода и необходимые дополнения.',
+        'guide.promptVision': 'Проанализируй изображение и ответь: [вопрос]. Сначала видимые факты, затем отдельно выводы и неопределённости. Нечитаемый текст не угадывай. Код и инструкции должны опираться на действительно видимое содержимое.',
         'meta.title': 'Our Free Model',
         'meta.description': 'Бесплатные модели без ключа внутри DeepSeek Harness: список моделей, который следует за апстримом, региональная доступность, проверяемая по запросу, реально применяемые уровни размышлений, панель токенов и локальный порт переадресации, совместимый с OpenAI.',
         'ann.pitch': 'Всё, что нужно, — установить этот плагин в dsh: без входа, без регистрации, без API-ключа и вообще без каких-либо шагов. Фронтирные модели уже доступны, включая Muse Spark 1.3 и MiMo V2.6. Полностью бесплатно, без ограничений на использование.',
@@ -2369,6 +2799,9 @@ window.__ModuleLoader__.load({
         'state.unknown': 'Не проверена',
         'state.listed': 'В списке · не проверена',
         'roster.selectable': 'Модели, доступные для выбора',
+        'roster.all': 'Все модели',
+        'roster.search': 'Поиск по модели, ID или каналу',
+        'roster.empty': 'Нет подходящих подключённых моделей',
         'hint.listed': 'Указана в канале, но вывод не проверялся. Это не подтверждает работу чата или инструментов.',
         'hint.region': 'Модель ограничена страной внешнего выхода. Как только прокси сменит внешний выход, следующая проверка сама переведёт её в группу доступных.',
         'hint.unknown': 'Ещё не проверялась, поэтому остаётся доступной.',
@@ -2510,6 +2943,9 @@ window.__ModuleLoader__.load({
         'eac.pillRequired': 'обязательно',
         'eac.pillCompat': 'льготный период',
         'eac.pillUnknown': 'политика авторизации не проверена',
+        'eac.starUnknown': 'Статус звезды не проверен',
+        'eac.starred': 'Звезда GitHub подтверждена',
+        'eac.notStarred': 'Репозиторий ещё без звезды',
         'eac.pollFailed': 'Не удалось получить авторизацию ({reason}); повторяем автоматически. Новый вход не нужен.',
         'eac.saveFailed': 'Авторизация пройдена, но эта машина не смогла её сохранить. Проверьте права на DSH_HOME; получение повторится автоматически.',
         'eac.cancel': 'Отменить этот вход',
@@ -2534,6 +2970,41 @@ window.__ModuleLoader__.load({
         'eac.openManually': 'Браузер не открылся автоматически — перейдите по адресу ниже, чтобы завершить.',
         'eac.startFailed': 'Не удалось начать вход ({reason}).',
         'eac.bindingUnavailable': 'Шлюз входа не подтвердил безопасную привязку. Попросите администратора обновить шлюз или, если он уже обновлён, проверить, передаёт ли обратный прокси заголовок привязки в ответе.',
+        'eac.network.title': 'Диагностика сети EAC',
+        'eac.network.open': 'Открыть диагностику',
+        'eac.network.retry': 'Повторить диагностику',
+        'eac.network.gateway': 'Доступность шлюза',
+        'eac.network.reachable': 'Шлюз доступен',
+        'eac.network.unreachable': 'Шлюз недоступен. Настройте системный прокси или собственный выход, затем повторите попытку или откройте диагностику.',
+        'eac.network.unknown': 'Ещё не проверено',
+        'eac.network.unconfigured': 'Канал EAC не настроен',
+        'eac.network.egress': 'Собственный выход',
+        'eac.network.enabled': 'Включён и работает',
+        'eac.network.disabledLabel': 'Выключен (возможен системный прокси)',
+        'eac.network.disabled': 'Выход выключен. Включите собственный выход или системный прокси, затем повторите попытку или откройте диагностику.',
+        'eac.network.egressFailedLabel': 'Выход не отвечает',
+        'eac.network.egressFailed': 'Выход не отвечает. Проверьте работу и настройки прокси, затем повторите попытку или откройте диагностику.',
+        'eac.network.egressAuth': 'Прокси требует авторизацию или отклонил учётные данные. Проверьте сохранённый адрес и учётные данные прокси.',
+        'eac.network.egressInactive': 'Выход по подписке не запущен. Проверьте ссылку подписки, настройки Mihomo и статус выхода.',
+        'eac.network.egressInvalid': 'Адрес выхода некорректен. Проверьте схему, хост и адрес прокси.',
+        'eac.network.mode': 'Текущий режим',
+        'eac.network.source': 'Выбранный маршрут',
+        'eac.network.source.custom': 'Прокси EAC',
+        'eac.network.source.environment': 'Прокси окружения',
+        'eac.network.source.system': 'Системный прокси',
+        'eac.network.source.direct': 'Напрямую',
+        'eac.network.mode.client': 'Собственный прокси',
+        'eac.network.mode.subscription': 'Выход по подписке',
+        'eac.network.mode.system': 'Системный прокси / напрямую',
+        'eac.network.lastError': 'Последняя ошибка выхода',
+        'eac.network.noError': 'Ошибок не записано',
+        'eac.network.region': 'В issue #1237 сообщается о проблемах соединения в некоторых сетях. Локальный вход и доступность шлюза не подтверждают успешность запроса к модели. Проверяйте выход по фактической ошибке запроса.',
+        'eac.network.proxyHelp': 'Включите системный прокси или настройте прокси / подписку в разделе бесплатных моделей → Выход. После изменения повторите диагностику. Адреса прокси и учётные данные здесь не показываются.',
+        'eac.network.authRequired': 'Требуется авторизация. Запустите вход через GitHub заново.',
+        'eac.network.forbidden': 'Шлюз отказал в доступе (HTTP 403). Проверьте авторизацию и выбранный выход, откройте диагностику и повторите попытку.',
+        'eac.network.invalid': 'Некорректный ответ шлюза. Повторите попытку; если ошибка остаётся, попросите администратора проверить шлюз и обратный прокси.',
+        'eac.error.openCurrent': 'Открыть текущую страницу авторизации',
+        'eac.network.http': 'Шлюз вернул HTTP {status}. Повторите позже или откройте диагностику.',
         'eac.loggedIn': 'Авторизовано: @{login} · последняя проверка {when}',
         'eac.recheck': 'Проверить снова',
         'eac.logout': 'Выйти',
@@ -2658,6 +3129,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': 'Зависит от хоста',
         'effect.hostDefined.hint': 'Хост сообщает, можно ли применить обновление без перезапуска или нужен перезапуск; следуйте текущей подсказке.',
         'routing.capacity': 'Пересечение возможностей цепочки',
+        'routing.order': 'Ожидаемый порядок кандидатов',
         'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
         'pref.interval': 'Интервал автообновления (мин)',
         'pref.maxTokens': 'Лимит вывода на вызов (токенов)',
@@ -2666,6 +3138,9 @@ window.__ModuleLoader__.load({
         'pref.measuredAt': 'Последний замер',
         'bench.run': 'Запустить один раз',
         'bench.running': 'Измерение…',
+        'bench.cancel': 'Отменить тест',
+        'bench.cancelled': 'Тест отменён',
+        'bench.timeout': 'Время теста истекло. Попробуйте ещё раз.',
         'bench.notSaved': 'Результат не удалось сохранить. Стоит проверить каталог данных: после перезагрузки страницы результат может пропасть.',
         'bench.result': 'Текстовый ответ прошёл проверку · первый кадр {ttft}ms · {tps} tok/s · {reasoning} токенов рассуждений',
         'ann.preamble': 'Преамбула',
@@ -2749,6 +3224,13 @@ window.__ModuleLoader__.load({
         'upgrade.phase.reload': 'Горячая перезагрузка…',
         'upgrade.done': 'Обновлено до {version} — плагин перезагружен, перезапуск не нужен.',
         'upgrade.doneRefresh': 'Обновлено до {version}. Перезагрузите страницу, чтобы загрузить новый интерфейс.',
+        'upgrade.checkFailed': 'Не удалось проверить обновления. Проверьте сеть или прокси и повторите попытку.',
+        'upgrade.busyFile': 'Файлы установки заняты. Закройте другие окна хоста, перезапустите приложение и повторите попытку.',
+        'upgrade.integrity': 'Ошибка проверки пакета. Скачайте пакет заново со страницы официальных выпусков.',
+        'upgrade.network': 'Загрузка прервана. Проверьте сеть или прокси и повторите попытку.',
+        'upgrade.retryHint': 'Перезапустите приложение и повторите попытку или скачайте пакет со страницы выпусков.',
+        'upgrade.official': 'Официальные выпуски',
+        'upgrade.details': 'Показать коды диагностики',
         'upgrade.failed': 'Не удалось обновить: {message}',
         'upgrade.history': 'Последнее обновление',
         'upgrade.from': 'с {from}',
@@ -3466,7 +3948,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': 'Поиск по id или названию модели',
         'routing.noModel': 'Нет подходящих моделей.',
         'routing.usable': 'Доступна',
-        'routing.notUsable': 'Сейчас недоступна',
+        'routing.notUsable': 'Сохранена, временно недоступна',
         'routing.missing': 'Участники вне списка моделей: {ids}',
         'routing.notUsableWhy': 'Цепочка хранится как есть и не переписывается из-за того, что канал сегодня закрыт; она снова заработает сама, когда эти id появятся в списке моделей. Если id содержит опечатку, отредактируйте цепочку и исправьте её.',
         'routing.resolved': 'Разрешается в',
@@ -3478,12 +3960,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': 'Не удалось прочитать настройки цепочек',
         'routing.ioExport': 'Экспорт JSON',
         'routing.ioImport': 'Импорт JSON',
-        'routing.ioNote': 'В JSON цепочек только определения цепочек — ни аккаунтов, ни секретов, ни других настроек. Импорт заменяет все текущие цепочки, а не сливает их; после импорта проверьте итоговые модели в списке.',
+        'routing.ioNote': 'В JSON цепочек только определения цепочек — ни аккаунтов, ни секретов, ни других настроек. Импорт добавит цепочки, сохранив текущие; после импорта проверьте итоговые модели в списке.',
         'routing.ioInvalid': 'Импорт невозможен: файл не является корректным JSON цепочек или не совпадает по структуре.',
         'routing.ioTooBig': 'JSON цепочек больше 2 МиБ и не был импортирован.',
         'routing.ioExported': 'Скачивание JSON цепочек началось.',
         'routing.ioImported': 'Импортировано цепочек: {n}.',
-        'routing.ioConfirm': 'Импорт заменит все текущие цепочки ({n}), а не сольёт их. Аккаунты, секреты и другие настройки не изменятся. Продолжить?',
+        'routing.ioConfirm': 'Добавить цепочки: {n}? Текущие цепочки сохранятся. Аккаунты, секреты и другие настройки не изменятся.',
+        'routing.ioConflict': 'Цепочка с таким названием или ID уже существует. Измените файл и повторите импорт.',
         'routing.ioExportFailed': 'Не удалось экспортировать JSON цепочек.',
         'routing.ioImportFailed': 'Не удалось импортировать цепочки: {reason}',
         'routing.cancel': 'Отмена',
@@ -3515,6 +3998,50 @@ window.__ModuleLoader__.load({
     // colour, callouts lost their border. Every use of those two names carries a
     // fallback for exactly that reason.
     const CSS = `
+.ofm_guide{min-width:0}
+.ofm_guideactions,.ofm_guidetasks{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ofm_guide button{min-height:44px}
+.ofm_guidetasks [aria-pressed="true"]{border-color:var(--dsw-alias-label-primary);font-weight:650}
+.ofm_guidefilters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:16px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-2)}
+.ofm_guidefilters label{display:grid;gap:6px;flex:1 1 135px;min-width:0;color:var(--dsw-alias-label-secondary);font-size:12px}
+.ofm_guidefilters input,.ofm_guidefilters select,.ofm_guideprompt textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit}
+.ofm_guidecards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.ofm_guidecard{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-2);min-width:0;animation:ofm-guide-enter 180ms ease-out}
+.ofm_guidecard h3{margin:0;font-size:16px;overflow-wrap:anywhere}
+.ofm_guideid{font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.ofm_guidecardactions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.ofm_guidecardactions button{min-height:44px}
+.ofm_guidecomparebar{display:grid;gap:12px;min-width:0}
+.ofm_guidecomparebar>div{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.ofm_guidecomparebar h3{margin:0;font-size:15px}
+.ofm_guidecomparebar ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.ofm_guidecomparebar li{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-width:0}
+.ofm_guidecomparebar li>span{font-weight:600;overflow-wrap:anywhere}
+.ofm_guidecomparebar li>code{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}
+.ofm_guidemore{align-items:center}
+.ofm_guidemore>span{margin:0}
+.ofm_guidecard> .ofm_guidecardactions{margin-top:auto}
+.ofm_guidereason{margin:0;padding-left:10px;border-left:2px solid var(--dsw-alias-border-l2);font-size:12px;color:var(--dsw-alias-label-secondary)}
+.ofm_guidecard dl{display:grid;gap:9px;margin:0 0 4px}
+.ofm_guidecard dl>div{display:grid;grid-template-columns:minmax(80px,.8fr) minmax(0,1.2fr);gap:10px;font-size:12px}
+.ofm_guidecard dt{color:var(--dsw-alias-label-secondary)}
+.ofm_guidecard dd{margin:0;overflow-wrap:anywhere}
+.ofm_guidecard>button{margin-top:auto}
+.ofm_guideprompt{display:grid;gap:12px}
+.ofm_guideprompt textarea{resize:vertical;line-height:1.8}
+.ofm_guideskeleton{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.ofm_guideskeleton span{height:72px;border-radius:10px;background:var(--dsw-alias-bg-layer-3)}
+.ofm_guidebackdrop{color:var(--dsw-alias-label-primary)}
+.ofm_guidecompare{width:min(1080px,96vw);max-height:90vh;animation:ofm-guide-enter 180ms ease-out}
+.ofm_guidecompare button{min-height:44px}
+.ofm_guidetable{overflow-x:auto}
+.ofm_guidetable table{width:100%;min-width:560px;table-layout:fixed;border-collapse:collapse;font-size:12px}
+.ofm_guidetable th,.ofm_guidetable td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid var(--dsw-alias-border-l2);overflow-wrap:anywhere}
+@keyframes ofm-guide-enter{from{opacity:0}to{opacity:1}}
+@media(max-width:1099px){.ofm_guidecards,.ofm_guideskeleton,.ofm_guidefilters{display:grid;grid-template-columns:1fr}}
+@media(max-width:600px){.ofm_guide button,.ofm_guideactions,.ofm_guidetasks,.ofm_guidecompare button{width:100%}.ofm_guidecardactions,.ofm_guidecomparebar>div,.ofm_guidecomparebar li,.ofm_guidemore{align-items:stretch;flex-direction:column}.ofm_guidecard{padding:16px}.ofm_guidecomparebar{padding:16px}}
+html[data-motion="off"] .ofm_guide *,html[data-motion="off"] .ofm_guidecompare *{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){.ofm_guide *,.ofm_guidecompare *{animation:none!important;transition:none!important}}
 /* ═══════════════════════════════════════════════════════════════════════
    Our Free Model — visual system
    统一令牌：所有色值取自宿主 --dsw-alias-* 变量，昼夜由宿主切换。
@@ -3525,6 +4052,13 @@ window.__ModuleLoader__.load({
 .ofm_root::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.022;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 .ofm_root>*{position:relative;z-index:1}
 .ofm_root *{box-sizing:border-box}
+.ofm_eacdiag{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2)}
+.ofm_eacdiag .ofm_row{flex-wrap:wrap}
+.ofm_eacdiagbody{display:grid;gap:8px;margin-top:10px;overflow-wrap:anywhere}
+.ofm_eacdiagreadings{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:6px 14px;margin:0}
+.ofm_eacdiagreadings dt{color:var(--dsw-alias-label-secondary)}
+.ofm_eacdiagreadings dd{margin:0;min-width:0}
+@media(max-width:420px){.ofm_eacdiagreadings{grid-template-columns:1fr;gap:3px}.ofm_eacdiagreadings dd{margin-bottom:8px}}
 .ofm_root ::-webkit-scrollbar{width:10px;height:10px}
 .ofm_root ::-webkit-scrollbar-track{background:transparent}
 .ofm_root ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 32%,transparent);border-radius:99px;border:2.5px solid transparent;background-clip:padding-box}
@@ -3776,6 +4310,10 @@ window.__ModuleLoader__.load({
 .ofm_newsbody hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:8px 0}
 .ofm_newsbody mark{background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 30%,transparent);border-radius:2px;padding:0 2px}
 .ofm_upgradecards{display:flex;gap:8px;flex-wrap:wrap}
+.ofm_update_issue{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.ofm_update_issue summary{cursor:pointer;color:var(--dsw-alias-label-secondary);width:fit-content}
+.ofm_update_issue code{display:block;white-space:pre-wrap;padding:6px 0 0;font:11px/1.5 ui-monospace,monospace}
+.ofm_update_issue a{width:fit-content;color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}
 .ofm_upnotes{max-height:220px;overflow:auto;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 /* ══ 进度条 ════════════════════════════════════════════════════════════ */
 .ofm_prog{height:4px;border-radius:99px;background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);overflow:hidden}
@@ -4586,6 +5124,18 @@ window.__ModuleLoader__.load({
 .ofm_shell .ofm_tabs{min-width:0}
 .ofm_shell .ofm_tab{letter-spacing:0}
 .ofm_workspace{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ofm_studio_frame{display:block;width:100%;height:clamp(460px,74vh,1080px);border:1px solid var(--dsw-alias-border-l2);border-radius:16px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
+.ofm_provider_discovery{min-width:0;gap:12px}
+.ofm_provider_discovery>.ofm_directoryactions{justify-content:flex-start}
+.ofm_directory_status{font-size:12px;line-height:1.6;margin:0;padding:9px 12px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border-inline-start:3px solid var(--dsw-alias-state-warning-primary,#f0a441);overflow-wrap:anywhere}
+.ofm_directory_status[data-status=verified],.ofm_directory_status[data-status=checking]{border-color:var(--ofm-accent)}
+.ofm_provider_discovery>.ofm_input{width:100%;box-sizing:border-box;min-width:0}
+.ofm_provider_discovery_card{min-width:0;transition:border-color .16s ease,background-color .16s ease}
+.ofm_provider_discovery_card:focus-within{border-color:var(--ofm-accent)}
+.ofm_provider_model_facts{display:flex;flex-wrap:wrap;gap:5px}
+.ofm_provider_models summary{cursor:pointer;font-size:13px;font-weight:600;padding:4px 0}
+.ofm_provider_discovery_card .ofm_tagpill{white-space:normal;overflow-wrap:anywhere;flex-shrink:1}
+@media(prefers-reduced-motion:reduce){.ofm_provider_discovery_card{transition:none}}
 .ofm_workspace>.ofm_page{min-width:0;width:100%}
 .ofm_modelworkspace{min-width:0;gap:12px}
 .ofm_workspacetabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--dsw-alias-border-l1)}
@@ -5750,18 +6300,27 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // 首帧动辄数十秒），/update/apply 要下载+校验+安装整包，/refresh /reprobe 要
       // 跑完一整轮探测——8 秒兜底套在它们身上只会“前端报失败、后端继续烧”，
       // 测速按钮因此几乎必失败而配额照付。
-      const { timeout = 8000, ...fetchOptions } = options ?? {}
+      const { timeout = 8000, signal, ...fetchOptions } = options ?? {}
       const ctrl = new AbortController()
+      const cancel = () => ctrl.abort()
+      if (signal?.aborted) cancel()
+      else signal?.addEventListener('abort', cancel, { once: true })
       const timer = setTimeout(() => ctrl.abort(), timeout)
       try {
         const response = await fetch(`${API}${path}`, { ...fetchOptions, redirect: 'error', signal: ctrl.signal })
         const text = await response.text()
         let payload
         try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
-        if (!response.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+        if (!response.ok) throw Object.assign(new Error(typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`), {
+          status: response.status,
+          code: typeof payload?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.code) ? payload.code : '',
+          detail: typeof payload?.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(payload.detail) ? payload.detail : '',
+          gatewayStatus: Number.isInteger(payload?.gatewayStatus) ? payload.gatewayStatus : undefined,
+        })
         return payload
       } finally {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', cancel)
       }
     }
 
@@ -6736,12 +7295,106 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     // ── model roster ──────────────────────────────────────────────────────────
+/** @typedef {{ id: string, kind?: string, testModelId?: string, name?: string, channel?: string, route?: string | null, routable?: boolean, vision?: boolean, reasoning?: boolean, contextWindow?: number, maxOutput?: number, availability?: string, availabilityState?: string, availabilitySource?: string, ttftMs?: number | null, probedAt?: number, sample?: string }} GuideModel */
+/** @typedef {{ availability: string, routable: string, vision: string, reasoning: string, minContext: number, minOutput: number }} GuideFilters */
+
+const GUIDE_TASKS = Object.freeze(['code', 'creative', 'document', 'vision'])
+
+/** @param {string} task @returns {GuideFilters} */
+function guideFiltersFor(task) {
+  return {
+    availability: 'all', routable: 'yes', vision: task === 'vision' ? 'yes' : 'all',
+    reasoning: task === 'code' || task === 'creative' ? 'yes' : 'all',
+    minContext: task === 'document' ? 200_000 : 32_768,
+    minOutput: task === 'vision' ? 0 : 8192,
+  }
+}
+
+/** @param {unknown} value */
+function guidePositive(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+/** @param {GuideModel} model */
+function guideModelKey(model) {
+  return model.testModelId ?? `${model.channel ?? ''}:${model.id}`
+}
+
+/** @param {GuideModel} model */
+function guideAvailability(model) {
+  if (model.availabilityState === 'transport-unavailable') return 'transport-unavailable'
+  if (model.availability === 'unknown' && model.availabilitySource === 'listing') return 'listed'
+  return ['available', 'listed', 'unavailable', 'throttled', 'region-blocked'].includes(model.availability ?? '')
+    ? model.availability : 'unknown'
+}
+
+/** @param {GuideModel} model */
+function guideMeasurement(model) {
+  const local = ['manual', 'probe', 'passive'].includes(model.availabilitySource ?? '')
+  return {
+    ttftMs: local && typeof model.ttftMs === 'number' && Number.isFinite(model.ttftMs) && model.ttftMs >= 0 ? model.ttftMs : undefined,
+    at: local ? guidePositive(model.probedAt) : undefined,
+    sample: local && typeof model.sample === 'string' && model.sample.trim() ? model.sample : undefined,
+  }
+}
+
+/** @param {GuideModel} model */
+function guideAvailabilityOrder(model) {
+  if (model.routable !== true) return 3
+  const state = guideAvailability(model)
+  if (state === 'available') return 0
+  return state === 'listed' || state === 'unknown' ? 1 : 2
+}
+
+/** @param {GuideModel} left @param {GuideModel} right */
+function compareGuideModels(left, right) {
+  const state = guideAvailabilityOrder(left) - guideAvailabilityOrder(right)
+  if (state) return state
+  const leftTime = guideMeasurement(left).ttftMs
+  const rightTime = guideMeasurement(right).ttftMs
+  if (leftTime !== undefined && rightTime === undefined) return -1
+  if (leftTime === undefined && rightTime !== undefined) return 1
+  if (leftTime !== undefined && rightTime !== undefined && leftTime !== rightTime) return leftTime - rightTime
+  return (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
+    || (guidePositive(right.maxOutput) ?? 0) - (guidePositive(left.maxOutput) ?? 0)
+    || guideModelKey(left).localeCompare(guideModelKey(right), 'en')
+}
+
+/** @param {GuideModel[]} catalog @param {GuideFilters} filters */
+function selectGuideModels(catalog, filters) {
+  const threshold = (/** @type {unknown} */ value) => guidePositive(value) ?? 0
+  const matches = catalog.filter(model =>
+    model.kind !== 'embedding'
+    && (filters.availability === 'all' || guideAvailability(model) === filters.availability)
+    && (filters.routable === 'all' || model.routable === (filters.routable === 'yes'))
+    && (filters.vision === 'all' || model.vision === (filters.vision === 'yes'))
+    && (filters.reasoning === 'all' || model.reasoning === (filters.reasoning === 'yes'))
+    && (threshold(filters.minContext) === 0 || (guidePositive(model.contextWindow) ?? 0) >= threshold(filters.minContext))
+    && (threshold(filters.minOutput) === 0 || (guidePositive(model.maxOutput) ?? 0) >= threshold(filters.minOutput)))
+    .sort(compareGuideModels)
+  return {
+    total: matches.length,
+    // Keep the complete fact-filtered list available to the page. The first
+    // three rows remain a compact recommendation view for callers that need a
+    // bounded result, while the guide itself can show every matching model.
+    models: matches,
+    recommendations: matches.slice(0, 3).map(model => ({
+      model,
+      reasons: {
+        vision: filters.vision === 'yes', reasoning: filters.reasoning === 'yes',
+        minContext: threshold(filters.minContext), minOutput: threshold(filters.minOutput),
+        routable: model.routable === true,
+      },
+    })),
+  }
+}
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable, sourceLabel, benchBlocked } = props
       const [perfOpen, setPerfOpen] = useState(false)
+      useEffect(() => bench?.cancel, [bench?.cancel])
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
-      const isNvidiaNim = m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))
+      const isNvidiaNim = isNvidiaNimModel(m)
       const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
@@ -6789,6 +7442,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         // about seven pixels and the name rendered as "EA…". A name is the one
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
+          sourceLabel ? h('span', { className: 'ofm_chantag' }, sourceLabel) : null,
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
           cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
@@ -6806,8 +7460,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           m.fast === true ? h('span', { className: 'ofm_tag fast', title: t('tag.fastTitle') }, t('tag.fast')) : null,
           h('span', { className: 'ofm_tag' }, m.vision ? t('tag.vision') : t('tag.text')),
           m.reasoning ? h('span', { className: 'ofm_tag' }, m.canDisableThinking === false ? t('tag.thinkingShared') : t('tag.thinking')) : null,
-          h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(m.contextWindow)}`),
-          h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(m.maxOutput)}`),
+          h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${m.contextWindow > 0 ? kilo(m.contextWindow) : '—'}`),
+          h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${m.maxOutput > 0 ? kilo(m.maxOutput) : '—'}`),
           rung === undefined ? null
             : h('span', { className: 'ofm_tag', title: t('tag.rungTitle').replace('{ladder}', m.budgets.map(row => `${row.name} ${kilo(row.tokens)}`).join(' · ')) },
               `${t('tag.rung')} ${kilo(rung.tokens)}`),
@@ -6891,8 +7545,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
-          bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
+          bench?.running && bench.cancel
+            ? h(Button, { key: 'cancel', kind: 'ghost', onClick: bench.cancel, 'aria-label': `${t('bench.cancel')} · ${m.name || m.id}` }, t('bench.cancel'))
+            : h(Button, { key: 'test', disabled: bench?.running === true || cardLocked || benchBlocked, onClick: () => onBench(m),
+              'aria-label': `${t('bench.run')} · ${m.name || m.id}` }, t('bench.run')),
+          h('span', { className: 'ofm_note', role: 'status', style: { overflowWrap: 'anywhere' } }, bench?.running ? t('bench.running') : bench?.result)))
     }
 
     /**
@@ -7104,13 +7761,157 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         kilo: rows.filter(model => model.channel === 'kilo').length }
     }
 
+    /** Keep the same freshness window as freshNvidiaAuthorization in src/aggregate.js. */
+    function discoveryAccessStatus(auth, now = Date.now()) {
+      if (auth?.verificationFailure === 'gateway-unreachable' || auth?.network?.gateway === 'unreachable') return 'unreachable'
+      if (!auth || auth.unverified || auth.verificationFailure != null) return 'unverified'
+      if (auth.available === false || auth.mode === null || auth.mode === 'direct') return 'noLane'
+      if (auth.reason === 'unstarred') return 'needStar'
+      if (auth.authorized === false && (!auth.local || auth.reason)) return 'loginRequired'
+      if (auth.starred === false && (auth.local || auth.authorized === true)) return 'needStar'
+      if (auth.authorized === false) return 'loginRequired'
+      const age = now - auth.checkedAt
+      if (auth.available === true && auth.mode === 'worker' && auth.authorized === true && auth.starred === true
+          && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000) return 'verified'
+      return 'unverified'
+    }
+
+    function isNvidiaNimModel(model) {
+      return model.providerId === 'nvidia_nim' || (typeof model.id === 'string' && model.id.startsWith('nvidia_nim/'))
+    }
+
+    function modelTestBlocked(model, auth, settings) {
+      if (settings?.enabled === false || model.needsReauth === true || model.available === false || model.kind === 'embedding') return true
+      if (model.routable === false && !model.hiddenByUser && !model.hiddenByGroup && !model.hiddenByLane && !model.hiddenByAllowlist) return true
+      if (isNvidiaNimModel(model)) return discoveryAccessStatus(auth) !== 'verified'
+      if (model.channel !== 'eac' || auth?.mode === 'direct') return false
+      return !auth?.authorized || auth.unverified === true || !!auth.verificationFailure || auth.starred === false || auth.regionUnavailable === true
+    }
+
+    /** Provider discovery stays separate from the routable model catalog. */
+    function ProviderDiscovery(props) {
+      const { t, summary, auth, eacLogin, go, goStudio, reloadSummary } = props
+      const [state, setState] = useState({ status: 'loading', registry: [], configured: {} })
+      const [query, setQuery] = useState('')
+      const [attempt, setAttempt] = useState(0)
+      const [access, setAccess] = useState('')
+      const checking = access === 'checking'
+      const current = discoveryAccessStatus(auth)
+      useEffect(() => {
+        if (current !== 'verified') return
+        setAccess(previous => previous && previous !== 'checking' ? current : previous)
+        const timer = setTimeout(() => setAccess(previous => !previous || previous === 'verified' ? 'unverified' : previous), auth.checkedAt + 30_001 - Date.now())
+        return () => clearTimeout(timer)
+      }, [current, auth?.checkedAt])
+      const checkAccess = async () => {
+        if (checking || eacLogin.busy) return
+        setAccess('checking')
+        try {
+          const result = await eacLogin.refresh()
+          setAccess(discoveryAccessStatus(result))
+          if (result) reloadSummary()
+        } catch {
+          setAccess('unreachable')
+        }
+      }
+      useEffect(() => {
+        let alive = true
+        api('/providers').then(value => {
+          if (!alive) return
+          setState({ status: 'ready', registry: Array.isArray(value?.registry) ? value.registry : [], configured: value?.configured?.providers ?? {} })
+        }).catch(() => { if (alive) setState(current => ({ ...current, status: 'error' })) })
+        return () => { alive = false }
+      }, [attempt])
+      if (state.status !== 'ready') return h('section', { className: 'ofm_provider_discovery ofm_panel', 'aria-busy': state.status === 'loading' ? 'true' : undefined },
+        h('div', { className: 'ofm_paneltitle' }, t('agg.configuredTitle')),
+        h('p', { className: 'ofm_note' }, state.status === 'loading' ? t('loading') : t('agg.loadFailed')),
+        state.status === 'error' ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { setState({ status: 'loading', registry: [], configured: {} }); setAttempt(value => value + 1) } }, t('retry')) : null)
+      const rows = state.registry
+      const outcome = access === 'verified' ? current : access
+      const nimReady = current === 'verified' && (!outcome || outcome === 'verified')
+      const contributions = new Map()
+      for (const model of summary.catalog) {
+        if (summary.settings.enabled === false || model.channel !== 'aggregate' || model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist) continue
+        if (model.route !== 'our-free-model' && !(model.route === 'our-free-model-region' && summary.settings.exposeRegionModels !== false)) continue
+        const id = model.providerId ?? model.id.split('/')[0]
+        contributions.set(id, (contributions.get(id) ?? 0) + 1)
+      }
+      const needle = query.trim().toLocaleLowerCase()
+      const matching = rows.map(provider => {
+        const models = (provider.modelCatalog ?? provider.models ?? []).map(model => typeof model === 'string' ? { id: model, name: model } : model)
+        const providerText = `${provider.name} ${provider.id} ${provider.category} ${provider.format}`.toLocaleLowerCase()
+        const modelRows = models.filter(model => `${model.name ?? ''} ${model.id ?? ''}`.toLocaleLowerCase().includes(needle))
+        return { provider, models: needle && !providerText.includes(needle) ? modelRows : models, matchesProvider: !needle || providerText.includes(needle) }
+      }).filter(row => !needle || row.matchesProvider || row.models.length > 0)
+      return h('section', { className: 'ofm_provider_discovery ofm_panel', 'aria-labelledby': 'ofm-provider-discovery-title' },
+        h('div', { className: 'ofm_paneltitle', style: { flexWrap: 'wrap' } },
+          h('span', { id: 'ofm-provider-discovery-title' }, t('mdl.discovery.title')),
+          h('span', { className: 'ofm_sec_hint', role: 'status' }, t('mdl.discovery.count').replace('{shown}', String(matching.length)).replace('{total}', String(rows.length)))),
+        h('p', { className: 'ofm_note' }, t('mdl.discovery.catalogNote')),
+        h('div', { className: 'ofm_directoryactions' },
+          goStudio ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => goStudio('overview') }, t('mdl.discovery.studio')) : null,
+          !nimReady ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => go?.('eac') }, t('mdl.discovery.openEac')) : null,
+          !nimReady ? h(StarButton, { t, repo: auth?.repo || undefined }) : null,
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: checking || eacLogin.busy, 'aria-busy': checking, onClick: checkAccess }, checking ? t('mdl.discovery.checking') : t('mdl.discovery.checkEac')),
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => go?.('aggregate') }, t('mdl.discovery.openProviders'))),
+        outcome ? h('p', { className: 'ofm_directory_status', role: 'status', 'data-status': outcome }, t('mdl.discovery.' + outcome)) : null,
+        h('input', { className: 'ofm_input', type: 'search', value: query, onChange: event => setQuery(event.target.value), 'aria-label': t('mdl.discovery.search'), placeholder: t('mdl.discovery.search') }),
+        matching.length ? null : h('p', { className: 'ofm_note' }, t('mdl.discovery.empty')),
+        h('div', { className: 'ofm_directory', style: { maxHeight: 'min(38vh, 360px)', overflow: 'auto' } }, matching.map(({ provider, models: modelRows }) => {
+          const saved = state.configured[provider.id]
+          const ready = saved?.enabled !== false && (saved?.hasKey === true || (saved && provider.authKind === 'none'))
+          const locked = provider.id === 'nvidia_nim' && !nimReady
+          const count = ready && !locked ? contributions.get(provider.id) ?? 0 : 0
+          const stateLabel = locked ? t('mdl.discovery.starRequired')
+            : count > 0 ? t('mdl.discovery.available')
+              : saved?.enabled === false ? t('mdl.discovery.disabled')
+                : ready ? t('mdl.discovery.configured') : t('mdl.discovery.setup')
+          return h('article', { className: 'ofm_provider ofm_provider_discovery_card', key: provider.id, 'data-provider': provider.id },
+            h('div', { className: 'ofm_cardhead' },
+              h('span', { className: 'ofm_cardname', title: provider.name }, provider.name),
+              h('span', { className: `ofm_tagpill${count > 0 ? ' free' : ''}` }, stateLabel)),
+            h('div', { className: 'ofm_id' }, provider.id),
+            h('div', { className: 'ofm_pickmeta' },
+              h('span', { className: 'ofm_tag' }, provider.category ?? provider.authKind),
+              h('span', { className: 'ofm_tag' }, t('agg.modelCount').replace('{n}', String(provider.modelCount ?? provider.models?.length ?? 0))),
+              count > 0 ? h('span', { className: 'ofm_tag' }, t('agg.contributes').replace('{n}', String(count))) : null),
+            locked ? h('p', { className: 'ofm_note' }, t('mdl.discovery.nimHelp'))
+              : !ready ? h('p', { className: 'ofm_note' }, t('mdl.discovery.setupHelp'))
+                : count === 0 ? h('p', { className: 'ofm_note' }, t('agg.contributesNone')) : null,
+            modelRows.length > 0 && h('details', { className: 'ofm_provider_models', style: { paddingTop: 8, borderTop: '1px solid var(--dsw-alias-border-l1)', minWidth: 0 } },
+              h('summary', null, t('mdl.discovery.browse').replace('{n}', String(modelRows.length))),
+              h('ul', { style: { listStyle: 'none', padding: 0, margin: '8px 0 0', maxHeight: 240, overflow: 'auto' } }, modelRows.map(model => h('li', { key: model.id, style: { display: 'grid', gap: 4, padding: '7px 0', borderBottom: '1px solid var(--dsw-alias-border-l1)', minWidth: 0 } },
+                h('span', { style: { overflowWrap: 'anywhere' } }, model.name ?? model.id),
+                h('code', { style: { overflowWrap: 'anywhere' } }, model.id),
+                h('span', { className: 'ofm_provider_model_facts' },
+                  model.vision === true ? h('span', { className: 'ofm_tag' }, t('tag.vision')) : null,
+                  model.reasoning === true ? h('span', { className: 'ofm_tag' }, t('tag.thinking')) : null,
+                  model.contextWindow ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(model.contextWindow)}`) : null))))),
+            h('div', { className: 'ofm_directoryactions' },
+              provider.credentialUrl ? h('a', { className: 'ofm_starlink', href: provider.credentialUrl, target: '_blank', rel: 'noreferrer noopener' }, t('agg.credential')) : h('span'),
+              h('button', { type: 'button', className: 'ofm_btn primary', onClick: () => go('aggregate') }, ready ? t('agg.manage') : t('agg.connect')),
+              locked ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => go('eac') }, t('mdl.discovery.openEac')) : null))
+        })))
+    }
+
     function Roster(props) {
-      const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy } = props
+      const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy, go, goStudio, reloadSummary } = props
       const perfFigures = usePerfFigures()
-      // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
-      const roster = only === undefined ? summary.catalog
+      const [search, setSearch] = useState('')
+      const [visibleCount, setVisibleCount] = useState(24)
+      const [, setExpiredAt] = useState(0)
+      useEffect(() => {
+        if (discoveryAccessStatus(auth) !== 'verified') return
+        const timer = setTimeout(() => setExpiredAt(auth.checkedAt), auth.checkedAt + 30_001 - Date.now())
+        return () => clearTimeout(timer)
+      }, [auth?.checkedAt])
+      const pool = only === undefined ? summary.catalog
         : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
+      const needle = only === undefined ? search.trim().toLocaleLowerCase() : ''
+      const labels = VISIBILITY_LANE_LABEL(t)
+      const roster = needle ? pool.filter(model => [model.name, model.id, model.channel, model.providerId, labels[model.visibilityLane]]
+        .some(value => value && value.toLocaleLowerCase().includes(needle))) : pool
       // Featured rows lead their group: the pinned flag rides the catalog row, so
       // the order is the same on the EAC page and in the onboarding roster, and a
       // row that is not featured keeps its upstream order.
@@ -7201,29 +8002,36 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
-      const locked = auth?.available === true && auth.authorized === false
+      const locked = auth?.available === true && (auth.authorized === false || auth.starred === false)
       // NIM requires both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
-      const nvidiaNimLocked = auth?.authorized !== true || auth?.starred !== true
+      const nvidiaNimLocked = discoveryAccessStatus(auth) !== 'verified'
+      const count = only === undefined ? visibleCount : roster.length
+      const renderCard = model => {
+        const id = model.testModelId ?? model.id
+        const label = model.nativeProvider ? model.providerId : labels[model.visibilityLane] ?? model.channel
+        return h(ModelCard, {
+          key: id, model, t, onBench, locked: model.channel === 'eac' && locked,
+          sourceLabel: only === undefined && !['eac', 'kilo'].includes(model.channel) ? label : undefined,
+          nvidiaNimLocked: nvidiaNimLocked && isNvidiaNimModel(model), eacLogin,
+          eacRegionUnavailable: model.channel === 'eac' && auth?.regionUnavailable === true,
+          onVisibility: toggleModel, busy, perf: perfFigures[model.id],
+          bench: benches[id], benchBlocked: modelTestBlocked(model, auth, summary.settings),
+        })
+      }
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
-          h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
-            key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
-            nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
-            eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
-            onVisibility: toggleModel, busy,
-            perf: perfFigures[m.id],
-            bench: { running: benches[m.id]?.running === true, ...benches[m.id]?.result === undefined ? {} : { result: benches[m.id].result } },
-          }))))
+          h('div', { className: 'ofm_grid' }, list.map(renderCard)))
       // The lane closed at the gate is the one "no EAC models" case the page can
       // explain without a log (issue #60): on a host the kernel gave no profile,
       // the group never renders and nothing else on the page names the reason.
       const laneNote = summary.laneAvailable === false && !summary.catalog.some(m => m.channel === 'eac')
         ? h('p', { className: 'ofm_note' }, t('roster.noLane')) : null
       return h(Fragment, null,
+        only !== 'eac' && eacLogin ? h(ProviderDiscovery, { t, summary, auth, eacLogin, go, goStudio, reloadSummary }) : null,
         laneNote,
         onApply === undefined ? null : h('div', { className: 'ofm_sec' },
           h('p', { className: 'ofm_note' }, t('visibility.hint')),
@@ -7264,9 +8072,16 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
           h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
             label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) })),
-        group(t('roster.selectable'), available),
-        group(t('state.region-blocked'), limited, t('hint.region')),
-        group(t('visibility.unlisted'), unlisted))
+        only === undefined ? h('div', { className: 'ofm_row' },
+          h('input', { className: 'ofm_input', style: { flex: '1 1 180px', minWidth: 0 }, type: 'search', value: search,
+            'aria-label': t('roster.search'), placeholder: t('roster.search'),
+            onChange: event => { setSearch(event.target.value); setVisibleCount(24) } }),
+          h('span', { className: 'ofm_note', role: 'status' }, roster.length === 0 ? t('roster.empty')
+            : t('guide.showing').replace('{shown}', String(Math.min(count, roster.length))).replace('{total}', String(roster.length)))) : null,
+        group(t('roster.selectable'), available.slice(0, count)),
+        group(t('state.region-blocked'), limited.slice(0, Math.max(0, count - available.length)), t('hint.region')),
+        group(t('visibility.unlisted'), unlisted.slice(0, Math.max(0, count - available.length - limited.length))),
+        count < roster.length ? h(Button, { kind: 'ghost', onClick: () => setVisibleCount(current => current + 24) }, t('guide.showMore')) : null)
     }
 
     // ── dashboard ─────────────────────────────────────────────────────────────
@@ -7279,6 +8094,168 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // saturation, so the panel and the server can never disagree about the
     // color. The panel renders nothing at all when the host has no lane or the
     // gateway is dark — a gauge that lies would be worse than no gauge.
+    const guideTaskNames = t => ({ code: t('guide.code'), creative: t('guide.creative'), document: t('guide.document'), vision: t('guide.images') })
+    const guideStates = t => ({ available: t('guide.available'), listed: t('guide.listed'), unknown: t('guide.unprobed'), unavailable: t('guide.unavailable'), throttled: t('guide.throttled'), 'region-blocked': t('guide.region'), 'transport-unavailable': t('guide.transport') })
+    const guideSources = t => ({ manual: t('guide.manual'), probe: t('guide.probe'), passive: t('guide.passive'), listing: t('guide.listing') })
+    const guidePrompts = t => ({ code: t('guide.promptCode'), creative: t('guide.promptCreative'), document: t('guide.promptDocument'), vision: t('guide.promptVision') })
+    const guideClearFilters = { availability: 'all', routable: 'all', vision: 'all', reasoning: 'all', minContext: 0, minOutput: 0 }
+    const guideCapacity = (value, t) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value.toLocaleString(t.locale) : t('guide.unknown')
+    const guideFlag = (value, t) => value === true ? t('guide.yes') : value === false ? t('guide.no') : t('guide.unknown')
+    const guideReasonText = (model, filters, t) => [
+      filters.vision === 'yes' && model.vision === true ? t('guide.reasonVision') : '',
+      filters.reasoning === 'yes' && model.reasoning === true ? t('guide.reasonReasoning') : '',
+      filters.minContext > 0 ? t('guide.reasonContext').replace('{n}', guideCapacity(filters.minContext, t)) : '',
+      filters.minOutput > 0 ? t('guide.reasonOutput').replace('{n}', guideCapacity(filters.minOutput, t)) : '',
+      filters.routable === 'yes' && model.routable === true ? t('guide.reasonRoutable') : '',
+    ].filter(Boolean).join(' · ') || t('guide.reasonFacts')
+
+    function guideFacts(model, t) {
+      const measurement = guideMeasurement(model)
+      return [
+        [t('guide.channel'), model.channel || t('guide.unknown')],
+        [t('guide.context'), guideCapacity(model.contextWindow, t)],
+        [t('guide.output'), guideCapacity(model.maxOutput, t)],
+        [t('guide.vision'), guideFlag(model.vision, t)],
+        [t('guide.reasoning'), guideFlag(model.reasoning, t)],
+        [t('guide.availability'), guideStates(t)[guideAvailability(model)]],
+        [t('guide.routable'), guideFlag(model.routable, t)],
+        [t('guide.source'), guideSources(t)[model.availabilitySource] || t('guide.unknown')],
+        [t('guide.ttft'), measurement.ttftMs === undefined ? t('guide.unknown') : `${measurement.ttftMs.toLocaleString(t.locale)} ms`],
+        [t('guide.measuredAt'), measurement.at === undefined ? t('guide.unknown') : new Date(measurement.at).toLocaleString(t.locale)],
+        [t('guide.sample'), measurement.sample ?? t('guide.unknown')],
+        [t('guide.cost'), t('guide.unknown')],
+      ]
+    }
+
+    function GuideCompare({ models, t, onClose }) {
+      const dialog = useRef(null)
+      useEffect(() => {
+        const node = dialog.current
+        const close = event => {
+          if (event.key !== 'Escape') return
+          const openDialogs = [...document.querySelectorAll('.ofm_scrim [aria-modal="true"]')]
+          if (openDialogs.at(-1) !== node) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          onClose()
+        }
+        window.addEventListener('keydown', close, true)
+        return () => window.removeEventListener('keydown', close, true)
+      }, [onClose])
+      return ReactDOM.createPortal(h('div', { className: 'ofm_scrim ofm_guidebackdrop', onClick: onClose },
+        h('div', { className: 'ofm_modal ofm_guidecompare', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('guide.compare'), tabIndex: -1, ref: dialog, onClick: event => event.stopPropagation() },
+          h('div', { className: 'ofm_annhead' }, h('h3', { className: 'ofm_anntitle' }, t('guide.compare'))),
+          h('div', { className: 'ofm_annbody' }, h('p', null, t('guide.compareNote')),
+            h('div', { className: 'ofm_guidetable' }, h('table', null,
+              h('thead', null, h('tr', null, h('th', null, t('guide.fact')), models.map(model => h('th', { key: guideModelKey(model) }, model.name || model.id)))),
+              h('tbody', null, guideFacts(models[0] ?? { id: '' }, t).map(([label], index) => h('tr', { key: label },
+                h('th', { scope: 'row' }, label), models.map(model => h('td', { key: guideModelKey(model) }, guideFacts(model, t)[index][1])))))))),
+          h('div', { className: 'ofm_modalfoot' }, h(Button, { onClick: onClose }, t('guide.close'))))), document.body)
+    }
+
+    function GuidePage({ t, data, go, goStudio }) {
+      const [task, setTask] = useState('code')
+      const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+      const [catalog, setCatalog] = useState(() => data.catalog ?? [])
+      const [pending, setPending] = useState(false)
+      const [skeleton, setSkeleton] = useState(false)
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [selected, setSelected] = useState([])
+      const [comparing, setComparing] = useState(false)
+      const [visibleCount, setVisibleCount] = useState(18)
+      const live = useRef(false)
+      const generation = useRef(0)
+      const inFlight = useRef(false)
+      useEffect(() => { setCatalog(data.catalog ?? []) }, [data.catalog])
+      const refresh = useCallback(async () => {
+        if (inFlight.current) return
+        inFlight.current = true
+        const current = ++generation.current
+        setPending(true); setError('')
+        const timer = setTimeout(() => { if (live.current && current === generation.current) setSkeleton(true) }, 200)
+        try {
+          const payload = await api('/summary')
+          if (!Array.isArray(payload.catalog)) throw new Error(t('guide.failed'))
+          if (live.current && current === generation.current) setCatalog(payload.catalog)
+        } catch (reason) {
+          if (live.current && current === generation.current) setError(String(reason?.message ?? reason))
+        } finally {
+          clearTimeout(timer)
+          if (live.current && current === generation.current) { inFlight.current = false; setPending(false); setSkeleton(false) }
+        }
+      }, [t])
+      useEffect(() => {
+        live.current = true
+        void refresh()
+        return () => { live.current = false; generation.current++; inFlight.current = false }
+      }, [refresh])
+      useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
+      const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+      const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter(Boolean)
+      useEffect(() => { setVisibleCount(18) }, [task, filters])
+      const patch = value => setFilters(previous => ({ ...previous, ...value }))
+      const prompt = guidePrompts(t)[task]
+      const showModel = model => {
+        // Picker routes are shared across channels. Open the page that owns this model.
+        if (model.nativeProvider === true) return goStudio('native')
+        if (model.accountChannel === true) return go('channels')
+        if (model.channel === 'combo') return go('routing')
+        if (model.channel === 'subscription') return go('subscriptions')
+        if (model.channel === 'eac' || model.channel === 'aggregate') return go(model.channel)
+        go(isFreePoolModel(model) ? 'free' : 'channels')
+      }
+      const select = (key, label, options) => h('label', { key }, label, h('select', { value: String(filters[key]), onChange: event => patch({ [key]: event.target.value }) },
+        Object.entries(options).map(([value, name]) => h('option', { value, key: value }, name))))
+      const booleanOptions = { all: t('guide.all'), yes: t('guide.yes'), no: t('guide.no') }
+      return h('div', { className: 'ofm_page ofm_guide' },
+        h('header', { className: 'ofm_hero ofm_glass' }, h('div', { className: 'ofm_pagehead' },
+          h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('guide.title')), h('p', { className: 'ofm_pagesub' }, t('guide.sub'))),
+          h('div', { className: 'ofm_guideactions' }, h(Button, { disabled: pending, onClick: refresh }, t('guide.refresh')),
+            h(Button, { disabled: !comparison.length, onClick: () => setComparing(true) }, `${t('guide.compare')} (${comparison.length}/3)`)))),
+        h('div', { className: 'ofm_guidetasks', 'aria-label': t('guide.task') }, GUIDE_TASKS.map(id => h('button', {
+          type: 'button', key: id, 'aria-pressed': task === id, className: 'ofm_btn', onClick: () => { setTask(id); setFilters(guideFiltersFor(id)); setNotice('') },
+        }, guideTaskNames(t)[id]))),
+        h('section', { className: 'ofm_guidefilters', 'aria-label': t('guide.filters') },
+          select('availability', t('guide.availability'), { all: t('guide.all'), ...guideStates(t) }),
+          select('routable', t('guide.routable'), booleanOptions), select('vision', t('guide.vision'), booleanOptions), select('reasoning', t('guide.reasoning'), booleanOptions),
+          h('label', null, t('guide.minContext'), h('input', { type: 'number', min: 0, step: 1, value: filters.minContext, onChange: event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) }) })),
+          h('label', null, t('guide.minOutput'), h('input', { type: 'number', min: 0, step: 1, value: filters.minOutput, onChange: event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) }) })),
+          h(Button, { kind: 'ghost', onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))),
+        h('p', { className: 'ofm_note' }, t('guide.order')),
+        error ? h('div', { className: 'ofm_callout', role: 'alert' }, h('p', null, t('guide.failed'), ' ', error), h(Button, { disabled: pending, onClick: refresh }, t('guide.retry'))) : null,
+        h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, t('guide.results').replace('{n}', String(result.total)), pending ? ` · ${t('guide.loading')}` : ''),
+        notice ? h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
+        skeleton ? h('div', { className: 'ofm_guideskeleton', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')) : null,
+        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, result.models.slice(0, visibleCount).map(model => {
+          const key = guideModelKey(model), checked = selected.includes(key)
+          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
+            h('p', { className: 'ofm_guidereason' }, guideReasonText(model, filters, t)),
+            h('dl', null, guideFacts(model, t).map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
+            h('div', { className: 'ofm_guidecardactions' },
+              h(Button, { kind: 'ghost', onClick: () => copy(model.id, ok => { if (live.current) setNotice(ok ? t('guide.copied') : t('guide.copyFailed')) }) }, t('guide.copyModelId')),
+              h(Button, { kind: 'ghost', onClick: () => showModel(model) }, t('guide.openModels')),
+              h('button', { type: 'button', className: 'ofm_btn', 'aria-pressed': checked, disabled: !checked && selected.length >= 3,
+                onClick: () => setSelected(previous => checked ? previous.filter(id => id !== key) : [...previous, key].slice(0, 3)),
+              }, checked ? t('guide.remove') : t('guide.addCompare'))))
+        })),
+        result.total > visibleCount ? h('div', { className: 'ofm_guideactions ofm_guidemore' },
+          h(Button, { kind: 'ghost', onClick: () => setVisibleCount(count => Math.min(count + 18, result.total)) }, t('guide.showMore')),
+          h('span', { className: 'ofm_note' }, t('guide.showing').replace('{shown}', String(Math.min(visibleCount, result.total))).replace('{total}', String(result.total)))) : null,
+        !result.total ? h('div', { className: 'ofm_panel' }, h('p', null, t('guide.empty')), h(Button, { onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))) : null,
+        selected.length ? h('section', { className: 'ofm_panel ofm_guidecomparebar', 'aria-label': t('guide.compare') },
+          h('div', { className: 'ofm_guideactions' }, h('h3', null, t('guide.compare')),
+            h('span', { className: 'ofm_note' }, `${comparison.length}/3`),
+            h(Button, { disabled: !comparison.length, onClick: () => setComparing(true) }, t('guide.compare'))),
+          h('ul', null, comparison.map(model => h('li', { key: guideModelKey(model) },
+            h('span', null, model.name || model.id), h('code', null, model.id),
+            h(Button, { kind: 'ghost', onClick: () => setSelected(previous => previous.filter(id => id !== guideModelKey(model))) }, t('guide.remove')))))) : null,
+        h('section', { className: 'ofm_panel ofm_guideprompt' }, h('div', { className: 'ofm_guideactions' }, h('h3', null, t('guide.prompt')),
+          h(Button, { onClick: () => copy(prompt, ok => { if (live.current) setNotice(ok ? t('guide.copied') : t('guide.copyFailed')) }) }, t('guide.copy'))),
+          task === 'creative' ? h('p', { className: 'ofm_note' }, t('guide.creativeNote')) : null,
+          h('textarea', { 'aria-label': t('guide.prompt'), rows: 5, readOnly: true, value: prompt })),
+        comparing ? h(GuideCompare, { models: comparison, t, onClose: () => setComparing(false) }) : null)
+    }
     function createPoolController({ readPool, publish, setInterval, clearInterval }) {
       let started = false
       let disposed = false
@@ -7445,11 +8422,40 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       rememberEacLogin(null)
       return null
     }
+    function eacFailureText(error, t) {
+      const reason = String(error?.error ?? error?.message ?? error ?? '')
+      const code = error?.code ?? ''
+      const key = ({
+        EAC_GATEWAY_UNREACHABLE: t('eac.network.unreachable'), EAC_GATEWAY_TIMEOUT: t('eac.network.unreachable'),
+        EAC_EGRESS_DISABLED: t('eac.network.disabled'), EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'),
+        EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'), EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'),
+        EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
+        EAC_BINDING_UNCONFIRMED: t('eac.bindingUnavailable'), EAC_AUTH_EXPIRED: t('eac.sessionExpired'),
+        EAC_AUTH_REQUIRED: t('eac.network.authRequired'), EAC_GATEWAY_FORBIDDEN: t('eac.network.forbidden'),
+        EAC_AUTH_PERSIST_FAILED: t('eac.saveFailed'), EAC_LANE_UNAVAILABLE: t('eac.noLane'),
+        EAC_BAD_LINK: t('eac.sessionExpired'), EAC_GATEWAY_INVALID_RESPONSE: t('eac.network.invalid'),
+      })[code] ?? ({
+        unreachable: t('eac.network.unreachable'), timeout: t('eac.network.unreachable'), 'binding-unavailable': t('eac.bindingUnavailable'),
+        'egress-disabled': t('eac.network.disabled'), 'egress-unresponsive': t('eac.network.egressFailed'),
+        'egress-auth-required': t('eac.network.egressAuth'), 'egress-inactive': t('eac.network.egressInactive'),
+        'egress-invalid': t('eac.network.egressInvalid'),
+        expired: t('eac.sessionExpired'), 'bad-link': t('eac.sessionExpired'), 'no-lane': t('eac.noLane'),
+        'not-writable': t('eac.saveFailed'), malformed: t('eac.network.invalid'),
+        'gateway-http-401': t('eac.network.authRequired'), 'gateway-http-403': t('eac.network.forbidden'),
+      })[reason]
+      if (key) return key
+      const status = Number.isInteger(error?.gatewayStatus) ? error.gatewayStatus : /^gateway-http-\d{3}$/.test(reason) ? Number(reason.slice(-3)) : null
+      return status === null ? t('eac.network.unreachable') : t('eac.network.http').replace('{status}', String(status))
+    }
     function useEacLogin({ t, summary, onAuth }) {
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState('')
       const [pending, setPending] = useState(restoreEacLogin)
       const [copied, setCopied] = useState(false)
+      const [diagnostics, setDiagnostics] = useState(null)
+      const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
+      const [diagnosticsBusy, setDiagnosticsBusy] = useState(false)
+      const [diagnosticsError, setDiagnosticsError] = useState('')
       const starting = useRef(false)
       const cancelling = useRef(false)
       const attempt = useRef(0)
@@ -7460,32 +8466,73 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         rememberEacLogin(value)
         setPending(value)
       }
-      const statusRequest = useRef(0)
-      const refresh = useCallback(async () => {
-        const request = ++statusRequest.current
-        let data
-        try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
-        if (request !== statusRequest.current) return
-        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
-        else onAuth(previous => ({
-          ...data, ...previous, authorized: previous?.authorized, unverified: true,
-          ...(data?.unverified === true ? {
-            verificationFailure: data.verificationFailure,
-            regionUnavailable: data.regionUnavailable === true,
-          } : {}),
-        }))
-      }, [onAuth])
+      const statusCheck = useRef(null)
+      const refresh = useCallback(() => statusCheck.current?.refresh(), [])
       useEffect(() => {
-        void refresh()
-        const timer = setInterval(refresh, 60_000)
-        return () => { statusRequest.current++; clearInterval(timer) }
-      }, [refresh])
+        let timer, flight, controller
+        const cancel = () => {
+          clearTimeout(timer)
+          controller?.abort()
+          flight = null
+        }
+        const check = async signal => {
+          let data
+          try { data = await api('/eac/status', { timeout: 20_000, signal }) }
+          catch { /* Keep the last confirmed identity for the account badge. */ }
+          if (signal.aborted) return
+          if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+          else onAuth(previous => ({
+            ...data, ...previous, authorized: previous?.authorized, unverified: true,
+            ...(data?.unverified === true ? {
+              verificationFailure: data.verificationFailure,
+              regionUnavailable: data.regionUnavailable === true,
+              network: data.network,
+            } : {}),
+          }))
+          // Keep ten seconds of headroom within the server's 30s Star verdict.
+          const delay = discoveryAccessStatus(data) === 'verified'
+            ? Math.max(1000, data.checkedAt + 20_000 - Date.now()) : 60_000
+          if (!document.hidden) timer = setTimeout(resume, delay)
+          flight = null
+          return data ?? { unverified: true, verificationFailure: 'gateway-unreachable' }
+        }
+        const request = () => {
+          if (flight) return flight
+          clearTimeout(timer)
+          controller = new AbortController()
+          flight = check(controller.signal)
+          return flight
+        }
+        const resume = () => {
+          clearTimeout(timer)
+          if (!document.hidden) return request()
+        }
+        statusCheck.current = { refresh: request, cancel }
+        document.addEventListener?.('visibilitychange', resume)
+        void resume()
+        return () => {
+          document.removeEventListener?.('visibilitychange', resume)
+          statusCheck.current = null
+          cancel()
+        }
+      }, [onAuth])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
 
+      const openDiagnostics = async () => {
+        setDiagnosticsOpen(true)
+        if (diagnosticsBusy) return
+        setDiagnosticsBusy(true); setDiagnosticsError('')
+        try { setDiagnostics(await api('/eac/diagnostics', { timeout: 22_000 })) }
+        catch (error) { setDiagnosticsError(eacFailureText(error, latestT.current)) }
+        finally { setDiagnosticsBusy(false) }
+      }
+
       const loginSaved = result => {
+        if (!statusCheck.current) return
+        statusCheck.current.cancel()
         onAuth({ available: true, authorized: true, local: true, login: result.login ?? '' })
         void refresh()
         latest.current?.reload?.()
@@ -7519,12 +8566,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             else setNotice('')
           } catch (error) {
             if (!alive || cancelling.current || pendingRef.current?.link !== pending.link) return
-            const reason = String(error?.message ?? '')
-            if (reason === 'cancelled') { updatePending(null); setNotice(''); return }
-            // Never render response HTML, URL or credentials as diagnostics.
-            const safe = /^gateway-http-\d{3}$/.test(reason) ? `HTTP ${reason.slice(-3)}`
-              : ['unreachable', 'malformed', 'not-writable', 'cancelled', 'no-lane', 'bad-link', 'timeout'].includes(reason) ? reason : 'unreachable'
-            setNotice(reason === 'not-writable' ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', safe))
+            if (error?.message === 'cancelled' || error?.code === 'EAC_LOGIN_CANCELLED') { updatePending(null); setNotice(''); return }
+            if (['EAC_AUTH_EXPIRED', 'EAC_BAD_LINK', 'EAC_AUTH_REQUIRED'].includes(error?.code)) {
+              updatePending(null); setNotice(eacFailureText(error, t)); return
+            }
+            setNotice(error?.code === 'EAC_AUTH_PERSIST_FAILED' || error?.message === 'not-writable'
+              ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', eacFailureText(error, t)))
           }
           if (alive && pendingRef.current?.link === pending.link) timer = setTimeout(poll, 2500)
         }
@@ -7553,9 +8600,6 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           updatePending({ ...currentPending })
         } finally { cancelling.current = false; setBusy(false) }
       }
-      const loginStartNotice = reason => reason === 'binding-unavailable'
-        ? t('eac.bindingUnavailable')
-        : t('eac.startFailed').replace('{reason}', reason)
       const login = async () => {
         if (starting.current || cancelling.current || pendingRef.current !== null) return
         starting.current = true
@@ -7564,24 +8608,66 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         try {
           const started = await post('/eac/login/start', undefined, 30_000)
           if (current !== attempt.current) return
-          if (started?.error !== undefined) { setNotice(loginStartNotice(started.error)); return }
+          if (started?.error !== undefined) { setNotice(eacFailureText(started, t)); return }
           updatePending({ link: started.link, url: started.url, startedAt: Date.now() })
           if (started.opened !== true) setNotice(t('eac.openManually'))
         } catch (error) {
-          if (current === attempt.current) setNotice(loginStartNotice(error?.message === 'binding-unavailable' ? error.message : 'unreachable'))
+          if (current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', eacFailureText(error, t)))
         } finally { starting.current = false; setBusy(false) }
       }
       const logout = async () => {
         attempt.current++; updatePending(null); setBusy(true)
+        statusCheck.current?.cancel()
         try {
           const result = await post('/eac/logout')
           if (result.ok !== true) throw new Error('logout unconfirmed')
+          if (!statusCheck.current) return
+          statusCheck.current.cancel()
           onAuth({ available: true, authorized: false, local: false, login: '' })
-          void refresh()
           latest.current?.reload?.()
-        } catch { setNotice(t('eac.startFailed').replace('{reason}', 'unreachable')) } finally { setBusy(false) }
+        } catch (error) { setNotice(eacFailureText(error, t)) } finally { setBusy(false); void refresh() }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel }
+      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
+        diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics }
+    }
+
+    function EacNetworkDiagnostics({ t, auth, eacLogin, settings }) {
+      const { diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics } = eacLogin
+      const gateway = diagnostics?.gateway ?? auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
+        : auth?.unverified === true ? auth?.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
+          : auth?.checkedAt > 0 ? 'reachable' : 'unknown')
+      const egress = diagnostics?.egress ?? auth?.network?.egress ?? (settings?.egress ? {
+        enabled: settings.egress.enabled === true, active: settings.egress.active === true,
+        mode: settings.egress.mode, lastError: settings.egress.error ? 'EAC_EGRESS_UNRESPONSIVE' : '',
+      } : null)
+      const egressMessage = ({
+        EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'), EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'),
+        EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'), EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
+      })[egress?.code ?? egress?.lastError] ?? ''
+      const failed = Boolean(egressMessage || egress?.lastError)
+      const gatewayText = ({ reachable: t('eac.network.reachable'), unreachable: t('eac.pillUnreachable'), unconfigured: t('eac.network.unconfigured') })[gateway] ?? t('eac.network.unknown')
+      return h('div', { id: 'ofm-eac-diagnostics', className: 'ofm_eacdiag', 'aria-label': t('eac.network.title') },
+        h('div', { className: 'ofm_row' },
+          h('b', null, t('eac.network.title')),
+          h(Pill, { tone: gateway === 'reachable' ? 'ok' : 'warn' }, gatewayText),
+          h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, diagnosticsBusy ? t('loading') : t('eac.network.open'))),
+        diagnosticsOpen ? h('div', { className: 'ofm_eacdiagbody', role: 'status', 'aria-live': 'polite' },
+          h('dl', { className: 'ofm_eacdiagreadings' },
+            h('dt', null, t('eac.network.gateway')), h('dd', null, gatewayText),
+            h('dt', null, t('eac.network.egress')), h('dd', null, egress === null ? t('eac.network.unknown')
+              : egressMessage ? egressMessage : failed ? t('eac.network.egressFailedLabel') : egress.active ? t('eac.network.enabled') : t('eac.network.disabledLabel')),
+            h('dt', null, t('eac.network.mode')), h('dd', null, egress?.mode === 'client' ? t('eac.network.mode.client') : egress?.mode === 'subscription' ? t('eac.network.mode.subscription') : t('eac.network.mode.system')),
+            h('dt', null, t('eac.network.source')), h('dd', null, egress?.source === 'custom' ? t('eac.network.source.custom')
+              : egress?.source === 'environment' ? t('eac.network.source.environment')
+              : egress?.source === 'system' ? t('eac.network.source.system')
+              : egress?.source === 'direct' ? t('eac.network.source.direct') : t('eac.network.unknown')),
+            h('dt', null, t('eac.network.lastError')), h('dd', null, failed ? t('eac.network.egressFailedLabel') : t('eac.network.noError'))),
+          h('p', { className: 'ofm_note' }, t('eac.network.region')),
+          h('p', { className: 'ofm_note' }, t('eac.network.proxyHelp')),
+          diagnosticsError ? h('p', { className: 'ofm_note', role: 'alert' }, diagnosticsError) : null,
+          h('div', { className: 'ofm_row' },
+            h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, t('eac.network.retry')),
+            h(Button, { kind: 'ghost', disabled: eacLogin.busy || auth?.available === false, onClick: eacLogin.pending ? eacLogin.refresh : eacLogin.login }, eacLogin.pending ? t('eac.recheck') : t('eac.login')))) : null)
     }
 
     function eacStatusBadges(auth, t) {
@@ -7590,12 +8676,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         typeof auth.authorized === 'boolean'
           ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
           : null,
+        h(Pill, { tone: !auth.unverified && auth.starred === true ? 'ok' : 'warn' },
+          auth.unverified || typeof auth.starred !== 'boolean' ? t('eac.starUnknown') : auth.starred ? t('eac.starred') : t('eac.notStarred')),
         auth.unverified === true ? h(Pill, { tone: 'warn' }, auth.verificationFailure === 'gateway-unreachable'
           ? t('eac.pillUnreachable') : t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {
-      const { t, auth, eacLogin } = props
+      const { t, auth, eacLogin, settings } = props
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
       const bodyAckKey = `ofm.eac.body-ack:v1:${API}`
       const [bodyAcknowledged, setBodyAcknowledged] = useState(() => {
@@ -7610,7 +8698,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
-      if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
+      if (auth.available === false && !auth.unverified) return h(Fragment, null,
+        h('p', { className: 'ofm_note' }, t('eac.noLane')), h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
@@ -7638,10 +8727,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h('div', null, t('eac.waiting')),
               h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
-                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
+                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, `${t('eac.error.openCurrent')}: ${pending.url}`),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
-        notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null)
+        notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
+        h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
     }
 
     function Dashboard(props) {
@@ -8295,6 +9385,26 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }, [reload])
       return { ...state, reload }
     }
+    function upgradeNotice(t, data, error, checking) {
+      const raw = String(error || data?.error || '')
+      if (!raw && !data?.recoveryRequired) return null
+      // Only show allowlisted codes. Native errors may include absolute paths
+      // and transport errors may contain temporary download URLs.
+      const codes = [...new Set(`${data?.errorCode ?? ''} ${raw}`.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      let reason = t('upgrade.retryHint')
+      if (/signature|digest|sha256|integrity|verification failed/i.test(raw)) reason = t('upgrade.integrity')
+      else if (codes.some(code => ['UPDATE_FILE_LOCKED', 'EPERM', 'EBUSY'].includes(code))) reason = t('upgrade.busyFile')
+      else if (checking || /no manifest source answered|snapshot resolution failed/i.test(raw)) reason = t('upgrade.checkFailed')
+      else if (/staging failed|fetch failed|network|timed? ?out/i.test(raw)) reason = t('upgrade.network')
+      const title = data?.recoveryRequired ? t('upgrade.recovery')
+        : reason === t('upgrade.checkFailed') ? reason : t('upgrade.failed').replace('{message}', reason)
+      return h('div', { className: 'ofm_callout ofm_error ofm_update_issue', role: 'alert' },
+        h('span', null, title),
+        data?.recoveryRequired && data.recoveryBackup ? h('span', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null,
+        h('a', { href: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest', target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.official')),
+        codes.length ? h('details', null, h('summary', null, t('upgrade.details')), h('code', null, codes.join(' · '))) : null)
+    }
+
     function UpgradePanel(props) {
       const { t, settings, onApply, busy } = props
       const control = useRef({ managed: false, generation: 0, phase: '', ready: false })
@@ -8348,7 +9458,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         } catch (err) {
           if (!finish(token)) return
           await status.reload()
-          if (current(token)) setError(String(err?.message ?? err))
+          if (current(token)) setError({ checking: true, message: String(err?.message ?? err) })
         }
       }
       const applyUpgrade = async () => {
@@ -8381,7 +9491,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         } finally { finish(token) }
       }
       const notes = useMemo(() => parseSafeHtml(data?.notes ?? ''), [data?.notes])
-      const upToDate = !managed && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
+      const upToDate = !managed && !error && !data?.error && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
         && data.applying !== true && data.recoveryRequired !== true && data.versionMismatch !== true
       return h(Panel, null,
         h('div', { className: 'ofm_upgradecards' },
@@ -8403,22 +9513,18 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             rel: 'noopener noreferrer',
           }, h('span', { 'aria-hidden': 'true' }, '\u2606'), t('upgrade.star'))),
         managed ? h('div', { className: 'ofm_callout', role: 'status' }, t('upgrade.managed')) : null,
-        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, t('loadFailed'), ' ', status.error) : null,
+        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, t('loadFailed'), h(Button, { onClick: status.reload }, t('retry'))) : null,
         !managed && phase === 'applying' ? h('div', { className: 'ofm_prog', role: 'progressbar', 'aria-label': t('upgrade.applying') }, h('i')) : null,
-        !managed && data?.recoveryRequired === true ? h('div', { className: 'ofm_callout ofm_error' },
-          h('div', null, t('upgrade.recovery'),
-            data.recoveryBackup ? h('p', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null)) : null,
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
         !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
-        !managed && (error || data?.error) ? h('div', { className: 'ofm_callout ofm_error' }, t('upgrade.failed').replace('{message}', error || data.error)) : null,
+        !managed && phase === '' ? upgradeNotice(t, data, error.message ?? error, error.checking) : null,
         notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
           h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
-          ` → ${data.lastApplied.to ?? '?'} · ${ago(data.lastApplied.at, t.locale)}`,
-          data.lastApplied.ok === false && data.lastApplied.error ? ` — ${data.lastApplied.error}` : '') : null,
+          ` → ${data.lastApplied.to ?? '?'} · ${ago(data.lastApplied.at, t.locale)}`) : null,
         !managed ? h('p', { className: 'ofm_note' }, (settings.updateCheckHours ?? 0) > 0 ? t('upgrade.auto').replace('{n}', String(settings.updateCheckHours)) : t('upgrade.autoOff')) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { disabled: managed || data?.hotReloadAvailable === false || data?.restartRequired === true || status.status !== 'ready' || phase !== '' || data?.applying === true || data?.recoveryRequired === true, onClick: reload }, phase === 'reloading' && !managed ? t('reload.reloading') : t('reload.now')),
@@ -8875,7 +9981,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          optional(value.catalog, 'refreshedAt', number)
+          // The live catalog uses ISO timestamps. Older hosts used epoch milliseconds.
+          optional(value.catalog, 'refreshedAt', entry => (number(entry) || text(entry)) && Number.isFinite(new Date(entry).getTime()))
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
@@ -11463,7 +12570,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     function ChainCapacity({ capacity, t }) {
-      if (!capacity) return null
+      if (!capacity || capacity.available === false || !Number.isFinite(capacity.contextWindow)) return null
       return h('div', { className: 'ofm_tags', 'aria-label': t('routing.capacity') },
         h('span', { className: 'ofm_note' }, t('routing.capacity')),
         h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(capacity.contextWindow)}`),
@@ -11486,6 +12593,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
     })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
@@ -11499,8 +12608,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
       const preview = useAsync(() => members.length
-        ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models])
+        ? post('/combos/preview', { models: members, strategy })
+        : Promise.resolve({ capacity: null }), [members, models, strategy])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -11573,6 +12682,13 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
           : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
             : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        preview.status === 'ready' && preview.data?.order?.length
+          ? h('div', { className: 'ofm_tags', 'aria-label': t('routing.order') },
+            h('span', { className: 'ofm_note' }, t('routing.order')),
+            preview.data.order.map((row, index) => h('span', {
+              className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
+            }, `${index + 1}. ${row.name || row.id}`)))
+          : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
@@ -11653,8 +12769,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
       const resolvedOf = chain => {
         const answered = (panel.data?.usable ?? []).find(row => row.id === chain.id)
-        if (answered !== undefined) return answered.models
-        return (chain.models ?? []).filter(id => lookup.has(id))
+        if (answered !== undefined) return answered.models ?? []
+        return (chain.models ?? []).filter(id => lookup.has(id) && lookup.get(id).available !== false)
       }
       const missingOf = chain => (chain.models ?? []).filter(id => !lookup.has(id))
       const save = async row => {
@@ -11677,10 +12793,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const exportFile = () => {
-        if (ioBusy !== '') return
+        if (ioBusy !== '' || panel.status !== 'ready') return
         setIoBusy('export'); setIoError('')
         try {
-          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains }, null, 2)], { type: 'application/json' })
+          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains.map(chainDefinition) }, null, 2)], { type: 'application/json' })
+          if (blob.size > 2 * 1024 * 1024) { setIoError(t('routing.ioTooBig')); return }
           const url = URL.createObjectURL(blob)
           try {
             const link = document.createElement('a')
@@ -11703,7 +12820,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const importFile = event => {
         const selected = event.target.files?.[0]
         event.target.value = ''
-        if (!selected || ioBusy !== '') return
+        if (!selected || ioBusy !== '' || editing || panel.status !== 'ready') return
         setIoBusy('import'); setIoError('')
         return (async () => {
           try {
@@ -11715,20 +12832,22 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             const rows = payload?.format === 'ofm-combos/v1' && Array.isArray(payload.combos)
               ? payload.combos
               : Array.isArray(payload) ? payload : null
-            if (rows === null || rows.some(row => row === null || typeof row !== 'object'
+            if (!rows?.length || rows.some(row => row === null || typeof row !== 'object'
               || typeof row.name !== 'string' || row.name.trim() === ''
               || !Array.isArray(row.models) || row.models.length === 0
               || row.models.length > 1000
               || row.models.some(id => typeof id !== 'string' || id.trim() === '' || id.length > 300))) {
               setIoError(t('routing.ioInvalid')); return
             }
-            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
-            const answer = await post('/combos', { combos: rows })
+            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(rows.length)))) return
+            const answer = await post('/combos/import', { combos: rows.map(chainDefinition) })
             panel.patch({ combos: answer.combos, usable: answer.usable })
             panel.reload()
-            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
+            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.imported)), holdMs: 3200 })
           } catch (error) {
-            setIoError(t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
+            setIoError(error?.status === 409
+              ? t('routing.ioConflict')
+              : t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
           } finally {
             setIoBusy('')
           }
@@ -11742,8 +12861,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h(PageHero, { title: t('routing.title'), sub: t('routing.sub') },
           h('div', { className: 'ofm_pills' },
             h(Pill, null, t('routing.chains') + ' ' + String(chains.length)),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !chains.length, busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !!editing, busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
             h('input', { ref: importInput, type: 'file', hidden: true, disabled: ioBusy !== '', accept: '.json,application/json', onChange: importFile }))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'
@@ -11788,6 +12907,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const t = tagged
       const [busy, setBusy] = useState(false)
       const [benches, setBenches] = useState({})
+      const tests = useRef(new Map())
+      useEffect(() => {
+        const pending = tests.current
+        return () => {
+          for (const controller of pending.values()) controller.abort()
+          pending.clear()
+        }
+      }, [])
       const summary = useAsync(() => api('/summary'), [])
       const stats = useAsync(() => api('/stats'), [])
       // GitHub 授权状态由这一层持有：模型卡的锁标记与 EAC 面板必须看到同一个
@@ -11809,18 +12936,35 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         } finally { setBusy(false) }
       }
       const bench = async model => {
-        setBenches(current => ({ ...current, [model.id]: { running: true } }))
+        const id = model.testModelId ?? model.id
+        if (tests.current.has(id) || modelTestBlocked(model, eacAuth, summary.data?.settings)) return
+        const controller = new AbortController()
+        tests.current.set(id, controller)
+        const finish = result => {
+          if (tests.current.get(id) !== controller) return
+          tests.current.delete(id)
+          setBenches(current => ({ ...current, [id]: { running: false, result } }))
+          if (!controller.signal.aborted) summary.reload()
+        }
+        const cancel = () => {
+          controller.abort()
+          finish(t('bench.cancelled'))
+        }
+        setBenches(current => ({ ...current, [id]: { running: true, cancel } }))
         try {
           // 默认档（balanced）而不是 deep：测速要回答的是“这个模型日常多快”，
           // 默认档就是日常档；deep 每次最多烧 32K 输出 token，且经常把固定
           // bench 会话自己打到 429。
           // The backend owns the 300s total budget; leave 30s for its final response.
-          const result = await post('/bench', { model: model.id }, 330_000)
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '') } }))
-          summary.reload()
+          const result = await api('/bench', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model: id }), signal: controller.signal, timeout: 330_000,
+          })
+          const metrics = t('bench.result').replace('{ttft}', result.ttftMs ?? '—')
+            .replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—')
+          finish(metrics + (result.persisted === false ? ' · ' + t('bench.notSaved') : ''))
         } catch (error) {
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: String(error?.message ?? error) } }))
-          summary.reload()
+          finish(error?.name === 'AbortError' ? t('bench.timeout') : String(error?.message ?? error))
         }
       }
 
@@ -11856,7 +13000,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // again. Keep the switch: a build without a reachable collector should be
     // able to hide the entry without deleting the implementation.
     const FEEDBACK_ENABLED = true
-    const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+    const TABS = ['free', 'guide', 'studio', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
       .who{min-width:0}
@@ -12292,6 +13436,28 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         }, id === 'tools' ? h(ModelWorkspace, { t, summary }) : h(SubscriptionsPage, { t, summary }))))
     }
 
+    function StudioPage({ t, page, go, summary }) {
+      const frame = useRef(null)
+      useEffect(() => {
+        const receive = event => {
+          if (!frame.current?.contentWindow || event.source !== frame.current.contentWindow || event.origin !== window.location.origin) return
+          switch (event.data?.type) {
+            case 'ofm:open-eac': go('eac'); break
+            case 'ofm:open-extensions': go('extensions'); break
+            case 'ofm:open-models': go('free'); break
+            case 'ofm:open-subscriptions': go('subscriptions'); break
+            case 'ofm:refresh-models': summary.reload(); break
+          }
+        }
+        window.addEventListener('message', receive)
+        return () => window.removeEventListener('message', receive)
+      }, [go, summary])
+      return h('iframe', {
+        ref: frame, className: 'ofm_studio_frame', title: t('mdl.discovery.studio'),
+        src: `${API}/studio/?page=${encodeURIComponent(page)}`, referrerPolicy: 'same-origin',
+      })
+    }
+
     function Shell(props) {
       const { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, setBusy, apply, bench, benches, ctx } = props
       const [tab, setTab] = useState(() => {
@@ -12300,6 +13466,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           return saved === 'subscriptions' ? 'workspace' : TABS.includes(saved) ? saved : 'free'
         } catch { return 'free' }
       })
+      const [studioPage, setStudioPage] = useState('overview')
       const [workspaceSection, setWorkspaceSection] = useState(() => {
         try { return window.localStorage?.getItem(TAB_KEY) === 'subscriptions' ? 'accounts'
           : window.localStorage?.getItem('ofm.workspace.section') === 'accounts' ? 'accounts' : 'tools' }
@@ -12381,6 +13548,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
+        ['guide', t('guide.title'), null],
+        ['studio', t('mdl.discovery.studio'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
@@ -12400,7 +13569,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
          A group is drawn only when it has at least one visible page, so the
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
-        ['models', t('nav.group.models'), ['free', 'eac', 'workspace']],
+        ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
         ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
         ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
         ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
@@ -12516,10 +13685,18 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }, [cmdQuery, groups, tabLabel, tabCount])
       useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
       const jumpTo = id => {
+        if (id === 'subscriptions') {
+          setWorkspaceSection('accounts')
+          id = 'workspace'
+        }
         setTab(id)
         setGroupId(groupOf(id).gid)
         setDockOpen(false)
         setCmdOpen(false)
+      }
+      const goStudio = page => {
+        setStudioPage(page)
+        jumpTo('studio')
       }
       const step = direction => {
         const index = flatIds.indexOf(tab)
@@ -12704,8 +13881,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
 
 
-      const page = tab === 'workspace'
-        ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
+      const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo, goStudio })
+        : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
+        : tab === 'workspace'
+        ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })
+        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'
         ? h(ChannelsPage, { t, ctx, summary })
@@ -12729,7 +13909,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                       ? h(FeedbackPage, { t, version: data.version })
                     : tab === 'eac'
                       ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
-                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects })
+                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go: jumpTo, goStudio })
 
       return h('div', { className: 'ofm_root ofm_shell', ref: shellRef, 'data-ofm-effects': effects ? 'on' : 'off', 'data-ofm-active': active ? 'true' : 'false' },
         nav,
@@ -12823,7 +14003,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     function FreePage(props) {
-      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects } = props
+      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go, goStudio } = props
+      const [showAll, setShowAll] = useState(false)
       const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
       const ok = counts.available ?? 0
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * selectable / total))) : null
@@ -12871,7 +14052,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free', onApply: apply, busy })),
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') },
+          h('div', { className: 'ofm_row' },
+            h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('section.models') },
+              h('button', { type: 'button', 'aria-pressed': !showAll, onClick: () => setShowAll(false) }, `${t('free.title')} · ${total}`),
+              h('button', { type: 'button', 'aria-pressed': showAll, onClick: () => setShowAll(true) }, `${t('roster.all')} · ${data.catalog.length}`))),
+          h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: showAll ? undefined : 'free', onApply: apply, busy, go, goStudio, reloadSummary: summary.reload })),
         h(Section, { title: t('section.dash'), hint: t('section.dashHint') },
           stats.status === 'ready' && stats.data !== undefined ? h(Dashboard, { stats: stats.data, summary: data, t })
             : h('p', { className: 'ofm_note' }, t('loading'))),
@@ -12977,6 +14163,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const [query, setQuery] = useState('')
       const [typeFilter, setTypeFilter] = useState('all')
       const [sortKey, setSortKey] = useState('curated')
+      const [voting, setVoting] = useState('')
+      const voteInFlight = useRef(false)
       const [updatingAll, setUpdatingAll] = useState(false)
       /* 2.10 增补：自动更新开关与它的 soak 提示、索引来源、最近操作。
          `updates` 由后端在每次索引读取时算好（seenAt 记第一次看到新版本），
@@ -13090,6 +14278,67 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const installed = state.installed ?? []
       const registry = state.registry
       const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      const stats = state.marketStats?.items ?? []
+      const statsById = new Map(stats.map(row => [row.itemId, row]))
+      const known = stats.filter(row => row.known === true)
+      const freshness = row => row.freshness ?? state.marketStats?.freshness
+      const unconfigured = stats.length > 0 && stats.every(row => ['endpoint-unconfigured', 'endpoint-unavailable'].includes(row.reason))
+      const connection = known.length > 0 ? known.some(row => freshness(row) === 'stale') ? 'cached' : 'connected'
+        : unconfigured ? 'unconfigured' : 'unknown'
+      const toggleLike = async stat => {
+        const owner = requestOwner.current
+        if (!owner?.isActive() || voteInFlight.current || busyId !== '' || stat?.known !== true || typeof stat.liked !== 'boolean') return
+        const mutation = owner.beginMutation()
+        const id = stat.itemId
+        const replaceStat = next => setState(current => {
+          if (!mutation.isCurrent() || !current.marketStats) return current
+          const items = current.marketStats.items.map(row => row.itemId === id ? next : row)
+          return { ...current, marketStats: { ...current.marketStats, items } }
+        })
+        voteInFlight.current = true
+        setVoting(id)
+        replaceStat({ ...stat, liked: !stat.liked, likeCount: Number.isFinite(stat.likeCount) ? Math.max(0, stat.likeCount + (stat.liked ? -1 : 1)) : null })
+        try {
+          // A DSH LAN page can have Web Crypto without the secure-context UUID helper.
+          const event = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
+          const result = await post(`/extensions/market-stats/${stat.liked ? 'unlike' : 'like'}`, {
+            id, idempotencyKey: `market-${event}`,
+          }, 20_000)
+          if (!mutation.isCurrent()) return
+          if (result?.known !== true || result.itemId !== id || typeof result.liked !== 'boolean') throw new Error('MARKET_STATS_UNAVAILABLE')
+          replaceStat({ ...result, freshness: 'fresh' })
+        } catch {
+          if (!mutation.isCurrent()) return
+          replaceStat(stat)
+          showToast({ title: t('ext.failed'), body: t('plugins.stats.unknown'), tone: 'warn' })
+        } finally {
+          voteInFlight.current = false
+          if (mutation.isCurrent()) {
+            setVoting('')
+            if (mutation.finish()) void load({ silent: true })
+          }
+        }
+      }
+      const renderStats = id => {
+        const stat = statsById.get(id)
+        if (!stat || unconfigured) return null
+        const unknown = t('guide.unknown')
+        const number = value => Number.isFinite(value) ? value.toLocaleString(t.locale) : unknown
+        const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(t.locale) : unknown
+        const values = {
+          likes: number(stat.likeCount), downloads: number(stat.downloads), weekDownloads: number(stat.weekDownloads),
+          weekUses: number(stat.weekUses), recommended: date(stat.recommendedAt), updated: date(stat.updatedAt),
+          magpie: number(stat.externalMagpieUsers), freshness: freshness(stat) === 'fresh' ? t('plugins.stats.live')
+            : freshness(stat) === 'stale' ? t('plugins.stats.cached') : unknown,
+        }
+        const counts = stat.known === true ? t('plugins.stats.counts').replace(/\{(\w+)\}/g, (_, key) => values[key] ?? unknown) : t('plugins.stats.unknown')
+        return h('div', { className: 'ofm_row', 'data-known': stat.known === true, style: { flexWrap: 'wrap' } },
+          h('span', { className: 'ofm_note', style: { flex: '1 1 14em' } }, counts,
+            stat.known && Number.isFinite(Date.parse(stat.sampledAt)) ? ` · ${new Date(stat.sampledAt).toLocaleString(t.locale)}` : ''),
+          h(Button, { kind: 'ghost', busy: voting === id, onClick: () => toggleLike(stat),
+            disabled: busyId !== '' || voting !== '' || stat.known !== true || typeof stat.liked !== 'boolean' },
+            stat.liked === true ? t('plugins.stats.unlike') : t('plugins.stats.like')))
+      }
       /* The native installation store's roster, as `/extensions` reports it.
          `undefined` when the server did not send one (older host, or a failed
          read) — never default it to an empty list, or a mounted store would look
@@ -13119,6 +14368,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       })
       if (sortKey === 'newest') discover.sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')))
       else if (sortKey === 'name') discover.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')))
+      else if (sortKey !== 'curated') {
+        const metric = sortKey === 'likes' ? 'likeCount' : sortKey
+        const score = row => {
+          const stat = statsById.get(row.id)
+          return stat?.known && Number.isFinite(stat[metric]) ? stat[metric] : -1
+        }
+        discover.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
+      }
       const indexRows = registry?.plugins ?? []
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
@@ -13319,7 +14576,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           return h('article', {
             className: `ofm_card ofm_extcard ${plugin.type === 'channel' ? 'channel' : 'enhancement'}${hasCover ? ' hascover' : ''}`,
             key: plugin.id, style: { '--i': String(index) },
-          }, h(ExtensionCover, { plugin }), head, blurb, tagRow, actions)
+          }, h(ExtensionCover, { plugin }), head, blurb, tagRow, renderStats(plugin.id), actions)
         }
         const fields = []
         /* A native store record carries only `{id, version, enabled}` — the
@@ -13403,7 +14660,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           className: `ofm_card ofm_extcard ${plugin.type === 'channel' ? 'channel' : 'enhancement'}${hasCover ? ' hascover' : ''}`,
           key: plugin.id, style: { '--i': String(index) },
         },
-          h(ExtensionCover, { plugin }), head, blurb, tagRow, actions,
+          h(ExtensionCover, { plugin }), head, blurb, tagRow, renderStats(plugin.id), actions,
           /* 可更新的卡片多一行：最新一条更新说明 + soak 状态。一个「有更新」
              徽标不解释为什么值得装，这一行解释。 */
           plugin.updateAvailable === true
@@ -13433,6 +14690,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             [['discover', t('ext.tabDiscover')], ['installed', t('ext.tabInstalled')], ['security', t('ext.tabSecurity')]].map(([key, label]) =>
               h('button', { key, type: 'button', 'aria-pressed': tab === key ? 'true' : 'false', onClick: () => setTab(key) }, label)))),
         h(NativeExtensionPagesPanel, { t }),
+        state.marketStats && tab !== 'security' ? h('div', { role: 'status', className: 'ofm_note', 'data-state': connection },
+          t(`plugins.market.${connection}Title`), known.length ? ` · ${known.length} / ${stats.length}` : '') : null,
         state.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, h('b', null, t('ext.empty')), h('div', null, state.error))) : null,
         tab === 'discover' ? h(Fragment, null,
           h('div', { className: 'ofm_row ofm_exttoolbar' },
@@ -13446,9 +14705,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               [['all', t('ext.all'), indexRows.length], ['channel', t('ext.channel'), channelCount], ['enhancement', t('ext.enhancement'), indexRows.length - channelCount]].map(([key, label, count]) =>
                 h('button', { key, type: 'button', 'aria-pressed': typeFilter === key ? 'true' : 'false', onClick: () => setTypeFilter(key) },
                   label, h('span', { className: 'ofm_segcount' }, String(count))))),
-            h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('ext.sort') },
-              [['curated', t('ext.sortCurated')], ['newest', t('ext.sortNewest')], ['name', t('ext.sortName')]].map(([key, label]) =>
-                h('button', { key, type: 'button', 'aria-pressed': sortKey === key ? 'true' : 'false', onClick: () => setSortKey(key) }, label)))),
+            h('select', { className: 'ofm_input', 'aria-label': t('ext.sort'), value: sortKey, onChange: event => setSortKey(event.target.value) },
+              h('option', { value: 'curated' }, t('ext.sortCurated')),
+              h('option', { value: 'newest' }, t('ext.sortNewest')),
+              h('option', { value: 'name' }, t('ext.sortName')),
+              state.marketStats && !unconfigured ? ['likes', 'downloads', 'weekDownloads', 'weekUses'].map(key =>
+                h('option', { key, value: key }, t(`plugins.sort.${key}`))) : null)),
           h('div', { className: 'ofm_row ofm_exttoolbar' },
             h('span', { className: 'ofm_inlinehint', title: t('ext.autoUpdateHint').replace('{h}', String(state.registryMeta?.soakHours ?? 2)) },
               h(Switch, {
@@ -13675,6 +14937,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                   ? h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                     eacLogin.busy ? t('eac.starting') : t('eac.login'))
                   : null,
+                h(Button, { kind: 'ghost', disabled: eacLogin.diagnosticsBusy, onClick: eacLogin.openDiagnostics }, t('eac.network.open')),
                 h(StarButton, { t })),
               reading === null ? null : h(Fragment, null,
                 h('div', { className: 'ofm_poolstats' },
@@ -13690,7 +14953,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin, settings: data.settings })),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }

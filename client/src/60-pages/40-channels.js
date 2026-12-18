@@ -116,7 +116,8 @@
         if (method === 'model.list' && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
-          optional(value.catalog, 'refreshedAt', number)
+          // The live catalog uses ISO timestamps. Older hosts used epoch milliseconds.
+          optional(value.catalog, 'refreshedAt', entry => (number(entry) || text(entry)) && Number.isFinite(new Date(entry).getTime()))
         }
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {

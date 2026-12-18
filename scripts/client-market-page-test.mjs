@@ -72,7 +72,7 @@ function mount(fetch = () => { throw new Error('unexpected fetch') }) {
     querySelector: () => toastHost, createElement: element, createTextNode: value => value }
   toastHost.appendChild = card => { toasts.push(card) }
   vm.runInNewContext(source, {
-    window, document, navigator: { language: 'en' }, URL, AbortController,
+    window, document, navigator: { language: 'en' }, URL, AbortController, crypto: globalThis.crypto,
     setTimeout: (...args) => { const timer = setTimeout(...args); timer.unref(); return timer },
     clearTimeout, setInterval, clearInterval, fetch,
     MutationObserver: class { observe() {} disconnect() {} },
@@ -104,6 +104,7 @@ function asyncFixture() {
 }
 
 
+const marketRecord = (id, version) => ({ id, version, name: id, type: 'channel', enabled: true, state: 'ready' })
 const marketSnapshot = (ids = [], version = '1') => ({
   installed: ids.map(id => marketRecord(id, version)), autoUpdate: false,
   registry: { plugins: ['alpha', 'beta'].map(id => ({ ...marketRecord(id, version),
@@ -176,6 +177,55 @@ test('a native store record renders a card without a settings form', async conte
   const body = text(card)
   assert.ok(body.includes('alpha'), 'the card names the package')
   assert.ok(!body.includes('Fixture flag'), 'no settings form is invented for a store record')
+})
+
+test('market cards keep votes local to their item, recover failed writes and sort unknown counts last', async context => {
+  const f = marketFixture(context)
+  const row = { itemId: 'alpha', known: true, likeCount: 0, liked: false, downloads: 6 }
+  await f.ready({ ...marketSnapshot(['alpha']), marketStats: { freshness: 'stale', items: [row,
+    { itemId: 'beta', known: false, liked: null, likeCount: null }] } })
+  assert.ok(text(f.card('alpha')).includes(f.app.DICT.en['plugins.stats.cached']))
+  assert.equal(f.button('plugins.stats.like', 'beta').props.disabled, true)
+  const sort = nodes(f.render()).find(node => node.type === 'select' && node.props['aria-label'] === f.app.DICT.en['ext.sort'])
+  sort.props.onChange({ target: { value: 'likes' } })
+  assert.equal(nodes(f.render()).find(node => node.type === 'article').props.key, 'alpha')
+  const like = f.button('plugins.stats.like', 'alpha')
+  const pending = like.props.onClick()
+  await like.props.onClick()
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.requests[1].path, '/extensions/market-stats/like')
+  assert.match(f.requests[1].body.idempotencyKey, /^market-/)
+  assert.ok(f.button('plugins.stats.unlike', 'alpha'))
+  f.requests[1].resolve({ ...row, liked: true, likeCount: 1 })
+  await pending
+  assert.ok(text(f.card('alpha')).includes(f.app.DICT.en['plugins.stats.live']))
+  f.tab('ext.tabInstalled')
+  const failed = f.action('plugins.stats.unlike', 'alpha')
+  assert.equal(f.requests[2].path, '/extensions/market-stats/unlike')
+  f.requests[2].resolve({ known: false, reason: 'unreachable' })
+  await failed
+  assert.ok(f.button('plugins.stats.unlike', 'alpha'))
+  assert.equal(f.app.toasts().length, 1)
+  assert.equal(f.changed(), 0)
+})
+
+test('unconfigured stats leave installs available and a late vote cannot update an unmounted market', async context => {
+  const f = marketFixture(context)
+  const snapshot = marketSnapshot()
+  await f.ready({ ...snapshot, marketStats: { items: [
+    { itemId: 'alpha', known: false, reason: 'endpoint-unconfigured', liked: null },
+  ] } })
+  assert.ok(text(f.render()).includes(f.app.DICT.en['plugins.market.unconfiguredTitle']))
+  assert.equal(f.button('plugins.stats.like', 'alpha'), undefined)
+  assert.equal(f.button('ext.install', 'alpha').props.disabled, false)
+  const reloaded = f.load()
+  f.requests[1].resolve({ ...snapshot, marketStats: { items: [{ itemId: 'alpha', known: true, liked: true, likeCount: 1 }] } })
+  await reloaded
+  const pending = f.action('plugins.stats.unlike', 'alpha')
+  f.app.unmount()
+  f.requests[2].resolve({ itemId: 'alpha', known: true, liked: false, likeCount: 0 })
+  await pending
+  assert.equal(f.app.writesAfterUnmount(), 0)
 })
 
 test('a native row is installable while the store is up, whether or not it owns that package', async context => {

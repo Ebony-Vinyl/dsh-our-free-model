@@ -6,8 +6,9 @@ import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
-import { filterModels, filterProviderDirectory, providerDirectoryState, testModelIdFor } from './models-data.mjs'
+import { discoveryAccessStatus, filterModels, filterProviderDirectory, providerDirectoryState, testModelIdFor } from './models-data.mjs'
 import { useManagementResource } from './management'
+import { useEacStatus } from './use-eac-status'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, LocalStudioPage, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
 import './models.css'
@@ -24,7 +25,7 @@ const channelName = (id: string) => {
 }
 const number = (value: number) => formatNumber(value, numLocale())
 const isNvidiaNim = (model: Model) => model.providerId === 'nvidia_nim' || model.id.startsWith('nvidia_nim/')
-const needsNvidiaNimAuth = (auth: Summary['eacAuth']) => auth?.authorized !== true || auth?.starred !== true
+const needsNvidiaNimAuth = (auth: Summary['eacAuth']) => discoveryAccessStatus(auth) !== 'verified'
 const githubRepoUrl = (repo?: string) => {
   if (!repo) return undefined
   try {
@@ -72,13 +73,15 @@ type ProviderDirectoryRow = {
 }
 type ProviderDirectoryConfiguration = { enabled?: boolean; hasKey?: boolean }
 type ProviderDirectoryPayload = { registry: ProviderDirectoryRow[]; configured: Record<string, ProviderDirectoryConfiguration> }
-
-function ProviderDirectory({ summary, host, active, activeModels, onOpenStudio }: {
+function ProviderDirectory({ summary, host, active, activeModels, onOpenStudio, eac }: {
   summary: Summary; host: Host; active: boolean; activeModels: Model[]; onOpenStudio(page: LocalStudioPage): void
+  eac: ReturnType<typeof useEacStatus>
 }) {
   const { data, error, loading, reload } = useManagementResource<ProviderDirectoryPayload>('/providers', active)
   const [query, setQuery] = useState('')
-  const [checking, setChecking] = useState(false)
+  const { checking, refresh: checkEac } = eac
+  const auth = summary.eacAuth
+  const current = discoveryAccessStatus(auth)
   const registry = data?.registry ?? []
   const configured = data?.configured ?? {}
   const rows: { provider: ProviderDirectoryRow; models: ProviderDirectoryModel[] }[] = filterProviderDirectory(registry, query)
@@ -89,27 +92,26 @@ function ProviderDirectory({ summary, host, active, activeModels, onOpenStudio }
     return counts
   }, {} as Record<string, number>), [activeModels])
   if (!active) return null
+  const status = (eac.error as { status?: number } | undefined)?.status
+  const access = eac.error ? status === 404 ? 'noLane' : status && status < 500 ? 'unverified' : 'unreachable'
+    : discoveryAccessStatus(eac.status)
+  const outcome = checking ? 'checking' : !eac.manual ? '' : access === 'verified' ? current : access
+  const nimReady = current === 'verified' && !eac.error && (!eac.status || access === 'verified')
   const nimStar = githubRepoUrl(summary.eacAuth?.repo ?? 'Ebony-Vinyl/dsh-our-free-model')
-  const checkEac = async () => {
-    if (checking) return
-    setChecking(true)
-    try { await host.request('/eac/status', undefined, 20_000); await host.refresh() }
-    catch (reason) { host.error(reason instanceof Error ? reason : new Error(String(reason))) }
-    finally { setChecking(false) }
-  }
   return <section className="provider-discovery" aria-labelledby="provider-discovery-title">
     <div className="provider-discovery-heading">
       <div><h2 id="provider-discovery-title">{t('mdl.discovery.title')}</h2></div>
       <div className="provider-discovery-actions">
         <Button variant="outline" onClick={() => onOpenStudio('overview')}>{t('mdl.discovery.studio')}</Button>
-        {summary.eacAuth?.authorized !== true || summary.eacAuth?.starred !== true
+        {!nimReady
           ? <Button variant="outline" onClick={() => host.navigate('eac')}><LogIn size={14} />{t('mdl.discovery.openEac')}</Button> : null}
-        {nimStar && summary.eacAuth?.starred !== true
+        {nimStar && !nimReady
           ? <a className="ui-button ui-button-ghost" href={nimStar} target="_blank" rel="noopener noreferrer"><Star size={14} />{t('mdl.discovery.star')}</a> : null}
-        <Button variant="ghost" disabled={checking} onClick={() => void checkEac()}><RefreshCw size={14} className={checking ? 'spinning' : ''} />{t('mdl.discovery.checkEac')}</Button>
+        <Button variant="ghost" disabled={checking} aria-busy={checking} onClick={() => void checkEac()}><RefreshCw size={14} className={checking ? 'spinning' : ''} />{checking ? t('mdl.discovery.checking') : t('mdl.discovery.checkEac')}</Button>
         <Button variant="outline" onClick={() => host.navigate('providers')}>{t('mdl.discovery.openProviders')}</Button>
       </div>
     </div>
+    {outcome && <p className="provider-discovery-status" role="status" data-status={outcome}>{t(`mdl.discovery.${outcome}`)}</p>}
     <p className="provider-discovery-note">{t('mdl.discovery.catalogNote')}</p>
     <div className="provider-discovery-toolbar">
       <Input type="search" aria-label={t('mdl.discovery.search')} placeholder={t('mdl.discovery.search')} value={query} onChange={event => setQuery(event.target.value)} />
@@ -120,7 +122,7 @@ function ProviderDirectory({ summary, host, active, activeModels, onOpenStudio }
     {!loading && data && rows.length === 0 ? <p className="provider-discovery-empty">{t('mdl.discovery.empty')}</p> : null}
     <div className="provider-discovery-grid">
       {rows.map(({ provider, models }) => {
-        const state = providerDirectoryState(provider, configured[provider.id], summary.settings.enabled ? activeCount[provider.id] ?? 0 : 0, summary.eacAuth)
+        const state = providerDirectoryState(provider, configured[provider.id], summary.settings.enabled ? activeCount[provider.id] ?? 0 : 0, nimReady ? auth : undefined)
         const starLocked = state === 'star-required'
         const stateLabel = state === 'available' ? t('mdl.discovery.available')
           : state === 'star-required' ? t('mdl.discovery.starRequired')
@@ -169,22 +171,9 @@ export function Models({ summary, host, active, onOpenStudio }: { summary: Summa
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
-  const hasEac = summary.eacAuth?.available === true && summary.catalog.some(model => model.channel === 'eac' || isNvidiaNim(model))
-  useEffect(() => {
-    if (!active || !hasEac) return
-    const controller = new AbortController()
-    let checking = false
-    const checkEac = () => {
-      if (document.hidden || checking || controller.signal.aborted) return
-      checking = true
-      void host.request('/eac/status', undefined, 20_000, controller.signal)
-        .then(() => { if (!controller.signal.aborted) return host.refresh() })
-        .catch(() => {}).finally(() => { checking = false })
-    }
-    checkEac()
-    const timer = window.setInterval(checkEac, 60_000)
-    return () => { controller.abort(); window.clearInterval(timer) }
-  }, [active, hasEac, host])
+  const hasEac = summary.eacAuth?.available === true && (summary.eacAuth.authorized === true || summary.eacAuth.local === true
+    || summary.catalog.some(model => model.channel === 'eac' || isNvidiaNim(model)))
+  const eac = useEacStatus(host, { active, poll: hasEac, refreshSummary: true })
   const catalog = useMemo(() => {
     if (!visibilityDraft) return summary.catalog
     return summary.catalog.map(model => {
@@ -533,7 +522,7 @@ export function Models({ summary, host, active, onOpenStudio }: { summary: Summa
       <span>{t.format('mdl.syncedAt', { at: summary.catalogSyncedAt ? new Date(summary.catalogSyncedAt).toLocaleString(numLocale(), { hour12: false }) : t('mdl.neverSynced') })}</span>
       <span>{t('mdl.probeNote')}</span>
     </div>
-    <ProviderDirectory summary={summary} host={host} active={active} activeModels={catalog} onOpenStudio={onOpenStudio} />
+    <ProviderDirectory summary={summary} host={host} active={active} activeModels={catalog} onOpenStudio={onOpenStudio} eac={eac} />
     {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span>
       <Button variant="ghost" aria-label={t('mdl.closeError')} title={t('mdl.closeError')} onClick={() => setError('')}><X size={15} /></Button></div>}
     {message && <p className="model-feedback" role="status"><Check size={15} />{message}</p>}

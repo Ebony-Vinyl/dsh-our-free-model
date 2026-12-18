@@ -57,17 +57,21 @@ test('plugin Studio reuses owner routes, native dispatch, workbench library, voi
   }
   try {
     studio = createPluginStudio({ dataDir: root, assetsDirectory: root, settings, gateway: createGateway({ settings }),
-      runtime: { publicModelRows: () => [] }, workbenchOptions: { home: root, env: {} },
-      nativeCandidate, testModel: async model => ({ model }), eacAuth: { status: () => ({ signedIn: false }) },
+      runtime: { publicModelRows: () => [{ id: 'test-model', object: 'model' }] }, workbenchOptions: { home: root, env: {} },
+      usageStats: () => ({ requests: 5, models: [], days: [] }),
+      nativeCandidate, testModel: async model => ({ model }),
+      eacAuth: { status: () => ({ available: true, authorized: true, starred: true, repo: 'sample/project', login: 'fixture', avatar: 'private' }) },
       getAgentOrigin: () => origin, getForward: () => ({ url: origin, port: server.address().port }),
       localHubOptions: { store, factories: [createAgentsModule, createVoiceModule] },
     })
     const hub = await studio.ready
-    for (const route of ['/', '/assets/studio.js', '/api/library', '/api/local-hub/status', '/api/native/status']) {
+    for (const route of ['/', '/assets/studio.js', '/api/library', '/api/local-hub/status', '/api/native/status', '/api/summary', '/api/stats']) {
       assert.equal((await fetch(base + route)).status, 401)
       assert.equal((await fetch(base + route, { headers: { 'x-test-guest': 'yes' } })).status, 403)
     }
     assert.equal((await api('/health')).capabilities.native, false)
+    assert.deepEqual(await api('/summary'), { catalog: [{ id: 'test-model', name: 'test-model', routable: true }] })
+    assert.equal((await api('/stats')).requests, 5)
     publishNative({ status: () => ({ packages: [] }), dispatch: async input => ({ method: input.method }) })
     assert.equal((await api('/info')).capabilities.native, true)
     const page = await request('/?page=agents')
@@ -78,6 +82,8 @@ test('plugin Studio reuses owner routes, native dispatch, workbench library, voi
     assert.equal((await api('/local-hub/status')).state, 'ready')
     assert.equal((await api('/native/rpc', { method: 'accounts.list' })).method, 'accounts.list')
     assert.equal((await api('/models/test', { model: 'local-test' })).model, 'local-test')
+    assert.deepEqual(await api('/eac/status'), { available: true, authorized: true, starred: true, repo: 'sample/project' })
+    assert.deepEqual(Object.keys(await api('/workbench')), ['clients'])
     const ticket = '/api/local-hub/voice/stream/ticket'
     assert.equal((await request(ticket, {}, { origin })).status, 401)
     assert.equal((await request(ticket, {}, { origin: 'http://localhost:1', cookie: 'test=1' })).status, 403)

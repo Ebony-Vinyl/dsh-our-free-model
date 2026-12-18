@@ -4,6 +4,7 @@ import path from 'node:path'
 import net from 'node:net'
 import crypto from 'node:crypto'
 import { createModelRuntime, createRuntimeStores } from '../../src/core/runtime.js'
+import { isComboEntry } from '../../src/combos.js'
 import { ROUTE_MAIN, ROUTE_REGION } from '../../src/adapter.js'
 import { modelAvailability } from '../../src/model-test.js'
 import { STATE } from '../../src/probe.js'
@@ -26,6 +27,7 @@ import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
 import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
+import { readTraeMaxContextPreference, withTraeMaxContextPreference } from '../../src/trae-max-context.mjs'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, openMarketStats,
@@ -183,6 +185,15 @@ export async function startStandalone({
   let marketStatsClient
   let nativeCandidateReady
   let nativeModels
+  let nativeModelTraeMaxContext
+  const readNativeTraeMaxContext = () => readTraeMaxContextPreference(dataDir)
+  const refreshNativeModelsForTraePreference = async () => {
+    if (!nativeModels) return
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+      await nativeModels.refresh()
+    }
+  }
   let magpieModels
   let eac
   let releaseEacSettings
@@ -414,9 +425,10 @@ export async function startStandalone({
       })
       nativeCandidateReady.then(async candidate => {
         if (nativeCandidatePurpose !== 'product' || stopped) return
+        const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
         // Scopes come from the live runtime: a store install or disable changes
         // the provider set while the service is up.
-        nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+        nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
         await nativeModels.refresh()
       }).catch(error => logger.warn?.(`our-free-model standalone: native candidate unavailable (${error?.code ?? 'CANDIDATE_FAILED'})`))
     }
@@ -448,7 +460,10 @@ export async function startStandalone({
     })
     channels = await createChannelRuntime({
       dataDir, logger, stats: stores.stats,
-      onCatalogChanged: () => runtime?.syncAggregateCatalog(),
+      onCatalogChanged: () => {
+        runtime?.syncAggregateCatalog()
+        void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model standalone: native TRAE model catalog refresh failed (${error?.code ?? 'CATALOG_FAILED'})`))
+      },
     })
     const core = runtime
     const channelRows = () => channels.publicModelRows()
@@ -475,7 +490,7 @@ export async function startStandalone({
       const main = []
       const region = []
       for (const entry of usable) {
-        if (entry.needsReauth === true) continue
+        if (entry.needsReauth === true || (isComboEntry(entry) && entry.available === false)) continue
         if (isModelHidden(entry, settings, visibility)) continue
         if (verdictOf(entry) !== STATE.regionBlocked) main.push(entry)
         else if (expose) region.push(entry)
@@ -534,8 +549,11 @@ export async function startStandalone({
       agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(nvidia) }) },
     })
+    const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
+    managementCandidate?.catch(() => {}) // The product startup task logs the original failure.
     management = createManagement({
-      stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
+      stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient,
+      nativeCandidate: managementCandidate,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub,
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },

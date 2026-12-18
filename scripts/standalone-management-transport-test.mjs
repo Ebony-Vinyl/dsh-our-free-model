@@ -116,7 +116,7 @@ export async function verifyManagementTransport() {
     const adapter = source.slice(source.indexOf('export async function management'), source.indexOf('export function useManagementResource')).replaceAll('export ', '')
     const events = []
     const context = vm.createContext({
-      AbortSignal, Error, t, getLocale: () => 'en',
+      AbortSignal, Error, t, getLocale: () => 'en', managementUrl: value => `/api/management${value}`,
       deduplicate: (_key, send, signal) => send(signal),
       CustomEvent: class { constructor(type) { this.type = type } },
       window: { dispatchEvent: event => events.push(event.type) },

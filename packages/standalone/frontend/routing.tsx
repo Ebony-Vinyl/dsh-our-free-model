@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, CircleAlert, Eye, Layers3, Pencil, Plus, RefreshCw, Route, Save, Search, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, CircleAlert, Download, Eye, Layers3, Pencil, Plus, RefreshCw, Route, Save, Search, Trash2, Upload, X } from 'lucide-react'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management, useManagementResource } from './management'
 import { t, numLocale } from './i18n.mjs'
+import { readRoutingFile, routingFile } from './routing-file.mjs'
 import type { Host } from './types'
 import './routing.css'
 
 type Strategy = 'fallback' | 'round-robin' | 'smart' | 'usage' | 'pace'
-interface Combo { id: string; name: string; models: string[]; strategy: Strategy; stickyLimit: number; enabled: boolean }
+interface ImportedCombo { id?: string; name: string; models: string[]; strategy: string; stickyLimit: number; enabled: boolean }
+interface Combo extends ImportedCombo { id: string; strategy: Strategy }
 interface RoutingModel { id: string; name: string; channel: string }
 interface RoutingData { combos: Combo[]; models: RoutingModel[]; strategies: string[] }
 interface Preview {
@@ -188,6 +190,8 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [editor, setEditor] = useState<Combo | 'new'>()
+  const [pending, setPending] = useState<ImportedCombo[]>()
+  const importInput = useRef<HTMLInputElement>(null)
   const [removing, setRemoving] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -202,12 +206,46 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
   const rows = combos.filter(combo => `${combo.name} ${combo.id} ${combo.models.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())
     && (filter === 'all' || (filter === 'enabled' ? combo.enabled : !combo.enabled)))
   const names = new Map([...(data?.models ?? []).map(model => [model.id, model.name] as const), ...combos.map(combo => [combo.id, combo.name] as const)])
-  const blocked = !!busy || loading || !!editor
+  const blocked = !!busy || loading || !!editor || !!pending
   const afterWrite = async (message: string) => {
     if (!live.current) return
     setStatus(message); setError('')
     const results = await Promise.allSettled([reload(), host.refresh()])
     if (live.current && results[1].status === 'rejected') setError(t.format('rt.savedRefreshFailed', { detail: failureMessage(results[1].reason) }))
+  }
+  const exportGroups = () => {
+    setError(''); setStatus('')
+    try {
+      const file = routingFile(combos)
+      if (!file) { setError(t('rt.ioTooBig')); return }
+      const link = document.createElement('a')
+      const url = URL.createObjectURL(file)
+      try {
+        link.href = url
+        link.download = `ofm-combos-${new Date().toISOString().slice(0, 10)}.json`
+        link.click()
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 60_000) }
+    } catch { setError(t('rt.ioExportFailed')) }
+  }
+  const selectFile = async (file?: File) => {
+    if (!file || !data || blocked || lock.current) return
+    lock.current = true; setBusy('reading'); setError(''); setStatus(''); setRemoving('')
+    try {
+      const rows = await readRoutingFile(file, combos, data.strategies)
+      if (live.current) setPending(rows)
+    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    finally { lock.current = false; setBusy('') }
+  }
+  const cancelImport = () => { setPending(undefined); setError('') }
+  const importGroups = async () => {
+    if (!pending || lock.current) return
+    lock.current = true; setBusy('import'); setError('')
+    try {
+      await management('/routing/import', { combos: pending })
+      setPending(undefined); setSearch(''); setFilter('all')
+      await afterWrite(t.format('rt.imported', { n: pending.length }))
+    } catch (reason) { if (live.current) setError(failureMessage(reason)) }
+    finally { lock.current = false; setBusy('') }
   }
   const run = async (combo: Combo, remove = false) => {
     if (lock.current) return
@@ -225,8 +263,18 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
     <div className="wb-summary"><span><strong>{data ? combos.length : '—'}</strong> {t('rt.groups')}</span><span><i className="wb-dot" /><strong>{data ? combos.filter(combo => combo.enabled).length : '—'}</strong> {t('rt.enabledCount')}</span><span><strong>{data ? data.models.length : '—'}</strong> {t('rt.availableModels')}</span></div>
     <div className="wb-toolbar rt-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('rt.search')} placeholder={t('rt.searchPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>
       <select aria-label={t('rt.status')} value={filter} onChange={event => setFilter(event.target.value)}><option value="all">{t('rt.allStatus')}</option><option value="enabled">{t('action.enabled')}</option><option value="disabled">{t('action.disabled')}</option></select>
-      <Button className="rt-create" disabled={blocked || !data} onClick={() => { setStatus(''); setError(''); setEditor('new') }}><Plus size={15} />{t('rt.create')}</Button></div>
-    {(error || loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={blocked} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
+      <div className="rt-file-actions">
+        <input type="file" hidden ref={importInput} accept=".json,application/json" disabled={blocked || !data} onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          void selectFile(file)
+        }} />
+        <Button variant="outline" disabled={blocked || !data} busy={busy === 'reading'} onClick={() => importInput.current?.click()}><Upload size={15} />{t('rt.import')}</Button>
+        <Button variant="outline" disabled={blocked || !combos.length} onClick={exportGroups}><Download size={15} />{t('rt.export')}</Button>
+        <Button disabled={blocked || !data} onClick={() => { setStatus(''); setError(''); setEditor('new') }}><Plus size={15} />{t('rt.create')}</Button>
+      </div>
+    </div>
+    {!pending && (error || loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={blocked} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
     {status && <div className="wb-feedback wb-status" role="status"><Check size={16} /><span>{status}</span></div>}
     <section className="rt-list" aria-label={t('rt.listAria')} aria-busy={loading}>
       {rows.map(combo => <div className="rt-group" key={combo.id}>
@@ -244,5 +292,20 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
         : <Button variant="outline" disabled={blocked} onClick={() => setEditor('new')}><Plus size={15} />{t('rt.create')}</Button>}</div>}
     </section>
     {editor && data && active && <RoutingEditor key={editor === 'new' ? 'new' : editor.id} combo={editor === 'new' ? undefined : editor} data={data} onClose={() => setEditor(undefined)} onSaved={() => afterWrite(t('rt.saved'))} />}
+    {pending && active && <WorkbenchDialog title={t('rt.importTitle')} onClose={cancelImport} busy={busy === 'import'}>
+      <div className="wb-form">
+        <p className="wb-form-notes">{t.format('rt.importConfirm', { n: pending.length })}</p>
+        <ul className="rt-import-list">{pending.map(group => <li key={group.name}>
+          <div className="rt-group-name"><strong>{group.name}</strong><small>{t.format('rt.membersAndSticky', { n: group.models.length, sticky: group.stickyLimit })}</small></div>
+          <Badge tone="blue">{strategyName(group.strategy)}</Badge>
+          <Badge tone={group.enabled ? 'success' : 'neutral'}>{t(group.enabled ? 'action.enabled' : 'action.disabled')}</Badge>
+        </li>)}</ul>
+        {error && <p className="wb-error" role="alert"><CircleAlert size={15} />{error}</p>}
+        <div className="wb-form-actions">
+          <Button variant="outline" disabled={!!busy} onClick={cancelImport}>{t('action.cancel')}</Button>
+          <Button busy={busy === 'import'} onClick={() => void importGroups()}><Upload size={15} />{t('rt.import')}</Button>
+        </div>
+      </div>
+    </WorkbenchDialog>}
   </div>
 }

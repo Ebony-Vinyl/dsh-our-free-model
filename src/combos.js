@@ -116,7 +116,7 @@ export function normalizeCombos(raw) {
  */
 export function buildComboCatalog(combos, catalog) {
   const byId = new Map()
-  for (const entry of catalog) if (!isComboEntry(entry)) byId.set(entry.id, entry)
+  for (const entry of catalog) if (!isComboEntry(entry) && entry.kind !== 'embedding') byId.set(entry.id, entry)
   const definitions = new Map(combos.map(combo => [combo.id, combo]))
   const visits = new Map()
   const invalid = new Set()
@@ -170,6 +170,33 @@ export function buildComboCatalog(combos, catalog) {
     if (entry) out.push(entry)
   }
   return out
+}
+
+/** Preview against the same nested definitions as a real request, without moving rotation cursors. */
+export function previewCombo(previous, models, strategy, state) {
+  const ids = new Set(previous.map(row => row.id))
+  let id = 'combo:preview'
+  while (ids.has(id)) id += '-next'
+  const definitions = [...previous, { id, name: 'preview', models, strategy, stickyLimit: 1, enabled: true }]
+  const catalog = [...state.catalog.filter(row => !isComboEntry(row)), ...buildComboCatalog(definitions, state.catalog)]
+  const entry = catalog.find(row => row.id === id && row.available !== false)
+  const order = entry ? comboChain(entry, catalog, { ...state.routing, peek: true }).map(row => ({ id: row.id, name: row.name })) : []
+  return { entry, order }
+}
+
+export function hasComboCycle(combos) {
+  const byId = new Map(combos.map(row => [row.id, row]))
+  const active = new Set(), checked = new Set()
+  function visit(id) {
+    if (active.has(id)) return true
+    if (checked.has(id) || !byId.has(id)) return false
+    active.add(id)
+    if (byId.get(id).models.some(visit)) return true
+    active.delete(id)
+    checked.add(id)
+    return false
+  }
+  return combos.some(row => visit(row.id))
 }
 
 function number(value) {

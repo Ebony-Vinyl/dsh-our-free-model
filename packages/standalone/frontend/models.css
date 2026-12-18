@@ -40,6 +40,8 @@
 .provider-discovery-note,
 .provider-discovery-help { margin: 3px 0 0; color: var(--fg-2); font-size: 11px; line-height: 1.55; }
 .provider-discovery-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.provider-discovery-status { margin: 0; padding: 9px 12px; font-size: 12px; line-height: 1.6; border-radius: var(--r-md); background: var(--bg-2); border-inline-start: 3px solid var(--warning, #dc932d); overflow-wrap: anywhere; }
+.provider-discovery-status:is([data-status="verified"], [data-status="checking"]) { border-color: var(--accent); }
 .provider-discovery-toolbar input { flex: 1 1 220px; min-width: 0; }
 .provider-discovery-toolbar > span { color: var(--fg-3); font: 10px var(--mono-font); }
 .provider-discovery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); align-items: start; gap: 8px; min-width: 0; max-height: min(38vh, 360px); overflow: auto; }

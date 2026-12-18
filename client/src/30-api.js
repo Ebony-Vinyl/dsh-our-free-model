@@ -18,8 +18,11 @@
       // 首帧动辄数十秒），/update/apply 要下载+校验+安装整包，/refresh /reprobe 要
       // 跑完一整轮探测——8 秒兜底套在它们身上只会“前端报失败、后端继续烧”，
       // 测速按钮因此几乎必失败而配额照付。
-      const { timeout = 8000, ...fetchOptions } = options ?? {}
+      const { timeout = 8000, signal, ...fetchOptions } = options ?? {}
       const ctrl = new AbortController()
+      const cancel = () => ctrl.abort()
+      if (signal?.aborted) cancel()
+      else signal?.addEventListener('abort', cancel, { once: true })
       const timer = setTimeout(() => ctrl.abort(), timeout)
       try {
         const response = await fetch(`${API}${path}`, { ...fetchOptions, redirect: 'error', signal: ctrl.signal })
@@ -35,6 +38,7 @@
         return payload
       } finally {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', cancel)
       }
     }
 

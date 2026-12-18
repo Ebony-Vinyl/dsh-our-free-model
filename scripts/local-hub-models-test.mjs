@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { createRequire, stripTypeScriptTypes } from 'node:module'
+import { runInNewContext } from 'node:vm'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import os from 'node:os'
 import { removeOwned } from '../src/plugin-platform/helpers/filesystem.mjs'
@@ -18,6 +19,46 @@ try {
   process.exit(0)
 }
 const frontend = new URL('../packages/standalone/frontend/local-hub/', import.meta.url)
+test('Studio repairs an incomplete cold-start snapshot on an idle SSE connection only when needed', async () => {
+  const source = await readFile(new URL('state.tsx', frontend), 'utf8')
+  const start = source.indexOf('function HubProvider(')
+  const end = source.indexOf('  const run = useCallback', start)
+  assert.ok(start >= 0 && end > start)
+  const mount = stripTypeScriptTypes(source.slice(start, end) + '\n}\nHubProvider')
+  for (const initialFailure of [true, false]) {
+    const calls = { status: 0, capabilities: 0, jobs: 0 }
+    let connected = false, cleanup, streamSignal
+    const provider = runInNewContext(mount, {
+      AbortController, setTimeout, clearTimeout,
+      useState: initial => [initial, () => {}], useRef: current => ({ current }),
+      useCallback: callback => callback, useEffect: effect => { cleanup = effect() },
+      useEacStatus: () => ({}), discoveryAccessStatus: () => 'unverified',
+      hubFailure: () => 'unavailable',
+      hubApi: {
+        async status() { calls.status++; return { modules: [] } },
+        async capabilities() {
+          calls.capabilities++
+          if (initialFailure && calls.capabilities === 1) throw Object.assign(new Error('cold start'), { status: 503 })
+          return { capabilities: [{ id: 'vision' }] }
+        },
+        async jobs() { calls.jobs++; return { jobs: [] } },
+      },
+      hubStream: async () => ({}),
+      readEventStream: (_, signal) => new Promise(resolve => {
+        streamSignal = signal
+        connected = true
+        signal.addEventListener('abort', resolve, { once: true })
+      }),
+    })
+    provider({ host: {} })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(connected)
+    const expected = initialFailure ? 2 : 1
+    assert.deepEqual(calls, { status: expected, capabilities: expected, jobs: expected })
+    cleanup()
+    assert.ok(streamSignal.aborted)
+  }
+})
 const reasons = ['UNIFIED_MEMORY_SINGLE_BUDGET', 'MOE_EXPERT_OFFLOAD_UNCALIBRATED', 'GPU_FULL_OFFLOAD_DOES_NOT_FIT_CPU_ESTIMATE_USED',
   'MEMORY_ESTIMATE_UNCALIBRATED_4K_ONE_SLOT', 'ENGINE_LOAD_CHECK_REQUIRED', 'CONTEXT_EXCEEDS_MODEL_LIMIT', 'RAM_AVAILABLE_UNKNOWN',
   'INSUFFICIENT_AVAILABLE_RAM', 'BELOW_CATALOG_RAM_PROFILE', 'DISK_AVAILABLE_UNKNOWN', 'INSUFFICIENT_DISK_HEADROOM', 'INSUFFICIENT_VRAM']

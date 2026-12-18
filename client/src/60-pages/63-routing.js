@@ -52,6 +52,8 @@
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
     })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
@@ -65,8 +67,8 @@
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
       const preview = useAsync(() => members.length
-        ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models])
+        ? post('/combos/preview', { models: members, strategy })
+        : Promise.resolve({ capacity: null }), [members, models, strategy])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -139,6 +141,13 @@
           ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
           : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
             : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        preview.status === 'ready' && preview.data?.order?.length
+          ? h('div', { className: 'ofm_tags', 'aria-label': t('routing.order') },
+            h('span', { className: 'ofm_note' }, t('routing.order')),
+            preview.data.order.map((row, index) => h('span', {
+              className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
+            }, `${index + 1}. ${row.name || row.id}`)))
+          : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
@@ -243,10 +252,11 @@
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const exportFile = () => {
-        if (ioBusy !== '') return
+        if (ioBusy !== '' || panel.status !== 'ready') return
         setIoBusy('export'); setIoError('')
         try {
-          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains }, null, 2)], { type: 'application/json' })
+          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains.map(chainDefinition) }, null, 2)], { type: 'application/json' })
+          if (blob.size > 2 * 1024 * 1024) { setIoError(t('routing.ioTooBig')); return }
           const url = URL.createObjectURL(blob)
           try {
             const link = document.createElement('a')
@@ -269,7 +279,7 @@
       const importFile = event => {
         const selected = event.target.files?.[0]
         event.target.value = ''
-        if (!selected || ioBusy !== '') return
+        if (!selected || ioBusy !== '' || editing || panel.status !== 'ready') return
         setIoBusy('import'); setIoError('')
         return (async () => {
           try {
@@ -281,20 +291,22 @@
             const rows = payload?.format === 'ofm-combos/v1' && Array.isArray(payload.combos)
               ? payload.combos
               : Array.isArray(payload) ? payload : null
-            if (rows === null || rows.some(row => row === null || typeof row !== 'object'
+            if (!rows?.length || rows.some(row => row === null || typeof row !== 'object'
               || typeof row.name !== 'string' || row.name.trim() === ''
               || !Array.isArray(row.models) || row.models.length === 0
               || row.models.length > 1000
               || row.models.some(id => typeof id !== 'string' || id.trim() === '' || id.length > 300))) {
               setIoError(t('routing.ioInvalid')); return
             }
-            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
-            const answer = await post('/combos', { combos: rows })
+            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(rows.length)))) return
+            const answer = await post('/combos/import', { combos: rows.map(chainDefinition) })
             panel.patch({ combos: answer.combos, usable: answer.usable })
             panel.reload()
-            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
+            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.imported)), holdMs: 3200 })
           } catch (error) {
-            setIoError(t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
+            setIoError(error?.status === 409
+              ? t('routing.ioConflict')
+              : t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
           } finally {
             setIoBusy('')
           }
@@ -308,8 +320,8 @@
         h(PageHero, { title: t('routing.title'), sub: t('routing.sub') },
           h('div', { className: 'ofm_pills' },
             h(Pill, null, t('routing.chains') + ' ' + String(chains.length)),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !chains.length, busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !!editing, busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
             h('input', { ref: importInput, type: 'file', hidden: true, disabled: ioBusy !== '', accept: '.json,application/json', onChange: importFile }))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'

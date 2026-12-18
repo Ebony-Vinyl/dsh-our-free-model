@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict'
+﻿import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { JsonStore } from '../src/store.js'
 import { createEacLoginLink, createEacLoginPoller, eacLoginFailure } from '../src/eac-login.js'
 import { directFetch, eacNetworkDiagnostics, lane } from '../src/eac.js'
-import { buildComboCatalog, comboChain, isComboEntry, normalizeCombos } from '../src/combos.js'
+import { buildComboCatalog, comboChain, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos } from '../src/combos.js'
 import { createModelRuntime, createRuntimeStores } from '../src/core/runtime.js'
 import { FreeModelAdapter, ROUTE_MAIN } from '../src/adapter.js'
 import { createRoutingManagement } from '../packages/standalone/routing.mjs'
@@ -40,9 +40,17 @@ function saveFactory(source, settings, syncAggregateCatalog) {
   const start = source.indexOf('save: async patch =>', source.indexOf('    combos: {'))
   const end = source.indexOf('\n      },', start)
   assert.ok(start > 0 && end > start)
-  return new Function('settings', 'normalizeCombos', 'syncAggregateCatalog', 'isComboEntry', 'publicCombo', 'httpError',
-    `return (${source.slice(start + 'save: '.length, end)}\n})`)(settings, normalizeCombos, syncAggregateCatalog, isComboEntry,
+  return new Function('settings', 'normalizeCombos', 'hasComboCycle', 'syncAggregateCatalog', 'isComboEntry', 'publicCombo', 'httpError',
+    `return (${source.slice(start + 'save: '.length, end)}\n})`)(settings, normalizeCombos, hasComboCycle, syncAggregateCatalog, isComboEntry,
     entry => ({ id: entry.id, models: entry.combo, available: entry.available }), httpError)
+}
+function importFactory(source, settings, state, syncAggregateCatalog) {
+  const start = source.indexOf('import: async patch =>', source.indexOf('    combos: {'))
+  const end = source.indexOf('\n      },', start)
+  assert.ok(start > 0 && end > start)
+  return new Function('settings', 'state', 'COMBO_STRATEGIES', 'normalizeCombos', 'hasComboCycle', 'syncAggregateCatalog', 'isComboEntry', 'publicCombo', 'httpError',
+    `return (${source.slice(start + 'import: '.length, end)}\n})`)(settings, state, COMBO_STRATEGIES, normalizeCombos,
+    hasComboCycle, syncAggregateCatalog, isComboEntry, entry => ({ id: entry.id, models: entry.combo, available: entry.available }), httpError)
 }
 async function listen(handler) {
   const server = http.createServer((req, res) => {
@@ -211,6 +219,47 @@ test('routing names: distinct slug collisions survive and real normalized duplic
   assert.throws(() => management.save({ combo: { name: 'self', models: ['combo:self'], strategy: 'fallback', enabled: true, stickyLimit: 1 } }), /自身/)
   assert.equal(value.combos.length, 2)
   console.log('AFTER naming: foo bar and foo-bar persist separately; NFKC/case/trim duplicates return ROUTING_NAME_EXISTS')
+})
+
+test('plugin routing import appends atomically, preserves existing groups and rejects duplicate names or IDs', async () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-feedback-routing-import-'))
+  const file = path.join(scratch, 'settings.json')
+  const initial = { combos: [{ id: 'combo:existing', name: 'Existing', models: ['known'], strategy: 'fallback', stickyLimit: 1, enabled: true }] }
+  const settings = new JsonStore(file, initial)
+  settings.update(initial); settings.flush()
+  const models = [{ id: 'known' }]
+  const sync = () => buildComboCatalog(normalizeCombos(settings.get().combos), models)
+  const importGroups = importFactory(currentSource, settings, () => ({ catalog: [...models, ...sync()] }), sync)
+  const api = await listen(createApiRoutes({ combos: { import: importGroups } }))
+  const additions = [
+    { id: 'combo:outer', name: 'Outer', models: ['combo:inner', 'known'], strategy: 'smart', stickyLimit: 1, enabled: true },
+    { id: 'combo:inner', name: 'Inner', models: ['known'], strategy: 'round-robin', stickyLimit: 2, enabled: false },
+  ]
+  try {
+    const response = await request(api.url, '/api/our-free-model/combos/import', { combos: additions })
+    assert.equal(response.status, 200, JSON.stringify(response.body))
+    assert.equal(response.body.imported, additions.length)
+    assert.deepEqual(response.body.combos, [...initial.combos, ...additions])
+    const reopened = new JsonStore(file, {})
+    assert.deepEqual(normalizeCombos(reopened.get().combos), [...initial.combos, ...additions])
+    reopened.dispose()
+    for (const duplicate of [
+      [{ ...additions[0], name: 'Existing' }],
+      [{ ...additions[0], name: 'Different', id: 'combo:existing' }],
+    ]) {
+      const before = structuredClone(settings.get())
+      const conflict = await request(api.url, '/api/our-free-model/combos/import', { combos: duplicate })
+      assert.equal(conflict.status, 409)
+      assert.deepEqual(settings.get(), before)
+    }
+    const invalid = await request(api.url, '/api/our-free-model/combos/import', { combos: [{ ...additions[0], id: 'combo:unknown-model', name: 'Unknown model', models: ['missing'] }] })
+    assert.equal(invalid.status, 400)
+    assert.equal(normalizeCombos(settings.get().combos).length, initial.combos.length + additions.length)
+  } finally {
+    settings.dispose()
+    await api.close()
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
 })
 
 test('standalone routing real HTTP rolls back EPERM and preserves actionable error codes', async () => {

@@ -1,6 +1,6 @@
 # 新会话启动与接续说明
 
-更新：2026-11-28。本文只定义阅读和恢复方式，不保存第二份包数、缺口或活动代理快照。最新代码状态、已交回成果、验证位置与下一动作统一见 [PROJECT_STATE.md](PROJECT_STATE.md)；完整开发提示见 [NEXT_MODEL_PROMPT.md](NEXT_MODEL_PROMPT.md)。
+更新：2026-12-13。本轮 12-12 反馈开发代码与可复核状态见 [PROJECT_STATE.md](PROJECT_STATE.md)。主仓开发分支待本地集成提交与推送，扩展仓 TRAE 分支已推送。尚待独立审查结论、最后集成回归和双端界面实机验收。本文只定义阅读和恢复方式，不保存第二份包数、缺口或活动代理快照；完整开发提示见 [NEXT_MODEL_PROMPT.md](NEXT_MODEL_PROMPT.md)。
 
 ## 先判断本轮任务，再读取最小上下文
 

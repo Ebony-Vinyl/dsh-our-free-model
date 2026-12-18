@@ -63,6 +63,10 @@ export interface ServiceSettings {
     hasUrl?: boolean
     urlLabel?: string
     active?: boolean
+    hasMihomoPath?: boolean
+    subscriptionIntervalSeconds?: number
+    /** Write only. Omit to keep the saved binary, send an empty string to use auto-detection. */
+    mihomoPath?: string
     /** Only supplied when replacing or clearing the stored address. */
     url?: string
     clearUrl?: boolean

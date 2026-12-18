@@ -74,28 +74,43 @@ assert.ok(/::view-transition-new\(root\)/.test(sheet), '主题切换必须有新
 assert.ok(/clip-path:\s*circle\(/.test(sheet), '扩散必须用圆形 clip-path')
 assert.ok(!html.includes('channels-'), '渠道不应在登录首屏预加载')
 assert.ok(!html.includes('models-'), '模型页面不应在登录首屏预加载')
-assert.ok(!html.includes('usage-'), '用量页面不应在登录首屏预加载')
 assert.ok(!html.includes('settings-'), '设置页面不应在登录首屏预加载')
 assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')
-const app = fs.readFileSync(new URL('app.js', web), 'utf8')
-const entryChunk = prefix => assets.find(name => name.startsWith(prefix) && app.includes(`import("./${name}")`))
-const channel = entryChunk('channels-')
-assert.ok(channel, '渠道必须是独立分包')
-assert.ok(app.includes(channel) && app.includes('import('), '入口必须动态导入渠道')
-// Models and usage are intentionally in the first-paint bundle; these markers
-// keep the existing entry-bundle assertions meaningful without separate chunks.
-const modelsChunk = 'models-ready'
-assert.ok(modelsChunk && app.includes(modelsChunk), '入口必须按需导入模型页面')
-const usageChunk = 'usage-ready'
-assert.ok(usageChunk && app.includes(usageChunk), '入口必须按需导入用量页面')
-const settingsChunk = entryChunk('settings-')
+// Rollup can put the page registry in a shared module. Follow only static
+// dependencies of the desktop entry, keeping Studio's imports out of its graph.
+const modules = new Map()
+for (const name of assets.filter(name => name.endsWith('.js'))) {
+  const source = fs.readFileSync(new URL(name, web), 'utf8')
+  const eager = new Set()
+  const lazy = new Set()
+  for (const [, dynamic, dependency] of source.matchAll(/\b(?:from|import\s*(\()?)\s*["']\.\/([^"']+\.js)["']/g)) {
+    assert.ok(assets.includes(dependency), `${name} 分包依赖未登记：${dependency}`)
+    if (dynamic) lazy.add(dependency)
+    else eager.add(dependency)
+  }
+  modules.set(name, { source, eager, lazy })
+}
+const firstPaint = new Set(['app.js'])
+const onDemand = new Set()
+// Set iteration includes newly discovered modules, once each even in a cycle.
+for (const name of firstPaint) {
+  const { eager, lazy } = modules.get(name)
+  for (const dependency of eager) firstPaint.add(dependency)
+  for (const dependency of lazy) onDemand.add(dependency)
+}
+for (const [prefix, marker] of [['channels-', 'channel-root'], ['settings-', 'settings-ready']]) {
+  const isPage = name => name.startsWith(prefix) && modules.get(name).source.includes(marker)
+  assert.ok([...onDemand].some(isPage), `桌面入口必须按需导入 ${prefix} 页面`)
+  assert.ok(![...firstPaint].some(isPage), `${prefix} 页面不应静态加载`)
+}
+for (const marker of ['models-ready', 'usage-ready']) {
+  assert.ok([...firstPaint].some(name => modules.get(name).source.includes(marker)), `桌面首屏缺少 ${marker}`)
+  assert.ok(![...onDemand].some(name => modules.get(name).source.includes(marker)), `${marker} 不应按需加载`)
+}
 const entrySource = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
 assert.match(entrySource, /import \{ Models \} from '\.\/models'/, 'models page must be in the first-paint bundle')
 assert.match(entrySource, /import \{ Usage \} from '\.\/usage'/, 'usage page must be in the first-paint bundle')
-assert.ok(!assets.some(name => name.startsWith('models-') && app.includes(`import("./${name}")`)), 'models page must not be a separate entry chunk')
-assert.ok(!assets.some(name => name.startsWith('usage-') && app.includes(`import("./${name}")`)), 'usage page must not be a separate entry chunk')
-assert.ok(settingsChunk && app.includes(settingsChunk), '入口必须按需导入服务设置')
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
 const settingsSource = fs.readFileSync(new URL('../packages/standalone/frontend/settings.tsx', import.meta.url), 'utf8')
 assert.match(modelsSource, /visibilityPolicy/)
@@ -108,12 +123,7 @@ for (const timing of ['timingLive', 'timingNextRequest', 'timingNextCycle', 'tim
 }
 for (const [_, name] of html.matchAll(/(?:src|href)="\/assets\/([^"]+)"/g)) {
   assert.ok(assets.includes(name), `HTML 资源未登记：${name}`)
-}
-for (const name of assets.filter(name => name.endsWith('.js'))) {
-  const source = fs.readFileSync(new URL(name, web), 'utf8')
-  for (const [_, dependency] of source.matchAll(/(?:from|import\()\s*["']\.\/([^"']+\.js)["']/g)) {
-    assert.ok(assets.includes(dependency), `分包依赖未登记：${dependency}`)
-  }
+  if (name.endsWith('.js')) assert.ok(firstPaint.has(name), `登录首屏预加载了静态依赖之外的脚本：${name}`)
 }
 const empty = buildStats({}, [])
 assert.equal(empty.turns, 0)
@@ -202,6 +212,44 @@ assert.deepEqual(validateSettingsDraft(cleanDraft).patch, {
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
   freeLane: { maxTries: 3 },
 })
+const localDraft = settingsDraft({ ...savedSettings, egress: { enabled: false, mode: 'client' } })
+assert.deepEqual(validateSettingsDraft(localDraft).patch.egress, { enabled: false, mode: 'client' })
+assert.equal(Object.hasOwn(validateSettingsDraft(cleanDraft).patch, 'egress'), false)
+const subscribed = { ...savedSettings, egress: {
+  enabled: true, mode: 'subscription', hasUrl: true, hasMihomoPath: true, subscriptionIntervalSeconds: 7200,
+} }
+const savedOutlet = settingsDraft(subscribed)
+const editOutlet = patch => validateSettingsDraft({ ...savedOutlet, ...patch }, subscribed)
+assert.equal(savedOutlet.mihomoPath, '')
+assert.equal(savedOutlet.subscriptionIntervalSeconds, '7200')
+assert.equal(Object.hasOwn(editOutlet({ defaultMaxTokens: '4096' }).patch, 'egress'), false)
+assert.deepEqual(editOutlet({ mihomoPath: '  ', egressEnabled: false }).patch.egress, { enabled: false, mode: 'subscription' })
+assert.deepEqual(editOutlet({ mihomoPath: '  /test dir/测试/mihomo  ' }).patch.egress,
+  { enabled: true, mode: 'subscription', mihomoPath: '/test dir/测试/mihomo' })
+assert.deepEqual(editOutlet({ mihomoPath: '/new/path', clearMihomoPath: true }).patch.egress,
+  { enabled: true, mode: 'subscription', mihomoPath: '' })
+assert.ok(editOutlet({ mihomoPath: 'x'.repeat(2049) }).errors.mihomoPath)
+assert.deepEqual(editOutlet({ egressMode: 'client', clearMihomoPath: true, subscriptionIntervalSeconds: '' }).patch.egress,
+  { enabled: true, mode: 'client' }, '切换到客户端代理时忽略隐藏的订阅草稿')
+for (const seconds of ['60', '86400', '604800']) {
+  assert.deepEqual(editOutlet({ subscriptionIntervalSeconds: seconds }).patch.egress,
+    { enabled: true, mode: 'subscription', subscriptionIntervalSeconds: Number(seconds) })
+}
+for (const seconds of ['', '59', '60.5', '604801', 'NaN']) {
+  const invalid = editOutlet({ subscriptionIntervalSeconds: seconds })
+  assert.equal(invalid.patch, null)
+  assert.ok(invalid.errors.subscriptionIntervalSeconds)
+}
+const pending = { ...savedOutlet, mihomoPath: '/test/mihomo', egressUrl: 'https://example.invalid/test', enabled: false }
+const refreshed = { ...subscribed, egress: { ...subscribed.egress, subscriptionIntervalSeconds: 1800 } }
+const refreshedDraft = syncSettings({ saved: subscribed, draft: pending }, refreshed, false).draft
+assert.equal(refreshedDraft.mihomoPath, '/test/mihomo')
+assert.equal(refreshedDraft.subscriptionIntervalSeconds, '1800')
+assert.equal(Object.hasOwn(validateSettingsDraft(refreshedDraft, refreshed).patch.egress, 'subscriptionIntervalSeconds'), false)
+assert.equal(syncSettings({ saved: subscribed, draft: { ...savedOutlet, enabled: false } }, refreshed, false).draft.subscriptionIntervalSeconds, '1800')
+const signedOut = syncSettings({ saved: subscribed, draft: pending }, savedSettings, false)
+assert.deepEqual(signedOut.draft, { ...cleanDraft, enabled: false }, '降级会话清空私有草稿，保留普通设置')
+assert.equal(Object.hasOwn(validateSettingsDraft(pending, savedSettings).patch, 'egress'), false)
 for (const [field, valid, invalid] of [
   ['defaultMaxTokens', ['512', '131072', ' 8192 '], ['', ' ', '511', '131073', '512.5', 'NaN', 'Infinity']],
   ['probeIntervalMinutes', ['1', '1440', '12'], ['', ' ', '0', '1441', '1.5', 'NaN', 'Infinity']],

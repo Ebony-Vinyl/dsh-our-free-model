@@ -42,11 +42,11 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
     },
     cached: () => cached,
     async status() {
+      const started = generation
       const lane = credential()
       if (lane === null || lane.mode !== 'worker') return { available: lane !== null, mode: lane?.mode ?? null, authorized: lane?.mode === 'direct', login: '' }
       const egress = await eacProxyStatus(`${eacGatewayRoot(lane)}/auth/status`)
       const user = readUser()
-      const started = generation
       const base = { available: true, mode: 'worker', local: user !== null, login: user?.login ?? '', avatar: user?.avatar ?? '', savedAt: user?.savedAt ?? 0 }
       const signal = AbortSignal.timeout(15_000)
       let receivedResponse = false

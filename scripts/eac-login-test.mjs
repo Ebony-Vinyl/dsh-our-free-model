@@ -349,19 +349,29 @@ const successfulStart = () => new Response(JSON.stringify({ link, url: `https://
 let startResult = successfulStart
 const confirmed = { available: true, authorized: true, required: true, login: 'octocat' }
 let statusResult = () => Response.json(confirmed)
-const intervals = new Map()
-const every = (callback, delay) => { const id = ++nextTimer; intervals.set(id, { callback, delay }); return id }
-const fetch = async url => {
+const document = Object.assign(new EventTarget(), { baseURI: 'http://localhost/', hidden: false })
+const visibility = hidden => {
+  document.hidden = hidden
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+function fireStatus(delay) {
+  const entry = [...timers].find(([, timer]) => timer.delay === delay)
+  assert.ok(entry, `expected status refresh after ${delay}ms`)
+  timers.delete(entry[0])
+  clock += delay
+  return entry[1].callback()
+}
+const fetch = async (url, options) => {
   if (url.includes('/login/start')) { startCalls++; return startResult() }
   if (url.includes('/login/cancel')) { cancelCalls++; return cancelResult() }
   if (url.includes('/login/poll')) { pollCalls++; return pollResult() }
   if (url.includes('/eac/logout')) return Response.json({ ok: true })
-  return statusResult()
+  return statusResult(options.signal)
 }
 class ClockDate extends Date { static now() { return clock } }
 new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'localStorage', readClientSource().bytes.toString('utf8'))(
-  { __ModuleLoader__: { load: record => { bundle = record } } }, { baseURI: 'http://localhost/' }, fetch,
-  { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, every, id => intervals.delete(id), ClockDate,
+  { __ModuleLoader__: { load: record => { bundle = record } } }, document, fetch,
+  { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, setInterval, clearInterval, ClockDate,
   { getItem: key => privacyStorage.get(key) ?? null, setItem(key, value) { if (privacyStorageFails) throw new Error('storage unavailable'); privacyStorage.set(key, value) } })
 const { useEacLogin, EacAuth } = bundle.factory(() => react).__test
 let authState
@@ -373,7 +383,7 @@ const mount = () => {
     unmount() { owner.slots.filter(value => value?.effect).forEach(value => value.cleanup?.()) },
   }
 }
-// The same hook owns manual refresh and the one-minute settings timer.
+// The same hook owns manual refresh, foreground renewal and visibility changes.
 {
   statusResult = () => { throw new Error('status unavailable') }
   const panel = mount(), actions = panel.render()
@@ -388,14 +398,12 @@ const mount = () => {
   statusResult = () => { throw new Error('local API timeout') }
   await actions.refresh()
   assert.deepEqual(authState, { ...confirmed, unverified: true })
-  const interval = [...intervals.values()].find(entry => entry.delay === 60_000)
-  assert.ok(interval)
   statusResult = () => Response.json({ authorized: false, local: false, unverified: true })
-  await interval.callback()
+  await fireStatus(60_000)
   assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnverified'))
   assert.equal(authState.login, 'octocat')
   statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'gateway-unreachable' })
-  await interval.callback()
+  await fireStatus(60_000)
   assert.equal(authState.regionUnavailable, false)
   assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnreachable'))
   assert.ok(!badges().includes('eac.pillUnverified'))
@@ -403,20 +411,28 @@ const mount = () => {
   await actions.refresh()
   assert.equal(authState.regionUnavailable, false)
   assert.ok(badges().includes('eac.pillUnverified'))
+  const verified = () => Response.json({ ...confirmed, mode: 'worker', starred: true, checkedAt: clock })
+  statusResult = verified
+  await actions.refresh()
+  await fireStatus(20_000)
+  assert.equal(authState.checkedAt, clock)
+  visibility(true)
+  assert.equal(timers.size, 0)
   const late = deferred()
-  statusResult = () => late.promise
+  let calls = 0, pendingSignal
+  statusResult = signal => { calls++; pendingSignal = signal; return late.promise }
+  visibility(false)
   const old = actions.refresh()
-  const denied = { ...confirmed, authorized: false, reason: 'star removed' }
-  statusResult = () => Response.json(denied)
-  await interval.callback()
-  late.resolve(Response.json(confirmed)); await old
-  assert.deepEqual(authState, denied, 'a stale response cannot overwrite an explicit denial')
+  assert.equal(calls, 1, 'resume and manual checks join a single request')
   statusResult = () => { throw new Error('status unavailable') }
   await actions.logout(); await flush()
+  assert.equal(pendingSignal.aborted, true)
+  late.resolve(verified()); await old
   assert.equal(authState.authorized, false)
   assert.equal(authState.login, '')
   panel.unmount()
-  assert.equal(intervals.size, 0)
+  visibility(false)
+  assert.equal(timers.size, 0)
   authState = undefined
   reloads = 0
   statusResult = () => Response.json(confirmed)

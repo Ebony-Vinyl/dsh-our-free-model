@@ -220,6 +220,10 @@ try {
   const unavailable = fixture.runtime.catalog.find(row => row.id === 'combo:accounts')
   assert.equal(unavailable.available, false)
   assert.deepEqual(unavailable.combo, [])
+  assert.ok(!Object.values(fixture.runtime.state().membership).flat().includes(unavailable.id))
+  assert.ok(!fixture.runtime.publicModelRows().some(row => row.id === unavailable.id))
+  fixture.setRows([models[1]])
+  assert.ok(fixture.runtime.publicModelRows().some(row => row.id === unavailable.id))
   console.log('ok disabling/removing accounts keeps the saved combo visible with no stale candidates')
 } finally {
   await server?.close()

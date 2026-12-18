@@ -6,6 +6,7 @@ import { openSources } from './sources/index.mjs'
 import { openInstallStore } from './install/index.mjs'
 import { checkAbort } from './install/errors.mjs'
 import { verifyArtifact, artifactVerifierBinding } from './artifacts/index.mjs'
+import { BUILTIN_AUTHORITY, BUILTIN_SOURCE_ID, PREVIOUS_TRAE, builtinUpgrade } from './builtin-catalog.mjs'
 
 const request = value => {
   exactObject(value, ['id', 'version', 'sourceId', 'artifactDigest'])
@@ -25,15 +26,29 @@ export async function openCandidatePackages({ directory, runtime, configuration,
     store = await openInstallStore({ directory: path.join(directory, 'native-installation'), sources, runtime, verifyArtifact,
       authorize: configuration.authorize, preflight: configuration.preflight, migrations: configuration.migrations, onPhase: configuration.onPhase, signal,
     })
-    if (store.snapshot().revision === 0 && configuration.initialRequests?.length) {
-      configuration.onStartup?.({ phase: 'installation-plan', total: configuration.initialRequests.length })
+    const snapshot = store.snapshot()
+    let requests = snapshot.revision === 0 ? configuration.initialRequests : []
+    const upgrade = builtinUpgrade(configuration)
+    if (snapshot.revision > 0 && upgrade?.directory === path.resolve(directory)) {
+      const installed = snapshot.active.trae
+      const pin = snapshot.settings.trae?.pin
+      // Never replace an overlay, reinstall an uninstalled package or undo a
+      // rollback. The builtin slot advances only when the transaction commits.
+      if (installed?.origin === 'builtin' && installed.artifactDigest === PREVIOUS_TRAE &&
+          installed.provenance.sourceId === BUILTIN_SOURCE_ID && installed.provenance.authority === BUILTIN_AUTHORITY &&
+          snapshot.builtins.trae?.artifactDigest === PREVIOUS_TRAE && (!pin || pin === upgrade.request.version)) {
+        requests = [upgrade.request]
+      }
+    }
+    if (requests?.length) {
+      configuration.onStartup?.({ phase: 'installation-plan', total: requests.length })
       // First-run bootstrap installs the whole built-in bundle (22 packages,
       // digest + SDK verification each). The public RPC keeps the 60s default;
       // this trusted, one-time bootstrap gets the store's full 300s ceiling so
       // a slow disk or antivirus scan cannot turn a valid install into
       // INSTALL_CANCELLED before the product can boot.
       const bootstrap = { timeoutMs: 300_000, signal }
-      await store.apply(await store.plan(configuration.initialRequests, bootstrap), bootstrap)
+      await store.apply(await store.plan(requests, bootstrap), bootstrap)
     }
     checkAbort(signal)
     configuration.onStartup?.({ phase: 'credentials' })

@@ -796,6 +796,34 @@ label.settings-field { cursor: pointer; }
 }
 .settings-egress-toggle { display: flex !important; align-items: center; gap: 8px !important; }
 .settings-egress-toggle input { width: auto; }
+.settings-egress-advanced {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+}
+.settings-egress-advanced summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
+}
+.settings-egress-advanced summary::-webkit-details-marker { display: none; }
+.settings-egress-advanced summary:hover { background: var(--accent-soft); }
+.settings-egress-advanced summary svg { flex: none; color: var(--fg-2); transition: transform var(--dur-base) var(--ease-out-expo); }
+.settings-egress-advanced[open] summary svg { transform: rotate(180deg); }
+.settings-egress-options { padding: 0 12px 12px; min-width: 0; }
+.settings-egress-options .settings-number-field { padding: 12px 0 0; }
+.settings-egress-options .settings-number-field label { gap: 0; }
+.settings-egress-path { padding: 4px 0 12px; border-bottom: 1px solid var(--line-1); }
+.settings-egress-path .settings-egress-toggle { margin-top: 8px; color: var(--fg-1); font-size: 11.5px; line-height: 1.5; }
+.settings-egress-path input[aria-invalid="true"] { border-color: var(--err-line); background: var(--err-soft); }
+@media (prefers-reduced-motion: reduce) {
+  .settings-egress-advanced summary svg { transition: none; }
+}
 
 .settings-exit-list {
   margin: 6px 0 0;
