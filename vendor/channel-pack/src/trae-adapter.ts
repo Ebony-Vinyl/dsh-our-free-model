@@ -2004,6 +2004,18 @@ export class TraeAdapter extends LlmAdapter {
     // `stop` 收场 —— 那是 DSH `EMPTY_RESPONSE` 契约明令禁止的静默结束。
     // ⚠️ 传入的是**上面已算好的** `reason`（含 loopDetected / length /
     // 无名 tool-call 等全部既存判据）；helper 只在 `kind === 'stop'` 时改写。
+    // #1309: 1214 can finish normally on the wire after emitting only reasoning.
+    // Keep the reasoning and usage above, but don't call it an answer or infer a token cap.
+    // EMPTY_RESPONSE would make the host's default policy replay an already-consumed turn.
+    if (options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'stop'
+      && reason.kind === 'stop' && blockCount > 0 && !emittedProse && toolOrder.length === 0) {
+      options.signal?.throwIfAborted()
+      yield { type: 'finish', reason: { kind: 'error', failure: {
+        code: 'TRAE_REASONING_ONLY',
+        message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用。',
+      } } }
+      return
+    }
     yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount) }
   }
 }
