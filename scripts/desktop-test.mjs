@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { stageDesktopService, repositoryRoot } from './prepare-desktop.mjs'
@@ -113,7 +113,7 @@ try {
     `)
     await expectFailure({ entry, directory }, 'START_FAILED')
   })
-  await check('目录创建和 Local Hub 存储的同一错误不误报为服务锁冲突', async () => {
+  await check('主数据目录不可用仍拒绝启动，不误报为服务锁冲突', async () => {
     const directory = path.join(scratch, 'blocked')
     fs.writeFileSync(directory, '')
     // A regular file in place of a directory may also report EPERM on Windows.
@@ -123,11 +123,59 @@ try {
       assert.fail('expected a file to block the directory')
     }
     await expectFailure({ directory }, 'DATA_DIRECTORY_CREATE_FAILED', mkdirCode(directory))
-    fs.unlinkSync(directory)
-    fs.mkdirSync(directory)
-    fs.writeFileSync(path.join(directory, 'local-hub'), '')
-    await expectFailure({ directory }, 'LOCAL_HUB_STORAGE_FAILED', mkdirCode(path.join(directory, 'local-hub')))
   })
+  // Use the staged, copied service host, not just the source or a fake API.
+  const expectStudioPaused = async (directory, expectedCodes) => {
+    const instance = launch({ directory })
+    const handshake = await instance.ready()
+    assert.equal(handshake.protocol, 'ofm-desktop-ready/v1', [handshake.code, handshake.cause].filter(Boolean).join(': '))
+    const url = new URL(handshake.managementUrl)
+    const statusUrl = url.origin + '/api/management/local-hub/status'
+    assert.equal((await fetch(statusUrl)).status, 401)
+    const key = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8')).forwardKey
+    assert.equal((await fetch(statusUrl, { headers: { authorization: 'Bearer ' + key } })).status, 403)
+    const session = await fetch(url.origin + '/api/management/session', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken: url.hash.slice('#login='.length) }) })
+    assert.equal(session.status, 200)
+    const headers = { cookie: session.headers.get('set-cookie').split(';', 1)[0] }
+    const status = await fetch(statusUrl, { headers })
+    assert.equal(status.status, 503)
+    assert.ok(expectedCodes.includes((await status.json()).error.code))
+    const summary = await fetch(url.origin + '/api/management/summary', { headers })
+    assert.equal(summary.status, 200)
+    assert.equal((await summary.json()).version, desktopVersion)
+    await instance.stop()
+    assert.equal(fs.existsSync(path.join(directory, 'service.lock')), false)
+  }
+  await check('工坊目录不可用时桌面管理仍可登录，工坊拒绝访问且用户文件保持不变', async () => {
+    const directory = fs.mkdtempSync(path.join(scratch, 'studio-blocked-'))
+    const file = path.join(directory, 'local-hub')
+    fs.writeFileSync(file, 'user data, not a studio directory')
+    await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE', 'LH_STORAGE_FAILED'])
+    assert.equal(fs.readFileSync(file, 'utf8'), 'user data, not a studio directory')
+  })
+  if (process.platform === 'win32') {
+    await check('Windows 工坊有额外的显式权限时只禁用工坊，不接管目录', async () => {
+      const directory = fs.mkdtempSync(path.join(scratch, 'studio-acl-'))
+      const studio = path.join(directory, 'local-hub')
+      fs.mkdirSync(studio)
+      const sentinel = path.join(studio, 'kept.txt')
+      fs.writeFileSync(sentinel, 'keep')
+      const icacls = path.join(process.env.SystemRoot, 'System32', 'icacls.exe')
+      // Named built-in SID, independent of the runner language, in this private fixture only.
+      execFileSync(icacls, [studio, '/grant:r', '*S-1-5-32-544:(OI)(CI)F'], { windowsHide: true })
+      const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      const rules = `$a=[System.IO.Directory]::GetAccessControl($env:OFM_TEST_ACL_DIR); @($a.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | Where-Object {$_.IdentityReference.Value -eq 'S-1-5-32-544'}).Count`
+      const extraRules = () => Number(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+        Buffer.from(rules, 'utf16le').toString('base64')], { env: { ...process.env, OFM_TEST_ACL_DIR: studio }, encoding: 'utf8', windowsHide: true }).trim())
+      const before = extraRules()
+      assert.ok(before > 0)
+      await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE'])
+      assert.equal(extraRules(), before)
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep')
+      assert.equal(fs.existsSync(path.join(studio, 'state')), false)
+    })
+  }
   await check('管理端口监听失败给出阶段和系统码并释放锁', async () => {
     const setup = path.join(scratch, 'port-error.mjs')
     fs.writeFileSync(setup, fs.readFileSync(preload, 'utf8') + `
