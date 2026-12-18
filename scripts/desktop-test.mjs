@@ -155,25 +155,36 @@ try {
     assert.equal(fs.readFileSync(file, 'utf8'), 'user data, not a studio directory')
   })
   if (process.platform === 'win32') {
-    await check('Windows 工坊有额外的显式权限时只禁用工坊，不接管目录', async () => {
+    await check('Windows 工坊目录带残留显式权限时规范化权限并正常启动，不误报为存储失败', async () => {
       const directory = fs.mkdtempSync(path.join(scratch, 'studio-acl-'))
       const studio = path.join(directory, 'local-hub')
       fs.mkdirSync(studio)
       const sentinel = path.join(studio, 'kept.txt')
       fs.writeFileSync(sentinel, 'keep')
       const icacls = path.join(process.env.SystemRoot, 'System32', 'icacls.exe')
-      // Named built-in SID, independent of the runner language, in this private fixture only.
-      execFileSync(icacls, [studio, '/grant:r', '*S-1-5-32-544:(OI)(CI)F'], { windowsHide: true })
-      const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-      const rules = `$a=[System.IO.Directory]::GetAccessControl($env:OFM_TEST_ACL_DIR); @($a.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | Where-Object {$_.IdentityReference.Value -eq 'S-1-5-32-544'}).Count`
-      const extraRules = () => Number(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
-        Buffer.from(rules, 'utf16le').toString('base64')], { env: { ...process.env, OFM_TEST_ACL_DIR: studio }, encoding: 'utf8', windowsHide: true }).trim())
-      const before = extraRules()
-      assert.ok(before > 0)
-      await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE'])
-      assert.equal(extraRules(), before)
+      // A residual explicit ACE left by an installer or an earlier elevated run.
+      // This is the exact fixture that used to end in
+      // LOCAL_HUB_STORAGE_FAILED / HELPER_STORAGE_UNSAFE (#1326): icacls /grant:r
+      // only replaced the grants it named, so the extra ACE survived and then
+      // failed the read-back.
+      execFileSync(icacls, [studio, '/grant', '*S-1-5-32-544:(OI)(CI)F'], { windowsHide: true })
+      const instance = launch({ directory })
+      const handshake = await instance.ready()
+      assert.equal(handshake.protocol, 'ofm-desktop-ready/v1', [handshake.code, handshake.cause].filter(Boolean).join(': '))
       assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep')
-      assert.equal(fs.existsSync(path.join(studio, 'state')), false)
+      // Read the rules by SID: icacls prints localized account names, so a
+      // display-name assertion could pass while the ACE survived.
+      const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      const aclScript = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_TEST_ACL_DIR);@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])|ForEach-Object{[pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString();inherited=$_.IsInherited}})|ConvertTo-Json -Depth 5 -Compress`
+      const acl = JSON.parse(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+        Buffer.from(aclScript, 'utf16le').toString('base64')], { env: { ...process.env, OFM_TEST_ACL_DIR: studio }, encoding: 'utf8', windowsHide: true }).replace(/^\uFEFF/, '').trim())
+      const named = [...new Set(acl.map(rule => rule.sid))]
+      assert.ok(!named.includes('S-1-5-32-544'), `the residual ACE survived: ${JSON.stringify(acl)}`)
+      assert.equal(named.length, 2, `expected exactly the current user and SYSTEM: ${JSON.stringify(acl)}`)
+      assert.ok(named.includes('S-1-5-18'), `expected SYSTEM among the principals: ${JSON.stringify(acl)}`)
+      assert.ok(acl.every(rule => rule.type === 'Allow' && rule.inherited === false),
+        `unexpected rules: ${JSON.stringify(acl)}`)
+      await instance.stop()
     })
   }
   await check('管理端口监听失败给出阶段和系统码并释放锁', async () => {
