@@ -25,6 +25,7 @@ const sourceMode = process.argv.includes('--source')
 const ts = sourceMode ? (await import('typescript')).default : undefined
 const RealContext = sourceMode ? (await import('@deepseek-ai/cordis')).Context : undefined
 const RealBlockAssembler = sourceMode ? (await import('@deepseek-ai/dsh-llm')).BlockAssembler : undefined
+const hostRetryPolicy = sourceMode ? (await import('@deepseek-ai/dsh-llm')).resolveRetryPolicy(undefined, 'fixture') : undefined
 const realLlmInvariant = sourceMode ? await import('@deepseek-ai/dsh-llm/invariant') : undefined
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
 const llmKernel = `data:text/javascript,${encodeURIComponent(`
@@ -1643,6 +1644,41 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
     const splitProse = await collect(consume(response(frame({ content: ' \n' }, null), frame({ content: 'answer' }))))
     assert.equal(assemble(splitProse).find(block => block.type === 'text').text, ' \nanswer')
     if (provider === 'trae') {
+      // #1309: use the actual DSH stream invariant, assembler and default retry policy.
+      // A nonempty reasoning block is not a visible answer. Do not replay its request.
+      const target = { ...options, model: 'deepseek-v4.1-flash-1214' }
+      const targetStream = (body, overrides = {}) => validate(adapters.get('trae').consumeSse(body, { ...target, ...overrides }))
+      const thought = { reasoning_content: 'Thinking about the question.' }
+      let attempts = 0
+      let result
+      do {
+        attempts++
+        result = await collect(targetStream(response(frame(thought, null), frame({ content: '  ' }))))
+      } while (attempts < 2 && result.at(-1).reason.kind === 'error'
+        && hostRetryPolicy.retryableCodes.includes(result.at(-1).reason.failure.code))
+      assert.equal(attempts, 1, 'reasoning-only stop must not trigger a second model request by default')
+      const end = result.at(-1).reason
+      assert.equal(end.kind, 'error', '#1309: do not present reasoning alone as a completed final answer')
+      assert.equal(end.failure.code, 'TRAE_REASONING_ONLY')
+      assert.match(end.failure.message, /正文/)
+      assert.deepEqual(assemble(result).map(b => b.type), ['reasoning'])
+      const lastReason = async (...frames) => (await collect(targetStream(response(...frames)))).at(-1).reason
+      assert.equal((await lastReason(frame(thought, null), frame({ content: 'answer' }))).kind, 'stop')
+      assert.equal((await lastReason(frame(thought, null), frame(callDelta, 'tool_calls'))).kind, 'tool-calls')
+      assert.equal((await lastReason(frame(thought, 'length'))).kind, 'max-tokens')
+      assert.equal((await lastReason(frame({ content: ' ' }))).failure.code, 'EMPTY_RESPONSE')
+      assert.equal(thinking.at(-1).reason.kind, 'stop', 'other TRAE model IDs retain existing behavior')
+      const controller = new AbortController()
+      await assert.rejects(async () => {
+        for await (const row of targetStream(response(frame(thought)), { signal: controller.signal })) {
+          if (row.type === 'block-end') controller.abort()
+        }
+      }, { name: 'AbortError' })
+      await assert.rejects(collect(targetStream(new Response(
+        'event: error\ndata: {"code":1005,"message":"permission denied"}\n\n',
+      ))), { code: 'PERMISSION_DENIED' })
+      console.log('ok  #1309: host-facing reasoning-only termination, no default replay and unchanged neighboring outcomes')
+
       // Issue #910: the upstream can close the body after a text event without
       // ever sending `event: done`. That is a cut, not a normal answer.
       const eofNoDone = await collect(consume(new Response(
