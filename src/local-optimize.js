@@ -110,9 +110,14 @@ function commandStart(words) {
   return index
 }
 
+/** The last path segment of an executable, exactly as it was typed. */
+function executableBase(word) {
+  return word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1)
+}
+
 /** The last path segment of an executable, lowercased, so `/usr/bin/CAT` is `cat`. */
 function executableName(word) {
-  return word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1).toLowerCase()
+  return executableBase(word).toLowerCase()
 }
 
 /**
@@ -134,7 +139,11 @@ export function extractCommandPrefix(command) {
   const second = words[start + 1]
   // An unterminated quote leaves no reliable second word, so report only the first.
   if (parsed === null) return first
-  if (SUBCOMMAND_TAKING.has(first) && second !== undefined) {
+  // `SUBCOMMAND_TAKING` is a list of command names, so it is matched against the
+  // basename — the case stays as typed, like the set itself. Matching the whole
+  // word meant `/usr/bin/git status` reported only the executable and dropped
+  // the operation, which is the half a permission prompt is asking about.
+  if (SUBCOMMAND_TAKING.has(executableBase(first)) && second !== undefined) {
     return second.startsWith('-') ? first : `${first} ${second}`
   }
   return words.slice(0, start + 1).join(' ')
