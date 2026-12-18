@@ -11,7 +11,9 @@
  *
  * Porcelain output is two status columns plus a path, one line per file. Long-form
  * output is prose with `modified:   path` sections. The wire gives no hint which
- * one a tool used, so both are parsed here.
+ * one a tool used, so both are parsed here. The long-form untracked section is
+ * the one that breaks the pattern: its entries carry no label at all, so the
+ * section heading is what makes a bare indented path a file rather than a hint.
  *
  * This matters more than it looks: a porcelain-only parser silently reports
  * "clean" for long-form input, and a model reading "clean" concludes there is
@@ -36,6 +38,19 @@ const PORCELAIN_ROW = /^[ MADRCU?!][ MADRCU?!] /
 /** Long-form row: `modified:   path` and its siblings. */
 const LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|both modified):\s+(.+)$/
 
+/** Long-form section heading, which is what gives a bare path row its meaning. */
+const LONG_FORM_HEADING = /^(Changes to be committed|Changes not staged for commit|Untracked files|Unmerged paths):$/
+
+/**
+ * A bare long-form path row: the entry itself, indented, never a hint line.
+ *
+ * Only the untracked section prints entries without a `modified:`-style label —
+ * `git status` lists them as the path alone, one tab in. The hint lines in the
+ * same section also start with whitespace, so the `(` of `(use "git add …")` is
+ * what separates them from an entry.
+ */
+const LONG_FORM_PATH = /^[\t ]+(?!\()\S/
+
 /** Index column letters that mean "staged". `U` is unmerged and handled apart. */
 const STAGED_LETTERS = 'MADRC'
 
@@ -58,6 +73,8 @@ export function gitStatus(input) {
   const samples = [[], [], []]
   let branch = ''
   let conflicts = 0
+  /** The long-form section a bare path row belongs to. */
+  let section = ''
 
   let offset = 0
   for (;;) {
@@ -89,6 +106,8 @@ export function gitStatus(input) {
           if (samples[MODIFIED].length < SECTIONS[MODIFIED].limit) samples[MODIFIED].push(path)
         }
       }
+    } else if (LONG_FORM_HEADING.test(row)) {
+      section = LONG_FORM_HEADING.exec(row)[1]
     } else {
       const detail = LONG_FORM_ROW.exec(row)
       if (detail) {
@@ -102,6 +121,11 @@ export function gitStatus(input) {
           counts[STAGED] += 1
           if (samples[STAGED].length < SECTIONS[STAGED].limit) samples[STAGED].push(path)
         }
+      } else if (section === 'Untracked files' && LONG_FORM_PATH.test(row)) {
+        // An untracked entry carries no label, so the path is the whole row.
+        counts[UNTRACKED] += 1
+        const path = row.trim()
+        if (samples[UNTRACKED].length < SECTIONS[UNTRACKED].limit) samples[UNTRACKED].push(path)
       }
     }
 

@@ -145,6 +145,8 @@ gitDiff.filterName = "git-diff";
  */
 var PORCELAIN_ROW = /^[ MADRCU?!][ MADRCU?!] /;
 var LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|both modified):\s+(.+)$/;
+var LONG_FORM_HEADING = /^(Changes to be committed|Changes not staged for commit|Untracked files|Unmerged paths):$/;
+var LONG_FORM_PATH = /^[\t ]+(?!\()\S/;
 var STAGED_LETTERS = "MADRC";
 var STAGED = 0;
 var MODIFIED = 1;
@@ -160,6 +162,7 @@ function gitStatus(input) {
   const samples = [[], [], []];
   let branch = "";
   let conflicts = 0;
+  let section = "";
   let offset = 0;
   for (; ; ) {
     const newline = input.indexOf("\n", offset);
@@ -187,6 +190,8 @@ function gitStatus(input) {
           if (samples[MODIFIED].length < SECTIONS[MODIFIED].limit) samples[MODIFIED].push(path);
         }
       }
+    } else if (LONG_FORM_HEADING.test(row)) {
+      section = LONG_FORM_HEADING.exec(row)[1];
     } else {
       const detail = LONG_FORM_ROW.exec(row);
       if (detail) {
@@ -200,6 +205,10 @@ function gitStatus(input) {
           counts[STAGED] += 1;
           if (samples[STAGED].length < SECTIONS[STAGED].limit) samples[STAGED].push(path);
         }
+      } else if (section === "Untracked files" && LONG_FORM_PATH.test(row)) {
+        counts[UNTRACKED] += 1;
+        const path = row.trim();
+        if (samples[UNTRACKED].length < SECTIONS[UNTRACKED].limit) samples[UNTRACKED].push(path);
       }
     }
     if (newline < 0) break;

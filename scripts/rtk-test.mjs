@@ -383,6 +383,36 @@ check('gitStatus: long form (On branch / modified:) is parsed too', () => {
   assert.ok(!out.includes('clean'), 'three modified files are not a clean tree')
 })
 
+check('gitStatus: long-form untracked entries count, and never read as a clean tree', () => {
+  const onlyUntracked = [
+    'On branch main',
+    'Untracked files:',
+    '  (use "git add <file>..." to include in what will be committed)',
+    '\tnotes/draft.md',
+    '\tscripts/probe.mjs',
+    '',
+    'nothing added to commit but untracked files present (use "git add" to track)',
+  ].join('\n')
+  const out = gitStatus(onlyUntracked)
+  assert.ok(out.includes('? Untracked: 2 files'), 'both entries are counted')
+  assert.ok(out.includes('   notes/draft.md'))
+  assert.ok(!out.includes('clean'), 'an untracked file is not a clean tree')
+  assert.ok(!out.includes('use "git add'), 'the hint lines are not entries')
+
+  const mixed = [
+    'On branch main',
+    'Changes to be committed:',
+    '\tnew file:   src/new.js',
+    '',
+    'Untracked files:',
+    '\tREADME.md',
+  ].join('\n')
+  const both = gitStatus(mixed)
+  assert.ok(both.includes('+ Staged: 1 files'), 'the labelled section still parses')
+  assert.ok(both.includes('? Untracked: 1 files'), 'the unlabelled section does too')
+  assert.ok(!both.includes('   new file:'), 'a labelled row is not also an untracked path')
+})
+
 check('gitLog: subjects and stats survive, commit-body prose does not', () => {
   const out = gitLog(GIT_LOG_SAMPLE)
   assert.ok(out.includes('Subject: fix: stop dropping tool results on the responses wire'))
