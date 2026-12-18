@@ -59,7 +59,10 @@ await check('installer isolates the ACL reader and rejects failed writes or unex
       assert.ok(file.endsWith('powershell.exe'))
       reads++
       assert.equal(options.env.OFM_INSTALL_ACL_PATH, root)
-      assert.equal(options.env.PATH, process.env.PATH)
+      // Windows enumerates PATH using the spelling inherited from the parent
+      // (often "Path"). The sanitized environment is a case-sensitive object.
+      const pathKey = Object.keys(process.env).find(key => key.toLowerCase() === 'path')
+      if (pathKey) assert.equal(options.env[pathKey], process.env[pathKey])
       assert.ok(!Object.keys(options.env).some(k => k.toLowerCase() === 'psmodulepath'))
       const script = Buffer.from(args.at(-1), 'base64').toString('utf16le')
       assert.match(script, /\[System\.IO\.Directory\]::GetAccessControl\(\$env:OFM_INSTALL_ACL_PATH\)/)
@@ -84,6 +87,43 @@ await check('installer isolates the ACL reader and rejects failed writes or unex
     Object.defineProperty(process, 'platform', platform)
     if (previous === undefined) delete process.env.PSModulePath
     else process.env.PSModulePath = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+await check('helper retries transient contention only, honors cancellation and rejects unverifiable ACLs', async () => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm-ps-helper-'))
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+  const original = childProcess.execFile
+  const owner = 'S-1-5-21-1234'
+  let mode = 'busy', reads = 0
+  try {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    childProcess.execFile = (file, args, options, callback) => {
+      if (file.endsWith('whoami.exe')) return callback(null, { stdout: owner })
+      if (file.endsWith('icacls.exe')) return callback(null, {})
+      assert.equal(options.env.OFM_HELPER_ACL_PATH, root)
+      reads++
+      if (mode === 'busy' && reads === 1) return callback(Object.assign(new Error(), { code: 'EBUSY' }))
+      if (mode === 'denied') return callback(Object.assign(new Error('private'), { code: 'EACCES' }))
+      if (mode === 'invalid') return callback(null, { stdout: '{' })
+      const rules = [{ sid: owner, type: 'Allow' }]
+      if (mode === 'foreign') rules.push({ sid: 'S-1-1-0', type: 'Allow' })
+      callback(null, { stdout: JSON.stringify({ owner, rules }) })
+    }
+    syncBuiltinESMExports()
+    const { protectDirectory } = await import('../src/plugin-platform/helpers/filesystem.mjs?acl-fixture')
+    assert.equal(await protectDirectory(root), root)
+    assert.equal(reads, 2)
+    for (mode of ['denied', 'invalid']) await assert.rejects(protectDirectory(root), { code: 'HELPER_STORAGE_FAILED' })
+    mode = 'foreign'
+    await assert.rejects(protectDirectory(root), { code: 'HELPER_STORAGE_UNSAFE' })
+    await assert.rejects(protectDirectory(root, { signal: AbortSignal.abort() }), { name: 'AbortError' })
+    assert.equal(reads, 5)
+  } finally {
+    childProcess.execFile = original
+    syncBuiltinESMExports()
+    Object.defineProperty(process, 'platform', platform)
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

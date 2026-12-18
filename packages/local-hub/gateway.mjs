@@ -6,14 +6,14 @@ import { assertId, assertKeys, fail, publicJson } from './contracts.mjs'
 export function createGateway({ settings, onChanged = () => {} } = {}) {
   const owners = new Map()
   const credential = randomBytes(32).toString('base64url')
-  let closed = false, engineOf = () => null, version = 0, cached
+  let closed = false, registry, version = 0, cached
   const binding = {
     credential, catalog: [],
     async withConnection(modelId, fn, { signal } = {}) {
       if (closed) fail('LH_CLOSED', 503)
       const item = owners.get(modelId)
       if (!item) fail('LH_NOT_READY', 503)
-      const engine = engineOf(item.engineId)
+      const engine = registry?.engine(item.engineId)
       if (!engine) fail('LH_NOT_READY', 503)
       const invoke = async connection => {
         const baseUrl = normalizeLocalBaseUrl(connection.baseUrl)
@@ -45,13 +45,15 @@ export function createGateway({ settings, onChanged = () => {} } = {}) {
     },
   }) : null
   function refresh() {
-    binding.catalog = [...owners].map(([modelId, item]) => ({ modelId, displayName: item.displayName, scope: 'local', kind: 'chat', capabilities: { chat: true, vision: item.vision } }))
+    // Factories can register models before the last module has finished.
+    // Do not advertise them to the live listener until engines can serve them.
+    binding.catalog = registry ? [...owners].map(([modelId, item]) => ({ modelId, displayName: item.displayName, scope: 'local', kind: 'chat', capabilities: { chat: true, vision: item.vision } })) : []
     version++; cached = null
     onChanged()
   }
   return Object.freeze({
     runtimeSettings,
-    bindRegistry(registry) { engineOf = id => registry.engine(id) },
+    bindRegistry(value) { registry = value; refresh() },
     register({ engineId, models }) {
       if (closed) fail('LH_CLOSED', 503)
       assertId(engineId)

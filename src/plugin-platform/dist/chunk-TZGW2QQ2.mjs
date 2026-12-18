@@ -256,32 +256,48 @@ import path2 from "node:path";
 import { randomUUID, createHash as createHash2 } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 var execute = promisify(execFile);
 var windowsSystem = (name) => path2.join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
 var powershell = () => windowsSystem("WindowsPowerShell/v1.0/powershell.exe");
 var processOptions = { timeout: 3e4, windowsHide: true, maxBuffer: 64 * 1024 };
-var sidPromise;
-async function sid() {
-  sidPromise ??= execute(windowsSystem("whoami.exe"), ["/user", "/fo", "csv", "/nh"], processOptions).then(({ stdout }) => {
-    const value = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0];
-    if (!value) fail2("HELPER_STORAGE_UNSAFE");
-    return value;
-  });
-  return sidPromise;
+var cachedSid;
+async function aclCommand(file, args, signal, env) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      return await execute(file, args, { ...processOptions, signal, env });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (attempt >= 2 || !["EBUSY", "EAGAIN", "ETXTBSY"].includes(error.code)) fail2("HELPER_STORAGE_FAILED");
+      await delay(150 * (attempt + 1), void 0, { signal });
+    }
+  }
 }
-async function protectDirectory(input) {
+async function protectDirectory(input, { signal } = {}) {
+  signal?.throwIfAborted();
   if (typeof input !== "string" || !path2.isAbsolute(input)) fail2("HELPER_INVALID_INPUT");
   await fs.mkdir(input, { recursive: true, mode: 448 });
   const stat = await fs.lstat(input);
   if (!stat.isDirectory() || stat.isSymbolicLink()) fail2("HELPER_STORAGE_UNSAFE");
   const directory = await fs.realpath(input);
   if (process.platform === "win32") {
-    const owner = await sid();
-    await execute(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${owner}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], processOptions);
+    if (!cachedSid) {
+      const { stdout: stdout2 } = await aclCommand(windowsSystem("whoami.exe"), ["/user", "/fo", "csv", "/nh"], signal);
+      cachedSid = stdout2.match(/S-1-\d+(?:-\d+)+/)?.[0];
+      if (!cachedSid) fail2("HELPER_STORAGE_UNSAFE");
+    }
+    const owner = cachedSid;
+    await aclCommand(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${owner}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], signal);
     const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`;
-    const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory } });
-    const acl = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
-    if (acl.owner !== owner || !Array.isArray(acl.rules) || !acl.rules.some((rule) => rule.sid === owner) || acl.rules.some((rule) => rule.type !== "Allow" || ![owner, "S-1-5-18"].includes(rule.sid))) fail2("HELPER_STORAGE_UNSAFE");
+    const { stdout } = await aclCommand(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory });
+    let acl;
+    try {
+      acl = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
+    } catch {
+      fail2("HELPER_STORAGE_FAILED");
+    }
+    if (acl?.owner !== owner || !Array.isArray(acl.rules) || !acl.rules.some((rule) => rule?.sid === owner) || acl.rules.some((rule) => rule?.type !== "Allow" || ![owner, "S-1-5-18"].includes(rule.sid))) fail2("HELPER_STORAGE_UNSAFE");
   } else if (stat.mode & 63 || stat.uid !== process.getuid()) fail2("HELPER_STORAGE_UNSAFE");
   return directory;
 }

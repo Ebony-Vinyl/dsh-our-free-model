@@ -1,5 +1,9 @@
 # OFM 项目状态记忆
 
+## 2026-12-17 桌面端启动兼容性（本地验证）
+
+桌面端与独立命令行先启动主服务，后台检查本地工坊。慢检查完成后自动接入，存储无法验证时暂停工坊，保留原始文件和权限检查。基于 `bab84cb5`，Windows 单机验证通过，覆盖打包服务、无头页面、权限受限、中文长路径、损坏记录和关停恢复。回归入口为 `scripts/desktop-test.mjs`、`scripts/powershell-env-test.mjs` 和 `packages/local-hub/shared/tests/standalone.test.mjs`。临时目录已清理。待在其他 Windows 环境验证完整安装包，尚未发布。
+
 ## EAC 模型维护
 
 旧配置仅在本机保留。直连、预览和依赖这些模型的远程操作已停用，返回 503。以下记录反映历史版本，当前接口以 [维护说明](docs/local-hub/eac-capabilities.md) 为准。

@@ -52,6 +52,12 @@ function Studio({ host }: { host: Host }) {
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
     buttons[next]?.focus()
   }
+  if (hub.connection === 'starting' || (hub.connection === 'connecting' && hub.loading && !hub.status)) return <div className="lh-studio" data-testid="local-studio">
+    <div className="lh-loading" role="status"><Spinner />{t('lh.state.starting')}</div>
+  </div>
+  if (['unsafe', 'busy', 'storage', 'failed'].includes(hub.connection)) return <div className="lh-studio" data-testid="local-studio">
+    <Notice error>{t(`lh.startup.${hub.connection}`)}</Notice>
+  </div>
   const props: StudioProps = { host, navigate }
   return <div className="lh-studio" data-testid="local-studio">
     <a className="lh-skip" href="#lh-content">{t('lh.nav.title')}</a>
