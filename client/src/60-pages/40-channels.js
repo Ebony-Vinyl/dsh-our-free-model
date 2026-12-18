@@ -1081,6 +1081,20 @@
       const toggleAuto = async () => {
         try { const value = await rpc('usage.autoCheckin', { enabled: auto?.enabled !== true }, 60_000); setAuto(value?.autoCheckin ?? null) } catch { /* the status refresh tells */ }
       }
+      // 「限流打散」的两个可选开关（rateLimit.spread）：延迟错开峰值、轮转分摊负载。
+      // 两个都默认关；关闭时保持原有行为。
+      const [spread, setSpread] = useState(undefined)
+      const loadSpread = useCallback(async () => {
+        if (!available) return
+        try { const value = await rpc('rateLimit.spread', {}, 30_000); setSpread(value?.rateLimitSpread ?? null) } catch { setSpread(null) }
+      }, [available, rpc])
+      useEffect(() => { void loadSpread() }, [loadSpread])
+      const toggleSpread = async key => {
+        try {
+          const value = await rpc('rateLimit.spread', { [key]: spread?.[key] !== true }, 60_000)
+          setSpread(value?.rateLimitSpread ?? null)
+        } catch { /* the status refresh tells */ }
+      }
       const [statuses, setStatuses] = useState(undefined)
       const [error, setError] = useState('')
       const pack = summary?.channels ?? { state: 'pending', error: '' }
@@ -1175,6 +1189,14 @@
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          // 两个独立开关，各自控制一种「事前打散」手段；都默认关。
+          spread == null ? null : h('div', { className: 'ofm_row' },
+            h('span', { className: 'ofm_note', title: t('chan.spread.title') }, t('chan.spread.title')),
+            h('span', { title: t('chan.spread.delayHint') },
+              h(Switch, { checked: spread.delay === true, label: t('chan.spread.delay'), onChange: () => void toggleSpread('delay') })),
+            h('span', { title: t('chan.spread.rotationHint') },
+              h(Switch, { checked: spread.rotation === true, label: t('chan.spread.rotation'), onChange: () => void toggleSpread('rotation') })),
+            h('span', { className: 'ofm_note' }, t('chan.spread.off'))),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,

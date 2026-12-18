@@ -218,7 +218,7 @@ npm run start:standalone
 每一项的完整说明、实测数字与已知限制都在[功能详解](docs/features.md)：
 
 - [免费车道](docs/features.md#免费车道)
-- [账号渠道与 EAC](docs/features.md#账号渠道与-eac)
+- [账号渠道与 EAC](docs/features.md#账号渠道与-eac)：含两个可选的「限流打散」开关（请求前延迟 50–100ms、多账号轮转分摊），默认关闭，在「渠道」页顶部打开。
 - [聚合渠道](docs/features.md#聚合渠道)
 - [省 Token](docs/features.md#省-token)
 - [路由](docs/features.md#路由)

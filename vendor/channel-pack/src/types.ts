@@ -1464,3 +1464,29 @@ export interface RpcUsageAutoCheckinRequest {
 export interface RpcUsageAutoCheckinResponse {
   autoCheckin: RpcUsageAutoCheckinState
 }
+
+/**
+ * RPC: 读写「限流打散」的两个可选开关。
+ *
+ * ⚠️ 两个字段都**省略 = 只读**；给出时必须是布尔值 —— 非法值一律
+ * `bad-request`，不做静默回落（与 `usage.autoCheckin` / `usage.badgePreference`
+ * 同口径：回落会让「设置没生效」看起来像「保存成功」）。
+ * 磁盘脏数据的容错在 `sanitizeRateLimitSpread`。
+ */
+export interface RpcRateLimitSpreadRequest {
+  /** 请求前制造 50–100ms 随机延迟。 */
+  delay?: boolean
+  /** 多账号按序轮转分摊。 */
+  rotation?: boolean
+}
+
+/** RPC: 限流打散开关状态（回显读取/写入后的生效值）。 */
+export interface RpcRateLimitSpreadState {
+  delay: boolean
+  rotation: boolean
+}
+
+/** RPC: 限流打散开关响应。 */
+export interface RpcRateLimitSpreadResponse {
+  rateLimitSpread: RpcRateLimitSpreadState
+}
