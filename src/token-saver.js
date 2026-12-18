@@ -106,8 +106,8 @@ ${file}`);
         removed = 0;
       }
     } else if (inHunk) {
-      const isAddition = row[0] === "+" && !row.startsWith("+++");
-      const isDeletion = row[0] === "-" && !row.startsWith("---");
+      const isAddition = row[0] === "+";
+      const isDeletion = row[0] === "-";
       if (isAddition) added += 1;
       if (isDeletion) removed += 1;
       if (isAddition || isDeletion) {
