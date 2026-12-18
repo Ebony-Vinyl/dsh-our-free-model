@@ -875,6 +875,12 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': '今日已自动签到',
         'chan.auto.off': '今日尚未签到',
         'chan.auto.last': '上次结果：{result}',
+        'chan.spread.title': '限流打散',
+        'chan.spread.delay': '请求前延迟 50–100ms',
+        'chan.spread.delayHint': '每次真实发出请求前随机等待 50–100ms，错开突发峰值；已观测到本模型本来就很慢时不再额外增加。',
+        'chan.spread.rotation': '多账号轮转分摊',
+        'chan.spread.rotationHint': '在可用账号之间按序轮转，而不是总压在列表第一个账号上；手动顺序仍是起步顺序。',
+        'chan.spread.off': '两个开关都关闭时保持原有行为。',
         'nav.tab.aggregate': '聚合渠道',
         'nav.tab.workspace': '模型工作台（magpie）',
         'engine.start': '打开工作台',
@@ -2040,6 +2046,12 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Checked in today',
         'chan.auto.off': 'Not checked in today',
         'chan.auto.last': 'Last result: {result}',
+        'chan.spread.title': 'Rate-limit spread',
+        'chan.spread.delay': 'Delay 50–100ms before each request',
+        'chan.spread.delayHint': 'Waits a random 50–100ms before each real request to spread out bursts; adds nothing once this model is already observed to be slow.',
+        'chan.spread.rotation': 'Rotate across accounts',
+        'chan.spread.rotationHint': 'Takes accounts in order instead of always using the first one in the list; your manual order is still the starting order.',
+        'chan.spread.off': 'Both switches off keeps the original behavior.',
         'nav.tab.aggregate': 'Aggregate',
         'nav.tab.workspace': 'Model workspace (magpie)',
         'engine.start': 'Open workspace',
@@ -3205,6 +3217,12 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Сегодня отмечено',
         'chan.auto.off': 'Сегодня не отмечено',
         'chan.auto.last': 'Последний результат: {result}',
+        'chan.spread.title': 'Разнесение лимитов',
+        'chan.spread.delay': 'Задержка 50–100 мс перед запросом',
+        'chan.spread.delayHint': 'Перед каждым реальным запросом ждёт случайные 50–100 мс, чтобы разнести всплески; если модель уже наблюдается медленной, задержка не добавляется.',
+        'chan.spread.rotation': 'Ротация между аккаунтами',
+        'chan.spread.rotationHint': 'Берёт аккаунты по очереди, а не первый в списке; заданный вручную порядок остаётся стартовым.',
+        'chan.spread.off': 'Если оба переключателя выключены, поведение остаётся прежним.',
         'nav.tab.aggregate': 'Агрегированный канал',
         'nav.tab.workspace': 'Рабочая область моделей (magpie)',
         'engine.start': 'Открыть рабочую область',
@@ -9951,6 +9969,20 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const toggleAuto = async () => {
         try { const value = await rpc('usage.autoCheckin', { enabled: auto?.enabled !== true }, 60_000); setAuto(value?.autoCheckin ?? null) } catch { /* the status refresh tells */ }
       }
+      // 「限流打散」的两个可选开关（rateLimit.spread）：延迟错开峰值、轮转分摊负载。
+      // 两个都默认关；关闭时保持原有行为。
+      const [spread, setSpread] = useState(undefined)
+      const loadSpread = useCallback(async () => {
+        if (!available) return
+        try { const value = await rpc('rateLimit.spread', {}, 30_000); setSpread(value?.rateLimitSpread ?? null) } catch { setSpread(null) }
+      }, [available, rpc])
+      useEffect(() => { void loadSpread() }, [loadSpread])
+      const toggleSpread = async key => {
+        try {
+          const value = await rpc('rateLimit.spread', { [key]: spread?.[key] !== true }, 60_000)
+          setSpread(value?.rateLimitSpread ?? null)
+        } catch { /* the status refresh tells */ }
+      }
       const [statuses, setStatuses] = useState(undefined)
       const [error, setError] = useState('')
       const pack = summary?.channels ?? { state: 'pending', error: '' }
@@ -10045,6 +10077,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          // 两个独立开关，各自控制一种「事前打散」手段；都默认关。
+          spread == null ? null : h('div', { className: 'ofm_row' },
+            h('span', { className: 'ofm_note', title: t('chan.spread.title') }, t('chan.spread.title')),
+            h('span', { title: t('chan.spread.delayHint') },
+              h(Switch, { checked: spread.delay === true, label: t('chan.spread.delay'), onChange: () => void toggleSpread('delay') })),
+            h('span', { title: t('chan.spread.rotationHint') },
+              h(Switch, { checked: spread.rotation === true, label: t('chan.spread.rotation'), onChange: () => void toggleSpread('rotation') })),
+            h('span', { className: 'ofm_note' }, t('chan.spread.off'))),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
