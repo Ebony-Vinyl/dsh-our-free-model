@@ -278,7 +278,7 @@ async function resolveViaApi(ref, fetchImpl, signal) {
     throw new Error(`HTTP ${response.status}${limited ? '; GitHub API rate limit exceeded' : ''}${diagnostics.length ? '; ' + diagnostics.join('; ') : ''}`)
   }
   const text = (await response.text()).trim()
-  if (text.length > MAX_MANIFEST_BYTES) throw new Error('snapshot resolution response too large')
+  if (Buffer.byteLength(text) > MAX_MANIFEST_BYTES) throw new Error('snapshot resolution response too large')
   const sha = /^[a-f0-9]{40}$/.test(text) ? text : JSON.parse(text)?.sha
   if (typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('snapshot resolution did not return a full commit SHA')
   return sha
@@ -445,7 +445,10 @@ export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl =
         continue
       }
       const text = await response.text()
-      if (text.length > MAX_MANIFEST_BYTES) { failures.push(`${source} -> manifest too large`); continue }
+      // Measured in bytes like every other size cap here: text.length counts
+      // UTF-16 code units, so a multi-byte notes field could blow past the
+      // limit while still reading as "within budget".
+      if (Buffer.byteLength(text) > MAX_MANIFEST_BYTES) { failures.push(`${source} -> manifest too large`); continue }
       const manifest = parseManifest(JSON.parse(text))
       if (!verifyManifestSignature(manifest, verifyKey)) {
         failures.push(`${source} -> manifest signature missing or not made with the release key`)
