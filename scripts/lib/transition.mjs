@@ -14,7 +14,8 @@ const describe = ([path, data]) => ({
 export function transitionFiles(tree, manifest, signingKey, verifyKey) {
   const { files, version, publishedAt } = manifest
   const names = new Set(files.map(file => file.path))
-  for (const name of ['index.js', 'package.json', 'src/upgrade-files.js', 'src/update-channel.js']) {
+  for (const name of ['index.js', 'package.json', 'cordis.patch.yml', 'client.js',
+    'src/upgrade-files.js', 'src/update-channel.js']) {
     if (!names.has(name)) throw new Error('missing transition requirement ' + name)
   }
   const archive = gzipSync(Buffer.concat(files.map(file => tree.readFile(file.path))))
@@ -24,6 +25,10 @@ export function transitionFiles(tree, manifest, signingKey, verifyKey) {
   }
   const template = fs.readFileSync(new URL('./transition-entry.mjs', import.meta.url), 'utf8')
   const entry = template.replace('/* RELEASE_TABLE */', () => JSON.stringify({ files, chunks: [...parts].map(describe) }))
+  // DSH reads the package's declared loader overlay and web client before it
+  // imports the entry, so the bootstrap must carry both until expand() runs.
+  parts.set('cordis.patch.yml', tree.readFile('cordis.patch.yml'))
+  parts.set('client.js', tree.readFile('client.js'))
   // Historical installers follow manifest order. Publish the bootstrap last.
   parts.set('src/upgrade-files.js', tree.readFile('src/upgrade-files.js'))
   parts.set('package.json', tree.readFile('package.json'))
