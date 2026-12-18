@@ -5,7 +5,7 @@ import {
   protectDirectory,
   safe,
   writeAtomic
-} from "./chunk-PZWLGPRZ.mjs";
+} from "./chunk-GSCBUU5A.mjs";
 import "./chunk-UMCUDP53.mjs";
 
 // src/magpie/launcher-worker.mjs

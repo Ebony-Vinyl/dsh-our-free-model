@@ -87,6 +87,9 @@ const suites = [
   ['gemini-adapter', 'gemini-adapter-test.mjs', []],
   ['private-file', 'private-file-permissions-test.mjs', []],
   ['powershell-env', 'powershell-env-test.mjs', []],
+  // A data directory that already carries an explicit ACE the process did not
+  // create used to fail the boot; the protection must normalize it instead.
+  ['storage-acl', 'storage-acl-test.mjs', []],
   ['subscriptions', 'subscriptions-test.mjs', []],
   ['subscription-completion', 'subscription-completion-test.mjs', []],
   ['responses-refusal', 'responses-refusal-test.mjs', []],
