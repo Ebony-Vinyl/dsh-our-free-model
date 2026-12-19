@@ -49,7 +49,7 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
     await assert.rejects(collect(adapter), softLimit, 'the restored refresh hook still reports the proven pool cooldown')
     // Disabled accounts do not participate in automatic selection, so the
     // single-credential fallback below is reachable only after they are out of
-    // the way. Re-enabling is unnecessary: the finally block removes them.
+    // the way. The account-switch check re-enables them after this fixture.
     for (const entry of accounts) await pool.updateAccount(entry.id, { enabled: false })
 
     const priorOutlet = { ...outletState }
@@ -75,6 +75,7 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
       await collect(adapter)
       assert.notEqual(headers.get('x-device-id'), first.device, 'mounted requests isolate account devices')
       assert.notEqual(headers.get('x-machine-id'), first.machine, 'mounted requests isolate account machines')
+      await verifyTraeAccountDetails({ adapter, accounts, pool, creds, outletState, auth })
     } finally {
       Object.assign(outletState, priorOutlet)
       creds.delete(defaultRef)
@@ -88,6 +89,62 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
   }
   await assert.rejects(collect(adapter), { code: 'MISSING_CREDENTIAL' }, 'no credentials still requires login')
   console.log('ok  #1183: mounted TRAE separates limited accounts from no login and preserves refresh and legacy fallback')
+}
+
+async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outletState, auth }) {
+  const enabled = process.env.DSH_TRAE_MAX_MODE
+  const id = 'deepseek-v4.1-flash-1214'
+  try {
+    process.env.DSH_TRAE_MAX_MODE = '1'
+    for (const entry of accounts) {
+      const uid = entry.nickname
+      creds.set(entry.credentialRef, { value: JSON.stringify({ ...credential, uid, access_token: 'fixture-' + uid }) })
+      await pool.updateAccount(entry.id, { enabled: true })
+    }
+    const attempts = []
+    let devOnly = false
+    outletState.respond = (input, init) => {
+      const headers = new Headers(init.headers)
+      const uid = headers.get('x-uid')
+      const path = new URL(input.url ?? input).pathname
+      if (path.endsWith('/batch_get_detail_param')) {
+        return Response.json({ function_configs: [{ function: uid === 'a' ? 'chat_v3' : 'solo_agent', config_info_list: [{
+          config_name: id, config_switch: true, usage: 'chat_completion',
+          context_window_tokens: { dev: 200_000, max: 1_000_000 },
+          display_config: { display_name: id, is_custom_model: false, max_mode: !devOnly },
+          reasoning_effort_config: { support_thinking: true, options: [uid === 'a' ? 'high' : 'low'] },
+          model_detail_list: [{ model_name: uid + (devOnly ? '__dev' : '__max'), max_tokens: uid === 'a' ? 64_000 : 16_000 }],
+        }] }] })
+      }
+      assert.equal(path, '/api/ide/v2/llm_raw_chat')
+      const body = JSON.parse(init.body)
+      assert.equal(headers.get('x-ide-function'), body.function)
+      attempts.push([uid, body.function, body.model_name, body.max_tokens, body.prompt_max_tokens, body.reasoning_effort])
+      if (uid === 'a') return new Response('rate limited', { status: 429 })
+      return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+    }
+    assert.equal(await adapter.refreshCatalog(), true)
+    const request = async () => {
+      const chunks = []
+      for await (const row of adapter.stream({ ...options, model: id, maxTokens: 64_000, reasoningEffort: 'high' })) chunks.push(row)
+      assert.equal(chunks.at(-1).reason.kind, 'stop')
+    }
+    await request()
+    assert.deepEqual(attempts, [
+      ['a', 'chat_v3', 'a__max', 64_000, 936_000, 'high'],
+      ['b', 'solo_agent', 'b__max', 16_000, 984_000, undefined],
+    ], 'account rotation must rebuild the route from the selected account catalog')
+    // A new login invalidates the shared catalog. The next direct stream must reload it.
+    devOnly = true
+    const refName = accounts[1].credentialRef
+    await auth.persistLogin({ access: creds.get(refName).value, expires: 0, loginUrl: '', refreshable: false }, { refName })
+    await request()
+    assert.equal(attempts.length, 3)
+    assert.deepEqual(attempts[2], ['b', 'solo_agent', 'b__dev', 16_000, 184_000, undefined])
+  } finally {
+    if (enabled === undefined) delete process.env.DSH_TRAE_MAX_MODE
+    else process.env.DSH_TRAE_MAX_MODE = enabled
+  }
 }
 
 export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
@@ -136,6 +193,7 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
     }
   }
   await verifyTraeCredentialRefreshPath(TraeAdapter)
+  await verifyTraeRawChat(TraeAdapter)
   await verifyTraeReasoningOnlyOutcome(TraeAdapter)
   await verifyTraeStagedReasoning(TraeAdapter)
   console.log('ok  #1183: TRAE honours Retry-After or falls back to 60 seconds for soft limits; quota stays at one hour')
@@ -309,17 +367,26 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     assert.match(error.message, /官方客户端/, `${label}: the message states the next step`)
   }
   // 已产出内容后收到 4008：不换号重放，抛出的 QUOTA_EXCEEDED LlmError 同样带提示。
-  {
+  for (const [delta, event] of [
+    [{ response: 'partial' }, 'text-delta'],
+    [{ reasoning_content: 'partial thought' }, 'reasoning-delta'],
+    [{ tool_calls: [{ index: 0, id: 'call_a', function: { name: 'read', arguments: '{}' } }] }, 'tool-call-delta'],
+  ]) {
+    let rotations = 0
     let fetches = 0
     const adapter = new TraeAdapter({
       credentialRef: 'FIXTURE',
       resolveCredential: async () => credential,
       refresh: async () => { assert.fail('unexpected refresh') },
+      accountPool: {
+        findAccountIdByCredential: async () => 'a',
+        updateModelRateLimit: async () => {},
+        getAvailableAccount: async () => { rotations++; return null },
+      },
       fetchImpl: async () => {
         fetches += 1
         return new Response(
-          'event: output\ndata: {"response":"partial"}\n\n'
-            + 'event: error\ndata: ' + JSON.stringify({ code: 4008, message: quotaText }) + '\n\n',
+          traeSse('output', delta) + traeSse('error', { code: 4008, message: quotaText }),
           { status: 200, headers: { 'content-type': 'text/event-stream' } },
         )
       },
@@ -331,7 +398,8 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     } catch (error) {
       caught = error
     }
-    assert.ok(seen.some(chunk => chunk.type === 'text-delta'), 'content is delivered before the in-band error')
+    assert.ok(seen.some(chunk => chunk.type === event), 'content is delivered before the in-band error')
+    assert.equal(rotations, 0, event + ' must prevent account rotation')
     assert.equal(caught?.code, 'QUOTA_EXCEEDED', 'a post-content in-band 4008 keeps the quota code')
     assert.match(caught?.message ?? '', /code=4008/, 'the post-content message keeps the upstream code')
     assert.match(caught?.message ?? '', /官方客户端/, 'the post-content message states the next step')
@@ -348,6 +416,101 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
   assert.match(paramError.message, /自定义模型/)
   assert.doesNotMatch(paramError.message, /官方客户端/)
   console.log('ok  #1328-guard: 401/403 credential failures still refresh, 5xx auth failures stay server errors, and check-in auth refusal is a short Identity error')
+}
+
+async function verifyTraeRawChat(TraeAdapter) {
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const { parseTraeBatchModelList } = await import('../vendor/channel-pack/src/trae.ts')
+  const id = 'deepseek-v4.1-flash-1214'
+  const dev = { model_name: id + '__dev', max_tokens: 16_000 }
+  const max = { model_name: id + '__max', max_tokens: 64_000 }
+  const stop = traeSse('done', { finish_reason: 'stop' })
+  const reasoning = traeSse('output', { reasoning_content: 'thinking' })
+  const answer = traeSse('output', { response: 'answer' })
+  const run = async ({ details = [dev, max], maxMode = true, maxTokens, sessionId, stream = answer + stop } = {}) => {
+    const models = parseTraeBatchModelList({ function_configs: [{ function: 'chat_v3', config_info_list: [{
+      config_name: id, config_switch: true, usage: 'chat_completion',
+      context_window_tokens: { dev: 200_000, max: 1_000_000 },
+      display_config: { display_name: id, is_custom_model: false, max_mode: true },
+      ModelDetailList: details,
+    }] }] })
+    const calls = []
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE', product: { ...TRAE, maxMode, maxModeModels: ['*'] },
+      resolveCredential: async () => credential, refresh: async () => assert.fail('unexpected refresh'),
+      fetchRemoteModels: async () => models,
+      fetchImpl: async (url, init) => {
+        calls.push({ path: new URL(url).pathname, headers: new Headers(init.headers), body: JSON.parse(init.body) })
+        return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
+      },
+    })
+    const resolved = await adapter.resolveModel('trae', id)
+    const chunks = []
+    for await (const chunk of adapter.stream({ ...options, model: id, maxTokens, sessionId })) chunks.push(chunk)
+    assert.equal(calls.length, 1, 'never replay a chat request to switch protocols')
+    const { path, headers, body } = calls[0]
+    assert.equal(body.config_name, id)
+    assert.equal(body.max_tokens + body.prompt_max_tokens, body.context_window_size)
+    assert.equal(body.context_window_size, maxMode ? 1_000_000 : 200_000)
+    assert.equal(body.session_id, sessionId)
+    if (body.model_name) {
+      assert.equal(path, '/api/ide/v2/llm_raw_chat')
+      assert.equal(body.config_source, 1)
+      assert.equal(body.conversation_id, sessionId)
+      assert.equal(body.function, 'chat_v3')
+      assert.equal(headers.get('x-app-function'), body.function)
+      assert.equal(headers.get('x-ide-function'), body.function)
+      assert.equal(headers.get('x-ide-version'), '3.4.28')
+      assert.equal(headers.get('x-ide-version-code'), '20261130')
+      assert.equal(headers.get('x-device-brand'), TRAE.deviceBrand)
+    } else {
+      assert.equal(path, '/api/agent/v3/llm_utils_chat')
+      assert.equal(body.config_source, undefined)
+      assert.equal(body.conversation_id, undefined)
+      assert.equal(headers.has('x-ide-function'), false)
+    }
+    return { body, chunks, resolved }
+  }
+  const previous = process.env.DSH_TRAE_MAX_COMPLETION_TOKENS
+  try {
+    delete process.env.DSH_TRAE_MAX_COMPLETION_TOKENS
+    // Synthetic usage verifies decoding. The request body is the evidence for the budget.
+    const usage = traeSse('token_usage', { prompt_tokens: 70_000, completion_tokens: 59_539, reasoning_tokens: 29_278 })
+    const large = await run({ maxTokens: 131_072, stream: reasoning + answer + usage + stop })
+    assert.equal(large.resolved.defaultMaxTokens, 64_000)
+    assert.equal(large.body.model_name, max.model_name)
+    assert.equal(large.body.max_tokens, 64_000)
+    assert.equal(large.chunks.find(row => row.type === 'usage').usage.outputTokens, 59_539)
+    assert.equal(large.chunks.find(row => row.type === 'text-delta').text, 'answer')
+    assert.equal(large.chunks.at(-1).reason.kind, 'stop')
+    const pascal = [dev, max].map(d => ({ ModelName: ' ' + d.model_name + ' ', MaxTokens: String(d.max_tokens) }))
+    const alternate = await run({ details: pascal, sessionId: 'fixture-chat' })
+    assert.equal(alternate.body.model_name, max.model_name)
+    assert.equal(alternate.body.max_tokens, 64_000)
+    const normal = await run({ details: [max, dev], maxMode: false, maxTokens: 64_000 })
+    assert.equal(normal.body.model_name, dev.model_name)
+    assert.equal(normal.body.max_tokens, 16_000)
+    for (const opts of [{ details: [dev] }, { details: [max], maxMode: false }, { details: [] },
+      { details: [null, { model_name: 42, max_tokens: 64_000 }], sessionId: 'fixture-old' }]) {
+      const old = await run(opts)
+      assert.equal(old.body.model_name, undefined)
+      assert.ok(old.body.max_tokens <= 32_000)
+    }
+    assert.equal((await run({ maxTokens: 2048 })).body.max_tokens, 2048)
+    for (const done of [stop, traeSse('done', {})]) {
+      const only = await run({ maxTokens: 32_000, stream: reasoning + done })
+      assert.equal(only.body.max_tokens, 32_000)
+      assert.equal(only.chunks.at(-1).reason.failure.code, 'TRAE_REASONING_ONLY')
+      assert.ok(!only.chunks.some(row => row.type === 'text-delta'))
+    }
+    process.env.DSH_TRAE_MAX_COMPLETION_TOKENS = '8192'
+    assert.equal((await run({ maxTokens: 64_000 })).body.max_tokens, 8192)
+    assert.equal((await run({ details: [] })).body.max_tokens, 8192)
+  } finally {
+    if (previous === undefined) delete process.env.DSH_TRAE_MAX_COMPLETION_TOKENS
+    else process.env.DSH_TRAE_MAX_COMPLETION_TOKENS = previous
+  }
+  console.log('ok  #1357: TRAE raw chat matches the selected detail, output budget, session and terminal events')
 }
 
 async function verifyTraeReasoningOnlyOutcome(TraeAdapter) {

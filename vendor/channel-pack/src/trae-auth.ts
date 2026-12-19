@@ -252,7 +252,21 @@ export class TraeAuth extends Service {
    * 不需要用户重启宿主）。缓存的是「这次拉取的结果」，与是否有凭据无关 ——
    * 无凭据时直接返回空并缓存，避免重复走一遍凭据解析。
    */
-  private modelsCache: { models: TraeRemoteModel[]; at: number } | undefined
+  private modelsCache: {
+    models: TraeRemoteModel[]
+    byUid: Map<string, Map<string, TraeRemoteModel>>
+    at: number
+  } | undefined
+
+  /** 登录或登出使账号目录失效时，适配器也要重新拉取。 */
+  isCatalogCurrent(models: readonly TraeRemoteModel[]): boolean {
+    return this.modelsCache?.models === models
+  }
+
+  /** 合并目录用于展示。发请求只查实际账号的内存快照，不缓存令牌或另发请求。 */
+  modelForAccount(uid: string, model: string): TraeRemoteModel | undefined {
+    return this.modelsCache?.byUid.get(uid)?.get(model)
+  }
 
   /** 模型目录缓存有效期（毫秒）。短 TTL：新登录的账号最多 30s 后可见。 */
   private static readonly MODELS_CACHE_TTL_MS = 30_000
@@ -740,13 +754,14 @@ export class TraeAuth extends Service {
     if (!force && cached !== undefined && Date.now() - cached.at < TraeAuth.MODELS_CACHE_TTL_MS) {
       return cached.models
     }
-    const models = await this.fetchModelsUncached(pool)
-    if (!force || models.length > 0) this.modelsCache = { models, at: Date.now() }
-    return models
+    const catalog = await this.fetchModelsUncached(pool)
+    if (!force || catalog.models.length > 0) this.modelsCache = { ...catalog, at: Date.now() }
+    return catalog.models
   }
 
   /** 真正发起一次拉取；日志与错误处理见 `fetchModels` 的注释。 */
-  private async fetchModelsUncached(pool?: AccountPool): Promise<TraeRemoteModel[]> {
+  private async fetchModelsUncached(pool?: AccountPool) {
+    const byUid = new Map<string, Map<string, TraeRemoteModel>>()
     // 多账号目录必须合并：不同账号对同一模型声明的窗口可能不同（实测有
     // 116K / 200K / 500K 并存）。只取「第一个可用账号」会让目录随账号
     // 顺序或限流切换而波动。这里按账号顺序各拉一次，再按能力合并取最优。
@@ -764,21 +779,18 @@ export class TraeAuth extends Service {
     }
     if (credentials.length === 0) {
       const resolved = await this.ctx.credentials.resolve(credentialRef(this.credentialRefName))
-      if (!resolved) return []
-      const credential = parseCredential(resolved.value)
-      if (credential === undefined || credential.access_token.length === 0) return []
-      credentials.push(credential)
+      const credential = resolved && parseCredential(resolved.value)
+      if (credential?.access_token) credentials.push(credential)
     }
 
     let merged: TraeRemoteModel[] = []
-    let succeeded = false
     for (const credential of credentials) {
       const models = await this.fetchModelsWithCredential(credential)
       if (models === undefined) continue
-      succeeded = true
+      if (credential.uid) byUid.set(credential.uid, new Map(models.map(model => [model.id, model])))
       merged = mergeTraeAccountModels(merged, models)
     }
-    return succeeded ? merged : []
+    return { models: merged, byUid }
   }
 
   /** 用单个凭据拉取目录；失败返回 undefined，空目录返回 []。 */
