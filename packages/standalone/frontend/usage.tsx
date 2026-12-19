@@ -5,7 +5,7 @@ import { Badge, Button, Card, Input } from './components/ui'
 import { t, numLocale } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
 import { AnimatedNumber } from './components/overview'
-import { usageDays, usageModels } from './usage-data.mjs'
+import { usageDays, usageModels, usageSamples } from './usage-data.mjs'
 import type { Host, Stats, UsageModel } from './types'
 import { renderHealth } from './health'
 import './usage.css'
@@ -34,6 +34,7 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
   const [retainedStats, setRetainedStats] = useState<Stats>()
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [sampleSearch, setSampleSearch] = useState('')
   const generation = useRef(0)
   const refreshingRef = useRef(false)
   const activeRef = useRef(active)
@@ -90,6 +91,8 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
   const max = Math.max(1, ...days.map(day => day.total))
   const models: { total: number; pages: number; page: number; rows: UsageModel[] } = useMemo(
     () => usageModels(displayedStats.models, { search: deferredSearch, sort, page }), [displayedStats.models, deferredSearch, sort, page])
+  const samples = useMemo(
+    () => usageSamples(displayedStats.samples ?? [], { search: sampleSearch }), [displayedStats.samples, sampleSearch])
   useEffect(() => { if (page !== models.page) setPage(models.page) }, [page, models.page])
   const hasHistory = displayedStats.requests > 0 || displayedStats.turns > 0 || displayedStats.models.length > 0 || displayedStats.days.length > 0
   const metrics = [
@@ -170,6 +173,62 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
     <Card className="usage-health" data-testid="usage-health">
       <div className="card-heading"><div><h2>{t('health.title')}</h2><p>{t.format('health.period', { n: period })}</p></div></div>
       {renderHealth(displayedStats.health?.[period])}
+    </Card>
+    <Card className="usage-samples-panel" data-testid="usage-samples">
+      <div className="card-heading">
+        <div><h2>{t('use.samplesTitle')}</h2><p>{t('use.samplesSub')}</p></div>
+        <Badge>{t.format('use.samplesShown', { shown: number(samples.rows.length), total: number(samples.total) })}</Badge>
+      </div>
+      <div className="usage-model-search">
+        <Search size={16} />
+        <Input type="search" aria-label={t('use.samplesSearch')} placeholder={t('use.samplesSearch')}
+          value={sampleSearch} onChange={event => setSampleSearch(event.target.value)} />
+        {sampleSearch && <Button variant="ghost" onClick={() => setSampleSearch('')}><X size={14} />{t('use.clearSearch')}</Button>}
+      </div>
+      {samples.rows.length === 0
+        ? <div className="usage-empty"><Activity size={22} /><p>{t('use.samplesEmpty')}</p></div>
+        : <div className="usage-sample-list">
+          {samples.rows.map((sample, index) => {
+            const failed = sample.ok === false
+            const recovered = sample.recovered === true
+            const at = Number.isFinite(sample.at) ? new Date(Number(sample.at)).toLocaleString(numLocale()) : '—'
+            const status = recovered ? t('use.sampleRecovered') : failed ? t('use.sampleFailed') : t('use.sampleOk')
+            const unknownTokens = sample.unknownTokens === true || (sample.noUsage === true && sample.input === undefined && sample.output === undefined)
+            const unknownCost = sample.unknownCost === true || (sample.ok === true && (sample.input === undefined || sample.output === undefined))
+            const tags = [
+              sample.code ? t.format('use.sampleError', { code: sample.code }) : '',
+              sample.upstreamCode ? t.format('use.sampleUpstream', { code: sample.upstreamCode }) : '',
+              sample.status ? t.format('use.sampleHttp', { status: sample.status }) : '',
+              sample.attempt !== undefined ? t.format('use.sampleAttempt', { n: sample.attempt }) : '',
+              sample.recoveryAttempt ? t('use.sampleRecoveryAttempt') : '',
+              sample.recoveryId ? t.format('use.sampleRecovery', { id: sample.recoveryId }) : '',
+              unknownTokens ? t('use.sampleUnknownTokens') : '',
+              unknownCost ? t('use.sampleUnknownCost') : '',
+              sample.truncated ? t('use.sampleTruncated') : '',
+              sample.noUsage ? t('use.sampleNoUsage') : '',
+              sample.aborted ? t('use.sampleAborted') : '',
+              sample.origin ? t.format('use.sampleOrigin', { origin: sample.origin }) : '',
+            ].filter(Boolean)
+            return <article className={`usage-sample${failed ? ' is-failed' : ''}${recovered ? ' is-recovered' : ''}`} key={`${sample.at ?? ''}:${sample.model ?? ''}:${index}`}>
+              <div className="usage-sample-head">
+                <div><strong>{sample.model ?? '—'}</strong><time dateTime={Number.isFinite(sample.at) ? new Date(Number(sample.at)).toISOString() : undefined}>{at}</time></div>
+                <Badge tone={recovered ? 'success' : failed ? 'warning' : 'neutral'} dot>{status}</Badge>
+              </div>
+              <div className="usage-sample-facts">
+                {sample.input !== undefined || sample.output !== undefined
+                  ? <span>{t.format('use.sampleTokens', { input: number(sample.input ?? 0), output: number(sample.output ?? 0) })}</span> : null}
+                {sample.ttftMs !== undefined && sample.ttftMs !== null
+                  ? <span>{t.format('use.sampleTtft', { ms: number(sample.ttftMs) })}</span> : null}
+                {sample.elapsedMs !== undefined
+                  ? <span>{t.format('use.sampleElapsed', { ms: number(sample.elapsedMs) })}</span> : null}
+                {sample.saved !== undefined
+                  ? <span>{t.format('use.sampleSaved', { n: number(sample.saved) })}</span> : null}
+              </div>
+              {tags.length > 0 && <div className="usage-sample-tags">{tags.map((tag, tagIndex) => <span key={`${tag}:${tagIndex}`}>{tag}</span>)}</div>}
+              {sample.detail && <p className="usage-sample-detail">{sample.detail}</p>}
+            </article>
+          })}
+        </div>}
     </Card>
     <Card className="usage-model-panel">
       <div className="card-heading"><div><h2>{t('use.byModel')}</h2><p>{t('use.byModelSub')}</p></div>

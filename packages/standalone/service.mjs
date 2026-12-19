@@ -41,6 +41,15 @@ import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
+function localOptimizeConfig(section) {
+  const config = section ?? {}
+  const enabled = config.enabled !== false
+  if (!enabled) return null
+  const out = { enabled: true }
+  for (const kind of ['quota', 'prefix', 'title', 'suggestion', 'filepath']) out[kind] = config[kind] !== false
+  return out
+}
+
 export function resolveStandaloneDataDir(env = process.env, home = os.homedir()) {
   const configured = typeof env.OFM_HOME === 'string' ? env.OFM_HOME.trim() : ''
   return configured === '' ? path.join(home, '.our-free-model') : path.resolve(configured)
@@ -620,6 +629,7 @@ export async function startStandalone({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
       modelRows: runtime.publicModelRows, media,
+      optimize: () => localOptimizeConfig(settings.get().localOptimize),
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },

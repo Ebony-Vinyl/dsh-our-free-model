@@ -21,6 +21,7 @@ export const pages = {
   updates: named(() => import('../desktop-update'), 'DesktopUpdate'),
   feedback: named(() => import('../feedback'), 'Feedback'),
   guide: named(() => import('../guide'), 'Guide'),
+  saver: named(() => import('../saver'), 'Saver'),
   sponsor: named(() => import('../sponsor'), 'SponsorPage'),
   settings: named(() => import('../settings'), 'Settings'),
   'local-models': named(() => import('../local-models'), 'default'),
