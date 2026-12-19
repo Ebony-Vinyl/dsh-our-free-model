@@ -26,7 +26,9 @@ import {
   TRAE_DEV_CONTEXT_TOKENS,
   TRAE_DEFAULT_MODEL,
   TRAE_REQUEST_TIMEOUT_MS,
+  TRAE_CHAT_PATH,
   TRAE_RAW_CHAT_PATH,
+  TRAE_DEFAULT_MAX_COMPLETION_TOKENS,
   clampTraeMaxTokens,
   isTraeExpired,
   parseTraeSSELine,
@@ -39,6 +41,7 @@ import {
   traeMaxModeFields,
   traeMaxWindow,
   traeRawChatHeaders,
+  traeSOLOHeaders,
   transformToSOLOBody,
   type TraeCredential,
   type TraeSSEEvent,
@@ -228,6 +231,9 @@ export interface TraeAdapterOptions {
   refresh: (accountId?: string, reason?: 'auth') => Promise<void>
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
   fetchRemoteModels?: (force?: boolean) => Promise<TraeRemoteModel[]>
+  /** 真实选号后按 UID 查询同一批目录，缺失时不可借用其他账号的档位。 */
+  modelForAccount?: (uid: string, model: string) => TraeRemoteModel | undefined
+  isCatalogCurrent?: (models: readonly TraeRemoteModel[]) => boolean
   fetchImpl?: typeof fetch
   logger?: { warn(message: string): void }
   /** 多账号池（用于限流时切换账号）。 */
@@ -777,7 +783,7 @@ export class TraeAdapter extends LlmAdapter {
   private async ensureRemoteModels(force = false): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
     if (fetchRemote === undefined) return false
-    if (!force && this.remoteModels !== undefined) return true
+    if (!force && this.remoteModels !== undefined && this.options.isCatalogCurrent?.(this.remoteModels) !== false) return true
     // 闸门：并发去重 + 失败/空结果冷却（依据见 src/remote-catalog-gate.ts）。
     // Trae 的目录超时上限 30s（src/trae.ts:68），失败不冷却会被 buildModelCatalog
     // 放大成「每模型一次」。
@@ -836,8 +842,9 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /** 每次选择只读一次偏好。缺少有效 Max 数值或无法扩大窗口时，完整沿用 Dev 路由。 */
-  private routeFor(model: string, enabled = this.product.maxMode) {
-    const dev = this.remoteMeta.get(model)
+  private routeFor(model: string, enabled = this.product.maxMode, uid?: string) {
+    const dev = uid !== undefined && this.options.modelForAccount
+      ? this.options.modelForAccount(uid, model) : this.remoteMeta.get(model)
     const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
     const contextWindow = declared === undefined ? undefined : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS)
     const whitelist = this.product.maxModeModels
@@ -845,10 +852,10 @@ export class TraeAdapter extends LlmAdapter {
       const candidate = dev?.maxModeRoute ?? dev
       const size = traeMaxWindow(candidate)
       if (size !== undefined && size > (contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)) {
-        return { meta: candidate, maxMode: true, contextWindow: size }
+        return { meta: candidate, maxMode: true, contextWindow: size, rawModel: candidate?.maxModeRawModelName }
       }
     }
-    return { meta: dev, maxMode: false, contextWindow }
+    return { meta: dev, maxMode: false, contextWindow, rawModel: dev?.rawModelName }
   }
 
   /**
@@ -903,7 +910,9 @@ export class TraeAdapter extends LlmAdapter {
       : meta !== undefined ? meta.maxOutputTokens
         : this.fallbackIndex.get(model)?.contextWindow === undefined ? undefined : this.product.fallbackMaxOutputTokens
     if (declared === undefined) return undefined
-    return Math.min(clampTraeMaxTokens(declared) ?? 32_000, contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)
+    const rawMax = maxMode && route.rawModel?.endsWith('__max') === true && meta?.maxModeOutputTokens !== undefined
+    const limit = clampTraeMaxTokens(declared, undefined, rawMax) ?? TRAE_DEFAULT_MAX_COMPLETION_TOKENS
+    return Math.min(limit, contextWindow ?? TRAE_DEV_CONTEXT_TOKENS)
   }
 
   /**
@@ -1108,7 +1117,7 @@ export class TraeAdapter extends LlmAdapter {
     // `multimodal === true` 的模型读字节并转成 data URL 随请求发出。
     //
     // 宁可显式报错（DSH 会据此把图片投影成文本占位符），也不要静默吞掉。
-    const route = this.routeFor(options.model)
+    const maxEnabled = this.product.maxMode
     const imageRefs = new Map<string, unknown>()
     for (const message of options.messages) {
       if (Array.isArray(message.content)) collectImages(message.content, imageRefs)
@@ -1117,13 +1126,19 @@ export class TraeAdapter extends LlmAdapter {
     // 时序列化层会把带图的 user 消息升级为多模态 parts。空 Map 不能降级为
     // undefined —— 那会让「图片存在但字节读取失败」的占位符也被跳过。
     let imageUrls: Map<string, string> | undefined
-    if (imageRefs.size > 0) {
-      if (!this.inputModalitiesFor(route.meta).includes('image')) {
+    const routeForAccount = (active: TraeCredential) => {
+      const route = this.routeFor(options.model, maxEnabled, active.uid ?? '')
+      if (imageRefs.size > 0 && !this.inputModalitiesFor(route.meta).includes('image')) {
         throw new LlmError(
           `trae: model "${options.model}" does not accept image input.`,
           'UNSUPPORTED_CONTENT',
         )
       }
+      return route
+    }
+    const firstUid = credential.uid
+    const firstRoute = routeForAccount(credential)
+    if (imageRefs.size > 0) {
       if (this.options.readImage === undefined) {
         throw new LlmError(
           'trae: image input requires the attachment service; '
@@ -1159,83 +1174,18 @@ export class TraeAdapter extends LlmAdapter {
     // 结构，原样下发会让模型看不到工具调用与工具结果（详见该函数注释）。
     const wireMessages = serializeTraeMessages(options.messages, imageUrls)
 
-    const openaiBody: Record<string, unknown> = {
-      model: options.model,
-      messages: wireMessages,
-      stream: true,
-    }
-    if (options.tools !== undefined && options.tools.length > 0) {
-      openaiBody.tools = options.tools.map((tool) => ({
-        type: 'function' as const,
-        function: {
-          name: tool.name,
-          description: tool.description,
-          parameters: tool.parameters,
-        },
-      }))
-    }
-    if (options.temperature !== undefined) openaiBody.temperature = options.temperature
-    // 输出额度收敛到保守上限（默认 32000，见 clampTraeMaxTokens）。
-    // 不收敛时客户端索要 131072 会把上游打成 4xx。
-    // 同一请求只取一次偏好，窗口和 strategy 使用同一份判定。
-    const { maxMode, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route
-    const modelMaxTokens = this.maxOutputTokensFor(options.model, route) ?? 32_000
-    const maxTokens = clampTraeMaxTokens(options.maxTokens ?? modelMaxTokens, modelMaxTokens)
-    if (maxTokens !== undefined) openaiBody.max_tokens = maxTokens
-    openaiBody.context_window_size = contextWindow
-    openaiBody.prompt_max_tokens = Math.max(0, contextWindow - (maxTokens ?? 32_000))
-    if (options.stop !== undefined && options.stop.length > 0) openaiBody.stop = options.stop
-
-    // 跨通道切换后，宿主可能仍持有上一次 Dev 选择的档位。不能把它发给不支持的通道。
-    const switched = maxMode && route.meta !== this.remoteMeta.get(options.model)
-    if (options.reasoningEffort !== undefined && (
-      !switched || this.reasoningFor(route.meta)?.efforts.some(effort => effort.id === options.reasoningEffort)
-    )) {
-      openaiBody.reasoning_effort = options.reasoningEffort
-    }
-
-    // Max 路由：成套覆盖 `max_tokens` / `prompt_max_tokens` /
-    // `context_window_size` 并注入 `strategy=max`（见 traeMaxModeFields）。
-    //
-    // 保留已收敛的客户端输出预算。
-    if (maxMode) Object.assign(openaiBody, traeMaxModeFields(contextWindow, maxTokens))
-
-    // system 提示并入 messages 顶部（同样要在转换之前，以便 content 被规范化）。
-    if (options.system !== undefined && options.system.length > 0) {
-      openaiBody.messages = [
-        { role: 'system', content: options.system },
-        ...wireMessages,
-      ]
-    }
-
-    // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
-    // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
-    // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const channel = this.channelFor(route.meta)
-    const bodyObj = transformToSOLOBody(openaiBody, undefined, channel)
-
-    // raw_chat v2 依据 `model_name` 的 `__dev` / `__max` 明细选择输出预算，
-    // 不再依赖旧端点的模式字段推断；旧端点的 16000 token 总输出截断由此解除。
-    const rawModelName = route.maxMode
-      ? route.meta?.maxModeRawModelName ?? route.meta?.rawModelName ?? options.model
-      : route.meta?.rawModelName ?? options.model
-    bodyObj.model_name = rawModelName
-    bodyObj.config_source = 1
-    if (billing) {
-      bodyObj.session_id = billing.sessionId
-      bodyObj.conversation_id = billing.sessionId
-    }
+    // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
+    const sendFor = (active: TraeCredential) => this.send(
+      active, options, wireMessages, active.uid === firstUid ? firstRoute : routeForAccount(active), billing?.sessionId,
+    )
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
     const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
       if (!billing || !active.uid || !active.access_token) return undefined
       return { ...billing, base: this.product.agentHost, uid: active.uid, accessToken: active.access_token }
     }
 
-    // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
-    const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
-
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
-    let response = await this.send(credential, body, options, channel)
+    let response = await sendFor(credential)
     let firstErrorText: string | undefined
     if (!response.ok && response.status === 403) firstErrorText = await response.text().catch(() => '')
     const firstKind = firstErrorText === undefined ? undefined : classifyTraeError(response.status, firstErrorText)
@@ -1253,7 +1203,7 @@ export class TraeAdapter extends LlmAdapter {
       if (this.options.accountPool !== undefined) {
         currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
       }
-      response = await this.send(credential, body, options, channel)
+      response = await sendFor(credential)
     }
     if (!response.ok) {
       let errorText = firstErrorText ?? await response.text().catch(() => '')
@@ -1281,7 +1231,7 @@ export class TraeAdapter extends LlmAdapter {
           tried.add(next.entry.id)
           credential = next.credential as TraeCredential
           currentAccountId = next.entry.id
-          response = await this.send(credential, body, options, channel)
+          response = await sendFor(credential)
           if (response.ok) {
             yield* this.consumeSse(response, options, billingContextFor(credential))
             return
@@ -1370,7 +1320,7 @@ export class TraeAdapter extends LlmAdapter {
           triedStreamAccounts.add(next.entry.id)
           credential = next.credential as TraeCredential
           currentAccountId = next.entry.id
-          response = await this.send(credential, body, options, channel)
+          response = await sendFor(credential)
           if (!response.ok) {
             const text = await response.text().catch(() => '')
             const kind = classifyTraeError(response.status, text)
@@ -1390,7 +1340,7 @@ export class TraeAdapter extends LlmAdapter {
         if (!empty || attempt >= 1) throw error
         noteKind('server')
         if (options.signal?.aborted) throw error
-        response = await this.send(credential, body, options, channel)
+        response = await sendFor(credential)
         if (!response.ok) {
           const text = await response.text().catch(() => '')
           throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(response.status), { status: response.status })
@@ -1402,16 +1352,83 @@ export class TraeAdapter extends LlmAdapter {
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
   private async send(
     credential: TraeCredential,
-    body: string,
     options: GenerateOptions,
-    channel: string,
+    wireMessages: ReturnType<typeof serializeTraeMessages>,
+    route: ReturnType<TraeAdapter['routeFor']>,
+    sessionId?: string,
   ): Promise<Response> {
+    const openaiBody: Record<string, unknown> = {
+      model: options.model,
+      messages: wireMessages,
+      stream: true,
+    }
+    if (options.tools !== undefined && options.tools.length > 0) {
+      openaiBody.tools = options.tools.map((tool) => ({
+        type: 'function' as const,
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      }))
+    }
+    if (options.temperature !== undefined) openaiBody.temperature = options.temperature
+    // 目录、环境变量和调用方分别限制输出。窗口和档位使用同一次路由判定。
+    const { maxMode, rawModel, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route
+    const modelMaxTokens = this.maxOutputTokensFor(options.model, route)
+      ?? Math.min(clampTraeMaxTokens(TRAE_DEFAULT_MAX_COMPLETION_TOKENS) ?? TRAE_DEFAULT_MAX_COMPLETION_TOKENS, contextWindow)
+    const maxTokens = options.maxTokens !== undefined && Number.isFinite(options.maxTokens) && options.maxTokens > 0
+      ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens
+    openaiBody.max_tokens = maxTokens
+    openaiBody.context_window_size = contextWindow
+    openaiBody.prompt_max_tokens = contextWindow - maxTokens
+    if (options.stop !== undefined && options.stop.length > 0) openaiBody.stop = options.stop
+
+    // 换账号也可能从 Max 切回 Dev，不能沿用另一个通道独有的思考档位。
+    const switched = route.meta !== this.remoteMeta.get(options.model)
+    if (options.reasoningEffort !== undefined && (
+      !switched || this.reasoningFor(route.meta)?.efforts.some(effort => effort.id === options.reasoningEffort)
+    )) {
+      openaiBody.reasoning_effort = options.reasoningEffort
+    }
+
+    // Max 路由：成套覆盖 `max_tokens` / `prompt_max_tokens` /
+    // `context_window_size` 并注入 `strategy=max`（见 traeMaxModeFields）。
+    //
+    // 保留已收敛的客户端输出预算。
+    if (maxMode) Object.assign(openaiBody, traeMaxModeFields(contextWindow, maxTokens, modelMaxTokens))
+
+    // system 提示并入 messages 顶部（同样要在转换之前，以便 content 被规范化）。
+    if (options.system !== undefined && options.system.length > 0) {
+      openaiBody.messages = [
+        { role: 'system', content: options.system },
+        ...wireMessages,
+      ]
+    }
+
+    // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
+    // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
+    // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
+    const channel = this.channelFor(route.meta)
+    const bodyObj = transformToSOLOBody(openaiBody, undefined, channel)
+
+    // 旧缓存或缺档时在首次发送前选择兼容端点，不能猜模型名或失败后重放。
+    const rawChannel = rawModel ? channel : undefined
+    if (rawModel) {
+      bodyObj.model_name = rawModel
+      bodyObj.config_source = 1
+      if (sessionId) bodyObj.conversation_id = sessionId
+    }
+    if (sessionId) bodyObj.session_id = sessionId
+    // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
+    const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
     this.sendCount += 1
-    const headers = new Headers(
-      traeRawChatHeaders(credential, this.product, channel, this.machineIdGeneration()),
-    )
+    const path = rawChannel ? TRAE_RAW_CHAT_PATH : TRAE_CHAT_PATH
+    const headers = new Headers(rawChannel
+      ? traeRawChatHeaders(credential, this.product, rawChannel, this.machineIdGeneration())
+      : traeSOLOHeaders(credential, this.product, true, this.machineIdGeneration()))
     try {
-      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}${TRAE_RAW_CHAT_PATH}`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}${path}`, {
         method: 'POST',
         headers,
         body,
@@ -1623,7 +1640,6 @@ export class TraeAdapter extends LlmAdapter {
                   const delta: Record<string, unknown> = {}
                   if (ev.response !== undefined && ev.response.length > 0) {
                     delta.content = ev.response
-                    gotAnyContent = true
                   }
                   if (ev.reasoningContent !== undefined && ev.reasoningContent.length > 0) {
                     delta.reasoning_content = ev.reasoningContent
@@ -1633,6 +1649,8 @@ export class TraeAdapter extends LlmAdapter {
                   }
 
                   if (Object.keys(delta).length > 0) {
+                    // 思考或工具调用也代表这一轮已开始，后续错误不能再换账号重放。
+                    gotAnyContent = true
                     // 按块类型分发
                     const textDelta = delta.content === undefined ? undefined : proseSuppressor.feed(delta.content as string)
                     if (textDelta !== undefined) {
