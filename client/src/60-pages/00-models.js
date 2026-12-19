@@ -1,6 +1,35 @@
+    // The display label must never replace the routing key in requests.
+    const eacDisplayName = (value, catalog = false) => typeof value === 'string'
+      ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
+        ? value.slice(value.lastIndexOf('/') + 1) : value)
+      : value
+    function freshEacCatalog(auth) {
+      const age = Date.now() - auth?.checkedAt
+      return auth?.available === true && auth.mode === 'worker' && auth.authorized === true
+        && auth.starred === true && auth.unverified !== true && auth.verificationFailure == null
+        && auth.regionUnavailable !== true && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000
+    }
+
+    function useEacCatalogAccess(auth) {
+      const [, tick] = useState(0)
+      const granted = freshEacCatalog(auth)
+      useEffect(() => {
+        if (!granted) return
+        const timer = setTimeout(() => tick(n => n + 1), Math.max(1, auth.checkedAt + 30_001 - Date.now()))
+        return () => clearTimeout(timer)
+      }, [granted, auth?.checkedAt])
+      return granted
+    }
+
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacModelsLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable, sourceLabel, benchBlocked } = props
       const [perfOpen, setPerfOpen] = useState(false)
+      useEffect(() => bench?.cancel, [bench?.cancel])
+      // Catalog rows may omit providerId, so retain the stable provider id as
+      // a display-layer fallback instead of coupling this lock to model names.
+      const isNvidiaNim = isNvidiaNimModel(m)
+      const isEacModels = m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))
+      const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true) || (isEacModels && eacModelsLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
       const stateKey = `state.${m.availability}`
@@ -47,16 +76,17 @@
         // about seven pixels and the name rendered as "EA…". A name is the one
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
+          sourceLabel ? h('span', { className: 'ofm_chantag' }, sourceLabel) : null,
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
-          m.channel === 'eac' && locked === true ? h('span', { className: 'ofm_chantag', title: t('eac.lockedTitle') }, '🔒') : null,
+          cardLocked ? h('span', { className: 'ofm_chantag', title: isEacModels || isNvidiaNim ? t('eacModels.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
           eacRegionUnavailable
             ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
             : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
-        h('div', { className: 'ofm_cardname', title: m.name }, m.name),
-        h('div', { className: 'ofm_id', title: m.id }, m.label ?? m.id),
+        h('div', { className: 'ofm_cardname', title: eacDisplayName(m.name) }, eacDisplayName(m.name)),
+        h('div', { className: 'ofm_id', title: eacDisplayName(m.id, m.channel === 'eac') }, eacDisplayName(m.label ?? m.id, m.channel === 'eac')),
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,
@@ -64,8 +94,8 @@
           m.fast === true ? h('span', { className: 'ofm_tag fast', title: t('tag.fastTitle') }, t('tag.fast')) : null,
           h('span', { className: 'ofm_tag' }, m.vision ? t('tag.vision') : t('tag.text')),
           m.reasoning ? h('span', { className: 'ofm_tag' }, m.canDisableThinking === false ? t('tag.thinkingShared') : t('tag.thinking')) : null,
-          h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(m.contextWindow)}`),
-          h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(m.maxOutput)}`),
+          h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${m.contextWindow > 0 ? kilo(m.contextWindow) : '—'}`),
+          h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${m.maxOutput > 0 ? kilo(m.maxOutput) : '—'}`),
           rung === undefined ? null
             : h('span', { className: 'ofm_tag', title: t('tag.rungTitle').replace('{ladder}', m.budgets.map(row => `${row.name} ${kilo(row.tokens)}`).join(' · ')) },
               `${t('tag.rung')} ${kilo(rung.tokens)}`),
@@ -88,6 +118,15 @@
             eacLogin === undefined ? null : h('div', { className: 'ofm_row' },
               h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                 eacLogin.busy ? t('eac.starting') : t('eac.login'))))
+          : null,
+        (isEacModels && eacModelsLocked === true) || (isNvidiaNim && nvidiaNimLocked === true)
+          ? h(Fragment, null,
+            h('p', { className: 'ofm_note' }, t('eacModels.lockedNote')),
+            h('div', { className: 'ofm_row' },
+              eacLogin === undefined ? null : h(Button, {
+                kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
+              }, eacLogin.busy ? t('eac.starting') : t('eac.login')),
+              h(StarButton, { t })))
           : null,
         listed ? h('p', { className: 'ofm_note' }, t('hint.listed'))
           : manual && m.availability !== 'available' ? h('p', { className: 'ofm_note' }, m.detail || t(stateKey))
@@ -140,8 +179,11 @@
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true, onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
-          bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
+          bench?.running && bench.cancel
+            ? h(Button, { key: 'cancel', kind: 'ghost', onClick: bench.cancel, 'aria-label': `${t('bench.cancel')} · ${m.name || m.id}` }, t('bench.cancel'))
+            : h(Button, { key: 'test', disabled: bench?.running === true || cardLocked || benchBlocked, onClick: () => onBench(m),
+              'aria-label': `${t('bench.run')} · ${m.name || m.id}` }, t('bench.run')),
+          h('span', { className: 'ofm_note', role: 'status', style: { overflowWrap: 'anywhere' } }, bench?.running ? t('bench.running') : bench?.result)))
     }
 
     /**

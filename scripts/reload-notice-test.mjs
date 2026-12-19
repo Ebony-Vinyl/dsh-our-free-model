@@ -217,7 +217,7 @@ try {
   ok('generation 1 adopts a legacy reloadedAt and /meta reports it')
 } finally {
   for (const dispose of ctx.__disposers.splice(0).reverse()) {
-    try { dispose() } catch { /* teardown must not fail the suite */ }
+    try { await dispose() } catch { /* teardown must not fail the suite */ }
   }
 }
 

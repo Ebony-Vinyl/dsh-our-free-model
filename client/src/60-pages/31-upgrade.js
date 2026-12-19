@@ -119,6 +119,33 @@
       }, [reload])
       return { ...state, reload }
     }
+    function upgradeNotice(t, data, error, checking) {
+      const raw = String(error || data?.error || '')
+      if (!raw && !data?.recoveryRequired) return null
+      // Only show allowlisted codes. Native errors may include absolute paths
+      // and transport errors may contain temporary download URLs.
+      const codes = [...new Set(`${data?.errorCode ?? ''} ${raw}`.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      let reason = t('upgrade.retryHint')
+      if (/signature|digest|sha256|integrity|verification failed/i.test(raw)) reason = t('upgrade.integrity')
+      else if (codes.some(code => ['UPDATE_FILE_LOCKED', 'EPERM', 'EBUSY'].includes(code))) reason = t('upgrade.busyFile')
+      else if (checking || /no manifest source answered|snapshot resolution failed/i.test(raw)) reason = t('upgrade.checkFailed')
+      else if (/staging failed|fetch failed|network|timed? ?out/i.test(raw)) reason = t('upgrade.network')
+      const title = data?.recoveryRequired ? t('upgrade.recovery')
+        : reason === t('upgrade.checkFailed') ? reason : t('upgrade.failed').replace('{message}', reason)
+      return h('div', { className: 'ofm_callout ofm_error ofm_update_issue', role: 'alert' },
+        h('span', null, title),
+        data?.recoveryRequired && data.recoveryBackup ? h('span', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null,
+        h('a', { href: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest', target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.official')),
+        codes.length ? h('details', null, h('summary', null, t('upgrade.details')), h('code', null, codes.join(' · '))) : null)
+    }
+    // History is diagnostic text from an earlier process. Keep the allowlisted
+    // codes and fixed copy, but never echo a native path or transport URL.
+    function upgradeHistoryError(value) {
+      const raw = String(value ?? '')
+      const codes = [...new Set(raw.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      return codes.join(' · ')
+    }
+
     function UpgradePanel(props) {
       const { t, settings, onApply, busy } = props
       const control = useRef({ managed: false, generation: 0, phase: '', ready: false })
@@ -172,7 +199,7 @@
         } catch (err) {
           if (!finish(token)) return
           await status.reload()
-          if (current(token)) setError(String(err?.message ?? err))
+          if (current(token)) setError({ checking: true, message: String(err?.message ?? err) })
         }
       }
       const applyUpgrade = async () => {
@@ -205,7 +232,7 @@
         } finally { finish(token) }
       }
       const notes = useMemo(() => parseSafeHtml(data?.notes ?? ''), [data?.notes])
-      const upToDate = !managed && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
+      const upToDate = !managed && !error && !data?.error && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
         && data.applying !== true && data.recoveryRequired !== true && data.versionMismatch !== true
       return h(Panel, null,
         h('div', { className: 'ofm_upgradecards' },
@@ -227,22 +254,28 @@
             rel: 'noopener noreferrer',
           }, h('span', { 'aria-hidden': 'true' }, '\u2606'), t('upgrade.star'))),
         managed ? h('div', { className: 'ofm_callout', role: 'status' }, t('upgrade.managed')) : null,
-        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, t('loadFailed'), ' ', status.error) : null,
+        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, t('loadFailed'), h(Button, { onClick: status.reload }, t('retry'))) : null,
         !managed && phase === 'applying' ? h('div', { className: 'ofm_prog', role: 'progressbar', 'aria-label': t('upgrade.applying') }, h('i')) : null,
-        !managed && data?.recoveryRequired === true ? h('div', { className: 'ofm_callout ofm_error' },
-          h('div', null, t('upgrade.recovery'),
-            data.recoveryBackup ? h('p', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null)) : null,
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
         !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
-        !managed && (error || data?.error) ? h('div', { className: 'ofm_callout ofm_error' }, t('upgrade.failed').replace('{message}', error || data.error)) : null,
-        notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
+        !managed && phase === '' ? upgradeNotice(t, data, error.message ?? error, error.checking) : null,
+        !managed && data?.latest && (notes.length || data.available) ? h('div', { className: 'ofm_release' },
+          h('strong', null, t('upgrade.notes'), ' · v', data.latest),
+          notes.length ? h('details', { key: data.latest },
+            h('summary', null, h('span', { className: 'ofm_show' }, t('upgrade.expand')),
+              h('span', { className: 'ofm_hide' }, t('upgrade.less'))),
+            h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes)))
+            : h('a', { href: releaseUrl(data.latest),
+              target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.release'))) : null,
+        !managed && !data?.latest && notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
           h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
           ` → ${data.lastApplied.to ?? '?'} · ${ago(data.lastApplied.at, t.locale)}`,
-          data.lastApplied.ok === false && data.lastApplied.error ? ` — ${data.lastApplied.error}` : '') : null,
+          data.lastApplied.ok === false && data.lastApplied.error
+            ? ` — ${upgradeHistoryError(data.lastApplied.error) || t('upgrade.retryHint')}` : '') : null,
         !managed ? h('p', { className: 'ofm_note' }, (settings.updateCheckHours ?? 0) > 0 ? t('upgrade.auto').replace('{n}', String(settings.updateCheckHours)) : t('upgrade.autoOff')) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { disabled: managed || data?.hotReloadAvailable === false || data?.restartRequired === true || status.status !== 'ready' || phase !== '' || data?.applying === true || data?.recoveryRequired === true, onClick: reload }, phase === 'reloading' && !managed ? t('reload.reloading') : t('reload.now')),

@@ -1,138 +1,45 @@
 # OFM 项目状态记忆
 
-## 2026-12-20 工作流任务规划、Agent CLI/MCP 与界面重做（本地，未提交）
+## 2026-12-20 工作流统一画布、实时子智能体图谱与合并 main（本地集成分支，合并进行中）
 
-在 2026-12-19 渠道/工作流/记忆/代码审查增量之上，本轮完成用户追加的“自由选择规划 AI、在 Agent 里调用 CLI/MCP 生成计划并进入任务依赖视图”，并按反馈收敛视觉：去掉左侧竖线与叠层栏，卡片改为黑色描边的大圆角，重做设置面板布局。
+当前工作树正在把本地快照 `18c26eb4` 合并到最新 `origin/main` `094f66ae`；冲突尚未全部收口，以下为本地增量源码与验证边界，不把合并前结果写成合并后的最终交付。
 
-### 本轮落地
-
-| 位置 | 内容 | 验证 |
+| 位置 | 内容 | 验证状态 |
 | --- | --- | --- |
-| `packages/local-hub/workflows/{ai,tasks,markdown,schema,store,index}.mjs` | 工作流 Markdown 文档、任务难度/状态/依赖 DAG、`settings.defaultModel` 继承；`/workflow-ai/tasks`、`/workflow-ai/recommend-model`（自由选择执行推荐的 AI 与保留预设）、`/workflows/markdown/convert`；API 与 CLI 共用方案解析、校验及一次修复 | 工作流 38/38（新增 3 项） |
-| `packages/standalone/workbench.mjs`、`packages/local-hub/workflows/index.mjs` | `POST /workflow-ai/cli-plan`：Codex/Claude/Gemini CLI 在隔离只读临时 profile 中按所选模型生成方案，结束清理临时 profile，支持取消/超时与固定错误映射 | `workbench-test` 18/18（新增 CLI plan 覆盖）；`agent-planning.test.mjs` |
-| `packages/local-hub/mcp/{workflows,mount,bridge,binding-client}.mjs`、`packages/local-hub/workflows/mcp-resources.mjs` | `ofm-workflows` MCP 工具：`plan` / `list` / `get` / `save` / `set_task_status`；接入现有认证 MCP mount 与 stdio bridge；`POST /workflow-ai/agent-mcp` 一键为 CLI 配置或停用 `ofm-workflows` MCP（保留已有 mouth/eyes 等作用域资源） | MCP mount + workflows 测试 2/2、工作流测试 |
-| `packages/standalone/frontend/agents.tsx`、`cli-plan-dialog.tsx` | Agent 页每个 CLI 客户端提供「生成计划」与「MCP」入口；弹窗支持自由选择规划模型、MD 导入、依赖图预览、创建工作流并打开任务视图；MCP 模式支持一键配置、状态展示与指令复制 | `agent-plan-mcp-smoke.mjs` 11 项 |
-| `packages/standalone/frontend/workflows/*` | Workflow Studio 布局重做：合并顶栏、侧栏可收起、检查器改为悬浮卡片且任务视图无选中时不占位；卡片统一大圆角 + 黑色描边，移除任务卡/计划节点左侧竖条；重做设置分区、任务卡、画布节点、文档区与依赖图；MCP 创建事件自动打开任务视图 | `workflow-planning-smoke` 10 项、`modal-centering-smoke` 6 项、`icon-ui-smoke` 10 项、`ui-smoke` |
-| `packages/standalone/frontend/components/shell.tsx`、`system/shell.css`、`workbench.css` | 移除侧栏选中态左侧竖条与列表行悬停/运行竖条，保留滑行高亮；列表容器统一圆角黑描边 | `icon-ui-smoke` 10 项 |
-| `packages/standalone/frontend/components/workbench-dialog.tsx`、`management-transport.ts` | 弹窗支持自定义宽度；透传 Local Hub `details.reason` 以显示精确本地化错误 | `typecheck`、浏览器 smoke |
+| `packages/local-hub/workflows/*`、`packages/standalone/frontend/workflows/*` | 计划与工作流合并为一张统一画布：任务与流程节点同图，任务依赖与流程边可从两端拖动/重连，文档/看板按需展开；任务与节点卡片统一大圆角，展示职责、状态、模型、耗时、token、当前活动与最近工具 | 合并前本地快照：工作流全套 41/41；`activity.test.mjs` 3/3、`engine.test.mjs` 7/7。合并后待复验 |
+| `packages/local-hub/workflows/{engine,executors}.mjs` | 运行节点实时遥测：`node.activity` SSE 覆盖 model/thinking/responding/tool_start/tool_end/usage；运行记录持久化 `model`/`activity`/`tools`（≤8）/`steps`/`usage`，工具提示只保留 ≤80 字符的安全摘要 | 同上（`activity.test.mjs`） |
+| `packages/standalone/agent-sessions/**`、`agent-sessions.mjs`、`management.mjs` | 多 Agent 实时图谱后端：适配 Codex、Claude、DSH、ZCode、Qoder、Gemini/Qwen、OpenCode、Cline/Roo/Kilo、VS Code 系（Cursor/Trae/Qoder/Windsurf/Kiro）与通用 JSONL；按项目聚合父子层级、消息依赖、模型、状态、耗时、token 与最近工具；不可读格式保留运行态节点，不读取凭据 | 源码已落盘；合并后运行 `scripts/agent-sessions-test.mjs` 与接口验证 |
+| `packages/standalone/frontend/agent-graph.*`、`agents.tsx`、`shell.tsx` | Agents 页子智能体图谱：卡片图/树形切换、运行中/全部过滤、单个智能体聚焦与同项目全量大图、折叠完成、跟随与详情面板；顶栏显示运行中/失败徽标；卡片集中呈现职责、状态、模型、耗时、token、当前动作与最近工具 | 源码已落盘；合并后跑 typecheck、静态回归与浏览器验收 |
+| `packages/standalone/frontend/{code-review,memory-panel,local-hub/pages/*,local-hub/capability.css}` | Code Review、记忆与 Local Hub 页面（router/review/guard/research/vision）视觉与交互打磨：收敛装饰性小字与解释性文案、放大卡片圆角、减少嵌套卡片、统一反馈与减弱动效 | 源码已落盘；合并后验收 |
+| `scripts/pack-standalone.mjs`、`scripts/registry-test.mjs`、`scripts/standalone-frontend-test.mjs` | 按 main + 本地合并目标合并打包与静态回归：纳入 `agent-sessions`、`studio.html`、NVIDIA/EAC capability；registry 测试改校验结构/能力证据/禁止项，不再硬编码失效数量；前端测试保留 Phosphor/动效/图谱与 main 首屏分包契约 | 合并收口时统一复验 |
 
-### 已执行验证（截至本轮）
+本轮合并已确认 provider 注册表目标为 main 78 + 本地 44 = 122 家、839 个模型条目：保留 main 的 `eac_models` 与运行期使用的 `src/providers/eac-capabilities.json`，已退役的 `nvidia_nim` 不恢复；本地 `src/providers/nvidia-capabilities.json` 仅作历史证据保留。`scripts/registry-test.mjs` 已按 `eac_models` ↔ `eac-capabilities.json` 做去 `eac/` 前缀归一化校验并通过（122/839）。
 
-- `npm --prefix packages/standalone run typecheck`、`node scripts/build-standalone-ui.mjs` 与 `--check`（34 个本地资源）通过。
-- `node scripts/standalone-frontend-test.mjs` 通过；`node scripts/workbench-test.mjs` 18/18。
-- `workflows` 38/38、MCP mount + workflows 2/2、`integration-ports` 5/5、`standalone` 3/3 通过（Windows 下 `standalone.test.mjs` 首次可能因本机引擎探测耗时遇到 10s 请求超时，复跑通过）。
-- 浏览器：`workflow-planning-smoke.mjs` 10 项、`agent-plan-mcp-smoke.mjs` 11 项（含弹窗居中、检查器关闭/重开、侧栏收起/展开、MCP 工具调用与视图自动打开）、`modal-centering-smoke.mjs` 6 项、`icon-ui-smoke.mjs` 10 项、`ui-smoke.mjs` 均通过。
-- 未执行任何 commit、push、发布或远端操作；所有改动保持本地未提交。
+## 合并前本地增量摘要（2026-12-19 至 2026-12-20 早前）
 
-## 2026-12-19 渠道扩展、工作流、记忆与代码审查（本地，未提交）
+- 新增 Workflow、Memory、Code Review、Retrieval、Guard、Router、Review、Research、Vision、Structured 模块与页面，以及 Agent CLI 生成计划、Markdown 文档/任务 DAG、`ofm-workflows` MCP（`plan` / `list` / `get` / `save` / `set_task_status`）和资源库「记忆」页签。
+- 全站图标迁移至 MIT Phosphor Icons（移除 Lucide），保留 `prefers-reduced-motion` 与 `data-motion="off"` 双门控；侧栏使用滑行高亮；原生 `<dialog>` 恢复公共层居中。
+- 上述模块在合并前本地快照有各自验证记录；合并 `origin/main` 后只补受影响入口与组合验证，不把旧结果扩展到合并后的制品。真实 CodeRabbit CLI/GitLab、真实上游账号与外部服务验收仍为 `NOT_RUN`。
+- 历史 NVIDIA 号池探测记录以 [EAC 维护说明](docs/local-hub/eac-capabilities.md) 与下方 main 的 EAC 章节为准，2026-12-12 的旧号池细节不再作为当前状态。
 
-本轮在既有 OFM 模型聚合、智能路由、本地模型和资源库基础上，完成以下增量；未复制 Agent2API/Agent2Providers 的 AGPL-3.0-only 代码，Magpie 与 Orca CodeRabbit 仅参考协议/交互并按 OFM 架构重写。
+## EAC 模型维护
 
-### 已落地
+旧配置仅在本机保留。直连、预览和依赖这些模型的远程操作已停用，返回 503。以下记录反映历史版本，当前接口以 [维护说明](docs/local-hub/eac-capabilities.md) 为准。
 
-| 位置 | 内容 | 验证 |
+## 2026-12-13 两棵开发树合并与 EAC Star 门禁（本地集成分支）
+
+集成分支 `integrate/eac-star-gate-20261212`，工作树 `D:\our free model\.ofm-integration-20261212`，基于 `fix/disclaimer-dialog-center-20261212`，合并主工作树 EAC 能力源码与临时工作树的弹窗居中修复。未 push，未发布。
+
+| 范围 | 结果 | 验证 |
 | --- | --- | --- |
-| `src/providers/registry.json` | Provider 注册表 78 → **122** 个 provider，**864** 个模型 ID；保留 NVIDIA 目录 | `registry-test` 122/864 通过，`aggregate-test` 通过 |
-| `config/production-candidate-profile.json`、`vendor/ofm-native/active.json` | 默认生产候选 bundle 22 → **62 包**：全部 **59 个渠道贡献扩展包**（含搜索/计算工具包）+ 3 个记忆/中间件包；digest `fe8bfd3d…86591` | `desktop-engine-resources-test` 隔离加载并校验 62 个锁定包通过 |
-| `packages/local-hub/workflows/`、`packages/standalone/frontend/workflows/` | 16 类节点、图校验、并行/条件/switch/循环/审批/取消/超时/重试、SSE、历史、AI 生成、6 个模板；无限画布、端口连线、分组、对齐、撤销重做、自动保存与运行监控 | 工作流 29/29；真实独立服务端到端通过 |
-| `packages/local-hub/memory/`、`memory-panel.tsx` | 记忆 CRUD、词法/可选向量的搜索、上下文注入、AI 蒸馏、导入导出、分页与分片持久化；资源库新增「记忆」页签；蒸馏必须选择 OFM 模型 | 记忆 14/14；API 与浏览器 AI 蒸馏通过 |
-| `packages/local-hub/code-review/`、`packages/standalone/frontend/code-review/` | CodeRabbit CLI 本地审查、OFM 模型回退（自动模式可选首个统一模型）、GitLab MR 处理、finding 忽略/修复提示、命令暂停/恢复、历史与配额页 | 代码审查 30/30；浏览器页面与持久化 smoke 通过 |
-| `packages/local-hub/shared/runtime-ports.mjs`、`registry.mjs` | 工作流/记忆/知识库统一复用 `runtime.complete` 与模型目录；嵌入失败时知识库降级为词法检索，不再因未配置 NVIDIA 阻断文档写入 | 端口 4/4；检索 19/19；端到端 LLM/Agent/知识库/记忆通过 |
-| `packages/standalone/frontend/system/icons.tsx`、`icons.css`、`components/shell.tsx` | 全站图标由 Lucide 迁移至 MIT Phosphor Icons（移除 `lucide-react`）；统一 regular/duotone 层级、36 类语义悬停微动效、侧栏滑行选中高亮、Local Studio 页头图标与工作流/代码审查/设置/概览重点图标；保留减弱动效与应用内动效开关 | typecheck、frontend-test、icon-ui-smoke、ui-smoke、modal-centering-smoke 通过 |
-| `docs/local-hub/workflows-memory-code-review.md` | 新模块契约、路由、验证边界说明 | 文档 |
+| EAC 模型目录 | 42 条目录中 17 条实测可用（15 chat/vision/safety + 2 embedding）进入可选列表；25 条 404/历史/临时 503 保留在 `unverifiedModels` 并记录原因，不再进入 picker | `eac-capability-catalog-test` 8/8 |
+| Star 门禁 | `postAggregateJson`/`postAggregateStreamed` 统一要求 EAC `authorized && starred`、状态新鲜；缺失/过期/无 lane/网关失败均在 EAC 上游前 403 `STAR_REQUIRED`；Local Hub 映射 403 `LH_FORBIDDEN` | star-gate、eac-ports、capability-wiring 17/17 |
+| 前端 | Local Studio 新增检索、结构化、router/review 历史、guard 策略编辑与结构化决策、research 报告列表；导航 18 项；修复 `hubRequest` 默认 GET/POST 回归与 QQ 导航能力 ID；已测试的实验性能力可运行并保留 experimental 标记 | 七页 1440/820 浏览器验收、三操作通过 |
+| Star UI | 插件端与独立端模型页在未授权时显示锁、EAC 登录与 GitHub Star 入口，禁用测试；EAC 未返回 repo 时使用默认仓库 | typecheck/build、浏览器锁定态 |
+| DSH 内核 | peer 范围保留 0.2.2 系列并加入 `^0.3.0-rc.1`；适配 0.3 图片目标字段、账号池 `ctx.get`；`dsh-llm-legacy` 固定 0.1.5-rc.2 | 内核契约测试 5/5 |
+| 安全 | 聚合成功/失败/流式 JSON 统一线性脱敏（含 Unicode 转义与键名，保留数字/布尔/null）、32 MiB 上限、总开关、EAC 已验证模型白名单与按实例授权；guard 冲突标签/重复键 fail closed、审计类别修复；WebP 去除 EXIF/XMP/ICCP；research 解析线性预算；retrieval 删除回收不可达分片 | guard 33/33、aggregate/embedding 33/33、star-gate/ports/wiring 17/17、research 27/27、retrieval 27/27、vision 11/11 |
 
-### 关键修复
-
-- 修复工作流记忆蒸馏、知识库回答把 `signal` 放进受校验输入体的问题，并确保取消信号从宿主端口正确传递。
-- 修复知识库问答仍走 NVIDIA 专用端口的问题，改为统一 OFM 运行时；无 NVIDIA 嵌入配置时文档仍可写入与词法检索。
-- 修复资源库「AI 蒸馏」没有模型选择导致生产环境必然失败的问题，并补上模型选择与无模型提示。
-- 修复桌面资源打包漏带 `packages/standalone/embeddings-forward.mjs` 与 `src/providers/nvidia-capabilities.json` 的问题。
-- 修复 Code Review「自动」模型在统一运行时下未解析默认模型的问题。
-- 根治原生 `<dialog>` 被 Tailwind preflight 清零 `margin` 后集体飞到左上角的问题：在公共层恢复 `dialog:modal` 的 `position:fixed; inset:0; margin:auto`，并加静态回归断言；浏览器实测免责声明、资源编辑、记忆编辑/蒸馏、工作流运行/AI 六类弹窗均居中。
-- 用 Phosphor Icons 与自研公共动效层替换全站 Lucide：单层 SVG 保持既有 `> svg` 布局契约，导航使用 duotone 叠层与几何滑行高亮，所有动效受 `prefers-reduced-motion` 与 `data-motion="off"` 双重门控。
-
-### 已执行验证（截至本轮）
-
-- `npm --prefix packages/standalone run typecheck`、`node scripts/build-standalone-ui.mjs` 与 `--check`（34 个本地资源）通过。
-- `node scripts/standalone-frontend-test.mjs` 通过，并新增 Phosphor 引用、无 Lucide 残留、减弱动效/动效开关、侧栏滑行层的静态回归断言。
-- `node scripts/registry-test.mjs`、`node scripts/aggregate-test.mjs`、`node scripts/factory-contract-test.mjs`（6/6）、`node scripts/desktop-engine-resources-test.mjs`（2/2，62 包锁定校验）通过。
-- `workflows` 29/29、`memory` 14/14、`code-review` 30/30、`retrieval` 19/19、`runtime-ports` 4/4、合并的新模块套件 88/88 通过。
-- `node scripts/standalone-channels-test.mjs` 24/24 通过。
-- `.ofm-task-data/ofm-upgrade-2026-12-19/e2e-workflow-memory.mjs`：真实独立服务 + 本机 OpenAI 兼容上游，验证聚合路由、LLM 节点、Agent 计算器工具循环、知识库引用回答、工作流记忆蒸馏与直接记忆蒸馏全部通过。
-- `.ofm-task-data/ofm-upgrade-2026-12-19/ui-smoke.mjs` 与 `ui-distill-smoke.mjs`：真实浏览器完成节点添加/拖拽/连线/运行、AI 面板、代码审查、GitLab 页、记忆新增/蒸馏与刷新持久化；无阻断性错误。
-- `.ofm-task-data/ofm-upgrade-2026-12-19/modal-centering-smoke.mjs`：六类原生模态弹窗均验证距视口中心 ≤4px；`standalone-frontend-test` 增加 `dialog:modal` 公共几何回归断言。
-- `.ofm-task-data/ofm-upgrade-2026-12-19/icon-ui-smoke.mjs`：真实浏览器确认概览 47 个图标全部为 Phosphor `0 0 256 256` 几何、19 个侧栏图标为 duotone、滑行高亮随悬停移动、离开后动效回落、Local Studio 页头图标随页面切换、工作流/代码审查图标层级与深色主题正常；随后复跑 `ui-smoke.mjs` 与 `modal-centering-smoke.mjs` 通过。
-
-### 当前边界与下一步
-
-- **未执行任何 commit、push、发布或远端提交**；工作区原有 NVIDIA、Local Hub、生成资源与 Trae 未提交改动均保留。
-- 既有产品策略 `src/magpie-policy.js` 继续排除 WorkBuddy/CodeBuddy 与华为云/ModelArts/CodeArts/OfficeAce；未引入这些渠道。
-- 非策略排除但尚无原生账号协议实现的渠道（如 DuMate、KukuAI、QuWork、ModelScope 账号计划等）未伪造为空渠道；需要单独按协议实现并真实账号验收。详见 `.ofm-task-data/ofm-upgrade-2026-12-19/CHANNEL_GAP.md`。
-- Magpie 的资源库/记忆核心交互已适配到 OFM 现有资源库与 Memory 模块；Magpie 的自动提示词注入、完整外部记忆 MCP 服务、备份/同步、隐私脱敏与使用成本分析等更大范围能力未宣称全部等价，后续可按模块继续补齐。
-- 真实 CodeRabbit CLI/GitLab 账号与真实上游账号验收仍为 `NOT_RUN`；fixture/本机上游通过不等同于这些外部服务已验证。
-- `scripts/release-package-test.mjs` 依赖 Git 已跟踪文件；当前新增发布文件尚为未跟踪状态，因此在允许提交/暂存前该检查会因工作树与 Git 选择不一致而失败；未通过修改测试掩盖，也未改动 Git 索引。
-- `node scripts/magpie-policy-test.mjs` 当前在 Magpie engine readiness 超时（环境依赖，非本轮策略代码改动）；没有反复重试或将其当作通过。
-
-## 2026-12-12 NVIDIA 号池能力全量接入（本地，未提交）
-
-在原有 embedding、retrieval、guard、structured 基础上，新增四个能力模块与一个安全审查页面，全部通过真实 HTTP 端到端验证。
-
-| 位置 | 内容 | 验证 |
-| --- | --- | --- |
-| `packages/local-hub/router/` | 难度分类、三档路由、候选比较、历史 | 23 项测试 |
-| `packages/local-hub/review/` | rubric 评分、逐条理由、三轮改进、真实升级标记 | 25 项测试 |
-| `packages/local-hub/research/` | 计划、公网抓取、引用报告、SSRF 防护 | 20 项测试 |
-| `packages/local-hub/vision/management.mjs` | describe/extract/compare，单图 4MiB、对比 2–4 张 | 8 项测试 |
-| `packages/local-hub/guard/` | `/guard/pipeline` 快筛流水线、`/guard/audit` 审计 | 28 项测试 |
-| `packages/local-hub/shared/web-search.mjs` | `cn.bing.com` 搜索端口，12 条上限，跳转解包 | 真实抓取通过 |
-| `packages/local-hub/shared/nvidia-ports.mjs` | 十个宿主端口，统一 `reasoning_effort:max`、`max_tokens:8192` | 9 项测试 |
-| `packages/local-hub/shared/tests/capability-wiring.test.mjs` | 经 Local Hub 管理 API 的六条端到端 | 6 项测试 |
-| `packages/standalone/frontend/local-hub/pages/{router,review,guard,research,vision}.tsx` | 五个页面，双语，宽窄屏自适应 | 浏览器渲染通过 |
-| `scripts/local-studio-capability-preview.mjs` | 真实浏览器截图与布局断言 | 通过 |
-
-实测修正的关键事实：
-
-- reasoning 模型在 `max_tokens:256` 时把预算全部用于隐藏推理，`content` 为空；统一改为 `reasoning_effort:"max"`、`max_tokens:8192`。
-- 安全模型返回纯文本 `User Safety: safe`，不是 JSON；`normalizeSafetyResponse` 已支持该格式。
-- 难度分类自报的 `band` 与 `score` 不一致，端口改为按分数重新推导档位。
-- 号池出口代理 `172.17.0.1:18080` 失效，改用 `172.17.0.1:18082`。
-- 路由成本单位改为 USD，`budget` 为单次请求上限；决策文案改为 `reasons[{code,values}]`，由前端本地化。
-
-回归：`packages/local-hub` 351 项中 350 通过；唯一失败 `standalone.test.mjs` 的 60 秒超时在基线 worktree 同样复现，与本次改动无关。UI `typecheck` 与 `build` 通过（37 个本地资源）。
-
-## 2026-12-12 NVIDIA 号池能力接入（本地，未提交）
-
-范围：把服务器 NVIDIA 号池的可实测能力接入 OFM，并新增对外端口与 Local Hub 能力模块。语音线按用户要求暂停。
-
-实测结论（服务器 202.189.51.40，出口 `172.17.0.1:18080`）：
-
-- 号池 33 个模型条目中，13 个 chat、2 个 safety、2 个 embedding 可用；`/v1/audio/*` 全部 404，NVCF 音频函数 410，号池不含语音。
-- embedding 实测：`nvidia/nemotron-3.5-embed-1b` 2048 维、`nvidia/nemotron-3.5-embed-8b` 4096 维，单条与批量 3 条均 200。
-- `kumo-relational` 托管端点存在，envelope 六字段与 dtype 白名单已实测确认；关系预测要求 SDK 物化路径，手工请求可能被拒，故标记 `verified:false`。
-- rerank、pplx-decider、paligemma 在当前号池 404 或格式未通过，未标记可用。
-
-本轮落地：
-
-| 位置 | 内容 | 验证 |
-| --- | --- | --- |
-| `src/forward.js`、`src/aggregate.js` | `/v1/embeddings`、`/embeddings` 路由与 `postAggregateJson` | 12 项测试通过 |
-| `packages/standalone/embeddings-forward.mjs` | 模型类型与 verified 校验、provider id 剥离 | 端到端通过 |
-| `src/providers/registry.json` | NVIDIA 42 条目录与 `kind` 标记 | 6 项测试通过 |
-| `packages/local-hub/retrieval/` | BM25 + 向量 + RRF、引用、分片存储 | 18 项通过 |
-| `packages/local-hub/guard/` | 安全分类、结构化路由决策、策略 | 21 项通过 |
-| `packages/local-hub/structured/` | 表格预测 envelope 校验与转发 | 19 项通过 |
-| `packages/local-hub/shared/nvidia-ports.mjs` | embed/chat/classify/decide 宿主端口 | 端到端通过 |
-| `packages/local-hub/registry.mjs` | 注册 retrieval、guard、structured | 9 模块启动通过 |
-| `packages/local-hub/store.mjs`、`contracts.mjs`、`api.mjs` | retrieval 区 16MiB 预算、错误 details 白名单 | 语法与行为验证通过 |
-| `docs/local-hub/nvidia-capabilities.md` | 实测边界与请求契约 | — |
-| `scripts/local-hub-capability-e2e.mjs` | 真实 HTTP 端到端 | 11 项通过 |
-
-待办：
-
-- `catalog/integrity.json` 与 `feed/manifest.json` 需用既有授权流程重签；本轮未读取密钥、未手改生成文件。
-- `node scripts/catalog-test.mjs` 的 `source.revision` 失败是基线既有状态（`f20a8b0` vs `f58b937`），与本次改动无关。
-- 一键配置目前仍只写 MCP 与 provider base URL；forward key 不写入 agent 配置，需用户自行注入。
-- `scripts/ui-preview.mjs` 的 1226 行差异是会话前既有换行差异，本轮未改动。
+全量 `packages/local-hub` 测试 455/455；`scripts/local-hub-capability-e2e.mjs` 六类能力与 embedding 通过；独立端 typecheck、UI build、插件 client build `--check` 通过。25 条未验证 EAC 模型没有进入 picker；真实 GitHub Star/EAC 授权与 EAC 上游未在本轮重新执行，17 条可用性沿用 2026-12-12 的真实探测证据。结构化预测仍为 `verified:false`，默认无 invoke；部分旧管理接口仍只在源码/API 层存在，未新增页面。
 
 ## 架构治理基线（2026-12-06，本地隔离 worktree）
 

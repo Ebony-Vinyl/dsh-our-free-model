@@ -15,12 +15,14 @@ import {
   BookOpenText as PhosphorBookOpenText,
   Books as PhosphorBooks,
   Brain as PhosphorBrain,
+  BracketsCurly as PhosphorBracketsCurly,
   CaretDown as PhosphorCaretDown,
   CaretLeft as PhosphorCaretLeft,
   CaretRight as PhosphorCaretRight,
   CaretUp as PhosphorCaretUp,
   ChartBar as PhosphorChartBar,
   Chat as PhosphorChat,
+  ChatText as PhosphorChatText,
   Check as PhosphorCheck,
   CheckCircle as PhosphorCheckCircle,
   Checks as PhosphorChecks,
@@ -32,6 +34,7 @@ import {
   ClockCounterClockwise as PhosphorClockCounterClockwise,
   Code as PhosphorCode,
   Coffee as PhosphorCoffee,
+  Compass as PhosphorCompass,
   Copy as PhosphorCopy,
   CornersOut as PhosphorCornersOut,
   Cpu as PhosphorCpu,
@@ -44,6 +47,8 @@ import {
   EyeSlash as PhosphorEyeSlash,
   FileAudio as PhosphorFileAudio,
   FileCode as PhosphorFileCode,
+  FileMagnifyingGlass as PhosphorFileMagnifyingGlass,
+  FilePlus as PhosphorFilePlus,
   FileText as PhosphorFileText,
   FilmStrip as PhosphorFilmStrip,
   Flag as PhosphorFlag,
@@ -64,6 +69,7 @@ import {
   HardDrive as PhosphorHardDrive,
   HardDrives as PhosphorHardDrives,
   Headphones as PhosphorHeadphones,
+  Heart as PhosphorHeart,
   Image as PhosphorImage,
   ImageSquare as PhosphorImageSquare,
   Info as PhosphorInfo,
@@ -72,6 +78,7 @@ import {
   Lightbulb as PhosphorLightbulb,
   Lightning as PhosphorLightning,
   Link as PhosphorLink,
+  ListChecks as PhosphorListChecks,
   Lock as PhosphorLock,
   LockKey as PhosphorLockKey,
   MagicWand as PhosphorMagicWand,
@@ -93,15 +100,18 @@ import {
   Pulse as PhosphorPulse,
   PushPin as PhosphorPushPin,
   PuzzlePiece as PhosphorPuzzlePiece,
+  Quotes as PhosphorQuotes,
   Radio as PhosphorRadio,
   Record as PhosphorRecord,
   Repeat as PhosphorRepeat,
   Robot as PhosphorRobot,
   Scan as PhosphorScan,
+  Scissors as PhosphorScissors,
   SealQuestion as PhosphorSealQuestion,
   ShieldCheck as PhosphorShieldCheck,
   ShieldWarning as PhosphorShieldWarning,
   SidebarSimple as PhosphorSidebarSimple,
+  SignIn as PhosphorSignIn,
   SignOut as PhosphorSignOut,
   SlidersHorizontal as PhosphorSlidersHorizontal,
   Sparkle as PhosphorSparkle,
@@ -109,18 +119,23 @@ import {
   Square as PhosphorSquare,
   SquaresFour as PhosphorSquaresFour,
   Stack as PhosphorStack,
+  Star as PhosphorStar,
   StopCircle as PhosphorStopCircle,
   Sun as PhosphorSun,
+  Table as PhosphorTable,
   TerminalWindow as PhosphorTerminalWindow,
   ThumbsDown as PhosphorThumbsDown,
   ThumbsUp as PhosphorThumbsUp,
   Trash as PhosphorTrash,
+  Translate as PhosphorTranslate,
+  TrendUp as PhosphorTrendUp,
   TrayArrowDown as PhosphorTrayArrowDown,
   TrayArrowUp as PhosphorTrayArrowUp,
   TreeView as PhosphorTreeView,
   UploadSimple as PhosphorUploadSimple,
   UserCheck as PhosphorUserCheck,
   Users as PhosphorUsers,
+  UsersThree as PhosphorUsersThree,
   Warning as PhosphorWarning,
   WarningCircle as PhosphorWarningCircle,
   Waveform as PhosphorWaveform,
@@ -236,6 +251,7 @@ export const BookOpen = createIcon('book-open', PhosphorBookOpenText, 'wave')
 export const Bot = createIcon('bot', PhosphorRobot, 'bob')
 export const Boxes = createIcon('boxes', PhosphorCube, 'stack')
 export const Brain = createIcon('brain', PhosphorBrain, 'pulse')
+export const Braces = createIcon('braces', PhosphorBracketsCurly, 'tilt')
 export const Cable = createIcon('cable', PhosphorPlugsConnected, 'connect')
 export const Check = createIcon('check', PhosphorCheck, 'check')
 export const CheckCheck = createIcon('check-check', PhosphorChecks, 'check')
@@ -251,6 +267,7 @@ export const CircleDot = createIcon('circle-dot', PhosphorRecord, 'pulse')
 export const CircleStop = createIcon('circle-stop', PhosphorStopCircle, 'press')
 export const Clipboard = createIcon('clipboard', PhosphorClipboard, 'nudge-up')
 export const ClipboardCheck = createIcon('clipboard-check', PhosphorClipboardText, 'check')
+export const Compass = createIcon('compass', PhosphorCompass, 'nudge-ur')
 export const Clock = createIcon('clock', PhosphorClock, 'rotate')
 export const Clock3 = createIcon('clock-3', PhosphorClock, 'rotate')
 export const Code2 = createIcon('code-2', PhosphorCode, 'tilt')
@@ -266,6 +283,8 @@ export const FileAudio = createIcon('file-audio', PhosphorFileAudio, 'nudge-up')
 export const FileCode2 = createIcon('file-code-2', PhosphorFileCode, 'nudge-up')
 export const FileDiff = createIcon('file-diff', PhosphorGitDiff, 'tilt')
 export const FileJson = createIcon('file-json', PhosphorFileCode, 'nudge-up')
+export const FilePlus2 = createIcon('file-plus-2', PhosphorFilePlus, 'nudge-up')
+export const FileSearch = createIcon('file-search', PhosphorFileMagnifyingGlass, 'search')
 export const FileText = createIcon('file-text', PhosphorFileText, 'nudge-up')
 export const Film = createIcon('film', PhosphorFilmStrip, 'tilt')
 export const Flag = createIcon('flag', PhosphorFlag, 'wave')
@@ -282,6 +301,7 @@ export const GripVertical = createIcon('grip-vertical', PhosphorDotsSixVertical,
 export const Handshake = createIcon('handshake', PhosphorHandshake, 'tilt')
 export const HardDrive = createIcon('hard-drive', PhosphorHardDrive, 'pulse')
 export const Headphones = createIcon('headphones', PhosphorHeadphones, 'bob')
+export const Heart = createIcon('heart', PhosphorHeart, 'pop')
 export const History = createIcon('history', PhosphorClockCounterClockwise, 'rotate-reverse')
 export const Image = createIcon('image', PhosphorImage, 'pop')
 export const ImagePlus = createIcon('image-plus', PhosphorImageSquare, 'pop')
@@ -293,6 +313,7 @@ export const LayoutDashboard = createIcon('layout-dashboard', PhosphorSquaresFou
 export const LibraryBig = createIcon('library-big', PhosphorBooks, 'wave')
 export const Lightbulb = createIcon('lightbulb', PhosphorLightbulb, 'sparkle')
 export const Link2 = createIcon('link-2', PhosphorLink, 'connect')
+export const ListChecks = createIcon('list-checks', PhosphorListChecks, 'check')
 export const ListFilter = createIcon('list-filter', PhosphorFunnel, 'tilt')
 export const ListRestart = createIcon('list-restart', PhosphorArrowClockwise, 'rotate-reverse')
 export const ListTree = createIcon('list-tree', PhosphorTreeView, 'nodes')
@@ -300,9 +321,12 @@ export const Loader2 = createIcon('loader-2', PhosphorCircleNotch, 'rotate')
 export const LoaderCircle = createIcon('loader-circle', PhosphorCircleNotch, 'rotate')
 export const Lock = createIcon('lock', PhosphorLock, 'lock')
 export const LockKeyhole = createIcon('lock-keyhole', PhosphorLockKey, 'gear')
+export const LogIn = createIcon('log-in', PhosphorSignIn, 'nudge-right')
 export const LogOut = createIcon('log-out', PhosphorSignOut, 'exit')
 export const Maximize2 = createIcon('maximize-2', PhosphorCornersOut, 'expand')
 export const MessageSquare = createIcon('message-square', PhosphorChat, 'pop')
+export const MessageSquareQuote = createIcon('message-square-quote', PhosphorQuotes, 'pop')
+export const MessageSquareText = createIcon('message-square-text', PhosphorChatText, 'pop')
 export const MessageSquareWarning = createIcon('message-square-warning', PhosphorChat, 'pulse')
 export const Mic = createIcon('mic', PhosphorMicrophone, 'pulse')
 export const Minus = createIcon('minus', PhosphorMinus, 'nudge-down')
@@ -328,6 +352,7 @@ export const RotateCw = createIcon('rotate-cw', PhosphorArrowClockwise, 'rotate'
 export const Route = createIcon('route', PhosphorPath, 'flow')
 export const Save = createIcon('save', PhosphorFloppyDisk, 'save')
 export const ScanLine = createIcon('scan-line', PhosphorScan, 'search')
+export const Scissors = createIcon('scissors', PhosphorScissors, 'press')
 export const Search = createIcon('search', PhosphorMagnifyingGlass, 'search')
 export const Send = createIcon('send', PhosphorPaperPlaneTilt, 'send')
 export const Server = createIcon('server', PhosphorHardDrives, 'pulse')
@@ -339,15 +364,20 @@ export const SlidersHorizontal = createIcon('sliders-horizontal', PhosphorSlider
 export const Sparkles = createIcon('sparkles', PhosphorSparkle, 'sparkle')
 export const Square = createIcon('square', PhosphorSquare, 'press')
 export const SquarePen = createIcon('square-pen', PhosphorNotePencil, 'tilt')
+export const Star = createIcon('star', PhosphorStar, 'pop')
 export const Sun = createIcon('sun', PhosphorSun, 'rotate')
+export const Table2 = createIcon('table-2', PhosphorTable, 'tilt')
 export const Terminal = createIcon('terminal', PhosphorTerminalWindow, 'tilt')
 export const ThumbsDown = createIcon('thumbs-down', PhosphorThumbsDown, 'nudge-down')
 export const ThumbsUp = createIcon('thumbs-up', PhosphorThumbsUp, 'nudge-up')
 export const Trash2 = createIcon('trash-2', PhosphorTrash, 'tilt')
+export const Languages = createIcon('languages', PhosphorTranslate, 'flip')
+export const TrendingUp = createIcon('trending-up', PhosphorTrendUp, 'nudge-ur')
 export const Undo2 = createIcon('undo-2', PhosphorArrowUUpLeft, 'nudge-left')
 export const Upload = createIcon('upload', PhosphorUploadSimple, 'nudge-up')
 export const UserCheck = createIcon('user-check', PhosphorUserCheck, 'check')
 export const Users = createIcon('users', PhosphorUsers, 'pop')
+export const UsersRound = createIcon('users-round', PhosphorUsersThree, 'pop')
 export const Volume2 = createIcon('volume-2', PhosphorSpeakerHigh, 'wave')
 export const WandSparkles = createIcon('wand-sparkles', PhosphorMagicWand, 'sparkle')
 export const Waves = createIcon('waves', PhosphorWaves, 'wave')

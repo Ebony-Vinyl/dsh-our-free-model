@@ -4,6 +4,7 @@ import { hubApi, hubFailure, hubRequest, hubStream } from './api'
 import { acceptEvent, readEventStream } from './events'
 import { capabilityState, mergeJob } from './policy'
 import type { Capability, HubEvent, HubStatus, Job } from './types'
+import type { Host } from '../types'
 
 export function useHubResource<T>(path: string | null) {
   const [data, setData] = useState<T>(), [error, setError] = useState(''), [loading, setLoading] = useState(false)
@@ -34,23 +35,27 @@ type HubContextValue = { status?: HubStatus; capabilities: Capability[]; jobs: J
 const HubContext = createContext<HubContextValue | null>(null)
 export const useHub = () => { const value = useContext(HubContext); if (!value) throw new Error('LocalStudio provider missing'); return value }
 
-export function HubProvider({ children }: { children: ReactNode }) {
+export function HubProvider({ host, children }: { host: Host; children: ReactNode }) {
   const [status, setStatus] = useState<HubStatus>(), [capabilities, setCapabilities] = useState<Capability[]>([]), [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [connection, setConnection] = useState<HubContextValue['connection']>('connecting')
   const [revision, setRevision] = useState(0), [pending, setPending] = useState(''), [toast, setToast] = useState('')
   const lifecycle = useRef<AbortController | null>(null), operation = useRef<AbortController | null>(null), refreshId = useRef(0)
+  const incomplete = useRef(false)
   const addJob = useCallback((job: Job) => { setJobs(rows => mergeJob(rows, job)) }, [])
   const refresh = useCallback(async () => {
     const signal = lifecycle.current?.signal
     if (!signal || signal.aborted) return
     const current = ++refreshId.current
-    const values = await Promise.allSettled([hubApi.status(signal), hubApi.capabilities(signal), hubApi.jobs(signal)])
-    if (signal.aborted || current !== refreshId.current) return
-    const [statusValue, capabilityValue, jobsValue] = values
-    if (statusValue.status === 'fulfilled') setStatus(statusValue.value)
-    if (capabilityValue.status === 'fulfilled') setCapabilities(capabilityValue.value.capabilities)
-    if (jobsValue.status === 'fulfilled') setJobs(rows => jobsValue.value.jobs.reduce(mergeJob, rows))
+    // Hardware and engine probes can be slow. Show each independent result as it arrives.
+    const latest = () => !signal.aborted && current === refreshId.current
+    const values = await Promise.allSettled([
+      hubApi.status(signal).then(value => { if (latest()) setStatus(value) }),
+      hubApi.capabilities(signal).then(value => { if (latest()) setCapabilities(value.capabilities) }),
+      hubApi.jobs(signal).then(value => { if (latest()) setJobs(rows => value.jobs.reduce(mergeJob, rows)) }),
+    ])
+    if (!latest()) return
     const failed = values.find(value => value.status === 'rejected')
+    incomplete.current = !!failed
     setError(failed?.status === 'rejected' ? hubFailure(failed.reason) : '')
     setLoading(false); setRevision(value => value + 1)
   }, [])
@@ -83,6 +88,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
           const response = await hubStream(`/events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`, controller.signal)
           if (controller.signal.aborted) break
           setConnection('live'); attempt = 0
+          // Cold start may return 503 before the hub is ready. An idle stream
+          // sends no events to repair that partial initial snapshot.
+          if (incomplete.current) void refresh()
           await readEventStream(response, controller.signal, frame => {
             let value: unknown
             try { value = JSON.parse(frame.data) } catch { return }

@@ -163,6 +163,7 @@ export async function exchangeLobsteraiAuthCode(
   }
 
   const envelope = parseLobsteraiEnvelope(parsed)
+  if (!response.ok) throw new Error(`LobsterAI exchange 失败（HTTP ${response.status}）`)
   if (!envelope.ok) {
     throw new Error(`LobsterAI exchange 失败：${envelope.message}`)
   }
@@ -227,6 +228,9 @@ export async function startLobsteraiLoginFlow(
   const { product, clientVersion } = options
   const session = createLobsteraiLoginSession()
   const state = randomUUID()
+  const lifetime = new AbortController()
+  let closed = false
+  let exchanging = false
 
   let resolveResult!: (value: LobsteraiLoginFlowResult) => void
   let rejectResult!: (reason: unknown) => void
@@ -245,9 +249,17 @@ export async function startLobsteraiLoginFlow(
   result.catch(() => {})
 
   const server = createServer((request, response) => {
+    if (closed || exchanging) {
+      response.writeHead(409).end('Login is no longer pending')
+      return
+    }
     const url = new URL(request.url ?? '/', `http://127.0.0.1:${request.socket.localPort}`)
-    if (!url.pathname.startsWith(LOBSTERAI_CALLBACK_PATH)) {
+    if (url.pathname !== LOBSTERAI_CALLBACK_PATH) {
       response.writeHead(404).end('Not found')
+      return
+    }
+    if (request.method !== 'GET') {
+      response.writeHead(405).end('Method not allowed')
       return
     }
     const code = url.searchParams.get('code')
@@ -258,20 +270,26 @@ export async function startLobsteraiLoginFlow(
       response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('登录回调参数无效')
       return
     }
+    exchanging = true
     // 立即在本进程完成 exchange，成功/失败都先把浏览器页面对付了，
     // 否则用户会看到一个一直转圈的页面。
     //
     // 结果里的 loginUrl 用**回调请求实际落到的端口**（`socket.localPort`）
     // 现算，而不是捕获外层变量：回调服务器端口是在 `listen` 之后才知道的，
     // 先声明后赋值会让这个闭包引用一个尚未初始化的 const。
-    void exchangeLobsteraiAuthCode(code, session, clientVersion, product, fetcher, options.signal)
+    const exchangeSignal = options.signal === undefined
+      ? lifetime.signal
+      : AbortSignal.any([lifetime.signal, options.signal])
+    void exchangeLobsteraiAuthCode(code, session, clientVersion, product, fetcher, exchangeSignal)
       .then((credential) => {
+        if (closed) return
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
           .end('<html><body><h2>登录成功，可以关闭此窗口了</h2></body></html>')
         const port = request.socket.localPort ?? 0
         resolveResult(toLoginFlowResult(credential, buildLobsteraiLoginUrl(port, state, product)))
       })
       .catch((error: unknown) => {
+        if (closed) return
         response.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('登录换取凭据失败')
         rejectResult(error)
       })
@@ -280,25 +298,30 @@ export async function startLobsteraiLoginFlow(
   const port = await listenOnRandomPort(server)
   const loginUrl = buildLobsteraiLoginUrl(port, state, product)
 
-  let closed = false
   const close = async (): Promise<void> => {
     if (closed) return
     closed = true
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    lifetime.abort(new Error('LobsterAI 登录已取消'))
+    rejectResult(new Error('LobsterAI 登录已取消'))
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+      server.closeAllConnections()
+    })
   }
 
+  let expiryTimer: ReturnType<typeof setTimeout>
   const resultWithTimeout = Promise.race([
     result,
     new Promise<never>((_, reject) => {
-      const timer = setTimeout(
+      expiryTimer = setTimeout(
         () => reject(new Error(`LobsterAI 登录超时（${Math.round((options.timeoutMs ?? LOBSTERAI_LOGIN_TIMEOUT_MS) / 1000)} 秒内未完成）`)),
         options.timeoutMs ?? LOBSTERAI_LOGIN_TIMEOUT_MS,
       )
-      timer.unref?.()
+      expiryTimer.unref?.()
     }),
   ])
   // 结果落定即关闭服务器（含超时与失败路径）——两步式没有外层 finally。
-  resultWithTimeout.catch(() => {}).finally(() => { void close() })
+  resultWithTimeout.catch(() => {}).finally(() => { clearTimeout(expiryTimer); void close() })
 
   return { loginUrl, result: resultWithTimeout, close }
 }

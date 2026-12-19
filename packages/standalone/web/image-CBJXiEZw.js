@@ -1,1 +1,0 @@
-import{j as i}from"./app.js";import{M as o}from"./media-DRwpbDTj.js";import"./index-xL4KqZea.js";import"./events-CJJt-9dv.js";import"./index-DdbQYsIx.js";function s(t){return i.jsx(o,{...t,kind:"image"})}export{s as default};

@@ -1,4 +1,4 @@
-import { accessSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -70,6 +70,40 @@ export function bunWorkerPath() {
   return workerPath;
 }
 
+function managedBunCandidates({ platform, dshHome, env, home }) {
+  const name = platform === 'win32' ? 'bun.exe' : 'bun'
+  const dataRoot = join(dshHome, DATA_DIR_NAME)
+  const configuredHome = typeof env.OFM_HOME === 'string' ? env.OFM_HOME.trim() : ''
+  const standaloneRoot = configuredHome ? resolve(configuredHome) : join(home, '.our-free-model')
+  const roots = [...new Set([
+    join(standaloneRoot, 'local-hub', 'runtime', 'bun'), join(standaloneRoot, 'runtime', 'bun'),
+    join(dataRoot, 'runtime', 'bun'), join(dataRoot, 'local-hub', 'runtime', 'bun'),
+  ])]
+  const candidates = []
+  for (const root of roots) {
+    try {
+      const rootStat = lstatSync(root)
+      if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) continue
+      const active = join(root, 'active.json')
+      const activeStat = lstatSync(active)
+      if (!activeStat.isFile() || activeStat.isSymbolicLink() || activeStat.size > 4096 || activeStat.nlink !== 1) continue
+      const record = JSON.parse(readFileSync(active, 'utf8'))
+      if (!record || Object.getPrototypeOf(record) !== Object.prototype
+        || Object.keys(record).some(key => !['version', 'path', 'sha256', 'installedAt'].includes(key))
+        || typeof record.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(record.version)
+        || typeof record.path !== 'string' || !isAbsolute(record.path)
+        || typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(record.sha256)
+        || typeof record.installedAt !== 'string' || !Number.isFinite(Date.parse(record.installedAt))) continue
+      const expected = resolve(root, record.version, name)
+      if (resolve(record.path) !== expected || platform === 'win32' && !expected.toLowerCase().endsWith('.exe')) continue
+      const executable = lstatSync(expected)
+      if (!executable.isFile() || executable.isSymbolicLink() || executable.size < 1 || executable.nlink !== 1) continue
+      candidates.push(expected)
+    } catch { /* Ignore an unreadable or invalid managed runtime record. */ }
+  }
+  return candidates
+}
+
 function filePrefix(file, limit) {
   const stat = statSync(file);
   if (!stat.isFile() || stat.size < 64) return;
@@ -98,10 +132,11 @@ function pnpmV11Bun(pnpmHome, platform) {
 }
 
 /** Keep explicit choices and PATH ahead of GUI fallbacks. Read only the active pnpm v11 shim, never the global store. */
-function* bunPaths({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+function* bunPaths({ platform = process.platform, env = process.env, home = homedir(), dshHome = resolveDshHome() } = {}) {
   const name = platform === 'win32' ? 'bun.exe' : 'bun';
   const sep = platform === 'win32' ? ';' : ':';
   if (env.OUR_FREE_MODEL_BUN) yield env.OUR_FREE_MODEL_BUN;
+  yield* managedBunCandidates({ platform, dshHome, env, home });
   if (env.BUN_INSTALL) yield join(env.BUN_INSTALL, 'bin', name);
   yield join(home, '.bun', 'bin', name);
   for (const part of (env.PATH || '').split(sep)) {

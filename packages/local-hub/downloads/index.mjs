@@ -2,17 +2,19 @@ import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { safeAbsolute } from '../../../src/plugin-platform/sources/security.mjs'
-import { protectDirectory, plain, boundary, writeAtomic, hashFile, managerLock } from '../../../src/plugin-platform/helpers/filesystem.mjs'
+import { protectDirectory, plain, boundary, writeAtomic, hashFile, managerLock, removeOwned } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { validateCatalogFile } from '../catalog/schema.mjs'
 import { isId } from '../contracts.mjs'
 import { GiB } from '../hardware/index.mjs'
 import { createTransport, DownloadError, reject, validateDigest, combine } from './transport.mjs'
+import { validateExternalFiles } from './external.mjs'
+import { filePath } from '../market/normalize.mjs'
 export { DownloadError } from './transport.mjs'
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const strongEtag = value => typeof value === 'string' && /^"[^\r\n]{0,300}"$/.test(value) ? value : null
 const safeCode = error => error instanceof DownloadError ? error.code : error?.code === 'ENOSPC' ? 'DL_DISK_FULL' : 'DL_TRANSFER_FAILED'
-const fileIdentity = file => sha(JSON.stringify({ sha256: file.sha256, size: file.size }))
+const fileIdentity = file => sha(JSON.stringify({ sha256: file.sha256, size: file.size, ...(file.upstreamSha256 === null ? { urls: file.urls } : {}) }))
 
 export async function createDownloadService({ dataDir, modelRoot = path.join(dataDir, 'models'), catalog, network = null, events = null,
   signal, clock = Date.now, quotaBytes = 100 * GiB, maxConnections = 4, segmentBytes = 8 * 1024 ** 2, largeFileBytes = 32 * 1024 ** 2,
@@ -26,11 +28,13 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
   const models = await secureDirectory(safeAbsolute(modelRoot))
   const content = path.join(models, 'sha256')
   await fs.mkdir(content, { recursive: true, mode: 0o700 }); await plain(content, { directory: true })
+  const layouts = path.join(models, 'market-layouts')
+  await fs.mkdir(layouts, { recursive: true, mode: 0o700 }); await plain(layouts, { directory: true })
   const unlockRoot = await managerLock(root)
   let unlockModels
   try { unlockModels = await managerLock(models) } catch (error) { await unlockRoot(); throw error }
   const unlock = async () => { try { await unlockModels() } finally { await unlockRoot() } }
-  const shutdown = new AbortController(), active = new Map(), records = new Map(), reservations = new Map(), leases = new Map()
+  const shutdown = new AbortController(), active = new Map(), records = new Map(), reservations = new Map(), leases = new Map(), layoutTasks = new Map()
   let closed = false, installed = { schemaVersion: 1, files: {} }, admission = Promise.resolve(), manifestWrites = Promise.resolve()
   const combined = combine(signal, shutdown.signal)
   const check = () => { if (closed) reject('DL_CLOSED') }
@@ -45,17 +49,25 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     installed = parsed
   } catch (error) { if (error.code !== 'ENOENT') { await unlock(); throw error } }
 
-  const publicRecord = row => ({ id: row.sha256, entryId: row.entryId, name: row.name, sha256: row.sha256, size: row.size,
+  const publicRecord = row => ({ id: row.sha256, entryId: row.entryId, name: row.name, sha256: row.computedSha256 ?? row.sha256, size: row.size,
+    ...(row.external ? { source: 'market', upstreamSha256: row.upstreamSha256, warnings: row.upstreamSha256 === null ? ['UPSTREAM_SHA256_UNAVAILABLE'] : [] } : {}),
     state: row.state, progress: { done: row.done ?? 0, total: row.size, unit: 'bytes' }, errorCode: row.errorCode ?? null, updatedAt: row.updatedAt })
   const emit = row => { try { events?.publish('downloads.updated', publicRecord(row)) } catch {} }
   function validateRecord(row, expected) {
     if (!row || row.schemaVersion !== 1 || row.sha256 !== expected || !/^[a-f0-9]{64}$/.test(row.identity) || !Number.isSafeInteger(row.size) || row.size <= 0
-      || typeof row.name !== 'string' || !/^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]{0,179}$/.test(row.name) || row.name.endsWith('.') || !isId(row.entryId)
+      || typeof row.name !== 'string' || !isId(row.entryId)
       || !Array.isArray(row.ranges) || row.ranges.length > 100000 || !Number.isSafeInteger(row.done) || row.done < 0 || row.done > row.size
       || !['queued', 'running', 'paused', 'cancelled', 'failed', 'verified'].includes(row.state)
       || (![null, undefined].includes(row.errorCode) && !/^DL_[A-Z_]{1,60}$/.test(row.errorCode))
       || (row.source !== null && !['hf-mirror.com', 'modelscope.cn', 'huggingface.co', 'github.com'].includes(row.source))
       || (row.etag !== null && strongEtag(row.etag) !== row.etag) || !Number.isFinite(Date.parse(row.updatedAt))) reject('DL_STATE_INVALID')
+    try { filePath(row.name) } catch { reject('DL_STATE_INVALID') }
+    if (row.external !== undefined) {
+      if (row.external !== true || !(row.upstreamSha256 === null || row.upstreamSha256 === row.sha256)) reject('DL_STATE_INVALID')
+      const valid = validateExternalFiles([{ name: row.name, size: row.size, sha256: row.upstreamSha256, urls: row.urls, redirectHosts: row.redirectHosts }])[0]
+      if (valid.sha256 !== row.sha256 || fileIdentity(valid) !== row.identity) reject('DL_STATE_INVALID')
+      if (row.computedSha256 !== undefined) validateDigest(row.computedSha256)
+    }
     return row
   }
   async function save(row) {
@@ -84,6 +96,17 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
       if (!/^(?:[a-f0-9]{64}|\.[a-f0-9]{64}\.part|\.[a-f0-9]{64}\.\d+\.bad)$/.test(name)) continue
       try { bytes += (await plain(await diskFile(name, false))).size } catch (error) { if (error.code !== 'ENOENT') throw error }
     }
+    let count = 0
+    async function layoutUsage(directory) {
+      for (const name of await fs.readdir(directory)) {
+        if (++count > 32768) reject('DL_STATE_INVALID')
+        const file = path.join(directory, name), stat = await fs.lstat(file)
+        if (stat.isSymbolicLink()) reject('DL_STATE_INVALID')
+        if (stat.isDirectory()) await layoutUsage(file)
+        else { await plain(file); bytes += stat.size }
+      }
+    }
+    await plain(layouts, { directory: true }); await layoutUsage(layouts)
     return bytes
   }
   async function reserve(file) {
@@ -110,24 +133,29 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     }
     if (row) { validateRecord(row, file.sha256); if (row.identity !== fileIdentity(file)) reject('DL_STATE_INVALID') }
     row ??= { schemaVersion: 1, identity: fileIdentity(file), sha256: file.sha256, size: file.size, name: file.name,
-      entryId, ranges: [], done: 0, etag: null, source: null, state: 'queued' }
+      entryId, ranges: [], done: 0, etag: null, source: null, state: 'queued',
+      ...(file.external ? { external: true, upstreamSha256: file.upstreamSha256, urls: [...file.urls], redirectHosts: [...file.redirectHosts] } : {}) }
     row.entryId = entryId; row.name = file.name; records.set(file.sha256, row)
     return row
   }
   async function installedResult(file, entryId) {
-    const target = await diskFile(file.sha256)
+    const record = records.get(file.sha256)
+    const expectedDigest = file.upstreamSha256 === null ? record?.computedSha256 : file.sha256
+    if (!expectedDigest) return null
+    validateDigest(expectedDigest)
+    const target = await diskFile(expectedDigest)
     if (!(await plain(target, { missing: true }))) return null
     const actual = await hashFile(target)
-    if (actual.size !== file.size || actual.sha256 !== file.sha256) {
-      await fs.rename(target, await diskFile(`.${file.sha256}.${clock()}.bad`)); await commitManifest(next => { delete next.files[file.sha256] })
+    if (actual.size !== file.size || actual.sha256 !== expectedDigest) {
+      await fs.rename(target, await diskFile(`.${expectedDigest}.${clock()}.bad`)); await commitManifest(next => { delete next.files[expectedDigest] })
       reject('DL_HASH_MISMATCH')
     }
     await commitManifest(next => {
-      const info = next.files[file.sha256] ?? { size: file.size, entries: [], verifiedAt: new Date(clock()).toISOString() }
+      const info = next.files[expectedDigest] ?? { size: file.size, entries: [], verifiedAt: new Date(clock()).toISOString() }
       if (!info.entries.includes(entryId)) info.entries.push(entryId)
-      next.files[file.sha256] = info
+      next.files[expectedDigest] = info
     })
-    return { path: target, sha256: file.sha256, size: file.size }
+    return { path: target, sha256: expectedDigest, size: file.size, ...(file.external ? { upstreamSha256: file.upstreamSha256, warnings: file.upstreamSha256 === null ? ['UPSTREAM_SHA256_UNAVAILABLE'] : [] } : {}) }
   }
   async function transfer(file, entryId, task) {
     const row = await loadRecord(file, entryId)
@@ -189,16 +217,26 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
       await handle.sync(); await handle.close(); handle = null
       task.signal.throwIfAborted()
       const actual = await hashFile(partial)
-      if (actual.size !== file.size || actual.sha256 !== file.sha256) {
+      if (actual.size !== file.size || file.upstreamSha256 !== null && actual.sha256 !== file.sha256) {
         await fs.rename(partial, await diskFile(`.${file.sha256}.${clock()}.bad`))
         row.ranges = []; row.done = 0
         reject(actual.size !== file.size ? 'DL_SIZE_MISMATCH' : 'DL_HASH_MISMATCH')
       }
-      const target = await diskFile(file.sha256)
-      task.signal.throwIfAborted(); await fs.rename(partial, target)
-      await commitManifest(next => { next.files[file.sha256] = { size: file.size, entries: [entryId], verifiedAt: new Date(clock()).toISOString() } })
+      const target = await diskFile(actual.sha256)
+      task.signal.throwIfAborted()
+      const exists = await plain(target, { missing: true })
+      if (exists) {
+        const current = await hashFile(target)
+        if (current.sha256 !== actual.sha256 || current.size !== actual.size) reject('DL_HASH_MISMATCH')
+        await fs.unlink(partial)
+      } else await fs.rename(partial, target)
+      if (file.upstreamSha256 === null) row.computedSha256 = actual.sha256
+      await commitManifest(next => {
+        const entries = [...new Set([...(next.files[actual.sha256]?.entries ?? []), entryId])]
+        next.files[actual.sha256] = { size: file.size, entries, verifiedAt: new Date(clock()).toISOString() }
+      })
       row.state = 'verified'; row.done = file.size; await save(row)
-      return { path: target, sha256: file.sha256, size: file.size }
+      return { path: target, sha256: actual.sha256, size: file.size, ...(file.external ? { upstreamSha256: file.upstreamSha256, warnings: file.upstreamSha256 === null ? ['UPSTREAM_SHA256_UNAVAILABLE'] : [] } : {}) }
     } catch (error) {
       row.state = task.signal.aborted ? task.intent ?? 'paused' : 'failed'
       row.errorCode = task.signal.aborted ? null : safeCode(error)
@@ -241,7 +279,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
             if (!match || Number(match[1]) !== range.start || Number(match[2]) !== range.end || Number(match[3]) !== file.size) { await response.body?.cancel(); reject('DL_RANGE_INVALID') }
             const etag = strongEtag(response.headers.get('etag'))
             if (row.etag && etag !== row.etag) { await response.body?.cancel(); reject('DL_SOURCE_CHANGED') }
-            if (/text\/html|application\/json/i.test(response.headers.get('content-type') ?? '') || !['identity', null].includes(response.headers.get('content-encoding'))) { await response.body?.cancel(); reject('DL_CONTENT_INVALID') }
+            if (/text\/html/i.test(response.headers.get('content-type') ?? '') || file.upstreamSha256 !== null && /application\/json/i.test(response.headers.get('content-type') ?? '') || !['identity', null].includes(response.headers.get('content-encoding'))) { await response.body?.cancel(); reject('DL_CONTENT_INVALID') }
             const hash = createHash('sha256'); let count = 0
             try {
               for await (const chunk of response.body ?? []) {
@@ -266,7 +304,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
   async function full(address, file, row, handle, task) {
     await transport.request(address, file, { signal: task.signal, consume: async (response, bodySignal, throttle) => {
       if (response.status !== 200) { await response.body?.cancel(); reject('DL_HTTP_STATUS') }
-      if (/text\/html|application\/json/i.test(response.headers.get('content-type') ?? '') || !['identity', null].includes(response.headers.get('content-encoding'))) { await response.body?.cancel(); reject('DL_CONTENT_INVALID') }
+      if (/text\/html/i.test(response.headers.get('content-type') ?? '') || file.upstreamSha256 !== null && /application\/json/i.test(response.headers.get('content-type') ?? '') || !['identity', null].includes(response.headers.get('content-encoding'))) { await response.body?.cancel(); reject('DL_CONTENT_INVALID') }
       let count = 0
       for await (const chunk of response.body ?? []) {
         bodySignal.throwIfAborted(); const buffer = Buffer.from(chunk)
@@ -294,8 +332,8 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
         job.signal?.addEventListener('abort', abort, { once: true })
         task.promise.then(resolve, rejectPromise).finally(() => job.signal?.removeEventListener('abort', abort))
       })
-      const info = installed.files[file.sha256]
-      if (info && !info.entries.includes(entryId)) await commitManifest(next => { if (!next.files[file.sha256].entries.includes(entryId)) next.files[file.sha256].entries.push(entryId) })
+      const info = installed.files[result.sha256]
+      if (info && !info.entries.includes(entryId)) await commitManifest(next => { if (!next.files[result.sha256].entries.includes(entryId)) next.files[result.sha256].entries.push(entryId) })
       return result
     } finally {
       task.listeners.delete(progress); task.consumers--
@@ -309,7 +347,11 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     if (typeof catalog.isTrusted !== 'function' || !await catalog.isTrusted(entryId)) reject('DL_CATALOG_UNTRUSTED')
     if (fileNames !== undefined && (!Array.isArray(fileNames) || !fileNames.length || new Set(fileNames).size !== fileNames.length || fileNames.some(name => !entry.files.some(file => file.name === name)))) reject('DL_INVALID_INPUT')
     const selected = entry.files.filter(file => !fileNames || fileNames.includes(file.name)).map(validateCatalogFile)
+    return ensureSelected(selected, entryId, job)
+  }
+  async function ensureSelected(selected, entryId, job) {
     const total = selected.reduce((sum, file) => sum + file.size, 0), progress = new Map(), files = []
+    if (!Number.isSafeInteger(total)) reject('DL_INVALID_INPUT')
     // Admit all shards/projectors together before creating the first partial.
     // Per-file reservations below still serialize concurrent jobs' actual writes.
     const missing = selected.filter(file => !installed.files[file.sha256])
@@ -326,6 +368,62 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     }
     return { files }
   }
+  async function ensureExternal({ files, token } = {}, job = {}) {
+    check()
+    const selected = validateExternalFiles(files, token)
+    const entryId = `market/${sha(JSON.stringify(selected.map(file => ({ name: file.name, sha256: file.sha256, size: file.size }))))}`
+    const result = await ensureSelected(selected, entryId, job)
+    return { files: result.files.map((file, i) => ({ name: selected[i].name, ...file, upstreamSha256: selected[i].upstreamSha256,
+      warnings: selected[i].upstreamSha256 === null ? ['UPSTREAM_SHA256_UNAVAILABLE'] : [] })) }
+  }
+  async function resolveExternal({ sha256, size } = {}) {
+    check(); validateDigest(sha256)
+    if (!Number.isSafeInteger(size) || size <= 0 || installed.files[sha256]?.size !== size) return null
+    const target = await diskFile(sha256), actual = await hashFile(target)
+    if (actual.sha256 !== sha256 || actual.size !== size) reject('DL_HASH_MISMATCH')
+    return { path: target, sha256, size }
+  }
+  async function resolveExternalLayout(input) {
+    check()
+    if (!Array.isArray(input) || !input.length || input.length > 128) reject('DL_INVALID_INPUT')
+    const files = input.map(file => ({ name: filePath(file.name), size: file.size, sha256: validateDigest(file.sha256) }))
+    if (new Set(files.map(file => file.name.toLowerCase())).size !== files.length || files.some(file => !Number.isSafeInteger(file.size) || file.size <= 0)) reject('DL_INVALID_INPUT')
+    const key = sha(JSON.stringify(files)), total = files.reduce((sum, file) => sum + file.size, 0)
+    if (!Number.isSafeInteger(total)) reject('DL_INVALID_INPUT')
+    if (layoutTasks.has(key)) return layoutTasks.get(key)
+    const task = (async () => {
+      const target = path.join(layouts, key), staging = path.join(layouts, `.${key}.part`)
+      async function inspect(directory) {
+        const found = []
+        for (const file of files) {
+          const location = await boundary(directory, file.name), actual = await hashFile(location)
+          if (actual.sha256 !== file.sha256 || actual.size !== file.size) reject('DL_HASH_MISMATCH')
+          found.push({ ...file, path: location })
+        }
+        return { files: found }
+      }
+      await plain(layouts, { directory: true })
+      if (await fs.lstat(target).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error))) { await plain(target, { directory: true }); return inspect(target) }
+      await removeOwned(layouts, staging)
+      await reserve({ sha256: key, size: total })
+      try {
+        await fs.mkdir(staging, { mode: 0o700 }); await plain(staging, { directory: true })
+        for (const file of files) {
+          combined.throwIfAborted()
+          const source = await resolveExternal(file)
+          if (!source) reject('DL_NOT_FOUND')
+          const destination = await boundary(staging, file.name, { createParents: true })
+          await fs.copyFile(source.path, destination, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE)
+          const handle = await fs.open(destination, 'r+'); try { await handle.sync() } finally { await handle.close() }
+        }
+        await inspect(staging); combined.throwIfAborted()
+        await fs.rename(staging, target)
+        return inspect(target)
+      } finally { reservations.delete(key); await removeOwned(layouts, staging) }
+    })()
+    layoutTasks.set(key, task)
+    try { return await task } finally { layoutTasks.delete(key) }
+  }
   async function control(digest, intent) {
     check(); validateDigest(digest)
     const task = active.get(digest)
@@ -340,7 +438,8 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     return publicRecord(row)
   }
   return Object.freeze({
-    ensure,
+    ensure, ensureExternal,
+    resolveExternal, resolveExternalLayout,
     async resolveInstalled({ entryId } = {}) {
       check()
       const entry = await catalog.get(entryId)
@@ -366,6 +465,7 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     async resume(digest, job) {
       check(); validateDigest(digest)
       const row = records.get(digest) ?? validateRecord(JSON.parse(await fs.readFile(await boundary(root, `${digest}.json`), 'utf8')), digest)
+      if (row.external) return ensureExternal({ files: [{ name: row.name, size: row.size, sha256: row.upstreamSha256, urls: row.urls, redirectHosts: row.redirectHosts }] }, job)
       return ensure({ entryId: row.entryId, fileNames: [row.name] }, job)
     },
     retain(digest) { check(); validateDigest(digest); leases.set(digest, (leases.get(digest) ?? 0) + 1); let done = false; return () => { if (!done) { done = true; leases.set(digest, leases.get(digest) - 1) } } },
@@ -389,6 +489,6 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
       }
       return { removed }
     },
-    async close() { if (closed) return; closed = true; shutdown.abort(new DownloadError('DL_CLOSED')); await Promise.allSettled([...active.values()].map(row => row.promise)); await manifestWrites; await unlock() },
+    async close() { if (closed) return; closed = true; shutdown.abort(new DownloadError('DL_CLOSED')); await Promise.allSettled([...active.values()].map(row => row.promise)); await Promise.allSettled([...layoutTasks.values()]); await manifestWrites; await unlock() },
   })
 }

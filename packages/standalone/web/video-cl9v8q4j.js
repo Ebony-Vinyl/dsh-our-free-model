@@ -1,1 +1,0 @@
-import{j as i}from"./app.js";import{M as t}from"./media-DRwpbDTj.js";import"./index-xL4KqZea.js";import"./events-CJJt-9dv.js";import"./index-DdbQYsIx.js";function s(o){return i.jsx(t,{...o,kind:"video"})}export{s as default};

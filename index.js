@@ -1,3 +1,4 @@
+import { recordAccountHealth } from './src/health-stats.js'
 /**
  * Our Free Model — plugin entry (Host half).
  *
@@ -23,6 +24,8 @@
  * @module index.js
  */
 
+import { discardResponseBody } from './src/response-body.js'
+import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -37,27 +40,30 @@ import {
 } from './src/store.js'
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
-import { createNvidiaMultimodal } from './src/multimodal.js'
+import { createEmbeddingsForward } from './src/embeddings-forward.js'
+import { pausedProvider, pausedSelection, EAC_PAUSED, eacUnavailable } from './src/eac-compat.js'
+import { createEacMultimodal } from './src/multimodal.js'
 import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
+import { createSessionHeaderAttacher } from './src/session-header.js'
 import { CODE, UpstreamError } from './src/http.js'
-import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from './src/egress.js'
-import { directFetch, eacStatusFailure } from './src/eac.js'
+import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, providerProxy, maskProxyUrl } from './src/egress.js'
+import { directFetch, eacProxyStatus, eacStatusFailure, eacNetworkDiagnostics, setEacSettingsReader } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl, eacLoginFailure } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
-import { AnnouncementFeed, createFeedback } from './src/feed.js'
+import { AnnouncementFeed, createFeedback, releaseAnnouncement } from './src/feed.js'
 import { createPickStats } from './src/picks.js'
 import { PluginUpdater, installationIsManaged } from './src/updater.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, testProvider } from './src/aggregate.js'
-import { buildComboCatalog, COMBO_STRATEGIES, isComboEntry, normalizeCombos, pruneRotation } from './src/combos.js'
-import { getProvider, listProviders } from './src/providers/index.js'
+import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
+import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
+import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { probeHeadroom } from './src/token-saver/headroom.js'
@@ -69,10 +75,13 @@ import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
+import { readTraeMaxContextPreference, resolveTraeMaxContextHome, withTraeMaxContextPreference } from './src/trae-max-context.mjs'
+import { createGateway as createLocalGateway } from './packages/local-hub/gateway.mjs'
+import { createPluginStudio } from './packages/local-hub/shared/plugin-studio.mjs'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
-  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
+  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure, openMarketStats,
   serveCandidateRpc, isCandidatePageResource,
 } from './src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from './src/plugins.js'
@@ -234,11 +243,14 @@ export function apply(ctx, config) {
   // shipped bundle has to be read and every built-in verified before the store
   // can open, and doing that inline kept the plugin's routes unregistered for
   // the whole build. An explicit candidate arrives already resolved.
+  const startup = new AbortController()
   const candidateOptions = productionMode.enabled
-    ? createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
+    ? createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger, signal: startup.signal })
       .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
+  const releaseEacSettings = setEacSettingsReader(() => settings.get())
+  ctx.effect(() => () => releaseEacSettings(), 'our-free-model: EAC settings')
 
   // Manual and package-manager installs bypass the in-app upgrade callback.
   // Reconcile with this module's version, including ordinary hot reloads, but
@@ -275,6 +287,7 @@ export function apply(ctx, config) {
 
   let forward = null
   let forwardError = ''
+  let pluginStudio = null
   // Non-fatal: the listener is up, but not where the settings asked for it.
   let forwardNotice = ''
   /** The optional LAN relay: a second door, with a key of its own. */
@@ -331,7 +344,10 @@ export function apply(ctx, config) {
     timer.unref?.()
     try {
       const response = await directFetch(`${gatewayRoot}/pool`, { headers: { accept: 'application/json' }, signal: controller.signal })
-      if (!response.ok) throw poolError('gateway-status')
+      if (!response.ok) {
+        discardResponseBody(response)
+        throw poolError('gateway-status')
+      }
       const data = await response.json()
       // The gateway may answer a degraded snapshot: stars unreachable means
       // pool/poolSource come back null/'unavailable' while the live counters
@@ -355,10 +371,19 @@ export function apply(ctx, config) {
   // sees a login name and a verdict, the file and the signed wire keep the
   // credential. `cached` is the sync bit /summary can carry.
   const eacAuthCache = { at: 0, data: { available: false, authorized: false, login: '' } }
+  let statusGeneration = 0
+  const publishAccess = next => {
+    const changed = freshEacAuthorization(eacAuthCache.data) !== freshEacAuthorization(next)
+    eacAuthCache.data = next
+    eacAuthCache.at = Date.now()
+    if (changed && !disposed) emitTopology()
+    return next
+  }
   async function eacAuthStatus() {
+    const generation = ++statusGeneration
     const credential = sealedCredentialOf()
     if (credential === null || credential.mode !== 'worker') {
-      return { available: false, authorized: false, login: '', mode: credential?.mode ?? null }
+      return publishAccess({ available: false, authorized: false, login: '', mode: credential?.mode ?? null })
     }
     const local = readEacUser()
     const base = {
@@ -369,7 +394,7 @@ export function apply(ctx, config) {
       avatar: local?.avatar ?? '',
       savedAt: local?.savedAt ?? 0,
     }
-    const previous = eacAuthCache.data
+    const egress = await eacProxyStatus(`${eacGatewayRoot(credential)}/auth/status`)
     const signal = AbortSignal.timeout(15_000)
     let receivedResponse = false
     try {
@@ -387,30 +412,28 @@ export function apply(ctx, config) {
         authorized: data.authorized === true,
         login: typeof data.login === 'string' && data.login !== '' ? data.login : base.login,
         avatar: typeof data.avatar === 'string' && data.avatar !== '' ? data.avatar : base.avatar,
-        starred: data.starred === true,
+        starred: local !== null ? (typeof data.starred === 'boolean' ? data.starred : null) : false,
+        ...(data.unverified || data.lastCheckError ? { unverified: true } : {}),
         lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
         reason: typeof data.reason === 'string' ? data.reason : null,
         repo: typeof data.repo === 'string' ? data.repo : '',
-        checkedAt: Date.now(),
+        network: { gateway: 'reachable', egress }, checkedAt: Date.now(),
       }
-      eacAuthCache.at = Date.now()
-      eacAuthCache.data = result
-      return result
+      return generation === statusGeneration ? publishAccess(result) : eacAuthCache.data
     } catch (error) {
       const fallback = {
         ...base, authorized: local !== null, checkedAt: Date.now(),
-        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress }),
       }
-      eacAuthCache.at = Date.now()
-      eacAuthCache.data = fallback
-      return fallback
+      return generation === statusGeneration ? publishAccess(fallback) : eacAuthCache.data
     }
   }
   const eacLoginPoller = createEacLoginPoller({
     credentialOf: sealedCredentialOf, fetch: directFetch,
     readUser: readEacUser, writeUser: writeEacUser,
     onSaved: saved => {
-      eacAuthCache.data = { ...eacAuthCache.data, available: true, local: true, authorized: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt }
+      statusGeneration++
+      publishAccess({ available: true, local: true, authorized: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt })
     },
   })
   const eacAuth = {
@@ -426,7 +449,9 @@ export function apply(ctx, config) {
       const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
-      return { url, link, opened: await openExternal(url) }
+      let opened = false
+      try { opened = await openExternal(url) === true } catch {}
+      return { url, link, opened }
     },
     /** Collect the token the browser flow just produced. */
     poll: link => eacLoginPoller.poll(link),
@@ -440,18 +465,22 @@ export function apply(ctx, config) {
       const local = readEacUser()
       if (local !== null && credential !== null && credential.mode === 'worker') {
         try {
-          await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
+          const response = await directFetch(`${eacGatewayRoot(credential)}/auth/logout`, {
             method: 'POST',
             headers: { accept: 'application/json', 'x-ofm-user': local.token },
             signal: AbortSignal.timeout(8000),
           })
+          discardResponseBody(response)
         } catch { /* local removal below is what the user asked for */ }
       }
       const cleared = clearEacUser()
-      eacAuthCache.data = { available: credential !== null && credential.mode === 'worker', authorized: false, login: '', local: false }
+      statusGeneration++
+      publishAccess({ available: credential !== null && credential.mode === 'worker', authorized: false, login: '', local: false })
       return { ok: cleared }
     },
   }
+  const releaseEacAccess = setEacAccessReader(() => eacAuth.status())
+  ctx.effect(() => () => releaseEacAccess(), 'our-free-model: EAC star gate')
 
   // ── push channel ────────────────────────────────────────────────────────────
   const push = createPushHub({ logger })
@@ -512,6 +541,12 @@ export function apply(ctx, config) {
   let updateNotifiedFor = typeof settings.get().updateNotifiedFor === 'string' ? settings.get().updateNotifiedFor : ''
 
   /** Push an `update` event once per version (manual checks force a re-push). */
+  // Read the cached feed only when signed notes are absent. Never mutate the
+  // signed manifest or replace notes with an unrelated version's announcement.
+  function updateNotes(status) {
+    return status.notes?.trim() || managed || !status.latest
+      ? status.notes : releaseAnnouncement(feedView().items, status.latest)
+  }
   function pushUpdate(force = false) {
     if (disposed || managed) return
     const status = updater.status()
@@ -519,7 +554,7 @@ export function apply(ctx, config) {
     if (!force && status.latest === updateNotifiedFor) return
     updateNotifiedFor = status.latest
     settings.update({ updateNotifiedFor: status.latest })
-    push.emit('update', { current: status.current, latest: status.latest, notes: status.notes })
+    push.emit('update', { current: status.current, latest: status.latest, notes: updateNotes(status) })
   }
   let refreshUpdatePush = undefined
   /** Set when this generation is disposed; late async callbacks must stand down. */
@@ -558,6 +593,15 @@ export function apply(ctx, config) {
     logger.warn?.('our-free-model: private subscription storage is unavailable')
   }
   let nativeModels
+  let nativeModelTraeMaxContext
+  const readNativeTraeMaxContext = () => readTraeMaxContextPreference(resolveTraeMaxContextHome(ctx, home))
+  const refreshNativeModelsForTraePreference = async () => {
+    if (!nativeModels) return
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+      await nativeModels.refresh()
+    }
+  }
   const nativeModelProxy = { catalog: () => nativeModels?.catalog() ?? [], handles: id => nativeModels?.handles(id) === true, complete: (...args) => nativeModels.complete(...args) }
   subscriptionRuntime = combineSubscriptionRuntimes(nativeModelProxy, magpieModels, subscriptionRuntime)
   // The OFM extension platform: the marketplace's client side. Created before
@@ -573,6 +617,10 @@ export function apply(ctx, config) {
       try { modelRuntime.syncExtensionCatalog() } catch { /* the runtime may not exist yet during boot */ }
     },
   })
+  // The host owns the optional endpoint and anonymous identity. A missing or
+  // malformed endpoint leaves the local extension runtime fully operational.
+  const marketStatsClient = process.env.OFM_MARKET_STATS_ENDPOINT?.trim()
+    ? openMarketStats({ dataDir }).catch(() => undefined) : undefined
   // Built-ins register through the same kernel as installed plugins. The DSH
   // client renders channel/enhancement contributions; page contributions are
   // a desktop-console surface.
@@ -584,30 +632,51 @@ export function apply(ctx, config) {
   const extensionsReady = extensions.init()
   let candidatePurpose
   const nativeCandidateReady = candidateOptions === undefined ? undefined : candidateOptions.then(options => {
+    startup.signal.throwIfAborted()
     candidatePurpose = options.purpose
     // Bound before the store opens: its provider surfaces read usage through
     // this port from their first request.
     options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }))
     return openCandidateHost({ directory: options.dataDir, options, extensions, ready: extensionsReady, hostVersion: packageVersion })
   })
+  const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
+  managementCandidate?.catch(() => {})
   nativeCandidateReady?.then(async candidate => {
     if (candidatePurpose !== 'product' || disposed) return
+    const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
     // Scopes come from the live runtime, not a boot-time snapshot: installing or
     // disabling a package through the store changes the provider set while the
     // process is up, and the catalog has to follow.
-    nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
+    nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
     await nativeModels.refresh()
   }).catch(error => logger.warn?.(`our-free-model: isolated native candidate unavailable (${error.code ?? 'CANDIDATE_FAILED'})`))
   extensionHookRuntime = extensions
   const accountChannelRuntime = createAccountChannelBridge(ctx.llm, () => {
     if (!disposed) modelRuntime.syncAggregateCatalog()
-  }, () => ctx.accountPool?.listAllAccounts?.() ?? [])
+  }, () => {
+    // accountPool belongs to the optional channel-pack fiber. This fiber only
+    // declares `llm`, so Cordis requires an opportunistic service lookup.
+    const pool = typeof ctx.get === 'function' ? ctx.get('accountPool') : undefined
+    return pool?.listAllAccounts?.() ?? []
+  })
+  const localGateway = createLocalGateway({
+    settings,
+    onChanged: () => { if (!disposed) modelRuntime?.syncAggregateCatalog?.() },
+  })
   const modelRuntime = createModelRuntime({
     ...stores,
+    settings: localGateway.runtimeSettings,
     logger,
     subscriptionRuntime,
     accountChannelRuntime,
     extensionRuntime: extensions,
+    eacAccess: () => eacAuth.status(),
+    // The composer may be opened without ever mounting our settings page.
+    readCatalogAccess: () => {
+      const cached = eacAuth.cached()
+      if (freshEacAuthorization(cached) || !readEacUser()) return cached
+      return eacAuth.status()
+    },
     attributionUserAgent: 'deepseek-harness',
     resolveImage: imageResolver(ctx, logger),
     sealedCredential: sealedCredentialOf,
@@ -616,16 +685,36 @@ export function apply(ctx, config) {
   })
   const { state, adapter, refreshCatalog, refreshAvailability, watchEgress, fetchListing, publicModelRows, syncAggregateCatalog, clearLaneBreaker, laneGate } = modelRuntime
   const runForwarded = modelRuntime.complete
-  const nvidia = createNvidiaMultimodal({ readAggregate: () => settings.get().aggregate ?? {} })
+  const eacModels = createEacMultimodal()
   const media = {
+    combos: () => settings.get().combos,
     enabled: () => settings.get().enabled !== false,
-    audio: createAudioHttp({ service: nvidia }),
-    openAiModelRows: () => openAiMediaRows(publicModelRows(), state(), nvidia),
+    audio: createAudioHttp({ service: eacModels }),
+    embeddings: createEmbeddingsForward({
+      aggregate: () => settings.get().aggregate ?? {},
+      catalog: publicModelRows,
+      access: () => eacAuth.status(),
+    }),
+    listedModelRows: () => visibleModelRows(publicModelRows(), eacAuth.cached(), state().catalog),
+    openAiModelRows: () => visibleModelRows(openAiMediaRows(publicModelRows(), state(), eacModels), eacAuth.cached(), state().catalog),
   }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
+    void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model: native TRAE model catalog refresh failed (${error.code ?? 'CATALOG_FAILED'})`))
   })
+
+  // DSH pi-ai supplies a per-request Headers object. Older hosts without
+  // this event still accept an explicit session from a gateway client.
+  const gatewayPort = chanGatewayPort(process.env)
+  const configuredPort = process.env.DSH_OPENAI_GATEWAY_PORT?.trim()
+  if (chanGatewayEnabled(process.env) && (!configuredPort || configuredPort === String(gatewayPort))) {
+    const attachSessionHeader = createSessionHeaderAttacher({ gatewayPort })
+    ctx.on?.('llm-pi-ai/request-headers', (request, headers, next) => {
+      attachSessionHeader(request, headers)
+      return typeof next === 'function' ? next() : headers
+    })
+  }
 
   // ── registration ────────────────────────────────────────────────────────────
   const routes = () => Object.keys(state().membership)
@@ -739,11 +828,12 @@ export function apply(ctx, config) {
           return { host: current.host || '127.0.0.1', port: current.port ?? 0, enabled: current.enabled === true, key: forwardKey() }
         },
         complete: (request, onChunk) => runForwarded(request, onChunk),
-        modelRows: () => publicModelRows(), media,
+        modelRows: publicModelRows, media,
         // Read per request, not captured: the settings page can flip a switch
         // while the listener is up, and a captured snapshot would keep answering
         // a disabled optimization until the next restart.
         optimize: () => optimizeConfig(settings.get().localOptimize),
+        handleRequest: async (req, res) => pluginStudio ? pluginStudio.handleAgentRequest(req, res) : false,
         log: message => logger.warn?.(`our-free-model forward: ${message}`),
         onTrace: event => logger.info?.(`our-free-model request: ${JSON.stringify(event)}`),
       })
@@ -753,6 +843,7 @@ export function apply(ctx, config) {
         ? `port ${forward.requestedPort} is not available on this machine (${forward.bindError.code}); the listener is on port ${forward.port} instead`
         : ''
       if (forwardNotice !== '') logger.warn?.(`our-free-model forward: ${forwardNotice}`)
+      void pluginStudio?.restoreAgentBindings?.().catch(error => logger.warn?.(`our-free-model: Local Studio agent bindings unavailable (${error?.code ?? 'NOT_READY'})`))
     } catch (error) {
       forwardError = String(error?.message ?? error)
       logger.warn?.(`our-free-model: forward listener could not start (${forwardError})`)
@@ -1175,13 +1266,13 @@ export function apply(ctx, config) {
         // The optional workbench has its own data-directory executable and can
         // keep using the proxy while the owned legacy process releases its image.
         beforeInstall: async () => { resumeEngine = await magpieEngine.pauseForUpgrade() },
-        activate: async installed => {
+        activate: async (installed, candidateUrl) => {
           if (!canSafelyHotReload(ctx.loader, PKG_URL.href)) {
             return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
           }
           pending = { version: installed.version }
           globalThis[pendingKey] = pending
-          return selfReload(ctx, { logger, packageUrl: PKG_URL.href, entryUrl: ENTRY_URL, expectedVersion: installed.version })
+          return selfReload(ctx, { logger, packageUrl: PKG_URL.href, entryUrl: candidateUrl, expectedVersion: installed.version })
         },
       })
       // Notification uses the successor's stores and hub. The predecessor's
@@ -1293,6 +1384,7 @@ export function apply(ctx, config) {
       if (stopped) return
       pack.apply(scoped, {
         disableOpencode: true,
+        onHealth: sample => { if (!stopped) recordAccountHealth(stats, sample) },
         outlet: { active: egressActive, fetch: egressFetch },
       })
       channelPack = { state: 'ready', error: '' }
@@ -1313,7 +1405,7 @@ export function apply(ctx, config) {
   const api = createApiRoutes({
     settings, stats, availability, catalog: () => modelRuntime.catalog, state,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
-    extensions, nativeCandidate: nativeCandidateReady,
+    extensions, marketStatsClient, nativeCandidate: managementCandidate, studio: () => pluginStudio,
     bunAvailable,
     onVisibilityChanged: emitTopology,
     pool: fetchPoolSnapshot,
@@ -1342,9 +1434,9 @@ export function apply(ctx, config) {
       configured: () => publicAggregate(settings.get().aggregate),
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
-        const id = String(patch.providerId ?? '').trim()
+        const id = manualProviderId(patch.providerId)
         const provider = getProvider(id)
-        if (provider === null) throw httpError(400, `unknown provider "${id}"`)
+        if (!isUserProvider(provider)) throw httpError(400, `unknown provider "${id}"`)
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
         const previous = providers[id] ?? {}
@@ -1360,6 +1452,15 @@ export function apply(ctx, config) {
           if (url !== '' && !/^https?:\/\//i.test(url)) throw httpError(400, 'baseUrl must be an http(s) URL')
           next.baseUrl = url.slice(0, 512)
         }
+        // #832: per-provider proxy override. An absent field keeps the stored
+        // value; an empty string clears it (same convention as apiKey/baseUrl).
+        // Validate through the same parser the lane uses so a typo fails the
+        // write, not the first turn. Credentials are stored, never echoed.
+        if (patch.proxy !== undefined) {
+          try { providerProxy(patch.proxy) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
+          next.proxy = patch.proxy.trim()
+        }
+        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
@@ -1368,24 +1469,27 @@ export function apply(ctx, config) {
         return publicAggregate(settings.get().aggregate)
       },
       remove: async id => {
+        const providerId = manualProviderId(id)
+        if (!isUserProvider({ id: providerId })) throw httpError(400, 'unknown provider')
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        delete providers[String(id ?? '').trim()]
+        delete providers[providerId]
         settings.update({ aggregate: { ...section, providers } })
         settings.flush()
         syncAggregateCatalog()
         return publicAggregate(settings.get().aggregate)
       },
       test: async id => {
-        const providerId = String(id ?? '').trim()
-        if (getProvider(providerId) === null) throw httpError(400, `unknown provider "${providerId}"`)
+        const providerId = manualProviderId(id)
+        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
+        const started = settings.get().aggregate?.providers?.[providerId]
         const result = await testProvider(settings.get().aggregate ?? {}, providerId)
         // The verdict is persisted so the page can show "verified 3 minutes ago"
         // without spending a probe on every mount. It is a reading, not a
         // credential, so it rides the public section as-is.
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        if (providers[providerId] !== undefined) {
+        if (started && providers[providerId] === started) {
           providers[providerId] = { ...providers[providerId], lastTest: { at: Date.now(), ok: result.ok === true, status: result.status ?? 0, message: String(result.message ?? '').slice(0, 300) } }
           settings.update({ aggregate: { ...section, providers } })
           settings.flush()
@@ -1393,8 +1497,8 @@ export function apply(ctx, config) {
         return result
       },
       discover: async id => {
-        const providerId = String(id ?? '').trim()
-        if (getProvider(providerId) === null) throw httpError(400, `unknown provider "${providerId}"`)
+        const providerId = manualProviderId(id)
+        if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
         const ids = await fetchProviderModels(settings.get().aggregate ?? {}, providerId)
         if (ids === null) return { models: null, note: 'this provider declares no model listing' }
         const section = settings.get().aggregate ?? {}
@@ -1410,36 +1514,95 @@ export function apply(ctx, config) {
     },
     // ── fallback chains ─────────────────────────────────────────────────────
     combos: {
-      list: () => ({
-        combos: normalizeCombos(settings.get().combos),
-        // Every id a chain may reference, with the display name the picker uses —
-        // the editor offers a searchable list instead of a free-text field, so a
-        // typo cannot become a chain link that silently never resolves.
-        models: state().catalog.map(entry => ({
-          id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
-          contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
-        })),
-        usable: state().catalog.filter(isComboEntry).map(publicCombo),
-        strategies: [...COMBO_STRATEGIES],
-      }),
+      list: () => {
+        const current = state()
+        return {
+          ...comboSettingsView(settings.get().combos, current.routing.paused),
+          suggestion: modelRuntime.suggestCombo(),
+          // Every id a chain may reference, with the display name the picker uses —
+          // the editor offers a searchable list instead of a free-text field, so a
+          // typo cannot become a chain link that silently never resolves.
+          models: visibleModelRows(current.catalog, eacAuth.cached()).map(entry => ({
+            id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
+            contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
+            ...(isComboEntry(entry) ? { available: entry.available !== false } : {}),
+          })),
+          usable: current.catalog.filter(isComboEntry).map(publicCombo),
+          strategies: [...COMBO_STRATEGIES],
+        }
+      },
       preview: patch => {
         if (patch === null || typeof patch !== 'object' || !Array.isArray(patch.models)
           || patch.models.length > 1000 || patch.models.some(id => typeof id !== 'string' || id.length > 300)) {
           throw httpError(400, 'models must be an array of model ids')
         }
-        const entries = buildComboCatalog(normalizeCombos([{ name: 'preview', models: patch.models }]), state().catalog)
-        return { capacity: entries.length ? publicCombo(entries[0]) : null }
+        const strategy = patch.strategy ?? 'fallback'
+        if (!COMBO_STRATEGIES.includes(strategy)) throw httpError(400, 'invalid routing strategy')
+        const { entry, order } = previewCombo(normalizeCombos(settings.get().combos), patch.models, strategy, state())
+        return { capacity: entry ? publicCombo(entry) : null, order }
       },
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
         const rows = normalizeCombos(patch.combos)
+        if (hasComboCycle(rows)) throw httpError(400, '嵌套路由组形成循环引用')
         // Stored as entered. Links that name nothing right now are kept on purpose:
         // a chain that reaches an EAC model is still correct on a day the lane is
         // closed, and dropping the link would quietly rewrite the user's chain.
-        settings.update({ combos: rows })
-        settings.flush()
+        const previous = settings.get()
+        try {
+          settings.update({ combos: rows })
+          settings.flush()
+          if (settings.writeFailed) throw new Error('could not persist routing settings; check data directory permissions and disk space')
+        } catch (error) {
+          settings.value = previous
+          throw Object.assign(httpError(500, 'could not persist routing settings; check data directory permissions and disk space'), { code: 'ROUTING_PERSIST_FAILED' })
+        }
         const catalog = syncAggregateCatalog()
-        return { combos: rows, usable: catalog.filter(isComboEntry).map(publicCombo) }
+        return { ...comboSettingsView(rows, state().routing.paused), usable: catalog.filter(isComboEntry).map(publicCombo) }
+      },
+      import: async patch => {
+        if (patch === null || typeof patch !== 'object' || !Array.isArray(patch.combos)
+          || patch.combos.length === 0 || patch.combos.length > 1000) {
+          throw httpError(400, '路由组配置无效')
+        }
+        const previous = normalizeCombos(settings.get().combos)
+        const rows = patch.combos
+        const names = new Set(previous.map(row => row.name.normalize('NFKC').trim().toLowerCase()))
+        for (const row of rows) {
+          if (row === null || typeof row !== 'object' || Array.isArray(row)
+            || Object.keys(row).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'enabled'].includes(key))
+            || typeof row.name !== 'string' || !row.name.trim() || row.name.length > 120 || /[\0\r\n]/.test(row.name)
+            || !Array.isArray(row.models) || row.models.length === 0 || row.models.length > 100
+            || row.models.some(id => typeof id !== 'string' || !id.trim() || id.length > 300 || id === row.id)
+            || new Set(row.models).size !== row.models.length
+            || row.strategy !== undefined && !COMBO_STRATEGIES.includes(row.strategy)
+            || row.stickyLimit !== undefined && (!Number.isInteger(row.stickyLimit) || row.stickyLimit < 1 || row.stickyLimit > 100)
+            || row.enabled !== undefined && typeof row.enabled !== 'boolean'
+            || row.id !== undefined && (typeof row.id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(row.id))) {
+            throw httpError(400, '路由组配置无效')
+          }
+          const key = row.name.normalize('NFKC').trim().toLowerCase()
+          if (names.has(key)) throw Object.assign(httpError(409, '路由组名称或 ID 重复，请修改后重试'), { code: 'ROUTING_IMPORT_CONFLICT' })
+          names.add(key)
+        }
+        const combined = normalizeCombos([...previous, ...rows])
+        if (combined.length !== previous.length + rows.length) {
+          throw Object.assign(httpError(409, '路由组名称或 ID 重复，请修改后重试'), { code: 'ROUTING_IMPORT_CONFLICT' })
+        }
+        const known = new Set([...state().catalog.map(entry => entry.id), ...combined.map(row => row.id)])
+        if (rows.some(row => row.models.some(id => !known.has(id)))) throw httpError(400, '所选模型或路由组已不存在，请刷新模型清单')
+        if (hasComboCycle(combined)) throw httpError(400, '嵌套路由组形成循环引用')
+        const previousSettings = settings.get()
+        try {
+          settings.update({ combos: combined })
+          settings.flush()
+          if (settings.writeFailed) throw new Error('could not persist routing settings')
+        } catch {
+          settings.value = previousSettings
+          throw Object.assign(httpError(500, '无法保存路由组，请检查数据目录权限和磁盘空间'), { code: 'ROUTING_PERSIST_FAILED' })
+        }
+        const catalog = syncAggregateCatalog()
+        return { combos: combined, usable: catalog.filter(isComboEntry).map(publicCombo), imported: rows.length }
       },
     },
     // ── token savers ────────────────────────────────────────────────────────
@@ -1511,7 +1674,7 @@ export function apply(ctx, config) {
       forward: { running: forward !== null, port: forward?.port ?? 0, lan: { running: relay !== null, port: relay?.port ?? 0, addresses: lanAddresses() } },
       key: settings.get().forwardKey ?? '',
       lanKey: settings.get().forwardLanKey ?? '',
-      models: publicModelRows().map(row => row.id),
+      models: visibleModelRows(publicModelRows(), eacAuth.cached(), state().catalog).map(row => row.id),
     }),
     // The absorbed channel pack's liveness, for the 白嫖接入 page: the page
     // renders its channel grid from this bit plus the pack's own RPC.
@@ -1626,6 +1789,7 @@ export function apply(ctx, config) {
         const hotReloadAvailable = canSafelyHotReload(ctx.loader, PKG_URL.href)
         const status = { ...updater.status(), hotReloadAvailable,
           autoReloadWatch: !managed && hotReloadAvailable && settings.get().autoReloadWatch === true }
+        status.notes = updateNotes(status)
         return managed ? { ...status, managed: true, available: false, latest: '' }
           : { ...status, notifiedFor: updateNotifiedFor }
       },
@@ -1670,6 +1834,28 @@ export function apply(ctx, config) {
     // the hub's handler owns the socket while every other path still lands on the
     // JSON API.
     scoped.effect(() => server.register({ kind: 'exact', path: '/api/our-free-model/events', auth: 'required', handler: eventsRoute }), 'our-free-model: events stream')
+    // The Hub belongs to this plugin generation. A webServer rebind only
+    // remounts the routes and must never open a second store or gateway.
+    if (!pluginStudio && !disposed) {
+      const baseUrl = () => {
+        if (!forward) return null
+        const address = String(forward.server.address()?.address ?? forward.host)
+        return `http://${address.includes(':') && !address.startsWith('[') ? `[${address}]` : address}:${forward.port}`
+      }
+      pluginStudio = createPluginStudio({
+        dataDir, logger, settings, runtime: modelRuntime, eac: eacModels,
+        eacAccess: () => eacAuth.status(), gateway: localGateway,
+        onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(eacModels) }) },
+        nativeCandidate: managementCandidate,
+        eacAuth: { status: () => eacAuth.status() },
+        usageStats: () => buildStats(stats.get(), modelRuntime.catalog),
+        testModel: (id, effort, options) => modelRuntime.testModel(id, effort, options),
+        getForward: () => forward ? { url: baseUrl(), port: forward.port } : null,
+        forwardKey,
+        getAgentOrigin: baseUrl,
+        version: packageVersion,
+      })
+    }
     logger.info?.('our-free-model: settings API mounted at /api/our-free-model')
   })
 
@@ -1695,14 +1881,18 @@ export function apply(ctx, config) {
 
   // ── boot + background loop ──────────────────────────────────────────────────
   ctx.effect(() => () => {
+    startup.abort()
     nativeModels?.close()
     const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => candidateOptions?.then(options => options.close?.()).catch(() => {}))
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
     magpieModels.close()
     const closing = magpieEngine.close()
+    const studioClosing = pluginStudio?.close()
+    const marketClosing = marketStatsClient?.then(client => client?.close())
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing])
+    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing])
+      .finally(() => localGateway.close())
   }, 'our-free-model: stores')
 
   ctx.effect(() => {
@@ -2070,6 +2260,36 @@ function perfSnapshot(root, fetchImpl) {
   return perfPending
 }
 
+// Only public registry IDs belong in the statistics request. Local installs,
+// store records and their configuration stay inside the host.
+async function readMarketStats(client, registry) {
+  const ids = [...new Set((registry?.plugins ?? []).map(row => row.id))]
+  const batches = []
+  for (let start = 0; start < ids.length; start += 100) batches.push(ids.slice(start, start + 100))
+  const chunks = await Promise.all(batches.map(async batch => {
+    try { return await client?.stats(batch) ?? { reason: 'endpoint-unconfigured' } }
+    catch { return { reason: 'unavailable' } }
+  }))
+  const items = chunks.flatMap((chunk, index) => {
+    const rows = new Map((Array.isArray(chunk.items) ? chunk.items : []).map(row => [row?.itemId, row]))
+    return batches[index].map(itemId => {
+      const row = rows.get(itemId)
+      if (row?.known === true) return { ...row, freshness: chunk.freshness ?? 'unknown' }
+      return {
+        itemId, known: false, reason: row?.reason ?? chunk.reason ?? 'unavailable',
+        sampledAt: chunk.sampledAt ?? null, likeCount: null, liked: null, downloads: null,
+        weekDownloads: null, weekUses: null, recommendedAt: null, updatedAt: null, externalMagpieUsers: null,
+      }
+    })
+  })
+  return {
+    items,
+    freshness: chunks.some(chunk => chunk.freshness === 'stale') ? 'stale'
+      : chunks.length && chunks.every(chunk => chunk.freshness === 'fresh') ? 'fresh' : 'unknown',
+    sampledAt: chunks.map(chunk => chunk.sampledAt).filter(Boolean).sort().at(-1) ?? null,
+  }
+}
+
 export function createApiRoutes(deps) {
   return async function handler(req, res, peer) {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -2078,6 +2298,8 @@ export function createApiRoutes(deps) {
     const apiPrefix = markerAt >= 0 ? url.pathname.slice(0, markerAt + marker.length) : marker
     const routePath = url.pathname.slice(markerAt >= 0 ? apiPrefix.length : 0).replace(/\/+$/, '') || '/'
     const method = String(req.method ?? 'GET').toUpperCase()
+    const studio = routePath === '/studio' || routePath.startsWith('/studio/') ? deps.studio?.() : null
+    if (studio) return studio.handle(req, res, peer, deps.connection, deps.onAdmissionRejection)
     const rejection = rejectionFor(req, deps.connection, deps.onAdmissionRejection, peer)
     const send = (status, payload) => {
       const body = JSON.stringify(payload)
@@ -2205,27 +2427,21 @@ export function createApiRoutes(deps) {
       if (method === 'GET' && routePath === '/providers') {
         const id = url.searchParams.get('id')
         if (id !== null && id !== '') {
+          if (pausedProvider(id.trim())) throw eacUnavailable()
           const provider = getProvider(id)
-          if (provider === null) return send(404, { error: `unknown provider "${id}"` })
-          return send(200, { provider, configured: publicAggregate(deps.settings.get().aggregate).providers[id] ?? null })
+          if (provider === null || provider.id === 'ofm_local' || !isUserProvider(provider)) return send(404, { error: `unknown provider "${id}"` })
+          return send(200, { provider, configured: deps.providers.configured().providers[provider.id] ?? null })
         }
         return send(200, { registry: deps.providers.registry(), configured: deps.providers.configured() })
       }
-      if (method === 'POST' && routePath === '/providers') {
+      if (method === 'POST' && ['/providers', '/providers/remove', '/providers/test', '/providers/discover'].includes(routePath)) {
         const body = await readJson(req)
-        return send(200, { ok: true, aggregate: await deps.providers.save(body) })
-      }
-      if (method === 'POST' && routePath === '/providers/remove') {
-        const body = await readJson(req)
-        return send(200, { ok: true, aggregate: await deps.providers.remove(body?.providerId) })
-      }
-      if (method === 'POST' && routePath === '/providers/test') {
-        const body = await readJson(req)
-        return send(200, await deps.providers.test(body?.providerId))
-      }
-      if (method === 'POST' && routePath === '/providers/discover') {
-        const body = await readJson(req)
-        return send(200, await deps.providers.discover(body?.providerId))
+        const id = body?.providerId
+        if (pausedProvider(String(id ?? '').trim())) throw eacUnavailable()
+        if (routePath === '/providers') return send(200, { ok: true, aggregate: await deps.providers.save(body) })
+        if (routePath === '/providers/remove') return send(200, { ok: true, aggregate: await deps.providers.remove(id) })
+        if (routePath === '/providers/test') return send(200, await deps.providers.test(id))
+        return send(200, await deps.providers.discover(id))
       }
       // ── fallback chains ────────────────────────────────────────────────────
       if (method === 'GET' && routePath === '/combos') {
@@ -2234,6 +2450,9 @@ export function createApiRoutes(deps) {
       if (method === 'POST' && routePath === '/combos') {
         const body = await readJson(req)
         return send(200, { ok: true, ...await deps.combos.save(body) })
+      }
+      if (method === 'POST' && routePath === '/combos/import') {
+        return send(200, { ok: true, ...await deps.combos.import(await readJson(req)) })
       }
       if (method === 'POST' && routePath === '/combos/preview') {
         return send(200, deps.combos.preview(await readJson(req)))
@@ -2290,13 +2509,14 @@ export function createApiRoutes(deps) {
       if (method === 'POST' && routePath === '/eac/login/start') {
         const started = await deps.eacAuth.start()
         if (started.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login start failed (${started.error}${started.detail ? `: ${started.detail}` : ''})`)
-        return send(started.error === undefined ? 200 : 404, started.error === undefined ? started : { error: started.error })
+        const failure = eacLoginFailure(started)
+        return send(failure.status, failure.body)
       }
       if (method === 'GET' && routePath === '/eac/login/poll') {
         const polled = await deps.eacAuth.poll(url.searchParams.get('link') ?? '')
         if (polled.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login poll failed (${polled.error}${polled.detail ? `: ${polled.detail}` : ''})`)
-        const status = polled.error === undefined ? 200 : polled.error === 'bad-link' ? 400 : polled.error === 'no-lane' ? 404 : 502
-        return send(status, polled)
+        const failure = eacLoginFailure(polled)
+        return send(failure.status, failure.body)
       }
       if (method === 'POST' && routePath === '/eac/login/cancel') {
         const cancelled = deps.eacAuth.cancel(url.searchParams.get('link') ?? '')
@@ -2304,6 +2524,10 @@ export function createApiRoutes(deps) {
       }
       if (method === 'GET' && routePath === '/eac/status') {
         return send(200, await deps.eacAuth.status())
+      }
+      if (method === 'GET' && routePath === '/eac/diagnostics') {
+        const auth = await deps.eacAuth.status()
+        return send(200, eacNetworkDiagnostics({ auth, settings: deps.settings.get(), egress: deps.egressInfo?.() }))
       }
       if (method === 'POST' && routePath === '/eac/logout') {
         return send(200, await deps.eacAuth.logout())
@@ -2575,10 +2799,13 @@ export function createApiRoutes(deps) {
           // one every `/native/rpc` call is 503 NATIVE_CANDIDATE_NOT_ENABLED),
           // and which package ids the store already owns, so an installed native
           // row reads 已安装 instead of offering 安装 forever.
-          const nativeStatus = await nativeMarketStatus(deps.nativeCandidate)
+          const [nativeStatus, marketStats] = await Promise.all([
+            nativeMarketStatus(deps.nativeCandidate), readMarketStats(await deps.marketStatsClient, status.registry),
+          ])
           return send(200, {
             installed: extensions.listInstalled().filter(record => record.builtin !== true),
             native: nativeStatus,
+            marketStats,
             registry: status.registry,
             registryError: status.error,
             updates: extensions.updatesAvailable(),
@@ -2586,6 +2813,25 @@ export function createApiRoutes(deps) {
             audit: extensions.auditTail(30),
             autoUpdate: deps.settings.get().autoUpdateExtensions === true,
           })
+        }
+        if (method === 'POST' && ['/extensions/market-stats/like', '/extensions/market-stats/unlike', '/extensions/market-stats/download'].includes(routePath)) {
+          const { id, idempotencyKey } = await readJson(req) ?? {}
+          if (typeof id !== 'string' || !extensions.registryView()?.plugins?.some(row => row.id === id)) {
+            return send(400, { error: 'MARKET_STATS_INVALID_ITEM' })
+          }
+          if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(idempotencyKey)) {
+            return send(400, { error: 'MARKET_STATS_EVENT_REQUIRED' })
+          }
+          const client = await deps.marketStatsClient
+          const operation = routePath.split('/').at(-1)
+          try {
+            const result = operation === 'download'
+              ? await client?.signal(id, 'download', idempotencyKey)
+              : await client?.[operation](id, idempotencyKey)
+            return send(200, result ?? { itemId: id, known: false, reason: 'endpoint-unconfigured', likeCount: null, liked: null, downloads: null })
+          } catch {
+            return send(503, { error: 'MARKET_STATS_UNAVAILABLE' })
+          }
         }
         if (method === 'POST' && routePath === '/extensions/registry/refresh') {
           try {
@@ -2607,15 +2853,19 @@ export function createApiRoutes(deps) {
             // the installation store instead, which plans against the digest the
             // signed index published and verifies the bytes before mounting.
             const nativeRow = nativeMarketRow(extensions, id)
-            if (nativeRow !== undefined) {
-              const record = await installNativeMarketRow(deps.nativeCandidate, nativeRow, { version: typeof body?.version === 'string' ? body.version : undefined })
-              // The marker is `nativeInstall`, not `native`: the page spreads
-              // this response over its state, and `native` is the store roster
-              // block — reusing that key would replace the roster with `true`.
-              return send(200, { ok: true, record, nativeInstall: true, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            const options = { version: typeof body?.version === 'string' ? body.version : undefined }
+            const record = nativeRow !== undefined
+              ? await installNativeMarketRow(deps.nativeCandidate, nativeRow, options)
+              : await extensions.install(id, options)
+            if (deps.marketStatsClient) {
+              // A committed install gets one download event, outside the install transaction.
+              void Promise.resolve(deps.marketStatsClient).then(client => {
+                if (extensions.registryView()?.plugins?.some(row => row.id === id)) {
+                  return client?.signal(id, 'download', `install-${randomUUID()}`)
+                }
+              }).catch(() => {})
             }
-            const record = await extensions.install(id, { version: typeof body?.version === 'string' ? body.version : undefined })
-            return send(200, { ok: true, record, nativeInstall: false, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            return send(200, { ok: true, record, nativeInstall: nativeRow !== undefined, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
           }
@@ -2745,6 +2995,7 @@ export function createApiRoutes(deps) {
       }
       if (method === 'POST' && routePath === '/bench') {
         const body = await readJson(req)
+        if (pausedSelection(body?.model, deps.settings.get().combos)) throw eacUnavailable()
         const controller = new AbortController()
         const abort = () => controller.abort(new UpstreamError('Text test cancelled', CODE.aborted))
         res.once?.('close', abort)
@@ -2765,6 +3016,7 @@ export function createApiRoutes(deps) {
         const failure = workbenchHttpFailure(error)
         return send(failure.status, { error: failure.error })
       }
+      if (error?.code === EAC_PAUSED.code) return send(503, { error: EAC_PAUSED.message, code: EAC_PAUSED.code })
       const status = Number(error?.statusCode)
       const responseStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500
       if (routePath === '/subscriptions' || routePath.startsWith('/subscriptions/')) {
@@ -2774,7 +3026,7 @@ export function createApiRoutes(deps) {
           413: 'request body too large', 499: 'Subscription request aborted',
         })[responseStatus] ?? 'Subscription operation failed' })
       }
-      return send(responseStatus, { error: String(error?.message ?? error) })
+      return send(responseStatus, { error: String(error?.message ?? error), ...(error?.code === 'ROUTING_PERSIST_FAILED' ? { code: error.code } : {}) })
     }
   }
 }
@@ -2851,13 +3103,15 @@ function publicAggregate(section) {
   const providers = section?.providers ?? {}
   const out = {}
   for (const [id, value] of Object.entries(providers)) {
-    if (value === null || typeof value !== 'object') continue
+    if (id.trim() === 'ofm_local' || !isUserProvider({ id: id.trim() }) || value === null || typeof value !== 'object') continue
     const key = typeof value.apiKey === 'string' ? value.apiKey : ''
     out[id] = {
       enabled: value.enabled !== false,
       hasKey: key !== '',
       keyHint: key === '' ? '' : `…${key.slice(-4)}`,
       baseUrl: typeof value.baseUrl === 'string' ? value.baseUrl : '',
+      hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
+      proxyHint: maskProxyUrl(value.proxy),
       models: Array.isArray(value.models) ? value.models : [],
       discovered: Array.isArray(value.discovered) ? value.discovered : [],
       addedAt: Number.isFinite(value.addedAt) ? value.addedAt : 0,
@@ -2867,9 +3121,15 @@ function publicAggregate(section) {
   return { enabled: section?.enabled !== false, providers: out }
 }
 
+function manualProviderId(value) {
+  const id = String(value ?? '').trim()
+  if (id === 'ofm_local') throw httpError(403, 'OFM Local is managed by Local Studio')
+  return id
+}
+
 /** The provider registry, compact enough for one settings page to hold. */
 function publicProviderRegistry() {
-  return listProviders().map(provider => ({
+  return listProviders().filter(provider => provider.id !== 'ofm_local' && isUserProvider(provider)).map(provider => ({
     id: provider.id,
     name: provider.name,
     category: provider.category,
@@ -3025,6 +3285,7 @@ function publicCombo(entry) {
   return {
     id: entry.id, name: entry.name, models: entry.combo,
     contextWindow: entry.contextWindow, maxOutput: entry.maxOutput, vision: entry.vision === true,
+    available: entry.available !== false, missingModels: entry.missingModels ?? [],
   }
 }
 
@@ -3110,8 +3371,10 @@ function buildSummary(deps) {
   // and a combo is a view over rows that were themselves named — none of them is
   // pinged. A listing is not an inference verdict; explicit tests add their own samples.
   const unprobed = entry => isEacEntry(entry) || isKiloEntry(entry) || isAggregateEntry(entry) || isComboEntry(entry) || isSubscriptionEntry(entry)
+  const eacAuth = deps.eacAuth?.cached?.() ?? null
   return {
-    catalog: state.catalog.map(entry => ({
+    eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
+    catalog: visibleModelRows(state.catalog, eacAuth).map(entry => ({
       ...entry,
       hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,
       hiddenIds: hiddenIdsFor(entry, state.visibility),
@@ -3176,7 +3439,7 @@ function buildSummary(deps) {
     // The last GitHub-authorization verdict (the settings page refreshes it via
     // /eac/status on mount). `authorized: false` with the lane available is the
     // one state the model cards badge as locked.
-    eacAuth: deps.eacAuth?.cached?.() ?? null,
+    eacAuth,
     // Whether the absorbed free-channel pack is live on this host, and its
     // failure reason when it is not (see the mount in `apply`).
     channels: deps.channels?.() ?? { state: 'unknown', error: '' },

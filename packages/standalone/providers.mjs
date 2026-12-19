@@ -1,6 +1,7 @@
-import { listProviders, getProvider } from '../../src/providers/index.js'
+import { listProviders, getProvider, isUserProvider } from '../../src/providers/index.js'
 import { fetchProviderModels, testProvider } from '../../src/aggregate.js'
 import { canAutoRouteLocal, createLocalModels, localDefaultAfter, managedLocalAt, normalizeLocalBaseUrl } from '../../src/local-models.js'
+import { maskProxyUrl, providerProxy } from '../../src/egress.js'
 import { isDeniedChannel } from '../../src/magpie-policy.js'
 
 const EN = {
@@ -12,6 +13,7 @@ const EN = {
   '不支持的供应商设置字段': 'Unsupported provider setting field',
   'enabled 必须为布尔值': 'enabled must be a boolean',
   'API Key 格式无效': 'Invalid API key format',
+  '代理地址无效': 'Invalid proxy URL. Use HTTP, HTTPS, SOCKS5 or SOCKS5H.',
   'API 地址无效': 'Invalid API URL',
   '托管运行器需要 HTTP(S) 回环或受支持的私网 IP 地址': 'Managed runners require an HTTP(S) loopback or supported private IP address',
   '请输入有效的 HTTP 或 HTTPS 地址': 'Enter a valid HTTP or HTTPS URL',
@@ -27,11 +29,14 @@ const modelsOf = value => {
 }
 
 export function publicProviders(section) {
-  return Object.fromEntries(Object.entries(section?.providers ?? {}).map(([id, value]) => [id, {
+  return Object.fromEntries(Object.entries(section?.providers ?? {})
+    .filter(([id]) => isUserProvider({ id })).map(([id, value]) => [id, {
     enabled: value.enabled !== false,
     hasKey: typeof value.apiKey === 'string' && value.apiKey !== '',
     keyHint: value.apiKey ? `…${value.apiKey.slice(-4)}` : '',
     baseUrl: value.baseUrl ?? '',
+    hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
+    proxyHint: maskProxyUrl(value.proxy),
     models: value.models ?? [], discovered: value.discovered ?? [],
     lastTest: value.lastTest ? { ...value.lastTest, message: String(value.lastTest.message ?? '').replaceAll(value.apiKey || '\0', '[redacted]') } : undefined,
   }]))
@@ -60,7 +65,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
     // absent from the directory above.
     if (isDeniedChannel(id)) throw fail('此渠道不在本应用的提供范围内')
     const provider = getProvider(id)
-    if (!provider) throw fail('未知供应商')
+    if (!isUserProvider(provider)) throw fail('未知供应商')
     return provider
   }
   function write(id, value) {
@@ -76,10 +81,18 @@ export function createProviderManagement({ stores, runtime, persist, localModels
   return {
     list() {
       return {
-        registry: listProviders().map(provider => ({
+        registry: listProviders().filter(isUserProvider).map(provider => ({
           id: provider.id, name: provider.name, category: provider.category, format: provider.format,
           authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
-          models: provider.models.map(model => model.id), website: provider.website ?? '',
+          models: provider.models.map(model => model.id),
+          modelCatalog: provider.models.map(model => ({
+            id: model.id,
+            name: model.name ?? model.id,
+            contextWindow: model.contextWindow ?? null,
+            vision: model.vision === true,
+            reasoning: model.reasoning === true,
+          })),
+          website: provider.website ?? '',
           notes: provider.notes ?? '', credentialUrl: provider.auth.url ?? '', local: provider.local === true,
         })),
         configured: publicProviders(stores.settings.get().aggregate),
@@ -88,7 +101,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
     save(patch) {
       const provider = get(patch.providerId)
       if (!['apiKey', 'none'].includes(provider.auth.kind)) throw fail('此渠道请使用订阅账号导入')
-      for (const name of Object.keys(patch)) if (!['providerId', 'enabled', 'apiKey', 'baseUrl', 'models'].includes(name)) throw fail('不支持的供应商设置字段')
+      for (const name of Object.keys(patch)) if (!['providerId', 'enabled', 'apiKey', 'baseUrl', 'models', 'proxy'].includes(name)) throw fail('不支持的供应商设置字段')
       const previous = stores.settings.get().aggregate?.providers?.[provider.id] ?? {}
       const next = { enabled: true, ...previous, addedAt: previous.addedAt ?? Date.now() }
       if (patch.enabled !== undefined) {
@@ -98,6 +111,10 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       if (patch.apiKey !== undefined) {
         if (typeof patch.apiKey !== 'string' || patch.apiKey.length > 8192 || /[\0\r\n]/.test(patch.apiKey)) throw fail('API Key 格式无效')
         next.apiKey = patch.apiKey.trim()
+      }
+      if (patch.proxy !== undefined) {
+        try { providerProxy(patch.proxy) } catch { throw fail('代理地址无效') }
+        next.proxy = patch.proxy.trim()
       }
       if (patch.baseUrl !== undefined) {
         if (typeof patch.baseUrl !== 'string' || patch.baseUrl.length > 2048) throw fail('API 地址无效')
@@ -123,7 +140,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       }
       if (patch.models !== undefined) next.models = modelsOf(patch.models)
       // A changed endpoint or credential invalidates the old connectivity verdict.
-      if (next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
+      if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
       return write(provider.id, next)
     },
     remove({ providerId }) { get(providerId); return write(providerId, null) },

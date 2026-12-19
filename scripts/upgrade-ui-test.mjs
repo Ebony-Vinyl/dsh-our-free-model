@@ -123,6 +123,20 @@ await check('an unfinished upgrade cannot render an up-to-date indicator', async
   app.setStatus({ ...baseline, available: false }); await app.flush()
   assert.ok(app.draw().includes('upgrade.upToDate')); app.dispose()
 })
+await check('failed checks and locked upgrades show actionable diagnostics without transport URLs or repeated OS paths', async () => {
+  const error = 'EPERM: file in use C:\\Users\\Fixture\\engine.exe EBUSY'
+  const app = await mount({ ...baseline, error, lastApplied: { ok: false, error, from: '1.4.4', to: '1.4.5', at: Date.now() } }, { locale: 'zh' })
+  assert.match(app.text(), /安装文件正在使用/)
+  assert.match(app.text(), /EPERM · EBUSY/)
+  assert.doesNotMatch(app.text(), /Fixture/)
+  app.setStatus({ ...baseline, error: 'no manifest source answered (https://example.invalid/file?private=fixture HTTP 502)' })
+  await app.flush()
+  assert.match(app.text(), /检查更新失败/)
+  assert.match(app.text(), /HTTP 502/)
+  assert.doesNotMatch(app.text(), /example\.invalid|private=|升级失败/)
+  assert.ok(app.draw().some(item => item?.props?.href?.endsWith('/releases/latest')))
+  app.dispose()
+})
 await check('restart-required install explains why reload is disabled and reports restart activation', async () => {
   const app = await mount({ ...baseline, hotReloadAvailable: false, autoReloadWatch: false })
   assert.ok(app.draw().includes('upgrade.restartHint'))
@@ -237,23 +251,43 @@ for (const succeeds of [true, false]) {
   })
 }
 
+// Exercise the same dependency set that an installed plugin can import. In a
+// development checkout vendor/ofm-native can also hold unpacked runtime state.
+function copyInstalledPlugin(destination) {
+  const metadata = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const packageFile = path.join(destination, 'package.json')
+  fs.mkdirSync(destination)
+  fs.writeFileSync(packageFile, JSON.stringify({ ...metadata, version: '1.4.5' }))
+  for (const rel of metadata.files) {
+    const source = new URL(`../${rel}`, import.meta.url)
+    fs.cpSync(source, path.join(destination, rel), {
+      recursive: true,
+      filter(file, target) {
+        const name = path.basename(file)
+        if (name.startsWith('.') || name === 'node_modules') return false
+        if (rel === 'vendor/ofm-native' && target !== path.join(destination, rel)) {
+          return name === 'active.json' || /^bundle-[a-f0-9]{64}\.json\.gz$/.test(name)
+        }
+        return true
+      },
+    })
+  }
+  return { packageFile, metadata }
+}
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-reload-isolation-'))
 const pkgDir = path.join(root, 'package')
 const home = path.join(root, 'home')
 const env = { DSH_HOME: process.env.DSH_HOME, OUR_FREE_MODEL_BASE: process.env.OUR_FREE_MODEL_BASE }
 const originalFetch = globalThis.fetch
 const contexts = []
-function dispose() {
-  for (const ctx of contexts) for (const disposer of [...ctx.__disposers].reverse()) disposer()
+async function dispose() {
+  for (const ctx of contexts) {
+    for (const disposer of [...ctx.__disposers].reverse()) await disposer()
+  }
 }
 try {
-  fs.mkdirSync(pkgDir, { recursive: true })
-  for (const rel of ['index.js', 'src', 'adapter', 'package.json', 'packages/plugin-sdk']) {
-    fs.cpSync(new URL(`../${rel}`, import.meta.url), path.join(pkgDir, rel), { recursive: true })
-  }
-  const pkgFile = path.join(pkgDir, 'package.json')
-  const packageJson = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
-  fs.writeFileSync(pkgFile, JSON.stringify({ ...packageJson, version: '1.4.5' }))
+  const { packageFile: pkgFile, metadata: packageJson } = copyInstalledPlugin(pkgDir)
   process.env.DSH_HOME = home
   process.env.OUR_FREE_MODEL_BASE = 'http://127.0.0.1:1'
   globalThis.fetch = async () => { throw new Error('external network disabled in reload isolation test') }
@@ -309,7 +343,7 @@ try {
     assert.match(response.json.error, /retained upgrade backup/)
   })
 } finally {
-  dispose()
+  await dispose()
   globalThis.fetch = originalFetch
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key]
@@ -346,13 +380,7 @@ async function upgradeFixture(outcome) {
   }
 
   try {
-    fs.mkdirSync(pkg)
-    for (const rel of ['index.js', 'src', 'adapter', 'package.json', 'packages/plugin-sdk']) {
-      fs.cpSync(new URL(`../${rel}`, import.meta.url), path.join(pkg, rel), { recursive: true })
-    }
-    const packageFile = path.join(pkg, 'package.json')
-    const metadata = JSON.parse(fs.readFileSync(packageFile, 'utf8'))
-    fs.writeFileSync(packageFile, JSON.stringify({ ...metadata, version: '1.4.5' }))
+    const { metadata } = copyInstalledPlugin(pkg)
     process.env.DSH_HOME = path.join(folder, 'home')
     globalThis.fetch = async () => { throw new Error('external network disabled in upgrade fixture') }
 
@@ -430,9 +458,16 @@ async function upgradeFixture(outcome) {
     await until(() => ctx.__captured.serverRoutes.some(route => route.kind === 'prefix'), { timeoutMs: 5000 })
     const api = ctx.__captured.serverRoutes.find(route => route.kind === 'prefix').handler
     const origin = await listen((req, res) => api(req, res, { principal: { kind: 'owner' }, signal: new AbortController().signal }))
+    // A backup of the full installed package can outlive Node's keep-alive
+    // window on Windows. Use independent connections for concurrent requests.
     const request = (endpoint, version) => originalFetch(origin + '/api/our-free-model' + endpoint, {
-      signal: AbortSignal.timeout(12000),
-      ...(version && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version }) }),
+      // On Windows the real file swap can outlive an idle fixture socket, and
+      // apply can outlive the read timeout on every platform.
+      signal: AbortSignal.timeout(endpoint === '/update/apply'
+        ? (process.platform === 'win32' ? 90000 : 60000)
+        : (process.platform === 'win32' ? 60000 : 12000)),
+      headers: { connection: 'close', ...(version && { 'content-type': 'application/json' }) },
+      ...(version && { method: 'POST', body: JSON.stringify({ version }) }),
     })
     const readProxy = async () => {
       const page = await request('/engine/ui/')

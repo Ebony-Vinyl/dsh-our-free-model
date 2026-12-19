@@ -64,7 +64,7 @@ export async function verifyChannelCreditsUi() {
     subscribe()
     return { calls, errors, cells, button, text, cleanup, events, nodes: () => nodes(render()) }
   }
-  const claimable = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'loomy', 'minimax', 'zcode'])
+  const claimable = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'loomy', 'minimax', 'minimaxintl', 'zcode'])
   for (const provider of [...claimable, 'cline', 'raccoon', 'gemini']) {
     const app = mount(provider, async () => ({ accounts: [] }))
     await settle()
@@ -121,6 +121,26 @@ export async function verifyChannelCreditsUi() {
   await settle()
   assert.ok(app.text().includes('领取失败：签到凭据过期'), '后端领取失败不能伪装成无可领积分')
   app.cleanup()
+
+  const unconfirmedApp = mount('minimax', async method => {
+    if (method === 'account.list') return { accounts: accountRows }
+    if (method === 'credits.balances') return { accounts: [] }
+    if (method === 'credits.claimAll') return {
+      summary: { claimed: 0, totalCredit: 0, failed: 0, unconfirmed: 1, coversToday: 0, totalByUnit: { token: 0, credit: 0 } },
+      results: [{ accountId: 'one', outcome: { kind: 'unconfirmed', message: '签到请求已返回成功，但积分明细没有新增入账，未确认到账' } }],
+    }
+    throw new Error(`意外的 RPC ${method}`)
+  })
+  await settle()
+  unconfirmedApp.button('一键领取').props.onClick()
+  await settle()
+  const unconfirmedText = unconfirmedApp.text()
+  assert.ok(unconfirmedText.includes('未确认到账 1 个账号'), 'unconfirmed outcomes need an explicit notice')
+  assert.ok(unconfirmedText.includes('签到请求已返回成功，但积分明细没有新增入账，未确认到账'), 'notice carries backend outcome.message')
+  assert.ok(unconfirmedText.includes('稍后刷新余额或重新签到确认'), 'notice gives a retry path')
+  assert.ok(!unconfirmedText.includes('今天没有可领取的积分'), 'unconfirmed must not render as nothing to claim')
+  assert.ok(!unconfirmedText.includes('已领取 0 个账号'), 'unconfirmed must not render as success')
+  unconfirmedApp.cleanup()
 
   let resolveOld, resolveNew, readCount = 0
   const race = mount('qoder', async method => {

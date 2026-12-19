@@ -20,6 +20,7 @@ export const MEDIA_RELEASES = Object.freeze([
   sdAsset('cuda', 'sd-master-9e2415c-bin-win-cuda12-x64.zip', 441745528, 'd1113ee454c9f4304b27096e98c2b276bf3b3b69c7dcc504bd45512fb36e30ad'),
   { id: 'media/sdcpp/linux-x64-cuda', engineId: 'sdcpp', os: 'linux', arch: 'x64', backend: 'cuda', state: 'experimental', unavailableReason: 'ASSET_UNAVAILABLE', files: [] },
   { id: 'media/comfyui/win32-x64-cuda', engineId: 'comfyui', os: 'win32', arch: 'x64', backend: 'cuda', version: 'v0.48.0', format: '7z', state: 'experimental',
+    // The filename and URL belong to the pinned third-party release asset. Keep both exact.
     files: [{ name: 'ComfyUI_windows_portable_nvidia_cu126.7z', size: 1940385665, sha256: '0b30c6538e235521bf38e0cf751c45fb4bc756a1e8aaae4e3115cfd8c7e50684', url: ['https://github.com/Comfy-Org/ComfyUI/releases/download/v0.48.0/ComfyUI_windows_portable_nvidia_cu126.7z'] }],
     executable: 'ComfyUI_windows_portable/python_embeded/python.exe', main: 'ComfyUI_windows_portable/ComfyUI/main.py', maxExtractedBytes: 12 * 1024 ** 3,
     compatibility: 'UNVERIFIED', evidenceSource: 'api.github.com release asset digest; no payload downloaded' },

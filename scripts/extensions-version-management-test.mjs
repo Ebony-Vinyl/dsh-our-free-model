@@ -1,6 +1,7 @@
 /** Targeted signed-loopback mechanism checks; not live-market acceptance. */
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -129,20 +130,83 @@ test('failed rollback leaves installed bytes, pin and configuration unchanged an
   assert.equal((await value.rollback('version-demo', '1.0.0')).pinnedVersion, '1.0.0')
 })
 
-test('automatic update excludes pinned packages even after soak and updates the unpinned peer', async () => {
-  const { value, lock } = runtime('auto')
+test('a legacy timestamp starts one new window that survives restart and expires on time', async t => {
+  const { value, lock } = runtime('legacy-stamp')
+  await value.install('version-demo', { version: '1.0.0' })
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const saved = JSON.parse(fs.readFileSync(lock, 'utf8'))
+  saved.extensions['version-demo'].updateSeen = now - 3 * 3_600_000
+  fs.writeFileSync(lock, JSON.stringify(saved))
+  const [fresh] = value.updatesAvailable()
+  assert.equal(fresh.ready, false)
+  assert.equal(fresh.seenAt, now)
+  assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).extensions['version-demo'].updateSeenVersion, '2.0.0')
+  await value.dispose()
+  const { value: restored } = runtime('legacy-stamp')
+  await restored.refreshRegistry()
+  now += 2 * 3_600_000 - 1
+  const [waiting] = restored.updatesAvailable()
+  assert.equal(waiting.seenAt, fresh.seenAt)
+  assert.equal(waiting.soakRemainingMs, 1)
+  assert.equal(waiting.ready, false)
+  now++
+  assert.equal(restored.updatesAvailable()[0].ready, true)
+  await restored.setEnabled('version-demo', true)
+  assert.deepEqual((await restored.autoUpdate()).installed, [{ id: 'version-demo', from: '1.0.0', to: '2.0.0' }])
+})
+
+test('a clock correction cannot strand a version behind a future timestamp', async t => {
+  const { value } = runtime('future-stamp')
+  await value.install('version-demo', { version: '1.0.0' })
+  const [first] = value.updatesAvailable()
+  const now = first.seenAt - 24 * 3_600_000
+  t.mock.method(Date, 'now', () => now)
+  const [corrected] = value.updatesAvailable()
+  assert.equal(corrected.seenAt, now)
+  assert.equal(corrected.soakRemainingMs, 2 * 3_600_000)
+})
+
+test('automatic update excludes pinned packages even after soak and updates the unpinned peer', async t => {
+  const { value } = runtime('auto')
   for (const id of ['version-demo', 'version-other']) {
     await value.install(id, { version: '1.0.0' })
     await value.setEnabled(id, true)
   }
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  assert.deepEqual(value.updatesAvailable().map(row => row.to), ['2.0.0', '2.0.0'])
   value.setPinnedVersion('version-demo', '1.0.0')
-  const saved = JSON.parse(fs.readFileSync(lock, 'utf8'))
-  for (const record of Object.values(saved.extensions)) record.updateSeen = Date.now() - 3 * 3_600_000
-  fs.writeFileSync(lock, JSON.stringify(saved))
+  now += 3 * 3_600_000
   const result = await value.autoUpdate()
   assert.deepEqual(result.installed.map(row => row.id), ['version-other'])
   assert.deepEqual(result.failed, [])
   assert.equal(value.listInstalled().find(row => row.id === 'version-demo').version, '1.0.0')
+  value.setPinnedVersion('version-demo', null)
+  assert.equal(value.updatesAvailable()[0].seenAt, now)
+})
+
+test('unpinning while an automatic download is in flight invalidates its observation', { timeout: 5000 }, async t => {
+  const { value } = runtime('auto-race')
+  await value.install('version-demo', { version: '1.0.0' })
+  await value.setEnabled('version-demo', true)
+  const [offer] = value.updatesAvailable()
+  t.mock.method(Date, 'now', () => offer.seenAt + 3 * 3_600_000)
+  let release
+  holdDownload = new Promise(resolve => { release = resolve })
+  const downloading = once(server, 'request', { signal: t.signal })
+  const pending = value.autoUpdate()
+  try {
+    const [request] = await downloading
+    assert.equal(request.url, '/version-demo/2.0.0/main.mjs')
+    value.setPinnedVersion('version-demo', '1.0.0')
+    value.setPinnedVersion('version-demo', null)
+  } finally { holdDownload = undefined; release() }
+  const result = await pending
+  assert.deepEqual(result.installed, [])
+  assert.match(result.failed[0].reason, /observation changed/)
+  assert.equal(value.listInstalled()[0].version, '1.0.0')
+  assert.equal(value.updatesAvailable()[0].ready, false)
 })
 
 test('pin changes during a download are checked before update commit', async () => {

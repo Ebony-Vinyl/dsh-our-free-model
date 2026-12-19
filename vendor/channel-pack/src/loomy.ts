@@ -221,7 +221,9 @@ export function loomyBusinessHeaders(token: string): Record<string, string> {
 export function loomyChatHeaders(token: string): Record<string, string> {
   return {
     Accept: 'text/event-stream',
-    'Content-Type': 'application/json',
+    // Community Loomy chat sets UTF-8 explicitly for Chinese input.
+    // Source and MIT license: ./loomy-magpie-license.txt.
+    'Content-Type': 'application/json;charset=utf-8',
     Authorization: `Bearer ${token}`,
     token,
   }

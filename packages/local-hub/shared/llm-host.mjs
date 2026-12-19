@@ -34,15 +34,15 @@ export async function createHubLlmModule(ctx) {
   const refresh = () => {
     pending = pending.then(async () => {
       if (closed) return
-      const models = await ports.listModels()
+      const models = await module.modelRows()
       if (!closed) ctx.gateway?.register?.({ engineId: module.engines[0].describe().id,
         models: models.map(row => ({ id: row.id, modelId: row.id, displayName: row.displayName,
-          vision: row.verifiedCapabilities.includes('vision') ? true : row.mmproj ? null : false })) })
+          vision: row.vision })) })
     }).catch(() => { ctx.logger?.warn?.('LH_NOT_READY') })
     return pending
   }
   const unsubscribe = ctx.events?.subscribe?.(event => {
-    if ((event.type === 'downloads.updated' && ['verified', 'cancelled', 'failed'].includes(event.data?.state)) || event.type === 'catalog.updated') void refresh()
+    if ((event.type === 'downloads.updated' && ['verified', 'cancelled', 'failed'].includes(event.data?.state)) || event.type === 'catalog.updated' || event.type === 'market.imports.updated') void refresh()
   })
   try { await refresh() } catch (error) { unsubscribe?.(); await module.close(); throw error }
   return { ...module, async close() {

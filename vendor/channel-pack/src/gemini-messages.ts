@@ -1,4 +1,12 @@
 import { throwIfModelQueued } from './model-queue.js'
+
+/** Error carried inside an otherwise successful Code Assist event stream. */
+export class GeminiStreamError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = 'GeminiStreamError'
+  }
+}
 /**
  * Gemini 协议层：DSH 消息 → 上游 `contents`，以及上游 SSE/响应 → DSH `StreamChunk`。
  *
@@ -635,6 +643,22 @@ export async function* consumeGeminiSse(
     if (typeof parsed !== 'object' || parsed === null) return
     throwIfModelQueued(parsed)
     const frame = parsed as Record<string, unknown>
+    // Code Assist can report an error after HTTP 200 and after partial output.
+    // See Magpie's codeAssistDecoder; attribution in gemini-magpie-license.txt.
+    if (typeof frame.error === 'object' && frame.error !== null && !Array.isArray(frame.error)) {
+      const error = frame.error as Record<string, unknown>
+      const namedStatuses: Readonly<Record<string, number>> = {
+        INVALID_ARGUMENT: 400, FAILED_PRECONDITION: 400, UNAUTHENTICATED: 401,
+        PERMISSION_DENIED: 403, NOT_FOUND: 404, RESOURCE_EXHAUSTED: 429,
+        INTERNAL: 500, UNAVAILABLE: 503, DEADLINE_EXCEEDED: 504,
+      }
+      const status = typeof error.code === 'number' && Number.isInteger(error.code)
+        && error.code >= 400 && error.code <= 599 ? error.code
+        : typeof error.status === 'string' ? (namedStatuses[error.status] ?? 500) : 500
+      const message = typeof error.message === 'string' && error.message !== ''
+        ? error.message : 'Code Assist stream error'
+      throw new GeminiStreamError(message, status)
+    }
     // ⚠️ 先试信封形态 `{"response":{…}}`，再试裸 `Response`（原版同序）。
     const inner = typeof frame.response === 'object' && frame.response !== null
       ? frame.response as GeminiResponse
@@ -654,6 +678,13 @@ export async function* consumeGeminiSse(
     }
     for (const part of candidate.content?.parts ?? []) {
       if (part.functionCall !== undefined) {
+        // Code Assist requests do not opt in to streamed argument fragments.
+        // If a relay nevertheless sends them, never execute an empty `{}` call.
+        const partial = part.functionCall as unknown as { partialArgs?: unknown; willContinue?: unknown }
+        if (partial.willContinue === true || (partial.partialArgs != null
+          && (!Array.isArray(partial.partialArgs) || partial.partialArgs.length > 0))) {
+          throw new Error('gemini: unsupported partial tool arguments; refusing incomplete tool call')
+        }
         const args = part.functionCall.args ?? {}
         const argsJson = canonicalArgs(args)
         if (typeof part.thoughtSignature === 'string' && part.thoughtSignature !== '') {

@@ -73,6 +73,15 @@ export async function createHardwareCatalogDownloadsModule(ctx) {
         license: structuredClone(entry.license), fit: calculateFit(entry, machine), trusted: await catalog.isTrusted(entry.id),
         experimental: entry.experimental, state: 'downloaded-verified', inferenceState: 'not-verified' })
     }
+    for (const row of await ctx.marketModels?.list?.() ?? []) {
+      if (!row.files.every(file => artifacts.some(artifact => artifact.sha256 === file.sha256 && artifact.size === file.size))) continue
+      const primary = row.files.find(file => file.name === row.file)
+      const entry = { files: row.files.map(file => ({ ...file, role: file.kind === 'mmproj' ? 'projector' : 'weights' })), ctxMax: null, minRamGB: null }
+      models.push({ id: row.id, modelId: row.id, displayName: row.displayName, engineId: row.runnable ? 'llamacpp' : null,
+        quant: row.quant, sha256: primary.sha256, files: publicFiles(row.files), capabilities: [], license: row.license,
+        fit: calculateFit(entry, machine), trusted: false, userApproved: true, source: 'market', warnings: row.warnings,
+        experimental: true, state: 'downloaded-verified', inferenceState: 'not-verified' })
+    }
     return { models, artifacts }
   }
   async function modelLocation() {

@@ -8,7 +8,7 @@ const failure = (reason, code = 'LH_OPERATION_FAILED', status = 502, stage) => n
 
 export function createResearchModule(ctx, options = {}) {
   if (!isRecord(options) || ['search', 'fetchPage', 'summarize'].some(key => options[key] !== undefined && typeof options[key] !== 'function')
-    || options.model !== undefined && (typeof options.model !== 'string' || !/^[\w./:-]{1,160}$/.test(options.model))) throw failure('RESEARCH_OPTIONS_INVALID', 'LH_INVALID_INPUT', 400)
+    || options.model !== undefined && options.model !== null && (typeof options.model !== 'string' || !/^[\w./:-]{1,160}$/.test(options.model))) throw failure('RESEARCH_OPTIONS_INVALID', 'LH_INVALID_INPUT', 400)
   const allowedHosts = normalizeResearchHosts(options.allowedHosts)
   // Public-web mode keeps every private-address, credential and TLS check in
   // validateResearchUrl; only the static hostname allowlist is lifted.

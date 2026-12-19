@@ -15,11 +15,11 @@
 
 import { Service } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AccountPool } from './account-pool.js'
 import {
   refreshAccountWithReconcile,
-  shouldRefreshNow,
   syncAccountExpiry,
   type ExpiryAccessors,
 } from './expiry-sync.js'
@@ -37,6 +37,7 @@ import {
 import {
   credentialFromGeminiGrant,
   fetchGeminiUserInfo,
+  GeminiTokenEndpointError,
   refreshGeminiCredential,
   startGeminiOAuthFlow,
   type StartedGeminiLoginFlow,
@@ -109,7 +110,7 @@ export class GeminiAuth extends Service {
 
   constructor(ctx: Context, private readonly options: GeminiAuthOptions = {}) {
     const product = options.product ?? GEMINI
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = product.defaultCredentialRef
   }
@@ -133,11 +134,15 @@ export class GeminiAuth extends Service {
     return parseGeminiCredential(resolved.value)
   }
 
-  /** 按值比较两份凭据（引用比较恒不相等）。 */
-  private sameCredential(a: GeminiCredential, b: GeminiCredential): boolean {
-    return a.access_token === b.access_token
-      && a.refresh_token === b.refresh_token
-      && a.expiry === b.expiry
+  /** 续期期间若凭据已删除或替换，丢弃旧请求结果。 */
+  private async saveRefreshIfUnchanged(refName: string, original: string, next: GeminiCredential): Promise<boolean> {
+    const ref = credentialRef(refName)
+    return withCredentialWriteLock(this.ctx.credentials, refName, async () => {
+      const current = await this.ctx.credentials.resolve(ref)
+      if (!current || current.value !== original) return false
+      await this.ctx.credentials.set(ref, JSON.stringify(next))
+      return true
+    })
   }
 
   /**
@@ -178,18 +183,15 @@ export class GeminiAuth extends Service {
     credential: GeminiCredential,
     options: { refName: string },
   ): Promise<{ accountId?: string }> {
-    await this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(credential))
+    await withCredentialWriteLock(this.ctx.credentials, options.refName, () =>
+      this.ctx.credentials.set(credentialRef(options.refName), JSON.stringify(credential)))
     return credential.sub === undefined ? {} : { accountId: credential.sub }
-  }
-
-  /** 解析默认单凭据。 */
-  private async resolveDefaultCredential(): Promise<GeminiCredential | undefined> {
-    return await this.readCredential(this.credentialRefName)
   }
 
   /** 续期默认单凭据（`refreshTargets` 的兜底路径）。 */
   async refresh(): Promise<void> {
-    const credential = await this.resolveDefaultCredential()
+    const original = await this.ctx.credentials.resolve(credentialRef(this.credentialRefName))
+    const credential = original ? parseGeminiCredential(original.value) : undefined
     if (credential === undefined) {
       throw new GeminiRefreshTokenExpiredError('凭据未配置，请先登录')
     }
@@ -197,15 +199,14 @@ export class GeminiAuth extends Service {
       throw new GeminiRefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
     }
     const next = await this.refreshCredential(credential)
-    await this.ctx.credentials.set(credentialRef(this.credentialRefName), JSON.stringify(next))
+    await this.saveRefreshIfUnchanged(this.credentialRefName, original!.value, next)
   }
 
   /**
    * 续期**指定 ref**（RPC `account.refresh` / 定时器）。
    *
    * ⚠️ 只读写传入的 ref，**不碰**默认单凭据 ref。
-   * ⚠️ **走共享实现 `refreshAccountWithReconcile`** —— 它保证「凭据仍有效」时
-   * 也把池值对账（否则 UI 会永远显示「已过期」）。
+   * 显式续期也用于上游 401，不能因为本地到期时间尚未到而跳过。
    */
   async refreshAccountCredential(
     refName: string,
@@ -213,29 +214,23 @@ export class GeminiAuth extends Service {
     accountId?: string,
   ): Promise<void> {
     await this.queueFor(refName).run(async () => {
-      const credential = await this.readCredential(refName)
+      const ref = credentialRef(refName)
+      const original = await this.ctx.credentials.resolve(ref)
+      const credential = original ? parseGeminiCredential(original.value) : undefined
       if (credential === undefined) throw new Error('凭据未配置')
       if (!isGeminiRefreshable(credential)) {
         throw new GeminiRefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
       }
-      const ref = credentialRef(refName)
-      // 无账号池时退化为「直接续期 + 落盘」（单凭据路径）。
-      if (pool === undefined) {
-        const next = await this.refreshCredential(credential)
-        await this.ctx.credentials.set(ref, JSON.stringify(next))
-        return
-      }
-      await refreshAccountWithReconcile({
+      const next = await this.refreshCredential(credential)
+      if (!await this.saveRefreshIfUnchanged(refName, original!.value, next)) return
+      await syncAccountExpiry({
         pool,
         provider: this.product.id,
         tag: `[${this.product.id}]`,
-        accountId: accountId ?? '',
-        credential,
+        accountId,
+        credential: next,
         accessors: GEMINI_EXPIRY_ACCESSORS,
-        refresh: (c) => this.refreshCredential(c),
-        save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
         warn: (message) => this.ctx.logger?.warn?.(message),
-        info: (message) => this.ctx.logger?.info?.(message),
       })
     })
   }
@@ -254,92 +249,99 @@ export class GeminiAuth extends Service {
   async refreshAll(pool: AccountPool): Promise<void> {
     const accounts = await pool.listAccounts(this.product.id)
     for (const entry of accounts) {
-      const ref = credentialRef(entry.credentialRef)
-      let credential: GeminiCredential | undefined
-      try {
-        const resolved = await this.ctx.credentials.resolve(ref)
-        if (!resolved) {
-          // 凭据确实不存在：这才是「不可续期」的真实含义（写盘前先判，避免每轮重复写）。
-          if (entry.refreshable) await pool.updateAccount(entry.id, { refreshable: false })
-          continue
-        }
-        credential = parseGeminiCredential(resolved.value)
-        if (credential === undefined || !isGeminiRefreshable(credential)) {
-          if (entry.refreshable) await pool.updateAccount(entry.id, { refreshable: false })
-          continue
-        }
-        if (!entry.refreshable) {
-          // 池里说不能续、凭据说能续 —— 以凭据为准。这里**只记日志不回写**：
-          // 下面 `refreshAccountWithReconcile` 的有效期对账本来就会把它改回来，
-          // 多写一次只会让账号列表多一次无谓的整体落盘。
-          this.ctx.logger?.info?.(
-            `[gemini] 账号 ${entry.id} 的凭据具备续期材料，本轮恢复自动续期（此前的标记与凭据不符）`,
-          )
-        }
-        await refreshAccountWithReconcile({
-          pool,
-          provider: this.product.id,
-          tag: `[${this.product.id}]`,
-          accountId: entry.id,
-          credential,
-          accessors: GEMINI_EXPIRY_ACCESSORS,
-          current: entry,
-          refresh: (c) => this.refreshCredentialUnderLock(entry.credentialRef, c),
-          save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
-          warn: (message) => this.ctx.logger?.warn?.(message),
-          info: (message) => this.ctx.logger?.info?.(message),
-        })
-      } catch (error) {
-        if (error instanceof GeminiRefreshTokenExpiredError) {
-          const detail = error instanceof Error ? error.message : String(error)
-          // ⚠️ **判终态前先确认「我刚才用的那一份 refresh_token 还是不是当前那一份」**。
-          // 并发下服务端拒的是**旧的**那一份（它已因别人的成功请求而失效），
-          // 而磁盘上此刻躺着一份**新的、可用**的凭据。这属于「他处已续成功」，
-          // 不是「本账号不能续期」—— 不加这层判据，一次交错就会把好账号永久标死。
-          const latest = await this.readCredential(entry.credentialRef).catch(() => undefined)
-          if (latest !== undefined
-            && isGeminiRefreshable(latest)
-            && credential !== undefined
-            && latest.refresh_token !== credential.refresh_token) {
+      // 与按需续期共用同一队列，直到新凭据保存和池状态对账完成才释放。
+      await this.queueFor(entry.credentialRef).run(async () => {
+        const ref = credentialRef(entry.credentialRef)
+        let credential: GeminiCredential | undefined
+        try {
+          const resolved = await this.ctx.credentials.resolve(ref)
+          if (!resolved) {
+            // 凭据确实不存在：这才是「不可续期」的真实含义（写盘前先判，避免每轮重复写）。
+            if (entry.refreshable) await pool.updateAccount(entry.id, { refreshable: false })
+            return
+          }
+          credential = parseGeminiCredential(resolved.value)
+          if (credential === undefined || !isGeminiRefreshable(credential)) {
+            if (entry.refreshable) await pool.updateAccount(entry.id, { refreshable: false })
+            return
+          }
+          if (!entry.refreshable) {
+            // 池里说不能续、凭据说能续 —— 以凭据为准。这里**只记日志不回写**：
+            // 下面 `refreshAccountWithReconcile` 的有效期对账本来就会把它改回来，
+            // 多写一次只会让账号列表多一次无谓的整体落盘。
             this.ctx.logger?.info?.(
-              `[gemini] 账号 ${entry.id} 续期被拒但凭据已被他处更新（并发重放），`
-              + `按最新凭据对账，不标记为不可续期`,
+              `[gemini] 账号 ${entry.id} 的凭据具备续期材料，本轮恢复自动续期（此前的标记与凭据不符）`,
             )
-            await syncAccountExpiry({
-              pool,
-              provider: this.product.id,
-              credential: latest,
-              accessors: GEMINI_EXPIRY_ACCESSORS,
-              accountId: entry.id,
-              current: entry,
-              tag: `[${this.product.id}]`,
-              warn: (message) => this.ctx.logger?.warn?.(message),
-            })
-            continue
           }
-          if (entry.refreshable) {
-            try {
-              await pool.updateAccount(entry.id, { refreshable: false })
-            } catch {
-              // 忽略 updateAccount 本身的错误
+          await refreshAccountWithReconcile({
+            pool,
+            provider: this.product.id,
+            tag: `[${this.product.id}]`,
+            accountId: entry.id,
+            credential,
+            accessors: GEMINI_EXPIRY_ACCESSORS,
+            current: entry,
+            refresh: (c) => this.refreshCredential(c),
+            save: async (c) => {
+              if (!await this.saveRefreshIfUnchanged(entry.credentialRef, resolved.value, c)) {
+                throw new Error('续期期间凭据已删除或更换，已丢弃旧结果')
+              }
+            },
+            warn: (message) => this.ctx.logger?.warn?.(message),
+            info: (message) => this.ctx.logger?.info?.(message),
+          })
+        } catch (error) {
+          if (error instanceof GeminiRefreshTokenExpiredError) {
+            const detail = error instanceof Error ? error.message : String(error)
+            // ⚠️ **判终态前先确认「我刚才用的那一份 refresh_token 还是不是当前那一份」**。
+            // 并发下服务端拒的是**旧的**那一份（它已因别人的成功请求而失效），
+            // 而磁盘上此刻躺着一份**新的、可用**的凭据。这属于「他处已续成功」，
+            // 不是「本账号不能续期」—— 不加这层判据，一次交错就会把好账号永久标死。
+            const latest = await this.readCredential(entry.credentialRef).catch(() => undefined)
+            if (latest !== undefined
+              && isGeminiRefreshable(latest)
+              && credential !== undefined
+              && latest.refresh_token !== credential.refresh_token) {
+              this.ctx.logger?.info?.(
+                `[gemini] 账号 ${entry.id} 续期被拒但凭据已被他处更新（并发重放），`
+                + `按最新凭据对账，不标记为不可续期`,
+              )
+              await syncAccountExpiry({
+                pool,
+                provider: this.product.id,
+                credential: latest,
+                accessors: GEMINI_EXPIRY_ACCESSORS,
+                accountId: entry.id,
+                current: entry,
+                tag: `[${this.product.id}]`,
+                warn: (message) => this.ctx.logger?.warn?.(message),
+              })
+              return
             }
-          }
-          const last = this.terminalWarned.get(entry.credentialRef)
-          if (last !== detail) {
-            this.terminalWarned.set(entry.credentialRef, detail)
+            if (entry.refreshable) {
+              try {
+                await pool.updateAccount(entry.id, { refreshable: false })
+              } catch {
+                // 忽略 updateAccount 本身的错误
+              }
+            }
+            const last = this.terminalWarned.get(entry.credentialRef)
+            if (last !== detail) {
+              this.terminalWarned.set(entry.credentialRef, detail)
+              this.ctx.logger?.warn?.(
+                `[gemini] 账号 ${entry.id} 的 refresh_token 已失效，已标记为不可续期（需重新登录）`
+                + `；服务端原文：${detail}`,
+              )
+            }
+          } else {
+            // 非终态失败（网络抖动、5xx…）**必须留下日志**。
             this.ctx.logger?.warn?.(
-              `[gemini] 账号 ${entry.id} 的 refresh_token 已失效，已标记为不可续期（需重新登录）`
-              + `；服务端原文：${detail}`,
+              `[gemini] 账号 ${entry.id} 续期失败：`
+              + `${error instanceof Error ? error.message : String(error)}`,
             )
           }
-        } else {
-          // 非终态失败（网络抖动、5xx…）**必须留下日志**。
-          this.ctx.logger?.warn?.(
-            `[gemini] 账号 ${entry.id} 续期失败：`
-            + `${error instanceof Error ? error.message : String(error)}`,
-          )
         }
-      }
+      })
     }
   }
 
@@ -388,7 +390,7 @@ export class GeminiAuth extends Service {
           credential = { ...credential }
           if (info.sub !== undefined) credential.sub = info.sub
           if (info.email !== undefined) credential.email = info.email
-          await this.ctx.credentials.set(ref, JSON.stringify(credential))
+          if (!await this.saveRefreshIfUnchanged(entry.credentialRef, resolved.value, credential)) continue
         }
 
         const target = geminiAccountLabel(credential)
@@ -406,29 +408,6 @@ export class GeminiAuth extends Service {
       }
     }
     return repaired
-  }
-
-  /**
-   * 锁内续期：轮到自己时**重读**当前凭据，若已被他处续好就跳过本次请求。
-   *
-   * 队列只保证同一 ref 的续期串行，管不到「另一个进程/另一条路径刚刷完」；
-   * 那种情况下再发一次请求会白白消费一次 refresh_token（Google 有重放检测）。
-   */
-  private async refreshCredentialUnderLock(
-    refName: string,
-    credential: GeminiCredential,
-  ): Promise<GeminiCredential> {
-    return await this.queueFor(refName).run(async () => {
-      const latest = (await this.readCredential(refName)) ?? credential
-      if (!this.sameCredential(latest, credential)
-        && !shouldRefreshNow(GEMINI_EXPIRY_ACCESSORS.expiresAtOf(latest))) {
-        this.ctx.logger?.info?.(
-          '[gemini] 凭据已被他处续期，跳过本次续期请求（避免重复消费 refresh_token）',
-        )
-        return latest
-      }
-      return await this.refreshCredential(latest)
-    })
   }
 
   /**
@@ -450,8 +429,9 @@ export class GeminiAuth extends Service {
     } catch (error) {
       // TLS 的 CERT_HAS_EXPIRED 属于网络故障，不能因文案含 expired 就废弃 refresh_token。
       if (error instanceof ChannelNetworkError) throw error
-      const message = error instanceof Error ? error.message : String(error)
-      if (/invalid_grant|invalid_client|expired|revoked|unauthorized/i.test(message)) {
+      if (error instanceof GeminiTokenEndpointError
+        && error.status >= 400 && error.status < 500 && error.status !== 429
+        && error.oauthCode === 'invalid_grant') {
         throw new GeminiRefreshTokenExpiredError('refresh_token 已失效，请重新登录')
       }
       throw error

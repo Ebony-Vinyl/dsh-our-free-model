@@ -2,7 +2,7 @@
    Our Free Model · 独立端控制台 — 使用须知与免责声明
 
    一次性卡片：页头、可滚动正文、底部确认。原生 <dialog> + ::backdrop，
-   焦点陷阱和 Esc 交给浏览器。
+   交互 hooks 管理焦点、Esc 与底层滚动。
    ═══════════════════════════════════════════════════════════════════════════ */
 
 .ofm-disclaimer-dialog {
@@ -18,11 +18,14 @@
 }
 .ofm-disclaimer-dialog::backdrop {
   background: rgb(0 0 0 / 52%);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
 }
 /* 进场：淡入 + 轻微上浮。用 [open] 限定，关闭时不播 */
-.ofm-disclaimer-dialog[open] { animation: m-rise var(--dur-base) var(--ease-out-expo) both; }
+.ofm-disclaimer-dialog[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
+}
 
 .ofm-disclaimer-dialog > header {
   position: relative;

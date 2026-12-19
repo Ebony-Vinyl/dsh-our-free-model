@@ -90,6 +90,6 @@ CDP Fetch interception is enabled before navigation and rejects requests outside
 - CPU WAV playback is wired but was not exercised with a real profile/model in B7. Real voice, GPU media/ASR/clone, agent config writes/tool activation and a QQ account session remain **NOT_RUN** here. The final browser suite primarily verifies inspection, negative states and credential onboarding; it does not exercise available inference/apply/connect paths.
 - Storage selection requires the host's chooser port. Engine rollback, local model import/remove UI, retention editing, screen/clipboard vision capture, automatic final-answer speech and input-image/mask media upload are not implemented in this UI.
 - Monitor samples refresh on entry/manual refresh, without a timed sampler. Its pause control freezes chart display; it does not stop a job or engine. Missing metrics and cross-product performance comparisons remain unknown.
-- NVIDIA remains optional BYO-key with trial restrictions and explicit per-request consent. No New API pool, cloud key or production server was accessed during B7 verification.
+- Hosted EAC models are paused. The UI provides no key entry for them and local tasks remain available.
 
 NETWORK_HOSTS for B7 execution: loopback only (`127.0.0.1`, fixture HTTP and CDP WebSocket). Browser-originated injected external attempts are listed in the final QA record and blocked as above. B7 adds no external fetch and no dependency. Backend module network destinations remain owned by each module's `NETWORK_HOSTS.md`.

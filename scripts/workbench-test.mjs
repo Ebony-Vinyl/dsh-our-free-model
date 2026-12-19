@@ -279,7 +279,18 @@ try {
     assert.equal(view.configured.openai_api.keyHint, '…1234')
     assert.deepEqual(view.configured.openai_api.models, ['custom/model'])
     assert.equal(JSON.stringify(view).includes('sk-private-test'), false)
+    const proxy = 'socks5h://user:fixture-private@127.0.0.1:1080'
+    const changed = providers.save({ providerId: 'openai_api', proxy })
+    assert.equal(changed.configured.openai_api.proxyHint, 'socks5h://127.0.0.1:1080')
+    assert.equal(JSON.stringify(providers.list()).includes('fixture-private'), false)
     providers.save({ providerId: 'openai_api', enabled: false })
+    assert.equal(providers.list().configured.openai_api.hasProxy, true)
+    for (const invalid of [false, 'socks5:bad', 'http://broken%zz:pass@localhost', 'http://test/' + 'x'.repeat(512)]) {
+      assert.throws(() => providers.save({ providerId: 'openai_api', proxy: invalid }), { statusCode: 400 })
+    }
+    assert.equal(providers.list().configured.openai_api.hasProxy, true)
+    providers.save({ providerId: 'openai_api', proxy: '' })
+    assert.equal(providers.list().configured.openai_api.hasProxy, false)
     assert.equal(stores.settings.get().aggregate.providers.openai_api.apiKey, 'sk-private-test-1234')
     assert.equal(providers.list().configured.openai_api.enabled, false)
   })

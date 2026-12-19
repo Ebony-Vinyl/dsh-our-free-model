@@ -5,6 +5,7 @@ import os from 'node:os'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { verifyArtifact } from './artifacts/index.mjs'
+import { removeSync } from '../safe-remove.mjs'
 
 export const defaultProductionBundleRoot = () => fileURLToPath(new URL('../../vendor/ofm-native/', import.meta.url))
 const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(',')}]` : value && typeof value === 'object' ? `{${Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}` : JSON.stringify(value)
@@ -13,17 +14,30 @@ const need = (value, code) => { if (!value) throw Object.assign(new Error(code),
 const archives = new Map()
 const archiveName = digest => `bundle-${digest}.json.gz`
 
-function materializeArchive(root, active) {
+function materializeArchive(root, active, cacheDirectory, checkCancelled) {
   const key = `${root}:${active.bundleDigest}`
-  if (archives.has(key)) return archives.get(key)
+  if (!cacheDirectory && archives.has(key)) return archives.get(key)
+  let cached
+  if (cacheDirectory) {
+    need(path.isAbsolute(cacheDirectory), 'NATIVE_BUNDLE_PATH_UNSAFE')
+    fs.mkdirSync(cacheDirectory, { recursive: true, mode: 0o700 })
+    const cacheRoot = normalizeRoot(cacheDirectory)
+    cached = path.join(cacheRoot, active.bundleDigest)
+    if (fs.existsSync(cached)) {
+      normalizeRoot(cached)
+      need(bytes(cached, 'active.json').equals(bytes(root, 'active.json')), 'NATIVE_BUNDLE_ACTIVE_INVALID')
+      return readProductionBundle(cached, { checkCancelled })
+    }
+  }
   const compressed = bytes(root, archiveName(active.bundleDigest))
   const document = JSON.parse(zlib.gunzipSync(compressed, { maxOutputLength: 64 * 1024 * 1024 }))
   need(document.format === 'ofm-native-archive/1' && document.bundleDigest === active.bundleDigest && Array.isArray(document.files)
     && document.files.length > 0 && document.files.length <= 4096, 'NATIVE_BUNDLE_ARCHIVE_INVALID')
-  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-native-archive-'))), seen = new Set()
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(cacheDirectory ?? os.tmpdir(), 'ofm-native-archive-'))), seen = new Set()
   try {
     let total = 0
     for (const row of document.files) {
+      checkCancelled?.()
       need(typeof row.path === 'string' && /^[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/.test(row.path)
         && row.path.split('/').every(part => !['.', '..'].includes(part)) && !seen.has(row.path.toLowerCase())
         && typeof row.base64 === 'string', 'NATIVE_BUNDLE_ARCHIVE_PATH_INVALID')
@@ -35,12 +49,24 @@ function materializeArchive(root, active) {
       fs.writeFileSync(file, content, { flag: 'wx', mode: 0o600 })
     }
     need(fs.readFileSync(path.join(directory, 'active.json')).equals(bytes(root, 'active.json')), 'NATIVE_BUNDLE_ACTIVE_INVALID')
-    const loaded = readProductionBundle(directory)
+    let loaded = readProductionBundle(directory, { checkCancelled })
     need(canonical([...seen].sort()) === canonical(loaded.files.map(file => file.toLowerCase()).sort()), 'NATIVE_BUNDLE_ARCHIVE_CLOSURE_INVALID')
-    archives.set(key, loaded)
-    process.once('exit', () => { try { fs.rmSync(directory, { recursive: true, force: true }) } catch {} })
+    if (cached) {
+      fs.renameSync(directory, cached)
+      loaded = { ...loaded, directory: path.join(cached, path.relative(directory, loaded.directory)), packages: loaded.packages.map(row => ({ ...row, root: path.join(cached, path.relative(directory, row.root)) })) }
+    }
+    if (!cached) {
+      archives.set(key, loaded)
+      process.once('exit', () => { try { removeSync(directory, { recursive: true, force: true }) } catch {} })
+    }
     return loaded
-  } catch (error) { fs.rmSync(directory, { recursive: true, force: true }); throw error }
+  } catch (error) {
+    // The owner of a persistent cache removes interrupted expansions under
+    // its lock. Windows Node can crash inside recursive rmSync on UTF-8 paths,
+    // so use the safe walker.
+    if (!cached) removeSync(directory, { recursive: true, force: true })
+    throw error
+  }
 }
 
 /** Build-time packaging only. Runtime expands locked bytes, never package source. */
@@ -53,7 +79,7 @@ export function writeProductionBundleArchive(root) {
   const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(document)), { level: 9 })
   compressed[9] = 255 // RFC 1952: platform-neutral, deterministic archive header.
   try { fs.writeFileSync(temporary, compressed, { flag: 'wx' }); fs.renameSync(temporary, target) }
-  finally { fs.rmSync(temporary, { force: true }) }
+  finally { removeSync(temporary, { force: true }) }
   return target
 }
 function normalizeRoot(root) {
@@ -79,12 +105,13 @@ function bytes(root, relative) {
 }
 
 /** Consume the same F06 immutable bundle used by builtins; never build at boot. */
-export function readProductionBundle(root = defaultProductionBundleRoot()) {
+export function readProductionBundle(root = defaultProductionBundleRoot(), { cacheDirectory, checkCancelled } = {}) {
+  checkCancelled?.()
   const bundleRoot = normalizeRoot(root)
   const active = JSON.parse(bytes(bundleRoot, 'active.json'))
   need(active.format === 'ofm-native-active/1' && /^[a-f0-9]{64}$/.test(active.bundleDigest ?? ''), 'NATIVE_BUNDLE_ACTIVE_INVALID')
   if (!fs.existsSync(path.join(bundleRoot, 'bundles', active.bundleDigest)) && fs.existsSync(path.join(bundleRoot, archiveName(active.bundleDigest)))) {
-    const loaded = materializeArchive(bundleRoot, active)
+    const loaded = materializeArchive(bundleRoot, active, cacheDirectory, checkCancelled)
     return { ...loaded, files: ['active.json', archiveName(active.bundleDigest)] }
   }
   const prefix = `bundles/${active.bundleDigest}`, directory = member(bundleRoot, prefix)
@@ -98,6 +125,7 @@ export function readProductionBundle(root = defaultProductionBundleRoot()) {
   need(canonical([...profile.packages].sort()) === canonical(core.packages.map(row => row.id).sort()) && lock.packages.length === core.packages.length, 'NATIVE_BUNDLE_PROFILE_MISMATCH')
   const files = ['active.json', ...['bundle.json', 'builtin-profile.json', 'ofm-packages.lock.json'].map(file => `${prefix}/${file}`)]
   const packages = core.packages.map(row => {
+    checkCancelled?.()
     need(/^[a-z][a-z0-9-]{1,47}$/.test(row.id) && /^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(row.version) && row.path === `packages/${row.id}/${row.version}`, 'NATIVE_BUNDLE_PACKAGE_PATH_INVALID')
     need(lock.packages.some(entry => entry.id === row.id && entry.version === row.version && entry.digest === row.digest), 'NATIVE_BUNDLE_PACKAGE_LOCK_MISMATCH')
     const artifactRoot = member(directory, row.path), checked = verifyArtifact(artifactRoot, { expectedDigest: row.digest })

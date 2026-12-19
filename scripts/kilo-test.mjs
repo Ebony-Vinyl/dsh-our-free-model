@@ -43,7 +43,7 @@ const check = (name, actual, expected) => {
 const { buildKiloCatalog, isKiloEntry, kiloDisplayName, reviveKiloCatalog } = await import('../src/catalog.js')
 {
   const rows = [
-    { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'NVIDIA: Nemotron 3 Ultra (free)', isFree: true, context_length: 1000000, top_provider: { max_completion_tokens: 65536 }, architecture: { input_modalities: ['text'] }, supported_parameters: ['max_tokens', 'temperature', 'tools', 'reasoning'] },
+    { id: 'eac/nemotron-3-ultra-550b-a55b:free', name: 'Nemotron 3 Ultra (free)', isFree: true, context_length: 1000000, top_provider: { max_completion_tokens: 65536 }, architecture: { input_modalities: ['text'] }, supported_parameters: ['max_tokens', 'temperature', 'tools', 'reasoning'] },
     { id: 'stepfun/step-3.7-flash:free', name: 'StepFun: Step 3.7 Flash (free)', isFree: true, top_provider: { context_length: 262144, max_completion_tokens: 262144 }, architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['max_tokens', 'reasoning'] },
     { id: 'kilo-auto/free', name: 'Auto Free', isFree: true, context_length: 256000, top_provider: { max_completion_tokens: 32768 }, architecture: { input_modalities: ['text'] }, supported_parameters: ['max_tokens', 'reasoning'] },
     // A paid id: never served keyless.
@@ -55,7 +55,7 @@ const { buildKiloCatalog, isKiloEntry, kiloDisplayName, reviveKiloCatalog } = aw
   ]
   const catalog = buildKiloCatalog(rows)
   check('only free rows build catalog entries', catalog.map(entry => entry.id), [
-    'nvidia/nemotron-3-ultra-550b-a55b:free', 'stepfun/step-3.7-flash:free', 'kilo-auto/free',
+    'eac/nemotron-3-ultra-550b-a55b:free', 'stepfun/step-3.7-flash:free', 'kilo-auto/free',
   ])
   check('every entry carries the channel tag end to end', catalog.every(entry => isKiloEntry(entry) && entry.wire === 'chat'), true)
   check('the picker name drops the vendor prefix and the (free) tail',
@@ -83,7 +83,7 @@ const { buildKiloCatalog, isKiloEntry, kiloDisplayName, reviveKiloCatalog } = aw
 // ── 2. the mount + the turn, against a loopback gateway ──────────────────────
 const sse = payload => `data: ${JSON.stringify(payload)}\n\n`
 const KILO_MODELS = [
-  { id: 'nvidia/nemotron-3.5-lightning:free', name: 'NVIDIA: Nemotron 3.5 Lightning (free)', isFree: true, context_length: 1000000, top_provider: { max_completion_tokens: 65536 }, architecture: { input_modalities: ['text'] }, supported_parameters: ['max_tokens', 'temperature', 'tools', 'reasoning'] },
+  { id: 'eac/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning (free)', isFree: true, context_length: 1000000, top_provider: { max_completion_tokens: 65536 }, architecture: { input_modalities: ['text'] }, supported_parameters: ['max_tokens', 'temperature', 'tools', 'reasoning'] },
   { id: 'kilo-auto/free', name: 'Auto Free', isFree: true, context_length: 256000, top_provider: { max_completion_tokens: 32768 }, architecture: { input_modalities: ['text'] }, supported_parameters: ['max_tokens', 'reasoning'] },
   { id: 'anthropic/claude-sonnet-5', name: 'Anthropic: Claude Sonnet 5', isFree: false },
 ]
@@ -102,7 +102,7 @@ const kiloServer = http.createServer((req, res) => {
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
     if (kiloTurnError !== undefined) {
-      res.writeHead(kiloTurnError.status, { 'content-type': 'application/json' })
+      res.writeHead(kiloTurnError.status, { 'content-type': 'application/json', ...kiloTurnError.headers })
       res.end(JSON.stringify(kiloTurnError.payload)); return
     }
     turns.push(body)
@@ -166,13 +166,13 @@ await until(async () => {
 const summary = { json: summaryJson }
 const kiloRows = (summaryJson.catalog ?? []).filter(entry => entry.channel === 'kilo')
 check('the Kilo roster joins the catalog from the live listing', kiloRows.map(entry => entry.id),
-  ['nvidia/nemotron-3.5-lightning:free', 'kilo-auto/free'])
+  ['eac/nemotron-3.5-lightning:free', 'kilo-auto/free'])
 check('a paid id is never advertised keyless', kiloRows.some(entry => entry.id === 'anthropic/claude-sonnet-5'), false)
 check('roster presence is listed, not a successful inference verdict',
   kiloRows.every(entry => entry.availabilitySource === 'listing' && entry.availability === 'unknown'), true)
 check('the entries sit on the main route', kiloRows.every(entry => entry.route === ROUTE_MAIN), true)
 check('a verified-off family declares the full thinking menu, EAC shape',
-  kiloRows.find(entry => entry.id === 'nvidia/nemotron-3.5-lightning:free')?.efforts, ['disabled', 'low', 'medium', 'high'])
+  kiloRows.find(entry => entry.id === 'eac/nemotron-3.5-lightning:free')?.efforts, ['disabled', 'low', 'medium', 'high'])
 check('the auto-router declares the menu without the off rung it ignores',
   kiloRows.find(entry => entry.id === 'kilo-auto/free')?.efforts, ['low', 'medium', 'high'])
 check('menu models show a flat output ceiling (the level is the control, not a ladder)',
@@ -190,7 +190,7 @@ await until(() => {
   return persistedRows.length > 0
 }, { what: 'the persisted roster to flush', timeoutMs: 5000 })
 check('the roster persists for the next cold start', persistedRows.map(entry => entry.id),
-  ['nvidia/nemotron-3.5-lightning:free', 'kilo-auto/free'])
+  ['eac/nemotron-3.5-lightning:free', 'kilo-auto/free'])
 
 
 // The turn: the adapter routes the entry to the Kilo wire with the caller's
@@ -202,7 +202,7 @@ const turnOptions = {
   tools: [{ type: 'function', function: { name: 'read', description: 'read a file', parameters: { type: 'object', properties: { path: { type: 'string' } } } } }],
 }
 const chunks = []
-for await (const chunk of adapter.stream({ ...turnOptions, model: 'nvidia/nemotron-3.5-lightning:free' })) chunks.push(chunk)
+for await (const chunk of adapter.stream({ ...turnOptions, model: 'eac/nemotron-3.5-lightning:free' })) chunks.push(chunk)
 check('reasoning arrives as a reasoning block',
   chunks.some(chunk => chunk.type === 'reasoning-delta' && chunk.text === 'thinking '), true)
 check('the answer text survives the keep-alive comments',
@@ -222,8 +222,8 @@ check('an unspecified level rides the menu default (High), like the EAC lane',
 
 // The selected level goes out as the model's own effort field — the real
 // control this channel's gateways honour — not as a token-budget rung.
-for await (const chunk of adapter.stream({ ...turnOptions, model: 'nvidia/nemotron-3.5-lightning:free', reasoningEffort: 'disabled' })) void chunk
-for await (const chunk of adapter.stream({ ...turnOptions, model: 'nvidia/nemotron-3.5-lightning:free', reasoningEffort: 'low' })) void chunk
+for await (const chunk of adapter.stream({ ...turnOptions, model: 'eac/nemotron-3.5-lightning:free', reasoningEffort: 'disabled' })) void chunk
+for await (const chunk of adapter.stream({ ...turnOptions, model: 'eac/nemotron-3.5-lightning:free', reasoningEffort: 'low' })) void chunk
 for await (const chunk of adapter.stream({ ...turnOptions, model: 'kilo-auto/free', reasoningEffort: 'disabled' })) void chunk
 check('the off rung sends reasoning.enabled=false', turns[1].reasoning, { enabled: false })
 check('a named level rides the wire verbatim', turns[2].reasoning, { effort: 'low' })
@@ -265,10 +265,22 @@ for (const [raw, provider, detail] of [
 }
 kiloTurnError = undefined
 
+{
+  const start = Date.now()
+  const until = Math.floor(start / 1000) * 1000 + 90_000
+  kiloTurnError = { status: 429, headers: { 'retry-after': new Date(until).toUTCString() },
+    payload: { error: { message: 'rate limited', type: 'rate_limit_error' } } }
+  let failure
+  try { await postKiloStreamed({ body: { model: 'kilo-auto/free' }, onData() {} }) }
+  catch (error) { failure = error } finally { kiloTurnError = undefined }
+  check('Kilo 429 retains an HTTP-date retry hint', failure?.status === 429
+    && failure.providerRetryAfterMs >= until - Date.now() && failure.providerRetryAfterMs <= until - start, true)
+}
+
 // #747: a region refusal leaves its classification in stats.json and /stats,
 // end to end through adapter, recorder, store and flush.
 {
-  const model = 'nvidia/nemotron-3.5-lightning:free'
+  const model = 'eac/nemotron-3.5-lightning:free'
   kiloTurnError = { status: 403, payload: { error: { type: 'RegionError', message: 'This model is not available in your country' } } }
   const refusal = []
   try {

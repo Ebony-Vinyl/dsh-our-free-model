@@ -48,6 +48,7 @@
  *     gates the same way it gates every other write; there is no download step
  *     anywhere in this file.
  */
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import net from 'node:net'
 import tls from 'node:tls'
@@ -61,6 +62,7 @@ import { lookup } from 'node:dns/promises'
 import { spawn } from 'node:child_process'
 import { bunFetch, findBunExecutable } from './bun-fetch.js'
 import { restrictPermissions } from './open-external.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 /** The loopback address the relay listens on. Never a routable one. */
 const RELAY_HOST = '127.0.0.1'
@@ -310,15 +312,6 @@ function isAbuseRefusal(text) {
   return ABUSE_MARKERS.some(marker => lower.includes(marker))
 }
 
-/** Parse a `retry-after` header (seconds or HTTP date) into milliseconds. */
-function laneRetryAfterMs(value) {
-  if (value === null || value === undefined || value === '') return undefined
-  const seconds = Number(value)
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
-  const date = Date.parse(String(value))
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined
-}
-
 /** The session a request belongs to, read off its headers (no new parameter). */
 function sessionOf(init) {
   const headers = init?.headers
@@ -336,13 +329,39 @@ function sessionOf(init) {
  * host — so a broad `NO_PROXY` cannot silently un-proxy the plugin's other
  * traffic (those never consulted the environment to begin with).
  */
-export function envProxyFor(hostname) {
+export function envProxyFor(target) {
   const noProxy = String(process.env.NO_PROXY ?? process.env.no_proxy ?? '')
-  if (noProxy.trim() === '*') return undefined
-  const host = String(hostname ?? '').toLowerCase()
+  // The argument may be a bare hostname (no port to match against) or the URL
+  // the lane is about to dial. `NO_PROXY` is a list with its own grammar, and
+  // comparing the raw text ignored three spellings that mean "do not proxy
+  // this": a `*` entry inside a list, a `*.host` wildcard, and a `host:port`
+  // entry. Each one silently sent the lane through a proxy the user had just
+  // excluded — the platform's own matcher (`noProxyMatches` in
+  // src/plugin-platform/transport/network.mjs) reads all three.
+  const url = target instanceof URL ? target : null
+  const host = String(url === null ? target ?? '' : url.hostname).toLowerCase().replace(/^\[|\]$/g, '')
+  const port = url === null ? '' : url.port || (url.protocol === 'https:' ? '443' : '80')
   for (const entry of noProxy.split(',').map(item => item.trim().toLowerCase()).filter(Boolean)) {
-    const bare = entry.replace(/^\./, '')
-    if (host === bare || host.endsWith(`.${bare}`)) return undefined
+    if (entry === '*') return undefined
+    let name = entry
+    let onlyPort = ''
+    if (entry.startsWith('[')) {
+      const match = /^\[([^\]]+)\](?::([0-9]+))?$/.exec(entry)
+      if (!match || net.isIP(match[1]) !== 6) continue
+      name = match[1]
+      onlyPort = match[2] ?? ''
+    } else if ((entry.match(/:/g) ?? []).length === 1) {
+      ;[name, onlyPort] = entry.split(':')
+      if (!/^[0-9]+$/.test(onlyPort)) continue
+    }
+    if (onlyPort !== '' && onlyPort !== port) continue
+    if (name.includes('%')) continue
+    if (net.isIP(name) === 6) name = new URL(`http://[${name}]`).hostname.slice(1, -1)
+    const bare = name.replace(/^\*\./, '').replace(/^\./, '')
+    if (bare === '') continue
+    // A suffix match on an address would let `2.3.4` exclude `1.2.3.4`, so the
+    // dot-boundary rule only applies to hostnames.
+    if (host === bare || (net.isIP(host) === 0 && host.endsWith(`.${bare}`))) return undefined
   }
   const https = process.env.HTTPS_PROXY ?? process.env.https_proxy ?? process.env.httpsproxy
   if (https) return new URL(String(https))
@@ -378,7 +397,7 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
     const candidates = laneExitCandidates('')
     if (candidates.length > 0) { proxy = candidates[0].url; source = 'custom' }
     else {
-      const fromEnv = envProxyFor(target.hostname)
+      const fromEnv = envProxyFor(target)
       if (fromEnv !== undefined) { proxy = fromEnv; source = 'env' }
     }
   }
@@ -393,11 +412,58 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
     } else {
       response = await fetch(target, { headers: { accept: 'application/json' }, signal: controller.signal, redirect: 'error' })
     }
-    if (!response.ok) throw new Error(`the echo answered HTTP ${response.status}`)
+    if (!response.ok) {
+      discardResponseBody(response)
+      throw new Error(`the echo answered HTTP ${response.status}`)
+    }
     const payload = await response.json()
     return { ip: String(payload.ip ?? ''), proxied: proxy !== null, source }
   } finally {
     clearTimeout(timer)
+  }
+}
+
+// Empty keeps the existing transport. Never truncate a credential, log the
+// submitted URL, or accept a scheme-only value that has no proxy host.
+export function providerProxy(raw = '') {
+  try {
+    if (typeof raw !== 'string' || raw.length > 512 || /[\0\r\n]/.test(raw)) throw new Error()
+    const text = raw.trim()
+    if (!text) return null
+    if (!/^(?:https?|socks5h?):\/\//i.test(text)) throw new Error()
+    const { url } = parseExitEntry(text)
+    if (!url.hostname || url.port === '0' || url.search || url.hash || (url.pathname && url.pathname !== '/')) throw new Error()
+    // Match the authentication decoding in the CONNECT and SOCKS transports.
+    decodeURIComponent(url.username)
+    decodeURIComponent(url.password)
+    return url
+  } catch {
+    throw new Error('Invalid provider proxy URL')
+  }
+}
+
+/**
+ * Fetch through one explicit proxy, reusing the lane's tunnel.
+ *
+ * Kept as a thin named entry so the aggregate lane does not reach into the
+ * private `laneProxiedFetch`: proxy support for a channel is exactly "open one
+ * tunnel to the target through the proxy, then speak HTTP over it".
+ */
+export function proxiedFetch(url, init, proxy) {
+  return laneProxiedFetch(url, init, proxy)
+}
+
+/**
+ * The proxy address safe to show in the settings page / logs / errors:
+ * protocol + host + port only, never userinfo (#1162 review). The stored
+ * value keeps credentials (the tunnel needs them); only the echo is masked.
+ */
+export function maskProxyUrl(raw) {
+  try {
+    const url = providerProxy(raw)
+    return url ? `${url.protocol}//${url.host}` : ''
+  } catch {
+    return ''
   }
 }
 
@@ -432,7 +498,7 @@ export async function egressFetch(url, init) {
     // configured exit can fix.
     const fallbackProxy = poolExits.length > 0 ? null
       : relay !== null ? new URL(`http://ofm:${relay.key}@${RELAY_HOST}:${relay.port}`)
-        : envProxyFor(targetUrl.hostname) ?? null
+        : envProxyFor(targetUrl) ?? null
     const isPost = (init?.method ?? (url instanceof Request ? url.method : 'GET')).toUpperCase() !== 'GET'
 
     /**
@@ -522,7 +588,7 @@ export async function egressFetch(url, init) {
         noteLaneExitResult(exit, response.status)
         return response
       }
-      const retryAfterMs = laneRetryAfterMs(response.headers.get('retry-after'))
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
       if (response.status === 429) {
         noteLaneExitResult(exit, 429, retryAfterMs)
         if (index + 1 >= poolExits.length) return response
@@ -1065,7 +1131,9 @@ async function httpConnect(proxy, targetHost, targetPort, onSocket) {
       const head = buffer.subarray(0, end).toString('latin1')
       const match = /^HTTP\/1\.[01] (\d{3})/.exec(head)
       if (match === null) throw new Error(`the proxy answered "${head.split('\r\n')[0] ?? ''}" to CONNECT`)
-      if (Number(match[1]) < 200 || Number(match[1]) >= 300) throw new Error(`the proxy refused CONNECT with ${match[1]}`)
+      if (Number(match[1]) < 200 || Number(match[1]) >= 300) throw Object.assign(new Error(`the proxy refused CONNECT with ${match[1]}`), {
+        ...['401', '407'].includes(match[1]) ? { code: 'PROXY_AUTH_REQUIRED' } : {},
+      })
       return end + 4
     })
     if (rest.length > 0) socket.unshift(rest)
@@ -1096,13 +1164,13 @@ async function socks5Connect(proxy, targetHost, targetPort, resolveAtProxy, onSo
     if (greeting.head[0] !== 0x05) throw new Error(`the socks5 proxy answered version ${greeting.head[0] ?? 'nothing'}`)
     const selected = greeting.head[1]
     if (selected === 0x02) {
-      if (!withAuth) throw new Error('the socks5 proxy demands credentials this outlet does not have')
+      if (!withAuth) throw Object.assign(new Error('the socks5 proxy demands credentials this outlet does not have'), { code: 'PROXY_AUTH_REQUIRED' })
       const user = Buffer.from(decodeURIComponent(proxy.username), 'utf8')
       const pass = Buffer.from(decodeURIComponent(proxy.password), 'utf8')
       socket.write(Buffer.concat([Buffer.from([0x01, user.length]), user, Buffer.from([pass.length]), pass]))
       const auth = await readUntil(socket, DIAL_TIMEOUT_MS, 'socks5 auth', buffer => (buffer.length >= 2 ? 2 : null))
       if (auth.rest.length > 0) socket.unshift(auth.rest)
-      if (auth.head[0] !== 0x01 || auth.head[1] !== 0x00) throw new Error('the socks5 proxy rejected the credentials')
+      if (auth.head[0] !== 0x01 || auth.head[1] !== 0x00) throw Object.assign(new Error('the socks5 proxy rejected the credentials'), { code: 'PROXY_AUTH_REQUIRED' })
     } else if (selected !== 0x00) {
       throw new Error(`the socks5 proxy selected method ${selected}, expected 0 (none) or 2 (user/pass)`)
     }

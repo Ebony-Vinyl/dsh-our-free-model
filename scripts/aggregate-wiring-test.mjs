@@ -186,6 +186,16 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const body = (await summary()).json
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
+  check('signed-out EAC catalog is empty', body.eacPreview, [])
+  checkThat('the old public preview is absent', !Object.keys(body).some(key => key !== 'eacPreview' && key.endsWith('Preview')), 'legacy public preview present')
+  checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'eac_models'), 'a preview row reached the picker')
+  const hidden = await get('/providers?id=eac_models')
+  check('the paused provider has no catalog detail', [hidden.status, hidden.json.code], [503, 'eac_service_unavailable'])
+  for (const path of ['/providers', '/providers/test', '/providers/discover', '/providers/remove', '/bench']) {
+    const reply = await post(path, { providerId: 'eac_models', model: 'eac_models/fixture' })
+    check('no manual configuration or discovery via ' + path, [reply.status, reply.json.code], [503, 'eac_service_unavailable'])
+  }
+
   checkThat('the free lane is in the catalog', byId.has('deepseek-v4-flash-free'), [...byId.keys()].join(', '))
   const aggregate = byId.get('open_router/alpha-model')
   checkThat('an aggregate row reached the catalog', aggregate !== undefined, [...byId.keys()].join(', '))
@@ -358,6 +368,11 @@ let boundPort = 0
     req.end(payload)
   })
 
+  // A chat model is present, so this reaches the embeddings handler. An
+  // unconnected DSH composition instead returns 501 before model-kind checks.
+  const wrongKind = await request('/v1/embeddings', { model: 'open_router/alpha-model', input: 'fixture' }, { authorization: 'Bearer ' + key })
+  check('the DSH embeddings handler rejects chat rows locally', wrongKind.status, 400)
+
   // A plain Anthropic turn: the answer must come back as Anthropic SSE events.
   const beforeFree = freeLane.requests.length
   const streamed = await request('/v1/messages', {
@@ -458,6 +473,11 @@ let boundPort = 0
   check('with its registry row', one.json.provider.id, 'open_router')
   const unknown = await get('/providers?id=not_a_provider')
   check('an unknown provider is a 404', unknown.status, 404)
+  check('Local Studio manages its own registry entry', providers.json.registry.some(row => row.id === 'ofm_local'), false)
+  check('a managed provider has no manual configuration view', (await get('/providers?id=ofm_local')).status, 404)
+  for (const endpoint of ['/providers', '/providers/remove', '/providers/test', '/providers/discover']) {
+    check(`managed provider refused by ${endpoint}`, (await post(endpoint, { providerId: ' ofm_local ' })).status, 403)
+  }
 
   // `groq`'s listing sits under its base URL, so the override reaches it — the
   // registry deliberately does NOT rewrite a listing URL that lives elsewhere
@@ -489,6 +509,25 @@ let boundPort = 0
 
   const badUrl = await post('/providers', { providerId: 'groq', baseUrl: 'ftp://nope' })
   check('a non-http base URL is refused', badUrl.status, 400)
+
+  // #1162 review: the per-provider proxy must persist through the save API,
+  // validate, and never echo credentials back to the browser.
+  const proxySaved = await post('/providers', { providerId: 'groq', proxy: 'http://user:secret@127.0.0.1:7890' })
+  check('saving a proxy answers', proxySaved.status, 200)
+  const groqView = proxySaved.json.aggregate.providers.groq
+  check('proxy is reported as set', groqView.hasProxy, true)
+  check('proxy echo is masked to host only', groqView.proxyHint, 'http://127.0.0.1:7890')
+  checkThat('raw proxy credentials never reach the browser', !JSON.stringify(groqView).includes('secret'), JSON.stringify(groqView))
+  const proxyBad = await post('/providers', { providerId: 'groq', proxy: 'htp://nope' })
+  check('an invalid proxy scheme is refused', proxyBad.status, 400)
+  for (const invalid of [123, 'socks5:bad', 'https://invalid%zz:pass@localhost', 'http://test/' + 'x'.repeat(512)]) {
+    check('refuse malformed proxy without truncating it', (await post('/providers', { providerId: 'groq', proxy: invalid })).status, 400)
+  }
+  const kept = await post('/providers', { providerId: 'groq', enabled: true })
+  check('an unrelated edit leaves proxy credentials in place', kept.json.aggregate.providers.groq.proxyHint, 'http://127.0.0.1:7890')
+  const proxyCleared = await post('/providers', { providerId: 'groq', proxy: '' })
+  check('clearing the proxy answers', proxyCleared.status, 200)
+  check('and reports it unset', proxyCleared.json.aggregate.providers.groq.hasProxy, false)
 
   const removed = await post('/providers/remove', { providerId: 'groq' })
   check('removing a provider answers', removed.status, 200)
@@ -564,7 +603,7 @@ let boundPort = 0
 
 // ── teardown ────────────────────────────────────────────────────────────────
 for (const disposer of ctx.__disposers.reverse()) {
-  try { disposer() } catch { /* a suite tearing down must not fail on teardown */ }
+  try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }
 }
 await freeLane.close()
 await refusing.close()

@@ -8,7 +8,7 @@ function replaceOnce(from, to) {
 }
 const anchor = '    exports.apply = apply'
 if (source.split(anchor).length !== 2) throw new Error('共享页面导出位置改变')
-source = source.replace(anchor, "    exports.standalone = { ChannelsPage, ChannelCard, validateChannelResult, channelFailure, EacAuth, useEacLogin, DICT, CSS, Tank, createPoolController, usePool, poolReading, capacityText, CHANNEL_PROVIDERS, LedgerPage, LogsPage, OptionalWorkbenchPanel, NativeExtensionPagesPanel }\n" + anchor)
+source = source.replace(anchor, "    exports.standalone = { ChannelsPage, ChannelCard, RateLimitSpreadControls, checkinStateLabel, supportsCheckinStatus, validateChannelResult, channelFailure, EacAuth, useEacLogin, DICT, CSS, Tank, createPoolController, usePool, poolReading, capacityText, CHANNEL_PROVIDERS, LedgerPage, LogsPage, OptionalWorkbenchPanel, NativeExtensionPagesPanel }\n" + anchor)
 const api = "try { return new URL('api/our-free-model', document.baseURI).pathname } catch { return '/api/our-free-model' }"
 if (source.split(api).length !== 2) throw new Error('共享页面 API 位置改变')
 source = source.replace(api, "return '/api/management'")
@@ -17,6 +17,10 @@ replaceOnce("api('/pool', { timeout: 25_000 })", "api('/eac/pool', { timeout: 25
 replaceOnce("...body === undefined ? {} : { body: JSON.stringify(body) },", "body: JSON.stringify(body ?? {}),")
 replaceOnce("h(PageHero, { t, titleKey: 'dash.title', subKey: 'dash.sub' },",
   "h(PageHero, { title: t('dash.title'), sub: t('dash.sub') },")
+// Keep the standalone health readout beside its own account's balance and
+// controls. replaceOnce fails the build if the shared row changes shape.
+replaceOnce("}, t('chan.act.delete'))))",
+  "}, t('chan.act.delete'))), props.renderAccountHealth?.(row.health))")
 let record
 vm.runInNewContext(source, { window: { __ModuleLoader__: { load: value => { record = value } } } })
 const shared = record.factory(() => ({})).standalone

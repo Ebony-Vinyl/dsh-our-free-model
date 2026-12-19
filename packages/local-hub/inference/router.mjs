@@ -44,6 +44,7 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
     const spec = await getModel(item.id, { signal: item.signal })
     item.signal.throwIfAborted()
     if (!spec || spec.installed === false || spec.id !== item.id || !spec.modelPath) throw error('LH_NOT_FOUND', 404)
+    if (spec.source === 'market' && (spec.userApproved !== true || spec.trusted !== false)) throw error('LH_FORBIDDEN', 403)
     if (active) await stopActive('swap')
     state = 'loading'; publish('llm.loading', { modelId: item.id, estimatedBytes: spec.estimatedVramBytes ?? null })
     try {
@@ -51,7 +52,7 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
       item.signal.throwIfAborted()
       const measured = Math.max(0, monotonic() - started)
       active = { id: item.id, spec, idleMs: spec.idleMs ?? idleMs, vision: !!spec.mmproj, loadMs: measured, effectiveConfig: result?.tuning?.resolved ?? null,
-        warnings: structuredClone(result?.tuning?.warnings ?? []),
+        warnings: structuredClone([...(spec.warnings ?? []), ...(result?.tuning?.warnings ?? [])]),
         vramBytes: result?.tuning?.estimates?.vram?.reduce((sum, device) => sum + device.bytes, 0) ?? spec.estimatedVramBytes ?? null }
       state = 'loaded'
       const c = counter(item.id); c.loadCount++; c.lastLoadMs = measured
@@ -82,7 +83,16 @@ export function createInferenceRouter(ctx, { engine, getModel, idleMs = 5 * 6000
     void (async () => {
       try {
         item.signal.throwIfAborted()
-        const result = item.kind === 'load' ? { modelId: active.id, loaded: true, loadMs: active.loadMs, context: active.effectiveConfig?.context ?? null, warnings: structuredClone(active.warnings) } : await engine.withConnection(conn => item.callback(conn, { signal: item.signal, modelId: active.id, model: active.spec, vision: active.vision, loadMs: active.loadMs, effectiveConfig: structuredClone(active.effectiveConfig) }))
+        if (active.spec.source === 'market') {
+          if (ctx.marketModels?.isApproved) {
+            if (!await ctx.marketModels.isApproved(item.id)) throw error('LH_NOT_READY', 503)
+          } else {
+            const current = await getModel(item.id, { signal: item.signal })
+            if (!current || current.source !== 'market' || current.userApproved !== true || current.trusted !== false || current.sha256 !== active.spec.sha256) throw error('LH_NOT_READY', 503)
+          }
+        }
+        const result = item.kind === 'load' ? { modelId: active.id, loaded: true, loadMs: active.loadMs, context: active.effectiveConfig?.context ?? null, warnings: structuredClone(active.warnings),
+          ...(active.spec.source === 'market' ? { source: 'market', trusted: false, userApproved: true } : {}) } : await engine.withConnection(conn => item.callback(conn, { signal: item.signal, modelId: active.id, model: active.spec, vision: active.vision, loadMs: active.loadMs, effectiveConfig: structuredClone(active.effectiveConfig) }))
         item.signal.throwIfAborted(); finish(item, null, result)
       } catch (cause) { finish(item, cause) }
       finally {

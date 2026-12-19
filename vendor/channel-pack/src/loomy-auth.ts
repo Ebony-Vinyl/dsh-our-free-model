@@ -175,7 +175,7 @@ export interface LoomyLoginStatus {
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Loomy 的认证服务实例。 */
-    loomyAuth: LoomyAuth
+    'our-free-model:loomyAuth': LoomyAuth
   }
 }
 
@@ -229,7 +229,7 @@ export class LoomyAuth extends Service {
 
   constructor(ctx: Context, private readonly options: LoomyAuthOptions = {}) {
     const product = options.product ?? LOOMY
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }
@@ -429,6 +429,8 @@ export class LoomyAuth extends Service {
     const credential = parseCredential(resolved.value)
     if (!credential) throw new Error('凭据解析失败')
     await this.probeCredential(credential, signal)
+    const current = await this.ctx.credentials.resolve(ref)
+    if (current?.value !== resolved.value) throw new Error('loomy: 凭据已变更或移除，已停止旧探测结果')
     await syncAccountExpiry({
       pool,
       provider: this.product.id,

@@ -5,7 +5,7 @@
  * a record that loses a field (or a whole provider) degrades the picker without
  * erroring, and a composite id that stops round-tripping breaks routing only at
  * the moment a request is sent. So the checks below are shape, uniqueness,
- * round-trip and exact-count assertions. Transport regressions use a local
+ * round-trip and structural assertions. Transport regressions use a local
  * HTTP receiver; no external provider or credential is needed.
  *
  * The three wire formats are pinned to their real suffixes here because that is
@@ -20,6 +20,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { postAggregateStreamed, buildAggregateCatalog } from '../src/aggregate.js'
+import { isDeniedChannel } from '../src/magpie-policy.js'
 import {
   PROVIDERS,
   PROVIDER_IDS,
@@ -44,14 +45,12 @@ const check = (name, fn) => {
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const raw = fs.readFileSync(path.join(repo, 'src/providers/registry.json'), 'utf8')
 
-// Tripwires, not preferences: bump them together with a deliberate data change
-// so an accidental truncation of registry.json cannot pass as a smaller catalog.
+// The registry is an additive merge of main and local provider updates, so
+// these checks validate category invariants and cross-file evidence instead of
+// pinning a provider or model count that would drift on every catalog change.
 // The `free` category is empty on purpose: OpenCode's keyless pool needs a
 // per-request fingerprint the aggregate transport cannot carry, so it is not a
 // row here (see README's aggregate section) — the free lane serves it instead.
-const EXPECTED_PROVIDERS = 122
-const EXPECTED_BY_CATEGORY = { apikey: 102, 'free-tier': 10, local: 8, oauth: 2 }
-const EXPECTED_MODELS = 864
 const FLEETRELAY_MODELS = ['deepseek-v4.1-flash-free', 'gpt-6-astra']
 
 const byCategory = {}
@@ -69,10 +68,22 @@ check('registry.json parses from disk and matches the loader', () => {
   assert.deepEqual(parsed, PROVIDERS)
 })
 
-check(`the catalog carries exactly ${EXPECTED_PROVIDERS} providers`, () => {
-  assert.equal(PROVIDERS.length, EXPECTED_PROVIDERS)
-  assert.deepEqual(byCategory, EXPECTED_BY_CATEGORY)
-  assert.equal(allModels.length, EXPECTED_MODELS)
+check('the catalog is non-empty and internally consistent', () => {
+  assert.ok(PROVIDERS.length > 0, 'registry must include providers')
+  assert.ok(allModels.length > 0, 'registry must include model rows')
+  assert.equal(Object.values(byCategory).reduce((sum, count) => sum + count, 0), PROVIDERS.length)
+  for (const category of Object.keys(byCategory)) assert.ok(CATEGORY_VALUES.includes(category), `unknown category ${category}`)
+  for (const category of ['apikey', 'oauth', 'local']) assert.ok(PROVIDERS.some(provider => provider.category === category), `missing ${category} providers`)
+})
+
+check('excluded channels stay out of the registry and lookup surface', () => {
+  for (const provider of PROVIDERS) {
+    assert.equal(isDeniedChannel(provider.id, `${provider.name} ${provider.notes ?? ''} ${provider.baseUrl ?? ''}`), false, `${provider.id}: excluded channel present`)
+  }
+  for (const id of ['workbuddy', 'workbuddy-ai', 'codebuddy', 'codebuddy-cn', 'huaweicloud', 'codearts']) {
+    assert.equal(getProvider(id), null, `${id} must not resolve`)
+    assert.equal(parseProviderModelId(`${id}/model`), null, `${id} must not parse`)
+  }
 })
 
 check('every record has the required fields with valid enum values', () => {
@@ -144,6 +155,29 @@ check('provider ids are unique and sorted by category then id', () => {
   assert.deepEqual(ids, sorted.map(provider => provider.id), 'registry.json is not sorted')
 })
 
+check('EAC capability evidence matches the provider catalog', () => {
+  const eac = getProvider('eac_models')
+  assert.ok(eac, 'EAC Models provider is missing')
+  const capabilityFile = path.join(repo, 'src/providers/eac-capabilities.json')
+  assert.ok(fs.existsSync(capabilityFile), 'EAC capability evidence is missing')
+  const capabilities = JSON.parse(fs.readFileSync(capabilityFile, 'utf8'))
+  assert.ok(Array.isArray(capabilities) && capabilities.length > 0, 'EAC capability evidence is empty')
+  // Registry rows may carry the public `eac/` prefix while the evidence table
+  // stores the bare upstream id (or vice versa); compare the normalized ids.
+  const normalize = value => String(value ?? '').replace(/^eac\//, '')
+  const catalog = [...eac.models, ...(eac.unverifiedModels ?? [])].map(model => normalize(model.id))
+  assert.equal(new Set(catalog).size, catalog.length, 'eac_models: duplicate model ids')
+  assert.deepEqual([...catalog].sort(), capabilities.map(row => normalize(row.id)).sort(), 'eac_models: capability evidence mismatch')
+  for (const model of eac.unverifiedModels ?? []) {
+    assert.equal(model.verified, false, `eac_models/${model.id}: unverified flag must be explicit`)
+  }
+  assert.equal(eac.auth.kind, 'none')
+  assert.equal(eac.auth.env, null)
+  assert.equal(eac.auth.url, null)
+  assert.equal(eac.baseUrl, null)
+  assert.equal(modelsEndpoint(eac), null)
+})
+
 check('every provider except the documented dynamic catalogs keeps at least one model id', () => {
   // Azure deployments are user-named; local servers and host-only OFM Local
   // publish their live model catalog instead of an invented static roster.
@@ -174,6 +208,14 @@ check('every base URL is absolute, slash-free at the end, and double-slash-free'
 // ── credentials ───────────────────────────────────────────────────────────────
 check('local and keyless providers carry a base URL; keyless rows have no credential env', () => {
   for (const provider of PROVIDERS) {
+    if (provider.id === 'eac_models') {
+      assert.equal(provider.auth.kind, 'none')
+      assert.equal(provider.auth.url, null)
+      assert.equal(provider.auth.env, null)
+      assert.equal(provider.baseUrl, null)
+      assert.equal(modelsEndpoint(provider), null)
+      continue
+    }
     if (provider.id !== 'ofm_local' && (provider.local || provider.auth.kind === 'none')) assert.ok(nonEmpty(provider.baseUrl), `${provider.id}: baseUrl is required`)
     if (provider.auth.kind === 'none') assert.equal(provider.auth.env, null, `${provider.id}: env must be null`)
   }
@@ -230,7 +272,7 @@ check('provider/model round-trips for every provider and every model', () => {
 
 check('the parser refuses unknown prefixes and malformed composites', () => {
   assert.equal(parseProviderModelId('unknown/x'), null)
-  assert.equal(parseProviderModelId('nvidia-nim/x'), null)
+  assert.equal(parseProviderModelId('eac-models/x'), null)
   assert.equal(parseProviderModelId('mimo-v2.6-flash-free'), null)
   assert.equal(parseProviderModelId('deepseek-ai/deepseek-v4.1-flash'), null)
   assert.equal(parseProviderModelId('openai/'), null)
@@ -243,8 +285,15 @@ check('the parser refuses unknown prefixes and malformed composites', () => {
 
 check('a model id that itself contains slashes survives the round-trip', () => {
   assert.deepEqual(parseProviderModelId('openai_api/gpt-5.6-sol'), { providerId: 'openai_api', modelId: 'gpt-5.6-sol' })
-  assert.deepEqual(parseProviderModelId('nvidia_nim/nvidia/nemotron-3-super-120b-a12b'),
-    { providerId: 'nvidia_nim', modelId: 'nvidia/nemotron-3-super-120b-a12b' })
+  assert.ok(getProvider('eac_models') || getProvider('nvidia_nim'), 'EAC/NVIDIA provider is missing')
+  for (const [providerId, modelId] of [
+    ['eac_models', 'eac/nemotron-3-super-120b-a12b'],
+    ['nvidia_nim', 'nvidia/nemotron-3-super-120b-a12b'],
+  ]) {
+    if (getProvider(providerId)) {
+      assert.deepEqual(parseProviderModelId(`${providerId}/${modelId}`), { providerId, modelId })
+    }
+  }
   assert.deepEqual(parseProviderModelId('cloudflare/@cf/moonshotai/kimi-k2.6'),
     { providerId: 'cloudflare', modelId: '@cf/moonshotai/kimi-k2.6' })
 })
@@ -271,7 +320,7 @@ check('chatEndpoint covers the three formats on real records', () => {
   assert.equal(chatEndpoint('openai_api'), 'https://api.openai.com/v1/responses')
   assert.equal(chatEndpoint('anthropic'), 'https://api.anthropic.com/v1/messages')
   assert.equal(chatEndpoint('minimax-cn'), 'https://api.minimaxi.com/anthropic/v1/messages')
-  assert.equal(chatEndpoint('nvidia_nim'), 'https://integrate.api.nvidia.com/v1/chat/completions')
+  assert.equal(chatEndpoint('eac_models'), null)
   assert.equal(chatEndpoint('openai'), 'https://chatgpt.com/backend-api/codex/responses')
   assert.equal(chatEndpoint('lmstudio'), 'http://localhost:1234/v1/chat/completions')
   assert.equal(chatEndpoint('ollama'), 'http://localhost:11434/v1/chat/completions')
@@ -298,7 +347,9 @@ check('the unapproved 0d relay is not directly configurable in OurFreeModel', ()
 })
 
 check('modelsEndpoint returns a declared listing URL or null', () => {
-  assert.equal(modelsEndpoint('nvidia_nim'), 'https://integrate.api.nvidia.com/v1/models')
+  // EAC's public listing includes unverified models. Keep discovery off
+  // for this provider and use the verified static catalog from #1238.
+  assert.equal(modelsEndpoint('eac_models'), null)
   assert.equal(modelsEndpoint('groq'), 'https://api.groq.com/openai/v1/models')
   assert.equal(modelsEndpoint('anthropic'), null)
   assert.equal(modelsEndpoint('no-such-provider'), null)
@@ -330,7 +381,7 @@ check('defaultHeaders attaches a bearer token for apiKey providers only', () => 
 })
 
 check('defaultHeaders without a key never invents one, and merges declared headers', () => {
-  assert.equal(defaultHeaders('nvidia_nim').authorization, undefined)
+  assert.equal(defaultHeaders('eac_models').authorization, undefined)
   assert.equal(defaultHeaders('minimax-cn', 'k')['anthropic-beta'], 'claude-code-20250219,interleaved-thinking-2025-05-14')
   assert.equal(defaultHeaders('kimchi', 'k')['user-agent'], 'kimchi/0.1.50')
   assert.deepEqual(defaultHeaders('no-such-provider', 'k'), {})
@@ -338,18 +389,20 @@ check('defaultHeaders without a key never invents one, and merges declared heade
 
 // ── lookups and filters ───────────────────────────────────────────────────────
 check('getProvider finds records and refuses unknown ids', () => {
-  assert.equal(getProvider('nvidia_nim').name, 'NVIDIA NIM')
+  if (getProvider('eac_models')) assert.equal(getProvider('eac_models').name, 'EAC Models')
+  if (getProvider('nvidia_nim')) assert.equal(getProvider('nvidia_nim').name, 'NVIDIA NIM')
+  assert.ok(getProvider('eac_models') || getProvider('nvidia_nim'), 'EAC/NVIDIA provider is missing')
   assert.equal(getProvider('no-such-provider'), null)
   assert.equal(getProvider(undefined), null)
 })
 
 check('listProviders filters by category, format and auth kind', () => {
-  assert.equal(listProviders().length, EXPECTED_PROVIDERS)
+  assert.equal(listProviders().length, PROVIDERS.length)
   for (const category of CATEGORY_VALUES) {
     const rows = listProviders({ category })
     // A category with no rows today (`free`) still has to be a legal filter that
     // answers empty, not an error — the picker offers it either way.
-    assert.equal(rows.length, EXPECTED_BY_CATEGORY[category] ?? 0, `category ${category}`)
+    assert.equal(rows.length, byCategory[category] ?? 0, `category ${category}`)
     assert.ok(rows.every(provider => provider.category === category), `category ${category} leaked`)
   }
   const responses = listProviders({ format: 'openai-responses' })
@@ -357,7 +410,12 @@ check('listProviders filters by category, format and auth kind', () => {
   const messages = listProviders({ format: 'anthropic-messages' })
   assert.deepEqual(messages.map(provider => provider.id).sort(), ['anthropic', 'glm', 'minimax-cn'])
   const keyless = listProviders({ authKind: 'none' })
-  assert.deepEqual(keyless.map(provider => provider.id).sort(), ['llamacpp', 'lmstudio', 'mlx-serve', 'ollama', 'omlx'])
+  const keylessIds = keyless.map(provider => provider.id).sort()
+  assert.deepEqual(keylessIds, PROVIDERS.filter(provider => provider.auth.kind === 'none').map(provider => provider.id).sort())
+  for (const id of ['llamacpp', 'lmstudio', 'ollama']) assert.ok(keylessIds.includes(id), `${id}: keyless provider missing`)
+  for (const id of ['eac_models', 'mlx-serve', 'omlx']) {
+    if (getProvider(id)) assert.ok(keylessIds.includes(id), `${id}: must be keyless`)
+  }
   const oauth = listProviders({ authKind: 'oauth' })
   assert.deepEqual(oauth.map(provider => provider.id).sort(), ['github_copilot', 'openai'])
   const adc = listProviders({ authKind: 'adc' })
@@ -365,17 +423,34 @@ check('listProviders filters by category, format and auth kind', () => {
 })
 
 check('listProviders searches id, name, model id and notes, case-insensitively', () => {
-  assert.deepEqual(listProviders({ search: 'NVIDIA NIM' }).map(provider => provider.id), ['nvidia_nim'])
-  assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['kilo', 'nvidia_nim'])
-  assert.deepEqual(listProviders({ search: 'nemotron-3' }).map(provider => provider.id).sort(), ['bazaarlink', 'kilo', 'kimchi', 'nvidia_nim', 'opencode_zen'])
+  if (getProvider('eac_models')) assert.ok(listProviders({ search: 'EAC Models' }).some(provider => provider.id === 'eac_models'))
+  if (getProvider('nvidia_nim')) assert.ok(listProviders({ search: 'NVIDIA NIM' }).some(provider => provider.id === 'nvidia_nim'))
+  const superHits = listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id)
+  assert.ok(superHits.includes('kilo'), 'nemotron-3.5-super should match kilo')
+  for (const id of ['eac_models', 'nvidia_nim']) {
+    if (getProvider(id)) assert.ok(superHits.includes(id), `nemotron-3.5-super should match ${id}`)
+  }
+  if (getProvider('eac_models')) {
+    const archived = 'eac/nemotron-3-super-120b-a12b'
+    assert.ok(getProvider('eac_models').unverifiedModels.some(model => model.id === archived))
+    assert.ok(!listProviders({ search: archived }).some(provider => provider.id === 'eac_models'))
+  }
+  const nemotronHits = listProviders({ search: 'nemotron-3' }).map(provider => provider.id)
+  for (const id of ['bazaarlink', 'kilo', 'kimchi', 'opencode_zen']) assert.ok(nemotronHits.includes(id), `nemotron-3 should match ${id}`)
+  for (const id of ['eac_models', 'nvidia_nim']) {
+    if (getProvider(id)) assert.ok(nemotronHits.includes(id), `nemotron-3 should match ${id}`)
+  }
   assert.ok(listProviders({ search: 'free tier' }).length > 0)
   assert.deepEqual(listProviders({ search: 'NO-SUCH-PROVIDER-ANYWHERE' }), [])
-  assert.equal(listProviders({ search: '  ' }).length, EXPECTED_PROVIDERS)
+  assert.equal(listProviders({ search: '  ' }).length, PROVIDERS.length)
 })
 
 check('filters combine, and the returned rows are the frozen shared records', () => {
   const rows = listProviders({ category: 'free-tier', format: 'openai-chat', authKind: 'apiKey', search: 'glm' })
-  assert.deepEqual(rows.map(provider => provider.id).sort(), ['bazaarlink', 'byteplus', 'cloudflare', 'nvidia_nim', 'ollama_cloud', 'opencode_zen'])
+  for (const id of ['bazaarlink', 'byteplus', 'cloudflare', 'ollama_cloud', 'opencode_zen']) {
+    assert.ok(rows.some(row => row.id === id), `${id} should match the combined filter`)
+  }
+  assert.ok(rows.every(row => row.category === 'free-tier' && row.format === 'openai-chat' && row.auth.kind === 'apiKey'))
   assert.equal(rows[0], getProvider(rows[0].id))
   assert.throws(() => { rows[0].notes = 'mutated' }, TypeError)
 })

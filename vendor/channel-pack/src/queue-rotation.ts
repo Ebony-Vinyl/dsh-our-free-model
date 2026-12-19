@@ -1,3 +1,4 @@
+import { observeStream } from './account-health.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { AccountPool } from './account-pool.js'
@@ -7,6 +8,7 @@ import { reportLedgerAccount } from './token-ledger.js'
 
 interface QueueOptions {
   accountPool?: AccountPool
+  health?: AccountPool['health']
   resolveCredential?: (model?: string) => Promise<unknown>
   refresh?: (accountId?: string, reason?: 'auth', signal?: AbortSignal) => Promise<unknown>
   currentAccountId?: () => string | undefined
@@ -172,7 +174,7 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
     for (;;) {
       signal?.throwIfAborted()
       if (now() >= deadline) throw new LlmError(`${provider}: 排队等待超时`, 'QUEUE')
-      const iterator = open()[Symbol.asyncIterator]()
+      const iterator = observeStream(pool?.health ?? options.health, provider, model, signal, open, pool?.spread)[Symbol.asyncIterator]()
       try {
         for (;;) {
           const step = await requests.run(request, () => iterator.next())

@@ -1,6 +1,7 @@
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { createTransport, readJson } from './transport/index.mjs'
+import { createTransport, readJson, TransportError } from './transport/index.mjs'
+import { AuthError } from './auth/errors.mjs'
 import { openExternal } from '../open-external.js'
 import { authorizeBrowserSession } from './production-browser.mjs'
 
@@ -101,6 +102,12 @@ export function createProductionAuthPorts({ packageId, manifest, host, environme
       for await (const bytes of response.body) { size += bytes.byteLength; if (size > 4 * 1024 * 1024) fail('NATIVE_AUTH_RESPONSE_TOO_LARGE'); chunks.push(bytes) }
       const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size))
       return { text, status: response.status, headers: { ...(response.headers['content-type'] ? { 'content-type': response.headers['content-type'] } : {}), ...(profile.redirectMode === 'manual' && typeof response.headers.location === 'string' ? { location: response.headers.location } : {}), ...(response.headers['set-cookie'] ? { 'set-cookie': Array.isArray(response.headers['set-cookie']) ? [...response.headers['set-cookie']] : [response.headers['set-cookie']] } : {}) } }
+    } catch (error) {
+      // Only this fixed transport diagnostic may cross the adapter boundary.
+      if (error instanceof TransportError && error.code === 'RESPONSE_HEADERS_TOO_LARGE') {
+        throw new AuthError('AUTH_RESPONSE_HEADERS_TOO_LARGE')
+      }
+      throw error
     } finally { await response?.cancel(); await transport.shutdown(); controllers.delete(controller); options.signal?.removeEventListener('abort', abort) }
   }
   async function prepareLoopback(input) {

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { createProductionAuthPorts } from '../production-auth.mjs'
+import { contractError, safeError } from '../auth/errors.mjs'
 
 test('manual bootstrap redirects expose only private cookies and location without following the target', async t => {
   let requests = 0
@@ -16,6 +17,43 @@ test('manual bootstrap redirects expose only private cookies and location withou
   assert.equal(value.headers.location, 'https://unapproved.example/next?serviceToken=private-token'); assert.equal(requests, 1)
   profile.redirectMode = undefined
   await assert.rejects(ports.bootstrapText({ endpointId: 'login' }), { code: 'NATIVE_AUTH_PROFILE_INVALID' })
+})
+
+test('manual bootstrap reads a front-end header block larger than the HTTP parser default', async t => {
+  // gemini.google.com answers with 20–30 KiB of Content-Security-Policy. The 16 KiB
+  // parser default aborted the import before the cookie could be validated (#1264).
+  const policy = "script-src 'self' ".repeat(1400)
+  const server = http.createServer((_req, res) => { res.setHeader('content-security-policy', policy); res.end('<html>ok</html>') })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const ports = createProductionAuthPorts({ packageId: 'bootstrap-header', manifest: { permissions: { network: [origin] }, contributes: { providers: [{ id: 'bootstrap-header' }] } }, host: () => ({ requestProfiles: { page: { origin, path: '/app', method: 'GET' } } }), environment: {} })
+  t.after(() => ports.close())
+  const value = await ports.bootstrapText({ endpointId: 'page' })
+  assert.equal(value.status, 200); assert.equal(value.text, '<html>ok</html>')
+})
+
+test('oversized response headers keep a fixed diagnostic through the adapter error boundary', async t => {
+  const server = http.createServer((_req, res) => {
+    res.setHeader('content-security-policy', 'private-fixture'.repeat(20_000))
+    res.end('private-fixture')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const ports = createProductionAuthPorts({
+    packageId: 'bootstrap-header', environment: {},
+    manifest: { permissions: { network: [origin] }, contributes: { providers: [{ id: 'bootstrap-header' }] } },
+    host: () => ({ requestProfiles: { page: { origin, path: '/app', method: 'GET' } } }),
+  })
+  t.after(() => ports.close())
+  await assert.rejects(ports.bootstrapText({ endpointId: 'page' }), error => {
+    const diagnostic = contractError(safeError(error).code)
+    assert.equal(diagnostic.code, 'AUTH_RESPONSE_HEADERS_TOO_LARGE')
+    assert.equal(diagnostic.retryable, false)
+    assert.doesNotMatch(JSON.stringify(diagnostic), /private-fixture/)
+    return true
+  })
 })
 
 test('POST callbacks accept only declared JSON or form bodies with trusted origin and single-use correlation', async t => {

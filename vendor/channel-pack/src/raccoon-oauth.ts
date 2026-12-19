@@ -24,6 +24,7 @@
  */
 
 import { randomBytes } from 'node:crypto'
+import { discardResponseBody } from '../../../src/response-body.js'
 import {
   RACCOON_QR_STATUS,
   RACCOON_REQUEST_TIMEOUT_MS,
@@ -341,7 +342,10 @@ export async function fetchRaccoonUserInfo(
       headers: raccoonHeaders(credential),
       signal: AbortSignal.timeout(RACCOON_REQUEST_TIMEOUT_MS),
     })
-    if (!response.ok) return {}
+    if (!response.ok) {
+      discardResponseBody(response)
+      return {}
+    }
     const envelope = parseEnvelope(await response.json(), response.status)
     if (envelope.code !== 0 || envelope.data === undefined) return {}
     const userId = typeof envelope.data.id === 'string' ? envelope.data.id : ''

@@ -1,6 +1,6 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest } from '../system/icons'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest } from '../system/icons'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ComponentType, PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import type { ComponentType, KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import brandMark from '../../../../icon.svg?inline'
 import { t, getLocale as locale, switchLocale } from '../i18n.mjs'
@@ -11,6 +11,7 @@ import { useAgentGraphSummary } from '../agent-graph'
 import type { AppIconProps } from '../system/icons'
 import type { Host, Page, PluginPage, Summary } from '../types'
 import { hasDesktopBridge } from '../desktop-update'
+import { preloadPage } from '../runtime/pages'
 
 type NavIcon = ComponentType<AppIconProps>
 interface NavItem { id: Page; name: string; icon: NavIcon }
@@ -92,7 +93,9 @@ const CORE_NAVIGATION: NavGroup[] = [
     { id: 'local-hub', name: t('lh.nav.title'), icon: Waves },
     { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'models', name: t('nav.models'), icon: Boxes },
+    { id: 'guide', name: t('guide.title'), icon: BookOpen },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
+    { id: 'saver', name: t('nav.saver'), icon: Scissors },
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
   { label: t('nav.groupChannels'), items: [
@@ -249,6 +252,18 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
     window.addEventListener('ofm:navigate', onNavigate)
     return () => window.removeEventListener('ofm:navigate', onNavigate)
   }, [host])
+  const [roving, setRoving] = useState(page)
+  useEffect(() => setRoving(page), [page])
+  const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    const buttons = Array.from(navRef.current?.querySelectorAll<HTMLButtonElement>('.console-nav-item') ?? [])
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    if (current < 0) return
+    event.preventDefault()
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (current + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
+    buttons[next]?.focus()
+  }
   useEffect(() => {
     const nav = navRef.current
     if (!nav) return
@@ -273,6 +288,8 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
     label: t('nav.pluginsGroup'),
     items: pluginPages.map(entry => ({ id: entry.id, name: entry.title, icon: pageIcon(entry.icon) })),
   }]
+  const shownPages = groups.flatMap(group => group.items).filter(item => item.id !== 'updates' || hasDesktopBridge())
+  const focusPage = shownPages.some(item => item.id === roving) ? roving : shownPages[0]?.id
   return <>
     <a className="console-brand" href="/" aria-label={t('nav.home')}>
       <img className="console-mark" src={brandMark} alt="" width={32} height={34} />
@@ -281,12 +298,13 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
     <div className="workspace-switch"><span className="workspace-avatar"><ShieldCheck size={16} weight="duotone" /></span>
       <span>{t('nav.personalWorkspace')}<small>{t('nav.standaloneService')}</small></span><Badge>{t('nav.localBadge')}</Badge>
     </div>
-    <nav className="console-nav has-glider" aria-label={t('nav.management')} ref={navRef} onPointerLeave={onNavPointerLeave}>
+    <nav className="console-nav has-glider" aria-label={t('nav.management')} ref={navRef} onKeyDown={moveFocus} onPointerLeave={onNavPointerLeave}>
       <span ref={gliderRef} className="console-nav-glider" aria-hidden="true" />
       {groups.map(group => <div className="nav-group" key={group.label}>
       <span className="nav-group-label">{group.label}</span>
       {group.items.filter(item => item.id !== 'updates' || hasDesktopBridge()).map(item => <button key={item.id} id={item.id === 'sponsor' ? 'ofm-sponsor-menu-desktop' : undefined} className={`console-nav-item ofm-icon-host ${item.id === 'sponsor' ? 'ofm-sponsor-nav' : ''} ${page === item.id ? 'selected' : ''}`}
-        aria-current={page === item.id ? 'page' : undefined} onClick={() => host.navigate(item.id)} onPointerEnter={onItemPointerEnter}>
+        type="button" tabIndex={focusPage === item.id ? 0 : -1} aria-current={page === item.id ? 'page' : undefined}
+        onFocus={() => { setRoving(item.id); preloadPage(item.id) }} onPointerEnter={event => { preloadPage(item.id); onItemPointerEnter(event) }} onClick={() => host.navigate(item.id)}>
         <item.icon size={17} weight="duotone" /><span>{item.name}</span>
         {item.id === 'models' && <span className="count-badge">{summary?.catalog.length ?? '—'}</span>}
       </button>)}

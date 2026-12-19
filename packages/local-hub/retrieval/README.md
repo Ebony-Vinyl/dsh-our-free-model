@@ -33,7 +33,8 @@ answers default to 5 excerpts, with a maximum of 20. Query strings allow at most
 8000 UTF-16 code units. Responses are checked using `publicJson`; a large page or
 search result is reduced to fit the existing public response budget. Search adds
 `truncated:true` when this reduces the returned result count. Concurrent writes
-and retrieval operations share a serial queue.
+and retrieval operations share a serial queue across modules using the same Hub
+store.
 
 ## Chunking and ranking
 
@@ -102,8 +103,9 @@ the upload route's 16 MiB JSON transport budget. The actual text limit is
 nodes. Titles allow 512 characters and source URIs 2048. Existing `publicJson`
 restrictions also apply to indexed data and public metadata.
 
-All reads and writes use `ctx.store`; `ctx.store.dataDir` must be the Hub-private
-root. Every access first checks the existing filesystem `boundary` authority.
+All JSON reads and writes use `ctx.store`; `ctx.store.dataDir` must be the Hub-private
+root. Shard enumeration and unlinking use Node's filesystem API within that root.
+Every file access first checks the existing filesystem `boundary` authority.
 The layout is:
 
 ```text
@@ -123,8 +125,33 @@ The derived document manifest is written before the authoritative chunks commit.
 On restart, a missing commit means an empty corpus; a document-manifest revision
 mismatch is repaired from the authoritative commit. Hashes, document lengths,
 chunk coverage, vector dimensions and manifest associations are checked when
-read. Partial uncommitted shards and older revisions are retained; no files are
-deleted automatically. Logical document deletion removes active references.
+read.
+
+Successful writes, including document replacement and deletion, reclaim every
+unreferenced data and manifest shard before returning. There is no retained
+rollback history or retention period. An unchanged vector shard shared by live
+documents is preserved; a shard containing both deleted and live vector rows is
+rewritten with only live rows before committing. This also compacts hidden rows
+left inside shared vector shards by earlier versions. Text shards are rewritten
+from the surviving documents, so deleted text does not remain in a shared shard.
+Deletion keeps the existing `{deleted:true}` response and returns a storage error
+if cleanup cannot finish.
+
+`chunks.json` remains the sole atomic commit point. No old shard is removed
+before it is replaced successfully. A failure before that point preserves the
+old corpus; after that point the complete new corpus is authoritative. Cleanup
+may have removed only some obsolete files when an I/O error or process exit
+occurs, but it never removes a file reachable from the committed manifest. The
+next load or restart repairs the derived index, retries cleanup and removes
+orphaned staging files before exposing the corpus. A missing commit recovers to
+an empty corpus and reclaims uncommitted shards. A failed commit whose final
+rename may already have succeeded is resolved by rereading the manifest. Startup
+also reclaims obsolete revisions produced by older versions. The Hub's manager
+lock, shared retrieval transaction queue and vector-reader lock keep recovery
+and collection from racing writes or active vector scans.
+
+Cleanup removes application files; it does not overwrite disk sectors or remove
+copies in filesystem snapshots, external backups or already-returned responses.
 
 ## Validation and boundaries
 
@@ -137,15 +164,16 @@ node --test "packages/local-hub/retrieval/tests/*.test.mjs"
 The suite uses the actual Hub store and real `http.createServer` embedding,
 management and chat endpoints. It exercises chunk boundaries, BM25, weighted
 RRF, citations, dimension rejection, document maintenance, maximum-size uploads,
-safe sharding, restart recovery, pagination and concurrent writes.
+safe sharding, physical deletion, shared shards, interrupted commits and cleanup,
+restart recovery, pagination and concurrent deletion and writes.
 
 Node v24.11.1 does not resolve a directory argument as a test entry:
 `node --test packages/local-hub/retrieval/tests/` fails with `MODULE_NOT_FOUND`.
 The glob command above runs every test file in that directory.
 
 There is no reranker implementation: `rerank:true` returns `LH_NOT_SUPPORTED`.
-There is no PDF/HTML ingestion, OCR, embedding model downloader, vector ANN index,
-or automatic shard compaction. Text must be supplied directly; vector search is
+There is no PDF/HTML ingestion, OCR, embedding model downloader or vector ANN
+index. Text must be supplied directly; vector search is
 an exact scan. Citation-number validation establishes source links, while factual
 grounding still depends on the selected chat model. Tests verify host port
 behaviour using local auxiliary services; they do not establish production model

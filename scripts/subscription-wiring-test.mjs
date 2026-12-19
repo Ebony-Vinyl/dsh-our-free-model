@@ -88,7 +88,8 @@ try {
     assert.equal(entry.reasoning, false)
     assert.ok(!JSON.stringify(fixture.runtime.catalog).includes('hidden'))
     assert.ok(!fixture.runtime.catalog.some(row => row.id === 'ordinary-provider/forged'))
-    fixture.settings.update({ combos: [{ id: 'combo:subs', name: 'Subscription combo', models: rows.slice(0, 2).map(row => row.id) }] })
+    const comboModels = rows.slice(0, 2).map(row => row.id)
+    fixture.settings.update({ combos: [{ id: 'combo:subs', name: 'Subscription combo', models: comboModels }] })
     fixture.runtime.syncAggregateCatalog()
     const combo = fixture.runtime.catalog.find(row => row.id === 'combo:subs')
     assert.equal(combo.contextWindow, 64000)
@@ -99,7 +100,12 @@ try {
     assert.ok(fixture.runtime.publicModelRows().some(row => row.id === modelId && row.context_window === 131072))
     rows = []
     fixture.runtime.syncAggregateCatalog()
-    assert.ok(!fixture.runtime.catalog.some(row => row.channel === 'subscription' || row.channel === 'combo'))
+    assert.ok(!fixture.runtime.catalog.some(row => row.channel === 'subscription'))
+    const unavailableCombo = fixture.runtime.catalog.find(row => row.id === 'combo:subs')
+    assert.ok(unavailableCombo, 'the configured combo identity remains visible after its source account disappears')
+    assert.equal(unavailableCombo.available, false)
+    assert.deepEqual(unavailableCombo.combo, [])
+    assert.deepEqual(unavailableCombo.missingModels, comboModels)
     assert.deepEqual(subscriptionCatalog({ catalog: () => [model] }), [])
   })
 
@@ -641,7 +647,7 @@ try {
     assert.equal(finalStats.models.find(row => row.model === id)?.turns, 4, 'single-model turns must not be double counted')
   })
   await check('invalid private sidecar disables only subscriptions and never logs stored secrets', async () => {
-    for (const dispose of context.__disposers.reverse()) { try { dispose() } catch {} }
+    for (const dispose of context.__disposers.reverse()) { try { await dispose() } catch {} }
     context = undefined
     const home = path.join(scratch, 'corrupt-home')
     process.env.DSH_HOME = home
@@ -662,7 +668,7 @@ try {
 } finally {
   for (const runtime of runtimes) runtime.dispose()
   for (const store of stores) store.dispose()
-  for (const dispose of context?.__disposers.reverse() ?? []) { try { dispose() } catch {} }
+  for (const dispose of context?.__disposers.reverse() ?? []) { try { await dispose() } catch {} }
   await tick()
   await free.close()
   upstream?.closeAllConnections()

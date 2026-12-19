@@ -52,9 +52,11 @@
 | 校验 candidate 读结果 | `src/plugin-platform/candidate.mjs` 的 `validateReadResult` | host 与 worker 两条读路径共用；不按调用来源放宽 |
 | 提交生产状态 | `src/plugin-platform/production.mjs` 的 `statePort` | 先 draft 后持久化，成功才替换内存；保留 version 1 格式 |
 | 表达未知用量 | completion 写入 `record.noUsage`，账本按未知处理 | 缺 usage 与真实零必须分开 |
+| Chat 工具续写的思考回放 | `src/messages.js` 的 `prepareChatReplay` | 聚合与订阅在最终地址确定后核对宿主来源标记和紧邻的工具结果。公共投影不补造字段。 |
 | 流终态判定 | `src/plugin-platform/stream-terminal.mjs` | adapter/transport 共用；非 Chat reason 的协议差异保留 |
+| 放弃未读取的 HTTP 响应体 | `src/response-body.js` | 仅在调用方不再使用响应时调用。正在读取的流由持有 reader 的代码负责释放。 |
 | OpenAI 音频入口 | `src/forward.js`、`src/audio-http.js` | 独立端监听和管理页共享进程内配额，插件使用同一协议处理器。LAN 和 Gemini 沿用文本目录。 |
-| NVIDIA 语音、图片准入与本地目录 | `src/multimodal.js`、`src/adapter.js`、`src/local-models.js` | 管理页复用现有鉴权、聚合目录和设置写入。合成演示由 `scripts/multimodal-demo.mjs` 显式启动。 |
+| EAC 语音、图片准入与本地目录 | `src/multimodal.js`、`src/adapter.js`、`src/local-models.js` | 管理页复用现有鉴权、聚合目录和设置写入。合成演示由 `scripts/multimodal-demo.mjs` 显式启动。 |
 | Local Hub 模块、能力与管理 API | `packages/local-hub/registry.mjs`、`packages/local-hub/contracts.mjs`、`packages/local-hub/api.mjs` | 单一显式模块/引擎/能力表；available 必须有真实证据；路由仅接受特权管理会话 |
 | Local Hub 长操作与事件 | `packages/local-hub/jobs.mjs`、`packages/local-hub/events.mjs`、`packages/local-hub/store.mjs` | 下载/安装/启动/生成共享 Job、取消、日志和终态持久化；不替代 provider-state/生产 statePort |
 | Local Hub 模型和引擎下载 | B1 的 Local Hub downloads/catalog 模块（接入后登记具体路径） | 一份可恢复下载/签名目录；复用 `src/plugin-platform/helpers/filesystem.mjs` 与 `src/plugin-platform/sources/security.mjs`；不复制 Magpie 私有发布协议 |
@@ -62,10 +64,13 @@
 | Local Hub Agent 宿主端口与资源选择 | `packages/local-hub/shared/agent-host.mjs`、`packages/standalone/library.mjs` | 现有监听器挂载 scoped MCP；仅管理的客户端或宿主显式选择的目录；资源按 clientId 隔离并复用现有事务与 manifest；缺少播放或视觉选择时 NOT_READY |
 | 定位本机 Bun | `src/bun-fetch.js` 的 `findBunExecutable` | 插件、独立端与模型测试共用。显式路径及 PATH 优先，pnpm 和 Yarn Classic 目录用于补查原生可执行文件。 |
 | 发布文件预算 | `src/updater.js` 的 `MAX_FILES` | 发布声明与载荷展开共用同一上限 |
+| Windows 桌面自更新 | `packages/standalone/desktop-update.mjs`、`packages/desktop/src-tauri/src/update.rs` | 独立服务下载并校验安装包，桌面端复核后交给系统 PowerShell，确认就绪才退出。与 DSH 插件升级分开。 |
 | 通用版本比较 / manifest 降级 | `src/semver.js` | 不合并 SDK legacy-semver（解析语义不同） |
 | 签名规范化 | `src/updater.js` / `src/plugin-platform/sources/security.mjs` 的 `stableStringify` | 与 artifact canonical 是两个协议域，不合并 |
+| 内置扩展首次装载与更新 | `src/plugin-platform/production-bundle.mjs`、`src/plugin-platform/builtin-catalog.mjs` | 先校验随包归档，再按摘要暂存扩展目录。桌面版、独立服务和插件共用。 |
 | F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
+| 任务选模事实筛选与排序 | `src/model-guide.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一纯函数，只使用目录事实与本机测量，不计算模型质量分 |
 | 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口，Windows 使用现有 Job 路径 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |

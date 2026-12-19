@@ -1,4 +1,5 @@
 ﻿import { audioFault } from '../../../src/multimodal.js'
+import { pausedModel, eacUnavailable } from '../../../src/eac-compat.js'
 import { encodeWav, readWav } from './wav.mjs'
 
 // service is consumed by the EXISTING createAudioHttp parser/quota/cancellation
@@ -12,6 +13,7 @@ export function createVoiceAudioAdapter({ fallback, resolve, maxDurationMs = 120
   }
   return {
     async speech(input, ctx) {
+      if (pausedModel(input?.model)) throw eacUnavailable()
       if (!local(input?.model)) return fallback.speech(input, ctx)
       if (!input || Object.keys(input).some(key => !['model', 'input', 'voice', 'speed', 'response_format'].includes(key)) || typeof input.input !== 'string' || !input.input.trim() || input.input.length > 4000) throw audioFault('invalid_request')
       if (!['wav', 'pcm'].includes(input.response_format ?? 'wav')) throw audioFault('unsupported_response_format', 'response_format')
@@ -42,6 +44,7 @@ export function createVoiceAudioAdapter({ fallback, resolve, maxDurationMs = 120
       finally { clearTimeout(firstChunkTimer) }
     },
     async transcribe(input, ctx) {
+      if (pausedModel(input?.model)) throw eacUnavailable()
       if (!local(input?.model)) return fallback.transcribe(input, ctx)
       if (Object.keys(input).some(key => !['model', 'file', 'language', 'response_format'].includes(key))) throw audioFault('invalid_request')
       if ((input.response_format ?? 'json') !== 'json') throw audioFault('unsupported_response_format')

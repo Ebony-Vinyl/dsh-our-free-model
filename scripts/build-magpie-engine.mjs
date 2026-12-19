@@ -214,6 +214,7 @@ async function main() {
   const upstreamLicense = await readFile(path.join(source, 'LICENSE'))
   await writeFile(path.join(vendor, 'LICENSE'), upstreamLicense)
   await writeFile(path.join(vendor, 'NOTICE.md'), notices.join('\n'))
+  // External signed engine. Keep the published binary and asset names unchanged.
   const target = path.join(vendor, 'bin', executable)
   await rename(temporary, target)
   if (process.platform !== 'win32') await chmod(target, 0o755)

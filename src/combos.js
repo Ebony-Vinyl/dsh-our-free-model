@@ -13,8 +13,11 @@
  * it is deliberately not a valid provider id — `parseProviderModelId` refuses
  * it, so an aggregate row can never be mistaken for a combo.
  *
- * Two strategies:
+ * Strategies:
  *
+ * - `smart` ranks by observed health then reset time. `usage` and `pace`
+ *   retain their metrics. All three defer cooling members and honour
+ *   exhausted quota. Smart can also hold the first choice for several turns.
  * - `fallback` — always start at the head of the list. Predictable, and the
  *   right choice when the list is a quality ladder.
  * - `round-robin` — start at the next candidate each turn (sticky for
@@ -31,6 +34,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { pausedEntry, pausedRouteIds } from './eac-compat.js'
 
 export const COMBO_CHANNEL = 'combo'
 export const COMBO_PREFIX = 'combo:'
@@ -38,6 +42,7 @@ export const COMBO_STRATEGIES = ['fallback', 'round-robin', 'smart', 'usage', 'p
 
 /** Rotation cursors, keyed by combo id. In-memory on purpose (see the header). */
 const rotation = new Map()
+const smartStarts = new Map()
 
 export function isComboEntry(entry) {
   return entry?.channel === COMBO_CHANNEL && Array.isArray(entry.combo)
@@ -102,21 +107,31 @@ export function normalizeCombos(raw) {
   return out
 }
 
+// Status is derived, never persisted with a group. Only report identifiers
+// already present in the user's settings, not the hidden provider catalog.
+export function comboSettingsView(raw, paused) {
+  const combos = normalizeCombos(raw)
+  const blocked = paused ?? pausedRouteIds(combos)
+  const stored = new Set(combos.flatMap(group => [group.id, ...group.models]))
+  return { combos, paused: [...stored].filter(id => blocked.has(id)) }
+}
+
 /**
  * Build the virtual catalog rows for every enabled combo.
  *
  * Models that are not in the catalog *right now* are dropped from the chain
  * rather than kept as a hopeful entry: a chain whose second link does not exist
  * would report "tried 2 candidates" for a turn that only ever had one. The
- * combo itself disappears when fewer than one candidate survives, which is the
- * same rule the picker applies to a lane with no models.
+ * combo remains advertised as unavailable when no candidate survives, so its
+ * saved identity stays visible until its members return.
  *
  * @param {Array<object>} combos - from `normalizeCombos`
  * @param {Array<object>} catalog - every real catalog entry
+ * @param {Set<string>} [paused] - computed during the same catalog rebuild
  */
-export function buildComboCatalog(combos, catalog) {
+export function buildComboCatalog(combos, catalog, paused = pausedRouteIds(combos, catalog)) {
   const byId = new Map()
-  for (const entry of catalog) if (!isComboEntry(entry)) byId.set(entry.id, entry)
+  for (const entry of catalog) if (!isComboEntry(entry) && entry.kind !== 'embedding') byId.set(entry.id, entry)
   const definitions = new Map(combos.map(combo => [combo.id, combo]))
   const visits = new Map()
   const invalid = new Set()
@@ -135,7 +150,7 @@ export function buildComboCatalog(combos, catalog) {
   const built = new Map()
   const resolve = (combo, path = new Set()) => {
     if (built.has(combo.id)) return built.get(combo.id)
-    if (combo.enabled === false || invalid.has(combo.id) || path.has(combo.id)) return null
+    if (combo.enabled === false || paused.has(combo.id) || invalid.has(combo.id) || path.has(combo.id)) return null
     const branch = new Set([...path, combo.id])
     let cycle = false
     const members = combo.models.map(id => {
@@ -146,16 +161,18 @@ export function buildComboCatalog(combos, catalog) {
       const child = resolve(nested, branch)
       if (child === null && nested.enabled !== false && nested.models.some(model => branch.has(model))) cycle = true
       return child
-    }).filter(Boolean)
-    if (cycle || members.length === 0) return null
+    }).filter(member => member && (!isComboEntry(member) || member.available !== false))
+    if (cycle) return null
     const entry = {
       id: combo.id, name: combo.name, channel: COMBO_CHANNEL,
       combo: members.map(member => member.id), strategy: combo.strategy, stickyLimit: combo.stickyLimit,
+      available: members.length > 0,
+      missingModels: combo.models.filter(id => !members.some(member => member.id === id)),
       vision: members.some(member => member.vision === true),
       reasoning: members.some(member => member.reasoning === true),
-      contextWindow: Math.min(...members.map(member => number(member.contextWindow) ?? 131072)),
-      maxOutput: Math.min(...members.map(member => number(member.maxOutput) ?? 32768)),
-      canDisableThinking: members.every(member => member.canDisableThinking !== false),
+      contextWindow: members.length ? Math.min(...members.map(member => number(member.contextWindow) ?? 131072)) : undefined,
+      maxOutput: members.length ? Math.min(...members.map(member => number(member.maxOutput) ?? 32768)) : undefined,
+      canDisableThinking: members.length > 0 && members.every(member => member.canDisableThinking !== false),
       regionSensitive: false, wire: 'chat',
       lanes: [...new Set(members.flatMap(member => member.lanes ?? [member.channel ?? 'free']))],
     }
@@ -170,8 +187,102 @@ export function buildComboCatalog(combos, catalog) {
   return out
 }
 
+/** Preview against the same nested definitions as a real request, without moving rotation cursors. */
+export function previewCombo(previous, models, strategy, state) {
+  const ids = new Set(previous.map(row => row.id))
+  let id = 'combo:preview'
+  while (ids.has(id)) id += '-next'
+  const definitions = [...previous, { id, name: 'preview', models, strategy, stickyLimit: 1, enabled: true }]
+  const base = Array.isArray(state.catalog) ? state.catalog : []
+  const catalog = [...base.filter(row => !isComboEntry(row)), ...buildComboCatalog(definitions, base)]
+  const entry = catalog.find(row => row.id === id && row.available !== false)
+  const order = entry ? comboChain(entry, catalog, { ...state.routing, peek: true }).map(row => ({ id: row.id, name: row.name })) : []
+  return { entry, order }
+}
+
+export function hasComboCycle(combos) {
+  const byId = new Map(combos.map(row => [row.id, row]))
+  const active = new Set(), checked = new Set()
+  function visit(id) {
+    if (active.has(id)) return true
+    if (checked.has(id) || !byId.has(id)) return false
+    active.add(id)
+    if (byId.get(id).models.some(visit)) return true
+    active.delete(id)
+    checked.add(id)
+    return false
+  }
+  return combos.some(row => visit(row.id))
+}
+
 function number(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined
+}
+
+function quotaReadings(quota, now) {
+  const checked = Date.parse(quota?.checkedAt ?? '')
+  if (!quota || !['ok', 'available'].includes(quota.status) || !Number.isFinite(checked) || now - checked > 15 * 60_000 || checked > now + 60_000) return []
+  return (quota.windows ?? []).filter(window => {
+    const reset = Date.parse(window.resetsAt ?? '')
+    return typeof window.remainingPercent === 'number' && window.remainingPercent >= 0 && window.remainingPercent <= 100
+      && (!Number.isFinite(reset) || reset > now)
+  })
+}
+
+// One shared, read-only suggestion for the DSH and standalone editors. Never
+// add a member just because it appears in an unauthenticated static catalog.
+export function autoComboDraft(snapshot, existing = [], now = Date.now()) {
+  const options = snapshot?.routing
+  if (!options || !Array.isArray(options.eligible)) return null
+  const eligible = new Set(options.eligible)
+  const groups = new Map()
+  for (const row of snapshot.catalog ?? []) {
+    if (!eligible.has(row.id) || pausedEntry(row) || row.needsReauth || isComboEntry(row) || row.id.length > 300) continue
+    if (row.id.includes('\n') || row.id.includes('\r')) continue
+    const health = options.health?.[row.id]
+    if (health?.blockedUntil > now || quotaReadings(options.quota?.[row.id], now).some(w => w.remainingPercent === 0)) continue
+    const source = row.accountProvider ?? row.providerId ?? row.subscriptionId
+    if (!source) continue
+    const levels = (Array.isArray(row.efforts) ? row.efforts : []).filter(level => typeof level === 'string' && !['', 'off', 'none', 'disabled'].includes(level))
+    const member = { id: row.id, source, context: number(row.contextWindow) ?? 0, penalty: health?.penalty ?? 0 }
+    // Explicit effort menus outrank a generic reasoning flag. Group only by
+    // features all members advertise, never by the model's spelling.
+    const axes = ['', ...(row.reasoning ? ['reasoning'] : []), ...levels.map(level => 'effort:' + level)]
+    for (const vision of row.vision ? [true, false] : [false]) {
+      for (const axis of new Set(axes)) {
+        const key = String(vision) + '/' + axis
+        if (!groups.has(key)) groups.set(key, { vision, axis, members: [] })
+        groups.get(key).members.push(member)
+      }
+    }
+  }
+
+  let best
+  for (const { vision, axis, members } of groups.values()) {
+    if (members.length < 2) continue
+    members.sort((a, b) => a.penalty - b.penalty || b.context - a.context || a.id.localeCompare(b.id, 'en'))
+    const sources = new Set()
+    const distinct = members.filter(row => {
+      if (sources.has(row.source)) return false
+      sources.add(row.source)
+      return true
+    })
+    const pair = (distinct.length > 1 ? distinct : members).slice(0, 2)
+    const common = Math.min(...pair.map(row => row.context))
+    // One independent provider matters more than any feature. Within that
+    // tier avoid degraded members, then maximize shared vision, effort and
+    // the smaller of the two context windows. A pair stays easy to edit.
+    const score = Number(distinct.length > 1) * 100 + Number(vision) * 10
+      + (axis.startsWith('effort:') ? 6 : axis ? 3 : 0)
+      + Number(common >= 32000) + Number(common >= 128000) + Number(common >= 200000)
+      - 20 * (pair[0].penalty + pair[1].penalty)
+    if (!best || score > best.score) best = { pair, score }
+  }
+  if (!best) return null
+  const taken = new Set(existing.flatMap(row => [row.id, comboId(row.name)]))
+  let n = 1
+  while (taken.has(comboId('Auto-' + n))) n++
+  return { name: 'Auto-' + n, models: best.pair.map(row => row.id), strategy: 'smart', stickyLimit: 3, enabled: true }
 }
 
 /**
@@ -185,10 +296,21 @@ function number(value) {
  *
  * @param {object} entry - a combo catalog row
  * @param {Array<object>} catalog
- * @param {{peek?: boolean}} [options] - `peek` computes the order without consuming a turn
+ * @param {{peek?: boolean, paused?: Set<string>}} [options] - `peek` computes the order without consuming a turn
  */
 export function comboChain(entry, catalog, options = {}) {
   const ids = Array.isArray(entry?.combo) ? entry.combo : []
+  // A cached chain can still name a retired member. Check the whole graph
+  // before flattening it or allowing a sticky cursor to choose a replacement.
+  if (!ids.length) return []
+  const paused = options.paused ?? pausedRouteIds([{ id: entry.id, models: ids }], catalog)
+  if (paused.has(entry.id) || ids.some(id => paused.has(id))) {
+    if (options.peek !== true) {
+      smartStarts.delete(entry.id)
+      rotation.delete(entry.id)
+    }
+    return []
+  }
   const byId = new Map()
   for (const row of catalog) byId.set(row.id, row)
   const path = new Set(options.path ?? [])
@@ -197,23 +319,16 @@ export function comboChain(entry, catalog, options = {}) {
   const dedup = new Set()
   const members = ids.flatMap(id => {
     const row = byId.get(id)
-    return row ? isComboEntry(row) ? comboChain(row, catalog, { ...options, path }) : [row] : []
+    return row ? isComboEntry(row) ? comboChain(row, catalog, { ...options, paused, path }) : [row] : []
   }).filter(row => { if (dedup.has(row.id)) return false; dedup.add(row.id); return true })
   if (members.length <= 1) return members
   if (['smart', 'usage', 'pace'].includes(entry.strategy)) {
     const now = Number.isFinite(options.now) ? options.now : Date.now()
-    const readings = row => {
-      const quota = options.quota?.[row.id]
-      const checked = Date.parse(quota?.checkedAt ?? '')
-      if (!quota || !['ok', 'available'].includes(quota.status) || !Number.isFinite(checked) || now - checked > 15 * 60_000 || checked > now + 60_000) return []
-      return (quota.windows ?? []).filter(window => {
-        const reset = Date.parse(window.resetsAt ?? '')
-        return typeof window.remainingPercent === 'number' && window.remainingPercent >= 0 && window.remainingPercent <= 100
-          && (!Number.isFinite(reset) || reset > now)
-      })
-    }
     const score = (row, index) => {
-      const windows = readings(row)
+      const windows = quotaReadings(options.quota?.[row.id], now)
+      const health = options.health?.[row.id]
+      const cooling = health?.blockedUntil > now
+      const penalty = health?.penalty ?? 0
       const exhausted = windows.some(window => window.remainingPercent <= 0)
       const reset = Math.min(...windows.filter(window => window.remainingPercent > 0)
         .map(window => Date.parse(window.resetsAt ?? '')).filter(Number.isFinite))
@@ -222,10 +337,12 @@ export function comboChain(entry, catalog, options = {}) {
       const pace = weekly && Number.isFinite(hours) && hours > 0 ? weekly.remainingPercent / Math.max(hours, 1 / 60) : null
       const use = options.usage?.[row.id]
       const usage = typeof use === 'number' && Number.isFinite(use) && use >= 0 ? use : null
-      return { row, index, exhausted, known: windows.length > 0, reset, pace, usage }
+      return { row, index, exhausted, cooling, penalty, known: windows.length > 0, reset, pace, usage }
     }
-    return members.map(score).sort((left, right) => {
+    const sorted = members.map(score).sort((left, right) => {
       if (left.exhausted !== right.exhausted) return left.exhausted ? 1 : -1
+      if (left.cooling !== right.cooling) return left.cooling ? 1 : -1
+      if (entry.strategy === 'smart' && left.penalty !== right.penalty) return left.penalty - right.penalty
       if (entry.strategy === 'usage') {
         if ((left.usage !== null) !== (right.usage !== null)) return left.usage !== null ? -1 : 1
         if (left.usage !== null && right.usage !== null && left.usage !== right.usage) return left.usage - right.usage
@@ -236,8 +353,23 @@ export function comboChain(entry, catalog, options = {}) {
         if (left.known !== right.known) return left.known ? -1 : 1
         if (left.reset !== right.reset) return left.reset - right.reset
       }
-      return left.index - right.index
-    }).filter(value => !value.exhausted).map(value => value.row)
+      return left.penalty - right.penalty || left.index - right.index
+    }).filter(value => !value.exhausted)
+    // A healthy first choice may keep the prompt cache warm even when a
+    // new reading changes the preferred order. Exhaustion and cooldown win.
+    if (entry.strategy === 'smart' && entry.stickyLimit > 1 && sorted.length) {
+      const cursor = smartStarts.get(entry.id)
+      const composition = JSON.stringify(ids)
+      const hold = cursor?.used < entry.stickyLimit && cursor.members === composition
+        ? sorted.findIndex(item => !item.cooling && item.row.id === cursor.id) : -1
+      if (hold > 0) sorted.unshift(...sorted.splice(hold, 1))
+      if (options.peek !== true) {
+        smartStarts.set(entry.id, {
+          id: sorted[0].row.id, members: composition, used: hold >= 0 ? cursor.used + 1 : 1,
+        })
+      }
+    }
+    return sorted.map(item => item.row)
   }
   if (entry.strategy !== 'round-robin') return members
   const limit = Number.isFinite(Number(entry.stickyLimit)) && Number(entry.stickyLimit) > 0 ? Math.trunc(Number(entry.stickyLimit)) : 1
@@ -255,9 +387,12 @@ export function comboChain(entry, catalog, options = {}) {
 export function pruneRotation(combos) {
   const live = new Set(combos.map(combo => combo.id))
   for (const key of rotation.keys()) if (!live.has(key)) rotation.delete(key)
+  const sticky = new Set(combos.filter(row => row.strategy === 'smart' && row.stickyLimit > 1).map(row => row.id))
+  for (const key of smartStarts.keys()) if (!sticky.has(key)) smartStarts.delete(key)
 }
 
 /** Test seam: the rotation map is process state. */
 export function resetRotation() {
   rotation.clear()
+  smartStarts.clear()
 }

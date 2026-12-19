@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import fs from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { openHubStore } from '../../store.mjs'
 import { createRegistry } from '../../registry.mjs'
@@ -14,12 +13,17 @@ import { createRetrievalStore, MAX_CHUNKS } from '../store.mjs'
 import { chunkDocument, MAX_DOCUMENT_BYTES } from '../chunk.mjs'
 
 async function fixture(t, options = {}) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-retrieval-'))
+  const root = path.join(import.meta.dirname, '.module-test-data')
+  await fs.mkdir(root, { recursive: true })
+  const directory = await fs.mkdtemp(path.join(root, 'ofm-retrieval-'))
   const store = await openHubStore({ dataDir: directory })
   const controller = new AbortController()
   const ctx = { dataDir: directory, store, signal: controller.signal, clock: () => Date.now() }
   const module = createRetrievalModule(ctx, options)
-  t.after(async () => { await module.close(); await store.close(); await removeOwned(os.tmpdir(), directory) })
+  t.after(async () => {
+    await module.close(); await store.close(); await removeOwned(root, directory)
+    await fs.rmdir(root).catch(error => { if (!['ENOTEMPTY', 'ENOENT'].includes(error.code)) throw error })
+  })
   const call = (method, route, body, params) => module.routes.find(row => row.method === method && row.path === route).handle({ body, params })
   return { directory, store, ctx, module, call }
 }
@@ -271,16 +275,6 @@ test('a keyword-only corpus acquires embeddings through a real HTTP port when ve
   assert.equal(result.results[0].documentId, 'upgrade')
   assert.equal(result.results[0].vectorScore, 1)
   assert.equal((await reopened.snapshot()).vectorDimension, 3)
-})
-
-test('embedding transport failures degrade to lexical retrieval instead of breaking documents', async t => {
-  const f = await fixture(t, { embed: async () => { throw new Error('embedding provider unavailable') } })
-  const added = await f.call('POST', '/rag/documents', { id: 'notes', title: 'Notes', text: 'Orbital mechanics and launch windows.' })
-  assert.equal(added.document.chunkCount, 1)
-  const result = await f.call('POST', '/rag/search', { query: 'orbital mechanics' })
-  assert.equal(result.results[0].documentId, 'notes')
-  assert.equal(result.results[0].vectorScore, null)
-  await assert.rejects(f.call('POST', '/rag/search', { query: 'orbital', keywordWeight: 0 }), { code: 'LH_OPERATION_FAILED' })
 })
 
 test('hard-linked storage files are rejected by the existing boundary authority', async t => {

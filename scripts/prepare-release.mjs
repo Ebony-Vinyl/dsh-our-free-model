@@ -18,7 +18,7 @@ import {
 import { publishedBytes } from './lib/published-bytes.mjs'
 
 const SHA = /^[0-9a-f]{40}$/
-const OUTPUT_FILES = ['feed/manifest.json', 'catalog/integrity.json', 'catalog/dsh-plugin.json', 'catalog/provenance.json']
+export const OUTPUT_FILES = ['feed/manifest.json', 'catalog/integrity.json', 'catalog/dsh-plugin.json', 'catalog/provenance.json']
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 const jsonBytes = value => Buffer.from(`${JSON.stringify(value, null, 2)}\n`)
 const safePath = rel => typeof rel === 'string' && rel !== '' && rel === rel.trim()
@@ -26,18 +26,11 @@ const safePath = rel => typeof rel === 'string' && rel !== '' && rel === rel.tri
   && rel.split('/').every(part => part !== '' && part !== '.' && part !== '..')
   && !rel.startsWith('/')
 
-/**
- * verificationKey is injectable only through this testable API. The CLI always
- * uses the trusted checkout's pinned public key; it has no public-key override.
- */
-export function prepareRelease({ repo, base, candidate, signingKey, output, verificationKey = PINNED_MANIFEST_PUBLIC_KEY }) {
-  if (!SHA.test(base) || !SHA.test(candidate)) throw new Error('base and candidate must be full lowercase commit SHAs')
-  if (!signingKey) throw new Error('the existing release signing key is required')
+// Prepare and promote use exactly the same Git object reader. Never
+// normalize bytes for signing or execute code from a candidate checkout.
+export function releaseTree(repo, candidate) {
+  if (!SHA.test(candidate)) throw new Error('expected a full commit SHA')
   const git = args => execFileSync('git', args, { cwd: repo, maxBuffer: 8 * 1024 * 1024 })
-  for (const revision of [base, candidate]) {
-    if (git(['rev-parse', `${revision}^{commit}`]).toString().trim() !== revision) throw new Error('revision must identify a commit')
-  }
-  git(['merge-base', '--is-ancestor', base, candidate])
   const treeAt = revision => {
     const entries = new Map()
     for (const row of git(['ls-tree', '-r', '-z', '--full-tree', revision]).toString().split('\0').filter(Boolean)) {
@@ -48,7 +41,6 @@ export function prepareRelease({ repo, base, candidate, signingKey, output, veri
     return entries
   }
   const candidateTree = treeAt(candidate)
-  const baseTree = treeAt(base)
   const read = (revision, tree, rel) => {
     const entry = tree.get(rel)
     if (!safePath(rel) || !entry || !['100644', '100755'].includes(entry.mode) || entry.type !== 'blob') {
@@ -60,11 +52,9 @@ export function prepareRelease({ repo, base, candidate, signingKey, output, veri
   }
   const readJson = (revision, tree, rel) => JSON.parse(read(revision, tree, rel).toString('utf8'))
   const pkg = readJson(candidate, candidateTree, 'package.json')
-  const previous = readJson(base, baseTree, 'feed/manifest.json')
   if (typeof pkg.version !== 'string' || pkg.version !== pkg.version.trim() || parseVersion(pkg.version) === null) {
     throw new Error('candidate package has no valid version')
   }
-  if (compareVersions(pkg.version, previous.version) < 0) throw new Error('refusing a release version downgrade')
   // Each entry expands to at least one unique file, plus package.json.
   if (!Array.isArray(pkg.files) || pkg.files.length === 0 || pkg.files.length >= MAX_FILES) throw new Error('invalid package files list')
   const shipped = ['package.json', ...pkg.files]
@@ -83,10 +73,30 @@ export function prepareRelease({ repo, base, candidate, signingKey, output, veri
     }
   }
   const files = [...selected].map(rel => {
-    const bytes = publishedBytes(read(candidate, candidateTree, rel))
+    const bytes = read(candidate, candidateTree, rel)
+    if (!publishedBytes(bytes).equals(bytes)) throw new Error('noncanonical Git blob: ' + rel)
     return { path: rel, size: bytes.length, sha256: sha256(bytes) }
   }).sort((a, b) => a.path.localeCompare(b.path))
-  const candidateManifest = readJson(candidate, candidateTree, 'feed/manifest.json')
+  return { pkg, files, shipped, readFile: rel => read(candidate, candidateTree, rel),
+    readJson: rel => readJson(candidate, candidateTree, rel) }
+}
+
+/**
+ * verificationKey is injectable only through this testable API. The CLI always
+ * uses the trusted checkout's pinned public key; it has no public-key override.
+ */
+export function prepareRelease({ repo, base, candidate, signingKey, output, verificationKey = PINNED_MANIFEST_PUBLIC_KEY }) {
+  if (!SHA.test(base) || !SHA.test(candidate)) throw new Error('base and candidate must be full lowercase commit SHAs')
+  if (!signingKey) throw new Error('the existing release signing key is required')
+  const git = args => execFileSync('git', args, { cwd: repo, maxBuffer: 8 * 1024 * 1024 })
+  for (const revision of [base, candidate]) {
+    if (git(['rev-parse', `${revision}^{commit}`]).toString().trim() !== revision) throw new Error('revision must identify a commit')
+  }
+  git(['merge-base', '--is-ancestor', base, candidate])
+  const { pkg, files, shipped, readFile, readJson } = releaseTree(repo, candidate)
+  const previous = JSON.parse(git(['show', base + ':feed/manifest.json']))
+  if (compareVersions(pkg.version, previous.version) < 0) throw new Error('refusing a release version downgrade')
+  const candidateManifest = readJson('feed/manifest.json')
   const manifest = {
     version: pkg.version,
     base: '../',
@@ -103,8 +113,8 @@ export function prepareRelease({ repo, base, candidate, signingKey, output, veri
   // valid after a separate signature/catalog commit.
   const contentRevision = git(['log', '-1', '--format=%H', candidate, '--', ...shipped.map(rel => `:(literal)${rel}`)]).toString().trim()
   if (!SHA.test(contentRevision)) throw new Error('could not resolve the content revision')
-  const catalog = readJson(candidate, candidateTree, 'catalog/dsh-plugin.json')
-  const provenance = readJson(candidate, candidateTree, 'catalog/provenance.json')
+  const catalog = readJson('catalog/dsh-plugin.json')
+  const provenance = readJson('catalog/provenance.json')
   if (!catalog.source || !provenance.subject) throw new Error('missing catalog source or provenance subject')
   catalog.version = pkg.version
   catalog.source.revision = contentRevision
@@ -122,7 +132,7 @@ export function prepareRelease({ repo, base, candidate, signingKey, output, veri
   try {
     for (let index = 0; index < OUTPUT_FILES.length; index += 1) {
       const rel = OUTPUT_FILES[index]
-      const before = read(candidate, candidateTree, rel)
+      const before = readFile(rel)
       const after = jsonBytes(documents[index])
       if (!before.equals(after)) changedPaths.push(rel)
       for (const side of ['a', 'b']) fs.mkdirSync(path.dirname(path.join(scratch, side, rel)), { recursive: true })
@@ -160,11 +170,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       options[flag.slice(2)] = process.argv[++index]
     }
+    const key = process.env.OFM_RELEASE_SIGNING_KEY
+    delete process.env.OFM_RELEASE_SIGNING_KEY
     const repo = fileURLToPath(new URL('..', import.meta.url))
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
     if (head !== options.base) throw new Error('run the signer from the trusted base checkout')
-    const key = process.env.OFM_RELEASE_SIGNING_KEY
-    delete process.env.OFM_RELEASE_SIGNING_KEY
     const receipt = prepareRelease({ repo, ...options, signingKey: key })
     console.log(`prepared ${receipt.releaseVersion}: ${receipt.files} files for ${receipt.candidate}; no commits or pushes`)
   } catch (error) {

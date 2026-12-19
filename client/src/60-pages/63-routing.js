@@ -19,9 +19,9 @@
             'aria-pressed': chosen.includes(row.id) ? 'true' : 'false',
             onClick: () => onPick(row.id),
           },
-          h('span', { className: 'ofm_pickhead' }, h('b', { title: row.name }, row.name ?? row.id)),
+          h('span', { className: 'ofm_pickhead' }, h('b', { title: eacDisplayName(row.name) }, eacDisplayName(row.name ?? row.id))),
           h('span', { className: 'ofm_pickmeta' },
-            h('span', { className: 'ofm_id' }, row.id),
+            h('span', { className: 'ofm_id' }, eacDisplayName(row.id)),
             h('span', { className: 'ofm_tag' }, lanes[row.channel] ?? row.channel),
             row.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
             row.maxOutput > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(row.maxOutput)}`) : null,
@@ -29,7 +29,7 @@
     }
 
     function ChainCapacity({ capacity, t }) {
-      if (!capacity) return null
+      if (!capacity || capacity.available === false || !Number.isFinite(capacity.contextWindow)) return null
       return h('div', { className: 'ofm_tags', 'aria-label': t('routing.capacity') },
         h('span', { className: 'ofm_note' }, t('routing.capacity')),
         h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(capacity.contextWindow)}`),
@@ -52,6 +52,8 @@
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
     })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
@@ -64,9 +66,10 @@
       const [error, setError] = useState('')
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
-      const preview = useAsync(() => members.length
-        ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models])
+      const maintenance = members.some(id => props.paused?.has(id))
+      const preview = useAsync(() => !maintenance && members.length
+        ? post('/combos/preview', { models: members, strategy })
+        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -77,6 +80,7 @@
         return next
       })
       const submit = async () => {
+        if (maintenance) return
         setBusy(true)
         setError('')
         try {
@@ -107,7 +111,7 @@
               onChange: event => { if (!busy) setStrategy(event.target.value) },
             }, Object.entries(strategyLabels(t))
               .map(([value, label]) => h('option', { key: value, value }, label)))),
-          strategy === 'round-robin'
+          (strategy === 'round-robin' || strategy === 'smart')
             ? h('div', { className: 'ofm_field' },
               h('span', null, t('routing.stickyLimit')),
               h('input', {
@@ -117,9 +121,10 @@
               }))
             : null,
           h(Switch, {
-            checked: enabled, label: t('routing.enabled'), disabled: busy,
+            checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+        strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
@@ -128,22 +133,30 @@
           : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, members.map((id, index) => {
             const row = byId.get(id)
             return h('div', { key: `${id}#${index}`, className: 'ofm_member' },
-              h('span', { className: 'ofm_id', title: id }, row?.name ?? id),
+              h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
           })),
-        preview.status === 'error'
-          ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
-          : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
-            : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : preview.status === 'error'
+            ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
+            : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
+              : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        !maintenance && preview.status === 'ready' && preview.data?.order?.length
+          ? h('div', { className: 'ofm_tags', 'aria-label': t('routing.order') },
+            h('span', { className: 'ofm_note' }, t('routing.order')),
+            preview.data.order.map((row, index) => h('span', {
+              className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
+            }, `${index + 1}. ${row.name || row.id}`)))
+          : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
         h('div', { className: 'ofm_row' },
-          h(Button, { kind: 'primary', disabled: busy || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
+          h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
         error === '' ? null : h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, h('b', null, t('routing.failed')), h('div', null, error))))
@@ -177,11 +190,10 @@
           h('span', { className: 'ofm_note' }, t('routing.resolved')),
           resolved.length === 0
             ? h('span', { className: 'ofm_note' }, '—')
-            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${lookup.get(id)?.name ?? id} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
-        missing.length === 0
-          ? null
-          : h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.join(', '))),
+            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${eacDisplayName(lookup.get(id)?.name ?? id)} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
+        props.maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : missing.length === 0 ? null : h(Fragment, null,
+            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.map(eacDisplayName).join(', '))),
             h('p', { className: 'ofm_note' }, t('routing.notUsableWhy'))),
         h('div', { className: 'ofm_row' },
           miniBtn(t('routing.edit'), onEdit),
@@ -207,6 +219,7 @@
       const downloads = useRef(new Map())
       const chains = panel.data?.combos ?? []
       const models = panel.data?.models ?? []
+      const paused = new Set(panel.data?.paused)
       const lookup = useMemo(() => new Map(models.map(row => [row.id, row])), [models])
 
       useEffect(() => () => {
@@ -218,9 +231,10 @@
       }, [])
 
       const resolvedOf = chain => {
+        if (paused.has(chain.id)) return []
         const answered = (panel.data?.usable ?? []).find(row => row.id === chain.id)
-        if (answered !== undefined) return answered.models
-        return (chain.models ?? []).filter(id => lookup.has(id))
+        if (answered !== undefined) return answered.models ?? []
+        return (chain.models ?? []).filter(id => lookup.has(id) && lookup.get(id).available !== false)
       }
       const missingOf = chain => (chain.models ?? []).filter(id => !lookup.has(id))
       const save = async row => {
@@ -230,23 +244,24 @@
         const known = chains.some(chain => chain.id === row.id)
         const rows = known ? chains.map(chain => chain.id === row.id ? row : chain) : [...chains, row]
         const answer = await post('/combos', { combos: rows })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setEditing(null)
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
         const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setConfirm('')
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const exportFile = () => {
-        if (ioBusy !== '') return
+        if (ioBusy !== '' || panel.status !== 'ready') return
         setIoBusy('export'); setIoError('')
         try {
-          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains }, null, 2)], { type: 'application/json' })
+          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains.map(chainDefinition) }, null, 2)], { type: 'application/json' })
+          if (blob.size > 2 * 1024 * 1024) { setIoError(t('routing.ioTooBig')); return }
           const url = URL.createObjectURL(blob)
           try {
             const link = document.createElement('a')
@@ -269,7 +284,7 @@
       const importFile = event => {
         const selected = event.target.files?.[0]
         event.target.value = ''
-        if (!selected || ioBusy !== '') return
+        if (!selected || ioBusy !== '' || editing || panel.status !== 'ready') return
         setIoBusy('import'); setIoError('')
         return (async () => {
           try {
@@ -281,20 +296,22 @@
             const rows = payload?.format === 'ofm-combos/v1' && Array.isArray(payload.combos)
               ? payload.combos
               : Array.isArray(payload) ? payload : null
-            if (rows === null || rows.some(row => row === null || typeof row !== 'object'
+            if (!rows?.length || rows.some(row => row === null || typeof row !== 'object'
               || typeof row.name !== 'string' || row.name.trim() === ''
               || !Array.isArray(row.models) || row.models.length === 0
               || row.models.length > 1000
               || row.models.some(id => typeof id !== 'string' || id.trim() === '' || id.length > 300))) {
               setIoError(t('routing.ioInvalid')); return
             }
-            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
-            const answer = await post('/combos', { combos: rows })
+            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(rows.length)))) return
+            const answer = await post('/combos/import', { combos: rows.map(chainDefinition) })
             panel.patch({ combos: answer.combos, usable: answer.usable })
             panel.reload()
-            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
+            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.imported)), holdMs: 3200 })
           } catch (error) {
-            setIoError(t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
+            setIoError(error?.status === 409
+              ? t('routing.ioConflict')
+              : t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
           } finally {
             setIoBusy('')
           }
@@ -302,14 +319,20 @@
       }
       // A fresh chain is the same editor with an empty draft: the fields, the
       // member list and the validation are identical, only the id is absent.
+      const suggestion = panel.data?.suggestion
+      const autoButton = h(Button, {
+        kind: 'ghost', disabled: !suggestion,
+        title: suggestion ? t('routing.autoHint') : t('routing.autoEmpty'),
+        onClick: () => { if (suggestion) setEditing({ chain: suggestion }) },
+      }, t('routing.auto'))
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
 
       return h('div', { className: 'ofm_page' },
         h(PageHero, { title: t('routing.title'), sub: t('routing.sub') },
           h('div', { className: 'ofm_pills' },
             h(Pill, null, t('routing.chains') + ' ' + String(chains.length)),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !chains.length, busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !!editing, busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
             h('input', { ref: importInput, type: 'file', hidden: true, disabled: ioBusy !== '', accept: '.json,application/json', onChange: importFile }))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'
@@ -325,7 +348,7 @@
             // form squeezed into a 252 px column is a form nobody can order.
             editing !== null
               ? h(ChainEditor, {
-                t, models, chain: editing.chain,
+                t, models, paused, chain: editing.chain,
                 onSave: save, onCancel: () => setEditing(null),
               })
               : chains.length === 0
@@ -333,11 +356,13 @@
                   h('div', { className: 'ofm_paneltitle' }, t('routing.empty')),
                   h('p', { className: 'ofm_note' }, t('routing.emptyHint')),
                   h('div', { className: 'ofm_row' },
+                    autoButton,
                     h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))))
                 : h('div', { className: 'ofm_row' },
+                  autoButton,
                   h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))),
             chains.length === 0 ? null : h('div', { className: 'ofm_grid' }, chains.map((chain, index) => h(ChainCard, {
-              key: chain.id, t, index, chain, lookup,
+              key: chain.id, t, index, chain, lookup, maintenance: paused.has(chain.id),
               resolved: resolvedOf(chain), missing: missingOf(chain),
               capacity: (panel.data?.usable ?? []).find(row => row.id === chain.id),
               confirming: confirm === chain.id,

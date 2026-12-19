@@ -7,7 +7,7 @@ refused unless the end user separately enables cloud vision for that agent.
 
 Optional cloud inference is BYO and user-triggered. B0 must supply the selected,
 credential-owning provider and list its exact approved host in its provider
-policy. This module has no built-in dependency on New API, NVIDIA or any cloud.
+policy. This module has no built-in dependency on New API, EAC or any cloud.
 The sanitized image and question are sent only through that explicit port.
 
 Remote source images are disabled unless `remoteHosts` contains that exact HTTPS

@@ -9,6 +9,14 @@ export type EngineStatus = { state: 'not-installed' | 'installing' | 'ready' | '
 export type Engine = { descriptor: { id: string; kinds: string[]; displayName: string; codeLicense: string;
   platforms: { os: string; arch: string; backend: string }[]; distribution: 'download' | 'external' }; status: EngineStatus }
 export type HubStatus = { schemaVersion: 1; state: 'ready'; modules: { id: string; state: unknown }[]; engines: Engine[]; jobs: { active: number } }
+export type BunRuntimeStatus = {
+  version: string
+  platform: { os: string; arch: string }
+  asset: { name: string; sha256: string; sizeBytes: number | null; maxSizeBytes: number } | null
+  managed: { state: 'ready' | 'not-installed' | 'unavailable'; version: string | null; path: string | null; sha256: string | null;
+    installedAt: string | null; baseline?: boolean; errorCode?: string }
+  system: { available: boolean; version: string | null; path: string | null }
+}
 export type HubEvent<T = unknown> = { id: string; type: string; at: string; data: T }
 export type Admission = { allowed: boolean; reasonCodes: string[] }
 export type ModelEntry = { id: string; family: string; params: number; activeParams?: number; auxiliaryParams?: { name: string; params: number }[];
@@ -17,7 +25,7 @@ export type ModelEntry = { id: string; family: string; params: number; activePar
   capabilities: string[]; tiers: string[]; evidence?: Evidence }
 export type Metric = { value: number | null; unit: string; source: 'measured' | 'estimated' | 'unavailable'; collectedAt: string | null; reasonCode: string | null; evidence?: Evidence | null }
 export type HardwareView = { collectedAt: string; cpu: { label: string; cores: number | null; threads: number | null }; ram: { totalBytes: number | null; availableBytes: number | null };
-  gpus: { id: string; label: string; memoryMode: 'dedicated' | 'shared' | 'unknown'; totalBytes: number | null; availableBytes: number | null; backends: string[] }[];
+  gpus: { id: string; memoryMode: 'dedicated' | 'shared' | 'unknown'; totalBytes: number | null; availableBytes: number | null; backends: string[] }[];
   locations: { id: string; label: string; freeBytes: number | null; writable: boolean | null; isSystem: boolean }[] }
 export type ModelView = { entry: ModelEntry; name: string; engineId: string; installed: boolean;
   stages: { downloaded: boolean; filesVerified: boolean; processReady: boolean; inferenceEvidence: Evidence | null };

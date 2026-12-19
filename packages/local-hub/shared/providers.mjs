@@ -1,8 +1,17 @@
+import { EAC_PAUSED } from '../../../src/eac-compat.js'
 import { assertKeys, fail, publicJson } from '../contracts.mjs'
 
-// Reuses the current configured NVIDIA adapter. This port never exposes a key,
+// Reuses the current configured EAC adapter. This port never exposes a key,
 // auth resolver, aggregate settings object or arbitrary upstream URL.
-export function createNvidiaAudioPort(service) {
+export function createEacAudioPort(service) {
+  // An absent or paused adapter never sends anything or selects another voice.
+  if (!service || service.describe().error?.code === EAC_PAUSED.code) {
+    const unavailable = async () => fail(EAC_PAUSED.code, 503)
+    return Object.freeze({
+      synthesize: unavailable, transcribe: unavailable, listVoices: unavailable,
+      capabilities: () => ({ configured: false, speechModels: [], asrModels: [], error: EAC_PAUSED }),
+    })
+  }
   const context = input => {
     const signal = input.signal ?? new AbortController().signal
     signal.throwIfAborted()
@@ -26,7 +35,7 @@ export function createNvidiaAudioPort(service) {
     },
     capabilities() {
       const value = service.describe()
-      return publicJson({ speechModels: value.speechModels, asrModels: value.asrModels, experimental: true, evidence: { level: 'SOURCE' }, notice: 'NVIDIA hosted speech requires the user’s key and applicable service terms; trial access is not a production service.' })
+      return publicJson({ speechModels: value.speechModels, asrModels: value.asrModels, experimental: true, evidence: { level: 'SOURCE' }, notice: 'EAC speech is subject to the applicable service terms; trial access is not a production service.' })
     },
   })
 }

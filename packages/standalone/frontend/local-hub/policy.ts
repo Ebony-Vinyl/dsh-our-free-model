@@ -9,6 +9,9 @@ export function capabilityState(capability?: Capability): 'hidden' | 'experiment
   if (!capability || capability.state === 'hidden') return 'hidden'
   return capability.state === 'available' && realEvidence(capability.evidence) ? 'available' : 'experimental'
 }
+export function capabilityUsable(capability?: Capability): boolean {
+  return capabilityState(capability) !== 'hidden'
+}
 export const terminal = (job: Job) => ['succeeded', 'failed', 'cancelled'].includes(job.state)
 export function progressFraction(progress: Job['progress']): number | undefined {
   return progress && progress.total !== null && progress.total > 0 && Number.isFinite(progress.done) && Number.isFinite(progress.total)

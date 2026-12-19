@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createEacLoginLink, createEacLoginPoller } from '../src/eac-login.js'
 import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 import { readEacUser, writeEacUser } from '../src/eac-user.js'
+import { readClientSource } from './build-client.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-login-'))
 const previousHome = process.env.DSH_HOME
@@ -26,20 +27,20 @@ const verifyStatusFailures = async (read, setAnswer) => {
     const cause = Object.assign(new Error('fixture detail should not reach the public API'), { code })
     throw new TypeError('fetch failed', { cause })
   }
-  for (const [answer, reason, region] of [
-    [networkError('ECONNREFUSED'), 'gateway-unreachable', false],
-    [networkError('ETIMEDOUT'), 'gateway-unreachable', true],
-    [() => Response.json({}, { status: 503 }), 'temporary', false],
-    [networkError('ECONNREFUSED'), 'gateway-unreachable', false],
-    [() => new Response('invalid JSON'), 'temporary', false],
-    [networkError('ENETUNREACH'), 'gateway-unreachable', false],
-    [networkError('UND_ERR_CONNECT_TIMEOUT'), 'gateway-unreachable', true],
+  for (const [answer, reason] of [
+    [networkError('ECONNREFUSED'), 'gateway-unreachable'],
+    [networkError('ETIMEDOUT'), 'gateway-unreachable'],
+    [() => Response.json({}, { status: 503 }), 'temporary'],
+    [networkError('ECONNREFUSED'), 'gateway-unreachable'],
+    [() => new Response('invalid JSON'), 'temporary'],
+    [networkError('ENETUNREACH'), 'gateway-unreachable'],
+    [networkError('UND_ERR_CONNECT_TIMEOUT'), 'gateway-unreachable'],
   ]) {
     setAnswer(answer)
     const status = await read()
     assert.equal(status.unverified, true)
     assert.equal(status.verificationFailure, reason)
-    assert.equal(status.regionUnavailable === true, region)
+    assert.equal(status.regionUnavailable, false, 'a failed connection cannot confirm a regional gate')
     assert.ok(!JSON.stringify(status).includes('fixture detail'))
   }
   setAnswer(() => Response.json({ authorized: true }))
@@ -339,7 +340,7 @@ const react = {
   },
   useMemo: factory => factory(),
 }
-const messages = { 'eac.bindingUnavailable': 'check the login gateway version', 'eac.startFailed': 'start failed: {reason}', 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
+const messages = { 'eac.bindingUnavailable': 'check the login gateway version', 'eac.network.unreachable': 'configure a proxy and retry', 'eac.network.http': 'HTTP {status}', 'eac.startFailed': 'start failed: {reason}', 'eac.pollFailed': 'retry {reason}', 'eac.saveFailed': 'check DSH_HOME permissions', 'eac.done': 'done @{login}' }
 const t = key => messages[key] ?? key
 let pollCalls = 0, startCalls = 0, reloads = 0, cancelCalls = 0, opened = true
 let pollResult = () => new Response('{"error":"gateway-http-520"}', { status: 502 })
@@ -348,19 +349,29 @@ const successfulStart = () => new Response(JSON.stringify({ link, url: `https://
 let startResult = successfulStart
 const confirmed = { available: true, authorized: true, required: true, login: 'octocat' }
 let statusResult = () => Response.json(confirmed)
-const intervals = new Map()
-const every = (callback, delay) => { const id = ++nextTimer; intervals.set(id, { callback, delay }); return id }
-const fetch = async url => {
+const document = Object.assign(new EventTarget(), { baseURI: 'http://localhost/', hidden: false })
+const visibility = hidden => {
+  document.hidden = hidden
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+function fireStatus(delay) {
+  const entry = [...timers].find(([, timer]) => timer.delay === delay)
+  assert.ok(entry, `expected status refresh after ${delay}ms`)
+  timers.delete(entry[0])
+  clock += delay
+  return entry[1].callback()
+}
+const fetch = async (url, options) => {
   if (url.includes('/login/start')) { startCalls++; return startResult() }
   if (url.includes('/login/cancel')) { cancelCalls++; return cancelResult() }
   if (url.includes('/login/poll')) { pollCalls++; return pollResult() }
   if (url.includes('/eac/logout')) return Response.json({ ok: true })
-  return statusResult()
+  return statusResult(options.signal)
 }
 class ClockDate extends Date { static now() { return clock } }
-new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'localStorage', fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8'))(
-  { __ModuleLoader__: { load: record => { bundle = record } } }, { baseURI: 'http://localhost/' }, fetch,
-  { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, every, id => intervals.delete(id), ClockDate,
+new Function('window', 'document', 'fetch', 'sessionStorage', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'localStorage', readClientSource().bytes.toString('utf8'))(
+  { __ModuleLoader__: { load: record => { bundle = record } } }, document, fetch,
+  { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) }, setTimer, clearTimer, setInterval, clearInterval, ClockDate,
   { getItem: key => privacyStorage.get(key) ?? null, setItem(key, value) { if (privacyStorageFails) throw new Error('storage unavailable'); privacyStorage.set(key, value) } })
 const { useEacLogin, EacAuth } = bundle.factory(() => react).__test
 let authState
@@ -372,7 +383,7 @@ const mount = () => {
     unmount() { owner.slots.filter(value => value?.effect).forEach(value => value.cleanup?.()) },
   }
 }
-// The same hook owns manual refresh and the one-minute settings timer.
+// The same hook owns manual refresh, foreground renewal and visibility changes.
 {
   statusResult = () => { throw new Error('status unavailable') }
   const panel = mount(), actions = panel.render()
@@ -387,35 +398,41 @@ const mount = () => {
   statusResult = () => { throw new Error('local API timeout') }
   await actions.refresh()
   assert.deepEqual(authState, { ...confirmed, unverified: true })
-  const interval = [...intervals.values()].find(entry => entry.delay === 60_000)
-  assert.ok(interval)
   statusResult = () => Response.json({ authorized: false, local: false, unverified: true })
-  await interval.callback()
+  await fireStatus(60_000)
   assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnverified'))
   assert.equal(authState.login, 'octocat')
-  statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'gateway-unreachable', regionUnavailable: true })
-  await interval.callback()
-  assert.equal(authState.regionUnavailable, true)
+  statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'gateway-unreachable' })
+  await fireStatus(60_000)
+  assert.equal(authState.regionUnavailable, false)
   assert.ok(badges().includes('eac.pillOk') && badges().includes('eac.pillUnreachable'))
   assert.ok(!badges().includes('eac.pillUnverified'))
   statusResult = () => Response.json({ unverified: true, authorized: false, verificationFailure: 'temporary', regionUnavailable: false })
   await actions.refresh()
   assert.equal(authState.regionUnavailable, false)
   assert.ok(badges().includes('eac.pillUnverified'))
+  const verified = () => Response.json({ ...confirmed, mode: 'worker', starred: true, checkedAt: clock })
+  statusResult = verified
+  await actions.refresh()
+  await fireStatus(20_000)
+  assert.equal(authState.checkedAt, clock)
+  visibility(true)
+  assert.equal(timers.size, 0)
   const late = deferred()
-  statusResult = () => late.promise
+  let calls = 0, pendingSignal
+  statusResult = signal => { calls++; pendingSignal = signal; return late.promise }
+  visibility(false)
   const old = actions.refresh()
-  const denied = { ...confirmed, authorized: false, reason: 'star removed' }
-  statusResult = () => Response.json(denied)
-  await interval.callback()
-  late.resolve(Response.json(confirmed)); await old
-  assert.deepEqual(authState, denied, 'a stale response cannot overwrite an explicit denial')
+  assert.equal(calls, 1, 'resume and manual checks join a single request')
   statusResult = () => { throw new Error('status unavailable') }
   await actions.logout(); await flush()
+  assert.equal(pendingSignal.aborted, true)
+  late.resolve(verified()); await old
   assert.equal(authState.authorized, false)
   assert.equal(authState.login, '')
   panel.unmount()
-  assert.equal(intervals.size, 0)
+  visibility(false)
+  assert.equal(timers.size, 0)
   authState = undefined
   reloads = 0
   statusResult = () => Response.json(confirmed)
@@ -424,19 +441,44 @@ const mount = () => {
 
 {
   const panel = mount()
-  startResult = () => Response.json({ error: 'binding-unavailable' }, { status: 404 })
+  startResult = () => Response.json({ error: 'binding-unavailable', code: 'EAC_BINDING_UNCONFIRMED' }, { status: 409 })
   await panel.render().login()
-  assert.equal(panel.render().notice, 'check the login gateway version')
+  assert.equal(panel.render().notice, 'start failed: check the login gateway version')
   assert.equal(panel.render().pending, null)
   assert.equal(panel.render().busy, false)
   assert.equal(storage.size, 0)
   startResult = () => { throw new Error('no connection') }
   await panel.render().login()
-  assert.equal(panel.render().notice, 'start failed: unreachable')
+  assert.equal(panel.render().notice, 'start failed: configure a proxy and retry')
   startResult = successfulStart
   startCalls = 0
   panel.unmount()
   console.log('ok  UI: non-2xx binding rejection shows gateway instructions, not a network error')
+}
+{
+  const panel = mount()
+  for (const [code, message, expected] of [
+    ['EAC_EGRESS_DISABLED', 'egress-disabled', 'eac.network.disabled'],
+    ['EAC_EGRESS_UNRESPONSIVE', 'egress-unresponsive', 'eac.network.egressFailed'],
+    ['EAC_AUTH_EXPIRED', 'expired', 'eac.sessionExpired'],
+    ['EAC_GATEWAY_FORBIDDEN', 'gateway-http-403', 'eac.network.forbidden'],
+  ]) {
+    startResult = () => Response.json({ error: message, code }, { status: 409 })
+    await panel.render().login()
+    assert.equal(panel.render().notice, `start failed: ${expected}`)
+    assert.equal(panel.render().pending, null)
+  }
+  startResult = successfulStart
+  await panel.render().login()
+  panel.render()
+  pollResult = () => Response.json({ error: 'expired', code: 'EAC_AUTH_EXPIRED' }, { status: 401 })
+  await firePoll()
+  assert.equal(panel.render().pending, null)
+  assert.equal(panel.render().notice, 'eac.sessionExpired')
+  pollResult = () => Response.json({ error: 'gateway-http-520' }, { status: 502 })
+  startCalls = 0
+  panel.unmount()
+  console.log('ok  UI: outlet disabled, dead proxy, forbidden gateway and expired authorization each retain their own next action')
 }
 
 let page = mount(), login = page.render()
@@ -627,7 +669,7 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     const cancelled = await callRoute(handler, 'POST', `/api/our-free-model/eac/login/cancel?link=${actualLink}`)
     assert.deepEqual(cancelled, { status: 200, json: { ok: true } })
     routeDelivery.resolve()
-    assert.deepEqual(await collecting, { status: 502, json: { error: 'cancelled' } })
+    assert.deepEqual(await collecting, { status: 409, json: { error: 'cancelled', code: 'EAC_LOGIN_CANCELLED' } })
     const verifier = pollHeaders[0]?.['x-ofm-login-verifier']
     assert.equal(challengeOf(verifier), registrationHeaders[0]['x-ofm-login-challenge'], 'the Host binds its registration to its poll (#1115)')
     assert.equal(JSON.stringify(started.json).includes(verifier), false, 'the page and the browser URL never carry the verifier')

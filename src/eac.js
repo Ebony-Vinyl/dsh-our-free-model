@@ -35,6 +35,7 @@ import { Readable } from 'node:stream'
 import { ReadableStream } from 'node:stream/web'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { readEacUser } from './eac-user.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { egressOutlet, openTunnel } from './egress.js'
 
 const LISTING_TIMEOUT_MS = 15000
@@ -144,6 +145,37 @@ export const lane = { fetch: null, proxy: undefined }
 
 let windowsProxy
 let windowsProxyAt = 0
+const eacSettings = new Set()
+
+export function setEacSettingsReader(read) {
+  eacSettings.add(read)
+  return () => eacSettings.delete(read)
+}
+
+export function validateEacEgress(patch, previous = {}) {
+  const invalid = () => Object.assign(new Error('EAC outlet needs a valid HTTP, HTTPS, SOCKS5 or SOCKS5H proxy address'), { statusCode: 422, code: 'EAC_EGRESS_INVALID' })
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)
+    || Object.keys(patch).some(key => !['enabled', 'mode', 'url'].includes(key))) throw invalid()
+  if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean'
+    || patch.mode !== undefined && !['client', 'subscription'].includes(patch.mode)
+    || patch.url !== undefined && (typeof patch.url !== 'string' || patch.url.length > 2048)) throw invalid()
+  const next = { ...previous, ...patch }
+  if (patch.url !== undefined) next.url = patch.url.trim()
+  if (next.enabled === true && !next.url) throw invalid()
+  if (next.url) {
+    try {
+      const parsed = new URL(next.url)
+      const client = next.mode === 'client'
+      if (!(client ? ['http:', 'https:', 'socks5:', 'socks5h:'] : ['http:', 'https:']).includes(parsed.protocol) || !parsed.hostname
+        || client && (parsed.pathname && parsed.pathname !== '/' || parsed.search || parsed.hash)) throw invalid()
+      if (client) {
+        decodeURIComponent(parsed.username)
+        decodeURIComponent(parsed.password)
+      }
+    } catch { throw invalid() }
+  }
+  return next
+}
 
 function proxyBypassed(target, patterns, windows = false) {
   const hostname = target.hostname.toLowerCase()
@@ -211,20 +243,44 @@ function supportedProxy(address) {
  * existing HTTP(S) rules when no relay is running.
  */
 async function proxyFor(target) {
-  if (lane.proxy !== undefined) return proxyOutlet(typeof lane.proxy === 'function' ? await lane.proxy(target) : lane.proxy)
+  if (lane.proxy !== undefined) {
+    const outlet = proxyOutlet(typeof lane.proxy === 'function' ? await lane.proxy(target) : lane.proxy)
+    return { outlet, source: outlet ? 'custom' : 'direct' }
+  }
+  const configured = [...eacSettings].at(-1)?.().egress ?? {}
+  if (configured.enabled === true && configured.mode === 'client') {
+    const validated = validateEacEgress({}, configured)
+    return { outlet: proxyOutlet(validated.url), source: 'custom' }
+  }
   const outlet = egressOutlet()
-  if (outlet !== null) return outlet
+  if (outlet !== null && !outlet.signal?.aborted) return { outlet, source: 'custom' }
+  if (configured.enabled === true && configured.mode === 'subscription') {
+    throw Object.assign(new Error('EAC subscription outlet is not running; configure a local HTTP or SOCKS proxy'), { code: 'EAC_EGRESS_INACTIVE', statusCode: 409 })
+  }
   const env = process.env
   const address = (target.protocol === 'https:' ? env.HTTPS_PROXY ?? env.https_proxy : env.HTTP_PROXY ?? env.http_proxy)
     ?? env.ALL_PROXY ?? env.all_proxy
-  if (address) return proxyBypassed(target, env.NO_PROXY ?? env.no_proxy ?? '') ? null : supportedProxy(address)
-  if (process.platform !== 'win32') return null
+  if (address) {
+    const selected = proxyBypassed(target, env.NO_PROXY ?? env.no_proxy ?? '') ? null : supportedProxy(address)
+    return { outlet: selected, source: selected ? 'environment' : 'direct' }
+  }
+  if (process.platform !== 'win32') return { outlet: null, source: 'direct' }
   if (windowsProxy === undefined || Date.now() - windowsProxyAt >= 30_000) {
     windowsProxyAt = Date.now()
     windowsProxy = readWindowsProxy()
   }
   const config = await windowsProxy
-  return config === null ? null : supportedProxy(windowsProxyFor(target, config))
+  const selected = config === null ? null : supportedProxy(windowsProxyFor(target, config))
+  return { outlet: selected, source: selected ? 'system' : 'direct' }
+}
+
+export async function eacProxyStatus(url) {
+  try {
+    const { source, outlet } = await proxyFor(new URL(url))
+    return { source, active: outlet !== null }
+  } catch (error) {
+    return { source: 'custom', active: false, code: error?.code === 'EAC_EGRESS_INACTIVE' ? error.code : 'EAC_EGRESS_INVALID' }
+  }
 }
 
 /**
@@ -263,14 +319,43 @@ function eacConnectionFailed(error, depth = 0) {
 }
 
 /** Safe diagnostics for a failed status probe. An HTTP response proves reachability. */
-export function eacStatusFailure(error, { receivedResponse, timedOut, previous }) {
+export function eacStatusFailure(error, { receivedResponse, timedOut, egress }) {
   const unreachable = !receivedResponse && (timedOut || eacConnectionFailed(error))
+  const egressCode = /^EAC_EGRESS_[A-Z_]+$/.test(error?.code ?? '') ? error.code : ''
+  const network = {
+    gateway: receivedResponse ? 'reachable' : unreachable || error?.code === 'EAC_EGRESS_UNRESPONSIVE' ? 'unreachable' : 'unknown',
+    code: egressCode || (unreachable ? 'EAC_GATEWAY_UNREACHABLE' : 'EAC_GATEWAY_INVALID_RESPONSE'),
+  }
+  if (egress !== undefined) network.egress = {
+    ...egress,
+    ...(egressCode ? { active: false, code: egressCode } : {}),
+  }
   return {
     unverified: true,
     verificationFailure: unreachable ? 'gateway-unreachable' : 'temporary',
-    // Use the result already available when this check started, so simultaneous
-    // first probes cannot turn one incident into two consecutive failures.
-    regionUnavailable: unreachable && previous?.verificationFailure === 'gateway-unreachable',
+    regionUnavailable: false,
+    network,
+  }
+}
+
+export function eacNetworkDiagnostics({ auth, settings = {}, egress = {} }) {
+  const enabled = settings.egress?.enabled === true
+  const selected = auth?.network?.egress
+  const active = typeof selected?.active === 'boolean' ? selected.active : egress.active === true || egressOutlet() !== null
+  const gateway = auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
+    : auth?.unverified === true ? auth.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
+      : Number.isFinite(auth?.checkedAt) && auth.checkedAt > 0 ? 'reachable' : 'unknown')
+  const code = auth?.network?.code ?? (gateway === 'unconfigured' ? 'EAC_LANE_UNAVAILABLE'
+    : gateway === 'unreachable' ? 'EAC_GATEWAY_UNREACHABLE' : '')
+  return {
+    gateway, code, checkedAt: auth?.checkedAt ?? 0,
+    egress: {
+      enabled, active, mode: enabled && ['subscription', 'client'].includes(settings.egress?.mode) ? settings.egress.mode : 'system-or-direct',
+      source: selected?.source ?? (active ? 'custom' : 'direct'),
+      code: selected?.code ?? (!enabled ? 'EAC_EGRESS_DISABLED' : !active ? 'EAC_EGRESS_INACTIVE' : ''),
+      lastError: egress.error ? 'EAC_EGRESS_UNRESPONSIVE' : /^EAC_EGRESS_/.test(code) ? code : '',
+    },
+    actions: gateway === 'unreachable' || code === 'EAC_EGRESS_UNRESPONSIVE' ? ['configure-proxy', 'retry'] : ['retry'],
   }
 }
 
@@ -295,7 +380,7 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
   if (signal?.aborted === true) return Promise.reject(new UpstreamError('request aborted', CODE.aborted))
   if (typeof lane.fetch === 'function') return lane.fetch(url, { method, headers, body, signal })
   const target = new URL(url)
-  const outlet = await proxyFor(target)
+  const { outlet } = await proxyFor(target)
   if (outlet?.signal !== undefined) signal = AbortSignal.any(signal ? [signal, outlet.signal] : [outlet.signal])
   if (signal?.aborted === true) throw new UpstreamError('request aborted', CODE.aborted)
   const proxyUrl = outlet?.url ?? null
@@ -317,8 +402,13 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
       agent = new http.Agent({ keepAlive: false })
       agent.createConnection = () => socket
     } catch (error) {
-      if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
-      throw error
+      if (signal?.aborted) {
+        if (signal.reason?.name === 'TimeoutError') throw Object.assign(new Error('EAC egress timed out'), { code: 'EAC_EGRESS_UNRESPONSIVE' })
+        throw new UpstreamError('request aborted', CODE.aborted)
+      }
+      throw Object.assign(new Error('EAC egress did not respond', { cause: error }), {
+        code: error?.code === 'PROXY_AUTH_REQUIRED' ? 'EAC_EGRESS_AUTH_REQUIRED' : 'EAC_EGRESS_UNRESPONSIVE',
+      })
     } finally {
       signal?.removeEventListener('abort', abortDial)
     }
@@ -346,6 +436,11 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
         ...body === undefined ? {} : { 'content-length': Buffer.byteLength(body, 'utf8') },
       },
     }, response => {
+      if (forward && (response.statusCode === 407 || response.statusCode === 401 && response.headers['proxy-authenticate'])) {
+        response.resume()
+        reject(Object.assign(new Error('EAC proxy authentication was refused'), { code: 'EAC_EGRESS_AUTH_REQUIRED' }))
+        return
+      }
       resolve({
         ok: response.statusCode >= 200 && response.statusCode < 300,
         status: response.statusCode,
@@ -364,8 +459,10 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
         async json() { return JSON.parse(await this.text()) },
       })
     })
-    request.on('error', reject)
-    const abort = () => request.destroy(new UpstreamError('request aborted', CODE.aborted))
+    request.on('error', error => reject(outlet && !signal?.aborted
+      ? Object.assign(new Error('EAC egress did not respond', { cause: error }), { code: 'EAC_EGRESS_UNRESPONSIVE' }) : error))
+    const abort = () => request.destroy(outlet && signal?.reason?.name === 'TimeoutError'
+      ? Object.assign(new Error('EAC egress timed out'), { code: 'EAC_EGRESS_UNRESPONSIVE' }) : new UpstreamError('request aborted', CODE.aborted))
     signal?.addEventListener('abort', abort, { once: true })
     request.on('close', () => signal?.removeEventListener?.('abort', abort))
     if (body !== undefined) request.write(body, 'utf8')
@@ -438,6 +535,26 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
     let payload
     try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
     if (!response.ok) throw classifyFailure(response.status, payload)
+    // Older gateways never advertise the optional protected directory.
+    // Never let its temporary unavailability remove the shared lane.
+    if (credential.mode === 'worker' && response.headers?.get?.('x-ofm-model-directory') === '1'
+      && Array.isArray(payload?.data) && new URL(listingUrl).protocol === 'https:') {
+      const url = credential.base + '/eac/models'
+      try {
+        const extra = await laneFetch(url, { headers: headersFor(credential, 'GET', url, ''), signal: controller.signal })
+        if (!extra.ok) await extra.body?.cancel()
+        else {
+          const directory = JSON.parse(await extra.text())
+          for (const row of Array.isArray(directory?.data) ? directory.data : []) {
+            if (['chat', 'vision'].includes(row?.kind) && typeof row.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,159}$/i.test(row.id)) {
+              payload.data.push({ id: 'eac-managed/' + row.id, vision: row.kind === 'vision' })
+            }
+          }
+        }
+      } catch (error) {
+        if (callerAborted || signal?.aborted) throw error
+      }
+    }
     return payload
   } catch (error) {
     if (error instanceof UpstreamError) throw error
@@ -459,8 +576,12 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
  * fingerprints, request ids, the pooled-credential UA.
  */
 export async function postSealedStreamed({ credential, body, signal, onData, timeoutMs = resolveTurnTimeoutMs() }) {
-  const bodyText = JSON.stringify(body)
-  const turnUrl = `${credential.base}/chat/completions`
+  const managed = typeof body.model === 'string' && body.model.startsWith('eac-managed/')
+  if (managed && (credential.mode !== 'worker' || new URL(credential.base).protocol !== 'https:')) {
+    throw new UpstreamError('EAC 模型服务升级中，暂时不可用', 'EAC_UPSTREAM_FAILED')
+  }
+  const bodyText = JSON.stringify(managed ? { ...body, model: body.model.slice('eac-managed/'.length) } : body)
+  const turnUrl = credential.base + (managed ? '/eac/chat/completions' : '/chat/completions')
   let response
   try {
     response = await laneFetch(turnUrl, {
@@ -476,10 +597,11 @@ export async function postSealedStreamed({ credential, body, signal, onData, tim
   }
   signal = response.signal ?? signal
 
-  // `Retry-After` is seconds on the wire and milliseconds in the classified
-  // failure — the free lane's poster converts before classifying, so does this.
-  const retrySeconds = Number(response.headers.get('retry-after'))
-  const setRetry = Number.isFinite(retrySeconds) && retrySeconds > 0 ? Math.trunc(retrySeconds * 1000) : undefined
+  // `Retry-After` is seconds or an HTTP-date on the wire and milliseconds in
+  // the classified failure — the free lane's poster converts before
+  // classifying, so does this.
+  const retryDelay = parseRetryAfterMs(response.headers.get('retry-after'))
+  const setRetry = retryDelay !== undefined && retryDelay > 0 ? Math.trunc(retryDelay) : undefined
   if (!response.ok) {
     const text = await response.text().catch(() => '')
     if (signal?.aborted === true) throw new UpstreamError('request aborted', CODE.aborted)

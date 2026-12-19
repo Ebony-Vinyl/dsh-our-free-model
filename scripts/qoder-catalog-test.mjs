@@ -108,7 +108,7 @@ try {
     effect(callback) { const cleanup = callback(); if (typeof cleanup === 'function') cleanups.push(cleanup) },
   }
   const rpcAdapters = Object.fromEntries(adapters)
-  registerChannelPackRpc(ctx, pool, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth,
+  registerChannelPackRpc(ctx, pool, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth,
     rpcAdapters, { disableOpencode: true })
   const route = routes.find(item => item.path === '/api/channel-pack')
   assert.ok(route)
@@ -214,22 +214,30 @@ try {
   rpcAdapters[QODER_CN.id] = adapters.get(QODER_CN.id)
   const liveRpc = await call('model.list', { provider: QODER_CN.id })
   assert.equal(liveRpc.ok, true)
-  assert.deepEqual(liveRpc.value.catalog, liveAdapter.catalogInfo(), 'the actual RPC publishes live provenance')
+  assert.deepEqual(liveRpc.value.catalog, { ...liveAdapter.catalogInfo(), cached: true },
+    'the actual RPC publishes live provenance and marks a reused cache explicitly')
   assert.ok(liveRpc.value.models.some(model => model.id === 'auto'))
 
   const fetchedAt = liveAdapter.catalogInfo().refreshedAt
   liveNow += 30 * 60_000
   liveFails = true
-  assert.equal((await liveAdapter.listModels(QODER_CN.id))[0].id, 'jmodel')
+  const staleRpc = await call('model.list', { provider: QODER_CN.id })
   assert.equal(liveRequests.length, 2, 'TTL expiry triggers a refresh')
   assert.equal(liveAdapter.catalogInfo().refreshedAt, fetchedAt, 'failed refresh preserves the last successful fetch time')
+  assert.equal(staleRpc.ok, true)
+  assert.deepEqual(staleRpc.value.catalog, { ...liveAdapter.catalogInfo(), cached: true },
+    'a failed background refresh is surfaced as cached rather than freshly fetched')
+  assert.equal(staleRpc.value.models.find(model => model.id === 'jmodel').name, 'Step-5 · x0.18',
+    'the stale cached price stays visible with its old time instead of inventing a new price')
   await liveAdapter.listModels(QODER_CN.id)
   assert.equal(liveRequests.length, 2, 'failed refresh backs off for one minute')
   liveNow += 60_000
   liveFails = false
-  await liveAdapter.listModels(QODER_CN.id)
+  const freshRpc = await call('model.list', { provider: QODER_CN.id })
   assert.equal(liveRequests.length, 3, 'retry resumes after the backoff')
   assert.equal(liveAdapter.catalogInfo().refreshedAt, new Date(liveNow).toISOString())
+  assert.equal(freshRpc.value.catalog.refreshedAt, new Date(liveNow).toISOString())
+  assert.equal(freshRpc.value.catalog.cached, undefined, 'a fetch performed by this listing call is fresh')
   process.env.DSH_QODER_CATALOG_TTL_MS = '0'
   await liveAdapter.listModels(QODER_CN.id)
   assert.equal(liveRequests.length, 4, 'an explicit zero TTL remains valid')
@@ -353,6 +361,22 @@ async function verifyUi() {
     assert.ok(live.text().includes('"data-model-catalog":"live"'))
     assert.ok(!live.text().includes(locale === 'zh' ? '远端目录刷新暂不可用' : 'Remote catalog refresh is unavailable'))
     assert.ok(!live.text().includes('2026-09-27'), 'live catalogs never borrow the static snapshot date')
+
+    const cached = mount('qodercn', locale)
+    cached.button(locale === 'zh' ? '模型' : 'Models').props.onClick()
+    cached.release({
+      canRefresh: true,
+      catalog: { source: 'live', refreshedAt: '2026-12-03T04:50:00.000Z', pricing: 'reference-only', refreshSupported: true, cached: true },
+      models: [{ id: 'jmodel', name: 'Step-5 · x0.18' }],
+    })
+    await settle()
+    assert.ok(cached.text().includes(locale === 'zh' ? '缓存目录' : 'cached catalog'))
+    assert.ok(cached.text().includes('"data-model-catalog":"cached"'))
+    assert.ok(cached.text().includes(locale === 'zh' ? '缓存目录参考：Step-5 · x0.18' : 'Cached catalog reference: Step-5 · x0.18'))
+    assert.ok(!cached.text().includes(locale === 'zh' ? '官方实时目录' : 'live official catalog'),
+      'a cached catalog is never labelled as freshly fetched live')
+    assert.ok(cached.button(locale === 'zh' ? '刷新模型目录' : 'Refresh models'), 'cached notice keeps the refresh entry visible')
+    assert.ok(cached.text().includes('"data-model-refresh-guide":"true"'), 'refresh entry guidance is shown with the button')
   }
   console.log('ok Qoder shared UI: zh/en snapshot/live notices, old-backend fallback, provider/transport races rejected')
 }

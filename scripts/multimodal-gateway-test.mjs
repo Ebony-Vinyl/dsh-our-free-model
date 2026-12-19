@@ -3,11 +3,12 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import http from 'node:http'
 import { once } from 'node:events'
+import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { callRoute, fakeContext, freePort, until } from './lib/fake-kernel.mjs'
 import {
-  TTS, ASR, VISION, LOCAL, ARIA, SIWEI, FAKE_NVIDIA_KEY, DEMO_REPLY,
+  TTS, ASR, VISION, LOCAL, ARIA, SIWEI, FAKE_EAC_KEY, DEMO_REPLY,
   startDemo, toneWav, redPng, chatTurn, checkDemoPage, demoChromium,
 } from './multimodal-demo.mjs'
 
@@ -41,14 +42,63 @@ async function success(res) {
   assert.equal(res.status, 200, res.status === 200 ? undefined : await res.text())
   return res.json()
 }
+function wavPreview(body, bytes) {
+  const prefix = new TextDecoder().decode(bytes.subarray(0, 64))
+  return (body.status === undefined ? 'WAV upload' : 'HTTP ' + body.status) + ' ' + JSON.stringify(prefix)
+}
+async function assertWavBytes(body, expected) {
+  // Node 22 can allocate tens of GiB building a per-byte diff for a failed
+  // Buffer assertion. Keep exact byte equality, but only report scalars.
+  const actual = Buffer.from(await body.arrayBuffer())
+  const preview = wavPreview(body, actual)
+  assert.equal(actual.length, expected.length, preview)
+  assert.ok(actual.equals(expected), preview)
+}
+async function assertWav(res, expected) {
+  const type = res.headers.get('content-type')
+  let preview
+  if (res.status !== 200 || type !== 'audio/wav') {
+    // Breaking the stream iterator cancels the unread error body.
+    preview = 'HTTP ' + res.status
+    for await (const chunk of res.body ?? []) {
+      preview = wavPreview(res, chunk)
+      break
+    }
+  }
+  assert.equal(res.status, 200, preview)
+  assert.equal(type, 'audio/wav', preview)
+  await assertWavBytes(res, expected)
+}
 async function expectCode(res, status, code) {
   const text = await res.text()
   assert.equal(res.status, status, text)
-  assert.equal(text.includes(FAKE_NVIDIA_KEY), false)
+  assert.equal(text.includes(FAKE_EAC_KEY), false)
   assert.equal(text.includes('synthetic-private-upstream-body'), false)
   const body = JSON.parse(text)
   assert.equal(body.code ?? body.error?.code, code, text)
   return body
+}
+
+// DSH supplies its own EAC reader to both EAC ports. Substitute only that
+// reader in an isolated module instance, leaving the real Star checks in place.
+async function offlinePlugin(authorized) {
+  const entry = new URL('../index.js', import.meta.url)
+  entry.searchParams.set('multimodal-fixture', String(authorized))
+  const hooks = registerHooks({
+    load(url, context, next) {
+      const result = next(url, context)
+      if (url !== entry.href) return result
+      const source = String(result.source)
+      const field = 'status: eacAuthStatus,'
+      assert.equal(source.split(field).length, 2)
+      const status = { available: true, mode: 'worker', authorized, starred: authorized }
+      const cached = 'cached: () => eacAuthCache.data,'
+      assert.equal(source.split(cached).length, 2)
+      const read = `() => ({ ...${JSON.stringify(status)}, checkedAt: Date.now() })`
+      return { ...result, source: source.replace(field, `status: async ${read},`).replace(cached, `cached: ${read},`) }
+    },
+  })
+  try { return await import(entry.href) } finally { hooks.deregister() }
 }
 
 async function ipv6LoopbackAvailable() {
@@ -66,6 +116,30 @@ async function ipv6LoopbackAvailable() {
     if (server.listening) await new Promise(resolve => { server.closeAllConnections(); server.close(resolve) })
   }
 }
+
+test('WAV failures report scalar diagnostics for HTTP errors, truncation and changed bytes', async () => {
+  // Keep this fixture small so even a regression in the failure path is cheap.
+  const expected = toneWav(32)
+  const wav = bytes => new Response(bytes, { headers: { 'content-type': 'audio/wav' } })
+  const failure = Response.json({ error: { code: 'internal_error', message: 'x'.repeat(128) + 'hidden-tail' } }, { status: 500 })
+  await assert.rejects(assertWav(failure, expected), error => {
+    assert.equal(error.code, 'ERR_ASSERTION')
+    assert.equal(error.actual, 500)
+    assert.equal(error.expected, 200)
+    assert.match(error.message, /^HTTP 500 .*internal_error/)
+    assert.doesNotMatch(error.message, /hidden-tail/)
+    return true
+  })
+  await assert.rejects(assertWav(Response.json({}), expected), {
+    code: 'ERR_ASSERTION', actual: 'application/json', expected: 'audio/wav',
+  })
+  await assert.rejects(assertWav(wav(expected.subarray(1)), expected), {
+    code: 'ERR_ASSERTION', actual: expected.length - 1, expected: expected.length,
+  })
+  const changed = Buffer.from(expected)
+  changed[changed.length - 1] ^= 1
+  await assert.rejects(assertWav(wav(changed), expected), { code: 'ERR_ASSERTION', actual: false, expected: true })
+})
 
 test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', { timeout: 100_000 }, async t => {
   const ipv6 = await ipv6LoopbackAvailable()
@@ -95,96 +169,45 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     assert.equal((await api('/audio/speech', { body: speech })).status, 404)
   })
 
-  await t.test('binary speech and multipart transcription on management and OpenAI paths', async () => {
-    let res = await api('/v1/audio/speech', { body: speech })
-    assert.equal(res.headers.get('content-type'), 'audio/wav')
-    assert.equal(Number(res.headers.get('content-length')), fixture.output.length)
-    assert.equal(res.headers.get('access-control-allow-origin'), '*')
-    assert.deepEqual(Buffer.from(await res.arrayBuffer()), fixture.output)
-    res = await manager('/multimodal/speech', { body: { ...speech, input: '你好', voice: SIWEI } })
-    assert.equal(res.status, 200)
-    assert.equal(res.headers.get('cache-control'), 'no-store')
-    assert.deepEqual(Buffer.from(await res.arrayBuffer()), fixture.output)
-    const [english, chinese] = fixture.state.calls.slice(-2)
-    assert.deepEqual([english.form.get('voice'), chinese.form.get('language'), chinese.form.get('text')], [ARIA, 'zh-CN', '你好'])
-    for (const call of [english, chinese]) {
-      assert.equal(call.authorization, 'Bearer ' + FAKE_NVIDIA_KEY)
-      assert.equal(call.cookie, undefined)
+  await t.test('both listeners and management reject hosted speech and transcription before dispatch', async () => {
+    const before = fixture.state.calls.length
+    for (const send of [api, aux, manager]) {
+      const root = send === manager ? '/multimodal' : '/v1/audio'
+      for (const [action, body] of [['speech', speech], ['transcriptions', transcription()]]) {
+        const response = await send(root + '/' + action, { body })
+        const failure = await expectCode(response, 503, 'eac_service_unavailable')
+        assert.equal(typeof failure.error === 'string' ? failure.error : failure.error.message, 'EAC 模型服务升级中，暂时不可用')
+      }
     }
-    const expected = { task: 'transcribe', language: 'en-US', duration: 1, text: 'Hello, OFM.' }
-    assert.deepEqual(await success(await api('/v1/audio/transcriptions', { body: transcription() })), expected)
-    assert.deepEqual(await success(await manager('/multimodal/transcriptions', { body: transcription() })), expected)
-    const uploaded = fixture.state.calls.at(-1).form.get('file')
-    assert.equal(uploaded.name, 'audio.wav')
-    assert.deepEqual(Buffer.from(await uploaded.arrayBuffer()), toneWav(16_000))
-    await expectCode(await manager('/multimodal/config', { body: { enabled: true, defaultVoice: ARIA, apiKey: 'no' } }), 400, 'invalid_request')
-    await expectCode(await manager('/local-models/refresh', { body: { a: 'x'.repeat(17_000) } }), 413, 'request_too_large')
-    assert.equal((await post('/multimodal/test', { model: ASR, capability: 'asr' })).status, 'reachable')
-    assert.equal((await post('/multimodal/test', { model: TTS, capability: 'tts' })).status, 'reachable')
-  })
-
-  await t.test('upstream 401 and 429 stay sanitized, a missing key sends zero requests', async () => {
-    try {
-      fixture.state.authStatus = 401
-      await expectCode(await api('/v1/audio/speech', { body: speech }), 401, 'upstream_invalid_api_key')
-      await expectCode(await manager('/multimodal/speech', { body: speech }), 502, 'upstream_invalid_api_key')
-      assert.equal((await success(await manager('/multimodal'))).hasKey, true)
-      fixture.state.authStatus = 429
-      const res = await manager('/multimodal/speech', { body: speech })
-      assert.equal(res.headers.get('retry-after'), '7')
-      await expectCode(res, 429, 'upstream_rate_limited')
-      const expected = fixture.state.calls.length
-      await post('/providers/save', { providerId: 'nvidia_nim', apiKey: '' })
-      await expectCode(await api('/v1/audio/speech', { body: speech }), 503, 'upstream_credentials_missing')
-      assert.equal((await success(await api('/v1/models'))).data.some(row => row.id === TTS), false)
-      assert.equal((await success(await manager('/multimodal'))).speechModels[0].status, 'no_key')
-      assert.equal(fixture.state.calls.length, expected)
-    } finally {
-      fixture.state.authStatus = 0
-      await post('/providers/save', { providerId: 'nvidia_nim', apiKey: FAKE_NVIDIA_KEY })
+    await expectCode(await manager('/local-hub/voice/speech', {
+      body: { profileId: 'old-profile', engineId: 'eac-hosted', text: 'fixture', language: 'en-US' },
+    }), 503, 'eac_service_unavailable')
+    for (const route of ['/providers?id=eac_models', '/local-hub/structured/models']) {
+      await expectCode(await manager(route), 503, 'eac_service_unavailable')
     }
-  })
-
-  await t.test(ipv6 ? 'both listeners and management share four slots and recover after abort' : 'IPv4 listener and management share four slots and recover after abort', async () => {
-    const start = fixture.state.holds.length
-    fixture.state.holdSpeech = true
-    const controllers = Array.from({ length: 4 }, () => new AbortController())
-    const jobs = [api, aux, manager, aux].map((call, index) => call(index === 2 ? '/multimodal/speech' : '/v1/audio/speech',
-      { body: speech, signal: controllers[index].signal }).then(res => res.arrayBuffer()).catch(error => error.name))
-    try {
-      await until(() => fixture.state.holds.length === start + 4, { what: 'four held speech requests' })
-      await expectCode(await api('/v1/audio/speech', { body: speech }), 409, 'busy')
-      controllers[0].abort()
-      assert.equal(await jobs[0], 'AbortError')
-      fixture.state.holdSpeech = false
-      await until(async () => {
-        const res = await aux('/v1/audio/speech', { body: speech })
-        await res.arrayBuffer()
-        return res.status === 200
-      }, { what: 'shared speech slot released after disconnect' })
-    } finally {
-      fixture.state.holdSpeech = false
-      for (const release of fixture.state.holds.splice(0)) release()
-      await Promise.all(jobs)
+    for (const route of ['/providers/discover', '/providers/test', '/providers/save', '/models/test', '/local-hub/structured/predict', '/local-hub/review/run', '/local-hub/research/run']) {
+      const body = route.startsWith('/local-hub/') ? {} : { providerId: 'eac_models', model: VISION }
+      await expectCode(await manager(route, { body }), 503, 'eac_service_unavailable')
     }
+    await expectCode(await manager('/multimodal/test', { body: { model: TTS, capability: 'tts' } }), 503, 'eac_service_unavailable')
+    assert.equal(fixture.state.calls.length, before)
   })
 
   await t.test('OpenAI capabilities, and no audio model leakage to legacy/Gemini/LAN directories', async () => {
     const view = await success(await manager('/multimodal'))
     assert.equal(view.mode, 'demo')
     assert.equal(view.gatewayBaseUrl, service.url + '/v1')
-    assert.equal(view.speechModels[0].status, 'mock')
+    assert.deepEqual([view.speechModels, view.asrModels], [[], []])
+    assert.equal(view.error.code, 'eac_service_unavailable')
     const rows = (await success(await api('/v1/models'))).data
-    for (const [id, capabilities] of [[TTS, ['tts']], [ASR, ['asr']], [VISION, ['chat', 'vision']]]) {
-      assert.deepEqual(rows.find(row => row.id === id)?.x_ofm_capabilities, capabilities)
-    }
+    assert.ok(!rows.some(row => [ASR, TTS, VISION].includes(row.id)))
     for (const value of [await success(await api('/models')), await success(await api('/v1beta/models')), await success(await lan('/v1/models'))]) {
       assert.equal(JSON.stringify(value).includes(TTS), false)
       assert.equal(JSON.stringify(value).includes('x_ofm_capabilities'), false)
     }
     assert.equal((await lan('/v1/audio/speech', { body: speech })).status, 404)
     const spoofed = await success(await api('/v1/models', { headers: { 'x-ofm-relay-hop': '1' } }))
-    assert.ok(spoofed.data.some(row => row.id === TTS))
+    assert.ok(!spoofed.data.some(row => row.id === TTS))
     await post('/settings', { hiddenModelIds: [TTS] })
     assert.equal((await success(await api('/v1/models'))).data.some(row => row.id === TTS), false)
     await post('/settings', { hiddenModelIds: [] })
@@ -211,30 +234,20 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     assert.equal(unloaded.provider.models[0].metadata.sizeBytes, 2048)
   })
 
-  await t.test('vision keeps part order, detail and bare model; malformed inputs and cloud combo send nothing', async () => {
-    const turn = chatTurn()
-    const cloud = await success(await api('/v1/chat/completions', { body: turn }))
-    assert.equal(cloud.choices[0].message.content, DEMO_REPLY)
-    const sent = fixture.state.calls.at(-1).body
-    assert.equal(sent.model, VISION.slice('nvidia_nim/'.length))
-    assert.deepEqual(sent.messages, turn.messages)
-    const stream = await api('/v1/chat/completions', { body: { ...turn, stream: true } })
-    assert.match(stream.headers.get('content-type'), /text\/event-stream/)
-    assert.match(await stream.text(), /\[DONE\]/)
-    const result = await post('/multimodal/vision', turn)
-    assert.deepEqual(result, { model: VISION, text: DEMO_REPLY })
+  await t.test('hosted vision stops before streaming and local images still work', async () => {
+    const beforeHosted = fixture.state.calls.length
+    for (const stream of [false, true]) {
+      await expectCode(await api('/v1/chat/completions', { body: { ...chatTurn(), stream } }), 503, 'eac_service_unavailable')
+    }
+    await expectCode(await manager('/multimodal/vision', { body: chatTurn() }), 503, 'eac_service_unavailable')
+    assert.equal(fixture.state.calls.length, beforeHosted)
     const localTurn = chatTurn(LOCAL)
     localTurn.messages[0].content[1].image_url = localTurn.messages[0].content[1].image_url.url
     assert.equal((await success(await api('/v1/chat/completions', { body: localTurn }))).choices[0].message.content, DEMO_REPLY)
     assert.equal(fixture.state.calls.at(-1).body.model, 'demo-vision:4b')
     assert.equal(typeof fixture.state.calls.at(-1).body.messages[0].content[1].image_url.url, 'string')
-    const cloudLink = chatTurn(VISION, 'https://example.com/red.png')
-    await success(await api('/v1/chat/completions', { body: cloudLink }))
-    assert.deepEqual(fixture.state.calls.at(-1).body.messages, cloudLink.messages)
     const localGroup = await post('/routing/save', { combo: { name: 'Local Vision', models: [LOCAL], strategy: 'fallback', enabled: true, stickyLimit: 1 } })
     const localCombo = localGroup.combos.find(row => row.name === 'Local Vision').id
-    const group = await post('/routing/save', { combo: { name: 'Mixed Vision', models: [LOCAL, VISION], strategy: 'fallback', enabled: true, stickyLimit: 1 } })
-    const combo = group.combos.find(row => row.name === 'Mixed Vision').id
     const models = (await success(await api('/v1/models'))).data
     assert.deepEqual(models.find(row => row.id === localCombo)?.x_ofm_capabilities, ['chat', 'vision'])
     const localBefore = fixture.state.calls.length
@@ -243,44 +256,29 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     const before = fixture.state.calls.length
     for (const image of ['http://example.com/red.png', 'https://127.0.0.1/red.png', 'https://foo.local/red.png',
       'https://a:b@example.com/red.png', 'data:image/png;base64,aGVsbG8=', 'data:image/jpeg;base64,!!!!']) {
-      await expectCode(await api('/v1/chat/completions', { body: chatTurn(VISION, image) }), 400, 'unsupported_vision')
+      await expectCode(await api('/v1/chat/completions', { body: chatTurn(LOCAL, image) }), 400, 'unsupported_vision')
     }
     await expectCode(await api('/v1/chat/completions', { body: { ...chatTurn(LOCAL, 'https://example.com/red.png'), stream: true } }), 400, 'unsupported_vision')
-    await expectCode(await api('/v1/chat/completions', { body: chatTurn(combo) }), 400, 'cloud_vision_selection_required')
-    await expectCode(await manager('/multimodal/vision', { body: chatTurn(combo) }), 404, 'model_not_found')
-    await post('/providers/save', { providerId: 'nvidia_nim', baseUrl: fixture.url + '/v1' })
-    await expectCode(await api('/v1/chat/completions', { body: turn }), 400, 'unsupported_vision')
+    service.runtime.state().settings.aggregate.providers.eac_models.baseUrl = fixture.url + '/v1'
+    await expectCode(await api('/v1/chat/completions', { body: chatTurn(VISION) }), 503, 'eac_service_unavailable')
     assert.equal(fixture.state.calls.length, before)
-    await post('/providers/save', { providerId: 'nvidia_nim', baseUrl: '' })
-
-    const text = { model: combo, messages: [{ role: 'user', content: 'Say hello.' }] }
-    fixture.state.localChatStatus = 503
-    try {
-      const answer = await success(await api('/v1/chat/completions', { body: text }))
-      assert.equal(answer.choices[0].message.content, 'Demo chat reply.')
-      assert.deepEqual(fixture.state.calls.slice(before).map(call => [call.route, call.body.messages]), [
-        ['/v1/chat/completions', text.messages], ['/cloud/chat/completions', text.messages],
-      ])
-    } finally {
-      fixture.state.localChatStatus = 0
-    }
-    assert.deepEqual(models.find(row => row.id === combo)?.x_ofm_capabilities, ['chat'])
   })
 
   await t.test('disabled inference leaves privileged config and runner checks available', async () => {
     await post('/settings', { enabled: false })
     await expectCode(await manager('/multimodal/speech', { body: speech }), 503, 'forward_disabled')
     await expectCode(await api('/v1/audio/speech', { body: speech }), 503, 'forward_disabled')
-    assert.equal((await post('/multimodal/config', { enabled: false, defaultVoice: ARIA })).forwardEnabled, false)
+    await expectCode(await manager('/multimodal/config', { body: { enabled: false, defaultVoice: ARIA } }), 503, 'eac_service_unavailable')
     assert.equal((await post('/local-models/refresh', { providerId: 'ollama' })).providers[0].status, 'online')
     await post('/settings', { enabled: true })
-    await post('/multimodal/config', { enabled: true, defaultVoice: ARIA })
   })
 
-  await t.test('actual DSH plugin entry mounts the same OpenAI audio and vision gateway', async t => {
+  for (const authorized of [false, true]) await t.test(authorized
+    ? 'DSH refuses hosted inference after authorization and preserves local vision'
+    : 'DSH rejects unverified EAC requests before upstream dispatch', async t => {
     const port = await freePort()
     demo.network.allow(port)
-    const home = path.join(demo.scratch, 'plugin')
+    const home = path.join(demo.scratch, authorized ? 'plugin' : 'plugin-denied')
     const data = path.join(home, 'our-free-model')
     await fs.mkdir(data, { recursive: true })
     const localBaseUrl = fixture.url + '/v1'
@@ -305,7 +303,11 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
     }))
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
-    const { apply, inject } = await import('../index.js')
+    t.after(() => {
+      if (previous === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = previous
+    })
+    const { apply, inject } = await offlinePlugin(authorized)
     const ctx = fakeContext({ inject, mounted: ['llm', 'webServer', 'attachments'] })
     const attachments = new Map()
     for (const [id, bytes] of [
@@ -327,12 +329,20 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       const url = 'http://127.0.0.1:' + port
       const plugin = (route, options) => request(url + route, { key, ...options })
       await until(async () => (await plugin('/health').catch(() => null))?.ok, { what: 'plugin forward mount' })
-      assert.deepEqual((await success(await plugin('/v1/models'))).data.find(row => row.id === TTS).x_ofm_capabilities, ['tts'])
-      const wav = await plugin('/v1/audio/speech', { body: speech })
-      assert.deepEqual(Buffer.from(await wav.arrayBuffer()), fixture.output)
-      assert.equal((await success(await plugin('/v1/audio/transcriptions', { body: transcription() }))).text, 'Hello, OFM.')
-      assert.equal((await success(await plugin('/v1/chat/completions', { body: chatTurn() }))).choices[0].message.content, DEMO_REPLY)
-
+      const callsAtStart = fixture.state.calls.length
+      for (const [route, body] of [
+        ['/v1/audio/speech', speech],
+        ['/v1/audio/transcriptions', transcription()],
+        ['/v1/chat/completions', chatTurn()],
+        ['/v1/chat/completions', { model: VISION, messages: [{ role: 'user', content: 'Hello' }] }],
+        ['/v1/chat/completions', { model: mixedCombo, stream: true, messages: [{ role: 'user', content: 'Hello' }] }],
+      ]) {
+        const { error } = await expectCode(await plugin(route, { body }), 503, 'eac_service_unavailable')
+        assert.equal(error.message, 'EAC 模型服务升级中，暂时不可用')
+        assert.equal(fixture.state.calls.length, callsAtStart)
+      }
+      assert.ok(!(await success(await plugin('/v1/models'))).data.some(row => [TTS, ASR, VISION, mixedCombo].includes(row.id)))
+      if (!authorized) return
       const { adapter } = ctx.__captured.adapters.find(row => row.routes.includes('our-free-model'))
       const [question, image, instruction] = chatTurn().messages[0].content
       const nativeStream = async (model, messages) => {
@@ -342,7 +352,7 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
         }
         return chunks
       }
-      const nativeVision = (attachmentId, mediaType = 'image/png') => nativeStream(VISION, [{
+      const nativeVision = (attachmentId, mediaType = 'image/png') => nativeStream(LOCAL, [{
         role: 'user', content: [question,
           { type: 'image', attachment: { attachmentId, mediaType }, detail: image.image_url.detail }, instruction,
         ],
@@ -354,8 +364,8 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       assert.deepEqual(resolvedIds, ['valid-png'])
       const [call] = fixture.state.calls.slice(before)
       assert.equal(fixture.state.calls.length, before + 1)
-      assert.equal(call.route, '/cloud/chat/completions')
-      assert.equal(call.body.model, VISION.slice('nvidia_nim/'.length))
+      assert.equal(call.route, '/v1/chat/completions')
+      assert.equal(call.body.model, LOCAL.slice('ollama/'.length))
       assert.deepEqual(call.body.messages, chatTurn().messages)
 
       for (const [id, mime] of [['missing'], ['bad-signature'], ['oversized'], ['unsupported-mime', 'image/gif']]) {
@@ -365,7 +375,7 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       assert.deepEqual(resolvedIds, ['valid-png', 'missing', 'bad-signature', 'oversized'])
       assert.equal(fixture.state.calls.length, before + 1)
 
-      await t.test('legacy DSH tool-result images require an explicit model on mixed routes', async () => {
+      await t.test('legacy DSH tool-result images cannot trigger mixed-route fallback', async () => {
         const imageMessages = [
           { role: 'assistant', content: [{ type: 'tool-call', id: 'image-call', name: 'read_image', arguments: '{}' }] },
           { role: 'user', content: [{
@@ -376,12 +386,12 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
         const callsBefore = fixture.state.calls.length
         const resolvedBefore = resolvedIds.length
         const code = await nativeStream(mixedCombo, imageMessages).then(
-          chunks => chunks.find(chunk => chunk.type === 'finish')?.reason.kind,
+          chunks => chunks.at(-1)?.reason?.failure?.code ?? chunks.at(-1)?.reason?.kind,
           error => error.code,
         )
         assert.deepEqual({
           code, attachments: resolvedIds.slice(resolvedBefore), upstream: fixture.state.calls.length - callsBefore,
-        }, { code: 'cloud_vision_selection_required', attachments: [], upstream: 0 })
+        }, { code: 'eac_service_unavailable', attachments: [], upstream: 0 })
 
         const local = await nativeStream(localCombo, imageMessages)
         assert.ok(local.some(chunk => chunk.type === 'finish' && chunk.reason.kind === 'stop'))
@@ -390,17 +400,10 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
         assert.deepEqual(localCalls.map(call => call.route), ['/v1/chat/completions'])
         assert.equal(localCalls[0].body.messages.at(-1).content.find(part => part.type === 'image_url').image_url.url, image.image_url.url)
 
-        fixture.state.localChatStatus = 503
-        try {
-          const text = await nativeStream(mixedCombo, [{ role: 'user', content: [question] }])
-          assert.ok(text.some(chunk => chunk.type === 'finish' && chunk.reason.kind === 'stop'))
-          assert.deepEqual(fixture.state.calls.slice(callsBefore + 1).map(call => call.route), [
-            '/v1/chat/completions', '/cloud/chat/completions',
-          ])
-          assert.deepEqual(resolvedIds.slice(resolvedBefore), ['tool-png'])
-        } finally {
-          fixture.state.localChatStatus = 0
-        }
+        const text = await nativeStream(mixedCombo, [{ role: 'user', content: [question] }])
+        assert.equal(text.at(-1).reason.failure.code, 'eac_service_unavailable')
+        assert.equal(fixture.state.calls.length, callsBefore + 1)
+        assert.deepEqual(resolvedIds.slice(resolvedBefore), ['tool-png'])
       })
 
       const toolCallId = 'new-image-call'
@@ -412,7 +415,6 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
       for (const [target, model, leaf, route, prefix] of [
         ['local vision combo', localCombo, LOCAL, '/v1/chat/completions', 'ollama/'],
         ['direct local vision', LOCAL, LOCAL, '/v1/chat/completions', 'ollama/'],
-        ['direct MiniMax', VISION, VISION, '/cloud/chat/completions', 'nvidia_nim/'],
       ]) {
         await t.test(`new DSH tool-result PNG reaches ${target}`, async () => {
           const id = 'tool-png-' + model
@@ -440,9 +442,8 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
         attachments.set(id, attachments.get('tool-png'))
         const resolvedBefore = resolvedIds.length
         const callsBefore = fixture.state.calls.length
-        await assert.rejects(nativeStream(mixedCombo, newToolMessages(toolImage(id))), {
-          code: 'cloud_vision_selection_required', param: 'model',
-        })
+        const blocked = await nativeStream(mixedCombo, newToolMessages(toolImage(id)))
+        assert.equal(blocked.at(-1).reason.failure.code, 'eac_service_unavailable')
         assert.deepEqual(resolvedIds.slice(resolvedBefore), [])
         assert.equal(fixture.state.calls.length, callsBefore)
       })
@@ -462,7 +463,7 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
         ]) {
           const resolvedBefore = resolvedIds.length
           const callsBefore = fixture.state.calls.length
-          await assert.rejects(nativeStream(VISION, messages), { code: 'unsupported_vision', param }, label)
+          await assert.rejects(nativeStream(LOCAL, messages), { code: 'unsupported_vision', param }, label)
           assert.deepEqual(resolvedIds.slice(resolvedBefore), expectedIds, label)
           assert.equal(fixture.state.calls.length, callsBefore, label)
         }
@@ -491,24 +492,21 @@ test('C10-D real standalone, auxiliary listener, LAN relay and plugin ingress', 
 
       const handler = ctx.__captured.serverRoutes.find(route => route.kind === 'prefix').handler
       assert.equal((await callRoute(handler, 'POST', '/api/our-free-model/providers', {
-        providerId: 'nvidia_nim', enabled: true, baseUrl: fixture.url + '/v1',
-      })).status, 200)
+        providerId: 'eac_models', enabled: true, baseUrl: fixture.url + '/v1',
+      })).status, 503)
+      adapter.deps.state().settings.aggregate.providers.eac_models.baseUrl = fixture.url + '/v1'
       const beforeOverride = fixture.state.calls.length
-      await assert.rejects(nativeVision('never-resolve'), { code: 'unsupported_vision', param: 'model' })
-      await assert.rejects(nativeStream(VISION, newToolMessages(toolImage('never-resolve'))), {
-        code: 'unsupported_vision', param: 'model',
-      })
+      const blocked = await nativeStream(VISION, newToolMessages(toolImage('never-resolve')))
+      assert.equal(blocked.at(-1).reason.failure.code, 'eac_service_unavailable')
       assert.equal(resolvedIds.includes('never-resolve'), false)
       assert.equal(fixture.state.calls.length, beforeOverride)
     } finally {
       for (const dispose of ctx.__disposers.reverse()) await dispose()
-      if (previous === undefined) delete process.env.DSH_HOME
-      else process.env.DSH_HOME = previous
     }
   })
 })
 
-test('C10-D production standalone page plays the Blob and exercises the full demo', {
+test('C10-D production standalone page labels maintenance and disables hosted prediction', {
   skip: !demoChromium() && 'Playwright/Chromium unavailable', timeout: 90_000,
 }, async t => {
   const demo = await startDemo()

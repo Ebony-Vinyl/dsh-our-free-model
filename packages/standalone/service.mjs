@@ -9,13 +9,15 @@ import { modelAvailability } from '../../src/model-test.js'
 import { STATE } from '../../src/probe.js'
 import { buildModelVisibility, isModelHidden } from '../../src/store.js'
 import { openAiMediaRows, publicModelRows as publicCoreModelRows } from '../../src/core/completion.js'
-import { createNvidiaMultimodal } from '../../src/multimodal.js'
+import { createEacMultimodal } from '../../src/multimodal.js'
 import { createAudioHttp } from '../../src/audio-http.js'
 import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
 import { createEmbeddingsForward } from './embeddings-forward.mjs'
+import { setEacAccessReader, visibleModelRows } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
-import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
+import { setFreeLaneProxies, setFreeLaneMaxTries, startEgressRelay, egressOutlet } from '../../src/egress.js'
+import { setEacSettingsReader } from '../../src/eac.js'
 import { createManagement } from './management.mjs'
 import { createStandaloneEac } from './eac.mjs'
 import { createChannelRuntime } from './channels/runtime.mjs'
@@ -24,20 +26,32 @@ import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
 import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
+import { readTraeMaxContextPreference, withTraeMaxContextPreference } from '../../src/trae-max-context.mjs'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, openMarketStats,
 } from '../../src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from '../../src/plugins.js'
 import { combineSubscriptionRuntimes, createMagpieModels } from '../../src/magpie-models.js'
-import { createLocalHub } from '../local-hub/index.mjs'
 import { createRuntimeHostPorts } from '../local-hub/shared/runtime-ports.mjs'
+import { createLocalHub, pausedHubForStorageError } from '../local-hub/index.mjs'
 import { createGateway as createLocalGateway } from '../local-hub/gateway.mjs'
-import { createNvidiaAudioPort } from '../local-hub/shared/providers.mjs'
+import { createEacAudioPort } from '../local-hub/shared/providers.mjs'
 import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
+import { sendHubError } from '../local-hub/api.mjs'
+import { LocalHubError } from '../local-hub/contracts.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+
+function localOptimizeConfig(section) {
+  const config = section ?? {}
+  const enabled = config.enabled !== false
+  if (!enabled) return null
+  const out = { enabled: true }
+  for (const kind of ['quota', 'prefix', 'title', 'suggestion', 'filepath']) out[kind] = config[kind] !== false
+  return out
+}
 
 export function resolveStandaloneDataDir(env = process.env, home = os.homedir()) {
   const configured = typeof env.OFM_HOME === 'string' ? env.OFM_HOME.trim() : ''
@@ -140,7 +154,8 @@ export async function startStandalone({
   // through here rather than re-derived: a test runner is never a Windows x64
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
-  nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions,
+  nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions, isolateHubStorageFailure = false,
+  eacAccess: eacAccessOverride, onStartupStage,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be an absolute path')
@@ -156,30 +171,6 @@ export async function startStandalone({
   let nativeCandidateOptions
   let nativeCandidatePurpose
   let explicitSnapshot
-  if (productionMode.enabled) {
-    nativeDirectory = path.join(dataDir, 'native-product')
-    if (productionMode.candidateOptions.extensionsRoot !== undefined) {
-      // A source build carries a snapshot the extension runtime restores during
-      // construction, so this one cannot be handed over later.
-      nativeCandidate = await createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
-      explicitSnapshot = nativeCandidate.snapshot
-      nativeCandidateOptions = Promise.resolve(nativeCandidate)
-    } else {
-      nativeCandidateOptions = createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
-    }
-  } else if (nativeCandidate) {
-    if (nativeCandidate.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
-    explicitSnapshot = nativeCandidate.snapshot
-    nativeCandidateOptions = Promise.resolve(nativeCandidate)
-  }
-  if (nativeCandidateOptions) {
-    nativeCandidateOptions = nativeCandidateOptions.then(options => {
-      nativeCandidatePurpose = options.purpose
-      if (options.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
-      prepareCandidateDirectory(nativeDirectory, options)
-      return { ...options, dataDir: nativeDirectory }
-    })
-  }
   if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65535)) {
     throw new TypeError('port must be an integer between 0 and 65535')
   }
@@ -189,8 +180,13 @@ export async function startStandalone({
   }
   if (typeof desktopPlatform !== 'string' || desktopPlatform === '') throw new TypeError('desktopPlatform must be a non-empty string')
   if (typeof desktopArch !== 'string' || desktopArch === '') throw new TypeError('desktopArch must be a non-empty string')
+  // Report phase names only. Standalone callers still receive the original
+  // errors and the desktop host never needs to parse their localized messages.
+  onStartupStage?.('DATA_DIRECTORY_CREATE')
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  onStartupStage?.('DATA_DIRECTORY_LOCK')
   const releaseLock = await acquireServiceLock(dataDir)
+  const startup = new AbortController()
   let stores
   let runtime
   let media
@@ -206,8 +202,59 @@ export async function startStandalone({
   let marketStatsClient
   let nativeCandidateReady
   let nativeModels
+  let nativeModelTraeMaxContext
+  const readNativeTraeMaxContext = () => readTraeMaxContextPreference(dataDir)
+  const refreshNativeModelsForTraePreference = async () => {
+    if (!nativeModels) return
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+      await nativeModels.refresh()
+    }
+  }
   let magpieModels
   let eac
+  let releaseEacSettings
+  let egressRelay
+  let egressFingerprint = ''
+  let egressChanges = Promise.resolve()
+  // The management server and both inference listeners share a synchronous
+  // view. A directory read must not trigger a network request.
+  const readAccess = c10?.mode === 'demo' && typeof c10.catalogStatus === 'function' ? c10.catalogStatus : () => eac?.cached()
+  function reconcileEgress() {
+    const change = egressChanges.then(async () => {
+      const value = stores.settings.get().egress ?? {}
+      const enabled = value.enabled === true
+      const mode = value.mode === 'client' ? 'client' : 'subscription'
+      const url = String(value.url ?? '').trim()
+      const fingerprint = `${mode}\n${url}\n${String(value.mihomoPath ?? '').trim()}\n${value.subscriptionIntervalSeconds ?? 86400}`
+      if (egressRelay && enabled && mode === 'subscription' && egressFingerprint === fingerprint && !egressRelay.dead) return
+      if (egressRelay) {
+        const closing = egressRelay
+        egressRelay = undefined
+        egressFingerprint = ''
+        await closing.close().catch(() => {})
+      }
+      if (stopped || !enabled || mode === 'client' || url === '' || egressOutlet() !== null) return
+      try {
+        const relayHandle = await startEgressRelay({
+          config: () => value,
+          dataDir,
+          log: message => logger.info?.(`our-free-model standalone egress: ${message}`),
+        })
+        if (stopped) await relayHandle.close().catch(() => {})
+        else {
+          egressRelay = relayHandle
+          egressFingerprint = fingerprint
+        }
+      } catch {
+        logger.warn?.('our-free-model standalone: EAC subscription outlet could not start')
+      }
+    })
+    egressChanges = change.catch(() => {})
+    return change
+  }
+  const visibleRows = () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog)
+  let releaseEacAccess
   let timer
   let refreshInFlight
   let closing
@@ -318,7 +365,106 @@ export async function startStandalone({
       throw new Error('could not persist the standalone LAN settings')
     }
   }
+  function createAsyncLocalHub({ dataDir, logger, gateway, localHubOptions, workbench, library, agentOrigin, onReady, onStartupStage }) {
+    const ports = localHubOptions?.ports
+    const startup = new AbortController()
+    let active, ready, closing, restored
+    async function restore(hub) {
+      if (startup.signal.aborted || !agentOrigin()) return
+      restored ??= Promise.resolve(hub.restoreAgentBindings()).catch(error => {
+        restored = undefined
+        throw error
+      })
+      return restored
+    }
+    async function open() {
+      const hub = await createLocalHub({
+        ...localHubOptions, dataDir, logger, onStartupStage, startupSignal: startup.signal,
+        ports: {
+          ...ports, gateway, agentOrigin,
+          providers: {
+            ...createRuntimeHostPorts({ runtime, candidateReady: nativeCandidateReady }),
+            ...ports?.providers,
+            eacAudio: createEacAudioPort(),
+          },
+          agents: ports?.agents ?? createManagedAgentPorts({
+            dataDir, workbench, library, nativeSelection: localHubOptions?.nativeAgentSelection,
+          }),
+        },
+      })
+      try {
+        await restore(hub)
+        startup.signal.throwIfAborted()
+        onReady?.(hub)
+        active = hub
+        return hub
+      } catch (error) {
+        await hub.close()
+        throw error
+      }
+    }
+    return Object.freeze({
+      get current() { return active },
+      start() {
+        if (startup.signal.aborted) return Promise.reject(new LocalHubError('LH_CLOSED', 503))
+        if (!ready) {
+          ready = open()
+          void ready.catch(() => { if (!startup.signal.aborted) logger.warn?.('LH_NOT_READY') })
+        }
+        return ready
+      },
+      async restoreAgentBindings() {
+        if (!ready) return
+        const hub = await ready
+        if (hub) await restore(hub)
+      },
+      handleRequest(req, res, admission) {
+        if (active) return active.handleRequest(req, res, admission)
+        if (!admission.authenticated) sendHubError(req, res, new LocalHubError('LH_UNAUTHORIZED', 401))
+        else if (!admission.privileged) sendHubError(req, res, new LocalHubError('LH_FORBIDDEN', 403))
+        else sendHubError(req, res, new LocalHubError(closing ? 'LH_CLOSED' : 'LH_NOT_READY', 503))
+        return true
+      },
+      handleAgentRequest(req, res) {
+        if (active) return active.handleAgentRequest(req, res)
+        if (!new URL(req.url, 'http://127.0.0.1').pathname.startsWith('/api/local-hub-agents/')) return false
+        sendHubError(req, res, new LocalHubError(closing ? 'LH_CLOSED' : 'LH_NOT_READY', 503))
+        return true
+      },
+      close() {
+        if (closing) return closing
+        startup.abort()
+        active = undefined
+        closing = (async () => {
+          const hub = await ready?.catch(() => null)
+          await restored?.catch(() => {})
+          if (hub) await hub.close()
+          else gateway.close()
+        })()
+        return closing
+      },
+    })
+  }
   try {
+    onStartupStage?.('SERVICE_STORAGE')
+    if (productionMode.enabled) {
+      nativeDirectory = path.join(dataDir, 'native-product')
+      nativeCandidateOptions = createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger, signal: startup.signal })
+      // Source builds supply the snapshot required by the extension runtime's constructor.
+      if (productionMode.candidateOptions.extensionsRoot !== undefined) explicitSnapshot = (await nativeCandidateOptions).snapshot
+    } else if (nativeCandidate) {
+      explicitSnapshot = nativeCandidate.snapshot
+      nativeCandidateOptions = Promise.resolve(nativeCandidate)
+    }
+    if (nativeCandidateOptions) {
+      nativeCandidateOptions = nativeCandidateOptions.then(options => {
+        nativeCandidatePurpose = options.purpose
+        if (options.purpose === 'product') nativeDirectory = path.join(dataDir, 'native-product')
+        prepareCandidateDirectory(nativeDirectory, options)
+        return { ...options, dataDir: nativeDirectory }
+      })
+      void nativeCandidateOptions.catch(() => {})
+    }
     stores = createRuntimeStores({ dataDir, logger })
     marketStatsClient = await openMarketStats({ dataDir })
     const { settings } = stores
@@ -337,11 +483,15 @@ export async function startStandalone({
     })
     settings.flush()
     if (settings.writeFailed) throw new Error('could not persist the standalone API key')
+    releaseEacSettings = setEacSettingsReader(() => settings.get())
+    onStartupStage?.('RUNTIME_INIT')
     eac = createStandaloneEac({
       dataDir,
       ...process.env.OFM_TEST_UPSTREAM ? { openExternal: async () => false } : {},
       onSaved: () => { void runtime?.refreshSealedLane().catch(error => logger.warn?.(`EAC 清单刷新失败：${error.message}`)) },
     })
+    const eacAccess = typeof eacAccessOverride === 'function' ? eacAccessOverride : () => eac.status()
+    releaseEacAccess = setEacAccessReader(eacAccess)
     subscriptions = createSubscriptions({ dataDir, ...subscriptionOptions })
     const subscriptionRuntime = createSubscriptionRuntime({ subscriptions, stats: stores.stats, logger })
     // The model workspace: the same embedded engine the plugin's settings page
@@ -370,6 +520,7 @@ export async function startStandalone({
     for (const descriptor of builtinDescriptors()) extensions.registerBuiltin(descriptor)
     if (nativeCandidateOptions) {
       nativeCandidateReady = nativeCandidateOptions.then(options => {
+        startup.signal.throwIfAborted()
         // Bound before the store opens: its provider surfaces read usage through
         // this port from their first request.
         options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => runtime?.catalog ?? [] }))
@@ -379,7 +530,8 @@ export async function startStandalone({
         if (nativeCandidatePurpose !== 'product' || stopped) return
         // Scopes come from the live runtime: a store install or disable changes
         // the provider set while the service is up.
-        nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+        const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
+        nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
         await nativeModels.refresh()
       }).catch(error => logger.warn?.(`our-free-model standalone: native candidate unavailable (${error?.code ?? 'CANDIDATE_FAILED'})`))
     }
@@ -402,16 +554,24 @@ export async function startStandalone({
       sealedCredential: eac.credential,
       subscriptionRuntime: combinedSubscriptionRuntime,
       extensionRuntime: extensions,
+      eacAccess,
+      readCatalogAccess: readAccess,
       accountChannelRuntime: {
         catalog: () => channels?.publicModelRows() ?? [],
+        state: () => channels?.state(),
         refresh: () => channels?.refresh(),
         complete: (request, onChunk) => channels.complete(request, onChunk),
       },
     })
+    onStartupStage?.('CHANNEL_INIT')
     channels = await createChannelRuntime({
       dataDir, logger, stats: stores.stats,
-      onCatalogChanged: () => runtime?.syncAggregateCatalog(),
+      onCatalogChanged: () => {
+        runtime?.syncAggregateCatalog()
+        void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model standalone: native TRAE model catalog refresh failed (${error?.code ?? 'CATALOG_FAILED'})`))
+      },
     })
+    onStartupStage?.('RUNTIME_INIT')
     const core = runtime
     const channelRows = () => channels.publicModelRows()
     core.syncAggregateCatalog()
@@ -473,10 +633,7 @@ export async function startStandalone({
         if (options?.report) return { ...result, sources: { ...result.sources, ...channelResult?.sources } }
       },
     }
-    const nvidia = createNvidiaMultimodal({
-      readAggregate: () => settings.get().aggregate ?? {},
-      ...(c10?.mode === 'demo' ? { fetch: c10.nvidiaFetch, targets: c10.nvidiaTargets } : {}),
-    })
+    const eacModels = createEacMultimodal()
     const defaultLocalBaseUrls = c10?.mode === 'demo' ? Object.fromEntries(
       Object.entries(c10.defaultLocalBaseUrls ?? {}).map(([provider, value]) => {
         const url = normalizeLocalBaseUrl(value)
@@ -485,26 +642,43 @@ export async function startStandalone({
       }),
     ) : undefined
     media = {
-      mode: c10?.mode === 'demo' ? 'demo' : 'live', nvidia, defaultLocalBaseUrls,
-      audio: createAudioHttp({ service: nvidia }),
-      openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
+      combos: () => settings.get().combos,
+      mode: c10?.mode === 'demo' ? 'demo' : 'live', eacModels, defaultLocalBaseUrls,
+      audio: createAudioHttp({ service: eacModels }),
+      // The main listener and the IPv4 target for IPv6 management share this service's access reader.
+      embeddings: createEmbeddingsForward({
+        aggregate: () => settings.get().aggregate ?? {},
+        catalog: () => runtime.publicModelRows(),
+        access: eacAccess,
+        log: logger,
+      }),
+      listedModelRows: visibleRows,
+      openAiModelRows: () => visibleModelRows(openAiMediaRows(runtime.publicModelRows(), runtime.state(), eacModels), readAccess(), runtime.state().catalog),
     }
-    const hubRuntimePorts = createRuntimeHostPorts({ runtime, candidateReady: nativeCandidateReady })
-    localHub = await createLocalHub({
-      ...localHubOptions, dataDir, logger,
-      ports: {
-        ...localHubOptions?.ports,
-        gateway: localGateway,
-        providers: { ...localHubOptions?.ports?.providers, ...hubRuntimePorts, nvidiaAudio: createNvidiaAudioPort(nvidia),
-          nvidiaAggregate: () => settings.get().aggregate ?? {} },
-        agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
-        agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
-      },
+    let unavailableHub
+    let localHubReady
+    localHub = createAsyncLocalHub({
+      dataDir, logger, gateway: localGateway, localHubOptions,
+      workbench: () => management?.workbench, library: () => management?.library,
+      agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
+      onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(eacModels) }) },
+      onStartupStage,
     })
-    media.audio = createAudioHttp({ service: localHub.createAudioAdapter(nvidia) })
+    onStartupStage?.('MANAGEMENT_INIT')
+    const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
+    managementCandidate?.catch(() => {})
     management = createManagement({
-      stores, runtime, channels, eac, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
-      magpieEngine, magpieModels, optionalWorkbench, media, localHub,
+      stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: managementCandidate,
+      magpieEngine, magpieModels, optionalWorkbench, media,
+      localHub: {
+        async handleRequest(req, res, admission) {
+          if (isolateHubStorageFailure && !localHub.current && !unavailableHub) {
+            await localHubReady?.catch?.(() => {})
+          }
+          const hub = localHub.current ?? unavailableHub
+          return hub ? hub.handleRequest(req, res, admission) : localHub.handleRequest(req, res, admission)
+        },
+      },
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },
       onSubscriptionsChanged: () => runtime?.syncAggregateCatalog?.(),
@@ -522,27 +696,35 @@ export async function startStandalone({
         // validates and stores.
         applyFreeLaneExits()
         if (!refreshInFlight) scheduleRefresh()
-        await reconcileRelay()
+        await Promise.all([reconcileRelay(), reconcileEgress()])
       },
     })
+    onStartupStage?.('PORT_BIND')
     listener = await startForwardServer({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
       modelRows: runtime.publicModelRows, media,
-      embeddings: createEmbeddingsForward({
-        aggregate: () => settings.get().aggregate ?? {},
-        catalog: () => runtime.publicModelRows(),
-        log: logger,
-      }),
+      optimize: () => localOptimizeConfig(settings.get().localOptimize),
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },
       }),
-      handleRequest: async (req, res) => await localHub.handleAgentRequest(req, res) || management.handleRequest(req, res),
+      handleRequest: async (req, res) => await localHub?.handleAgentRequest(req, res) || management.handleRequest(req, res),
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
     })
+    onStartupStage?.('SERVICE_FINALIZE')
     management.setPort(listener.port)
-    await localHub.restoreAgentBindings()
+    localHubReady = localHub.start().catch(error => {
+      if (!isolateHubStorageFailure) throw error
+      unavailableHub = pausedHubForStorageError(error)
+      if (!unavailableHub) throw error
+      localGateway.close()
+      logger.warn?.(`our-free-model standalone: Local Studio paused (${unavailableHub.code})`)
+      return unavailableHub
+    })
+    void localHubReady.catch(() => {})
+    void localHub.restoreAgentBindings().catch(() => {})
+    if (isolateHubStorageFailure) await localHubReady
     settings.update({ standalonePort: listener.port })
     settings.flush()
     // Resume the workspace only when it was running at the last shutdown: the
@@ -575,6 +757,7 @@ export async function startStandalone({
     registryTimer.unref?.()
     applyFreeLaneExits()
     await reconcileRelay()
+    void reconcileEgress()
 
     function scheduleRefresh() {
       clearTimeout(timer)
@@ -596,7 +779,8 @@ export async function startStandalone({
       return refreshInFlight
     }
     // 启动与周期刷新只更新清单，不自动探测；手动“探测可用性”仍走运行时 API。
-    const ready = Promise.all([channels.ready, refresh ? refreshModels(false) : Promise.resolve()])
+    const ready = Promise.all([channels.ready, refresh ? refreshModels(false) : Promise.resolve(), localHubReady])
+    void ready.catch(() => {})
     return {
       product: PRODUCT, version: VERSION, dataDir,
       url: `http://${host === '::1' ? '[::1]' : host}:${listener.port}`,
@@ -609,11 +793,13 @@ export async function startStandalone({
       },
       port: listener.port,
       keyFile: path.join(dataDir, 'settings.json'),
-      runtime, channels, localHub, ready,
+      runtime, channels, get localHub() { return localHub.current ?? unavailableHub }, localHubReady, ready,
       get lan() { return lanState() },
       close() {
         if (closing !== undefined) return closing
         stopped = true
+        startup.abort()
+        const hubClosing = localHub.close()
         clearTimeout(timer)
         clearInterval(registryTimer)
         const managementClosing = management.dispose()
@@ -630,10 +816,13 @@ export async function startStandalone({
         closing = (async () => {
           try {
             await relayChanges
-            await Promise.all([localHub.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
+            await egressChanges
+            const egressClosing = egressRelay?.close().catch(() => {})
+            egressRelay = undefined
+            await Promise.all([hubClosing, managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing, egressClosing])
             await marketStatsClient?.close?.()
           } finally {
-            try { stores.dispose() } finally { await releaseLock() }
+            try { releaseEacAccess?.(); releaseEacSettings?.(); stores.dispose() } finally { await releaseLock() }
           }
         })()
         return closing
@@ -641,6 +830,7 @@ export async function startStandalone({
     }
   } catch (error) {
     stopped = true
+    startup.abort()
     clearTimeout(timer)
     await management?.dispose()
     await localHub?.close().catch(() => {})
@@ -649,6 +839,8 @@ export async function startStandalone({
     await nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {})
     await nativeCandidateOptions?.then(options => options.close?.()).catch(() => {})
     eac?.dispose()
+    releaseEacAccess?.()
+    releaseEacSettings?.()
     magpieModels?.close()
     await magpieEngine?.close()
     await optionalWorkbench?.close()

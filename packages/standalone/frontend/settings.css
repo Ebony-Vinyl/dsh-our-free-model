@@ -701,9 +701,7 @@ label.settings-field { cursor: pointer; }
 }
 .desktop-update-progress progress::-moz-progress-bar { background: var(--fg-0); border-radius: inherit; }
 .desktop-update-notes {
-  max-height: 400px;
-  overflow: auto;
-  font-size: 11.5px;
+  font-size: 13px;
   line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -759,6 +757,19 @@ label.settings-field { cursor: pointer; }
 /* The free lane's exit pool. The textarea takes the full field width because an
    exit list is one address per line; the list of live exits is monospace so the
    masked labels line up. */
+.settings-field.settings-exits-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.settings-exits-field > label { flex: none; }
+.settings-exits-field > .settings-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
 .settings-textarea {
   width: 100%;
   min-height: 84px;
@@ -778,6 +789,57 @@ label.settings-field { cursor: pointer; }
   outline-offset: 1px;
 }
 
+.settings-exit-field { align-items: stretch; flex-direction: column; gap: 8px; }
+.settings-exit-field > .settings-hint,
+.settings-egress-fields > .settings-hint { margin: 0; overflow-wrap: anywhere; }
+.settings-egress-fields {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-egress-fields label { display: grid; gap: 5px; min-width: 0; }
+.settings-egress-fields input,
+.settings-egress-fields select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--bg-1);
+  color: var(--fg-0);
+}
+.settings-egress-toggle { display: flex !important; align-items: center; gap: 8px !important; }
+.settings-egress-toggle input { width: auto; }
+.settings-egress-advanced {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+}
+.settings-egress-advanced summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
+}
+.settings-egress-advanced summary::-webkit-details-marker { display: none; }
+.settings-egress-advanced summary:hover { background: var(--accent-soft); }
+.settings-egress-advanced summary svg { flex: none; color: var(--fg-2); transition: transform var(--dur-base) var(--ease-out-expo); }
+.settings-egress-advanced[open] summary svg { transform: rotate(180deg); }
+.settings-egress-options { padding: 0 12px 12px; min-width: 0; }
+.settings-egress-options .settings-number-field { padding: 12px 0 0; }
+.settings-egress-options .settings-number-field label { gap: 0; }
+.settings-egress-path { padding: 4px 0 12px; border-bottom: 1px solid var(--line-1); }
+.settings-egress-path .settings-egress-toggle { margin-top: 8px; color: var(--fg-1); font-size: 11.5px; line-height: 1.5; }
+.settings-egress-path input[aria-invalid="true"] { border-color: var(--err-line); background: var(--err-soft); }
+@media (prefers-reduced-motion: reduce) {
+  .settings-egress-advanced summary svg { transition: none; }
+}
+
 .settings-exit-list {
   margin: 6px 0 0;
   padding: 0;
@@ -794,3 +856,15 @@ label.settings-field { cursor: pointer; }
   background: var(--surface-2, rgba(127, 127, 127, 0.12));
   font-size: 12px;
 }
+
+.connection-lan { display: grid; gap: 12px; }
+.connection-lan-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.connection-lan-toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--fg-0); }
+.connection-lan-port { display: grid; gap: 6px; }
+.connection-lan-port-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.connection-lan-port-row .ui-input { width: 160px; max-width: 100%; }
+.connection-lan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.connection-lan-warning { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
+.connection-lan-warning svg { flex: none; margin-top: 2px; color: var(--warn, var(--fg-2)); }
+.connection-lan-address, .connection-lan-key { display: grid; gap: 7px; min-width: 0; }
+.connection-lan-key .cx-danger-btn { justify-self: start; }

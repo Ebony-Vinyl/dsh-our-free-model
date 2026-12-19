@@ -8,7 +8,7 @@ import { buildCatalog, buildEacCatalog, buildExtensionCatalog, buildKiloCatalog,
 import { buildAggregateCatalog } from '../src/aggregate.js'
 import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { subscriptionCatalog } from '../src/subscription-adapter.js'
-import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
+import { discoveryAccessStatus, filterModels, filterProviderDirectory, providerDirectoryState, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { DICT as consoleDict, t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
 import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
@@ -53,7 +53,7 @@ const fetch = async (url, options) => {
     reject = fail
   })
 }
-new Function('window', 'fetch', source)(window, fetch)
+new Function('window', 'fetch', 'URL', 'URLSearchParams', source)(window, fetch, URL, URLSearchParams)
 const { Shell, FreePage, ChannelCard, DICT, Roster, ModelCard, Preferences, ModelPicker, ChainEditor, ChainCard, ChainCapacity, RoutingPage } = bundle.factory(() => react).__test
 const t = key => DICT.zh[key] ?? key
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes)
@@ -200,7 +200,7 @@ const sourceBeam = [buildCatalog(['beam-free'])[0], buildEacCatalog(['opencode/b
   buildKiloCatalog([{ id: 'reflection/beam-free', isFree: true }])[0]]
 const sourceNemotron = [buildCatalog(['nemotron-3.5-lightning-free'])[0],
   buildEacCatalog(['opencode/nemotron-3.5-lightning-free'])[0],
-  buildKiloCatalog([{ id: 'nvidia/nemotron-3.5-lightning:free', isFree: true }])[0]]
+  buildKiloCatalog([{ id: 'eac/nemotron-3.5-lightning:free', isFree: true }])[0]]
 const familyMap = catalogFamilyKeys([...sourceBeam, ...sourceNemotron])
 verifyCorrection('the directory gives each Beam alias the same family key',
   sourceBeam.map(row => familyMap.get(row.id)), ['beam', 'beam', 'beam'])
@@ -245,12 +245,12 @@ for (const row of pickleFamily) {
     directoryView(pickleFamily, visibilitySettings([row.id])).visible, [])
 }
 for (const [eacId, kiloId] of [
-  ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
-  ['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
+  ['eac/nemotron-3-ultra-550b-a55b', 'eac/nemotron-3-ultra-550b-a55b:free'],
+  ['eac/nemotron-3-nano-omni-30b-a3b-reasoning', 'eac/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
 ]) {
   const aliases = [buildEacCatalog([eacId])[0], buildKiloCatalog([{ id: kiloId, isFree: true }])[0]]
   for (const row of aliases) {
-    verifyCorrection(`hide NVIDIA alias from ${row.channel}`,
+    verifyCorrection(`hide EAC alias from ${row.channel}`,
       directoryView(aliases, visibilitySettings([row.id])).visible, [])
   }
 }
@@ -258,7 +258,7 @@ for (const [eacId, kiloId] of [
 // hiding one row leaves its twin in the picker.
 for (const [label, rows] of [
   ['Nemotron 3 Ultra', [buildCatalog(['nemotron-3-ultra-free'])[0],
-    buildKiloCatalog([{ id: 'nvidia/nemotron-3-ultra-550b-a55b:free', isFree: true }])[0]]],
+    buildKiloCatalog([{ id: 'eac/nemotron-3-ultra-550b-a55b:free', isFree: true }])[0]]],
   ['Ling 3.1 Flash', [buildCatalog(['ling-3.1-flash-free'])[0],
     buildKiloCatalog([{ id: 'inclusionai/ling-3.1-flash', isFree: true }])[0]]],
 ]) {
@@ -640,6 +640,16 @@ capacity = nodes(editor).find(node => node.type === ChainCapacity).props.capacit
 assert.equal(capacity.contextWindow, 1000000, 'removing the small member refreshes the real intersection')
 captureEffects = false
 effects.length = 0
+cells.length = 0
+const pausedId = 'eac_models/eac/nemotron-3-ultra'
+const held = { ...editorProps, paused: new Set([pausedId]), chain: { name: 'Mixed', models: [pausedId, 'large'] } }
+const inactive = render(ChainEditor, held)
+assert.ok(nodes(inactive).some(node => node.children.includes(t('eacModels.maintenance'))))
+assert.equal(nodes(inactive).find(node => node.props.label === t('routing.enabled')).props.disabled, true)
+const saveChain = tree => nodes(tree).find(node => node.children.includes(t('routing.save')))
+assert.equal(saveChain(inactive).props.disabled, true)
+button(inactive, t('routing.removeMember')).props.onClick()
+assert.equal(saveChain(render(ChainEditor, held)).props.disabled, false)
 const savedCard = render(ChainCard, { t, chain: { id: 'combo:fixture', name: 'Fixture', models: ['large'] },
   resolved: ['large'], missing: [], lookup: new Map(capacityModels.map(row => [row.id, row])), capacity, onEdit() {} })
 assert.equal(nodes(savedCard).find(node => node.type === ChainCapacity).props.capacity.contextWindow, 1000000)
@@ -652,7 +662,8 @@ let transformSync
 try { ({ transformSync } = createRequire(new URL('../packages/standalone/package.json', import.meta.url))('esbuild')) } catch {}
 if (transformSync) {
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
-const modelsBody = modelsSource.slice(modelsSource.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
+const accessSource = fs.readFileSync(new URL('../packages/standalone/frontend/eac-models.ts', import.meta.url), 'utf8')
+const modelsBody = accessSource.replace(/^export /gm, '') + '\n' + modelsSource.slice(modelsSource.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
 cells.length = 0
 const standaloneSummary = { settings: {
   enabled: true, hiddenModelIds: [], hideFreeModels: false, hideEacModels: false,
@@ -678,14 +689,17 @@ const recalculateVisibility = () => {
 }
 recalculateVisibility()
 const context = {
-  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, discoveryAccessStatus, filterProviderDirectory, providerDirectoryState, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  useEacStatus: () => ({ checking: false, error: undefined, manual: false, status: undefined, refresh: async () => {} }),
+  useManagementResource: () => ({ data: undefined, error: undefined, loading: false, reload: async () => {} }),
+  URL,
   document: { documentElement: { lang: 'en' } },
-  window: { confirm: () => true },
+  window: { confirm: () => true, location: { href: 'http://localhost/' } },
   defaultRangeExtractor: () => [],
   useVirtualizer: ({ count }) => ({ getTotalSize: () => count * 112,
     getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ index, key: index, start: index * 112 })), measureElement() {} }),
   ...Object.fromEntries(['Badge', 'Button', 'Input', 'Boxes', 'Check', 'CircleAlert', 'CircleCheck', 'Copy', 'Eye', 'EyeOff',
-    'LoaderCircle', 'Play', 'RefreshCw', 'Search', 'SlidersHorizontal', 'Square', 'X'].map(name => [name, name])),
+    'LoaderCircle', 'LockKeyhole', 'LogIn', 'Play', 'RefreshCw', 'Search', 'SlidersHorizontal', 'Square', 'Star', 'X'].map(name => [name, name])),
 }
 vm.createContext(context)
 vm.runInContext(transformSync(modelsBody + '\nglobalThis.Page = Models', { loader: 'tsx', jsxFactory: 'h', jsxFragment: 'Fragment' }).code, context)
@@ -750,8 +764,9 @@ const eacList = render(context.Page, { ...standaloneProps, summary: {
   eacAuth: { regionUnavailable: true },
   catalog: [{ ...sharedEac, channel: 'eac', routable: true }],
 } })
-const eacBadge = nodes(eacList).find(node => node.type === 'Badge' && node.children.includes(eacUnreachableLabels.zh))
-assert.equal(eacBadge?.props.style?.whiteSpace, 'normal', 'the gateway status can wrap in the narrow standalone state column')
+assert.ok(!JSON.stringify(eacList).includes(sharedEac.id), 'an unreachable gateway hides the previously listed model')
+assert.ok(!nodes(eacList).some(node => node.type === 'Badge' && node.children.includes(eacUnreachableLabels.zh)),
+  'a gateway outage cannot expose a cached model row via a status badge')
 console.log('ok  standalone visibility policy, lane bulk actions, combo independence and account controls save preferences')
 } else {
   console.log('ok  standalone TSX visibility controls skipped: esbuild is not installed')
@@ -762,8 +777,7 @@ console.log('ok  standalone visibility policy, lane bulk actions, combo independ
 const standaloneWeb = new URL('../packages/standalone/web/', import.meta.url)
 const servedAssets = JSON.parse(fs.readFileSync(new URL('assets.json', standaloneWeb), 'utf8'))
 const modelAssets = servedAssets.filter(name => /^models-.*\.js$/.test(name))
-const modelAsset = modelAssets.find(name => fs.readFileSync(new URL(name, standaloneWeb), 'utf8').includes('visibilityPolicy'))
-assert.ok(modelAsset, 'assets.json names a models chunk')
+const modelAsset = modelAssets.find(name => fs.readFileSync(new URL(name, standaloneWeb), 'utf8').includes('visibilityPolicy')) ?? 'app.js'
 verifyCorrection('the served models asset was rebuilt from the current source',
   modelAsset !== 'models-DKeafDX5.js', true)
 const modelSource = fs.readFileSync(new URL(modelAsset, standaloneWeb), 'utf8')

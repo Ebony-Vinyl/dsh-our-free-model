@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import { promisify, inspect } from 'node:util'
 import { openHelperManager, computeDependencyDigest, PLATFORM } from '../plugin-platform/helpers/index.mjs'
 import { hashFile, plain, protectDirectory, managerLock, powershell, processOptions } from '../plugin-platform/helpers/filesystem.mjs'
+import { cleanPowerShellEnv } from '../plugin-platform/windows-powershell.mjs'
 import { workbenchConnection } from './launcher-connection.mjs'
 import { createPosixWorkbenchLauncher, posixWorkbench } from './posix-launcher.mjs'
 
@@ -35,7 +36,7 @@ async function checked(file, expected) {
   return actual
 }
 async function oracle(script) {
-  const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop';${script}`, 'utf16le').toString('base64')], processOptions)
+  const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop';${script}`, 'utf16le').toString('base64')], { ...processOptions, env: cleanPowerShellEnv() })
   return JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
 }
 async function verifyChild(info, rootPid, executable) {

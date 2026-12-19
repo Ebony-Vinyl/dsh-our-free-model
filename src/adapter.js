@@ -18,13 +18,14 @@
  */
 
 import { applyFingerprint, baseModelId, endpointFor, mintRequestId, sessionForConversation, wireFor } from './upstream.js'
-import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing } from './messages.js'
+import { toChatMessages, toClaudeMessages, toResponseInput, toToolDefs, repairToolPairing, toolReplayMetadata } from './messages.js'
 import { CODE, UpstreamError, postStreamed } from './http.js'
 import { postSealedStreamed } from './eac.js'
+import { pausedSelection, EAC_PAUSED } from './eac-compat.js'
 import { postKiloStreamed } from './kilo.js'
 import net from 'node:net'
 import { c10Fault } from './forward.js'
-import { postAggregateStreamed, postCompatibleStreamed, isAggregateEntry, resolveProvider } from './aggregate.js'
+import { postAggregateStreamed, postCompatibleStreamed, isAggregateEntry, resolveProvider, visibleModelRows } from './aggregate.js'
 import { finishReason, readStream, sanitizeUsage, windowTokens } from './stream.js'
 import { DEFAULT_LEVEL, MIN_BUDGET, budgetFor, defaultEffortFor, effortPatchFor, effortsFor, hasDeclaredEffortMenu, resolveLevel } from './effort.js'
 import { createChannel } from './channel.js'
@@ -91,8 +92,7 @@ async function nextOrSilence(iterator, ms) {
   }
 }
 
-export const C10_CLOUD_VISION = 'nvidia_nim/minimaxai/minimax-m3.1-flash'
-const C10_CLOUD_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
+export const C10_CLOUD_VISION = 'eac_models/minimaxai/minimax-m3.1-flash'
 const C10_MAX_IMAGE_BYTES = 131072
 
 function c10Target(entry) {
@@ -104,7 +104,7 @@ export function c10VisionFor(entry, aggregate) {
   if (entry.visionEvidence !== true) return entry.visionEvidence ?? null
   try {
     const target = resolveProvider(aggregate, entry.providerId)
-    return entry.id === C10_CLOUD_VISION ? target.chatUrl === C10_CLOUD_CHAT_URL : target.managedLocal
+    return entry.c10Local === true && target.managedLocal
   } catch {
     return false
   }
@@ -186,9 +186,9 @@ export const ROUTE_REGION = 'our-free-model-region'
 // Only the currently maintained account providers may cross this bridge. In
 // particular, a third-party registration must not revive removed channels.
 export const ACCOUNT_CHANNEL_PROVIDERS = Object.freeze([
-  'lobsterai', 'qoder', 'qodercn', 'trae', 'cline', 'loomy', 'raccoon', 'minimax', 'zcode', 'gemini',
+  'lobsterai', 'qoder', 'qodercn', 'trae', 'cline', 'loomy', 'raccoon', 'minimax', 'minimaxintl', 'zcode', 'gemini',
 ])
-const RENEWABLE_ACCOUNT_PROVIDERS = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'minimax', 'gemini'])
+const RENEWABLE_ACCOUNT_PROVIDERS = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'minimax', 'minimaxintl', 'gemini'])
 
 export function accountChannelAuthState(accounts = []) {
   const publicAccounts = accounts.filter(account => typeof account?.id === 'string' && typeof account.provider === 'string').map(account => ({
@@ -391,12 +391,29 @@ export class FreeModelAdapter {
     return FALLBACK_IMAGE_PRICING
   }
 
+  /**
+   * Preserve normalized images. The 0.2.2 attachment seam reads `maxBytes`;
+   * 0.3 reads `maxImageBytes` and `imageTargetBytes`. Supply both vocabularies
+   * without binding the structural adapter to a kernel version or base class.
+   */
+  imageRequestTarget(_provider, _model, image) {
+    return {
+      width: image.width,
+      height: image.height,
+      maxBytes: image.bytes,
+      maxImageBytes: image.bytes,
+      imageTargetBytes: image.bytes,
+    }
+  }
+
   /** Models this route advertises right now. */
   async listModels(provider) {
     const state = this.deps.state()
     const ids = new Set(state.membership[provider] ?? [])
-    return state.catalog
-      .filter(entry => ids.has(entry.id) && !isAccountChannelEntry(entry))
+    const access = state.catalog.some(row => row.channel === 'eac' || row.providerId === 'eac_models')
+      ? await this.deps.readCatalogAccess?.() : null
+    return visibleModelRows(state.catalog, access)
+      .filter(entry => ids.has(entry.id) && entry.kind !== 'embedding' && !isAccountChannelEntry(entry))
       .map(entry => ({
         provider,
         id: entry.id,
@@ -409,7 +426,7 @@ export class FreeModelAdapter {
   async resolveModel(provider, model) {
     const state = this.deps.state()
     const entry = state.catalog.find(candidate => candidate.id === baseModelId(model))
-    if (entry === undefined) {
+    if (entry === undefined || (isComboEntry(entry) && entry.available === false)) {
       return {
         provider,
         id: baseModelId(model),
@@ -439,6 +456,9 @@ export class FreeModelAdapter {
   async prepareCall(provider, model) {
     const snapshot = this.deps.state()
     const entry = snapshot.catalog.find(candidate => candidate.id === baseModelId(model)) ?? null
+    if (entry?.kind === 'embedding') {
+      throw Object.assign(new Error('This model serves embeddings, not chat completions'), { code: CODE.client, status: 400 })
+    }
     return {
       model: await this.resolveModel(provider, model),
       stream: options => this.stream(options, entry, snapshot),
@@ -486,6 +506,10 @@ export class FreeModelAdapter {
    */
   async * runStream(options, pinned, snapshot) {
     const modelId = baseModelId(options.model)
+    if (pausedSelection(modelId, snapshot.settings?.combos)) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { ...EAC_PAUSED, status: 503, retryable: false } } }
+      return
+    }
     const entry = pinned ?? snapshot.catalog.find(candidate => candidate.id === modelId) ?? null
     if (entry !== null && isComboEntry(entry)) {
       yield * this.runCombo(options, entry, snapshot)
@@ -648,6 +672,7 @@ export class FreeModelAdapter {
       resolveHostImages: typeof this.deps.resolveImage === 'function',
     })
     const sealed = isEacEntry(entry)
+    const managedEac = sealed && entry.id.startsWith('eac-managed/')
     const kilo = isKiloEntry(entry)
     const aggregate = isAggregateEntry(entry)
     const hubLocal = aggregate && entry.providerId === 'ofm_local'
@@ -867,6 +892,7 @@ export class FreeModelAdapter {
       }, timeoutMs) : undefined
       timer?.unref?.()
       const channel = createChannel()
+      let replayState
       const request = (sealed
         ? postSealedTurn(this.deps, payload, controller.signal, value => channel.push(value))
         : kilo
@@ -877,7 +903,9 @@ export class FreeModelAdapter {
               providerId: entry.providerId,
               modelId: entry.modelId,
               body: payload,
+              history: recovering ? undefined : options.messages,
               session,
+              access: this.deps.eacAccess,
               signal: controller.signal,
               onData: value => {
                 if (hubLocal) {
@@ -899,7 +927,10 @@ export class FreeModelAdapter {
           signal: controller.signal,
           onData: value => channel.push(value),
         }))
-        .then(() => channel.push(undefined))
+        .then(result => {
+          if (aggregate) replayState = result?.replayState
+          channel.push(undefined)
+        })
         .catch(error => channel.push(error instanceof Error ? error : new Error(String(error))))
       let firstDeltaAt
       let delivered = false
@@ -1015,7 +1046,7 @@ export class FreeModelAdapter {
           // 无 token 的正常收尾（message_stop / response.done 不带 status）也算停收；failed、length 这类有 token 的收尾仍被挡在外面。
           && (outcome.finish === undefined || ['stop', 'end_turn', 'stop_sequence'].includes(outcome.finish))
           && canRecoverSilentStop(outcome, policy, elapsed)
-        if (!recovering && (interrupted || silentStop || maxTokensCut)) {
+        if (!managedEac && !recovering && (interrupted || silentStop || maxTokensCut)) {
           const remainingTokens = budget - (outcome.sawUsage ? outcome.usage.outputTokens ?? 0 : 0)
           const continuationBudget = Math.min(remainingTokens, policy.maxOutputTokens)
           const nextMessages = maxTokensCut
@@ -1069,7 +1100,10 @@ export class FreeModelAdapter {
         if (!hubLocal || sawUsage) yield usageChunk()
         // Keep the provider token when the harness fallback maps an abnormal
         // ending to stop. Strict consumers (manual tests) must not certify it.
-        yield { type: 'finish', reason, ...(reason.kind === 'stop' && !normalEnding ? { upstreamFinish: outcome.finish } : {}) }
+        yield {
+          type: 'finish', reason, ...toolReplayMetadata(replayState, reason, outcome),
+          ...(reason.kind === 'stop' && !normalEnding ? { upstreamFinish: outcome.finish } : {}),
+        }
         if (warnings.length > 0) this.deps.warn?.(`our-free-model: dropped unsupported content for ${entry.id}: ${warnings.join(', ')}`)
         return { advance: false, verdict: null, ok: true, recovered: recovering && reason.kind === 'stop' }
       } catch (error) {
@@ -1083,7 +1117,9 @@ export class FreeModelAdapter {
         const aborted = options.signal?.aborted === true
         const upstream = toFailure(error)
         let failure = upstream
-        if (sealed && failure.code === CODE.server) failure = { ...failure, code: 'EAC_UPSTREAM_FAILED' }
+        if ((sealed && failure.code === CODE.server) || (managedEac && this.providerRetryPolicy().retryableCodes.includes(failure.code))) {
+          failure = { ...failure, code: 'EAC_UPSTREAM_FAILED' }
+        }
         if ((delivered || partialOutcome?.sawToolCall === true) && this.providerRetryPolicy().retryableCodes.includes(failure.code)) {
           failure = { ...failure, code: 'STREAM_CUT' }
         }
@@ -1454,6 +1490,7 @@ function savingsFields(report) {
  * asked.
  */
 function describe(entry, settings) {
+  if (isComboEntry(entry) && entry.available === false) return 'saved routing group · temporarily unavailable · members return automatically when their lane is available'
   const parts = [entry.vision ? 'vision + text input' : 'text input', `${Math.round(entry.contextWindow / 1024)}K context`]
   // A chain's own detail line: which models it will try, in order. Without it a
   // combo in the picker looks like one more model with no endpoint behind it.

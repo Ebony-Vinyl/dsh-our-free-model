@@ -12,17 +12,33 @@ import { createHubSecrets } from './shared/secrets.mjs'
 import { createAgentMcpMount } from './mcp/mount.mjs'
 import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host.mjs'
 
-export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore } = {}) {
+// Return a management-only diagnostic for known private-storage failures. This
+// object deliberately exposes no registry, model gateway, audio or agent route.
+export function pausedHubForStorageError(error) {
+  const code = ['HELPER_STORAGE_UNSAFE', 'HELPER_FILE_BOUNDARY', 'LH_STORAGE_UNSAFE', 'EEXIST', 'ENOTDIR'].includes(error?.code)
+    ? 'LH_STORAGE_UNSAFE'
+    : ['HELPER_STORAGE_FAILED', 'LH_STORAGE_FAILED', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC'].includes(error?.code)
+      ? 'LH_STORAGE_FAILED' : null
+  return code ? Object.freeze({ code, handleRequest: createHubApi({ unavailable: code }) }) : null
+}
+
+export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, startupSignal, onStartupStage } = {}) {
   const controller = new AbortController()
+  const cancelStartup = () => controller.abort()
+  startupSignal?.throwIfAborted()
+  onStartupStage?.('LOCAL_HUB_STORAGE')
   const store = suppliedStore ?? await openHubStore({ dataDir })
   const events = createEvents({ clock })
   const hostSecrets = createHubSecrets({ dataDir: store.dataDir, signal: controller.signal })
   // SSE closes immediately during shutdown. Module cleanup may still publish a
   // final stopped state; discard that update once the hub signal is aborted.
   const moduleEvents = Object.freeze({ ...events, publish: (type, data) => controller.signal.aborted ? null : events.publish(type, data) })
-  let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice
+  let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice, marketModels
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
+    startupSignal?.addEventListener('abort', cancelStartup, { once: true })
+    startupSignal?.throwIfAborted()
+    onStartupStage?.('LOCAL_HUB_INIT')
     jobs = await createJobs({ store, events, clock })
     const catalogNetwork = createCatalogNetwork({ signal: controller.signal })
     const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })
@@ -30,8 +46,9 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     // discovery occurs here, and its private ports never become public DTOs.
     const servicesFactory = createServices ?? (factories ? null : ctx => createHardwareCatalogDownloadsServices(ctx, serviceOptions))
     services = await servicesFactory?.(foundation)
+    startupSignal?.throwIfAborted()
     const verifyExecutable = async record => {
-      const verifiers = [ports.verifyExecutable, services?.verifyExecutable, ...(registry?.engines().map(engine => engine.verifyExecutable?.bind(engine)) ?? [])]
+      const verifiers = [ports.verifyExecutable, services?.verifyExecutable, ...(registry?.engines().map(engine => engine.verifyExecutable?.bind(engine)) ?? []), registry?.verifyExecutable?.bind(registry)]
       for (const verify of verifiers) if (typeof verify === 'function' && await verify(record) === true) return true
       return false
     }
@@ -57,14 +74,20 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
       providers: ports.providers ?? null,
       get voice() { return deferredPort(ports.voice) ?? agentVoice }, get vision() { return deferredPort(ports.vision) ?? agentVision },
       get agents() { return deferredPort(ports.agents) }, get mcp() { return deferredPort(ports.mcp) ?? agentMcp ?? null },
+      get marketModels() { return deferredPort(ports.marketModels) ?? marketModels ?? null },
       connectors: ports.connectors ?? null,
       secrets: ports.secrets ?? hostSecrets.secrets, withStateKey: ports.withStateKey ?? hostSecrets.withStateKey,
       modelLocations: ports.modelLocations ?? Object.freeze({ snapshot: () => ({ changeSupported: false, userSelected: false }), choose: async () => fail('LH_NOT_READY', 503) }),
       gateway: ports.gateway ?? null,
+      exposeMarketModels(value) {
+        if (marketModels || !value || typeof value.resolve !== 'function' || typeof value.list !== 'function' || typeof value.isApproved !== 'function') fail('LH_INVALID_MODULE')
+        marketModels = value
+      },
       exposeVoice(value) { if (voiceService) fail('LH_DUPLICATE_ID'); voiceService = value },
     })
     if (!ports.mcp && typeof ports.agentOrigin === 'function') agentMcp = createAgentMcpMount(ctx, { origin: ports.agentOrigin, resolvePolicy: ports.agentPolicy })
     registry = await createRegistry(ctx, { ...(factories ? { factories } : {}) })
+    startupSignal?.throwIfAborted()
     ports.gateway?.bindRegistry?.(registry)
     async function status() {
       const engines = []
@@ -113,5 +136,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     events.close()
     await store.close().catch(() => {})
     throw error
+  } finally {
+    startupSignal?.removeEventListener('abort', cancelStartup)
   }
 }

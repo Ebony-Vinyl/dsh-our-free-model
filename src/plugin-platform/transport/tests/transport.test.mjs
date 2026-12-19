@@ -531,6 +531,16 @@ test('trusted response transforms preserve bounded business codes and never expo
   const invalid = await collect(client.execute(plan(target.origin, { transport: 'sse' }), context([target.origin], { wire: 'openai-chat', retry: { maxAttempts: 1 }, trustedResponseTransform: { transform() { throw Object.assign(new Error('private'), { code: 'invalid private code', status: 999 }) } } })))
   assert.equal(invalid.at(-1).error.code, 'NETWORK_FAILED')
   assert.equal(invalid.at(-1).error.details, undefined)
+
+  let seen
+  const passthrough = async function* (bytes, options) { seen = options; for await (const chunk of bytes) yield chunk }
+  const body = 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+  const targetWithBody = await server(t, (_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(body) })
+  const clientWithBody = transport(t, [targetWithBody.origin])
+  const events = await collect(clientWithBody.execute(plan(targetWithBody.origin, { transport: 'sse' }), context([targetWithBody.origin], { wire: 'openai-chat', trustedResponseTransform: { transform: passthrough, requestId: 'req-model', model: 'deepseek-v4.1-flash-1214' } })))
+  assert.equal(events.at(-1).type, 'finish')
+  assert.equal(seen.model, 'deepseek-v4.1-flash-1214')
+  assert.equal(seen.requestId, 'fixture-request')
 })
 
 test('untrusted, malformed, non-JSON and oversized HTTP errors retain generic status errors', async t => {
@@ -640,6 +650,44 @@ test('decompressed JSON and SSE/UTF-8/frame/JSON budgets fail explicitly', async
   const events = await collect(client.execute(plan(target.origin, { transport: 'sse' }), context([target.origin], { wire: 'openai-chat', maxFrameBytes: 100 })))
   assert.equal(events.at(-1).error.code, 'FRAME_TOO_LARGE')
   await assert.rejects(client.requestJson(plan(target.origin), context([target.origin], { maxJsonBytes: 50 })), code('JSON_TOO_LARGE'))
+})
+
+test('a front-end header block above the parser default is read, and a ceiling still stops it', async t => {
+  // Google front-ends ship 20–30 KiB of Content-Security-Policy on one page.
+  // Node's HTTP/1.1 parser default is 16 KiB, so the request died in the parser
+  // before a single body byte arrived and only a generic network failure surfaced (#1264).
+  const policy = "script-src 'self' ".repeat(1400)
+  const oversized = "script-src 'self' ".repeat(18000)
+  const target = await server(t, (req, res) => {
+    res.setHeader('content-security-policy', req.url === '/oversized' ? oversized : policy)
+    res.end('{"ok":true}')
+  })
+  const client = transport(t, [target.origin])
+  assert.deepEqual(await client.requestJson(plan(target.origin), context([target.origin])), { ok: true })
+  await assert.rejects(client.requestJson(plan(`${target.origin}/oversized`), context([target.origin])), {
+    code: 'RESPONSE_HEADERS_TOO_LARGE', retryable: false,
+  })
+})
+
+test('HTTPS response header limits apply both directly and inside CONNECT without retrying overflow', async t => {
+  let requests = 0
+  const target = await server(t, (req, res) => {
+    requests++
+    res.setHeader('content-security-policy', 'x'.repeat(req.url === '/oversized' ? 257 * 1024 : 26 * 1024))
+    res.end('{"ok":true}')
+  }, true)
+  const proxy = await connectProxy(t)
+  const address = `https://fixture.test:${target.port}`
+  for (const environment of [{}, { HTTPS_PROXY: proxy.origin }]) {
+    const client = transport(t, [address], { environment, maxAttempts: 2,
+      network: { resolve: { 'fixture.test': '127.0.0.1' }, tls: { ca: cert } } })
+    assert.deepEqual(await client.requestJson(plan(address), context([address])), { ok: true })
+    await assert.rejects(client.requestJson(plan(`${address}/oversized`), context([address])), {
+      code: 'RESPONSE_HEADERS_TOO_LARGE', retryable: false,
+    })
+  }
+  assert.equal(requests, 4)
+  assert.equal(proxy.count(), 2)
 })
 
 test('environment HTTP CONNECT, NO_PROXY and explicit account proxy priority use actual proxy sockets', async t => {

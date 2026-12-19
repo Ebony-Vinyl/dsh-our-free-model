@@ -92,7 +92,7 @@ try {
 }
 
 for (const disposer of ctx.__disposers.reverse()) {
-  try { disposer() } catch { /* a suite tearing down must not fail on teardown */ }
+  try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }
 }
 
 // A temporary conflict must not rewrite the user's desired port (#305).
@@ -108,8 +108,8 @@ fs.writeFileSync(conflictFile, JSON.stringify({
 }))
 process.env.DSH_HOME = conflictHome
 let conflictCtx
-const stopConflict = () => {
-  for (const dispose of conflictCtx?.__disposers.splice(0).reverse() ?? []) dispose()
+const stopConflict = async () => {
+  for (const dispose of conflictCtx?.__disposers.splice(0).reverse() ?? []) await dispose()
 }
 const bootConflict = async () => {
   const registrations = []
@@ -131,7 +131,7 @@ try {
   check('an unrelated save preserves the original desired port', JSON.parse(fs.readFileSync(conflictFile)).forward.port, requestedPort)
   const recipes = await callRoute(generation.handler, 'GET', '/api/our-free-model/clients')
   check('client recipes advertise the actual fallback port', recipes.json.baseUrl, `http://127.0.0.1:${fallback}`)
-  stopConflict()
+  await stopConflict()
   await new Promise(resolve => occupied.close(resolve))
   generation = await bootConflict()
   check('after restart the released requested port is recovered', (await generation.snapshot()).settings.forward.actualPort, requestedPort)
@@ -141,7 +141,7 @@ try {
   await callRoute(generation.handler, 'POST', '/api/our-free-model/settings', { probeIntervalMinutes: 22 })
   check('port zero does not rebind on unrelated saves', (await generation.snapshot()).settings.forward.actualPort, automaticPort)
 } finally {
-  stopConflict()
+  await stopConflict()
   if (occupied.listening) await new Promise(resolve => occupied.close(resolve))
   process.env.DSH_HOME = previousHome
 }
@@ -165,7 +165,9 @@ try {
 } catch (error) {
   check(`相对 DSH_HOME 可以启动（${error.message}）`, false, true)
 } finally {
-  for (const disposer of relativeCtx.__disposers.reverse()) disposer()
+  for (const disposer of relativeCtx.__disposers.reverse()) {
+    try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }
+  }
   process.chdir(originalCwd)
   process.env.DSH_HOME = originalDshHome
 }

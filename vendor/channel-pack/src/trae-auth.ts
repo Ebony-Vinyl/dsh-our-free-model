@@ -1,3 +1,28 @@
+/*
+Adapted renewal coordination from magpie-community/plugins packages/trae/index.mjs.
+MIT License
+
+Copyright (c) 2026 magpie-community contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+
 /**
  * TRAE（字节跳动 TRAE IDE）认证服务。
  *
@@ -9,7 +34,9 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import {
   TRAE_BATCH_MODELS_PATH,
@@ -99,7 +126,7 @@ export interface TraeLoginStatus {
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    traeAuth: TraeAuth
+    'our-free-model:traeAuth': TraeAuth
   }
 }
 
@@ -145,6 +172,65 @@ export class TraeAuth extends Service {
       this.lastRefreshError = error instanceof Error ? error.message : String(error)
     },
   )
+  // Coordinate in-flight rotations by reference and session. The credential
+  // provider has no compare-and-set for refs, so re-read just before writing.
+  private readonly generations = new Map<string, number>()
+  private lifecycleGeneration = 0
+  private readonly renewing = new Map<string, { access: string; refresh: string | undefined; generation: number; lifecycle: number; promise: Promise<TraeCredential> }>()
+  private readonly unsaved = new Map<string, { snapshot: string; generation: number; lifecycle: number; next: TraeCredential }>()
+
+  private invalidateSession(refName: string): void {
+    this.generations.set(refName, (this.generations.get(refName) ?? 0) + 1)
+    this.unsaved.delete(refName)
+  }
+
+  private renewStored(refName: string, original: TraeCredential): Promise<TraeCredential> {
+    const generation = this.generations.get(refName) ?? 0
+    const lifecycle = this.lifecycleGeneration
+    const pending = this.renewing.get(refName)
+    if (pending && pending.generation === generation && pending.lifecycle === lifecycle
+      && pending.access === original.access_token && pending.refresh === original.refresh_token) return pending.promise
+    const ref = credentialRef(refName)
+    const run = (async () => {
+      const resolved = await this.ctx.credentials.resolve(ref)
+      if (!resolved) throw new Error('凭据未配置')
+      const current = parseCredential(resolved.value)
+      if (!current) throw new Error('凭据解析失败')
+      if (current.access_token !== original.access_token || current.refresh_token !== original.refresh_token) return current
+      const snapshot = resolved.value
+      const assertCurrent = async (): Promise<void> => {
+        const latest = await this.ctx.credentials.resolve(ref)
+        if ((this.generations.get(refName) ?? 0) !== generation || this.lifecycleGeneration !== lifecycle
+          || !latest || latest.value !== snapshot) {
+          throw new Error('Trae 续期已取消：凭据或登录会话已改变')
+        }
+      }
+      await assertCurrent()
+      const held = this.unsaved.get(refName)
+      let next: TraeCredential
+      try {
+        next = held && held.snapshot === snapshot && held.generation === generation && held.lifecycle === lifecycle
+          ? held.next : await this.refreshCredential(current)
+      } catch (error) {
+        // A refusal for an old session must not invalidate a newer sign-in.
+        await assertCurrent()
+        throw error
+      }
+      await withCredentialWriteLock(this.ctx.credentials, refName, async () => {
+        await assertCurrent()
+        this.unsaved.set(refName, { snapshot, generation, lifecycle, next })
+        await this.ctx.credentials.set(ref, JSON.stringify(next))
+      })
+      const saved = this.unsaved.get(refName)
+      if (saved?.next === next) this.unsaved.delete(refName)
+      return next
+    })()
+    const entry = { access: original.access_token, refresh: original.refresh_token, generation, lifecycle, promise: run }
+    this.renewing.set(refName, entry)
+    void run.finally(() => { if (this.renewing.get(refName) === entry) this.renewing.delete(refName) }).catch(() => {})
+    return run
+  }
+
   /** refresh_token 已被后端判定失效；登录/刷新成功时重置。 */
   private refreshTokenInvalid = false
   private lastRefreshError: string | undefined
@@ -166,14 +252,28 @@ export class TraeAuth extends Service {
    * 不需要用户重启宿主）。缓存的是「这次拉取的结果」，与是否有凭据无关 ——
    * 无凭据时直接返回空并缓存，避免重复走一遍凭据解析。
    */
-  private modelsCache: { models: TraeRemoteModel[]; at: number } | undefined
+  private modelsCache: {
+    models: TraeRemoteModel[]
+    byUid: Map<string, Map<string, TraeRemoteModel>>
+    at: number
+  } | undefined
+
+  /** 登录或登出使账号目录失效时，适配器也要重新拉取。 */
+  isCatalogCurrent(models: readonly TraeRemoteModel[]): boolean {
+    return this.modelsCache?.models === models
+  }
+
+  /** 合并目录用于展示。发请求只查实际账号的内存快照，不缓存令牌或另发请求。 */
+  modelForAccount(uid: string, model: string): TraeRemoteModel | undefined {
+    return this.modelsCache?.byUid.get(uid)?.get(model)
+  }
 
   /** 模型目录缓存有效期（毫秒）。短 TTL：新登录的账号最多 30s 后可见。 */
   private static readonly MODELS_CACHE_TTL_MS = 30_000
 
   constructor(ctx: Context, private readonly options: TraeAuthOptions = {}) {
     const product = options.product ?? TRAE
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }
@@ -216,9 +316,19 @@ export class TraeAuth extends Service {
       ...this.options.fetcher === undefined ? {} : { fetcher: this.options.fetcher },
       ...flowOptions,
     })
-    const result = started.result.then((flow) => this.persistLogin(flow, flowOptions))
+    let closed = false
+    let persisting: Promise<TraeLoginResult> | undefined
+    const result = started.result.then((flow) => {
+      if (closed) throw new Error('TRAE 登录已取消')
+      persisting = this.persistLogin(flow, flowOptions)
+      return persisting
+    })
     result.catch(() => {})
-    return { loginUrl: started.loginUrl, result, close: started.close }
+    return { loginUrl: started.loginUrl, result, close: async () => {
+      closed = true
+      await started.close()
+      if (persisting) await persisting.catch(() => {})
+    } }
   }
 
   /**
@@ -228,8 +338,10 @@ export class TraeAuth extends Service {
     flow: { access: string; expires: number; loginUrl: string; refreshable: boolean },
     flowOptions: { refName?: string; accountId?: string; pool?: AccountPool } = {},
   ): Promise<TraeLoginResult> {
-    const ref = flowOptions.refName ? credentialRef(flowOptions.refName) : credentialRef(this.credentialRefName)
-    await this.ctx.credentials.set(ref, flow.access)
+    const refName = flowOptions.refName ?? this.credentialRefName
+    const ref = credentialRef(refName)
+    this.invalidateSession(refName)
+    await withCredentialWriteLock(this.ctx.credentials, String(ref), () => this.ctx.credentials.set(ref, flow.access))
     this.refreshTokenInvalid = false
     this.lastRefreshError = undefined
     // 新凭据落地 → 作废模型缓存，让新登录的账号立刻能列出模型
@@ -302,9 +414,8 @@ export class TraeAuth extends Service {
       throw new RefreshTokenExpiredError('无 refresh_token，请重新登录')
     }
     try {
-      const refreshed = await this.refreshCredential(credential)
+      await this.renewStored(this.credentialRefName, credential)
       if (!this.active) return
-      await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
       this.refreshTokenInvalid = false
       this.lastRefreshError = undefined
       this.scheduleRefresh()
@@ -344,8 +455,7 @@ export class TraeAuth extends Service {
     if (!isTraeRefreshable(credential)) {
       throw new RefreshTokenExpiredError('无 refresh_token，请重新登录')
     }
-    const refreshed = await this.refreshCredential(credential)
-    await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
+    const refreshed = await this.renewStored(refName, credential)
     await syncAccountExpiry({
       pool,
       provider: this.product.id,
@@ -451,8 +561,8 @@ export class TraeAuth extends Service {
           credential,
           accessors: TRAE_EXPIRY_ACCESSORS,
           current: entry,
-          refresh: (c) => this.refreshCredential(c),
-          save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
+          refresh: (c) => this.renewStored(entry.credentialRef, c),
+          save: async () => {},
           warn: (message) => this.ctx.logger?.warn?.(message),
         })
       } catch (error) {
@@ -523,7 +633,12 @@ export class TraeAuth extends Service {
           // 昵称（`account.update` 是允许改昵称的），属于无谓且有害的写入。
           if (info === undefined) continue
           credential = withTraePhone(credential, info.phone, info.email)
-          await this.ctx.credentials.set(ref, JSON.stringify(credential))
+          const saved = await withCredentialWriteLock(this.ctx.credentials, entry.credentialRef, async () => {
+            if ((await this.ctx.credentials.resolve(ref))?.value !== resolved.value) return false
+            await this.ctx.credentials.set(ref, JSON.stringify(credential))
+            return true
+          })
+          if (!saved) continue
         }
 
         const target = traeDisplayNickname(credential, entry.id)
@@ -564,7 +679,10 @@ export class TraeAuth extends Service {
         body: JSON.stringify({ ReqSource: 'IDE', IDEVersion: this.product.ideVersion }),
         signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
       })
-      if (!response.ok) return undefined
+      if (!response.ok) {
+        discardResponseBody(response)
+        return undefined
+      }
       const parsed = parseTraeUserInfoResponse(await response.json() as Record<string, unknown>)
       if (parsed === undefined) return undefined
       const phone = parsed.phone.length > 0 ? parsed.phone : undefined
@@ -577,16 +695,21 @@ export class TraeAuth extends Service {
 
   /** 移除已存储的凭据并停止任何待处理的刷新。 */
   async logout(): Promise<void> {
+    this.invalidateSession(this.credentialRefName)
     this.active = false
+    this.unsaved.delete(this.credentialRefName)
     this.scheduler.stop()
-    await this.ctx.credentials.unset(credentialRef(this.credentialRefName))
+    await withCredentialWriteLock(this.ctx.credentials, this.credentialRefName, () =>
+      this.ctx.credentials.unset(credentialRef(this.credentialRefName)))
     // 凭据已清除 → 作废模型缓存，避免登出后仍短暂列出上一个账号的模型。
     this.modelsCache = undefined
   }
 
   /** 停止刷新调度（不清理凭据）。 */
   stop(): void {
+    this.lifecycleGeneration++
     this.active = false
+    this.unsaved.clear()
     this.scheduler.stop()
   }
 
@@ -624,33 +747,54 @@ export class TraeAuth extends Service {
    * resolved from store」）。真正需要关注的失败（HTTP 非 2xx、网络异常）
    * 才记录。
    */
-  async fetchModels(pool?: AccountPool): Promise<TraeRemoteModel[]> {
+  async fetchModels(pool?: AccountPool, force = false): Promise<TraeRemoteModel[]> {
     // 命中缓存直接返回（**含空结果**）—— 见 `modelsCache` 的字段注释：
     // 适配器不缓存空结果，没有这一层就会在未登录时反复发真实请求。
     const cached = this.modelsCache
-    if (cached !== undefined && Date.now() - cached.at < TraeAuth.MODELS_CACHE_TTL_MS) {
+    if (!force && cached !== undefined && Date.now() - cached.at < TraeAuth.MODELS_CACHE_TTL_MS) {
       return cached.models
     }
-    const models = await this.fetchModelsUncached(pool)
-    this.modelsCache = { models, at: Date.now() }
-    return models
+    const catalog = await this.fetchModelsUncached(pool)
+    if (!force || catalog.models.length > 0) this.modelsCache = { ...catalog, at: Date.now() }
+    return catalog.models
   }
 
   /** 真正发起一次拉取；日志与错误处理见 `fetchModels` 的注释。 */
-  private async fetchModelsUncached(pool?: AccountPool): Promise<TraeRemoteModel[]> {
-    let credential: TraeCredential | undefined
+  private async fetchModelsUncached(pool?: AccountPool) {
+    const byUid = new Map<string, Map<string, TraeRemoteModel>>()
+    // 多账号目录必须合并：不同账号对同一模型声明的窗口可能不同（实测有
+    // 116K / 200K / 500K 并存）。只取「第一个可用账号」会让目录随账号
+    // 顺序或限流切换而波动。这里按账号顺序各拉一次，再按能力合并取最优。
+    const credentials: TraeCredential[] = []
     if (pool) {
-      const available = await pool.getAvailableAccount(this.product.id, '').catch(() => undefined)
-      if (available) credential = available.credential as TraeCredential
+      const accounts = pool.listAccountsByProvider(this.product.id).filter((entry) => entry.enabled)
+      for (const entry of accounts.slice(0, 8)) {
+        try {
+          const resolved = await this.ctx.credentials.resolve(credentialRef(entry.credentialRef))
+          if (!resolved) continue
+          const credential = parseCredential(resolved.value)
+          if (credential !== undefined && credential.access_token.length > 0) credentials.push(credential)
+        } catch { /* 单个账号不可读不影响其余账号 */ }
+      }
     }
-    if (credential === undefined) {
+    if (credentials.length === 0) {
       const resolved = await this.ctx.credentials.resolve(credentialRef(this.credentialRefName))
-      if (!resolved) return []
-      credential = parseCredential(resolved.value)
-      if (credential === undefined) return []
+      const credential = resolved && parseCredential(resolved.value)
+      if (credential?.access_token) credentials.push(credential)
     }
-    if (credential.access_token.length === 0) return []
 
+    let merged: TraeRemoteModel[] = []
+    for (const credential of credentials) {
+      const models = await this.fetchModelsWithCredential(credential)
+      if (models === undefined) continue
+      if (credential.uid) byUid.set(credential.uid, new Map(models.map(model => [model.id, model])))
+      merged = mergeTraeAccountModels(merged, models)
+    }
+    return { models: merged, byUid }
+  }
+
+  /** 用单个凭据拉取目录；失败返回 undefined，空目录返回 []。 */
+  private async fetchModelsWithCredential(credential: TraeCredential): Promise<TraeRemoteModel[] | undefined> {
     try {
       // ⚠️ 与 `get_detail_param`（单通道）不同，`batch_get_detail_param`
       // 的真实用途是**一次拉取全部 function 各自一套模型目录**。
@@ -684,14 +828,15 @@ export class TraeAuth extends Service {
         signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
       })
       if (!response.ok) {
+        discardResponseBody(response)
         // 非 2xx 是真实故障（凭据失效 / 上游异常），如实记录一次。
         this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`)
-        return []
+        return undefined
       }
       return parseTraeBatchModelList(await response.json() as unknown)
     } catch (e) {
       this.warn(`fetchModels: ${e instanceof Error ? e.message : String(e)}`)
-      return []
+      return undefined
     }
   }
 
@@ -699,4 +844,45 @@ export class TraeAuth extends Service {
   private warn(message: string): void {
     this.ctx.logger?.warn?.(`[trae-auth] ${message}`)
   }
+}
+
+/**
+ * 合并多个账号返回的目录：同一模型 id 取能力最强的一条（窗口 → Max 窗口 →
+ * 输出上限 → 推理档位），并保留能突破 Dev 上限的 Max 路由。
+ */
+function mergeTraeAccountModels(
+  current: readonly TraeRemoteModel[],
+  incoming: readonly TraeRemoteModel[],
+): TraeRemoteModel[] {
+  const byId = new Map(current.map((model) => [model.id, model]))
+  for (const candidate of incoming) {
+    const incumbent = byId.get(candidate.id)
+    if (incumbent === undefined) {
+      byId.set(candidate.id, candidate)
+      continue
+    }
+    const best = strongerTraeModel(incumbent, candidate) ? incumbent : candidate
+    const routes = [incumbent, candidate, incumbent.maxModeRoute, candidate.maxModeRoute]
+      .filter((route): route is TraeRemoteModel => route !== undefined)
+      .filter((route) => route.maxMode === true && (route.maxContextWindow ?? 0) > 0)
+    const maxRoute = routes.sort((left, right) => (right.maxContextWindow ?? 0) - (left.maxContextWindow ?? 0))[0]
+    byId.set(candidate.id, maxRoute !== undefined && maxRoute !== best ? { ...best, maxModeRoute: maxRoute } : best)
+  }
+  return [...byId.values()]
+}
+
+/** 能力比较：窗口越大越强；同窗口再看 Max 窗口、输出上限与推理档位。 */
+function strongerTraeModel(left: TraeRemoteModel, right: TraeRemoteModel): boolean {
+  const score = (model: TraeRemoteModel): number[] => [
+    model.contextWindow ?? 0,
+    model.maxContextWindow ?? 0,
+    model.maxOutputTokens ?? 0,
+    model.reasoningConfig?.options?.length ?? 0,
+  ]
+  const l = score(left)
+  const r = score(right)
+  for (let index = 0; index < l.length; index += 1) {
+    if (l[index] !== r[index]) return l[index] > r[index]
+  }
+  return true
 }

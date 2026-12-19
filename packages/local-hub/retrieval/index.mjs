@@ -9,6 +9,7 @@ import { citationFor, answerMessages } from './citations.mjs'
 const invalid = () => { throw new LocalHubError('LH_INVALID_INPUT', 400) }
 const inputKeys = ['id', 'title', 'sourceUri', 'text', 'metadata']
 const searchKeys = ['query', 'topK', 'keywordWeight', 'vectorWeight', 'rerank']
+const queues = new WeakMap()
 
 function searchInput(input, { answer = false } = {}) {
   assertKeys(input, answer ? ['query', 'topK', 'model'] : searchKeys)
@@ -42,13 +43,16 @@ export function createRetrievalModule(ctx, options = {}) {
   const store = createRetrievalStore(ctx.store)
   if (options.embed !== undefined && typeof options.embed !== 'function' || options.chat !== undefined && typeof options.chat !== 'function') invalid()
   const embed = options.embed
+  if (!queues.has(ctx.store)) queues.set(ctx.store, { pending: Promise.resolve() })
+  const queue = queues.get(ctx.store)
   let closed = false, closing = null, pending = Promise.resolve(), index = null, indexedChunks = null
   const controller = new AbortController(), active = new Set()
   const capabilities = ['rag.hybrid', 'rag.citations'].map(id => ({ id, state: 'experimental', evidence: { level: 'TESTED' } }))
   const available = () => { if (closed || ctx.signal?.aborted) throw new LocalHubError('LH_CLOSED', 503) }
   function serial(action) {
-    const operation = pending.then(() => { available(); return action() })
+    const operation = queue.pending.then(() => { available(); return action() })
     pending = operation.catch(() => {})
+    queue.pending = pending
     return operation
   }
   function guarded(action) {
@@ -68,28 +72,18 @@ export function createRetrievalModule(ctx, options = {}) {
       return operation
     }
   }
-  async function vectors(texts, dimension, signal) {
+  async function vectors(texts, dimension, signal, inputType = 'passage') {
     const result = []
     let expected = dimension
     for (let offset = 0; offset < texts.length; offset += 64) {
       signal.throwIfAborted()
       const batch = texts.slice(offset, offset + 64)
-      const values = embeddingVectors(await embed({ texts: batch, signal }), batch.length, expected)
+      const values = embeddingVectors(await embed({ texts: batch, inputType, signal }), batch.length, expected)
       signal.throwIfAborted()
       expected ??= values[0]?.length ?? null
       result.push(...values)
     }
     return result
-  }
-  async function optionalVectors(texts, dimension, signal) {
-    try {
-      return await vectors(texts, dimension, signal)
-    } catch (error) {
-      if (signal.aborted || error?.name === 'AbortError') throw error
-      if (error instanceof LocalHubError && error.code === 'LH_INVALID_INPUT') throw error
-      if (error instanceof LocalHubError && ['LH_CANCELLED', 'LH_CLOSED', 'LH_BODY_TOO_LARGE'].includes(error.code)) throw error
-      return null
-    }
   }
   async function search(input, signal) {
     if (input.rerank === true) throw new LocalHubError('LH_NOT_SUPPORTED', 400)
@@ -99,22 +93,18 @@ export function createRetrievalModule(ctx, options = {}) {
     let vectorHits = []
     if (embed && input.vectorWeight !== 0) {
       const missing = state.chunks.filter(chunk => !chunk.hasVector)
-      const values = await optionalVectors([...missing.map(chunk => chunk.text), input.query], state.dimension, signal)
-      if (!values) {
-        if ((input.keywordWeight ?? 1) === 0) throw new LocalHubError('LH_OPERATION_FAILED', 502)
-      } else {
-        const queryVector = values.at(-1)
-        if (missing.length) {
-          const mapped = new Map(missing.map((chunk, position) => [chunk.chunkId, values[position]]))
-          const chunks = state.chunks.map(chunk => mapped.has(chunk.chunkId) ? { ...chunk, vector: mapped.get(chunk.chunkId) } : chunk)
-          state = await store.save(state.documents, chunks)
-        }
-        for await (const row of store.vectors()) {
-          signal.throwIfAborted()
-          vectorHits.push({ chunkId: row.chunkId, score: cosineSimilarity(queryVector, row.values) })
-        }
-        vectorHits.sort((left, right) => right.score - left.score || left.chunkId.localeCompare(right.chunkId))
+      const values = await vectors(missing.map(chunk => chunk.text), state.dimension, signal)
+      const [queryVector] = await vectors([input.query], state.dimension ?? values[0]?.length, signal, 'query')
+      if (missing.length) {
+        const mapped = new Map(missing.map((chunk, position) => [chunk.chunkId, values[position]]))
+        const chunks = state.chunks.map(chunk => mapped.has(chunk.chunkId) ? { ...chunk, vector: mapped.get(chunk.chunkId) } : chunk)
+        state = await store.save(state.documents, chunks)
       }
+      for await (const row of store.vectors()) {
+        signal.throwIfAborted()
+        vectorHits.push({ chunkId: row.chunkId, score: cosineSimilarity(queryVector, row.values) })
+      }
+      vectorHits.sort((left, right) => right.score - left.score || left.chunkId.localeCompare(right.chunkId))
     }
     if (indexedChunks !== state.chunks) { index = createBM25Index(state.chunks); indexedChunks = state.chunks }
     const keywordHits = index.search(input.query), keywords = new Map(keywordHits.map(hit => [hit.chunkId, hit.score]))
@@ -126,32 +116,6 @@ export function createRetrievalModule(ctx, options = {}) {
         keywordScore: keywords.get(chunk.chunkId) ?? 0, vectorScore: vectorScores.get(chunk.chunkId) ?? null, citation: citationFor(chunk, document) }
     })
   }
-  async function searchHost(input = {}, signal) {
-    const parsed = searchInput({ query: input.query, topK: input.topK, keywordWeight: input.keywordWeight, vectorWeight: input.vectorWeight }, { answer: false })
-    return boundedRows(await serial(() => search(parsed, signal)), (results, truncated) => ({ results, ...(truncated ? { truncated: true } : {}) }))
-  }
-  async function answerHost(input = {}, signal) {
-    const parsed = searchInput({ query: input.query, topK: input.topK, ...(input.model === undefined ? {} : { model: input.model }) }, { answer: true })
-    const chat = options.chat ?? (typeof ctx.providers?.chat === 'function' ? ctx.providers.chat.bind(ctx.providers) : null)
-    if (!chat) throw new LocalHubError('LH_NOT_READY', 503)
-    const results = await serial(() => search(parsed, signal))
-    if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0, results: [] }
-    let streamed = ''
-    const result = await chat({ ...(parsed.model === undefined ? {} : { model: parsed.model }), messages: answerMessages(parsed.query, results),
-      stream: false, max_tokens: 2048, signal }, frame => {
-      const content = frame?.choices?.[0]?.delta?.content
-      if (typeof content === 'string') streamed += content
-      if (streamed.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
-    }, { signal })
-    const answer = completionText(result) ?? streamed
-    if (typeof answer !== 'string' || !answer.trim()) throw new LocalHubError('LH_INTERRUPTED', 502)
-    if (answer.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
-    const cited = new Set([...answer.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1])))
-    if ([...cited].some(number => number < 1 || number > results.length)) throw new LocalHubError('LH_INTERRUPTED', 502)
-    if (!cited.size) throw new LocalHubError('LH_INTERRUPTED', 502)
-    return { answer, citations: results.map(result => result.citation), usedChunks: results.length, results }
-  }
-  if (ctx.shared?.set) ctx.shared.set('retrieval', { search: searchHost, answer: answerHost })
   return {
     id: 'retrieval', engines: [], capabilities,
     routes: [
@@ -163,7 +127,7 @@ export function createRetrievalModule(ctx, options = {}) {
           let chunks = chunkDocument({ ...input, id })
           const retained = state.chunks.filter(chunk => chunk.documentId !== id)
           if (retained.length + chunks.length > MAX_CHUNKS) invalid()
-          const embedded = embed ? await optionalVectors(chunks.map(chunk => chunk.text), state.dimension, signal) : null
+          const embedded = embed ? await vectors(chunks.map(chunk => chunk.text), state.dimension, signal) : null
           chunks = chunks.map((chunk, position) => ({ ...chunk, vector: embedded?.[position] ?? null }))
           const timestamp = new Date(ctx.clock?.() ?? Date.now()).toISOString()
           const document = { id, title: input.title, sourceUri: input.sourceUri, metadata: input.metadata, bytes: input.bytes,
@@ -201,11 +165,27 @@ export function createRetrievalModule(ctx, options = {}) {
         return serial(async () => boundedRows(await search(input, signal), (results, truncated) => ({ results, ...(truncated ? { truncated: true } : {}) })))
       }) },
       { method: 'POST', path: '/rag/answer', bodyKeys: ['query', 'topK', 'model'], handle: guarded(async ({ body }, signal) => {
-        const { results: _results, ...result } = await answerHost(body, signal)
-        return result
+        const input = searchInput(body, { answer: true })
+        const chat = options.chat ?? (typeof ctx.providers?.chat === 'function' ? ctx.providers.chat.bind(ctx.providers) : null)
+        if (!chat) throw new LocalHubError('LH_NOT_READY', 503)
+        const results = await serial(() => search(input, signal))
+        if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0 }
+        let streamed = ''
+        const result = await chat({ ...(input.model === undefined ? {} : { model: input.model }), messages: answerMessages(input.query, results),
+          stream: false, max_tokens: 8192, signal }, frame => {
+          const content = frame?.choices?.[0]?.delta?.content
+          if (typeof content === 'string') streamed += content
+          if (streamed.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
+        }, { signal })
+        const answer = completionText(result) ?? streamed
+        if (typeof answer !== 'string' || !answer.trim()) throw new LocalHubError('LH_INTERRUPTED', 502)
+        if (answer.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
+        const cited = new Set([...answer.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1])))
+        if ([...cited].some(number => number < 1 || number > results.length)) throw new LocalHubError('LH_INTERRUPTED', 502)
+        if (!cited.size) throw new LocalHubError('LH_INTERRUPTED', 502)
+        return { answer, citations: results.map(result => result.citation), usedChunks: results.length }
       }) },
     ],
-    host: { search: searchHost, answer: answerHost },
     async snapshot() {
       available()
       return serial(async () => {

@@ -6,9 +6,10 @@ import path from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { standaloneSourceFiles, repositoryRoot as root } from './pack-standalone.mjs'
+import { localHubSourceFiles, standaloneSourceFiles, repositoryRoot as root } from './pack-standalone.mjs'
 import { buildReleasePlatform, checkReleasePlatform } from './release-platform-build.mjs'
-import { MAX_FILES } from '../src/updater.js'
+import { listPackageFiles, MAX_FILES } from '../src/updater.js'
+import { testEnvironment } from './test-environment.mjs'
 import { bundleDirectory, consumerDirectory, platformAssets, platformBundleFiles } from './release-platform-files.mjs'
 import { CANDIDATE_CAPABILITIES, openCandidateHost, prepareCandidateDirectory } from '../src/plugin-platform/candidate.mjs'
 import { contentHash } from '../src/plugin-platform/loader.mjs'
@@ -79,12 +80,23 @@ function expandReleaseFiles() {
 }
 
 const releaseFiles = expandReleaseFiles()
+// Hook scripts, the Python worker and workflow JSON are read by path. They
+// would be invisible to a check that only follows the main entry's imports.
+const hubRuntimeFiles = localHubSourceFiles().filter(file => !file.endsWith('.md'))
+const hubEntrypoints = hubRuntimeFiles.filter(file => file.endsWith('.mjs'))
 
 test('release file budgets and standalone runtime assets', t => {
   const standalone = new Set(standaloneSourceFiles())
+  // Loaded via fs and import.meta.url, so the import graph cannot detect its absence.
+  assert.ok(standalone.has('src/providers/eac-capabilities.json'), 'missing standalone embeddings capability table')
   for (const file of [...platformBundleFiles(root), ...platformAssets, `${consumerDirectory}/consumer.lock.json`]) {
     assert.ok(releaseFiles.has(file) && standalone.has(file), `Missing runtime asset: ${file}`)
   }
+  assert.deepEqual([...releaseFiles].filter(file => file.startsWith('packages/local-hub/')).sort(), hubRuntimeFiles)
+  assert.ok(releaseFiles.has('packages/standalone/workbench.mjs'), 'Missing Local Studio workbench runtime')
+  assert.ok(releaseFiles.has('packages/standalone/library.mjs'), 'Missing Local Studio library runtime')
+  assert.ok(releaseFiles.has('packages/standalone/client-terminal.mjs'), 'Missing Local Studio terminal runtime')
+  assert.ok(releaseFiles.has('packages/standalone/web/assets.json'), 'Missing Local Studio static assets')
   for (const file of new Set([...releaseFiles, ...standalone])) {
     assert.ok(!disallowedPath.test(file) && !keyPath.test(file), `Development or private file in the package: ${file}`)
     const bytes = fs.readFileSync(path.join(root, file))
@@ -92,6 +104,49 @@ test('release file budgets and standalone runtime assets', t => {
     if (releaseFiles.has(file)) assert.ok(bytes.length > 0 && bytes.length <= 4 * 1024 * 1024, `Invalid release file size: ${file}`)
   }
   t.diagnostic(`${pkg.files.length} release entries, ${releaseFiles.size} release files, ${standalone.size} standalone files`)
+})
+
+test('the offline npm tarball loads the plugin and contains Studio assets and the updater file set', async t => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-plugin-npm-'))
+  try {
+    const windows = process.platform === 'win32'
+    const npm = windows ? process.execPath : 'npm'
+    const args = windows ? [path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')] : []
+    const env = testEnvironment()
+    for (const name of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'CODEX_MCP_NODE_PATH']) delete env[name]
+    env.TEMP = scratch
+    env.TMP = scratch
+    const options = {
+      cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 60000,
+    }
+    const [packed] = JSON.parse(execFileSync(npm, [...args,
+      'pack', '--offline', '--ignore-scripts', '--json', '--no-update-notifier', '--pack-destination', scratch,
+      '--cache', path.join(scratch, 'cache'), '--userconfig', path.join(scratch, 'user.npmrc'),
+      '--globalconfig', path.join(scratch, 'global.npmrc'),
+    ], options))
+    // npm automatically includes the root README alongside package.json.
+    const files = packed.files.map(file => file.path).filter(file => file !== 'README.md')
+    assert.deepEqual(files.sort(), [...releaseFiles].sort())
+    const tar = windows ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar'
+    execFileSync(tar, ['-xf', path.join(scratch, packed.filename), '-C', scratch], options)
+    const installed = path.join(scratch, 'package')
+    const updaterFiles = new Set(listPackageFiles(installed))
+    assert.deepEqual(files.filter(file => !updaterFiles.has(file)), [], 'npm files missing from updater backup or rollback')
+    const entry = await import(pathToFileURL(path.join(installed, 'index.js')).href)
+    assert.equal(entry.name, 'our-free-model')
+    const web = path.join(installed, 'packages/standalone/web')
+    const assets = JSON.parse(fs.readFileSync(path.join(web, 'assets.json'), 'utf8'))
+    assert.ok(assets.includes('studio-app.js'), 'Rebuild the Studio frontend before packaging')
+    const page = fs.readFileSync(path.join(web, 'studio.html'), 'utf8')
+    assert.match(page, /src="\.\/assets\/studio-app\.js"/)
+    assert.deepEqual(fs.readdirSync(web).filter(file => /\.(js|css)$/.test(file)).sort(), assets.sort())
+    t.diagnostic(`${packed.entryCount} npm files, ${packed.size} archive bytes, ${packed.unpackedSize} extracted bytes, ${assets.length} web assets`)
+  } finally {
+    const resolved = path.resolve(scratch)
+    assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(resolved).startsWith('ofm-plugin-npm-'))
+    fs.rmSync(resolved, { recursive: true, force: true })
+  }
 })
 
 test('esbuild output matches the committed bundle and both packages cover their import graphs', async () => {
@@ -107,12 +162,12 @@ test('esbuild output matches the committed bundle and both packages cover their 
   const common = [...separateEntries, ...assetEntries, `${consumerDirectory}/scripts/artifact-lib/index.mjs`]
   async function assertGraph(entries, included) {
     const result = await build({ absWorkingDir: root, entryPoints: [...entries, ...common], outdir: 'dist/release-graph',
-      bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22',
+      bundle: true, splitting: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22',
       metafile: true, write: false, logLevel: 'silent' })
     const missing = Object.keys(result.metafile.inputs).filter(file => !included.has(file))
     assert.deepEqual(missing, [], `Unpackaged dependencies of ${entries.join(', ')}`)
   }
-  await assertGraph(['index.js', 'client.js'], releaseFiles)
+  await assertGraph(['index.js', 'client.js', ...hubEntrypoints], releaseFiles)
   await assertGraph(['packages/standalone/cli.mjs'], new Set(standaloneSourceFiles()))
 })
 

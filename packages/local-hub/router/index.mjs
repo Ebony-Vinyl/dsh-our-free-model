@@ -84,7 +84,7 @@ export function createRouterModule(ctx, options = {}) {
     if (typeof options.classifyDifficulty === 'function' && !localOnly) {
       try { difficulty = validateDifficulty(await callPort(options.classifyDifficulty, { prompt: body.prompt }, signal)) }
       catch (error) {
-        if (error instanceof LocalHubError && ['LH_CANCELLED', 'LH_CLOSED'].includes(error.code)) throw error
+        if (error instanceof LocalHubError && ['LH_CANCELLED', 'LH_CLOSED', 'LH_FORBIDDEN', 'LH_NOT_READY'].includes(error.code)) throw error
         fail('LH_OPERATION_FAILED', 502, { reason: error?.details?.reason ?? 'CLASSIFICATION_FAILED', stage: 'classify' })
       }
     } else difficulty = classifyDifficultyLocally(body.prompt)
