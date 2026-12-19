@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, FileText, Layers3, Pencil, Play, Plus, RefreshCw, Save, Search, Terminal, Trash2, Users, WandSparkles } from 'lucide-react'
+import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, FileText, Layers3, Pencil, Play, Plus, RefreshCw, Save, Search, Terminal, Trash2, Users, WandSparkles } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management, useManagementResource } from './management'
-import { t, numLocale } from './i18n.mjs'
+import { t, numLocale, getLocale } from './i18n.mjs'
 import { useReveal } from './motion/hooks'
+import { MemoryPanel } from './memory-panel'
 
 type ResourceKind = 'mcp' | 'prompt' | 'skill' | 'agent'
 interface Resource { id: string; kind: ResourceKind; name: string; content: string; enabled: boolean }
@@ -130,7 +131,7 @@ function ProfileEditor({ onClose, onSaved }: { onClose(): void; onSaved(): Promi
 
 export function Library({ active }: { active: boolean }) {
   const { data, error: loadError, loading, reload } = useManagementResource<LibraryData>('/library', active)
-  const [tab, setTab] = useState<'resources' | 'profiles'>('resources')
+  const [tab, setTab] = useState<'resources' | 'profiles' | 'memory'>('resources')
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState('all')
   const [editor, setEditor] = useState<Resource | 'new'>()
@@ -166,18 +167,21 @@ export function Library({ active }: { active: boolean }) {
   const selectTab = (next: typeof tab) => { setTab(next); setSearch(''); setRemoving(''); setError(''); setStatus('') }
   const saved = async (message: string) => { await reload(); if (live.current) { setStatus(message); setError('') } }
   return <div className="wb-page lib-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">LIBRARY</span><h1>{t('nav.library')}</h1></div>
+    <header className="wb-heading"><div><h1>{t('nav.library')}</h1></div>
       <Button variant="outline" aria-label={t('lib.refresh')} title={t('lib.refresh')} busy={loading} disabled={blocked} onClick={() => void reload()}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
     <div className="lib-tabs" role="tablist" aria-label={t('lib.tabsAria')}>
-      {([['resources', t('lib.resources'), resources.length], ['profiles', t('lib.profiles'), profiles.length]] as const).map(([id, name, count]) =>
+      {([['resources', t('lib.resources'), resources.length], ['profiles', t('lib.profiles'), profiles.length], ['memory', getLocale() === 'en' ? 'Memory' : '记忆', null]] as const).map(([id, name, count]) =>
         <button key={id} type="button" role="tab" id={`lib-tab-${id}`} aria-controls={`lib-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
           onClick={() => selectTab(id)} onKeyDown={event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
-            const next = event.key === 'Home' ? 'resources' : event.key === 'End' ? 'profiles' : tab === 'resources' ? 'profiles' : 'resources'
+            const order = ['resources', 'profiles', 'memory'] as const
+            const index = order.indexOf(tab)
+            const next = event.key === 'Home' ? 'resources' : event.key === 'End' ? 'memory' : order[(index + (event.key === 'ArrowRight' ? 1 : -1) + order.length) % order.length]
             selectTab(next); document.getElementById(`lib-tab-${next}`)?.focus()
-          }}>{name}<span>{data ? count : '—'}</span></button>)}
+          }}>{name}<span>{count === null ? '∞' : data ? count : '—'}</span></button>)}
     </div>
+    {tab !== 'memory' && <>
     <div className="wb-toolbar lib-toolbar">
       <label className="wb-search"><Search size={16} /><Input aria-label={tab === 'resources' ? t('lib.searchResources') : t('lib.searchProfiles')} placeholder={tab === 'resources' ? t('lib.searchResourcesPlaceholder') : t('lib.searchProfilesPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>
       {tab === 'resources' && <select aria-label={t('lib.resourceType')} value={kind} onChange={event => setKind(event.target.value)}><option value="all">{t('lib.allTypes')}</option>{kinds.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select>}
@@ -219,6 +223,8 @@ export function Library({ active }: { active: boolean }) {
         {search || (tab === 'resources' && kind !== 'all') ? <Button variant="outline" onClick={() => { setSearch(''); setKind('all') }}>{t('action.clearFilters')}</Button>
           : <Button variant="outline" disabled={blocked} onClick={() => tab === 'resources' ? setEditor('new') : setProfileEditor(true)}><Plus size={15} />{tab === 'resources' ? t('lib.newResource') : t('lib.saveCurrent')}</Button>}</div>}
     </section>
+    </>}
+    {tab === 'memory' && <MemoryPanel active={active} />}
     {editor && active && <ResourceEditor resource={editor === 'new' ? undefined : editor} onClose={() => setEditor(undefined)} onSaved={() => saved(t('lib.resourceSaved'))} />}
     {profileEditor && active && <ProfileEditor onClose={() => setProfileEditor(false)} onSaved={() => saved(t('lib.profileSaved'))} />}
   </div>

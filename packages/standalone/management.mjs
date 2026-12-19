@@ -17,6 +17,7 @@ import {
 } from '../../src/store.js'
 import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from '../../src/egress.js'
 import { createWorkbench } from './workbench.mjs'
+import { createAgentSessionGraph } from './agent-sessions.mjs'
 import { createProviderManagement } from './providers.mjs'
 import { createWorkbenchLibrary } from './library.mjs'
 import { createRoutingManagement } from './routing.mjs'
@@ -333,12 +334,19 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       throw Object.assign(fail(500, '无法保存设置，请检查数据目录权限和磁盘空间'), { en: 'Unable to save settings; check the data directory permissions and disk space' })
     }
   }
-  const workbench = runtime && typeof info().dataDir === 'string' ? createWorkbench({
-    dataDir: info().dataDir,
+  const dataDir = typeof info().dataDir === 'string' ? info().dataDir : null
+  const workbench = runtime && dataDir ? createWorkbench({
+    dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
     key: () => stores.settings.get().forwardKey,
     modelRows: () => runtime.publicModelRows(),
     ...workbenchOptions,
+  }) : undefined
+  const agentSessions = dataDir ? createAgentSessionGraph({
+    dataDir,
+    ...(workbenchOptions?.home ? { home: workbenchOptions.home } : {}),
+    ...(workbenchOptions?.env ? { env: workbenchOptions.env } : {}),
+    ...(workbench ? { workbench } : {}),
   }) : undefined
   const emptyAggregate = Object.freeze({})
   const readAggregate = () => stores.settings.get().aggregate ?? emptyAggregate
@@ -929,6 +937,19 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       return
     } else if (pathname === `${PREFIX}/workbench` && method === 'GET' && workbench) {
       json(res, 200, { clients: workbench.clients(), accounts: subscriptions?.list() ?? [] })
+    } else if (pathname === `${PREFIX}/workbench/agent-graph` && method === 'GET' && agentSessions) {
+      const search = new URL(req.url, 'http://127.0.0.1').searchParams
+      const windowHours = Number(search.get('windowHours'))
+      const limit = Number(search.get('limit'))
+      const options = {
+        ...(Number.isFinite(windowHours) && windowHours > 0 ? { windowHours } : {}),
+        ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+      }
+      if (search.get('summary') === '1') json(res, 200, agentSessions.summary(options))
+      else {
+        const project = search.get('project')
+        json(res, 200, agentSessions.graph({ ...options, ...(project ? { project } : {}) }))
+      }
     } else if (pathname.startsWith(`${PREFIX}/workbench/clients/`) && method === 'POST' && workbench) {
       const body = await readBody(req)
       const action = pathname.slice(`${PREFIX}/workbench/clients/`.length)

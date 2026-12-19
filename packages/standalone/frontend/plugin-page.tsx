@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
+import { AlertCircle, Loader2, RefreshCw } from './system/icons'
 import { Button } from './components/ui'
 import { t } from './i18n.mjs'
 import type { PluginPage as PluginPageRecord } from './types'

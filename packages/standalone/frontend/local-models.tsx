@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Activity, ArrowRight, ChevronDown, Cpu, HardDrive, Radio, RefreshCw, Server, Settings2, Zap } from 'lucide-react'
+import { Activity, ArrowRight, ChevronDown, Cpu, HardDrive, Radio, RefreshCw, Server, Settings2, Zap } from './system/icons'
 import { Badge, Button, Card, Input } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { numLocale, t } from './i18n.mjs'

@@ -1,18 +1,79 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server } from 'lucide-react'
-import { useEffect, useState, useRef } from 'react'
-import type { ComponentType } from 'react'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest } from '../system/icons'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ComponentType, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import brandMark from '../../../../icon.svg?inline'
 import { t, getLocale as locale, switchLocale } from '../i18n.mjs'
 import { Badge, Button } from './ui'
 import { useMotionSetting } from '../motion/hooks'
 import { useMotionField } from '../motion/field'
+import { useAgentGraphSummary } from '../agent-graph'
+import type { AppIconProps } from '../system/icons'
 import type { Host, Page, PluginPage, Summary } from '../types'
 import { hasDesktopBridge } from '../desktop-update'
 
-type NavIcon = ComponentType<{ size?: number | string; strokeWidth?: number | string; className?: string }>
+type NavIcon = ComponentType<AppIconProps>
 interface NavItem { id: Page; name: string; icon: NavIcon }
 interface NavGroup { label: string; items: NavItem[] }
+
+function useNavGlider(navRef: RefObject<HTMLElement | null>, page: Page, pluginCount: number) {
+  const gliderRef = useRef<HTMLSpanElement | null>(null)
+  const selectedRef = useRef<HTMLElement | null>(null)
+  const mountedRef = useRef(false)
+
+  const move = useCallback((item: HTMLElement | null, instant = false) => {
+    const nav = navRef.current
+    const glider = gliderRef.current
+    if (!nav || !glider) return
+    if (!item) {
+      glider.style.opacity = '0'
+      return
+    }
+    const navRect = nav.getBoundingClientRect()
+    const itemRect = item.getBoundingClientRect()
+    if (!itemRect.width || !itemRect.height) {
+      glider.style.opacity = '0'
+      return
+    }
+    if (instant) glider.classList.add('is-instant')
+    glider.style.setProperty('--glider-x', `${itemRect.left - navRect.left + nav.scrollLeft}px`)
+    glider.style.setProperty('--glider-y', `${itemRect.top - navRect.top + nav.scrollTop}px`)
+    glider.style.setProperty('--glider-w', `${itemRect.width}px`)
+    glider.style.setProperty('--glider-h', `${itemRect.height}px`)
+    glider.style.opacity = '1'
+    if (instant) {
+      void glider.offsetWidth
+      glider.classList.remove('is-instant')
+    }
+  }, [navRef])
+
+  const moveToSelected = useCallback((instant = false) => {
+    const selected = navRef.current?.querySelector<HTMLElement>('.console-nav-item.selected') ?? null
+    selectedRef.current = selected
+    move(selected, instant)
+  }, [move, navRef])
+
+  useLayoutEffect(() => {
+    moveToSelected(!mountedRef.current)
+    mountedRef.current = true
+  }, [page, pluginCount, moveToSelected])
+
+  useEffect(() => {
+    const nav = navRef.current
+    if (!nav || typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(() => moveToSelected(true))
+    observer.observe(nav)
+    nav.querySelectorAll<HTMLElement>('.console-nav-item').forEach(item => observer.observe(item))
+    return () => observer.disconnect()
+  }, [page, pluginCount, moveToSelected])
+
+  const onItemPointerEnter = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType !== 'touch') move(event.currentTarget)
+  }, [move])
+  const onNavPointerLeave = useCallback(() => move(selectedRef.current), [move])
+
+  return { gliderRef, onItemPointerEnter, onNavPointerLeave }
+}
 
 // The collector runs on the replacement gateway host and its certificate is
 // pinned by the server half, so the entry can be advertised again. Keep the
@@ -26,6 +87,8 @@ const CORE_NAVIGATION: NavGroup[] = [
   { label: t('nav.workspace'), items: [
     { id: 'overview', name: t('nav.overview'), icon: LayoutDashboard },
     { id: 'workspace', name: t('nav.workbench'), icon: PanelsTopLeft },
+    { id: 'workflows', name: locale() === 'en' ? 'Workflows' : '工作流', icon: Workflow },
+    { id: 'code-review', name: locale() === 'en' ? 'Code Review' : '代码审查', icon: GitPullRequest },
     { id: 'local-hub', name: t('lh.nav.title'), icon: Waves },
     { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'models', name: t('nav.models'), icon: Boxes },
@@ -159,7 +222,7 @@ function MotionToggle() {
   const [on, setOn] = useMotionSetting()
   return <Button variant="ghost" aria-label={on ? t('motion.disable') : t('motion.enable')} title={on ? t('motion.on') : t('motion.off')}
     onClick={() => setOn(!on)}>
-    <Waves size={15} style={{ opacity: on ? 1 : .4 }} />
+    <Waves size={16} weight="duotone" style={{ opacity: on ? 1 : .4 }} />
   </Button>
 }
 
@@ -177,6 +240,15 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
   // 用 rect 差值而不是 offsetLeft —— 后者相对最近的定位祖先，
   // 在条带布局下会算错。scrollTo 只作用于这个容器，不会顶走页面。
   const navRef = useRef<HTMLElement | null>(null)
+  const { gliderRef, onItemPointerEnter, onNavPointerLeave } = useNavGlider(navRef, page, pluginPages.length)
+  useEffect(() => {
+    const onNavigate = (event: Event) => {
+      const target = (event as CustomEvent<{ page?: Page }>).detail?.page
+      if (target) host.navigate(target)
+    }
+    window.addEventListener('ofm:navigate', onNavigate)
+    return () => window.removeEventListener('ofm:navigate', onNavigate)
+  }, [host])
   useEffect(() => {
     const nav = navRef.current
     if (!nav) return
@@ -206,25 +278,44 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
       <img className="console-mark" src={brandMark} alt="" width={32} height={34} />
       <span>Our Free Model<small>{t('nav.subtitle')}</small></span>
     </a>
-    <div className="workspace-switch"><span className="workspace-avatar"><ShieldCheck size={15} /></span>
+    <div className="workspace-switch"><span className="workspace-avatar"><ShieldCheck size={16} weight="duotone" /></span>
       <span>{t('nav.personalWorkspace')}<small>{t('nav.standaloneService')}</small></span><Badge>{t('nav.localBadge')}</Badge>
     </div>
-    <nav className="console-nav" aria-label={t('nav.management')} ref={navRef}>{groups.map(group => <div className="nav-group" key={group.label}>
+    <nav className="console-nav has-glider" aria-label={t('nav.management')} ref={navRef} onPointerLeave={onNavPointerLeave}>
+      <span ref={gliderRef} className="console-nav-glider" aria-hidden="true" />
+      {groups.map(group => <div className="nav-group" key={group.label}>
       <span className="nav-group-label">{group.label}</span>
-      {group.items.filter(item => item.id !== 'updates' || hasDesktopBridge()).map(item => <button key={item.id} id={item.id === 'sponsor' ? 'ofm-sponsor-menu-desktop' : undefined} className={`console-nav-item ${item.id === 'sponsor' ? 'ofm-sponsor-nav' : ''} ${page === item.id ? 'selected' : ''}`}
-        aria-current={page === item.id ? 'page' : undefined} onClick={() => host.navigate(item.id)}>
-        <span className="console-nav-indicator" aria-hidden="true" />
-        <item.icon size={16} strokeWidth={1.7} /><span>{item.name}</span>
+      {group.items.filter(item => item.id !== 'updates' || hasDesktopBridge()).map(item => <button key={item.id} id={item.id === 'sponsor' ? 'ofm-sponsor-menu-desktop' : undefined} className={`console-nav-item ofm-icon-host ${item.id === 'sponsor' ? 'ofm-sponsor-nav' : ''} ${page === item.id ? 'selected' : ''}`}
+        aria-current={page === item.id ? 'page' : undefined} onClick={() => host.navigate(item.id)} onPointerEnter={onItemPointerEnter}>
+        <item.icon size={17} weight="duotone" /><span>{item.name}</span>
         {item.id === 'models' && <span className="count-badge">{summary?.catalog.length ?? '—'}</span>}
       </button>)}
     </div>)}</nav>
-    <div className="sidebar-support"><ShieldCheck size={15} /><div><strong>{t('nav.localStorage')}</strong><p>{t('nav.localNote')}</p></div></div>
+    <div className="sidebar-support"><ShieldCheck size={16} weight="duotone" /><div><strong>{t('nav.localStorage')}</strong><p>{t('nav.localNote')}</p></div></div>
     <div className="console-sidebar-footer"><div title={t('nav.serviceOnline')}><span className="status-dot" /><span className="console-sidebar-state">{t('nav.serviceOnline')}</span><small>v{summary?.version ?? '—'}</small></div>
-      <MotionToggle /><ThemeToggle /><LangToggle /><Button variant="ghost" aria-label={t('nav.logout')} title={t('nav.logout')} onClick={() => { void host.logout().catch(host.error) }}><LogOut size={15} /></Button></div>
+      <MotionToggle /><ThemeToggle /><LangToggle /><Button variant="ghost" aria-label={t('nav.logout')} title={t('nav.logout')} onClick={() => { void host.logout().catch(host.error) }}><LogOut size={16} weight="duotone" /></Button></div>
     <button type="button" className="sidebar-disclaimer" onClick={onDisclaimer}>{t('nav.disclaimer')}</button>
   </>
 }
+function TopbarAgentBadge({ page }: { page: Page }) {
+  const { counts } = useAgentGraphSummary(true)
+  const running = (counts?.running ?? 0) + (counts?.waiting ?? 0)
+  const failed = counts?.failed ?? 0
+  if (running <= 0 && failed <= 0) return null
+  const open = () => {
+    try { sessionStorage.setItem('ofm-open-agent-graph', '1') } catch { /* Hand-off is best-effort. */ }
+    window.dispatchEvent(new CustomEvent('ofm:open-agent-graph'))
+    if (page !== 'agents') window.dispatchEvent(new CustomEvent('ofm:navigate', { detail: { page: 'agents' } }))
+  }
+  return <button type="button" className={`topbar-agent-badge${failed > 0 ? ' is-error' : ''}`} onClick={open}
+    title={t('topbar.agentsTitle')} aria-label={t('topbar.agentsTitle')}>
+    <span className="topbar-agent-dot" aria-hidden="true" />
+    <span>{running > 0 ? t.format('topbar.agentsRunning', { n: running }) : t.format('topbar.agentsFailed', { n: failed })}</span>
+    {running > 0 && failed > 0 && <small>{t.format('topbar.agentsFailedShort', { n: failed })}</small>}
+  </button>
+}
+
 export function Topbar({ page, summary, pluginPages = [] }: { page: Page; summary?: Summary; pluginPages?: PluginPage[] }) {
   return <><div className="console-breadcrumb"><span>{t('nav.workspace')}</span><ChevronRight size={13} /><strong key={page} className="console-breadcrumb-current">{pageLabel(page, pluginPages)}</strong></div>
-    <div className="console-topbar-status"><span className="status-dot" /><span>{summary?.settings.enabled === false ? t('nav.paused') : t('nav.localService')}</span><span className="topbar-divider" /><span>LOCAL</span></div></>
+    <div className="console-topbar-status"><TopbarAgentBadge page={page} /><span className="status-dot" /><span>{summary?.settings.enabled === false ? t('nav.paused') : t('nav.localService')}</span><span className="topbar-divider" /><span>LOCAL</span></div></>
 }

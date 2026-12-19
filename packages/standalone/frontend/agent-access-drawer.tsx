@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Clipboard, Terminal } from 'lucide-react'
+import { Check, ChevronDown, Clipboard, Terminal } from './system/icons'
 import { Badge, Button } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { c10Request, useManagementAction } from './management'

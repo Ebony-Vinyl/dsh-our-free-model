@@ -22,7 +22,7 @@ export async function openCandidatePackages({ directory, runtime, configuration,
       authorize: configuration.authorize, preflight: configuration.preflight, migrations: configuration.migrations, onPhase: configuration.onPhase,
     })
     if (store.snapshot().revision === 0 && configuration.initialRequests?.length) {
-      // First-run bootstrap installs the whole built-in bundle (22 packages,
+      // First-run bootstrap installs the whole built-in bundle (62 packages,
       // digest + SDK verification each). The public RPC keeps the 60s default;
       // this trusted, one-time bootstrap gets the store's full 300s ceiling so
       // a slow disk or antivirus scan cannot turn a valid install into

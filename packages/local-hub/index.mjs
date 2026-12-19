@@ -48,6 +48,10 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     const agentVision = createAgentVisionPort({ modelId: ports.agentVisionModelId, catalog: () => admittedCatalog, client: () => registry?.module('llm')?.client })
     const ctx = Object.freeze({
       ...foundation,
+      // Host-only service locator for modules in the same Local Hub. Values
+      // never enter an HTTP DTO; modules use it to compose retrieval, memory,
+      // code review and workflows without importing each other's internals.
+      shared: new Map(),
       downloads: ports.downloads ?? services?.downloads ?? null, catalog: admittedCatalog, hardware: ports.hardware ?? services?.hardware ?? null,
       archive: ports.archive ?? createArchive({ dataDir: store.dataDir, signal: controller.signal }), network: ports.network ?? Object.freeze({ ...catalogNetwork, ...hostPorts.network }), process: ports.process ?? hostPorts.process,
       providers: ports.providers ?? null,

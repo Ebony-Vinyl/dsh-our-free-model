@@ -39,6 +39,33 @@ const regular = file => { try { return fs.statSync(file).isFile() } catch { retu
 const directory = file => { try { return fs.statSync(file).isDirectory() } catch { return false } }
 const runFile = promisify(execFile)
 let packagedCodex = { at: 0, executable: '' }
+const CLI_PLAN_OUTPUT_LIMIT = 2 * 1024 * 1024
+const CLI_PLAN_TIMEOUT_MS = 240000
+
+function cliPlanInvocation(id, prompt, profileDir) {
+  if (id === 'codex') {
+    return {
+      args: ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--color', 'never',
+        '--output-last-message', path.join(profileDir, 'last-message.txt'), '-'],
+      stdin: prompt,
+      outputFile: path.join(profileDir, 'last-message.txt'),
+    }
+  }
+  if (id === 'claude') {
+    return {
+      args: ['-p', '--bare', '--no-session-persistence', '--tools', ''],
+      stdin: prompt,
+    }
+  }
+  if (id === 'gemini') {
+    if (prompt.length <= 28000) return { args: ['-p', prompt], stdin: null }
+    return {
+      args: ['-p', 'Read the complete planning request from stdin and return only the requested JSON plan.'],
+      stdin: prompt,
+    }
+  }
+  return null
+}
 
 function packagedCodexExecutable(env) {
   if (Date.now() - packagedCodex.at < 60_000) return packagedCodex.executable
@@ -352,7 +379,89 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
     } else child.kill()
     return { ok: true }
   }
-  return { clients, save, saveBatch, launch, stop, setLibrary(value) { library = value }, async dispose() {
+  async function plan({ id, prompt, model, signal, timeoutMs } = {}) {
+    if (disposed) throw error('工作台正在停止', 503)
+    if (typeof id !== 'string' || !id) throw error('未知客户端')
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 384 * 1024 || prompt.includes('\0')) throw error('计划请求无效')
+    const client = clientFor(id)
+    if (client.kind !== 'cli' || !['codex', 'claude', 'gemini'].includes(client.id)) throw error('此客户端不支持 CLI 计划生成', 400)
+    if (!client.installed) throw error('尚未找到客户端，请先安装或设置可执行文件路径', 409)
+    if (!directory(client.cwd)) throw error('工作目录不存在', 409)
+    if (info().enabled === false) throw error('本地推理服务已暂停', 409)
+    const rows = modelRows()
+    const planModel = typeof model === 'string' && model.trim() ? model.trim() : client.model || rows[0]?.id || ''
+    if (!planModel || !rows.some(row => row.id === planModel)) throw error('所选模型当前不可用，请重新选择', 409)
+    const budget = Number.isFinite(timeoutMs)
+      ? Math.min(CLI_PLAN_TIMEOUT_MS, Math.max(10_000, Math.trunc(timeoutMs)))
+      : CLI_PLAN_TIMEOUT_MS
+    const apiKey = typeof key === 'function' ? key() : ''
+    if (!apiKey) throw error('本地网关密钥不可用', 503)
+    const plansRoot = path.join(dataDir, 'plans')
+    const profileDir = path.join(plansRoot, crypto.randomUUID())
+    try {
+      const prepared = prepareClientLaunch({
+        client: { ...client, mode: 'gateway', model: planModel },
+        profileDir, baseUrl: info().baseUrl, key: apiKey, env,
+      })
+      const invocation = cliPlanInvocation(client.id, prompt, profileDir)
+      if (!invocation) throw error('此客户端不支持 CLI 计划生成', 400)
+      const resolved = resolveClientExecutable({ ...prepared, args: [...prepared.args, ...invocation.args] }, client.id, { platform })
+      const result = await new Promise((resolve, reject) => {
+        let settled = false, stdout = '', stderr = ''
+        let child
+        const finish = (fn, value) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          signal?.removeEventListener('abort', abort)
+          fn(value)
+        }
+        const abort = () => {
+          try { child?.kill?.() } catch {}
+          finish(reject, error('计划生成已取消', 499))
+        }
+        const timer = setTimeout(() => {
+          try { child?.kill?.() } catch {}
+          finish(reject, error('CLI 生成计划超时', 504))
+        }, budget)
+        timer.unref?.()
+        if (signal?.aborted) { finish(reject, error('计划生成已取消', 499)); return }
+        signal?.addEventListener('abort', abort, { once: true })
+        try {
+          child = spawnImpl(resolved.executable, resolved.args, {
+            cwd: client.cwd, env: resolved.env, windowsHide: true, shell: false,
+            stdio: ['pipe', 'pipe', 'pipe'],
+          })
+        } catch { finish(reject, error('启动失败，请检查客户端路径与安装状态', 500)); return }
+        child.stdout?.setEncoding?.('utf8')
+        child.stderr?.setEncoding?.('utf8')
+        child.stdout?.on('data', chunk => { if (stdout.length < CLI_PLAN_OUTPUT_LIMIT) stdout += String(chunk).slice(0, CLI_PLAN_OUTPUT_LIMIT - stdout.length) })
+        child.stderr?.on('data', chunk => { if (stderr.length < 8192) stderr += String(chunk).slice(0, 8192 - stderr.length) })
+        child.once?.('error', () => finish(reject, error('启动失败，请检查客户端路径与安装状态', 500)))
+        child.once?.('close', code => {
+          if (settled) return
+          if (code !== 0) return finish(reject, error('CLI 生成计划失败', 502))
+          let output = invocation.outputFile && fs.existsSync(invocation.outputFile) ? fs.readFileSync(invocation.outputFile, 'utf8') : ''
+          if (!output.trim()) output = stdout
+          if (!output.trim()) return finish(reject, error('CLI 未返回计划', 502))
+          if (output.length > CLI_PLAN_OUTPUT_LIMIT) output = output.slice(0, CLI_PLAN_OUTPUT_LIMIT)
+          finish(resolve, { output, cli: client.name, model: planModel })
+        })
+        try {
+          if (invocation.stdin !== null && invocation.stdin !== undefined) child.stdin?.write?.(invocation.stdin)
+          child.stdin?.end?.()
+        } catch { /* A CLI that exits before reading stdin is handled by close/error. */ }
+      })
+      return result
+    } finally {
+      try {
+        const resolved = path.resolve(profileDir)
+        const root = path.resolve(plansRoot)
+        if (resolved.startsWith(root + path.sep)) fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 3 })
+      } catch { /* Temporary planning profiles are best-effort cleanup. */ }
+    }
+  }
+  return { clients, save, saveBatch, launch, stop, plan, setLibrary(value) { library = value }, async dispose() {
     disposed = true
     for (const controller of launchControllers.values()) controller.abort()
     launchControllers.clear()

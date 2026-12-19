@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSearch, KeyRound, Monitor, Play, Plus, RefreshCw, Save, Search, Square, Terminal, Trash2, Upload } from 'lucide-react'
+import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSearch, KeyRound, Monitor, Network, Play, Plus, RefreshCw, Save, Search, Square, Terminal, Trash2, Upload, WandSparkles } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
+import { AgentGraph, useAgentGraphSummary } from './agent-graph'
+import { CliPlanDialog } from './cli-plan-dialog'
 import { failureMessage, management, useManagementResource } from './management'
-import { t, numLocale } from './i18n.mjs'
+import { getLocale, t, numLocale } from './i18n.mjs'
 import { useReveal } from './motion/hooks'
 import type { Host, Summary } from './types'
+import type { WorkflowModel } from './workflows/types'
 
 interface Client {
   id: string; name: string; kind: 'cli' | 'desktop'; installed: boolean
@@ -32,7 +35,10 @@ const dateLabel = (value?: number | string) => {
   return Number.isNaN(date.valueOf()) ? '' : date.toLocaleString(numLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-function ClientRow({ client, summary, index, onChanged }: { client: Client; summary: Summary; index: number; onChanged(): Promise<void> }) {
+function ClientRow({ client, summary, index, onChanged, mcpConfigured, mcpBusy, onPlan, onToggleMcp }: {
+  client: Client; summary: Summary; index: number; onChanged(): Promise<void>
+  mcpConfigured: boolean; mcpBusy: boolean; onPlan(client: Client): void; onToggleMcp(client: Client, enabled: boolean): void
+}) {
   const [expanded, setExpanded] = useState(false)
   const [executable, setExecutable] = useState(client.executable)
   const [cwd, setCwd] = useState(client.cwd)
@@ -48,6 +54,7 @@ function ClientRow({ client, summary, index, onChanged }: { client: Client; summ
     row.routable && !row.hiddenByUser && !row.hiddenByGroup && !row.hiddenByLane && !row.hiddenByAllowlist,
   ), [summary.catalog])
   const dirty = executable !== client.executable || cwd !== client.cwd || model !== client.model || mode !== client.mode
+  const supportsPlan = client.kind === 'cli' && ['codex', 'claude', 'gemini'].includes(client.id)
   // 接入开关：magpie 的 agent 行只表达"是否接入"，落盘仍走同一个保存接口。
   // 关闭时不删配置，只把模型清空 —— 用户重新打开不需要再选一遍。
   const attached = client.mode === 'gateway' && !!model
@@ -90,6 +97,8 @@ function ClientRow({ client, summary, index, onChanged }: { client: Client; summ
       </select></label>
       <Badge tone={client.running ? 'success' : 'neutral'} dot={!!client.running}>{client.running ? t('ag.running') : mode === 'gateway' ? t('ag.thirdPartyApi') : t('ag.nativeConfig')}</Badge>
       <div className="wb-client-actions">
+        {supportsPlan && <Button variant="outline" className="wb-plan-trigger" title={t('ag.planTitle')} aria-label={t.format('ag.planTitle')} disabled={!!busy || !client.installed} onClick={() => onPlan(client)}><WandSparkles size={13} /><span>{t('ag.plan')}</span></Button>}
+        {supportsPlan && <Button variant="ghost" className={`wb-mcp-trigger${mcpConfigured ? ' is-on' : ''}`} aria-pressed={mcpConfigured} title={client.running ? t('ag.planMcpNeedStop') : mcpConfigured ? t('ag.mcpDisable') : t('ag.mcpEnable')} aria-label={mcpConfigured ? t('ag.mcpDisable') : t('ag.mcpEnable')} disabled={!!busy || mcpBusy || !client.installed || !!client.running} busy={mcpBusy} onClick={() => onToggleMcp(client, !mcpConfigured)}><Blocks size={13} /><span>{t('ag.mcpShort')}</span><i aria-hidden="true" /></Button>}
         <Button variant="ghost" title={t.format('ag.launchSettings', { name: client.name })} aria-label={t.format('ag.launchSettings', { name: client.name })} aria-expanded={expanded} disabled={!!busy} onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
         {client.running ? <Button variant="outline" disabled={!!busy} busy={busy === 'stop'} onClick={() => void run('stop')}><Square size={13} />{t('ag.stop')}</Button>
           : <Button disabled={!!busy || !executable.trim() || (mode === 'gateway' && !model)} busy={busy === 'launch'} onClick={() => void run('launch')}><Play size={14} />{t('ag.start')}</Button>}
@@ -231,8 +240,13 @@ function ImportSubscription({ candidates, onClose, onSaved }: { candidates: Cand
 }
 
 export function Agents({ summary, active, host }: { summary: Summary; active: boolean; host: Host }) {
+  const L = (zh: string, en: string) => getLocale() === 'en' ? en : zh
   const workbench = useManagementResource<Workbench>('/workbench', active)
   const subscriptions = useManagementResource<{ accounts: Account[] }>('/subscriptions', active)
+  const mcp = useManagementResource<{ clients: { clientId: string; configured: boolean }[] }>('/local-hub/workflow-ai/agent-mcp', active)
+  const [models, setModels] = useState<WorkflowModel[]>([])
+  const [planClient, setPlanClient] = useState<Client | null>(null)
+  const [mcpBusy, setMcpBusy] = useState('')
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [discoveryLoading, setDiscoveryLoading] = useState(false)
   const [discoveryError, setDiscoveryError] = useState('')
@@ -245,10 +259,34 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
   const [removing, setRemoving] = useState('')
+  const [view, setView] = useState<'clients' | 'graph'>(() => {
+    try {
+      const open = sessionStorage.getItem('ofm-open-agent-graph') === '1'
+      if (open) sessionStorage.removeItem('ofm-open-agent-graph')
+      return open ? 'graph' : 'clients'
+    } catch { return 'clients' }
+  })
+  const agentSummary = useAgentGraphSummary(active)
+  const runningAgents = (agentSummary.counts?.running ?? 0) + (agentSummary.counts?.waiting ?? 0)
+  const failedAgents = agentSummary.counts?.failed ?? 0
   const live = useRef(true)
   const lock = useRef(false)
   useEffect(() => () => { live.current = false }, [])
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const openGraph = () => setView('graph')
+    window.addEventListener('ofm:open-agent-graph', openGraph)
+    return () => window.removeEventListener('ofm:open-agent-graph', openGraph)
+  }, [])
   useEffect(() => () => { discoveryController.current?.abort() }, [active])
+  useEffect(() => {
+    if (!active) return
+    const controller = new AbortController()
+    void management<{ models: WorkflowModel[] }>('/local-hub/workflow-models', undefined, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setModels(value?.models ?? []) })
+      .catch(() => { /* Model discovery is best-effort; the dialog explains when empty. */ })
+    return () => controller.abort()
+  }, [active])
   const accounts = subscriptions.data?.accounts ?? workbench.data?.accounts ?? []
   const discover = async () => {
     if (!active || discoveryController.current) return
@@ -264,7 +302,37 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
       if (live.current) setDiscoveryLoading(false)
     }
   }
-  const refresh = async () => { await Promise.all([workbench.reload(), subscriptions.reload(), host.refresh()]) }
+  const refresh = async () => { await Promise.all([workbench.reload(), subscriptions.reload(), mcp.reload(), host.refresh()]) }
+  const availableModels = summary.catalog.filter(row => row.routable && !row.hiddenByUser && !row.hiddenByGroup && !row.hiddenByLane && !row.hiddenByAllowlist)
+  const mcpConfigured = (clientId: string) => mcp.data?.clients?.find(row => row.clientId === clientId)?.configured === true
+  const configureMcp = async (client: Client, enabled: boolean) => {
+    if (mcpBusy) return
+    setMcpBusy(client.id); setError(''); setStatus('')
+    try {
+      if (enabled && (client.mode !== 'gateway' || !client.model) && !client.nativeOnly) {
+        const usable = availableModels.some(row => row.id === client.model) ? client.model : ''
+        const fallback = usable || availableModels[0]?.id || ''
+        if (!fallback) throw new Error(t('ag.planNoModels'))
+        await management('/workbench/clients/save', { id: client.id, mode: 'gateway', model: fallback })
+      }
+      await management('/local-hub/workflow-ai/agent-mcp', { clientId: client.id, enabled })
+      if (live.current) setStatus(enabled ? t('ag.mcpConfiguredDone') : t('ag.mcpDisabledDone'))
+      await Promise.all([mcp.reload(), workbench.reload()])
+    } catch (reason) {
+      if (live.current) setError(failureMessage(reason))
+      throw reason
+    } finally {
+      if (live.current) setMcpBusy('')
+    }
+  }
+  const openWorkflow = (workflowId: string) => {
+    try {
+      window.sessionStorage?.setItem('ofm-open-workflow', workflowId)
+      window.sessionStorage?.setItem('ofm-open-workflow-view', 'tasks')
+    } catch { /* Cross-page hand-off is best-effort. */ }
+    setPlanClient(null)
+    host.navigate('workflows')
+  }
   const run = async (path: string, body: Record<string, unknown>, key: string) => {
     if (lock.current) return
     lock.current = true; setBusy(key); setError(''); setStatus('')
@@ -280,15 +348,33 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
   // 两个列表各自入场：容器进视口后逐项错峰升起
   const clientReveal = useReveal<HTMLElement>(workbench.data?.clients.length ?? 0)
   const accountReveal = useReveal<HTMLElement>(accounts.length)
+  const activePlanClient = planClient ? workbench.data?.clients.find(row => row.id === planClient.id) ?? planClient : null
   const rows = accounts.filter(account => `${account.label} ${account.provider} ${account.plan ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
   return <div className="wb-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">DESKTOP WORKBENCH</span><h1>{t('nav.agents')}</h1><p>{t('ag.sub')}</p></div>
-      <Button variant="outline" title={t('ag.refresh')} aria-label={t('ag.refresh')} disabled={workbench.loading || subscriptions.loading || !!busy} busy={workbench.loading || subscriptions.loading} onClick={() => void refresh()}><RefreshCw size={15} /><span>{t('action.refresh')}</span></Button></header>
+    <header className="wb-heading"><div><h1>{t('nav.agents')}</h1></div>
+      <div className="wb-heading-actions">
+        <div className="wb-view-switch" role="tablist" aria-label={L('视图', 'View')}>
+          <button type="button" role="tab" aria-selected={view === 'clients'} className={view === 'clients' ? 'is-active' : ''} onClick={() => setView('clients')}><Monitor size={14} />{t('ag.clients')}</button>
+          <button type="button" role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'is-active' : ''} onClick={() => setView('graph')}><Network size={14} />{L('子智能体图谱', 'Agent graph')}{runningAgents > 0 && <span className="wb-view-live">{runningAgents}</span>}</button>
+        </div>
+        <Button variant="outline" title={t('ag.refresh')} aria-label={t('ag.refresh')} disabled={workbench.loading || subscriptions.loading || !!busy} busy={workbench.loading || subscriptions.loading} onClick={() => void refresh()}><RefreshCw size={15} /><span>{t('action.refresh')}</span></Button>
+      </div>
+    </header>
+    {view === 'graph' ? <AgentGraph active={active} onOpenClients={() => setView('clients')} /> : <div className="wb-clients-view">
+    {runningAgents > 0 && <button type="button" className="wb-live-strip" onClick={() => setView('graph')}>
+      <span className="wb-live-pulse" aria-hidden="true" />
+      <strong>{L(`${runningAgents} 个子智能体正在工作`, `${runningAgents} agents working`)}</strong>
+      {agentSummary.project?.name && <span className="wb-live-project">{agentSummary.project.name}</span>}
+      {failedAgents > 0 && <span className="wb-live-failed">{L(`${failedAgents} 个失败`, `${failedAgents} failed`)}</span>}
+      <span className="wb-live-link">{L('查看图谱', 'Open graph')}</span>
+    </button>}
     <div className="wb-summary"><span><strong>{workbench.data ? workbench.data.clients.filter(client => client.installed).length : '—'}</strong> {t('ag.installedClients')}</span><span><i className="wb-dot" /><strong>{workbench.data ? workbench.data.clients.filter(client => client.running).length : '—'}</strong> {t('ag.running')}</span><span><strong>{subscriptions.data || workbench.data ? accounts.filter(account => account.enabled).length : '—'}</strong> {t('ag.enabledSubs')}</span></div>
     <div className="wb-section-heading"><h2><Monitor size={17} />{t('ag.clients')}</h2><Badge tone="blue">{t('ag.thirdPartyAccess')}</Badge></div>
     {workbench.error && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{workbench.error}</span><Button variant="outline" onClick={() => void workbench.reload()}>{t('action.retry')}</Button></div>}
     <section className="wb-client-list m-reveal" ref={clientReveal} aria-label={t('ag.clients')} aria-busy={workbench.loading}>
-      {workbench.data?.clients.map((client, index) => <ClientRow key={client.id} client={client} summary={summary} index={index} onChanged={workbench.reload} />)}
+      {workbench.data?.clients.map((client, index) => <ClientRow key={client.id} client={client} summary={summary} index={index} onChanged={workbench.reload}
+        mcpConfigured={mcpConfigured(client.id)} mcpBusy={mcpBusy === client.id} onPlan={setPlanClient}
+        onToggleMcp={(target, enabled) => { void configureMcp(target, enabled).catch(() => {}) }} />)}
       {!workbench.data && workbench.loading && <div className="wb-empty" role="status"><RefreshCw size={22} /><strong>{t('ag.detecting')}</strong></div>}
       {workbench.data?.clients.length === 0 && <div className="wb-empty"><Terminal size={24} /><strong>{t('ag.noClients')}</strong><Button variant="outline" onClick={() => void workbench.reload()}>{t('ag.redetect')}</Button></div>}
     </section>
@@ -327,5 +413,8 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
         {search ? <Button variant="outline" onClick={() => setSearch('')}>{t('action.clearSearch')}</Button> : <Button variant="outline" onClick={() => setImporting(true)}><Plus size={14} />{t('ag.importSub')}</Button>}</div>}
     </section>
     {importing && active && <ImportSubscription candidates={candidates} onClose={() => setImporting(false)} onSaved={async () => { await Promise.all([subscriptions.reload(), host.refresh()]); if (live.current) setStatus(t('ag.imported')) }} />}
+    {activePlanClient && active && <CliPlanDialog client={activePlanClient} models={models} mcpConfigured={mcpConfigured(activePlanClient.id)} mcpBusy={mcpBusy === activePlanClient.id}
+      onConfigureMcp={enabled => configureMcp(activePlanClient, enabled)} copy={host.copy} onCreated={openWorkflow} onClose={() => setPlanClient(null)} />}
+    </div>}
   </div>
 }

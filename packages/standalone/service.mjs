@@ -13,6 +13,7 @@ import { createNvidiaMultimodal } from '../../src/multimodal.js'
 import { createAudioHttp } from '../../src/audio-http.js'
 import { normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from '../../src/forward.js'
+import { createEmbeddingsForward } from './embeddings-forward.mjs'
 import { isLoopbackHost } from '../../src/trust.js'
 import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
 import { createManagement } from './management.mjs'
@@ -30,6 +31,7 @@ import {
 import { builtinDescriptors } from '../../src/plugins.js'
 import { combineSubscriptionRuntimes, createMagpieModels } from '../../src/magpie-models.js'
 import { createLocalHub } from '../local-hub/index.mjs'
+import { createRuntimeHostPorts } from '../local-hub/shared/runtime-ports.mjs'
 import { createGateway as createLocalGateway } from '../local-hub/gateway.mjs'
 import { createNvidiaAudioPort } from '../local-hub/shared/providers.mjs'
 import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
@@ -487,12 +489,14 @@ export async function startStandalone({
       audio: createAudioHttp({ service: nvidia }),
       openAiModelRows: () => openAiMediaRows(runtime.publicModelRows(), runtime.state(), nvidia),
     }
+    const hubRuntimePorts = createRuntimeHostPorts({ runtime, candidateReady: nativeCandidateReady })
     localHub = await createLocalHub({
       ...localHubOptions, dataDir, logger,
       ports: {
         ...localHubOptions?.ports,
         gateway: localGateway,
-        providers: { ...localHubOptions?.ports?.providers, nvidiaAudio: createNvidiaAudioPort(nvidia) },
+        providers: { ...localHubOptions?.ports?.providers, ...hubRuntimePorts, nvidiaAudio: createNvidiaAudioPort(nvidia),
+          nvidiaAggregate: () => settings.get().aggregate ?? {} },
         agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
         agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       },
@@ -525,6 +529,11 @@ export async function startStandalone({
       config: () => ({ host, port: requestedPort, enabled: settings.get().enabled !== false, key: settings.get().forwardKey }),
       complete: runtime.complete,
       modelRows: runtime.publicModelRows, media,
+      embeddings: createEmbeddingsForward({
+        aggregate: () => settings.get().aggregate ?? {},
+        catalog: () => runtime.publicModelRows(),
+        log: logger,
+      }),
       health: () => ({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },

@@ -525,6 +525,75 @@ function modelIdsFrom(payload) {
 }
 
 /**
+ * @param {object} options
+ * @param {object} options.config
+ * @param {string} options.providerId
+ * @param {string} [options.modelId]
+ * @param {string} options.path - endpoint appended to the resolved provider base URL
+ * @param {object|string} options.body
+ * @param {AbortSignal} [options.signal]
+ * @param {number} [options.timeoutMs]
+ * @returns {Promise<{status:number, headers:Headers, text:string}>}
+ */
+export async function postAggregateJson({ config, providerId, modelId, path, body, signal, timeoutMs = TURN_TIMEOUT_MS }) {
+  const resolved = resolveProvider(config, providerId)
+  const endpoint = text(path)
+  if (!endpoint.startsWith('/') || endpoint.startsWith('//') || /[\\?#\s]/.test(endpoint)) {
+    throw new UpstreamError('aggregate request path must be a relative endpoint', CODE.client)
+  }
+  let outbound = body
+  if (typeof outbound === 'string') {
+    try { outbound = JSON.parse(outbound) }
+    catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
+  }
+  if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
+  const model = text(modelId)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  timer.unref?.()
+  const onCallerAbort = () => controller.abort()
+  signal?.addEventListener('abort', onCallerAbort, { once: true })
+  if (signal?.aborted) controller.abort()
+  const post = async (baseUrl, headers, secret, fetch, upstreamModel = model) => {
+    try {
+      const response = await fetch(baseUrl.replace(/\/+$/, '') + endpoint, {
+        method: 'POST',
+        headers: { ...headers, accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ ...outbound, ...(upstreamModel === '' ? {} : { model: upstreamModel }) }),
+        redirect: 'error',
+        signal: controller.signal,
+      })
+      const responseText = await response.text()
+      if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
+      return { status: response.status, headers: response.headers, text: responseText }
+    } catch (error) {
+      if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
+      if (controller.signal.aborted) throw new UpstreamError('aggregate JSON request timed out', CODE.timeout)
+      if (error instanceof UpstreamError) throw error
+      throw new UpstreamError(redact(`model request failed: ${error?.message ?? error}${transportCause(error)}`, secret), CODE.transport)
+    }
+  }
+  try {
+    if (resolved.hostLocal) {
+      const binding = hostLocalProvider(config)
+      if (!binding.catalog.some(row => row.modelId === model)) throw new UpstreamError('OFM Local model is not ready', CODE.client)
+      try {
+        return await binding.withConnection(model, connection => post(connection.baseUrl, connection.headers,
+          connection.secret ?? binding.credential, localDirectFetch, connection.modelId ?? model), { signal: controller.signal })
+      } catch (error) {
+        if (error instanceof UpstreamError) throw error
+        throw new UpstreamError(signal?.aborted ? 'OFM Local request cancelled' : controller.signal.aborted ? 'OFM Local request timed out' : 'OFM Local request failed',
+          signal?.aborted ? CODE.aborted : controller.signal.aborted ? CODE.timeout : CODE.transport)
+      }
+    }
+    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, resolved.managedLocal ? localDirectFetch : egressFetch)
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onCallerAbort)
+  }
+}
+
+/**
  * POST one streaming completion to the provider and push raw SSE `data:`
  * payloads to `onData`.
  *

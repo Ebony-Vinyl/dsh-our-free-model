@@ -105,8 +105,8 @@ Beyond the free lane, the same picker can also carry models from your own accoun
 | What you want to do | How OFM does it |
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
-| Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
+| Use quota you already have | Ten primary account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini. The standalone build also bundles 59 native channel packages by default (62 packages with 3 memory/middleware packages) |
+| Use a key you already bought | The aggregate lane ships a registry of 122 providers and 864 model rows; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
@@ -176,7 +176,8 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
 | Ten account channels | Each channel's own official endpoints | An account on that platform |
-| Aggregate lane | The official endpoints of 77 providers | Your own API key |
+| Native channel packages | Official endpoints or account protocols from 59 packages | The matching account or key |
+| Aggregate lane | The official endpoints of 122 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
 Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn. Kilo's free pool states on its model cards that prompts may be logged by the upstream provider and used to improve their services, so do not send sensitive content. The full destination list, triggers and local credential discovery paths are in [network and privacy boundaries](docs/privacy-and-network.md).

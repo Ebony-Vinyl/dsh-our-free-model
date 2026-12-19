@@ -23,6 +23,7 @@ const sourceFiles = [
   'packages/standalone/package.json',
   'packages/standalone/cli.mjs',
   'packages/standalone/service.mjs',
+  'packages/standalone/embeddings-forward.mjs',
   'packages/standalone/management.mjs',
   'packages/standalone/desktop-update.mjs',
   'packages/standalone/login-terminal.mjs',
@@ -85,6 +86,7 @@ const sourceFiles = [
   'src/semver.js',
   'src/providers/index.js',
   'src/providers/registry.json',
+  'src/providers/nvidia-capabilities.json',
   'src/route/classify.js',
   ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine', 'registry']

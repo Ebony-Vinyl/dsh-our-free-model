@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect } from 'react'
-import { ArrowRight, Check, CircleAlert, FlaskConical, ListRestart, RefreshCw, Save, Search, Settings2, Trash2 } from 'lucide-react'
+import { ArrowRight, Check, CircleAlert, FlaskConical, ListRestart, RefreshCw, Save, Search, Settings2, Trash2 } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
@@ -123,7 +123,7 @@ export function Providers({ active, host }: { active: boolean; host: Host }) {
   // 列表入场：容器进视口后逐项错峰升起（只播一次）
   const reveal = useReveal<HTMLDivElement>(rows.length)
   return <div className="pd-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">PROVIDERS</span><h1>{t('nav.providers')}</h1><p>{t('pd.sub')}</p></div>
+    <header className="wb-heading"><div><h1>{t('nav.providers')}</h1><p>{t('pd.sub')}</p></div>
       <Button variant="outline" title={t('pd.refresh')} aria-label={t('pd.refresh')} disabled={loading || !!selected} busy={loading} onClick={() => void reload()}><RefreshCw size={15} /><span>{t('action.refresh')}</span></Button></header>
     <div className="wb-summary"><span><strong>{data ? registry.length : '—'}</strong> {t('pd.all')}</span><span><i className="wb-dot" /><strong>{data ? totalConnected : '—'}</strong> {t('pd.connected')}</span><span><strong>{data ? registry.length - totalConnected : '—'}</strong> {t('pd.disconnected')}</span></div>
     <div className="wb-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('pd.search')} value={search} placeholder={t('pd.searchPlaceholder')} onChange={event => setSearch(event.target.value)} /></label>

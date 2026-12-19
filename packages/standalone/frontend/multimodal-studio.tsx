@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { AudioLines, Cable, ChevronDown, CircleStop, FileAudio, ImagePlus, Mic, Play, RotateCcw, Send, Upload, Volume2, X } from 'lucide-react'
+import { AudioLines, Cable, ChevronDown, CircleStop, FileAudio, ImagePlus, Mic, Play, RotateCcw, Send, Upload, Volume2, X } from './system/icons'
 import { Badge, Button, Card } from './components/ui'
 import { c10Request, useManagementAction } from './management'
 import { t } from './i18n.mjs'

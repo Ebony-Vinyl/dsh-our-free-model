@@ -4,10 +4,12 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { protectDirectory, plain, writeAtomic } from '../../../src/plugin-platform/helpers/filesystem.mjs'
 import { createMouthServer } from './mouth/index.mjs'
 import { createEyesServer } from './eyes/index.mjs'
+import { createWorkflowsServer } from './workflows/index.mjs'
 import { createSpokenHandler } from '../agents/spoken.mjs'
 import { toolError } from './service.mjs'
 
 const PREFIX = '/api/local-hub-agents/'
+const SERVICES = ['mouth', 'eyes', 'workflows']
 const safeId = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,60}$/.test(value)
 const capability = () => randomBytes(32).toString('base64url')
 const equalToken = (input, expected) => typeof input === 'string' && input.length === expected.length && timingSafeEqual(Buffer.from(input), Buffer.from(expected))
@@ -40,7 +42,7 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     if (descriptor.schemaVersion !== 1 || descriptor.agentId !== agentId || !/^[a-f0-9-]{36}$/.test(descriptor.instanceId ?? '') || typeof descriptor.services !== 'object' || !descriptor.hook) throw toolError('NOT_READY')
     const base = await checkedOrigin()
     for (const [service, row] of [...Object.entries(descriptor.services), ['hook', descriptor.hook]]) {
-      if (!['mouth', 'eyes', 'hook'].includes(service) || !/^[A-Za-z0-9_-]{43}$/.test(row?.capability ?? '') || row.address !== `${base}${PREFIX}${descriptor.instanceId}/${service}`) throw toolError('NOT_READY')
+      if (![...SERVICES, 'hook'].includes(service) || !/^[A-Za-z0-9_-]{43}$/.test(row?.capability ?? '') || row.address !== `${base}${PREFIX}${descriptor.instanceId}/${service}`) throw toolError('NOT_READY')
     }
     return descriptor
   }
@@ -55,15 +57,16 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
         return { principal: descriptor.instanceId, scope: record.services.get(service).scope }
       }
       record.services.set(service, service === 'mouth' ? createMouthServer(ctx, { instanceId: descriptor.instanceId, authenticate })
-        : createEyesServer(ctx, { instanceId: descriptor.instanceId, authenticate, policy,
-          captureScreen: policy.captureScreen, readClipboard: policy.readClipboard }))
+        : service === 'eyes' ? createEyesServer(ctx, { instanceId: descriptor.instanceId, authenticate, policy,
+          captureScreen: policy.captureScreen, readClipboard: policy.readClipboard })
+          : createWorkflowsServer(ctx, { instanceId: descriptor.instanceId, authenticate }))
     }
     records.set(descriptor.instanceId, record)
     return record
   }
-  async function activate({ agentId, services, signal } = {}) {
+  async function mutateBinding(agentId, mutate, { signal, create = true } = {}) {
     if (closed) throw toolError('NOT_READY')
-    if (!safeId(agentId) || !Array.isArray(services) || services.some(value => !['mouth', 'eyes'].includes(value)) || new Set(services).size !== services.length) throw toolError('INVALID_INPUT')
+    if (!safeId(agentId)) throw toolError('INVALID_INPUT')
     if (pending.has(agentId)) throw toolError('NOT_READY')
     const operation = (async () => {
       await plain(path.join(ctx.dataDir, 'agent-journal'), { directory: true, missing: true })
@@ -76,10 +79,13 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
       let previous = await load(agentId)
       const before = previous ? structuredClone(previous) : null
       signal?.throwIfAborted()
-      if (!previous) previous = { schemaVersion: 1, agentId, instanceId: randomUUID(), services: {}, hook: null }
-      const descriptor = { ...previous, services: {} }
-      for (const service of services) descriptor.services[service] = previous.services[service] ?? { address: `${base}${PREFIX}${descriptor.instanceId}/${service}`, capability: capability() }
+      if (!previous) {
+        if (!create) return null
+        previous = { schemaVersion: 1, agentId, instanceId: randomUUID(), services: {}, hook: null }
+      }
+      const descriptor = mutate(structuredClone(previous), base)
       descriptor.hook ??= { address: `${base}${PREFIX}${descriptor.instanceId}/hook`, capability: capability() }
+      if (before && JSON.stringify(descriptor) === JSON.stringify(before)) return { instanceId: descriptor.instanceId }
       await writeAtomic(directory, 'binding.json', descriptor)
       const current = records.get(descriptor.instanceId)
       if (current) { await Promise.allSettled([...current.services.values()].map(server => server.close())); await current.spoken.close(); records.delete(descriptor.instanceId) }
@@ -89,6 +95,30 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     })()
     pending.set(agentId, operation)
     try { return await operation } finally { pending.delete(agentId) }
+  }
+  async function activate({ agentId, services, signal } = {}) {
+    if (!safeId(agentId) || !Array.isArray(services) || services.some(value => !SERVICES.includes(value)) || new Set(services).size !== services.length) throw toolError('INVALID_INPUT')
+    return mutateBinding(agentId, (previous, base) => {
+      const descriptor = { ...previous, services: {} }
+      for (const service of services) descriptor.services[service] = previous.services[service] ?? { address: `${base}${PREFIX}${descriptor.instanceId}/${service}`, capability: capability() }
+      return descriptor
+    }, { signal })
+  }
+  async function ensureService({ agentId, service, signal } = {}) {
+    if (!safeId(agentId) || !SERVICES.includes(service)) throw toolError('INVALID_INPUT')
+    return mutateBinding(agentId, (previous, base) => {
+      if (previous.services[service]) return previous
+      return { ...previous, services: { ...previous.services, [service]: { address: `${base}${PREFIX}${previous.instanceId}/${service}`, capability: capability() } } }
+    }, { signal })
+  }
+  async function removeService({ agentId, service } = {}) {
+    if (!safeId(agentId) || !SERVICES.includes(service)) throw toolError('INVALID_INPUT')
+    return mutateBinding(agentId, previous => {
+      if (!previous.services[service]) return previous
+      const services = { ...previous.services }
+      delete services[service]
+      return { ...previous, services }
+    }, { create: false })
   }
   async function revoke({ agentId }) {
     if (!safeId(agentId)) throw toolError('INVALID_INPUT')
@@ -117,7 +147,7 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     try {
       const base = new URL(await checkedOrigin()), remote = req.socket?.remoteAddress
       if (closed || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote) || req.headers.host !== base.host || req.headers.origin !== undefined || url.search) { reply(res, 403); return true }
-      const match = /^\/api\/local-hub-agents\/([a-f0-9-]{36})\/(mouth|eyes|hook)$/.exec(url.pathname)
+      const match = /^\/api\/local-hub-agents\/([a-f0-9-]{36})\/(mouth|eyes|workflows|hook)$/.exec(url.pathname)
       const record = match && records.get(match[1])
       if (!record) { reply(res, 404); return true }
       if (match[2] !== 'hook') {
@@ -146,8 +176,9 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
   async function testAgent({ agentId }) {
     const descriptor = await load(agentId), record = descriptor && records.get(descriptor.instanceId)
     return { agentId, state: record ? 'needs-trust' : 'not-ready', toolsVerified: false,
-      mouth: Boolean(record?.services.has('mouth') && ctx.voice?.speak), eyes: Boolean(record?.services.has('eyes') && ctx.vision?.describe) }
+      mouth: Boolean(record?.services.has('mouth') && ctx.voice?.speak), eyes: Boolean(record?.services.has('eyes') && ctx.vision?.describe),
+      workflows: Boolean(record?.services.has('workflows') && ctx.shared?.get?.('workflows')) }
   }
-  return { handle, describeBinding: async ({ agentId }) => bindingPath(agentId), gatewayOrigin: checkedOrigin, activate, revoke, testAgent, restorePrivateBindings,
+  return { handle, describeBinding: async ({ agentId }) => bindingPath(agentId), gatewayOrigin: checkedOrigin, activate, ensureService, removeService, revoke, testAgent, restorePrivateBindings,
     async close() { if (closed) return; closed = true; await Promise.allSettled([...pending.values()]); for (const record of records.values()) { await record.spoken.close(); await Promise.allSettled([...record.services.values()].map(service => service.close())) }; records.clear() } }
 }

@@ -49,9 +49,9 @@ const raw = fs.readFileSync(path.join(repo, 'src/providers/registry.json'), 'utf
 // The `free` category is empty on purpose: OpenCode's keyless pool needs a
 // per-request fingerprint the aggregate transport cannot carry, so it is not a
 // row here (see README's aggregate section) — the free lane serves it instead.
-const EXPECTED_PROVIDERS = 78
-const EXPECTED_BY_CATEGORY = { apikey: 61, 'free-tier': 10, local: 5, oauth: 2 }
-const EXPECTED_MODELS = 519
+const EXPECTED_PROVIDERS = 122
+const EXPECTED_BY_CATEGORY = { apikey: 102, 'free-tier': 10, local: 8, oauth: 2 }
+const EXPECTED_MODELS = 864
 const FLEETRELAY_MODELS = ['deepseek-v4.1-flash-free', 'gpt-6-astra']
 
 const byCategory = {}
@@ -147,7 +147,10 @@ check('provider ids are unique and sorted by category then id', () => {
 check('every provider except the documented dynamic catalogs keeps at least one model id', () => {
   // Azure deployments are user-named; local servers and host-only OFM Local
   // publish their live model catalog instead of an invented static roster.
-  const allowedEmpty = new Set(['azure_openai', 'llamacpp', 'lmstudio', 'ollama', 'ofm_local'])
+  // A few relay presets (AIGoCode, CherryIN, yylx) expose only an account-scoped
+  // /v1/models roster, so the picker fills them from the live listing.
+  const allowedEmpty = new Set(['azure_openai', 'llamacpp', 'lmstudio', 'ollama', 'ofm_local',
+    'aigocode', 'cherryin', 'yylx', 'omlx', 'mlx-serve', 'gpustack'])
   for (const provider of PROVIDERS) {
     if (allowedEmpty.has(provider.id)) continue
     assert.ok(provider.models.length > 0, `${provider.id}: empty model list`)
@@ -354,7 +357,7 @@ check('listProviders filters by category, format and auth kind', () => {
   const messages = listProviders({ format: 'anthropic-messages' })
   assert.deepEqual(messages.map(provider => provider.id).sort(), ['anthropic', 'glm', 'minimax-cn'])
   const keyless = listProviders({ authKind: 'none' })
-  assert.deepEqual(keyless.map(provider => provider.id).sort(), ['llamacpp', 'lmstudio', 'ollama'])
+  assert.deepEqual(keyless.map(provider => provider.id).sort(), ['llamacpp', 'lmstudio', 'mlx-serve', 'ollama', 'omlx'])
   const oauth = listProviders({ authKind: 'oauth' })
   assert.deepEqual(oauth.map(provider => provider.id).sort(), ['github_copilot', 'openai'])
   const adc = listProviders({ authKind: 'adc' })
@@ -363,7 +366,7 @@ check('listProviders filters by category, format and auth kind', () => {
 
 check('listProviders searches id, name, model id and notes, case-insensitively', () => {
   assert.deepEqual(listProviders({ search: 'NVIDIA NIM' }).map(provider => provider.id), ['nvidia_nim'])
-  assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['kilo'])
+  assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['kilo', 'nvidia_nim'])
   assert.deepEqual(listProviders({ search: 'nemotron-3' }).map(provider => provider.id).sort(), ['bazaarlink', 'kilo', 'kimchi', 'nvidia_nim', 'opencode_zen'])
   assert.ok(listProviders({ search: 'free tier' }).length > 0)
   assert.deepEqual(listProviders({ search: 'NO-SUCH-PROVIDER-ANYWHERE' }), [])

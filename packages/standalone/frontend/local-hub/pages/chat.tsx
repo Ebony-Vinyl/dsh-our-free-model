@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CircleStop, ImagePlus, Send, X } from 'lucide-react'
+import { CircleStop, ImagePlus, Send, X } from '../../system/icons'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { CapabilityBadge, Empty, Field, Heading, Notice, ResourceState, number } from '../components'

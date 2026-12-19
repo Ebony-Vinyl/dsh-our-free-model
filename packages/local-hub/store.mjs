@@ -8,7 +8,36 @@ export async function openHubStore({ dataDir, protect = protectDirectory } = {})
   const root = await protect(path.join(dataDir, 'local-hub'))
   const release = await managerLock(root)
   let closed = false, pending = Promise.resolve()
-  const areas = ['state', 'engines', 'downloads', 'jobs', 'logs', 'gallery', 'voices', 'agent-journal', 'connector-state']
+  const areas = ['state', 'engines', 'downloads', 'jobs', 'logs', 'gallery', 'voices', 'agent-journal', 'connector-state', 'retrieval', 'workflows', 'memory', 'code-review']
+  // Retrieval keeps document text and chunk rows, so it needs its own budget;
+  // memory and workflows are private content stores rather than public DTO
+  // projections, so they get their own budgets too.
+  const budget = area => area === 'retrieval' ? 16 * 1024 * 1024
+    : area === 'memory' ? 16 * 1024 * 1024
+      : area === 'workflows' || area === 'code-review' ? 8 * 1024 * 1024
+        : 1024 * 1024
+  const privateArea = area => area === 'workflows' || area === 'memory' || area === 'code-review'
+  // The private content areas store user documents, prompts, diffs and code
+  // that may legitimately mention local paths or URLs. They still get a strict
+  // JSON/depth/size guard, while the publicJson fence stays on all HTTP DTOs.
+  function privateJson(value, maxBytes) {
+    let nodes = 0
+    const inspect = (item, depth = 0) => {
+      if (++nodes > 200000 || depth > 48) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+      if (item === null || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item))) return
+      if (typeof item === 'string') { if (item.length > 4 * 1024 * 1024) fail('LH_PUBLIC_DATA_UNSAFE', 500); return }
+      if (Array.isArray(item)) { for (const child of item) inspect(child, depth + 1); return }
+      if (!item || typeof item !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(item))) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+      for (const [key, child] of Object.entries(item)) {
+        if (['__proto__', 'prototype', 'constructor'].includes(key) || key.length > 200) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+        inspect(child, depth + 1)
+      }
+    }
+    inspect(value)
+    const encoded = JSON.stringify(value)
+    if (Buffer.byteLength(encoded) > maxBytes) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+    return JSON.parse(encoded)
+  }
   try {
     for (const area of areas) {
       const directory = path.join(root, area)
@@ -29,13 +58,14 @@ export async function openHubStore({ dataDir, protect = protectDirectory } = {})
         const file = await boundary(directory, name)
         const stat = await plain(file, { missing: true })
         if (!stat) return structuredClone(fallback)
-        if (stat.size > 1024 * 1024) fail('LH_STORAGE_UNSAFE', 500)
-        return publicJson(JSON.parse(await fs.readFile(file, 'utf8')), { maxBytes: 1024 * 1024 })
+        if (stat.size > budget(area)) fail('LH_STORAGE_UNSAFE', 500)
+        const parsed = JSON.parse(await fs.readFile(file, 'utf8'))
+        return privateArea(area) ? privateJson(parsed, budget(area)) : publicJson(parsed, { maxBytes: budget(area) })
       } catch (error) { if (error?.code?.startsWith('LH_')) throw error; fail('LH_STORAGE_FAILED', 500) }
     },
     write(area, name, value) {
       const directory = record(area, name)
-      const dto = publicJson(value, { maxBytes: 1024 * 1024 })
+      const dto = privateArea(area) ? privateJson(value, budget(area)) : publicJson(value, { maxBytes: budget(area) })
       const operation = pending.then(() => writeAtomic(directory, name, dto)).catch(() => fail('LH_STORAGE_FAILED', 500))
       pending = operation.catch(() => {})
       return operation

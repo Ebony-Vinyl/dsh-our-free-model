@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { providers } from 'ofm-provider-list'
-import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from 'lucide-react'
+import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from '../system/icons'
 import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
 import { formatNumber, formatCompact } from '../format.mjs'
@@ -39,7 +39,7 @@ function MetricCard({ name, value, detail, icon: Icon, trend }: {
   }
   const spark = sparkGeometry(trend)
   return <Card className="ov-metric m-tilt m-spot" ref={attach}>
-    <div><span>{name}</span><div className="ov-metric-icon"><Icon size={15} /></div></div>
+    <div><span>{name}</span><div className="ov-metric-icon"><Icon size={17} weight="duotone" /></div></div>
     <strong>{value}</strong><p>{detail}</p>
     {spark ? <svg className="ov-spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
       <polygon points={spark.area} /><polyline points={spark.line} />
@@ -119,13 +119,13 @@ export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
             <div className={`ov-chart-bar ${day.value === 0 ? 'zero' : ''}`} style={{ height: `${Math.max(2, day.value / max * 80)}%` }} />
             <span>{day.id.slice(5).replace('-', '/')}</span>
           </div>)}
-          {total === 0 && <div className="ov-chart-empty"><Activity size={20} /><span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small></div>}
+          {total === 0 && <div className="ov-chart-empty"><Activity size={22} weight="duotone" /><span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small></div>}
         </div>
         <div className="card-foot"><span>{t('ov.chartFoot')}</span><button onClick={() => host.navigate('usage')}>{t('ov.viewAllUsage')} <ArrowRight size={13} /></button></div>
       </Card>
 
       <Card className="ov-quick m-tilt m-spot" ref={attachQuick}>
-        <div className="ov-quick-icon"><Terminal size={18} /></div>
+        <div className="ov-quick-icon"><Terminal size={19} weight="duotone" /></div>
         <h2>{t('nav.connection')}</h2><p>{t('ov.quickSub')}</p>
         <label>API BASE URL</label>
         <div className="ov-endpoint"><code>{summary.baseUrl}/v1</code>
@@ -146,7 +146,7 @@ export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
         <div className="card-heading"><div><h2>{t('ov.sourcesTitle')}</h2><p>{t('ov.sourcesSub')}</p></div><Network size={16} /></div>
         <div className="ov-source-list m-reveal" ref={reveal}>{sources.map((source, index) => <button className="ov-source-row" key={source.name} onClick={() => host.navigate(source.page)}
           style={{ '--i': index } as React.CSSProperties}>
-          <span className="ov-source-icon"><source.icon size={16} /></span>
+          <span className="ov-source-icon"><source.icon size={17} weight="duotone" /></span>
           <span><strong>{source.name}</strong><small>{source.sub}</small></span>
           <Badge>{t.format('ov.sourceModels', { n: source.count })}</Badge><ArrowRight size={13} />
         </button>)}</div>

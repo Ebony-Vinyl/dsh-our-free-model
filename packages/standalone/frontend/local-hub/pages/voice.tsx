@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, CircleStop, Headphones, Play, Plus, ShieldCheck, Volume2 } from 'lucide-react'
+import { AudioLines, CircleStop, Headphones, Play, Plus, ShieldCheck, Volume2 } from '../../system/icons'
 import { Badge, Button, Card, Input, Switch } from '../../components/ui'
 import { WorkbenchDialog } from '../../components/workbench-dialog'
 import { management } from '../../management'

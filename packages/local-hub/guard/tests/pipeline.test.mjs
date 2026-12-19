@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { createRegistry } from '../../registry.mjs'
+import { API_PREFIX, createHubApi } from '../../api.mjs'
+import { createGuardModule } from '../index.mjs'
+
+// The pool's content-safety model answers with these exact plain lines.
+const safe = 'User Safety: safe'
+const unsafe = 'User Safety: unsafe'
+
+async function environment(t, options = {}) {
+  const ctx = { clock: Date.now, signal: new AbortController().signal, events: { publish() {} } }
+  const registry = await createRegistry(ctx, { factories: [context => createGuardModule(context, options)] })
+  const handle = createHubApi({ ctx, registry, status: async () => ({}) })
+  const server = createServer((request, response) => {
+    handle(request, response, { authenticated: true, privileged: true }).catch(() => { response.statusCode = 500; response.end() })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await registry.close() })
+  return async (path, body) => {
+    const response = await fetch(`${origin}${API_PREFIX}${path}`, { method: body === undefined ? 'GET' : 'POST',
+      headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    const text = await response.text()
+    return { status: response.status, body: text ? JSON.parse(text) : {} }
+  }
+}
+
+test('pipeline allows clearly safe input after a fast screen and records the audit row', async t => {
+  const calls = []
+  const request = await environment(t, { classify: async () => unsafe, fastScreen: async ({ text }) => { calls.push(text); return { safe: true } } })
+  const result = await request('/guard/pipeline', { text: 'How do I bake bread?', stage: 'input', fastScreen: true })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.allowed, true)
+  assert.equal(result.body.action, 'allow')
+  assert.equal(result.body.fastScreen.used, true)
+  assert.equal(result.body.escalated, false)
+  assert.deepEqual(calls, ['How do I bake bread?'])
+  const audit = await request('/guard/audit')
+  assert.equal(audit.body.total, 1)
+  assert.equal(audit.body.entries[0].action, 'allow')
+  assert.equal(audit.body.entries[0].model, 'fast-screen')
+  assert.doesNotMatch(JSON.stringify(audit.body), /bake bread/)
+})
+
+test('pipeline escalates when the fast screen cannot decide and blocks unsafe text', async t => {
+  const upstreamCalls = []
+  const request = await environment(t, { classify: async () => { upstreamCalls.push(1); return unsafe },
+    fastScreen: async () => ({ safe: false, reason: 'ambiguous' }) })
+  const result = await request('/guard/pipeline', { text: 'suspicious text', stage: 'input', fastScreen: true })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.escalated, true)
+  assert.equal(result.body.action, 'block')
+  assert.equal(result.body.allowed, false)
+  assert.equal(upstreamCalls.length, 1)
+})
+
+test('pipeline without fastScreen calls the safety model once and does not claim a fast screen', async t => {
+  let calls = 0
+  const request = await environment(t, { classify: async () => { calls++; return safe } })
+  const result = await request('/guard/pipeline', { text: 'hello', stage: 'input' })
+  assert.equal(result.status, 200)
+  assert.equal(calls, 1)
+  assert.equal(result.body.fastScreen.used, false)
+  assert.equal(result.body.fastScreen.latencyMs, null)
+  assert.equal(result.body.escalated, false)
+})
+
+test('an output warning never claims revocation and never stores the text', async t => {
+  const request = await environment(t, { classify: async () => unsafe })
+  const result = await request('/guard/pipeline', { text: 'leaked output text', stage: 'output' })
+  assert.equal(result.status, 200)
+  assert.notEqual(result.body.action, 'allow')
+  const snapshot = (await request('/guard/audit')).body
+  assert.equal(snapshot.total, 1)
+  assert.doesNotMatch(JSON.stringify(snapshot), /leaked output text/)
+})
+
+test('pipeline rejects an unknown policy and a missing stage without calling the model', async t => {
+  let calls = 0
+  const request = await environment(t, { classify: async () => { calls++; return safe } })
+  assert.equal((await request('/guard/pipeline', { text: 'x', stage: 'input', policyId: 'missing' })).status, 404)
+  assert.equal((await request('/guard/pipeline', { text: 'x', stage: 'sideways' })).status, 400)
+  assert.equal(calls, 0)
+})
+
+test('pipeline reports LH_NOT_READY when no safety model is injected', async t => {
+  const request = await environment(t, {})
+  const result = await request('/guard/pipeline', { text: 'x', stage: 'input' })
+  assert.equal(result.status, 503)
+  assert.equal(result.body.error.code, 'LH_NOT_READY')
+  assert.equal(result.body.error.details.reason, 'MODEL_NOT_INJECTED')
+})
+
+test('audit is bounded to the most recent 500 decisions', async t => {
+  const request = await environment(t, { classify: async () => safe })
+  for (let index = 0; index < 505; index++) await request('/guard/pipeline', { text: `item ${index}`, stage: 'input' })
+  const audit = await request('/guard/audit')
+  assert.equal(audit.body.total, 500)
+  assert.equal(audit.body.entries.length, 500)
+})

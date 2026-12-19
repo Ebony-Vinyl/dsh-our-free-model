@@ -161,6 +161,78 @@ try {
     await assert.rejects(() => workbench.launch({ id: 'codex-desktop' }), /模型当前不可用/)
     assert.equal(launches.length, 1)
   })
+  await check('CLI plan runs headlessly in an isolated gateway profile and cleans temporary profiles', async () => {
+    const spawned = []
+    let lastChild
+    const planWorkbench = createWorkbench({
+      dataDir: path.join(scratch, 'plan-state'), home: scratch,
+      info: () => ({ baseUrl: 'http://127.0.0.1:18900', enabled: true }), key: () => 'private-local-key',
+      modelRows: () => [{ id: 'deepseek/model' }, { id: 'deepseek/other' }],
+      spawnImpl(executable, args, options) {
+        spawned.push({ executable, args, options })
+        const child = new EventEmitter()
+        child.pid = 4321
+        child.stdout = new EventEmitter(); child.stderr = new EventEmitter()
+        child.stdout.setEncoding = () => {}; child.stderr.setEncoding = () => {}
+        child.stdin = { chunks: [], write(value) { this.chunks.push(String(value)) }, end() {} }
+        child.kill = () => { child.killed = true; return true }
+        lastChild = child
+        queueMicrotask(() => {
+          const lastMessage = args.indexOf('--output-last-message')
+          if (lastMessage >= 0) {
+            fs.mkdirSync(path.dirname(args[lastMessage + 1]), { recursive: true })
+            fs.writeFileSync(args[lastMessage + 1], '{"ok":true}')
+          } else child.stdout.emit('data', '{"ok":true}')
+          child.emit('close', 0)
+        })
+        return child
+      },
+    })
+    for (const id of ['codex', 'claude', 'gemini']) planWorkbench.save({ id, executable: process.execPath, cwd: scratch, model: 'deepseek/model' })
+
+    const codex = await planWorkbench.plan({ id: 'codex', prompt: 'Plan a release', model: 'deepseek/other' })
+    assert.deepEqual(codex, { output: '{"ok":true}', cli: 'Codex CLI', model: 'deepseek/other' })
+    const codexSpawn = spawned.at(-1)
+    assert.equal(codexSpawn.args[0], 'exec')
+    assert.ok(codexSpawn.args.includes('--ephemeral') && codexSpawn.args.includes('--sandbox') && codexSpawn.args.includes('read-only'))
+    assert.ok(codexSpawn.args.includes('--output-last-message'))
+    assert.equal(codexSpawn.options.shell, false)
+    const codexProfile = codexSpawn.options.env.CODEX_HOME
+    assert.ok(codexProfile.startsWith(path.join(scratch, 'plan-state', 'plans') + path.sep))
+    assert.equal(fs.existsSync(codexProfile), false)
+
+    const claude = await planWorkbench.plan({ id: 'claude', prompt: 'Plan a release' })
+    assert.equal(claude.model, 'deepseek/model')
+    const claudeSpawn = spawned.at(-1)
+    assert.ok(claudeSpawn.args.includes('--bare') && claudeSpawn.args.includes('--no-session-persistence'))
+    assert.equal(claudeSpawn.args[claudeSpawn.args.indexOf('--tools') + 1], '')
+    assert.equal(claudeSpawn.options.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:18900')
+    assert.equal(fs.existsSync(claudeSpawn.options.env.CLAUDE_CONFIG_DIR), false)
+
+    const longPrompt = 'x'.repeat(30_000)
+    await planWorkbench.plan({ id: 'gemini', prompt: longPrompt, model: 'deepseek/model' })
+    const geminiSpawn = spawned.at(-1)
+    assert.ok(geminiSpawn.args.includes('-p'))
+    assert.equal(lastChild.stdin.chunks.join(''), longPrompt)
+    assert.equal(fs.existsSync(geminiSpawn.options.env.GEMINI_CLI_HOME), false)
+
+    await assert.rejects(() => planWorkbench.plan({ id: 'codex', prompt: 'Plan', model: 'missing/model' }), /模型当前不可用/)
+
+    const controller = new AbortController()
+    const abortWorkbench = createWorkbench({
+      dataDir: path.join(scratch, 'plan-abort'), home: scratch,
+      info: () => ({ baseUrl: 'http://127.0.0.1:18900', enabled: true }), key: () => 'private-local-key',
+      modelRows: () => [{ id: 'deepseek/model' }],
+      spawnImpl() {
+        const child = new EventEmitter()
+        child.kill = () => { child.killed = true; return true }
+        queueMicrotask(() => controller.abort())
+        return child
+      },
+    })
+    abortWorkbench.save({ id: 'codex', executable: process.execPath, cwd: scratch, model: 'deepseek/model' })
+    await assert.rejects(() => abortWorkbench.plan({ id: 'codex', prompt: 'Plan', model: 'deepseek/model', signal: controller.signal }), /已取消/)
+  })
   await check('interactive ownership tracks the terminal handle and awaits Stop and disposal', async () => {
     let running = true, stops = 0
     const terminalPlans = []

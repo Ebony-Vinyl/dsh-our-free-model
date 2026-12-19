@@ -5,12 +5,67 @@ import { createHubLlmModule } from './shared/llm-host.mjs'
 import { createMediaModule } from './media/index.mjs'
 import { createVoiceModule } from './voice/index.mjs'
 import { createAgentsModule } from './agents/index.mjs'
+import { createRetrievalModule } from './retrieval/index.mjs'
+import { createGuardModule } from './guard/index.mjs'
+import { createStructuredModule } from './structured/index.mjs'
+import { createNvidiaHostPorts } from './shared/nvidia-ports.mjs'
+import { createWebSearchPort } from './shared/web-search.mjs'
+import { createRouterModule } from './router/index.mjs'
+import { createReviewModule } from './review/index.mjs'
+import { createResearchModule } from './research/index.mjs'
+import { createResearchFetcher } from './research/fetch.mjs'
+import { createVisionManagement } from './vision/management.mjs'
+import { createWorkflowsModule } from './workflows/index.mjs'
+import { createMemoryModule } from './memory/index.mjs'
+import { createCodeReviewModule } from './code-review/index.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
 export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createHubLlmModule, createMediaModule,
-  ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule])
+  ctx => createVoiceModule(ctx, { expose: ctx.exposeVoice }), createAgentsModule, createConnectorsModule,
+  ctx => createRetrievalModule(ctx, retrievalPorts(ctx)), ctx => createGuardModule(ctx, nvidiaPorts(ctx)), createStructuredModule,
+  ctx => createRouterModule(ctx, nvidiaPorts(ctx)), ctx => createReviewModule(ctx, nvidiaPorts(ctx)),
+  ctx => createResearchModule(ctx, researchPorts(ctx)), ctx => createVisionManagement(ctx, nvidiaPorts(ctx)),
+  ctx => createMemoryModule(ctx, { embed: retrievalPorts(ctx).embed, chat: ctx.providers?.runtime?.chat }),
+  createCodeReviewModule, createWorkflowsModule])
+
+/** Research reaches arbitrary public sites found by the search port; every
+ * request still passes the private-address, credential and DNS-pinning checks. */
+export const RESEARCH_ALLOWED_HOSTS = undefined
+const searchCache = new WeakMap()
+function retrievalPorts(ctx) {
+  const ports = nvidiaPorts(ctx)
+  const chat = ctx.providers?.runtime?.chat ?? ctx.providers?.chat
+  const embed = typeof ports.embed === 'function' ? async input => {
+    const provider = ctx.providers?.nvidiaAggregate?.()?.providers?.nvidia_nim
+    if (!provider || provider.enabled === false || (!provider.apiKey && !provider.baseUrl)) {
+      throw new Error('EMBEDDING_UNAVAILABLE')
+    }
+    return ports.embed(input)
+  } : undefined
+  return { ...ports, ...(chat ? { chat } : {}), ...(embed ? { embed } : {}) }
+}
+function researchPorts(ctx) {
+  const ports = nvidiaPorts(ctx)
+  if (!ports.chat) return { model: null }
+  if (!searchCache.has(ctx)) searchCache.set(ctx, createWebSearchPort())
+  return { ...ports, search: searchCache.get(ctx), fetchPage: createResearchFetcher({ allowPublicHosts: true }),
+    allowPublicHosts: true, model: ports.models?.chat ?? null }
+}
+
+/** One host-only port set per hub. The aggregate config stays behind a
+ * getter, so a settings change is visible without copying credentials. */
+const portCache = new WeakMap()
+function nvidiaPorts(ctx) {
+  if (!portCache.has(ctx)) {
+    const read = ctx.providers?.nvidiaAggregate
+    portCache.set(ctx, typeof read === 'function' ? createNvidiaHostPorts({ aggregate: read, signal: ctx.signal }) : {})
+  }
+  return portCache.get(ctx)
+}
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 const CORE_PATH = /^\/(?:status|capabilities|jobs|events)(?:\/|$)|^\/engines$/
+/** Vision routes carry base64 images: 4 * ceil(4MiB / 3) * 4 + 64KiB. */
+export const MAX_ROUTE_BODY_BYTES = 24 * 1024 * 1024
 
 export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {}) {
   const modules = new Map(), engines = new Map(), capabilities = new Map(), routes = new Map()
@@ -42,7 +97,7 @@ export async function createRegistry(ctx, { factories = MODULE_FACTORIES } = {})
             || !/^\/(?:[a-zA-Z0-9._-]+|:[a-zA-Z][a-zA-Z0-9]*)(?:\/(?:[a-zA-Z0-9._-]+|:[a-zA-Z][a-zA-Z0-9]*))*$/.test(route.path)
             || CORE_PATH.test(route.path) || route.path.includes('..')
             || (route.bodyKeys !== undefined && (!Array.isArray(route.bodyKeys) || route.bodyKeys.some(key => typeof key !== 'string')))
-            || (route.maxBodyBytes !== undefined && (!Number.isSafeInteger(route.maxBodyBytes) || route.maxBodyBytes < 1 || route.maxBodyBytes > 1024 * 1024))) fail('LH_INVALID_MODULE')
+            || (route.maxBodyBytes !== undefined && (!Number.isSafeInteger(route.maxBodyBytes) || route.maxBodyBytes < 1 || route.maxBodyBytes > MAX_ROUTE_BODY_BYTES))) fail('LH_INVALID_MODULE')
           const key = `${route.method} ${route.path.replace(/:[^/]+/g, ':')}`
           const overlaps = existing => {
             if (existing.method !== route.method) return false

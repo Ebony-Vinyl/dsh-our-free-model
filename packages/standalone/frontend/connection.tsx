@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { Cable, Check, CircleCheck, Copy, Eye, EyeOff, KeyRound, Link2, LockKeyhole, RotateCcw, ShieldAlert, Terminal } from 'lucide-react'
+import { Cable, Check, CircleCheck, Copy, Eye, EyeOff, KeyRound, Link2, LockKeyhole, RotateCcw, ShieldAlert, Terminal } from './system/icons'
 import { Button, Card } from './components/ui'
 import { t } from './i18n.mjs'
 import type { Host, Summary } from './types'

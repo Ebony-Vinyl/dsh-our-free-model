@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, CircleAlert, Eye, Layers3, Pencil, Plus, RefreshCw, Route, Save, Search, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, CircleAlert, Eye, Layers3, Pencil, Plus, RefreshCw, Route, Save, Search, Trash2, X } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management, useManagementResource } from './management'
@@ -221,7 +221,7 @@ export function Routing({ active, host }: { active: boolean; host: Host }) {
     finally { lock.current = false; if (live.current) setBusy('') }
   }
   return <div className="wb-page rt-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">ROUTING</span><h1>{t('rt.heading')}</h1></div><Button variant="outline" aria-label={t('rt.refresh')} title={t('rt.refresh')} disabled={blocked} busy={loading} onClick={() => void reload()}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
+    <header className="wb-heading"><div><h1>{t('rt.heading')}</h1></div><Button variant="outline" aria-label={t('rt.refresh')} title={t('rt.refresh')} disabled={blocked} busy={loading} onClick={() => void reload()}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
     <div className="wb-summary"><span><strong>{data ? combos.length : '—'}</strong> {t('rt.groups')}</span><span><i className="wb-dot" /><strong>{data ? combos.filter(combo => combo.enabled).length : '—'}</strong> {t('rt.enabledCount')}</span><span><strong>{data ? data.models.length : '—'}</strong> {t('rt.availableModels')}</span></div>
     <div className="wb-toolbar rt-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('rt.search')} placeholder={t('rt.searchPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>
       <select aria-label={t('rt.status')} value={filter} onChange={event => setFilter(event.target.value)}><option value="all">{t('rt.allStatus')}</option><option value="enabled">{t('action.enabled')}</option><option value="disabled">{t('action.disabled')}</option></select>
