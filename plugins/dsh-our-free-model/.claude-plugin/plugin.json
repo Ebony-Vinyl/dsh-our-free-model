@@ -1,0 +1,22 @@
+{
+  "name": "dsh-our-free-model",
+  "version": "2.9.2",
+  "description": "Skills for Our Free Model: install the dsh free frontier-model plugin, contribute with offline checks, and run the standalone local service.",
+  "author": {
+    "name": "Ebony-Vinyl",
+    "url": "https://github.com/Ebony-Vinyl"
+  },
+  "homepage": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
+  "repository": "https://github.com/Ebony-Vinyl/dsh-our-free-model",
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "free-model",
+    "llm-provider",
+    "opencode",
+    "kilo",
+    "standalone",
+    "agent-skills"
+  ]
+}
