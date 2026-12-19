@@ -423,6 +423,50 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
   }
 }
 
+// Empty keeps the existing transport. Never truncate a credential, log the
+// submitted URL, or accept a scheme-only value that has no proxy host.
+export function providerProxy(raw = '') {
+  try {
+    if (typeof raw !== 'string' || raw.length > 512 || /[\0\r\n]/.test(raw)) throw new Error()
+    const text = raw.trim()
+    if (!text) return null
+    if (!/^(?:https?|socks5h?):\/\//i.test(text)) throw new Error()
+    const { url } = parseExitEntry(text)
+    if (!url.hostname || url.port === '0' || url.search || url.hash || (url.pathname && url.pathname !== '/')) throw new Error()
+    // Match the authentication decoding in the CONNECT and SOCKS transports.
+    decodeURIComponent(url.username)
+    decodeURIComponent(url.password)
+    return url
+  } catch {
+    throw new Error('Invalid provider proxy URL')
+  }
+}
+
+/**
+ * Fetch through one explicit proxy, reusing the lane's tunnel.
+ *
+ * Kept as a thin named entry so the aggregate lane does not reach into the
+ * private `laneProxiedFetch`: proxy support for a channel is exactly "open one
+ * tunnel to the target through the proxy, then speak HTTP over it".
+ */
+export function proxiedFetch(url, init, proxy) {
+  return laneProxiedFetch(url, init, proxy)
+}
+
+/**
+ * The proxy address safe to show in the settings page / logs / errors:
+ * protocol + host + port only, never userinfo (#1162 review). The stored
+ * value keeps credentials (the tunnel needs them); only the echo is masked.
+ */
+export function maskProxyUrl(raw) {
+  try {
+    const url = providerProxy(raw)
+    return url ? `${url.protocol}//${url.host}` : ''
+  } catch {
+    return ''
+  }
+}
+
 /**
  * `fetch`, through the outlet when one is running and straight out when not.
  *

@@ -51,7 +51,7 @@
 
 import { pausedProvider, pausedEntry, eacUnavailable } from './eac-compat.js'
 import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
-import { egressFetch } from './egress.js'
+import { egressFetch, providerProxy, proxiedFetch } from './egress.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
@@ -400,7 +400,7 @@ export function isAggregateEntry(entry) {
  *
  * @param {object} config - the plugin settings' `aggregate` section
  * @param {string} providerId - a registry provider id
- * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>, managedLocal:boolean}}
+ * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>, managedLocal:boolean, proxy:URL|null}}
  */
 export function resolveProvider(config, providerId) {
   const id = text(providerId)
@@ -412,7 +412,7 @@ export function resolveProvider(config, providerId) {
   if (id === 'ofm_local') {
     const binding = hostLocalProvider(config)
     if (!binding || config?.enabled === false) throw new UpstreamError('OFM Local is not ready', CODE.client)
-    return { providerId: id, provider, apiKey: binding.credential, format: 'openai-chat', wire: 'chat', managedLocal: true, hostLocal: true }
+    return { providerId: id, provider, apiKey: binding.credential, format: 'openai-chat', wire: 'chat', managedLocal: true, hostLocal: true, proxy: null }
   }
   const setting = settingFor(config, provider.id)
   if (setting?.enabled === false) {
@@ -453,6 +453,7 @@ export function resolveProvider(config, providerId) {
     modelsUrl: managed ? baseUrl + '/models' : effectiveModelsUrl(provider, setting),
     managedLocal: !!managed,
     headers,
+    proxy: managed ? null : providerProxy(setting?.proxy),
   }
 }
 
@@ -699,6 +700,20 @@ function retryAfterMs(response) {
   return delay !== undefined && delay > 0 ? Math.trunc(delay) : undefined
 }
 
+// Select one transport for every operation on this provider. A failed
+// explicit proxy must never replay a model request over another transport.
+function providerFetch(resolved) {
+  if (resolved.managedLocal) return localDirectFetch
+  if (resolved.proxy) return (url, init) => proxiedFetch(url, init, resolved.proxy)
+  return egressFetch
+}
+
+function listingResponse(resolved, signal) {
+  return providerFetch(resolved)(resolved.modelsUrl, {
+    headers: { ...resolved.headers, accept: 'application/json' }, redirect: 'error', signal,
+  })
+}
+
 /**
  * Fetch a provider's live model list when it declares a models endpoint;
  * returns ids, or null when the provider is unknown/unconfigured, declares no
@@ -720,12 +735,7 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
-    const response = await fetch(resolved.modelsUrl, {
-      headers: { ...resolved.headers, accept: 'application/json' },
-      redirect: 'error',
-      signal: controller.signal,
-    })
+    const response = await listingResponse(resolved, controller.signal)
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
       return null
@@ -777,12 +787,7 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
-    const response = await fetch(resolved.modelsUrl, {
-      headers: { ...resolved.headers, accept: 'application/json' },
-      redirect: 'error',
-      signal: controller.signal,
-    })
+    const response = await listingResponse(resolved, controller.signal)
     const body = await readAggregateJson(response).catch(() => '')
     if (!response.ok) {
       const failure = classifyUpstream(response.status, body, retryAfterMs(response), resolved.apiKey)
@@ -909,7 +914,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
           signal?.aborted ? CODE.aborted : controller.signal.aborted ? CODE.timeout : CODE.transport)
       }
     }
-    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, resolved.managedLocal ? localDirectFetch : egressFetch)
+    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, providerFetch(resolved))
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onCallerAbort)
@@ -1001,7 +1006,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     timeoutMs,
     secret: resolved.apiKey,
     label: resolved.provider.name,
-    fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
+    fetch: providerFetch(resolved),
   })
   return prepared.replayState ? { ...result, replayState: prepared.replayState } : result
 }
@@ -1033,7 +1038,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
 export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch }) {
   let response
   try {
-    response = await fetch(url, {
+    const init = {
       method: 'POST',
       headers: {
         ...headers,
@@ -1042,7 +1047,8 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
       body,
       redirect: 'error',
       signal,
-    })
+    }
+    response = await fetch(url, init)
   } catch (error) {
     if (signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
     const detail = `model request to ${label} failed: ${error?.message ?? error}${transportCause(error)}`
