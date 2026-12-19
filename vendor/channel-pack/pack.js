@@ -5995,7 +5995,7 @@ var require_simd = __commonJS({
     function parse(parser, data, limit) {
       return this.parse(parser, data, limit) >>> 0;
     }
-    function fail(parser, code, description) {
+    function fail2(parser, code, description) {
       const len = description.length;
       const ptr = this.alloc(len);
       const buffer = new Uint8Array(this.memory.buffer, ptr, len);
@@ -6871,7 +6871,7 @@ var require_simd = __commonJS({
         create: create.bind(wasm),
         destroy: destroy.bind(wasm),
         parse: parse.bind(wasm),
-        fail: fail.bind(wasm),
+        fail: fail2.bind(wasm),
         hasDebug: hasDebug.bind(wasm),
         clear: wasm.clear,
         complete: wasm.complete,
@@ -6927,7 +6927,7 @@ var require_no_simd = __commonJS({
     function parse(parser, data, limit) {
       return this.parse(parser, data, limit) >>> 0;
     }
-    function fail(parser, code, description) {
+    function fail2(parser, code, description) {
       const len = description.length;
       const ptr = this.alloc(len);
       const buffer = new Uint8Array(this.memory.buffer, ptr, len);
@@ -7803,7 +7803,7 @@ var require_no_simd = __commonJS({
         create: create.bind(wasm),
         destroy: destroy.bind(wasm),
         parse: parse.bind(wasm),
-        fail: fail.bind(wasm),
+        fail: fail2.bind(wasm),
         hasDebug: hasDebug.bind(wasm),
         clear: wasm.clear,
         complete: wasm.complete,
@@ -60394,7 +60394,7 @@ async function openSocks5Tunnel(proxy, host, port) {
     s.once("connect", () => resolve2(s));
     s.once("error", reject);
   });
-  const fail = (error) => {
+  const fail2 = (error) => {
     throw error;
   };
   const write = (bytes) => new Promise((resolve2, reject) => {
@@ -60453,9 +60453,9 @@ async function openSocks5Tunnel(proxy, host, port) {
       const pass = Buffer.from(decodeURIComponent(parsed.password), "utf8");
       await write(new Uint8Array([1, user.length, ...user, pass.length, ...pass]));
       const authReply = await read(2);
-      if (authReply[1] !== 0) fail(new Error("SOCKS5 \u7528\u6237\u540D/\u5BC6\u7801\u8BA4\u8BC1\u5931\u8D25"));
+      if (authReply[1] !== 0) fail2(new Error("SOCKS5 \u7528\u6237\u540D/\u5BC6\u7801\u8BA4\u8BC1\u5931\u8D25"));
     } else if (method !== 0) {
-      fail(new Error(`SOCKS5 \u670D\u52A1\u7AEF\u8981\u6C42\u672A\u77E5\u8BA4\u8BC1\u65B9\u5F0F 0x${(method ?? 0).toString(16)}`));
+      fail2(new Error(`SOCKS5 \u670D\u52A1\u7AEF\u8981\u6C42\u672A\u77E5\u8BA4\u8BC1\u65B9\u5F0F 0x${(method ?? 0).toString(16)}`));
     }
     const target = Buffer.from(host, "utf8");
     await write(new Uint8Array([
@@ -60470,13 +60470,13 @@ async function openSocks5Tunnel(proxy, host, port) {
     ]));
     const reply2 = await read(4);
     if (reply2[1] !== 0) {
-      fail(new Error(`SOCKS5 CONNECT \u88AB\u62D2\u7EDD\uFF08\u5E94\u7B54\u7801 0x${(reply2[1] ?? 0).toString(16)}\uFF09`));
+      fail2(new Error(`SOCKS5 CONNECT \u88AB\u62D2\u7EDD\uFF08\u5E94\u7B54\u7801 0x${(reply2[1] ?? 0).toString(16)}\uFF09`));
     }
     const atyp = reply2[3];
     if (atyp === 1) await read(4 + 2);
     else if (atyp === 4) await read(16 + 2);
     else if (atyp === 3) await read(1).then((lenByte) => read((lenByte[0] ?? 0) + 2));
-    else fail(new Error(`SOCKS5 \u5E94\u7B54\u7684\u5730\u5740\u7C7B\u578B 0x${(atyp ?? 0).toString(16)} \u4E0D\u53D7\u652F\u6301`));
+    else fail2(new Error(`SOCKS5 \u5E94\u7B54\u7684\u5730\u5740\u7C7B\u578B 0x${(atyp ?? 0).toString(16)} \u4E0D\u53D7\u652F\u6301`));
     return socket;
   } catch (error) {
     socket.destroy();
@@ -60510,7 +60510,7 @@ function slotNamesOf(apiKey) {
   return { id: `${OPENCODE.id}-${tail.toLowerCase()}`, refName: `OPENCODE_ACCOUNT_${tail.toUpperCase()}` };
 }
 async function handleOpencodeRpc(ctx, pool, method, payload) {
-  const fail = (message) => ({ ok: false, error: { code: "bad-request", message } });
+  const fail2 = (message) => ({ ok: false, error: { code: "bad-request", message } });
   const done = (value) => ({ ok: true, value });
   const call = { method, payload };
   try {
@@ -60519,7 +60519,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
         const req = call.payload;
         const apiKey = typeof req?.apiKey === "string" ? req.apiKey.trim() : "";
         if (!KEY_PATTERN.test(apiKey)) {
-          return fail("API key \u5F62\u72B6\u4E0D\u5BF9\uFF08\u5E94\u4EE5 sk- \u5F00\u5934\u3001\u81F3\u5C11 20 \u4F4D\uFF1B\u53EF\u5728 https://opencode.ai/auth \u751F\u6210\uFF09");
+          return fail2("API key \u5F62\u72B6\u4E0D\u5BF9\uFF08\u5E94\u4EE5 sk- \u5F00\u5934\u3001\u81F3\u5C11 20 \u4F4D\uFF1B\u53EF\u5728 https://opencode.ai/auth \u751F\u6210\uFF09");
         }
         const { id, refName } = slotNamesOf(apiKey);
         if (pool.listAccountsByProvider(OPENCODE.id).some((a) => a.id === id)) {
@@ -60569,7 +60569,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
       case "opencode.setProxy": {
         const req = call.payload;
         if (typeof req?.accountId !== "string" || req.accountId.length === 0) {
-          return fail("\u7F3A\u5C11 accountId");
+          return fail2("\u7F3A\u5C11 accountId");
         }
         const raw = typeof req.proxy === "string" ? req.proxy : "";
         if (raw.trim().length === 0) {
@@ -60577,14 +60577,14 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
           return done({ proxy: "", label: "\u76F4\u8FDE\uFF08\u672C\u673A\u51FA\u53E3\uFF09" });
         }
         const normalized = normalizeProxy(raw);
-        if (!normalized.ok) return fail(normalized.reason);
+        if (!normalized.ok) return fail2(normalized.reason);
         await pool.setOpencodeProxy(req.accountId, normalized.proxy.url);
         return done({ proxy: normalized.proxy.url, label: normalized.proxy.label });
       }
       case "opencode.testProxy": {
         const req = call.payload;
         const normalized = normalizeProxy(typeof req?.proxy === "string" ? req.proxy : "");
-        if (!normalized.ok) return fail(normalized.reason);
+        if (!normalized.ok) return fail2(normalized.reason);
         const startedAt = Date.now();
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), TEST_TIMEOUT_MS);
@@ -60595,11 +60595,11 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
           });
           if (!response.ok) {
             discardResponseBody(response);
-            return fail(`\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u8FD4\u56DE HTTP ${response.status}`);
+            return fail2(`\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u8FD4\u56DE HTTP ${response.status}`);
           }
           const body = await response.json();
           if (body.status !== "success" || typeof body.query !== "string") {
-            return fail("\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u672A\u80FD\u8FD4\u56DE\u51FA\u53E3 IP\uFF08\u53EF\u80FD\u88AB\u76EE\u6807\u7AD9\u70B9\u62D2\u7EDD\uFF09");
+            return fail2("\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u672A\u80FD\u8FD4\u56DE\u51FA\u53E3 IP\uFF08\u53EF\u80FD\u88AB\u76EE\u6807\u7AD9\u70B9\u62D2\u7EDD\uFF09");
           }
           return done({
             exitIp: body.query,
@@ -60608,7 +60608,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          return fail(`\u6D4B\u8BD5\u5931\u8D25\uFF1A${controller.signal.aborted ? "\u8FDE\u63A5\u8D85\u65F6" : message}`);
+          return fail2(`\u6D4B\u8BD5\u5931\u8D25\uFF1A${controller.signal.aborted ? "\u8FDE\u63A5\u8D85\u65F6" : message}`);
         } finally {
           clearTimeout(timer);
         }
@@ -60616,7 +60616,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
       case "opencode.rotateFingerprint": {
         const req = call.payload;
         if (typeof req?.accountId !== "string" || req.accountId.length === 0) {
-          return fail("\u7F3A\u5C11 accountId");
+          return fail2("\u7F3A\u5C11 accountId");
         }
         const current = pool.opencodeFingerprintGenerationFor(req.accountId);
         const next = nextFingerprintGeneration({ projectId: current === 0 ? "anonymous" : String(current), generation: current });
@@ -60627,8 +60627,255 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
         return void 0;
     }
   } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error));
+    return fail2(error instanceof Error ? error.message : String(error));
   }
+}
+
+// vendor/channel-pack/src/subagent-allowlist.ts
+var SUBAGENT_SETTINGS_ID = "subagent-model-selection-settings";
+var OFM_ROOT_SUBAGENT_PROVIDERS = Object.freeze(["our-free-model", "our-free-model-region"]);
+var MAX_ROUTE_ID_LENGTH = 512;
+var MAX_DISCOVERED_ROUTES = 2e5;
+var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var SubagentAllowlistError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "SubagentAllowlistError";
+    this.code = code;
+  }
+};
+function fail(code, message) {
+  throw new SubagentAllowlistError(code, message);
+}
+function invalid(message) {
+  fail("bad-request", message);
+}
+function isPlainRecord(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function isRuntimeRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function cloneJsonValue(value, path2, depth = 0) {
+  if (depth > 32) invalid(`${path2} nesting is too deep`);
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) invalid(`${path2} must be a finite number`);
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_DISCOVERED_ROUTES) invalid(`${path2} has too many items`);
+    return value.map((item, index) => cloneJsonValue(item, `${path2}[${index}]`, depth + 1));
+  }
+  if (!isPlainRecord(value)) invalid(`${path2} must be a JSON value`);
+  if (Object.getOwnPropertySymbols(value).length > 0) invalid(`${path2} must not contain symbol keys`);
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_KEYS.has(key)) invalid(`${path2}.${key} is not allowed`);
+    out[key] = cloneJsonValue(value[key], `${path2}.${key}`, depth + 1);
+  }
+  return out;
+}
+function routeIdOf(value, path2) {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_ROUTE_ID_LENGTH) {
+    invalid(`${path2} must be a non-empty string of at most ${MAX_ROUTE_ID_LENGTH} characters`);
+  }
+  if (value.trim() !== value) invalid(`${path2} must not have surrounding whitespace`);
+  if (/[\u0000-\u001f\u007f]/.test(value)) invalid(`${path2} must not contain control characters`);
+  return value;
+}
+function routeKey(provider, model) {
+  return JSON.stringify([provider, model]);
+}
+function readRoute(raw, path2) {
+  const cloned = cloneJsonValue(raw, path2);
+  if (!isPlainRecord(cloned)) invalid(`${path2} must be an object`);
+  if (!Object.hasOwn(cloned, "provider") || !Object.hasOwn(cloned, "model")) {
+    invalid(`${path2} must contain provider and model`);
+  }
+  routeIdOf(cloned.provider, `${path2}.provider`);
+  routeIdOf(cloned.model, `${path2}.model`);
+  return cloned;
+}
+function readAllowedModels(raw, path2) {
+  if (!Array.isArray(raw)) invalid(`${path2} must be an array`);
+  if (raw.length > MAX_DISCOVERED_ROUTES) invalid(`${path2} has too many entries`);
+  return raw.map((entry, index) => readRoute(entry, `${path2}[${index}]`));
+}
+function readConfig(raw, path2) {
+  const cloned = cloneJsonValue(raw, path2);
+  if (!isPlainRecord(cloned)) invalid(`${path2} must be an object`);
+  if (Object.hasOwn(cloned, "enabled") && typeof cloned.enabled !== "boolean") {
+    invalid(`${path2}.enabled must be a boolean`);
+  }
+  const allowedModels = Object.hasOwn(cloned, "allowedModels") ? readAllowedModels(cloned.allowedModels, `${path2}.allowedModels`) : [];
+  return { config: cloned, allowedModels };
+}
+function compareText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+function canonicalDiscoveredRoutes(raw) {
+  if (!Array.isArray(raw)) invalid("discoveredRoutes must be an array");
+  if (raw.length > MAX_DISCOVERED_ROUTES) invalid("discoveredRoutes has too many entries");
+  const unique = /* @__PURE__ */ new Map();
+  raw.forEach((entry, index) => {
+    const route = readRoute(entry, `discoveredRoutes[${index}]`);
+    unique.set(routeKey(route.provider, route.model), { provider: route.provider, model: route.model });
+  });
+  return [...unique.values()].sort((left, right) => compareText(left.provider, right.provider) || compareText(left.model, right.model));
+}
+function validateSubagentAllowlistConfig(raw) {
+  const { config, allowedModels } = readConfig(raw, "config");
+  if (!Object.hasOwn(config, "allowedModels")) invalid("config.allowedModels is required");
+  const seen = /* @__PURE__ */ new Set();
+  for (const [index, route] of allowedModels.entries()) {
+    const key = routeKey(route.provider, route.model);
+    if (seen.has(key)) invalid(`config.allowedModels[${index}] duplicates ${route.provider}/${route.model}`);
+    seen.add(key);
+  }
+  if (config.enabled === true && allowedModels.length === 0) {
+    invalid("config.enabled cannot be true with an empty allowedModels");
+  }
+  return { ...config, allowedModels };
+}
+function buildSubagentAllowlistPlan(input) {
+  const inherited = readConfig(input.inheritedConfig, "inheritedConfig");
+  const override = readConfig(input.overrideConfig, "overrideConfig");
+  const discovered = canonicalDiscoveredRoutes(input.discoveredRoutes);
+  const mergedConfig = { ...inherited.config, ...override.config };
+  delete mergedConfig.allowedModels;
+  if (!Object.hasOwn(override.config, "enabled")) delete mergedConfig.enabled;
+  const allowed = /* @__PURE__ */ new Map();
+  for (const route of [...inherited.allowedModels, ...override.allowedModels]) {
+    allowed.set(routeKey(route.provider, route.model), route);
+  }
+  const existingCount = allowed.size;
+  const addedRoutes = [];
+  for (const route of discovered) {
+    const key = routeKey(route.provider, route.model);
+    if (allowed.has(key)) continue;
+    const next = { provider: route.provider, model: route.model };
+    allowed.set(key, next);
+    addedRoutes.push(next);
+  }
+  const config = validateSubagentAllowlistConfig({ ...mergedConfig, allowedModels: [...allowed.values()] });
+  return {
+    config,
+    discoveredCount: discovered.length,
+    existingCount,
+    added: addedRoutes.length,
+    preserved: allowed.size - addedRoutes.length,
+    total: allowed.size,
+    addedRoutes
+  };
+}
+async function collectRegisteredSubagentRoutes(llm, providerScope) {
+  if (llm === void 0 || llm === null) fail("llm-unavailable", "llm \u670D\u52A1\u4E0D\u53EF\u7528");
+  if (typeof llm.listProviders !== "function" || typeof llm.listModels !== "function") {
+    fail("llm-route-enumeration-failed", "llm \u670D\u52A1\u672A\u63D0\u4F9B listProviders/listModels\uFF0C\u65E0\u6CD5\u679A\u4E3E\u5DF2\u6CE8\u518C\u8DEF\u7531");
+  }
+  const scope = /* @__PURE__ */ new Set();
+  for (const provider of providerScope) scope.add(routeIdOf(provider, "providerScope"));
+  let rawProviders;
+  try {
+    rawProviders = await llm.listProviders();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    fail("llm-route-enumeration-failed", `\u8BFB\u53D6\u5DF2\u6CE8\u518C provider \u5931\u8D25\uFF1A${reason}`);
+  }
+  if (!Array.isArray(rawProviders)) {
+    fail("llm-route-enumeration-failed", "llm.listProviders() \u8FD4\u56DE\u503C\u4E0D\u662F\u6570\u7EC4");
+  }
+  const registered = /* @__PURE__ */ new Set();
+  for (const [index, entry] of rawProviders.entries()) {
+    if (!isRuntimeRecord(entry) || typeof entry.id !== "string" || entry.id.length === 0) {
+      fail("llm-route-enumeration-failed", `llm.listProviders()[${index}] \u7F3A\u5C11\u975E\u7A7A\u5B57\u7B26\u4E32 id`);
+    }
+    registered.add(routeIdOf(entry.id, `llm.listProviders()[${index}].id`));
+  }
+  const routes = [];
+  const selected = [...scope].filter((provider) => registered.has(provider)).sort(compareText);
+  for (const provider of selected) {
+    let rawModels;
+    try {
+      rawModels = await llm.listModels(provider);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      fail("llm-route-enumeration-failed", `\u8BFB\u53D6 ${provider} \u7684\u6A21\u578B\u76EE\u5F55\u5931\u8D25\uFF1A${reason}`);
+    }
+    if (!Array.isArray(rawModels)) {
+      fail("llm-route-enumeration-failed", `llm.listModels(${provider}) \u8FD4\u56DE\u503C\u4E0D\u662F\u6570\u7EC4`);
+    }
+    if (rawModels.length > MAX_DISCOVERED_ROUTES) {
+      fail("llm-route-enumeration-failed", `${provider} \u7684\u6A21\u578B\u76EE\u5F55\u8FC7\u5927`);
+    }
+    for (const [index, model] of rawModels.entries()) {
+      if (!isRuntimeRecord(model) || typeof model.id !== "string") {
+        fail("llm-route-enumeration-failed", `${provider} \u7684\u6A21\u578B\u76EE\u5F55\u7B2C ${index} \u9879\u7F3A\u5C11\u5B57\u7B26\u4E32 id`);
+      }
+      const modelId = routeIdOf(model.id, `${provider}.models[${index}].id`);
+      if (routes.length >= MAX_DISCOVERED_ROUTES) {
+        fail("llm-route-enumeration-failed", "\u5DF2\u6CE8\u518C\u7684\u6A21\u578B\u8DEF\u7531\u8FC7\u591A");
+      }
+      routes.push({ provider, model: modelId });
+    }
+  }
+  const unique = /* @__PURE__ */ new Map();
+  for (const route of routes) unique.set(routeKey(route.provider, route.model), route);
+  return [...unique.values()].sort((left, right) => compareText(left.provider, right.provider) || compareText(left.model, right.model));
+}
+function subagentRouteProviderScope(modelAdapters) {
+  const scope = new Set(OFM_ROOT_SUBAGENT_PROVIDERS);
+  for (const provider of Object.keys(modelAdapters ?? {})) {
+    if (provider.length > 0) scope.add(provider);
+  }
+  return [...scope].sort(compareText);
+}
+async function applySubagentAllowlist(configEditor, discoveredRoutes) {
+  if (configEditor === void 0 || configEditor === null) {
+    fail("config-editor-unavailable", "\u5BBF\u4E3B\u672A\u63D0\u4F9B\u914D\u7F6E\u7F16\u8F91\u901A\u9053\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355");
+  }
+  if (typeof configEditor.entries !== "function" || typeof configEditor.edit !== "function") {
+    fail("config-editor-unavailable", "\u5BBF\u4E3B\u7684\u914D\u7F6E\u7F16\u8F91\u901A\u9053\u7F3A\u5C11 entries/edit \u5951\u7EA6\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355");
+  }
+  let entries;
+  try {
+    entries = configEditor.entries();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    fail("config-apply-failed", `\u8BFB\u53D6\u5F53\u524D\u914D\u7F6E\u6761\u76EE\u5931\u8D25\uFF1A${reason}`);
+  }
+  if (!Array.isArray(entries)) fail("config-apply-failed", "\u914D\u7F6E\u7F16\u8F91\u901A\u9053 entries() \u8FD4\u56DE\u503C\u4E0D\u662F\u6570\u7EC4");
+  const matches = entries.filter((entry2) => entry2?.options?.id === SUBAGENT_SETTINGS_ID);
+  if (matches.length === 0) {
+    fail("subagent-settings-unavailable", "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528 subagent-model-selection-settings\uFF0C\u65E0\u6CD5\u5199\u5165\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355");
+  }
+  if (matches.length > 1) {
+    fail("subagent-settings-unavailable", "\u5F53\u524D profile \u5B58\u5728\u591A\u4E2A subagent-model-selection-settings \u6761\u76EE\uFF0C\u65E0\u6CD5\u5B89\u5168\u5199\u5165");
+  }
+  const entry = matches[0];
+  const validRoutes = canonicalDiscoveredRoutes(discoveredRoutes);
+  let plan;
+  try {
+    await configEditor.edit(entry, (current, inherited) => {
+      const next = buildSubagentAllowlistPlan({
+        inheritedConfig: inherited,
+        overrideConfig: current,
+        discoveredRoutes: validRoutes
+      });
+      plan = next;
+      return next.config;
+    });
+  } catch (error) {
+    if (error instanceof SubagentAllowlistError) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    fail("config-apply-failed", `\u5E94\u7528\u5B50\u4EE3\u7406\u767D\u540D\u5355\u5931\u8D25\uFF1A${reason}`);
+  }
+  if (plan === void 0) fail("config-apply-failed", "\u914D\u7F6E\u7F16\u8F91\u901A\u9053\u672A\u6267\u884C\u5408\u5E76\u56DE\u8C03");
+  return { ...plan, entryId: SUBAGENT_SETTINGS_ID };
 }
 
 // vendor/channel-pack/src/badge-preferences.ts
@@ -61430,6 +61677,28 @@ function providerIdsOf(llm, modelAdapters) {
   return keys.length > 0 ? keys.map((id) => ({ id })) : void 0;
 }
 function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
+  let configEditor;
+  const readConfigEditor = (target) => {
+    if (target === void 0) return void 0;
+    try {
+      const direct = target.configEditor;
+      if (direct !== void 0 && direct !== null) return direct;
+    } catch {
+    }
+    try {
+      return target.get("configEditor");
+    } catch {
+      return void 0;
+    }
+  };
+  ctx.inject(["configEditor"], (editorCtx) => {
+    const bound = readConfigEditor(editorCtx) ?? readConfigEditor(ctx);
+    if (bound === void 0 || bound === null) return;
+    configEditor = bound;
+    editorCtx.effect?.(() => () => {
+      if (configEditor === bound) configEditor = void 0;
+    }, "channel-pack: subagent config editor");
+  });
   ctx.inject(["connection"], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx,
@@ -61446,7 +61715,8 @@ function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, clin
       gemini,
       minimaxIntl,
       modelAdapters,
-      config
+      config,
+      () => configEditor
     );
   });
 }
@@ -61487,7 +61757,7 @@ async function fullCatalogIds(ctx, modelAdapters, provider) {
     return { error: `\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25\uFF1A${reason}` };
   }
 }
-function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
+function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}, configEditorOf = () => void 0) {
   const connection = ctx.connection ?? ctx.get("connection");
   if (!connection || typeof connection.fetch?.register !== "function") {
     ctx.logger.warn("[channel-pack] connection.fetch not available, RPC endpoints not registered");
@@ -63754,6 +64024,58 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
           withoutExpiry: state.accounts.filter((entry) => entry.expiresAt === void 0).length
         };
         return { ok: true, value };
+      }
+      /**
+       * 子代理模型白名单同步（issue #469）。
+       *
+       * 枚举本插件已注册路由，再通过宿主真实的 ConfigEditor.edit() 合并当前有效
+       * 配置与继承层并写回当前 profile；ConfigEditor 负责 schema 校验、保留 YAML
+       * 注释的原子写入及 Loader 协调。未绑定编辑器/缺少设置项/写入失败均明确报错。
+       */
+      case "subagent.allowlist.sync": {
+        if (payload === null || typeof payload !== "object" || Array.isArray(payload) || Object.keys(payload).length > 0) {
+          return { ok: false, error: { code: "bad-request", message: "\u5B50\u4EE3\u7406\u767D\u540D\u5355\u540C\u6B65\u4E0D\u63A5\u53D7\u53C2\u6570" } };
+        }
+        const configEditor = configEditorOf();
+        if (configEditor === void 0) {
+          return {
+            ok: false,
+            error: { code: "config-editor-unavailable", message: "\u5BBF\u4E3B\u672A\u63D0\u4F9B\u914D\u7F6E\u7F16\u8F91\u901A\u9053\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355" }
+          };
+        }
+        const readLlm = (target) => {
+          if (target === void 0) return void 0;
+          try {
+            return llmServiceOf(target);
+          } catch {
+            return void 0;
+          }
+        };
+        const root = ctx.root;
+        const llm = readLlm(ctx) ?? (root !== void 0 && root !== ctx ? readLlm(root) : void 0);
+        if (llm === void 0) {
+          return { ok: false, error: { code: "llm-unavailable", message: "llm \u670D\u52A1\u4E0D\u53EF\u7528" } };
+        }
+        try {
+          const routes = await collectRegisteredSubagentRoutes(llm, subagentRouteProviderScope(modelAdapters));
+          const plan = await applySubagentAllowlist(configEditor, routes);
+          const value = {
+            applied: true,
+            mode: "config-editor",
+            enabled: plan.config.enabled === true,
+            discovered: plan.discoveredCount,
+            existing: plan.existingCount,
+            added: plan.added,
+            preserved: plan.preserved,
+            total: plan.total
+          };
+          return { ok: true, value };
+        } catch (error) {
+          if (error instanceof SubagentAllowlistError) {
+            return { ok: false, error: { code: error.code, message: error.message } };
+          }
+          throw error;
+        }
       }
       /**
        * 用量徽标读数（会话输入区、模型选择器旁那枚）。

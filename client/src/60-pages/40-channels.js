@@ -196,7 +196,7 @@
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
           if (result?.ok === true) return validateChannelResult(method, result.value)
-          if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
+          if (result?.ok === false) throw Object.assign(new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed'), { code: result.error?.code })
           return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
@@ -970,6 +970,61 @@
 
     const CHANNEL_BACKUP_MAX_BYTES = 8 * 1024 * 1024
 
+    function SubagentAllowlistTools({ t, rpc, enabled }) {
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const pending = useRef(null)
+      useEffect(() => {
+        setBusy(false); setNotice(null)
+        return () => { if (pending.current) { pending.current.cancelled = true; pending.current = null } }
+      }, [rpc])
+      const run = async () => {
+        if (!enabled || !rpc || pending.current) return
+        const request = { transport: channelTransport(rpc), cancelled: false }
+        const current = () => pending.current === request && !request.cancelled
+          && sameChannelTransport(request.transport, channelTransport(rpc))
+        pending.current = request
+        setBusy(true); setNotice(null)
+        try {
+          const value = await rpc('subagent.allowlist.sync', {}, 120_000)
+          if (!current()) return
+          const count = entry => Number.isSafeInteger(entry) && entry >= 0
+          if (value?.applied !== true || value?.mode !== 'config-editor' || !count(value.added) || !count(value.total)) {
+            throw new Error('invalid-sync-response')
+          }
+          setNotice({ key: 'chan.subagent.done', enabled: value.enabled, values: { added: String(value.added), total: String(value.total) }, error: false })
+        } catch (error) {
+          if (!current()) return
+          const key = error?.code === 'config-editor-unavailable' ? 'chan.subagent.editorUnavailable'
+            : error?.code === 'subagent-settings-unavailable' ? 'chan.subagent.settingsUnavailable'
+              : 'chan.subagent.failed'
+          setNotice({ key, values: key === 'chan.subagent.failed' ? { reason: String(error?.message ?? error) } : {}, error: true })
+        } finally {
+          if (pending.current === request) {
+            pending.current = null
+            if (!request.cancelled) setBusy(false)
+          }
+        }
+      }
+      const message = notice === null ? ''
+        : notice.key === 'chan.subagent.done'
+          ? (notice.enabled === false ? t('chan.subagent.savedDisabled') : t('chan.subagent.done'))
+            .replace('{added}', String(notice.values.added ?? '')).replace('{total}', String(notice.values.total ?? ''))
+          : notice.key === 'chan.subagent.failed'
+            ? t('chan.subagent.failed').replace('{reason}', String(notice.values.reason ?? ''))
+            : notice.key === 'chan.subagent.editorUnavailable'
+              ? t('chan.subagent.editorUnavailable')
+              : t('chan.subagent.settingsUnavailable')
+      return h('section', { 'aria-label': t('chan.subagent.title'), 'data-subagent-allowlist': '' },
+        h('div', { className: 'ofm_row' },
+          h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: !enabled || busy,
+            'aria-busy': busy ? 'true' : undefined, onClick: () => void run(),
+          }, busy ? t('chan.subagent.running') : t('chan.subagent.sync'))),
+        h('p', { className: 'ofm_note' }, t('chan.subagent.note')),
+        notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message) : null)
+    }
+
     function ChannelBackupTools({ t, rpc, enabled, onChanged }) {
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState(null)
@@ -1175,6 +1230,7 @@
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,

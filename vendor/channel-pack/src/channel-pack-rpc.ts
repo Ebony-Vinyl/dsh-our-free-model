@@ -9,6 +9,7 @@
  *           account.test / account.reset / account.resetAll / login.poll /
  *           credits.status / credits.claimAll / credits.balances /
  *           model.list / model.setDisabled / model.getMaxContext / model.setMaxContext /
+ *           subagent.allowlist.sync /
  *           captcha.demand / captcha.carrierUrl / captcha.contribute（内部载体，
  *           载体页见 src/zcode-carrier-page.ts 与 src/captcha-carrier-server.ts）/
  *           backup.export / backup.import / backup.status
@@ -127,6 +128,13 @@ import { BackupBusyError, BackupFormatError, BackupRecoveryError, BackupUnlinked
 import { handleOpencodeRpc } from './opencode-rpc.js'
 import { clearDeadModels, deadModelIdsFor } from './dead-model-store.js'
 import { OPENCODE } from './opencode-product.js'
+import {
+  SubagentAllowlistError,
+  applySubagentAllowlist,
+  collectRegisteredSubagentRoutes,
+  subagentRouteProviderScope,
+  type SubagentConfigEditorLike,
+} from './subagent-allowlist.js'
 import type {
   ProviderAccountEntry,
   RpcBackupExportResponse,
@@ -186,6 +194,7 @@ import type {
   RpcModelSetDisabledManyResponse,
   RpcModelClearDeadRequest,
   RpcModelClearDeadResponse,
+  RpcSubagentAllowlistSyncResponse,
   RpcProviderStatusRequest,
   RpcProviderStatusResponse,
   RpcProviderSetEnabledRequest,
@@ -786,10 +795,33 @@ export function registerChannelPackRpc(
   modelAdapters?: Readonly<Record<string, ModelCatalogSource>>,
   config: ChannelPackRpcConfig = {},
 ): void {
+  /**
+   * ConfigEditor 通过自己的 fiber 发布，不能放到本插件声明期的静态 inject 里，
+   * 否则缺少该服务的 headless/旧宿主会被整个卡在 pending。这里挂在嵌套 fiber 上
+   * 晚绑定；服务晚发布或卸载时同步更新引用，sync 在未绑定时明确报 unavailable。
+   */
+  let configEditor: SubagentConfigEditorLike | undefined
+  const readConfigEditor = (target: Context | undefined): SubagentConfigEditorLike | undefined => {
+    if (target === undefined) return undefined
+    try {
+      const direct = (target as unknown as { configEditor?: SubagentConfigEditorLike }).configEditor
+      if (direct !== undefined && direct !== null) return direct
+    } catch { /* service not provided on this context */ }
+    try { return target.get('configEditor') as SubagentConfigEditorLike | undefined } catch { return undefined }
+  }
+  ctx.inject(['configEditor'], (editorCtx) => {
+    const bound = readConfigEditor(editorCtx as Context) ?? readConfigEditor(ctx)
+    if (bound === undefined || bound === null) return
+    configEditor = bound
+    editorCtx.effect?.(() => () => {
+      if (configEditor === bound) configEditor = undefined
+    }, 'channel-pack: subagent config editor')
+  })
   ctx.inject(['connection'], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx as Context, pool, lobsterai,
       qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config,
+      () => configEditor,
     )
   })
 }
@@ -903,6 +935,7 @@ function registerChannelPackEndpoints(
   minimaxIntl: MinimaxAuth,
   modelAdapters?: Readonly<Record<string, ModelCatalogSource>>,
   config: ChannelPackRpcConfig = {},
+  configEditorOf: () => SubagentConfigEditorLike | undefined = () => undefined,
 ): void {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const connection = (ctx as any).connection ?? ctx.get('connection')
@@ -3969,6 +4002,56 @@ if (provider === LOBSTERAI.id) {
           withoutExpiry: state.accounts.filter((entry) => entry.expiresAt === undefined).length,
         }
         return { ok: true, value }
+      }
+
+      /**
+       * 子代理模型白名单同步（issue #469）。
+       *
+       * 枚举本插件已注册路由，再通过宿主真实的 ConfigEditor.edit() 合并当前有效
+       * 配置与继承层并写回当前 profile；ConfigEditor 负责 schema 校验、保留 YAML
+       * 注释的原子写入及 Loader 协调。未绑定编辑器/缺少设置项/写入失败均明确报错。
+       */
+      case 'subagent.allowlist.sync': {
+        if (payload === null || typeof payload !== 'object' || Array.isArray(payload)
+          || Object.keys(payload as Record<string, unknown>).length > 0) {
+          return { ok: false, error: { code: 'bad-request', message: '子代理白名单同步不接受参数' } }
+        }
+        const configEditor = configEditorOf()
+        if (configEditor === undefined) {
+          return {
+            ok: false,
+            error: { code: 'config-editor-unavailable', message: '宿主未提供配置编辑通道，无法保存子代理模型白名单' },
+          }
+        }
+        const readLlm = (target: Context | undefined): LlmServiceLike | undefined => {
+          if (target === undefined) return undefined
+          try { return llmServiceOf(target) } catch { return undefined }
+        }
+        const root = (ctx as Context & { root?: Context }).root
+        const llm = readLlm(ctx) ?? (root !== undefined && root !== ctx ? readLlm(root) : undefined)
+        if (llm === undefined) {
+          return { ok: false, error: { code: 'llm-unavailable', message: 'llm 服务不可用' } }
+        }
+        try {
+          const routes = await collectRegisteredSubagentRoutes(llm, subagentRouteProviderScope(modelAdapters))
+          const plan = await applySubagentAllowlist(configEditor, routes)
+          const value: RpcSubagentAllowlistSyncResponse = {
+            applied: true,
+            mode: 'config-editor',
+            enabled: plan.config.enabled === true,
+            discovered: plan.discoveredCount,
+            existing: plan.existingCount,
+            added: plan.added,
+            preserved: plan.preserved,
+            total: plan.total,
+          }
+          return { ok: true, value }
+        } catch (error) {
+          if (error instanceof SubagentAllowlistError) {
+            return { ok: false, error: { code: error.code, message: error.message } }
+          }
+          throw error
+        }
       }
 
       /**

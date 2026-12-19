@@ -888,6 +888,21 @@ export interface RpcModelSetDisabledManyRequest {
 /** RPC: 分组批量开关响应（回传写入后的完整黑名单，与其它两个开关端点同结构） */
 export type RpcModelSetDisabledManyResponse = RpcModelSetDisabledResponse
 
+/** RPC: 通过宿主 ConfigEditor 应用子代理模型白名单；不接受客户端配置参数。 */
+export interface RpcSubagentAllowlistSyncRequest {}
+
+/** RPC: ConfigEditor 持久化并完成 Loader 协调后的白名单回执。 */
+export interface RpcSubagentAllowlistSyncResponse {
+  applied: true
+  mode: 'config-editor'
+  enabled: boolean
+  discovered: number
+  existing: number
+  added: number
+  preserved: number
+  total: number
+}
+
 /**
  * 单个供应商的汇总状态（Channel Pack 左侧导航的分组与一键开关据此渲染）。
  *

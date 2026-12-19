@@ -166,6 +166,7 @@ const suites = [
   ['channel-login', 'channel-login-test.mjs', []],
   ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],
+  ['subagent-allowlist', 'subagent-allowlist-test.mjs', []],
   ['qoder-catalog', 'qoder-catalog-test.mjs', []],
   ['qoder-machine', 'qoder-machine-test.mjs', []],
   ['zcode-4-contract', 'zcode-4-client-contract-test.mjs', []],

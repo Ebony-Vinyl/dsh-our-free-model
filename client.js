@@ -667,6 +667,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} 条凭据未能导出，对应账号可能需要重新登录。',
         'chan.backup.imported': '已导入 {accounts} 个账号、{credentials} 条凭据。',
         'chan.backup.importWarnings': '过期账号 {expired} 个，缺失凭据账号 {missing} 个，跳过凭据 {skipped} 条；部分账号可能需要重新登录。',
+        'chan.subagent.title': '子代理模型白名单',
+        'chan.subagent.sync': '同步本插件模型',
+        'chan.subagent.note': '把当前已注册的 OFM 与渠道模型增量加入允许列表；保留手写项和旧项，不改变启用开关。仅对新会话生效。',
+        'chan.subagent.running': '同步中…',
+        'chan.subagent.done': '已同步：新增 {added} 条，共 {total} 条允许路由。请新建会话后选择这些模型。',
+        'chan.subagent.savedDisabled': '白名单已保存，新增 {added} 条，共 {total} 条。子代理模型选择仍关闭。需要使用时，请在 DSH 设置中启用并新建会话。',
+        'chan.subagent.failed': '同步失败：{reason}',
+        'chan.subagent.editorUnavailable': '当前宿主未提供配置编辑通道，无法保存白名单。请升级 DSH 或改用子代理设置页手动添加。',
+        'chan.subagent.settingsUnavailable': '当前宿主缺少子代理模型设置项，无法写入白名单。',
         'chan.name.qodercn': 'Qoder 中国版',
         'chan.org.youdao': '有道',
         'chan.org.alibaba': '阿里系',
@@ -1832,6 +1841,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} credential(s) could not be exported; the affected accounts may need to sign in again.',
         'chan.backup.imported': 'Imported {accounts} account(s) and {credentials} credential(s).',
         'chan.backup.importWarnings': 'Expired accounts: {expired}; accounts missing credentials: {missing}; skipped credentials: {skipped}. Some accounts may need to sign in again.',
+        'chan.subagent.title': 'Subagent model allowlist',
+        'chan.subagent.sync': 'Sync plugin models',
+        'chan.subagent.note': 'Adds currently registered OFM and channel models to the allowlist. Hand-written and missing runtime entries stay; the enabled switch is unchanged. Applies to new sessions.',
+        'chan.subagent.running': 'Syncing…',
+        'chan.subagent.done': 'Synced: {added} route(s) added, {total} allowed route(s) total. Start a new session to use them.',
+        'chan.subagent.savedDisabled': 'Saved {added} new routes, {total} total. Model selection is still off. Enable it in DSH settings and start a new session to use these models.',
+        'chan.subagent.failed': 'Sync failed: {reason}',
+        'chan.subagent.editorUnavailable': 'This host does not provide the configuration editor, so the allowlist cannot be saved. Upgrade DSH or add models in Subagent settings.',
+        'chan.subagent.settingsUnavailable': 'This host does not expose the subagent model selection settings entry.',
         'chan.name.qodercn': 'Qoder China',
         'chan.org.youdao': 'Youdao',
         'chan.org.alibaba': 'Alibaba',
@@ -2997,6 +3015,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': 'Часть учётных данных не выгружена ({count}); возможно, некоторым аккаунтам придётся войти заново.',
         'chan.backup.imported': 'Импортировано аккаунтов: {accounts}, учётных данных: {credentials}.',
         'chan.backup.importWarnings': 'Просроченные аккаунты: {expired}; без учётных данных: {missing}; пропущено данных: {skipped}. Возможно, части аккаунтов придётся войти заново.',
+        'chan.subagent.title': 'Белый список моделей субагентов',
+        'chan.subagent.sync': 'Синхронизировать модели плагина',
+        'chan.subagent.note': 'Добавляет зарегистрированные модели OFM и каналов в разрешённый список. Ручные и старые записи сохраняются, переключатель не меняется. Действует для новых сессий.',
+        'chan.subagent.running': 'Синхронизация…',
+        'chan.subagent.done': 'Синхронизировано: добавлено {added}, всего разрешено {total} маршрутов. Откройте новую сессию.',
+        'chan.subagent.savedDisabled': 'Сохранено новых маршрутов: {added}, всего: {total}. Выбор моделей отключён. Включите его в настройках DSH и начните новую сессию.',
+        'chan.subagent.failed': 'Ошибка синхронизации: {reason}',
+        'chan.subagent.editorUnavailable': 'Хост не предоставляет редактор конфигурации; обновите DSH или добавьте модели вручную.',
+        'chan.subagent.settingsUnavailable': 'В хосте нет настройки выбора моделей субагентов.',
         'chan.name.qodercn': 'Qoder China',
         'chan.org.youdao': 'Youdao',
         'chan.org.alibaba': 'Alibaba',
@@ -9066,7 +9093,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
           if (result?.ok === true) return validateChannelResult(method, result.value)
-          if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
+          if (result?.ok === false) throw Object.assign(new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed'), { code: result.error?.code })
           return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
@@ -9840,6 +9867,61 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
     const CHANNEL_BACKUP_MAX_BYTES = 8 * 1024 * 1024
 
+    function SubagentAllowlistTools({ t, rpc, enabled }) {
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const pending = useRef(null)
+      useEffect(() => {
+        setBusy(false); setNotice(null)
+        return () => { if (pending.current) { pending.current.cancelled = true; pending.current = null } }
+      }, [rpc])
+      const run = async () => {
+        if (!enabled || !rpc || pending.current) return
+        const request = { transport: channelTransport(rpc), cancelled: false }
+        const current = () => pending.current === request && !request.cancelled
+          && sameChannelTransport(request.transport, channelTransport(rpc))
+        pending.current = request
+        setBusy(true); setNotice(null)
+        try {
+          const value = await rpc('subagent.allowlist.sync', {}, 120_000)
+          if (!current()) return
+          const count = entry => Number.isSafeInteger(entry) && entry >= 0
+          if (value?.applied !== true || value?.mode !== 'config-editor' || !count(value.added) || !count(value.total)) {
+            throw new Error('invalid-sync-response')
+          }
+          setNotice({ key: 'chan.subagent.done', enabled: value.enabled, values: { added: String(value.added), total: String(value.total) }, error: false })
+        } catch (error) {
+          if (!current()) return
+          const key = error?.code === 'config-editor-unavailable' ? 'chan.subagent.editorUnavailable'
+            : error?.code === 'subagent-settings-unavailable' ? 'chan.subagent.settingsUnavailable'
+              : 'chan.subagent.failed'
+          setNotice({ key, values: key === 'chan.subagent.failed' ? { reason: String(error?.message ?? error) } : {}, error: true })
+        } finally {
+          if (pending.current === request) {
+            pending.current = null
+            if (!request.cancelled) setBusy(false)
+          }
+        }
+      }
+      const message = notice === null ? ''
+        : notice.key === 'chan.subagent.done'
+          ? (notice.enabled === false ? t('chan.subagent.savedDisabled') : t('chan.subagent.done'))
+            .replace('{added}', String(notice.values.added ?? '')).replace('{total}', String(notice.values.total ?? ''))
+          : notice.key === 'chan.subagent.failed'
+            ? t('chan.subagent.failed').replace('{reason}', String(notice.values.reason ?? ''))
+            : notice.key === 'chan.subagent.editorUnavailable'
+              ? t('chan.subagent.editorUnavailable')
+              : t('chan.subagent.settingsUnavailable')
+      return h('section', { 'aria-label': t('chan.subagent.title'), 'data-subagent-allowlist': '' },
+        h('div', { className: 'ofm_row' },
+          h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: !enabled || busy,
+            'aria-busy': busy ? 'true' : undefined, onClick: () => void run(),
+          }, busy ? t('chan.subagent.running') : t('chan.subagent.sync'))),
+        h('p', { className: 'ofm_note' }, t('chan.subagent.note')),
+        notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message) : null)
+    }
+
     function ChannelBackupTools({ t, rpc, enabled, onChanged }) {
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState(null)
@@ -10045,6 +10127,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
@@ -14215,7 +14298,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until }
     return module.exports
   },
 })
