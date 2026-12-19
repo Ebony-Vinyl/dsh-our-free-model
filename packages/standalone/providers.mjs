@@ -84,7 +84,15 @@ export function createProviderManagement({ stores, runtime, persist, localModels
         registry: listProviders().filter(isUserProvider).map(provider => ({
           id: provider.id, name: provider.name, category: provider.category, format: provider.format,
           authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
-          models: provider.models.map(model => model.id), website: provider.website ?? '',
+          models: provider.models.map(model => model.id),
+          modelCatalog: provider.models.map(model => ({
+            id: model.id,
+            name: model.name ?? model.id,
+            contextWindow: model.contextWindow ?? null,
+            vision: model.vision === true,
+            reasoning: model.reasoning === true,
+          })),
+          website: provider.website ?? '',
           notes: provider.notes ?? '', credentialUrl: provider.auth.url ?? '', local: provider.local === true,
         })),
         configured: publicProviders(stores.settings.get().aggregate),

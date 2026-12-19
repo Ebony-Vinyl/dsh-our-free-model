@@ -1099,6 +1099,17 @@
 .ofm_shell .ofm_tab{letter-spacing:0}
 .ofm_workspace{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .ofm_studio_frame{display:block;width:100%;height:clamp(460px,74vh,1080px);border:1px solid var(--dsw-alias-border-l2);border-radius:16px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
+.ofm_provider_discovery{min-width:0;gap:12px}
+.ofm_provider_discovery>.ofm_directoryactions{justify-content:flex-start}
+.ofm_directory_status{font-size:12px;line-height:1.6;margin:0;padding:9px 12px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border-inline-start:3px solid var(--dsw-alias-state-warning-primary,#f0a441);overflow-wrap:anywhere}
+.ofm_directory_status[data-status=verified],.ofm_directory_status[data-status=checking]{border-color:var(--ofm-accent)}
+.ofm_provider_discovery>.ofm_input{width:100%;box-sizing:border-box;min-width:0}
+.ofm_provider_discovery_card{min-width:0;transition:border-color .16s ease,background-color .16s ease}
+.ofm_provider_discovery_card:focus-within{border-color:var(--ofm-accent)}
+.ofm_provider_model_facts{display:flex;flex-wrap:wrap;gap:5px}
+.ofm_provider_models summary{cursor:pointer;font-size:13px;font-weight:600;padding:4px 0}
+.ofm_provider_discovery_card .ofm_tagpill{white-space:normal;overflow-wrap:anywhere;flex-shrink:1}
+@media(prefers-reduced-motion:reduce){.ofm_provider_discovery_card{transition:none}}
 .ofm_workspace>.ofm_page{min-width:0;width:100%}
 .ofm_modelworkspace{min-width:0;gap:12px}
 .ofm_workspacetabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--dsw-alias-border-l1)}

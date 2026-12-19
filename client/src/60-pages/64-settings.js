@@ -3,6 +3,14 @@
       const t = tagged
       const [busy, setBusy] = useState(false)
       const [benches, setBenches] = useState({})
+      const tests = useRef(new Map())
+      useEffect(() => {
+        const pending = tests.current
+        return () => {
+          for (const controller of pending.values()) controller.abort()
+          pending.clear()
+        }
+      }, [])
       const summary = useAsync(() => api('/summary'), [])
       const stats = useAsync(() => api('/stats'), [])
       // GitHub 授权状态由这一层持有：模型卡的锁标记与 EAC 面板必须看到同一个
@@ -24,18 +32,35 @@
         } finally { setBusy(false) }
       }
       const bench = async model => {
-        setBenches(current => ({ ...current, [model.id]: { running: true } }))
+        const id = model.testModelId ?? model.id
+        if (tests.current.has(id) || modelTestBlocked(model, eacAuth, summary.data?.settings)) return
+        const controller = new AbortController()
+        tests.current.set(id, controller)
+        const finish = result => {
+          if (tests.current.get(id) !== controller) return
+          tests.current.delete(id)
+          setBenches(current => ({ ...current, [id]: { running: false, result } }))
+          if (!controller.signal.aborted) summary.reload()
+        }
+        const cancel = () => {
+          controller.abort()
+          finish(t('bench.cancelled'))
+        }
+        setBenches(current => ({ ...current, [id]: { running: true, cancel } }))
         try {
           // 默认档（balanced）而不是 deep：测速要回答的是“这个模型日常多快”，
           // 默认档就是日常档；deep 每次最多烧 32K 输出 token，且经常把固定
           // bench 会话自己打到 429。
           // The backend owns the 300s total budget; leave 30s for its final response.
-          const result = await post('/bench', { model: model.id }, 330_000)
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '') } }))
-          summary.reload()
+          const result = await api('/bench', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model: id }), signal: controller.signal, timeout: 330_000,
+          })
+          const metrics = t('bench.result').replace('{ttft}', result.ttftMs ?? '—')
+            .replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—')
+          finish(metrics + (result.persisted === false ? ' · ' + t('bench.notSaved') : ''))
         } catch (error) {
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: String(error?.message ?? error) } }))
-          summary.reload()
+          finish(error?.name === 'AbortError' ? t('bench.timeout') : String(error?.message ?? error))
         }
       }
 

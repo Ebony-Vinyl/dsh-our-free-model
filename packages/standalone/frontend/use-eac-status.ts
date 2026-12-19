@@ -1,19 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { discoveryAccessStatus } from './models-data.mjs'
 import type { Host, Summary } from './types'
-
-function discoveryAccessStatus(auth: any, now = Date.now()) {
-  if (auth?.verificationFailure === 'gateway-unreachable' || auth?.network?.gateway === 'unreachable') return 'unreachable'
-  if (!auth || auth.unverified || auth.verificationFailure != null) return 'unverified'
-  if (auth.available === false || auth.mode === null || auth.mode === 'direct') return 'noLane'
-  if (auth.reason === 'unstarred') return 'needStar'
-  if (auth.authorized === false && (!auth.local || auth.reason)) return 'loginRequired'
-  if (auth.starred === false && (auth.local || auth.authorized === true)) return 'needStar'
-  if (auth.authorized === false) return 'loginRequired'
-  const age = now - auth.checkedAt
-  if (auth.available === true && auth.mode === 'worker' && auth.authorized === true && auth.starred === true
-      && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000) return 'verified'
-  return 'unverified'
-}
 
 type EacStatus = NonNullable<Summary['eacAuth']> & { checkedAt?: number }
 type Verdict = { status?: EacStatus; error?: unknown }
