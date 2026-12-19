@@ -124,6 +124,13 @@ const fetched = '2026-12-03T04:50:00.000Z'
 for (const refreshedAt of [fetched, Date.parse(fetched), '2024-02-29T23:30:00Z', '2024-03-01T00:30:00+01:00']) {
   validateChannelResult('model.list', liveModels(refreshedAt))
 }
+for (const cached of [true, false]) {
+  validateChannelResult('model.list', { ...liveModels(fetched), catalog: { ...liveModels(fetched).catalog, cached } })
+}
+assert.throws(() => validateChannelResult('model.list', { models: [], catalog: { source: 'static-snapshot', snapshotDate: '2026-09-27', cached: true } }),
+  { code: 'INVALID_CHANNEL_RESPONSE' }, 'only a live catalog may carry the cached flag')
+assert.throws(() => validateChannelResult('model.list', { ...liveModels(fetched), catalog: { ...liveModels(fetched).catalog, cached: 'yes' } }),
+  { code: 'INVALID_CHANNEL_RESPONSE' }, 'cached must be a boolean')
 // A remote browser can be behind the host. Freeze its clock for the exact cutoff.
 const realNow = Date.now
 try {

@@ -774,7 +774,12 @@ window.__ModuleLoader__.load({
         'chan.model.refreshUnavailable': '远端目录刷新暂不可用。当前显示的是历史快照，请在 Qoder 官方客户端核对模型和价格。',
         'chan.model.snapshotPrice': '快照参考：{name}',
         'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
+        'chan.model.livePrice': '实时目录参考：{name}',
         'chan.model.liveNote': '实时目录中的价格和倍率仅供参考，实际扣费以渠道为准。',
+        'chan.model.cached': '模型来源：缓存目录（上次成功拉取：{time}）。本次未重新拉取，模型与倍率可能已过期，仅供参考，不代表当前价格或实际扣费。',
+        'chan.model.cachedPrice': '缓存目录参考：{name}',
+        'chan.model.cachedNote': '当前显示的是缓存目录中的模型与倍率，可能已过期，仅供参考；实际扣费以渠道账单为准。',
+        'chan.model.refreshGuide': '需要最新目录时请点击下方『刷新模型目录』重新拉取。',
         'chan.error': '操作失败：{reason}',
         'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
@@ -2045,7 +2050,12 @@ window.__ModuleLoader__.load({
         'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable. Check current models and pricing in the official Qoder client.',
         'chan.model.snapshotPrice': 'Snapshot reference: {name}',
         'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
+        'chan.model.livePrice': 'Live catalog reference: {name}',
         'chan.model.liveNote': 'Live prices and multipliers are for reference. The provider determines actual charges.',
+        'chan.model.cached': 'Model source: cached catalog (last successful fetch: {time}; not re-fetched this time). Models and multipliers may be outdated; reference only, not current prices or actual charges.',
+        'chan.model.cachedPrice': 'Cached catalog reference: {name}',
+        'chan.model.cachedNote': 'Showing cached models and multipliers, which may be outdated; reference only. The provider determines actual charges.',
+        'chan.model.refreshGuide': 'Choose Refresh models below to fetch the latest catalog.',
         'chan.error': 'Action failed: {reason}',
         'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
@@ -3316,7 +3326,12 @@ window.__ModuleLoader__.load({
         'chan.model.refreshUnavailable': 'Обновление сейчас недоступно. Проверьте модели и цены в официальном клиенте Qoder.',
         'chan.model.snapshotPrice': 'Справка из снимка: {name}',
         'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
+        'chan.model.livePrice': 'Справка из актуального каталога: {name}',
         'chan.model.liveNote': 'Цены и коэффициенты приведены для справки. Итоговое списание определяет провайдер.',
+        'chan.model.cached': 'Источник моделей: кэшированный каталог (последнее успешное получение: {time}; сейчас не запрашивался заново). Модели и множители могли устареть — это справка, а не текущие цены или фактические списания.',
+        'chan.model.cachedPrice': 'Справка из кэша: {name}',
+        'chan.model.cachedNote': 'Показаны модели и коэффициенты из кэша; они могли устареть и приведены только для справки. Итоговое списание определяет провайдер.',
+        'chan.model.refreshGuide': 'Чтобы получить свежий каталог, нажмите «Обновить модели» ниже.',
         'chan.error': 'Действие не удалось: {reason}',
         'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
@@ -9764,6 +9779,8 @@ function selectGuideModels(catalog, filters) {
         if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
+          optional(value.catalog, 'cached', boolean)
+          if (value.catalog.cached !== undefined && value.catalog.source !== 'live') fail()
           const { source, refreshedAt } = value.catalog
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
@@ -9947,6 +9964,7 @@ function selectGuideModels(catalog, filters) {
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
       const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
+      const cachedCatalog = liveCatalog?.cached === true
       const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
       const snapshotDate = catalogValue?.source === 'static-snapshot'
         ? catalogValue.snapshotDate
@@ -10422,6 +10440,9 @@ function selectGuideModels(catalog, filters) {
         } catch (error) {
           if (!current()) return
           const reason = error?.code === 'INVALID_CHANNEL_RESPONSE' ? t('chan.invalidResponse') : String(error?.message ?? error)
+          setModelCatalog(previous => previous?.provider === channel.id && previous.value?.source === 'live'
+            && previous.value.cached !== true
+            ? { ...previous, value: { ...previous.value, cached: true } } : previous)
           setCatalogNotice({ ok: false, text: oldTime
             ? t('chan.model.refreshKept').replace('{time}', oldTime).replace('{reason}', reason)
             : t('chan.model.refreshKeptNoTime').replace('{reason}', reason) })
@@ -10470,8 +10491,9 @@ function selectGuideModels(catalog, filters) {
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
-        liveCatalog ? h('p', { className: 'ofm_note', 'data-model-catalog': 'live' },
-          t('chan.model.live').replace('{time}', liveCatalogTime)) : null,
+        liveCatalog ? h('p', { className: 'ofm_note', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
+          cachedCatalog ? t('chan.model.cached').replace('{time}', liveCatalogTime)
+            : t('chan.model.live').replace('{time}', liveCatalogTime)) : null,
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
@@ -10645,9 +10667,11 @@ function selectGuideModels(catalog, filters) {
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
           snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
-            : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
+            : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
+              cachedCatalog ? t('chan.model.cachedNote') : t('chan.model.liveNote'))
               : null,
           catalogNotice ? h('p', { className: 'ofm_note', role: catalogNotice.ok ? 'status' : 'alert', 'data-model-refresh': catalogNotice.ok ? 'ok' : 'kept' }, catalogNotice.text) : null,
+          canRefresh ? h('p', { className: 'ofm_note', 'data-model-refresh-guide': 'true' }, t('chan.model.refreshGuide')) : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
             : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
@@ -10681,7 +10705,11 @@ function selectGuideModels(catalog, filters) {
               },
                 h('span', { className: 'ofm_id', title: model.id }, snapshotDate
                   ? t('chan.model.snapshotPrice').replace('{name}', model.name ?? model.id)
-                  : model.name ?? model.id),
+                  : liveCatalog
+                    ? (cachedCatalog
+                      ? t('chan.model.cachedPrice').replace('{name}', model.name ?? model.id)
+                      : t('chan.model.livePrice').replace('{name}', model.name ?? model.id))
+                    : model.name ?? model.id),
                 model.isFree === true && !snapshotDate ? h('span', { className: 'ofm_tagpill free' }, t('chan.model.free')) : null,
                 model.dead === true ? h('span', { className: 'ofm_tagpill dead' }, t('chan.model.dead')) : null,
                 model.disabled === true ? h('span', { className: 'ofm_tagpill' }, t('chan.model.hidden')) : null,

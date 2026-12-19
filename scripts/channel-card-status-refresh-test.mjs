@@ -307,6 +307,7 @@ try {
     assert.match(unsupported.error.message, /沿用旧数据/)
     const before = await call('model.list', { provider: 'qoder' })
     assert.equal(before.value.catalog.refreshedAt, new Date(qoderNow).toISOString())
+    assert.equal(before.value.catalog.cached, true, 'a list that reused the existing live catalog is marked cached')
     const [refreshed, concurrent] = await Promise.all([call('model.refresh', { provider: 'qoder' }),
       call('model.refresh', { provider: 'qoder' })])
     assert.deepEqual(concurrent, refreshed, 'concurrent windows share the refresh and one notification')
@@ -315,6 +316,7 @@ try {
     assert.equal(refreshed.value.provider, 'qoder', 'refresh success response carries provider for the client guard')
     assert.equal(refreshed.value.models[0].id, 'new-model')
     assert.notEqual(refreshed.value.catalog.refreshedAt, before.value.catalog.refreshedAt, 'success reports the new time')
+    assert.equal(refreshed.value.catalog.cached, undefined, 'a successful refresh is freshly fetched')
     failRefresh = true
     const failed = await call('model.refresh', { provider: 'qoder' })
     assert.equal(failed.ok, false)
@@ -322,13 +324,16 @@ try {
     const kept = await call('model.list', { provider: 'qoder' })
     assert.equal(kept.value.models[0].id, 'new-model', 'failed refresh keeps the last good list')
     assert.equal(kept.value.catalog.refreshedAt, refreshed.value.catalog.refreshedAt, 'failed refresh keeps the last good time')
+    assert.equal(kept.value.catalog.cached, true, 'a list after a failed refresh is marked cached')
     const mm = await call('model.refresh', { provider: 'minimax' })
     assert.equal(mm.ok, true)
     assert.equal(mm.value.models[0].id, 'mm-new')
     assert.equal(mm.value.catalog.source, 'live')
     assert.ok(mm.value.catalog.refreshedAt)
+    assert.equal(mm.value.catalog.cached, undefined, 'a successful non-Qoder refresh is freshly fetched')
     const mmListed = await call('model.list', { provider: 'minimax' })
     assert.equal(mmListed.value.catalog.refreshedAt, mm.value.catalog.refreshedAt)
+    assert.equal(mmListed.value.catalog.cached, true, 'a non-Qoder list reuses the recorded live time as cache')
     minimaxFail = true
     const mmFailed = await call('model.refresh', { provider: 'minimax' })
     assert.equal(mmFailed.ok, false)
@@ -336,6 +341,7 @@ try {
     const mmKept = await call('model.list', { provider: 'minimax' })
     assert.equal(mmKept.value.models[0].id, 'mm-new')
     assert.equal(mmKept.value.catalog.refreshedAt, mm.value.catalog.refreshedAt)
+    assert.equal(mmKept.value.catalog.cached, true)
     assert.deepEqual(changes, ['picker', 'llm/adapters-updated', 'picker', 'llm/adapters-updated'],
       'only the two successful refreshes notify the host picker and standalone')
     dispose()
@@ -529,6 +535,9 @@ try {
     app.button('模型').props.onClick()
     await settle()
     assert.ok(app.text().includes('Old Model'))
+    assert.ok(app.text().includes('缓存目录'), 'reusing an already loaded live catalog is labelled cached')
+    assert.ok(app.text().includes('"data-model-catalog":"cached"'))
+    assert.ok(!app.text().includes('官方实时目录'), 'reused cache is never labelled freshly fetched live')
     const button = app.button('刷新模型目录')
     assert.ok(button, 'refresh button available in models fold')
     button.props.onClick()
@@ -537,6 +546,8 @@ try {
     assert.ok(text.includes('New Model'), 'successful refresh replaces the model list')
     assert.ok(text.includes('模型目录已刷新'), 'success reports explicit new time')
     assert.ok(text.includes(new Date(newTime).toLocaleString()), 'success displays the new timestamp')
+    assert.ok(text.includes('官方实时目录'), 'a successful refresh is labelled live')
+    assert.ok(text.includes('"data-model-catalog":"live"'))
     assert.ok(app.calls.some(call => call.method === 'model.refresh' && call.payload.provider === 'qoder'))
     refreshFails = true
     app.button('刷新模型目录').props.onClick()
@@ -545,6 +556,8 @@ try {
     assert.ok(text.includes('New Model'), 'failed refresh keeps the last good list')
     assert.ok(text.includes('沿用旧数据'), 'failed refresh explicitly says old data is kept')
     assert.ok(text.includes(new Date(newTime).toLocaleString()), 'failed refresh shows the old timestamp')
+    assert.ok(text.includes('缓存目录'), 'a failed refresh turns the retained catalog into a cached notice')
+    assert.ok(text.includes('"data-model-catalog":"cached"'))
     app.dispose()
   }
   for (const canRefresh of [undefined, false, true]) {
