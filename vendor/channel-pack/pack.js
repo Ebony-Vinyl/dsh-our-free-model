@@ -62569,6 +62569,8 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
     if (!llm && !justRefreshed) {
       return { ok: false, error: { code: "bad-request", message: "llm \u670D\u52A1\u4E0D\u53EF\u7528" } };
     }
+    const catalogSource = modelAdapters?.[provider];
+    const catalogBefore = justRefreshed ? void 0 : catalogSource?.catalogInfo?.();
     let models;
     try {
       models = justRefreshed ? [] : await llm.listModels(provider);
@@ -62577,7 +62579,6 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       return { ok: false, error: { code: "bad-request", message: `\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25\uFF1A${reason}` } };
     }
     const disabledMap = pool.listDisabledModels(provider);
-    const catalogSource = modelAdapters?.[provider];
     const all = catalogSource?.listAllModels();
     let catalog;
     if (all !== void 0) {
@@ -62609,6 +62610,10 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       if (refreshedAt !== void 0) {
         provenance = { source: "live", refreshedAt, pricing: "reference-only", refreshSupported: true };
       }
+    }
+    if (provenance?.source === "live" && !justRefreshed) {
+      const reused = isQoderFamily(provider) ? catalogBefore?.source === "live" && catalogBefore.refreshedAt === provenance.refreshedAt : refreshedCatalogTimes.get(provider) === provenance.refreshedAt;
+      if (reused) provenance = { ...provenance, cached: true };
     }
     const value = {
       canRefresh: typeof catalogSource?.refreshCatalog === "function",
