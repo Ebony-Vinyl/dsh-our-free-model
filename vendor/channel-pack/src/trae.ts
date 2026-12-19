@@ -1313,7 +1313,7 @@ export function parseTraeBatchModelList(
       if (model.isEnabled === false) continue
       if (model.isHidden === true) continue
       const size = traeMaxWindow(model)
-      if (size !== undefined && size > TRAE_DEV_CONTEXT_TOKENS) {
+      if (size !== undefined && size > 0) {
         const best = maxById.get(model.id)
         if (!best || size > best.size || (size === best.size && rank < best.rank)) {
           maxById.set(model.id, { model, size, rank })
@@ -1323,6 +1323,18 @@ export function parseTraeBatchModelList(
       if (incumbent === undefined) {
         byId.set(model.id, model)
         chosenRank.set(model.id, rank)
+        continue
+      }
+      // 同一模型在多个通道的 Dev 窗口可能不同（实测有 116K 与 200K 并存）。
+      // 先按声明窗口取更大者，避免账号/目录顺序变化导致上下文在 116K/200K 之间
+      // 来回波动；窗口相同时才沿用下面的档位与通道优先级规则。
+      const incumbentDev = incumbent.contextWindow ?? -1
+      const candidateDev = model.contextWindow ?? -1
+      if (candidateDev !== incumbentDev) {
+        if (candidateDev > incumbentDev) {
+          byId.set(model.id, model)
+          chosenRank.set(model.id, rank)
+        }
         continue
       }
       // ⚠️ 规则 1 与 2，详见函数注释（issue IKI7WT/IKILR7）。
@@ -1345,7 +1357,9 @@ export function parseTraeBatchModelList(
   }
   return Array.from(byId.values(), model => {
     const route = maxById.get(model.id)?.model
-    return route && route !== model ? { ...model, maxModeRoute: route } : model
+    return route && route !== model && (traeMaxWindow(route) ?? 0) > (model.contextWindow ?? 0)
+      ? { ...model, maxModeRoute: route }
+      : model
   })
 }
 

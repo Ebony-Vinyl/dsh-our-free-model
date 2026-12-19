@@ -184,10 +184,56 @@ export function queueDelayMs(info) {
   return Math.min(Math.trunc(raw), QUEUE_MAX_DELAY_MS)
 }
 
+// HTTP-date weekday names for the obsolete RFC 850 form, where the weekday is
+// spelled out and the year is two digits.
+const HTTP_DATE_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/**
+ * Parse the three HTTP-date forms accepted by RFC 9110, in GMT.
+ *
+ * `Date.parse` is deliberately only the first pass: it accepts non-HTTP date
+ * strings and silently rolls invalid calendar dates (e.g. "30 Feb") into March.
+ * Round-tripping through `toUTCString` and requiring the input to equal one of
+ * the canonical IMF-fixdate, RFC 850 or asctime renderings rejects both without
+ * hand-rolling a calendar. The asctime form omits its zone; HTTP dates are
+ * defined in GMT, so it must be parsed as GMT rather than the machine's local
+ * time, and its single-digit day is space-padded ("Nov  6"), not zero-padded.
+ */
+function parseHttpDateMs(value, nowMs) {
+  // Date.parse uses a fixed 1950 pivot for two-digit years. RFC 850 dates
+  // instead use the most recent matching year no more than 50 years ahead.
+  const short = /^[A-Za-z]+, (\d{2}-[A-Za-z]{3}-)(\d{2})( \d{2}:\d{2}:\d{2} GMT)$/.exec(value)
+  let at
+  if (short) {
+    const cutoff = new Date(nowMs)
+    cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50)
+    const endYear = cutoff.getUTCFullYear()
+    const year = endYear - ((endYear - Number(short[2])) % 100)
+    const read = y => Date.parse(short[1] + y + short[3])
+    at = read(year)
+    if (at > cutoff.getTime()) at = read(year - 100)
+  } else {
+    at = Date.parse(value.endsWith(' GMT') ? value : value + ' GMT')
+  }
+  if (!Number.isFinite(at)) return undefined
+  const date = new Date(at)
+  const canonical = date.toUTCString()
+  const [weekday, day, month, year, time] = canonical.split(/[ ,]+/)
+  const rfc850 = `${HTTP_DATE_WEEKDAYS[date.getUTCDay()]}, ${day}-${month}-${year.slice(-2)} ${time} GMT`
+  const asctime = `${weekday} ${month} ${String(Number(day)).padStart(2, ' ')} ${time} ${year}`
+  return /^[0-9]{4}$/.test(year) && [canonical, rfc850, asctime].includes(value) ? at : undefined
+}
+
 /**
  * Parse a `retry-after` header value into milliseconds.
  *
- * Two details that must not be lost, both of which have caused real bugs:
+ * RFC 9110 lets the header be either delay-seconds (`120`) or an HTTP-date
+ * (`Wed, 21 Oct 2015 07:28:00 GMT`, including the obsolete RFC 850 and asctime
+ * spellings). Ignoring the date spelling loses the pacing signal entirely:
+ * the free lane then falls back to its multi-hour default window, and EAC has
+ * no provider reset at all.
+ *
+ * Details that must not be lost, each of which has caused real bugs:
  *
  * 1. **`0` is a real value** meaning "released immediately". Callers must test with
  *    `=== undefined`; any falsy check turns it into "unknown" and then into an hour of
@@ -196,6 +242,8 @@ export function queueDelayMs(info) {
  *    resolves to a moment in 1970, so `at - now` is a large negative number that
  *    `Math.max(0, ...)` flattens to zero — an exhausted account gets reselected at once,
  *    in a tight loop. A negative number is likewise invalid, not a year.
+ * 3. Delay-seconds is digits only. Decimals, exponents and hex strings (`1.25`,
+ *    `2e1`, `0x10`) are not valid header values and must be rejected, not coerced.
  *
  * @param {string | null | undefined} raw
  * @param {number} [nowMs]
@@ -204,10 +252,15 @@ export function queueDelayMs(info) {
  */
 export function parseRetryAfterMs(raw, nowMs = Date.now()) {
   if (raw === undefined || raw === null || raw === '') return undefined
-  const seconds = Number(raw)
-  if (Number.isFinite(seconds)) return seconds >= 0 ? Math.ceil(seconds * 1000) : undefined
-  const at = Date.parse(raw)
-  return Number.isFinite(at) ? Math.max(0, at - nowMs) : undefined
+  if (typeof raw === 'number') return Number.isSafeInteger(Math.ceil(raw * 1000)) && raw >= 0 ? Math.ceil(raw * 1000) : undefined
+  const text = String(raw).trim()
+  if (text === '') return undefined
+  if (/^[0-9]+$/.test(text)) {
+    const seconds = Number(text)
+    return Number.isSafeInteger(seconds * 1000) ? seconds * 1000 : undefined
+  }
+  const at = parseHttpDateMs(text, nowMs)
+  return at === undefined ? undefined : Math.max(0, at - nowMs)
 }
 
 /**

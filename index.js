@@ -1408,13 +1408,11 @@ export function apply(ctx, config) {
         // value; an empty string clears it (same convention as apiKey/baseUrl).
         // Validate through the same parser the lane uses so a typo fails the
         // write, not the first turn. Credentials are stored, never echoed.
-        if (typeof patch.proxy === 'string') {
-          const proxyText = patch.proxy.trim().slice(0, 512)
-          if (proxyText !== '') {
-            try { providerProxy(proxyText) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
-          }
-          next.proxy = proxyText
+        if (patch.proxy !== undefined) {
+          try { providerProxy(patch.proxy) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
+          next.proxy = patch.proxy.trim()
         }
+        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
@@ -1435,13 +1433,14 @@ export function apply(ctx, config) {
       test: async id => {
         const providerId = String(id ?? '').trim()
         if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
+        const started = settings.get().aggregate?.providers?.[providerId]
         const result = await testProvider(settings.get().aggregate ?? {}, providerId)
         // The verdict is persisted so the page can show "verified 3 minutes ago"
         // without spending a probe on every mount. It is a reading, not a
         // credential, so it rides the public section as-is.
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        if (providers[providerId] !== undefined) {
+        if (started && providers[providerId] === started) {
           providers[providerId] = { ...providers[providerId], lastTest: { at: Date.now(), ok: result.ok === true, status: result.status ?? 0, message: String(result.message ?? '').slice(0, 300) } }
           settings.update({ aggregate: { ...section, providers } })
           settings.flush()

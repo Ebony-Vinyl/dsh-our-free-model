@@ -43,10 +43,14 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
     }
     let refreshes = 0
     auth.refreshAccountCredential = async () => { refreshes++ }
-    await assert.rejects(collect(adapter), softLimit, 'all accounts on cooldown stay a rate-limit error after refresh')
-    assert.equal(refreshes, 1, 'the existing refresh attempt still runs')
+    await assert.rejects(collect(adapter), softLimit, 'all accounts on cooldown stay a rate-limit error without refreshing')
+    assert.equal(refreshes, 0, 'a proven pool cooldown must not trigger a meaningless token refresh')
     auth.refreshAccountCredential = refreshAccountCredential
-    await assert.rejects(collect(adapter), softLimit, 'a refresh failure cannot hide a proven pool cooldown')
+    await assert.rejects(collect(adapter), softLimit, 'the restored refresh hook still reports the proven pool cooldown')
+    // Disabled accounts do not participate in automatic selection, so the
+    // single-credential fallback below is reachable only after they are out of
+    // the way. Re-enabling is unnecessary: the finally block removes them.
+    for (const entry of accounts) await pool.updateAccount(entry.id, { enabled: false })
 
     const priorOutlet = { ...outletState }
     try {
@@ -131,7 +135,171 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
       Date.now = dateNow
     }
   }
+  await verifyTraeCredentialRefreshPath(TraeAdapter)
+  await verifyTraeReasoningOnlyOutcome(TraeAdapter)
+  await verifyTraeStagedReasoning(TraeAdapter)
   console.log('ok  #1183: TRAE honours Retry-After or falls back to 60 seconds for soft limits; quota stays at one hour')
+}
+
+function traeSse(event, data) {
+  return 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'
+}
+
+async function collectTraeBody(TraeAdapter, body, modelId = model) {
+  const adapter = new TraeAdapter({
+    credentialRef: 'FIXTURE',
+    resolveCredential: async () => credential,
+    refresh: async () => { assert.fail('unexpected refresh') },
+    fetchImpl: async () => new Response(body, { status: 200 }),
+  })
+  const chunks = []
+  for await (const chunk of adapter.stream({ ...options, model: modelId })) chunks.push(chunk)
+  return chunks
+}
+
+async function verifyTraeCredentialRefreshPath(TraeAdapter) {
+  const { classifyTraeError } = await import('../vendor/channel-pack/src/trae-errors.ts')
+  const { classifyTraeCheckinError, claimTraeDailyCheckin } = await import('../vendor/channel-pack/src/trae-credits.ts')
+  const authRefusal = "We're sorry, but we are not able to authenticate you. If you continue to experience issues, please contact our support team for assistance."
+  assert.equal(classifyTraeError(403, '{"message":"access token expired"}'), 'client',
+    '403 expired token keeps the existing refreshable client classification')
+  assert.equal(classifyTraeError(403, '{"message":"invalid access token"}'), 'client',
+    '403 invalid token keeps the existing refreshable client classification')
+  assert.equal(classifyTraeError(500, 'authentication failed'), 'server',
+    '5xx authentication failure stays a server error')
+  assert.equal(classifyTraeError(503, '{"message":"token expired"}'), 'server',
+    '5xx token failure stays a server error')
+  assert.equal(classifyTraeError(429, '{"code":4008}'), 'quota-exceeded',
+    'chat-side pure 4008 keeps the baseline quota classification')
+  const authCheckin = classifyTraeCheckinError(200, undefined, authRefusal)
+  assert.equal(authCheckin.type, 'Identity', '#1328 check-in auth refusal must not fall back to Unknown')
+  assert.equal(authCheckin.cooldownSecs, 60, '#1328 check-in auth refusal must not take the 1-hour quota hold')
+  const authOutcome = await claimTraeDailyCheckin(credential, {}, async () => new Response(
+    JSON.stringify({ code: 1, message: authRefusal }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  ), 0, undefined, undefined, 0)
+  assert.equal(authOutcome.kind, 'failed')
+  assert.equal(authOutcome.errorType, 'Identity', '#1328 claim passes upstream auth text into classification')
+  assert.equal(authOutcome.cooldownSecs, 60)
+  for (const [status, body, errorType, cooldown] of [
+    [200, { message: authRefusal }, 'Identity', 60],
+    [200, { code: 0, msg: authRefusal.toUpperCase() }, 'Identity', 60],
+    [403, { metadata: 'x'.repeat(150), message: authRefusal }, 'Identity', 60],
+    [401, { message: authRefusal }, 'SessionDead', -1],
+    [429, { message: authRefusal }, 'SoftRate', 60],
+    [503, { message: authRefusal }, 'Server', 600],
+    [200, { code: '1005', message: authRefusal }, 'PlanLimit', 43200],
+    [200, { code: '9074', message: 'busy' }, 'BusinessError', 300],
+  ]) {
+    let calls = 0
+    const outcome = await claimTraeDailyCheckin(credential, {}, async () => {
+      calls++
+      return Response.json(body, { status })
+    }, 0, undefined, undefined, 0)
+    assert.deepEqual([outcome.kind, outcome.errorType, outcome.cooldownSecs, calls],
+      ['failed', errorType, cooldown, 1], 'no claim credit or follow-up request on failure')
+  }
+  for (const failure of [
+    { label: '403 expired token', status: 403, body: '{"message":"access token expired"}' },
+    { label: '403 invalid token', status: 403, body: '{"message":"invalid access token"}' },
+    { label: '401 unauthorized', status: 401, body: '{"message":"unauthorized"}' },
+  ]) {
+    let active = { ...credential, access_token: 'stale' }
+    let requests = 0
+    const refreshes = []
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => active,
+      refresh: async (...args) => {
+        refreshes.push(args)
+        active = { ...active, access_token: 'fresh' }
+      },
+      fetchImpl: async () => {
+        requests += 1
+        if (requests === 1) return new Response(failure.body, { status: failure.status })
+        return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }), { status: 200 })
+      },
+    })
+    const chunks = []
+    for await (const chunk of adapter.stream(options)) chunks.push(chunk)
+    assert.equal(requests, 2, failure.label + ': retries once after refresh')
+    assert.equal(refreshes.length, 1, failure.label + ': still calls refresh')
+    assert.equal(refreshes[0][1], 'auth', failure.label + ': uses auth refresh reason')
+    assert.equal(chunks.at(-1).reason.kind, 'stop', failure.label + ': retried stream completes')
+  }
+  console.log('ok  #1328-guard: 401/403 credential failures still refresh, 5xx auth failures stay server errors, and check-in auth refusal is a short Identity error')
+}
+
+async function verifyTraeReasoningOnlyOutcome(TraeAdapter) {
+  const reasoningOnly = traeSse('output', { reasoning_content: 'Thinking about the question.' })
+    + traeSse('token_usage', { prompt_tokens: 10, completion_tokens: 16000, reasoning_tokens: 16000 })
+    + traeSse('done', { finish_reason: 'stop' })
+  const result = await collectTraeBody(TraeAdapter, reasoningOnly, 'deepseek-v4.1-flash-1214')
+  const end = result.at(-1).reason
+  assert.equal(end.kind, 'error', '#1309 baseline: reasoning-only stop is not a normal completion')
+  assert.equal(end.failure.code, 'TRAE_REASONING_ONLY')
+  assert.match(end.failure.message, /正文/)
+  assert.match(end.failure.message, /思考预算|截断/)
+  assert.ok(result.some(row => row.type === 'reasoning-delta' && row.text === 'Thinking about the question.'))
+  const withTool = traeSse('output', {
+    reasoning_content: 'Think',
+    tool_calls: [{ index: 0, id: 'call_1', function: { name: 'read', arguments: '{}' } }],
+  }) + traeSse('done', { finish_reason: 'stop' })
+  const legal = await collectTraeBody(TraeAdapter, withTool, 'deepseek-v4.1-flash-1214')
+  assert.equal(legal.at(-1).reason.kind, 'tool-calls', 'tool-call remains legal')
+  console.log('ok  #1309: baseline reasoning-only termination keeps its actionable diagnostic and tool calls remain valid')
+}
+
+async function verifyTraeStagedReasoning(TraeAdapter) {
+  const encoder = new TextEncoder()
+  let controller
+  const body = new ReadableStream({
+    start(value) { controller = value },
+  })
+  const adapter = new TraeAdapter({
+    credentialRef: 'FIXTURE',
+    resolveCredential: async () => credential,
+    refresh: async () => { assert.fail('unexpected refresh') },
+    fetchImpl: async () => new Response(body, { status: 200 }),
+  })
+  const iterator = adapter.stream(options)[Symbol.asyncIterator]()
+  const chunks = []
+  const next = () => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('#214: staged reasoning was not delivered before the stream ended')), 1000)
+    iterator.next().then(step => { clearTimeout(timer); resolve(step) }, error => { clearTimeout(timer); reject(error) })
+  })
+  const readUntil = async predicate => {
+    while (!predicate(chunks)) {
+      const step = await next()
+      if (step.done) throw new Error('#214: stream ended before staged content arrived')
+      chunks.push(step.value)
+    }
+  }
+  try {
+    controller.enqueue(encoder.encode(traeSse('output', { reasoning_content: '先想一' })))
+    await readUntil(() => chunks.some(row => row.type === 'reasoning-delta'))
+    controller.enqueue(encoder.encode(traeSse('output', { reasoning_content: '再想二' })))
+    await readUntil(() => chunks.filter(row => row.type === 'reasoning-delta').length >= 2)
+    controller.enqueue(encoder.encode(traeSse('output', { response: '最终答复' })))
+    await readUntil(() => chunks.some(row => row.type === 'text-delta'))
+    controller.enqueue(encoder.encode(traeSse('done', { finish_reason: 'stop' })))
+    controller.close()
+    for (;;) {
+      const step = await next()
+      if (step.done) break
+      chunks.push(step.value)
+    }
+  } finally {
+    try { await iterator.return?.() } catch {}
+  }
+  assert.deepEqual(chunks.filter(row => row.type === 'reasoning-delta').map(row => row.text), ['先想一', '再想二'])
+  assert.equal(chunks.at(-1).reason.kind, 'stop')
+  const secondReasoningAt = chunks.findIndex(row => row.type === 'reasoning-delta' && row.text === '再想二')
+  const textAt = chunks.findIndex(row => row.type === 'text-delta')
+  const finishAt = chunks.findIndex(row => row.type === 'finish')
+  assert.ok(secondReasoningAt >= 0 && secondReasoningAt < textAt && textAt < finishAt,
+    '#214: reasoning deltas are emitted stage by stage before final text and finish')
+  console.log('ok  #214: TRAE emits reasoning deltas stage by stage before the final text and finish')
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

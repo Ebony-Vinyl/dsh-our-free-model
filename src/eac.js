@@ -35,6 +35,7 @@ import { Readable } from 'node:stream'
 import { ReadableStream } from 'node:stream/web'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { readEacUser } from './eac-user.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { egressOutlet, openTunnel } from './egress.js'
 
 const LISTING_TIMEOUT_MS = 15000
@@ -500,10 +501,11 @@ export async function postSealedStreamed({ credential, body, signal, onData, tim
   }
   signal = response.signal ?? signal
 
-  // `Retry-After` is seconds on the wire and milliseconds in the classified
-  // failure — the free lane's poster converts before classifying, so does this.
-  const retrySeconds = Number(response.headers.get('retry-after'))
-  const setRetry = Number.isFinite(retrySeconds) && retrySeconds > 0 ? Math.trunc(retrySeconds * 1000) : undefined
+  // `Retry-After` is seconds or an HTTP-date on the wire and milliseconds in
+  // the classified failure — the free lane's poster converts before
+  // classifying, so does this.
+  const retryDelay = parseRetryAfterMs(response.headers.get('retry-after'))
+  const setRetry = retryDelay !== undefined && retryDelay > 0 ? Math.trunc(retryDelay) : undefined
   if (!response.ok) {
     const text = await response.text().catch(() => '')
     if (signal?.aborted === true) throw new UpstreamError('request aborted', CODE.aborted)

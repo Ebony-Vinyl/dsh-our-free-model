@@ -62,6 +62,7 @@ import { lookup } from 'node:dns/promises'
 import { spawn } from 'node:child_process'
 import { bunFetch, findBunExecutable } from './bun-fetch.js'
 import { restrictPermissions } from './open-external.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 /** The loopback address the relay listens on. Never a routable one. */
 const RELAY_HOST = '127.0.0.1'
@@ -311,15 +312,6 @@ function isAbuseRefusal(text) {
   return ABUSE_MARKERS.some(marker => lower.includes(marker))
 }
 
-/** Parse a `retry-after` header (seconds or HTTP date) into milliseconds. */
-function laneRetryAfterMs(value) {
-  if (value === null || value === undefined || value === '') return undefined
-  const seconds = Number(value)
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
-  const date = Date.parse(String(value))
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined
-}
-
 /** The session a request belongs to, read off its headers (no new parameter). */
 function sessionOf(init) {
   const headers = init?.headers
@@ -431,30 +423,23 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
   }
 }
 
-/**
- * `fetch`, through the outlet when one is running and straight out when not.
- *
- * The rewrite is deliberately boring: same method, same body, same signal, plus
- * the target and this start's key in headers, and the path replaced by the
- * origin-form the loopback relay serves. Call sites keep `redirect: 'error'` in
- * `init`, so a 3xx is a response, never a second hop that would dodge the outlet.
- */
-/**
- * The proxy one aggregate provider is configured to dial through, or null.
- *
- * Issue #832: a user mixing domestic and foreign APIs cannot put every channel
- * on the environment's proxy (some APIs are only reachable without it), so a
- * per-provider override is the only workable shape. A typo'd address throws
- * here, at the provider-resolution step, rather than on the first turn: the
- * same rule `setFreeLaneProxies` follows for the free lane.
- *
- * An empty value means "no proxy for this provider" -- deliberately not "fall
- * back to the environment", because the point of the setting is to opt out.
- */
-export function providerProxy(raw) {
-  const text = String(raw ?? '').trim()
-  if (text === '') return null
-  return parseExitEntry(text)?.url ?? null
+// Empty keeps the existing transport. Never truncate a credential, log the
+// submitted URL, or accept a scheme-only value that has no proxy host.
+export function providerProxy(raw = '') {
+  try {
+    if (typeof raw !== 'string' || raw.length > 512 || /[\0\r\n]/.test(raw)) throw new Error()
+    const text = raw.trim()
+    if (!text) return null
+    if (!/^(?:https?|socks5h?):\/\//i.test(text)) throw new Error()
+    const { url } = parseExitEntry(text)
+    if (!url.hostname || url.port === '0' || url.search || url.hash || (url.pathname && url.pathname !== '/')) throw new Error()
+    // Match the authentication decoding in the CONNECT and SOCKS transports.
+    decodeURIComponent(url.username)
+    decodeURIComponent(url.password)
+    return url
+  } catch {
+    throw new Error('Invalid provider proxy URL')
+  }
 }
 
 /**
@@ -474,16 +459,22 @@ export function proxiedFetch(url, init, proxy) {
  * value keeps credentials (the tunnel needs them); only the echo is masked.
  */
 export function maskProxyUrl(raw) {
-  const text = String(raw ?? '').trim()
-  if (text === '') return ''
   try {
-    const url = new URL(text.includes('://') ? text : `http://${text}`)
-    return `${url.protocol}//${url.host}`
+    const url = providerProxy(raw)
+    return url ? `${url.protocol}//${url.host}` : ''
   } catch {
     return ''
   }
 }
 
+/**
+ * `fetch`, through the outlet when one is running and straight out when not.
+ *
+ * The rewrite is deliberately boring: same method, same body, same signal, plus
+ * the target and this start's key in headers, and the path replaced by the
+ * origin-form the loopback relay serves. Call sites keep `redirect: 'error'` in
+ * `init`, so a 3xx is a response, never a second hop that would dodge the outlet.
+ */
 export async function egressFetch(url, init) {
   const relay = activeRelay
   const targetUrl = new URL(url instanceof Request ? url.url : String(url))
@@ -597,7 +588,7 @@ export async function egressFetch(url, init) {
         noteLaneExitResult(exit, response.status)
         return response
       }
-      const retryAfterMs = laneRetryAfterMs(response.headers.get('retry-after'))
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
       if (response.status === 429) {
         noteLaneExitResult(exit, 429, retryAfterMs)
         if (index + 1 >= poolExits.length) return response

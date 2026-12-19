@@ -12,21 +12,62 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import zlib from 'node:zlib'
 import { createExtensionRuntime } from '../../extensions.js'
 import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from '../candidate.mjs'
-/* The artifact builders live in the sibling ofm-extensions checkout. A main-only
-   clone (CI) does not have it, so the suite skips with the reason instead of
-   failing to resolve an import. */
-const artifactLib = fileURLToPath(new URL('../../../../ofm-extensions/scripts/artifact-lib/index.mjs', import.meta.url))
-if (!fs.existsSync(artifactLib)) {
-  console.log('skip native-candidate-installation: ofm-extensions is not checked out beside this repository')
-  process.exit(0)
-}
-const { buildPackage } = await import(pathToFileURL(artifactLib).href)
+import { prepareBuiltinCatalog } from '../builtin-catalog-async.mjs'
+import { createProductionNativeCandidate } from '../production.mjs'
+import { defaultProductionBundleRoot } from '../production-bundle.mjs'
+import { verifyPrivatePaths } from '../auth/security.mjs'
+// Only the local fixture builder needs the sibling extension checkout. The
+// shipped catalogue and its recovery path run from the main repository alone.
+const extensionsRoot = process.env.OFM_EXTENSIONS_ROOT
+  ? path.resolve(process.env.OFM_EXTENSIONS_ROOT)
+  : fileURLToPath(new URL('../../../../ofm-extensions/', import.meta.url))
+const artifactLib = path.join(extensionsRoot, 'scripts/artifact-lib/index.mjs')
 
-const extensionsRoot = fileURLToPath(new URL('../../../../ofm-extensions/', import.meta.url))
+test('built-in catalog verification stays off the main thread and persists beneath a private directory', { timeout: 240000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-builtin-worker-'))
+  const directory = path.join(root, '内置包 candidate-artifacts')
+  const bundleRoot = fileURLToPath(new URL('../../../vendor/ofm-native/', import.meta.url))
+  let eventLoopTicks = 0
+  let ticker
+  try {
+    const controller = new AbortController()
+    await assert.rejects(prepareBuiltinCatalog({ bundleRoot, directory }, {
+      signal: controller.signal,
+      onPhase({ phase }) { if (phase === 'bundle-verification-running') controller.abort() },
+    }), { code: 'NATIVE_BUILTIN_PREPARATION_CANCELLED' })
+    const first = await prepareBuiltinCatalog({ bundleRoot, directory }, {
+      onPhase({ phase }) {
+        if (phase === 'bundle-verification-running') ticker = setInterval(() => { eventLoopTicks++ }, 2)
+      },
+    })
+    clearInterval(ticker)
+    const active = JSON.parse(fs.readFileSync(path.join(bundleRoot, 'active.json'), 'utf8'))
+    const cacheRoot = path.join(directory, 'bundle-cache')
+    const cachedBundle = path.join(cacheRoot, active.bundleDigest)
+    assert.ok(eventLoopTicks > 0, 'catalog verification should not block the host event loop')
+    assert.ok(first.packages.length > 0)
+    assert.ok(fs.existsSync(path.join(cachedBundle, 'active.json')), 'verified archive should survive in the candidate cache')
+    await verifyPrivatePaths([directory, cacheRoot, cachedBundle])
 
-test('an installation-backed candidate exposes packages.* and mounts its initial requests', { timeout: 240000 }, async t => {
+    const second = await prepareBuiltinCatalog({ bundleRoot, directory })
+    assert.deepEqual(second.initialRequests, first.initialRequests)
+    assert.deepEqual(second.packages.map(row => row.checked.descriptor.digest), first.packages.map(row => row.checked.descriptor.digest))
+    fs.writeFileSync(path.join(cachedBundle, 'active.json'), '{}')
+    await assert.rejects(prepareBuiltinCatalog({ bundleRoot, directory }), { code: 'NATIVE_BUNDLE_ACTIVE_INVALID' })
+  } finally {
+    clearInterval(ticker)
+    await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 40 })
+  }
+})
+
+test('an installation-backed candidate exposes packages.* and mounts its initial requests', {
+  timeout: 240000,
+  skip: !fs.existsSync(artifactLib) && 'local fixture requires the ofm-extensions artifact builder',
+}, async t => {
+  const { buildPackage } = await import(pathToFileURL(artifactLib).href)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-candidate-install-'))
   // Cleanup is registered last (after the candidate and runtime) because node
   // runs `t.after` hooks in registration order: deleting the tree first would
@@ -55,6 +96,13 @@ test('an installation-backed candidate exposes packages.* and mounts its initial
   }
   prepareCandidateDirectory(directory, options)
   const extensionsRuntime = createExtensionRuntime({ dataDir: path.join(root, 'host'), hostVersion: '2.9.3', nativeHost: CANDIDATE_CAPABILITIES })
+  const controller = new AbortController()
+  options.installation.signal = controller.signal
+  options.installation.onPhase = ({ phase }) => { if (phase === 'verified') controller.abort() }
+  await assert.rejects(openCandidateHost({ directory, options, extensions: extensionsRuntime, ready: extensionsRuntime.init(), hostVersion: '2.9.3' }), { code: 'INSTALL_CANCELLED' })
+  assert.equal(extensionsRuntime.native.listInstalled().length, 0)
+  delete options.installation.signal
+  delete options.installation.onPhase
   candidate = await openCandidateHost({ directory, options, extensions: extensionsRuntime, ready: extensionsRuntime.init(), hostVersion: '2.9.3' })
   t.after(async () => { await candidate.close(); await extensionsRuntime.native.shutdown(); fs.rmSync(root, { recursive: true, force: true }) })
 
@@ -76,6 +124,69 @@ test('an installation-backed candidate exposes packages.* and mounts its initial
   assert.deepEqual(candidate.providerScopes(), [{ packageId: built.id, providerId: 'calc' }])
   assert.equal(candidate.status().packagesManager.enabled, true)
   assert.equal((candidate.status().pending ?? []).includes('signed-installation-store'), false)
+})
+
+test('a verified production bundle upgrade migrates only its pinned builtin in the same directory', { timeout: 300000 }, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-builtin-upgrade-')), oldRoot = path.join(root, 'old-bundle'), directory = path.join(root, 'native-product')
+  const previousDigest = '52dc82d939b03c26ca1035820ac0b12bcefe7ceffbc56321dd15e2ae812011f4'
+  const previousFile = `bundle-${previousDigest}.json.gz`
+  const shippedRoot = defaultProductionBundleRoot()
+  const previousArchive = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(shippedRoot, previousFile)), { maxOutputLength: 64 * 1024 * 1024 }))
+  fs.mkdirSync(oldRoot)
+  fs.writeFileSync(path.join(oldRoot, 'active.json'), Buffer.from(previousArchive.files.find(file => file.path === 'active.json').base64, 'base64'))
+  fs.copyFileSync(path.join(shippedRoot, previousFile), path.join(oldRoot, previousFile))
+  const hostVersion = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8')).version
+  const otherPackages = []
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+
+  for (const phase of ['previous', 'pinned', 'upgraded', 'restarted']) {
+    const options = await createProductionNativeCandidate({ dataDir: directory, bundleRoot: phase === 'previous' ? oldRoot : shippedRoot, logger: {} })
+    let candidate
+    const extensions = createExtensionRuntime({ dataDir: path.join(root, 'host'), hostVersion, nativeHost: CANDIDATE_CAPABILITIES })
+    try {
+      if (phase === 'pinned') {
+        const modified = structuredClone(options.installation.catalog)
+        modified.sources[1].priority--
+        assert.throws(() => prepareCandidateDirectory(directory, { ...options, installation: { ...options.installation, catalog: modified } }), { code: 'CANDIDATE_DIRECTORY_BINDING_MISMATCH' })
+      }
+      prepareCandidateDirectory(directory, options)
+      candidate = await openCandidateHost({ directory, options, extensions, ready: extensions.init(), hostVersion })
+      const call = (method, params = {}) => candidate.dispatch({ method, params })
+      const status = await call('packages.status')
+      const trae = status.packages.find(row => row.id === 'trae')
+      assert.equal(status.recoveryRequired, false)
+      assert.equal(status.packages.length, 22)
+      assert.equal((await call('channels.list')).channels.length, 25)
+      assert.equal(options.trustedPackages.find(row => row.packageId === 'trae').artifactDigest, trae.artifactDigest)
+      assert.deepEqual(status.packages.filter(row => row.id !== 'trae'), otherPackages.length ? otherPackages[0] : status.packages.filter(row => row.id !== 'trae'))
+      if (!otherPackages.length) otherPackages.push(status.packages.filter(row => row.id !== 'trae'))
+
+      if (phase === 'previous') {
+        assert.equal(trae.version, '0.1.0')
+        await call('packages.pin', { id: 'trae', version: '0.1.0' })
+        await call('packages.disable', { id: 'trae' })
+      } else if (phase === 'pinned') {
+        assert.equal(trae.version, '0.1.0')
+        assert.equal(trae.enabled, false)
+        assert.equal(status.settings.trae.pin, '0.1.0')
+        await call('packages.pin', { id: 'trae', version: null })
+      } else if (phase === 'upgraded') {
+        assert.equal(trae.version, '0.1.2')
+        assert.equal(trae.enabled, false)
+        assert.equal((await call('packages.history', { id: 'trae' }))[0].version, '0.1.0')
+        await call('packages.enable', { id: 'trae' })
+        assert.ok(candidate.providerScopes().some(scope => scope.providerId === 'trae-cn'))
+      } else {
+        assert.equal(trae.version, '0.1.2')
+        assert.equal(trae.enabled, true)
+        assert.equal((await call('packages.history', { id: 'trae' })).length, 1)
+      }
+    } finally {
+      await candidate?.close()
+      await extensions.native.shutdown()
+      await options.close()
+    }
+  }
 })
 
 test('a candidate declaring both a snapshot and an installation is rejected', async t => {

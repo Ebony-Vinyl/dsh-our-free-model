@@ -563,6 +563,7 @@ export async function fetchQoderCheckinStatus(
     // 真有「领过」的领分类活动、且当前无可领项 ⇒ 今天已领。
     // 列表为空 / 仅 VIEW_DETAILS / 请求头不完整导致的空态，一律判**未领**。
     todayCheckedIn,
+    ...!todayCheckedIn && claimable.length === 0 ? { todayUnknown: true as const } : {},
     streakDays: 0,
     dailyCredit: claimable[0]?.amount ?? benefitCampaigns[0]?.amount ?? 0,
     todayCredit: 0,

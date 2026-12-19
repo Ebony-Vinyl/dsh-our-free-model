@@ -515,6 +515,11 @@ let boundPort = 0
   checkThat('raw proxy credentials never reach the browser', !JSON.stringify(groqView).includes('secret'), JSON.stringify(groqView))
   const proxyBad = await post('/providers', { providerId: 'groq', proxy: 'htp://nope' })
   check('an invalid proxy scheme is refused', proxyBad.status, 400)
+  for (const invalid of [123, 'socks5:bad', 'https://invalid%zz:pass@localhost', 'http://test/' + 'x'.repeat(512)]) {
+    check('refuse malformed proxy without truncating it', (await post('/providers', { providerId: 'groq', proxy: invalid })).status, 400)
+  }
+  const kept = await post('/providers', { providerId: 'groq', enabled: true })
+  check('an unrelated edit leaves proxy credentials in place', kept.json.aggregate.providers.groq.proxyHint, 'http://127.0.0.1:7890')
   const proxyCleared = await post('/providers', { providerId: 'groq', proxy: '' })
   check('clearing the proxy answers', proxyCleared.status, 200)
   check('and reports it unset', proxyCleared.json.aggregate.providers.groq.hasProxy, false)

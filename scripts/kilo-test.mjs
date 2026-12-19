@@ -102,7 +102,7 @@ const kiloServer = http.createServer((req, res) => {
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
     if (kiloTurnError !== undefined) {
-      res.writeHead(kiloTurnError.status, { 'content-type': 'application/json' })
+      res.writeHead(kiloTurnError.status, { 'content-type': 'application/json', ...kiloTurnError.headers })
       res.end(JSON.stringify(kiloTurnError.payload)); return
     }
     turns.push(body)
@@ -264,6 +264,18 @@ for (const [raw, provider, detail] of [
   check('Kilo raw metadata preserves the upstream status', failure?.status, 503)
 }
 kiloTurnError = undefined
+
+{
+  const start = Date.now()
+  const until = Math.floor(start / 1000) * 1000 + 90_000
+  kiloTurnError = { status: 429, headers: { 'retry-after': new Date(until).toUTCString() },
+    payload: { error: { message: 'rate limited', type: 'rate_limit_error' } } }
+  let failure
+  try { await postKiloStreamed({ body: { model: 'kilo-auto/free' }, onData() {} }) }
+  catch (error) { failure = error } finally { kiloTurnError = undefined }
+  check('Kilo 429 retains an HTTP-date retry hint', failure?.status === 429
+    && failure.providerRetryAfterMs >= until - Date.now() && failure.providerRetryAfterMs <= until - start, true)
+}
 
 // #747: a region refusal leaves its classification in stats.json and /stats,
 // end to end through adapter, recorder, store and flush.

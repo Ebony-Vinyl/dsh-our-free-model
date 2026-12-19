@@ -31,7 +31,7 @@ import {
 } from '../../src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from '../../src/plugins.js'
 import { combineSubscriptionRuntimes, createMagpieModels } from '../../src/magpie-models.js'
-import { createLocalHub } from '../local-hub/index.mjs'
+import { createLocalHub, pausedHubForStorageError } from '../local-hub/index.mjs'
 import { createGateway as createLocalGateway } from '../local-hub/gateway.mjs'
 import { createEacAudioPort } from '../local-hub/shared/providers.mjs'
 import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
@@ -140,7 +140,7 @@ export async function startStandalone({
   // through here rather than re-derived: a test runner is never a Windows x64
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
-  nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions,
+  nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions, isolateHubStorageFailure = false,
   eacAccess: eacAccessOverride, onStartupStage,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
@@ -514,6 +514,7 @@ export async function startStandalone({
       listedModelRows: visibleRows,
       openAiModelRows: () => visibleModelRows(openAiMediaRows(runtime.publicModelRows(), runtime.state(), eacModels), readAccess(), runtime.state().catalog),
     }
+    let unavailableHub
     localHub = await createLocalHub({
       ...localHubOptions, dataDir, logger, onStartupStage,
       ports: {
@@ -523,12 +524,22 @@ export async function startStandalone({
         agents: localHubOptions?.ports?.agents ?? createManagedAgentPorts({ dataDir, workbench: () => management?.workbench, library: () => management?.library, nativeSelection: localHubOptions?.nativeAgentSelection }),
         agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       },
+    }).catch(error => {
+      // Desktop can still offer its management UI if *only* the optional hub
+      // rejects its storage. Do not change ACLs, reopen it elsewhere, or treat
+      // unexpected initialization errors as success. Core storage is outside
+      // this boundary and remains mandatory.
+      if (!isolateHubStorageFailure) throw error
+      unavailableHub = pausedHubForStorageError(error)
+      if (!unavailableHub) throw error
+      localGateway.close()
+      logger.warn?.(`our-free-model standalone: Local Studio paused (${unavailableHub.code})`)
     })
-    media.audio = createAudioHttp({ service: localHub.createAudioAdapter(eacModels) })
+    if (localHub) media.audio = createAudioHttp({ service: localHub.createAudioAdapter(eacModels) })
     onStartupStage?.('MANAGEMENT_INIT')
     management = createManagement({
       stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
-      magpieEngine, magpieModels, optionalWorkbench, media, localHub,
+      magpieEngine, magpieModels, optionalWorkbench, media, localHub: localHub ?? unavailableHub,
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },
       onSubscriptionsChanged: () => runtime?.syncAggregateCatalog?.(),
@@ -558,12 +569,12 @@ export async function startStandalone({
         ok: true, service: PRODUCT, product: 'standalone', version: VERSION,
         capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true },
       }),
-      handleRequest: async (req, res) => await localHub.handleAgentRequest(req, res) || management.handleRequest(req, res),
+      handleRequest: async (req, res) => await localHub?.handleAgentRequest(req, res) || management.handleRequest(req, res),
       log: message => logger.warn?.(`our-free-model standalone: ${message}`),
     })
     onStartupStage?.('SERVICE_FINALIZE')
     management.setPort(listener.port)
-    await localHub.restoreAgentBindings()
+    await localHub?.restoreAgentBindings()
     settings.update({ standalonePort: listener.port })
     settings.flush()
     // Resume the workspace only when it was running at the last shutdown: the
@@ -651,7 +662,7 @@ export async function startStandalone({
         closing = (async () => {
           try {
             await relayChanges
-            await Promise.all([localHub.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
+            await Promise.all([localHub?.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
             await marketStatsClient?.close?.()
           } finally {
             try { releaseEacAccess?.(); stores.dispose() } finally { await releaseLock() }

@@ -186,6 +186,19 @@ console.log('\n=== 7. an oversized Retry-After cannot hold the lane for a day ==
   runtime.clearLaneBreaker()
 }
 
+console.log('\n=== 8. Retry-After in HTTP-date form is honoured ===')
+{
+  const retryAt = new Date(Date.now() + 90_000).toUTCString()
+  const before = turns.length
+  script.push({ status: 429, headers: { 'retry-after': retryAt }, body: { type: 'error', error: { type: 'FreeUsageLimitError', message: 'Free usage limit reached.' } } })
+  const dated = await turn()
+  check('the dated 429 still fails with quota', [dated.ok, dated.code], [false, CODE.quota])
+  check('exactly one request reached the wall', turns.length, before + 1)
+  const lane = stores.availability.get().lane
+  check('the breaker honours the HTTP-date window', lane.retryAt > Date.now() + 80_000 && lane.retryAt <= Date.now() + 91_000, true)
+  runtime.clearLaneBreaker()
+}
+
 server.close()
 stores.dispose()
 fs.rmSync(dataDir, { recursive: true, force: true })

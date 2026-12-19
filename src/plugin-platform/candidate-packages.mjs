@@ -4,7 +4,9 @@ import path from 'node:path'
 import { exactObject, requireThat } from '../agent-runtime/core/guards.mjs'
 import { openSources } from './sources/index.mjs'
 import { openInstallStore } from './install/index.mjs'
+import { checkAbort } from './install/errors.mjs'
 import { verifyArtifact, artifactVerifierBinding } from './artifacts/index.mjs'
+import { BUILTIN_AUTHORITY, BUILTIN_SOURCE_ID, builtinUpgrade, builtinUpgradeCandidates } from './builtin-catalog.mjs'
 
 const request = value => {
   exactObject(value, ['id', 'version', 'sourceId', 'artifactDigest'])
@@ -14,24 +16,43 @@ const optionsOf = (params, signal) => ({ signal, ...(params.timeoutMs === undefi
 export async function openCandidatePackages({ directory, runtime, configuration, identityPolicy, lifecycle, onChanged = () => {} }) {
   requireThat(configuration && typeof configuration.authorize === 'function' && configuration.catalog && typeof configuration.catalog === 'object', 'CANDIDATE_INSTALL_AUTHORITY_REQUIRED')
   exactObject(configuration.catalog, ['sources', 'trust', 'grants', 'network', 'environment', 'limits'])
+  const { signal } = configuration
+  checkAbort(signal)
   const sources = await openSources({ ...configuration.catalog, directory: path.join(directory, 'native-sources'), identityPolicy })
   const plans = new Map()
   let store, closed = false, cleanupRequired = false
   try {
+    configuration.onStartup?.({ phase: 'installation-restore' })
     store = await openInstallStore({ directory: path.join(directory, 'native-installation'), sources, runtime, verifyArtifact,
-      authorize: configuration.authorize, preflight: configuration.preflight, migrations: configuration.migrations, onPhase: configuration.onPhase,
+      authorize: configuration.authorize, preflight: configuration.preflight, migrations: configuration.migrations, onPhase: configuration.onPhase, signal,
     })
-    if (store.snapshot().revision === 0 && configuration.initialRequests?.length) {
+    const snapshot = store.snapshot()
+    let requests = snapshot.revision === 0 ? configuration.initialRequests : []
+    const upgrade = builtinUpgrade(configuration)
+    if (snapshot.revision > 0 && upgrade?.directory === path.resolve(directory)) {
+      const installed = snapshot.active.trae
+      const pin = snapshot.settings.trae?.pin
+      const candidate = builtinUpgradeCandidates(upgrade).find(row => row.artifactDigest === installed?.artifactDigest)
+      // Never replace an overlay, reinstall an uninstalled package or undo a
+      // rollback. The builtin slot advances only when the transaction commits.
+      if (candidate && installed?.origin === 'builtin' &&
+          installed.provenance.sourceId === BUILTIN_SOURCE_ID && installed.provenance.authority === BUILTIN_AUTHORITY &&
+          snapshot.builtins.trae?.artifactDigest === candidate.artifactDigest && (!pin || pin === upgrade.request.version)) {
+        requests = [upgrade.request]
+      }
+    }
+    if (requests?.length) {
+      configuration.onStartup?.({ phase: 'installation-plan', total: requests.length })
       // First-run bootstrap installs the whole built-in bundle (22 packages,
       // digest + SDK verification each). The public RPC keeps the 60s default;
       // this trusted, one-time bootstrap gets the store's full 300s ceiling so
       // a slow disk or antivirus scan cannot turn a valid install into
       // INSTALL_CANCELLED before the product can boot.
-      await store.apply(
-        await store.plan(configuration.initialRequests, { timeoutMs: 300_000 }),
-        { timeoutMs: 300_000 },
-      )
+      const bootstrap = { timeoutMs: 300_000, signal }
+      await store.apply(await store.plan(requests, bootstrap), bootstrap)
     }
+    checkAbort(signal)
+    configuration.onStartup?.({ phase: 'credentials' })
     const view = row => ({ id: row.id, version: row.version, enabled: row.enabled, origin: row.origin, artifactDigest: row.artifactDigest, runtimeContentSha256: row.runtimeContentSha256,
       dataVersion: row.dataVersion, sourceId: row.provenance.sourceId, authority: row.provenance.authority, trust: row.provenance.trust })
     const status = () => {

@@ -34,6 +34,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
+import { removeSync } from './safe-remove.mjs'
 
 import {
   ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot, verifySnapshot, backupSnapshot,
@@ -544,7 +545,7 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
       reused: true,
     }
   } catch { /* nothing to reuse; stage from scratch below */ }
-  fs.rmSync(stageDir, { recursive: true, force: true })
+  removeSync(stageDir, { recursive: true, force: true })
   makeDirectory(stageDir)
   let done = 0
   let bytes = 0
@@ -616,7 +617,7 @@ export async function stageRelease({ manifest, manifestUrl, stageDir, fetchImpl 
   if (failures.length > 0) {
     // A half-written stage must never be the one a later retry hashes clean
     // against, so it is removed here rather than left for reuse.
-    fs.rmSync(stageDir, { recursive: true, force: true })
+    removeSync(stageDir, { recursive: true, force: true })
     throw new Error(`staging failed: ${failures.join('; ')}`)
   }
   return { bytes, files: done, reused: false }
@@ -1137,7 +1138,7 @@ export class PluginUpdater {
         throw new Error(`upgrade failed, previous files restored (${error.message})`)
       }
       if (activated) this.saveUpgradeState({ ...state, phase: 'complete', activated, restartRequired })
-      try { fs.rmSync(this.stageDir, { recursive: true, force: true }) } catch (error) { this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`) }
+      try { removeSync(this.stageDir, { recursive: true, force: true }) } catch (error) { this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`) }
       const record = { from: previous, to: manifest.version, at: Date.now(), ok: true, files: manifest.files.length, bytes: staged.bytes, backedUp, activated, restartRequired, retained: result.retained, reused: staged.reused }
       if (activated) this.recordHistory(record)
       this.checkedAt = Date.now()

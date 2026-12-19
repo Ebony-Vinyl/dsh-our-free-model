@@ -733,33 +733,56 @@ export class TraeAuth extends Service {
    * resolved from store」）。真正需要关注的失败（HTTP 非 2xx、网络异常）
    * 才记录。
    */
-  async fetchModels(pool?: AccountPool): Promise<TraeRemoteModel[]> {
+  async fetchModels(pool?: AccountPool, force = false): Promise<TraeRemoteModel[]> {
     // 命中缓存直接返回（**含空结果**）—— 见 `modelsCache` 的字段注释：
     // 适配器不缓存空结果，没有这一层就会在未登录时反复发真实请求。
     const cached = this.modelsCache
-    if (cached !== undefined && Date.now() - cached.at < TraeAuth.MODELS_CACHE_TTL_MS) {
+    if (!force && cached !== undefined && Date.now() - cached.at < TraeAuth.MODELS_CACHE_TTL_MS) {
       return cached.models
     }
     const models = await this.fetchModelsUncached(pool)
-    this.modelsCache = { models, at: Date.now() }
+    if (!force || models.length > 0) this.modelsCache = { models, at: Date.now() }
     return models
   }
 
   /** 真正发起一次拉取；日志与错误处理见 `fetchModels` 的注释。 */
   private async fetchModelsUncached(pool?: AccountPool): Promise<TraeRemoteModel[]> {
-    let credential: TraeCredential | undefined
+    // 多账号目录必须合并：不同账号对同一模型声明的窗口可能不同（实测有
+    // 116K / 200K / 500K 并存）。只取「第一个可用账号」会让目录随账号
+    // 顺序或限流切换而波动。这里按账号顺序各拉一次，再按能力合并取最优。
+    const credentials: TraeCredential[] = []
     if (pool) {
-      const available = await pool.getAvailableAccount(this.product.id, '').catch(() => undefined)
-      if (available) credential = available.credential as TraeCredential
+      const accounts = pool.listAccountsByProvider(this.product.id).filter((entry) => entry.enabled)
+      for (const entry of accounts.slice(0, 8)) {
+        try {
+          const resolved = await this.ctx.credentials.resolve(credentialRef(entry.credentialRef))
+          if (!resolved) continue
+          const credential = parseCredential(resolved.value)
+          if (credential !== undefined && credential.access_token.length > 0) credentials.push(credential)
+        } catch { /* 单个账号不可读不影响其余账号 */ }
+      }
     }
-    if (credential === undefined) {
+    if (credentials.length === 0) {
       const resolved = await this.ctx.credentials.resolve(credentialRef(this.credentialRefName))
       if (!resolved) return []
-      credential = parseCredential(resolved.value)
-      if (credential === undefined) return []
+      const credential = parseCredential(resolved.value)
+      if (credential === undefined || credential.access_token.length === 0) return []
+      credentials.push(credential)
     }
-    if (credential.access_token.length === 0) return []
 
+    let merged: TraeRemoteModel[] = []
+    let succeeded = false
+    for (const credential of credentials) {
+      const models = await this.fetchModelsWithCredential(credential)
+      if (models === undefined) continue
+      succeeded = true
+      merged = mergeTraeAccountModels(merged, models)
+    }
+    return succeeded ? merged : []
+  }
+
+  /** 用单个凭据拉取目录；失败返回 undefined，空目录返回 []。 */
+  private async fetchModelsWithCredential(credential: TraeCredential): Promise<TraeRemoteModel[] | undefined> {
     try {
       // ⚠️ 与 `get_detail_param`（单通道）不同，`batch_get_detail_param`
       // 的真实用途是**一次拉取全部 function 各自一套模型目录**。
@@ -796,12 +819,12 @@ export class TraeAuth extends Service {
         discardResponseBody(response)
         // 非 2xx 是真实故障（凭据失效 / 上游异常），如实记录一次。
         this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`)
-        return []
+        return undefined
       }
       return parseTraeBatchModelList(await response.json() as unknown)
     } catch (e) {
       this.warn(`fetchModels: ${e instanceof Error ? e.message : String(e)}`)
-      return []
+      return undefined
     }
   }
 
@@ -809,4 +832,45 @@ export class TraeAuth extends Service {
   private warn(message: string): void {
     this.ctx.logger?.warn?.(`[trae-auth] ${message}`)
   }
+}
+
+/**
+ * 合并多个账号返回的目录：同一模型 id 取能力最强的一条（窗口 → Max 窗口 →
+ * 输出上限 → 推理档位），并保留能突破 Dev 上限的 Max 路由。
+ */
+function mergeTraeAccountModels(
+  current: readonly TraeRemoteModel[],
+  incoming: readonly TraeRemoteModel[],
+): TraeRemoteModel[] {
+  const byId = new Map(current.map((model) => [model.id, model]))
+  for (const candidate of incoming) {
+    const incumbent = byId.get(candidate.id)
+    if (incumbent === undefined) {
+      byId.set(candidate.id, candidate)
+      continue
+    }
+    const best = strongerTraeModel(incumbent, candidate) ? incumbent : candidate
+    const routes = [incumbent, candidate, incumbent.maxModeRoute, candidate.maxModeRoute]
+      .filter((route): route is TraeRemoteModel => route !== undefined)
+      .filter((route) => route.maxMode === true && (route.maxContextWindow ?? 0) > 0)
+    const maxRoute = routes.sort((left, right) => (right.maxContextWindow ?? 0) - (left.maxContextWindow ?? 0))[0]
+    byId.set(candidate.id, maxRoute !== undefined && maxRoute !== best ? { ...best, maxModeRoute: maxRoute } : best)
+  }
+  return [...byId.values()]
+}
+
+/** 能力比较：窗口越大越强；同窗口再看 Max 窗口、输出上限与推理档位。 */
+function strongerTraeModel(left: TraeRemoteModel, right: TraeRemoteModel): boolean {
+  const score = (model: TraeRemoteModel): number[] => [
+    model.contextWindow ?? 0,
+    model.maxContextWindow ?? 0,
+    model.maxOutputTokens ?? 0,
+    model.reasoningConfig?.options?.length ?? 0,
+  ]
+  const l = score(left)
+  const r = score(right)
+  for (let index = 0; index < l.length; index += 1) {
+    if (l[index] !== r[index]) return l[index] > r[index]
+  }
+  return true
 }

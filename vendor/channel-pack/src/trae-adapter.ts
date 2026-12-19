@@ -226,7 +226,7 @@ export interface TraeAdapterOptions {
   /** 静默续期凭据。 */
   refresh: (accountId?: string, reason?: 'auth') => Promise<void>
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
-  fetchRemoteModels?: () => Promise<TraeRemoteModel[]>
+  fetchRemoteModels?: (force?: boolean) => Promise<TraeRemoteModel[]>
   fetchImpl?: typeof fetch
   logger?: { warn(message: string): void }
   /** 多账号池（用于限流时切换账号）。 */
@@ -663,20 +663,18 @@ interface TraeBillingContext {
 }
 
 /**
- * `raw` 是否为**完整的 JSON 对象**文本。
- *
- * 仅供 EOF 尾帧校验：EOF 补出的空行会让最后一条没有真实分隔符的事件进入
- * 解析器，而 `parseTraeSSELine` 对空 data / 截断 JSON 仍返回事件名。若尾帧
- * 是 `done`，必须确认 data 完整，否则不能把连接判为正常结束。
+ * Parse a complete JSON object for terminal-frame validation. The generic SSE
+ * parser can return just the event name for both absent and malformed data.
  */
-function isCompleteJsonObject(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (trimmed.length === 0) return false
+function parseCompleteJsonObject(raw: string): Record<string, unknown> | undefined {
+  if (raw.trim().length === 0) return undefined
   try {
-    const parsed: unknown = JSON.parse(trimmed)
+    const parsed: unknown = JSON.parse(raw)
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -757,20 +755,23 @@ export class TraeAdapter extends LlmAdapter {
     return { id, name: this.product.displayName }
   }
 
-  /** 懒加载远端模型目录（仅拉取一次）。 */
-  private async ensureRemoteModels(): Promise<void> {
+  /** 显式刷新同时绕过适配器与账号服务的目录缓存。 */
+  refreshCatalog(): Promise<boolean> { return this.ensureRemoteModels(true) }
+
+  private async ensureRemoteModels(force = false): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (this.remoteModels !== undefined || fetchRemote === undefined) return
+    if (fetchRemote === undefined) return false
+    if (!force && this.remoteModels !== undefined) return true
     // 闸门：并发去重 + 失败/空结果冷却（依据见 src/remote-catalog-gate.ts）。
     // Trae 的目录超时上限 30s（src/trae.ts:68），失败不冷却会被 buildModelCatalog
     // 放大成「每模型一次」。
-    await this.catalogGate.run(async () => {
-      const models = await fetchRemote()
+    return this.catalogGate.run(async () => {
+      const models = await fetchRemote(force)
       if (models.length === 0) return false
-      this.remoteModels = models
       this.remoteMeta = new Map(models.map((model) => [model.id, model]))
+      this.remoteModels = models
       return true
-    })
+    }, force)
   }
 
   /**
@@ -1036,6 +1037,12 @@ export class TraeAdapter extends LlmAdapter {
     // 不按模型过滤，限流标记被忽略（用户报障「没有切换」的根因之一）。
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isTraeExpired(credential)) {
+      if (credential === undefined) {
+        // All enabled accounts may simply be cooling down for this model. Check
+        // that before refreshing: refreshing cannot produce a usable credential
+        // while the model-scoped cooldown still excludes every account.
+        this.options.throwIfAllAccountsRateLimited?.(options.model)
+      }
       try {
         const expiredAccountId = credential && this.options.accountPool
           ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
@@ -1473,6 +1480,7 @@ export class TraeAdapter extends LlmAdapter {
     const toolIds = new Map<number, string>()
     let buffer = ''
     let streamEnded = false
+    let explicitlyEndedWithoutReason = false
     /**
      * 连接是否在上游**没有**发送 `event:done` 的情况下自然结束（EOF）。
      *
@@ -1563,7 +1571,9 @@ export class TraeAdapter extends LlmAdapter {
                * TypeError，后置校验根本来不及执行。无效尾帧按「未完成」跳过，
                * 由收尾逻辑决定 max-tokens / EMPTY_RESPONSE。
                */
-              if (isEofTail && rawEvent.trim() === 'done' && !isCompleteJsonObject(rawData)) {
+              const isDone = rawEvent.trim() === 'done'
+              const doneData = isDone ? parseCompleteJsonObject(rawData) : undefined
+              if (isEofTail && isDone && doneData === undefined) {
                 // 事件帧本身证明上游已开工；但绝不能因此允许重放请求。
                 sawAnyUpstreamEvent = true
                 continue
@@ -1722,6 +1732,12 @@ export class TraeAdapter extends LlmAdapter {
                   if (ev.finishReason !== undefined) {
                     finishReason = ev.finishReason as 'stop' | 'tool_calls' | 'length'
                   }
+                  // A framed bare done or a complete done object without the
+                  // reason field suffices for the scoped #1309 diagnostic.
+                  // The generic parser also accepts bad data as a bare event;
+                  // that does not prove an intentional reason-less terminal.
+                  explicitlyEndedWithoutReason = (doneData === undefined && rawData.trim() === '')
+                    || (doneData !== undefined && !Object.hasOwn(doneData, 'finish_reason'))
                   streamEnded = true
                   break
                 case 'error': {
@@ -2004,6 +2020,19 @@ export class TraeAdapter extends LlmAdapter {
     // `stop` 收场 —— 那是 DSH `EMPTY_RESPONSE` 契约明令禁止的静默结束。
     // ⚠️ 传入的是**上面已算好的** `reason`（含 loopDetected / length /
     // 无名 tool-call 等全部既存判据）；helper 只在 `kind === 'stop'` 时改写。
+    // #1309: 1214 can finish normally on the wire after emitting only reasoning.
+    // Keep the reasoning and usage above, but don't call it an answer or infer a token cap.
+    // EMPTY_RESPONSE would make the host's default policy replay an already-consumed turn.
+    if (options.model === 'deepseek-v4.1-flash-1214'
+      && (finishReason === 'stop' || (finishReason === undefined && explicitlyEndedWithoutReason))
+      && reason.kind === 'stop' && blockCount > 0 && !emittedProse && toolOrder.length === 0) {
+      options.signal?.throwIfAborted()
+      yield { type: 'finish', reason: { kind: 'error', failure: {
+        code: 'TRAE_REASONING_ONLY',
+        message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用（可能是上游截断或思考预算已用完；可降低思考档位后重试，或换用其他模型）。',
+      } } }
+      return
+    }
     yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount) }
   }
 }

@@ -8,6 +8,7 @@
  * 会不一致（**静默失效**，极难排查）。
  */
 
+import { createHash } from 'node:crypto'
 import {
   MINIMAX,
   type MinimaxFallbackModel,
@@ -126,14 +127,107 @@ export function isMinimaxRefreshable(credential: MinimaxCredential): boolean {
 /**
  * 构造业务请求头。
  *
- * ⚠️ MiniMax 的业务端点**只需 Bearer**（实测签到 / 积分 / 目录均如此），
- * 不需要 machine 头或签名（与 Qoder 的 `/sash/` 端点是**不同**情形）。
+ * ⚠️ 模型目录等普通端点仍只需 Bearer；但**签到 / 领取**所属的
+ * `/minimax-cloud/` 账号 API 必须按 MiniMax Code 页面口径带上桌面端查询参数与
+ * `x-timestamp` / `x-signature` / `yy`（见 `buildMinimaxSignedRequest`，issue #1335
+ * 实测不带签名的 claim 会返回假成功但不到账）。
  */
 export function minimaxHeaders(credential: MinimaxCredential): Headers {
   const headers = new Headers()
   headers.set('Authorization', `Bearer ${credential.access_token}`)
   headers.set('Accept', 'application/json')
   return headers
+}
+
+/** MiniMax Code 页面使用的固定签名盐（来自客户端常量，见 Magpie 的 minimax_checkin.go）。 */
+const MINIMAX_SIGN_SECRET = 'I*7Cf%WZ#S&%1RlZJ&C2'
+
+/** 签到 / 领取附带的桌面端查询参数（MiniMax Code 0.6.12 页面口径）。 */
+export const MINIMAX_CHECKIN_QUERY: Readonly<Record<string, string>> = Object.freeze({
+  device_platform: 'web',
+  is_desktop: '1',
+  desktop_version: '0.6.12',
+})
+
+function md5Hex(value: string): string {
+  return createHash('md5').update(value, 'utf8').digest('hex')
+}
+
+/** 构造一次 MiniMax 账号 API 签名请求所需的输入。 */
+export interface MinimaxSignedRequestOptions {
+  accessToken: string
+  product: MinimaxProduct
+  path: string
+  method: 'GET' | 'POST'
+  /** POST 的 JSON 请求体；GET 省略（对应空串签名、`{}` 摘要）。 */
+  body?: string
+  /** 覆盖默认的页面查询参数（签到用 {@link MINIMAX_CHECKIN_QUERY}）。 */
+  query?: Readonly<Record<string, string>>
+  /** 账号 realUserID；缺失时按页面兜底为 `0`。 */
+  userId?: string
+  /** 仅签到端点需要 `timezone_id`。 */
+  timezoneId?: string
+  nowMs?: number
+  timezoneOffsetSec?: number
+  lang?: string
+  platform?: string
+}
+
+/** 已签名的 URL / 请求头 / 可选的 JSON 请求体。 */
+export interface MinimaxSignedRequest {
+  url: string
+  headers: Headers
+  body?: string
+}
+
+/**
+ * 按 MiniMax Code 页面口径构造签名请求。
+ *
+ * - `x-signature = md5(Unix 秒 + 固定盐 + body)`（GET 的 body 为空串）；
+ * - `yy = md5(encodeURIComponent(pathname + search) + "_" + bodyOr{} + md5(unixMs) + "ooui")`；
+ * - `x-timestamp` 与 `x-signature` 使用同一个 Unix 秒；
+ * - 查询参数带桌面端标识与账号 `user_id`（`realUserID`）。
+ */
+export function buildMinimaxSignedRequest(options: MinimaxSignedRequestOptions): MinimaxSignedRequest {
+  const nowMs = options.nowMs ?? Date.now()
+  const timestamp = Math.floor(nowMs / 1000)
+  const lang = options.lang ?? (options.product.id === 'minimaxintl' ? 'en' : 'zh')
+  const platform = options.platform ?? process.platform
+  const timezoneOffsetSec = options.timezoneOffsetSec ?? -new Date(nowMs).getTimezoneOffset() * 60
+  const params = new URLSearchParams({
+    device_platform: 'mcode',
+    biz_id: '3',
+    app_id: '3001',
+    version_code: '22201',
+    ...(options.query ?? {}),
+    unix: String(nowMs),
+    timezone_offset: String(timezoneOffsetSec),
+    sys_language: lang,
+    lang,
+    device_id: '0',
+    os_name: platform,
+    browser_name: 'mcode',
+    user_id: (options.userId ?? '').trim() || '0',
+    client: 'mcode',
+  })
+  if (options.timezoneId !== undefined) params.set('timezone_id', options.timezoneId)
+  const url = new URL(`${options.product.apiHost}${options.path}`)
+  url.search = params.toString()
+  const pathAndQuery = url.pathname + url.search
+  const bodyForDigest = options.body ?? '{}'
+  const headers = new Headers()
+  headers.set('Accept', 'application/json')
+  headers.set('Content-Type', 'application/json')
+  headers.set('User-Agent', 'MiniMaxCode')
+  headers.set('Authorization', `Bearer ${options.accessToken}`)
+  headers.set('yy', md5Hex(`${encodeURIComponent(pathAndQuery)}_${bodyForDigest}${md5Hex(String(nowMs))}ooui`))
+  headers.set('x-timestamp', String(timestamp))
+  headers.set('x-signature', md5Hex(`${timestamp}${MINIMAX_SIGN_SECRET}${options.body ?? ''}`))
+  return {
+    url: url.toString(),
+    headers,
+    ...(options.body === undefined ? {} : { body: options.body }),
+  }
 }
 
 /**

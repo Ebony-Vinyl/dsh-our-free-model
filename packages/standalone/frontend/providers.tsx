@@ -30,10 +30,9 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
   const [key, setKey] = useState('')
   const [baseUrl, setBaseUrl] = useState(configuration?.baseUrl || provider.baseUrl)
   const [models, setModels] = useState((configuration?.models ?? provider.models ?? []).join('\n'))
-  // The stored proxy may carry credentials; the settings page only ever holds
-  // the masked echo (protocol//host:port). Empty input + save clears it.
-  const [proxy, setProxy] = useState(configuration?.proxyHint ?? '')
-  const [proxyTouched, setProxyTouched] = useState(false)
+  // Optional edits never send the masked URL back as credentials.
+  const [proxy, setProxy] = useState('')
+  const [removeProxy, setRemoveProxy] = useState(false)
   const [enabled, setEnabled] = useState(configuration?.enabled ?? true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -58,13 +57,14 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
         await management('/providers/save', {
           providerId: provider.id, ...(key.trim() ? { apiKey: key.trim() } : {}),
           baseUrl: url.toString(), models: modelList(models), enabled,
-          ...(proxyTouched ? { proxy: proxy.trim() } : {}),
+          ...(removeProxy || proxy.trim() ? { proxy: proxy.trim() } : {}),
         })
         if (!live.current) return
+        setProxy(''); setRemoveProxy(false)
         setHasKey(hasKey || !!key.trim()); setKey(''); setSaved(true); setDirty(false); setStatus(t('pd.saved'))
       } else if (action === 'test') {
         const result = await management<{ ok?: boolean; success?: boolean; lastTest?: { ok?: boolean } }>('/providers/test', { providerId: provider.id })
-        if (result.success === false || result.lastTest?.ok === false) throw new Error(t('pd.testFailed'))
+        if (result.ok === false || result.success === false || result.lastTest?.ok === false) throw new Error(t('pd.testFailed'))
         if (!live.current) return
         setStatus(result.ok === true || result.success === true || result.lastTest?.ok === true ? t('pd.testPassed') : t('pd.testIndeterminate'))
       } else if (action === 'discover') {
@@ -90,9 +90,16 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
       <div className="wb-form-meta"><Badge tone="blue">{provider.format}</Badge><Badge>{provider.category}</Badge><span>{provider.authKind}</span></div>
       {provider.notes && <p className="wb-form-notes">{provider.notes}</p>}
       <label>{t('pd.apiUrl')}<Input required type="url" value={baseUrl} disabled={!!busy} onChange={event => change(() => setBaseUrl(event.target.value))} /></label>
-      <label>{t('pd.proxyUrl')}<Input type="text" autoComplete="off" spellCheck={false} value={proxy}
-        placeholder={configuration?.hasProxy ? t('pd.proxySaved') : t('pd.proxyPlaceholder')} disabled={!!busy}
-        onChange={event => change(() => { setProxy(event.target.value); setProxyTouched(true) })} /></label>
+      <label>{t('pd.proxyUrl')}<Input type="password" autoComplete="new-password" spellCheck={false} value={proxy}
+        placeholder={configuration?.hasProxy && !removeProxy ? t('pd.proxySaved') : t('pd.proxyPlaceholder')} disabled={!!busy}
+        onChange={event => change(() => { setProxy(event.target.value); setRemoveProxy(false) })} /></label>
+      {configuration?.hasProxy && <div className="wb-form-switch">
+        <span>{removeProxy ? t('pd.proxyRemoving') : configuration.proxyHint || t('pd.proxySaved')}</span>
+        <Button type="button" variant="ghost" disabled={!!busy} onClick={() => change(() => { setProxy(''); setRemoveProxy(!removeProxy) })}>
+          {removeProxy ? t('pd.proxyUndo') : t('pd.proxyClear')}
+        </Button>
+      </div>}
+      <p className="wb-form-notes">{t('pd.proxyRisk')}</p>
       <label>API Key<Input type="password" autoComplete="new-password" spellCheck={false} value={key}
         placeholder={hasKey ? t('pd.apiKeySaved') : t('pd.apiKeyPlaceholder')} disabled={!!busy}
         onChange={event => change(() => setKey(event.target.value))} /></label>

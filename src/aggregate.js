@@ -52,6 +52,7 @@
 import { pausedProvider, pausedEntry, eacUnavailable } from './eac-compat.js'
 import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch, providerProxy, proxiedFetch } from './egress.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
@@ -399,7 +400,7 @@ export function isAggregateEntry(entry) {
  *
  * @param {object} config - the plugin settings' `aggregate` section
  * @param {string} providerId - a registry provider id
- * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>, managedLocal:boolean}}
+ * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>, managedLocal:boolean, proxy:URL|null}}
  */
 export function resolveProvider(config, providerId) {
   const id = text(providerId)
@@ -414,10 +415,6 @@ export function resolveProvider(config, providerId) {
     return { providerId: id, provider, apiKey: binding.credential, format: 'openai-chat', wire: 'chat', managedLocal: true, hostLocal: true, proxy: null }
   }
   const setting = settingFor(config, provider.id)
-  // Issue #832: a per-provider proxy override. Parsed/validated here so a typo
-  // fails at resolution, not on the first turn; null means "no proxy" (opt out
-  // of the environment too), not "fall back to the environment".
-  const proxy = providerProxy(setting?.proxy)
   if (setting?.enabled === false) {
     throw new UpstreamError(`"${provider.name}" is switched off in the aggregate settings`, CODE.client)
   }
@@ -456,7 +453,7 @@ export function resolveProvider(config, providerId) {
     modelsUrl: managed ? baseUrl + '/models' : effectiveModelsUrl(provider, setting),
     managedLocal: !!managed,
     headers,
-    proxy: managed ? null : proxy,
+    proxy: managed ? null : providerProxy(setting?.proxy),
   }
 }
 
@@ -697,10 +694,24 @@ function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
   return failure
 }
 
-/** `Retry-After` seconds -> milliseconds, the conversion every poster applies. */
+/** `Retry-After` (seconds or HTTP-date) -> positive milliseconds, the conversion every poster applies. */
 function retryAfterMs(response) {
-  const seconds = Number(response.headers.get('retry-after'))
-  return Number.isFinite(seconds) && seconds > 0 ? Math.trunc(seconds * 1000) : undefined
+  const delay = parseRetryAfterMs(response.headers.get('retry-after'))
+  return delay !== undefined && delay > 0 ? Math.trunc(delay) : undefined
+}
+
+// Select one transport for every operation on this provider. A failed
+// explicit proxy must never replay a model request over another transport.
+function providerFetch(resolved) {
+  if (resolved.managedLocal) return localDirectFetch
+  if (resolved.proxy) return (url, init) => proxiedFetch(url, init, resolved.proxy)
+  return egressFetch
+}
+
+function listingResponse(resolved, signal) {
+  return providerFetch(resolved)(resolved.modelsUrl, {
+    headers: { ...resolved.headers, accept: 'application/json' }, redirect: 'error', signal,
+  })
 }
 
 /**
@@ -712,22 +723,6 @@ function retryAfterMs(response) {
  * clear a persisted roster, while a failed round keeps it — the same discipline
  * the Kilo channel's roster already follows.
  */
-/**
- * One listing GET through the lane the provider resolves to: loopback local
- * direct, the configured egress outlet, or the provider's explicit proxy
- * (#832). The proxy is never used for a managed-local loopback target.
- */
-function listingResponse(resolved, signal) {
-  const init = {
-    headers: { ...resolved.headers, accept: 'application/json' },
-    redirect: 'error',
-    signal,
-  }
-  if (resolved.managedLocal) return localDirectFetch(resolved.modelsUrl, init)
-  if (resolved.proxy !== null) return proxiedFetch(resolved.modelsUrl, init, resolved.proxy)
-  return egressFetch(resolved.modelsUrl, init)
-}
-
 export async function fetchProviderModels(config, providerId, { signal, timeoutMs = LISTING_TIMEOUT_MS } = {}) {
   if (pausedProvider(text(providerId))) throw eacUnavailable()
   let resolved
@@ -919,7 +914,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
           signal?.aborted ? CODE.aborted : controller.signal.aborted ? CODE.timeout : CODE.transport)
       }
     }
-    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, resolved.managedLocal ? localDirectFetch : egressFetch)
+    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, providerFetch(resolved))
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onCallerAbort)
@@ -1011,8 +1006,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     timeoutMs,
     secret: resolved.apiKey,
     label: resolved.provider.name,
-    fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
-    proxy: resolved.managedLocal ? null : resolved.proxy,
+    fetch: providerFetch(resolved),
   })
   return prepared.replayState ? { ...result, replayState: prepared.replayState } : result
 }
@@ -1041,7 +1035,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
  * @param {string} [options.label] - the lane name in error messages
  * @param {typeof egressFetch} [options.fetch] - transport selected by the lane resolver
  */
-export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch, proxy = null }) {
+export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch }) {
   let response
   try {
     const init = {
@@ -1054,9 +1048,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
       redirect: 'error',
       signal,
     }
-    // #832: an explicit per-provider proxy dials through the lane tunnel;
-    // the selected fetch (local-direct/egress) handles the null case.
-    response = proxy === null ? await fetch(url, init) : await proxiedFetch(url, init, proxy)
+    response = await fetch(url, init)
   } catch (error) {
     if (signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
     const detail = `model request to ${label} failed: ${error?.message ?? error}${transportCause(error)}`
