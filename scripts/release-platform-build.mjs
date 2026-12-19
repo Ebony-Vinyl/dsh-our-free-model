@@ -41,9 +41,9 @@ function rebaseModuleUrls(file, contents) {
       }
       const parent = access.parent
       const target = ts.isNewExpression(parent) && parent.arguments?.[0]
-      const workerUrl = file === 'src/plugin-platform/rpc.mjs' && ts.isNewExpression(parent)
+      const workerUrl = ['src/plugin-platform/rpc.mjs', 'src/plugin-platform/builtin-catalog-async.mjs'].includes(file) && ts.isNewExpression(parent)
         && ts.isIdentifier(parent.expression) && parent.expression.text === 'URL'
-        && target && ts.isStringLiteralLike(target) && target.text === './loader.mjs'
+        && target && ts.isStringLiteralLike(target) && ['./loader.mjs', './builtin-catalog-worker.mjs'].includes(target.text)
         && parent.arguments[1] === access
       if (!workerUrl) edits.push([access.getStart(source), access.end])
     }
@@ -65,6 +65,7 @@ export function buildReleasePlatform() {
       runtime: 'src/plugin-platform/runtime.mjs',
       rpc: 'src/plugin-platform/rpc.mjs',
       loader: 'src/plugin-platform/loader.mjs',
+      'builtin-catalog-worker': 'src/plugin-platform/builtin-catalog-worker.mjs',
       'magpie-posix': 'src/magpie/posix-worker.mjs',
     },
     outdir: bundleDirectory,
