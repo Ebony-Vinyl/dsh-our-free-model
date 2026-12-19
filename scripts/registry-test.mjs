@@ -374,6 +374,9 @@ check('listProviders filters by category, format and auth kind', () => {
 check('listProviders searches id, name, model id and notes, case-insensitively', () => {
   assert.deepEqual(listProviders({ search: 'EAC Models' }).map(provider => provider.id), ['eac_models'])
   assert.deepEqual(listProviders({ search: 'nemotron-3.5-super' }).map(provider => provider.id).sort(), ['eac_models', 'kilo'])
+  const archived = 'eac/nemotron-3-super-120b-a12b'
+  assert.ok(getProvider('eac_models').unverifiedModels.some(model => model.id === archived))
+  assert.ok(!listProviders({ search: archived }).some(provider => provider.id === 'eac_models'))
   assert.deepEqual(listProviders({ search: 'nemotron-3' }).map(provider => provider.id).sort(), ['bazaarlink', 'eac_models', 'kilo', 'kimchi', 'opencode_zen'])
   assert.ok(listProviders({ search: 'free tier' }).length > 0)
   assert.deepEqual(listProviders({ search: 'NO-SUCH-PROVIDER-ANYWHERE' }), [])
