@@ -44,7 +44,7 @@ export function withTraeMaxContextPreference(candidate, readPreference, onModelP
         return dispatch(input, context)
       }
 
-      const traeMaxContext = await readPreference() === true
+      const traeMaxContext = await readPreference(method) === true
 
       if (method === 'request.execute') {
         const request = input.params?.request
