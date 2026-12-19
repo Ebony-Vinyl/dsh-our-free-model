@@ -18,11 +18,7 @@ import {
   safeError,
   waitFor,
   writeAtomic
-<<<<<<<< HEAD:src/plugin-platform/dist/candidate-packages-KPXEINTG.mjs
-} from "./chunk-DEN6ELDV.mjs";
-========
 } from "./chunk-5UCVNDAI.mjs";
->>>>>>>> origin/main:src/plugin-platform/dist/candidate-packages-ONN7H7OT.mjs
 import {
   exactObject,
   requireThat
