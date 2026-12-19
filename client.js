@@ -522,6 +522,13 @@ window.__ModuleLoader__.load({
         'upgrade.done': '已升级到 {version}，插件已热重载生效。',
         'upgrade.doneRefresh': '已升级到 {version}。点击刷新页面加载新界面。',
         'upgrade.restart': '已升级到 {version}。文件已安全安装，请重启宿主应用后生效。',
+        'upgrade.checkFailed': '检查更新失败。请检查网络或代理设置，然后重试。',
+        'upgrade.busyFile': '安装文件正在使用。请关闭其他宿主窗口，重启应用后重试。',
+        'upgrade.integrity': '更新包校验失败。请重新下载官方发布包。',
+        'upgrade.network': '下载中断。请检查网络或代理设置，然后重试。',
+        'upgrade.retryHint': '请重启应用后重试，或从官方发布页获取安装包。',
+        'upgrade.official': '前往官方发布页',
+        'upgrade.details': '查看诊断代码',
         'upgrade.failed': '升级失败：{message}',
         'upgrade.history': '最近一次升级',
         'upgrade.from': '由 {from} 升级',
@@ -1883,6 +1890,13 @@ window.__ModuleLoader__.load({
         'upgrade.phase.reload': 'Hot-reloading…',
         'upgrade.done': 'Upgraded to {version}; the plugin hot-reloaded into place.',
         'upgrade.doneRefresh': 'Upgraded to {version}. Reload the page to load the new UI.',
+        'upgrade.checkFailed': 'Could not check for updates. Check your network or proxy, then try again.',
+        'upgrade.busyFile': 'Installation files are in use. Close other host windows, restart the app and try again.',
+        'upgrade.integrity': 'Verification failed. Download a fresh copy from the official releases page.',
+        'upgrade.network': 'The download was interrupted. Check your network or proxy and retry.',
+        'upgrade.retryHint': 'Restart the app and retry, or download the package from the official releases page.',
+        'upgrade.official': 'Open official releases',
+        'upgrade.details': 'Show diagnostic codes',
         'upgrade.failed': 'Upgrade failed: {message}',
         'upgrade.history': 'Last upgrade',
         'upgrade.from': 'from {from}',
@@ -3243,6 +3257,13 @@ window.__ModuleLoader__.load({
         'upgrade.phase.reload': 'Горячая перезагрузка…',
         'upgrade.done': 'Обновлено до {version} — плагин перезагружен, перезапуск не нужен.',
         'upgrade.doneRefresh': 'Обновлено до {version}. Перезагрузите страницу, чтобы загрузить новый интерфейс.',
+        'upgrade.checkFailed': 'Не удалось проверить обновления. Проверьте сеть или прокси и повторите попытку.',
+        'upgrade.busyFile': 'Файлы установки заняты. Закройте другие окна хоста, перезапустите приложение и повторите попытку.',
+        'upgrade.integrity': 'Ошибка проверки пакета. Скачайте пакет заново со страницы официальных выпусков.',
+        'upgrade.network': 'Загрузка прервана. Проверьте сеть или прокси и повторите попытку.',
+        'upgrade.retryHint': 'Перезапустите приложение и повторите попытку или скачайте пакет со страницы выпусков.',
+        'upgrade.official': 'Официальные выпуски',
+        'upgrade.details': 'Показать коды диагностики',
         'upgrade.failed': 'Не удалось обновить: {message}',
         'upgrade.history': 'Последнее обновление',
         'upgrade.from': 'с {from}',
@@ -4397,10 +4418,14 @@ window.__ModuleLoader__.load({
 .ofm_newsbody hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:8px 0}
 .ofm_newsbody mark{background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 30%,transparent);border-radius:2px;padding:0 2px}
 .ofm_upgradecards{display:flex;gap:8px;flex-wrap:wrap}
+.ofm_update_issue{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.ofm_update_issue summary{cursor:pointer;color:var(--dsw-alias-label-secondary);width:fit-content}
+.ofm_update_issue code{display:block;white-space:pre-wrap;padding:6px 0 0;font:11px/1.5 ui-monospace,monospace}
+.ofm_update_issue a{width:fit-content;color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}
 .ofm_release{display:grid;gap:8px;min-width:0;padding:14px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .ofm_release summary,.ofm_release a{cursor:pointer;color:var(--dsw-alias-accent-primary);font-weight:500}
 .ofm_release details:not([open]) .ofm_hide,.ofm_release details[open] .ofm_show{display:none}
-.ofm_upnotes{margin-top:10px;overflow-wrap:anywhere;white-space:pre-line;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ofm_upnotes{max-height:220px;overflow:auto;margin-top:10px;overflow-wrap:anywhere;white-space:pre-line;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 /* ══ 进度条 ════════════════════════════════════════════════════════════ */
 .ofm_prog{height:4px;border-radius:99px;background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);overflow:hidden}
 .ofm_prog i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent),var(--dsw-alias-state-business-primary));animation:ofm-prog-slide 1.1s ease-in-out infinite}
@@ -9744,6 +9769,33 @@ function selectGuideModels(catalog, filters) {
       }, [reload])
       return { ...state, reload }
     }
+    function upgradeNotice(t, data, error, checking) {
+      const raw = String(error || data?.error || '')
+      if (!raw && !data?.recoveryRequired) return null
+      // Only show allowlisted codes. Native errors may include absolute paths
+      // and transport errors may contain temporary download URLs.
+      const codes = [...new Set(`${data?.errorCode ?? ''} ${raw}`.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      let reason = t('upgrade.retryHint')
+      if (/signature|digest|sha256|integrity|verification failed/i.test(raw)) reason = t('upgrade.integrity')
+      else if (codes.some(code => ['UPDATE_FILE_LOCKED', 'EPERM', 'EBUSY'].includes(code))) reason = t('upgrade.busyFile')
+      else if (checking || /no manifest source answered|snapshot resolution failed/i.test(raw)) reason = t('upgrade.checkFailed')
+      else if (/staging failed|fetch failed|network|timed? ?out/i.test(raw)) reason = t('upgrade.network')
+      const title = data?.recoveryRequired ? t('upgrade.recovery')
+        : reason === t('upgrade.checkFailed') ? reason : t('upgrade.failed').replace('{message}', reason)
+      return h('div', { className: 'ofm_callout ofm_error ofm_update_issue', role: 'alert' },
+        h('span', null, title),
+        data?.recoveryRequired && data.recoveryBackup ? h('span', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null,
+        h('a', { href: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest', target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.official')),
+        codes.length ? h('details', null, h('summary', null, t('upgrade.details')), h('code', null, codes.join(' · '))) : null)
+    }
+    // History is diagnostic text from an earlier process. Keep the allowlisted
+    // codes and fixed copy, but never echo a native path or transport URL.
+    function upgradeHistoryError(value) {
+      const raw = String(value ?? '')
+      const codes = [...new Set(raw.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      return codes.join(' · ')
+    }
+
     function UpgradePanel(props) {
       const { t, settings, onApply, busy } = props
       const control = useRef({ managed: false, generation: 0, phase: '', ready: false })
@@ -9797,7 +9849,7 @@ function selectGuideModels(catalog, filters) {
         } catch (err) {
           if (!finish(token)) return
           await status.reload()
-          if (current(token)) setError(String(err?.message ?? err))
+          if (current(token)) setError({ checking: true, message: String(err?.message ?? err) })
         }
       }
       const applyUpgrade = async () => {
@@ -9830,7 +9882,7 @@ function selectGuideModels(catalog, filters) {
         } finally { finish(token) }
       }
       const notes = useMemo(() => parseSafeHtml(data?.notes ?? ''), [data?.notes])
-      const upToDate = !managed && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
+      const upToDate = !managed && !error && !data?.error && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
         && data.applying !== true && data.recoveryRequired !== true && data.versionMismatch !== true
       return h(Panel, null,
         h('div', { className: 'ofm_upgradecards' },
@@ -9852,14 +9904,11 @@ function selectGuideModels(catalog, filters) {
             rel: 'noopener noreferrer',
           }, h('span', { 'aria-hidden': 'true' }, '\u2606'), t('upgrade.star'))),
         managed ? h('div', { className: 'ofm_callout', role: 'status' }, t('upgrade.managed')) : null,
-        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, t('loadFailed'), ' ', status.error) : null,
+        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, t('loadFailed'), h(Button, { onClick: status.reload }, t('retry'))) : null,
         !managed && phase === 'applying' ? h('div', { className: 'ofm_prog', role: 'progressbar', 'aria-label': t('upgrade.applying') }, h('i')) : null,
-        !managed && data?.recoveryRequired === true ? h('div', { className: 'ofm_callout ofm_error' },
-          h('div', null, t('upgrade.recovery'),
-            data.recoveryBackup ? h('p', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null)) : null,
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
         !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
-        !managed && (error || data?.error) ? h('div', { className: 'ofm_callout ofm_error' }, t('upgrade.failed').replace('{message}', error || data.error)) : null,
+        !managed && phase === '' ? upgradeNotice(t, data, error.message ?? error, error.checking) : null,
         !managed && data?.latest && (notes.length || data.available) ? h('div', { className: 'ofm_release' },
           h('strong', null, t('upgrade.notes'), ' · v', data.latest),
           notes.length ? h('details', { key: data.latest },
@@ -9868,11 +9917,15 @@ function selectGuideModels(catalog, filters) {
             h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes)))
             : h('a', { href: releaseUrl(data.latest),
               target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.release'))) : null,
+        !managed && !data?.latest && notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
+          h('span', { className: 'ofm_note' }, t('upgrade.notes')),
+          h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
           ` → ${data.lastApplied.to ?? '?'} · ${ago(data.lastApplied.at, t.locale)}`,
-          data.lastApplied.ok === false && data.lastApplied.error ? ` — ${data.lastApplied.error}` : '') : null,
+          data.lastApplied.ok === false && data.lastApplied.error
+            ? ` — ${upgradeHistoryError(data.lastApplied.error) || t('upgrade.retryHint')}` : '') : null,
         !managed ? h('p', { className: 'ofm_note' }, (settings.updateCheckHours ?? 0) > 0 ? t('upgrade.auto').replace('{n}', String(settings.updateCheckHours)) : t('upgrade.autoOff')) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { disabled: managed || data?.hotReloadAvailable === false || data?.restartRequired === true || status.status !== 'ready' || phase !== '' || data?.applying === true || data?.recoveryRequired === true, onClick: reload }, phase === 'reloading' && !managed ? t('reload.reloading') : t('reload.now')),

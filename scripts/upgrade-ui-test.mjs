@@ -123,6 +123,20 @@ await check('an unfinished upgrade cannot render an up-to-date indicator', async
   app.setStatus({ ...baseline, available: false }); await app.flush()
   assert.ok(app.draw().includes('upgrade.upToDate')); app.dispose()
 })
+await check('failed checks and locked upgrades show actionable diagnostics without transport URLs or repeated OS paths', async () => {
+  const error = 'EPERM: file in use C:\\Users\\Fixture\\engine.exe EBUSY'
+  const app = await mount({ ...baseline, error, lastApplied: { ok: false, error, from: '1.4.4', to: '1.4.5', at: Date.now() } }, { locale: 'zh' })
+  assert.match(app.text(), /安装文件正在使用/)
+  assert.match(app.text(), /EPERM · EBUSY/)
+  assert.doesNotMatch(app.text(), /Fixture/)
+  app.setStatus({ ...baseline, error: 'no manifest source answered (https://example.invalid/file?private=fixture HTTP 502)' })
+  await app.flush()
+  assert.match(app.text(), /检查更新失败/)
+  assert.match(app.text(), /HTTP 502/)
+  assert.doesNotMatch(app.text(), /example\.invalid|private=|升级失败/)
+  assert.ok(app.draw().some(item => item?.props?.href?.endsWith('/releases/latest')))
+  app.dispose()
+})
 await check('restart-required install explains why reload is disabled and reports restart activation', async () => {
   const app = await mount({ ...baseline, hotReloadAvailable: false, autoReloadWatch: false })
   assert.ok(app.draw().includes('upgrade.restartHint'))
