@@ -590,6 +590,16 @@ function httpErrorCode(status: number): string {
 }
 
 /**
+ * 额度类错误的可操作提示（#1328）。
+ *
+ * 上游的 4008 与「账号真的没额度」**不总是同一件事**：#1328 里同一账号在官方
+ * 客户端能正常对话、签到也正常，插件却稳定被判额度耗尽。上游给出确认前不改
+ * 分类与冷却（仍按 1 小时保护），但用户至少要能判断下一步该核对什么 ——
+ * 否则唯一可见的建议是「等额度重置 / 换账号」，而这两件事在该场景下无效。
+ */
+const TRAE_QUOTA_ADVICE = '—— 若同一账号在 TRAE 官方客户端仍能正常对话，请把这段原文反馈维护者；否则等每日重置或签到后再试'
+
+/**
  * 组合 SOLO **流内** `event:error` 的文案。
  *
  * `code=4001` 的上游原文是 *"We're sorry, the param is invalid. Please try with a
@@ -602,11 +612,16 @@ function httpErrorCode(status: number): string {
  * `is_custom_model: false`（已可调用），全目录 custom 条目数为 0。故这里**不列
  * 具体模型名** —— 把某一刻的快照写成判据，会让后人误删合法模型。
  *
- * 故对 4001 追加一句指向真实成因的可操作提示。其余错误码保持原样，
- * 不做无依据的解释。
+ * 故对 4001 追加一句指向真实成因的可操作提示。
+ *
+ * `4008` 追加额度类提示（{@link TRAE_QUOTA_ADVICE}）：#1328 用户看到的那句
+ * `trae: Your requests have exceeded the quota. (code=4008)` 正是**流内**
+ * `event:error` 走这里生成，只改 HTTP 路径的文案覆盖不到实际报障。
+ * 其余错误码保持原样，不做无依据的解释。
  */
 function traeStreamErrorMessage(code: number, message: string, model: string): string {
   const base = `trae: ${message} (code=${code})`
+  if (code === 4008) return `${base}${TRAE_QUOTA_ADVICE}`
   if (code !== 4001) return base
   return `${base} —— 模型「${model}」不被上游接受：它通常是「仅可见但不可调用」的`
     + '自定义模型（需先在 TRAE IDE 内自行配置供应商），请改用模型列表中的其它模型'
@@ -1278,14 +1293,19 @@ export class TraeAdapter extends LlmAdapter {
           if (!shouldRotateTraeAccount(lastKind)) break
         }
         throw new LlmError(
-          `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(errorText)}）`,
+          `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(errorText)}）`
+            + (lastKind === 'quota-exceeded' ? TRAE_QUOTA_ADVICE : ''),
           lastKind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : httpErrorCode(lastStatus),
           { status: lastStatus },
         )
       }
 
       if (lastKind === 'quota-exceeded') {
-        throw new LlmError(`trae: 积分不足（${errorDetail(errorText)}）`, 'QUOTA_EXCEEDED', { status: lastStatus })
+        throw new LlmError(
+          `trae: 积分不足（${errorDetail(errorText)}）${TRAE_QUOTA_ADVICE}`,
+          'QUOTA_EXCEEDED',
+          { status: lastStatus },
+        )
       }
       if (lastKind === 'hard-plan') {
         throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(errorText)}）`, 'PERMISSION_DENIED', { status: lastStatus })

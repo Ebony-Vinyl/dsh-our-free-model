@@ -5,8 +5,14 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-// Keep this recovery entry self-contained: it is imported while the package is
-// being replaced and cannot rely on another module from the package.
+const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
+// Windows can report these for a file in use or a permissions failure.
+const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
+const SHA_RE = /^[0-9a-f]{64}$/
+
+// Windows Node 24 can abort the process (0xC0000409) inside
+// fs.rmSync(path, { recursive: true }) when the path contains certain
+// non-ASCII characters. Walk the tree with the safe non-recursive primitives.
 function removeEntry(target) {
   let stat
   try { stat = fs.lstatSync(target) } catch (error) {
@@ -39,10 +45,12 @@ function removeSync(target, { recursive = false, force = false } = {}) {
   }
 }
 
-const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
-// Windows can report these for a file in use or a permissions failure.
-const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
-const SHA_RE = /^[0-9a-f]{64}$/
+function updateFailure(code, message, cause, details = {}) {
+  const recovery = code === 'UPDATE_ROLLBACK_INCOMPLETE'
+    ? 'Close the host and its Magpie child processes, retain the verified rollback directory, reinstall an official release into the plugin directory, then restart the host.'
+    : 'Close the host and its Magpie child processes, restart the host, then retry the update. For a 3.0.1 client, install an official release with the host closed to replace the old upgrader.'
+  return Object.assign(new Error(`${code}: ${message}. Recovery: ${recovery}`, { cause }), { code, recovery, ...details })
+}
 
 // The recovery entry and the updater constructor both need a synchronous guard.
 // As with the standalone service, only ESRCH proves the owner has gone away.
@@ -165,11 +173,31 @@ const PLUGIN_SDK_RUNTIME_FILES = [
 ]
 const PLUGIN_SDK_RUNTIME_SET = new Set(PLUGIN_SDK_RUNTIME_FILES)
 const PLUGIN_SDK_GENERATED = 'packages/plugin-sdk/generated'
+// Runtime package trees deliberately excluded from the general package walk.
+// Keep this list scoped to shipped owner roots so development caches and
+// generated build trees cannot silently join the backup or deletion sweep.
+const PACKAGE_RUNTIME_DIRS = [
+  'packages/local-hub',
+  'packages/standalone/web',
+  'packages/plugin-studio/web',
+]
+const PACKAGE_RUNTIME_FILES = [
+  'packages/standalone/workbench.mjs',
+  'packages/standalone/library.mjs',
+  'packages/standalone/embeddings-forward.mjs',
+  'packages/standalone/client-terminal.mjs',
+  'packages/standalone/open-external.mjs',
+]
+const PACKAGE_RUNTIME_FILE_SET = new Set(PACKAGE_RUNTIME_FILES)
+const LEGACY_PAYLOAD_DIRS = ['vendor/magpie/bin', 'src/engine-parts', 'vendor/magpie/engine-parts']
+const isLegacyPayload = rel => LEGACY_PAYLOAD_DIRS.some(directory => rel.startsWith(`${directory}/`))
 const NATIVE_BUNDLE_ARCHIVE = /^bundle-[0-9a-f]{64}\.json\.gz$/
 const isGeneratedSdkFile = name => name !== '' && !name.includes('/') && !name.startsWith('.')
   && !name.endsWith('.ofm-new') && !name.endsWith('.ofm-old')
 const isShippedPackageRuntimeFile = rel => PLUGIN_SDK_RUNTIME_SET.has(rel)
   || (rel.startsWith(`${PLUGIN_SDK_GENERATED}/`) && isGeneratedSdkFile(rel.slice(PLUGIN_SDK_GENERATED.length + 1)))
+  || PACKAGE_RUNTIME_FILE_SET.has(rel)
+  || PACKAGE_RUNTIME_DIRS.some(directory => rel.startsWith(`${directory}/`))
 
 // Resolve the chosen package directory once. Links outside that directory
 // are normal on macOS and on Windows profiles redirected through a junction.
@@ -261,6 +289,7 @@ function listPackageFiles(dir) {
       if (rel === '' && (entry.name.startsWith('.') || REPOSITORY_SCAFFOLDING.includes(entry.name))) continue
       const child = path.join(current, entry.name)
       const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`
+      if (LEGACY_PAYLOAD_DIRS.includes(childRel)) continue
       if (entry.isDirectory()) visit(child, childRel)
       else if (entry.isFile()) out.push(childRel)
     }
@@ -270,10 +299,54 @@ function listPackageFiles(dir) {
     const found = inspectPackagePath(realRoot, rel)
     if (found?.stat.isFile()) out.push(rel)
   }
-  out.push(...listContainedRuntimeDir(realRoot, 'vendor/magpie/bin', name => ENGINE_BINARY.test(`vendor/magpie/bin/${name}`)))
+  for (const directory of PACKAGE_RUNTIME_DIRS) out.push(...listContainedRuntimeTree(realRoot, directory))
+  for (const rel of PACKAGE_RUNTIME_FILES) {
+    const found = inspectPackagePath(realRoot, rel)
+    if (found?.stat.isFile()) out.push(rel)
+  }
   out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
   out.push(...listContainedRuntimeDir(realRoot, PLUGIN_SDK_GENERATED, isGeneratedSdkFile))
   return out
+}
+
+function listContainedRuntimeTree(realRoot, directory) {
+  const found = inspectPackagePath(realRoot, directory)
+  if (!found?.stat.isDirectory()) return []
+  const files = []
+  const visit = relative => {
+    const current = inspectPackagePath(realRoot, relative)
+    if (!current?.stat.isDirectory()) return
+    for (const entry of fs.readdirSync(current.path, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules'
+        || entry.name.endsWith('.ofm-new') || entry.name.endsWith('.ofm-old')) continue
+      const child = `${relative}/${entry.name}`
+      const target = inspectPackagePath(realRoot, child)
+      if (target?.stat.isDirectory()) visit(child)
+      else if (target?.stat.isFile()) files.push(child)
+    }
+  }
+  visit(directory)
+  return files
+}
+
+// Linked worktrees have a .git file, ordinary checkouts a directory. Neither
+// should lose tracked engine assets just because the npm file list omits them.
+function isSourceCheckout(realRoot) {
+  return fs.lstatSync(path.join(realRoot, '.git'), { throwIfNoEntry: false }) !== undefined
+}
+
+function listLegacyPayloadFiles(realRoot) {
+  if (realRoot === null || isSourceCheckout(realRoot)) return []
+  const files = []
+  const visit = rel => {
+    const found = assertSafePackageTarget(realRoot, rel)
+    if (found?.stat.isFile()) files.push(rel)
+    else if (found?.stat.isDirectory()) {
+      for (const name of fs.readdirSync(found.path)) visit(`${rel}/${name}`)
+    }
+  }
+  for (const directory of LEGACY_PAYLOAD_DIRS) visit(directory)
+  return files
 }
 
 function obsoletePackageFiles(realRoot, kept) {
@@ -385,7 +458,8 @@ function backupSnapshot(backupDir, receiptHash) {
   const runtimeSnapshot = {
     files: snapshot.files.filter(file => {
       const top = file.path.split('/', 1)[0]
-      return top !== 'scripts' && top !== 'tests' && (top !== 'packages' || isShippedPackageRuntimeFile(file.path))
+      return !isLegacyPayload(file.path) && top !== 'scripts' && top !== 'tests'
+        && (top !== 'packages' || isShippedPackageRuntimeFile(file.path))
     }),
   }
   verifySnapshot(backupDir, runtimeSnapshot)
@@ -442,8 +516,10 @@ function restoreBackup(backupDir, pkgDir, transaction) {
         fs.renameSync(pending, target)
         syncParent(target)
       } else {
-        copyIntoPackage(source, target)
-        syncCreatedFile(target)
+        copyIntoPackage(source, target, realPkgRoot, file)
+        if (fs.statSync(target).size !== file.size || sha256File(target) !== file.sha256) {
+          throw new Error(`restored hash drift for ${file.path}`)
+        }
       }
     } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
@@ -470,27 +546,52 @@ function restoreBackup(backupDir, pkgDir, transaction) {
     }
     verifySnapshot(realPkgRoot, snapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
-  if (failures.length > 0) throw new Error(`rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
+  if (failures.length > 0) throw updateFailure('UPDATE_ROLLBACK_INCOMPLETE', `rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
 }
 
-function copyIntoPackage(source, target) {
+function copyIntoPackage(source, target, realRoot, file) {
   makeDirectory(path.dirname(target))
+  const pendingRel = `${file.path}.ofm-new`
+  const pending = `${target}.ofm-new`
+  const stale = pendingInstallFile(realRoot, pendingRel)
+  if (stale !== null) fs.rmSync(stale.path, { force: true })
+  let cleanPending = false
   try {
-    fs.copyFileSync(source, target)
-  } catch (error) {
-    if (!LOCKED_CODES.has(error?.code)) throw error
-    const stat = fs.statSync(target, { throwIfNoEntry: false })
-    if (!stat?.isFile()) throw error
-    try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
     try {
-      fs.copyFileSync(source, target)
-    } catch (retryError) {
-      try { fs.chmodSync(target, stat.mode) } catch (modeError) {
-        throw new Error(`${retryError?.message ?? retryError}; restoring file permissions failed (${modeError?.message ?? modeError})`, { cause: retryError })
-      }
-      throw retryError
+      fs.copyFileSync(source, pending, fs.constants.COPYFILE_EXCL)
+      cleanPending = true
+    } catch (error) {
+      cleanPending = error?.code !== 'EEXIST'
+      throw error
     }
-    fs.chmodSync(target, stat.mode)
+    if (fs.statSync(pending).size !== file.size || sha256File(pending) !== file.sha256) {
+      throw new Error(`rollback staging hash drift for ${file.path}`)
+    }
+    pendingInstallFile(realRoot, pendingRel)
+    assertSafePackageTarget(realRoot, file.path)
+    const stat = fs.statSync(target, { throwIfNoEntry: false })
+    if (stat?.isFile()) fs.chmodSync(pending, stat.mode)
+    try {
+      fs.renameSync(pending, target)
+    } catch (error) {
+      if (!LOCKED_CODES.has(error?.code) || !stat?.isFile()) throw error
+      try { fs.chmodSync(target, stat.mode | 0o200) } catch { throw error }
+      try {
+        fs.renameSync(pending, target)
+      } catch (retryError) {
+        try { fs.chmodSync(target, stat.mode) } catch (modeError) {
+          throw new Error(`${retryError?.message ?? retryError}; restoring file permissions failed (${modeError?.message ?? modeError})`, { cause: retryError })
+        }
+        throw retryError
+      }
+    }
+  } finally {
+    if (cleanPending) {
+      try {
+        const partial = pendingInstallFile(realRoot, pendingRel)
+        if (partial !== null) fs.rmSync(partial.path, { force: true })
+      } catch { /* Preserve the original failure. */ }
+    }
   }
 }
 
@@ -548,7 +649,7 @@ function stageReplacement(root, rel, source, expected, suffix = '.ofm-new') {
     if (Buffer.isBuffer(source)) fs.writeFileSync(pending, source, { flag: 'wx', mode: 0o600 })
     else fs.copyFileSync(source, pending, fs.constants.COPYFILE_EXCL)
     if (!pendingInstallFile(root, rel + suffix) || (expected && sha256File(pending) !== expected)) {
-      throw new Error('pending file hash drift for ' + rel)
+      throw new Error('staged write hash drift for ' + rel)
     }
     assertSafePackageTarget(root, rel)
     syncCreatedFile(pending)
@@ -573,8 +674,11 @@ async function replaceFile(root, rel, source, expected) {
     if (pending) {
       try { removePending(root, rel) } catch { /* Preserve the original error. */ }
     }
-    if (!LOCKED_CODES.has(error?.code)) throw error
-    throw new Error(`cannot replace ${rel} (${error.code}): the file or its directory may be in use or access may be denied; close any process using it or check permissions, then retry`, { cause: error })
+    if (String(error?.code ?? '').startsWith('UPDATE_')) throw error
+    const locked = LOCKED_CODES.has(error?.code)
+    throw updateFailure(locked ? 'UPDATE_FILE_LOCKED' : 'UPDATE_WRITE_FAILED',
+      `cannot replace ${rel} (${error?.code ?? 'writeFailed'}): ${locked ? 'the file or its directory may be in use or access may be denied' : error?.message ?? error}`,
+      error, { path: rel, writeFailed: true })
   }
 }
 
@@ -588,7 +692,8 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart, recovery) {
       pendingInstallFile(realPkgRoot, `${rel}.ofm-new`)
     }
   }
-  const obsolete = obsoletePackageFiles(realPkgRoot, new Set(files))
+  const kept = new Set(files)
+  const obsolete = [...obsoletePackageFiles(realPkgRoot, kept), ...listLegacyPayloadFiles(realPkgRoot).filter(rel => !kept.has(rel))]
   // The caller records the transaction only after the read-only preflight.
   onStart?.()
   realPkgRoot ??= createPackageRoot(pkgDir)
@@ -608,7 +713,10 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart, recovery) {
     try {
       fs.rmSync(target, { force: true })
     } catch (error) {
-      if (!LOCKED_CODES.has(error?.code)) throw error
+      if (!LOCKED_CODES.has(error?.code)) {
+        throw updateFailure('UPDATE_WRITE_FAILED', `cannot remove obsolete file ${rel} (${error?.message ?? error})`,
+          error, { path: rel, writeFailed: true })
+      }
       retained.push({ path: rel, code: error.code })
       continue
     }
@@ -748,7 +856,8 @@ export {
   listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled,
   makeDirectory, syncCreatedFile, syncParent, acquireUpgradeGuard, prepareRecovery, rollbackInstall, verifyTrial, confirmStartup,
   ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot,
-  verifySnapshot, backupSnapshot, installStagedFiles,
+  verifySnapshot, backupSnapshot, installStagedFiles, packagePathParts, assertSafePackageTarget,
+  listLegacyPayloadFiles, isSourceCheckout,
 }
 
 // Capture this generation's self-contained code before an upgrade can replace

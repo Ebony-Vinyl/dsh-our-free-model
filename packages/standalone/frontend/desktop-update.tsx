@@ -9,6 +9,7 @@ import './desktop-update.css'
 interface UpdateStatus {
   currentVersion: string
   supported: boolean
+  releasesURL: string
   phase: 'idle' | 'checking' | 'downloading' | 'ready' | 'error'
   latest: { version: string; notes: string; publishedAt: string | null; releaseURL: string; size: number } | null
   available: boolean
@@ -86,6 +87,7 @@ export function DesktopUpdate() {
   }
   const busy = requesting || installing || status?.phase === 'checking' || status?.phase === 'downloading'
   const percentage = status?.total ? Math.min(100, Math.round(status.received / status.total * 100)) : 0
+  const releasesURL = status?.latest?.releaseURL || status?.releasesURL
   return <div className="settings-browser desktop-update-browser" data-testid="desktop-update-ready">
     <header className="dashboard-heading"><div><div className="heading-eyebrow">MANAGEMENT / UPDATES</div>
       <h1>{t('nav.updates')}</h1><p>{t('upd.sub')}</p></div>
@@ -103,7 +105,10 @@ export function DesktopUpdate() {
       {status?.phase === 'downloading' && <div className="desktop-update-progress" role="status"><div><span>{t('upd.downloading')}</span><span>{percentage}% · {bytes(status.received)} / {bytes(status.total)}</span></div><progress aria-label={t('upd.progress')} max={100} value={percentage} /></div>}
       {status?.phase === 'ready' && <p className="settings-note" role="status"><ShieldCheck size={15} />{t('upd.ready')}</p>}
       {installing && <p className="settings-note" role="status"><RotateCw size={15} />{t('upd.preparing')}</p>}
-      {(error || loadError || status?.error) && <p className="settings-save-error" role="alert"><CircleAlert size={15} /><span>{error || loadError || status?.error}</span></p>}
+      {(error || loadError || status?.error) && <p className="settings-save-error" role="alert"><CircleAlert size={15} /><span>
+        {error || loadError || status?.error}{' '}
+        {releasesURL && <a className="desktop-update-release-link" href={releasesURL} target="_blank" rel="noopener noreferrer">GitHub Releases<ExternalLink size={14} /></a>}
+      </span></p>}
     </Card>
     {status?.latest && <ReleaseNotes key={status.latest.version} release={status.latest} />}
   </div>
