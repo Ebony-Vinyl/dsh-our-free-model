@@ -14,14 +14,6 @@ import { hashFile } from '../../plugin-platform/helpers/filesystem.mjs'
 test.describe('real Windows ownership and workbench launcher', { skip: process.platform !== 'win32' }, () => {
 // This is an OFM-owned CLI fixture interpreted by a verified copy of local Node.
 // It is not upstream Magpie code, and no downloaded third-party CLI is executed.
-// test-all's network guard injects this exact option after the launcher wipes
-// inherited options. Reject any other flag or module, even alongside the guard.
-const offlineGuard = `--import "${new URL('../../../scripts/lib/offline-preload.mjs', import.meta.url).href}"`
-const cleanNodeOptions = value => !value || value === offlineGuard
-// Windows job creation and the CIM ownership probe share the startup budget.
-// Leave time to cancel while the no-listener fixture is still awaiting health.
-const startupTimeoutMs = 30_000
-const observedPidTimeoutMs = startupTimeoutMs - 2_000
 const fixture = String.raw`
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),net=require('node:net'),{spawn}=require('node:child_process');
 const opts=JSON.parse(fs.readFileSync('fixture-options.json','utf8'));
@@ -29,9 +21,7 @@ const args=process.argv.slice(2);if(args.length!==3||args[0]!=='--addr'||args[2]
 const webPort=Number(args[1].split(':')[1]),gatewayPort=Number(process.env.MAGPIE_ADDR.split(':')[1]);
 const config=path.join(process.env.XDG_CONFIG_HOME,'magpie','settings.json');
 const key=process.env.MAGPIE_WEB_KEY;
-const offlineGuard=${JSON.stringify(offlineGuard)};
-const cleanNodeOptions=${cleanNodeOptions};
-const observed={pid:process.pid,args,cwd:process.cwd(),home:process.env.HOME,userprofile:process.env.USERPROFILE,appdata:process.env.APPDATA,localappdata:process.env.LOCALAPPDATA,config:process.env.XDG_CONFIG_HOME,pathEmpty:process.env.PATH==='',nodeOptionsClean:cleanNodeOptions(process.env.NODE_OPTIONS),secretAbsent:!process.env.OFM_LAUNCHER_TEST_SECRET,discovery:process.env.MAGPIE_NO_ACCOUNTS,noInstall:process.env.MAGPIE_NO_INSTALL};
+const observed={pid:process.pid,args,cwd:process.cwd(),home:process.env.HOME,userprofile:process.env.USERPROFILE,appdata:process.env.APPDATA,localappdata:process.env.LOCALAPPDATA,config:process.env.XDG_CONFIG_HOME,pathEmpty:process.env.PATH==='',nodeOptionsAbsent:!process.env.NODE_OPTIONS,secretAbsent:!process.env.OFM_LAUNCHER_TEST_SECRET,discovery:process.env.MAGPIE_NO_ACCOUNTS,noInstall:process.env.MAGPIE_NO_INSTALL};
 function publish(){fs.writeFileSync('fixture-observed.json',JSON.stringify(observed));}
 if(opts.tree){
  const childCode="const{spawn}=require('node:child_process');const g=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',detached:true});process.stdout.write(JSON.stringify({child:process.pid,grandchild:g.pid})+'\\n');setInterval(()=>{},1000);";
@@ -80,7 +70,7 @@ test.before(async () => {
   const notice = path.join(root, 'FIXTURE-NOTICE.node')
   await fs.writeFile(notice, 'OFM-owned mechanism fixture notice only. This is not the Node.js license. Actual Node license inventory: NOT_VERIFIED. No downloaded runtime.\n')
   node.license = { path: notice, ...await hashFile(notice), spdx: 'MIT', kind: 'fixture-notice', source: 'fixture:ofm/local-node-license-not-inventoried' }
-  launcher = await createWorkbenchLauncher({ directory: path.join(root, 'manager'), nodeRuntime: node, purpose: 'mechanism-fixture', policy: () => true, authorize: () => true, readyTimeoutMs: startupTimeoutMs })
+  launcher = await createWorkbenchLauncher({ directory: path.join(root, 'manager'), nodeRuntime: node, purpose: 'mechanism-fixture', policy: () => true, authorize: () => true, readyTimeoutMs: 20000 })
 })
 test.after(async () => {
   for (const handle of created) await handle.stop()
@@ -91,7 +81,7 @@ test.after(async () => {
   if (root) { assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('ofm-f14-launcher-')); await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('production refuses missing and fixture-only Node license provenance and verifies exact runtime bytes', { timeout: 30000 }, async () => {
+test('production refuses missing and fixture-only Node license provenance and verifies exact runtime bytes', { timeout: 15000 }, async () => {
   const base = { directory: path.join(root, 'unused'), nodeRuntime: node, policy: () => true, authorize: () => true }
   await assert.rejects(createWorkbenchLauncher(base), code('MAGPIE_LAUNCHER_LICENSE_NOT_READY'))
   await assert.rejects(createWorkbenchLauncher({ ...base, nodeRuntime: { ...node, license: null } }), code('MAGPIE_LAUNCHER_LICENSE_NOT_READY'))
@@ -99,7 +89,7 @@ test('production refuses missing and fixture-only Node license provenance and ve
   evidence.push({ case: 'runtime-lock-license', productionFixtureNoticeRejected: true, actualNodeLicenseInventory: 'NOT_VERIFIED' })
 })
 
-test('creation and host authorization failures use fixed codes without paths, inherited error fields or CLI execution', { timeout: 120000 }, async t => {
+test('creation and host authorization failures use fixed codes without paths, inherited error fields or CLI execution', { timeout: 30000 }, async t => {
   const base = { directory: path.join(root, 'refusal-manager'), nodeRuntime: node, purpose: 'mechanism-fixture', policy: () => true, authorize: () => true }
   await assert.rejects(createWorkbenchLauncher({ ...base, nodeRuntime: { ...node, executable: path.join(root, 'missing-runtime.exe') } }), code('MAGPIE_LAUNCHER_FAILED'))
   await assert.rejects(createWorkbenchLauncher({ ...base, nodeRuntime: { ...node, license: { ...node.license, path: path.join(root, 'missing-license.txt') } } }), code('MAGPIE_LAUNCHER_FAILED'))
@@ -119,7 +109,7 @@ test('creation and host authorization failures use fixed codes without paths, in
   evidence.push({ case: 'creation-authorization-refusal', fixedCodes: true, pathsAndInheritedFieldsRemoved: true, cliNotExecuted: true })
 })
 
-test('real CLI starts with isolated profile, fixed loopback/auth and true F24-owned process identity', { timeout: 90000 }, async t => {
+test('real CLI starts with isolated profile, fixed loopback/auth and true F24-owned process identity', { timeout: 45000 }, async t => {
   const directory = await profile(t), handle = await start(directory)
   assert.deepEqual(await handle.ready(), { ready: true, owned: true })
   assert.equal(launcher.status().platform, `win32-${process.arch}`)
@@ -127,9 +117,7 @@ test('real CLI starts with isolated profile, fixed loopback/auth and true F24-ow
   assert.equal(observed.pid, connection.pid); assert.ok(isAlive(observed.pid)); assert.equal(observed.cwd, directory)
   assert.equal(observed.home, path.join(directory, 'home')); assert.equal(observed.userprofile, observed.home)
   assert.equal(observed.appdata, path.join(directory, 'appdata')); assert.equal(observed.localappdata, path.join(directory, 'localappdata'))
-  assert.equal(cleanNodeOptions(`${offlineGuard} --no-warnings`), false)
-  assert.equal(cleanNodeOptions('--import "file:///other.mjs"'), false)
-  assert.equal(observed.pathEmpty, true); assert.equal(observed.nodeOptionsClean, true); assert.equal(observed.secretAbsent, true)
+  assert.equal(observed.pathEmpty, true); assert.equal(observed.nodeOptionsAbsent, true); assert.equal(observed.secretAbsent, true)
   assert.equal(observed.discovery, '1'); assert.equal(observed.noInstall, '1')
   assert.match(connection.origin, /^http:\/\/127\.0\.0\.1:\d+$/); assert.notEqual(connection.origin, connection.gatewayOrigin)
   assert.equal((await fetch(connection.origin + '/api/settings')).status, 401)
@@ -145,7 +133,7 @@ test('real CLI starts with isolated profile, fixed loopback/auth and true F24-ow
   evidence.push({ case: 'real-cli-ready', pid: observed.pid, loopback: true, authenticated: true, isolated: true, nodeLicense: handle.status().nodeLicense })
 })
 
-test('separate runs use fresh tokens and ports and successful startup signals do not own later lifetime', { timeout: 120000 }, async t => {
+test('separate runs use fresh tokens and ports and successful startup signals do not own later lifetime', { timeout: 55000 }, async t => {
   const firstDir = await profile(t), secondDir = await profile(t), controller = new AbortController()
   const first = await start(firstDir, launcher, { signal: controller.signal }), a = first.connection()
   controller.abort(); await elapsed(50); assert.equal(first.status().state, 'ready'); assert.deepEqual(await first.ready(), { ready: true, owned: true })
@@ -156,7 +144,7 @@ test('separate runs use fresh tokens and ports and successful startup signals do
   evidence.push({ case: 'per-run-isolation', uniqueTokens: true, uniquePorts: true, startupAbortDetached: true })
 })
 
-test('stop kills detached CLI children and grandchildren and shares one confirmed completion', { timeout: 90000 }, async t => {
+test('stop kills detached CLI children and grandchildren and shares one confirmed completion', { timeout: 45000 }, async t => {
   const directory = await profile(t, { tree: true }), handle = await start(directory)
   let observed
   await eventually(async () => { observed = JSON.parse(await fs.readFile(path.join(directory, 'fixture-observed.json'), 'utf8').catch(() => '{}')); return !!observed.grandchild })
@@ -167,7 +155,7 @@ test('stop kills detached CLI children and grandchildren and shares one confirme
   evidence.push({ case: 'job-descendant-termination', pids: [observed.pid, observed.child, observed.grandchild], allGone: true })
 })
 
-test('missing auth and wrong version never produce ready and leak no CLI diagnostics', { timeout: 180000 }, async t => {
+test('missing auth and wrong version never produce ready and leak no CLI diagnostics', { timeout: 65000 }, async t => {
   for (const mode of [{ noAuth: true }, { wrongVersion: true }, { malformed: true }]) {
     const directory = await profile(t, mode)
     await assert.rejects(start(directory), error => { assert.equal(error.message, error.code); assert.equal(error.message.includes('diagnostic'), false); return true })
@@ -177,7 +165,7 @@ test('missing auth and wrong version never produce ready and leak no CLI diagnos
   evidence.push({ case: 'auth-version-json-refusal', allStopped: true })
 })
 
-test('persistent settings drift terminates the owned process and preserves update prohibition', { timeout: 90000 }, async t => {
+test('persistent settings drift terminates the owned process and preserves update prohibition', { timeout: 40000 }, async t => {
   const directory = await profile(t), handle = await start(directory), pid = handle.connection().pid
   const file = path.join(directory, 'config', 'magpie', 'settings.json'), settings = JSON.parse(await fs.readFile(file, 'utf8'))
   await fs.writeFile(file, JSON.stringify({ ...settings, noAutoUpdate: false }))
@@ -186,7 +174,7 @@ test('persistent settings drift terminates the owned process and preserves updat
   evidence.push({ case: 'persistent-update-settings-drift', childTerminated: true, reportedReady: false })
 })
 
-test('an authenticated listener owned by the CLI child cannot impersonate the exact selected CLI PID', { timeout: 90000 }, async t => {
+test('an authenticated listener owned by the CLI child cannot impersonate the exact selected CLI PID', { timeout: 40000 }, async t => {
   const directory = await profile(t, { foreignListener: true })
   await assert.rejects(start(directory), code('MAGPIE_LAUNCHER_OWNERSHIP_FAILED'))
   const observed = JSON.parse(await fs.readFile(path.join(directory, 'fixture-observed.json'), 'utf8'))
@@ -194,7 +182,7 @@ test('an authenticated listener owned by the CLI child cannot impersonate the ex
   evidence.push({ case: 'foreign-listener-pid-refused', authenticatedHealthAloneInsufficient: true, allOwnedProcessesStopped: true })
 })
 
-test('a replaced private profile directory and an unexpected CLI exit revoke readiness and kill descendants', { timeout: 120000 }, async t => {
+test('a replaced private profile directory and an unexpected CLI exit revoke readiness and kill descendants', { timeout: 65000 }, async t => {
   const directory = await profile(t), handle = await start(directory), pid = handle.connection().pid
   const foreign = await fs.mkdtemp(path.join(root, 'foreign-profile-')); await fs.writeFile(path.join(foreign, 'sentinel'), 'untouched')
   await fs.rename(path.join(directory, 'home'), path.join(directory, 'saved-home'))
@@ -209,7 +197,7 @@ test('a replaced private profile directory and an unexpected CLI exit revoke rea
   evidence.push({ case: 'directory-drift-and-cli-exit', foreignProfileUnchanged: true, descendantsGone: true, automaticRestart: false })
 })
 
-test('digest, profile ownership, pre-cancel and finite startup timeout refuse unbounded work', { timeout: 180000 }, async t => {
+test('digest, profile ownership, pre-cancel and finite startup timeout refuse unbounded work', { timeout: 65000 }, async t => {
   const directory = await profile(t), controller = new AbortController(); controller.abort()
   await assert.rejects(start(directory, launcher, { signal: controller.signal }), code('MAGPIE_LAUNCHER_CANCELLED'))
   await assert.rejects(start(directory, launcher, { sha256: '0'.repeat(64) }), code('MAGPIE_LAUNCHER_DIGEST_MISMATCH'))
@@ -227,18 +215,18 @@ test('digest, profile ownership, pre-cancel and finite startup timeout refuse un
   evidence.push({ case: 'digest-owner-cancel-deadline', finite: true, originalOwnerPreserved: true })
 })
 
-test('caller abort during actual CLI health wait and ready cancellation stop owned work', { timeout: 120000 }, async t => {
+test('caller abort during actual CLI health wait and ready cancellation stop owned work', { timeout: 55000 }, async t => {
   const directory = await profile(t, { noListen: true }), controller = new AbortController()
   const starting = start(directory, launcher, { signal: controller.signal }), expected = assert.rejects(starting, error => { assert.equal(error.message, error.code); return true })
   let observed
-  await eventually(async () => { observed = JSON.parse(await fs.readFile(path.join(directory, 'fixture-observed.json'), 'utf8').catch(() => '{}')); return !!observed.pid }, observedPidTimeoutMs)
+  await eventually(async () => { observed = JSON.parse(await fs.readFile(path.join(directory, 'fixture-observed.json'), 'utf8').catch(() => '{}')); return !!observed.pid }, 18000)
   controller.abort(); await expected; await eventually(() => !isAlive(observed.pid))
   const live = await start(await profile(t)), pid = live.connection().pid, cancelled = new AbortController(); cancelled.abort()
   await assert.rejects(live.ready({ signal: cancelled.signal }), code('MAGPIE_LAUNCHER_CANCELLED')); await eventually(() => !isAlive(pid))
   evidence.push({ case: 'in-flight-cancel', realCliStarted: true, allGone: true })
 })
 
-test('downloaded signed fixture bytes reach READY only through the trusted launcher and disable confirms termination', { timeout: 120000 }, async t => {
+test('downloaded signed fixture bytes reach READY only through the trusted launcher and disable confirms termination', { timeout: 65000 }, async t => {
   const bytes = await fs.readFile(engine), key = generateKeyPairSync('ed25519'), name = assetName(node.platform)
   const sums = Buffer.from(`${node.sha256}  ${name}\n`), signature = Buffer.from(sign(null, Buffer.concat([Buffer.from('magpie release 1.2.3\n'), sums]), key.privateKey).toString('base64') + '\n')
   const files = new Map([[name, bytes], ['SHA256SUMS', sums], ['SHA256SUMS.sig', signature]])
@@ -273,12 +261,12 @@ test('downloaded signed fixture bytes reach READY only through the trusted launc
   evidence.push({ case: 'downloader-launcher-integration', fixtureSignatureVerified: true, downloadDidNotExecute: true, realOwnedCliReachedReady: true, disableConfirmedGone: true, actualMagpie: 'NOT_RUN' })
 })
 
-test('launcher close drains pending startup and stops all independent owned sessions', { timeout: 120000 }, async t => {
+test('launcher close drains pending startup and stops all independent owned sessions', { timeout: 65000 }, async t => {
   const live = await start(await profile(t)), pid = live.connection().pid
   const directory = await profile(t, { noListen: true }), pending = start(directory)
   const expected = assert.rejects(pending, error => { assert.equal(error.message, error.code); return true })
   let observed
-  await eventually(async () => { observed = JSON.parse(await fs.readFile(path.join(directory, 'fixture-observed.json'), 'utf8').catch(() => '{}')); return !!observed.pid }, observedPidTimeoutMs)
+  await eventually(async () => { observed = JSON.parse(await fs.readFile(path.join(directory, 'fixture-observed.json'), 'utf8').catch(() => '{}')); return !!observed.pid }, 18000)
   const first = launcher.close(), second = launcher.close(); assert.equal(first, second)
   await first; await expected
   await eventually(() => !isAlive(pid) && !isAlive(observed.pid))
