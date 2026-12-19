@@ -687,11 +687,21 @@
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
-          const failed = (value?.results ?? []).filter(row => row.outcome?.kind === 'failed')
+          const results = value?.results ?? []
+          const failed = results.filter(row => row.outcome?.kind === 'failed')
+          const unconfirmed = results.filter(row => row.outcome?.kind === 'unconfirmed')
           const successText = t('chan.claim.result').replace('{count}', String(claimed)).replace('{credit}', String(credit))
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
-          setNotice(failed.length > 0 ? claimed > 0 ? `${successText}；${failureText}` : failureText
-            : claimed > 0 ? successText : t('chan.claim.none'))
+          const unconfirmedReason = [...new Set(unconfirmed
+            .map(row => String(row.outcome?.message ?? '').trim()).filter(Boolean))].join('；')
+          const unconfirmedText = t('chan.claim.unconfirmed')
+            .replace('{count}', String(unconfirmed.length))
+            .replace('{reason}', unconfirmedReason || t('chan.claim.unconfirmedFallback'))
+          const notices = []
+          if (claimed > 0) notices.push(successText)
+          if (unconfirmed.length > 0) notices.push(unconfirmedText)
+          if (failed.length > 0) notices.push(failureText)
+          setNotice(notices.length > 0 ? notices.join('；') : t('chan.claim.none'))
           void loadCredits(); void loadCheckin(); void loadBalances(true)
         } catch (error) { onError(channel, error) } finally { claimPending.current = false; setBusy('') }
       }

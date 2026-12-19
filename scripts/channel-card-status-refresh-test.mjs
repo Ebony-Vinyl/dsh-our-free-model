@@ -225,6 +225,51 @@ try {
     api.dispose()
   }
 
+  {
+    const realNow = Date.now
+    let time = Date.UTC(2026, 11, 19, 7)
+    let submitted = false, posts = 0
+    const api = rpcFixture({
+      accounts: { minimax: [{ id: 'one', credentialRef: 'FIRST' }, { id: 'two', credentialRef: 'SECOND' }] },
+      credentials: { FIRST: { access_token: 'fixture-1' }, SECOND: { access_token: 'fixture-2' } },
+      fetcher: async (input, init) => {
+        const path = new URL(input).pathname
+        const other = new Headers(init.headers).get('authorization') === 'Bearer fixture-2'
+        if (path.endsWith('/info')) return Response.json({ userInfo: { realUserID: other ? 102 : 101 } })
+        if (path.endsWith('/details')) return Response.json({ total_count: 0 })
+        if (path.endsWith('/claim')) {
+          posts++
+          await settle()
+          submitted = true
+          return Response.json({ data: { claim_result: 1, points: 400 } })
+        }
+        return Response.json({ data: { scene: 2, days: Array.from({ length: 7 }, (_, i) => ({
+          day_no: i + 1, points: 400, is_today: i === 0, status: i === 0 ? other || submitted ? 3 : 2 : 1,
+        })) } })
+      },
+    })
+    try {
+      Date.now = () => time
+      const get = async method => (await api.call(method, { provider: 'minimax' })).value
+      const [batch, concurrent] = await Promise.all([get('credits.claimAll'), get('credits.claimAll')])
+      assert.deepEqual(batch, concurrent)
+      assert.equal(posts, 1, 'auto and manual callers share one claim')
+      assert.equal(batch.summary.unconfirmed, 1)
+      assert.equal(batch.summary.alreadyClaimed, 1)
+      assert.equal(batch.summary.totalCredit, 0)
+      const card = await get('checkin.status')
+      assert.deepEqual(card.accounts, { confirmed: 1, total: 2, unknown: 1, notCheckedIn: 0 })
+      assert.equal((await get('credits.status')).accounts[0].status, null)
+      const retry = await get('credits.claimAll')
+      assert.equal(retry.summary.unconfirmed, 1)
+      assert.equal(retry.summary.coversToday, 1, 'only the separately confirmed account covers today')
+      assert.equal(posts, 1)
+      time += 61000
+      submitted = false
+      assert.equal((await get('checkin.status')).accounts.notCheckedIn, 1, 'temporary status did not enter the five-minute cache')
+    } finally { Date.now = realNow; api.dispose() }
+  }
+
   // ── model.refresh：成功返回新时间与新清单，失败/不支持明确沿用旧数据 ──
   {
     let failRefresh = false

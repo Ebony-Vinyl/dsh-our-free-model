@@ -418,6 +418,8 @@ export interface RpcCreditsClaimSummary {
   alreadyClaimed: number
   inactive: number
   failed: number
+  /** 领取请求已发出但未能确认到账的账号数；不计入成功，也不写当天已完成。 */
+  unconfirmed?: number
   /**
    * 其中**能证明「今天这一轮已被处理」**的条数（`claimed` + `alreadyClaimed`
    * 里 `coversToday !== false` 的那些）。

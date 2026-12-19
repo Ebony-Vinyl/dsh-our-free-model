@@ -230,7 +230,7 @@ import {
   createBadgePreferenceStore,
 } from './badge-preferences.js'
 import { createUsageBadge, type BadgeRpcResult } from './usage-badge.js'
-import { createAutoCheckin, createAutoCheckinStore, utc8DateString } from './auto-checkin.js'
+import { createAutoCheckin, createAutoCheckinStore, checkinDate } from './auto-checkin.js'
 
 /** Channel Pack RPC API 路径 */
 export const CHANNEL_PACK_API_PATH = '/api/channel-pack'
@@ -411,7 +411,7 @@ export const PERMANENT_LOCK_PROVIDERS: ReadonlySet<string> = new Set([
  */
 export function computeClaimSummary(outcomes: readonly ClaimOutcome[]): RpcCreditsClaimSummary {
   const summary: RpcCreditsClaimSummary = {
-    claimed: 0, totalCredit: 0, alreadyClaimed: 0, inactive: 0, failed: 0, coversToday: 0,
+    claimed: 0, totalCredit: 0, alreadyClaimed: 0, inactive: 0, failed: 0, unconfirmed: 0, coversToday: 0,
     totalByUnit: { token: 0, credit: 0 },
   }
   for (const outcome of outcomes) {
@@ -435,6 +435,9 @@ export function computeClaimSummary(outcomes: readonly ClaimOutcome[]): RpcCredi
         break
       case 'failed':
         summary.failed += 1
+        break
+      case 'unconfirmed':
+        summary.unconfirmed = (summary.unconfirmed ?? 0) + 1
         break
       default: {
         // 编译期穷尽性检查：ClaimOutcome 未来新增 kind 时此处会报错，
@@ -1358,6 +1361,52 @@ function registerChannelPackEndpoints(
   /** 签到确认状态短时缓存：并发去重 + 5 分钟，避免打开页面反复请求上游状态接口。 */
   const checkinStatusCache = new Map<string, { at: number; value: Promise<RpcCheckinStatusResponse> }>()
   const CHECKIN_STATUS_TTL_MS = 5 * 60_000
+  // A provisional MiniMax status can flip back shortly after an unverified
+  // claim. Do not cache that provisional success as a confirmed sign-in.
+  const pendingDeposits = new Map<string, { at: number; ids: Set<string> }>()
+  const minimaxClaims = new Map<string, Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>>>()
+  function pendingMinimaxAccounts(provider: string) {
+    const pending = pendingDeposits.get(provider)
+    if (!pending) return undefined
+    const now = Date.now()
+    if (now < pending.at || now - pending.at >= 60_000 || checkinDate(provider, now) !== checkinDate(provider, pending.at)) {
+      pendingDeposits.delete(provider)
+      return undefined
+    }
+    return pending.ids
+  }
+
+  function minimaxStatus(provider: string, account: RpcCreditsStatusResponse['accounts'][number]) {
+    return pendingMinimaxAccounts(provider)?.has(account.accountId) && account.status?.todayCheckedIn
+      ? { ...account, status: null } : account
+  }
+
+  async function claimMinimaxAccounts(provider: string): Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>> {
+    const accounts = await pool.listAccounts(provider)
+    const pending = pendingMinimaxAccounts(provider)
+    const fetcher = minimaxSiteFetch(config.fetcher ?? fetch)
+    // A second manual click during the provisional window must neither
+    // issue another POST nor mark an unverified account as already claimed.
+    const ready = accounts.filter(account => !pending?.has(account.id))
+    const value = await collectClaimResults<MinimaxCredential, MinimaxProduct>(
+      ready, requireMinimaxFamily(provider).product, {
+        resolve: ref => ctx.credentials.resolve(ref),
+        fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, fetcher, product),
+        claim: (credential, product) => claimMinimaxDailyCheckin(credential, fetcher, product),
+        warn: msg => ctx.logger?.warn?.(msg),
+      },
+    )
+    const ids = new Set(value.results.filter(row => row.outcome.kind === 'unconfirmed').map(row => row.accountId))
+    if (ids.size > 0) pendingDeposits.set(provider, { at: Date.now(), ids: new Set([...pending ?? [], ...ids]) })
+    if (!pending?.size) return { ok: true, value }
+    const byId = new Map(value.results.map(row => [row.accountId, row]))
+    const results = accounts.map((account): RpcCreditsClaimAccountResult => byId.get(account.id) ?? {
+      accountId: account.id, nickname: account.nickname, outcome: {
+        kind: 'unconfirmed', coversToday: false, message: '上一笔签到尚未确认到账，请稍后再试',
+      },
+    })
+    return { ok: true, value: { results, summary: computeClaimSummary(results.map(row => row.outcome)) } }
+  }
 
   async function buildModelListValue(provider: string, justRefreshed = false): Promise<BadgeRpcResult<RpcModelListResponse>> {
     const llm = justRefreshed ? undefined : llmServiceOf(ctx)
@@ -1524,7 +1573,7 @@ function registerChannelPackEndpoints(
         fetchStatus: (credential, item) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(fetcher), item),
         warn,
       })
-      return summarizeCheckinStatus(provider, rows, new Date().toISOString(), true)
+      return summarizeCheckinStatus(provider, rows.map(row => minimaxStatus(provider, row)), new Date().toISOString(), true)
     }
     if (isQoderFamily(provider)) {
       const { product } = requireQoderFamily(provider)
@@ -1550,7 +1599,7 @@ function registerChannelPackEndpoints(
     const now = Date.now()
     const cached = checkinStatusCache.get(provider)
     if (cached && now >= cached.at && now - cached.at < CHECKIN_STATUS_TTL_MS
-        && utc8DateString(now) === utc8DateString(cached.at)
+        && checkinDate(provider, now) === checkinDate(provider, cached.at)
         && (!isQoderFamily(provider) || hasQoderCampaignRefreshedToday(now) === hasQoderCampaignRefreshedToday(cached.at))) {
       return cached.value
     }
@@ -1562,7 +1611,7 @@ function registerChannelPackEndpoints(
     })
     checkinStatusCache.set(provider, { at: now, value })
     void value.then(result => {
-      if (result.reason === 'status-unavailable' && checkinStatusCache.get(provider)?.value === value) {
+      if ((result.reason === 'status-unavailable' || pendingDeposits.has(provider)) && checkinStatusCache.get(provider)?.value === value) {
         checkinStatusCache.delete(provider)
       }
     })
@@ -2827,7 +2876,7 @@ if (provider === LOBSTERAI.id) {
               warn: (msg) => ctx.logger?.warn?.(msg),
             },
           )
-          return { ok: true, value: { accounts: value } satisfies RpcCreditsStatusResponse }
+          return { ok: true, value: { accounts: value.map(row => minimaxStatus(req.provider, row)) } satisfies RpcCreditsStatusResponse }
         }
         return { ok: false, error: { code: 'bad-request', message: `unsupported provider: ${req.provider}` } }
       }
@@ -2835,6 +2884,13 @@ if (provider === LOBSTERAI.id) {
       // 一键领取：逐账号顺序执行（并发易触发风控），单个账号失败不中断整体。
       case 'credits.claimAll': {
         const req = payload as RpcCreditsClaimAllRequest
+        if (isMinimaxFamily(req.provider)) {
+          const active = minimaxClaims.get(req.provider)
+          if (active) return active
+          const task = claimMinimaxAccounts(req.provider)
+          minimaxClaims.set(req.provider, task)
+          try { return await task } finally { minimaxClaims.delete(req.provider) }
+        }
         const accounts = await pool.listAccounts(req.provider)
         if (isQoderFamily(req.provider)) {
           const { product } = requireQoderFamily(req.provider)
@@ -2958,27 +3014,6 @@ if (provider === LOBSTERAI.id) {
               message: 'Raccoon Work 不支持每日签到（每日积分由服务端自动发放；登录奖励请在「新手任务」中领取）',
             },
           }
-        }
-        if (isMinimaxFamily(req.provider)) {
-          // ⚠️ **必须开启状态预检**（`precheckStatus` 默认为 true，不要传 false）。
-          //
-          // 理由与 TRAE 那条同型（见上方 TRAE 分支的详细注释）：MiniMax 的
-          // `claimMinimaxDailyCheckin` 靠响应体的 `claim_result` 判幂等
-          //（`1`=真领取、`2`=已领过），这在 **HTTP 层**是可靠的；但状态预检是
-          // 第二道防线 —— 若某天服务端对已领账号也回 `claim_result: 1`，
-          // 预检能靠 `todayCheckedIn` 先挡住，避免把「今天已领」报成「+积分」。
-          // 反之传 false 会让已签到账号走到 claim 请求（多发一次 POST）。
-          //
-          // 国内站与国际站共用本分支，站点差异由 `product` 承担。
-          const value = await collectClaimResults<MinimaxCredential, MinimaxProduct>(
-            accounts, requireMinimaxFamily(req.provider).product, {
-              resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
-              claim: (credential, product) => claimMinimaxDailyCheckin(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
-              warn: (msg) => ctx.logger?.warn?.(msg),
-            },
-          )
-          return { ok: true, value: value satisfies RpcCreditsClaimAllResponse }
         }
         if (req.provider === ZCODE.id) {
           /**

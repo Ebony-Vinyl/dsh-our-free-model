@@ -106,6 +106,16 @@ export type ClaimOutcome =
     })
   | (ClaimOutcomeCommon & { kind: 'already-claimed'; message: string })
   | (ClaimOutcomeCommon & { kind: 'inactive'; message: string; actionRequired?: boolean })
+  | (ClaimOutcomeCommon & {
+      /**
+       * 领取请求已发出，但未能确认到账（如上游返回 success 却无积分明细新增）。
+       *
+       * ⚠️ 不得计入成功，也不得作为「今天已完成」的记账依据；调用方应如实显示
+       * 未确认并允许稍后重试。
+       */
+      kind: 'unconfirmed'
+      message: string
+    })
   | (ClaimOutcomeCommon & { kind: 'failed'; code: number; message: string })
 
 /**
