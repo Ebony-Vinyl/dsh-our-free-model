@@ -430,7 +430,7 @@ export async function openCandidateHost({ directory, options, extensions, ready,
         const transform = services?.responseTransforms?.[trusted.profile.responseTransformId]
         if (trusted.profile.responseTransformId && typeof transform !== 'function') throw platformError('CANDIDATE_RESPONSE_TRANSFORM_NOT_READY')
         const stream = transport.execute(trusted.prepared, { ...transportOptions(envelope.accountRef, currentSummary), credentialBindings: trusted.credentialBindings, requirements: trusted.requirements,
-          ...(trustedHttpFailure ? { trustedHttpFailure } : {}), ...(transform ? { trustedResponseTransform: { transform, requestId: envelope.requestId, responseProtocol: trusted.prepared.responseProtocol } } : {}),
+          ...(trustedHttpFailure ? { trustedHttpFailure } : {}), ...(transform ? { trustedResponseTransform: { transform, requestId: envelope.requestId, responseProtocol: trusted.prepared.responseProtocol, model: envelope.modelId } } : {}),
           ...(recovery ? { retry: { maxAttempts: 1 } } : {}), signal: activeSignal, timeoutMs: envelope.timeoutMs })
         return { stream, recovery, failure: () => failure }
       }
