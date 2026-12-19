@@ -50159,7 +50159,7 @@ function zcodeProductById(id) {
 
 // vendor/channel-pack/src/zcode-captcha.ts
 import { spawn as spawn2, spawnSync } from "node:child_process";
-import { existsSync as existsSync4, mkdtempSync, rmSync, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync4, lstatSync, mkdtempSync, readdirSync, rmdirSync, unlinkSync, writeFileSync as writeFileSync4 } from "node:fs";
 import { createServer as createServer5 } from "node:net";
 import { homedir as homedir2, tmpdir } from "node:os";
 import { basename, isAbsolute, join as join4, posix } from "node:path";
@@ -50657,9 +50657,18 @@ function parseWmctrlList(output, pid) {
   }
   return ids;
 }
+function removeDirTree(target) {
+  const stat = lstatSync(target);
+  if (stat.isDirectory() && !stat.isSymbolicLink()) {
+    for (const name2 of readdirSync(target)) removeDirTree(join4(target, name2));
+    rmdirSync(target);
+    return;
+  }
+  unlinkSync(target);
+}
 function safeRemoveDir(dir) {
   try {
-    rmSync(dir, { recursive: true, force: true });
+    removeDirTree(dir);
   } catch {
   }
 }
@@ -51287,7 +51296,7 @@ var ZcodeCaptchaBrowser = class {
       const delay = attempts[index];
       const run = () => {
         try {
-          rmSync(dir, { recursive: true, force: true });
+          removeDirTree(dir);
         } catch {
           tryRemove(index + 1);
         }
@@ -57141,7 +57150,7 @@ function quotaRejectionHint(text) {
 
 // vendor/channel-pack/src/trae-max-context.ts
 import { randomUUID as randomUUID9 } from "node:crypto";
-import { mkdirSync as mkdirSync4, readFileSync as readFileSync5, renameSync as renameSync4, unlinkSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { mkdirSync as mkdirSync4, readFileSync as readFileSync5, renameSync as renameSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync5 } from "node:fs";
 import { dirname as dirname2, join as join5 } from "node:path";
 function maxContextFile(ctx) {
   const home = resolveChannelPackHome(ctx);
@@ -57167,7 +57176,7 @@ function writeTraeMaxContext(ctx, on) {
     renameSync4(tmp, file);
   } catch (error) {
     try {
-      unlinkSync(tmp);
+      unlinkSync2(tmp);
     } catch {
     }
     throw error;
@@ -57176,7 +57185,7 @@ function writeTraeMaxContext(ctx, on) {
 
 // vendor/channel-pack/src/qoder-machine.ts
 import { execFileSync, spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, existsSync as existsSync5, lstatSync, readFileSync as readFileSync6, readdirSync } from "node:fs";
+import { accessSync, constants, existsSync as existsSync5, lstatSync as lstatSync2, readFileSync as readFileSync6, readdirSync as readdirSync2 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname3, isAbsolute as isAbsolute2, join as join6 } from "node:path";
 var RUNTIME_INFO_TIMEOUT_MS = 2e4;
@@ -57197,7 +57206,7 @@ function umidCachePaths() {
 function parseUmidCacheFile(path2) {
   let raw;
   try {
-    if (!lstatSync(dirname3(path2)).isDirectory() || !lstatSync(path2).isFile()) return void 0;
+    if (!lstatSync2(dirname3(path2)).isDirectory() || !lstatSync2(path2).isFile()) return void 0;
     raw = readFileSync6(path2, "utf8");
   } catch {
     return void 0;
@@ -57293,7 +57302,7 @@ function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
   const prefix = `runtime-info-${process.platform}-${process.arch}-`;
   const isExecutable = (file) => {
     try {
-      if (!lstatSync(file).isFile()) return false;
+      if (!lstatSync2(file).isFile()) return false;
       if (process.platform !== "win32") accessSync(file, constants.X_OK);
       return true;
     } catch {
@@ -57304,8 +57313,8 @@ function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
     const binDir = join6(home, dirName, ".bin");
     let entries;
     try {
-      if (!lstatSync(join6(home, dirName)).isDirectory() || !lstatSync(binDir).isDirectory()) continue;
-      entries = readdirSync(binDir, { withFileTypes: true });
+      if (!lstatSync2(join6(home, dirName)).isDirectory() || !lstatSync2(binDir).isDirectory()) continue;
+      entries = readdirSync2(binDir, { withFileTypes: true });
     } catch {
       continue;
     }
