@@ -31321,6 +31321,33 @@ function classifyFailure({ status, code, message, body, retryAfterMs, backoffLev
   return verdict;
 }
 
+// src/accounts/core/errors.js
+var ACCOUNT_ERROR_CODES = Object.freeze({
+  /** Nothing usable is configured or every candidate is unusable. */
+  MISSING_CREDENTIAL: "MISSING_CREDENTIAL",
+  /** The provider refused the credential and a refresh did not help. */
+  AUTH: "AUTH",
+  /** The provider put this request in a queue; waiting and retrying is correct. */
+  QUEUE: "QUEUE",
+  /** The account's allowance for this model is spent; waiting will not help today. */
+  QUOTA_EXCEEDED: "QUOTA_EXCEEDED",
+  /** Too many requests in a window; a short wait may help. */
+  RATE_LIMIT: "RATE_LIMIT",
+  /** The connection failed or stalled; retrying may help. */
+  TRANSPORT: "TRANSPORT",
+  /** The upstream failed on its own side; retrying elsewhere may help. */
+  SERVER: "SERVER",
+  /** The request itself is malformed; retrying will not help. */
+  INVALID_REQUEST: "INVALID_REQUEST",
+  /** The caller aborted while waiting for a slot. */
+  ABORTED: "ABORTED"
+});
+
+// src/accounts/core/upstream-signals.js
+var QUEUE_BUSINESS_CODES = Object.freeze(["10605"]);
+var BILLING_BUSINESS_CODES = Object.freeze(["110", "112"]);
+var QUEUE_MAX_DELAY_MS = 30 * 6e4;
+
 // src/account-health.js
 var healthId = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 var HEALTH_KINDS = Object.freeze(["rate_limit", "queue", "quota", "auth", "identity", "unavailable", "upstream", "client", "unknown"]);
@@ -31523,7 +31550,7 @@ async function* observeStream(health, provider, model, signal, open) {
 // vendor/channel-pack/src/model-queue.ts
 import { LlmError } from "@deepseek-ai/dsh-llm";
 var QUEUE_BUSINESS_CODE = "10605";
-var ModelQueuedError = class extends LlmError {
+var ModelQueuedError2 = class extends LlmError {
   queueInfo;
   retryAfterMs;
   constructor(message, options) {
@@ -31533,10 +31560,10 @@ var ModelQueuedError = class extends LlmError {
     this.retryAfterMs = options.retryAfterMs;
   }
 };
-var BILLING_BUSINESS_CODES = ["110", "112"];
+var BILLING_BUSINESS_CODES2 = ["110", "112"];
 function isBillingBusinessCode(code) {
-  if (typeof code === "string") return BILLING_BUSINESS_CODES.includes(code);
-  if (typeof code === "number") return BILLING_BUSINESS_CODES.includes(String(code));
+  if (typeof code === "string") return BILLING_BUSINESS_CODES2.includes(code);
+  if (typeof code === "number") return BILLING_BUSINESS_CODES2.includes(String(code));
   return false;
 }
 var QODER_BILLING_UTC_OFFSET_MS = 8 * 36e5;
@@ -31560,7 +31587,7 @@ function hasPricingHint(value) {
 function hasPricingHintText(text) {
   return /"pricing[_-]?url"\s*:/i.test(text);
 }
-var QUEUE_MAX_DELAY_MS = 30 * 6e4;
+var QUEUE_MAX_DELAY_MS2 = 30 * 6e4;
 var QUEUE_MAX_ATTEMPTS = 180;
 function readFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
@@ -31622,9 +31649,9 @@ function throwIfModelQueued(body, headers) {
   if (declared === void 0) return;
   const info = parseQueueError(body) ?? parseQueueError({ ...declared, isQueued: true }) ?? { isQueued: true };
   const delay = queueDelayMs(info) ?? retryAfterMsFromResponse(headers);
-  throw new ModelQueuedError("\u6A21\u578B\u6392\u961F\u4E2D", {
+  throw new ModelQueuedError2("\u6A21\u578B\u6392\u961F\u4E2D", {
     queueInfo: { ...info },
-    ...delay === void 0 ? {} : { retryAfterMs: Math.min(delay, QUEUE_MAX_DELAY_MS) }
+    ...delay === void 0 ? {} : { retryAfterMs: Math.min(delay, QUEUE_MAX_DELAY_MS2) }
   });
 }
 async function checkQueuedResponse(response) {
@@ -31685,7 +31712,7 @@ function queueDelayMs(info) {
   const fromSeconds = readFiniteNumber(info.retryAfterSeconds);
   const raw = ms ?? (fromSeconds === void 0 ? void 0 : fromSeconds * 1e3);
   if (raw === void 0 || raw < 0) return void 0;
-  return Math.min(Math.trunc(raw), QUEUE_MAX_DELAY_MS);
+  return Math.min(Math.trunc(raw), QUEUE_MAX_DELAY_MS2);
 }
 
 // vendor/channel-pack/src/queue-rotation.ts
@@ -32433,7 +32460,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
           yield step.value;
         }
       } catch (error) {
-        if (!(error instanceof ModelQueuedError) || delivered) throw error;
+        if (!(error instanceof ModelQueuedError2) || delivered) throw error;
         signal?.throwIfAborted();
         if (++attempts > QUEUE_MAX_ATTEMPTS || now() >= deadline) {
           throw new LlmError2(`${provider}: \u6392\u961F\u91CD\u8BD5\u6B21\u6570\u6216\u7B49\u5F85\u65F6\u95F4\u5DF2\u7528\u5C3D`, "QUEUE");
@@ -32461,7 +32488,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
             }
           }
         }
-        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS, deadline - now());
+        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS2, deadline - now());
         try {
           options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo });
         } catch {
@@ -38055,7 +38082,7 @@ async function* consumeOpenAiSse(response, options, config) {
           const queueInfo = parseQueueError(data.message);
           if (queueInfo !== void 0) {
             const retryAfterMs = queueDelayMs(queueInfo);
-            throw new ModelQueuedError(
+            throw new ModelQueuedError2(
               `${label}: ${data.message}`,
               {
                 queueInfo: { ...queueInfo },
@@ -38083,7 +38110,7 @@ async function* consumeOpenAiSse(response, options, config) {
             const queueInfo = parseQueueError(data.message);
             if (queueInfo !== void 0) {
               const retryAfterMs = queueDelayMs(queueInfo);
-              throw new ModelQueuedError(
+              throw new ModelQueuedError2(
                 `${label}: ${data.message}`,
                 {
                   queueInfo: { ...queueInfo },
@@ -38873,7 +38900,7 @@ var QoderAdapter = class extends LlmAdapter2 {
         try {
           step = await iterator.next();
         } catch (error) {
-          if (error instanceof ModelQueuedError) {
+          if (error instanceof ModelQueuedError2) {
             if (emittedAnyChunk) throw error;
             const queueInfo = { ...queueInfoOf(error) };
             if (qoderQueueDelayMs(queueInfo) === void 0) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers);
@@ -55824,7 +55851,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
         { signal }
       ).then(checkQueuedResponse);
     } catch (error) {
-      if (error instanceof ModelQueuedError) throw error;
+      if (error instanceof ModelQueuedError2) throw error;
       if (error instanceof GateAbortedError) throw error;
       if (userSignal?.aborted === true) throw error;
       if (signal.aborted) {
@@ -69180,7 +69207,7 @@ var OpencodeAdapter = class extends LlmAdapter10 {
         }
         return;
       } catch (error) {
-        if (delivered || error instanceof ModelQueuedError) throw error;
+        if (delivered || error instanceof ModelQueuedError2) throw error;
         if (error instanceof LlmError21 && error.code === "QUOTA_EXCEEDED") throw error;
         const info = classifyOpencodeFailure(error);
         if (info.kind === "free_tier") {
