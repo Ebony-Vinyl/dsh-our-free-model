@@ -53,6 +53,12 @@ _audit/
 # provenance and per-file digests.
 .build-cache/
 
+# Mobile Android build outputs and machine-local SDK path
+apps/mobile/.gradle/
+apps/mobile/.idea/
+apps/mobile/local.properties
+apps/mobile/**/build/
+
 # Local triage scratch: 52 MB of issue investigation notes.
 .triage/
 .tmp-eq/

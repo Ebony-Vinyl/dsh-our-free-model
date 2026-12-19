@@ -1,0 +1,27 @@
+{
+  "name": "Our Free Model",
+  "short_name": "OFM",
+  "description": "Our Free Model 移动端：DeepSeek 风格对话、酒馆角色与记忆、OFM 控制中心。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "id": "/mobile",
+  "start_url": "/mobile",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f2f2f7",
+  "theme_color": "#4d6bfe",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "/mobile-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/mobile-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/mobile-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/mobile-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "新对话", "short_name": "对话", "url": "/mobile", "icons": [{ "src": "/mobile-icon-192.png", "sizes": "192x192" }] },
+    { "name": "酒馆角色", "short_name": "酒馆", "url": "/mobile?tab=tavern", "icons": [{ "src": "/mobile-icon-192.png", "sizes": "192x192" }] },
+    { "name": "OFM 控制台", "short_name": "OFM", "url": "/mobile?tab=ofm", "icons": [{ "src": "/mobile-icon-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -1,0 +1,1 @@
+import{U as t,k as o}from"./mobile-index-5hv_ZGwy.js";function f(e,s){if(!e.startsWith("@{")||!e.endsWith("}"))return;const{value:i,diagnostics:r}=t(e.slice(1));if(!(r.some(n=>n.severity==="error")||!o(i)||Object.keys(i).length!==1))return s.find(n=>n===i.view)}function l(e){return f(e,["collapsed"])!==void 0}export{f,l as i};

@@ -1,0 +1,52 @@
+plugins {
+    id "com.android.application"
+}
+
+def releaseStoreFile = System.getenv("OFM_ANDROID_KEYSTORE")
+def releaseStorePassword = System.getenv("OFM_ANDROID_KEYSTORE_PASSWORD")
+def releaseKeyAlias = System.getenv("OFM_ANDROID_KEY_ALIAS")
+def releaseKeyPassword = System.getenv("OFM_ANDROID_KEY_PASSWORD")
+def hasReleaseSigning = releaseStoreFile && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+android {
+    namespace "com.ourfreemodel.mobile"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.ourfreemodel.mobile"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig false
+    }
+}

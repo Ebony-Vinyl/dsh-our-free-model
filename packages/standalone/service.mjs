@@ -18,6 +18,9 @@ import { setEacAccessReader, visibleModelRows } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
 import { setFreeLaneProxies, setFreeLaneMaxTries } from '../../src/egress.js'
 import { createManagement } from './management.mjs'
+import { createMobileStore } from './mobile/store.mjs'
+import { createMobileService } from './mobile/service.mjs'
+import { createMobileGateway } from './mobile/gateway.mjs'
 import { createStandaloneEac } from './eac.mjs'
 import { createChannelRuntime } from './channels/runtime.mjs'
 import { createSubscriptions } from '../../src/subscriptions.js'
@@ -132,7 +135,7 @@ async function acquireServiceLock(dataDir) {
 /** 直接创建核心和 HTTP 服务，不加载插件入口、Cordis 或 DSH 凭据。 */
 export async function startStandalone({
   dataDir = resolveStandaloneDataDir(), host = '127.0.0.1', port,
-  logger = console, refresh = true, probe, lanEnabled, lanPort,
+  logger = console, refresh = true, probe, lanEnabled, lanPort, mobileEnabled, mobilePort,
   startRelay = startLanRelay,
   workbenchOptions, subscriptionOptions,
   // The desktop updater judges the host it runs on (`win32` + `x64` only). It
@@ -188,6 +191,10 @@ export async function startStandalone({
   if (lanPort !== undefined && (!Number.isInteger(lanPort) || lanPort < 0 || lanPort > 65535)) {
     throw new TypeError('lanPort must be an integer between 0 and 65535')
   }
+  if (mobileEnabled !== undefined && typeof mobileEnabled !== 'boolean') throw new TypeError('mobileEnabled must be a boolean')
+  if (mobilePort !== undefined && (!Number.isInteger(mobilePort) || mobilePort < 0 || mobilePort > 65535)) {
+    throw new TypeError('mobilePort must be an integer between 0 and 65535')
+  }
   if (typeof desktopPlatform !== 'string' || desktopPlatform === '') throw new TypeError('desktopPlatform must be a non-empty string')
   if (typeof desktopArch !== 'string' || desktopArch === '') throw new TypeError('desktopArch must be a non-empty string')
   // Report phase names only. Standalone callers still receive the original
@@ -203,6 +210,7 @@ export async function startStandalone({
   let localGateway
   let listener
   let management
+  let info
   let channels
   let subscriptions
   let magpieEngine
@@ -227,6 +235,26 @@ export async function startStandalone({
   let relayRequestedPort
   let relayError = null
   let relayChanges = Promise.resolve()
+  let mobileStore
+  let mobileService
+  let mobileGateway
+  let mobileRequestedPort
+  let mobileError = null
+  let mobileChanges = Promise.resolve()
+  const mobileState = () => {
+    const value = stores?.settings.get() ?? {}
+    const addresses = mobileGateway ? mobileGateway.addresses() : rankLanAddresses(os.networkInterfaces())
+    return {
+      enabled: value.standaloneMobileEnabled === true,
+      running: mobileGateway !== undefined,
+      host: mobileGateway?.host ?? '0.0.0.0',
+      requestedPort: value.standaloneMobilePort ?? 0,
+      port: mobileGateway?.port ?? null,
+      addresses,
+      baseUrls: mobileGateway ? mobileGateway.baseUrls() : [],
+      error: mobileError,
+    }
+  }
   const lanState = () => {
     const value = stores.settings.get()
     const addresses = rankLanAddresses(os.networkInterfaces())
@@ -248,6 +276,12 @@ export async function startStandalone({
     relayTarget = undefined
     relayRequestedPort = undefined
     await Promise.all([current?.close(), target?.close()])
+  }
+  async function closeMobileGateway() {
+    const current = mobileGateway
+    mobileGateway = undefined
+    mobileRequestedPort = undefined
+    await current?.close()
   }
   /**
    * Apply the stored exit pool to the egress layer.
@@ -319,6 +353,31 @@ export async function startStandalone({
     })
     return relayChanges
   }
+  function reconcileMobile() {
+    mobileChanges = mobileChanges.then(async () => {
+      const value = stores?.settings.get() ?? {}
+      const wantedPort = value.standaloneMobilePort ?? 0
+      mobileError = null
+      if (stopped || value.standaloneMobileEnabled !== true || !management || !mobileService) {
+        await closeMobileGateway()
+        return
+      }
+      if (mobileGateway && mobileRequestedPort === wantedPort) return
+      await closeMobileGateway()
+      try {
+        const gateway = createMobileGateway({ mobile: mobileService, management, info: () => info(), host: '0.0.0.0', port: wantedPort })
+        await gateway.start()
+        mobileGateway = gateway
+        mobileRequestedPort = wantedPort
+        if (stopped || stores.settings.get().standaloneMobileEnabled !== true) await closeMobileGateway()
+      } catch (error) {
+        await closeMobileGateway()
+        mobileError = `Mobile gateway could not start (${/^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'START_FAILED'})`
+        logger.warn?.(mobileError)
+      }
+    })
+    return mobileChanges
+  }
   function settingsPersist(patch) {
     const previous = stores.settings.get()
     stores.settings.update(patch)
@@ -338,12 +397,15 @@ export async function startStandalone({
     const existingKey = settings.get().forwardKey
     const key = typeof existingKey === 'string' && existingKey !== '' ? existingKey : generateKey()
     const savedLanPort = settings.get().standaloneLanPort
+    const savedMobilePort = settings.get().standaloneMobilePort
     settings.update({
       forwardKey: key,
       managementKey: typeof settings.get().managementKey === 'string' && settings.get().managementKey !== ''
         && settings.get().managementKey !== key ? settings.get().managementKey : generateKey(),
       standaloneLanEnabled: lanEnabled ?? settings.get().standaloneLanEnabled === true,
       standaloneLanPort: lanPort ?? (Number.isInteger(savedLanPort) && savedLanPort >= 0 && savedLanPort <= 65535 ? savedLanPort : 0),
+      standaloneMobileEnabled: mobileEnabled ?? settings.get().standaloneMobileEnabled === true,
+      standaloneMobilePort: mobilePort ?? (Number.isInteger(savedMobilePort) && savedMobilePort >= 0 && savedMobilePort <= 65535 ? savedMobilePort : 0),
       ...probe === undefined ? {} : { standaloneProbe: probe === true },
     })
     settings.flush()
@@ -537,20 +599,25 @@ export async function startStandalone({
     })
     if (localHub) media.audio = createAudioHttp({ service: localHub.createAudioAdapter(eacModels) })
     onStartupStage?.('MANAGEMENT_INIT')
+    mobileStore = createMobileStore({ dataDir })
+    info = () => ({
+      product: PRODUCT, version: VERSION, dataDir,
+      baseUrl: `http://${host === '::1' ? '[::1]' : host}:${listener?.port ?? requestedPort}`,
+      automaticRefresh: refresh,
+      networkMode: process.env.OFM_TEST_UPSTREAM ? 'fixture' : 'live',
+      capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true, lan: true, mobile: true, modelWorkspace: true },
+      lan: lanState(),
+      mobile: mobileState(),
+    })
+    mobileService = createMobileService({ store: mobileStore, runtime, info })
     management = createManagement({
       stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub: localHub ?? unavailableHub,
+      mobile: mobileService,
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },
       onSubscriptionsChanged: () => runtime?.syncAggregateCatalog?.(),
-      info: () => ({
-        product: PRODUCT, version: VERSION, dataDir,
-        baseUrl: `http://${host === '::1' ? '[::1]' : host}:${listener?.port ?? requestedPort}`,
-        automaticRefresh: refresh,
-        networkMode: process.env.OFM_TEST_UPSTREAM ? 'fixture' : 'live',
-        capabilities: { anonymous: true, kilo: true, eac: true, accountChannels: true, webUi: true, lan: true, modelWorkspace: true },
-        lan: lanState(),
-      }),
+      info,
       onSettingsChanged: async () => {
         // The free lane's exit pool is module-level state in the egress layer, so
         // it has to be re-applied after every write — the settings route only
@@ -558,6 +625,7 @@ export async function startStandalone({
         applyFreeLaneExits()
         if (!refreshInFlight) scheduleRefresh()
         await reconcileRelay()
+        await reconcileMobile()
       },
     })
     onStartupStage?.('PORT_BIND')
@@ -607,6 +675,7 @@ export async function startStandalone({
     registryTimer.unref?.()
     applyFreeLaneExits()
     await reconcileRelay()
+    await reconcileMobile()
 
     function scheduleRefresh() {
       clearTimeout(timer)
@@ -643,6 +712,7 @@ export async function startStandalone({
       keyFile: path.join(dataDir, 'settings.json'),
       runtime, channels, localHub, ready,
       get lan() { return lanState() },
+      get mobile() { return mobileState() },
       close() {
         if (closing !== undefined) return closing
         stopped = true
@@ -661,8 +731,8 @@ export async function startStandalone({
         runtime.dispose()
         closing = (async () => {
           try {
-            await relayChanges
-            await Promise.all([localHub?.close(), managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
+            await Promise.all([relayChanges, mobileChanges])
+            await Promise.all([localHub?.close(), managementClosing, closeRelay(), closeMobileGateway(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing])
             await marketStatsClient?.close?.()
           } finally {
             try { releaseEacAccess?.(); stores.dispose() } finally { await releaseLock() }
@@ -689,7 +759,10 @@ export async function startStandalone({
     await marketStatsClient?.close?.()
     runtime?.dispose()
     await relayChanges
+    await mobileChanges
     await closeRelay()
+    await closeMobileGateway()
+    await mobileStore?.close().catch(() => {})
     if (listener) await listener.close()
     await channels?.close()
     try { stores?.dispose() } finally { await releaseLock() }

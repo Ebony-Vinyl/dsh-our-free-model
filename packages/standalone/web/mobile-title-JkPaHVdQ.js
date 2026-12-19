@@ -1,0 +1,1 @@
+function a(t){return t.titlePosition?.startsWith("bottom")===!0}function c(t){return t.titlePosition?.endsWith("left")?-1:t.titlePosition?.endsWith("right")?1:0}function h(t,[i,o,n,s],e,r){const l=c(t),u=(n-i)/2-r-(t.title?.width??0)/2;return{x:(i+n)/2+l*u,y:a(t)?s-e:o+e}}export{c as a,a as b,h as t};

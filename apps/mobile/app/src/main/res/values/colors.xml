@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_start">#5B5BF6</color>
+    <color name="brand_end">#8E5CF6</color>
+    <color name="surface">#F5F5F7</color>
+    <color name="surface_night">#0B0B0F</color>
+</resources>

@@ -27,6 +27,8 @@ import { createFeedback } from './feedback.mjs'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from '../../src/disclaimer.js'
 import { pageBridgeSource } from '../../src/plugins.js'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from '../../src/native-market.js'
+import { createMobileStore } from './mobile/store.mjs'
+import { createMobileService } from './mobile/service.mjs'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -109,12 +111,14 @@ async function benchmarkLocalModel(readAggregate, id, signal) {
 }
 const ASSETS = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/mobile', ['mobile.html', 'text/html; charset=utf-8']],
+  ['/mobile/', ['mobile.html', 'text/html; charset=utf-8']],
 ])
 const SECURITY_HEADERS = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
-  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 }
 
 function fail(statusCode, message) {
@@ -151,8 +155,8 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
 function validateSettings(patch, lang = 'zh') {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
-  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
-  const numbers = { probeIntervalMinutes: [1, 1440], defaultMaxTokens: [512, 131072], standaloneLanPort: [0, 65535] }
+  const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'standaloneMobileEnabled', 'developerPlugins', 'autoUpdateExtensions'])
+  const numbers = { probeIntervalMinutes: [1, 1440], defaultMaxTokens: [512, 131072], standaloneLanPort: [0, 65535], standaloneMobilePort: [0, 65535] }
   const result = {}
   for (const [key, value] of Object.entries(patch)) {
     if (Object.hasOwn(visibility, key)) { result[key] = visibility[key]; continue }
@@ -216,6 +220,8 @@ export function managementSettings(value) {
     standaloneProbe: value.standaloneProbe === true,
     standaloneLanEnabled: value.standaloneLanEnabled === true,
     standaloneLanPort: value.standaloneLanPort ?? 0,
+    standaloneMobileEnabled: value.standaloneMobileEnabled === true,
+    standaloneMobilePort: value.standaloneMobilePort ?? 0,
     probeIntervalMinutes: value.probeIntervalMinutes ?? 15,
     defaultMaxTokens: value.defaultMaxTokens ?? 32768,
     developerPlugins: value.developerPlugins === true,
@@ -249,7 +255,7 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch }) {
+export function createManagement({ stores, runtime, channels, eac, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, mobile: mobileOverride, desktopPlatform = process.platform, desktopArch = process.arch }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
@@ -257,6 +263,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
   let bootstrap = { token: crypto.randomBytes(32).toString('base64url'), until: Date.now() + BOOTSTRAP_MS }
   const sessions = new Map()
   const privilegedSessions = new Set()
+  const mobileSessionOwners = new Map()
   let cookieName
   let closed = false
   let terminalOpening = false
@@ -277,6 +284,16 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     type: name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
     body: fs.readFileSync(new URL(`./web/${name}`, import.meta.url)),
   })
+  for (const [url, file, type, headers] of [
+    ['/mobile.webmanifest', 'mobile.webmanifest', 'application/manifest+json; charset=utf-8', {}],
+    ['/mobile-sw.js', 'mobile-sw.js', 'text/javascript; charset=utf-8', { 'service-worker-allowed': '/' }],
+    ['/mobile-icon.svg', 'mobile-icon.svg', 'image/svg+xml', {}],
+    ['/mobile-icon-180.png', 'mobile-icon-180.png', 'image/png', {}],
+    ['/mobile-icon-192.png', 'mobile-icon-192.png', 'image/png', {}],
+    ['/mobile-icon-512.png', 'mobile-icon-512.png', 'image/png', {}],
+  ]) {
+    assets.set(url, { type, body: fs.readFileSync(new URL(`./mobile-assets/${file}`, import.meta.url)), headers })
+  }
   const json = (res, status, payload, headers = {}) => {
     res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': 'application/json; charset=utf-8', ...headers })
     res.end(JSON.stringify(payload))
@@ -290,6 +307,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     for (const [id, until] of sessions) if (until <= Date.now()) {
       sessions.delete(id)
       privilegedSessions.delete(id)
+      for (const [deviceId, sessionId] of mobileSessionOwners) if (sessionId === id) mobileSessionOwners.delete(deviceId)
     }
   }
   /**
@@ -342,6 +360,14 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     modelRows: () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog),
     ...workbenchOptions,
   }) : undefined
+  const mobileService = mobileOverride === undefined && runtime && typeof info().dataDir === 'string'
+    ? createMobileService({
+        store: createMobileStore({ dataDir: info().dataDir }),
+        runtime,
+        info,
+        onPairingCode: () => {},
+      })
+    : mobileOverride
   const emptyAggregate = Object.freeze({})
   const readAggregate = () => stores.settings.get().aggregate ?? emptyAggregate
   const commitAggregate = (expected, next) => {
@@ -443,6 +469,101 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
   const library = workbench ? createWorkbenchLibrary({ dataDir: info().dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
   workbench?.setLibrary(library)
+  async function mobileRoute(req, res, pathname) {
+    if (!mobileService) throw fail(503, msg(req, '手机端服务尚未就绪', 'Mobile service is not ready'))
+    const method = req.method ?? 'GET'
+    const suffix = pathname.slice(`${PREFIX}/mobile`.length)
+    const segments = suffix.split('/').filter(Boolean)
+    const send = (status, payload, headers) => json(res, status, payload, headers)
+    if (method === 'GET' && segments.length === 0) return send(200, mobileService.status())
+    if (method === 'GET' && segments[0] === 'settings' && segments.length === 1) return send(200, await mobileService.library.settings())
+    if (method === 'POST' && segments[0] === 'settings' && segments.length === 1) return send(200, await mobileService.library.saveSettings(await readBody(req, 256 * 1024)))
+    if (method === 'GET' && segments[0] === 'library' && segments.length === 1) return send(200, await mobileService.library.snapshot())
+    if (segments[0] === 'library' && segments.length === 2 && method === 'POST') {
+      return send(200, await mobileService.library.save(segments[1], await readBody(req, 24 * 1024 * 1024)))
+    }
+    if (segments[0] === 'library' && segments.length === 3) {
+      const collection = segments[1]
+      const id = assertMobileId(segments[2])
+      if (method === 'PUT') return send(200, await mobileService.library.save(collection, { ...await readBody(req, 24 * 1024 * 1024), id }))
+      if (method === 'DELETE') return send(200, await mobileService.library.remove(collection, id))
+    }
+    if (method === 'GET' && segments[0] === 'chats' && segments.length === 1) {
+      const params = new URL(req.url, 'http://localhost').searchParams
+      const parseBool = value => value === 'true' ? true : value === 'false' ? false : undefined
+      return send(200, await mobileService.chats.list({ q: params.get('q') ?? '', archived: parseBool(params.get('archived')), pinned: parseBool(params.get('pinned')) }))
+    }
+    if (method === 'POST' && segments[0] === 'chats' && segments.length === 1) return send(200, await mobileService.chats.create(await readBody(req, 512 * 1024)))
+    if (method === 'POST' && segments[0] === 'chats' && segments[1] === 'clear' && segments.length === 2) {
+      const body = await readBody(req)
+      if (body.confirm !== true) throw fail(400, msg(req, '确认后才会清空会话', 'Confirm before clearing chats'))
+      return send(200, await mobileService.chats.clear())
+    }
+    if (segments[0] === 'chats' && segments[1] === 'stream' && segments.length === 2) {
+      if (method !== 'POST') throw fail(405, msg(req, '流式接口仅支持 POST', 'Streaming endpoint supports only POST'))
+      if (String(req.headers['content-type'] ?? '').toLowerCase().split(';', 1)[0] !== 'application/json') {
+        throw fail(415, msg(req, '请求必须使用 application/json', 'Request must use application/json'))
+      }
+      const body = await readBody(req, 24 * 1024 * 1024)
+      await mobileService.stream(req, res, body)
+      return
+    }
+    if (segments[0] === 'chats' && segments.length === 2) {
+      const id = assertMobileId(segments[1])
+      if (method === 'GET') return send(200, await mobileService.chats.get(id))
+      if (method === 'PATCH') return send(200, await mobileService.chats.patch(id, await readBody(req, 512 * 1024)))
+      if (method === 'DELETE') return send(200, await mobileService.chats.remove(id))
+    }
+    if (segments[0] === 'chats' && segments.length === 3 && segments[2] === 'summarize' && method === 'POST') {
+      const id = assertMobileId(segments[1])
+      await readBody(req)
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      res.once('close', abort)
+      try { return send(200, await mobileService.summarize(id, controller.signal)) }
+      finally { res.removeListener('close', abort) }
+    }
+    if (segments[0] === 'chats' && segments[2] === 'nodes' && segments.length === 4) {
+      const chatId = assertMobileId(segments[1])
+      const nodeId = assertMobileId(segments[3])
+      if (method === 'PATCH') return send(200, await mobileService.chats.patchNode(chatId, nodeId, await readBody(req, 512 * 1024)))
+      if (method === 'DELETE') return send(200, await mobileService.chats.deleteNode(chatId, nodeId))
+    }
+    if (method === 'POST' && segments[0] === 'memories' && segments[1] === 'extract' && segments.length === 2) {
+      const body = await readBody(req)
+      return send(200, await mobileService.extractMemories(assertMobileId(body.chatId, 'chatId')))
+    }
+    if (method === 'GET' && segments[0] === 'backup' && segments.length === 1) return send(200, await mobileService.backup())
+    if (method === 'POST' && segments[0] === 'backup' && segments[1] === 'import' && segments.length === 2) {
+      return send(200, await mobileService.importBackup(await readBody(req, 24 * 1024 * 1024)))
+    }
+    if (method === 'GET' && segments[0] === 'blobs' && segments.length === 2) {
+      const blob = mobileService.blob(segments[1])
+      res.writeHead(200, { ...SECURITY_HEADERS, 'content-type': blob.mime, 'content-length': blob.size, 'content-disposition': 'inline' })
+      res.end(blob.bytes)
+      return
+    }
+    if (method === 'POST' && segments[0] === 'pairing-code' && segments.length === 1) {
+      await readBody(req)
+      return send(200, await mobileService.devices.createPairingCode())
+    }
+    if (method === 'GET' && segments[0] === 'devices' && segments.length === 1) {
+      return send(200, { devices: await mobileService.devices.list() })
+    }
+    if (method === 'POST' && segments[0] === 'devices' && segments[1] === 'revoke' && segments.length === 2) {
+      const body = await readBody(req)
+      const result = await mobileService.devices.revoke(assertMobileId(body.id))
+      mobileSessionOwners.delete(body.id)
+      return send(200, result)
+    }
+    throw fail(404, msg(req, '手机端接口不存在', 'Mobile endpoint not found'))
+  }
+  function assertMobileId(value, field = 'id') {
+    if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(value)) {
+      throw fail(400, msg(undefined, `${field} 无效`, `${field} is invalid`))
+    }
+    return value
+  }
   const summary = () => {
     const eacAuth = readAccess()
     const state = runtime.state()
@@ -457,6 +578,16 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       eacAuth,
       eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
       settings: managementSettings(stores.settings.get()),
+      mobile: info().mobile ?? {
+        enabled: stores.settings.get().standaloneMobileEnabled === true,
+        running: false,
+        host: '0.0.0.0',
+        port: null,
+        requestedPort: stores.settings.get().standaloneMobilePort ?? 0,
+        addresses: [],
+        baseUrls: [],
+        error: null,
+      },
       catalogSyncedAt: stores.settings.get().catalogSyncedAt ?? 0,
       probedAt: available.at ?? 0,
       lane: available.lane ?? null,
@@ -550,6 +681,11 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
 
     const method = req.method ?? 'GET'
     const reply = (statusCode, payload, headers) => json(res, statusCode, payload, headers)
+    if (pathname === `${PREFIX}/mobile` || pathname.startsWith(`${PREFIX}/mobile/`)) {
+      if (!sessionAuthenticated(req)) throw fail(403, msg(req, '手机端管理需要已登录的本地管理会话', 'Mobile management requires a signed-in local management session'))
+      await mobileRoute(req, res, pathname)
+      return
+    }
     if (method === 'POST' && pathname === `${PREFIX}/login/terminal`) {
       // 此入口发生在登录前，必须有浏览器的同源 Origin，拒绝跨站和无来源调用。
       if (req.headers.origin !== new URL(`http://${req.headers.host}`).origin ||
@@ -613,6 +749,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       || pathname === `${PREFIX}/plugins` || pathname.startsWith(`${PREFIX}/plugins/`)
       || pathname === `${PREFIX}/native` || pathname.startsWith(`${PREFIX}/native/`)
       || pathname === `${PREFIX}/feedback` || pathname.startsWith(`${PREFIX}/feedback/`)
+      || pathname === `${PREFIX}/mobile` || pathname.startsWith(`${PREFIX}/mobile/`)
     // A sandboxed plugin page inside the workspace carries a per-run HMAC
     // capability in its own path; it has an opaque origin and cannot send this
     // console's session. The engine validates the capability and serves only
@@ -1077,7 +1214,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       const patch = validateSettings(await readBody(req), langOf(req))
       persist(patch)
       await onSettingsChanged()
-      json(res, 200, { settings: managementSettings(stores.settings.get()), lan: info().lan })
+      json(res, 200, { settings: managementSettings(stores.settings.get()), lan: info().lan, mobile: info().mobile })
     } else if (method === 'POST' && pathname === `${PREFIX}/lane/echo`) {
       // Test one exit: dial a third-party echo service, never the free gateway,
       // so a test never spends quota. `proxy` names the exit to test; omitting it
@@ -1155,6 +1292,43 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       bootstrap = { token: crypto.randomBytes(32).toString('base64url'), until: Date.now() + BOOTSTRAP_MS }
       return `#login=${bootstrap.token}`
     },
+    // Internal non-HTTP authority bridge for the paired mobile gateway. It
+    // creates a privileged management session just like a signed-in console
+    // session; the gateway never receives the device token or raw session id.
+    mobileSession(deviceId) {
+      if (closed) throw new Error('Management service is closed')
+      if (typeof deviceId !== 'string' || deviceId === '') throw new Error('deviceId is required')
+      pruneSessions()
+      if (sessions.size >= 64) throw fail(429, msg(undefined, '管理会话过多，请稍后重试', 'Too many management sessions; retry later'))
+      const previous = mobileSessionOwners.get(deviceId)
+      if (previous) {
+        sessions.delete(previous)
+        privilegedSessions.delete(previous)
+      }
+      const id = crypto.randomBytes(32).toString('base64url')
+      sessions.set(id, Date.now() + SESSION_MS)
+      privilegedSessions.add(id)
+      mobileSessionOwners.set(deviceId, id)
+      return { id, cookieName }
+    },
+    refreshMobileSession(id) {
+      if (closed || typeof id !== 'string' || id === '') return false
+      pruneSessions()
+      if (!sessions.has(id) || !privilegedSessions.has(id)) return false
+      sessions.set(id, Date.now() + SESSION_MS)
+      return true
+    },
+    revokeMobileSessions(deviceId) {
+      const id = mobileSessionOwners.get(deviceId)
+      if (!id) return false
+      sessions.delete(id)
+      privilegedSessions.delete(id)
+      mobileSessionOwners.delete(deviceId)
+      return true
+    },
+    mobileStatus() {
+      return mobileService?.status() ?? { store: { corrupted: false, chats: 0, blobs: { count: 0, bytes: 0 } }, activeStreams: 0 }
+    },
     async handleRequest(req, res) {
       const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
       const asset = assets.get(pathname)
@@ -1185,7 +1359,16 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       else if (asset) {
         if (req.method !== 'GET' && req.method !== 'HEAD') json(res, 405, { error: msg(req, '资源仅支持 GET 或 HEAD', 'Resource supports only GET or HEAD') })
         else {
-          res.writeHead(200, { ...SECURITY_HEADERS, 'content-type': asset.type })
+          const embeddable = asset.type.startsWith('text/html')
+            && new URL(req.url ?? '/', 'http://localhost').searchParams.get('embed') === 'mobile'
+          const headers = embeddable
+            ? {
+                ...SECURITY_HEADERS,
+                'content-security-policy': SECURITY_HEADERS['content-security-policy']
+                  .replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+              }
+            : SECURITY_HEADERS
+          res.writeHead(200, { ...headers, 'content-type': asset.type, ...asset.headers })
           res.end(req.method === 'HEAD' ? undefined : asset.body)
         }
       } else {
@@ -1209,6 +1392,15 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       }
       return true
     },
-    dispose() { desktopUpdate.close(); closed = true; bootstrap = null; sessions.clear(); privilegedSessions.clear(); return workbench?.dispose() },
+    dispose() {
+      desktopUpdate.close()
+      closed = true
+      bootstrap = null
+      sessions.clear()
+      privilegedSessions.clear()
+      mobileSessionOwners.clear()
+      mobileService?.dispose()
+      return workbench?.dispose()
+    },
   }
 }

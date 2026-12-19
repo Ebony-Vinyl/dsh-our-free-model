@@ -74,3 +74,33 @@
   overflow-wrap: anywhere;
 }
 
+/* 手机端经典功能页：由外层移动壳提供标题栏、返回与底部导航。 */
+.app-shell.mobile-embed {
+  display: block;
+  min-height: 100vh;
+  background: var(--bg-0);
+}
+
+.app-shell.mobile-embed > main {
+  min-height: 100vh;
+  padding: 0;
+}
+
+.app-shell.mobile-embed .page {
+  max-width: none;
+  padding: 12px 12px 32px;
+}
+
+.app-shell.mobile-embed .notice {
+  margin: 8px 12px 0;
+}
+
+.app-shell.mobile-embed .dashboard,
+.app-shell.mobile-embed .wb-page,
+.app-shell.mobile-embed .plugins-page,
+.app-shell.mobile-embed .settings-browser,
+.app-shell.mobile-embed .usage-browser,
+.app-shell.mobile-embed .connection-browser {
+  padding-inline: 2px;
+}
+

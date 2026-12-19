@@ -1,0 +1,1 @@
+import{j as i}from"./app.js";import{M as t}from"./media-DFCicB5V.js";import"./workbench-dialog-ByiRe2LB.js";import"./index-D4I78KaF.js";import"./radio-B7pzxJOf.js";import"./audio-lines-DLGCTjV9.js";function u(o){return i.jsx(t,{...o,kind:"video"})}export{u as default};

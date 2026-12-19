@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Our Free Model</string>
+    <string name="setup_title">连接 Our Free Model</string>
+    <string name="open_download">打开下载链接</string>
+    <string name="share_link">分享链接</string>
+    <string name="no_handler">没有可处理此链接的应用</string>
+    <string name="choose_file">选择文件</string>
+    <string name="no_file_picker">没有可用的文件选择器</string>
+</resources>

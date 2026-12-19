@@ -1,5 +1,6 @@
 /** 从独立端源码生成全部本地资源；检查模式不写文件。 */
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { checkClientBuild } from './build-client.mjs'
@@ -29,10 +30,27 @@ try {
   process.exit(0)
 }
 const result = await build({ configFile: `${project}/vite.config.mjs`, configLoader: 'native', logLevel: 'warn' })
-const output = Array.isArray(result) ? result.flatMap(value => value.output) : result.output
+const desktopOutput = Array.isArray(result) ? result.flatMap(value => value.output) : result.output
+const mobileResult = await build({ configFile: `${project}/vite.mobile.config.mjs`, configLoader: 'native', logLevel: 'warn' })
+const mobileOutput = Array.isArray(mobileResult) ? mobileResult.flatMap(value => value.output) : mobileResult.output
+const output = [...desktopOutput, ...mobileOutput]
 const files = new Map(output.map(file => [file.fileName, file.type === 'chunk' ? file.code : file.source]))
-const assets = [...files.keys()].filter(name => name !== 'index.html').sort()
+const htmlPages = new Set(['index.html', 'mobile.html'])
+const assets = [...files.keys()].filter(name => !htmlPages.has(name)).sort()
 if (assets.some(name => !/^[\w-]+\.(js|css)$/.test(name))) throw new Error('构建产生了未支持的资源路径')
+for (const page of htmlPages) if (!files.has(page)) throw new Error(`独立端缺少入口页面：${page}`)
+const serviceWorker = files.get('mobile-sw.js')
+if (typeof serviceWorker === 'string') {
+  const digest = crypto.createHash('sha256').update(serviceWorker).digest('hex').slice(0, 12)
+  files.set('mobile-sw.js', serviceWorker.replace(/const BUILD = '[^']+'/, `const BUILD = '${digest}'`))
+}
+const publicMobileAssets = ['mobile.webmanifest', 'mobile-sw.js', 'mobile-icon.svg', 'mobile-icon-180.png', 'mobile-icon-192.png', 'mobile-icon-512.png']
+for (const name of publicMobileAssets) {
+  const source = new URL(`../packages/standalone/mobile-assets/${name}`, import.meta.url)
+  if (!fs.existsSync(source)) throw new Error(`独立端缺少移动端公共资源：${name}`)
+  if (name === 'mobile-sw.js') files.set(name, files.get(name) ?? fs.readFileSync(source, 'utf8'))
+  else files.set(name, fs.readFileSync(source))
+}
 files.set('assets.json', JSON.stringify(assets, null, 2) + '\n')
 const directory = new URL('../packages/standalone/web/', import.meta.url)
 const manifest = new URL('assets.json', directory)

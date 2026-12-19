@@ -243,15 +243,29 @@ function App() {
     return () => { offSummary(); offStats(); summaryStop(); statsStop() }
   }, [mode, resources])
   useEffect(() => mode === 'ready' && documentActive ? preloadIdlePages() : undefined, [mode, documentActive])
+  const embedded = useMemo(() => new URLSearchParams(location.search).get('embed') === 'mobile', [])
+  const skipEmbeddedDisclaimer = useMemo(() => {
+    if (!embedded) return false
+    return new URLSearchParams(location.search).get('disclaimer') === '0'
+  }, [embedded])
   useEffect(() => {
-    if (mode !== 'ready') return
+    if (mode !== 'ready' || skipEmbeddedDisclaimer) return
     const controller = new AbortController()
     void request<{ acknowledged?: boolean }>('/disclaimer', undefined, 10000, controller.signal)
       .then(value => { if (!controller.signal.aborted && value.acknowledged !== true) setDisclaimerOpen(true) }).catch(() => {})
     return () => controller.abort()
-  }, [mode, request])
+  }, [mode, request, skipEmbeddedDisclaimer])
   const openDisclaimer = useCallback(() => setDisclaimerOpen(true), [])
   const summary = resources.summary.read().data
+  useEffect(() => {
+    if (!embedded) return
+    const close = (event: MessageEvent) => {
+      if (event.origin !== location.origin || event.source !== window.parent) return
+      if (event.data?.type === 'ofm-mobile:back') history.back()
+    }
+    window.addEventListener('message', close)
+    return () => window.removeEventListener('message', close)
+  }, [embedded])
   if (mode === 'loading') return <LoadingScreen />
   if (mode === 'login') return <LoginScreen request={async (...args) => {
     const result = await request(...args)
@@ -261,22 +275,22 @@ function App() {
     }
     return result
   }} />
-  return <ToastProvider><div id="app" className="app-shell">
+  return <ToastProvider><div id="app" className={`app-shell${embedded ? ' mobile-embed' : ''}`} data-embed={embedded ? 'mobile' : undefined}>
     <a className="skip-link" href="#console-main" onClick={event => {
       event.preventDefault()
       const target = document.querySelector<HTMLElement>('[data-page-stage]:not([hidden]) h1, [data-page-stage]:not([hidden])')
       if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'start' }) }
     }}>{locale() === 'en' ? 'Skip to page content' : '跳至页面内容'}</a>
-    <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></aside>
-    <main id="console-main" tabIndex={-1}><header className="topbar"><Topbar page={page} summary={summary} pluginPages={pluginPages} /><CommandPalette host={host} pageIds={pageIds} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></header>
+    {!embedded && <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></aside>}
+    <main id="console-main" tabIndex={-1}>{!embedded && <header className="topbar"><Topbar page={page} summary={summary} pluginPages={pluginPages} /><CommandPalette host={host} pageIds={pageIds} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></header>}
       {shell?.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}
       {notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}
       {error && <div className="notice error-notice notice-enter" role="alert"><AlertCircle size={16} /><span>{error}</span><button className="text-button" onClick={() => { setError(''); void loadData().catch(host.error) }}>{t('action.retry')}</button></div>}
       <section className="page">{visited.filter(name => pageIds.includes(name) && (name === page || PERSISTENT_PAGES.includes(name))).map(name => <PageStage key={name} name={name} active={page === name} documentActive={documentActive} resources={resources} host={host} pluginPage={pluginPages.find(entry => entry.id === name)} onNotice={setNotice} />)}</section>
-      <footer>OUR FREE MODEL <span>·</span> {t('footer.note')}</footer>
+      {!embedded && <footer>OUR FREE MODEL <span>·</span> {t('footer.note')}</footer>}
     </main>
-    <SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" />
-    <DisclaimerDialog open={disclaimerOpen} onClose={() => setDisclaimerOpen(false)} />
+    {!embedded && <SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" />}
+    <DisclaimerDialog open={disclaimerOpen && !skipEmbeddedDisclaimer} onClose={() => setDisclaimerOpen(false)} />
   </div></ToastProvider>
 }
 createRoot(document.getElementById('root')!).render(<PageBoundary><App /></PageBoundary>)

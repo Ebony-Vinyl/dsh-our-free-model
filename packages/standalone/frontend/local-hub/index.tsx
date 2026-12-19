@@ -36,7 +36,11 @@ export default function LocalStudio({ host }: { host: Host }) {
 const eacPages = new Set(['router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'])
 function Studio({ host }: { host: Host }) {
   const hub = useHub(), content = useRef<HTMLDivElement>(null), navigationRef = useRef<HTMLElement>(null)
-  const [page, setPage] = useState<LocalStudioPage>('overview')
+  const initialPage = (() => {
+    const candidate = new URLSearchParams(location.search).get('lh')
+    return navigation.some(item => item.id === candidate) ? candidate as LocalStudioPage : 'overview'
+  })()
+  const [page, setPage] = useState<LocalStudioPage>(initialPage)
   // Public navigation is not the execution registry. Only mount a live page
   // when its capability is actually present; a missing one gets no data hooks.
   const connected = (item: typeof navigation[number]) => (!('module' in item) || hub.module(item.module))
@@ -44,7 +48,14 @@ function Studio({ host }: { host: Host }) {
   const visible = navigation.filter(item => eacPages.has(item.id) || connected(item))
   const selected = visible.find(item => item.id === page) ?? navigation[0]
   const safePage = selected.id, Component = pages[safePage]
-  const navigate = (next: LocalStudioPage) => { if (visible.some(item => item.id === next)) { setPage(next); requestAnimationFrame(() => content.current?.focus()) } }
+  const navigate = (next: LocalStudioPage) => {
+    if(!visible.some(item => item.id === next)) return
+    setPage(next)
+    const url = new URL(location.href)
+    url.searchParams.set('lh', next)
+    history.replaceState(history.state, '', url)
+    requestAnimationFrame(() => content.current?.focus())
+  }
   const keys = (event: KeyboardEvent<HTMLElement>) => {
     const buttons = [...(navigationRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])], current = buttons.indexOf(document.activeElement as HTMLButtonElement)
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || current < 0) return

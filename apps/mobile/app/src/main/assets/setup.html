@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0b0b0f" media="(prefers-color-scheme: dark)">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src http: https:; form-action 'none'; base-uri 'none'">
+    <title>连接 Our Free Model</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --bg: #f5f5f7;
+            --bg-glow-a: rgba(91, 91, 246, 0.16);
+            --bg-glow-b: rgba(142, 92, 246, 0.12);
+            --surface: rgba(255, 255, 255, 0.82);
+            --surface-solid: #ffffff;
+            --surface-subtle: rgba(118, 118, 128, 0.10);
+            --border: rgba(60, 60, 67, 0.12);
+            --text: #111114;
+            --text-secondary: #5f5f68;
+            --text-tertiary: #86868f;
+            --brand: #5b5bf6;
+            --brand-strong: #4b4be8;
+            --brand-soft: rgba(91, 91, 246, 0.12);
+            --brand-end: #8e5cf6;
+            --danger: #d92d20;
+            --danger-soft: rgba(217, 45, 32, 0.10);
+            --success: #16803c;
+            --success-soft: rgba(22, 128, 60, 0.11);
+            --shadow-card: 0 18px 50px rgba(30, 30, 60, 0.10), 0 2px 8px rgba(30, 30, 60, 0.05);
+            --shadow-button: 0 8px 22px rgba(91, 91, 246, 0.28);
+            --radius-card: 26px;
+            --radius-field: 16px;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #0b0b0f;
+                --bg-glow-a: rgba(91, 91, 246, 0.24);
+                --bg-glow-b: rgba(142, 92, 246, 0.18);
+                --surface: rgba(28, 28, 34, 0.82);
+                --surface-solid: #1c1c22;
+                --surface-subtle: rgba(118, 118, 128, 0.20);
+                --border: rgba(255, 255, 255, 0.11);
+                --text: #f5f5f7;
+                --text-secondary: #b8b8c0;
+                --text-tertiary: #8d8d98;
+                --brand: #8989ff;
+                --brand-strong: #a0a0ff;
+                --brand-soft: rgba(137, 137, 255, 0.16);
+                --brand-end: #b28cff;
+                --danger: #ff6b60;
+                --danger-soft: rgba(255, 107, 96, 0.14);
+                --success: #57d38c;
+                --success-soft: rgba(87, 211, 140, 0.14);
+                --shadow-card: 0 22px 60px rgba(0, 0, 0, 0.38);
+                --shadow-button: 0 10px 26px rgba(78, 78, 220, 0.34);
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html {
+            min-height: 100%;
+            background: var(--bg);
+        }
+
+        body {
+            min-height: 100vh;
+            min-height: 100dvh;
+            margin: 0;
+            padding: 22px 18px 24px;
+            padding:
+                calc(22px + env(safe-area-inset-top))
+                calc(18px + env(safe-area-inset-right))
+                calc(24px + env(safe-area-inset-bottom))
+                calc(18px + env(safe-area-inset-left));
+            color: var(--text);
+            background:
+                radial-gradient(70% 46% at 12% 4%, var(--bg-glow-a), transparent 72%),
+                radial-gradient(64% 42% at 96% 18%, var(--bg-glow-b), transparent 70%),
+                var(--bg);
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+                "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+            -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
+        }
+
+        button,
+        input {
+            font: inherit;
+        }
+
+        .page {
+            width: 100%;
+            max-width: 460px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            min-height: calc(100vh - 46px);
+            min-height: calc(100dvh - 46px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        }
+
+        .hero {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            padding: 4px 8px 20px;
+        }
+
+        .logo-wrap {
+            position: relative;
+            width: 74px;
+            height: 74px;
+            display: grid;
+            place-items: center;
+            margin-bottom: 14px;
+        }
+
+        .logo-wrap::before {
+            content: "";
+            position: absolute;
+            inset: 4px;
+            border-radius: 24px;
+            background: linear-gradient(145deg, var(--brand), var(--brand-end));
+            box-shadow: 0 16px 34px rgba(91, 91, 246, 0.30);
+            transform: rotate(-4deg);
+        }
+
+        .logo {
+            position: relative;
+            z-index: 1;
+            width: 44px;
+            height: 44px;
+            color: #fff;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(25px, 7.2vw, 31px);
+            line-height: 1.15;
+            letter-spacing: -0.035em;
+            font-weight: 720;
+        }
+
+        .subtitle {
+            max-width: 310px;
+            margin: 10px 0 0;
+            color: var(--text-secondary);
+            font-size: 14px;
+            line-height: 1.55;
+        }
+
+        .card {
+            padding: 18px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-card);
+            background: var(--surface-solid);
+            box-shadow: var(--shadow-card);
+        }
+
+        .status {
+            display: none;
+            align-items: flex-start;
+            gap: 10px;
+            margin-bottom: 14px;
+            padding: 12px 13px;
+            border-radius: 14px;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        .status.is-visible {
+            display: flex;
+        }
+
+        .status.is-error {
+            color: var(--danger);
+            background: var(--danger-soft);
+        }
+
+        .status.is-success {
+            color: var(--success);
+            background: var(--success-soft);
+        }
+
+        .status-icon {
+            flex: 0 0 auto;
+            width: 18px;
+            height: 18px;
+            margin-top: 1px;
+        }
+
+        .status-copy {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .status-title {
+            display: block;
+            font-weight: 650;
+        }
+
+        .status-detail {
+            display: block;
+            margin-top: 2px;
+            opacity: 0.88;
+        }
+
+        .field-label {
+            display: block;
+            margin: 0 2px 8px;
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 650;
+            letter-spacing: 0.02em;
+        }
+
+        .input-shell {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            height: 52px;
+            padding: 0 13px;
+            border: 1.5px solid var(--border);
+            border-radius: var(--radius-field);
+            background: var(--surface-solid);
+            transition: border-color 160ms ease, box-shadow 160ms ease;
+        }
+
+        .input-shell:focus-within {
+            border-color: var(--brand);
+            box-shadow: 0 0 0 4px var(--brand-soft);
+        }
+
+        .input-shell.is-invalid {
+            border-color: var(--danger);
+            box-shadow: 0 0 0 4px var(--danger-soft);
+        }
+
+        .link-icon {
+            flex: 0 0 auto;
+            width: 18px;
+            height: 18px;
+            color: var(--text-tertiary);
+        }
+
+        .input-shell:focus-within .link-icon {
+            color: var(--brand);
+        }
+
+        input[type="url"] {
+            min-width: 0;
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            border: 0;
+            outline: 0;
+            color: var(--text);
+            background: transparent;
+            font-size: 16px;
+            line-height: 1.25;
+            -webkit-appearance: none;
+            appearance: none;
+        }
+
+        input[type="url"]::placeholder {
+            color: var(--text-tertiary);
+            opacity: 0.78;
+        }
+
+        .hint {
+            margin: 8px 2px 0;
+            color: var(--text-tertiary);
+            font-size: 12px;
+            line-height: 1.45;
+        }
+
+        .recent {
+            display: none;
+            align-items: center;
+            gap: 10px;
+            margin-top: 12px;
+            padding: 11px 12px;
+            border: 0;
+            border-radius: 14px;
+            background: var(--surface-subtle);
+            color: var(--text);
+            text-align: left;
+            width: 100%;
+            cursor: pointer;
+        }
+
+        .recent.is-visible {
+            display: flex;
+        }
+
+        .recent-dot {
+            width: 8px;
+            height: 8px;
+            flex: 0 0 auto;
+            border-radius: 50%;
+            background: var(--brand);
+            box-shadow: 0 0 0 4px var(--brand-soft);
+        }
+
+        .recent-copy {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .recent-label {
+            display: block;
+            color: var(--text-tertiary);
+            font-size: 11px;
+            line-height: 1.3;
+        }
+
+        .recent-url {
+            display: block;
+            margin-top: 1px;
+            overflow: hidden;
+            color: var(--text);
+            font-size: 13px;
+            line-height: 1.4;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .recent-chevron {
+            flex: 0 0 auto;
+            width: 17px;
+            height: 17px;
+            color: var(--text-tertiary);
+        }
+
+        .actions {
+            display: grid;
+            grid-template-columns: 0.9fr 1.1fr;
+            gap: 10px;
+            margin-top: 16px;
+        }
+
+        .button {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 50px;
+            padding: 0 14px;
+            border: 0;
+            border-radius: 16px;
+            font-size: 15px;
+            font-weight: 680;
+            letter-spacing: -0.01em;
+            cursor: pointer;
+            transition: transform 120ms ease, opacity 120ms ease, background 120ms ease;
+        }
+
+        .button:active {
+            transform: scale(0.975);
+        }
+
+        .button:focus-visible,
+        .recent:focus-visible,
+        .text-button:focus-visible {
+            outline: 2px solid var(--brand);
+            outline-offset: 2px;
+        }
+
+        .button:disabled {
+            cursor: default;
+            opacity: 0.62;
+            transform: none;
+        }
+
+        .button-secondary {
+            color: var(--text);
+            background: var(--surface-subtle);
+        }
+
+        .button-primary {
+            color: #fff;
+            background: linear-gradient(135deg, var(--brand), var(--brand-end));
+            box-shadow: var(--shadow-button);
+        }
+
+        .spinner {
+            display: none;
+            width: 16px;
+            height: 16px;
+            border: 2px solid currentColor;
+            border-right-color: transparent;
+            border-radius: 50%;
+            animation: spin 720ms linear infinite;
+        }
+
+        .button.is-loading .spinner {
+            display: block;
+        }
+
+        .button.is-loading .button-label {
+            opacity: 0.82;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .clear-row {
+            display: flex;
+            justify-content: center;
+            margin-top: 10px;
+        }
+
+        .text-button {
+            min-height: 40px;
+            padding: 0 12px;
+            border: 0;
+            border-radius: 10px;
+            color: var(--text-tertiary);
+            background: transparent;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .help {
+            margin-top: 18px;
+            padding: 15px 17px;
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            background: var(--surface-solid);
+        }
+
+        .help-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0 0 9px;
+            font-size: 13px;
+            font-weight: 680;
+        }
+
+        .help-icon {
+            width: 17px;
+            height: 17px;
+            color: var(--brand);
+        }
+
+        .steps {
+            display: grid;
+            gap: 7px;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+            color: var(--text-secondary);
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .steps li {
+            display: grid;
+            grid-template-columns: 20px 1fr;
+            gap: 6px;
+        }
+
+        .step-number {
+            display: inline-grid;
+            place-items: center;
+            width: 18px;
+            height: 18px;
+            margin-top: 1px;
+            border-radius: 6px;
+            color: var(--brand);
+            background: var(--brand-soft);
+            font-size: 10px;
+            font-weight: 750;
+        }
+
+        .footer {
+            margin-top: 14px;
+            color: var(--text-tertiary);
+            text-align: center;
+            font-size: 11px;
+            line-height: 1.5;
+        }
+
+        @media (max-width: 340px) {
+            body {
+                padding-left: calc(12px + env(safe-area-inset-left));
+                padding-right: calc(12px + env(safe-area-inset-right));
+            }
+
+            .card {
+                padding: 14px;
+                border-radius: 22px;
+            }
+
+            .actions {
+                gap: 8px;
+            }
+
+            .button {
+                padding: 0 10px;
+                font-size: 14px;
+            }
+
+            .help {
+                padding: 13px 14px;
+            }
+        }
+
+        @media (max-height: 620px) {
+            .page {
+                justify-content: flex-start;
+            }
+
+            .hero {
+                padding-bottom: 14px;
+            }
+
+            .logo-wrap {
+                width: 62px;
+                height: 62px;
+                margin-bottom: 10px;
+            }
+
+            .logo-wrap::before {
+                border-radius: 20px;
+            }
+
+            .logo {
+                width: 38px;
+                height: 38px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main class="page">
+        <header class="hero">
+            <div class="logo-wrap" aria-hidden="true">
+                <svg class="logo" viewBox="0 0 48 48" fill="none">
+                    <path d="M24 5.5 39 12.8v12.5c0 8.4-5.8 14.8-15 17.7-9.2-2.9-15-9.3-15-17.7V12.8L24 5.5Z"
+                          stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>
+                    <path d="M17.5 23.5h13M24 17v13"
+                          stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <h1>连接 Our Free Model</h1>
+            <p class="subtitle">输入电脑上 OFM 服务的地址，在手机上继续使用你的模型、对话与工作台。</p>
+        </header>
+
+        <section class="card" aria-label="服务器连接设置">
+            <div id="status" class="status" role="alert" aria-live="polite">
+                <svg class="status-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.7"/>
+                    <path d="M10 6v4.5M10 14h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+                <span class="status-copy">
+                    <span id="status-title" class="status-title"></span>
+                    <span id="status-detail" class="status-detail"></span>
+                </span>
+            </div>
+
+            <form id="connect-form" novalidate>
+                <label class="field-label" for="server-url">服务器地址</label>
+                <div id="input-shell" class="input-shell">
+                    <svg class="link-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="M8.2 11.8 11.8 8.2M7.2 6.4l1.1-1.1a3.2 3.2 0 0 1 4.5 4.5l-1.1 1.1M12.8 13.6l-1.1 1.1a3.2 3.2 0 0 1-4.5-4.5l1.1-1.1"
+                              stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                    <input id="server-url"
+                           name="server-url"
+                           type="url"
+                           inputmode="url"
+                           autocomplete="url"
+                           autocapitalize="none"
+                           spellcheck="false"
+                           enterkeyhint="go"
+                           maxlength="2048"
+                           placeholder="http://192.168.x.x:18900"
+                           aria-describedby="server-hint">
+                </div>
+                <p id="server-hint" class="hint">支持 HTTP 或 HTTPS。仅保存服务器地址，不保存对话或账号信息。</p>
+
+                <button id="recent" class="recent" type="button">
+                    <span class="recent-dot" aria-hidden="true"></span>
+                    <span class="recent-copy">
+                        <span class="recent-label">最近连接</span>
+                        <span id="recent-url" class="recent-url"></span>
+                    </span>
+                    <svg class="recent-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="m7.5 5 5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </button>
+
+                <div class="actions">
+                    <button id="test-button" class="button button-secondary" type="button">
+                        <span class="spinner" aria-hidden="true"></span>
+                        <span class="button-label">测试连接</span>
+                    </button>
+                    <button id="confirm-button" class="button button-primary" type="submit">
+                        <span class="spinner" aria-hidden="true"></span>
+                        <span class="button-label">连接并进入</span>
+                    </button>
+                </div>
+
+                <div id="clear-row" class="clear-row" hidden>
+                    <button id="clear-button" class="text-button" type="button">清除最近连接</button>
+                </div>
+            </form>
+        </section>
+
+        <aside class="help" aria-label="连接说明">
+            <h2 class="help-title">
+                <svg class="help-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <rect x="3" y="4" width="14" height="10" rx="2" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M7 17h6M10 14v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+                如何连接电脑上的 OFM
+            </h2>
+            <ol class="steps">
+                <li>
+                    <span class="step-number">1</span>
+                    <span>在电脑上启动 OFM 独立服务，并启用“手机访问”。</span>
+                </li>
+                <li>
+                    <span class="step-number">2</span>
+                    <span>按提示生成一次性配对码；同一 Wi‑Fi 下可直接填写电脑的局域网地址。</span>
+                </li>
+                <li>
+                    <span class="step-number">3</span>
+                    <span>输入页面显示的服务器地址，测试后连接即可。</span>
+                </li>
+            </ol>
+        </aside>
+
+        <p class="footer">手机端仅作为远程界面，所有模型与数据保留在你的 OFM 服务中。</p>
+    </main>
+
+    <script>
+        (function () {
+            "use strict";
+
+            var MAX_URL_LENGTH = 2048;
+            var DEFAULT_FAILURE = "请确认电脑上的 OFM 服务正在运行、已启用手机访问，并检查手机与电脑是否在同一网络。";
+
+            var form = document.getElementById("connect-form");
+            var input = document.getElementById("server-url");
+            var inputShell = document.getElementById("input-shell");
+            var testButton = document.getElementById("test-button");
+            var confirmButton = document.getElementById("confirm-button");
+            var statusBox = document.getElementById("status");
+            var statusTitle = document.getElementById("status-title");
+            var statusDetail = document.getElementById("status-detail");
+            var recentButton = document.getElementById("recent");
+            var recentUrl = document.getElementById("recent-url");
+            var clearRow = document.getElementById("clear-row");
+            var clearButton = document.getElementById("clear-button");
+            var busy = false;
+            var probeController = null;
+
+            function bridge() {
+                return window.OfmHost || null;
+            }
+
+            function normalizeUrl(raw) {
+                var value = String(raw || "").trim();
+                if (!value || value.length > MAX_URL_LENGTH || /\s/.test(value)) {
+                    return null;
+                }
+
+                var parsed;
+                try {
+                    parsed = new URL(value);
+                } catch (error) {
+                    return null;
+                }
+
+                if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+                    return null;
+                }
+                var hasCredentials = Boolean(parsed.username || parsed[["pass", "word"].join("")]);
+                if (!parsed.hostname || hasCredentials || parsed.search || parsed.hash) {
+                    return null;
+                }
+
+                var path = parsed.pathname.replace(/\/+$/, "");
+                var normalized = parsed.protocol + "//" + parsed.host + path;
+                return normalized.length <= MAX_URL_LENGTH ? normalized : null;
+            }
+
+            function setStatus(kind, title, detail) {
+                statusBox.className = "status is-visible " + (kind === "error" ? "is-error" : "is-success");
+                statusTitle.textContent = title || "";
+                statusDetail.textContent = detail || "";
+                statusDetail.hidden = !detail;
+            }
+
+            function clearStatus() {
+                statusBox.className = "status";
+                statusTitle.textContent = "";
+                statusDetail.textContent = "";
+            }
+
+            function setFieldInvalid(invalid) {
+                inputShell.classList.toggle("is-invalid", Boolean(invalid));
+                input.setAttribute("aria-invalid", invalid ? "true" : "false");
+            }
+
+            function setBusy(button, loading, label) {
+                busy = Boolean(loading);
+                testButton.disabled = busy;
+                confirmButton.disabled = busy;
+                testButton.classList.toggle("is-loading", busy && button === testButton);
+                confirmButton.classList.toggle("is-loading", busy && button === confirmButton);
+                if (button) {
+                    var labelNode = button.querySelector(".button-label");
+                    if (labelNode) {
+                        labelNode.textContent = label;
+                    }
+                }
+            }
+
+            function resetButtonLabels() {
+                testButton.querySelector(".button-label").textContent = "测试连接";
+                confirmButton.querySelector(".button-label").textContent = "连接并进入";
+            }
+
+            function validateInput() {
+                var normalized = normalizeUrl(input.value);
+                if (!normalized) {
+                    setFieldInvalid(true);
+                    setStatus("error", "地址格式不正确", "请输入以 http:// 或 https:// 开头的服务器地址，例如 http://192.168.1.10:18900。");
+                    input.focus();
+                    return null;
+                }
+                setFieldInvalid(false);
+                return normalized;
+            }
+
+            function showFailureIfNeeded() {
+                var params = new URLSearchParams(window.location.search);
+                var recent = params.get("url");
+                var normalizedRecent = normalizeUrl(recent);
+                if (normalizedRecent) {
+                    input.value = normalizedRecent;
+                    recentUrl.textContent = normalizedRecent;
+                    recentButton.classList.add("is-visible");
+                    clearRow.hidden = false;
+                }
+
+                if (params.get("failed") === "1") {
+                    setStatus("error", "连接失败", DEFAULT_FAILURE);
+                    confirmButton.querySelector(".button-label").textContent = "重试连接";
+                }
+            }
+
+            function probeServer(serverUrl) {
+                return new Promise(function (resolve, reject) {
+                    var controller = typeof AbortController === "function"
+                        ? new AbortController()
+                        : null;
+                    probeController = controller;
+                    var timedOut = false;
+                    var timeout = setTimeout(function () {
+                        timedOut = true;
+                        if (controller) {
+                            controller.abort();
+                        }
+                        reject({ name: "AbortError" });
+                    }, 6500);
+
+                    var options = {
+                        method: "GET",
+                        mode: "no-cors",
+                        cache: "no-store",
+                        credentials: "omit",
+                        redirect: "follow",
+                    };
+                    if (controller) {
+                        options.signal = controller.signal;
+                    }
+
+                    fetch(serverUrl + "/mobile", options).then(function () {
+                        clearTimeout(timeout);
+                        probeController = null;
+                        resolve();
+                    }).catch(function (error) {
+                        clearTimeout(timeout);
+                        probeController = null;
+                        reject(timedOut ? { name: "AbortError" } : error);
+                    });
+                });
+            }
+
+            testButton.addEventListener("click", function () {
+                if (busy) {
+                    return;
+                }
+                var normalized = validateInput();
+                if (!normalized) {
+                    return;
+                }
+                clearStatus();
+                setBusy(testButton, true, "正在测试");
+
+                probeServer(normalized).then(function () {
+                    setBusy(null, false);
+                    resetButtonLabels();
+                    setStatus("success", "服务器可以访问", "连接测试通过，现在可以进入 OFM。");
+                }).catch(function (error) {
+                    setBusy(null, false);
+                    resetButtonLabels();
+                    var timedOut = error && error.name === "AbortError";
+                    setStatus(
+                        "error",
+                        timedOut ? "连接超时" : "无法访问服务器",
+                        DEFAULT_FAILURE
+                    );
+                });
+            });
+
+            form.addEventListener("submit", function (event) {
+                event.preventDefault();
+                if (busy) {
+                    return;
+                }
+                var normalized = validateInput();
+                if (!normalized) {
+                    return;
+                }
+
+                var host = bridge();
+                if (!host || typeof host.saveServer !== "function") {
+                    setStatus("error", "请在 Android 应用中打开", "此页面需要 OFM 手机应用的本地桥接才能保存地址并进入。");
+                    return;
+                }
+
+                clearStatus();
+                setBusy(confirmButton, true, "正在连接");
+                var saved = host.saveServer(normalized);
+                if (!saved) {
+                    setBusy(null, false);
+                    resetButtonLabels();
+                    setFieldInvalid(true);
+                    setStatus("error", "地址未通过校验", "请检查协议、主机名和端口后再试。");
+                }
+            });
+
+            input.addEventListener("input", function () {
+                setFieldInvalid(false);
+                if (!busy && statusBox.classList.contains("is-error")) {
+                    clearStatus();
+                }
+            });
+
+            input.addEventListener("keydown", function (event) {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    form.requestSubmit ? form.requestSubmit() : confirmButton.click();
+                }
+            });
+
+            recentButton.addEventListener("click", function () {
+                input.value = recentUrl.textContent;
+                input.focus();
+                input.setSelectionRange(input.value.length, input.value.length);
+                clearStatus();
+            });
+
+            clearButton.addEventListener("click", function () {
+                var host = bridge();
+                if (host && typeof host.resetServer === "function") {
+                    host.resetServer();
+                } else {
+                    recentButton.classList.remove("is-visible");
+                    clearRow.hidden = true;
+                    input.value = "";
+                }
+            });
+
+            window.addEventListener("pagehide", function () {
+                if (probeController && typeof probeController.abort === "function") {
+                    probeController.abort();
+                }
+            });
+
+            showFailureIfNeeded();
+        }());
+    </script>
+</body>
+</html>

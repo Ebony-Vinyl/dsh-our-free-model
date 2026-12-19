@@ -40,6 +40,7 @@ const sourceFiles = [
   ...['business', 'contracts', 'credentials', 'images', 'runtime', 'worker']
     .map(name => `packages/standalone/channels/${name}.mjs`),
   'packages/standalone/web/index.html',
+  'packages/standalone/web/mobile.html',
   'packages/standalone/web/assets.json',
   ...['account-health', 'health-stats', 'adapter', 'aggregate', 'anthropic', 'audio-http', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
     'egress', 'embeddings-forward', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
@@ -124,6 +125,40 @@ export function localHubSourceFiles(root = repositoryRoot) {
   return files.sort()
 }
 
+export function mobileSourceFiles(root = repositoryRoot) {
+  const prefix = 'packages/standalone/mobile'
+  const files = []
+  const directory = path.join(root, prefix)
+  if (!fs.existsSync(directory)) return files
+  function collect(relative) {
+    for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      if (['test', 'tests', 'fixtures', 'node_modules'].includes(entry.name)
+        || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name) || entry.name.toLowerCase() === 'readme.md') continue
+      const next = `${relative}/${entry.name}`
+      if (entry.isSymbolicLink()) throw new Error('Mobile packaging rejects symbolic links')
+      if (entry.isDirectory()) collect(next)
+      else if (entry.isFile() && /\.(?:mjs|js|json|md|txt)$/.test(entry.name)) files.push(next)
+      else throw new Error(`Unexpected Mobile runtime file: ${next}`)
+    }
+  }
+  collect(prefix)
+  return files.sort()
+}
+
+export function mobileAssetFiles(root = repositoryRoot) {
+  const prefix = 'packages/standalone/mobile-assets'
+  const directory = path.join(root, prefix)
+  if (!fs.existsSync(directory)) return []
+  const files = []
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+    if (!entry.isFile() || !/^(?:mobile-[\w.-]+\.(?:svg|png)|mobile\.webmanifest|mobile-sw\.js)$/.test(entry.name)) {
+      throw new Error(`Unexpected Mobile asset file: ${prefix}/${entry.name}`)
+    }
+    files.push(`${prefix}/${entry.name}`)
+  }
+  return files
+}
+
 export function standaloneSourceFiles() {
   const assets = JSON.parse(regularBytes(path.join(repositoryRoot, 'packages/standalone/web/assets.json')))
   if (!Array.isArray(assets) || assets.length === 0
@@ -139,6 +174,8 @@ export function standaloneSourceFiles() {
   return [
     ...sourceFiles,
     ...localHubSourceFiles(),
+    ...mobileSourceFiles(),
+    ...mobileAssetFiles(),
     ...platformBundleFiles(repositoryRoot),
     ...nativeFiles,
     consumerPrefix + 'consumer.lock.json',
