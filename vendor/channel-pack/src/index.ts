@@ -594,6 +594,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         reportLedgerAccount(TRAE.id, available.entry.id)
         return available.credential as TraeCredential
       }
+      throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000)
       const resolved = await ctx.credentials.resolve(credentialRef(TRAE.defaultCredentialRef))
       if (!resolved) return undefined
       try {

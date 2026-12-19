@@ -9,6 +9,120 @@ const prefix = 'subscription:native:'
 const keyOf = ref => JSON.stringify([ref.packageId, ref.providerId, ref.accountId])
 const publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(':')
 const canPrepareAccount = row => row.enabled && ['ready', 'expired'].includes(row.state)
+const contextWindowOf = model => Number.isSafeInteger(model?.contextWindow) && model.contextWindow > 0 ? model.contextWindow : null
+const maxOutputOf = model => Number.isSafeInteger(model?.maxOutput) && model.maxOutput > 0 ? model.maxOutput : null
+const effortToken = value => typeof value === 'string' && value.length > 0 ? value : undefined
+const effortListOf = value => {
+  if (!Array.isArray(value)) return []
+  const out = []
+  for (const item of value) {
+    if (typeof item === 'string') { if (item) out.push(item); continue }
+    if (!item || typeof item !== 'object') continue
+    if (Array.isArray(item.values)) { out.push(...effortListOf(item.values)); continue }
+    if (Array.isArray(item.options)) { out.push(...effortListOf(item.options)); continue }
+    const id = effortToken(item.id) ?? effortToken(item.level) ?? effortToken(item.value)
+    if (id !== undefined) out.push(id)
+  }
+  return out
+}
+const effortsOf = model => {
+  const ext = model?.extensions
+  if (!ext || typeof ext !== 'object') return []
+  if (ext.reasoning === false || ext.thinking === false) return []
+  if (ext.reasoning && typeof ext.reasoning === 'object'
+    && (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false)) return []
+  if (ext.thinkingMode === 'off') return []
+  for (const value of [
+    ext.efforts,
+    ext.reasoningLevels,
+    ext.reasoningEfforts,
+    ext.effortLevels,
+    ext.reasoningOptions,
+    ext.zcode?.reasoningLevels,
+    ext.reasoning?.options,
+    ext.reasoning?.efforts,
+    ext.thinkingConfig?.options,
+    ext.atomcode?.reasoningEffortLevels,
+  ]) {
+    const list = [...new Set(effortListOf(value))]
+    if (list.length) return list
+  }
+  return []
+}
+const defaultEffortOf = (model, efforts = effortsOf(model)) => {
+  const ext = model?.extensions
+  if (!ext || typeof ext !== 'object') return undefined
+  for (const value of [
+    ext.defaultEffort,
+    ext.effortDefault,
+    ext.defaultReasoningLevel,
+    ext.reasoning?.default_level,
+    ext.reasoning?.defaultLevel,
+    ext.reasoning?.defaultEffort,
+    ext.reasoning?.default,
+    ext.thinkingConfig?.defaultLevel,
+    ext.zcode?.defaultReasoningLevel,
+    ext.atomcode?.defaultEffort,
+  ]) {
+    const id = effortToken(value)
+    if (id !== undefined && (efforts.length === 0 || efforts.includes(id))) return id
+  }
+  return undefined
+}
+const reasoningOf = model => {
+  const ext = model?.extensions
+  if (!ext || typeof ext !== 'object') return false
+  if (ext.reasoning === true || ext.thinking === true || ext.support_thinking === true) return true
+  if (ext.reasoning === false || ext.thinking === false) return false
+  if (ext.reasoning && typeof ext.reasoning === 'object') {
+    if (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false) return false
+    return true
+  }
+  if (typeof ext.thinkingMode === 'string' && ext.thinkingMode !== 'off') return true
+  if (ext.zcode && typeof ext.zcode === 'object') return true
+  return effortsOf(model).length > 0
+}
+const visionOf = model => model?.inputModalities?.includes('image') === true
+
+// The picker shows one row per public model id. Multiple accounts may report
+// different windows for the same id (for example a 116K fallback account and a
+// 1M Max-capable account). Pick deterministically by capability so the row no
+// longer flips with account order or availability, then request through the
+// matching account.
+function preferredBinding(entries) {
+  return [...entries].sort((left, right) => {
+    const lc = contextWindowOf(left.model) ?? 0, rc = contextWindowOf(right.model) ?? 0
+    if (lc !== rc) return rc - lc
+    const lm = maxOutputOf(left.model) ?? 0, rm = maxOutputOf(right.model) ?? 0
+    if (lm !== rm) return rm - lm
+    const lMax = left.model.extensions?.effectiveMaxMode === true ? 1 : 0
+    const rMax = right.model.extensions?.effectiveMaxMode === true ? 1 : 0
+    if (lMax !== rMax) return rMax - lMax
+    const le = effortsOf(left.model).length, re = effortsOf(right.model).length
+    if (le !== re) return re - le
+    const lv = visionOf(left.model) ? 1 : 0, rv = visionOf(right.model) ? 1 : 0
+    if (lv !== rv) return rv - lv
+    return keyOf(left.accountRef).localeCompare(keyOf(right.accountRef))
+  })[0]
+}
+
+function mergeModel(entries) {
+  const model = preferredBinding(entries)?.model ?? entries[0].model
+  const contexts = entries.map(entry => contextWindowOf(entry.model)).filter(value => value !== null)
+  const outputs = entries.map(entry => maxOutputOf(entry.model)).filter(value => value !== null)
+  const efforts = [...new Set(entries.flatMap(entry => effortsOf(entry.model)))]
+  const effortDefault = defaultEffortOf(model, efforts)
+    ?? entries.map(entry => defaultEffortOf(entry.model, efforts)).find(value => value !== undefined)
+  return {
+    ...model,
+    contextWindow: contexts.length ? Math.max(...contexts) : model.contextWindow,
+    maxOutput: outputs.length ? Math.max(...outputs) : model.maxOutput,
+    vision: entries.some(entry => visionOf(entry.model)),
+    reasoning: entries.some(entry => reasoningOf(entry.model)),
+    ...(efforts.length ? { efforts } : {}),
+    ...(effortDefault === undefined ? {} : { effortDefault }),
+  }
+}
 
 /**
  * Reuse the product's completion seam; credentials and protocols remain in the
@@ -40,15 +154,18 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
               if (!model.operationKinds.some(kind => ['chat', 'responses', 'messages'].includes(kind)) || account.modelAllowlist?.length && !account.modelAllowlist.includes(model.id) && !account.modelAllowlist.includes(model.upstreamId)) continue
               const id = publicId(scope, model.id)
               let entry = models.get(id)
-              if (!entry) { entry = { model, scope, accounts: [] }; models.set(id, entry) }
-              entry.accounts.push(account.accountRef)
+              if (!entry) { entry = { model, scope, entries: [] }; models.set(id, entry) }
+              entry.entries.push({ accountRef: account.accountRef, model })
             }
           } catch (error) { logger.warn?.(`our-free-model: native catalog ${scope.packageId}/${scope.providerId} unavailable (${error.code ?? 'CATALOG_FAILED'})`) }
         }
       }
       if (!closed) {
         bindings = models
-        catalog = [...models].map(([id, { model, scope }]) => ({ id, name: model.name ?? model.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: 'ofm-native', nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: model.contextWindow ?? undefined, maxOutput: model.maxOutput ?? undefined, wire: model.wire, vision: model.inputModalities?.includes('image') === true, reasoning: model.extensions?.reasoning === true }))
+        catalog = [...models].map(([id, { model, scope, entries }]) => {
+          const merged = mergeModel(entries)
+          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: 'ofm-native', nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: merged.contextWindow ?? undefined, maxOutput: merged.maxOutput ?? undefined, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...(merged.efforts ? { efforts: merged.efforts } : {}), ...(merged.effortDefault === undefined ? {} : { effortDefault: merged.effortDefault }) }
+        })
         onChanged()
       }
       return catalog
@@ -65,10 +182,28 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
       if (!binding) throw Object.assign(new Error('Native model not found'), { code: 'NOT_FOUND', statusCode: 404 })
       const current = await call(binding.scope, 'accounts.list')
       const availableFor = selected => new Set(current.filter(row => canPrepareAccount(row) && (!row.modelAllowlist?.length || row.modelAllowlist.includes(selected.model.id) || row.modelAllowlist.includes(selected.model.upstreamId))).map(row => keyOf(row.accountRef)))
-      let accountRef = binding.accounts.find(ref => availableFor(binding).has(keyOf(ref)))
-      if (!accountRef) throw Object.assign(new Error('Native account unavailable'), { code: 'AUTH_REQUIRED', statusCode: 401 })
-      const warnings = []
-      let input = { model: binding.model.upstreamId ?? binding.model.id, messages: toChatMessages(request.messages ?? [], request.resolveImage, warnings), stream: true }
+      const chatMessages = toChatMessages(request.messages ?? [], request.resolveImage)
+      const needsImage = chatMessages.some(message => Array.isArray(message.content) && message.content.some(part => part?.type === 'image_url'))
+      const wantedEffort = typeof request.reasoningEffort === 'string' && request.reasoningEffort !== '' ? request.reasoningEffort : undefined
+      const bindingFor = (selected, criteria = {}) => {
+        const available = availableFor(selected)
+        let eligible = selected.entries.filter(entry => available.has(keyOf(entry.accountRef)))
+        if (criteria.vision === true) {
+          const capable = eligible.filter(entry => visionOf(entry.model))
+          if (capable.length) eligible = capable
+        }
+        if (criteria.effort !== undefined) {
+          const capable = eligible.filter(entry => effortsOf(entry.model).includes(criteria.effort))
+          if (capable.length) eligible = capable
+        }
+        const chosen = preferredBinding(eligible)
+        return chosen ? { entry: chosen, accountRef: chosen.accountRef, model: chosen.model } : undefined
+      }
+      const criteria = { vision: needsImage, ...(wantedEffort === undefined ? {} : { effort: wantedEffort }) }
+      let selected = bindingFor(binding, criteria)
+      if (!selected) throw Object.assign(new Error('Native account unavailable'), { code: 'AUTH_REQUIRED', statusCode: 401 })
+      let { accountRef, model: activeModel } = selected
+      let input = { model: activeModel.upstreamId ?? activeModel.id, messages: chatMessages, stream: true }
       const tools = toToolDefs(request.tools ?? [], 'chat')
       if (tools.length) input.tools = tools
       for (const [from, to] of [['maxTokens', 'max_tokens'], ['temperature', 'temperature'], ['toolChoice', 'tool_choice'], ['reasoningEffort', 'reasoning_effort']]) if (request[from] !== undefined && (typeof request[from] !== 'number' || Number.isFinite(request[from]))) input[to] = request[from]
@@ -92,14 +227,16 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         const mapped = [...bindings.values()].find(value => value.scope.packageId === binding.scope.packageId && value.scope.providerId === binding.scope.providerId && [value.model.id, value.model.upstreamId].includes(input.model))
         if (!mapped) throw Object.assign(new Error('Mapped native model is unavailable'), { code: 'NOT_FOUND', statusCode: 404 })
         binding = mapped
-        accountRef = binding.accounts.find(ref => availableFor(binding).has(keyOf(ref)))
-        if (!accountRef) throw Object.assign(new Error('Mapped native account unavailable'), { code: 'AUTH_REQUIRED', statusCode: 401 })
-        input.model = binding.model.upstreamId ?? binding.model.id
+        selected = bindingFor(binding, criteria)
+        if (!selected) throw Object.assign(new Error('Mapped native account unavailable'), { code: 'AUTH_REQUIRED', statusCode: 401 })
+        accountRef = selected.accountRef
+        activeModel = selected.model
+        input.model = activeModel.upstreamId ?? activeModel.id
       }
       hookContext.model = input.model
-      attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, binding.model.id))
+      attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id))
       dispatched = true
-      stream = await call(binding.scope, 'request.execute', { request: { requestId, accountRef, kind: 'chat', modelId: binding.model.upstreamId ?? binding.model.id, sessionId, turnId: requestId, input, extensions: { ...(binding.model.wire ? { ofmModelWire: binding.model.wire } : {}), ...(binding.model.extensions ? { ofmModelMetadata: structuredClone(binding.model.extensions) } : {}) } } }, request.signal)
+      stream = await call(binding.scope, 'request.execute', { request: { requestId, accountRef, kind: 'chat', modelId: activeModel.upstreamId ?? activeModel.id, sessionId, turnId: requestId, input, extensions: { ...(activeModel.wire ? { ofmModelWire: activeModel.wire } : {}), ...(activeModel.extensions ? { ofmModelMetadata: structuredClone(activeModel.extensions) } : {}) } } }, request.signal)
       const outcome = { text: '', reasoning: '', toolCalls: [], usage: undefined, truncated: false, error: undefined }
       const emit = chunk => { foldForwardOutcome(outcome, chunk); onChunk?.(chunk) }
       let finished = false
@@ -141,7 +278,7 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         attempt?.finish(failure)
         try { await stream?.return?.() } finally {
           if (candidate.applyHooks) await candidate.applyHooks(hookEvent('response', {}), { ...hookContext, phase: 'cleanup', signal: undefined, success: ok }).catch(error => logger.warn?.(`our-free-model: native hook cleanup failed (${error.code ?? 'HOOK_CLEANUP_FAILED'})`))
-          if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, binding.model.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin, elapsedMs: Date.now() - started, aborted: request.signal?.aborted === true })
+          if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, activeModel.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin, elapsedMs: Date.now() - started, aborted: request.signal?.aborted === true })
           if (dispatched && stats && request.recordTurn !== false) recordTurn(stats, { at: started, model: request.model, ok, recovered: false, attempts: 1, origin })
         }
       }

@@ -338,7 +338,7 @@ export class NativeTransport {
           try {
             active = await transport.request(plan, { ...options, signal: scope.signal, retry: { ...options.retry, maxAttempts: 1 } })
             const trusted = options.trustedResponseTransform
-            const bytes = trusted ? transformedBytes(active.body, trusted, { signal: scope.signal, requestId, responseProtocol: wire }) : active.body
+            const bytes = trusted ? transformedBytes(active.body, trusted, { signal: scope.signal, requestId, responseProtocol: wire, ...(trusted.model === undefined ? {} : { model: trusted.model }) }) : active.body
             const source = plan.transport === 'sse' ? sse(bytes, { maxFrameBytes: options.maxFrameBytes ?? transport.maxFrameBytes })
               : plan.transport === 'ndjson' ? ndjson(bytes, { maxFrameBytes: options.maxFrameBytes ?? transport.maxFrameBytes })
                 : (async function* () { yield await readJson(bytes, { maxJsonBytes: options.maxJsonBytes ?? transport.maxJsonBytes }) })()
