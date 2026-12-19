@@ -245,7 +245,7 @@ check('a refused streaming call carries an error frame', /"error"/.test(streamed
 check('and not a clean stop', /finish_reason":"stop/.test(streamedText), false)
 stub.api.refuseAll = false
 
-for (const dispose of ctx.__disposers.reverse()) dispose()
+for (const dispose of ctx.__disposers.reverse()) await dispose()
 await stub.close()
 fs.rmSync(scratch, { recursive: true, force: true })
 console.log(failures === 0 ? '\ntui: the lane works with no browser half' : `\n${failures} check(s) failed`)

@@ -281,8 +281,10 @@ const home = path.join(root, 'home')
 const env = { DSH_HOME: process.env.DSH_HOME, OUR_FREE_MODEL_BASE: process.env.OUR_FREE_MODEL_BASE }
 const originalFetch = globalThis.fetch
 const contexts = []
-function dispose() {
-  for (const ctx of contexts) for (const disposer of [...ctx.__disposers].reverse()) disposer()
+async function dispose() {
+  for (const ctx of contexts) {
+    for (const disposer of [...ctx.__disposers].reverse()) await disposer()
+  }
 }
 try {
   const { packageFile: pkgFile, metadata: packageJson } = copyInstalledPlugin(pkgDir)
@@ -341,7 +343,7 @@ try {
     assert.match(response.json.error, /retained upgrade backup/)
   })
 } finally {
-  dispose()
+  await dispose()
   globalThis.fetch = originalFetch
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key]
@@ -461,7 +463,9 @@ async function upgradeFixture(outcome) {
     const request = (endpoint, version) => originalFetch(origin + '/api/our-free-model' + endpoint, {
       // On Windows the real file swap can outlive an idle fixture socket, and
       // apply can outlive the read timeout on every platform.
-      signal: AbortSignal.timeout(endpoint === '/update/apply' || process.platform === 'win32' ? 60000 : 12000),
+      signal: AbortSignal.timeout(endpoint === '/update/apply'
+        ? (process.platform === 'win32' ? 90000 : 60000)
+        : (process.platform === 'win32' ? 60000 : 12000)),
       headers: { connection: 'close', ...(version && { 'content-type': 'application/json' }) },
       ...(version && { method: 'POST', body: JSON.stringify({ version }) }),
     })

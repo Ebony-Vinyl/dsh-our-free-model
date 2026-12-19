@@ -450,7 +450,7 @@ check('a second trigger joins the round in flight rather than starting another',
   probesOf('mimo-v2.6-flash-free') - before, 1)
 holdProbe = null
 
-for (const dispose of ctx.__disposers.reverse()) dispose()
+for (const dispose of ctx.__disposers.reverse()) await dispose()
 await stub.close()
 fs.rmSync(scratch, { recursive: true, force: true })
 console.log(failures === 0 ? '\npicker: only what this egress can use is offered' : `\n${failures} check(s) failed`)

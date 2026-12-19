@@ -29,6 +29,10 @@ import { pageBridgeSource } from '../../src/plugins.js'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from '../../src/native-market.js'
 import { eacLoginFailure } from '../../src/eac-login.js'
 import { eacNetworkDiagnostics, validateEacEgress } from '../../src/eac.js'
+import { saverConfig, emptySavings, savingsPercent, describeSavingsTotal } from '../../src/token-saver/index.js'
+import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from '../../src/token-saver/prompts.js'
+import { OPTIMIZATIONS } from '../../src/local-optimize.js'
+import { probeHeadroom } from '../../src/token-saver/headroom.js'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -36,6 +40,81 @@ const SESSION_MS = 8 * 60 * 60_000
 const MAX_BODY_BYTES = 16 * 1024
 const STUDIO_BODY_BYTES = 8 * 1024 * 1024
 const MEDIA_ROUTE = /^\/api\/management\/(local-models|multimodal)(?:\/|$)/
+const OPTIMIZATION_KINDS = OPTIMIZATIONS
+
+function publicTokenSaver(section) {
+  const config = saverConfig({ tokenSaver: section })
+  return {
+    enabled: config.enabled,
+    rtk: config.rtk,
+    prompts: { caveman: config.caveman, ponytail: config.ponytail },
+    cavemanLevels: CAVEMAN_LEVELS,
+    ponytailLevels: PONYTAIL_LEVELS,
+    headroom: config.headroom,
+  }
+}
+
+function publicLocalOptimize(section) {
+  const config = section ?? {}
+  const out = { enabled: config.enabled !== false }
+  for (const kind of OPTIMIZATION_KINDS) out[kind] = config[kind] !== false
+  return out
+}
+
+function validateTokenSaverPatch(patch, current) {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw fail(400, 'the request body must be a JSON object')
+  }
+  const prompts = { ...(current?.prompts ?? {}) }
+  if (patch.prompts !== null && typeof patch.prompts === 'object') {
+    if (patch.prompts.caveman !== undefined) {
+      const level = String(patch.prompts.caveman)
+      if (!CAVEMAN_LEVELS.includes(level)) throw fail(400, `caveman level must be one of ${CAVEMAN_LEVELS.join(', ')}`)
+      prompts.caveman = level
+    }
+    if (patch.prompts.ponytail !== undefined) {
+      const level = String(patch.prompts.ponytail)
+      if (!PONYTAIL_LEVELS.includes(level)) throw fail(400, `ponytail level must be one of ${PONYTAIL_LEVELS.join(', ')}`)
+      prompts.ponytail = level
+    }
+  }
+  let headroom
+  if (patch.headroom !== null && typeof patch.headroom === 'object') {
+    const previous = saverConfig({ tokenSaver: current }).headroom
+    headroom = { ...previous }
+    if (patch.headroom.enabled !== undefined) headroom.enabled = patch.headroom.enabled === true
+    if (patch.headroom.compressUserMessages !== undefined) headroom.compressUserMessages = patch.headroom.compressUserMessages === true
+    if (patch.headroom.url !== undefined) {
+      const url = String(patch.headroom.url ?? '').trim()
+      if (url !== '' && !/^https?:\/\//i.test(url)) throw fail(400, 'the Headroom URL must be an http(s) address')
+      headroom.url = url.slice(0, 512)
+    }
+    if (patch.headroom.timeoutMs !== undefined) {
+      const timeout = Number(patch.headroom.timeoutMs)
+      if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 60000) {
+        throw fail(400, 'the Headroom timeout must be between 1 and 60000 ms')
+      }
+      headroom.timeoutMs = Math.trunc(timeout)
+    }
+  }
+  return {
+    ...current,
+    prompts,
+    ...headroom === undefined ? {} : { headroom },
+    ...patch.enabled === undefined ? {} : { enabled: patch.enabled === true },
+    ...patch.rtk === undefined ? {} : { rtk: patch.rtk === true },
+  }
+}
+
+function validateLocalOptimizePatch(patch, current) {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw fail(400, 'the request body must be a JSON object')
+  }
+  const next = { ...(current ?? {}) }
+  if (patch.enabled !== undefined) next.enabled = patch.enabled === true
+  for (const kind of OPTIMIZATION_KINDS) if (patch[kind] !== undefined) next[kind] = patch[kind] === true
+  return next
+}
 
 async function readMediaBody(req, limit) {
   if (String(req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
@@ -922,6 +1001,30 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       json(res, 200, summary(req))
     } else if (method === 'GET' && pathname === `${PREFIX}/stats`) {
       json(res, 200, usageWithHealth(stores.stats.get(), runtime.catalog))
+    } else if (method === 'GET' && pathname === `${PREFIX}/token-saver`) {
+      const savings = { ...emptySavings(), ...(stores.stats.get().savings ?? {}) }
+      json(res, 200, {
+        ...publicTokenSaver(stores.settings.get().tokenSaver),
+        savings: { ...savings, percent: savingsPercent(savings), summary: describeSavingsTotal(savings) },
+      })
+    } else if (method === 'POST' && pathname === `${PREFIX}/token-saver`) {
+      const body = await readBody(req)
+      const next = validateTokenSaverPatch(body, stores.settings.get().tokenSaver)
+      persist({ tokenSaver: next })
+      json(res, 200, { ok: true, tokenSaver: publicTokenSaver(next) })
+    } else if (method === 'POST' && pathname === `${PREFIX}/token-saver/headroom-test`) {
+      const body = await readBody(req)
+      const url = typeof body?.url === 'string' && body.url.trim() !== ''
+        ? body.url.trim()
+        : stores.settings.get().tokenSaver?.headroom?.url ?? ''
+      json(res, 200, await probeHeadroom(url, { timeoutMs: 5000 }))
+    } else if (method === 'GET' && pathname === `${PREFIX}/local-optimize`) {
+      json(res, 200, publicLocalOptimize(stores.settings.get().localOptimize))
+    } else if (method === 'POST' && pathname === `${PREFIX}/local-optimize`) {
+      const body = await readBody(req)
+      const next = validateLocalOptimizePatch(body, stores.settings.get().localOptimize)
+      persist({ localOptimize: next })
+      json(res, 200, { ok: true, localOptimize: publicLocalOptimize(next) })
     } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
       if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
       json(res, 200, await optionalWorkbench.snapshot())

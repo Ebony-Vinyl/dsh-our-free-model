@@ -75,7 +75,7 @@ try {
   }
   console.log('egress settings: default, custom bounds, disk persistence, refreshed summary, secret masking and invalid-value atomicity passed')
 } finally {
-  for (const dispose of ctx.__disposers.reverse()) dispose()
+  for (const dispose of ctx.__disposers.reverse()) await dispose()
   await upstream.close()
   fs.rmSync(home, { recursive: true, force: true })
 }
