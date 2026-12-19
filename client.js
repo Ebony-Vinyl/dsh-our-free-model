@@ -1061,6 +1061,12 @@ window.__ModuleLoader__.load({
         'agg.keyKeep': '留空保持当前 Key 不变；要删除请用下面的清除按钮。',
         'agg.keyClear': '清除已保存的 Key',
         'agg.keyClearWarn': '清除后该提供商立即停止贡献模型，直到重新填入 Key。',
+        'agg.proxy': '渠道代理（可选）',
+        'agg.proxyKeep': '留空保留已配置的代理',
+        'agg.proxyRisk': '仅使用可信代理。代理可能记录你的 API Key。',
+        'agg.proxyClear': '移除代理',
+        'agg.proxyRemoving': '保存后移除代理',
+        'agg.proxyUndo': '撤销移除',
         'agg.baseUrl': 'Base URL',
         'agg.baseUrlHint': '留空则使用注册表默认值。',
         'agg.baseUrlDefault': '注册表默认：{url}',
@@ -2256,6 +2262,12 @@ window.__ModuleLoader__.load({
         'agg.keyKeep': 'Empty keeps the stored key; use the clear button below to delete it.',
         'agg.keyClear': 'Clear the stored key',
         'agg.keyClearWarn': 'Clearing it stops this provider from contributing models until a key is entered again.',
+        'agg.proxy': 'Provider proxy (optional)',
+        'agg.proxyKeep': 'Leave blank to keep the configured proxy',
+        'agg.proxyRisk': 'Use only a trusted proxy. It may be able to record your API key.',
+        'agg.proxyClear': 'Remove proxy',
+        'agg.proxyRemoving': 'Proxy will be removed on save',
+        'agg.proxyUndo': 'Undo removal',
         'agg.baseUrl': 'Base URL',
         'agg.baseUrlHint': 'Empty uses the registry default.',
         'agg.baseUrlDefault': 'Registry default: {url}',
@@ -3451,6 +3463,12 @@ window.__ModuleLoader__.load({
         'agg.keyKeep': 'Пустое значение оставляет сохранённый ключ; чтобы удалить его, используйте кнопку очистки ниже.',
         'agg.keyClear': 'Очистить сохранённый ключ',
         'agg.keyClearWarn': 'После очистки провайдер перестанет давать модели, пока ключ не будет введён снова.',
+        'agg.proxy': 'Прокси провайдера (необязательно)',
+        'agg.proxyKeep': 'Оставьте поле пустым, чтобы сохранить прокси',
+        'agg.proxyRisk': 'Используйте только проверенный прокси. Он может записать ваш API-ключ.',
+        'agg.proxyClear': 'Удалить прокси',
+        'agg.proxyRemoving': 'Прокси будет удалён при сохранении',
+        'agg.proxyUndo': 'Отменить удаление',
         'agg.baseUrl': 'Base URL',
         'agg.baseUrlHint': 'Пустое значение — значение по умолчанию из реестра.',
         'agg.baseUrlDefault': 'По умолчанию в реестре: {url}',
@@ -11139,6 +11157,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const [enabled, setEnabled] = useState(state?.enabled !== false)
       const [baseUrl, setBaseUrl] = useState(state?.baseUrl ?? '')
       const [key, setKey] = useState('')
+      const [proxy, setProxy] = useState('')
+      const [removeProxy, setRemoveProxy] = useState(false)
       const [models, setModels] = useState((state?.models ?? []).join(', '))
       const [verdict, setVerdict] = useState(state?.lastTest ?? null)
       const [found, setFound] = useState(null)
@@ -11154,8 +11174,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const save = () => run('save', async () => {
         const body = { providerId: provider.id, enabled, baseUrl, models: parseModelIds(models) }
         if (key !== '') body.apiKey = key
+        if (removeProxy || proxy.trim()) body.proxy = proxy.trim()
         const answer = await post('/providers', body)
         setKey('')
+        setProxy(''); setRemoveProxy(false)
+        setVerdict(answer.aggregate?.providers?.[provider.id]?.lastTest ?? null)
         onSaved(answer.aggregate, provider, fresh)
       })
       const clearKey = () => run('clear', async () => {
@@ -11198,6 +11221,13 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               autoComplete: 'off', disabled: busy !== '',
               onChange: event => setKey(event.target.value),
             })),
+          field(t('agg.proxy'),
+            h('input', {
+              className: 'ofm_input', type: 'password', value: proxy,
+              placeholder: state?.hasProxy && !removeProxy ? t('agg.proxyKeep') : 'http://host:port',
+              autoComplete: 'new-password', spellCheck: false, disabled: busy !== '',
+              onChange: event => { setProxy(event.target.value); setRemoveProxy(false) },
+            })),
           field(t('agg.baseUrl'),
             h('input', {
               className: 'ofm_input', value: baseUrl, placeholder: provider.baseUrl, disabled: busy !== '',
@@ -11217,6 +11247,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           h('span', { className: 'ofm_note' }, t('agg.baseUrlHint')),
           provider.baseUrl === '' ? null : h('span', { className: 'ofm_note' }, t('agg.baseUrlDefault').replace('{url}', provider.baseUrl)),
           provider.baseUrlOverrideEnv === '' ? null : h('span', { className: 'ofm_note' }, t('agg.baseUrlEnv').replace('{env}', provider.baseUrlOverrideEnv))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note' }, t('agg.proxyRisk')),
+          state?.hasProxy ? h('span', { className: 'ofm_note' }, removeProxy ? t('agg.proxyRemoving') : state.proxyHint) : null,
+          state?.hasProxy ? miniBtn(removeProxy ? t('agg.proxyUndo') : t('agg.proxyClear'),
+            () => { setProxy(''); setRemoveProxy(!removeProxy) }, { disabled: busy !== '' }) : null),
         h('p', { className: 'ofm_note' }, t('agg.modelsHint')),
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: busy !== '', onClick: save }, busy === 'save' ? t('agg.saving') : fresh ? t('agg.add') : t('agg.save')),
