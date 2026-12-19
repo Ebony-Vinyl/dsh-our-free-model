@@ -151,18 +151,24 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
   const now = Date.parse('2026-01-02T03:04:05Z')
   const { observeStream } = await import('../vendor/channel-pack/src/account-health.ts')
   const date = new Date(now + 1_200_000).toUTCString()
-  for (const { label, status, body, retryAfter, delay, code } of [
-    { label: 'HTTP 429 with seconds', status: 429, retryAfter: '45', delay: 45_000, code: 'RATE_LIMIT' },
-    { label: 'HTTP 429 without header', status: 429, delay: 60_000, code: 'RATE_LIMIT' },
-    { label: 'HTTP 429 with date', status: 429, retryAfter: date, delay: 1_200_000, code: 'RATE_LIMIT' },
-    { label: 'HTTP 429 with zero', status: 429, retryAfter: '0', delay: 0, code: 'RATE_LIMIT' },
-    { label: 'HTTP 429 with invalid header', status: 429, retryAfter: 'invalid', delay: 60_000, code: 'RATE_LIMIT' },
-    { label: 'HTTP identity', status: 429, body: '{"code":4011}', delay: 60_000, code: 'RATE_LIMIT' },
-    { label: 'HTTP quota', status: 429, body: '{"code":4008}', retryAfter: '45', delay: 3_600_000, code: 'QUOTA_EXCEEDED' },
+  // 短时限流（4011/429）的冷却封顶 3s：上游窗口在一分钟内浮动解除，固定等满
+  // Retry-After 会把「已恢复」的时间也一起等掉（实测 19s~56s 的窗口里账号早可用）。
+  // 配额（4008）保持一小时。
+  const SHORT = 3_000
+  // `observed` 是健康度观测到的上游窗口（header 原值），`delay` 是写进账号池的
+  // 冷却：短限流封顶 3s，配额仍一小时。
+  for (const { label, status, body, retryAfter, delay, observed, code } of [
+    { label: 'HTTP 429 with seconds', status: 429, retryAfter: '45', observed: 45_000, delay: SHORT, code: 'RATE_LIMIT' },
+    { label: 'HTTP 429 without header', status: 429, observed: SHORT, delay: SHORT, code: 'RATE_LIMIT' },
+    { label: 'HTTP 429 with date', status: 429, retryAfter: date, observed: 1_200_000, delay: SHORT, code: 'RATE_LIMIT' },
+    { label: 'HTTP 429 with zero', status: 429, retryAfter: '0', observed: 0, delay: 0, code: 'RATE_LIMIT' },
+    { label: 'HTTP 429 with invalid header', status: 429, retryAfter: 'invalid', observed: SHORT, delay: SHORT, code: 'RATE_LIMIT' },
+    { label: 'HTTP identity', status: 429, body: '{"code":4011}', observed: SHORT, delay: SHORT, code: 'RATE_LIMIT' },
+    { label: 'HTTP quota', status: 429, body: '{"code":4008}', retryAfter: '45', observed: 3_600_000, delay: 3_600_000, code: 'QUOTA_EXCEEDED' },
     { label: 'SSE soft limit', status: 200, body: 'event: error\ndata: {"code":4011,"message":"slow down"}\n\n',
-      retryAfter: '45', delay: 45_000, code: 'RATE_LIMIT' },
+      retryAfter: '45', observed: 45_000, delay: SHORT, code: 'RATE_LIMIT' },
     { label: 'SSE quota', status: 200, body: 'event: error\ndata: {"code":4008,"message":"out of credits"}\n\n',
-      retryAfter: '45', delay: 3_600_000, code: 'QUOTA_EXCEEDED' },
+      retryAfter: '45', observed: 3_600_000, delay: 3_600_000, code: 'QUOTA_EXCEEDED' },
   ]) {
     const marks = []
     const adapter = new TraeAdapter({
@@ -186,8 +192,8 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
       const stream = () => observeStream(health, 'trae', model, undefined, () => adapter.stream(options))
       await assert.rejects(collect({ stream }), { code }, label)
       assert.deepEqual(samples.map(row => row.kind), [body?.includes('4011') ? 'identity' : body ? 'quota' : 'rate_limit'], label)
-      assert.equal(samples[0].cooldownUntil, delay ? now + delay : 0, label)
-      assert.deepEqual(marks, [['fixture', model, now + delay]], label)
+      assert.equal(samples[0].cooldownUntil, observed ? now + observed : 0, label + ': observed upstream window')
+      assert.deepEqual(marks, [['fixture', model, now + delay]], label + ': account-pool cooldown')
     } finally {
       Date.now = dateNow
     }
@@ -196,7 +202,50 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
   await verifyTraeRawChat(TraeAdapter)
   await verifyTraeReasoningOnlyOutcome(TraeAdapter)
   await verifyTraeStagedReasoning(TraeAdapter)
-  console.log('ok  #1183: TRAE honours Retry-After or falls back to 60 seconds for soft limits; quota stays at one hour')
+  // 宿主重试调度器读 providerRetryAfterMs：超过 maxDelayMs 时 normal 模式会放弃重试，
+  // 整轮失败。短限流必须带一个不超过 3s 的等待提示，且策略本身接受 RATE_LIMIT。
+  {
+    const policy = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => credential,
+      refresh: async () => { assert.fail('unexpected refresh') },
+      fetchImpl: async () => new Response('slow down', { status: 429 }),
+    }).providerRetryPolicy()
+    assert.equal(policy.mode, 'normal', 'short rate limits use the bounded normal retry mode')
+    assert.ok(policy.retryableCodes.includes('RATE_LIMIT'), 'the host scheduler must be allowed to retry RATE_LIMIT')
+    assert.equal(policy.maxRetries, 20, '20 retries at 3s cover the one-minute short-rate window')
+    assert.ok(policy.maxDelayMs >= 3_000, 'the scheduler must accept the 3s provider hint')
+    assert.ok(policy.maxDelayMs <= 10_000, 'the retry delay must not grow beyond the short-rate window')
+    assert.equal(policy.initialDelayMs <= policy.maxDelayMs, true, 'backoff fields stay flat and ordered')
+  }
+  for (const { label, retryAfter, expected } of [
+    { label: '4011 HTTP 429', retryAfter: undefined, expected: 3_000 },
+    { label: '4011 with Retry-After 45', retryAfter: '45', expected: 3_000 },
+    { label: '4011 with Retry-After 0', retryAfter: '0', expected: 0 },
+  ]) {
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => credential,
+      refresh: async () => { assert.fail('unexpected refresh') },
+      accountPool: {
+        findAccountIdByCredential: async () => 'fixture',
+        updateModelRateLimit: async () => {},
+        getAvailableAccount: async () => undefined,
+      },
+      fetchImpl: async () => new Response('slow down', {
+        status: 429,
+        headers: retryAfter === undefined ? {} : { 'Retry-After': retryAfter },
+      }),
+    })
+    const failure = await collect(adapter).then(() => null, error => error)
+    assert.equal(failure?.code, 'RATE_LIMIT', label)
+    if (expected > 0) {
+      assert.equal(failure?.failure?.providerRetryAfterMs, expected, label + ': the scheduler gets the short wait')
+    } else {
+      assert.equal(failure?.failure?.providerRetryAfterMs, undefined, label + ': no wait hint when the upstream says retry now')
+    }
+  }
+  console.log('ok  #1183: TRAE caps short-rate cooldown at 3s and declares a RATE_LIMIT retry policy; quota stays at one hour')
 }
 
 function traeSse(event, data) {

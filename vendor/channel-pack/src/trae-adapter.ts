@@ -170,17 +170,52 @@ function resolveChunkTimeoutMs(): number {
 /** 单次请求最多换几个账号（含首次），防雪崩。 */
 const TRAE_MAX_ROTATE = 3
 
+/**
+ * 短时限流（4011 / 429）的重试节奏。
+ *
+ * 上游对同一账号的短时限流窗口通常在一分钟内自行解除，但解除时刻并不固定
+ * （实测 4011 的窗口在 19s ~ 56s 之间浮动）。此前把冷却固定成上游给出的
+ * 剩余秒数，等于把「窗口已经恢复」的时间点也一起等掉：实测同一分钟里账号
+ * 早已可用，客户端仍在等待。
+ *
+ * 因此短限流只写一个很短的冷却（{@link TRAE_SHORT_RATE_COOLDOWN_MS}），
+ * 由宿主按该间隔重新选号探测；总窗口由 {@link TRAE_SHORT_RATE_RETRY_LIMIT}
+ * 次重试覆盖（20 × 3s ≈ 60s），超过后如实报错。
+ *
+ * 配额耗尽（4008）不参与：那是当天额度，仍按一小时保护。
+ */
+const TRAE_SHORT_RATE_COOLDOWN_MS = 3_000
+const TRAE_SHORT_RATE_RETRY_LIMIT = 20
+
+/**
+ * 短时限流（4011 / 429）的冷却时长：上游给出的 Retry-After 只作为上限，
+ * 实际封顶在 {@link TRAE_SHORT_RATE_COOLDOWN_MS}，让宿主尽快重新选号探测。
+ * `Retry-After: 0` 表示立刻可重试，此时返回 0（不写冷却、不带等待提示）。
+ */
+function traeShortRateCooldownMs(kind: TraeErrorKind, headers: Response['headers'], now: number): number | undefined {
+  if (kind !== 'soft-rate' && kind !== 'identity') return undefined
+  const hinted = cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retryAfterMsFromResponse(headers, now))
+  return Math.min(hinted, TRAE_SHORT_RATE_COOLDOWN_MS)
+}
+
 function traeRateLimitResetAtMs(kind: TraeErrorKind, headers: Response['headers']): number {
   const now = Date.now()
   // Keep the long quota/removed-model hold and short 4011 rotation policy.
-  if (kind !== 'soft-rate' && kind !== 'identity') return now + cooldownMs('trae', 'quota')
-  return now + cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retryAfterMsFromResponse(headers, now))
+  const short = traeShortRateCooldownMs(kind, headers, now)
+  if (short === undefined) return now + cooldownMs('trae', 'quota')
+  return now + short
 }
 
 /** 标记首个输出前的 SSE 额度/限流错误，供外层判断能否换号重发。 */
 class TraeRotatableStreamError extends LlmError {
   constructor(message: string, readonly kind: 'quota-exceeded' | 'identity') {
-    super(message, kind === 'identity' ? 'RATE_LIMIT' : 'QUOTA_EXCEEDED')
+    super(
+      message,
+      kind === 'identity' ? 'RATE_LIMIT' : 'QUOTA_EXCEEDED',
+      kind === 'identity'
+        ? { status: 429, providerRetryAfterMs: TRAE_SHORT_RATE_COOLDOWN_MS }
+        : undefined,
+    )
   }
 }
 
@@ -777,6 +812,32 @@ export class TraeAdapter extends LlmAdapter {
     return { id, name: this.product.displayName }
   }
 
+  /**
+   * TRAE 的短时限流要交给宿主重试调度器，而不是让整轮失败。
+   *
+   * 宿主默认策略的 maxDelayMs 是 10s：当适配器抛出的 RATE_LIMIT 带
+   * providerRetryAfterMs 超过该值时，宿主在 normal 模式下**直接放弃重试**，
+   * 会话就此中断（实测 4011 剩余 56s → 整轮失败）。这里声明一份 TRAE 自己的
+   * 策略：接受 RATE_LIMIT，单次等待不超过 3s，重试 20 次覆盖约 60s 窗口。
+   */
+  providerRetryPolicy(): {
+    mode: 'normal'
+    maxRetries: number
+    retryableCodes: readonly string[]
+    initialDelayMs: number
+    maxDelayMs: number
+    jitterRatio: number
+  } {
+    return {
+      mode: 'normal',
+      maxRetries: TRAE_SHORT_RATE_RETRY_LIMIT,
+      retryableCodes: ['RATE_LIMIT', 'EMPTY_RESPONSE', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+      initialDelayMs: 1_000,
+      maxDelayMs: TRAE_SHORT_RATE_COOLDOWN_MS,
+      jitterRatio: 0.05,
+    }
+  }
+
   /** 显式刷新同时绕过适配器与账号服务的目录缓存。 */
   refreshCatalog(): Promise<boolean> { return this.ensureRemoteModels(true) }
 
@@ -1246,7 +1307,13 @@ export class TraeAdapter extends LlmAdapter {
           `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(errorText)}）`
             + (lastKind === 'quota-exceeded' ? TRAE_QUOTA_ADVICE : ''),
           lastKind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : httpErrorCode(lastStatus),
-          { status: lastStatus },
+          {
+            status: lastStatus,
+            ...(() => {
+              const short = traeShortRateCooldownMs(lastKind, response.headers, Date.now())
+              return short !== undefined && short > 0 ? { providerRetryAfterMs: short } : {}
+            })(),
+          },
         )
       }
 
