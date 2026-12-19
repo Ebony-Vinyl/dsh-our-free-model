@@ -35,9 +35,11 @@ try {
   git('config', 'user.email', 'fixture@example.invalid')
   git('config', 'user.name', 'release fixture')
   git('config', 'core.autocrlf', 'false')
-  const pkg = { name: 'fixture', version: '1.4.4', files: ['index.js', 'README.md', 'src'] }
+  const pkg = { name: 'fixture', version: '1.4.4', files: ['index.js', 'client.js', 'cordis.patch.yml', 'README.md', 'src'] }
   write('package.json', pkg)
   write('index.js', 'export const version = 1\n')
+  write('client.js', 'export {}\n')
+  write('cordis.patch.yml', '- insert: []\n')
   write('README.md', 'fixture\n')
   write('src/nested/module.js', 'export const value = 1\n')
   write('src/blob.bin', Buffer.from([0, 13, 10, 4]))
@@ -77,7 +79,7 @@ try {
   check('the actual updater verifier accepts the prepared signature', () =>
     assert.equal(verifyManifestSignature(parseManifest(manifest), verificationKey), true))
   check('all nested files and binary/LF byte digests describe the candidate', () => {
-    assert.equal(manifest.files.length, 8)
+    assert.equal(manifest.files.length, 10)
     for (const row of manifest.files) {
       const bytes = publishedBytes(fs.readFileSync(path.join(repo, row.path)))
       assert.equal(row.size, bytes.length)

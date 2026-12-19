@@ -22,6 +22,7 @@
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import type { AccountPool } from './account-pool.js'
 import type { ClaimOutcome, CreditBalance } from './credits.js'
 import {
@@ -201,10 +202,78 @@ export class RaccoonAuth extends Service {
 
   /** 最近一次续期失败的原因（供 `status()` 暴露给 UI）。 */
   private lastRefreshError: string | undefined
+  // Adapted from magpie-community/plugins packages/raccoon/index.mjs
+  // renewToken single-flight; see ./loomy-magpie-license.txt.
+  private readonly renewing = new Map<string, { access: string; refresh: string | undefined; task: Promise<RaccoonCredential> }>()
+  private readonly unsavedRenewals = new Map<string, { access: string; refresh: string | undefined; next: RaccoonCredential }>()
+
+  private async renewCredential(refName: string): Promise<RaccoonCredential> {
+    const ref = credentialRef(refName)
+    const resolved = await this.ctx.credentials.resolve(ref)
+    if (!resolved) {
+      this.unsavedRenewals.delete(refName)
+      if (refName === this.credentialRefName) throw new RefreshTokenExpiredError('凭据未配置，请先登录')
+      throw new Error('凭据未配置')
+    }
+    const credential = parseRaccoonCredential(resolved.value)
+    if (!credential) throw new Error('凭据解析失败')
+    if (!isRaccoonRefreshable(credential)) {
+      throw new RefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
+    }
+    const pending = this.renewing.get(refName)
+    if (pending?.access === credential.access_token && pending.refresh === credential.refresh_token) return pending.task
+    const task = (async () => {
+      const saved = this.unsavedRenewals.get(refName)
+      const reusable = saved?.access === credential.access_token && saved.refresh === credential.refresh_token ? saved : undefined
+      if (saved !== undefined && reusable === undefined) this.unsavedRenewals.delete(refName)
+      const next = reusable?.next ?? await refreshRaccoonCredential(this.product, credential, this.fetchImpl)
+      const unsaved = reusable ?? { access: credential.access_token, refresh: credential.refresh_token, next }
+      const active = this.renewing.get(refName)
+      if (active?.access === credential.access_token && active.refresh === credential.refresh_token) {
+        this.unsavedRenewals.set(refName, unsaved)
+        while (this.unsavedRenewals.size > 32) this.unsavedRenewals.delete(this.unsavedRenewals.keys().next().value!)
+      }
+      return withCredentialWriteLock(this.ctx.credentials, refName, async () => {
+        let failure: unknown
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const current = await this.ctx.credentials.resolve(ref)
+          const latest = current === undefined ? undefined : parseRaccoonCredential(current.value)
+          if (attempt > 0 && latest !== undefined && latest.access_token === next.access_token && latest.refresh_token === next.refresh_token) {
+            if (this.unsavedRenewals.get(refName) === unsaved) this.unsavedRenewals.delete(refName)
+            return latest
+          }
+          if (latest === undefined || latest.access_token !== credential.access_token || latest.refresh_token !== credential.refresh_token) {
+            if (this.unsavedRenewals.get(refName) === unsaved) this.unsavedRenewals.delete(refName)
+            throw new Error('raccoon: 凭据已变更或移除，已停止旧续期')
+          }
+          const merged = {
+            ...next,
+            ...latest,
+            access_token: next.access_token,
+            refresh_token: next.refresh_token,
+            ...(next.expires_at !== credential.expires_at ? { expires_at: next.expires_at } : {}),
+          }
+          this.unsavedRenewals.set(refName, unsaved)
+          while (this.unsavedRenewals.size > 32) this.unsavedRenewals.delete(this.unsavedRenewals.keys().next().value!)
+          try {
+            await this.ctx.credentials.set(ref, JSON.stringify(merged))
+            if (this.unsavedRenewals.get(refName) === unsaved) this.unsavedRenewals.delete(refName)
+            return merged
+          } catch (error) {
+            failure = error
+          }
+        }
+        throw failure
+      })
+    })()
+    this.renewing.set(refName, { access: credential.access_token, refresh: credential.refresh_token, task })
+    void task.finally(() => { if (this.renewing.get(refName)?.task === task) this.renewing.delete(refName) }).catch(() => {})
+    return task
+  }
 
   constructor(ctx: Context, private readonly options: RaccoonAuthOptions = {}) {
     const product = options.product ?? RACCOON
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }
@@ -262,7 +331,7 @@ export class RaccoonAuth extends Service {
     }
 
     const ref = credentialRef(refName)
-    await this.ctx.credentials.set(ref, JSON.stringify(enriched))
+    await withCredentialWriteLock(this.ctx.credentials, String(ref), () => this.ctx.credentials.set(ref, JSON.stringify(enriched)))
     this.lastRefreshError = undefined
 
     // 尽力领取**一次性**登录奖励（3000 分）。幂等：已领过返回 granted:false。
@@ -313,18 +382,14 @@ export class RaccoonAuth extends Service {
    * @throws {RefreshTokenExpiredError} refresh_token 失效（需重新登录）。
    */
   async refresh(): Promise<void> {
-    const credential = await this.resolveDefaultCredential()
-    if (credential === undefined) throw new RefreshTokenExpiredError('凭据未配置，请先登录')
-    if (!isRaccoonRefreshable(credential)) {
-      throw new RefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
-    }
+    const initial = await this.ctx.credentials.resolve(credentialRef(this.credentialRefName))
     try {
-      const next = await refreshRaccoonCredential(this.product, credential, this.fetchImpl)
-      await this.ctx.credentials.set(credentialRef(this.credentialRefName), JSON.stringify(next))
+      await this.renewCredential(this.credentialRefName)
       this.lastRefreshError = undefined
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      this.lastRefreshError = message
+      const current = await this.ctx.credentials.resolve(credentialRef(this.credentialRefName))
+      if (current?.value === initial?.value) this.lastRefreshError = message
       if (message.includes('重新登录')) throw new RefreshTokenExpiredError(message)
       throw error
     }
@@ -354,17 +419,10 @@ export class RaccoonAuth extends Service {
     pool?: AccountPool,
     accountId?: string,
   ): Promise<void> {
-    const ref = credentialRef(refName)
-    const resolved = await this.ctx.credentials.resolve(ref)
-    if (!resolved) throw new Error('凭据未配置')
-    const credential = parseRaccoonCredential(resolved.value)
-    if (!credential) throw new Error('凭据解析失败')
-    if (!isRaccoonRefreshable(credential)) {
-      throw new RefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
-    }
     try {
-      const next = await refreshRaccoonCredential(this.product, credential, this.fetchImpl)
-      await this.ctx.credentials.set(ref, JSON.stringify(next))
+      const next = await this.renewCredential(refName)
+      const current = await this.ctx.credentials.resolve(credentialRef(refName))
+      if (current?.value !== JSON.stringify(next)) return
       await syncAccountExpiry({
         pool,
         provider: this.product.id,
@@ -463,7 +521,8 @@ export class RaccoonAuth extends Service {
 
   /** 登出：清除默认单凭据。 */
   async logout(): Promise<void> {
-    await this.ctx.credentials.unset(credentialRef(this.credentialRefName))
+    await withCredentialWriteLock(this.ctx.credentials, this.credentialRefName, () =>
+      this.ctx.credentials.unset(credentialRef(this.credentialRefName)))
     this.lastRefreshError = undefined
   }
 
@@ -588,6 +647,8 @@ export class RaccoonAuth extends Service {
         let next = credential
         if (credential.phone === undefined || credential.user_id === undefined) {
           const info = await fetchRaccoonUserInfo(this.product, credential, this.fetchImpl)
+          const current = await this.ctx.credentials.resolve(ref)
+          if (current?.value !== resolved.value) continue
           const patched: RaccoonCredential = {
             ...credential,
             ...info.phone !== undefined && credential.phone === undefined ? { phone: info.phone } : {},
@@ -599,11 +660,18 @@ export class RaccoonAuth extends Service {
           }
           const changed = JSON.stringify(patched) !== JSON.stringify(credential)
           if (changed) {
-            await this.ctx.credentials.set(ref, JSON.stringify(patched))
+            const saved = await withCredentialWriteLock(this.ctx.credentials, entry.credentialRef, async () => {
+              if ((await this.ctx.credentials.resolve(ref))?.value !== resolved.value) return false
+              await this.ctx.credentials.set(ref, JSON.stringify(patched))
+              return true
+            })
+            if (!saved) continue
             next = patched
           }
         }
 
+        const current = await this.ctx.credentials.resolve(ref)
+        if (current?.value !== (next === credential ? resolved.value : JSON.stringify(next))) continue
         const target = buildNickname(next, entry.id)
         // ⚠️ 只在**确实变化**时写账号池：否则每次启动都落盘一次
         //（`updateAccount` 是整体 replace，会触发一次文档写）。

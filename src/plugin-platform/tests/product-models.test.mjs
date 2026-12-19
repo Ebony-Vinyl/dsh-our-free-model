@@ -49,6 +49,93 @@ test('native catalog enters existing picker without guessed model capacities', a
   runtime.close()
 })
 
+test('multi-account catalog keeps stable capacities and routes to the capable account', async () => {
+  const scope = { packageId: 'trae', providerId: 'trae-cn' }
+  const weak = { ...scope, accountId: 'weak-account' }
+  const strong = { ...scope, accountId: 'strong-account' }
+  let order = [weak, strong]
+  const requests = []
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') return order.map((accountRef, index) => ({ accountRef, enabled: true, state: 'ready', order: index }))
+      if (input.method === 'models.list') {
+        const strongAccount = input.params.accountRef.accountId === strong.accountId
+        return [{ id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek', operationKinds: ['chat'],
+          contextWindow: strongAccount ? 1_000_000 : 116_000, maxOutput: 32_000,
+          extensions: { maxMode: true, effectiveMaxMode: strongAccount } }]
+      }
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'trae', contributes: { providers: [{ id: 'trae-cn' }] } } }] } })
+  await runtime.refresh()
+  const first = runtime.catalog()[0]
+  assert.equal(first.contextWindow, 1_000_000)
+  assert.equal(first.maxOutput, 32_000)
+  await runtime.complete({ model: first.id, messages: [] })
+  assert.equal(requests.at(-1).accountRef.accountId, 'strong-account')
+  order = [strong, weak]
+  await runtime.refresh()
+  assert.equal(runtime.catalog()[0].contextWindow, 1_000_000)
+  await runtime.complete({ model: first.id, messages: [] })
+  assert.equal(requests.at(-1).accountRef.accountId, 'strong-account')
+  runtime.close()
+})
+
+test('multi-account catalog preserves reasoning metadata and routes effort and image requests', async () => {
+  const scope = { packageId: 'trae', providerId: 'trae-cn' }
+  const lowAccount = { ...scope, accountId: 'low-account' }
+  const highAccount = { ...scope, accountId: 'high-account' }
+  const requests = []
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') return [lowAccount, highAccount].map((accountRef, order) => ({ accountRef, enabled: true, state: 'ready', order }))
+      if (input.method === 'models.list') {
+        const low = input.params.accountRef.accountId === lowAccount.accountId
+        return [{ id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek', operationKinds: ['chat'],
+          contextWindow: 200_000, maxOutput: 32_000,
+          inputModalities: low ? ['text'] : ['text', 'image'],
+          extensions: {
+            maxMode: true, effectiveMaxMode: false,
+            reasoning: low
+              ? { support_thinking: true, options: ['low'], default_level: 'low' }
+              : { support_thinking: true, options: ['high', 'max'], default_level: 'max' },
+          } }]
+      }
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'trae', contributes: { providers: [{ id: 'trae-cn' }] } } }] } })
+  await runtime.refresh()
+  const row = runtime.catalog()[0]
+  assert.equal(row.reasoning, true)
+  assert.deepEqual(row.efforts, ['low', 'high', 'max'])
+  assert.equal(row.effortDefault, 'max')
+  assert.equal(row.vision, true)
+  const exposed = subscriptionCatalog(runtime)[0]
+  assert.equal(exposed.reasoning, true)
+  assert.deepEqual(exposed.efforts, ['low', 'high', 'max'])
+  assert.equal(exposed.effortDefault, 'max')
+  await runtime.complete({ model: row.id, messages: [], reasoningEffort: 'low' })
+  assert.equal(requests.at(-1).accountRef.accountId, 'low-account')
+  assert.equal(requests.at(-1).input.reasoning_effort, 'low')
+  await runtime.complete({ model: row.id, messages: [], reasoningEffort: 'high' })
+  assert.equal(requests.at(-1).accountRef.accountId, 'high-account')
+  await runtime.complete({ model: row.id, messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'img', mediaType: 'image/png' } }] }] })
+  assert.equal(requests.at(-1).accountRef.accountId, 'high-account')
+  runtime.close()
+})
+
 test('completion passes scoped account, normalized messages, tools, cancellation and folds events', async () => {
   const { runtime, requests } = setup()
   await runtime.refresh()

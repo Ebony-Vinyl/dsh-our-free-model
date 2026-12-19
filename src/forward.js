@@ -126,7 +126,7 @@ export function lanKeyAccepted(presented, expected) {
   return keyMatches(presented, expected)
 }
 
-function bearerOf(req) {
+export function bearerOf(req) {
   const header = String(req.headers.authorization ?? '')
   if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim()
   const key = req.headers['x-api-key']

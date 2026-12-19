@@ -11,6 +11,7 @@
 import { discardResponseBody } from '../../../src/response-body.js'
 import { Service } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AccountPool } from './account-pool.js'
 import {
@@ -130,9 +131,12 @@ export class MinimaxAuth extends Service {
 
   // 读取、续期、凭据保存及账号池回写共享同一把 ref 锁。
   // generation 让已排队的调用复用刚提交的结果，即使新令牌仍在 1h 提前续期窗口内。
-  private readonly refreshStates = new Map<string, { queue: SerialQueue; generation: number }>()
+  // A rotated refresh token may already be spent when persistence fails. Keep the
+  // new grant in memory and retry its save before sending the old token again.
+  // Adapted from magpie-community/plugins packages/minimax/index.mjs (MIT, ../NOTICE.md).
+  private readonly refreshStates = new Map<string, { queue: SerialQueue; generation: number; unsaved?: { previous: string; credential: MinimaxCredential } }>()
 
-  private refreshStateFor(refName: string): { queue: SerialQueue; generation: number } {
+  private refreshStateFor(refName: string): { queue: SerialQueue; generation: number; unsaved?: { previous: string; credential: MinimaxCredential } } {
     let state = this.refreshStates.get(refName)
     if (state === undefined) {
       state = { queue: new SerialQueue(), generation: 0 }
@@ -143,7 +147,7 @@ export class MinimaxAuth extends Service {
 
   constructor(ctx: Context, private readonly options: MinimaxAuthOptions = {}) {
     const product = options.product ?? MINIMAX
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = product.defaultCredentialRef
   }
@@ -207,6 +211,7 @@ export class MinimaxAuth extends Service {
     const state = this.refreshStateFor(options.refName)
     await state.queue.run(async () => {
       await this.saveCredential(options.refName, payload)
+      state.unsaved = undefined
       state.generation++
       this.lastRefreshError = undefined
     })
@@ -242,8 +247,9 @@ export class MinimaxAuth extends Service {
     refName: string,
     pool?: AccountPool,
     accountId?: string,
+    reason?: 'auth',
   ): Promise<void> {
-    await this.refreshStoredCredential(refName, { pool, accountId, force: pool === undefined })
+    await this.refreshStoredCredential(refName, { pool, accountId, force: pool === undefined || reason === 'auth' })
   }
 
   /** 批量续期：只按 refreshable 过滤，不看 enabled。 */
@@ -272,9 +278,18 @@ export class MinimaxAuth extends Service {
     }
   }
 
-  private async saveCredential(refName: string, credential: MinimaxCredential): Promise<void> {
+  private async saveCredential(refName: string, credential: MinimaxCredential, expected?: string): Promise<void> {
     try {
-      await this.ctx.credentials.set(credentialRef(refName), JSON.stringify(credential))
+      await withCredentialWriteLock(this.ctx.credentials, refName, async () => {
+        const ref = credentialRef(refName)
+        if (expected !== undefined) {
+          const current = await this.ctx.credentials.resolve(ref)
+          if (!current || JSON.stringify(parseMinimaxCredential(current.value)) !== expected) {
+            throw new Error('续期期间凭据已移除或变更')
+          }
+        }
+        await this.ctx.credentials.set(ref, JSON.stringify(credential))
+      })
     } catch {
       // 未确认写入时不推进代次，也不把存储后端的错误原文传给日志或 RPC。
       throw new Error('MiniMax 凭据保存失败')
@@ -307,7 +322,20 @@ export class MinimaxAuth extends Service {
         const current = options.accountId ? options.pool?.findAccount(options.accountId) : undefined
         if (options.batch && (!current?.refreshable || current.credentialRef !== refName)) return
         const resolved = await this.resolveStored(refName)
-        const credential = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
+        let credential = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
+        let recovered = false
+        if (state.unsaved !== undefined) {
+          if (credential !== undefined && JSON.stringify(credential) === state.unsaved.previous) {
+            await this.saveCredential(refName, state.unsaved.credential, state.unsaved.previous)
+            credential = state.unsaved.credential
+            state.unsaved = undefined
+            state.generation++
+            recovered = this.canReuseCredential(credential)
+          } else {
+            // 删除、重新登录或外部替换后，绝不能覆盖新的状态。
+            state.unsaved = undefined
+          }
+        }
         if (credential === undefined) {
           if (options.batch) {
             await options.pool?.updateAccount(options.accountId ?? '', { refreshable: false })
@@ -321,7 +349,7 @@ export class MinimaxAuth extends Service {
         if (!isMinimaxRefreshable(credential)) {
           throw new MinimaxRefreshTokenExpiredError('凭据缺少 refresh_token，请重新登录')
         }
-        const reuse = state.generation !== generation && this.canReuseCredential(credential)
+        const reuse = recovered || (state.generation !== generation && this.canReuseCredential(credential))
         const next = reuse || (!options.force && !shouldRefreshNow(minimaxCredentialExpiresAtMs(credential)))
           ? credential
           : await this.refreshAndPersist(refName, credential)
@@ -371,9 +399,12 @@ export class MinimaxAuth extends Service {
       } catch (error) {
         result = { error }
       }
+      const state = this.refreshStateFor(refName)
+      if ('credential' in result) state.unsaved = { previous: JSON.stringify(attempted), credential: result.credential }
       const resolved = await this.resolveStored(refName)
       const latest = resolved === undefined ? undefined : parseMinimaxCredential(resolved.value)
       if (JSON.stringify(latest) !== JSON.stringify(attempted)) {
+        state.unsaved = undefined
         if (latest !== undefined && this.canReuseCredential(latest)) return latest
         if (latest === undefined || !isMinimaxRefreshable(latest)) {
           throw new Error('续期期间凭据已移除或变更，未覆盖当前凭据')
@@ -385,7 +416,8 @@ export class MinimaxAuth extends Service {
         throw new Error('续期期间凭据持续变更，请稍后重试')
       }
       if ('error' in result) throw result.error
-      await this.saveCredential(refName, result.credential)
+      await this.saveCredential(refName, result.credential, JSON.stringify(attempted))
+      state.unsaved = undefined
       return result.credential
     }
     throw new Error('续期期间凭据持续变更，请稍后重试')
@@ -439,10 +471,18 @@ export class MinimaxAuth extends Service {
       const url = new URL(`${this.product.apiHost}${MINIMAX_MODELS_PATH}`)
       url.searchParams.set('region', this.product.region)
       url.searchParams.set('buildEnv', this.product.buildEnv)
-      const response = await this.fetchImpl(url.toString(), {
+      let response = await this.fetchImpl(url.toString(), {
         headers: minimaxHeaders(credential),
         signal: AbortSignal.timeout(MINIMAX_REQUEST_TIMEOUT_MS),
       })
+      // 社区实现：目录拒绝账号时只重试一次公开目录，不携带凭据。
+      if (response.status === 401 || response.status === 403) {
+        discardResponseBody(response)
+        response = await this.fetchImpl(url.toString(), {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(MINIMAX_REQUEST_TIMEOUT_MS),
+        })
+      }
       if (!response.ok) {
         discardResponseBody(response)
         return undefined

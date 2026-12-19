@@ -12,6 +12,16 @@ import { createHubSecrets } from './shared/secrets.mjs'
 import { createAgentMcpMount } from './mcp/mount.mjs'
 import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host.mjs'
 
+// Return a management-only diagnostic for known private-storage failures. This
+// object deliberately exposes no registry, model gateway, audio or agent route.
+export function pausedHubForStorageError(error) {
+  const code = ['HELPER_STORAGE_UNSAFE', 'HELPER_FILE_BOUNDARY', 'LH_STORAGE_UNSAFE', 'EEXIST', 'ENOTDIR'].includes(error?.code)
+    ? 'LH_STORAGE_UNSAFE'
+    : ['HELPER_STORAGE_FAILED', 'LH_STORAGE_FAILED', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC'].includes(error?.code)
+      ? 'LH_STORAGE_FAILED' : null
+  return code ? Object.freeze({ code, handleRequest: createHubApi({ unavailable: code }) }) : null
+}
+
 export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, onStartupStage } = {}) {
   const controller = new AbortController()
   onStartupStage?.('LOCAL_HUB_STORAGE')

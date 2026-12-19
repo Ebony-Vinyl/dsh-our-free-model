@@ -95,7 +95,7 @@ Anonymous free channels require no account or API key. Availability depends on y
 | What you want to do | How OFM does it |
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
-| Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
+| Use quota you already have | Eleven account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
 | Use a key you already bought | The aggregate lane ships a registry of 76 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
@@ -127,10 +127,10 @@ In DSH, open **Discover → Settings → Plugin indexes** and add either source.
 
 Save the settings, refresh Discover and search for **Our Free Model**. Check that the package name is `@ebony-vinyl/dsh-our-free-model` and select **Install**. DSH selects the latest stable version compatible with your host.
 
-You can also install 3.1.2 directly from the command line.
+Version 3.1.0 is currently available on npm and can be installed from the command line.
 
 ```sh
-dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.2
+dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
 ```
 
 ### Install from npm
@@ -150,7 +150,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.2.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.5.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -182,7 +182,7 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Free lane | The OpenCode keyless gateway | Nothing |
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
-| Ten account channels | Each channel's own official endpoints | An account on that platform |
+| Eleven account channels | Each channel's own official endpoints | An account on that platform |
 | Aggregate lane | The official endpoints of 76 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
@@ -198,7 +198,7 @@ Settings → Our Free Model, thirteen pages:
 | Routing | Fallback chain editor |
 | Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
 | EAC models | EAC authorisation and models; the level is pool load |
-| EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
+| EAC router | Manage accounts, check daily sign-ins, verify MiniMax credit deposits and refresh supported model catalogs. In DSH, sync the subagent model allowlist. |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
 | Model workspace (magpie) | Subscription accounts and the local model workbench |
 | OFM channel extensions | Channel plugin management |
@@ -240,6 +240,7 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 - **The upgrade trust root is an Ed25519 public key pinned in the plugin.** A manifest must carry the release signature to install, so a poisoned mirror only makes the upgrade fail. Whoever holds the release key can push arbitrary code, which is equivalent to "can push to the repository" in this trust model.
 - **Authorisation level depends on the composition.** With a connection service mounted it matches the kernel's `/api`; a minimal composition falls back to a structural fence, and other local processes can still reach it.
 - **Qoder CN check-in needs the official client's device identity.** The daily 100 credits require the Qoder CN desktop client to be installed and signed in on the same machine (it writes `runtime-info` / `umid-cache.json`); without that identity the upstream only offers the subscription promo and the plugin cannot claim the daily credits. Once the client is signed in, restart DSH: the plugin reports "already claimed today" instead of claiming twice.
+- **ZCode requires the official 4.0 client contract.** The old 3.x identity block and headers get either a silent HTTP 200 acknowledgment or a 405/3012 rejection; the request shape is verified against the 4.0 client contract (including Start Plan models such as GLM-5.4).
 
 ## Network and privacy
 

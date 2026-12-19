@@ -369,6 +369,7 @@ export async function exchangeTraeCallback(
   product: TraeProduct,
   fetcher: typeof fetch = fetch,
   nowMs: number = Date.now(),
+  signal?: AbortSignal,
 ): Promise<TraeCredential> {
   let exchange: TraeExchangeResult
   if (callback.refreshToken.length > 0) {
@@ -383,8 +384,9 @@ export async function exchangeTraeCallback(
       method: 'POST',
       headers: traeOAuthHeaders(product),
       body: JSON.stringify(exchangeBody),
-      signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
     })
+    signal?.throwIfAborted()
     if (!exchangeResp.ok) {
       const text = await exchangeResp.text().catch(() => '')
       throw new Error(`TRAE ExchangeToken 失败（HTTP ${exchangeResp.status}）：${text.length > 200 ? text.slice(0, 200) : text}`)
@@ -421,8 +423,9 @@ export async function exchangeTraeCallback(
       method: 'POST',
       headers: uHeaders,
       body: JSON.stringify({ ReqSource: 'IDE', IDEVersion: product.ideVersion }),
-      signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
     })
+    signal?.throwIfAborted()
     if (userInfoResp.ok) {
       const fetched = parseTraeUserInfoResponse(await userInfoResp.json() as Record<string, unknown>)
       if (fetched !== undefined) {
@@ -439,6 +442,7 @@ export async function exchangeTraeCallback(
       discardResponseBody(userInfoResp)
     }
   } catch { /* 容错：沿用回调 userInfo（对齐 login.sh:208-209） */ }
+  signal?.throwIfAborted()
 
   if (userInfo.uid.length === 0) {
     throw new Error('TRAE 未能确定 uid（回调 userInfo 与 GetUserInfo 均为空）')
@@ -603,6 +607,9 @@ export async function startTraeLoginFlow(
 
   const server = createServer()
   let resultTimer: ReturnType<typeof setTimeout> | undefined
+  let closed = false
+  let completed = false
+  const controller = new AbortController()
 
   // ── 1. 先把结果 Promise 的拒绝通道与请求处理器挂好 ──
   let rejectResult: ((error: Error) => void) | undefined
@@ -610,7 +617,10 @@ export async function startTraeLoginFlow(
   const resultPromise = new Promise<TraeLoginFlowResult>((resolve, reject) => {
     rejectResult = reject
     resultTimer = setTimeout(() => {
+      closed = true
+      controller.abort()
       server.close()
+      server.closeAllConnections()
       reject(new Error('TRAE 登录超时'))
     }, TRAE_LOGIN_TIMEOUT_MS)
     // 不让登录超时定时器**独占事件循环**：它只是一个兜底窗口（默认 10 分钟），
@@ -638,14 +648,16 @@ export async function startTraeLoginFlow(
         res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end(`TRAE 登录回调无效：${parsed.reason}`)
         server.close()
+        completed = true
         reject(new Error(`TRAE 登录回调无效：${parsed.reason}`))
         return
       }
       const callback = parsed.info
 
       // 异步完成剩余流程
-      exchangeTraeCallback(callback, { machineId, deviceId }, options.product, options.fetcher)
+      exchangeTraeCallback(callback, { machineId, deviceId }, options.product, options.fetcher, undefined, controller.signal)
         .then((credential) => {
+          if (closed) return
           if (resultTimer) clearTimeout(resultTimer)
           const access = JSON.stringify(credential)
           const expires = credentialExpiresAtMs(credential) ?? 0
@@ -654,6 +666,7 @@ export async function startTraeLoginFlow(
           res.end(`TRAE 登录成功：${credential.nickname ?? credential.uid}。可以关闭此页面返回面板。`)
           // 关服务器
           server.close()
+          completed = true
           resolve({
             access,
             expires,
@@ -662,10 +675,12 @@ export async function startTraeLoginFlow(
           })
         })
         .catch((error) => {
+          if (closed) return
           if (resultTimer) clearTimeout(resultTimer)
           res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
           res.end(`TRAE 登录失败：${error instanceof Error ? error.message : String(error)}`)
           server.close()
+          completed = true
           reject(error)
         })
     })
@@ -699,8 +714,15 @@ export async function startTraeLoginFlow(
     // 前端调 close() 之后，那个 10 分钟的定时器仍会挂着并最终 reject 一个
     // 无人消费的 Promise（未处理拒绝告警）。
     close: () => new Promise<void>((resolve) => {
+      const cancelPending = !completed
+      closed = true
+      controller.abort()
       if (resultTimer) clearTimeout(resultTimer)
+      // A caller waiting for the browser callback must also be released when
+      // the login is closed; rejecting an already settled result has no effect.
+      rejectResult?.(new Error('TRAE 登录已取消'))
       server.close(() => resolve())
+      if (cancelPending) server.closeAllConnections()
     }),
   }
 }

@@ -453,7 +453,8 @@ export interface TraeExchangeResult {
  * Go 端响应结构：`{ Result: { Token, TokenExpireAt, TokenExpireDuration, RefreshToken, RefreshExpireAt } }`
  */
 export function parseTraeExchangeResponse(data: Record<string, unknown>): TraeExchangeResult | undefined {
-  const result = data.Result ?? data.result
+  // Community Trae exchange accepts the bare token result as well as its envelope.
+  const result = data.Result ?? data.result ?? data
   if (typeof result !== 'object' || result === null) return undefined
   const r = result as Record<string, unknown>
   const accessToken = readStringField(r, 'Token') || readStringField(r, 'token') || readStringField(r, 'accessToken')
@@ -1269,7 +1270,10 @@ export function parseTraeBatchModelList(
 ): TraeRemoteModel[] {
   if (typeof body !== 'object' || body === null) return []
   const record = body as Record<string, unknown>
-  const groups = record.function_configs ?? record.FunctionConfigs
+  // The community Trae plugin accepts both the bare batch and data envelope.
+  const data = typeof record.data === 'object' && record.data !== null && !Array.isArray(record.data)
+    ? record.data as Record<string, unknown> : undefined
+  const groups = record.function_configs ?? record.FunctionConfigs ?? data?.function_configs ?? data?.FunctionConfigs
   if (!Array.isArray(groups)) return []
 
   /** 通道优先级下标（同样即白名单成员资格；非成员返回 -1 由调用处丢弃）。 */
@@ -1309,7 +1313,7 @@ export function parseTraeBatchModelList(
       if (model.isEnabled === false) continue
       if (model.isHidden === true) continue
       const size = traeMaxWindow(model)
-      if (size !== undefined && size > TRAE_DEV_CONTEXT_TOKENS) {
+      if (size !== undefined && size > 0) {
         const best = maxById.get(model.id)
         if (!best || size > best.size || (size === best.size && rank < best.rank)) {
           maxById.set(model.id, { model, size, rank })
@@ -1319,6 +1323,18 @@ export function parseTraeBatchModelList(
       if (incumbent === undefined) {
         byId.set(model.id, model)
         chosenRank.set(model.id, rank)
+        continue
+      }
+      // 同一模型在多个通道的 Dev 窗口可能不同（实测有 116K 与 200K 并存）。
+      // 先按声明窗口取更大者，避免账号/目录顺序变化导致上下文在 116K/200K 之间
+      // 来回波动；窗口相同时才沿用下面的档位与通道优先级规则。
+      const incumbentDev = incumbent.contextWindow ?? -1
+      const candidateDev = model.contextWindow ?? -1
+      if (candidateDev !== incumbentDev) {
+        if (candidateDev > incumbentDev) {
+          byId.set(model.id, model)
+          chosenRank.set(model.id, rank)
+        }
         continue
       }
       // ⚠️ 规则 1 与 2，详见函数注释（issue IKI7WT/IKILR7）。
@@ -1341,7 +1357,9 @@ export function parseTraeBatchModelList(
   }
   return Array.from(byId.values(), model => {
     const route = maxById.get(model.id)?.model
-    return route && route !== model ? { ...model, maxModeRoute: route } : model
+    return route && route !== model && (traeMaxWindow(route) ?? 0) > (model.contextWindow ?? 0)
+      ? { ...model, maxModeRoute: route }
+      : model
   })
 }
 
@@ -1609,6 +1627,7 @@ export function transformToSOLOBody(
   openaiBody: Record<string, unknown>,
   modelMapping?: string,
   channel?: string,
+  logger?: { warn?: (...args: unknown[]) => void },
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     ...openaiBody,
@@ -1634,7 +1653,7 @@ export function transformToSOLOBody(
   normalizeToolChoice(body)
 
   // ── tools.parameters 序列化 ──
-  normalizeTools(body)
+  normalizeTools(body, logger)
 
   return body
 }
@@ -1677,8 +1696,20 @@ function transformSOLOMessage(msg: Record<string, unknown>): Record<string, unkn
     // 无 content 的消息（如纯 tool_calls assistant）跳过
   } else if (typeof content === 'string') {
     result.content = [{ type: 'text', text: content }]
+  } else if (Array.isArray(content)) {
+    // The array invariant is explicit here (#1296): the upstream wants blocks,
+    // and a bare string or a nested object inside the array is exactly the
+    // opaque 4001 this funnel exists to prevent. Multimodal blocks
+    // ({type:'image_url', ...}) pass through unchanged.
+    result.content = content.flatMap(part => {
+      if (typeof part === 'string') return [{ type: 'text', text: part }]
+      if (typeof part === 'object' && part !== null && typeof (part as Record<string, unknown>).type === 'string') return [part]
+      return []
+    })
+  } else if (typeof content === 'object') {
+    const block = content as Record<string, unknown>
+    result.content = typeof block.type === 'string' ? [block] : [{ type: 'text', text: JSON.stringify(block) }]
   }
-  // 已经是数组 → 透传（兼容多模态）
 
   return result
 }
@@ -1748,26 +1779,54 @@ function normalizeToolChoice(body: Record<string, unknown>): void {
  * SOLO 上游要求 parameters 是 string 类型，OpenAI 标准是 object，
  * 因此须把 parameters 对象序列化为 JSON 字符串。
  */
-function normalizeTools(body: Record<string, unknown>): void {
+function normalizeTools(body: Record<string, unknown>, logger?: { warn?: (...args: unknown[]) => void }): void {
   const raw = body.tools
-  if (!Array.isArray(raw) || raw.length === 0) return
+  // A non-array tools value is not something the upstream can read; passing it
+  // through unnormalised (#1296) only turns a local mistake into an upstream 4001.
+  if (raw === undefined) return
+  if (!Array.isArray(raw)) {
+    delete body.tools
+    delete body.tool_choice
+    return
+  }
+  if (raw.length === 0) return
 
   const out: unknown[] = []
-  for (const item of raw) {
+  let droppedChoice = false
+  for (const [index, item] of raw.entries()) {
     if (typeof item !== 'object' || item === null) continue
     const t = item as Record<string, unknown>
     const fn = t.function as Record<string, unknown> | undefined
-    if (fn === undefined) continue
+    if (!fn || typeof fn !== 'object' || Array.isArray(fn)) {
+      // Dropping silently is what made this class of failure invisible (#1296).
+      logger?.warn?.(`[channel-pack] trae: tools[${index}] has no function definition; dropped`)
+      continue
+    }
     const params = fn.parameters
-    if (typeof params === 'object' && params !== null) {
+    // The upstream field is a Go string: objects AND scalars must be
+    // serialized. The old object-only guard let 5/true through untouched,
+    // which the endpoint rejects with 4001 (#1296).
+    if (params !== undefined && params !== null && typeof params !== 'string') {
+      if (Array.isArray(params)) {
+        if (typeof fn.name === 'string' && fn.name.trim() === body.tool_choice) droppedChoice = true
+        // A JSON-encoded array is syntactically a string schema but not a
+        // valid one -- the model would be told nothing useful. Drop the tool.
+        logger?.warn?.(`[channel-pack] trae: tools[${index}] parameters is an array, not a schema; dropped`)
+        continue
+      }
       fn.parameters = JSON.stringify(params)
     }
     out.push(t)
   }
   if (out.length > 0) {
     body.tools = out
+    if (droppedChoice && body.tool_choice !== 'required' && body.tool_choice !== 'auto'
+      && !out.some(tool => (tool as { function: { name?: unknown } }).function.name === body.tool_choice)) {
+      delete body.tool_choice
+    }
   } else {
     delete body.tools
+    delete body.tool_choice
   }
 }
 

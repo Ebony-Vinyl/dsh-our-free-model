@@ -472,6 +472,7 @@ export async function* consumeMinimaxSse(
     toolId?: string
     toolName?: string
     toolArgs: string
+    toolInitialInput?: Record<string, unknown>
   }>()
   let stopReason: unknown
   let usage: TokenUsage = { inputTokens: 0, outputTokens: 0 }
@@ -489,6 +490,7 @@ export async function* consumeMinimaxSse(
    * 抽出本函数后，收尾时把余量**按整行再走一遍**同一套逻辑。
    */
   const processLine = async function* (rawLine: string): AsyncGenerator<StreamChunk> {
+    options.signal?.throwIfAborted()
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     // ⚠️ 空行是 SSE 的**事件终止符** ⇒ 重置 `eventName`。
     // 不重置会让上一条事件的 `event:` 名残留到下一个 `data:` 上
@@ -547,7 +549,9 @@ export async function* consumeMinimaxSse(
       } else if (kind === 'tool_use') {
         const id = typeof b.id === 'string' ? b.id : ''
         const name = typeof b.name === 'string' ? b.name : ''
-        blocks.set(index, { type: 'tool-call', text: '', toolId: id, toolName: name, toolArgs: '' })
+        const input = typeof b.input === 'object' && b.input !== null && !Array.isArray(b.input)
+          ? b.input as Record<string, unknown> : undefined
+        blocks.set(index, { type: 'tool-call', text: '', toolId: id, toolName: name, toolArgs: '', ...(input === undefined ? {} : { toolInitialInput: input }) })
         sawAnyChunk = true
         yield { type: 'block-start', index, blockType: 'tool-call' }
       }
@@ -589,6 +593,12 @@ export async function* consumeMinimaxSse(
       } else if (state.type === 'reasoning') {
         block = { type: 'reasoning', text: state.text }
       } else {
+        if (state.toolArgs === '') {
+          state.toolArgs = JSON.stringify(state.toolInitialInput ?? {})
+          yield { type: 'tool-call-delta', index, id: ToolCallId(state.toolId ?? ''),
+            ...(state.toolName !== undefined ? { name: state.toolName } : {}), argumentsDelta: state.toolArgs }
+          options.signal?.throwIfAborted()
+        }
         block = {
           type: 'tool-call',
           id: ToolCallId(state.toolId ?? ''),
@@ -611,9 +621,13 @@ export async function* consumeMinimaxSse(
     // `message_stop` / `ping` / 未知帧：忽略。
   }
 
+  const onAbort = (): void => { void reader.cancel(options.signal?.reason).catch(() => {}) }
+  options.signal?.addEventListener('abort', onAbort, { once: true })
   try {
+    options.signal?.throwIfAborted()
     while (true) {
       const { done, value } = await reader.read()
+      options.signal?.throwIfAborted()
       if (done) {
         // ⚠️ 收尾：先刷出解码器里可能残留的不完整多字节序列，
         // 再把 buffer 余量**按整行**走一遍 —— 否则最后一条事件被丢弃
@@ -633,15 +647,18 @@ export async function* consumeMinimaxSse(
       for (const rawLine of lines) yield* processLine(rawLine)
     }
   } finally {
+    options.signal?.removeEventListener('abort', onAbort)
     await reader.cancel().catch(() => {})
     reader.releaseLock?.()
   }
 
   // ⚠️ 空响应必须报错：静默结束会让 harness 认为「模型正常回答但没内容」，
 
+  options.signal?.throwIfAborted()
   if (!sawAnyChunk) {
     throw new Error('minimax: 模型未返回任何内容块')
   }
   yield { type: 'usage', usage }
+  options.signal?.throwIfAborted()
   yield { type: 'finish', reason: mapMinimaxStopReason(stopReason) }
 }

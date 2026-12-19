@@ -67,7 +67,7 @@ import {
   type GeminiModelEntry,
   type GeminiProduct,
 } from './gemini.js'
-import { consumeGeminiSse, translateGeminiRequest } from './gemini-messages.js'
+import { consumeGeminiSse, GeminiStreamError, translateGeminiRequest } from './gemini-messages.js'
 import { persistGeminiProject, resolveGeminiProject } from './gemini-project.js'
 import type { GeminiSigStore } from './gemini-sigstore.js'
 import { geminiStreamGate } from './gemini-gate.js'
@@ -634,6 +634,7 @@ export class GeminiAdapter extends LlmAdapter {
         } catch (error) {
           // 网络层失败：**如实抛 TRANSPORT**，让 harness 的退避去处理
           // （本适配器不自己重试网络错误 —— 那会与 harness 的退避叠加）。
+          if (options.signal?.aborted) throw error
           if (error instanceof LlmError) throw error
           throw new LlmError(
             `gemini: 请求发送失败 — ${error instanceof Error ? error.message : String(error)}`,
@@ -656,6 +657,9 @@ export class GeminiAdapter extends LlmAdapter {
               idleTimeoutMs: GEMINI_IDLE_TIMEOUT_MS,
               ...sigStore === undefined ? {} : { onSignature: (name, argsJson, sig) => sigStore.put(name, argsJson, sig) },
             })
+          } catch (error) {
+            if (error instanceof GeminiStreamError) throw this.classifyFailure(error.status, error.message)
+            throw error
           } finally {
             // ⚠️ 纯缓存，写失败只记日志（`flush` 内部已兜底）。
             await sigStore?.flush().catch(() => {})
@@ -742,9 +746,12 @@ export class GeminiAdapter extends LlmAdapter {
         // 3. 401 → 先续期一次，再考虑换账号。
         if (status === 401 && !refreshedOnce) {
           refreshedOnce = true
-          await this.options.refresh(undefined, 'auth').catch(() => {})
-          const refreshed = await this.options.resolveCredential(options.model).catch(() => undefined)
-          if (refreshed !== undefined && refreshed.access_token !== '') {
+          const didRefresh = await this.options.refresh(currentAccountId || undefined, 'auth')
+            .then(() => true, () => false)
+          const refreshed = !didRefresh ? undefined : currentAccountId !== '' && pool !== undefined
+            ? await pool.resolveCredentialForAccount(currentAccountId).catch(() => undefined) as unknown as GeminiCredential | undefined
+            : await this.options.resolveCredential(options.model).catch(() => undefined)
+          if (refreshed !== undefined && refreshed.access_token !== '' && refreshed.access_token !== credential.access_token) {
             credential = refreshed
             continue
           }
