@@ -215,6 +215,7 @@ export async function fetchTraeCheckinStatus(
   return {
     active: body.enable === true,
     todayCheckedIn: body.checked_in === true,
+    ...typeof body.checked_in !== 'boolean' ? { todayUnknown: true as const } : {},
     streakDays: readNumber(body, 'streak_days') || 0,
     dailyCredit: readNumber(body, 'credits') || 0,
     todayCredit: 0,

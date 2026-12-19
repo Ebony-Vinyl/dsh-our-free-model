@@ -211,6 +211,7 @@ export function minimaxPanelToCheckinStatus(panel: MinimaxSigninPanel): CheckinS
   return {
     active: true,
     todayCheckedIn: claimedToday,
+    ...!claimedToday && today?.status !== MINIMAX_SIGNIN_STATUS.Claimable ? { todayUnknown: true as const } : {},
     streakDays,
     // ⚠️ points 就是总数，不相加 bonus_points
     dailyCredit: target?.points ?? 0,

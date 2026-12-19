@@ -769,10 +769,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
-        'chan.model.refreshUnavailable': '远端目录刷新暂不可用：尚无已验证且获授权的目录请求契约。刷新账号、余额或签到不会更新此快照。请在 Qoder 官方客户端核对当前模型和价格。',
+        'chan.model.refreshUnavailable': '远端目录刷新暂不可用。当前显示的是历史快照，请在 Qoder 官方客户端核对模型和价格。',
         'chan.model.snapshotPrice': '快照参考：{name}',
         'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
-        'chan.model.liveNote': '目录已通过官方 models.list 实时接口刷新；重新打开模型页会按需更新。',
+        'chan.model.liveNote': '实时目录中的价格和倍率仅供参考，实际扣费以渠道为准。',
         'chan.error': '操作失败：{reason}',
         'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
@@ -884,6 +884,18 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': '今日已自动签到',
         'chan.auto.off': '今日尚未签到',
         'chan.auto.last': '上次结果：{result}',
+        'chan.checkin.label': '签到',
+        'chan.checkin.confirmed': '已签到',
+        'chan.checkin.partial': '部分确认',
+        'chan.checkin.notCheckedIn': '未签到',
+        'chan.checkin.unknown': '未知',
+        'chan.checkin.detail': '已确认 {confirmed}/{total} 个账号今日已签到，{unknown} 个账号状态未知',
+        'chan.model.refresh': '刷新模型目录',
+        'chan.model.refreshing': '刷新中…',
+        'chan.model.refreshHint': '立即向该渠道重新拉取模型列表；失败时保留当前目录',
+        'chan.model.refreshed': '模型目录已刷新（{time}）。',
+        'chan.model.refreshKept': '刷新未生效，沿用旧数据（{time}）：{reason}',
+        'chan.model.refreshKeptNoTime': '刷新未生效，沿用旧数据（原目录无刷新时间）：{reason}',
         'nav.tab.aggregate': '聚合渠道',
         'nav.tab.workspace': '模型工作台（magpie）',
         'engine.start': '打开工作台',
@@ -1943,10 +1955,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
-        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable: a verified, authorized catalog request contract is missing. Refreshing accounts, balances or check-in does not update this snapshot. Check current models and prices in the official Qoder client.',
+        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable. Check current models and pricing in the official Qoder client.',
         'chan.model.snapshotPrice': 'Snapshot reference: {name}',
         'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
-        'chan.model.liveNote': 'The catalog was refreshed from the official models.list endpoint; reopening the model tab refreshes it as needed.',
+        'chan.model.liveNote': 'Live prices and multipliers are for reference. The provider determines actual charges.',
         'chan.error': 'Action failed: {reason}',
         'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
@@ -2058,6 +2070,18 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Checked in today',
         'chan.auto.off': 'Not checked in today',
         'chan.auto.last': 'Last result: {result}',
+        'chan.checkin.label': 'Check-in',
+        'chan.checkin.confirmed': 'Checked in today',
+        'chan.checkin.partial': 'Partially confirmed',
+        'chan.checkin.notCheckedIn': 'Not checked in',
+        'chan.checkin.unknown': 'Unknown',
+        'chan.checkin.detail': '{confirmed}/{total} accounts confirmed checked in today; {unknown} unknown',
+        'chan.model.refresh': 'Refresh models',
+        'chan.model.refreshing': 'Refreshing…',
+        'chan.model.refreshHint': 'Fetch the model list from this provider now; keep the current list on failure',
+        'chan.model.refreshed': 'Model catalog refreshed ({time}).',
+        'chan.model.refreshKept': 'Refresh did not apply; keeping previous data ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Refresh did not apply; keeping previous data (no previous timestamp): {reason}',
         'nav.tab.aggregate': 'Aggregate',
         'nav.tab.workspace': 'Model workspace (magpie)',
         'engine.start': 'Open workspace',
@@ -3117,10 +3141,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
         'chan.model.allScope': 'Применить ко всем моделям этого канала',
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
-        'chan.model.refreshUnavailable': 'Удалённое обновление каталога недоступно: нет проверенного и разрешённого контракта запроса каталога. Обновление аккаунтов, балансов и отметок этот снимок не меняет. Актуальные модели и цены смотрите в официальном клиенте Qoder.',
+        'chan.model.refreshUnavailable': 'Обновление сейчас недоступно. Проверьте модели и цены в официальном клиенте Qoder.',
         'chan.model.snapshotPrice': 'Справка из снимка: {name}',
         'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
-        'chan.model.liveNote': 'Каталог обновлён через официальный интерфейс models.list; при повторном открытии вкладки моделей он обновится по мере необходимости.',
+        'chan.model.liveNote': 'Цены и коэффициенты приведены для справки. Итоговое списание определяет провайдер.',
         'chan.error': 'Действие не удалось: {reason}',
         'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
@@ -3232,6 +3256,18 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Сегодня отмечено',
         'chan.auto.off': 'Сегодня не отмечено',
         'chan.auto.last': 'Последний результат: {result}',
+        'chan.checkin.label': 'Отметка',
+        'chan.checkin.confirmed': 'Отмечено сегодня',
+        'chan.checkin.partial': 'Частично подтверждено',
+        'chan.checkin.notCheckedIn': 'Не отмечено',
+        'chan.checkin.unknown': 'Неизвестно',
+        'chan.checkin.detail': 'Подтверждено {confirmed}/{total} аккаунтов на сегодня, неизвестно: {unknown}',
+        'chan.model.refresh': 'Обновить модели',
+        'chan.model.refreshing': 'Обновление…',
+        'chan.model.refreshHint': 'Сразу запросить список моделей у провайдера; при ошибке текущий список сохраняется',
+        'chan.model.refreshed': 'Каталог моделей обновлён ({time}).',
+        'chan.model.refreshKept': 'Обновление не применено, используются прежние данные ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Обновление не применено, используются прежние данные (время неизвестно): {reason}',
         'nav.tab.aggregate': 'Агрегированный канал',
         'nav.tab.workspace': 'Рабочая область моделей (magpie)',
         'engine.start': 'Открыть рабочую область',
@@ -9012,9 +9048,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             }
           }
         }
-      } else if (['account.list', 'model.list', 'credits.status', 'credits.balances'].includes(method)) {
+      } else if (['account.list', 'model.list', 'model.refresh', 'credits.status', 'credits.balances'].includes(method)) {
         record(value)
-        const key = method === 'model.list' ? 'models' : 'accounts'
+        const key = method === 'model.list' || method === 'model.refresh' ? 'models' : 'accounts'
         array(value[key], entry => {
           if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
           optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
@@ -9030,12 +9066,29 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             })
           }
         })
-        if (method === 'model.list' && value.catalog != null) {
+        if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
           const { source, refreshedAt } = value.catalog
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
+        if (method.startsWith('model.')) optional(value, 'canRefresh', boolean)
+        if (method === 'model.refresh') {
+          if (value.refreshed !== true || value.catalog?.source !== 'live') fail()
+          if (typeof value.provider !== 'string' || value.provider !== value.provider.trim() || value.provider === '') fail()
+        }
+      } else if (method === 'checkin.status') {
+        record(value)
+        if (!identifier(value.provider)) fail()
+        if (!['confirmed', 'partial', 'not-checked-in', 'unknown'].includes(value.state)) fail()
+        record(value.accounts)
+        for (const field of ['total', 'confirmed', 'notCheckedIn', 'unknown']) {
+          const count = value.accounts[field]
+          if (!Number.isSafeInteger(count) || count < 0) fail()
+        }
+        if (value.accounts.confirmed + value.accounts.notCheckedIn + value.accounts.unknown !== value.accounts.total) fail()
+        optional(value, 'checkedAt', entry => catalogInstant(entry))
+        optional(value, 'reason', text)
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
           record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
@@ -9046,6 +9099,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
     const channelFailure = (error, t) => error?.code === 'INVALID_CHANNEL_RESPONSE'
       ? t('chan.invalidResponse') : String(error?.message ?? error)
+
+    const supportsCheckinStatus = provider => ['qoder', 'qodercn', 'trae', 'minimax', 'minimaxintl'].includes(provider)
+    const checkinStateLabel = (state, t) => state === 'confirmed' ? t('chan.checkin.confirmed')
+      : state === 'partial' ? t('chan.checkin.partial')
+        : state === 'not-checked-in' ? t('chan.checkin.notCheckedIn')
+          : t('chan.checkin.unknown')
 
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
@@ -9187,6 +9246,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
       const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
       const snapshotDate = catalogValue?.source === 'static-snapshot'
@@ -9250,7 +9310,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value?.catalog })
+          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh })
           setReadErrors(previous => ({ ...previous, models: '' }))
         } catch (error) {
           if (current()) {
@@ -9473,6 +9533,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 onChanged()
                 void loadAccounts()
                 void loadCredits()
+                void loadCheckin()
                 void loadBalances(true)
               }
             } else if (typeof value?.error === 'string' && value.error !== '') {
@@ -9564,7 +9625,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
           setNotice(failed.length > 0 ? claimed > 0 ? `${successText}；${failureText}` : failureText
             : claimed > 0 ? successText : t('chan.claim.none'))
-          void loadCredits(); void loadBalances(true)
+          void loadCredits(); void loadCheckin(); void loadBalances(true)
         } catch (error) { onError(channel, error) } finally { claimPending.current = false; setBusy('') }
       }
 
@@ -9587,6 +9648,81 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         window.addEventListener('storage', sync)
         return () => { window.removeEventListener('ofm:credits-display', sync); window.removeEventListener('storage', sync) }
       }, [])
+
+      const [checkin, setCheckin] = useState(null)
+      const checkinRequest = useRef(0)
+      const [catalogNotice, setCatalogNotice] = useState(null)
+      useEffect(() => { setCatalogNotice(null); setCheckin(null) }, [rpc, channel.id])
+      const modelRefreshPending = useRef(false)
+      const loadCheckin = useCallback(async () => {
+        if (!rpc || !supportsCheckinStatus(channel.id)) return
+        if (status?.accounts?.total === 0) {
+          ++checkinRequest.current
+          setCheckin(null)
+          return
+        }
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const request = ++checkinRequest.current
+        const transport = channelTransport(rpc)
+        const current = () => checkinRequest.current === request && modelRequest.current === owner
+          && sameChannelTransport(transport, channelTransport(rpc))
+        try {
+          const value = validateChannelResult('checkin.status', await rpc('checkin.status', { provider: channel.id }, 45_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          setCheckin(value)
+        } catch {
+          // 旧宿主没有该端点或状态接口失败：显示「未知」，绝不把领取尝试当成功
+          if (current()) setCheckin({ state: 'unknown', accounts: null })
+        }
+      }, [rpc, channel.id, status?.accounts?.total])
+      useEffect(() => { void loadCheckin() }, [loadCheckin, status])
+      useEffect(() => {
+        const onCheckinEvent = () => { void loadCheckin() }
+        window.addEventListener('ofm:channels', onCheckinEvent)
+        return () => window.removeEventListener('ofm:channels', onCheckinEvent)
+      }, [loadCheckin])
+      const refreshModels = async () => {
+        if (busy !== '' || !rpc || !canRefresh || modelRefreshPending.current) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && sameChannelTransport(transport, channelTransport(rpc))
+        ++owner.generation // Ignore any earlier model.list still in progress.
+        const oldTime = liveCatalogTime || snapshotDate || ''
+        modelRefreshPending.current = true
+        setBusy('models:refresh'); setCatalogNotice(null)
+        try {
+          const value = validateChannelResult('model.refresh', await rpc('model.refresh', { provider: channel.id }, 90_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          ++owner.generation
+          setModels(value.models)
+          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true })
+          setReadErrors(previous => ({ ...previous, models: '' }))
+          const newTime = value.catalog.refreshedAt === undefined ? '' : new Date(value.catalog.refreshedAt).toLocaleString()
+          setCatalogNotice({ ok: true, text: t('chan.model.refreshed').replace('{time}', newTime) })
+          onChanged()
+        } catch (error) {
+          if (!current()) return
+          const reason = error?.code === 'INVALID_CHANNEL_RESPONSE' ? t('chan.invalidResponse') : String(error?.message ?? error)
+          setCatalogNotice({ ok: false, text: oldTime
+            ? t('chan.model.refreshKept').replace('{time}', oldTime).replace('{reason}', reason)
+            : t('chan.model.refreshKeptNoTime').replace('{reason}', reason) })
+        } finally {
+          modelRefreshPending.current = false
+          setBusy('')
+        }
+      }
+      const checkinState = checkin?.provider === channel.id && ['confirmed', 'partial', 'not-checked-in'].includes(checkin?.state) ? checkin.state : 'unknown'
+      const checkinLabel = checkinStateLabel(checkinState, t)
+      const checkinDetail = checkin?.provider === channel.id && checkin?.accounts
+        ? t('chan.checkin.detail')
+            .replace('{confirmed}', String(checkin.accounts.confirmed))
+            .replace('{total}', String(checkin.accounts.total))
+            .replace('{unknown}', String(checkin.accounts.unknown))
+        : checkinLabel
 
       const card = h('article', {
         className: `ofm_chan ${compact ? 'compact' : 'ofm_glass'}${status?.closed === true ? ' off' : ''}`,
@@ -9624,6 +9760,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
+          supportsCheckinStatus(channel.id) ? h('span', {
+            className: `ofm_tagpill ofm_checkin${checkinState === 'confirmed' ? ' free' : ''}`,
+            'data-checkin-state': checkinState,
+            role: 'status',
+            title: checkinDetail,
+          }, `${t('chan.checkin.label')} `, h('b', null, checkinLabel)) : null,
           creditCapability ? h('span', { className: 'ofm_creditsummary' },
             h('span', { className: 'ofm_credittotal' },
               `${balanceLabel} `,
@@ -9787,32 +9929,38 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
-          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
+          snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
             : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
               : null,
+          catalogNotice ? h('p', { className: 'ofm_note', role: catalogNotice.ok ? 'status' : 'alert', 'data-model-refresh': catalogNotice.ok ? 'ok' : 'kept' }, catalogNotice.text) : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
-              : h(Fragment, null,
+            : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
-                  h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
+                  models.length > 0 ? h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
                     .replace('{enabled}', String(models.filter(model => model.disabled !== true).length))
-                    .replace('{total}', String(models.length))),
-                  h('button', {
+                    .replace('{total}', String(models.length))) : null,
+                  canRefresh ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.refreshHint'), 'aria-busy': busy === 'models:refresh' ? 'true' : undefined,
+                    onClick: () => void refreshModels(),
+                  }, busy === 'models:refresh' ? t('chan.model.refreshing') : t('chan.model.refresh')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:show' ? 'true' : undefined,
                     onClick: () => void setAllModels(false),
-                  }, t('chan.model.enableAll')),
-                  h('button', {
+                  }, t('chan.model.enableAll')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:hide' ? 'true' : undefined,
                     onClick: () => void setAllModels(true),
-                  }, t('chan.model.disableAll')),
-                  paidModelIds.length > 0 ? h('button', {
+                  }, t('chan.model.disableAll')) : null,
+                  models.length > 0 && paidModelIds.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
-                h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
+                models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
+                  : h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
               },
@@ -9829,7 +9977,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                     else await rpc('model.setDisabled', { provider: channel.id, modelId: model.id, disabled: model.disabled !== true })
                     await loadModels(); onChanged()
                   }),
-                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off'))))))) : null) : null)
+                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
+              )) : null) : null)
 
       const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
         h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },

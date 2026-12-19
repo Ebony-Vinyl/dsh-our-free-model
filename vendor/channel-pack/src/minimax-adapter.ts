@@ -215,18 +215,21 @@ export class MinimaxAdapter extends LlmAdapter {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   private async loadModels(): Promise<readonly MinimaxModelEntry[]> {
-    if (this.remoteModels !== undefined) return this.remoteModels
+    if (this.remoteModels === undefined) await this.fetchCatalog(false)
+    return this.remoteModels ?? minimaxFallbackEntries(this.product)
+  }
+
+  refreshCatalog(): Promise<boolean> { return this.fetchCatalog(true) }
+
+  private async fetchCatalog(force: boolean): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (fetchRemote !== undefined) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote()
-        if (fetched.length === 0) return false
-        this.remoteModels = fetched
-        return true
-      })
-      if (this.remoteModels !== undefined) return this.remoteModels
-    }
-    return minimaxFallbackEntries(this.product)
+    if (fetchRemote === undefined) return false
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote()
+      if (fetched.length === 0) return false
+      this.remoteModels = fetched
+      return true
+    }, force)
   }
 
   /**

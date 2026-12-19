@@ -6,6 +6,8 @@ export interface CheckinStatus {
   active: boolean
   /** 今日是否已签到 —— 领取判定的权威依据 */
   todayCheckedIn: boolean
+  /** No reliable daily status was returned. Keep claim prechecks independent. */
+  todayUnknown?: true
   /** 连续签到天数 */
   streakDays: number
   /** 每日可领积分 */
