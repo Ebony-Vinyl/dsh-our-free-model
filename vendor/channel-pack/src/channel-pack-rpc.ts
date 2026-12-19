@@ -1415,6 +1415,12 @@ function registerChannelPackEndpoints(
     if (!llm && !justRefreshed) {
       return { ok: false, error: { code: 'bad-request', message: 'llm 服务不可用' } }
     }
+    const catalogSource = modelAdapters?.[provider]
+    // Remember the catalog that already existed before this listing call. If
+    // the adapter returns the same live timestamp afterwards, this response is
+    // reusing its cache (a fresh TTL hit or a failed background refresh) rather
+    // than showing a catalog fetched just now.
+    const catalogBefore = justRefreshed ? undefined : catalogSource?.catalogInfo?.()
     let models: Array<{ id: string; name: string }>
     try {
       // A successful explicit refresh already warmed the unfiltered adapter.
@@ -1425,7 +1431,6 @@ function registerChannelPackEndpoints(
       return { ok: false, error: { code: 'bad-request', message: `读取模型列表失败：${reason}` } }
     }
     const disabledMap = pool.listDisabledModels(provider)
-    const catalogSource = modelAdapters?.[provider]
     // The picker omits disabled routes. Keep their names and multipliers here
     // so users can re-enable them. Dead routes must remain recoverable too.
     const all = catalogSource?.listAllModels()
@@ -1460,6 +1465,12 @@ function registerChannelPackEndpoints(
       if (refreshedAt !== undefined) {
         provenance = { source: 'live', refreshedAt, pricing: 'reference-only', refreshSupported: true }
       }
+    }
+    if (provenance?.source === 'live' && !justRefreshed) {
+      const reused = isQoderFamily(provider)
+        ? catalogBefore?.source === 'live' && catalogBefore.refreshedAt === provenance.refreshedAt
+        : refreshedCatalogTimes.get(provider) === provenance.refreshedAt
+      if (reused) provenance = { ...provenance, cached: true }
     }
     const value: RpcModelListResponse = {
       canRefresh: typeof catalogSource?.refreshCatalog === 'function',

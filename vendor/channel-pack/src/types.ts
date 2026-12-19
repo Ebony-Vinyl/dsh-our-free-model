@@ -837,6 +837,14 @@ export interface RpcModelListResponse {
       refreshedAt: string
       pricing: 'reference-only'
       refreshSupported: true
+      /**
+       * 本次列表复用了调用前内存中已有的目录，而不是重新拉取成功。
+       *
+       * 可能仍在适配器缓存有效期内，也可能后台刷新失败后沿用了上次成功的旧目录。
+       * 客户端据此把来源标成「缓存目录（上次成功拉取时间）」，避免把过期缓存
+       * 当成刚拉取的实时价格。缺失等价于本次确实取得/刷新了目录。
+       */
+      cached?: boolean
     }
 }
 
