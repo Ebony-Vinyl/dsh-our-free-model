@@ -647,7 +647,7 @@ try {
     assert.equal(finalStats.models.find(row => row.model === id)?.turns, 4, 'single-model turns must not be double counted')
   })
   await check('invalid private sidecar disables only subscriptions and never logs stored secrets', async () => {
-    for (const dispose of context.__disposers.reverse()) { try { dispose() } catch {} }
+    for (const dispose of context.__disposers.reverse()) { try { await dispose() } catch {} }
     context = undefined
     const home = path.join(scratch, 'corrupt-home')
     process.env.DSH_HOME = home
@@ -668,7 +668,7 @@ try {
 } finally {
   for (const runtime of runtimes) runtime.dispose()
   for (const store of stores) store.dispose()
-  for (const dispose of context?.__disposers.reverse() ?? []) { try { dispose() } catch {} }
+  for (const dispose of context?.__disposers.reverse() ?? []) { try { await dispose() } catch {} }
   await tick()
   await free.close()
   upstream?.closeAllConnections()
