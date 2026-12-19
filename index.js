@@ -75,6 +75,8 @@ import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
 import { readTraeMaxContextPreference, resolveTraeMaxContextHome, withTraeMaxContextPreference } from './src/trae-max-context.mjs'
+import { createGateway as createLocalGateway } from './packages/local-hub/gateway.mjs'
+import { createPluginStudio } from './packages/local-hub/shared/plugin-studio.mjs'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
@@ -240,8 +242,9 @@ export function apply(ctx, config) {
   // shipped bundle has to be read and every built-in verified before the store
   // can open, and doing that inline kept the plugin's routes unregistered for
   // the whole build. An explicit candidate arrives already resolved.
+  const startup = new AbortController()
   const candidateOptions = productionMode.enabled
-    ? createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger })
+    ? createProductionNativeCandidate({ ...productionMode.candidateOptions, dataDir: nativeDirectory, logger, signal: startup.signal })
       .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
@@ -283,6 +286,7 @@ export function apply(ctx, config) {
 
   let forward = null
   let forwardError = ''
+  let pluginStudio = null
   // Non-fatal: the listener is up, but not where the settings asked for it.
   let forwardNotice = ''
   /** The optional LAN relay: a second door, with a key of its own. */
@@ -623,6 +627,7 @@ export function apply(ctx, config) {
   const extensionsReady = extensions.init()
   let candidatePurpose
   const nativeCandidateReady = candidateOptions === undefined ? undefined : candidateOptions.then(options => {
+    startup.signal.throwIfAborted()
     candidatePurpose = options.purpose
     // Bound before the store opens: its provider surfaces read usage through
     // this port from their first request.
@@ -649,8 +654,13 @@ export function apply(ctx, config) {
     const pool = typeof ctx.get === 'function' ? ctx.get('accountPool') : undefined
     return pool?.listAllAccounts?.() ?? []
   })
+  const localGateway = createLocalGateway({
+    settings,
+    onChanged: () => { if (!disposed) modelRuntime?.syncAggregateCatalog?.() },
+  })
   const modelRuntime = createModelRuntime({
     ...stores,
+    settings: localGateway.runtimeSettings,
     logger,
     subscriptionRuntime,
     accountChannelRuntime,
@@ -818,6 +828,7 @@ export function apply(ctx, config) {
         // while the listener is up, and a captured snapshot would keep answering
         // a disabled optimization until the next restart.
         optimize: () => optimizeConfig(settings.get().localOptimize),
+        handleRequest: async (req, res) => pluginStudio ? pluginStudio.handleAgentRequest(req, res) : false,
         log: message => logger.warn?.(`our-free-model forward: ${message}`),
         onTrace: event => logger.info?.(`our-free-model request: ${JSON.stringify(event)}`),
       })
@@ -827,6 +838,7 @@ export function apply(ctx, config) {
         ? `port ${forward.requestedPort} is not available on this machine (${forward.bindError.code}); the listener is on port ${forward.port} instead`
         : ''
       if (forwardNotice !== '') logger.warn?.(`our-free-model forward: ${forwardNotice}`)
+      void pluginStudio?.restoreAgentBindings?.().catch(error => logger.warn?.(`our-free-model: Local Studio agent bindings unavailable (${error?.code ?? 'NOT_READY'})`))
     } catch (error) {
       forwardError = String(error?.message ?? error)
       logger.warn?.(`our-free-model: forward listener could not start (${forwardError})`)
@@ -1388,7 +1400,7 @@ export function apply(ctx, config) {
   const api = createApiRoutes({
     settings, stats, availability, catalog: () => modelRuntime.catalog, state,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
-    extensions, nativeCandidate: managementCandidate,
+    extensions, nativeCandidate: managementCandidate, studio: () => pluginStudio,
     bunAvailable,
     onVisibilityChanged: emitTopology,
     pool: fetchPoolSnapshot,
@@ -1417,7 +1429,7 @@ export function apply(ctx, config) {
       configured: () => publicAggregate(settings.get().aggregate),
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
-        const id = String(patch.providerId ?? '').trim()
+        const id = manualProviderId(patch.providerId)
         const provider = getProvider(id)
         if (!isUserProvider(provider)) throw httpError(400, `unknown provider "${id}"`)
         const section = settings.get().aggregate ?? {}
@@ -1452,17 +1464,18 @@ export function apply(ctx, config) {
         return publicAggregate(settings.get().aggregate)
       },
       remove: async id => {
-        if (!isUserProvider({ id: String(id ?? '').trim() })) throw httpError(400, 'unknown provider')
+        const providerId = manualProviderId(id)
+        if (!isUserProvider({ id: providerId })) throw httpError(400, 'unknown provider')
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        delete providers[String(id ?? '').trim()]
+        delete providers[providerId]
         settings.update({ aggregate: { ...section, providers } })
         settings.flush()
         syncAggregateCatalog()
         return publicAggregate(settings.get().aggregate)
       },
       test: async id => {
-        const providerId = String(id ?? '').trim()
+        const providerId = manualProviderId(id)
         if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
         const started = settings.get().aggregate?.providers?.[providerId]
         const result = await testProvider(settings.get().aggregate ?? {}, providerId)
@@ -1479,7 +1492,7 @@ export function apply(ctx, config) {
         return result
       },
       discover: async id => {
-        const providerId = String(id ?? '').trim()
+        const providerId = manualProviderId(id)
         if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
         const ids = await fetchProviderModels(settings.get().aggregate ?? {}, providerId)
         if (ids === null) return { models: null, note: 'this provider declares no model listing' }
@@ -1816,6 +1829,28 @@ export function apply(ctx, config) {
     // the hub's handler owns the socket while every other path still lands on the
     // JSON API.
     scoped.effect(() => server.register({ kind: 'exact', path: '/api/our-free-model/events', auth: 'required', handler: eventsRoute }), 'our-free-model: events stream')
+    // The Hub belongs to this plugin generation. A webServer rebind only
+    // remounts the routes and must never open a second store or gateway.
+    if (!pluginStudio && !disposed) {
+      const baseUrl = () => {
+        if (!forward) return null
+        const address = String(forward.server.address()?.address ?? forward.host)
+        return `http://${address.includes(':') && !address.startsWith('[') ? `[${address}]` : address}:${forward.port}`
+      }
+      pluginStudio = createPluginStudio({
+        dataDir, logger, settings, runtime: modelRuntime, eac: eacModels,
+        eacAccess: () => eacAuth.status(), gateway: localGateway,
+        onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(eacModels) }) },
+        nativeCandidate: managementCandidate,
+        eacAuth: { status: () => eacAuth.status() },
+        usageStats: () => buildStats(stats.get(), modelRuntime.catalog),
+        testModel: (id, effort, options) => modelRuntime.testModel(id, effort, options),
+        getForward: () => forward ? { url: baseUrl(), port: forward.port } : null,
+        forwardKey,
+        getAgentOrigin: baseUrl,
+        version: packageVersion,
+      })
+    }
     logger.info?.('our-free-model: settings API mounted at /api/our-free-model')
   })
 
@@ -1841,14 +1876,17 @@ export function apply(ctx, config) {
 
   // ── boot + background loop ──────────────────────────────────────────────────
   ctx.effect(() => () => {
+    startup.abort()
     nativeModels?.close()
     const nativeClosing = nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {}).finally(() => candidateOptions?.then(options => options.close?.()).catch(() => {}))
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
     magpieModels.close()
     const closing = magpieEngine.close()
+    const studioClosing = pluginStudio?.close()
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing])
+    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing])
+      .finally(() => localGateway.close())
   }, 'our-free-model: stores')
 
   ctx.effect(() => {
@@ -2224,6 +2262,8 @@ export function createApiRoutes(deps) {
     const apiPrefix = markerAt >= 0 ? url.pathname.slice(0, markerAt + marker.length) : marker
     const routePath = url.pathname.slice(markerAt >= 0 ? apiPrefix.length : 0).replace(/\/+$/, '') || '/'
     const method = String(req.method ?? 'GET').toUpperCase()
+    const studio = routePath === '/studio' || routePath.startsWith('/studio/') ? deps.studio?.() : null
+    if (studio) return studio.handle(req, res, peer, deps.connection, deps.onAdmissionRejection)
     const rejection = rejectionFor(req, deps.connection, deps.onAdmissionRejection, peer)
     const send = (status, payload) => {
       const body = JSON.stringify(payload)
@@ -2353,8 +2393,8 @@ export function createApiRoutes(deps) {
         if (id !== null && id !== '') {
           if (pausedProvider(id.trim())) throw eacUnavailable()
           const provider = getProvider(id)
-          if (!isUserProvider(provider)) return send(404, { error: `unknown provider "${id}"` })
-          return send(200, { provider, configured: deps.providers.configured().providers[id] ?? null })
+          if (provider === null || provider.id === 'ofm_local' || !isUserProvider(provider)) return send(404, { error: `unknown provider "${id}"` })
+          return send(200, { provider, configured: deps.providers.configured().providers[provider.id] ?? null })
         }
         return send(200, { registry: deps.providers.registry(), configured: deps.providers.configured() })
       }
@@ -3001,8 +3041,7 @@ function publicAggregate(section) {
   const providers = section?.providers ?? {}
   const out = {}
   for (const [id, value] of Object.entries(providers)) {
-    if (!isUserProvider({ id })) continue
-    if (value === null || typeof value !== 'object') continue
+    if (id.trim() === 'ofm_local' || !isUserProvider({ id: id.trim() }) || value === null || typeof value !== 'object') continue
     const key = typeof value.apiKey === 'string' ? value.apiKey : ''
     out[id] = {
       enabled: value.enabled !== false,
@@ -3020,9 +3059,15 @@ function publicAggregate(section) {
   return { enabled: section?.enabled !== false, providers: out }
 }
 
+function manualProviderId(value) {
+  const id = String(value ?? '').trim()
+  if (id === 'ofm_local') throw httpError(403, 'OFM Local is managed by Local Studio')
+  return id
+}
+
 /** The provider registry, compact enough for one settings page to hold. */
 function publicProviderRegistry() {
-  return listProviders().filter(isUserProvider).map(provider => ({
+  return listProviders().filter(provider => provider.id !== 'ofm_local' && isUserProvider(provider)).map(provider => ({
     id: provider.id,
     name: provider.name,
     category: provider.category,

@@ -6,7 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { standaloneSourceFiles, repositoryRoot as root } from './pack-standalone.mjs'
+import { localHubSourceFiles, standaloneSourceFiles, repositoryRoot as root } from './pack-standalone.mjs'
 import { buildReleasePlatform, checkReleasePlatform } from './release-platform-build.mjs'
 import { MAX_FILES } from '../src/updater.js'
 import { bundleDirectory, consumerDirectory, platformAssets, platformBundleFiles } from './release-platform-files.mjs'
@@ -79,6 +79,10 @@ function expandReleaseFiles() {
 }
 
 const releaseFiles = expandReleaseFiles()
+// Hook scripts, the Python worker and workflow JSON are read by path. They
+// would be invisible to a check that only follows the main entry's imports.
+const hubRuntimeFiles = localHubSourceFiles().filter(file => !file.endsWith('.md'))
+const hubEntrypoints = hubRuntimeFiles.filter(file => file.endsWith('.mjs'))
 
 test('release file budgets and standalone runtime assets', t => {
   const standalone = new Set(standaloneSourceFiles())
@@ -87,6 +91,11 @@ test('release file budgets and standalone runtime assets', t => {
   for (const file of [...platformBundleFiles(root), ...platformAssets, `${consumerDirectory}/consumer.lock.json`]) {
     assert.ok(releaseFiles.has(file) && standalone.has(file), `Missing runtime asset: ${file}`)
   }
+  assert.deepEqual([...releaseFiles].filter(file => file.startsWith('packages/local-hub/')).sort(), hubRuntimeFiles)
+  assert.ok(releaseFiles.has('packages/standalone/workbench.mjs'), 'Missing Local Studio workbench runtime')
+  assert.ok(releaseFiles.has('packages/standalone/library.mjs'), 'Missing Local Studio library runtime')
+  assert.ok(releaseFiles.has('packages/standalone/client-terminal.mjs'), 'Missing Local Studio terminal runtime')
+  assert.ok(releaseFiles.has('packages/standalone/web/assets.json'), 'Missing Local Studio static assets')
   for (const file of new Set([...releaseFiles, ...standalone])) {
     assert.ok(!disallowedPath.test(file) && !keyPath.test(file), `Development or private file in the package: ${file}`)
     const bytes = fs.readFileSync(path.join(root, file))
@@ -109,12 +118,12 @@ test('esbuild output matches the committed bundle and both packages cover their 
   const common = [...separateEntries, ...assetEntries, `${consumerDirectory}/scripts/artifact-lib/index.mjs`]
   async function assertGraph(entries, included) {
     const result = await build({ absWorkingDir: root, entryPoints: [...entries, ...common], outdir: 'dist/release-graph',
-      bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22',
+      bundle: true, splitting: true, packages: 'external', platform: 'node', format: 'esm', target: 'node22',
       metafile: true, write: false, logLevel: 'silent' })
     const missing = Object.keys(result.metafile.inputs).filter(file => !included.has(file))
     assert.deepEqual(missing, [], `Unpackaged dependencies of ${entries.join(', ')}`)
   }
-  await assertGraph(['index.js', 'client.js'], releaseFiles)
+  await assertGraph(['index.js', 'client.js', ...hubEntrypoints], releaseFiles)
   await assertGraph(['packages/standalone/cli.mjs'], new Set(standaloneSourceFiles()))
 })
 

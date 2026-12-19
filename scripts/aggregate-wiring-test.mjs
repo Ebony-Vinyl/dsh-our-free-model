@@ -473,6 +473,11 @@ let boundPort = 0
   check('with its registry row', one.json.provider.id, 'open_router')
   const unknown = await get('/providers?id=not_a_provider')
   check('an unknown provider is a 404', unknown.status, 404)
+  check('Local Studio manages its own registry entry', providers.json.registry.some(row => row.id === 'ofm_local'), false)
+  check('a managed provider has no manual configuration view', (await get('/providers?id=ofm_local')).status, 404)
+  for (const endpoint of ['/providers', '/providers/remove', '/providers/test', '/providers/discover']) {
+    check(`managed provider refused by ${endpoint}`, (await post(endpoint, { providerId: ' ofm_local ' })).status, 403)
+  }
 
   // `groq`'s listing sits under its base URL, so the override reaches it — the
   // registry deliberately does NOT rewrite a listing URL that lives elsewhere

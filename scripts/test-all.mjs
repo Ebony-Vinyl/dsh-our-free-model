@@ -100,6 +100,7 @@ const suites = [
   ['magpie-product', '../src/magpie/tests/product.test.mjs', []],
   ['local-hub-platform', '../packages/local-hub/shared/tests/platform.test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
   ['local-hub-standalone', '../packages/local-hub/shared/tests/standalone.test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
+  ['plugin-studio', '../packages/local-hub/shared/tests/plugin-studio.test.mjs', [], 180_000],
   ['local-hub-secrets', '../packages/local-hub/shared/tests/secrets.test.mjs', []],
   ['local-hub-structured', '../packages/local-hub/structured/tests/structured.test.mjs', []],
   ['local-hub-integration-ports', '../packages/local-hub/shared/tests/integration-ports.test.mjs', []],

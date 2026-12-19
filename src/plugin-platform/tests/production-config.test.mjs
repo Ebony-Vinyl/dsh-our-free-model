@@ -63,7 +63,7 @@ for (const [entry, modulePath, candidateArgument] of [
     assert.ok(source.includes(`import { resolveProductionMode } from '${modulePath}'`))
     assert.ok(source.includes(`const productionMode = resolveProductionMode({ ${candidateArgument}, env: process.env })`))
     assert.match(source, /if \(productionMode\.enabled\) \{/)
-    assert.match(source, /createProductionNativeCandidate\(\{ \.\.\.productionMode\.candidateOptions, dataDir: nativeDirectory, logger \}\)/)
+    assert.match(source, /createProductionNativeCandidate\(\{ \.\.\.productionMode\.candidateOptions, dataDir: nativeDirectory, logger(?:, signal: startup\.signal)? \}\)/)
     assert.doesNotMatch(source, /process\.env\.(?:OFM_NATIVE_PRODUCTION|OFM_EXTENSIONS_ROOT|OFM_NATIVE_BUNDLE_ROOT)/)
   })
 }
