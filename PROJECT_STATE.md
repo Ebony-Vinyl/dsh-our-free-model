@@ -141,13 +141,13 @@ AGY/Grok CLI的helper仍明确NOT_READY：缺reviewed许可、平台可执行文
 
 | 字段 | 本轮记录 |
 |---|---|
-| 当前用户任务 | 用户要求完成全部交付目标到计划终态。并发上限 **8**（用户硬要求） |
-| 本轮最后落盘 | **137 个 schema-3 包全部完成**（registry `IMPLEMENT` 全覆盖）：测试 + 产物 + 真实宿主加载 + 生产工厂解析。清单见 `.ofm-task-data/wave2/FINAL-137.md` |
-| 后续首个实现动作 | 真实上游验收（需专用授权账号，当前全部 `NOT_RUN`）；生产接线（普遍 `NOT_CONNECTED`） |
-| 真实外部依赖 | 专用授权账号及同条件参考、Zen可用配额、正式统计服务、reviewed Magpie信任key/launcher/runtime、CLI许可/平台SHA与跨平台环境；不读取私人凭据 |
-| 本轮业务命令 | 每包四步：`check-packages --fixtures` → `build-packages --out artifacts` → `--check` → 真实宿主加载探针。全仓：入口图 **137/137 零违规**，**379** 个 worker 可达模块禁用模式零命中，真实加载 **137/137 OK**，生产工厂端到端解析 **136/136** |
-| 最近通知 | 已说明 137 包完成；已说明生产工厂登记、探针缺陷、Windows `-e` 传参缺陷、`middleware-reserve` 贡献类型错配、`page-agent-console` 的 VM 测试缺口 |
-| Git保护 | 主仓fix/visibility-policy、扩展仓main；现有大量未提交修改保留，不add/commit/push/reset/clean |
+| 当前用户任务 | 完成 TRAE 请求头对齐（#1342）的 PR 对齐、A/B 实证与高频压测；并处理 PR #1332 的维护者评论 |
+| 本轮最后落盘 | PR **#1355**（TRAE 头对齐，head `918e5651`，`mergeable=True`，CI 运行中）；PR **#1332** 已按评论 rebase 重建并合并进 main（`7a818e5a`） |
+| 后续首个实现动作 | 等 #1355 CI 结果；若维护者回复再按意见调整。续期（ExchangeToken）对齐需有效 refresh token 的正向验证，否则不做 |
+| 真实外部依赖 | 可复现 `code=4008` 的账号（当前该号稳定 1001）；TRAE 有效 refresh token（验证续期端点） |
+| 本轮业务命令 | `channel-pack-test.mjs --source --trae-only`；`--only channel-pack / channel-pack-gate / channel-credits-rpc / channel-source / auto-checkin-tick / trae-billing`；三个 `--check` + `npm run typecheck`；A/B 与压测探针在 `.ofm-task-data/probe-trae-*.mjs` |
+| 最近通知 | 已说明 #1332 评论处理完毕（4/4 CI 绿）；已说明 #1355 已开、A/B 与压测结论、#1342/#1328 评论已补 |
+| Git保护 | 分支 `fix/trae-header-alignment`；工作树仅未跟踪 `vendor/magpie/bin/.magpie-update-2059910006`；无 add/commit 之外的破坏性操作 |
 
 ### 最终状态（2026-11-29）
 
