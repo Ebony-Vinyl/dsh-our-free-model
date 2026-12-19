@@ -114,6 +114,7 @@
     "src/updater.js",
     "src/update-channel.js",
     "src/upgrade-files.js",
+    "src/safe-remove.mjs",
     "src/upstream.js",
     "src/vault-anchor.js",
     "src/vault-data.js",

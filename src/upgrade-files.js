@@ -5,6 +5,40 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+// Keep this recovery entry self-contained: it is imported while the package is
+// being replaced and cannot rely on another module from the package.
+function removeEntry(target) {
+  let stat
+  try { stat = fs.lstatSync(target) } catch (error) {
+    if (error?.code === 'ENOENT') return
+    throw error
+  }
+  if (stat.isDirectory() && !stat.isSymbolicLink()) {
+    for (const name of fs.readdirSync(target)) removeEntry(path.join(target, name))
+    fs.rmdirSync(target)
+    return
+  }
+  fs.unlinkSync(target)
+}
+
+function removeSync(target, { recursive = false, force = false } = {}) {
+  if (typeof target !== 'string' || target.length === 0) throw new TypeError('removeSync requires a non-empty path')
+  let stat
+  try { stat = fs.lstatSync(target) } catch (error) {
+    if (force && error?.code === 'ENOENT') return
+    throw error
+  }
+  if (stat.isDirectory() && !stat.isSymbolicLink() && !recursive) {
+    throw Object.assign(new Error(`EISDIR: illegal operation on a directory, rmdir '${target}'`), { code: 'EISDIR' })
+  }
+  try {
+    removeEntry(target)
+  } catch (error) {
+    if (force && error?.code === 'ENOENT') return
+    throw error
+  }
+}
+
 const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
 // Windows can report these for a file in use or a permissions failure.
 const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
@@ -291,11 +325,11 @@ async function backupPackage(pkgDir, backupDir) {
     }
     // Failure to clean an older copy does not invalidate the new verified copy.
     if (movedPrevious) {
-      try { fs.rmSync(previous, { recursive: true, force: true }) } catch { /* retain it */ }
+      try { removeSync(previous, { recursive: true, force: true }) } catch { /* retain it */ }
     }
     return snapshot.files.length
   } finally {
-    try { fs.rmSync(pending, { recursive: true, force: true }) } catch { /* retain it */ }
+    try { removeSync(pending, { recursive: true, force: true }) } catch { /* retain it */ }
   }
 }
 
