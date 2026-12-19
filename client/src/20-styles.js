@@ -1094,6 +1094,7 @@
 .ofm_shell .ofm_tabs{min-width:0}
 .ofm_shell .ofm_tab{letter-spacing:0}
 .ofm_workspace{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ofm_studio_frame{display:block;width:100%;height:clamp(460px,74vh,1080px);border:1px solid var(--dsw-alias-border-l2);border-radius:16px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
 .ofm_workspace>.ofm_page{min-width:0;width:100%}
 .ofm_modelworkspace{min-width:0;gap:12px}
 .ofm_workspacetabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--dsw-alias-border-l1)}
