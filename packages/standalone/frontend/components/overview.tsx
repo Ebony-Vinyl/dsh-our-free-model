@@ -7,7 +7,7 @@ import { t, numLocale } from '../i18n.mjs'
 import { formatNumber, formatCompact } from '../format.mjs'
 import '../usage.css'
 import { useAnimatedNumber, useHoverIntent, useReveal, useSpotlight, useTilt } from '../motion/hooks'
-import type { Host, Snapshot } from '../types'
+import type { Host, LocalStudioPage, Snapshot } from '../types'
 
 const number = (value: number) => formatNumber(value, numLocale())
 const compact = (value: number) => formatCompact(value, numLocale(), { trimTrailingZero: false })
@@ -63,7 +63,7 @@ const MetricCard = memo(function MetricCard({ name, value, detail, icon: Icon, t
   </Card>
 })
 
-export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
+export function Overview({ summary, stats, host, openStudio }: Snapshot & { host: Host; openStudio(page: LocalStudioPage): void }) {
   const [refreshing, setRefreshing] = useState(false)
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -114,6 +114,14 @@ export function Overview({ summary, stats, host }: Snapshot & { host: Host }) {
       <Button variant="outline" disabled={refreshing} onClick={() => {
         setRefreshing(true); void host.refresh().catch(host.error).finally(() => setRefreshing(false))
       }}><RefreshCw size={14} className={refreshing ? 'spinning' : ''} />{refreshing ? t('ov.updating') : t('ov.update')}</Button></header>
+
+    <Card className="ov-studio-shortcuts" style={{ display: 'grid', gap: 10 }}>
+      <div className="card-heading"><h2>{t('lh.nav.title')}</h2><ArrowUpRight size={16} /></div>
+      <div className="ov-studio-shortcut-list" style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+        {(['models', 'router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'] as const).map(page =>
+          <Button key={page} variant="outline" size="sm" onClick={() => openStudio(page)}>{t(`lh.nav.${page}`)}</Button>)}
+      </div>
+    </Card>
 
     <div className="dashboard-metrics">{metricRows.map(metric => <MetricCard key={metric.name} {...metric} />)}</div>
 

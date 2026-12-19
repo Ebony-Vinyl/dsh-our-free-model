@@ -1,3 +1,25 @@
+    function StudioPage({ t, page, go, summary }) {
+      const frame = useRef(null)
+      useEffect(() => {
+        const receive = event => {
+          if (!frame.current?.contentWindow || event.source !== frame.current.contentWindow || event.origin !== window.location.origin) return
+          switch (event.data?.type) {
+            case 'ofm:open-eac': go('eac'); break
+            case 'ofm:open-extensions': go('extensions'); break
+            case 'ofm:open-models': go('free'); break
+            case 'ofm:open-subscriptions': go('subscriptions'); break
+            case 'ofm:refresh-models': summary.reload(); break
+          }
+        }
+        window.addEventListener('message', receive)
+        return () => window.removeEventListener('message', receive)
+      }, [go, summary])
+      return h('iframe', {
+        ref: frame, className: 'ofm_studio_frame', title: t('mdl.discovery.studio'),
+        src: `${API}/studio/?page=${encodeURIComponent(page)}`, referrerPolicy: 'same-origin',
+      })
+    }
+
     function Shell(props) {
       const { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, setBusy, apply, bench, benches, ctx } = props
       const [tab, setTab] = useState(() => {
@@ -6,6 +28,7 @@
           return saved === 'subscriptions' ? 'workspace' : TABS.includes(saved) ? saved : 'free'
         } catch { return 'free' }
       })
+      const [studioPage, setStudioPage] = useState('overview')
       const [workspaceSection, setWorkspaceSection] = useState(() => {
         try { return window.localStorage?.getItem(TAB_KEY) === 'subscriptions' ? 'accounts'
           : window.localStorage?.getItem('ofm.workspace.section') === 'accounts' ? 'accounts' : 'tools' }
@@ -88,6 +111,7 @@
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
         ['guide', t('guide.title'), null],
+        ['studio', t('mdl.discovery.studio'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
@@ -107,7 +131,7 @@
          A group is drawn only when it has at least one visible page, so the
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
-        ['models', t('nav.group.models'), ['free', 'guide', 'eac', 'workspace']],
+        ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
         ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
         ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
         ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
@@ -416,6 +440,7 @@
 
 
       const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo })
+        : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
         : tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })

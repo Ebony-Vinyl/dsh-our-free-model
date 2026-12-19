@@ -19,6 +19,14 @@ assert.ok(assets.includes('app.js') && assets.includes('app.css'))
 assert.ok(assets.every(name => /^[\w-]+\.(js|css)$/.test(name)))
 for (const name of assets) assert.ok(fs.statSync(new URL(name, web)).size > 0)
 const html = fs.readFileSync(new URL('index.html', web), 'utf8')
+const studioHtml = fs.readFileSync(new URL('studio.html', web), 'utf8')
+assert.match(studioHtml, /studio-app\.js/, '插件 Studio 页面需要独立入口')
+assert.match(studioHtml, /studio-root/, '插件 Studio 页面需要独立挂载点')
+for (const [, url] of studioHtml.matchAll(/(?:src|href)="([^"]+)"/g)) {
+  assert.match(url, /^\.\/assets\/[\w-]+\.(?:js|css)$/, 'Studio 页面所有资源应相对当前挂载点加载')
+  assert.ok(assets.includes(url.slice('./assets/'.length)), `Studio 页面资源未登记：${url}`)
+}
+assert.ok(assets.includes('studio-app.js'), '共享资源清单需要包含 Studio 入口')
 const themeSource = fs.readFileSync(new URL('../packages/standalone/frontend/theme.mjs', import.meta.url), 'utf8')
 for (const [saved, prefersDark, expected, storageUnavailable] of [
   ['dark', false, 'dark'],
@@ -65,29 +73,44 @@ for (const rule of themedShellChild) {
 assert.ok(/::view-transition-new\(root\)/.test(sheet), '主题切换必须有新主题的扩散层')
 assert.ok(/clip-path:\s*circle\(/.test(sheet), '扩散必须用圆形 clip-path')
 assert.ok(!html.includes('channels-'), '渠道不应在登录首屏预加载')
-assert.ok(!html.includes('models-'), '模型页面不应在登录首屏预加载')
-assert.ok(!html.includes('usage-'), '用量页面不应在登录首屏预加载')
+assert.ok(!/\/assets\/models-[\w-]+\.js/.test(html), '模型页面不应在登录首屏预加载')
 assert.ok(!html.includes('settings-'), '设置页面不应在登录首屏预加载')
 assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')
-const app = fs.readFileSync(new URL('app.js', web), 'utf8')
-const entryChunk = prefix => assets.find(name => name.startsWith(prefix) && app.includes(`import("./${name}")`))
-const channel = entryChunk('channels-')
-assert.ok(channel, '渠道必须是独立分包')
-assert.ok(app.includes(channel) && app.includes('import('), '入口必须动态导入渠道')
-// Models and usage are intentionally in the first-paint bundle; these markers
-// keep the existing entry-bundle assertions meaningful without separate chunks.
-const modelsChunk = 'models-ready'
-assert.ok(modelsChunk && app.includes(modelsChunk), '入口必须按需导入模型页面')
-const usageChunk = 'usage-ready'
-assert.ok(usageChunk && app.includes(usageChunk), '入口必须按需导入用量页面')
-const settingsChunk = entryChunk('settings-')
+// Rollup can put the page registry in a shared module. Follow only static
+// dependencies of the desktop entry, keeping Studio's imports out of its graph.
+const modules = new Map()
+for (const name of assets.filter(name => name.endsWith('.js'))) {
+  const source = fs.readFileSync(new URL(name, web), 'utf8')
+  const eager = new Set()
+  const lazy = new Set()
+  for (const [, dynamic, dependency] of source.matchAll(/\b(?:from|import\s*(\()?)\s*["']\.\/([^"']+\.js)["']/g)) {
+    assert.ok(assets.includes(dependency), `${name} 分包依赖未登记：${dependency}`)
+    if (dynamic) lazy.add(dependency)
+    else eager.add(dependency)
+  }
+  modules.set(name, { source, eager, lazy })
+}
+const firstPaint = new Set(['app.js'])
+const onDemand = new Set()
+// Set iteration includes newly discovered modules, once each even in a cycle.
+for (const name of firstPaint) {
+  const { eager, lazy } = modules.get(name)
+  for (const dependency of eager) firstPaint.add(dependency)
+  for (const dependency of lazy) onDemand.add(dependency)
+}
+for (const [prefix, marker] of [['channels-', 'channel-root'], ['settings-', 'settings-ready']]) {
+  const isPage = name => name.startsWith(prefix) && modules.get(name).source.includes(marker)
+  assert.ok([...onDemand].some(isPage), `桌面入口必须按需导入 ${prefix} 页面`)
+  assert.ok(![...firstPaint].some(isPage), `${prefix} 页面不应静态加载`)
+}
+for (const marker of ['models-ready', 'usage-ready']) {
+  assert.ok([...firstPaint].some(name => modules.get(name).source.includes(marker)), `桌面首屏缺少 ${marker}`)
+  assert.ok(![...onDemand].some(name => modules.get(name).source.includes(marker)), `${marker} 不应按需加载`)
+}
 const entrySource = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
 assert.match(entrySource, /import \{ Models \} from '\.\/models'/, 'models page must be in the first-paint bundle')
 assert.match(entrySource, /import \{ Usage \} from '\.\/usage'/, 'usage page must be in the first-paint bundle')
-assert.ok(!assets.some(name => name.startsWith('models-') && app.includes(`import("./${name}")`)), 'models page must not be a separate entry chunk')
-assert.ok(!assets.some(name => name.startsWith('usage-') && app.includes(`import("./${name}")`)), 'usage page must not be a separate entry chunk')
-assert.ok(settingsChunk && app.includes(settingsChunk), '入口必须按需导入服务设置')
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
 const settingsSource = fs.readFileSync(new URL('../packages/standalone/frontend/settings.tsx', import.meta.url), 'utf8')
 assert.match(modelsSource, /visibilityPolicy/)
@@ -100,12 +123,7 @@ for (const timing of ['timingLive', 'timingNextRequest', 'timingNextCycle', 'tim
 }
 for (const [_, name] of html.matchAll(/(?:src|href)="\/assets\/([^"]+)"/g)) {
   assert.ok(assets.includes(name), `HTML 资源未登记：${name}`)
-}
-for (const name of assets.filter(name => name.endsWith('.js'))) {
-  const source = fs.readFileSync(new URL(name, web), 'utf8')
-  for (const [_, dependency] of source.matchAll(/(?:from|import\()\s*["']\.\/([^"']+\.js)["']/g)) {
-    assert.ok(assets.includes(dependency), `分包依赖未登记：${dependency}`)
-  }
+  if (name.endsWith('.js')) assert.ok(firstPaint.has(name), `登录首屏预加载了静态依赖之外的脚本：${name}`)
 }
 const empty = buildStats({}, [])
 assert.equal(empty.turns, 0)

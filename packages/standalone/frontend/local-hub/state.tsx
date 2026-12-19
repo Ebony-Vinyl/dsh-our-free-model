@@ -40,6 +40,7 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [connection, setConnection] = useState<HubContextValue['connection']>('connecting')
   const [revision, setRevision] = useState(0), [pending, setPending] = useState(''), [toast, setToast] = useState('')
   const lifecycle = useRef<AbortController | null>(null), operation = useRef<AbortController | null>(null), refreshId = useRef(0)
+  const incomplete = useRef(false)
   const addJob = useCallback((job: Job) => { setJobs(rows => mergeJob(rows, job)) }, [])
   const refresh = useCallback(async () => {
     const signal = lifecycle.current?.signal
@@ -54,6 +55,7 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
     ])
     if (!latest()) return
     const failed = values.find(value => value.status === 'rejected')
+    incomplete.current = !!failed
     setError(failed?.status === 'rejected' ? hubFailure(failed.reason) : '')
     setLoading(false); setRevision(value => value + 1)
   }, [])
@@ -86,6 +88,9 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
           const response = await hubStream(`/events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`, controller.signal)
           if (controller.signal.aborted) break
           setConnection('live'); attempt = 0
+          // Cold start may return 503 before the hub is ready. An idle stream
+          // sends no events to repair that partial initial snapshot.
+          if (incomplete.current) void refresh()
           await readEventStream(response, controller.signal, frame => {
             let value: unknown
             try { value = JSON.parse(frame.data) } catch { return }
