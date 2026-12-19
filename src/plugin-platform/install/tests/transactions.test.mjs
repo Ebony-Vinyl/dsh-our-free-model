@@ -407,6 +407,10 @@ test('install protectDirectory accepts Administrators ownership only for members
     assert.ok(state.calls.whoami.some(args => args.includes('/groups')))
     assert.ok(state.calls.icacls.at(-1).includes(`*${TEST_USER_SID}:(OI)(CI)F`))
     assert.ok(state.calls.icacls.at(-1).includes('*S-1-5-18:(OI)(CI)F'))
+    for (const rules of [undefined, null, [], allow(TEST_USER_SID), [null]]) {
+      state.acl = { owner: TEST_USER_SID, rules }
+      await assert.rejects(protectDirectory(directory), code('INSTALL_STORAGE_UNSAFE'))
+    }
     state.acl = { owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_ADMINISTRATORS_SID), allow(TEST_SYSTEM_SID)] }
     await assert.rejects(protectDirectory(directory), code('INSTALL_STORAGE_UNSAFE'))
     state.acl = { owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_ADMINISTRATORS_SID), allow(TEST_SYSTEM_SID)] }

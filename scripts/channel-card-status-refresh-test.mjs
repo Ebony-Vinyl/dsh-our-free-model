@@ -479,6 +479,13 @@ try {
     assert.ok(text.includes(label), state + ' localized label')
     app.dispose()
   }
+  for (const state of ['confirmed', 'partial', 'not-checked-in']) {
+    const app = mount('trae', baseRpc({ provider: 'trae', state,
+      accounts: { total: 2, confirmed: 0, notCheckedIn: 0, unknown: 2 } }))
+    await settle()
+    assert.ok(app.text().includes('"data-checkin-state":"unknown"'), 'contradictory counts must not give a definite badge: ' + state)
+    app.dispose()
+  }
   {
     // 领取尝试成功但状态接口未知：标签必须仍是「未知」
     const app = mount('trae', baseRpc({ provider: 'trae', state: 'unknown', accounts: { total: 1, confirmed: 0, notCheckedIn: 0, unknown: 1 } }, {

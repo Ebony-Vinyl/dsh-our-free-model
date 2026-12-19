@@ -19,7 +19,9 @@ function CheckinLabel({ rpc, provider, status }: { rpc: Rpc; provider: string; s
     if (!visible) { setState('unknown'); return }
     let current = true
     void rpc('checkin.status', { provider }).then(value => {
-      if (current) setState(value?.provider === provider ? value.state : 'unknown')
+      if (!current) return
+      const result = shared.validateChannelResult('checkin.status', value)
+      setState(result.provider === provider ? result.state : 'unknown')
     }).catch(() => { if (current) setState('unknown') })
     return () => { current = false }
   }, [rpc, provider, status, visible])

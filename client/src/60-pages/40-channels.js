@@ -153,7 +153,11 @@
           const count = value.accounts[field]
           if (!Number.isSafeInteger(count) || count < 0) fail()
         }
-        if (value.accounts.confirmed + value.accounts.notCheckedIn + value.accounts.unknown !== value.accounts.total) fail()
+        const { total, confirmed, notCheckedIn, unknown } = value.accounts
+        if (confirmed + notCheckedIn + unknown !== total) fail()
+        if (value.state === 'confirmed' && (!total || confirmed !== total)) fail()
+        if (value.state === 'not-checked-in' && (!total || notCheckedIn !== total)) fail()
+        if (value.state === 'partial' && (!confirmed || confirmed === total)) fail()
         optional(value, 'checkedAt', entry => catalogInstant(entry))
         optional(value, 'reason', text)
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
@@ -319,7 +323,8 @@
       const snapshotDate = catalogValue?.source === 'static-snapshot'
         ? catalogValue.snapshotDate
         : liveCatalog !== undefined ? undefined : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
-      const [balanceError, setBalanceError] = useState('')
+      const [balanceFailure, setBalanceFailure] = useState(null)
+      const balanceError = balanceFailure ? channelFailure(balanceFailure.error, t) : ''
       const [balanceLoading, setBalanceLoading] = useState(false)
       const balancePending = useRef(null)
       const balanceGeneration = useRef(0)
@@ -411,7 +416,7 @@
         const transport = channelTransport(rpc)
         const current = () => generation === balanceGeneration.current && sameChannelTransport(transport, channelTransport(rpc))
         balancePending.current = request
-        setBalanceLoading(true); setBalanceError('')
+        setBalanceLoading(true); setBalanceFailure(null)
         request.promise = (async () => {
           try {
             const value = validateChannelResult('credits.balances', await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000))
@@ -419,7 +424,7 @@
           } catch (error) {
             if (current()) {
               setBalances([])
-              setBalanceError(channelFailure(error, t))
+              setBalanceFailure({ error })
             }
           } finally {
             if (current()) setBalanceLoading(false)
@@ -427,20 +432,25 @@
           }
         })()
         return request.promise
-      }, [rpc, channel.id, t])
+      }, [rpc, channel.id])
+      // The previous connection's account count may be stale after reconnect.
+      // Read once from the new transport. Only poll when accounts are possible.
+      const readBalance = Boolean(rpc && creditCapability) && status?.closed !== true
+      const pollBalances = readBalance && status?.accounts?.total !== 0
       useEffect(() => {
-        setBalances(undefined); setBalanceError('')
-        void loadBalances()
+        setBalances(readBalance ? undefined : []); setBalanceFailure(null)
+        if (readBalance) void loadBalances()
+        else setBalanceLoading(false)
         return () => { balanceGeneration.current++; balancePending.current = null }
-      }, [loadBalances])
+      }, [loadBalances, readBalance])
       // A slow heartbeat keeps the numbers honest while the page sits open:
       // balances move whenever a model is used elsewhere, and a stale credit
       // count reads as "I have more quota than I do".
       useEffect(() => {
-        if (!CHANNEL_CREDITS[channel.id]) return undefined
+        if (!pollBalances) return undefined
         const timer = setInterval(() => { void loadBalances() }, 90_000)
         return () => clearInterval(timer)
-      }, [channel.id, loadBalances])
+      }, [pollBalances, loadBalances])
       const balanceOf = accountId => {
         const row = (balances ?? []).find(entry => entry.accountId === accountId)
         return row?.balance === null || row?.balance === undefined ? null : row.balance
