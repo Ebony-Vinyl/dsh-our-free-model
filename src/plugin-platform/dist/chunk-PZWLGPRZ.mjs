@@ -415,20 +415,13 @@ async function managerLock(root) {
 }
 
 export {
-  WorkbenchError,
-  fail,
-  safe,
-  workbenchHttpFailure,
-  aborted,
-  bounded,
-  waitFor,
   HelperError,
-  fail2,
+  fail2 as fail,
   safeError,
   throwIfAborted,
   requireDecision,
   timeout,
-  waitFor2,
+  waitFor2 as waitFor,
   PLATFORM,
   dependencyKey,
   refOf,
@@ -444,5 +437,12 @@ export {
   removeOwned,
   hashFile,
   writeAtomic,
-  managerLock
+  managerLock,
+  WorkbenchError,
+  fail as fail2,
+  safe,
+  workbenchHttpFailure,
+  aborted,
+  bounded,
+  waitFor as waitFor2
 };

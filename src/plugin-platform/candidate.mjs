@@ -312,14 +312,14 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       failures.push({ code, occurredAt: Date.now() })
       if (failures.length > 64) failures.shift()
     }
-    const check = (packageId, providerId, action = 'use', registering = false) => {
+    const check = (packageId, providerId, action = 'use') => {
       if (closed) throw platformError('CANDIDATE_CLOSED')
       packageServices?.assertUsable()
       assertContract('AccountRef', { packageId, providerId, accountId: 'scope' })
       assertIdentityAllowed({ packageId, providerId }, action, identityPolicy)
       const installed = runtime.describe(packageId)
       const matches = ['providers', 'channels'].flatMap(kind => (installed.manifest.contributes[kind] ?? []).filter(row => row.id === providerId).map(descriptor => ({ kind, descriptor })))
-      if (matches.length !== 1 || !installed.enabled && !registering) throw platformError('CANDIDATE_PROVIDER_UNAVAILABLE')
+      if (matches.length !== 1 || !installed.enabled) throw platformError('CANDIDATE_PROVIDER_UNAVAILABLE')
       requireAdmission(installed.manifest, action, identityPolicy)
       return { ...matches[0], installed }
     }
@@ -458,7 +458,7 @@ export async function openCandidateHost({ directory, options, extensions, ready,
         const transform = services?.responseTransforms?.[trusted.profile.responseTransformId]
         if (trusted.profile.responseTransformId && typeof transform !== 'function') throw platformError('CANDIDATE_RESPONSE_TRANSFORM_NOT_READY')
         const stream = transport.execute(trusted.prepared, { ...transportOptions(envelope.accountRef, currentSummary), credentialBindings: trusted.credentialBindings, requirements: trusted.requirements,
-          ...(trustedHttpFailure ? { trustedHttpFailure } : {}), ...(transform ? { trustedResponseTransform: { transform, requestId: envelope.requestId, responseProtocol: trusted.prepared.responseProtocol, model: envelope.modelId } } : {}),
+          ...(trustedHttpFailure ? { trustedHttpFailure } : {}), ...(transform ? { trustedResponseTransform: { transform, requestId: envelope.requestId, responseProtocol: trusted.prepared.responseProtocol } } : {}),
           ...(recovery ? { retry: { maxAttempts: 1 } } : {}), signal: activeSignal, timeoutMs: envelope.timeoutMs })
         return { stream, recovery, failure: () => failure }
       }
