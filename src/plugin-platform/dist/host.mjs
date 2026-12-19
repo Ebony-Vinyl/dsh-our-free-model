@@ -4333,7 +4333,7 @@ async function openCandidateOperations({ directory, runtime, transport, tools, r
   try {
     for (const registration of registrations) {
       const { packageId, providerId, artifactDigest, kinds, adapter, async: asynchronous = false } = registration;
-      const provider = checkProvider(packageId, providerId), key = JSON.stringify([packageId, providerId]);
+      const provider = checkProvider(packageId, providerId, "use", true), key = JSON.stringify([packageId, providerId]);
       requireThat(!bindings.has(key) && provider.installed.artifactDigest === artifactDigest && artifactDigest && Array.isArray(kinds) && kinds.every((kind) => provider.descriptor.operationKinds.includes(kind)), "CANDIDATE_ADAPTER_IDENTITY_MISMATCH");
       bindings.set(key, artifactDigest);
       const wrapped = {};
@@ -4856,14 +4856,14 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
       failures.push({ code, occurredAt: Date.now() });
       if (failures.length > 64) failures.shift();
     };
-    const check = (packageId, providerId, action = "use") => {
+    const check = (packageId, providerId, action = "use", registering = false) => {
       if (closed) throw platformError("CANDIDATE_CLOSED");
       packageServices?.assertUsable();
       assertContract12("AccountRef", { packageId, providerId, accountId: "scope" });
       assertIdentityAllowed({ packageId, providerId }, action, identityPolicy);
       const installed = runtime.describe(packageId);
       const matches = ["providers", "channels"].flatMap((kind) => (installed.manifest.contributes[kind] ?? []).filter((row) => row.id === providerId).map((descriptor) => ({ kind, descriptor })));
-      if (matches.length !== 1 || !installed.enabled) throw platformError("CANDIDATE_PROVIDER_UNAVAILABLE");
+      if (matches.length !== 1 || !installed.enabled && !registering) throw platformError("CANDIDATE_PROVIDER_UNAVAILABLE");
       requireAdmission(installed.manifest, action, identityPolicy);
       return { ...matches[0], installed };
     };
