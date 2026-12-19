@@ -30,6 +30,7 @@ const CORE_NAVIGATION: NavGroup[] = [
     { id: 'local-hub', name: t('lh.nav.title'), icon: Waves },
     { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'models', name: t('nav.models'), icon: Boxes },
+    { id: 'guide', name: t('guide.title'), icon: BookOpen },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
