@@ -174,7 +174,7 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
     for (;;) {
       signal?.throwIfAborted()
       if (now() >= deadline) throw new LlmError(`${provider}: 排队等待超时`, 'QUEUE')
-      const iterator = observeStream(pool?.health ?? options.health, provider, model, signal, open)[Symbol.asyncIterator]()
+      const iterator = observeStream(pool?.health ?? options.health, provider, model, signal, open, pool?.spread)[Symbol.asyncIterator]()
       try {
         for (;;) {
           const step = await requests.run(request, () => iterator.next())

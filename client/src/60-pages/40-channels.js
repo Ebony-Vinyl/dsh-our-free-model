@@ -1253,6 +1253,51 @@
         notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message, warning ? ` ${warning}` : '') : null)
     }
 
+    function RateLimitSpreadControls({ t, rpc, enabled }) {
+      const [config, setConfig] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const owner = useRef(null)
+      const valid = data => typeof data?.delay === 'boolean' && typeof data?.rotation === 'boolean'
+      useEffect(() => {
+        const current = { rpc, pending: false }
+        owner.current = current
+        setFailed(false); setSaving(false); setConfig(null)
+        if (enabled && rpc) {
+          void rpc('rateLimit.spread', {}, 30_000).then(value => {
+            if (owner.current === current && valid(value?.rateLimitSpread)) setConfig(value.rateLimitSpread)
+          }).catch(() => { /* Older packs do not expose these controls. */ })
+        }
+        return () => { if (owner.current === current) owner.current = null }
+      }, [enabled, rpc])
+      if (!enabled || !config || owner.current?.rpc !== rpc) return null
+      const toggle = async key => {
+        const current = owner.current
+        if (!current || current.rpc !== rpc || current.pending) return
+        current.pending = true
+        setSaving(true); setFailed(false)
+        try {
+          const value = await rpc('rateLimit.spread', { [key]: !config[key] }, 60_000)
+          if (owner.current !== current) return
+          if (!valid(value?.rateLimitSpread)) throw new Error('invalid spread response')
+          setConfig(value.rateLimitSpread)
+        } catch {
+          if (owner.current === current) setFailed(true)
+        } finally {
+          current.pending = false
+          if (owner.current === current) setSaving(false)
+        }
+      }
+      return h('div', { className: 'ofm_row', 'data-rate-limit-spread': '', 'aria-busy': saving },
+        h('span', { className: 'ofm_note' }, t('chan.spread.title')),
+        h('span', { title: t('chan.spread.delayHint') },
+          h(Switch, { checked: config.delay, disabled: saving, label: t('chan.spread.delay'), onChange: () => toggle('delay') })),
+        h('span', { title: t('chan.spread.rotationHint') },
+          h(Switch, { checked: config.rotation, disabled: saving, label: t('chan.spread.rotation'), onChange: () => toggle('rotation') })),
+        failed ? h('span', { className: 'ofm_note', role: 'alert' }, t('chan.spread.saveFailed'))
+          : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
+    }
+
     function ChannelsPage(props) {
       const { t, ctx, summary } = props
       const { available, rpc } = useChannelRpc(ctx)
@@ -1363,6 +1408,7 @@
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }),
           h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
