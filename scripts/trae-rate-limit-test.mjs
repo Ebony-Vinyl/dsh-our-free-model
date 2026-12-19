@@ -171,6 +171,32 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     '5xx token failure stays a server error')
   assert.equal(classifyTraeError(429, '{"code":4008}'), 'quota-exceeded',
     'chat-side pure 4008 keeps the baseline quota classification')
+
+  // #1328 复审 A-2：额度耗尽的常见写法都要保住 quota-exceeded（不能因为
+  // 文案判据收窄而回落成 client / soft-rate，那会把仍可用的账号按另一种错误处理）。
+  for (const [status, body] of [
+    [429, '{"error":"insufficient_quota"}'],
+    [400, '{"error":"quota_exceeded"}'],
+    [400, '{"message":"QUOTA_EXCEEDED"}'],
+    [200, '{"message":"QUOTA_EXCEEDED"}'],
+    [400, '{"message":"quota reached"}'],
+    [200, '{"code":4008,"message":"Your requests have exceeded the quota."}'],
+    [400, 'Your requests have exceeded the quota.'],
+    [200, 'Quota exceeded'],
+  ]) {
+    assert.equal(classifyTraeError(status, body), 'quota-exceeded', `${status} ${body} stays a quota error`)
+  }
+  // 5xx 是上游故障：报文里出现 quota 一词不足以证明额度耗尽，不能被锁 1 小时。
+  assert.equal(
+    classifyTraeError(503, '{"message":"quota service temporarily unavailable"}'),
+    'server',
+    'a 5xx that merely mentions quota stays a server error instead of a one-hour quota hold',
+  )
+  assert.equal(
+    classifyTraeError(500, '{"code":1005,"message":"permission denied"}'),
+    'hard-plan',
+    'an explicit 1005 business code still means the plan rejects the model',
+  )
   const authCheckin = classifyTraeCheckinError(200, undefined, authRefusal)
   assert.equal(authCheckin.type, 'Identity', '#1328 check-in auth refusal must not fall back to Unknown')
   assert.equal(authCheckin.cooldownSecs, 60, '#1328 check-in auth refusal must not take the 1-hour quota hold')
@@ -227,6 +253,100 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     assert.equal(refreshes[0][1], 'auth', failure.label + ': uses auth refresh reason')
     assert.equal(chunks.at(-1).reason.kind, 'stop', failure.label + ': retried stream completes')
   }
+
+  // #1328：额度错误要给出可核对的下一步，而不是只建议「等额度重置 / 换账号」。
+  {
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => credential,
+      refresh: async () => { assert.fail('unexpected refresh') },
+      fetchImpl: async () => Response.json(
+        { code: 4008, message: 'Your requests have exceeded the quota.' },
+        { status: 429 },
+      ),
+    })
+    await assert.rejects(collect(adapter), (error) => {
+      assert.equal(error.code, 'QUOTA_EXCEEDED')
+      assert.match(error.message, /官方客户端/)
+      assert.match(error.message, /code=4008/)
+      return true
+    }, '#1328 quota failure must tell the user what to verify next')
+  }
+
+  // #1328 复审 A-1：用户实际看到的是**流内** `event:error` 4008 生成的文案
+  // （`trae: Your requests have exceeded the quota. (code=4008)`），只改 HTTP
+  // 路径覆盖不到报障本身。
+  const inBandError = async (code, message, extra = {}) => {
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => credential,
+      refresh: async () => { assert.fail('unexpected refresh') },
+      ...extra,
+      fetchImpl: async () => new Response(
+        'event: error\ndata: ' + JSON.stringify({ code, message }) + '\n\n',
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+    })
+    try {
+      await collect(adapter)
+    } catch (error) {
+      return error
+    }
+    assert.fail(`in-band error ${code} did not throw`)
+  }
+  const quotaText = 'Your requests have exceeded the quota.'
+  for (const [label, accountPool] of [
+    ['without an account pool', undefined],
+    ['after rotation is exhausted', {
+      findAccountIdByCredential: async () => 'fixture',
+      updateModelRateLimit: async () => {},
+      getAvailableAccount: async () => undefined,
+    }],
+  ]) {
+    const error = await inBandError(4008, quotaText, { accountPool })
+    assert.equal(error.code, 'QUOTA_EXCEEDED', `${label}: in-band 4008 keeps the quota code`)
+    assert.match(error.message, /code=4008/, `${label}: the message keeps the upstream code`)
+    assert.match(error.message, /官方客户端/, `${label}: the message states the next step`)
+  }
+  // 已产出内容后收到 4008：不换号重放，抛出的 QUOTA_EXCEEDED LlmError 同样带提示。
+  {
+    let fetches = 0
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => credential,
+      refresh: async () => { assert.fail('unexpected refresh') },
+      fetchImpl: async () => {
+        fetches += 1
+        return new Response(
+          'event: output\ndata: {"response":"partial"}\n\n'
+            + 'event: error\ndata: ' + JSON.stringify({ code: 4008, message: quotaText }) + '\n\n',
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        )
+      },
+    })
+    let caught
+    const seen = []
+    try {
+      for await (const chunk of adapter.stream(options)) seen.push(chunk)
+    } catch (error) {
+      caught = error
+    }
+    assert.ok(seen.some(chunk => chunk.type === 'text-delta'), 'content is delivered before the in-band error')
+    assert.equal(caught?.code, 'QUOTA_EXCEEDED', 'a post-content in-band 4008 keeps the quota code')
+    assert.match(caught?.message ?? '', /code=4008/, 'the post-content message keeps the upstream code')
+    assert.match(caught?.message ?? '', /官方客户端/, 'the post-content message states the next step')
+    assert.equal(fetches, 1, 'content already emitted must not be replayed after in-band 4008')
+  }
+  // 其它错误码的文案不变：4001 仍指向自定义模型，4011 / 1005 不加额度提示。
+  const identityError = await inBandError(4011, 'slow down')
+  assert.equal(identityError.code, 'RATE_LIMIT')
+  assert.doesNotMatch(identityError.message, /官方客户端/)
+  const planError = await inBandError(1005, 'permission denied')
+  assert.equal(planError.code, 'PERMISSION_DENIED')
+  assert.doesNotMatch(planError.message, /官方客户端/)
+  const paramError = await inBandError(4001, "We're sorry, the param is invalid.")
+  assert.match(paramError.message, /自定义模型/)
+  assert.doesNotMatch(paramError.message, /官方客户端/)
   console.log('ok  #1328-guard: 401/403 credential failures still refresh, 5xx auth failures stay server errors, and check-in auth refusal is a short Identity error')
 }
 
