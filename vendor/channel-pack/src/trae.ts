@@ -63,6 +63,16 @@ export const TRAE_REQUEST_TIMEOUT_MS = 30_000
 /** 登录流程总超时（毫秒，对齐 Go 端 login timeout）。 */
 export const TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1000
 
+/**
+ * 签到/积分请求体的 `req_source`。
+ *
+ * 官方客户端按产品形态取 `2`（SOLO / Lite）或 `1`（IDE），见 `out/main.js`
+ * 的 `oi(product) ? 2 : 1`。插件是 SOLO 身份（`clientId` 用 SOLO stable、
+ * `auth_from: 'solo'`、默认 `function: 'solo_work_lite'`），因此取 `2`；
+ * 这与既有积分余额请求体的 `req_source: 2` 一致。
+ */
+export const TRAE_REQ_SOURCE = 2
+
 // ── 凭据结构 ──
 
 /**
@@ -185,9 +195,23 @@ export function isTraeRefreshable(credential: TraeCredential): boolean {
 /**
  * 构造 SOLO 对话/模型列表请求头。
  *
- * 对齐 Go 端 `SOLOHeaders`（`headers.go:14-45`）。
- * 注意有多处设置相同的 token 值（Authorization / X-Cloudide-Token / X-Ide-Token），
- * 实测缺任一个都可能被上游拒绝。
+ * 对齐官方 TRAE CN 1.107.1 客户端 `harness.dll` 的头字段表（`x-harness` 等
+ * Rust 侧共享头）：`Authorization` / `x-ide-token` / `x-app-id` / `x-app-version`
+ * / `User-Agent` / `x-device-id` / `x-machine-id` / `x-device-cpu` /
+ * `x-device-brand` / `x-device-type` / `x-os-version` / `x-ide-version` /
+ * `x-ide-version-code` / `x-app-version-code` / `x-ide-version-type` /
+ * `Request-Traffic-Type` / `x-plugin-channel` / `x-user-region` / `X-Request-ID`。
+ *
+ * ## 与官方客户端的差异（A/B 实证，issue #1342）
+ *
+ * - **不再发送 `X-Cloudide-Token`**：官方 harness 头表中不存在；实测去掉后
+ *   chat 与模型列表均正常（2 轮 × 2 账号）。`Authorization: Cloud-IDE-JWT`
+ *   与 `x-ide-token` 已各带一次 access token，无需第三份拷贝。
+ * - **不再发送 `X-Uid`**：官方头表中不存在；同上实测无影响。
+ * - `x-ide-version-code` 与 `x-ide-version` 必须**成对**。实测只把
+ *   `x-ide-version-code` 改成客户端的 `20260212`（版本仍为 0.1.52）会稳定
+ *   返回 `4001 param is invalid`（2/2 轮），所以版本字段保持本产品的取值，
+ *   不要单方面对齐。
  *
  * @param machineIdGeneration 机器指纹轮换代次（**默认 0 = 不轮换**）。
  *   仅当显式启用 `DSH_TRAE_ROTATE_MACHINE_ID=1` 时应为非 0，见
@@ -204,19 +228,21 @@ export function traeSOLOHeaders(
     Accept: stream ? 'text/event-stream' : 'application/json',
     'User-Agent': product.userAgent,
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    'X-Cloudide-Token': credential.access_token,
     'X-Ide-Token': credential.access_token,
-    'X-Uid': credential.uid,
     'X-App-Id': product.appId,
     'X-App-Version': 'default',
     'X-Ide-Version': product.ideVersion,
     'X-Ide-Version-Code': product.ideVersionCode,
     'X-App-Version-Code': product.ideVersionCode,
     'X-Ide-Version-Type': 'stable',
-    'X-Device-Type': 'macos',
+    'X-Device-Cpu': product.deviceCpu,
+    'X-Device-Type': product.deviceType,
     'X-OS-Version': product.osVersion,
     'X-Device-Brand': product.deviceBrand,
     'Request-Traffic-Type': 'prod',
+    'X-Plugin-Channel': 'icube-ai',
+    'X-User-Region': 'CN',
+    'X-Request-ID': uuidV4(),
   }
   headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
   headers['X-Device-Id'] = traeChatDeviceId(credential)
@@ -283,18 +309,35 @@ export function traeUgHeaders(
 }
 
 /**
- * 构造签到专用完整请求头（对齐 trae-mate 的 `build_headers`）。
+ * 构造签到/积分请求头（对齐官方 TRAE CN 1.107.1 客户端 `_requestCheckinCredits`）。
  *
- * ## 与 `traeUgHeaders` 的关键区别
+ * ## 官方客户端实际发送的头（`out/main.js`）
  *
- * trae-mate 实际签到成功使用的是一套**非常完整的客户端请求头**（约 20 个），
- * 而不仅仅是简化的 Ug 头。具体差异：
+ * `_buildRequestConfig(token)` 只给出 `Content-Type` + `Authorization`，随后
+ * `_applyUgDeviceHeaders()` 再补 5 个设备头（值**原样**发送，不做百分号编码）：
  *
- * - `X-Device-Id`：使用**基于 user_id 确定性派生的 15 位数字**，而非基于
- *   credential.device_id 的 32 hex。每个账号独享一套稳定设备身份。
- * - 新增 `X-Market-User-ID` / `X-Lscbd-Aid` / `X-Lgw-Req-Sdk-Type` /
- *   `Package-Type` / `X-Tt-Trace-Id` / `Vscode-Sessionid` 等头
- * - 每次请求生成独立的 `X-Request-Id` 与 `X-Tt-Trace-Id`
+ * | 头 | 客户端取值 |
+ * |---|---|
+ * | `x-device-id` | `iCubeDeviceRegisterMainService.guaranteedDeviceId` |
+ * | `x-device-brand` | `device_model`（剥掉控制字符） |
+ * | `x-device-type` | `os_name` |
+ * | `x-os-version` | `os_version` |
+ * | `x-app-version` | `app_version` |
+ *
+ * 早期实现照抄 trae-mate 的「完整客户端头」共 21 个，其中
+ * `X-Market-*` / `X-Lscbd-*` / `X-Lgw-Req-Sdk-Type` / `Package-Type` /
+ * `X-Tt-Trace-Id` / `Vscode-Sessionid` / `X-Request-Id` / `Sec-Fetch-*` /
+ * `Accept-Encoding` / `Accept-Language` / `User-Agent` 在签到路径上
+ * **官方客户端一个都不发**（issue #1342）。A/B 实测（3 个真实账号、
+ * 交错多轮）：删掉这些头、补上 5 个设备头后响应完全一致，既没有变差
+ * 也没有变好——`1001 not able to authenticate` 与头形态无关。
+ *
+ * `X-Device-Id` 仍用**按 uid 派生的 15 位数字**：官方客户端用设备注册号，
+ * 但插件没有设备注册流程；派生值让每个账号各有独立设备号，是 #1174/#1215
+ * 已验证的行为，本 issue 不改回去（参见 {@link traeChatDeviceId}）。
+ *
+ * `x-app-version` 发本产品的 `product.ideVersion`，与对话头的 `X-Ide-Version`
+ * 保持同一身份；客户端发宿主 `appVersion`（`3.4.33`），A/B 两者都可成功。
  *
  * @param userId 账号 user_id，用于确定性派生设备身份（每个账号独立）
  */
@@ -303,33 +346,14 @@ export function traeCheckinHeaders(
   product: TraeProduct,
   userId: string,
 ): Record<string, string> {
-  const deviceId = deriveDeviceId15(userId)
-  const marketUserId = deriveMarketUserId(userId)
-  const sessionId = deriveSessionId(userId)
-  const traceId = `00-${randomHex(16)}-01`
-  const requestId = uuidV4()
   return {
     'Content-Type': 'application/json',
-    Accept: '*/*',
-    'Accept-Encoding': 'gzip, deflate',
-    'Accept-Language': 'zh-CN',
-    'User-Agent': 'VSCode 1.107.1 (TRAE SOLO CN)',
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    'X-Market-Client-Id': 'VSCode 1.107.1',
-    'X-Market-User-Id': marketUserId,
-    'X-User-Region': 'CN',
-    'X-Device-Id': deviceId,
-    'X-Lgw-Req-Sdk-Type': '3',
-    'Package-Type': 'stable_cn',
-    'X-Lscbd-Aid': '787976',
-    'X-Lscbd-Platform': 'windows',
-    'App-Version': product.ideVersion,
-    'X-Tt-Trace-Id': traceId,
-    'Vscode-Sessionid': sessionId,
-    'X-Request-Id': requestId,
-    'Sec-Fetch-Dest': 'empty',
-    'Sec-Fetch-Mode': 'no-cors',
-    'Sec-Fetch-Site': 'none',
+    'X-Device-Id': deriveDeviceId15(userId),
+    'X-App-Version': product.ideVersion,
+    'X-Device-Brand': product.deviceBrand,
+    'X-Device-Type': product.deviceType,
+    'X-OS-Version': product.osVersion,
   }
 }
 
@@ -343,25 +367,6 @@ export function traeCheckinHeaders(
  */
 function deriveDeviceId15(userId: string): string {
   return seededDigits(15, userId, 'devid')
-}
-
-/**
- * 确定性派生 Market User ID（UUID v4，基于 user_id）。
- */
-function deriveMarketUserId(userId: string): string {
-  const bs = seededStream(userId, 'market', 16)
-  bs[6] = (bs[6] & 0x0F) | 0x40   // version 4
-  bs[8] = (bs[8] & 0x3F) | 0x80   // variant RFC 4122
-  const hex = bs.map((b) => b.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
-}
-
-/**
- * 确定性派生 Session ID（64 位 hex，基于 user_id）。
- */
-function deriveSessionId(userId: string): string {
-  const bytes = seededStream(userId, 'sess', 32)
-  return bytes.map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /**
@@ -408,15 +413,6 @@ function uuidV4(): string {
     const r = (Math.random() * 16) | 0
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
   })
-}
-
-/**
- * 生成 N 位随机 hex 字符串。
- */
-function randomHex(n: number): string {
-  const buf = new Uint8Array(Math.ceil(n / 2))
-  crypto.getRandomValues(buf)
-  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, n)
 }
 
 /**
