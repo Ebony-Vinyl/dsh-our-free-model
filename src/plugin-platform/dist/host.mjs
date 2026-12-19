@@ -5603,13 +5603,6 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
   const cacheFile = stateFile === null ? null : `${stateFile}.stats-cache.json`;
   const cacheTtlMs = 24 * 60 * 60 * 1e3;
   let identity2 = null;
-  if (stateFile) {
-    try {
-      const parsed = JSON.parse(await fs8.readFile(stateFile, "utf8"));
-      if (ACTOR.test(parsed.actorId) && typeof parsed.credential === "string") identity2 = parsed;
-    } catch {
-    }
-  }
   const unknown = (reason) => unknownStats(reason, now());
   const request = async (route, options = {}) => {
     if (normalizedEndpoint === null) return { ok: false, value: unknown("endpoint-unconfigured") };
@@ -5627,7 +5620,17 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
       clearTimeout(timer);
     }
   };
-  const ensureIdentity = async ({ force = false } = {}) => {
+  const ensureIdentity = async ({ force = false, create = true } = {}) => {
+    if (!identity2 && stateFile) {
+      try {
+        const stored = JSON.parse(await fs8.readFile(stateFile, "utf8"));
+        if (ACTOR.test(stored.actorId) && typeof stored.credential === "string" && stored.credential.length > 0) {
+          identity2 ??= stored;
+        }
+      } catch {
+      }
+    }
+    if (!identity2 && !create) return null;
     const expired = (value) => {
       try {
         const payload = JSON.parse(Buffer.from(value.credential.split(".")[0], "base64url").toString("utf8"));
@@ -5765,27 +5768,27 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
       if (!Array.isArray(itemIds) || itemIds.length > 100) throw new TypeError("MARKET_STATS_INVALID_ITEM_LIST");
       itemIds.forEach(validateItemId);
       if (normalizedEndpoint === null) return unknown("endpoint-unconfigured");
-      let actor;
-      try {
-        actor = await ensureIdentity();
-      } catch (error) {
-        return unknown(error.message);
-      }
       const route = `/v1/stats?ids=${encodeURIComponent(itemIds.join(","))}`;
-      const send = () => request(route, { headers: { authorization: `Bearer ${actor.credential}` } });
-      let result = await send();
-      if (result.status === 401) {
-        try {
+      let actor, result;
+      try {
+        actor = await ensureIdentity({ create: false });
+        const readForActor = () => request(route, { headers: { authorization: `Bearer ${actor.credential}` } });
+        result = actor ? await readForActor() : await request(route);
+        if (actor && result.status === 401) {
           actor = await ensureIdentity({ force: true });
-          result = await send();
-        } catch (error) {
-          return unknown(error.message);
+          result = await readForActor();
         }
+      } catch (error) {
+        result = { ok: false, value: unknown(error.message) };
       }
+      const localVotes = (items) => {
+        if (actor !== null) return items;
+        return items.map((row) => row?.known === true ? { ...row, liked: false } : row);
+      };
       if (result.ok && result.value?.known === true && Array.isArray(result.value.items)) {
         if (cacheFile) await atomicJson(cacheFile, { savedAt: now(), value: result.value }).catch(() => {
         });
-        return { ...result.value, freshness: "fresh" };
+        return { ...result.value, items: localVotes(result.value.items), freshness: "fresh" };
       }
       if (cacheFile) {
         try {
@@ -5793,7 +5796,7 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
           if (Date.parse(now()) - Date.parse(cached.savedAt) <= cacheTtlMs && Array.isArray(cached.value?.items)) {
             const allowed = new Set(itemIds);
             const items = cached.value.items.filter((row) => allowed.has(row.itemId));
-            if (items.length === itemIds.length) return { ...cached.value, items, freshness: "stale", staleReason: result.value.reason ?? "unavailable", lastUpdatedAt: cached.value.sampledAt };
+            if (items.length === itemIds.length) return { ...cached.value, items: localVotes(items), freshness: "stale", staleReason: result.value.reason ?? "unavailable", lastUpdatedAt: cached.value.sampledAt };
           }
         } catch {
         }
