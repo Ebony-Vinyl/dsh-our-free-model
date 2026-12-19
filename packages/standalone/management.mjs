@@ -951,8 +951,9 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       json(res, 200, routingManagement.list())
     } else if (pathname.startsWith(`${PREFIX}/routing/`) && method === 'POST' && routingManagement) {
       const action = pathname.slice(`${PREFIX}/routing/`.length)
-      if (!['save', 'remove', 'preview'].includes(action)) throw fail(404, msg(req, '路由组操作不存在', 'Routing group operation not found'))
-      json(res, 200, routingManagement[action](await readBody(req, 128 * 1024)))
+      if (!['save', 'remove', 'preview', 'import'].includes(action)) throw fail(404, msg(req, '路由组操作不存在', 'Routing group operation not found'))
+      const limit = action === 'import' ? 2 * 1024 * 1024 + 8192 : 128 * 1024
+      json(res, 200, routingManagement[action](await readBody(req, limit)))
     } else if (pathname.startsWith(`${PREFIX}/library/`) && method === 'POST' && library) {
       const action = pathname.slice(`${PREFIX}/library/`.length)
       const actions = {
@@ -1204,6 +1205,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
             json(res, 503, { error: EAC_PAUSED.message, code: EAC_PAUSED.code })
           } else if (!res.destroyed && !res.headersSent) json(res, error.statusCode ?? 500, {
             error: error.statusCode ? (langOf(req) === 'en' ? error.en ?? error.message : error.message) : msg(req, '管理操作失败，请查看服务日志', 'Management operation failed; check service logs'),
+            ...['ROUTING_PERSIST_FAILED', 'ROUTING_NAME_EXISTS'].includes(error.code) ? { code: error.code } : {},
           })
         }
       }

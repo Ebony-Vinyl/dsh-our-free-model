@@ -226,6 +226,8 @@ try {
   await check('macOS 与 Windows 固定启动器安全引用路径，令牌只经 stdin 复制', verifyLoginLaunchers)
   await check('本机取令牌入口限制来源与参数，拒绝并发且不泄露密钥或创建会话', verifyLoginTerminal)
   await check('真实核心运行时与管理直接组合时摘要仍可读取', verifyCoreManagementSummary)
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [] }))
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {} } })
   key = getKey()
   await check('页面资源本地提供且不包含密钥，健康接口仍兼容', async () => {
@@ -400,7 +402,7 @@ try {
     assert.equal(Object.hasOwn(await listed.json(), 'probe'), false, '不探测时不带 probe 字段')
     assert.equal(calls, before)
     const models = (await (await request('/api/management/summary')).json()).catalog
-    assert.deepEqual(models.map(row => row.id), [model, kilo])
+    assert.deepEqual(models.filter(row => row.channel !== 'combo').map(row => row.id), [model, kilo])
     const probed = await request('/api/management/models/refresh', { body: { probe: true } })
     assert.equal(probed.status, 200)
     assert.equal(calls, before + 1)
@@ -468,7 +470,7 @@ try {
       const response = await request('/api/management/models/refresh', { body: {} })
       assert.equal(response.status, 200)
       const result = await response.json()
-      assert.deepEqual(result.catalog.map(row => row.id), [model, kilo])
+      assert.deepEqual(result.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [model, kilo])
       assert.equal(result.dataDir, dataDir)
       assert.ok(!JSON.stringify(result).includes(key))
       return result.sources
@@ -508,14 +510,14 @@ try {
       kiloListing = beamKilo
       failedListing = ''
       assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [] } })).status, 200)
-      assert.deepEqual((await refresh()).catalog.map(row => row.id), [beamFree, beamKilo])
+      assert.deepEqual((await refresh()).catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree, beamKilo])
       assert.deepEqual(await listing(), [beamFree, beamKilo])
 
       assert.equal((await request('/api/management/settings', {
         body: { hiddenModelIds: [beamKilo] },
       })).status, 200)
       const linked = await summary()
-      assert.deepEqual(linked.catalog.map(row => [row.id, row.hiddenByUser, row.hiddenIds]), [
+      assert.deepEqual(linked.catalog.filter(row => row.channel !== 'combo').map(row => [row.id, row.hiddenByUser, row.hiddenIds]), [
         [beamFree, true, [beamKilo]], [beamKilo, true, [beamKilo]],
       ])
       assert.deepEqual(await listing(), [])
@@ -524,13 +526,13 @@ try {
       failedListing = 'kilo'
       const failed = await refresh()
       assert.deepEqual(failed.sources.kilo, { ok: false, count: 1 })
-      assert.deepEqual(failed.catalog.map(row => row.id), [beamFree, beamKilo])
+      assert.deepEqual(failed.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree, beamKilo])
       assert.deepEqual(await listing(), [], 'a failed refresh keeps the cached family rows and their visibility')
 
       failedListing = ''
       const shrunk = await refresh()
       assert.deepEqual(shrunk.sources.kilo, { ok: true, count: 0 })
-      assert.deepEqual(shrunk.catalog.map(row => row.id), [beamFree])
+      assert.deepEqual(shrunk.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree])
       assert.deepEqual((await summary()).settings.hiddenModelIds, [beamKilo])
       assert.deepEqual(await listing(), [beamFree], 'the departed Kilo record pauses family impact')
       const afterShrink = await summary()
@@ -665,7 +667,7 @@ try {
     assert.equal((await request('/api/management/settings', {
       body: { hiddenModelIds: [model, model, 'unrelated-hidden-probe'] },
     })).status, 200)
-    assert.deepEqual((await listing()).map(row => row.id), [kilo])
+    assert.deepEqual((await listing()).map(row => row.id).filter(id => !id.startsWith('combo:')), [kilo])
     const summary = await (await request('/api/management/summary')).json()
     assert.deepEqual(summary.settings.hiddenModelIds, [model, 'unrelated-hidden-probe'])
     assert.equal(summary.catalog.find(row => row.id === model).hiddenByUser, true)
@@ -706,7 +708,7 @@ try {
       'hidden history ids remain callable')
     assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [], hideFreeModels: true, hideEacModels: true } })).status, 200)
     assert.deepEqual(await listing(), [])
-    assert.equal((await (await request('/api/management/summary')).json()).catalog.length, 2)
+    assert.equal((await (await request('/api/management/summary')).json()).catalog.filter(row => row.channel !== 'combo').length, 2)
     const hiddenSettings = { hiddenModelIds: [model], hideFreeModels: false, hideEacModels: true }
     assert.equal((await request('/api/management/settings', { body: hiddenSettings })).status, 200)
     const stored = JSON.parse(fs.readFileSync(service.keyFile, 'utf8'))
