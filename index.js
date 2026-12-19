@@ -45,6 +45,7 @@ import { createEacMultimodal } from './src/multimodal.js'
 import { createAudioHttp } from './src/audio-http.js'
 import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from './src/forward.js'
 import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRelay } from './src/chan-relay.js'
+import { createSessionHeaderAttacher } from './src/session-header.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, providerProxy, maskProxyUrl } from './src/egress.js'
 import { directFetch, eacStatusFailure } from './src/eac.js'
@@ -669,6 +670,18 @@ export function apply(ctx, config) {
   ctx.on?.('llm/adapters-updated', () => {
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
   })
+
+  // DSH pi-ai supplies a per-request Headers object. Older hosts without
+  // this event still accept an explicit session from a gateway client.
+  const gatewayPort = chanGatewayPort(process.env)
+  const configuredPort = process.env.DSH_OPENAI_GATEWAY_PORT?.trim()
+  if (chanGatewayEnabled(process.env) && (!configuredPort || configuredPort === String(gatewayPort))) {
+    const attachSessionHeader = createSessionHeaderAttacher({ gatewayPort })
+    ctx.on?.('llm-pi-ai/request-headers', (request, headers, next) => {
+      attachSessionHeader(request, headers)
+      return typeof next === 'function' ? next() : headers
+    })
+  }
 
   // ── registration ────────────────────────────────────────────────────────────
   const routes = () => Object.keys(state().membership)
