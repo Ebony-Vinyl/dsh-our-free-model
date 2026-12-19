@@ -30,13 +30,14 @@ const navigation = [
   { id: 'benchmarks', Icon: Gauge, capability: 'llm.benchmark' }, { id: 'settings', Icon: Settings2 },
 ] as const
 
-export default function LocalStudio({ host }: { host: Host }) {
-  return <HubProvider host={host}><Studio host={host} /></HubProvider>
+export default function LocalStudio({ host, initialPage = 'overview' }: { host: Host; initialPage?: LocalStudioPage }) {
+  return <HubProvider host={host}><Studio host={host} initialPage={initialPage} /></HubProvider>
 }
 const eacPages = new Set(['router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'])
-function Studio({ host }: { host: Host }) {
+function Studio({ host, initialPage }: { host: Host; initialPage: LocalStudioPage }) {
   const hub = useHub(), content = useRef<HTMLDivElement>(null), navigationRef = useRef<HTMLElement>(null)
-  const [page, setPage] = useState<LocalStudioPage>('overview')
+  const [page, setPage] = useState<LocalStudioPage>(initialPage)
+  useEffect(() => setPage(initialPage), [initialPage])
   // Public navigation is not the execution registry. Only mount a live page
   // when its capability is actually present; a missing one gets no data hooks.
   const connected = (item: typeof navigation[number]) => (!('module' in item) || hub.module(item.module))

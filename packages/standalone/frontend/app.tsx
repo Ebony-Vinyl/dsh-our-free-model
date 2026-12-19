@@ -9,7 +9,7 @@ import { t, getLocale as locale, switchLocale } from './i18n.mjs'
 import { managementTransport } from './management-transport'
 import { DisclaimerDialog } from './components/disclaimer-dialog'
 import { ToastProvider } from './components/ui'
-import type { Host, Page, PluginPage as PluginPageRecord, ProbeOutcome, ServiceSettings, Summary, Stats } from './types'
+import type { Host, LocalStudioPage, Page, PluginPage as PluginPageRecord, ProbeOutcome, ServiceSettings, Summary, Stats } from './types'
 import { canRevalidate, Resource, useResource, useResourceData, useResourceSelection } from './runtime/resource'
 import { deduplicate, resetRequests } from './runtime/requests'
 import { resetManagementResources } from './management'
@@ -78,7 +78,7 @@ const selectShell = (summary: Summary | undefined) => summary ? {
   enabled: summary.settings.enabled, pages: summary.plugins?.pages ?? NO_PLUGIN_PAGES,
 } : undefined
 
-const PageContent = memo(function PageContent({ name, resources, host, active, documentActive, pluginPage, onNotice }: { name: Page; resources: RuntimeResources; host: Host; active: boolean; documentActive: boolean; pluginPage?: PluginPageRecord; onNotice(message: string): void }) {
+const PageContent = memo(function PageContent({ name, resources, host, active, documentActive, pluginPage, onNotice, studioPage, openStudio }: { name: Page; resources: RuntimeResources; host: Host; active: boolean; documentActive: boolean; pluginPage?: PluginPageRecord; onNotice(message: string): void; studioPage: LocalStudioPage; openStudio(page: LocalStudioPage): void }) {
   const summary = useResourceData(resources.summary, active && documentActive)
   const needsStats = name === 'overview' || name === 'usage'
   const stats = useResourceData(resources.stats, active && documentActive && needsStats)
@@ -90,8 +90,8 @@ const PageContent = memo(function PageContent({ name, resources, host, active, d
     : <DelayedLoading />
   let content: ReactNode
   if (pluginPage) { const Component = pages['plugin-page'].Component; content = <Component page={pluginPage} onNotice={onNotice} /> }
-  else if (name === 'overview' && stats) content = <Overview summary={summary} stats={stats} host={host} />
-  else if (name === 'local-hub') content = <LocalStudio host={host} />
+  else if (name === 'overview' && stats) content = <Overview summary={summary} stats={stats} host={host} openStudio={openStudio} />
+  else if (name === 'local-hub') content = <LocalStudio host={host} initialPage={studioPage} />
   else if (name === 'models') content = <Models summary={summary} host={host} active={active} />
   else if (name === 'usage' && stats) content = <Usage stats={stats} host={host} active={active} />
   else if ((name === 'channels' || name === 'eac') && channelSummary) content = <ChannelMount kind={name} summary={channelSummary} active={active} />
@@ -100,7 +100,7 @@ const PageContent = memo(function PageContent({ name, resources, host, active, d
   return <PageActivity value={active && documentActive}><Suspense fallback={<DelayedLoading />}>{content}</Suspense></PageActivity>
 })
 
-function PageStage({ name, active, ...props }: { name: Page; active: boolean; documentActive: boolean; resources: RuntimeResources; host: Host; pluginPage?: PluginPageRecord; onNotice(message: string): void }) {
+function PageStage({ name, active, ...props }: { name: Page; active: boolean; documentActive: boolean; resources: RuntimeResources; host: Host; pluginPage?: PluginPageRecord; onNotice(message: string): void; studioPage: LocalStudioPage; openStudio(page: LocalStudioPage): void }) {
   return <div className="page-stage" data-page-stage={name} hidden={!active} inert={!active} tabIndex={-1} aria-label={props.pluginPage?.title ?? name}>
     <PageBoundary><PageContent name={name} active={active} {...props} /></PageBoundary>
   </div>
@@ -109,6 +109,7 @@ function PageStage({ name, active, ...props }: { name: Page; active: boolean; do
 function App() {
   const [mode, setMode] = useState<'loading' | 'login' | 'ready'>('loading')
   const [notice, setNotice] = useState(''), [error, setError] = useState('')
+  const [studioPage, setStudioPage] = useState<LocalStudioPage>('overview')
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
   const generation = useRef(0)
   const settingsWrite = useRef(0)
@@ -140,6 +141,15 @@ function App() {
   useEffect(() => setPluginPreloads(pluginPages.map(entry => entry.id)), [pluginPages])
   const pageIds = useMemo(() => pageIdsFor(pluginPages), [pluginPages])
   const { page, visited, navigate, reset } = usePageRoute(pageIds, mode === 'ready')
+  useEffect(() => {
+    if (page !== 'local-hub') setStudioPage('overview')
+  }, [page])
+  const openStudio = useCallback((next: LocalStudioPage) => {
+    setStudioPage(next)
+    navigate('local-hub')
+    setError('')
+    setNotice('')
+  }, [navigate])
   const documentActive = useDocumentActive()
   const enterLogin = useCallback((reason = '') => {
     generation.current++
@@ -272,7 +282,7 @@ function App() {
       {shell?.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}
       {notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}
       {error && <div className="notice error-notice notice-enter" role="alert"><AlertCircle size={16} /><span>{error}</span><button className="text-button" onClick={() => { setError(''); void loadData().catch(host.error) }}>{t('action.retry')}</button></div>}
-      <section className="page">{visited.filter(name => pageIds.includes(name) && (name === page || PERSISTENT_PAGES.includes(name))).map(name => <PageStage key={name} name={name} active={page === name} documentActive={documentActive} resources={resources} host={host} pluginPage={pluginPages.find(entry => entry.id === name)} onNotice={setNotice} />)}</section>
+      <section className="page">{visited.filter(name => pageIds.includes(name) && (name === page || PERSISTENT_PAGES.includes(name))).map(name => <PageStage key={name} name={name} active={page === name} documentActive={documentActive} resources={resources} host={host} pluginPage={pluginPages.find(entry => entry.id === name)} onNotice={setNotice} studioPage={studioPage} openStudio={openStudio} />)}</section>
       <footer>OUR FREE MODEL <span>·</span> {t('footer.note')}</footer>
     </main>
     <SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" />
