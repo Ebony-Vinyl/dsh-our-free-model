@@ -43,10 +43,14 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
     }
     let refreshes = 0
     auth.refreshAccountCredential = async () => { refreshes++ }
-    await assert.rejects(collect(adapter), softLimit, 'all accounts on cooldown stay a rate-limit error after refresh')
-    assert.equal(refreshes, 1, 'the existing refresh attempt still runs')
+    await assert.rejects(collect(adapter), softLimit, 'all accounts on cooldown stay a rate-limit error without refreshing')
+    assert.equal(refreshes, 0, 'a proven pool cooldown must not trigger a meaningless token refresh')
     auth.refreshAccountCredential = refreshAccountCredential
-    await assert.rejects(collect(adapter), softLimit, 'a refresh failure cannot hide a proven pool cooldown')
+    await assert.rejects(collect(adapter), softLimit, 'the restored refresh hook still reports the proven pool cooldown')
+    // Disabled accounts do not participate in automatic selection, so the
+    // single-credential fallback below is reachable only after they are out of
+    // the way. Re-enabling is unnecessary: the finally block removes them.
+    for (const entry of accounts) await pool.updateAccount(entry.id, { enabled: false })
 
     const priorOutlet = { ...outletState }
     try {

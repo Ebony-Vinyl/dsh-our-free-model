@@ -23,10 +23,11 @@ export function subscriptionCatalog(runtime) {
     ...(row.nativeProvider ? { nativeProvider: true, packageId: row.packageId, providerId: row.providerId } : {}),
     wire: wires[row.wire] ?? ({ codex: 'responses', claude: 'messages' })[row.subscriptionProvider] ?? 'chat',
     vision: row.vision === true,
-    reasoning: row.reasoning === true,
+    reasoning: row.reasoning === true || (row.reasoning !== null && typeof row.reasoning === 'object'),
     ...(Array.isArray(row.efforts) && row.efforts.length ? {
       efforts: [...new Set(row.efforts.filter(level => typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level)))],
     } : {}),
+    ...(typeof row.effortDefault === 'string' && row.efforts?.includes(row.effortDefault) ? { effortDefault: row.effortDefault } : {}),
   }))
 }
 

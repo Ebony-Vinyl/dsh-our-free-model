@@ -1034,6 +1034,12 @@ export class TraeAdapter extends LlmAdapter {
     // 不按模型过滤，限流标记被忽略（用户报障「没有切换」的根因之一）。
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isTraeExpired(credential)) {
+      if (credential === undefined) {
+        // All enabled accounts may simply be cooling down for this model. Check
+        // that before refreshing: refreshing cannot produce a usable credential
+        // while the model-scoped cooldown still excludes every account.
+        this.options.throwIfAllAccountsRateLimited?.(options.model)
+      }
       try {
         const expiredAccountId = credential && this.options.accountPool
           ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
