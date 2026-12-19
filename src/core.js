@@ -836,7 +836,7 @@ function computeMembership(catalog, availabilitySnapshot, settings, visibility) 
   const main = [];
   const region = [];
   for (const entry of usable) {
-    if (entry.needsReauth === true) continue;
+    if (entry.needsReauth === true || isComboEntry(entry) && entry.available === false) continue;
     if (isModelHidden2(entry, settings, visibilityIndex)) continue;
     const verdict = verdictOf(entry);
     if (verdict !== STATE.regionBlocked) main.push(entry.id);
