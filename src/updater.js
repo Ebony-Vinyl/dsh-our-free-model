@@ -247,7 +247,6 @@ function parseFileEntry(row) {
 }
 
 function timestampOf(value) {
-  if (Number.isSafeInteger(value) && value >= 0) return value
   if (typeof value !== 'string' || value === '') return undefined
   const ms = Date.parse(value)
   return Number.isFinite(ms) ? ms : undefined
