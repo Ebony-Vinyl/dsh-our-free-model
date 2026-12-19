@@ -2026,7 +2026,7 @@ export class TraeAdapter extends LlmAdapter {
       options.signal?.throwIfAborted()
       yield { type: 'finish', reason: { kind: 'error', failure: {
         code: 'TRAE_REASONING_ONLY',
-        message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用。',
+        message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用（可能是上游截断或思考预算已用完；可降低思考档位后重试，或换用其他模型）。',
       } } }
       return
     }

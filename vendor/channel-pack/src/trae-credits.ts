@@ -54,9 +54,12 @@ import type { CheckinStatus, ClaimOutcome, CreditBalance, CreditPackage } from '
  * 签到错误分类，每类对应不同冷却策略。
  */
 export interface TraeCheckinError {
-  type: string     // PlanLimit | SoftRate | SessionDead | NotFound | Server | Client | BusinessError | Unknown
+  type: string     // PlanLimit | SoftRate | SessionDead | Identity | NotFound | Server | Client | BusinessError | Unknown
   cooldownSecs: number // -1=永久, 0=不冷却, >0=冷却秒数
 }
+
+/** 账号在签到接口被上游认证拒绝时返回的原文（#1328）。 */
+const TRAE_CHECKIN_AUTH_MARKER = 'not able to authenticate you'
 
 /**
  * 分类签到错误，返回类型与冷却时间。
@@ -67,28 +70,35 @@ export interface TraeCheckinError {
  * - HTTP 401 → SessionDead, 永久
  * - HTTP 404 → NotFound, 60s
  * - 5xx → Server, 600s
- * - 4xx → Client, 600s
+ * - 其余响应含明确认证拒绝文案 → Identity, 60s
+ * - 其余 4xx → Client, 600s
  * - 业务码非0 → BusinessError, 300s
  * - 成功/无码 → Unknown, 不冷却
  */
 export function classifyTraeCheckinError(
   httpStatus: number,
   code: number | undefined,
+  message = '',
 ): TraeCheckinError {
   if (httpStatus === 200 && code === 1005) {
     return { type: 'PlanLimit', cooldownSecs: 43_200 }
   }
-  if (httpStatus === 429) {
-    return { type: 'SoftRate', cooldownSecs: 60 }
-  }
   if (httpStatus === 401) {
     return { type: 'SessionDead', cooldownSecs: -1 }
+  }
+  if (httpStatus === 429) {
+    return { type: 'SoftRate', cooldownSecs: 60 }
   }
   if (httpStatus === 404) {
     return { type: 'NotFound', cooldownSecs: 60 }
   }
   if (httpStatus >= 500 && httpStatus < 600) {
     return { type: 'Server', cooldownSecs: 600 }
+  }
+  // Only classify a server response. Network exceptions and explicit HTTP
+  // rate, session and service failures have their own recovery policies.
+  if (httpStatus >= 200 && message.toLowerCase().includes(TRAE_CHECKIN_AUTH_MARKER)) {
+    return { type: 'Identity', cooldownSecs: 60 }
   }
   if (httpStatus >= 400 && httpStatus < 500) {
     return { type: 'Client', cooldownSecs: 600 }
@@ -160,7 +170,16 @@ async function postJson(
     const httpStatus = response.status
     const text = await response.text()
     if (!response.ok) {
-      const snippet = text.trim().slice(0, 80).replace(/\s+/g, ' ')
+      // Read the message before truncation. Some gateways prepend request metadata.
+      let detail = text
+      try {
+        const decoded: unknown = JSON.parse(text)
+        if (decoded !== null && typeof decoded === 'object') {
+          const row = decoded as Record<string, unknown>
+          detail = readString(row, 'message') || readString(row, 'msg') || text
+        }
+      } catch { /* non-JSON responses still get a bounded diagnostic */ }
+      const snippet = detail.trim().slice(0, 80).replace(/\s+/g, ' ')
       return { ok: false, message: `HTTP ${response.status}: ${snippet}`, httpStatus }
     }
     let parsed: unknown
@@ -256,7 +275,8 @@ export async function claimTraeDailyCheckin(
 
   const response = await doClaim()
   if (!response.ok) {
-    return { kind: 'failed', code: -1, message: response.message, errorType: 'Unknown', cooldownSecs: 0 }
+    const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, undefined, response.message)
+    return { kind: 'failed', code: -1, message: response.message, errorType: type, cooldownSecs }
   }
 
   const body = response.body!
@@ -277,7 +297,10 @@ export async function claimTraeDailyCheckin(
 
   const msg = readString(body, 'message') || readString(body, 'msg') || ''
 
-  if (code === 0) {
+  // A missing code defaults to 0 on older status responses. An explicit
+  // authentication refusal must never be recorded as a successful claim.
+  const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, code, msg)
+  if (code === 0 && type !== 'Identity') {
     // ⚠️ **claim 响应不含积分数**：实测（2026-09-20）它的完整响应就是
     // `{"code":0,"message":"success"}`，没有 credits 字段。早期实现读
     // `body.credits` 因此恒为 0，界面显示「领取成功 +0 积分」（用户报障），
@@ -295,10 +318,9 @@ export async function claimTraeDailyCheckin(
     }
   }
 
-  const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, code)
   return {
     kind: 'failed',
-    code,
+    code: code === 0 ? -1 : code,
     message: msg.length > 0 ? msg : `签到失败（code=${code}）`,
     errorType: type,
     cooldownSecs,

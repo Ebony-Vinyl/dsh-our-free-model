@@ -41514,7 +41514,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       options.signal?.throwIfAborted();
       yield { type: "finish", reason: { kind: "error", failure: {
         code: "TRAE_REASONING_ONLY",
-        message: "TRAE \u5DF2\u7ED3\u675F\u56DE\u590D\uFF0C\u4F46\u53EA\u8FD4\u56DE\u4E86\u601D\u8003\u5185\u5BB9\uFF0C\u6CA1\u6709\u6B63\u6587\u6216\u5DE5\u5177\u8C03\u7528\u3002"
+        message: "TRAE \u5DF2\u7ED3\u675F\u56DE\u590D\uFF0C\u4F46\u53EA\u8FD4\u56DE\u4E86\u601D\u8003\u5185\u5BB9\uFF0C\u6CA1\u6709\u6B63\u6587\u6216\u5DE5\u5177\u8C03\u7528\uFF08\u53EF\u80FD\u662F\u4E0A\u6E38\u622A\u65AD\u6216\u601D\u8003\u9884\u7B97\u5DF2\u7528\u5B8C\uFF1B\u53EF\u964D\u4F4E\u601D\u8003\u6863\u4F4D\u540E\u91CD\u8BD5\uFF0C\u6216\u6362\u7528\u5176\u4ED6\u6A21\u578B\uFF09\u3002"
       } } };
       return;
     }
@@ -58189,21 +58189,25 @@ function roundCredits2(value) {
 }
 
 // vendor/channel-pack/src/trae-credits.ts
-function classifyTraeCheckinError(httpStatus, code) {
+var TRAE_CHECKIN_AUTH_MARKER = "not able to authenticate you";
+function classifyTraeCheckinError(httpStatus, code, message = "") {
   if (httpStatus === 200 && code === 1005) {
     return { type: "PlanLimit", cooldownSecs: 43200 };
   }
-  if (httpStatus === 429) {
-    return { type: "SoftRate", cooldownSecs: 60 };
-  }
   if (httpStatus === 401) {
     return { type: "SessionDead", cooldownSecs: -1 };
+  }
+  if (httpStatus === 429) {
+    return { type: "SoftRate", cooldownSecs: 60 };
   }
   if (httpStatus === 404) {
     return { type: "NotFound", cooldownSecs: 60 };
   }
   if (httpStatus >= 500 && httpStatus < 600) {
     return { type: "Server", cooldownSecs: 600 };
+  }
+  if (httpStatus >= 200 && message.toLowerCase().includes(TRAE_CHECKIN_AUTH_MARKER)) {
+    return { type: "Identity", cooldownSecs: 60 };
   }
   if (httpStatus >= 400 && httpStatus < 500) {
     return { type: "Client", cooldownSecs: 600 };
@@ -58242,7 +58246,16 @@ async function postJson2(path2, credential, body, fetcher, userId) {
     const httpStatus = response.status;
     const text = await response.text();
     if (!response.ok) {
-      const snippet = text.trim().slice(0, 80).replace(/\s+/g, " ");
+      let detail = text;
+      try {
+        const decoded = JSON.parse(text);
+        if (decoded !== null && typeof decoded === "object") {
+          const row = decoded;
+          detail = readString6(row, "message") || readString6(row, "msg") || text;
+        }
+      } catch {
+      }
+      const snippet = detail.trim().slice(0, 80).replace(/\s+/g, " ");
       return { ok: false, message: `HTTP ${response.status}: ${snippet}`, httpStatus };
     }
     let parsed;
@@ -58301,7 +58314,8 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
   };
   const response = await doClaim();
   if (!response.ok) {
-    return { kind: "failed", code: -1, message: response.message, errorType: "Unknown", cooldownSecs: 0 };
+    const { type: type2, cooldownSecs: cooldownSecs2 } = classifyTraeCheckinError(response.httpStatus, void 0, response.message);
+    return { kind: "failed", code: -1, message: response.message, errorType: type2, cooldownSecs: cooldownSecs2 };
   }
   const body = response.body;
   const code = readClaimCode(body);
@@ -58315,7 +58329,8 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
     };
   }
   const msg = readString6(body, "message") || readString6(body, "msg") || "";
-  if (code === 0) {
+  const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, code, msg);
+  if (code === 0 && type !== "Identity") {
     const status = await fetchTraeCheckinStatus(credential, product, fetcher);
     return {
       kind: "claimed",
@@ -58324,10 +58339,9 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
       isStreakDay: false
     };
   }
-  const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, code);
   return {
     kind: "failed",
-    code,
+    code: code === 0 ? -1 : code,
     message: msg.length > 0 ? msg : `\u7B7E\u5230\u5931\u8D25\uFF08code=${code}\uFF09`,
     errorType: type,
     cooldownSecs
