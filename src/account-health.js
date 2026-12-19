@@ -2,6 +2,7 @@
 // to retry or rotate. Never pass a response body, headers or a credential to emit.
 import { createHash } from 'node:crypto'
 import { classifyFailure, MAX_PROVIDER_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS } from './route/classify.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 export const healthId = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32)
 export const HEALTH_KINDS = Object.freeze(['rate_limit', 'queue', 'quota', 'auth', 'identity', 'unavailable', 'upstream', 'client', 'unknown'])
@@ -47,8 +48,8 @@ export function cooldownMs(provider, kind, hint) {
 }
 
 export function retryHintMs(value, now = Date.now()) {
-  if (typeof value !== 'string' || !value.trim()) return
-  const hint = /^\d+$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - now
+  if (typeof value !== 'string') return
+  const hint = parseRetryAfterMs(value, now)
   if (Number.isSafeInteger(hint) && hint > 0) return hint
 }
 

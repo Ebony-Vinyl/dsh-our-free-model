@@ -199,9 +199,22 @@ const HTTP_DATE_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursda
  * defined in GMT, so it must be parsed as GMT rather than the machine's local
  * time, and its single-digit day is space-padded ("Nov  6"), not zero-padded.
  */
-function parseHttpDateMs(value) {
-  const zoned = /GMT$/i.test(value) ? value : `${value} GMT`
-  const at = Date.parse(zoned)
+function parseHttpDateMs(value, nowMs) {
+  // Date.parse uses a fixed 1950 pivot for two-digit years. RFC 850 dates
+  // instead use the most recent matching year no more than 50 years ahead.
+  const short = /^[A-Za-z]+, (\d{2}-[A-Za-z]{3}-)(\d{2})( \d{2}:\d{2}:\d{2} GMT)$/.exec(value)
+  let at
+  if (short) {
+    const cutoff = new Date(nowMs)
+    cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50)
+    const endYear = cutoff.getUTCFullYear()
+    const year = endYear - ((endYear - Number(short[2])) % 100)
+    const read = y => Date.parse(short[1] + y + short[3])
+    at = read(year)
+    if (at > cutoff.getTime()) at = read(year - 100)
+  } else {
+    at = Date.parse(value.endsWith(' GMT') ? value : value + ' GMT')
+  }
   if (!Number.isFinite(at)) return undefined
   const date = new Date(at)
   const canonical = date.toUTCString()
@@ -246,7 +259,7 @@ export function parseRetryAfterMs(raw, nowMs = Date.now()) {
     const seconds = Number(text)
     return Number.isSafeInteger(seconds * 1000) ? seconds * 1000 : undefined
   }
-  const at = parseHttpDateMs(text)
+  const at = parseHttpDateMs(text, nowMs)
   return at === undefined ? undefined : Math.max(0, at - nowMs)
 }
 

@@ -780,6 +780,9 @@ await check('retry-after honours 0 and never sends a bare number to Date.parse',
   assert.equal(parseRetryAfterMs('Friday, 04-Dec-26 08:00:00 GMT', december), 0)
   assert.equal(parseRetryAfterMs('Fri Dec  4 08:00:00 2026', december), 0)
   assert.equal(parseRetryAfterMs('Fri, 04 Dec 2026 08:00:05 GMT', december), 5_000)
+  // Two-digit years must use a rolling window, not Date.parse's 1950 pivot.
+  assert.equal(parseRetryAfterMs('Saturday, 01-Jan-50 00:00:00 GMT', Date.UTC(2049, 11, 31, 23, 59, 55)), 5_000)
+  assert.equal(parseRetryAfterMs('Sunday, 06-Nov-94 08:49:37 GMT', december), 0)
   assert.equal(retryAfterMsFromHeaders({ get: () => '7' }), 7_000)
 })
 

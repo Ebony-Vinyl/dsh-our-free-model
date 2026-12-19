@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { breakerThreshold, classifyAttempt, cooldownMs, createAccountHealth, healthId } from '../src/account-health.js'
+import { breakerThreshold, classifyAttempt, cooldownMs, createAccountHealth, healthId, retryHintMs } from '../src/account-health.js'
 import { recordAccountHealth } from '../src/health-stats.js'
 import { dayKey, migrateStats } from '../src/store.js'
+
+test('subscription retry hints accept HTTP dates in GMT and reject normalized invalid days', () => {
+  const now = Date.UTC(2026, 0, 1)
+  assert.equal(retryHintMs('Thu Jan  1 00:00:07 2026', now), 7000)
+  assert.equal(retryHintMs('Mon, 30 Feb 2026 00:00:00 GMT', now), undefined)
+  assert.equal(retryHintMs('0', now), undefined)
+  assert.equal(retryHintMs('Saturday, 01-Jan-50 00:00:00 GMT', now), Date.UTC(2050, 0, 1) - now)
+})
 
 const rows = [
   ['trae', { status: 429, business: 4011 }, 'identity'],

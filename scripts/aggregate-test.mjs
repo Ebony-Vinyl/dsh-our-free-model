@@ -670,6 +670,21 @@ await checkAsync('a 429 is a rate-limit failure with the retry hint', async () =
   assert.equal(failure?.providerRetryAfterMs, 2000)
 })
 
+await checkAsync('aggregate 429 retains an HTTP-date retry hint', async () => {
+  const until = Math.floor(Date.now() / 1000) * 1000 + 90_000
+  script = (req, res) => {
+    res.writeHead(429, { 'content-type': 'application/json', 'retry-after': new Date(until).toUTCString() })
+    res.end(JSON.stringify({ error: { message: 'Rate limit reached', type: 'rate_limit_error' } }))
+  }
+  const start = Date.now()
+  await assert.rejects(postAggregateStreamed({
+    config: liveConfig, providerId: 'cerebras', modelId: 'gpt-oss-120b',
+    body: { model: 'gpt-oss-120b', messages: [{ role: 'user', content: 'hi' }] },
+    onData() {},
+  }), error => error.status === 429 && error.providerRetryAfterMs >= until - Date.now()
+    && error.providerRetryAfterMs <= until - start)
+})
+
 await checkAsync('a 200 JSON refusal is classified by its error type, not retried as SERVER', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
