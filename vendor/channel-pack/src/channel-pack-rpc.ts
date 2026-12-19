@@ -8,7 +8,8 @@
  *           account.reorder / account.refresh / account.retest / account.retestAll /
  *           account.test / account.reset / account.resetAll / login.poll /
  *           credits.status / credits.claimAll / credits.balances /
- *           model.list / model.setDisabled / model.getMaxContext / model.setMaxContext /
+ *           checkin.status / model.refresh / model.list / model.setDisabled / model.getMaxContext / model.setMaxContext /
+ *           subagent.allowlist.sync /
  *           captcha.demand / captcha.carrierUrl / captcha.contribute（内部载体，
  *           载体页见 src/zcode-carrier-page.ts 与 src/captcha-carrier-server.ts）/
  *           backup.export / backup.import / backup.status
@@ -81,7 +82,7 @@ import {
   withQoderNickname,
 } from './qoder.js'
 import type { QoderCredential } from './qoder.js'
-import { claimQoderDailyCheckin, fetchQoderCreditBalance } from './qoder-credits.js'
+import { claimQoderDailyCheckin, fetchQoderCheckinStatus, fetchQoderCreditBalance, hasQoderCampaignRefreshedToday } from './qoder-credits.js'
 import { isTraeRefreshable, traeCredentialExpiresAtMs, traeDisplayNickname } from './trae.js'
 import type { TraeCredential } from './trae.js'
 import { fetchClineCreditBalance } from './cline-credits.js'
@@ -127,6 +128,13 @@ import { BackupBusyError, BackupFormatError, BackupRecoveryError, BackupUnlinked
 import { handleOpencodeRpc } from './opencode-rpc.js'
 import { clearDeadModels, deadModelIdsFor } from './dead-model-store.js'
 import { OPENCODE } from './opencode-product.js'
+import {
+  SubagentAllowlistError,
+  applySubagentAllowlist,
+  collectRegisteredSubagentRoutes,
+  subagentRouteProviderScope,
+  type SubagentConfigEditorLike,
+} from './subagent-allowlist.js'
 import type {
   ProviderAccountEntry,
   RpcBackupExportResponse,
@@ -154,6 +162,9 @@ import type {
   RpcResetAllRequest,
   RpcCreditsStatusRequest,
   RpcCreditsStatusResponse,
+  RpcCheckinStatusRequest,
+  RpcCheckinStatusResponse,
+  RpcCheckinState,
   RpcCreditsClaimAllRequest,
   RpcCreditsClaimAllResponse,
   RpcCreditsClaimSummary,
@@ -178,6 +189,8 @@ import type {
   RpcPermanentLockResponse,
   RpcModelListRequest,
   RpcModelListResponse,
+  RpcModelRefreshRequest,
+  RpcModelRefreshResponse,
   RpcModelSetDisabledRequest,
   RpcModelSetDisabledResponse,
   RpcModelSetAllDisabledRequest,
@@ -186,6 +199,7 @@ import type {
   RpcModelSetDisabledManyResponse,
   RpcModelClearDeadRequest,
   RpcModelClearDeadResponse,
+  RpcSubagentAllowlistSyncResponse,
   RpcProviderStatusRequest,
   RpcProviderStatusResponse,
   RpcProviderSetEnabledRequest,
@@ -216,7 +230,7 @@ import {
   createBadgePreferenceStore,
 } from './badge-preferences.js'
 import { createUsageBadge, type BadgeRpcResult } from './usage-badge.js'
-import { createAutoCheckin, createAutoCheckinStore } from './auto-checkin.js'
+import { createAutoCheckin, createAutoCheckinStore, checkinDate } from './auto-checkin.js'
 
 /** Channel Pack RPC API 路径 */
 export const CHANNEL_PACK_API_PATH = '/api/channel-pack'
@@ -397,7 +411,7 @@ export const PERMANENT_LOCK_PROVIDERS: ReadonlySet<string> = new Set([
  */
 export function computeClaimSummary(outcomes: readonly ClaimOutcome[]): RpcCreditsClaimSummary {
   const summary: RpcCreditsClaimSummary = {
-    claimed: 0, totalCredit: 0, alreadyClaimed: 0, inactive: 0, failed: 0, coversToday: 0,
+    claimed: 0, totalCredit: 0, alreadyClaimed: 0, inactive: 0, failed: 0, unconfirmed: 0, coversToday: 0,
     totalByUnit: { token: 0, credit: 0 },
   }
   for (const outcome of outcomes) {
@@ -421,6 +435,9 @@ export function computeClaimSummary(outcomes: readonly ClaimOutcome[]): RpcCredi
         break
       case 'failed':
         summary.failed += 1
+        break
+      case 'unconfirmed':
+        summary.unconfirmed = (summary.unconfirmed ?? 0) + 1
         break
       default: {
         // 编译期穷尽性检查：ClaimOutcome 未来新增 kind 时此处会报错，
@@ -786,10 +803,33 @@ export function registerChannelPackRpc(
   modelAdapters?: Readonly<Record<string, ModelCatalogSource>>,
   config: ChannelPackRpcConfig = {},
 ): void {
+  /**
+   * ConfigEditor 通过自己的 fiber 发布，不能放到本插件声明期的静态 inject 里，
+   * 否则缺少该服务的 headless/旧宿主会被整个卡在 pending。这里挂在嵌套 fiber 上
+   * 晚绑定；服务晚发布或卸载时同步更新引用，sync 在未绑定时明确报 unavailable。
+   */
+  let configEditor: SubagentConfigEditorLike | undefined
+  const readConfigEditor = (target: Context | undefined): SubagentConfigEditorLike | undefined => {
+    if (target === undefined) return undefined
+    try {
+      const direct = (target as unknown as { configEditor?: SubagentConfigEditorLike }).configEditor
+      if (direct !== undefined && direct !== null) return direct
+    } catch { /* service not provided on this context */ }
+    try { return target.get('configEditor') as SubagentConfigEditorLike | undefined } catch { return undefined }
+  }
+  ctx.inject(['configEditor'], (editorCtx) => {
+    const bound = readConfigEditor(editorCtx as Context) ?? readConfigEditor(ctx)
+    if (bound === undefined || bound === null) return
+    configEditor = bound
+    editorCtx.effect?.(() => () => {
+      if (configEditor === bound) configEditor = undefined
+    }, 'channel-pack: subagent config editor')
+  })
   ctx.inject(['connection'], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx as Context, pool, lobsterai,
       qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config,
+      () => configEditor,
     )
   })
 }
@@ -801,6 +841,10 @@ export function registerChannelPackRpc(
  */
 export interface ModelCatalogSource {
   listAllModels(): readonly { id: string; name: string; isFree?: boolean }[]
+  /** 目录来源与时间（仅提供实时目录契约的适配器实现）。 */
+  catalogInfo?(): NonNullable<RpcModelListResponse['catalog']>
+  /** 用户手动刷新单渠道目录：成功返回 true；失败保留旧目录并返回 false。 */
+  refreshCatalog?(): Promise<boolean>
 }
 
 /**
@@ -903,6 +947,7 @@ function registerChannelPackEndpoints(
   minimaxIntl: MinimaxAuth,
   modelAdapters?: Readonly<Record<string, ModelCatalogSource>>,
   config: ChannelPackRpcConfig = {},
+  configEditorOf: () => SubagentConfigEditorLike | undefined = () => undefined,
 ): void {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const connection = (ctx as any).connection ?? ctx.get('connection')
@@ -1311,6 +1356,268 @@ function registerChannelPackEndpoints(
     }
   }
 
+  /** 非 Qoder 渠道手动刷新成功后记录的目录拉取时间（进程内）。 */
+  const refreshedCatalogTimes = new Map<string, string>()
+  /** 签到确认状态短时缓存：并发去重 + 5 分钟，避免打开页面反复请求上游状态接口。 */
+  const checkinStatusCache = new Map<string, { at: number; value: Promise<RpcCheckinStatusResponse> }>()
+  const CHECKIN_STATUS_TTL_MS = 5 * 60_000
+  // A provisional MiniMax status can flip back shortly after an unverified
+  // claim. Do not cache that provisional success as a confirmed sign-in.
+  const pendingDeposits = new Map<string, { at: number; ids: Set<string> }>()
+  const minimaxClaims = new Map<string, Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>>>()
+  function pendingMinimaxAccounts(provider: string) {
+    const pending = pendingDeposits.get(provider)
+    if (!pending) return undefined
+    const now = Date.now()
+    if (now < pending.at || now - pending.at >= 60_000 || checkinDate(provider, now) !== checkinDate(provider, pending.at)) {
+      pendingDeposits.delete(provider)
+      return undefined
+    }
+    return pending.ids
+  }
+
+  function minimaxStatus(provider: string, account: RpcCreditsStatusResponse['accounts'][number]) {
+    return pendingMinimaxAccounts(provider)?.has(account.accountId) && account.status?.todayCheckedIn
+      ? { ...account, status: null } : account
+  }
+
+  async function claimMinimaxAccounts(provider: string): Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>> {
+    const accounts = await pool.listAccounts(provider)
+    const pending = pendingMinimaxAccounts(provider)
+    const fetcher = minimaxSiteFetch(config.fetcher ?? fetch)
+    // A second manual click during the provisional window must neither
+    // issue another POST nor mark an unverified account as already claimed.
+    const ready = accounts.filter(account => !pending?.has(account.id))
+    const value = await collectClaimResults<MinimaxCredential, MinimaxProduct>(
+      ready, requireMinimaxFamily(provider).product, {
+        resolve: ref => ctx.credentials.resolve(ref),
+        fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, fetcher, product),
+        claim: (credential, product) => claimMinimaxDailyCheckin(credential, fetcher, product),
+        warn: msg => ctx.logger?.warn?.(msg),
+      },
+    )
+    const ids = new Set(value.results.filter(row => row.outcome.kind === 'unconfirmed').map(row => row.accountId))
+    if (ids.size > 0) pendingDeposits.set(provider, { at: Date.now(), ids: new Set([...pending ?? [], ...ids]) })
+    if (!pending?.size) return { ok: true, value }
+    const byId = new Map(value.results.map(row => [row.accountId, row]))
+    const results = accounts.map((account): RpcCreditsClaimAccountResult => byId.get(account.id) ?? {
+      accountId: account.id, nickname: account.nickname, outcome: {
+        kind: 'unconfirmed', coversToday: false, message: '上一笔签到尚未确认到账，请稍后再试',
+      },
+    })
+    return { ok: true, value: { results, summary: computeClaimSummary(results.map(row => row.outcome)) } }
+  }
+
+  async function buildModelListValue(provider: string, justRefreshed = false): Promise<BadgeRpcResult<RpcModelListResponse>> {
+    const llm = justRefreshed ? undefined : llmServiceOf(ctx)
+    if (!llm && !justRefreshed) {
+      return { ok: false, error: { code: 'bad-request', message: 'llm 服务不可用' } }
+    }
+    let models: Array<{ id: string; name: string }>
+    try {
+      // A successful explicit refresh already warmed the unfiltered adapter.
+      // Calling listModels again would duplicate a live fetch with a zero TTL.
+      models = justRefreshed ? [] : await llm!.listModels(provider)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      return { ok: false, error: { code: 'bad-request', message: `读取模型列表失败：${reason}` } }
+    }
+    const disabledMap = pool.listDisabledModels(provider)
+    const catalogSource = modelAdapters?.[provider]
+    // The picker omits disabled routes. Keep their names and multipliers here
+    // so users can re-enable them. Dead routes must remain recoverable too.
+    const all = catalogSource?.listAllModels()
+    let catalog: Array<{ id: string; name: string; isFree?: boolean }>
+    if (all !== undefined) {
+      catalog = [...all]
+      const known = new Set(catalog.map((model) => model.id))
+      for (const id of Object.keys(disabledMap)) {
+        if (disabledMap[id] === true && !known.has(id)) catalog.push({ id, name: id })
+      }
+    } else {
+      const listedIds = new Set(models.map((model) => model.id))
+      const filteredOut = Object.keys(disabledMap)
+        .filter((id) => disabledMap[id] === true && !listedIds.has(id))
+      catalog = [
+        ...models.map((model) => ({ id: model.id, name: model.name })),
+        ...filteredOut.map((id) => ({ id, name: id })),
+      ]
+    }
+    const dead = deadModelIdsFor(provider)
+    if (dead.size > 0) {
+      const known = new Set(catalog.map((model) => model.id))
+      for (const id of dead) {
+        if (!known.has(id)) catalog.push({ id, name: id })
+      }
+    }
+    let provenance: RpcModelListResponse['catalog']
+    if (isQoderFamily(provider)) {
+      provenance = catalogSource?.catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(provider).product)
+    } else {
+      const refreshedAt = refreshedCatalogTimes.get(provider)
+      if (refreshedAt !== undefined) {
+        provenance = { source: 'live', refreshedAt, pricing: 'reference-only', refreshSupported: true }
+      }
+    }
+    const value: RpcModelListResponse = {
+      canRefresh: typeof catalogSource?.refreshCatalog === 'function',
+      ...provenance === undefined ? {} : { catalog: provenance },
+      models: catalog.map((model) => ({
+        id: model.id,
+        name: model.name,
+        disabled: disabledMap[model.id] === true,
+        dead: dead.has(model.id),
+        ...model.isFree === undefined ? {} : { isFree: model.isFree },
+      })),
+    }
+    return { ok: true, value }
+  }
+
+  const pendingRefresh = new Map<string, Promise<BadgeRpcResult<RpcModelRefreshResponse>>>()
+
+  async function refreshModelCatalog(payload: unknown): Promise<BadgeRpcResult<RpcModelRefreshResponse>> {
+    const req = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+      ? payload as Partial<RpcModelRefreshRequest> : undefined
+    if (typeof req?.provider !== 'string' || req.provider.trim() === '') {
+      return { ok: false, error: { code: 'bad-request', message: 'provider（非空字符串）必填' } }
+    }
+    const provider = req.provider
+    const pending = pendingRefresh.get(provider)
+    if (pending) return pending
+    const task = refreshOnce(provider)
+    pendingRefresh.set(provider, task)
+    try {
+      return await task
+    } finally {
+      pendingRefresh.delete(provider)
+    }
+  }
+
+  async function refreshOnce(provider: string): Promise<BadgeRpcResult<RpcModelRefreshResponse>> {
+    const source = modelAdapters?.[provider]
+    if (source === undefined || typeof source.refreshCatalog !== 'function') {
+      return { ok: false, error: { code: 'bad-request', message: '该渠道不支持立即刷新模型目录，沿用旧数据' } }
+    }
+    let refreshed = false
+    try {
+      refreshed = await source.refreshCatalog()
+    } catch (error) {
+      ctx.logger?.warn?.(`[channel-pack] model.refresh ${provider} 失败: ${String(error)}`)
+    }
+    if (!refreshed) {
+      return { ok: false, error: { code: 'bad-request', message: '模型目录刷新失败，沿用旧数据' } }
+    }
+    if (!isQoderFamily(provider)) refreshedCatalogTimes.set(provider, new Date().toISOString())
+    const listed = await buildModelListValue(provider, true)
+    if (!listed.ok) return listed
+    if (listed.value.catalog?.source !== 'live') {
+      return { ok: false, error: { code: 'bad-request', message: '未取得实时模型目录，沿用旧数据' } }
+    }
+    broadcastCatalogChanged(ctx)
+    return { ok: true, value: { ...listed.value, refreshed: true, provider } }
+  }
+
+  function summarizeCheckinStatus(
+    provider: string,
+    rows: ReadonlyArray<{ status: CheckinStatus | null }>,
+    checkedAt: string | undefined,
+    statusSupported: boolean,
+  ): RpcCheckinStatusResponse {
+    const total = rows.length
+    let confirmed = 0
+    let notCheckedIn = 0
+    for (const row of rows) {
+      const status = row.status
+      if (!status?.active || status.actionRequired || status.todayUnknown) continue
+      if (status.todayCheckedIn === true) confirmed += 1
+      else if (status.todayCheckedIn === false) notCheckedIn += 1
+    }
+    const unknown = Math.max(0, total - confirmed - notCheckedIn)
+    let state: RpcCheckinState
+    let reason: RpcCheckinStatusResponse['reason']
+    if (total === 0) {
+      state = 'unknown'
+      reason = 'no-accounts'
+    } else if (!statusSupported) {
+      state = 'unknown'
+      reason = 'unsupported'
+    } else if (confirmed === total) {
+      state = 'confirmed'
+    } else if (confirmed > 0) {
+      state = 'partial'
+    } else if (notCheckedIn === total) {
+      state = 'not-checked-in'
+    } else {
+      state = 'unknown'
+      reason = 'status-unavailable'
+    }
+    return {
+      provider,
+      state,
+      accounts: { total, confirmed, notCheckedIn, unknown },
+      ...checkedAt === undefined ? {} : { checkedAt },
+      ...reason === undefined ? {} : { reason },
+    }
+  }
+
+  async function computeCheckinStatus(provider: string): Promise<RpcCheckinStatusResponse> {
+    const entries = pool.listAccountsByProvider(provider)
+    if (entries.length === 0) return summarizeCheckinStatus(provider, [], undefined, false)
+    const fetcher = config.fetcher ?? fetch
+    const resolve = (ref: CredentialRef) => ctx.credentials.resolve(ref)
+    const warn = (message: string) => ctx.logger?.warn?.(message)
+    if (isMinimaxFamily(provider)) {
+      const { product } = requireMinimaxFamily(provider)
+      const rows = await collectCreditsStatus<MinimaxCredential, MinimaxProduct>(entries, product, {
+        resolve,
+        fetchStatus: (credential, item) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(fetcher), item),
+        warn,
+      })
+      return summarizeCheckinStatus(provider, rows.map(row => minimaxStatus(provider, row)), new Date().toISOString(), true)
+    }
+    if (isQoderFamily(provider)) {
+      const { product } = requireQoderFamily(provider)
+      const rows = await collectCreditsStatus<QoderCredential, undefined>(entries, undefined, {
+        resolve,
+        fetchStatus: (credential) => fetchQoderCheckinStatus(credential, product, fetcher),
+        warn,
+      })
+      return summarizeCheckinStatus(provider, rows, new Date().toISOString(), true)
+    }
+    if (provider === TRAE.id) {
+      const rows = await collectCreditsStatus<TraeCredential, undefined>(entries, undefined, {
+        resolve,
+        fetchStatus: (credential) => fetchTraeCheckinStatus(credential, TRAE, fetcher),
+        warn,
+      })
+      return summarizeCheckinStatus(provider, rows, new Date().toISOString(), true)
+    }
+    return summarizeCheckinStatus(provider, entries.map(() => ({ status: null })), undefined, false)
+  }
+
+  function checkinStatusFor(provider: string): Promise<RpcCheckinStatusResponse> {
+    const now = Date.now()
+    const cached = checkinStatusCache.get(provider)
+    if (cached && now >= cached.at && now - cached.at < CHECKIN_STATUS_TTL_MS
+        && checkinDate(provider, now) === checkinDate(provider, cached.at)
+        && (!isQoderFamily(provider) || hasQoderCampaignRefreshedToday(now) === hasQoderCampaignRefreshedToday(cached.at))) {
+      return cached.value
+    }
+    const value = computeCheckinStatus(provider).catch((error: unknown) => {
+      ctx.logger?.warn?.(`[channel-pack] checkin.status ${provider} 失败: ${String(error)}`)
+      const total = pool.listAccountsByProvider(provider).length
+      return summarizeCheckinStatus(provider,
+        Array.from({ length: total }, () => ({ status: null })), undefined, true)
+    })
+    checkinStatusCache.set(provider, { at: now, value })
+    void value.then(result => {
+      if ((result.reason === 'status-unavailable' || pendingDeposits.has(provider)) && checkinStatusCache.get(provider)?.value === value) {
+        checkinStatusCache.delete(provider)
+      }
+    })
+    return value
+  }
+
   /**
    * 分发端点方法到对应的处理器。
    *
@@ -1326,7 +1633,7 @@ function registerChannelPackEndpoints(
    * 的方法返回 `undefined` —— 否则 opencode 的方法名永远落不到这里，
    * 反过来（switch 先匹配）又会被别的 provider 的 case 误吞。
    */
-  async function handleMethod(method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
+  async function dispatchMethod(method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
     // 旧客户端仍可能携带退役 provider 或历史账号 id。拒绝调用但不删除数据。
     const request = payload !== null && typeof payload === 'object'
       ? payload as Record<string, unknown> : undefined
@@ -2569,7 +2876,7 @@ if (provider === LOBSTERAI.id) {
               warn: (msg) => ctx.logger?.warn?.(msg),
             },
           )
-          return { ok: true, value: { accounts: value } satisfies RpcCreditsStatusResponse }
+          return { ok: true, value: { accounts: value.map(row => minimaxStatus(req.provider, row)) } satisfies RpcCreditsStatusResponse }
         }
         return { ok: false, error: { code: 'bad-request', message: `unsupported provider: ${req.provider}` } }
       }
@@ -2577,6 +2884,13 @@ if (provider === LOBSTERAI.id) {
       // 一键领取：逐账号顺序执行（并发易触发风控），单个账号失败不中断整体。
       case 'credits.claimAll': {
         const req = payload as RpcCreditsClaimAllRequest
+        if (isMinimaxFamily(req.provider)) {
+          const active = minimaxClaims.get(req.provider)
+          if (active) return active
+          const task = claimMinimaxAccounts(req.provider)
+          minimaxClaims.set(req.provider, task)
+          try { return await task } finally { minimaxClaims.delete(req.provider) }
+        }
         const accounts = await pool.listAccounts(req.provider)
         if (isQoderFamily(req.provider)) {
           const { product } = requireQoderFamily(req.provider)
@@ -2700,27 +3014,6 @@ if (provider === LOBSTERAI.id) {
               message: 'Raccoon Work 不支持每日签到（每日积分由服务端自动发放；登录奖励请在「新手任务」中领取）',
             },
           }
-        }
-        if (isMinimaxFamily(req.provider)) {
-          // ⚠️ **必须开启状态预检**（`precheckStatus` 默认为 true，不要传 false）。
-          //
-          // 理由与 TRAE 那条同型（见上方 TRAE 分支的详细注释）：MiniMax 的
-          // `claimMinimaxDailyCheckin` 靠响应体的 `claim_result` 判幂等
-          //（`1`=真领取、`2`=已领过），这在 **HTTP 层**是可靠的；但状态预检是
-          // 第二道防线 —— 若某天服务端对已领账号也回 `claim_result: 1`，
-          // 预检能靠 `todayCheckedIn` 先挡住，避免把「今天已领」报成「+积分」。
-          // 反之传 false 会让已签到账号走到 claim 请求（多发一次 POST）。
-          //
-          // 国内站与国际站共用本分支，站点差异由 `product` 承担。
-          const value = await collectClaimResults<MinimaxCredential, MinimaxProduct>(
-            accounts, requireMinimaxFamily(req.provider).product, {
-              resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
-              claim: (credential, product) => claimMinimaxDailyCheckin(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
-              warn: (msg) => ctx.logger?.warn?.(msg),
-            },
-          )
-          return { ok: true, value: value satisfies RpcCreditsClaimAllResponse }
         }
         if (req.provider === ZCODE.id) {
           /**
@@ -3286,97 +3579,13 @@ if (provider === LOBSTERAI.id) {
       // 「设置在某个模型上，选择器里却找不到它」。
       case 'model.list': {
         const req = payload as RpcModelListRequest
-        const llm = llmServiceOf(ctx)
-        if (llm === undefined) {
-          return { ok: false, error: { code: 'bad-request', message: 'llm 服务不可用' } }
-        }
-        let models: Array<{ id: string; name: string }>
-        try {
-          models = await llm.listModels(req.provider)
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error)
-          return { ok: false, error: { code: 'bad-request', message: `读取模型列表失败：${reason}` } }
-        }
-        // 黑名单直接读账号池的进程内副本：开关写入后无需重建适配器，
-        // 下一次 listModels 就会应用新的过滤结果。
-        const disabledMap = pool.listDisabledModels(req.provider)
-        // ⚠️ `llm.listModels()` 返回的目录**已被适配器过滤掉黑名单**：所有适配器
-        // 的 listModels 内部都会实时 `filter(m => !disabledModelsFor(provider).has(m.id))`。
-        // 若直接对这个结果回填 disabled，就形成闭环矛盾——`disabledMap` 里的键恰好是
-        // `models` 中已被移除的那些元素，`.map()` 永远匹配不到它们，被关闭的
-        // 模型连同它的开关一起从设置页消失，用户**再也无法重新打开**（只能手工
-        // 编辑 settings.yaml）。这正是「关掉后彻底找不到该模型」的根因。
-        //
-        // 因此设置页的目录必须以**未过滤**的全量为准：
-        // - 优先用适配器提供的 `listAllModels()`（不套黑名单，且带**最终展示名**，
-        //   含倍率与同名消歧）；
-        // - 它不存在时（外部/旧适配器）退化为「listModels 结果 + 黑名单补回裸 id」，
-        //   此时关闭项只能显示 id（历史行为）。
-        //
-        // ⚠️ 展示名必须来自**不套黑名单**的全量目录而非裸 id：用户报障
-        // 「关闭的就没有显示倍率，关闭的应该也显示倍率」—— 根因正是补回时只有
-        // id 可用。适配器实例由 `registerChannelPackRpc` 的 `modelAdapters` 传入
-        // （DSH 的 `ctx.llm` 只保证 `listModels`，不透传自定义方法）。
-        // 对话框模型选择器读的仍是过滤后的 `listModels`，可见性行为完全不变。
-        const catalogSource = modelAdapters?.[req.provider]
-        const all = catalogSource?.listAllModels()
-        let catalog: Array<{ id: string; name: string; isFree?: boolean }>
-        if (all !== undefined) {
-          catalog = [...all]
-          // 全量目录里若仍有黑名单命中却缺失者，一并补上（保底，正常不会发生）。
-          const known = new Set(catalog.map((model) => model.id))
-          for (const id of Object.keys(disabledMap)) {
-            if (disabledMap[id] === true && !known.has(id)) catalog.push({ id, name: id })
-          }
-        } else {
-          const listedIds = new Set(models.map((model) => model.id))
-          const filteredOut = Object.keys(disabledMap)
-            .filter((id) => disabledMap[id] === true && !listedIds.has(id))
-          catalog = [
-            ...models.map((model) => ({ id: model.id, name: model.name })),
-            // 这些模型已被适配器过滤掉，拿不到原始 name，回退为 id。
-            ...filteredOut.map((id) => ({ id, name: id })),
-          ]
-        }
-        // ⚠️⚠️ 「已失效模型」必须**显式列出且可恢复**（2026-10-06 复审 !66 实测）。
-        //
-        // 背景：`withDeadModelPruning` 会把已失效模型从 `listModels` / `listAllModels`
-        // 两侧剔除，于是它既不在 `all` 里、也不在 `disabledMap` 里 —— 上面的两条
-        // 补回路径都救不回它。结果是**模型从设置页彻底消失，连开关都摸不着**，
-        // 用户永远无法自行恢复（这正是本段注释在 `:3370-3375` 列为必须避免的根因：
-        // 「用户再也无法重新打开」）。
-        //
-        // ⇒ 这里把 dead 表里的 id 补回目录，并带上 `dead: true` 让客户端灰显 +
-        // 提供「重新显示」入口（`model.clearDead`）。**方向必须与黑名单相反**：
-        // 失效模型**永远**列出（哪怕被用户关着），否则用户没有恢复路径。
-        const dead = deadModelIdsFor(req.provider)
-        if (dead.size > 0) {
-          const known = new Set(catalog.map((model) => model.id))
-          for (const id of dead) {
-            if (!known.has(id)) catalog.push({ id, name: id })
-          }
-        }
-        const catalogInfo = (catalogSource as {
-          catalogInfo?: () => NonNullable<RpcModelListResponse['catalog']>
-        } | undefined)?.catalogInfo
-        const value: RpcModelListResponse = {
-          ...isQoderFamily(req.provider)
-            ? { catalog: catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(req.provider).product) }
-            : {},
-          models: catalog.map((model) => ({
-            id: model.id,
-            name: model.name,
-            disabled: disabledMap[model.id] === true,
-            // ⚠️ **照实透传**：缺失即 false，**不推导**（黑名单命中也算用户主动关的，
-            // 不是失效）。客户端据它灰显并显示「重新显示」按钮。
-            dead: dead.has(model.id),
-            // ⚠️ 免费标记**照原样透传，缺失就不写**（不编造 `false`）：Channel Pack 的
-            // 模型列表按「计费/来源」分组，把「适配器没报」当成「按量计费」是
-            // 保守归组，但字段本身仍保持「未知」语义（与全仓约定一致）。
-            ...model.isFree === undefined ? {} : { isFree: model.isFree },
-          })),
-        }
-        return { ok: true, value }
+        return await buildModelListValue(req.provider)
+      }
+
+      // 立即刷新单个渠道的模型目录：复用适配器的远端拉取逻辑，成功才替换缓存；
+      // 失败/不支持保持旧目录并在响应里明确失败，客户端展示「沿用旧数据」与旧时间。
+      case 'model.refresh': {
+        return await refreshModelCatalog(payload)
       }
 
       case 'model.getMaxContext': {
@@ -3555,6 +3764,21 @@ if (provider === LOBSTERAI.id) {
           provider: req.provider,
           disabledModels: pool.listDisabledModels(req.provider),
         }
+        return { ok: true, value }
+      }
+
+      // 渠道卡片签到确认状态：只采信各渠道服务器状态接口，绝不把「尝试领取」当成功。
+      case 'checkin.status': {
+        const req = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+          ? payload as Partial<RpcCheckinStatusRequest> : undefined
+        if (typeof req?.provider !== 'string' || req.provider.trim() === '') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider（非空字符串）必填' } }
+        }
+        const provider = req.provider
+        if (!isSupportedProvider(provider)) {
+          return { ok: false, error: { code: 'bad-request', message: 'unknown provider: ' + provider } }
+        }
+        const value = await checkinStatusFor(provider)
         return { ok: true, value }
       }
 
@@ -3972,6 +4196,56 @@ if (provider === LOBSTERAI.id) {
       }
 
       /**
+       * 子代理模型白名单同步（issue #469）。
+       *
+       * 枚举本插件已注册路由，再通过宿主真实的 ConfigEditor.edit() 合并当前有效
+       * 配置与继承层并写回当前 profile；ConfigEditor 负责 schema 校验、保留 YAML
+       * 注释的原子写入及 Loader 协调。未绑定编辑器/缺少设置项/写入失败均明确报错。
+       */
+      case 'subagent.allowlist.sync': {
+        if (payload === null || typeof payload !== 'object' || Array.isArray(payload)
+          || Object.keys(payload as Record<string, unknown>).length > 0) {
+          return { ok: false, error: { code: 'bad-request', message: '子代理白名单同步不接受参数' } }
+        }
+        const configEditor = configEditorOf()
+        if (configEditor === undefined) {
+          return {
+            ok: false,
+            error: { code: 'config-editor-unavailable', message: '宿主未提供配置编辑通道，无法保存子代理模型白名单' },
+          }
+        }
+        const readLlm = (target: Context | undefined): LlmServiceLike | undefined => {
+          if (target === undefined) return undefined
+          try { return llmServiceOf(target) } catch { return undefined }
+        }
+        const root = (ctx as Context & { root?: Context }).root
+        const llm = readLlm(ctx) ?? (root !== undefined && root !== ctx ? readLlm(root) : undefined)
+        if (llm === undefined) {
+          return { ok: false, error: { code: 'llm-unavailable', message: 'llm 服务不可用' } }
+        }
+        try {
+          const routes = await collectRegisteredSubagentRoutes(llm, subagentRouteProviderScope(modelAdapters))
+          const plan = await applySubagentAllowlist(configEditor, routes)
+          const value: RpcSubagentAllowlistSyncResponse = {
+            applied: true,
+            mode: 'config-editor',
+            enabled: plan.config.enabled === true,
+            discovered: plan.discoveredCount,
+            existing: plan.existingCount,
+            added: plan.added,
+            preserved: plan.preserved,
+            total: plan.total,
+          }
+          return { ok: true, value }
+        } catch (error) {
+          if (error instanceof SubagentAllowlistError) {
+            return { ok: false, error: { code: error.code, message: error.message } }
+          }
+          throw error
+        }
+      }
+
+      /**
        * 用量徽标读数（会话输入区、模型选择器旁那枚）。
        *
        * ## 与 `credits.balances` 的关系
@@ -4129,6 +4403,20 @@ if (provider === LOBSTERAI.id) {
       default:
         return { ok: false, error: { code: 'bad-request', message: `unknown method: ${method}` } }
     }
+  }
+
+  /** 会改变签到相关事实的写操作：成功后清空签到状态缓存，避免页面继续用旧状态。 */
+  const CHECKIN_INVALIDATING_METHODS = new Set([
+    'credits.claimAll', 'login.poll', 'account.create', 'account.update', 'account.delete',
+    'backup.import', 'provider.setEnabled',
+  ])
+  async function handleMethod(method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
+    const result = await dispatchMethod(method, payload, signal)
+    if (result !== null && typeof result === 'object' && (result as { ok?: unknown }).ok === true
+      && CHECKIN_INVALIDATING_METHODS.has(method)) {
+      checkinStatusCache.clear()
+    }
+    return result
   }
 }
 

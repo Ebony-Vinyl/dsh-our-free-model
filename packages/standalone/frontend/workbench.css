@@ -800,6 +800,7 @@
 }
 .channel-directory-row .provider-counts {
   display: flex;
+  flex-wrap: wrap;
   flex-direction: row;
   gap: 12px;
   margin: 0;

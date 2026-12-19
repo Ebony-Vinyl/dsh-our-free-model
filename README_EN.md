@@ -198,7 +198,7 @@ Settings → Our Free Model, thirteen pages:
 | Routing | Fallback chain editor |
 | Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
 | EAC models | EAC authorisation and models; the level is pool load |
-| EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
+| EAC router | Manage accounts, check daily sign-ins, verify MiniMax credit deposits and refresh supported model catalogs. In DSH, sync the subagent model allowlist. |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
 | Model workspace (magpie) | Subscription accounts and the local model workbench |
 | OFM channel extensions | Channel plugin management |
