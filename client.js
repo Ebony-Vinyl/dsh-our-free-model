@@ -1202,6 +1202,76 @@ window.__ModuleLoader__.load({
         'gw.clientsOff': '转发端口未启用',
         'gw.clientsOffHint': '先到「免费模型」页的「本地转发」打开端口，这里才会给出可用的地址与配方。',
         'gw.clientsModels': '可转发模型 {n} 个',
+        'guide.copyModelId': '复制模型 ID',
+        'guide.openModels': '查看模型页',
+        'guide.showMore': '显示更多',
+        'guide.showing': '已显示 {shown} / {total} 项',
+        'guide.title': '任务选模',
+        'guide.sub': '按目录能力与本机测量选择候选，不是编码或创作质量排名。',
+        'guide.code': '写代码',
+        'guide.creative': '3D 动画 / 创意编程',
+        'guide.document': '长文档',
+        'guide.images': '图片理解',
+        'guide.task': '选择任务预设',
+        'guide.filters': '组合筛选条件',
+        'guide.availability': '可用状态',
+        'guide.routable': '当前可路由',
+        'guide.vision': '图片输入',
+        'guide.reasoning': '推理能力',
+        'guide.minContext': '最小上下文（tokens）',
+        'guide.minOutput': '最小输出上限（tokens）',
+        'guide.all': '不限',
+        'guide.yes': '支持',
+        'guide.no': '不支持',
+        'guide.unknown': '未知',
+        'guide.available': '已测可用',
+        'guide.listed': '目录已列出 · 未实测',
+        'guide.unprobed': '未探测',
+        'guide.unavailable': '不可用',
+        'guide.throttled': '限流',
+        'guide.region': '地区受限',
+        'guide.transport': '本机传输未就绪',
+        'guide.manual': '本机手动测试',
+        'guide.probe': '本机自动探测',
+        'guide.passive': '本机实际调用',
+        'guide.listing': '渠道目录',
+        'guide.channel': '渠道',
+        'guide.context': '上下文窗口',
+        'guide.output': '最大输出',
+        'guide.source': '可用性来源',
+        'guide.ttft': '本机首字时间',
+        'guide.measuredAt': '测量时间',
+        'guide.sample': '测试回复样本',
+        'guide.cost': '成本',
+        'guide.refresh': '刷新目录',
+        'guide.retry': '重试',
+        'guide.clear': '清除条件',
+        'guide.compare': '比较候选',
+        'guide.addCompare': '加入比较',
+        'guide.remove': '移出比较',
+        'guide.close': '关闭比较',
+        'guide.compareNote': '最多比较三个候选；容量和延迟不是任务质量评分。',
+        'guide.fact': '目录与测量事实',
+        'guide.order': '可路由且已测可用项优先；同状态有本机 TTFT 的优先，再按首字时间、窗口、输出排序。预设门槛可调整，不代表质量评测。目录列出不保证调用成功，首字时间随机器、网络和请求变化。',
+        'guide.results': '匹配 {n} 项，显示最多三个候选',
+        'guide.loading': '正在读取目录…',
+        'guide.failed': '刷新失败，已保留上次结果。',
+        'guide.empty': '没有满足条件的模型。可清除条件或调整容量与能力要求。',
+        'guide.reasonVision': '满足图片输入',
+        'guide.reasonReasoning': '目录声明推理能力',
+        'guide.reasonContext': '窗口 ≥ {n}',
+        'guide.reasonOutput': '最大输出 ≥ {n}',
+        'guide.reasonRoutable': '当前目录可路由',
+        'guide.reasonFacts': '符合当前筛选条件',
+        'guide.prompt': '任务样板提示词',
+        'guide.copy': '复制提示词',
+        'guide.copied': '已复制',
+        'guide.copyFailed': '复制失败，请选择文本手动复制。',
+        'guide.creativeNote': '此任务输出代码或工具脚本，需在 Three.js、Blender 等环境运行和渲染，不承诺模型直接生成视频。',
+        'guide.promptCode': '请协助实现以下编程任务：[目标与语言/框架]。先列假设与缺失信息，再给最小可运行代码、文件结构、运行命令和验证方法。遵守现有接口，不编造运行结果。需求：[粘贴需求与必要代码]。',
+        'guide.promptCreative': '请用 [Three.js / Blender Python] 编写可运行的 ABC 字母歌球体动画脚本：球体按 A→Z 滚动，接触字母时触发散开粒子，提供可调节的节拍时间轴。先说明版本、依赖、坐标与碰撞规则，再给完整代码、运行/渲染步骤和验收点。音频由我提供；无音频时用可配置节拍，不编造歌曲资源。交付代码/脚本，不声称已生成视频。',
+        'guide.promptDocument': '请分析以下长文档：[粘贴内容]。先列章节与论点，再回答：[我的问题]。引用原句及章节位置，缺信息标未知，不编造引用。说明输入是否完整以及需要补充的材料。',
+        'guide.promptVision': '请分析附图并回答：[我的问题]。先描述可见事实，再分别列出推断和不确定处。文字看不清时说明，避免猜测。代码或操作步骤应基于图中实际可见内容。',
       },
       en: {
         'meta.title': 'Our Free Model',
@@ -2367,6 +2437,76 @@ window.__ModuleLoader__.load({
         'gw.clientsOff': 'The forward port is off',
         'gw.clientsOffHint': 'Enable it under "Local forward" on the Free models page first; only then does this section have a usable address and recipes.',
         'gw.clientsModels': '{n} servable models',
+        'guide.copyModelId': 'Copy model ID',
+        'guide.openModels': 'Open model list',
+        'guide.showMore': 'Show more',
+        'guide.showing': 'Showing {shown} of {total}',
+        'guide.title': 'Choose by task',
+        'guide.sub': 'Choose candidates using catalog capabilities and local measurements, without ranking coding or creative quality.',
+        'guide.code': 'Coding',
+        'guide.creative': '3D animation / creative coding',
+        'guide.document': 'Long documents',
+        'guide.images': 'Image understanding',
+        'guide.task': 'Choose a task preset',
+        'guide.filters': 'Combined filters',
+        'guide.availability': 'Availability',
+        'guide.routable': 'Currently routable',
+        'guide.vision': 'Image input',
+        'guide.reasoning': 'Reasoning',
+        'guide.minContext': 'Minimum context (tokens)',
+        'guide.minOutput': 'Minimum output limit (tokens)',
+        'guide.all': 'Any',
+        'guide.yes': 'Supported',
+        'guide.no': 'Not supported',
+        'guide.unknown': 'Unknown',
+        'guide.available': 'Tested available',
+        'guide.listed': 'Listed, not tested',
+        'guide.unprobed': 'Not probed',
+        'guide.unavailable': 'Unavailable',
+        'guide.throttled': 'Throttled',
+        'guide.region': 'Region restricted',
+        'guide.transport': 'Local transport not ready',
+        'guide.manual': 'Local manual test',
+        'guide.probe': 'Local automatic probe',
+        'guide.passive': 'Local inference request',
+        'guide.listing': 'Channel listing',
+        'guide.channel': 'Channel',
+        'guide.context': 'Context window',
+        'guide.output': 'Maximum output',
+        'guide.source': 'Availability source',
+        'guide.ttft': 'Local time to first token',
+        'guide.measuredAt': 'Measured at',
+        'guide.sample': 'Test response sample',
+        'guide.cost': 'Cost',
+        'guide.refresh': 'Refresh catalog',
+        'guide.retry': 'Retry',
+        'guide.clear': 'Clear filters',
+        'guide.compare': 'Compare candidates',
+        'guide.addCompare': 'Add to comparison',
+        'guide.remove': 'Remove from comparison',
+        'guide.close': 'Close comparison',
+        'guide.compareNote': 'Compare up to three candidates. Capacity and latency are not task quality scores.',
+        'guide.fact': 'Catalog and measurement facts',
+        'guide.order': 'Routable, tested available models come first. Within a state, local TTFT readings precede unknown readings, then first token time, context and output decide. Preset limits are adjustable, not quality benchmarks. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.results': '{n} matches; showing up to three candidates',
+        'guide.loading': 'Reading catalog…',
+        'guide.failed': 'Refresh failed. Previous results are retained.',
+        'guide.empty': 'No models meet these conditions. Clear filters or adjust capacity and capability requirements.',
+        'guide.reasonVision': 'Accepts image input',
+        'guide.reasonReasoning': 'Reasoning declared in catalog',
+        'guide.reasonContext': 'Context ≥ {n}',
+        'guide.reasonOutput': 'Maximum output ≥ {n}',
+        'guide.reasonRoutable': 'Currently routable in catalog',
+        'guide.reasonFacts': 'Meets the current filters',
+        'guide.prompt': 'Task prompt template',
+        'guide.copy': 'Copy prompt',
+        'guide.copied': 'Copied',
+        'guide.copyFailed': 'Copy failed. Select the text and copy manually.',
+        'guide.creativeNote': 'This task produces code or tool scripts to run and render in Three.js, Blender or a similar environment. It does not promise direct video generation.',
+        'guide.promptCode': 'Help implement this coding task: [goal and language/framework]. State assumptions and missing information first, then give minimal runnable code, file layout, run commands and validation steps. Preserve existing interfaces and do not invent execution results. Requirements: [paste requirements and relevant code].',
+        'guide.promptCreative': 'Write a runnable [Three.js / Blender Python] ABC alphabet song animation script: a sphere rolls along A to Z, triggering dispersing particles on contact with each letter. Provide an adjustable beat timeline. State versions, dependencies, coordinates and collision rules, then complete code, run/render steps and acceptance checks. I supply audio; use configurable beats when audio is absent and do not invent song assets. Deliver code/scripts without claiming a video was generated.',
+        'guide.promptDocument': 'Analyze this long document: [paste content]. Outline sections and main claims, then answer: [my questions]. Quote original text with section locations. Mark missing information as unknown and do not invent citations. State whether the input is complete and what more is needed.',
+        'guide.promptVision': 'Analyze the attached image and answer: [my question]. Describe visible facts first, then separate inferences and uncertainties. Say when text is illegible instead of guessing. Base code or action steps on what is actually visible.',
       },
       ru: {
         'meta.title': 'Our Free Model',
@@ -3532,6 +3672,76 @@ window.__ModuleLoader__.load({
         'gw.clientsOff': 'Порт переадресации выключен',
         'gw.clientsOffHint': 'Сначала включите его в разделе «Локальная переадресация» на странице бесплатных моделей — только тогда здесь появятся рабочий адрес и рецепты.',
         'gw.clientsModels': '{n} доступных моделей',
+        'guide.copyModelId': 'Копировать ID модели',
+        'guide.openModels': 'Открыть список моделей',
+        'guide.showMore': 'Показать ещё',
+        'guide.showing': 'Показано {shown} из {total}',
+        'guide.title': 'Выбор по задаче',
+        'guide.sub': 'Кандидаты по возможностям каталога и локальным замерам, без рейтинга качества кода или творчества.',
+        'guide.code': 'Программирование',
+        'guide.creative': '3D-анимация / творческий код',
+        'guide.document': 'Длинные документы',
+        'guide.images': 'Понимание изображений',
+        'guide.task': 'Выберите шаблон задачи',
+        'guide.filters': 'Совместные фильтры',
+        'guide.availability': 'Доступность',
+        'guide.routable': 'Есть маршрут',
+        'guide.vision': 'Ввод изображений',
+        'guide.reasoning': 'Рассуждение',
+        'guide.minContext': 'Минимальный контекст (токены)',
+        'guide.minOutput': 'Минимальный лимит ответа (токены)',
+        'guide.all': 'Любой',
+        'guide.yes': 'Поддерживается',
+        'guide.no': 'Не поддерживается',
+        'guide.unknown': 'Неизвестно',
+        'guide.available': 'Проверено: доступна',
+        'guide.listed': 'Есть в каталоге, не проверена',
+        'guide.unprobed': 'Не проверена',
+        'guide.unavailable': 'Недоступна',
+        'guide.throttled': 'Ограничена частота',
+        'guide.region': 'Ограничение региона',
+        'guide.transport': 'Локальный транспорт не готов',
+        'guide.manual': 'Локальная ручная проверка',
+        'guide.probe': 'Локальная автопроверка',
+        'guide.passive': 'Локальный запрос к модели',
+        'guide.listing': 'Каталог канала',
+        'guide.channel': 'Канал',
+        'guide.context': 'Окно контекста',
+        'guide.output': 'Максимум ответа',
+        'guide.source': 'Источник доступности',
+        'guide.ttft': 'Локальное время до токена',
+        'guide.measuredAt': 'Время замера',
+        'guide.sample': 'Образец ответа проверки',
+        'guide.cost': 'Стоимость',
+        'guide.refresh': 'Обновить каталог',
+        'guide.retry': 'Повторить',
+        'guide.clear': 'Сбросить фильтры',
+        'guide.compare': 'Сравнить кандидатов',
+        'guide.addCompare': 'Добавить к сравнению',
+        'guide.remove': 'Убрать из сравнения',
+        'guide.close': 'Закрыть сравнение',
+        'guide.compareNote': 'Сравнение до трёх кандидатов. Лимиты и задержки не являются оценкой качества задачи.',
+        'guide.fact': 'Факты каталога и замеров',
+        'guide.order': 'Сначала доступные проверенные модели с маршрутом. Внутри состояния известный локальный TTFT выше неизвестного, затем учитываются время первого токена, контекст и ответ. Пороги можно менять: это не тест качества. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.results': 'Найдено {n}; показано до трёх кандидатов',
+        'guide.loading': 'Чтение каталога…',
+        'guide.failed': 'Обновление не удалось. Предыдущие результаты сохранены.',
+        'guide.empty': 'Подходящих моделей нет. Сбросьте фильтры или измените требования к лимитам и возможностям.',
+        'guide.reasonVision': 'Принимает изображения',
+        'guide.reasonReasoning': 'Рассуждение указано в каталоге',
+        'guide.reasonContext': 'Контекст ≥ {n}',
+        'guide.reasonOutput': 'Максимум ответа ≥ {n}',
+        'guide.reasonRoutable': 'Есть маршрут в текущем каталоге',
+        'guide.reasonFacts': 'Соответствует фильтрам',
+        'guide.prompt': 'Шаблон запроса для задачи',
+        'guide.copy': 'Копировать запрос',
+        'guide.copied': 'Скопировано',
+        'guide.copyFailed': 'Не удалось скопировать. Выделите текст и скопируйте вручную.',
+        'guide.creativeNote': 'Результат — код или скрипт для запуска и рендера в Three.js, Blender и подобных средах. Прямое создание видео не обещается.',
+        'guide.promptCode': 'Помоги реализовать задачу: [цель и язык/фреймворк]. Сначала укажи допущения и недостающие сведения, затем минимальный рабочий код, структуру файлов, команды запуска и проверки. Сохрани существующие интерфейсы и не выдумывай результаты выполнения. Требования: [вставьте требования и код].',
+        'guide.promptCreative': 'Напиши рабочий скрипт [Three.js / Blender Python] для анимации песни ABC: шар катится по пути от A до Z и при касании каждой буквы запускает разлетающиеся частицы. Дай настраиваемую шкалу ритма. Укажи версии, зависимости, координаты и правила столкновений, затем полный код, запуск/рендер и критерии проверки. Аудио предоставлю я; без него используй настраиваемый ритм, не выдумывай музыкальные файлы. Результат — код/скрипт, без заявления о готовом видео.',
+        'guide.promptDocument': 'Проанализируй длинный документ: [текст]. Дай структуру и основные тезисы, затем ответь: [вопросы]. Цитируй оригинал с разделами. Недостающие сведения пометь как неизвестные, не выдумывай цитаты. Укажи полноту ввода и необходимые дополнения.',
+        'guide.promptVision': 'Проанализируй изображение и ответь: [вопрос]. Сначала видимые факты, затем отдельно выводы и неопределённости. Нечитаемый текст не угадывай. Код и инструкции должны опираться на действительно видимое содержимое.',
       },
     }
 
@@ -6811,6 +7021,99 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     // ── model roster ──────────────────────────────────────────────────────────
+/** @typedef {{ id: string, kind?: string, testModelId?: string, name?: string, channel?: string, route?: string | null, routable?: boolean, vision?: boolean, reasoning?: boolean, contextWindow?: number, maxOutput?: number, availability?: string, availabilityState?: string, availabilitySource?: string, ttftMs?: number | null, probedAt?: number, sample?: string }} GuideModel */
+/** @typedef {{ availability: string, routable: string, vision: string, reasoning: string, minContext: number, minOutput: number }} GuideFilters */
+
+const GUIDE_TASKS = Object.freeze(['code', 'creative', 'document', 'vision'])
+
+/** @param {string} task @returns {GuideFilters} */
+function guideFiltersFor(task) {
+  return {
+    availability: 'all', routable: 'yes', vision: task === 'vision' ? 'yes' : 'all',
+    reasoning: task === 'code' || task === 'creative' ? 'yes' : 'all',
+    minContext: task === 'document' ? 200_000 : 32_768,
+    minOutput: task === 'vision' ? 0 : 8192,
+  }
+}
+
+/** @param {unknown} value */
+function guidePositive(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+/** @param {GuideModel} model */
+function guideModelKey(model) {
+  return model.testModelId ?? `${model.channel ?? ''}:${model.id}`
+}
+
+/** @param {GuideModel} model */
+function guideAvailability(model) {
+  if (model.availabilityState === 'transport-unavailable') return 'transport-unavailable'
+  if (model.availability === 'unknown' && model.availabilitySource === 'listing') return 'listed'
+  return ['available', 'listed', 'unavailable', 'throttled', 'region-blocked'].includes(model.availability ?? '')
+    ? model.availability : 'unknown'
+}
+
+/** @param {GuideModel} model */
+function guideMeasurement(model) {
+  const local = ['manual', 'probe', 'passive'].includes(model.availabilitySource ?? '')
+  return {
+    ttftMs: local && typeof model.ttftMs === 'number' && Number.isFinite(model.ttftMs) && model.ttftMs >= 0 ? model.ttftMs : undefined,
+    at: local ? guidePositive(model.probedAt) : undefined,
+    sample: local && typeof model.sample === 'string' && model.sample.trim() ? model.sample : undefined,
+  }
+}
+
+/** @param {GuideModel} model */
+function guideAvailabilityOrder(model) {
+  if (model.routable !== true) return 3
+  const state = guideAvailability(model)
+  if (state === 'available') return 0
+  return state === 'listed' || state === 'unknown' ? 1 : 2
+}
+
+/** @param {GuideModel} left @param {GuideModel} right */
+function compareGuideModels(left, right) {
+  const state = guideAvailabilityOrder(left) - guideAvailabilityOrder(right)
+  if (state) return state
+  const leftTime = guideMeasurement(left).ttftMs
+  const rightTime = guideMeasurement(right).ttftMs
+  if (leftTime !== undefined && rightTime === undefined) return -1
+  if (leftTime === undefined && rightTime !== undefined) return 1
+  if (leftTime !== undefined && rightTime !== undefined && leftTime !== rightTime) return leftTime - rightTime
+  return (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
+    || (guidePositive(right.maxOutput) ?? 0) - (guidePositive(left.maxOutput) ?? 0)
+    || guideModelKey(left).localeCompare(guideModelKey(right), 'en')
+}
+
+/** @param {GuideModel[]} catalog @param {GuideFilters} filters */
+function selectGuideModels(catalog, filters) {
+  const threshold = (/** @type {unknown} */ value) => guidePositive(value) ?? 0
+  const matches = catalog.filter(model =>
+    model.kind !== 'embedding'
+    && (filters.availability === 'all' || guideAvailability(model) === filters.availability)
+    && (filters.routable === 'all' || model.routable === (filters.routable === 'yes'))
+    && (filters.vision === 'all' || model.vision === (filters.vision === 'yes'))
+    && (filters.reasoning === 'all' || model.reasoning === (filters.reasoning === 'yes'))
+    && (threshold(filters.minContext) === 0 || (guidePositive(model.contextWindow) ?? 0) >= threshold(filters.minContext))
+    && (threshold(filters.minOutput) === 0 || (guidePositive(model.maxOutput) ?? 0) >= threshold(filters.minOutput)))
+    .sort(compareGuideModels)
+  return {
+    total: matches.length,
+    // Keep the complete fact-filtered list available to the page. The first
+    // three rows remain a compact recommendation view for callers that need a
+    // bounded result, while the guide itself can show every matching model.
+    models: matches,
+    recommendations: matches.slice(0, 3).map(model => ({
+      model,
+      reasons: {
+        vision: filters.vision === 'yes', reasoning: filters.reasoning === 'yes',
+        minContext: threshold(filters.minContext), minOutput: threshold(filters.minOutput),
+        routable: model.routable === true,
+      },
+    })),
+  }
+}
     // The display label must never replace the routing key in requests.
     const eacDisplayName = (value, catalog = false) => typeof value === 'string'
       ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
@@ -7381,6 +7684,168 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // saturation, so the panel and the server can never disagree about the
     // color. The panel renders nothing at all when the host has no lane or the
     // gateway is dark — a gauge that lies would be worse than no gauge.
+    const guideTaskNames = t => ({ code: t('guide.code'), creative: t('guide.creative'), document: t('guide.document'), vision: t('guide.images') })
+    const guideStates = t => ({ available: t('guide.available'), listed: t('guide.listed'), unknown: t('guide.unprobed'), unavailable: t('guide.unavailable'), throttled: t('guide.throttled'), 'region-blocked': t('guide.region'), 'transport-unavailable': t('guide.transport') })
+    const guideSources = t => ({ manual: t('guide.manual'), probe: t('guide.probe'), passive: t('guide.passive'), listing: t('guide.listing') })
+    const guidePrompts = t => ({ code: t('guide.promptCode'), creative: t('guide.promptCreative'), document: t('guide.promptDocument'), vision: t('guide.promptVision') })
+    const guideClearFilters = { availability: 'all', routable: 'all', vision: 'all', reasoning: 'all', minContext: 0, minOutput: 0 }
+    const guideCapacity = (value, t) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value.toLocaleString(t.locale) : t('guide.unknown')
+    const guideFlag = (value, t) => value === true ? t('guide.yes') : value === false ? t('guide.no') : t('guide.unknown')
+    const guideReasonText = (model, filters, t) => [
+      filters.vision === 'yes' && model.vision === true ? t('guide.reasonVision') : '',
+      filters.reasoning === 'yes' && model.reasoning === true ? t('guide.reasonReasoning') : '',
+      filters.minContext > 0 ? t('guide.reasonContext').replace('{n}', guideCapacity(filters.minContext, t)) : '',
+      filters.minOutput > 0 ? t('guide.reasonOutput').replace('{n}', guideCapacity(filters.minOutput, t)) : '',
+      filters.routable === 'yes' && model.routable === true ? t('guide.reasonRoutable') : '',
+    ].filter(Boolean).join(' · ') || t('guide.reasonFacts')
+
+    function guideFacts(model, t) {
+      const measurement = guideMeasurement(model)
+      return [
+        [t('guide.channel'), model.channel || t('guide.unknown')],
+        [t('guide.context'), guideCapacity(model.contextWindow, t)],
+        [t('guide.output'), guideCapacity(model.maxOutput, t)],
+        [t('guide.vision'), guideFlag(model.vision, t)],
+        [t('guide.reasoning'), guideFlag(model.reasoning, t)],
+        [t('guide.availability'), guideStates(t)[guideAvailability(model)]],
+        [t('guide.routable'), guideFlag(model.routable, t)],
+        [t('guide.source'), guideSources(t)[model.availabilitySource] || t('guide.unknown')],
+        [t('guide.ttft'), measurement.ttftMs === undefined ? t('guide.unknown') : `${measurement.ttftMs.toLocaleString(t.locale)} ms`],
+        [t('guide.measuredAt'), measurement.at === undefined ? t('guide.unknown') : new Date(measurement.at).toLocaleString(t.locale)],
+        [t('guide.sample'), measurement.sample ?? t('guide.unknown')],
+        [t('guide.cost'), t('guide.unknown')],
+      ]
+    }
+
+    function GuideCompare({ models, t, onClose }) {
+      const dialog = useRef(null)
+      useEffect(() => {
+        const node = dialog.current
+        const close = event => {
+          if (event.key !== 'Escape') return
+          const openDialogs = [...document.querySelectorAll('.ofm_scrim [aria-modal="true"]')]
+          if (openDialogs.at(-1) !== node) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          onClose()
+        }
+        window.addEventListener('keydown', close, true)
+        return () => window.removeEventListener('keydown', close, true)
+      }, [onClose])
+      return ReactDOM.createPortal(h('div', { className: 'ofm_scrim ofm_guidebackdrop', onClick: onClose },
+        h('div', { className: 'ofm_modal ofm_guidecompare', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('guide.compare'), tabIndex: -1, ref: dialog, onClick: event => event.stopPropagation() },
+          h('div', { className: 'ofm_annhead' }, h('h3', { className: 'ofm_anntitle' }, t('guide.compare'))),
+          h('div', { className: 'ofm_annbody' }, h('p', null, t('guide.compareNote')),
+            h('div', { className: 'ofm_guidetable' }, h('table', null,
+              h('thead', null, h('tr', null, h('th', null, t('guide.fact')), models.map(model => h('th', { key: guideModelKey(model) }, model.name || model.id)))),
+              h('tbody', null, guideFacts(models[0] ?? { id: '' }, t).map(([label], index) => h('tr', { key: label },
+                h('th', { scope: 'row' }, label), models.map(model => h('td', { key: guideModelKey(model) }, guideFacts(model, t)[index][1])))))))),
+          h('div', { className: 'ofm_modalfoot' }, h(Button, { onClick: onClose }, t('guide.close'))))), document.body)
+    }
+
+    function GuidePage({ t, data, go, goStudio }) {
+      const [task, setTask] = useState('code')
+      const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+      const [catalog, setCatalog] = useState(() => data.catalog ?? [])
+      const [pending, setPending] = useState(false)
+      const [skeleton, setSkeleton] = useState(false)
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [selected, setSelected] = useState([])
+      const [comparing, setComparing] = useState(false)
+      const [visibleCount, setVisibleCount] = useState(18)
+      const live = useRef(false)
+      const generation = useRef(0)
+      const inFlight = useRef(false)
+      useEffect(() => { setCatalog(data.catalog ?? []) }, [data.catalog])
+      const refresh = useCallback(async () => {
+        if (inFlight.current) return
+        inFlight.current = true
+        const current = ++generation.current
+        setPending(true); setError('')
+        const timer = setTimeout(() => { if (live.current && current === generation.current) setSkeleton(true) }, 200)
+        try {
+          const payload = await api('/summary')
+          if (!Array.isArray(payload.catalog)) throw new Error(t('guide.failed'))
+          if (live.current && current === generation.current) setCatalog(payload.catalog)
+        } catch (reason) {
+          if (live.current && current === generation.current) setError(String(reason?.message ?? reason))
+        } finally {
+          clearTimeout(timer)
+          if (live.current && current === generation.current) { inFlight.current = false; setPending(false); setSkeleton(false) }
+        }
+      }, [t])
+      useEffect(() => {
+        live.current = true
+        void refresh()
+        return () => { live.current = false; generation.current++; inFlight.current = false }
+      }, [refresh])
+      useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
+      const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+      const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter(Boolean)
+      useEffect(() => { setVisibleCount(18) }, [task, filters])
+      const patch = value => setFilters(previous => ({ ...previous, ...value }))
+      const prompt = guidePrompts(t)[task]
+      const showModel = model => {
+        // Picker routes are shared across channels. Open the page that owns this model.
+        if (model.nativeProvider === true) return goStudio ? goStudio('native') : go('subscriptions')
+        if (model.accountChannel === true) return go('channels')
+        if (model.channel === 'combo') return go('routing')
+        if (model.channel === 'subscription') return go('subscriptions')
+        if (model.channel === 'eac' || model.channel === 'aggregate') return go(model.channel)
+        go(isFreePoolModel(model) ? 'free' : 'channels')
+      }
+      const select = (key, label, options) => h('label', { key }, label, h('select', { value: String(filters[key]), onChange: event => patch({ [key]: event.target.value }) },
+        Object.entries(options).map(([value, name]) => h('option', { value, key: value }, name))))
+      const booleanOptions = { all: t('guide.all'), yes: t('guide.yes'), no: t('guide.no') }
+      return h('div', { className: 'ofm_page ofm_guide' },
+        h('header', { className: 'ofm_hero ofm_glass' }, h('div', { className: 'ofm_pagehead' },
+          h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('guide.title')), h('p', { className: 'ofm_pagesub' }, t('guide.sub'))),
+          h('div', { className: 'ofm_guideactions' }, h(Button, { disabled: pending, onClick: refresh }, t('guide.refresh')),
+            h(Button, { disabled: !comparison.length, onClick: () => setComparing(true) }, `${t('guide.compare')} (${comparison.length}/3)`)))),
+        h('div', { className: 'ofm_guidetasks', 'aria-label': t('guide.task') }, GUIDE_TASKS.map(id => h('button', {
+          type: 'button', key: id, 'aria-pressed': task === id, className: 'ofm_btn', onClick: () => { setTask(id); setFilters(guideFiltersFor(id)); setNotice('') },
+        }, guideTaskNames(t)[id]))),
+        h('section', { className: 'ofm_guidefilters', 'aria-label': t('guide.filters') },
+          select('availability', t('guide.availability'), { all: t('guide.all'), ...guideStates(t) }),
+          select('routable', t('guide.routable'), booleanOptions), select('vision', t('guide.vision'), booleanOptions), select('reasoning', t('guide.reasoning'), booleanOptions),
+          h('label', null, t('guide.minContext'), h('input', { type: 'number', min: 0, step: 1, value: filters.minContext, onChange: event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) }) })),
+          h('label', null, t('guide.minOutput'), h('input', { type: 'number', min: 0, step: 1, value: filters.minOutput, onChange: event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) }) })),
+          h(Button, { kind: 'ghost', onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))),
+        h('p', { className: 'ofm_note' }, t('guide.order')),
+        error ? h('div', { className: 'ofm_callout', role: 'alert' }, h('p', null, t('guide.failed'), ' ', error), h(Button, { disabled: pending, onClick: refresh }, t('guide.retry'))) : null,
+        h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, t('guide.results').replace('{n}', String(result.total)), pending ? ` · ${t('guide.loading')}` : ''),
+        notice ? h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
+        skeleton ? h('div', { className: 'ofm_guideskeleton', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')) : null,
+        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, result.models.slice(0, visibleCount).map(model => {
+          const key = guideModelKey(model), checked = selected.includes(key)
+          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
+            h('p', { className: 'ofm_guidereason' }, guideReasonText(model, filters, t)),
+            h('dl', null, guideFacts(model, t).map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
+            h('div', { className: 'ofm_guidecardactions' },
+              h(Button, { kind: 'ghost', onClick: () => copy(model.id, ok => { if (live.current) setNotice(ok ? t('guide.copied') : t('guide.copyFailed')) }) }, t('guide.copyModelId')),
+              h(Button, { kind: 'ghost', onClick: () => showModel(model) }, t('guide.openModels')),
+              h('button', { type: 'button', className: 'ofm_btn', 'aria-pressed': checked, disabled: !checked && selected.length >= 3,
+                onClick: () => setSelected(previous => checked ? previous.filter(id => id !== key) : [...previous, key].slice(0, 3)),
+              }, checked ? t('guide.remove') : t('guide.addCompare'))))
+        })),
+        result.total > visibleCount ? h('div', { className: 'ofm_guideactions ofm_guidemore' },
+          h(Button, { kind: 'ghost', onClick: () => setVisibleCount(count => Math.min(count + 18, result.total)) }, t('guide.showMore')),
+          h('span', { className: 'ofm_note' }, t('guide.showing').replace('{shown}', String(Math.min(visibleCount, result.total))).replace('{total}', String(result.total)))) : null,
+        !result.total ? h('div', { className: 'ofm_panel' }, h('p', null, t('guide.empty')), h(Button, { onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))) : null,
+        selected.length ? h('section', { className: 'ofm_panel ofm_guidecomparebar', 'aria-label': t('guide.compare') },
+          h('div', { className: 'ofm_guideactions' }, h('h3', null, t('guide.compare')),
+            h('span', { className: 'ofm_note' }, `${comparison.length}/3`),
+            h(Button, { disabled: !comparison.length, onClick: () => setComparing(true) }, t('guide.compare'))),
+          h('ul', null, comparison.map(model => h('li', { key: guideModelKey(model) },
+            h('span', null, model.name || model.id), h('code', null, model.id),
+            h(Button, { kind: 'ghost', onClick: () => setSelected(previous => previous.filter(id => id !== guideModelKey(model))) }, t('guide.remove')))))) : null,
+        h('section', { className: 'ofm_panel ofm_guideprompt' }, h('div', { className: 'ofm_guideactions' }, h('h3', null, t('guide.prompt')),
+          h(Button, { onClick: () => copy(prompt, ok => { if (live.current) setNotice(ok ? t('guide.copied') : t('guide.copyFailed')) }) }, t('guide.copy'))),
+          task === 'creative' ? h('p', { className: 'ofm_note' }, t('guide.creativeNote')) : null,
+          h('textarea', { 'aria-label': t('guide.prompt'), rows: 5, readOnly: true, value: prompt })),
+        comparing ? h(GuideCompare, { models: comparison, t, onClose: () => setComparing(false) }) : null)
+    }
     function createPoolController({ readPool, publish, setInterval, clearInterval }) {
       let started = false
       let disposed = false
@@ -12000,7 +12465,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     // again. Keep the switch: a build without a reachable collector should be
     // able to hide the entry without deleting the implementation.
     const FEEDBACK_ENABLED = true
-    const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+    const TABS = ['free', 'guide', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
       .who{min-width:0}
@@ -12525,6 +12990,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
+        ['guide', t('guide.title'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
@@ -12544,7 +13010,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
          A group is drawn only when it has at least one visible page, so the
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
-        ['models', t('nav.group.models'), ['free', 'eac', 'workspace']],
+        ['models', t('nav.group.models'), ['free', 'guide', 'eac', 'workspace']],
         ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
         ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
         ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
@@ -12660,6 +13126,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }, [cmdQuery, groups, tabLabel, tabCount])
       useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
       const jumpTo = id => {
+        if (id === 'subscriptions') {
+          setWorkspaceSection('accounts')
+          id = 'workspace'
+        }
         setTab(id)
         setGroupId(groupOf(id).gid)
         setDockOpen(false)
@@ -12848,7 +13318,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
 
 
-      const page = tab === 'workspace'
+      const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo })
+        : tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'
