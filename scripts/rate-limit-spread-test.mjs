@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { registerHooks } from 'node:module'
+import { fileURLToPath } from 'node:url'
 
 /**
  * 「限流打散」两个可选开关的回归测试。
@@ -7,6 +11,11 @@ import assert from 'node:assert/strict'
  * - B1 请求前延迟：开关打开时施加 50–100ms，关闭时不施加，观测已慢时不施加；
  * - B2 多账号轮转：开关打开时按序轮转，关闭时保持「手动顺序优先」，单账号退化；
  * - 两个开关互相独立，且**默认全关**（旧行为逐字节不变）。
+ *
+ * 本文件既能被 `channel-pack-test.mjs`（source 模式，已装 TS 钩子）导入，
+ * 也能作为独立套件 `node scripts/test-all.mjs --only rate-limit-spread` 运行；
+ * 后者需要自己把源码目录内的 `.js` 解析到同名 `.ts`（同
+ * `channel-pack-response-body-test.mjs` 的做法）。
  */
 export async function verifyRateLimitSpread() {
   const {
@@ -147,4 +156,34 @@ export async function verifyRateLimitSpread() {
   }
 
   console.log('ok  rate-limit spread: 延迟 [50,100) 与已慢抑制、轮转按序分摊、默认全关、限流过滤不放宽')
+}
+
+// 独立套件入口：`node scripts/test-all.mjs --only rate-limit-spread` 直接运行本文件；
+// 被 `channel-pack-test.mjs` 以 source 回归导入时 import.meta.url 与 argv[1] 不同，不会重复执行。
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
+  const ts = (await import('typescript')).default
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL?.startsWith(sourceRoot) && specifier.endsWith('.js')) {
+        const url = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL).href
+        if (fs.existsSync(fileURLToPath(url))) return { url, shortCircuit: true }
+      }
+      return nextResolve(specifier, context)
+    },
+    load(url, context, nextLoad) {
+      if (url.startsWith(sourceRoot) && url.endsWith('.ts')) {
+        return {
+          format: 'module',
+          source: ts.transpileModule(fs.readFileSync(fileURLToPath(url), 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+            fileName: fileURLToPath(url),
+          }).outputText,
+          shortCircuit: true,
+        }
+      }
+      return nextLoad(url, context)
+    },
+  })
+  await verifyRateLimitSpread()
 }

@@ -39949,7 +39949,7 @@ function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
       if (model.isEnabled === false) continue;
       if (model.isHidden === true) continue;
       const size = traeMaxWindow(model);
-      if (size !== void 0 && size > TRAE_DEV_CONTEXT_TOKENS) {
+      if (size !== void 0 && size > 0) {
         const best = maxById.get(model.id);
         if (!best || size > best.size || size === best.size && rank < best.rank) {
           maxById.set(model.id, { model, size, rank });
@@ -39959,6 +39959,15 @@ function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
       if (incumbent === void 0) {
         byId.set(model.id, model);
         chosenRank.set(model.id, rank);
+        continue;
+      }
+      const incumbentDev = incumbent.contextWindow ?? -1;
+      const candidateDev = model.contextWindow ?? -1;
+      if (candidateDev !== incumbentDev) {
+        if (candidateDev > incumbentDev) {
+          byId.set(model.id, model);
+          chosenRank.set(model.id, rank);
+        }
         continue;
       }
       const incumbentHasEffort = declaresReasoningOptions(incumbent);
@@ -39973,7 +39982,7 @@ function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
   }
   return Array.from(byId.values(), (model) => {
     const route = maxById.get(model.id)?.model;
-    return route && route !== model ? { ...model, maxModeRoute: route } : model;
+    return route && route !== model && (traeMaxWindow(route) ?? 0) > (model.contextWindow ?? 0) ? { ...model, maxModeRoute: route } : model;
   });
 }
 function declaresReasoningOptions(model) {
@@ -41145,6 +41154,9 @@ var TraeAdapter = class extends LlmAdapter3 {
     await this.ensureRemoteModels();
     let credential = await this.options.resolveCredential(options.model);
     if (credential === void 0 || isTraeExpired(credential)) {
+      if (credential === void 0) {
+        this.options.throwIfAllAccountsRateLimited?.(options.model);
+      }
       try {
         const expiredAccountId = credential && this.options.accountPool ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => "") : "";
         await this.options.refresh(expiredAccountId || void 0);
@@ -47816,18 +47828,38 @@ var TraeAuth = class _TraeAuth extends Service4 {
   }
   /** 真正发起一次拉取；日志与错误处理见 `fetchModels` 的注释。 */
   async fetchModelsUncached(pool) {
-    let credential;
+    const credentials = [];
     if (pool) {
-      const available2 = await pool.getAvailableAccount(this.product.id, "").catch(() => void 0);
-      if (available2) credential = available2.credential;
+      const accounts = pool.listAccountsByProvider(this.product.id).filter((entry) => entry.enabled);
+      for (const entry of accounts.slice(0, 8)) {
+        try {
+          const resolved = await this.ctx.credentials.resolve(credentialRef6(entry.credentialRef));
+          if (!resolved) continue;
+          const credential = parseCredential4(resolved.value);
+          if (credential !== void 0 && credential.access_token.length > 0) credentials.push(credential);
+        } catch {
+        }
+      }
     }
-    if (credential === void 0) {
+    if (credentials.length === 0) {
       const resolved = await this.ctx.credentials.resolve(credentialRef6(this.credentialRefName));
       if (!resolved) return [];
-      credential = parseCredential4(resolved.value);
-      if (credential === void 0) return [];
+      const credential = parseCredential4(resolved.value);
+      if (credential === void 0 || credential.access_token.length === 0) return [];
+      credentials.push(credential);
     }
-    if (credential.access_token.length === 0) return [];
+    let merged = [];
+    let succeeded = false;
+    for (const credential of credentials) {
+      const models = await this.fetchModelsWithCredential(credential);
+      if (models === void 0) continue;
+      succeeded = true;
+      merged = mergeTraeAccountModels(merged, models);
+    }
+    return succeeded ? merged : [];
+  }
+  /** 用单个凭据拉取目录；失败返回 undefined，空目录返回 []。 */
+  async fetchModelsWithCredential(credential) {
     try {
       const bodyObj = {
         functions: [
@@ -47872,12 +47904,12 @@ var TraeAuth = class _TraeAuth extends Service4 {
       if (!response.ok) {
         discardResponseBody(response);
         this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`);
-        return [];
+        return void 0;
       }
       return parseTraeBatchModelList(await response.json());
     } catch (e) {
       this.warn(`fetchModels: ${e instanceof Error ? e.message : String(e)}`);
-      return [];
+      return void 0;
     }
   }
   /** 记录一条警告（经 `ctx.logger`，**仅失败路径**调用）。 */
@@ -47885,6 +47917,35 @@ var TraeAuth = class _TraeAuth extends Service4 {
     this.ctx.logger?.warn?.(`[trae-auth] ${message}`);
   }
 };
+function mergeTraeAccountModels(current, incoming) {
+  const byId = new Map(current.map((model) => [model.id, model]));
+  for (const candidate of incoming) {
+    const incumbent = byId.get(candidate.id);
+    if (incumbent === void 0) {
+      byId.set(candidate.id, candidate);
+      continue;
+    }
+    const best = strongerTraeModel(incumbent, candidate) ? incumbent : candidate;
+    const routes = [incumbent, candidate, incumbent.maxModeRoute, candidate.maxModeRoute].filter((route) => route !== void 0).filter((route) => route.maxMode === true && (route.maxContextWindow ?? 0) > 0);
+    const maxRoute = routes.sort((left, right) => (right.maxContextWindow ?? 0) - (left.maxContextWindow ?? 0))[0];
+    byId.set(candidate.id, maxRoute !== void 0 && maxRoute !== best ? { ...best, maxModeRoute: maxRoute } : best);
+  }
+  return [...byId.values()];
+}
+function strongerTraeModel(left, right) {
+  const score = (model) => [
+    model.contextWindow ?? 0,
+    model.maxContextWindow ?? 0,
+    model.maxOutputTokens ?? 0,
+    model.reasoningConfig?.options?.length ?? 0
+  ];
+  const l = score(left);
+  const r = score(right);
+  for (let index = 0; index < l.length; index += 1) {
+    if (l[index] !== r[index]) return l[index] > r[index];
+  }
+  return true;
+}
 
 // vendor/channel-pack/src/cline-auth.ts
 import { Service as Service5 } from "@deepseek-ai/cordis";
@@ -50401,7 +50462,7 @@ function zcodeProductById(id) {
 
 // vendor/channel-pack/src/zcode-captcha.ts
 import { spawn as spawn2, spawnSync } from "node:child_process";
-import { existsSync as existsSync5, mkdtempSync, rmSync, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync5, lstatSync, mkdtempSync, readdirSync, rmdirSync, unlinkSync, writeFileSync as writeFileSync5 } from "node:fs";
 import { createServer as createServer5 } from "node:net";
 import { homedir as homedir2, tmpdir } from "node:os";
 import { basename, isAbsolute, join as join5, posix } from "node:path";
@@ -50899,9 +50960,18 @@ function parseWmctrlList(output, pid) {
   }
   return ids;
 }
+function removeDirTree(target) {
+  const stat = lstatSync(target);
+  if (stat.isDirectory() && !stat.isSymbolicLink()) {
+    for (const name2 of readdirSync(target)) removeDirTree(join5(target, name2));
+    rmdirSync(target);
+    return;
+  }
+  unlinkSync(target);
+}
 function safeRemoveDir(dir) {
   try {
-    rmSync(dir, { recursive: true, force: true });
+    removeDirTree(dir);
   } catch {
   }
 }
@@ -51529,7 +51599,7 @@ var ZcodeCaptchaBrowser = class {
       const delay = attempts[index];
       const run = () => {
         try {
-          rmSync(dir, { recursive: true, force: true });
+          removeDirTree(dir);
         } catch {
           tryRemove(index + 1);
         }
@@ -57383,7 +57453,7 @@ function quotaRejectionHint(text) {
 
 // vendor/channel-pack/src/trae-max-context.ts
 import { randomUUID as randomUUID9 } from "node:crypto";
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname2, join as join6 } from "node:path";
 function maxContextFile(ctx) {
   const home = resolveChannelPackHome(ctx);
@@ -57409,7 +57479,7 @@ function writeTraeMaxContext(ctx, on) {
     renameSync5(tmp, file);
   } catch (error) {
     try {
-      unlinkSync(tmp);
+      unlinkSync2(tmp);
     } catch {
     }
     throw error;
@@ -57418,7 +57488,7 @@ function writeTraeMaxContext(ctx, on) {
 
 // vendor/channel-pack/src/qoder-machine.ts
 import { execFileSync, spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, existsSync as existsSync6, lstatSync, readFileSync as readFileSync7, readdirSync } from "node:fs";
+import { accessSync, constants, existsSync as existsSync6, lstatSync as lstatSync2, readFileSync as readFileSync7, readdirSync as readdirSync2 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname3, isAbsolute as isAbsolute2, join as join7 } from "node:path";
 var RUNTIME_INFO_TIMEOUT_MS = 2e4;
@@ -57439,7 +57509,7 @@ function umidCachePaths() {
 function parseUmidCacheFile(path2) {
   let raw;
   try {
-    if (!lstatSync(dirname3(path2)).isDirectory() || !lstatSync(path2).isFile()) return void 0;
+    if (!lstatSync2(dirname3(path2)).isDirectory() || !lstatSync2(path2).isFile()) return void 0;
     raw = readFileSync7(path2, "utf8");
   } catch {
     return void 0;
@@ -57535,7 +57605,7 @@ function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
   const prefix = `runtime-info-${process.platform}-${process.arch}-`;
   const isExecutable = (file) => {
     try {
-      if (!lstatSync(file).isFile()) return false;
+      if (!lstatSync2(file).isFile()) return false;
       if (process.platform !== "win32") accessSync(file, constants.X_OK);
       return true;
     } catch {
@@ -57546,8 +57616,8 @@ function findRuntimeInfoExecutable(home, dataDirNames = QODER_DATA_DIR_NAMES) {
     const binDir = join7(home, dirName, ".bin");
     let entries;
     try {
-      if (!lstatSync(join7(home, dirName)).isDirectory() || !lstatSync(binDir).isDirectory()) continue;
-      entries = readdirSync(binDir, { withFileTypes: true });
+      if (!lstatSync2(join7(home, dirName)).isDirectory() || !lstatSync2(binDir).isDirectory()) continue;
+      entries = readdirSync2(binDir, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -68993,6 +69063,7 @@ function apply(ctx, config = {}) {
         reportLedgerAccount(TRAE.id, available2.entry.id);
         return available2.credential;
       }
+      throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 6e4);
       const resolved = await ctx.credentials.resolve(credentialRef14(TRAE.defaultCredentialRef));
       if (!resolved) return void 0;
       try {
