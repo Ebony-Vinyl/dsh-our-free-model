@@ -348,6 +348,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': '由宿主决定',
         'effect.hostDefined.hint': '宿主会说明更新可热重载还是必须重启；以页面当前提示为准。',
         'routing.capacity': '链路能力交集',
+        'routing.order': '预计候选顺序',
         'routing.capacityUnavailable': '暂时无法读取链路能力交集，请重试。',
         'pref.interval': '自动刷新间隔（分钟）',
         'pref.maxTokens': '单次输出上限（token）',
@@ -1207,7 +1208,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': '搜索模型 ID 或名称',
         'routing.noModel': '没有匹配的模型。',
         'routing.usable': '可用',
-        'routing.notUsable': '当前不可用',
+        'routing.notUsable': '已保存、暂不可用',
         'routing.missing': '不在清单中的成员：{ids}',
         'routing.notUsableWhy': '链路原样保存，不会因为某条车道今天关闭而被改写；这些 ID 回到清单里它就自己恢复。如果是拼写错误，编辑链路改正即可。',
         'routing.resolved': '解析为',
@@ -1219,12 +1220,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': '无法读取链路设置',
         'routing.ioExport': '导出 JSON',
         'routing.ioImport': '导入 JSON',
-        'routing.ioNote': '组合链 JSON 只包含链路定义，不含账号、密钥或其它设置。导入会整体替换当前链路，不会合并；导入后可在列表中检查实际解析结果。',
+        'routing.ioNote': '组合链 JSON 只包含链路定义，不含账号、密钥或其它设置。导入会追加到当前链路，不会覆盖已有内容；导入后可在列表中检查实际解析结果。',
         'routing.ioInvalid': '无法导入：文件不是有效的组合链 JSON，或格式不符合要求。',
         'routing.ioTooBig': '组合链 JSON 超过 2 MiB，未导入。',
         'routing.ioExported': '已开始下载组合链 JSON。',
         'routing.ioImported': '已导入 {n} 条组合链。',
-        'routing.ioConfirm': '导入会整体替换当前的 {n} 条组合链，不会合并，也不会改动账号、密钥或其它设置。继续？',
+        'routing.ioConfirm': '将新增 {n} 条组合链，现有链路会保留。账号、密钥或其它设置不会改动。继续？',
+        'routing.ioConflict': '路由组名称或 ID 重复。请修改导入文件后重试。',
         'routing.ioExportFailed': '导出组合链 JSON 失败。',
         'routing.ioImportFailed': '导入组合链失败：{reason}',
         'routing.cancel': '取消',
@@ -1555,6 +1557,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': 'Host-defined',
         'effect.hostDefined.hint': 'The host reports whether an update can hot reload or requires a restart; follow the current notice.',
         'routing.capacity': 'Chain capability intersection',
+        'routing.order': 'Expected candidate order',
         'routing.capacityUnavailable': 'Cannot load chain capacities right now. Please retry.',
         'pref.interval': 'Auto-refresh interval (minutes)',
         'pref.maxTokens': 'Output ceiling per call (tokens)',
@@ -2413,7 +2416,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': 'Search model id or name',
         'routing.noModel': 'No model matches.',
         'routing.usable': 'Usable',
-        'routing.notUsable': 'Not usable now',
+        'routing.notUsable': 'Saved, temporarily unavailable',
         'routing.missing': 'Members not in the roster: {ids}',
         'routing.notUsableWhy': 'The chain is stored as written and is never rewritten because a lane is closed today; it comes back by itself once those ids are in the roster again. If an id is a typo, edit the chain and fix it.',
         'routing.resolved': 'Resolves to',
@@ -2425,12 +2428,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': 'Cannot read the chain settings',
         'routing.ioExport': 'Export JSON',
         'routing.ioImport': 'Import JSON',
-        'routing.ioNote': 'The chain JSON contains only chain definitions, with no accounts, secrets or other settings. Import replaces every current chain rather than merging them; review the resolved models in the list afterwards.',
+        'routing.ioNote': 'The chain JSON contains only chain definitions, with no accounts, secrets or other settings. Import adds chains and keeps existing ones; review the resolved models in the list afterwards.',
         'routing.ioInvalid': 'Cannot import: the file is not valid chain JSON or does not match the required shape.',
         'routing.ioTooBig': 'The chain JSON exceeds 2 MiB and was not imported.',
         'routing.ioExported': 'Chain JSON download started.',
         'routing.ioImported': 'Imported {n} chain(s).',
-        'routing.ioConfirm': 'Import will replace all {n} current chain(s) rather than merging them. Accounts, secrets and other settings are not changed. Continue?',
+        'routing.ioConfirm': 'Add {n} routing groups and keep the existing groups? Accounts, secrets and other settings are not changed.',
+        'routing.ioConflict': 'A routing group name or ID already exists. Edit the import file and try again.',
         'routing.ioExportFailed': 'Could not export the chain JSON.',
         'routing.ioImportFailed': 'Could not import the chains: {reason}',
         'routing.cancel': 'Cancel',
@@ -2761,6 +2765,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': 'Зависит от хоста',
         'effect.hostDefined.hint': 'Хост сообщает, можно ли применить обновление без перезапуска или нужен перезапуск; следуйте текущей подсказке.',
         'routing.capacity': 'Пересечение возможностей цепочки',
+        'routing.order': 'Ожидаемый порядок кандидатов',
         'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
         'pref.interval': 'Интервал автообновления (мин)',
         'pref.maxTokens': 'Лимит вывода на вызов (токенов)',
@@ -3619,7 +3624,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': 'Поиск по id или названию модели',
         'routing.noModel': 'Нет подходящих моделей.',
         'routing.usable': 'Доступна',
-        'routing.notUsable': 'Сейчас недоступна',
+        'routing.notUsable': 'Сохранена, временно недоступна',
         'routing.missing': 'Участники вне списка моделей: {ids}',
         'routing.notUsableWhy': 'Цепочка хранится как есть и не переписывается из-за того, что канал сегодня закрыт; она снова заработает сама, когда эти id появятся в списке моделей. Если id содержит опечатку, отредактируйте цепочку и исправьте её.',
         'routing.resolved': 'Разрешается в',
@@ -3631,12 +3636,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': 'Не удалось прочитать настройки цепочек',
         'routing.ioExport': 'Экспорт JSON',
         'routing.ioImport': 'Импорт JSON',
-        'routing.ioNote': 'В JSON цепочек только определения цепочек — ни аккаунтов, ни секретов, ни других настроек. Импорт заменяет все текущие цепочки, а не сливает их; после импорта проверьте итоговые модели в списке.',
+        'routing.ioNote': 'В JSON цепочек только определения цепочек — ни аккаунтов, ни секретов, ни других настроек. Импорт добавит цепочки, сохранив текущие; после импорта проверьте итоговые модели в списке.',
         'routing.ioInvalid': 'Импорт невозможен: файл не является корректным JSON цепочек или не совпадает по структуре.',
         'routing.ioTooBig': 'JSON цепочек больше 2 МиБ и не был импортирован.',
         'routing.ioExported': 'Скачивание JSON цепочек началось.',
         'routing.ioImported': 'Импортировано цепочек: {n}.',
-        'routing.ioConfirm': 'Импорт заменит все текущие цепочки ({n}), а не сольёт их. Аккаунты, секреты и другие настройки не изменятся. Продолжить?',
+        'routing.ioConfirm': 'Добавить цепочки: {n}? Текущие цепочки сохранятся. Аккаунты, секреты и другие настройки не изменятся.',
+        'routing.ioConflict': 'Цепочка с таким названием или ID уже существует. Измените файл и повторите импорт.',
         'routing.ioExportFailed': 'Не удалось экспортировать JSON цепочек.',
         'routing.ioImportFailed': 'Не удалось импортировать цепочки: {reason}',
         'routing.cancel': 'Отмена',
@@ -11983,7 +11989,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     function ChainCapacity({ capacity, t }) {
-      if (!capacity) return null
+      if (!capacity || capacity.available === false || !Number.isFinite(capacity.contextWindow)) return null
       return h('div', { className: 'ofm_tags', 'aria-label': t('routing.capacity') },
         h('span', { className: 'ofm_note' }, t('routing.capacity')),
         h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(capacity.contextWindow)}`),
@@ -12006,6 +12012,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
     })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
@@ -12020,8 +12028,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const lanes = LANE_LABEL(t)
       const maintenance = members.some(id => props.paused?.has(id))
       const preview = useAsync(() => !maintenance && members.length
-        ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models, maintenance])
+        ? post('/combos/preview', { models: members, strategy })
+        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -12093,9 +12101,17 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
           })),
         maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
-          : preview.status === 'error' ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
+          : preview.status === 'error'
+            ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
             : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
               : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        !maintenance && preview.status === 'ready' && preview.data?.order?.length
+          ? h('div', { className: 'ofm_tags', 'aria-label': t('routing.order') },
+            h('span', { className: 'ofm_note' }, t('routing.order')),
+            preview.data.order.map((row, index) => h('span', {
+              className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
+            }, `${index + 1}. ${row.name || row.id}`)))
+          : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
@@ -12177,8 +12193,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const resolvedOf = chain => {
         if (paused.has(chain.id)) return []
         const answered = (panel.data?.usable ?? []).find(row => row.id === chain.id)
-        if (answered !== undefined) return answered.models
-        return (chain.models ?? []).filter(id => lookup.has(id))
+        if (answered !== undefined) return answered.models ?? []
+        return (chain.models ?? []).filter(id => lookup.has(id) && lookup.get(id).available !== false)
       }
       const missingOf = chain => (chain.models ?? []).filter(id => !lookup.has(id))
       const save = async row => {
@@ -12201,10 +12217,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const exportFile = () => {
-        if (ioBusy !== '') return
+        if (ioBusy !== '' || panel.status !== 'ready') return
         setIoBusy('export'); setIoError('')
         try {
-          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains }, null, 2)], { type: 'application/json' })
+          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains.map(chainDefinition) }, null, 2)], { type: 'application/json' })
+          if (blob.size > 2 * 1024 * 1024) { setIoError(t('routing.ioTooBig')); return }
           const url = URL.createObjectURL(blob)
           try {
             const link = document.createElement('a')
@@ -12227,7 +12244,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const importFile = event => {
         const selected = event.target.files?.[0]
         event.target.value = ''
-        if (!selected || ioBusy !== '') return
+        if (!selected || ioBusy !== '' || editing || panel.status !== 'ready') return
         setIoBusy('import'); setIoError('')
         return (async () => {
           try {
@@ -12239,20 +12256,22 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             const rows = payload?.format === 'ofm-combos/v1' && Array.isArray(payload.combos)
               ? payload.combos
               : Array.isArray(payload) ? payload : null
-            if (rows === null || rows.some(row => row === null || typeof row !== 'object'
+            if (!rows?.length || rows.some(row => row === null || typeof row !== 'object'
               || typeof row.name !== 'string' || row.name.trim() === ''
               || !Array.isArray(row.models) || row.models.length === 0
               || row.models.length > 1000
               || row.models.some(id => typeof id !== 'string' || id.trim() === '' || id.length > 300))) {
               setIoError(t('routing.ioInvalid')); return
             }
-            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
-            const answer = await post('/combos', { combos: rows })
-            panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
+            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(rows.length)))) return
+            const answer = await post('/combos/import', { combos: rows.map(chainDefinition) })
+            panel.patch({ combos: answer.combos, usable: answer.usable })
             panel.reload()
-            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
+            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.imported)), holdMs: 3200 })
           } catch (error) {
-            setIoError(t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
+            setIoError(error?.status === 409
+              ? t('routing.ioConflict')
+              : t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
           } finally {
             setIoBusy('')
           }
@@ -12272,8 +12291,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h(PageHero, { title: t('routing.title'), sub: t('routing.sub') },
           h('div', { className: 'ofm_pills' },
             h(Pill, null, t('routing.chains') + ' ' + String(chains.length)),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !chains.length, busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !!editing, busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
             h('input', { ref: importInput, type: 'file', hidden: true, disabled: ioBusy !== '', accept: '.json,application/json', onChange: importFile }))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'
