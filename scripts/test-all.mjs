@@ -244,6 +244,7 @@ const suites = [
   ['native-admission', '../src/plugin-platform/tests/admission.test.mjs', []],
   ['native-extensions-integration', '../src/plugin-platform/tests/extensions-integration.test.mjs', []],
   ['native-product-models', '../src/plugin-platform/tests/product-models.test.mjs', []],
+  ['native-safe-remove', '../src/plugin-platform/tests/safe-remove.test.mjs', []],
   ['native-production-auth', '../src/plugin-platform/tests/production-auth.test.mjs', []],
   ['native-usage-read-model', '../src/plugin-platform/tests/usage-read-model.test.mjs', []],
   ['stream-toolcall', 'stream-toolcall-test.mjs', []],
