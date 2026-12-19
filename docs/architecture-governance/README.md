@@ -70,7 +70,7 @@
 | 内置扩展首次装载与更新 | `src/plugin-platform/production-bundle.mjs`、`src/plugin-platform/builtin-catalog.mjs` | 先校验随包归档，再按摘要暂存扩展目录。桌面版、独立服务和插件共用。 |
 | F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
-| 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口，Windows 使用现有 Job 路径 |
+| 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/host-launcher.mjs` / `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口；Windows 延迟到显式启用时，使用宿主审阅的 Node 运行时并通过现有 Job 路径确认进程树。 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |
 | 查看市场版本历史 / 回滚 | legacy：`src/extensions.js` 的 `installedHistory`/`rollback`；native：`sources.versions` + `src/plugin-platform/install/index.mjs` 的 `history`/`rollback` | 两个协议域；页面只做投影适配，不复制安装状态；native 默认未接线 |

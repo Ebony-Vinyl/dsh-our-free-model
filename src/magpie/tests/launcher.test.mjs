@@ -7,6 +7,7 @@ import http from 'node:http'
 import { inspect } from 'node:util'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { createWorkbenchLauncher } from '../launcher.mjs'
+import { createHostWorkbenchLauncher } from '../host-launcher.mjs'
 import { openWorkbenchDownload, assetName, LATEST_URL } from '../index.mjs'
 import { digest } from '../source.mjs'
 import { hashFile } from '../../plugin-platform/helpers/filesystem.mjs'
@@ -33,9 +34,19 @@ if(opts.exitMs)setTimeout(()=>process.exit(27),opts.exitMs);
 if(opts.noListen){setInterval(()=>{},1000);return;}
 const server=http.createServer((req,res)=>{
  if(opts.hang)return;
- if(req.url!=='/api/settings'){res.writeHead(404);res.end();return;}
  if(!opts.noAuth&&req.headers.cookie!=='magpie_web_'+webPort+'='+key){res.writeHead(401);res.end('private');return;}
- const body={...JSON.parse(fs.readFileSync(config,'utf8')),version:opts.wrongVersion?'0.0.1':'1.2.3',dir:path.dirname(config)};
+ if(opts.enableDiscovery&&req.method==='POST'&&req.url==='/api/settings/account-discovery'){
+  let raw='';req.on('data',chunk=>{raw+=chunk;if(raw.length>65536)req.destroy();});req.on('end',()=>{
+   const change=JSON.parse(raw);const saved=JSON.parse(fs.readFileSync(config,'utf8'));
+   if(change.off===false)delete saved.noAccountDiscovery;else if(change.off===true)saved.noAccountDiscovery=true;
+   fs.writeFileSync(config,JSON.stringify(saved));
+   res.setHeader('content-type','application/json');res.end(JSON.stringify({...saved,version:'1.2.3',dir:path.dirname(config)}));
+  });return;
+ }
+ if(req.url!=='/api/settings'){res.writeHead(404);res.end();return;}
+ const saved=JSON.parse(fs.readFileSync(config,'utf8'));
+ if(opts.omitFalse){delete saved.lan;delete saved.autoRestart;fs.writeFileSync(config,JSON.stringify(saved));}
+ const body={...saved,version:opts.wrongVersion?'0.0.1':'1.2.3',dir:path.dirname(config)};
  res.setHeader('content-type','application/json');res.end(opts.malformed?'not-json':JSON.stringify(body));
 });
 const gateway=net.createServer(socket=>socket.destroy());
@@ -118,7 +129,7 @@ test('real CLI starts with isolated profile, fixed loopback/auth and true F24-ow
   assert.equal(observed.home, path.join(directory, 'home')); assert.equal(observed.userprofile, observed.home)
   assert.equal(observed.appdata, path.join(directory, 'appdata')); assert.equal(observed.localappdata, path.join(directory, 'localappdata'))
   assert.equal(observed.pathEmpty, true); assert.equal(observed.nodeOptionsAbsent, true); assert.equal(observed.secretAbsent, true)
-  assert.equal(observed.discovery, '1'); assert.equal(observed.noInstall, '1')
+  assert.equal(observed.discovery, undefined); assert.equal(observed.noInstall, '1')
   assert.match(connection.origin, /^http:\/\/127\.0\.0\.1:\d+$/); assert.notEqual(connection.origin, connection.gatewayOrigin)
   assert.equal((await fetch(connection.origin + '/api/settings')).status, 401)
   const headers = connection.headersFor({ method: 'GET', path: '/api/settings' })
@@ -127,7 +138,8 @@ test('real CLI starts with isolated profile, fixed loopback/auth and true F24-ow
   const token = headers.cookie.split('=')[1]
   assert.equal(connection.cookie, undefined)
   for (const method of ['GET', 'POST', 'HEAD', 'DELETE']) for (const target of ['/api/update', '/api/update/check', '/api/update/install', '/api/restart', '/api/quit/disconnect']) assert.throws(() => connection.headersFor({ method, path: target }), code('MAGPIE_LAUNCHER_REQUEST_DENIED'))
-  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) for (const target of ['/api/settings', '/api/settings/accounts']) assert.throws(() => connection.headersFor({ method, path: target }), code('MAGPIE_LAUNCHER_REQUEST_DENIED'))
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) for (const target of ['/api/settings', '/api/settings/accounts', '/api/settings/lan', '/api/settings/port', '/api/settings/join', '/api/settings/https', '/api/settings/mtls', '/api/settings/cors', '/api/settings/allowips']) assert.throws(() => connection.headersFor({ method, path: target }), code('MAGPIE_LAUNCHER_REQUEST_DENIED'))
+  for (const target of ['/api/settings/redact-actions', '/api/settings/redact-rules', '/api/settings/redact-route', '/api/settings/redact-allow', '/api/settings/text-size']) assert.equal(connection.headersFor({ method: 'POST', path: target }).cookie, headers.cookie)
   for (const target of ['//foreign.invalid/api/settings', '/api/%75pdate/check', '/api//update/check', '/api/test/../update/check', '/api\\update', '/api/settings#x']) assert.throws(() => connection.headersFor({ method: 'GET', path: target }), code('MAGPIE_LAUNCHER_REQUEST_DENIED'))
   for (const value of [JSON.stringify(handle), inspect(handle), JSON.stringify(launcher), JSON.stringify(connection), inspect(connection), JSON.stringify(headers), inspect(headers)]) { assert.equal(value.includes(token), false); assert.equal(value.includes(directory), false) }
   evidence.push({ case: 'real-cli-ready', pid: observed.pid, loopback: true, authenticated: true, isolated: true, nodeLicense: handle.status().nodeLicense })
@@ -172,6 +184,41 @@ test('persistent settings drift terminates the owned process and preserves updat
   await eventually(() => !isAlive(pid)); await eventually(() => handle.status().state !== 'ready')
   assert.equal(handle.status().owned, false); await handle.stop()
   evidence.push({ case: 'persistent-update-settings-drift', childTerminated: true, reportedReady: false })
+})
+
+test('omitted default-false settings written by the official CLI keep the workbench healthy', { timeout: 40000 }, async t => {
+  const directory = await profile(t, { omitFalse: true }), handle = await start(directory), pid = handle.connection().pid
+  const file = path.join(directory, 'config', 'magpie', 'settings.json')
+  await eventually(async () => {
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'))
+    return saved.lan === undefined && saved.autoRestart === undefined
+  })
+  await elapsed(700)
+  assert.equal(isAlive(pid), true)
+  assert.equal(handle.status().state, 'ready')
+  assert.deepEqual(await handle.ready(), { ready: true, owned: true })
+  evidence.push({ case: 'omitted-default-false-settings', stillReady: true })
+})
+
+test('enabling subscription accounts through the official route keeps the workbench alive and stays enabled after restart', { timeout: 45000 }, async t => {
+  const directory = await profile(t, { enableDiscovery: true }), handle = await start(directory), connection = handle.connection(), pid = connection.pid
+  const file = path.join(directory, 'config', 'magpie', 'settings.json')
+  const headers = connection.headersFor({ method: 'POST', path: '/api/settings/account-discovery' })
+  const response = await fetch(connection.origin + '/api/settings/account-discovery', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ off: false }), redirect: 'manual' })
+  assert.equal(response.status, 200)
+  assert.equal(Boolean((await response.json()).noAccountDiscovery), false)
+  await elapsed(700)
+  assert.equal(isAlive(pid), true)
+  assert.equal(handle.status().state, 'ready')
+  assert.deepEqual(await handle.ready(), { ready: true, owned: true })
+  assert.equal(Boolean(JSON.parse(await fs.readFile(file, 'utf8')).noAccountDiscovery), false)
+  await handle.stop()
+  const restarted = await start(directory)
+  await elapsed(400)
+  assert.equal(isAlive(restarted.connection().pid), true)
+  assert.equal(restarted.status().state, 'ready')
+  assert.equal(Boolean(JSON.parse(await fs.readFile(file, 'utf8')).noAccountDiscovery), false)
+  evidence.push({ case: 'enable-subscription-accounts', stillReady: true, persistedAcrossRestart: true })
 })
 
 test('an authenticated listener owned by the CLI child cannot impersonate the exact selected CLI PID', { timeout: 40000 }, async t => {
@@ -259,6 +306,28 @@ test('downloaded signed fixture bytes reach READY only through the trusted launc
   assert.ok(isAlive(pid)); await host.disable(); await eventually(() => !isAlive(pid)); assert.equal((await host.readiness()).processConnected, false)
   assert.equal(requests.length, 4)
   evidence.push({ case: 'downloader-launcher-integration', fixtureSignatureVerified: true, downloadDidNotExecute: true, realOwnedCliReachedReady: true, disableConfirmedGone: true, actualMagpie: 'NOT_RUN' })
+})
+
+test('host facade authorizes the real helper dependency closure and owns its session', { timeout: 45000 }, async t => {
+  const dataDir = path.join(root, 'host-facade'), slot = digest(await fs.readFile(engine))
+  const executable = path.join(dataDir, 'versions', slot, 'magpie.exe'), profileDir = path.join(dataDir, 'data', slot)
+  await fs.mkdir(path.dirname(executable), { recursive: true }); await fs.mkdir(profileDir, { recursive: true })
+  await fs.copyFile(engine, executable); await fs.writeFile(path.join(profileDir, 'web'), fixture); await fs.writeFile(path.join(profileDir, 'fixture-options.json'), '{}')
+  const hostLauncher = createHostWorkbenchLauncher({ directory: path.join(dataDir, 'windows-launcher'), purpose: 'mechanism-fixture', resolveRuntime: async () => node,
+    createLauncher: options => createWorkbenchLauncher({ ...options, readyTimeoutMs: 20000 }) })
+  t.after(() => hostLauncher.close())
+  const handle = await hostLauncher.start({ executable, dataDir: profileDir, version: 'v1.2.3', platform: node.platform, sha256: slot, args: ['web'] })
+  assert.deepEqual(await handle.ready(), { ready: true, owned: true })
+  assert.equal(JSON.parse(await fs.readFile(path.join(profileDir, 'fixture-observed.json'), 'utf8')).nodeOptionsAbsent, true)
+  assert.deepEqual(await handle.stop(), { stopped: true })
+  const running = await hostLauncher.start({ executable, dataDir: profileDir, version: 'v1.2.3', platform: node.platform, sha256: slot, args: ['web'] })
+  assert.deepEqual(await running.ready(), { ready: true, owned: true })
+  const pid = running.connection().pid, closing = hostLauncher.close()
+  assert.equal(hostLauncher.close(), closing)
+  await closing
+  await eventually(() => !isAlive(pid))
+  await assert.rejects(hostLauncher.start({ executable, dataDir: profileDir, version: 'v1.2.3', platform: node.platform, sha256: slot, args: ['web'] }), code('MAGPIE_LAUNCHER_CLOSED'))
+  evidence.push({ case: 'host-facade-helper-integration', actualLauncher: true, ownedSessionStopped: true, directCloseTerminatedSession: true })
 })
 
 test('launcher close drains pending startup and stops all independent owned sessions', { timeout: 65000 }, async t => {

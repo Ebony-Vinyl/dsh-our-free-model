@@ -50,8 +50,8 @@ function objectBody(value) {
 function projectSummary(body) {
   body = objectBody(body)
   if (typeof body.version !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(body.version)) fail('MAGPIE_PROXY_RESPONSE_INVALID')
-  if (body.noAutoUpdate !== true || body.noAutoDownload !== true || ![undefined, false].includes(body.autoRestart) || body.noAccountDiscovery !== true || ![undefined, false].includes(body.lan)) fail('MAGPIE_PROXY_POLICY_DRIFT')
-  return Object.freeze({ version: body.version, safeguards: Object.freeze({ noAutoUpdate: true, noAutoDownload: true, autoRestart: false, noAccountDiscovery: true, lan: false }) })
+  if (body.noAutoUpdate !== true || body.noAutoDownload !== true || ![undefined, false].includes(body.autoRestart) || !(body.noAccountDiscovery === undefined || typeof body.noAccountDiscovery === 'boolean') || ![undefined, false].includes(body.lan)) fail('MAGPIE_PROXY_POLICY_DRIFT')
+  return Object.freeze({ version: body.version, safeguards: Object.freeze({ noAutoUpdate: true, noAutoDownload: true, autoRestart: false, noAccountDiscovery: body.noAccountDiscovery === true, lan: false }) })
 }
 
 function projectModels(body, offset, pageSize) {
