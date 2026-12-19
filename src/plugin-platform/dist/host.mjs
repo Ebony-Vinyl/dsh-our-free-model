@@ -34,11 +34,11 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-PZWLGPRZ.mjs";
+} from "./chunk-YXHULT6I.mjs";
 import {
   readIndex,
   writeAtomic
-} from "./chunk-NHB2GXIU.mjs";
+} from "./chunk-5UCVNDAI.mjs";
 import {
   bounded,
   canonical,
@@ -79,8 +79,11 @@ import {
   waitFor
 } from "./chunk-GZCN76IJ.mjs";
 import {
-  cleanPowerShellEnv
-} from "./chunk-UMCUDP53.mjs";
+  WINDOWS_ADMINISTRATORS_SID,
+  cleanPowerShellEnv,
+  createWindowsAdministratorCheck,
+  isPrivateWindowsAcl
+} from "./chunk-VU6WVWFD.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -177,6 +180,7 @@ async function currentSid() {
   });
   return sidPromise;
 }
+var isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => systemCommand("whoami.exe"), options: processOptions2 });
 async function assertPlainFile(file, { directory = false, missing = false } = {}) {
   let stat2;
   try {
@@ -222,9 +226,9 @@ async function verifyPrivatePaths(paths) {
     });
     const rows = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
     if (!Array.isArray(rows) || rows.length !== paths.length) fail4("AUTH_STORAGE_UNSAFE");
+    const administrator = rows.some((row) => row?.owner === WINDOWS_ADMINISTRATORS_SID) ? await isAdministrator() : false;
     for (const row of rows) {
-      if (row.owner !== sid || !Array.isArray(row.rules) || !row.rules.some((rule) => rule.sid === sid && rule.type === "Allow")) fail4("AUTH_STORAGE_UNSAFE");
-      if (row.rules.some((rule) => rule.type !== "Allow" || ![sid, "S-1-5-18"].includes(rule.sid))) fail4("AUTH_STORAGE_UNSAFE");
+      if (!isPrivateWindowsAcl(row, sid, administrator)) fail4("AUTH_STORAGE_UNSAFE");
     }
   } catch {
     fail4("AUTH_STORAGE_UNSAFE");
@@ -4739,7 +4743,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-HFACNB2D.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-ONN7H7OT.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
