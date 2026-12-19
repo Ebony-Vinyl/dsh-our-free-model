@@ -173,7 +173,7 @@ response = await request(relay.port, { method: 'GET', route: '/v1/models', heade
 check('and the raw answer a browser reads', response.headers[ACAO], '*')
 
 // ── response framing and upstream disconnects ──────────────────────────────
-async function relayResponseFixture(send, { method = 'GET', disconnect } = {}) {
+async function relayResponseFixture(send, { method = 'GET', disconnect, responseHeaderTimeoutMs } = {}) {
   let upstreamSocket
   const stub = http.createServer((req, res) => {
     upstreamSocket = req.socket
@@ -185,6 +185,7 @@ async function relayResponseFixture(send, { method = 'GET', disconnect } = {}) {
   let fixtureRelay
   try {
     fixtureRelay = await startChanRelay({
+      responseHeaderTimeoutMs,
       config: () => ({
         enabled: true,
         host: '127.0.0.1',
@@ -250,6 +251,23 @@ for (const [name, headers, partial, disconnect] of [
     status: 200, body: partial, complete: false, errored: true, timedOut: false, origin: '*',
   })
 }
+
+let hungCalls = 0
+const hungHeaders = await relayResponseFixture(() => { hungCalls++ }, { responseHeaderTimeoutMs: 100 })
+check('a hung gateway produces one complete CORS 504 without re-dispatch', {
+  status: hungHeaders.status, complete: hungHeaders.complete, errored: hungHeaders.errored,
+  callerTimedOut: hungHeaders.timedOut, origin: hungHeaders.origin, calls: hungCalls,
+}, { status: 504, complete: true, errored: false, callerTimedOut: false, origin: '*', calls: 1 })
+const slowStream = await relayResponseFixture(res => {
+  res.writeHead(200, { 'content-type': 'text/event-stream' })
+  res.flushHeaders()
+  res.write(firstSseFrame)
+  const later = setTimeout(() => res.end(finalSseFrame), 250)
+  res.once('close', () => clearTimeout(later))
+}, { responseHeaderTimeoutMs: 100 })
+check('received headers do not impose a lifetime on the response stream', slowStream, {
+  status: 200, body: firstSseFrame + finalSseFrame, complete: true, errored: false, timedOut: false, origin: '*',
+})
 
 const failedBeforeHeaders = await relayResponseFixture(res => res.destroy())
 check('a gateway disconnect before headers produces a complete CORS 502', {

@@ -1,3 +1,4 @@
+import { invalidateEacAccessReader } from '../../src/aggregate.js'
 import { discardResponseBody } from '../../src/response-body.js'
 import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
@@ -28,11 +29,12 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
     writeUser: user => closed ? null : writeEacUser(user, file),
     onSaved: saved => {
       generation++
+      invalidateEacAccessReader(api.status)
       cached = { available: true, authorized: true, local: true, login: saved.login, avatar: saved.avatar, savedAt: saved.savedAt }
       onSaved()
     },
   })
-  return {
+  const api = {
     credential() {
       const lane = credential()
       const user = readUser()
@@ -99,6 +101,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       // 先清除本地授权；网关不可达也不能继续以旧身份发出请求。
       if (!clearEacUser(file)) return { ok: false }
       generation++
+      invalidateEacAccessReader(api.status)
       cached = { available: lane !== null, authorized: false, login: '', local: false }
       onSaved()
       if (user && lane?.mode === 'worker') {
@@ -127,9 +130,11 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
     dispose() {
       closed = true
       generation++
+      invalidateEacAccessReader(api.status)
       poller.reset()
       for (const controller of controllers) controller.abort()
       controllers.clear()
     },
   }
+  return api
 }

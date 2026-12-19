@@ -26,6 +26,8 @@ README 只列能力概览。这里逐项说明它怎么工作、实测数字是�
 
 ## 账号渠道与 EAC
 
+如需区分「账号已配置」「官方 API」「匿名车道」和「实际可用」，请查[渠道可用性与官方接入](./channel-availability.md)。
+
 - **十一个账号渠道，一体接入**——LobsterAI（有道）、Qoder / Qoder 中国版（阿里系）、TRAE（字节）、Cline、Loomy（讯飞）、Raccoon（商汤）、MiniMax Code / MiniMax Code 国际版（minimax.cn / minimax.io）、ZCode（智谱）、Gemini（Google Code Assist）十一个账号渠道开箱即用，外加 Kilo 免费车道与原匿名免费通道；OpenCode 账号渠道在本插件中默认停用。各渠道的登录流程、账号池、每日积分领取、模型黑名单与其本地 OpenAI 网关（Chat Completions + Responses，默认 `127.0.0.1:8326`）原样挂载与运行；凭据只写入宿主凭据库，浏览器永远拿不到明文。
 
 - **MiniMax 并发续期协调**——同一服务实例内，同一凭据的手动、定时和聊天重试续期与登录保存按顺序执行，等待中的续期复用刚提交且尚未过期的令牌，包括有效期只有 1 小时的令牌。旧请求返回时会重读凭据，已被外部更新的有效凭据优先，避免旧成功响应覆盖新令牌或旧拒绝把账号误标为不可续期；外部替换的令牌已过期时最多补一次续期。不同凭据可并行，独立发起的默认/无账号池强制续期行为保持不变。
@@ -68,13 +70,13 @@ DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供�
 
 ## 聚合渠道
 
-- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：可手动配置 76 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
+- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：可手动配置 77 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
 
 使用 MiniMax 国内 API Key 时，在聚合渠道启用 `minimax-cn`，再从清单选择 `minimax-cn/MiniMax-M4`。该模型通过 Messages 接收文本或图片，支持 100 万 token 上下文，推理始终开启。
 
 DeepSeek Bridge 连接本机的 OpenAI 兼容端点，使用桥接服务自己的 API Key。
 
-设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。可手动配置的提供商有 76 家（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`），包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
+设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。可手动配置的提供商有 77 家（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`），包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
 
 写入 Key（本机免账号的提供商不需要）后，该提供商的每个模型以 `provider/model` 成为清单行：在选择器里可选，也可经本地网关调用。三种线协议按提供商各自声明：OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages（后两者用于只提供这两种协议的上游）。
 

@@ -214,6 +214,7 @@ try {
       const { chunks } = await collect(fixture.runtime.adapter.stream(input(modelId)))
       assert.equal(chunks.filter(chunk => chunk.type === 'finish').length, 1, mode)
       assert.equal(chunks.at(-1).reason.kind, 'error', mode)
+      if (mode === 'missing-terminal') assert.equal(chunks.at(-1).reason.failure.code, 'STREAM_CUT')
     }
   })
 
@@ -424,8 +425,8 @@ try {
           return {}
         }
         throw Object.assign(new Error('synthetic subscription refusal'), {
-          code: ({ auth: 'AUTH_REQUIRED', disabled: 'DISABLED', invalid: 'INVALID_INPUT', abort: 'ABORTED' })[mode] ?? 'RATE_LIMIT',
-          statusCode: mode === 'auth' ? 401 : mode === 'invalid' ? 400 : mode === 'disabled' ? 409 : 429,
+          code: ({ auth: 'AUTH_REQUIRED', disabled: 'DISABLED', invalid: 'INVALID_INPUT', abort: 'ABORTED', output: 'SERVER', tool: 'SERVER' })[mode] ?? 'RATE_LIMIT',
+          statusCode: mode === 'auth' ? 401 : mode === 'invalid' ? 400 : mode === 'disabled' ? 409 : ['output', 'tool'].includes(mode) ? 500 : 429,
         })
       } })
       fixture.settings.update({ combos: [{
@@ -440,6 +441,7 @@ try {
       assert.equal(result.chunks.some(chunk => chunk.text === 'private thinking'), !advanced && !['output', 'tool'].includes(mode), mode)
       assert.equal(result.chunks.filter(chunk => chunk.type === 'finish').length, 1, mode)
       assert.equal(result.chunks.at(-1).reason.kind, mode === 'success' || advanced ? 'stop' : mode === 'abort' ? 'aborted' : 'error', mode)
+      if (['output', 'tool'].includes(mode)) assert.equal(result.chunks.at(-1).reason.failure.code, 'STREAM_CUT', mode)
       if (mode === 'output') assert.ok(result.chunks.some(chunk => chunk.type === 'block-end' && chunk.block.text === 'already answered'))
       assert.equal(fixture.stats.get().logical.models[`combo:${mode}`].turns, 1, mode)
     }

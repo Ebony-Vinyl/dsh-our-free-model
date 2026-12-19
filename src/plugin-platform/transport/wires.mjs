@@ -118,7 +118,12 @@ export class WireDecoder {
         else if (delta?.type === 'input_json_delta') out.push(this.tool(payload.index, { fragment: delta.partial_json }))
       }
       if (type === 'message_delta') {
-        if (payload.usage) out.push(this.usage({ output_tokens: payload.usage.output_tokens, input_tokens: payload.usage.input_tokens }))
+        if (payload.usage) out.push(this.usage({
+          input_tokens: payload.usage.input_tokens,
+          output_tokens: payload.usage.output_tokens,
+          cache_read_tokens: payload.usage.cache_read_input_tokens,
+          cache_write_tokens: payload.usage.cache_creation_input_tokens,
+        }))
         if (payload.delta?.stop_reason) out.push(...this.finish(payload.delta.stop_reason))
       }
       if (type === 'message_stop') out.push(...this.finish('message_stop'))

@@ -11,7 +11,7 @@ assert.ok(start >= 0 && end > start && label, '渠道筛选和实际计数标签
 const calculation = stripTypeScriptTypes(source.slice(start, end))
 function filterChannels(statuses, filter, search = '', providerText = (provider, key) => provider[key]) {
   return vm.runInNewContext(calculation + `\n;({
-    rows, labels: ['all', 'connected', 'pending'].map(id => (${label}))
+    rows, statusKeys: providers.map(channelStatusKey), labels: ['all', 'connected', 'pending'].map(id => (${label}))
   })`, {
     statuses, filter, search, selected: undefined, providerText,
     providers: [
@@ -24,10 +24,15 @@ function filterChannels(statuses, filter, search = '', providerText = (provider,
 }
 export function verifyChannelFilters() {
   const statuses = {
-    connected: { accounts: { total: 1, enabled: 1 } },
+    connected: { accounts: { total: 1, enabled: 1 }, models: { total: 1, disabled: 1 } },
     pending: { accounts: { total: 1, enabled: 0 } },
     closed: { closed: true, accounts: { total: 1, enabled: 1 } },
   }
+  assert.deepEqual(Array.from(filterChannels(statuses, 'all').statusKeys),
+    ['cb.connectionUnverified', 'cb.pending', 'cb.closed', 'cb.statusUnknown'],
+    '有账号但无启用模型不代表可用，缺失状态不得标成待接入')
+  assert.deepEqual(Array.from(filterChannels(undefined, 'all').statusKeys),
+    Array(4).fill('cb.statusUnknown'), '尚未获取状态不能呈现为已配置或待接入')
   for (const [filter, expectedRows] of [['all', 4], ['connected', 1], ['pending', 3]]) {
     const view = filterChannels(statuses, filter)
     assert.deepEqual(Array.from(view.labels), [4, 1, 3], '分类数量不得随选中的筛选项变化')

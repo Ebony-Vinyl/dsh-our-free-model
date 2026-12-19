@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { buildModelVisibility, hiddenIdsFor, isModelHiddenByAllowlist, isModelHiddenByLane } from '../src/store.js'
-import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
+import { filterModels, modelAvailabilityState, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { t as translate, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
 import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
@@ -83,6 +83,7 @@ const context = {
   Fragment: react.Fragment,
   providers: [],
   filterModels,
+  modelAvailabilityState,
   testModelIdFor,
   visibilityCopy,
   t: translate,

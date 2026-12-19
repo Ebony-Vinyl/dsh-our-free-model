@@ -382,6 +382,7 @@
     },
     "baseUrl": "https://api.cline.bot/api/v1",
     "format": "openai-chat",
+    "headers": { "x-response-format": "openai" },
     "models": [
       {
         "id": "cline-pass/glm-5.2",
@@ -461,7 +462,7 @@
         "reasoning": null
       }
     ],
-    "notes": "目录依据 models.dev（MIT）重建；保留 OFM 配置标识，模型能力未声明，服务可用性与权限以提供商为准。",
+    "notes": "目录依据 models.dev（MIT）重建；保留 OFM 配置标识，模型能力未声明，服务可用性与权限以提供商为准。 仅供已有 ClinePass 或 Credits 的用户；官方公告列出的停服日为 2027 年 1 月 15 日。",
     "website": "https://cline.bot/",
     "local": false,
     "source": "models.dev",
@@ -1840,7 +1841,7 @@
       "env": "OPENCODE_API_KEY",
       "url": "https://opencode.ai/auth"
     },
-    "baseUrl": "https://opencode.ai/zen/go/v1",
+    "baseUrl": "https://opencode.ai/inference/go/openai/v1",
     "format": "openai-chat",
     "website": "https://opencode.ai/go",
     "local": false,
@@ -2042,9 +2043,10 @@
         "reasoning": null
       }
     ],
-    "notes": "模型目录依据 models.dev（MIT）及历史快照重建；保留既有配置与模型标识，历史记录不代表当前服务可用性。",
+    "notes": "模型目录依据 models.dev（MIT）及历史快照重建；保留既有配置与模型标识，历史记录不代表当前服务可用性。 使用有权限的 Go Key；匿名免费额度不会随此配置转移。",
     "source": "models.dev",
-    "sourceUrl": "https://github.com/anomalyco/models.dev/tree/dev/providers/opencode-go"
+    "sourceUrl": "https://github.com/anomalyco/models.dev/tree/dev/providers/opencode-go",
+    "modelsUrl": "https://opencode.ai/inference/go/v1/models"
   },
   {
     "id": "opper",
@@ -3164,6 +3166,32 @@
     "sourceUrl": "https://github.com/anomalyco/models.dev/tree/dev/providers/xai"
   },
   {
+    "id": "xfyun-spark",
+    "name": "讯飞星火 (官方 API)",
+    "category": "apikey",
+    "auth": {
+      "kind": "apiKey",
+      "env": "XFYUN_SPARK_API_PASSWORD",
+      "url": "https://console.xfyun.cn/"
+    },
+    "baseUrl": "https://spark-api-open.xf-yun.com/v1",
+    "format": "openai-chat",
+    "models": [
+      {
+        "id": "4.0Ultra",
+        "name": "Spark Ultra",
+        "contextWindow": null,
+        "vision": false,
+        "reasoning": null
+      }
+    ],
+    "notes": "使用单独申请的星火 Ultra APIPassword，仅支持文本对话，不使用 Loomy 积分。不自动测试或刷新目录，授权和计费以讯飞控制台为准。",
+    "website": "https://spark.xfyun.cn/sparkapi",
+    "local": false,
+    "source": "official",
+    "sourceUrl": "https://www.xfyun.cn/doc/spark/HTTP%E8%B0%83%E7%94%A8%E6%96%87%E6%A1%A3.html"
+  },
+  {
     "id": "xiaomi-tokenplan",
     "name": "Xiaomi MiMo Token Plan",
     "category": "apikey",
@@ -4229,6 +4257,7 @@
       "url": "https://aistudio.google.com/apikey"
     },
     "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "modelsUrl": "https://generativelanguage.googleapis.com/v1beta/openai/models",
     "format": "openai-chat",
     "models": [
       {
@@ -4645,7 +4674,7 @@
       "env": "OPENCODE_API_KEY",
       "url": "https://opencode.ai/auth"
     },
-    "baseUrl": "https://opencode.ai/zen/v1",
+    "baseUrl": "https://opencode.ai/inference/openai/v1",
     "format": "openai-chat",
     "website": "https://opencode.ai/zen",
     "local": false,
@@ -5169,10 +5198,10 @@
         "reasoning": null
       }
     ],
-    "notes": "模型目录依据 models.dev（MIT）及历史快照重建；保留既有配置与模型标识，历史记录不代表当前服务可用性。",
+    "notes": "模型目录依据 models.dev（MIT）及历史快照重建；保留既有配置与模型标识，历史记录不代表当前服务可用性。 这是持 Key 的 Console 按量接入；免费档对话仅限官方 OpenCode 客户端。",
     "source": "models.dev",
     "sourceUrl": "https://github.com/anomalyco/models.dev/tree/dev/providers/opencode",
-    "modelsUrl": "https://opencode.ai/zen/v1/models",
+    "modelsUrl": "https://opencode.ai/inference/v1/models",
     "freeModelsHint": [
       "deepseek-v4-flash-free",
       "mimo-v2.6-flash-free",

@@ -194,6 +194,14 @@ test('readout labels in both locales, unknown latency, cooldown expiry and estim
     assert.equal(view.metrics[3][1], '—')
     assert.equal(view.metrics[4][1], '12 / 25 ms')
     assert.ok(view.cooling)
+    assert.ok(view.status.startsWith(lang === 'zh' ? '本地冷却：' : 'Local cooldown:'))
+    const queueAndRate = { ...sample, failures: { queue: 7, rate_limit: 2 } }
+    const limited = healthView(queueAndRate, now).metrics[2]
+    assert.deepEqual(limited, [lang === 'zh' ? '归类为限流的请求' : 'Requests classified as rate-limited', '2'])
+    const elapsed = healthView(queueAndRate, now + 1000)
+    assert.deepEqual(elapsed.metrics[2], limited)
+    assert.equal(elapsed.cooling, false)
+    assert.equal(elapsed.status, lang === 'zh' ? '无生效中的本地冷却（上游状态未知）' : 'No active local cooldown recorded (upstream status unknown)')
     assert.equal(healthView(sample, now + 1000).status, copy['health.ready'])
     assert.equal(forecastText(null, now), copy['health.unknownEta'])
     const eta = { validUntil: now + 60000, depletedAt: now + 15 * minute }

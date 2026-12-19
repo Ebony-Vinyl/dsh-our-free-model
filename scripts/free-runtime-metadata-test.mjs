@@ -24,12 +24,14 @@ const bloatedFree = { ...row, description: 'x'.repeat(4096), cost: { text: { inp
 const duplicateFree = { ...row, limit: { context: 999, output: 999 } }
 const paid = { id: 'paid-fixture-model', description: 'x'.repeat(4096), limit: { context: 200000 } }
 let listingStatus = 200
+const originalListing = { object: 'list', data: [bloatedFree, duplicateFree, paid] }
+let listingBody = originalListing
 let listingGets = 0
 const server = http.createServer((request, response) => {
   if (request.method === 'GET' && request.url === '/inference/v1/models') {
     listingGets++
     if (listingStatus !== 200) { response.writeHead(listingStatus).end('unavailable'); return }
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [bloatedFree, duplicateFree, paid] }))
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(listingBody))
     return
   }
   if (request.method === 'GET' && request.url === '/kilo/v1/models') {
@@ -50,6 +52,7 @@ const logger = { warn() {}, info() {} }
 // Both must keep the listed capabilities.
 async function lifecycle(label, { createRuntimeStores, createModelRuntime }) {
   listingStatus = 200
+  listingBody = originalListing
   listingGets = 0
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-free-metadata-'))
   let stores, runtime
@@ -97,6 +100,30 @@ async function lifecycle(label, { createRuntimeStores, createModelRuntime }) {
     runtime = createModelRuntime({ ...stores, logger, sealedCredential: () => null })
     await runtime.refreshCatalog({ force: true })
     assert.ok(subq(), `${label}: a legacy id cache no longer loads`)
+
+    listingStatus = 200
+    await runtime.refreshCatalog({ force: true })
+    const cacheBefore = stores.catalogStore.get().entries
+    const syncBefore = stores.settings.get().catalogSyncedAt
+    for (const [status, body] of [[200, { data: [paid] }], [200, { data: [] }], [200, { error: 'unknown' }], [503, {}]]) {
+      listingStatus = status
+      listingBody = body
+      const refresh = await runtime.refreshCatalog({ force: true, report: true })
+      assert.deepEqual(refresh.sources.free, { ok: false, count: 1 })
+      assert.strictEqual(stores.catalogStore.get().entries, cacheBefore)
+      assert.equal(stores.settings.get().catalogSyncedAt, syncBefore)
+      assertListed('unconfirmed listing')
+      const getsBefore = listingGets
+      const reread = await runtime.refreshCatalog({ throttleListing: true, report: true })
+      assert.deepEqual(reread.sources.free, { ok: false, count: 1, skipped: 'recent' })
+      assert.equal(listingGets, getsBefore)
+    }
+    listingStatus = 200
+    listingBody = { data: [{ id: 'replacement-fixture-free' }] }
+    const confirmed = await runtime.refreshCatalog({ force: true, report: true })
+    assert.deepEqual(confirmed.sources.free, { ok: true, count: 1 })
+    assert.equal(subq(), undefined)
+    assert.deepEqual(stores.catalogStore.get().entries.map(entry => entry.id), ['replacement-fixture-free'])
   } finally {
     runtime?.dispose(); stores?.dispose()
     fs.rmSync(directory, { recursive: true, force: true })

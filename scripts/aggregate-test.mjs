@@ -23,7 +23,8 @@
  */
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
+import { createProviderManagement } from '../packages/standalone/providers.mjs'
+import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateJson, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
 import { UpstreamError } from '../src/http.js'
 import { toClaudeMessages } from '../src/messages.js'
 import { parseProviderModelId } from '../src/providers/index.js'
@@ -182,6 +183,54 @@ const overridden = resolveProvider({ providers: { cerebras: { enabled: true, api
 check('a base URL override moves the turn and the listing with it',
   [overridden.baseUrl, overridden.chatUrl, overridden.modelsUrl],
   ['http://127.0.0.1:9/cerebras', 'http://127.0.0.1:9/cerebras/chat/completions', 'http://127.0.0.1:9/cerebras/models'])
+await checkAsync('official OpenCode Key presets use current plan-specific endpoints without anonymously retrying', async () => {
+  const previousFetch = globalThis.fetch
+  const calls = []
+  let listed = { data: [
+    { id: 'fixture-text', type: 'chat' },
+    { id: 'fixture-embedding', type: 'embedding' },
+    { id: 'fixture-free', type: 'chat' },
+    { id: 'fixture-promo', type: 'chat', cost: { text: { input: { price: 0 }, output: { price: 0 } } } },
+  ] }
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), auth: init.headers.authorization, method: init.method ?? 'GET' })
+    if (init.method !== 'POST') return Response.json(listed)
+    return Response.json({ error: { message: 'fixture explicit refusal' } }, { status: 403 })
+  }
+  try {
+    for (const [providerId, scope, expected] of [
+      ['opencode_zen', '', ['fixture-text']],
+      ['opencode_go', '/go', ['fixture-text', 'fixture-free', 'fixture-promo']],
+    ]) {
+      const config = { enabled: true, providers: { [providerId]: { enabled: true, apiKey: 'fixture-official-key' } } }
+      const root = `https://opencode.ai/inference${scope}`
+      const resolved = resolveProvider(config, providerId)
+      assert.equal(resolved.chatUrl, root + '/openai/v1/chat/completions')
+      assert.equal(resolved.modelsUrl, root + '/v1/models')
+      assert.deepEqual(await fetchProviderModels(config, providerId), expected)
+      assert.deepEqual(calls.at(-1), { url: resolved.modelsUrl, method: 'GET', auth: 'Bearer fixture-official-key' })
+      assert.equal((await testProvider(config, providerId)).modelCount, expected.length)
+      const beforePost = calls.length
+      await assert.rejects(() => postAggregateJson({
+        config, providerId, modelId: 'fixture-text', path: '/chat/completions',
+        body: { messages: [{ role: 'user', content: 'fixture' }] },
+      }))
+      assert.equal(calls.length, beforePost + 1)
+      assert.deepEqual(calls.at(-1), { url: resolved.chatUrl, method: 'POST', auth: 'Bearer fixture-official-key' })
+      const override = { enabled: true, providers: { [providerId]: { enabled: true, apiKey: 'key-for-custom-host', baseUrl: 'http://127.0.0.1:9/custom' } } }
+      assert.equal(resolveProvider(override, providerId).chatUrl, 'http://127.0.0.1:9/custom/chat/completions')
+      const beforeListing = calls.length
+      assert.equal(await fetchProviderModels(override, providerId), null)
+      assert.equal(calls.length, beforeListing)
+    }
+    listed = { data: [{ id: 'fixture-untyped' }] }
+    const config = { enabled: true, providers: { opencode_zen: { enabled: true, apiKey: 'fixture-official-key' } } }
+    assert.equal(await fetchProviderModels(config, 'opencode_zen'), null)
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
 // A keyless row resolves with no per-user credential at all: `apiKey` stays
 // empty and no bearer is invented, which is what the local rows require.
 const keyless = resolveProvider({ providers: { ollama: { enabled: true, models: ['llama3.2:1b'] } } }, 'ollama')
@@ -751,8 +800,143 @@ await checkAsync('an aborted signal ends the turn as ABORTED', async () => {
   assert.equal(failure?.code, 'ABORTED')
 })
 
+await checkAsync('ClinePass official key requests select OpenAI-compatible non-streaming responses', async () => {
+  const id = 'cline-pass/deepseek-v4-pro'
+  const choices = [{ message: { role: 'assistant', content: 'fixture' }, finish_reason: 'stop' }]
+  let received
+  script = (_req, res, record) => {
+    received = { path: record.url, format: record.headers['x-response-format'],
+      authorization: record.headers.authorization, body: JSON.parse(record.body) }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(received.format === 'openai' ? { choices } : { data: { choices } }))
+  }
+  const response = await postAggregateJson({
+    config: { enabled: true, providers: { cline_pass: { enabled: true, apiKey: 'fixture-cline-key', baseUrl: `${base}/cline` } } },
+    providerId: 'cline_pass', modelId: id, path: '/chat/completions',
+    body: { model: id, messages: [{ role: 'user', content: 'fixture' }], stream: false },
+  })
+  assert.equal(response.status, 200)
+  assert.equal(received.path, '/cline/chat/completions')
+  assert.equal(received.format, 'openai')
+  assert.equal(received.authorization, 'Bearer fixture-cline-key')
+  assert.equal(received.body.stream, false)
+  assert.deepEqual(JSON.parse(response.text).choices, choices)
+})
+
+await checkAsync('official Spark text distinguishes its explicit terminal from EOF and business errors', async () => {
+  const providerId = 'xfyun-spark'
+  const modelId = '4.0Ultra'
+  const body = { model: modelId, messages: [{ role: 'system', content: 'fixture system' }, { role: 'user', content: 'fixture' }] }
+  const config = { enabled: true, providers: { [providerId]: { enabled: true, apiKey: 'fixture-spark-password', baseUrl: `${base}/spark` } } }
+  const first = { code: 0, choices: [{ index: 0, delta: { content: 'fixture text' } }] }
+  const length = { code: 0, choices: [{ index: 0, delta: {}, finish_reason: 'length' }] }
+  const usage = { code: 0, choices: [], usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 } }
+  const error = { code: 11202, message: 'fixture-only upstream message' }
+  const event = row => 'data: '+ (typeof row === 'string' ? row : JSON.stringify(row)) + '\n\n'
+  for (const [rows, finish, failure] of [
+    [[first, usage, '[DONE]'], 'stop', null],
+    [[first, length, '[DONE]'], 'length', null],
+    [[first, length], null, 'TRANSPORT'],
+    [[first], null, 'TRANSPORT'],
+    [[first, error, '[DONE]'], null, 'CLIENT_ERROR'],
+  ]) {
+    script = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(rows.map(event).join(''))
+    }
+    const frames = []
+    const invoke = () => postAggregateStreamed({ config, providerId, modelId, body, onData: raw => frames.push(raw) })
+    if (failure) await assert.rejects(invoke, err => err.code === failure && !err.message.includes(error.message))
+    else {
+      assert.equal((await invoke()).streamed, true)
+      assert.equal(frames.map(raw => JSON.parse(raw)).flatMap(row => row.choices ?? []).at(-1).finish_reason, finish)
+    }
+    assert.equal(last().url, '/spark/chat/completions')
+    assert.equal(last().headers.authorization, 'Bearer fixture-spark-password')
+  }
+  script = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(error))
+  }
+  await assert.rejects(() => postAggregateJson({ config, providerId, modelId, path: '/chat/completions', body }),
+    err => err.code === 'CLIENT_ERROR' && !err.message.includes(error.message))
+  const plain = { code: 0, choices: [{ message: { role: 'assistant', content: 'fixture JSON' } }] }
+  script = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(plain))
+  }
+  const json = await postAggregateJson({ config, providerId, modelId, path: '/chat/completions', body })
+  assert.deepEqual(JSON.parse(json.text), plain)
+  const before = seen.length
+  await assert.rejects(() => postAggregateStreamed({
+    config, providerId, modelId, body: { ...body, tools: [{ type: 'function' }] }, onData() {},
+  }), err => err.code === 'CLIENT_ERROR')
+  await testProvider(config, providerId)
+  assert.equal(seen.length, before, 'unsupported modes and missing listing endpoint must not call network')
+})
+
 // ── 4. the key probes ────────────────────────────────────────────────────────
 const LISTING = { data: [{ id: 'live-a' }, { id: 'live-b' }] }
+
+await checkAsync('BYOK discovery follows the endpoint and credential but never replaces a manual model list', async () => {
+  const providerId = 'cerebras'
+  const settings = { aggregate: { enabled: true, providers: {} } }
+  let catalog
+  const manager = createProviderManagement({
+    stores: { settings: { get: () => settings } },
+    persist(patch) { Object.assign(settings, patch) },
+    runtime: { syncAggregateCatalog() { catalog = buildAggregateCatalog(settings.aggregate) } },
+  })
+  script = (req, res) => {
+    const id = req.url === '/first/models' ? 'first-only' : 'second-only'
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ data: [{ id }] }))
+  }
+  const discovered = () => catalog.filter(row => row.source === 'discovered').map(row => row.id)
+  manager.save({ providerId, baseUrl: base + '/first', apiKey: CEREBRAS_KEY })
+  await manager.discover({ providerId })
+  manager.save({ providerId, baseUrl: base + '/first/', apiKey: CEREBRAS_KEY })
+  assert.deepEqual(discovered(), ['cerebras/first-only'])
+  manager.save({ providerId, baseUrl: base + '/second' })
+  assert.deepEqual(discovered(), [])
+  await manager.discover({ providerId })
+  assert.deepEqual(discovered(), ['cerebras/second-only'])
+  manager.save({ providerId, apiKey: 'another-fixture-key', models: ['my-model'] })
+  assert.deepEqual(manager.list().configured[providerId].discovered, [])
+  assert.deepEqual(catalog.map(row => row.id), ['cerebras/my-model'])
+})
+
+await checkAsync('Gemini verifies and discovers chat models via the OpenAI listing, without generating', async () => {
+  const apiKey = 'fixture-gemini-key'
+  const config = { enabled: true, providers: { gemini: { enabled: true, apiKey } } }
+  const url = 'https://generativelanguage.googleapis.com/v1beta/openai'
+  assert.equal(resolveProvider(config, 'gemini').modelsUrl, url + '/models')
+  config.providers.gemini.baseUrl = base + '/v1beta/openai/'
+  const before = seen.length
+  script = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ data: [
+      { id: 'models/gemini-4-hydrogen' }, { id: 'gemini-4-hydrogen' }, { id: 'gemini-embedding-001' },
+      { id: 'imagen-4.0-generate-001' }, { id: 'gemini-3.8-flash' },
+    ] }))
+  }
+  assert.deepEqual(await fetchProviderModels(config, 'gemini'), ['gemini-4-hydrogen', 'gemini-3.8-flash'])
+  const result = await testProvider(config, 'gemini')
+  assert.equal(result.ok, true)
+  assert.equal(result.modelCount, 2)
+  assert.equal(seen.length, before + 2)
+  for (const req of seen.slice(before)) {
+    assert.deepEqual([req.method, req.url, req.body], ['GET', '/v1beta/openai/models', ''])
+    assert.equal(req.headers.authorization, 'Bearer ' + apiKey)
+  }
+  script = (_req, res) => {
+    res.writeHead(403, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: { message: 'Rejected ' + apiKey } }))
+  }
+  assert.equal(await fetchProviderModels(config, 'gemini'), null)
+  const refused = await testProvider(config, 'gemini')
+  assert.deepEqual([refused.ok, refused.status, refused.message.includes(apiKey)], [false, 403, false])
+})
 
 await checkAsync('testProvider accepts a 200 listing and counts it', async () => {
   script = (req, res) => {

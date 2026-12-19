@@ -6,7 +6,7 @@ import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
-import { describeProbe, filterModels, testModelIdFor } from './models-data.mjs'
+import { describeProbe, filterModels, modelAvailabilityState, testModelIdFor } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
 import { isEacModels, displayModelName, githubRepoUrl, needsEacModelsAuth, EAC_STATUS_MAX_AGE_MS } from './eac-models'
@@ -115,7 +115,8 @@ export function Models({ summary: snapshot, host, active }: { summary: Summary; 
       return { ...model, hiddenByUser, hiddenByAllowlist, routable: !hidden && model.routable }
     })
   }, [summary.catalog, visibilityDraft])
-  const models = useMemo<Model[]>(() => filterModels(catalog, appliedFilters), [catalog, appliedFilters])
+  const eacRegionUnavailable = summary.eacAuth?.regionUnavailable === true
+  const models = useMemo<Model[]>(() => filterModels(catalog, appliedFilters, eacRegionUnavailable), [catalog, appliedFilters, eacRegionUnavailable])
   const policy = settings.visibilityPolicy ?? emptyPolicy
   const laneRows = useMemo(() => Object.fromEntries(VISIBILITY_LANES.map(lane => [
     lane, summary.catalog.filter(model => model.visibilityLane === lane),
@@ -539,12 +540,11 @@ export function Models({ summary: snapshot, host, active }: { summary: Summary; 
             const testing = operation === 'test' && test !== undefined && testModelIdFor(test.model) === rowId
             const eacModelsLocked = isEacModels(model) && needsEacModelsAuth(summary.eacAuth)
             const eacModelsStarUrl = eacModelsLocked ? githubRepoUrl(summary.eacAuth?.repo) : undefined
-            const eacRegionUnavailable = model.channel === 'eac' && summary.eacAuth?.regionUnavailable === true
-            const state = eacRegionUnavailable ? 'region-blocked'
-              : model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
-            const manual = !eacRegionUnavailable && model.availabilitySource === 'manual'
+            const eacGatewayUnavailable = model.channel === 'eac' && eacRegionUnavailable
+            const state = modelAvailabilityState(model, eacRegionUnavailable)
+            const manual = !eacGatewayUnavailable && model.availabilitySource === 'manual'
             const failed = manual && state === 'unknown'
-            const availabilityName = eacRegionUnavailable ? t('mdl.status.eacRegionUnavailable')
+            const availabilityName = eacGatewayUnavailable ? t('mdl.status.eacRegionUnavailable')
               : failed ? t('mdl.status.manualFailed') : manual && state === 'available' ? t('mdl.status.manualOk') : availabilityNames[state] ?? t('mdl.status.unknownState')
             const hiddenForDisplay = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
             const selectedBlocked = knownPolicy.mode === 'allowlist' && model.hiddenByUser === true
@@ -574,7 +574,7 @@ export function Models({ summary: snapshot, host, active }: { summary: Summary; 
                   <small className="model-eac-gate-copy">{t('mdl.eacCatalogGateExplain')}</small>
                 </div>}
                 {!eacModelsLocked && <Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}
-                  style={eacRegionUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>}
+                  style={eacGatewayUnavailable ? { whiteSpace: 'normal' } : undefined}>{availabilityName}</Badge>}
                 {!eacModelsLocked && manual && state !== 'available' && model.detail && <small title={model.detail}
                   style={{ maxWidth: '100%', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model.detail}</small>}
                 {!model.routable && <small>{visibilityReason || t('mdl.accessHidden')}</small>}

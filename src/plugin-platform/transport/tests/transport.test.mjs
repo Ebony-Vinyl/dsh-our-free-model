@@ -356,13 +356,18 @@ test('Anthropic named frames retain tool input JSON deltas and merge observed us
     { type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 4 } } },
     { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'anthropic-real-id', name: 'search', input: {} } },
     { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"q":"hi"}' } },
+    { type: 'message_delta', delta: { stop_reason: null }, usage: {
+      output_tokens: 2, input_tokens: 7, cache_read_input_tokens: 0, cache_creation_input_tokens: 6,
+    } },
     { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 3 } }, { type: 'message_stop' },
   ]
   const target = await server(t, (_req, res) => res.end(payloads.map(named).join('')))
   const events = await collect(transport(t, [target.origin]).execute(plan(target.origin, { transport: 'sse' }), context([target.origin], { wire: 'anthropic-messages' })))
   const usage = events.filter(event => event.type === 'usage').at(-1).usage.windows
-  assert.equal(usage.find(row => row.id === 'input_tokens').used, 10)
+  assert.equal(usage.find(row => row.id === 'input_tokens').used, 7)
   assert.equal(usage.find(row => row.id === 'output_tokens').used, 3)
+  assert.equal(usage.find(row => row.id === 'cache_read_tokens').used, 0)
+  assert.equal(usage.find(row => row.id === 'cache_write_tokens').used, 6)
   assert.equal(usage.find(row => row.id === 'total_tokens').used, null)
   assert.equal(events.find(event => event.type === 'finish').reason, 'tool_use')
   assert.equal(events.filter(event => event.type === 'tool-call').at(-1).payload.fragment, '{"q":"hi"}')

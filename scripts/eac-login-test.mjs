@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createEacLoginLink, createEacLoginPoller } from '../src/eac-login.js'
+import { requireEacStar } from '../src/aggregate.js'
 import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 import { readEacUser, writeEacUser } from '../src/eac-user.js'
 
@@ -88,6 +89,70 @@ try {
     } finally { standalone.dispose() }
   }
   console.log('ok  Worker root, mounted and nested auth routes agree across registration, browser, poll, ACK and status')
+
+  {
+    let checks = 0
+    let delayedStatus
+    const standalone = createStandaloneEac({
+      dataDir: scratch, credentialOf: () => credential, openExternal: async () => true,
+      fetch: async (input, init) => {
+        const route = new URL(input).pathname.split('/').at(-1)
+        if (route === 'start') return registeredReply()
+        if (route === 'poll') return boundOk()
+        if (route === 'status') {
+          checks++
+          if (delayedStatus) return delayedStatus.promise
+          const authorized = init?.headers?.['x-ofm-user'] === token
+          return Response.json({ configured: true, required: true, authorized, starred: authorized })
+        }
+        assert.equal(route, 'logout')
+        return Response.json({ ok: true })
+      },
+    })
+    const gate = () => requireEacStar('eac_models', standalone.status)
+    const refused = err => err.status === 403
+    try {
+      await assert.rejects(gate(), refused)
+      await assert.rejects(gate(), refused)
+      assert.equal(checks, 1, 'ordinary denials are still coalesced')
+
+      await standalone.poll((await standalone.start()).link)
+      await gate()
+      assert.equal(checks, 2, 'login immediately checks the new user instead of a cached denial')
+      await gate()
+      assert.equal(checks, 2, 'repeated allowed calls are still coalesced')
+
+      await standalone.logout()
+      delayedStatus = deferred()
+      const pending = assert.rejects(gate(), refused)
+      await flush()
+      assert.equal(checks, 3, 'logout immediately rejects reuse of a cached allowance')
+
+      await standalone.poll((await standalone.start()).link)
+      delayedStatus.resolve(Response.json({ authorized: false }))
+      delayedStatus = undefined
+      await pending
+      await gate()
+      assert.equal(checks, 4, 'an old in-flight response cannot repopulate the new session cache')
+
+      await standalone.logout()
+      await standalone.poll((await standalone.start()).link)
+      delayedStatus = deferred()
+      const pendingAllowed = assert.rejects(gate(), refused)
+      await flush()
+      assert.equal(checks, 5)
+      await standalone.logout()
+      delayedStatus.resolve(Response.json({ authorized: true, starred: true }))
+      delayedStatus = undefined
+      await pendingAllowed
+      await assert.rejects(gate(), refused)
+      assert.equal(checks, 6, 'a gateway allowance arriving after logout must not grant access or be cached')
+    } finally {
+      await standalone.logout()
+      standalone.dispose()
+    }
+    console.log('ok  standalone OAuth transitions invalidate cached and in-flight gateway verdicts')
+  }
 
   for (const status of [400, 302]) {
     const legacyWorker = createStandaloneEac({ dataDir: scratch, credentialOf: () => credential,

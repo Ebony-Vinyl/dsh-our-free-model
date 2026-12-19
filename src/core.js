@@ -513,19 +513,21 @@ function createModelRuntime({
   }
   const LISTING_MIN_INTERVAL_MS = 10 * 6e4;
   let lastListingAt = 0;
+  let lastListingOk = false;
   async function refreshCatalogOnce({ probe, force, throttleListing }) {
     const sources = {};
     let rows = null;
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      sources.free = { ok: true, count: freeCatalog.length, skipped: "recent" };
+      sources.free = { ok: lastListingOk, count: freeCatalog.length, skipped: "recent" };
     } else {
       try {
-        const listing = parseListing(await fetchListing());
-        if (listing.length > 0) rows = freeListingRows(listing);
+        const listing = freeListingRows(parseListing(await fetchListing()));
+        if (listing.length > 0) rows = listing;
         lastListingAt = Date.now();
       } catch (error) {
         if (!disposed) logger.warn?.(`our-free-model: model listing refresh failed (${error?.message ?? error}); keeping the cached catalog`);
       }
+      lastListingOk = rows !== null;
     }
     if (disposed) return { catalog, sources };
     if (rows !== null) {

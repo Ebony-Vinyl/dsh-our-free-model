@@ -49,9 +49,9 @@ const raw = fs.readFileSync(path.join(repo, 'src/providers/registry.json'), 'utf
 // The `free` category is empty on purpose: OpenCode's keyless pool needs a
 // per-request fingerprint the aggregate transport cannot carry, so it is not a
 // row here (see README's aggregate section) — the free lane serves it instead.
-const EXPECTED_PROVIDERS = 78
-const EXPECTED_BY_CATEGORY = { apikey: 61, 'free-tier': 10, local: 5, oauth: 2 }
-const EXPECTED_MODELS = 527
+const EXPECTED_PROVIDERS = 79
+const EXPECTED_BY_CATEGORY = { apikey: 62, 'free-tier': 10, local: 5, oauth: 2 }
+const EXPECTED_MODELS = 528
 const FLEETRELAY_MODELS = ['deepseek-v4.1-flash-free', 'gpt-6-astra']
 
 const byCategory = {}

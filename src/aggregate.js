@@ -51,7 +51,7 @@
 
 import { pausedProvider, pausedEntry, eacUnavailable } from './eac-compat.js'
 import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
-import { egressFetch } from './egress.js'
+import { egressFetch, standardEgressFetch } from './egress.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
@@ -124,6 +124,11 @@ export function visibleModelRows(rows, status, catalog = rows) {
   return rows.filter(row => !gated(row) && !hidden.has(row.id))
 }
 
+// The owner calls this when a local OAuth identity is committed or cleared.
+export function invalidateEacAccessReader(reader) {
+  eacAccessStates.delete(reader)
+}
+
 function eacAccessState(reader) {
   let state = eacAccessStates.get(reader)
   if (!state) {
@@ -148,6 +153,7 @@ async function eacAuthorized(access) {
     } catch { return { allowed: false, checkedAt: null } }
   }, () => ({ allowed: false, checkedAt: null })))
   const verdict = await pending
+  if (eacAccessStates.get(reader) !== state) return false
   if (state.inFlight === pending) state.inFlight = null
   const allowed = verdict.allowed === true
   const checked = Date.now()
@@ -231,11 +237,25 @@ function effectiveBaseUrl(provider, setting) {
  * another path; rewriting a URL that never pointed at the override would invent
  * one, and a guessed listing URL is worse than none.
  */
+function openCodeKeyPreset(id) {
+  return id === 'opencode_go' || id === 'opencode_zen'
+}
+
+function aggregateFetch(resolved) {
+  if (resolved.managedLocal) return localDirectFetch
+  return openCodeKeyPreset(resolved.providerId) ? standardEgressFetch : egressFetch
+}
+
 function effectiveModelsUrl(provider, setting) {
   const declared = modelsEndpoint(provider)
   if (declared === null) return null
   const override = text(setting?.baseUrl).replace(/\/+$/, '')
   const registryBase = text(provider.baseUrl).replace(/\/+$/, '')
+  if (openCodeKeyPreset(provider.id)) {
+    // The official listing has a separate base. A custom inference URL is not
+    // authority to forward the operator's Key to that default listing.
+    return override === '' || override === registryBase ? declared : null
+  }
   if (override === '' || registryBase === '' || !declared.startsWith(registryBase)) return declared
   return `${override}${declared.slice(registryBase.length)}`
 }
@@ -719,7 +739,7 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
+    const fetch = aggregateFetch(resolved)
     const response = await fetch(resolved.modelsUrl, {
       headers: { ...resolved.headers, accept: 'application/json' },
       redirect: 'error',
@@ -734,7 +754,7 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
     if (safe === null) return null
     let payload
     try { payload = JSON.parse(safe) } catch { return null }
-    return modelIdsFrom(payload)
+    return modelIdsFrom(payload, resolved.providerId)
   } catch {
     return null
   } finally {
@@ -776,7 +796,7 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
   const onCallerAbort = () => { callerAborted = true; controller.abort() }
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
-    const fetch = resolved.managedLocal ? localDirectFetch : egressFetch
+    const fetch = aggregateFetch(resolved)
     const response = await fetch(resolved.modelsUrl, {
       headers: { ...resolved.headers, accept: 'application/json' },
       redirect: 'error',
@@ -790,7 +810,7 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
     const safe = redactJsonText(body, resolved.apiKey)
     let payload
     try { payload = safe === null ? null : JSON.parse(safe) } catch { payload = null }
-    const ids = modelIdsFrom(payload)
+    const ids = modelIdsFrom(payload, resolved.providerId)
     if (ids === null) {
       return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} but its shape was not recognised` }
     }
@@ -814,15 +834,27 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
  * `{models:[{name}]}`, DeepInfra's `[{model_name}]` — and a row's id is the
  * first of those fields it actually carries.
  */
-function modelIdsFrom(payload) {
+function modelIdsFrom(payload, providerId) {
   const rows = Array.isArray(payload) ? payload
     : Array.isArray(payload?.data) ? payload.data
       : Array.isArray(payload?.models) ? payload.models
         : null
   if (rows === null) return null
+  // Gemini's compatibility listing can include non-chat models. Only auto-route
+  // chat ids from our catalog; explicit model overrides remain user-controlled.
+  const geminiChat = providerId === 'gemini' ? new Set(getProvider(providerId).models.map(model => model.id)) : null
+  const consoleListing = openCodeKeyPreset(providerId)
+  // Metadata may be unavailable on OpenCode's public key-authenticated list.
+  // Don't infer that an untyped list removed models from the last known catalog.
+  if (consoleListing && rows.length > 0 && !rows.some(row => typeof row?.type === 'string')) return null
   const seen = new Set()
   const ids = []
   for (const row of rows) {
+    if (consoleListing && row?.type !== 'chat') continue
+    if (providerId === 'opencode_zen') {
+      const prices = row.cost?.text
+      if (text(row.id).endsWith('-free') || (prices?.input?.price === 0 && prices?.output?.price === 0)) continue
+    }
     let id = ''
     if (typeof row === 'string') id = text(row)
     else if (isRecord(row)) {
@@ -830,6 +862,10 @@ function modelIdsFrom(payload) {
         id = text(row[field])
         if (id !== '') break
       }
+    }
+    if (geminiChat) {
+      id = id.replace(/^models\//, '')
+      if (!geminiChat.has(id)) continue
     }
     if (id === '' || seen.has(id)) continue
     seen.add(id)
@@ -863,7 +899,9 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
     catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
   }
   if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
-  const model = text(modelId) || (providerId === 'eac_models' ? text(outbound.model) : '')
+  const sparkText = providerId === 'xfyun-spark'
+  const model = text(modelId) || (providerId === 'eac_models' || sparkText ? text(outbound.model) : '')
+  if (sparkText) validateSparkText(model, outbound, endpoint)
   requireVerifiedModel(providerId, model)
   await requireEacStar(providerId, access)
   const resolved = resolveProvider(config, providerId)
@@ -886,7 +924,9 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
       if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
       const safeText = redactJsonText(responseText, secret)
       if (safeText === null) throw new UpstreamError('aggregate response could not be safely redacted', CODE.server, { status: 502 })
-      try { JSON.parse(safeText) } catch { throw new UpstreamError('aggregate response was not valid JSON', CODE.server, { status: 502 }) }
+      let payload
+      try { payload = JSON.parse(safeText) } catch { throw new UpstreamError('aggregate response was not valid JSON', CODE.server, { status: 502 }) }
+      if (sparkText) assertSparkResponse(payload)
       return { status: response.status, headers: safeJsonHeaders(response, secret), text: safeText }
     } catch (error) {
       if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
@@ -908,7 +948,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
           signal?.aborted ? CODE.aborted : controller.signal.aborted ? CODE.timeout : CODE.transport)
       }
     }
-    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, resolved.managedLocal ? localDirectFetch : egressFetch)
+    return await post(resolved.baseUrl, resolved.headers, resolved.apiKey, aggregateFetch(resolved))
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onCallerAbort)
@@ -946,14 +986,16 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
   if (pausedProvider(text(providerId))) throw eacUnavailable()
   requireAggregateEnabled(config)
   providerId = text(providerId)
+  const sparkText = providerId === 'xfyun-spark'
   let model = text(modelId)
   let outbound = body
-  if (typeof outbound === 'string' && (model !== '' || providerId === 'eac_models')) {
+  if (typeof outbound === 'string' && (model !== '' || providerId === 'eac_models' || sparkText)) {
     try { outbound = JSON.parse(outbound) }
     catch { throw new UpstreamError('aggregate request body is not valid JSON', CODE.client) }
     if (!isRecord(outbound)) throw new UpstreamError('aggregate request body must be a JSON object', CODE.client)
   }
-  if (providerId === 'eac_models' && model === '') model = text(outbound?.model)
+  if ((providerId === 'eac_models' || sparkText) && model === '') model = text(outbound?.model)
+  if (sparkText) validateSparkText(model, outbound, '/chat/completions')
   requireVerifiedModel(providerId, model)
   await requireEacStar(providerId, access)
   if (providerId === 'ofm_local') {
@@ -1000,7 +1042,8 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
     timeoutMs,
     secret: resolved.apiKey,
     label: resolved.provider.name,
-    fetch: resolved.managedLocal ? localDirectFetch : egressFetch,
+    sparkText,
+    fetch: aggregateFetch(resolved),
   })
   return prepared.replayState ? { ...result, replayState: prepared.replayState } : result
 }
@@ -1029,7 +1072,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
  * @param {string} [options.label] - the lane name in error messages
  * @param {typeof egressFetch} [options.fetch] - transport selected by the lane resolver
  */
-export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch }) {
+export async function postCompatibleStreamed({ url, headers, body, model = '', wire = 'chat', signal, onData, timeoutMs = TURN_TIMEOUT_MS, secret = '', label = 'the provider', fetch = egressFetch, sparkText = false }) {
   let response
   try {
     response = await fetch(url, {
@@ -1060,15 +1103,15 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   if (shape === 'empty') throw new UpstreamError('model stream returned no body', CODE.empty)
   if (shape === 'sse') {
     const state = { tail: '' }
+    const spark = sparkText ? sparkTextProtocol(onData) : null
     const safeOnData = raw => {
-      try {
-        onData(redactSseFrame(raw, secret, state))
-      } catch (error) {
-        throw error
-      }
+      const safe = redactSseFrame(raw, secret, state)
+      if (spark) spark.data(safe)
+      else onData(safe)
     }
     try {
-      await readSse(replayStream(head), safeOnData, signal, timeoutMs)
+      await readSse(replayStream(head), safeOnData, signal, timeoutMs, spark?.done)
+      spark?.complete()
     } catch (error) {
       if (error instanceof UpstreamError) {
         error.message = scrubDiagnostic(error.message, secret)
@@ -1127,8 +1170,47 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   if (payload?.error !== undefined || payload?.type === 'error') {
     throw classifyUpstream(response.status, rawText, setRetry, secret)
   }
+  if (sparkText) assertSparkResponse(payload)
   for (const frame of synthesisedFrames(wire, payload, model)) onData(frame)
   return { status: response.status, streamed: false }
+}
+
+function validateSparkText(model, body, endpoint) {
+  if (endpoint !== '/chat/completions' || model !== '4.0Ultra' || !Array.isArray(body?.messages) || body.messages.length === 0
+    || body.messages.some(row => !['system', 'user', 'assistant'].includes(row?.role) || typeof row.content !== 'string')
+    || [body.tools, body.functions].some(value => value !== undefined && (!Array.isArray(value) || value.length > 0))
+    || [body.tool_choice, body.function_call].some(value => value !== undefined && value !== 'none')) {
+    throw new UpstreamError('Spark preset supports 4.0Ultra text chat only', CODE.client, { status: 400 })
+  }
+}
+
+function assertSparkResponse(row) {
+  if (Number.isSafeInteger(row?.code) && row.code !== 0) {
+    throw new UpstreamError('Spark rejected the chat request', CODE.client, { status: 502 })
+  }
+}
+
+function sparkTextProtocol(onData) {
+  let sawText = false
+  let sawFinish = false
+  let sawDone = false
+  return {
+    data(raw) {
+      const row = JSON.parse(raw)
+      assertSparkResponse(row)
+      if (row?.error !== undefined || row?.type === 'error') throw classifyUpstream(200, raw)
+      if (row?.choices?.some?.(choice => typeof choice?.delta?.content === 'string' && choice.delta.content !== '')) sawText = true
+      if (row?.choices?.some?.(choice => typeof choice?.finish_reason === 'string' && choice.finish_reason !== '')) sawFinish = true
+      onData(raw)
+    },
+    done() {
+      sawDone = true
+      if (sawText && !sawFinish) onData(JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+    },
+    complete() {
+      if (!sawDone) throw new UpstreamError('Spark chat stream ended without its terminal marker', CODE.transport)
+    },
+  }
 }
 
 /**
