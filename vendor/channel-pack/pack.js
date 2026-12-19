@@ -5995,7 +5995,7 @@ var require_simd = __commonJS({
     function parse(parser, data, limit) {
       return this.parse(parser, data, limit) >>> 0;
     }
-    function fail(parser, code, description) {
+    function fail2(parser, code, description) {
       const len = description.length;
       const ptr = this.alloc(len);
       const buffer = new Uint8Array(this.memory.buffer, ptr, len);
@@ -6871,7 +6871,7 @@ var require_simd = __commonJS({
         create: create.bind(wasm),
         destroy: destroy.bind(wasm),
         parse: parse.bind(wasm),
-        fail: fail.bind(wasm),
+        fail: fail2.bind(wasm),
         hasDebug: hasDebug.bind(wasm),
         clear: wasm.clear,
         complete: wasm.complete,
@@ -6927,7 +6927,7 @@ var require_no_simd = __commonJS({
     function parse(parser, data, limit) {
       return this.parse(parser, data, limit) >>> 0;
     }
-    function fail(parser, code, description) {
+    function fail2(parser, code, description) {
       const len = description.length;
       const ptr = this.alloc(len);
       const buffer = new Uint8Array(this.memory.buffer, ptr, len);
@@ -7803,7 +7803,7 @@ var require_no_simd = __commonJS({
         create: create.bind(wasm),
         destroy: destroy.bind(wasm),
         parse: parse.bind(wasm),
-        fail: fail.bind(wasm),
+        fail: fail2.bind(wasm),
         hasDebug: hasDebug.bind(wasm),
         clear: wasm.clear,
         complete: wasm.complete,
@@ -31321,6 +31321,33 @@ function classifyFailure({ status, code, message, body, retryAfterMs, backoffLev
   return verdict;
 }
 
+// src/accounts/core/errors.js
+var ACCOUNT_ERROR_CODES = Object.freeze({
+  /** Nothing usable is configured or every candidate is unusable. */
+  MISSING_CREDENTIAL: "MISSING_CREDENTIAL",
+  /** The provider refused the credential and a refresh did not help. */
+  AUTH: "AUTH",
+  /** The provider put this request in a queue; waiting and retrying is correct. */
+  QUEUE: "QUEUE",
+  /** The account's allowance for this model is spent; waiting will not help today. */
+  QUOTA_EXCEEDED: "QUOTA_EXCEEDED",
+  /** Too many requests in a window; a short wait may help. */
+  RATE_LIMIT: "RATE_LIMIT",
+  /** The connection failed or stalled; retrying may help. */
+  TRANSPORT: "TRANSPORT",
+  /** The upstream failed on its own side; retrying elsewhere may help. */
+  SERVER: "SERVER",
+  /** The request itself is malformed; retrying will not help. */
+  INVALID_REQUEST: "INVALID_REQUEST",
+  /** The caller aborted while waiting for a slot. */
+  ABORTED: "ABORTED"
+});
+
+// src/accounts/core/upstream-signals.js
+var QUEUE_BUSINESS_CODES = Object.freeze(["10605"]);
+var BILLING_BUSINESS_CODES = Object.freeze(["110", "112"]);
+var QUEUE_MAX_DELAY_MS = 30 * 6e4;
+
 // src/account-health.js
 var healthId = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 var HEALTH_KINDS = Object.freeze(["rate_limit", "queue", "quota", "auth", "identity", "unavailable", "upstream", "client", "unknown"]);
@@ -31523,7 +31550,7 @@ async function* observeStream(health, provider, model, signal, open) {
 // vendor/channel-pack/src/model-queue.ts
 import { LlmError } from "@deepseek-ai/dsh-llm";
 var QUEUE_BUSINESS_CODE = "10605";
-var ModelQueuedError = class extends LlmError {
+var ModelQueuedError2 = class extends LlmError {
   queueInfo;
   retryAfterMs;
   constructor(message, options) {
@@ -31533,10 +31560,10 @@ var ModelQueuedError = class extends LlmError {
     this.retryAfterMs = options.retryAfterMs;
   }
 };
-var BILLING_BUSINESS_CODES = ["110", "112"];
+var BILLING_BUSINESS_CODES2 = ["110", "112"];
 function isBillingBusinessCode(code) {
-  if (typeof code === "string") return BILLING_BUSINESS_CODES.includes(code);
-  if (typeof code === "number") return BILLING_BUSINESS_CODES.includes(String(code));
+  if (typeof code === "string") return BILLING_BUSINESS_CODES2.includes(code);
+  if (typeof code === "number") return BILLING_BUSINESS_CODES2.includes(String(code));
   return false;
 }
 var QODER_BILLING_UTC_OFFSET_MS = 8 * 36e5;
@@ -31560,7 +31587,7 @@ function hasPricingHint(value) {
 function hasPricingHintText(text) {
   return /"pricing[_-]?url"\s*:/i.test(text);
 }
-var QUEUE_MAX_DELAY_MS = 30 * 6e4;
+var QUEUE_MAX_DELAY_MS2 = 30 * 6e4;
 var QUEUE_MAX_ATTEMPTS = 180;
 function readFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
@@ -31622,9 +31649,9 @@ function throwIfModelQueued(body, headers) {
   if (declared === void 0) return;
   const info = parseQueueError(body) ?? parseQueueError({ ...declared, isQueued: true }) ?? { isQueued: true };
   const delay = queueDelayMs(info) ?? retryAfterMsFromResponse(headers);
-  throw new ModelQueuedError("\u6A21\u578B\u6392\u961F\u4E2D", {
+  throw new ModelQueuedError2("\u6A21\u578B\u6392\u961F\u4E2D", {
     queueInfo: { ...info },
-    ...delay === void 0 ? {} : { retryAfterMs: Math.min(delay, QUEUE_MAX_DELAY_MS) }
+    ...delay === void 0 ? {} : { retryAfterMs: Math.min(delay, QUEUE_MAX_DELAY_MS2) }
   });
 }
 async function checkQueuedResponse(response) {
@@ -31685,7 +31712,7 @@ function queueDelayMs(info) {
   const fromSeconds = readFiniteNumber(info.retryAfterSeconds);
   const raw = ms ?? (fromSeconds === void 0 ? void 0 : fromSeconds * 1e3);
   if (raw === void 0 || raw < 0) return void 0;
-  return Math.min(Math.trunc(raw), QUEUE_MAX_DELAY_MS);
+  return Math.min(Math.trunc(raw), QUEUE_MAX_DELAY_MS2);
 }
 
 // vendor/channel-pack/src/queue-rotation.ts
@@ -32433,7 +32460,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
           yield step.value;
         }
       } catch (error) {
-        if (!(error instanceof ModelQueuedError) || delivered) throw error;
+        if (!(error instanceof ModelQueuedError2) || delivered) throw error;
         signal?.throwIfAborted();
         if (++attempts > QUEUE_MAX_ATTEMPTS || now() >= deadline) {
           throw new LlmError2(`${provider}: \u6392\u961F\u91CD\u8BD5\u6B21\u6570\u6216\u7B49\u5F85\u65F6\u95F4\u5DF2\u7528\u5C3D`, "QUEUE");
@@ -32461,7 +32488,7 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
             }
           }
         }
-        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS, deadline - now());
+        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1e3), QUEUE_MAX_DELAY_MS2, deadline - now());
         try {
           options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo });
         } catch {
@@ -34174,12 +34201,9 @@ var RemoteCatalogGate = class {
    *
    * @param run 执行实际拉取，并在成功时自行落缓存；返回是否拿到了非空目录。
    */
-  async run(run) {
-    if (this.inFlight !== void 0) {
-      await this.inFlight;
-      return;
-    }
-    if (this.cooling()) return;
+  async run(run, force = false) {
+    if (this.inFlight !== void 0) return this.inFlight;
+    if (!force && this.cooling()) return false;
     const task = (async () => {
       try {
         return await run();
@@ -34191,6 +34215,7 @@ var RemoteCatalogGate = class {
     try {
       const got = await task;
       this.retryAt = got ? void 0 : this.now() + this.cooldownMs;
+      return got;
     } finally {
       if (this.inFlight === task) this.inFlight = void 0;
     }
@@ -35897,16 +35922,20 @@ var LobsteraiAdapter = class extends LlmAdapter {
    * `listModels` 与 `resolveModel` 共用：`resolveModel` 可能先于 `listModels`
    * 被调用（如直接从历史会话进入），此时同样需要触发一次拉取。
    */
-  async ensureRemoteModels() {
+  refreshCatalog() {
+    return this.ensureRemoteModels(true);
+  }
+  async ensureRemoteModels(force = false) {
     const fetchRemote = this.options.fetchRemoteModels;
-    if (this.remoteModels !== void 0 || fetchRemote === void 0) return;
-    await this.catalogGate.run(async () => {
+    if (fetchRemote === void 0) return false;
+    if (!force && this.remoteModels !== void 0) return true;
+    return this.catalogGate.run(async () => {
       const models = await fetchRemote();
       if (models.length === 0) return false;
-      this.remoteModels = models;
       this.remoteMeta = new Map(models.map((model) => [model.id, model]));
+      this.remoteModels = models;
       return true;
-    });
+    }, force);
   }
   /**
    * 模型接受的输入模态。
@@ -38053,7 +38082,7 @@ async function* consumeOpenAiSse(response, options, config) {
           const queueInfo = parseQueueError(data.message);
           if (queueInfo !== void 0) {
             const retryAfterMs = queueDelayMs(queueInfo);
-            throw new ModelQueuedError(
+            throw new ModelQueuedError2(
               `${label}: ${data.message}`,
               {
                 queueInfo: { ...queueInfo },
@@ -38081,7 +38110,7 @@ async function* consumeOpenAiSse(response, options, config) {
             const queueInfo = parseQueueError(data.message);
             if (queueInfo !== void 0) {
               const retryAfterMs = queueDelayMs(queueInfo);
-              throw new ModelQueuedError(
+              throw new ModelQueuedError2(
                 `${label}: ${data.message}`,
                 {
                   queueInfo: { ...queueInfo },
@@ -38445,9 +38474,8 @@ var QoderAdapter = class extends LlmAdapter2 {
   fallbackIndex;
   liveCatalog;
   liveIndex;
-  catalogRefresh;
-  catalogAttemptedAt = 0;
-  catalogRecoverable = true;
+  catalogGate = new RemoteCatalogGate({ cooldownMs: QODER_CATALOG_RETRY_MS, now: () => this.now() });
+  missingCatalogCredential = false;
   catalogTtlMs() {
     const raw = Number(process.env.DSH_QODER_CATALOG_TTL_MS);
     return Number.isFinite(raw) && raw >= 0 ? raw : QODER_CATALOG_TTL_MS;
@@ -38465,37 +38493,29 @@ var QoderAdapter = class extends LlmAdapter2 {
     return `${model.name}${price === void 0 ? "" : ` \xB7 x${price}`}`;
   }
   async ensureLiveCatalog() {
-    const now = this.now();
-    if (this.liveCatalog !== void 0 && now - this.liveCatalog.refreshedAt < this.catalogTtlMs()) return;
-    const inflight = this.catalogRefresh;
-    if (inflight !== void 0) {
-      await inflight;
-      return;
-    }
-    if (!this.catalogRecoverable && now - this.catalogAttemptedAt < QODER_CATALOG_RETRY_MS) return;
-    this.catalogAttemptedAt = now;
-    const task = (async () => {
-      try {
-        let credential = await this.options.resolveCredential(void 0);
-        if (credential !== void 0 && credential.uid === void 0 && this.options.resolveUid !== void 0) {
-          credential = await this.options.resolveUid(credential) ?? credential;
-        }
-        const live = await fetchQoderLiveCatalog(credential, this.product, this.fetchImpl, () => this.now());
-        if (live === void 0) {
-          this.catalogRecoverable = false;
-          return;
-        }
-        this.liveCatalog = live;
-        this.liveIndex = void 0;
-        this.catalogRecoverable = true;
-      } catch {
-        this.catalogRecoverable = false;
-      } finally {
-        this.catalogRefresh = void 0;
+    const age = this.liveCatalog && this.now() - this.liveCatalog.refreshedAt;
+    if (age !== void 0 && age >= 0 && age < this.catalogTtlMs()) return;
+    await this.fetchCatalog(false);
+  }
+  fetchCatalog(force) {
+    return this.catalogGate.run(async () => {
+      this.missingCatalogCredential = true;
+      let credential = await this.options.resolveCredential(void 0);
+      if (!credential) return false;
+      this.missingCatalogCredential = false;
+      if (credential.uid === void 0 && this.options.resolveUid !== void 0) {
+        credential = await this.options.resolveUid(credential) ?? credential;
       }
-    })();
-    this.catalogRefresh = task;
-    await task;
+      const live = await fetchQoderLiveCatalog(credential, this.product, this.fetchImpl, () => this.now());
+      if (!live) return false;
+      this.liveCatalog = live;
+      this.liveIndex = void 0;
+      return true;
+    }, force);
+  }
+  async refreshCatalog() {
+    if (this.missingCatalogCredential && !this.liveCatalog && this.catalogGate.cooling() && this.options.accountPool?.listAccountsByProvider?.(this.product.id).length === 0) return false;
+    return this.fetchCatalog(true);
   }
   catalogInfo() {
     if (this.liveCatalog === void 0) return qoderCatalogInfo(this.product);
@@ -38880,7 +38900,7 @@ var QoderAdapter = class extends LlmAdapter2 {
         try {
           step = await iterator.next();
         } catch (error) {
-          if (error instanceof ModelQueuedError) {
+          if (error instanceof ModelQueuedError2) {
             if (emittedAnyChunk) throw error;
             const queueInfo = { ...queueInfoOf(error) };
             if (qoderQueueDelayMs(queueInfo) === void 0) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers);
@@ -40709,17 +40729,21 @@ var TraeAdapter = class extends LlmAdapter3 {
     const id = typeof provider === "string" && provider.length > 0 ? provider : this.product.id;
     return { id, name: this.product.displayName };
   }
-  /** 懒加载远端模型目录（仅拉取一次）。 */
-  async ensureRemoteModels() {
+  /** 显式刷新同时绕过适配器与账号服务的目录缓存。 */
+  refreshCatalog() {
+    return this.ensureRemoteModels(true);
+  }
+  async ensureRemoteModels(force = false) {
     const fetchRemote = this.options.fetchRemoteModels;
-    if (this.remoteModels !== void 0 || fetchRemote === void 0) return;
-    await this.catalogGate.run(async () => {
-      const models = await fetchRemote();
+    if (fetchRemote === void 0) return false;
+    if (!force && this.remoteModels !== void 0) return true;
+    return this.catalogGate.run(async () => {
+      const models = await fetchRemote(force);
       if (models.length === 0) return false;
-      this.remoteModels = models;
       this.remoteMeta = new Map(models.map((model) => [model.id, model]));
+      this.remoteModels = models;
       return true;
-    });
+    }, force);
   }
   /**
    * 模型接受的输入模态 —— **逐模型**判定，不是按 provider 一刀切。
@@ -41514,7 +41538,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       options.signal?.throwIfAborted();
       yield { type: "finish", reason: { kind: "error", failure: {
         code: "TRAE_REASONING_ONLY",
-        message: "TRAE \u5DF2\u7ED3\u675F\u56DE\u590D\uFF0C\u4F46\u53EA\u8FD4\u56DE\u4E86\u601D\u8003\u5185\u5BB9\uFF0C\u6CA1\u6709\u6B63\u6587\u6216\u5DE5\u5177\u8C03\u7528\u3002"
+        message: "TRAE \u5DF2\u7ED3\u675F\u56DE\u590D\uFF0C\u4F46\u53EA\u8FD4\u56DE\u4E86\u601D\u8003\u5185\u5BB9\uFF0C\u6CA1\u6709\u6B63\u6587\u6216\u5DE5\u5177\u8C03\u7528\uFF08\u53EF\u80FD\u662F\u4E0A\u6E38\u622A\u65AD\u6216\u601D\u8003\u9884\u7B97\u5DF2\u7528\u5B8C\uFF1B\u53EF\u964D\u4F4E\u601D\u8003\u6863\u4F4D\u540E\u91CD\u8BD5\uFF0C\u6216\u6362\u7528\u5176\u4ED6\u6A21\u578B\uFF09\u3002"
       } } };
       return;
     }
@@ -42358,9 +42382,12 @@ var ClineAdapter = class extends LlmAdapter4 {
    * ⚠️ **并发去重**：`listModels` 与 `resolveModel` 会在启动时被 DSH 并发调用，
    * 不去重会打出多份重复的远端请求（两个端点各一次，乘以并发数）。
    */
-  async ensureRemoteModels() {
-    if (this.remoteModels !== void 0) return;
-    await this.catalogGate.run(async () => {
+  refreshCatalog() {
+    return this.ensureRemoteModels(true);
+  }
+  async ensureRemoteModels(force = false) {
+    if (!force && this.remoteModels !== void 0) return true;
+    return this.catalogGate.run(async () => {
       try {
         const credential = await this.options.resolveCredential();
         const load = this.options.loadModels ?? ((opts) => loadClineModels(this.product, {
@@ -42381,12 +42408,11 @@ var ClineAdapter = class extends LlmAdapter4 {
         if (!gotRemote) return false;
         this.remoteModels = merged;
         return true;
-        return true;
       } catch (error) {
         console.warn(`[cline] \u6A21\u578B\u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
         return false;
       }
-    });
+    }, force);
   }
   /**
    * 懒加载 models.dev 目录，并发去重。
@@ -44604,18 +44630,21 @@ var LoomyAdapter = class extends LlmAdapter5 {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   async loadModels() {
-    if (this.remoteModels !== void 0) return this.remoteModels;
+    if (this.remoteModels === void 0) await this.fetchCatalog(false);
+    return this.remoteModels ?? this.product.fallbackModels.map(fallbackToRemote);
+  }
+  refreshCatalog() {
+    return this.fetchCatalog(true);
+  }
+  async fetchCatalog(force) {
     const fetchRemote = this.options.fetchRemoteModels;
-    if (fetchRemote !== void 0) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote();
-        if (fetched.length === 0) return false;
-        this.remoteModels = fetched;
-        return true;
-      });
-      if (this.remoteModels !== void 0) return this.remoteModels;
-    }
-    return this.product.fallbackModels.map(fallbackToRemote);
+    if (fetchRemote === void 0) return false;
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote();
+      if (fetched.length === 0) return false;
+      this.remoteModels = fetched;
+      return true;
+    }, force);
   }
   inputModalitiesFor(model) {
     return model?.supportsImage === true ? ["text", "image"] : ["text"];
@@ -45168,18 +45197,21 @@ var RaccoonAdapter = class extends LlmAdapter6 {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   async loadModels() {
-    if (this.remoteModels !== void 0) return this.remoteModels;
+    if (this.remoteModels === void 0) await this.fetchCatalog(false);
+    return this.remoteModels ?? this.product.fallbackModels.map(fallbackToRemote2);
+  }
+  refreshCatalog() {
+    return this.fetchCatalog(true);
+  }
+  async fetchCatalog(force) {
     const fetchRemote = this.options.fetchRemoteModels;
-    if (fetchRemote !== void 0) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote();
-        if (fetched.length === 0) return false;
-        this.remoteModels = fetched;
-        return true;
-      });
-      if (this.remoteModels !== void 0) return this.remoteModels;
-    }
-    return this.product.fallbackModels.map(fallbackToRemote2);
+    if (fetchRemote === void 0) return false;
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote();
+      if (fetched.length === 0) return false;
+      this.remoteModels = fetched;
+      return true;
+    }, force);
   }
   inputModalitiesFor(model) {
     return model?.supportsImage === true ? ["text", "image"] : ["text"];
@@ -47575,13 +47607,13 @@ var TraeAuth = class _TraeAuth extends Service4 {
    * resolved from store」）。真正需要关注的失败（HTTP 非 2xx、网络异常）
    * 才记录。
    */
-  async fetchModels(pool) {
+  async fetchModels(pool, force = false) {
     const cached2 = this.modelsCache;
-    if (cached2 !== void 0 && Date.now() - cached2.at < _TraeAuth.MODELS_CACHE_TTL_MS) {
+    if (!force && cached2 !== void 0 && Date.now() - cached2.at < _TraeAuth.MODELS_CACHE_TTL_MS) {
       return cached2.models;
     }
     const models = await this.fetchModelsUncached(pool);
-    this.modelsCache = { models, at: Date.now() };
+    if (!force || models.length > 0) this.modelsCache = { models, at: Date.now() };
     return models;
   }
   /** 真正发起一次拉取；日志与错误处理见 `fetchModels` 的注释。 */
@@ -55285,18 +55317,21 @@ var ZcodeAdapter = class extends LlmAdapter7 {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   async loadModels() {
-    if (this.remoteModels !== void 0) return this.remoteModels;
+    if (this.remoteModels === void 0) await this.fetchCatalog(false);
+    return this.remoteModels ?? this.product.fallbackModels.map(fallbackToRemote3);
+  }
+  refreshCatalog() {
+    return this.fetchCatalog(true);
+  }
+  async fetchCatalog(force) {
     const fetchRemote = this.options.fetchRemoteModels;
-    if (fetchRemote !== void 0) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote();
-        if (fetched.length === 0) return false;
-        this.remoteModels = fetched;
-        return true;
-      });
-      if (this.remoteModels !== void 0) return this.remoteModels;
-    }
-    return this.product.fallbackModels.map(fallbackToRemote3);
+    if (fetchRemote === void 0) return false;
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote();
+      if (fetched.length === 0) return false;
+      this.remoteModels = fetched;
+      return true;
+    }, force);
   }
   inputModalitiesFor(model) {
     return model?.supportsImage === true ? ["text", "image"] : ["text"];
@@ -55816,7 +55851,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
         { signal }
       ).then(checkQueuedResponse);
     } catch (error) {
-      if (error instanceof ModelQueuedError) throw error;
+      if (error instanceof ModelQueuedError2) throw error;
       if (error instanceof GateAbortedError) throw error;
       if (userSignal?.aborted === true) throw error;
       if (signal.aborted) {
@@ -56310,6 +56345,7 @@ var MINIMAX_INTL = {
 var MINIMAX_DEVICE_CODE_PATH = "/oauth2/device/code";
 var MINIMAX_TOKEN_PATH = "/oauth2/token";
 var MINIMAX_MODELS_PATH = "/mavis/api/v1/models";
+var MINIMAX_USER_INFO_PATH = "/v1/api/user/info";
 var MINIMAX_INFER_PATH = "/mavis/api/v1/llm/v1/messages";
 var MINIMAX_SIGNIN_STATUS_PATH = "/minimax-cloud/api/v1/signin/status";
 var MINIMAX_SIGNIN_CLAIM_PATH = "/minimax-cloud/api/v1/signin/claim";
@@ -56318,6 +56354,7 @@ var MINIMAX_REQUEST_TIMEOUT_MS = 3e4;
 var MINIMAX_OAUTH_TIMEOUT_MS = 2e4;
 
 // vendor/channel-pack/src/minimax.ts
+import { createHash as createHash8 } from "node:crypto";
 function decodeJwtExpMs2(token) {
   const segments = token.split(".");
   if (segments.length !== 3 || segments[1] === void 0) return void 0;
@@ -56361,6 +56398,56 @@ function minimaxHeaders(credential) {
   headers.set("Authorization", `Bearer ${credential.access_token}`);
   headers.set("Accept", "application/json");
   return headers;
+}
+var MINIMAX_SIGN_SECRET = "I*7Cf%WZ#S&%1RlZJ&C2";
+var MINIMAX_CHECKIN_QUERY = Object.freeze({
+  device_platform: "web",
+  is_desktop: "1",
+  desktop_version: "0.6.12"
+});
+function md5Hex(value) {
+  return createHash8("md5").update(value, "utf8").digest("hex");
+}
+function buildMinimaxSignedRequest(options) {
+  const nowMs = options.nowMs ?? Date.now();
+  const timestamp = Math.floor(nowMs / 1e3);
+  const lang = options.lang ?? (options.product.id === "minimaxintl" ? "en" : "zh");
+  const platform = options.platform ?? process.platform;
+  const timezoneOffsetSec = options.timezoneOffsetSec ?? -new Date(nowMs).getTimezoneOffset() * 60;
+  const params = new URLSearchParams({
+    device_platform: "mcode",
+    biz_id: "3",
+    app_id: "3001",
+    version_code: "22201",
+    ...options.query ?? {},
+    unix: String(nowMs),
+    timezone_offset: String(timezoneOffsetSec),
+    sys_language: lang,
+    lang,
+    device_id: "0",
+    os_name: platform,
+    browser_name: "mcode",
+    user_id: (options.userId ?? "").trim() || "0",
+    client: "mcode"
+  });
+  if (options.timezoneId !== void 0) params.set("timezone_id", options.timezoneId);
+  const url = new URL(`${options.product.apiHost}${options.path}`);
+  url.search = params.toString();
+  const pathAndQuery = url.pathname + url.search;
+  const bodyForDigest = options.body ?? "{}";
+  const headers = new Headers();
+  headers.set("Accept", "application/json");
+  headers.set("Content-Type", "application/json");
+  headers.set("User-Agent", "MiniMaxCode");
+  headers.set("Authorization", `Bearer ${options.accessToken}`);
+  headers.set("yy", md5Hex(`${encodeURIComponent(pathAndQuery)}_${bodyForDigest}${md5Hex(String(nowMs))}ooui`));
+  headers.set("x-timestamp", String(timestamp));
+  headers.set("x-signature", md5Hex(`${timestamp}${MINIMAX_SIGN_SECRET}${options.body ?? ""}`));
+  return {
+    url: url.toString(),
+    headers,
+    ...options.body === void 0 ? {} : { body: options.body }
+  };
 }
 function minimaxInferHeaders(credential) {
   const headers = new Headers();
@@ -56435,6 +56522,9 @@ function fallbackToEntry(model) {
 function minimaxFallbackEntries(product = MINIMAX) {
   return product.fallbackModels.map(fallbackToEntry);
 }
+
+// vendor/channel-pack/src/minimax-credits.ts
+import { createHash as createHash9 } from "node:crypto";
 
 // vendor/channel-pack/src/credits.ts
 function roundCredits(value) {
@@ -56567,6 +56657,7 @@ function minimaxPanelToCheckinStatus(panel) {
   return {
     active: true,
     todayCheckedIn: claimedToday,
+    ...!claimedToday && today?.status !== MINIMAX_SIGNIN_STATUS.Claimable ? { todayUnknown: true } : {},
     streakDays,
     // ⚠️ points 就是总数，不相加 bonus_points
     dailyCredit: target?.points ?? 0,
@@ -56601,10 +56692,8 @@ function unwrapEnvelopeData(payload) {
   const nested = payload.data;
   return typeof nested === "object" && nested !== null && !Array.isArray(nested) ? nested : payload;
 }
-async function requestEnvelope(url, credential, init, fetcher) {
+async function sendMinimaxRequest(url, headers, init, fetcher) {
   try {
-    const headers = minimaxHeaders(credential);
-    if (init.body !== void 0) headers.set("Content-Type", "application/json");
     const response = await fetcher(url, {
       method: init.method,
       headers,
@@ -56625,9 +56714,13 @@ async function requestEnvelope(url, credential, init, fetcher) {
     if (typeof payload !== "object" || payload === null) {
       return { ok: false, code: -1, message: "\u54CD\u5E94\u65E0\u6CD5\u89E3\u6790" };
     }
+    if (!response.ok) return { ok: false, code: response.status, message: `\u79EF\u5206\u670D\u52A1\u8BF7\u6C42\u5931\u8D25\uFF08HTTP ${response.status}\uFF09` };
     const record = payload;
     const baseResp = typeof record.base_resp === "object" && record.base_resp !== null ? record.base_resp : {};
-    const statusCode = finiteNumber(baseResp.status_code);
+    const statusCode = looseAmount(baseResp.status_code);
+    if (baseResp.status_code !== void 0 && statusCode === void 0) {
+      return { ok: false, code: -1, message: "\u79EF\u5206\u670D\u52A1\u8FD4\u56DE\u4E86\u65E0\u6548\u72B6\u6001\u7801" };
+    }
     const statusMsg = typeof baseResp.status_msg === "string" ? baseResp.status_msg : "";
     if (statusCode !== void 0 && statusCode !== 0) {
       return { ok: false, code: statusCode, message: statusMsg || `\u4E1A\u52A1\u9519\u8BEF ${statusCode}` };
@@ -56641,46 +56734,178 @@ async function requestEnvelope(url, credential, init, fetcher) {
     };
   }
 }
-function withTimezone(base, path2, timezoneId) {
-  const url = new URL(`${base}${path2}`);
-  url.searchParams.set("timezone_id", timezoneId);
-  return url.toString();
+async function requestEnvelope(url, credential, init, fetcher) {
+  const headers = minimaxHeaders(credential);
+  if (init.body !== void 0) headers.set("Content-Type", "application/json");
+  return sendMinimaxRequest(url, headers, init, fetcher);
+}
+var MINIMAX_USER_ID_CACHE_TTL_MS = 30 * 60 * 1e3;
+var MINIMAX_USER_ID_FAILURE_TTL_MS = 60 * 1e3;
+var MINIMAX_USER_ID_CACHE_LIMIT = 128;
+var minimaxUserIdCache = /* @__PURE__ */ new Map();
+function recordOf(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
+}
+function trimmedString(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
+function rememberMinimaxUserId(key, id, expiresAt) {
+  if (!minimaxUserIdCache.has(key) && minimaxUserIdCache.size >= MINIMAX_USER_ID_CACHE_LIMIT) {
+    const oldest = minimaxUserIdCache.keys().next().value;
+    if (oldest !== void 0) minimaxUserIdCache.delete(oldest);
+  }
+  minimaxUserIdCache.set(key, { id, expiresAt });
+}
+async function resolveMinimaxUserId(credential, fetcher, product) {
+  const known = trimmedString(credential.account_id);
+  if (!trimmedString(credential.access_token)) return known ?? "0";
+  const now = Date.now();
+  const cacheKey = createHash9("sha256").update(product.apiHost).update("\n").update(credential.access_token).digest("hex");
+  const cached2 = minimaxUserIdCache.get(cacheKey);
+  if (cached2 !== void 0 && cached2.expiresAt > now) return cached2.id ?? "0";
+  const request = buildMinimaxSignedRequest({
+    accessToken: credential.access_token,
+    product,
+    path: MINIMAX_USER_INFO_PATH,
+    method: "GET",
+    userId: "0",
+    nowMs: now
+  });
+  const result = await sendMinimaxRequest(request.url, request.headers, { method: "GET" }, fetcher);
+  let id;
+  if (result.ok) {
+    const data = unwrapEnvelopeData(result.payload);
+    const info = recordOf(data.userInfo) ?? recordOf(data.user_info) ?? recordOf(result.payload.userInfo) ?? recordOf(result.payload.user_info);
+    const raw = info?.realUserID ?? info?.real_user_id;
+    id = typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? String(raw) : trimmedString(raw);
+  }
+  const resolved = id ?? known;
+  const ttl = id === void 0 ? MINIMAX_USER_ID_FAILURE_TTL_MS : MINIMAX_USER_ID_CACHE_TTL_MS;
+  rememberMinimaxUserId(cacheKey, resolved, now + ttl);
+  return resolved ?? "0";
+}
+async function requestSignedMinimaxEnvelope(credential, product, fetcher, init) {
+  const request = buildMinimaxSignedRequest({
+    accessToken: credential.access_token,
+    product,
+    path: init.path,
+    method: init.method,
+    body: init.body,
+    query: MINIMAX_CHECKIN_QUERY,
+    userId: init.userId,
+    timezoneId: init.timezoneId
+  });
+  return sendMinimaxRequest(
+    request.url,
+    request.headers,
+    {
+      method: init.method,
+      ...request.body === void 0 ? {} : { body: request.body }
+    },
+    fetcher
+  );
 }
 async function fetchMinimaxSigninStatus(credential, fetcher = fetch, product = MINIMAX) {
-  const url = withTimezone(
-    product.apiHost,
-    MINIMAX_SIGNIN_STATUS_PATH,
-    resolveMinimaxTimezoneId()
-  );
-  const result = await requestEnvelope(url, credential, { method: "GET" }, fetcher);
+  const userId = await resolveMinimaxUserId(credential, fetcher, product);
+  const result = await requestSignedMinimaxEnvelope(credential, product, fetcher, {
+    path: MINIMAX_SIGNIN_STATUS_PATH,
+    method: "GET",
+    userId,
+    timezoneId: resolveMinimaxTimezoneId()
+  });
   if (!result.ok) return null;
   const panel = parseMinimaxSigninPanel(unwrapEnvelopeData(result.payload));
   return panel === void 0 ? null : minimaxPanelToCheckinStatus(panel);
 }
+async function fetchMinimaxCreditGrantSnapshot(credential, fetcher, product) {
+  const url = product.apiHost + MINIMAX_CREDIT_DETAILS_PATH;
+  const result = await requestEnvelope(url, credential, { method: "GET" }, fetcher);
+  if (!result.ok) return null;
+  const data = unwrapEnvelopeData(result.payload);
+  const count2 = looseAmount(data.total_count);
+  if (data.total_count !== void 0 && count2 === void 0) return null;
+  const rows = data.details === void 0 && count2 === 0 ? [] : data.details;
+  if (!Array.isArray(rows) || count2 !== void 0 && rows.length !== count2) return null;
+  const grants = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const item = recordOf(row);
+    const time = looseAmount(item?.granted_at_ms);
+    const amount = looseAmount(item?.granted_amount);
+    if (time === void 0 || !Number.isSafeInteger(time) || time <= 0 || amount === void 0 || amount <= 0) return null;
+    const amounts = grants.get(time) ?? [];
+    amounts.push(amount);
+    grants.set(time, amounts);
+  }
+  return grants;
+}
+function confirmedGrant(before, after, points, started) {
+  if (points === void 0 || points <= 0) return void 0;
+  const ended = Date.now();
+  if (ended < started) return void 0;
+  const earliest = Math.floor(started / 1e3) * 1e3;
+  let match;
+  for (const [time, amounts] of after) {
+    if (time < earliest || time > ended || before.has(time)) continue;
+    for (const amount of amounts) {
+      if (amount !== points) continue;
+      if (match !== void 0) return void 0;
+      match = amount;
+    }
+  }
+  return match;
+}
 async function claimMinimaxDailyCheckin(credential, fetcher = fetch, product = MINIMAX) {
-  const url = withTimezone(
-    product.apiHost,
-    MINIMAX_SIGNIN_CLAIM_PATH,
-    resolveMinimaxTimezoneId()
-  );
-  const result = await requestEnvelope(url, credential, { method: "POST", body: "{}" }, fetcher);
+  const userId = await resolveMinimaxUserId(credential, fetcher, product);
+  const before = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product);
+  const started = Date.now();
+  const result = await requestSignedMinimaxEnvelope(credential, product, fetcher, {
+    path: MINIMAX_SIGNIN_CLAIM_PATH,
+    method: "POST",
+    body: "{}",
+    userId,
+    timezoneId: resolveMinimaxTimezoneId()
+  });
   if (!result.ok) {
     return { kind: "failed", code: result.code, message: result.message };
   }
   const data = unwrapEnvelopeData(result.payload);
-  const claimResult = finiteNumber(data.claim_result);
+  const claimResult = looseAmount(data.claim_result);
   if (claimResult === MINIMAX_CLAIM_RESULT.AlreadyClaimed) {
     return { kind: "already-claimed", message: "\u4ECA\u65E5\u5DF2\u7B7E\u5230" };
   }
   if (claimResult !== MINIMAX_CLAIM_RESULT.Claimed) {
     return { kind: "failed", code: -1, message: "\u7B7E\u5230\u54CD\u5E94\u7F3A\u5C11\u6709\u6548\u7684 claim_result" };
   }
-  const points = finiteNumber(data.points) ?? 0;
+  if (before === null) {
+    return {
+      kind: "unconfirmed",
+      coversToday: false,
+      message: "\u7B7E\u5230\u8BF7\u6C42\u5DF2\u63D0\u4EA4\uFF0C\u4F46\u79EF\u5206\u660E\u7EC6\u6682\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u786E\u8BA4\u5230\u8D26"
+    };
+  }
+  const after = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product);
+  if (after === null) {
+    return {
+      kind: "unconfirmed",
+      coversToday: false,
+      message: "\u7B7E\u5230\u8BF7\u6C42\u5DF2\u63D0\u4EA4\uFF0C\u4F46\u79EF\u5206\u660E\u7EC6\u67E5\u8BE2\u5931\u8D25\uFF0C\u65E0\u6CD5\u786E\u8BA4\u5230\u8D26"
+    };
+  }
   const panel = parseMinimaxSigninPanel(data.panel);
   const status = panel === void 0 ? void 0 : minimaxPanelToCheckinStatus(panel);
+  const credit = confirmedGrant(before, after, looseAmount(data.points), started);
+  if (credit === void 0 || status && !status.todayCheckedIn) {
+    return {
+      kind: "unconfirmed",
+      coversToday: false,
+      message: "\u6CA1\u6709\u5339\u914D\u672C\u6B21\u7B7E\u5230\u7684\u65B0\u589E\u79EF\u5206\u660E\u7EC6\uFF0C\u672A\u786E\u8BA4\u5230\u8D26"
+    };
+  }
   return {
     kind: "claimed",
-    credit: points,
+    credit: roundCredits(credit),
     streakDays: status?.streakDays ?? 0,
     isStreakDay: status?.isStreakDay ?? false
   };
@@ -57659,6 +57884,38 @@ async function loadCampaigns(credential, product, fetcher) {
   }
   return parseQoderCampaigns(body);
 }
+async function fetchQoderCheckinStatus(credential, product, fetcher = fetch, nowMs = Date.now()) {
+  const parsed = await loadCampaigns(credential, product, fetcher);
+  if (parsed === void 0) return null;
+  const refreshed = hasQoderCampaignRefreshedToday(nowMs);
+  const claimable = claimableCampaigns(parsed);
+  const benefitCampaigns = parsed.campaigns.filter((c) => c.actionType === "CLAIM_BENEFIT");
+  const claimedBenefit = benefitCampaigns.filter((c) => c.claimStatus === "CLAIMED");
+  const todayCheckedIn = refreshed && claimedBenefit.length > 0 && claimable.length === 0;
+  let actionRequired = false;
+  if (!todayCheckedIn && claimable.length === 0) {
+    const usage = await fetchQoderUsageRaw(credential, product, fetcher);
+    actionRequired = isQoderNotActivated(parsed, usage);
+  }
+  return {
+    active: true,
+    // 真有「领过」的领分类活动、且当前无可领项 ⇒ 今天已领。
+    // 列表为空 / 仅 VIEW_DETAILS / 请求头不完整导致的空态，一律判**未领**。
+    todayCheckedIn,
+    ...!todayCheckedIn && claimable.length === 0 ? { todayUnknown: true } : {},
+    streakDays: 0,
+    dailyCredit: claimable[0]?.amount ?? benefitCampaigns[0]?.amount ?? 0,
+    todayCredit: 0,
+    isStreakDay: false,
+    totalCredits: 0,
+    checkinDates: [],
+    activityName: benefitCampaigns[0]?.campaignKey ?? "",
+    themeName: "",
+    endTime: "",
+    // 只在为 true 时才带上该字段，保持既有响应形状最小变化
+    ...actionRequired ? { actionRequired: true } : {}
+  };
+}
 function claimableCampaigns(parsed) {
   return parsed.campaigns.filter(
     (c) => c.actionType === "CLAIM_BENEFIT" && c.claimStatus === "CLAIMABLE"
@@ -58189,21 +58446,25 @@ function roundCredits2(value) {
 }
 
 // vendor/channel-pack/src/trae-credits.ts
-function classifyTraeCheckinError(httpStatus, code) {
+var TRAE_CHECKIN_AUTH_MARKER = "not able to authenticate you";
+function classifyTraeCheckinError(httpStatus, code, message = "") {
   if (httpStatus === 200 && code === 1005) {
     return { type: "PlanLimit", cooldownSecs: 43200 };
   }
-  if (httpStatus === 429) {
-    return { type: "SoftRate", cooldownSecs: 60 };
-  }
   if (httpStatus === 401) {
     return { type: "SessionDead", cooldownSecs: -1 };
+  }
+  if (httpStatus === 429) {
+    return { type: "SoftRate", cooldownSecs: 60 };
   }
   if (httpStatus === 404) {
     return { type: "NotFound", cooldownSecs: 60 };
   }
   if (httpStatus >= 500 && httpStatus < 600) {
     return { type: "Server", cooldownSecs: 600 };
+  }
+  if (httpStatus >= 200 && message.toLowerCase().includes(TRAE_CHECKIN_AUTH_MARKER)) {
+    return { type: "Identity", cooldownSecs: 60 };
   }
   if (httpStatus >= 400 && httpStatus < 500) {
     return { type: "Client", cooldownSecs: 600 };
@@ -58242,7 +58503,16 @@ async function postJson2(path2, credential, body, fetcher, userId) {
     const httpStatus = response.status;
     const text = await response.text();
     if (!response.ok) {
-      const snippet = text.trim().slice(0, 80).replace(/\s+/g, " ");
+      let detail = text;
+      try {
+        const decoded = JSON.parse(text);
+        if (decoded !== null && typeof decoded === "object") {
+          const row = decoded;
+          detail = readString6(row, "message") || readString6(row, "msg") || text;
+        }
+      } catch {
+      }
+      const snippet = detail.trim().slice(0, 80).replace(/\s+/g, " ");
       return { ok: false, message: `HTTP ${response.status}: ${snippet}`, httpStatus };
     }
     let parsed;
@@ -58268,6 +58538,7 @@ async function fetchTraeCheckinStatus(credential, _product, fetcher = fetch) {
   return {
     active: body.enable === true,
     todayCheckedIn: body.checked_in === true,
+    ...typeof body.checked_in !== "boolean" ? { todayUnknown: true } : {},
     streakDays: readNumber8(body, "streak_days") || 0,
     dailyCredit: readNumber8(body, "credits") || 0,
     todayCredit: 0,
@@ -58301,7 +58572,8 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
   };
   const response = await doClaim();
   if (!response.ok) {
-    return { kind: "failed", code: -1, message: response.message, errorType: "Unknown", cooldownSecs: 0 };
+    const { type: type2, cooldownSecs: cooldownSecs2 } = classifyTraeCheckinError(response.httpStatus, void 0, response.message);
+    return { kind: "failed", code: -1, message: response.message, errorType: type2, cooldownSecs: cooldownSecs2 };
   }
   const body = response.body;
   const code = readClaimCode(body);
@@ -58315,7 +58587,8 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
     };
   }
   const msg = readString6(body, "message") || readString6(body, "msg") || "";
-  if (code === 0) {
+  const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, code, msg);
+  if (code === 0 && type !== "Identity") {
     const status = await fetchTraeCheckinStatus(credential, product, fetcher);
     return {
       kind: "claimed",
@@ -58324,10 +58597,9 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
       isStreakDay: false
     };
   }
-  const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, code);
   return {
     kind: "failed",
-    code,
+    code: code === 0 ? -1 : code,
     message: msg.length > 0 ? msg : `\u7B7E\u5230\u5931\u8D25\uFF08code=${code}\uFF09`,
     errorType: type,
     cooldownSecs
@@ -59839,18 +60111,21 @@ var MinimaxAdapter = class extends LlmAdapter9 {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   async loadModels() {
-    if (this.remoteModels !== void 0) return this.remoteModels;
+    if (this.remoteModels === void 0) await this.fetchCatalog(false);
+    return this.remoteModels ?? minimaxFallbackEntries(this.product);
+  }
+  refreshCatalog() {
+    return this.fetchCatalog(true);
+  }
+  async fetchCatalog(force) {
     const fetchRemote = this.options.fetchRemoteModels;
-    if (fetchRemote !== void 0) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote();
-        if (fetched.length === 0) return false;
-        this.remoteModels = fetched;
-        return true;
-      });
-      if (this.remoteModels !== void 0) return this.remoteModels;
-    }
-    return minimaxFallbackEntries(this.product);
+    if (fetchRemote === void 0) return false;
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote();
+      if (fetched.length === 0) return false;
+      this.remoteModels = fetched;
+      return true;
+    }, force);
   }
   /**
    * 完整目录（**不套黑名单**），供 Channel Pack「显示列表」用。
@@ -60380,7 +60655,7 @@ async function openSocks5Tunnel(proxy, host, port) {
     s.once("connect", () => resolve2(s));
     s.once("error", reject);
   });
-  const fail = (error) => {
+  const fail2 = (error) => {
     throw error;
   };
   const write = (bytes) => new Promise((resolve2, reject) => {
@@ -60439,9 +60714,9 @@ async function openSocks5Tunnel(proxy, host, port) {
       const pass = Buffer.from(decodeURIComponent(parsed.password), "utf8");
       await write(new Uint8Array([1, user.length, ...user, pass.length, ...pass]));
       const authReply = await read(2);
-      if (authReply[1] !== 0) fail(new Error("SOCKS5 \u7528\u6237\u540D/\u5BC6\u7801\u8BA4\u8BC1\u5931\u8D25"));
+      if (authReply[1] !== 0) fail2(new Error("SOCKS5 \u7528\u6237\u540D/\u5BC6\u7801\u8BA4\u8BC1\u5931\u8D25"));
     } else if (method !== 0) {
-      fail(new Error(`SOCKS5 \u670D\u52A1\u7AEF\u8981\u6C42\u672A\u77E5\u8BA4\u8BC1\u65B9\u5F0F 0x${(method ?? 0).toString(16)}`));
+      fail2(new Error(`SOCKS5 \u670D\u52A1\u7AEF\u8981\u6C42\u672A\u77E5\u8BA4\u8BC1\u65B9\u5F0F 0x${(method ?? 0).toString(16)}`));
     }
     const target = Buffer.from(host, "utf8");
     await write(new Uint8Array([
@@ -60456,13 +60731,13 @@ async function openSocks5Tunnel(proxy, host, port) {
     ]));
     const reply2 = await read(4);
     if (reply2[1] !== 0) {
-      fail(new Error(`SOCKS5 CONNECT \u88AB\u62D2\u7EDD\uFF08\u5E94\u7B54\u7801 0x${(reply2[1] ?? 0).toString(16)}\uFF09`));
+      fail2(new Error(`SOCKS5 CONNECT \u88AB\u62D2\u7EDD\uFF08\u5E94\u7B54\u7801 0x${(reply2[1] ?? 0).toString(16)}\uFF09`));
     }
     const atyp = reply2[3];
     if (atyp === 1) await read(4 + 2);
     else if (atyp === 4) await read(16 + 2);
     else if (atyp === 3) await read(1).then((lenByte) => read((lenByte[0] ?? 0) + 2));
-    else fail(new Error(`SOCKS5 \u5E94\u7B54\u7684\u5730\u5740\u7C7B\u578B 0x${(atyp ?? 0).toString(16)} \u4E0D\u53D7\u652F\u6301`));
+    else fail2(new Error(`SOCKS5 \u5E94\u7B54\u7684\u5730\u5740\u7C7B\u578B 0x${(atyp ?? 0).toString(16)} \u4E0D\u53D7\u652F\u6301`));
     return socket;
   } catch (error) {
     socket.destroy();
@@ -60496,7 +60771,7 @@ function slotNamesOf(apiKey) {
   return { id: `${OPENCODE.id}-${tail.toLowerCase()}`, refName: `OPENCODE_ACCOUNT_${tail.toUpperCase()}` };
 }
 async function handleOpencodeRpc(ctx, pool, method, payload) {
-  const fail = (message) => ({ ok: false, error: { code: "bad-request", message } });
+  const fail2 = (message) => ({ ok: false, error: { code: "bad-request", message } });
   const done = (value) => ({ ok: true, value });
   const call = { method, payload };
   try {
@@ -60505,7 +60780,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
         const req = call.payload;
         const apiKey = typeof req?.apiKey === "string" ? req.apiKey.trim() : "";
         if (!KEY_PATTERN.test(apiKey)) {
-          return fail("API key \u5F62\u72B6\u4E0D\u5BF9\uFF08\u5E94\u4EE5 sk- \u5F00\u5934\u3001\u81F3\u5C11 20 \u4F4D\uFF1B\u53EF\u5728 https://opencode.ai/auth \u751F\u6210\uFF09");
+          return fail2("API key \u5F62\u72B6\u4E0D\u5BF9\uFF08\u5E94\u4EE5 sk- \u5F00\u5934\u3001\u81F3\u5C11 20 \u4F4D\uFF1B\u53EF\u5728 https://opencode.ai/auth \u751F\u6210\uFF09");
         }
         const { id, refName } = slotNamesOf(apiKey);
         if (pool.listAccountsByProvider(OPENCODE.id).some((a) => a.id === id)) {
@@ -60555,7 +60830,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
       case "opencode.setProxy": {
         const req = call.payload;
         if (typeof req?.accountId !== "string" || req.accountId.length === 0) {
-          return fail("\u7F3A\u5C11 accountId");
+          return fail2("\u7F3A\u5C11 accountId");
         }
         const raw = typeof req.proxy === "string" ? req.proxy : "";
         if (raw.trim().length === 0) {
@@ -60563,14 +60838,14 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
           return done({ proxy: "", label: "\u76F4\u8FDE\uFF08\u672C\u673A\u51FA\u53E3\uFF09" });
         }
         const normalized = normalizeProxy(raw);
-        if (!normalized.ok) return fail(normalized.reason);
+        if (!normalized.ok) return fail2(normalized.reason);
         await pool.setOpencodeProxy(req.accountId, normalized.proxy.url);
         return done({ proxy: normalized.proxy.url, label: normalized.proxy.label });
       }
       case "opencode.testProxy": {
         const req = call.payload;
         const normalized = normalizeProxy(typeof req?.proxy === "string" ? req.proxy : "");
-        if (!normalized.ok) return fail(normalized.reason);
+        if (!normalized.ok) return fail2(normalized.reason);
         const startedAt = Date.now();
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), TEST_TIMEOUT_MS);
@@ -60581,11 +60856,11 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
           });
           if (!response.ok) {
             discardResponseBody(response);
-            return fail(`\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u8FD4\u56DE HTTP ${response.status}`);
+            return fail2(`\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u8FD4\u56DE HTTP ${response.status}`);
           }
           const body = await response.json();
           if (body.status !== "success" || typeof body.query !== "string") {
-            return fail("\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u672A\u80FD\u8FD4\u56DE\u51FA\u53E3 IP\uFF08\u53EF\u80FD\u88AB\u76EE\u6807\u7AD9\u70B9\u62D2\u7EDD\uFF09");
+            return fail2("\u6D4B\u8BD5\u5931\u8D25\uFF1A\u4EE3\u7406\u672A\u80FD\u8FD4\u56DE\u51FA\u53E3 IP\uFF08\u53EF\u80FD\u88AB\u76EE\u6807\u7AD9\u70B9\u62D2\u7EDD\uFF09");
           }
           return done({
             exitIp: body.query,
@@ -60594,7 +60869,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          return fail(`\u6D4B\u8BD5\u5931\u8D25\uFF1A${controller.signal.aborted ? "\u8FDE\u63A5\u8D85\u65F6" : message}`);
+          return fail2(`\u6D4B\u8BD5\u5931\u8D25\uFF1A${controller.signal.aborted ? "\u8FDE\u63A5\u8D85\u65F6" : message}`);
         } finally {
           clearTimeout(timer);
         }
@@ -60602,7 +60877,7 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
       case "opencode.rotateFingerprint": {
         const req = call.payload;
         if (typeof req?.accountId !== "string" || req.accountId.length === 0) {
-          return fail("\u7F3A\u5C11 accountId");
+          return fail2("\u7F3A\u5C11 accountId");
         }
         const current = pool.opencodeFingerprintGenerationFor(req.accountId);
         const next = nextFingerprintGeneration({ projectId: current === 0 ? "anonymous" : String(current), generation: current });
@@ -60613,8 +60888,255 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
         return void 0;
     }
   } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error));
+    return fail2(error instanceof Error ? error.message : String(error));
   }
+}
+
+// vendor/channel-pack/src/subagent-allowlist.ts
+var SUBAGENT_SETTINGS_ID = "subagent-model-selection-settings";
+var OFM_ROOT_SUBAGENT_PROVIDERS = Object.freeze(["our-free-model", "our-free-model-region"]);
+var MAX_ROUTE_ID_LENGTH = 512;
+var MAX_DISCOVERED_ROUTES = 2e5;
+var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var SubagentAllowlistError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "SubagentAllowlistError";
+    this.code = code;
+  }
+};
+function fail(code, message) {
+  throw new SubagentAllowlistError(code, message);
+}
+function invalid(message) {
+  fail("bad-request", message);
+}
+function isPlainRecord(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function isRuntimeRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function cloneJsonValue(value, path2, depth = 0) {
+  if (depth > 32) invalid(`${path2} nesting is too deep`);
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) invalid(`${path2} must be a finite number`);
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_DISCOVERED_ROUTES) invalid(`${path2} has too many items`);
+    return value.map((item, index) => cloneJsonValue(item, `${path2}[${index}]`, depth + 1));
+  }
+  if (!isPlainRecord(value)) invalid(`${path2} must be a JSON value`);
+  if (Object.getOwnPropertySymbols(value).length > 0) invalid(`${path2} must not contain symbol keys`);
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_KEYS.has(key)) invalid(`${path2}.${key} is not allowed`);
+    out[key] = cloneJsonValue(value[key], `${path2}.${key}`, depth + 1);
+  }
+  return out;
+}
+function routeIdOf(value, path2) {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_ROUTE_ID_LENGTH) {
+    invalid(`${path2} must be a non-empty string of at most ${MAX_ROUTE_ID_LENGTH} characters`);
+  }
+  if (value.trim() !== value) invalid(`${path2} must not have surrounding whitespace`);
+  if (/[\u0000-\u001f\u007f]/.test(value)) invalid(`${path2} must not contain control characters`);
+  return value;
+}
+function routeKey(provider, model) {
+  return JSON.stringify([provider, model]);
+}
+function readRoute(raw, path2) {
+  const cloned = cloneJsonValue(raw, path2);
+  if (!isPlainRecord(cloned)) invalid(`${path2} must be an object`);
+  if (!Object.hasOwn(cloned, "provider") || !Object.hasOwn(cloned, "model")) {
+    invalid(`${path2} must contain provider and model`);
+  }
+  routeIdOf(cloned.provider, `${path2}.provider`);
+  routeIdOf(cloned.model, `${path2}.model`);
+  return cloned;
+}
+function readAllowedModels(raw, path2) {
+  if (!Array.isArray(raw)) invalid(`${path2} must be an array`);
+  if (raw.length > MAX_DISCOVERED_ROUTES) invalid(`${path2} has too many entries`);
+  return raw.map((entry, index) => readRoute(entry, `${path2}[${index}]`));
+}
+function readConfig(raw, path2) {
+  const cloned = cloneJsonValue(raw, path2);
+  if (!isPlainRecord(cloned)) invalid(`${path2} must be an object`);
+  if (Object.hasOwn(cloned, "enabled") && typeof cloned.enabled !== "boolean") {
+    invalid(`${path2}.enabled must be a boolean`);
+  }
+  const allowedModels = Object.hasOwn(cloned, "allowedModels") ? readAllowedModels(cloned.allowedModels, `${path2}.allowedModels`) : [];
+  return { config: cloned, allowedModels };
+}
+function compareText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+function canonicalDiscoveredRoutes(raw) {
+  if (!Array.isArray(raw)) invalid("discoveredRoutes must be an array");
+  if (raw.length > MAX_DISCOVERED_ROUTES) invalid("discoveredRoutes has too many entries");
+  const unique = /* @__PURE__ */ new Map();
+  raw.forEach((entry, index) => {
+    const route = readRoute(entry, `discoveredRoutes[${index}]`);
+    unique.set(routeKey(route.provider, route.model), { provider: route.provider, model: route.model });
+  });
+  return [...unique.values()].sort((left, right) => compareText(left.provider, right.provider) || compareText(left.model, right.model));
+}
+function validateSubagentAllowlistConfig(raw) {
+  const { config, allowedModels } = readConfig(raw, "config");
+  if (!Object.hasOwn(config, "allowedModels")) invalid("config.allowedModels is required");
+  const seen = /* @__PURE__ */ new Set();
+  for (const [index, route] of allowedModels.entries()) {
+    const key = routeKey(route.provider, route.model);
+    if (seen.has(key)) invalid(`config.allowedModels[${index}] duplicates ${route.provider}/${route.model}`);
+    seen.add(key);
+  }
+  if (config.enabled === true && allowedModels.length === 0) {
+    invalid("config.enabled cannot be true with an empty allowedModels");
+  }
+  return { ...config, allowedModels };
+}
+function buildSubagentAllowlistPlan(input) {
+  const inherited = readConfig(input.inheritedConfig, "inheritedConfig");
+  const override = readConfig(input.overrideConfig, "overrideConfig");
+  const discovered = canonicalDiscoveredRoutes(input.discoveredRoutes);
+  const mergedConfig = { ...inherited.config, ...override.config };
+  delete mergedConfig.allowedModels;
+  if (!Object.hasOwn(override.config, "enabled")) delete mergedConfig.enabled;
+  const allowed = /* @__PURE__ */ new Map();
+  for (const route of [...inherited.allowedModels, ...override.allowedModels]) {
+    allowed.set(routeKey(route.provider, route.model), route);
+  }
+  const existingCount = allowed.size;
+  const addedRoutes = [];
+  for (const route of discovered) {
+    const key = routeKey(route.provider, route.model);
+    if (allowed.has(key)) continue;
+    const next = { provider: route.provider, model: route.model };
+    allowed.set(key, next);
+    addedRoutes.push(next);
+  }
+  const config = validateSubagentAllowlistConfig({ ...mergedConfig, allowedModels: [...allowed.values()] });
+  return {
+    config,
+    discoveredCount: discovered.length,
+    existingCount,
+    added: addedRoutes.length,
+    preserved: allowed.size - addedRoutes.length,
+    total: allowed.size,
+    addedRoutes
+  };
+}
+async function collectRegisteredSubagentRoutes(llm, providerScope) {
+  if (llm === void 0 || llm === null) fail("llm-unavailable", "llm \u670D\u52A1\u4E0D\u53EF\u7528");
+  if (typeof llm.listProviders !== "function" || typeof llm.listModels !== "function") {
+    fail("llm-route-enumeration-failed", "llm \u670D\u52A1\u672A\u63D0\u4F9B listProviders/listModels\uFF0C\u65E0\u6CD5\u679A\u4E3E\u5DF2\u6CE8\u518C\u8DEF\u7531");
+  }
+  const scope = /* @__PURE__ */ new Set();
+  for (const provider of providerScope) scope.add(routeIdOf(provider, "providerScope"));
+  let rawProviders;
+  try {
+    rawProviders = await llm.listProviders();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    fail("llm-route-enumeration-failed", `\u8BFB\u53D6\u5DF2\u6CE8\u518C provider \u5931\u8D25\uFF1A${reason}`);
+  }
+  if (!Array.isArray(rawProviders)) {
+    fail("llm-route-enumeration-failed", "llm.listProviders() \u8FD4\u56DE\u503C\u4E0D\u662F\u6570\u7EC4");
+  }
+  const registered = /* @__PURE__ */ new Set();
+  for (const [index, entry] of rawProviders.entries()) {
+    if (!isRuntimeRecord(entry) || typeof entry.id !== "string" || entry.id.length === 0) {
+      fail("llm-route-enumeration-failed", `llm.listProviders()[${index}] \u7F3A\u5C11\u975E\u7A7A\u5B57\u7B26\u4E32 id`);
+    }
+    registered.add(routeIdOf(entry.id, `llm.listProviders()[${index}].id`));
+  }
+  const routes = [];
+  const selected = [...scope].filter((provider) => registered.has(provider)).sort(compareText);
+  for (const provider of selected) {
+    let rawModels;
+    try {
+      rawModels = await llm.listModels(provider);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      fail("llm-route-enumeration-failed", `\u8BFB\u53D6 ${provider} \u7684\u6A21\u578B\u76EE\u5F55\u5931\u8D25\uFF1A${reason}`);
+    }
+    if (!Array.isArray(rawModels)) {
+      fail("llm-route-enumeration-failed", `llm.listModels(${provider}) \u8FD4\u56DE\u503C\u4E0D\u662F\u6570\u7EC4`);
+    }
+    if (rawModels.length > MAX_DISCOVERED_ROUTES) {
+      fail("llm-route-enumeration-failed", `${provider} \u7684\u6A21\u578B\u76EE\u5F55\u8FC7\u5927`);
+    }
+    for (const [index, model] of rawModels.entries()) {
+      if (!isRuntimeRecord(model) || typeof model.id !== "string") {
+        fail("llm-route-enumeration-failed", `${provider} \u7684\u6A21\u578B\u76EE\u5F55\u7B2C ${index} \u9879\u7F3A\u5C11\u5B57\u7B26\u4E32 id`);
+      }
+      const modelId = routeIdOf(model.id, `${provider}.models[${index}].id`);
+      if (routes.length >= MAX_DISCOVERED_ROUTES) {
+        fail("llm-route-enumeration-failed", "\u5DF2\u6CE8\u518C\u7684\u6A21\u578B\u8DEF\u7531\u8FC7\u591A");
+      }
+      routes.push({ provider, model: modelId });
+    }
+  }
+  const unique = /* @__PURE__ */ new Map();
+  for (const route of routes) unique.set(routeKey(route.provider, route.model), route);
+  return [...unique.values()].sort((left, right) => compareText(left.provider, right.provider) || compareText(left.model, right.model));
+}
+function subagentRouteProviderScope(modelAdapters) {
+  const scope = new Set(OFM_ROOT_SUBAGENT_PROVIDERS);
+  for (const provider of Object.keys(modelAdapters ?? {})) {
+    if (provider.length > 0) scope.add(provider);
+  }
+  return [...scope].sort(compareText);
+}
+async function applySubagentAllowlist(configEditor, discoveredRoutes) {
+  if (configEditor === void 0 || configEditor === null) {
+    fail("config-editor-unavailable", "\u5BBF\u4E3B\u672A\u63D0\u4F9B\u914D\u7F6E\u7F16\u8F91\u901A\u9053\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355");
+  }
+  if (typeof configEditor.entries !== "function" || typeof configEditor.edit !== "function") {
+    fail("config-editor-unavailable", "\u5BBF\u4E3B\u7684\u914D\u7F6E\u7F16\u8F91\u901A\u9053\u7F3A\u5C11 entries/edit \u5951\u7EA6\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355");
+  }
+  let entries;
+  try {
+    entries = configEditor.entries();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    fail("config-apply-failed", `\u8BFB\u53D6\u5F53\u524D\u914D\u7F6E\u6761\u76EE\u5931\u8D25\uFF1A${reason}`);
+  }
+  if (!Array.isArray(entries)) fail("config-apply-failed", "\u914D\u7F6E\u7F16\u8F91\u901A\u9053 entries() \u8FD4\u56DE\u503C\u4E0D\u662F\u6570\u7EC4");
+  const matches = entries.filter((entry2) => entry2?.options?.id === SUBAGENT_SETTINGS_ID);
+  if (matches.length === 0) {
+    fail("subagent-settings-unavailable", "\u5F53\u524D\u5BBF\u4E3B\u672A\u542F\u7528 subagent-model-selection-settings\uFF0C\u65E0\u6CD5\u5199\u5165\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355");
+  }
+  if (matches.length > 1) {
+    fail("subagent-settings-unavailable", "\u5F53\u524D profile \u5B58\u5728\u591A\u4E2A subagent-model-selection-settings \u6761\u76EE\uFF0C\u65E0\u6CD5\u5B89\u5168\u5199\u5165");
+  }
+  const entry = matches[0];
+  const validRoutes = canonicalDiscoveredRoutes(discoveredRoutes);
+  let plan;
+  try {
+    await configEditor.edit(entry, (current, inherited) => {
+      const next = buildSubagentAllowlistPlan({
+        inheritedConfig: inherited,
+        overrideConfig: current,
+        discoveredRoutes: validRoutes
+      });
+      plan = next;
+      return next.config;
+    });
+  } catch (error) {
+    if (error instanceof SubagentAllowlistError) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    fail("config-apply-failed", `\u5E94\u7528\u5B50\u4EE3\u7406\u767D\u540D\u5355\u5931\u8D25\uFF1A${reason}`);
+  }
+  if (plan === void 0) fail("config-apply-failed", "\u914D\u7F6E\u7F16\u8F91\u901A\u9053\u672A\u6267\u884C\u5408\u5E76\u56DE\u8C03");
+  return { ...plan, entryId: SUBAGENT_SETTINGS_ID };
 }
 
 // vendor/channel-pack/src/badge-preferences.ts
@@ -60898,6 +61420,11 @@ function sanitizeAutoCheckin(raw) {
 function utc8DateString(nowMs = Date.now()) {
   return new Date(nowMs + QODER_BILLING_UTC_OFFSET_MS).toISOString().slice(0, 10);
 }
+function checkinDate(provider, nowMs) {
+  if (provider !== "minimax" && provider !== "minimaxintl") return utc8DateString(nowMs);
+  const date = new Date(nowMs);
+  return new Date(nowMs - date.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+}
 var DSH_CHANNEL_PACK_AUTO_CHECKIN_DELAY_MS = "DSH_CHANNEL_PACK_AUTO_CHECKIN_DELAY_MS";
 var AUTO_CHECKIN_DELAY_MS = 3e4;
 var AUTO_CHECKIN_TICK_MS = 150 * 60 * 1e3;
@@ -60962,7 +61489,7 @@ function createAutoCheckinStore(ctx) {
   return new FileAutoCheckinStore(join8(home, "channel-pack", AUTO_CHECKIN_FILE), ctx.logger);
 }
 function emptyTotals2() {
-  return { providers: 0, claimed: 0, totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, alreadyClaimed: 0, inactive: 0, failed: 0, coversToday: 0, skipped: 0, errors: 0 };
+  return { providers: 0, claimed: 0, totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, alreadyClaimed: 0, inactive: 0, failed: 0, unconfirmed: 0, coversToday: 0, skipped: 0, errors: 0 };
 }
 function isUnsupportedCheckin(message) {
   return message.includes("\u4E0D\u652F\u6301\u6BCF\u65E5\u7B7E\u5230") || message.includes("unsupported provider");
@@ -60977,6 +61504,7 @@ function describeRun(totals) {
     parts.push(`${totals.claimed} \u4E2A\u8D26\u53F7\u9886\u53D6\u6210\u529F${amounts === null ? "" : `\uFF08${amounts}\uFF09`}`);
   }
   if (totals.alreadyClaimed > 0) parts.push(`${totals.alreadyClaimed} \u4E2A\u4ECA\u5929\u5DF2\u9886`);
+  if (totals.unconfirmed > 0) parts.push(`${totals.unconfirmed} \u4E2A\u672A\u786E\u8BA4`);
   if (totals.failed > 0) parts.push(`${totals.failed} \u4E2A\u5931\u8D25`);
   if (totals.errors > 0) parts.push(`${totals.errors} \u4E2A\u6E20\u9053\u51FA\u9519`);
   if (totals.skipped > 0) parts.push(`${totals.skipped} \u4E2A\u6E20\u9053\u4E0D\u652F\u6301\u7B7E\u5230`);
@@ -60990,6 +61518,8 @@ function describeChannel(summary) {
     parts.push(amounts === null ? `${summary.claimed} \u4E2A\u9886\u53D6\u6210\u529F` : `${summary.claimed} \u4E2A ${amounts}`);
   }
   if (summary.alreadyClaimed > 0) parts.push(`${summary.alreadyClaimed} \u4E2A\u4ECA\u5929\u5DF2\u9886`);
+  const unconfirmed = Number(summary.unconfirmed ?? 0) || 0;
+  if (unconfirmed > 0) parts.push(`${unconfirmed} \u4E2A\u672A\u786E\u8BA4`);
   if (summary.failed > 0) parts.push(`${summary.failed} \u4E2A\u5931\u8D25`);
   if (summary.inactive > 0) parts.push(`${summary.inactive} \u4E2A\u672A\u5F00\u542F`);
   if (parts.length === 0) return "\u65E0\u53EF\u9886";
@@ -61007,12 +61537,15 @@ function createAutoCheckin(deps) {
   let pending = null;
   let tick = null;
   let lastAttemptAt = doc.lastAt;
-  const today = () => utc8DateString(now());
+  function coveredToday() {
+    const time = now();
+    return doc.lastDate === utc8DateString(time) && Object.entries(doc.providerDates ?? {}).every(([provider, date]) => date === checkinDate(provider, time));
+  }
   function state() {
     return {
       enabled: doc.enabled,
       lastDate: doc.lastDate,
-      ranToday: doc.lastDate !== "" && doc.lastDate === today(),
+      ranToday: coveredToday(),
       running: running2,
       lastResult: doc.lastResult,
       lastAt: doc.lastAt,
@@ -61023,7 +61556,8 @@ function createAutoCheckin(deps) {
   }
   async function performRun() {
     lastAttemptAt = now();
-    const runDate = today();
+    const runDate = utc8DateString(lastAttemptAt);
+    const dueDate = (provider) => checkinDate(provider, lastAttemptAt);
     const totals = emptyTotals2();
     let providers = [];
     try {
@@ -61032,11 +61566,11 @@ function createAutoCheckin(deps) {
       deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A\u8BFB\u53D6\u8D26\u53F7\u6C60\u5931\u8D25\uFF0C\u672C\u6B21\u8DF3\u8FC7: ${String(error)}`);
       return;
     }
-    const providerDates = Object.fromEntries(Object.entries(doc.providerDates ?? {}).filter(([, date]) => date === runDate));
-    const channels = new Map(doc.lastAt > 0 && utc8DateString(doc.lastAt) === runDate ? doc.channels.map((entry) => [entry.provider, entry.text]) : []);
+    const providerDates = Object.fromEntries(Object.entries(doc.providerDates ?? {}).filter(([provider, date]) => providers.includes(provider) && date === dueDate(provider)));
+    const channels = new Map(doc.channels.filter((entry) => providerDates[entry.provider] !== void 0).map((entry) => [entry.provider, entry.text]));
     const unsupported2 = /* @__PURE__ */ new Set();
     for (const provider of providers) {
-      if (providerDates[provider] === runDate) continue;
+      if (providerDates[provider] === dueDate(provider)) continue;
       if (isAutoCheckinExcluded(provider)) {
         totals.skipped += 1;
         channels.set(provider, "\u9700\u624B\u52A8\u7B7E\u5230");
@@ -61078,16 +61612,18 @@ function createAutoCheckin(deps) {
       totals.alreadyClaimed += summary.alreadyClaimed;
       totals.inactive += summary.inactive;
       totals.failed += summary.failed;
+      const unconfirmed = Number(summary.unconfirmed ?? 0) || 0;
+      totals.unconfirmed += unconfirmed;
       const covered = summary.coversToday ?? summary.claimed + summary.alreadyClaimed;
       totals.coversToday += covered;
-      if (covered > 0 && summary.failed === 0 && covered >= summary.claimed + summary.alreadyClaimed) providerDates[provider] = runDate;
+      if (covered > 0 && summary.failed === 0 && unconfirmed === 0 && covered >= summary.claimed + summary.alreadyClaimed) providerDates[provider] = dueDate(provider);
       channels.set(provider, describeChannel(summary));
     }
-    const complete = Object.keys(providerDates).length > 0 && providers.every((provider) => isAutoCheckinExcluded(provider) || unsupported2.has(provider) || providerDates[provider] === runDate);
+    const complete = Object.keys(providerDates).length > 0 && providers.every((provider) => isAutoCheckinExcluded(provider) || unsupported2.has(provider) || providerDates[provider] === dueDate(provider));
     doc = {
       ...doc,
       lastDate: complete ? runDate : "",
-      lastResult: describeRun(totals),
+      lastResult: complete && totals.providers === 0 ? doc.lastResult : describeRun(totals),
       lastAt: now(),
       channels: providers.flatMap((provider) => channels.has(provider) ? [{ provider, text: channels.get(provider) }] : []),
       providerDates,
@@ -61105,7 +61641,7 @@ function createAutoCheckin(deps) {
   function runIfDue() {
     if (inflight !== null) return inflight;
     if (!doc.enabled) return Promise.resolve();
-    if (doc.lastDate !== "" && doc.lastDate === today()) return Promise.resolve();
+    if (coveredToday()) return Promise.resolve();
     running2 = true;
     const task = performRun().catch((error) => {
       deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\u5F02\u5E38: ${String(error)}`);
@@ -61139,9 +61675,10 @@ function createAutoCheckin(deps) {
       const tickMs = deps.tickMs ?? AUTO_CHECKIN_TICK_MS;
       if (tickMs > 0) {
         tick = (deps.scheduleTick ?? defaultScheduleTick)(() => {
-          if (doc.lastDate !== "" && doc.lastDate === today()) return;
-          const attemptedToday = lastAttemptAt > 0 && utc8DateString(lastAttemptAt) === today();
-          if (attemptedToday && now() - lastAttemptAt < AUTO_CHECKIN_RETRY_MS) return;
+          if (coveredToday()) return;
+          const time = now();
+          const attemptedToday = lastAttemptAt > 0 && utc8DateString(lastAttemptAt) === utc8DateString(time) && !doc.channels.some(({ provider }) => checkinDate(provider, lastAttemptAt) !== checkinDate(provider, time));
+          if (attemptedToday && time >= lastAttemptAt && time - lastAttemptAt < AUTO_CHECKIN_RETRY_MS) return;
           void runIfDue();
         }, tickMs);
       }
@@ -61248,6 +61785,7 @@ function computeClaimSummary(outcomes) {
     alreadyClaimed: 0,
     inactive: 0,
     failed: 0,
+    unconfirmed: 0,
     coversToday: 0,
     totalByUnit: { token: 0, credit: 0 }
   };
@@ -61268,6 +61806,9 @@ function computeClaimSummary(outcomes) {
         break;
       case "failed":
         summary.failed += 1;
+        break;
+      case "unconfirmed":
+        summary.unconfirmed = (summary.unconfirmed ?? 0) + 1;
         break;
       default: {
         const exhaustive = outcome;
@@ -61416,6 +61957,28 @@ function providerIdsOf(llm, modelAdapters) {
   return keys.length > 0 ? keys.map((id) => ({ id })) : void 0;
 }
 function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
+  let configEditor;
+  const readConfigEditor = (target) => {
+    if (target === void 0) return void 0;
+    try {
+      const direct = target.configEditor;
+      if (direct !== void 0 && direct !== null) return direct;
+    } catch {
+    }
+    try {
+      return target.get("configEditor");
+    } catch {
+      return void 0;
+    }
+  };
+  ctx.inject(["configEditor"], (editorCtx) => {
+    const bound = readConfigEditor(editorCtx) ?? readConfigEditor(ctx);
+    if (bound === void 0 || bound === null) return;
+    configEditor = bound;
+    editorCtx.effect?.(() => () => {
+      if (configEditor === bound) configEditor = void 0;
+    }, "channel-pack: subagent config editor");
+  });
   ctx.inject(["connection"], (connectionCtx) => {
     registerChannelPackEndpoints(
       connectionCtx,
@@ -61432,7 +61995,8 @@ function registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, clin
       gemini,
       minimaxIntl,
       modelAdapters,
-      config
+      config,
+      () => configEditor
     );
   });
 }
@@ -61473,7 +62037,7 @@ async function fullCatalogIds(ctx, modelAdapters, provider) {
     return { error: `\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25\uFF1A${reason}` };
   }
 }
-function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}) {
+function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, config = {}, configEditorOf = () => void 0) {
   const connection = ctx.connection ?? ctx.get("connection");
   if (!connection || typeof connection.fetch?.register !== "function") {
     ctx.logger.warn("[channel-pack] connection.fetch not available, RPC endpoints not registered");
@@ -61679,7 +62243,249 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       packages
     };
   }
-  async function handleMethod(method, payload, signal) {
+  const refreshedCatalogTimes = /* @__PURE__ */ new Map();
+  const checkinStatusCache = /* @__PURE__ */ new Map();
+  const CHECKIN_STATUS_TTL_MS = 5 * 6e4;
+  const pendingDeposits = /* @__PURE__ */ new Map();
+  const minimaxClaims = /* @__PURE__ */ new Map();
+  function pendingMinimaxAccounts(provider) {
+    const pending = pendingDeposits.get(provider);
+    if (!pending) return void 0;
+    const now = Date.now();
+    if (now < pending.at || now - pending.at >= 6e4 || checkinDate(provider, now) !== checkinDate(provider, pending.at)) {
+      pendingDeposits.delete(provider);
+      return void 0;
+    }
+    return pending.ids;
+  }
+  function minimaxStatus(provider, account) {
+    return pendingMinimaxAccounts(provider)?.has(account.accountId) && account.status?.todayCheckedIn ? { ...account, status: null } : account;
+  }
+  async function claimMinimaxAccounts(provider) {
+    const accounts = await pool.listAccounts(provider);
+    const pending = pendingMinimaxAccounts(provider);
+    const fetcher = minimaxSiteFetch(config.fetcher ?? fetch);
+    const ready = accounts.filter((account) => !pending?.has(account.id));
+    const value = await collectClaimResults(
+      ready,
+      requireMinimaxFamily(provider).product,
+      {
+        resolve: (ref) => ctx.credentials.resolve(ref),
+        fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, fetcher, product),
+        claim: (credential, product) => claimMinimaxDailyCheckin(credential, fetcher, product),
+        warn: (msg) => ctx.logger?.warn?.(msg)
+      }
+    );
+    const ids = new Set(value.results.filter((row) => row.outcome.kind === "unconfirmed").map((row) => row.accountId));
+    if (ids.size > 0) pendingDeposits.set(provider, { at: Date.now(), ids: /* @__PURE__ */ new Set([...pending ?? [], ...ids]) });
+    if (!pending?.size) return { ok: true, value };
+    const byId = new Map(value.results.map((row) => [row.accountId, row]));
+    const results = accounts.map((account) => byId.get(account.id) ?? {
+      accountId: account.id,
+      nickname: account.nickname,
+      outcome: {
+        kind: "unconfirmed",
+        coversToday: false,
+        message: "\u4E0A\u4E00\u7B14\u7B7E\u5230\u5C1A\u672A\u786E\u8BA4\u5230\u8D26\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5"
+      }
+    });
+    return { ok: true, value: { results, summary: computeClaimSummary(results.map((row) => row.outcome)) } };
+  }
+  async function buildModelListValue(provider, justRefreshed = false) {
+    const llm = justRefreshed ? void 0 : llmServiceOf(ctx);
+    if (!llm && !justRefreshed) {
+      return { ok: false, error: { code: "bad-request", message: "llm \u670D\u52A1\u4E0D\u53EF\u7528" } };
+    }
+    let models;
+    try {
+      models = justRefreshed ? [] : await llm.listModels(provider);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { ok: false, error: { code: "bad-request", message: `\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25\uFF1A${reason}` } };
+    }
+    const disabledMap = pool.listDisabledModels(provider);
+    const catalogSource = modelAdapters?.[provider];
+    const all = catalogSource?.listAllModels();
+    let catalog;
+    if (all !== void 0) {
+      catalog = [...all];
+      const known = new Set(catalog.map((model) => model.id));
+      for (const id of Object.keys(disabledMap)) {
+        if (disabledMap[id] === true && !known.has(id)) catalog.push({ id, name: id });
+      }
+    } else {
+      const listedIds = new Set(models.map((model) => model.id));
+      const filteredOut = Object.keys(disabledMap).filter((id) => disabledMap[id] === true && !listedIds.has(id));
+      catalog = [
+        ...models.map((model) => ({ id: model.id, name: model.name })),
+        ...filteredOut.map((id) => ({ id, name: id }))
+      ];
+    }
+    const dead = deadModelIdsFor(provider);
+    if (dead.size > 0) {
+      const known = new Set(catalog.map((model) => model.id));
+      for (const id of dead) {
+        if (!known.has(id)) catalog.push({ id, name: id });
+      }
+    }
+    let provenance;
+    if (isQoderFamily(provider)) {
+      provenance = catalogSource?.catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(provider).product);
+    } else {
+      const refreshedAt = refreshedCatalogTimes.get(provider);
+      if (refreshedAt !== void 0) {
+        provenance = { source: "live", refreshedAt, pricing: "reference-only", refreshSupported: true };
+      }
+    }
+    const value = {
+      canRefresh: typeof catalogSource?.refreshCatalog === "function",
+      ...provenance === void 0 ? {} : { catalog: provenance },
+      models: catalog.map((model) => ({
+        id: model.id,
+        name: model.name,
+        disabled: disabledMap[model.id] === true,
+        dead: dead.has(model.id),
+        ...model.isFree === void 0 ? {} : { isFree: model.isFree }
+      }))
+    };
+    return { ok: true, value };
+  }
+  const pendingRefresh = /* @__PURE__ */ new Map();
+  async function refreshModelCatalog(payload) {
+    const req = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload : void 0;
+    if (typeof req?.provider !== "string" || req.provider.trim() === "") {
+      return { ok: false, error: { code: "bad-request", message: "provider\uFF08\u975E\u7A7A\u5B57\u7B26\u4E32\uFF09\u5FC5\u586B" } };
+    }
+    const provider = req.provider;
+    const pending = pendingRefresh.get(provider);
+    if (pending) return pending;
+    const task = refreshOnce(provider);
+    pendingRefresh.set(provider, task);
+    try {
+      return await task;
+    } finally {
+      pendingRefresh.delete(provider);
+    }
+  }
+  async function refreshOnce(provider) {
+    const source = modelAdapters?.[provider];
+    if (source === void 0 || typeof source.refreshCatalog !== "function") {
+      return { ok: false, error: { code: "bad-request", message: "\u8BE5\u6E20\u9053\u4E0D\u652F\u6301\u7ACB\u5373\u5237\u65B0\u6A21\u578B\u76EE\u5F55\uFF0C\u6CBF\u7528\u65E7\u6570\u636E" } };
+    }
+    let refreshed = false;
+    try {
+      refreshed = await source.refreshCatalog();
+    } catch (error) {
+      ctx.logger?.warn?.(`[channel-pack] model.refresh ${provider} \u5931\u8D25: ${String(error)}`);
+    }
+    if (!refreshed) {
+      return { ok: false, error: { code: "bad-request", message: "\u6A21\u578B\u76EE\u5F55\u5237\u65B0\u5931\u8D25\uFF0C\u6CBF\u7528\u65E7\u6570\u636E" } };
+    }
+    if (!isQoderFamily(provider)) refreshedCatalogTimes.set(provider, (/* @__PURE__ */ new Date()).toISOString());
+    const listed = await buildModelListValue(provider, true);
+    if (!listed.ok) return listed;
+    if (listed.value.catalog?.source !== "live") {
+      return { ok: false, error: { code: "bad-request", message: "\u672A\u53D6\u5F97\u5B9E\u65F6\u6A21\u578B\u76EE\u5F55\uFF0C\u6CBF\u7528\u65E7\u6570\u636E" } };
+    }
+    broadcastCatalogChanged(ctx);
+    return { ok: true, value: { ...listed.value, refreshed: true, provider } };
+  }
+  function summarizeCheckinStatus(provider, rows, checkedAt, statusSupported) {
+    const total = rows.length;
+    let confirmed = 0;
+    let notCheckedIn = 0;
+    for (const row of rows) {
+      const status = row.status;
+      if (!status?.active || status.actionRequired || status.todayUnknown) continue;
+      if (status.todayCheckedIn === true) confirmed += 1;
+      else if (status.todayCheckedIn === false) notCheckedIn += 1;
+    }
+    const unknown = Math.max(0, total - confirmed - notCheckedIn);
+    let state;
+    let reason;
+    if (total === 0) {
+      state = "unknown";
+      reason = "no-accounts";
+    } else if (!statusSupported) {
+      state = "unknown";
+      reason = "unsupported";
+    } else if (confirmed === total) {
+      state = "confirmed";
+    } else if (confirmed > 0) {
+      state = "partial";
+    } else if (notCheckedIn === total) {
+      state = "not-checked-in";
+    } else {
+      state = "unknown";
+      reason = "status-unavailable";
+    }
+    return {
+      provider,
+      state,
+      accounts: { total, confirmed, notCheckedIn, unknown },
+      ...checkedAt === void 0 ? {} : { checkedAt },
+      ...reason === void 0 ? {} : { reason }
+    };
+  }
+  async function computeCheckinStatus(provider) {
+    const entries = pool.listAccountsByProvider(provider);
+    if (entries.length === 0) return summarizeCheckinStatus(provider, [], void 0, false);
+    const fetcher = config.fetcher ?? fetch;
+    const resolve2 = (ref) => ctx.credentials.resolve(ref);
+    const warn = (message) => ctx.logger?.warn?.(message);
+    if (isMinimaxFamily(provider)) {
+      const { product } = requireMinimaxFamily(provider);
+      const rows = await collectCreditsStatus(entries, product, {
+        resolve: resolve2,
+        fetchStatus: (credential, item) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(fetcher), item),
+        warn
+      });
+      return summarizeCheckinStatus(provider, rows.map((row) => minimaxStatus(provider, row)), (/* @__PURE__ */ new Date()).toISOString(), true);
+    }
+    if (isQoderFamily(provider)) {
+      const { product } = requireQoderFamily(provider);
+      const rows = await collectCreditsStatus(entries, void 0, {
+        resolve: resolve2,
+        fetchStatus: (credential) => fetchQoderCheckinStatus(credential, product, fetcher),
+        warn
+      });
+      return summarizeCheckinStatus(provider, rows, (/* @__PURE__ */ new Date()).toISOString(), true);
+    }
+    if (provider === TRAE.id) {
+      const rows = await collectCreditsStatus(entries, void 0, {
+        resolve: resolve2,
+        fetchStatus: (credential) => fetchTraeCheckinStatus(credential, TRAE, fetcher),
+        warn
+      });
+      return summarizeCheckinStatus(provider, rows, (/* @__PURE__ */ new Date()).toISOString(), true);
+    }
+    return summarizeCheckinStatus(provider, entries.map(() => ({ status: null })), void 0, false);
+  }
+  function checkinStatusFor(provider) {
+    const now = Date.now();
+    const cached2 = checkinStatusCache.get(provider);
+    if (cached2 && now >= cached2.at && now - cached2.at < CHECKIN_STATUS_TTL_MS && checkinDate(provider, now) === checkinDate(provider, cached2.at) && (!isQoderFamily(provider) || hasQoderCampaignRefreshedToday(now) === hasQoderCampaignRefreshedToday(cached2.at))) {
+      return cached2.value;
+    }
+    const value = computeCheckinStatus(provider).catch((error) => {
+      ctx.logger?.warn?.(`[channel-pack] checkin.status ${provider} \u5931\u8D25: ${String(error)}`);
+      const total = pool.listAccountsByProvider(provider).length;
+      return summarizeCheckinStatus(
+        provider,
+        Array.from({ length: total }, () => ({ status: null })),
+        void 0,
+        true
+      );
+    });
+    checkinStatusCache.set(provider, { at: now, value });
+    void value.then((result) => {
+      if ((result.reason === "status-unavailable" || pendingDeposits.has(provider)) && checkinStatusCache.get(provider)?.value === value) {
+        checkinStatusCache.delete(provider);
+      }
+    });
+    return value;
+  }
+  async function dispatchMethod(method, payload, signal) {
     const request = payload !== null && typeof payload === "object" ? payload : void 0;
     const account = typeof request?.accountId === "string" ? pool.findAccount(request.accountId) : void 0;
     if (request?.provider !== void 0 && !isSupportedProvider(request.provider) || account !== void 0 && !isSupportedProvider(account.provider)) {
@@ -62628,13 +63434,24 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               warn: (msg) => ctx.logger?.warn?.(msg)
             }
           );
-          return { ok: true, value: { accounts: value } };
+          return { ok: true, value: { accounts: value.map((row) => minimaxStatus(req.provider, row)) } };
         }
         return { ok: false, error: { code: "bad-request", message: `unsupported provider: ${req.provider}` } };
       }
       // 一键领取：逐账号顺序执行（并发易触发风控），单个账号失败不中断整体。
       case "credits.claimAll": {
         const req = payload;
+        if (isMinimaxFamily(req.provider)) {
+          const active2 = minimaxClaims.get(req.provider);
+          if (active2) return active2;
+          const task = claimMinimaxAccounts(req.provider);
+          minimaxClaims.set(req.provider, task);
+          try {
+            return await task;
+          } finally {
+            minimaxClaims.delete(req.provider);
+          }
+        }
         const accounts = await pool.listAccounts(req.provider);
         if (isQoderFamily(req.provider)) {
           const { product } = requireQoderFamily(req.provider);
@@ -62731,19 +63548,6 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
               message: "Raccoon Work \u4E0D\u652F\u6301\u6BCF\u65E5\u7B7E\u5230\uFF08\u6BCF\u65E5\u79EF\u5206\u7531\u670D\u52A1\u7AEF\u81EA\u52A8\u53D1\u653E\uFF1B\u767B\u5F55\u5956\u52B1\u8BF7\u5728\u300C\u65B0\u624B\u4EFB\u52A1\u300D\u4E2D\u9886\u53D6\uFF09"
             }
           };
-        }
-        if (isMinimaxFamily(req.provider)) {
-          const value = await collectClaimResults(
-            accounts,
-            requireMinimaxFamily(req.provider).product,
-            {
-              resolve: (ref) => ctx.credentials.resolve(ref),
-              fetchStatus: (credential, product) => fetchMinimaxSigninStatus(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
-              claim: (credential, product) => claimMinimaxDailyCheckin(credential, minimaxSiteFetch(config.fetcher ?? fetch), product),
-              warn: (msg) => ctx.logger?.warn?.(msg)
-            }
-          );
-          return { ok: true, value };
         }
         if (req.provider === ZCODE.id) {
           const results = [];
@@ -63203,60 +64007,12 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       // 「设置在某个模型上，选择器里却找不到它」。
       case "model.list": {
         const req = payload;
-        const llm = llmServiceOf(ctx);
-        if (llm === void 0) {
-          return { ok: false, error: { code: "bad-request", message: "llm \u670D\u52A1\u4E0D\u53EF\u7528" } };
-        }
-        let models;
-        try {
-          models = await llm.listModels(req.provider);
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          return { ok: false, error: { code: "bad-request", message: `\u8BFB\u53D6\u6A21\u578B\u5217\u8868\u5931\u8D25\uFF1A${reason}` } };
-        }
-        const disabledMap = pool.listDisabledModels(req.provider);
-        const catalogSource = modelAdapters?.[req.provider];
-        const all = catalogSource?.listAllModels();
-        let catalog;
-        if (all !== void 0) {
-          catalog = [...all];
-          const known = new Set(catalog.map((model) => model.id));
-          for (const id of Object.keys(disabledMap)) {
-            if (disabledMap[id] === true && !known.has(id)) catalog.push({ id, name: id });
-          }
-        } else {
-          const listedIds = new Set(models.map((model) => model.id));
-          const filteredOut = Object.keys(disabledMap).filter((id) => disabledMap[id] === true && !listedIds.has(id));
-          catalog = [
-            ...models.map((model) => ({ id: model.id, name: model.name })),
-            // 这些模型已被适配器过滤掉，拿不到原始 name，回退为 id。
-            ...filteredOut.map((id) => ({ id, name: id }))
-          ];
-        }
-        const dead = deadModelIdsFor(req.provider);
-        if (dead.size > 0) {
-          const known = new Set(catalog.map((model) => model.id));
-          for (const id of dead) {
-            if (!known.has(id)) catalog.push({ id, name: id });
-          }
-        }
-        const catalogInfo = catalogSource?.catalogInfo;
-        const value = {
-          ...isQoderFamily(req.provider) ? { catalog: catalogInfo?.() ?? qoderCatalogInfo(requireQoderFamily(req.provider).product) } : {},
-          models: catalog.map((model) => ({
-            id: model.id,
-            name: model.name,
-            disabled: disabledMap[model.id] === true,
-            // ⚠️ **照实透传**：缺失即 false，**不推导**（黑名单命中也算用户主动关的，
-            // 不是失效）。客户端据它灰显并显示「重新显示」按钮。
-            dead: dead.has(model.id),
-            // ⚠️ 免费标记**照原样透传，缺失就不写**（不编造 `false`）：Channel Pack 的
-            // 模型列表按「计费/来源」分组，把「适配器没报」当成「按量计费」是
-            // 保守归组，但字段本身仍保持「未知」语义（与全仓约定一致）。
-            ...model.isFree === void 0 ? {} : { isFree: model.isFree }
-          }))
-        };
-        return { ok: true, value };
+        return await buildModelListValue(req.provider);
+      }
+      // 立即刷新单个渠道的模型目录：复用适配器的远端拉取逻辑，成功才替换缓存；
+      // 失败/不支持保持旧目录并在响应里明确失败，客户端展示「沿用旧数据」与旧时间。
+      case "model.refresh": {
+        return await refreshModelCatalog(payload);
       }
       case "model.getMaxContext": {
         if (request?.provider !== TRAE.id) {
@@ -63410,6 +64166,19 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
           provider: req.provider,
           disabledModels: pool.listDisabledModels(req.provider)
         };
+        return { ok: true, value };
+      }
+      // 渠道卡片签到确认状态：只采信各渠道服务器状态接口，绝不把「尝试领取」当成功。
+      case "checkin.status": {
+        const req = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload : void 0;
+        if (typeof req?.provider !== "string" || req.provider.trim() === "") {
+          return { ok: false, error: { code: "bad-request", message: "provider\uFF08\u975E\u7A7A\u5B57\u7B26\u4E32\uFF09\u5FC5\u586B" } };
+        }
+        const provider = req.provider;
+        if (!isSupportedProvider(provider)) {
+          return { ok: false, error: { code: "bad-request", message: "unknown provider: " + provider } };
+        }
+        const value = await checkinStatusFor(provider);
         return { ok: true, value };
       }
       /**
@@ -63742,6 +64511,58 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
         return { ok: true, value };
       }
       /**
+       * 子代理模型白名单同步（issue #469）。
+       *
+       * 枚举本插件已注册路由，再通过宿主真实的 ConfigEditor.edit() 合并当前有效
+       * 配置与继承层并写回当前 profile；ConfigEditor 负责 schema 校验、保留 YAML
+       * 注释的原子写入及 Loader 协调。未绑定编辑器/缺少设置项/写入失败均明确报错。
+       */
+      case "subagent.allowlist.sync": {
+        if (payload === null || typeof payload !== "object" || Array.isArray(payload) || Object.keys(payload).length > 0) {
+          return { ok: false, error: { code: "bad-request", message: "\u5B50\u4EE3\u7406\u767D\u540D\u5355\u540C\u6B65\u4E0D\u63A5\u53D7\u53C2\u6570" } };
+        }
+        const configEditor = configEditorOf();
+        if (configEditor === void 0) {
+          return {
+            ok: false,
+            error: { code: "config-editor-unavailable", message: "\u5BBF\u4E3B\u672A\u63D0\u4F9B\u914D\u7F6E\u7F16\u8F91\u901A\u9053\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5B50\u4EE3\u7406\u6A21\u578B\u767D\u540D\u5355" }
+          };
+        }
+        const readLlm = (target) => {
+          if (target === void 0) return void 0;
+          try {
+            return llmServiceOf(target);
+          } catch {
+            return void 0;
+          }
+        };
+        const root = ctx.root;
+        const llm = readLlm(ctx) ?? (root !== void 0 && root !== ctx ? readLlm(root) : void 0);
+        if (llm === void 0) {
+          return { ok: false, error: { code: "llm-unavailable", message: "llm \u670D\u52A1\u4E0D\u53EF\u7528" } };
+        }
+        try {
+          const routes = await collectRegisteredSubagentRoutes(llm, subagentRouteProviderScope(modelAdapters));
+          const plan = await applySubagentAllowlist(configEditor, routes);
+          const value = {
+            applied: true,
+            mode: "config-editor",
+            enabled: plan.config.enabled === true,
+            discovered: plan.discoveredCount,
+            existing: plan.existingCount,
+            added: plan.added,
+            preserved: plan.preserved,
+            total: plan.total
+          };
+          return { ok: true, value };
+        } catch (error) {
+          if (error instanceof SubagentAllowlistError) {
+            return { ok: false, error: { code: error.code, message: error.message } };
+          }
+          throw error;
+        }
+      }
+      /**
        * 用量徽标读数（会话输入区、模型选择器旁那枚）。
        *
        * ## 与 `credits.balances` 的关系
@@ -63882,6 +64703,22 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       default:
         return { ok: false, error: { code: "bad-request", message: `unknown method: ${method}` } };
     }
+  }
+  const CHECKIN_INVALIDATING_METHODS = /* @__PURE__ */ new Set([
+    "credits.claimAll",
+    "login.poll",
+    "account.create",
+    "account.update",
+    "account.delete",
+    "backup.import",
+    "provider.setEnabled"
+  ]);
+  async function handleMethod(method, payload, signal) {
+    const result = await dispatchMethod(method, payload, signal);
+    if (result !== null && typeof result === "object" && result.ok === true && CHECKIN_INVALIDATING_METHODS.has(method)) {
+      checkinStatusCache.clear();
+    }
+    return result;
   }
 }
 function reply(rpcId, result) {
@@ -64300,7 +65137,7 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash8, randomUUID as randomUUID13 } from "node:crypto";
+import { createHash as createHash10, randomUUID as randomUUID13 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
@@ -64627,7 +65464,7 @@ function chatPartsFromResponses(content) {
 function flatNamespaceToolName(namespace, name2) {
   const flat = `${namespace}__${name2}`;
   if (flat.length <= 64) return flat;
-  const digest = createHash8("sha256").update(flat).digest("hex").slice(0, 8);
+  const digest = createHash10("sha256").update(flat).digest("hex").slice(0, 8);
   return `${flat.slice(0, 55)}_${digest}`;
 }
 function responsesNamespaceToolMap(body) {
@@ -64825,6 +65662,8 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   messages.push(...await toMessages(body.input, provider, model, images.bridge, limits));
   const reasoningEffort = reasoningEffortOverride;
   const maxTokens = maxTokensOverride ?? responsesMaxOutputTokens(body);
+  const session = body.session_id;
+  const sessionId = provider === "trae" && typeof session === "string" ? session.trim() : "";
   return {
     provider,
     model,
@@ -64833,6 +65672,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
     ...maxTokens === void 0 ? {} : { maxTokens },
     ...temperature === void 0 ? {} : { temperature },
     ...reasoningEffort == null ? {} : { reasoningEffort: ReasoningEffortId12(reasoningEffort) },
+    ...sessionId && sessionId.length <= 200 ? { sessionId } : {},
     signal
   };
 }
@@ -65335,6 +66175,22 @@ function authorized(request, key) {
   const value = request.headers.authorization;
   return typeof value === "string" && value === `Bearer ${key}`;
 }
+function requestSessionId(request) {
+  for (const name2 of ["session_id", "x-session-affinity", "x-session-id", "x-client-request-id"]) {
+    const value = request.headers[name2];
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (trimmed.length > 0 && trimmed.length <= 200 && !/[^\x20-\x7e]|,/.test(trimmed)) return trimmed;
+  }
+  return void 0;
+}
+function withSessionHeader(body, request) {
+  const existing = body.session_id;
+  if (typeof existing === "string" && existing.trim().length > 0 && existing.trim().length <= 200) return body;
+  const sessionId = requestSessionId(request);
+  if (sessionId === void 0) return body;
+  return { ...body, session_id: sessionId };
+}
 function getHome(options) {
   return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join10(homedir4(), ".dsh");
 }
@@ -65459,7 +66315,7 @@ function createOpenAiGateway(options) {
   };
   const handleChat = async (request, response) => {
     await withRequest(request, response, async (signal) => {
-      const body = await readJson(request, signal);
+      const body = withSessionHeader(await readJson(request, signal), request);
       const route = parseModelRoute(body.model);
       const modelInfo = await resolveModelInfo(route, signal);
       const reasoningEffort = normalizeReasoningEffort(
@@ -65492,7 +66348,7 @@ function createOpenAiGateway(options) {
   };
   const handleResponses = async (request, response) => {
     await withRequest(request, response, async (signal) => {
-      const body = await readJson(request, signal);
+      const body = withSessionHeader(await readJson(request, signal), request);
       const route = parseModelRoute(body.model);
       const modelInfo = await resolveModelInfo(route, signal);
       const reasoningEffort = normalizeReasoningEffort(
@@ -65532,7 +66388,7 @@ function createOpenAiGateway(options) {
     if (request.method === "OPTIONS") {
       response.writeHead(204, {
         "access-control-allow-origin": "*",
-        "access-control-allow-headers": "Authorization, Content-Type",
+        "access-control-allow-headers": "Authorization, Content-Type, session_id, x-session-affinity, x-client-request-id, x-session-id",
         "access-control-allow-methods": "GET, POST, OPTIONS"
       });
       response.end();
@@ -66081,7 +66937,7 @@ import { Service as Service8 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef12 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash9, randomBytes as randomBytes10 } from "node:crypto";
+import { createHash as createHash11, randomBytes as randomBytes10 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message);
@@ -66186,7 +67042,7 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
 }
 function createMinimaxPkce() {
   const codeVerifier = randomBytes10(32).toString("base64url");
-  const codeChallenge = createHash9("sha256").update(codeVerifier, "ascii").digest("base64url");
+  const codeChallenge = createHash11("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
 async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMAX) {
@@ -67627,7 +68483,7 @@ var GeminiAuth = class extends Service9 {
 };
 
 // vendor/channel-pack/src/gemini-sigstore.ts
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync11, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
 import { dirname as dirname4, join as join12 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
@@ -67635,7 +68491,7 @@ var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
 function geminiSigKey(role, text) {
   const body = text.length > SIG_KEY_BODY_LIMIT ? text.slice(0, SIG_KEY_BODY_LIMIT) : text;
-  return createHash10("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
+  return createHash12("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
 }
 function geminiToolSigKey(name2, argsJson) {
   return geminiSigKey(`tool:${name2}`, argsJson);
@@ -68351,7 +69207,7 @@ var OpencodeAdapter = class extends LlmAdapter10 {
         }
         return;
       } catch (error) {
-        if (delivered || error instanceof ModelQueuedError) throw error;
+        if (delivered || error instanceof ModelQueuedError2) throw error;
         if (error instanceof LlmError21 && error.code === "QUOTA_EXCEEDED") throw error;
         const info = classifyOpencodeFailure(error);
         if (info.kind === "free_tier") {
@@ -68807,7 +69663,7 @@ function apply(ctx, config = {}) {
       if (available2) await trae.refreshAccountCredential(available2.entry.credentialRef, pool, available2.entry.id);
       else await trae.refresh();
     },
-    fetchRemoteModels: () => trae.fetchModels(pool),
+    fetchRemoteModels: (force) => trae.fetchModels(pool, force),
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
