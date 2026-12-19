@@ -52,6 +52,7 @@
 import { pausedProvider, pausedEntry, eacUnavailable } from './eac-compat.js'
 import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { egressFetch } from './egress.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
 import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
@@ -692,10 +693,10 @@ function classifyUpstream(status, bodyText, retryAfterMs, apiKey) {
   return failure
 }
 
-/** `Retry-After` seconds -> milliseconds, the conversion every poster applies. */
+/** `Retry-After` (seconds or HTTP-date) -> positive milliseconds, the conversion every poster applies. */
 function retryAfterMs(response) {
-  const seconds = Number(response.headers.get('retry-after'))
-  return Number.isFinite(seconds) && seconds > 0 ? Math.trunc(seconds * 1000) : undefined
+  const delay = parseRetryAfterMs(response.headers.get('retry-after'))
+  return delay !== undefined && delay > 0 ? Math.trunc(delay) : undefined
 }
 
 /**

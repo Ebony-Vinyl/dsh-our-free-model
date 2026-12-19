@@ -87,12 +87,35 @@ export async function verifyRateLimitSpread() {
   assert.equal(scoped.pickIndex(ids, 'qoder', 'm1'), 0, '别的 provider 从 0 起步')
 
   // ── B1 与 B2 相互独立 ─────────────────────────────────────────────────
+  const concurrent = new RateLimitSpread({ config: { delay: false, rotation: true } })
+  const first = concurrent.reserveTurn(ids, 'trae', 'parallel')
+  const second = concurrent.reserveTurn(ids, 'trae', 'parallel')
+  assert.deepEqual([first.start, second.start], [0, 1])
+  first.selected(ids[2])
+  assert.equal(concurrent.pickIndex(ids, 'trae', 'parallel'), 2, 'late credentials do not rewind the newer turn')
+
   const onlyDelay = new RateLimitSpread({ config: { delay: true, rotation: false } })
   assert.equal(onlyDelay.rotationEnabled, false)
   assert.ok(onlyDelay.delayMsFor('trae', 'm') > 0)
   const onlyRotation = new RateLimitSpread({ config: { delay: false, rotation: true } })
   assert.equal(onlyRotation.rotationEnabled, true)
   assert.equal(onlyRotation.delayMsFor('trae', 'm'), 0)
+
+  // Cancellation during the pre-dispatch pause must not reach the provider.
+  const { dispatchAttempt, observeStream } = await import('../vendor/channel-pack/src/account-health.ts')
+  const abort = new AbortController()
+  let sent = 0
+  let announce
+  const waiting = new Promise(resolve => { announce = resolve })
+  const delayed = new RateLimitSpread({ config: { delay: true, rotation: false }, random: () => { announce(); return 0 } })
+  const iterator = observeStream(undefined, 'trae', 'fixture', abort.signal, async function* () {
+    yield await dispatchAttempt(async () => { sent++; return new Response() })
+  }, delayed)
+  const pending = iterator.next()
+  await waiting
+  abort.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(sent, 0, 'cancelled delay must not start the outbound request')
 
   // ── 通过账号池：轮转真的改变 getAvailableAccount 的选中账号 ───────────
   // 用公开的 env override 把 state 目录指向临时目录，避免污染真实 ~/.dsh。
@@ -122,6 +145,16 @@ export async function verifyRateLimitSpread() {
     await pool.addAccount(accounts[1])
     await pool.addAccount(accounts[2])
 
+    const doc = path.join(scratch, 'channel-pack', RATE_LIMIT_SPREAD_FILE)
+    fs.mkdirSync(doc, { recursive: true })
+    await assert.rejects(pool.setRateLimitSpread({ delay: true }))
+    assert.deepEqual(pool.rateLimitSpread(), { delay: false, rotation: false }, 'failed writes must not activate the switch')
+    fs.rmdirSync(doc)
+    await Promise.all([pool.setRateLimitSpread({ delay: true }), pool.setRateLimitSpread({ rotation: true })])
+    assert.deepEqual(new AccountPool(ctx).rateLimitSpread(), { delay: true, rotation: true }, 'independent writes survive restart')
+    await pool.setRateLimitSpread({ delay: false, rotation: false })
+    assert.equal(spreadDelayMs(() => 1), 99)
+
     const seqOff = []
     for (let i = 0; i < 4; i++) {
       seqOff.push((await pool.getAvailableAccount('trae', 'm'))?.entry.id)
@@ -134,6 +167,13 @@ export async function verifyRateLimitSpread() {
       seqOn.push((await pool.getAvailableAccount('trae', 'm'))?.entry.id)
     }
     assert.deepEqual(seqOn, ['a', 'b', 'c', 'a'], '打开轮转：按序分摊到多个账号')
+
+    const previousB = credentials.get('REF_B')
+    credentials.delete('REF_B')
+    const withoutB = []
+    for (let i = 0; i < 4; i++) withoutB.push((await pool.getAvailableAccount('trae', 'other'))?.entry.id)
+    assert.deepEqual(withoutB, ['a', 'c', 'a', 'c'], 'missing credentials should not give the next account a double turn')
+    credentials.set('REF_B', previousB)
 
     // 限流过滤不因轮转被放宽：被标记限流的账号仍然不会被选中。
     const future = Date.now() + 3_600_000

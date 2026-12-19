@@ -667,6 +667,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} 条凭据未能导出，对应账号可能需要重新登录。',
         'chan.backup.imported': '已导入 {accounts} 个账号、{credentials} 条凭据。',
         'chan.backup.importWarnings': '过期账号 {expired} 个，缺失凭据账号 {missing} 个，跳过凭据 {skipped} 条；部分账号可能需要重新登录。',
+        'chan.subagent.title': '子代理模型白名单',
+        'chan.subagent.sync': '同步本插件模型',
+        'chan.subagent.note': '把当前已注册的 OFM 与渠道模型增量加入允许列表；保留手写项和旧项，不改变启用开关。仅对新会话生效。',
+        'chan.subagent.running': '同步中…',
+        'chan.subagent.done': '已同步：新增 {added} 条，共 {total} 条允许路由。请新建会话后选择这些模型。',
+        'chan.subagent.savedDisabled': '白名单已保存，新增 {added} 条，共 {total} 条。子代理模型选择仍关闭。需要使用时，请在 DSH 设置中启用并新建会话。',
+        'chan.subagent.failed': '同步失败：{reason}',
+        'chan.subagent.editorUnavailable': '当前宿主未提供配置编辑通道，无法保存白名单。请升级 DSH 或改用子代理设置页手动添加。',
+        'chan.subagent.settingsUnavailable': '当前宿主缺少子代理模型设置项，无法写入白名单。',
         'chan.name.qodercn': 'Qoder 中国版',
         'chan.org.youdao': '有道',
         'chan.org.alibaba': '阿里系',
@@ -741,6 +750,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': '测试失败：{reason}',
         'chan.claim.result': '已领取 {count} 个账号，共 {credit} 积分。',
         'chan.claim.none': '今天没有可领取的积分。',
+        'chan.claim.unconfirmed': '未确认到账 {count} 个账号：{reason}。积分可能稍后才入账，请稍后刷新余额或重新签到确认。',
+        'chan.claim.unconfirmedFallback': '未收到积分明细入账确认',
         'chan.credit.today': '今日已领 {credit}',
         'chan.model.free': '免费额度',
         'chan.model.dead': '已下架',
@@ -760,10 +771,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
-        'chan.model.refreshUnavailable': '远端目录刷新暂不可用：尚无已验证且获授权的目录请求契约。刷新账号、余额或签到不会更新此快照。请在 Qoder 官方客户端核对当前模型和价格。',
+        'chan.model.refreshUnavailable': '远端目录刷新暂不可用。当前显示的是历史快照，请在 Qoder 官方客户端核对模型和价格。',
         'chan.model.snapshotPrice': '快照参考：{name}',
         'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
-        'chan.model.liveNote': '目录已通过官方 models.list 实时接口刷新；重新打开模型页会按需更新。',
+        'chan.model.liveNote': '实时目录中的价格和倍率仅供参考，实际扣费以渠道为准。',
         'chan.error': '操作失败：{reason}',
         'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
@@ -880,7 +891,20 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': '每次真实发出请求前随机等待 50–100ms，错开突发峰值；已观测到本模型本来就很慢时不再额外增加。',
         'chan.spread.rotation': '多账号轮转分摊',
         'chan.spread.rotationHint': '在可用账号之间按序轮转，而不是总压在列表第一个账号上；手动顺序仍是起步顺序。',
+        'chan.spread.saveFailed': '保存失败，请重试。',
         'chan.spread.off': '两个开关都关闭时保持原有行为。',
+        'chan.checkin.label': '签到',
+        'chan.checkin.confirmed': '已签到',
+        'chan.checkin.partial': '部分确认',
+        'chan.checkin.notCheckedIn': '未签到',
+        'chan.checkin.unknown': '未知',
+        'chan.checkin.detail': '已确认 {confirmed}/{total} 个账号今日已签到，{unknown} 个账号状态未知',
+        'chan.model.refresh': '刷新模型目录',
+        'chan.model.refreshing': '刷新中…',
+        'chan.model.refreshHint': '立即向该渠道重新拉取模型列表；失败时保留当前目录',
+        'chan.model.refreshed': '模型目录已刷新（{time}）。',
+        'chan.model.refreshKept': '刷新未生效，沿用旧数据（{time}）：{reason}',
+        'chan.model.refreshKeptNoTime': '刷新未生效，沿用旧数据（原目录无刷新时间）：{reason}',
         'nav.tab.aggregate': '聚合渠道',
         'nav.tab.workspace': '模型工作台（magpie）',
         'engine.start': '打开工作台',
@@ -1838,6 +1862,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} credential(s) could not be exported; the affected accounts may need to sign in again.',
         'chan.backup.imported': 'Imported {accounts} account(s) and {credentials} credential(s).',
         'chan.backup.importWarnings': 'Expired accounts: {expired}; accounts missing credentials: {missing}; skipped credentials: {skipped}. Some accounts may need to sign in again.',
+        'chan.subagent.title': 'Subagent model allowlist',
+        'chan.subagent.sync': 'Sync plugin models',
+        'chan.subagent.note': 'Adds currently registered OFM and channel models to the allowlist. Hand-written and missing runtime entries stay; the enabled switch is unchanged. Applies to new sessions.',
+        'chan.subagent.running': 'Syncing…',
+        'chan.subagent.done': 'Synced: {added} route(s) added, {total} allowed route(s) total. Start a new session to use them.',
+        'chan.subagent.savedDisabled': 'Saved {added} new routes, {total} total. Model selection is still off. Enable it in DSH settings and start a new session to use these models.',
+        'chan.subagent.failed': 'Sync failed: {reason}',
+        'chan.subagent.editorUnavailable': 'This host does not provide the configuration editor, so the allowlist cannot be saved. Upgrade DSH or add models in Subagent settings.',
+        'chan.subagent.settingsUnavailable': 'This host does not expose the subagent model selection settings entry.',
         'chan.name.qodercn': 'Qoder China',
         'chan.org.youdao': 'Youdao',
         'chan.org.alibaba': 'Alibaba',
@@ -1912,6 +1945,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': 'Test failed: {reason}',
         'chan.claim.result': 'Claimed for {count} account(s), {credit} credits in total.',
         'chan.claim.none': 'Nothing to claim today.',
+        'chan.claim.unconfirmed': 'Check-in not confirmed for {count} account(s): {reason}. Credits may arrive later; refresh the balance or check in again later to confirm.',
+        'chan.claim.unconfirmedFallback': 'no matching credit entry was confirmed',
         'chan.credit.today': '{credit} claimed today',
         'chan.model.free': 'Free quota',
         'chan.model.dead': 'Retired',
@@ -1931,10 +1966,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
-        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable: a verified, authorized catalog request contract is missing. Refreshing accounts, balances or check-in does not update this snapshot. Check current models and prices in the official Qoder client.',
+        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable. Check current models and pricing in the official Qoder client.',
         'chan.model.snapshotPrice': 'Snapshot reference: {name}',
         'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
-        'chan.model.liveNote': 'The catalog was refreshed from the official models.list endpoint; reopening the model tab refreshes it as needed.',
+        'chan.model.liveNote': 'Live prices and multipliers are for reference. The provider determines actual charges.',
         'chan.error': 'Action failed: {reason}',
         'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
@@ -2051,7 +2086,20 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': 'Waits a random 50–100ms before each real request to spread out bursts; adds nothing once this model is already observed to be slow.',
         'chan.spread.rotation': 'Rotate across accounts',
         'chan.spread.rotationHint': 'Takes accounts in order instead of always using the first one in the list; your manual order is still the starting order.',
+        'chan.spread.saveFailed': 'Could not save. Please retry.',
         'chan.spread.off': 'Both switches off keeps the original behavior.',
+        'chan.checkin.label': 'Check-in',
+        'chan.checkin.confirmed': 'Checked in today',
+        'chan.checkin.partial': 'Partially confirmed',
+        'chan.checkin.notCheckedIn': 'Not checked in',
+        'chan.checkin.unknown': 'Unknown',
+        'chan.checkin.detail': '{confirmed}/{total} accounts confirmed checked in today; {unknown} unknown',
+        'chan.model.refresh': 'Refresh models',
+        'chan.model.refreshing': 'Refreshing…',
+        'chan.model.refreshHint': 'Fetch the model list from this provider now; keep the current list on failure',
+        'chan.model.refreshed': 'Model catalog refreshed ({time}).',
+        'chan.model.refreshKept': 'Refresh did not apply; keeping previous data ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Refresh did not apply; keeping previous data (no previous timestamp): {reason}',
         'nav.tab.aggregate': 'Aggregate',
         'nav.tab.workspace': 'Model workspace (magpie)',
         'engine.start': 'Open workspace',
@@ -3009,6 +3057,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': 'Часть учётных данных не выгружена ({count}); возможно, некоторым аккаунтам придётся войти заново.',
         'chan.backup.imported': 'Импортировано аккаунтов: {accounts}, учётных данных: {credentials}.',
         'chan.backup.importWarnings': 'Просроченные аккаунты: {expired}; без учётных данных: {missing}; пропущено данных: {skipped}. Возможно, части аккаунтов придётся войти заново.',
+        'chan.subagent.title': 'Белый список моделей субагентов',
+        'chan.subagent.sync': 'Синхронизировать модели плагина',
+        'chan.subagent.note': 'Добавляет зарегистрированные модели OFM и каналов в разрешённый список. Ручные и старые записи сохраняются, переключатель не меняется. Действует для новых сессий.',
+        'chan.subagent.running': 'Синхронизация…',
+        'chan.subagent.done': 'Синхронизировано: добавлено {added}, всего разрешено {total} маршрутов. Откройте новую сессию.',
+        'chan.subagent.savedDisabled': 'Сохранено новых маршрутов: {added}, всего: {total}. Выбор моделей отключён. Включите его в настройках DSH и начните новую сессию.',
+        'chan.subagent.failed': 'Ошибка синхронизации: {reason}',
+        'chan.subagent.editorUnavailable': 'Хост не предоставляет редактор конфигурации; обновите DSH или добавьте модели вручную.',
+        'chan.subagent.settingsUnavailable': 'В хосте нет настройки выбора моделей субагентов.',
         'chan.name.qodercn': 'Qoder China',
         'chan.org.youdao': 'Youdao',
         'chan.org.alibaba': 'Alibaba',
@@ -3083,6 +3140,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': 'Проверка не удалась: {reason}',
         'chan.claim.result': 'Получено для {count} аккаунт(ов), всего {credit} кредитов.',
         'chan.claim.none': 'Сегодня получать нечего.',
+        'chan.claim.unconfirmed': 'Не подтверждено начисление для {count} аккаунт(ов): {reason}. Кредиты могут поступить позже — обновите баланс или повторите отметку позже.',
+        'chan.claim.unconfirmedFallback': 'начисление не подтверждено по детализации кредитов',
         'chan.credit.today': 'Сегодня получено {credit}',
         'chan.model.free': 'Бесплатная квота',
         'chan.model.dead': 'Выведен',
@@ -3102,10 +3161,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
         'chan.model.allScope': 'Применить ко всем моделям этого канала',
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
-        'chan.model.refreshUnavailable': 'Удалённое обновление каталога недоступно: нет проверенного и разрешённого контракта запроса каталога. Обновление аккаунтов, балансов и отметок этот снимок не меняет. Актуальные модели и цены смотрите в официальном клиенте Qoder.',
+        'chan.model.refreshUnavailable': 'Обновление сейчас недоступно. Проверьте модели и цены в официальном клиенте Qoder.',
         'chan.model.snapshotPrice': 'Справка из снимка: {name}',
         'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
-        'chan.model.liveNote': 'Каталог обновлён через официальный интерфейс models.list; при повторном открытии вкладки моделей он обновится по мере необходимости.',
+        'chan.model.liveNote': 'Цены и коэффициенты приведены для справки. Итоговое списание определяет провайдер.',
         'chan.error': 'Действие не удалось: {reason}',
         'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
@@ -3222,7 +3281,20 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': 'Перед каждым реальным запросом ждёт случайные 50–100 мс, чтобы разнести всплески; если модель уже наблюдается медленной, задержка не добавляется.',
         'chan.spread.rotation': 'Ротация между аккаунтами',
         'chan.spread.rotationHint': 'Берёт аккаунты по очереди, а не первый в списке; заданный вручную порядок остаётся стартовым.',
+        'chan.spread.saveFailed': 'Не удалось сохранить. Повторите попытку.',
         'chan.spread.off': 'Если оба переключателя выключены, поведение остаётся прежним.',
+        'chan.checkin.label': 'Отметка',
+        'chan.checkin.confirmed': 'Отмечено сегодня',
+        'chan.checkin.partial': 'Частично подтверждено',
+        'chan.checkin.notCheckedIn': 'Не отмечено',
+        'chan.checkin.unknown': 'Неизвестно',
+        'chan.checkin.detail': 'Подтверждено {confirmed}/{total} аккаунтов на сегодня, неизвестно: {unknown}',
+        'chan.model.refresh': 'Обновить модели',
+        'chan.model.refreshing': 'Обновление…',
+        'chan.model.refreshHint': 'Сразу запросить список моделей у провайдера; при ошибке текущий список сохраняется',
+        'chan.model.refreshed': 'Каталог моделей обновлён ({time}).',
+        'chan.model.refreshKept': 'Обновление не применено, используются прежние данные ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Обновление не применено, используются прежние данные (время неизвестно): {reason}',
         'nav.tab.aggregate': 'Агрегированный канал',
         'nav.tab.workspace': 'Рабочая область моделей (magpie)',
         'engine.start': 'Открыть рабочую область',
@@ -9003,9 +9075,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             }
           }
         }
-      } else if (['account.list', 'model.list', 'credits.status', 'credits.balances'].includes(method)) {
+      } else if (['account.list', 'model.list', 'model.refresh', 'credits.status', 'credits.balances'].includes(method)) {
         record(value)
-        const key = method === 'model.list' ? 'models' : 'accounts'
+        const key = method === 'model.list' || method === 'model.refresh' ? 'models' : 'accounts'
         array(value[key], entry => {
           if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
           optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
@@ -9021,12 +9093,33 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             })
           }
         })
-        if (method === 'model.list' && value.catalog != null) {
+        if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
           const { source, refreshedAt } = value.catalog
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
+        if (method.startsWith('model.')) optional(value, 'canRefresh', boolean)
+        if (method === 'model.refresh') {
+          if (value.refreshed !== true || value.catalog?.source !== 'live') fail()
+          if (typeof value.provider !== 'string' || value.provider !== value.provider.trim() || value.provider === '') fail()
+        }
+      } else if (method === 'checkin.status') {
+        record(value)
+        if (!identifier(value.provider)) fail()
+        if (!['confirmed', 'partial', 'not-checked-in', 'unknown'].includes(value.state)) fail()
+        record(value.accounts)
+        for (const field of ['total', 'confirmed', 'notCheckedIn', 'unknown']) {
+          const count = value.accounts[field]
+          if (!Number.isSafeInteger(count) || count < 0) fail()
+        }
+        const { total, confirmed, notCheckedIn, unknown } = value.accounts
+        if (confirmed + notCheckedIn + unknown !== total) fail()
+        if (value.state === 'confirmed' && (!total || confirmed !== total)) fail()
+        if (value.state === 'not-checked-in' && (!total || notCheckedIn !== total)) fail()
+        if (value.state === 'partial' && (!confirmed || confirmed === total)) fail()
+        optional(value, 'checkedAt', entry => catalogInstant(entry))
+        optional(value, 'reason', text)
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
           record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
@@ -9037,6 +9130,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
     const channelFailure = (error, t) => error?.code === 'INVALID_CHANNEL_RESPONSE'
       ? t('chan.invalidResponse') : String(error?.message ?? error)
+
+    const supportsCheckinStatus = provider => ['qoder', 'qodercn', 'trae', 'minimax', 'minimaxintl'].includes(provider)
+    const checkinStateLabel = (state, t) => state === 'confirmed' ? t('chan.checkin.confirmed')
+      : state === 'partial' ? t('chan.checkin.partial')
+        : state === 'not-checked-in' ? t('chan.checkin.notCheckedIn')
+          : t('chan.checkin.unknown')
 
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
@@ -9084,7 +9183,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
           if (result?.ok === true) return validateChannelResult(method, result.value)
-          if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
+          if (result?.ok === false) throw Object.assign(new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed'), { code: result.error?.code })
           return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
@@ -9178,12 +9277,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
       const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
       const snapshotDate = catalogValue?.source === 'static-snapshot'
         ? catalogValue.snapshotDate
         : liveCatalog !== undefined ? undefined : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
-      const [balanceError, setBalanceError] = useState('')
+      const [balanceFailure, setBalanceFailure] = useState(null)
+      const balanceError = balanceFailure ? channelFailure(balanceFailure.error, t) : ''
       const [balanceLoading, setBalanceLoading] = useState(false)
       const balancePending = useRef(null)
       const balanceGeneration = useRef(0)
@@ -9241,7 +9342,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value?.catalog })
+          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh })
           setReadErrors(previous => ({ ...previous, models: '' }))
         } catch (error) {
           if (current()) {
@@ -9275,7 +9376,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         const transport = channelTransport(rpc)
         const current = () => generation === balanceGeneration.current && sameChannelTransport(transport, channelTransport(rpc))
         balancePending.current = request
-        setBalanceLoading(true); setBalanceError('')
+        setBalanceLoading(true); setBalanceFailure(null)
         request.promise = (async () => {
           try {
             const value = validateChannelResult('credits.balances', await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000))
@@ -9283,7 +9384,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           } catch (error) {
             if (current()) {
               setBalances([])
-              setBalanceError(channelFailure(error, t))
+              setBalanceFailure({ error })
             }
           } finally {
             if (current()) setBalanceLoading(false)
@@ -9291,20 +9392,25 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           }
         })()
         return request.promise
-      }, [rpc, channel.id, t])
+      }, [rpc, channel.id])
+      // The previous connection's account count may be stale after reconnect.
+      // Read once from the new transport. Only poll when accounts are possible.
+      const readBalance = Boolean(rpc && creditCapability) && status?.closed !== true
+      const pollBalances = readBalance && status?.accounts?.total !== 0
       useEffect(() => {
-        setBalances(undefined); setBalanceError('')
-        void loadBalances()
+        setBalances(readBalance ? undefined : []); setBalanceFailure(null)
+        if (readBalance) void loadBalances()
+        else setBalanceLoading(false)
         return () => { balanceGeneration.current++; balancePending.current = null }
-      }, [loadBalances])
+      }, [loadBalances, readBalance])
       // A slow heartbeat keeps the numbers honest while the page sits open:
       // balances move whenever a model is used elsewhere, and a stale credit
       // count reads as "I have more quota than I do".
       useEffect(() => {
-        if (!CHANNEL_CREDITS[channel.id]) return undefined
+        if (!pollBalances) return undefined
         const timer = setInterval(() => { void loadBalances() }, 90_000)
         return () => clearInterval(timer)
-      }, [channel.id, loadBalances])
+      }, [pollBalances, loadBalances])
       const balanceOf = accountId => {
         const row = (balances ?? []).find(entry => entry.accountId === accountId)
         return row?.balance === null || row?.balance === undefined ? null : row.balance
@@ -9464,6 +9570,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 onChanged()
                 void loadAccounts()
                 void loadCredits()
+                void loadCheckin()
                 void loadBalances(true)
               }
             } else if (typeof value?.error === 'string' && value.error !== '') {
@@ -9550,12 +9657,22 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
-          const failed = (value?.results ?? []).filter(row => row.outcome?.kind === 'failed')
+          const results = value?.results ?? []
+          const failed = results.filter(row => row.outcome?.kind === 'failed')
+          const unconfirmed = results.filter(row => row.outcome?.kind === 'unconfirmed')
           const successText = t('chan.claim.result').replace('{count}', String(claimed)).replace('{credit}', String(credit))
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
-          setNotice(failed.length > 0 ? claimed > 0 ? `${successText}；${failureText}` : failureText
-            : claimed > 0 ? successText : t('chan.claim.none'))
-          void loadCredits(); void loadBalances(true)
+          const unconfirmedReason = [...new Set(unconfirmed
+            .map(row => String(row.outcome?.message ?? '').trim()).filter(Boolean))].join('；')
+          const unconfirmedText = t('chan.claim.unconfirmed')
+            .replace('{count}', String(unconfirmed.length))
+            .replace('{reason}', unconfirmedReason || t('chan.claim.unconfirmedFallback'))
+          const notices = []
+          if (claimed > 0) notices.push(successText)
+          if (unconfirmed.length > 0) notices.push(unconfirmedText)
+          if (failed.length > 0) notices.push(failureText)
+          setNotice(notices.length > 0 ? notices.join('；') : t('chan.claim.none'))
+          void loadCredits(); void loadCheckin(); void loadBalances(true)
         } catch (error) { onError(channel, error) } finally { claimPending.current = false; setBusy('') }
       }
 
@@ -9578,6 +9695,81 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         window.addEventListener('storage', sync)
         return () => { window.removeEventListener('ofm:credits-display', sync); window.removeEventListener('storage', sync) }
       }, [])
+
+      const [checkin, setCheckin] = useState(null)
+      const checkinRequest = useRef(0)
+      const [catalogNotice, setCatalogNotice] = useState(null)
+      useEffect(() => { setCatalogNotice(null); setCheckin(null) }, [rpc, channel.id])
+      const modelRefreshPending = useRef(false)
+      const loadCheckin = useCallback(async () => {
+        if (!rpc || !supportsCheckinStatus(channel.id)) return
+        if (status?.accounts?.total === 0) {
+          ++checkinRequest.current
+          setCheckin(null)
+          return
+        }
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const request = ++checkinRequest.current
+        const transport = channelTransport(rpc)
+        const current = () => checkinRequest.current === request && modelRequest.current === owner
+          && sameChannelTransport(transport, channelTransport(rpc))
+        try {
+          const value = validateChannelResult('checkin.status', await rpc('checkin.status', { provider: channel.id }, 45_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          setCheckin(value)
+        } catch {
+          // 旧宿主没有该端点或状态接口失败：显示「未知」，绝不把领取尝试当成功
+          if (current()) setCheckin({ state: 'unknown', accounts: null })
+        }
+      }, [rpc, channel.id, status?.accounts?.total])
+      useEffect(() => { void loadCheckin() }, [loadCheckin, status])
+      useEffect(() => {
+        const onCheckinEvent = () => { void loadCheckin() }
+        window.addEventListener('ofm:channels', onCheckinEvent)
+        return () => window.removeEventListener('ofm:channels', onCheckinEvent)
+      }, [loadCheckin])
+      const refreshModels = async () => {
+        if (busy !== '' || !rpc || !canRefresh || modelRefreshPending.current) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && sameChannelTransport(transport, channelTransport(rpc))
+        ++owner.generation // Ignore any earlier model.list still in progress.
+        const oldTime = liveCatalogTime || snapshotDate || ''
+        modelRefreshPending.current = true
+        setBusy('models:refresh'); setCatalogNotice(null)
+        try {
+          const value = validateChannelResult('model.refresh', await rpc('model.refresh', { provider: channel.id }, 90_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          ++owner.generation
+          setModels(value.models)
+          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true })
+          setReadErrors(previous => ({ ...previous, models: '' }))
+          const newTime = value.catalog.refreshedAt === undefined ? '' : new Date(value.catalog.refreshedAt).toLocaleString()
+          setCatalogNotice({ ok: true, text: t('chan.model.refreshed').replace('{time}', newTime) })
+          onChanged()
+        } catch (error) {
+          if (!current()) return
+          const reason = error?.code === 'INVALID_CHANNEL_RESPONSE' ? t('chan.invalidResponse') : String(error?.message ?? error)
+          setCatalogNotice({ ok: false, text: oldTime
+            ? t('chan.model.refreshKept').replace('{time}', oldTime).replace('{reason}', reason)
+            : t('chan.model.refreshKeptNoTime').replace('{reason}', reason) })
+        } finally {
+          modelRefreshPending.current = false
+          setBusy('')
+        }
+      }
+      const checkinState = checkin?.provider === channel.id && ['confirmed', 'partial', 'not-checked-in'].includes(checkin?.state) ? checkin.state : 'unknown'
+      const checkinLabel = checkinStateLabel(checkinState, t)
+      const checkinDetail = checkin?.provider === channel.id && checkin?.accounts
+        ? t('chan.checkin.detail')
+            .replace('{confirmed}', String(checkin.accounts.confirmed))
+            .replace('{total}', String(checkin.accounts.total))
+            .replace('{unknown}', String(checkin.accounts.unknown))
+        : checkinLabel
 
       const card = h('article', {
         className: `ofm_chan ${compact ? 'compact' : 'ofm_glass'}${status?.closed === true ? ' off' : ''}`,
@@ -9615,6 +9807,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
+          supportsCheckinStatus(channel.id) ? h('span', {
+            className: `ofm_tagpill ofm_checkin${checkinState === 'confirmed' ? ' free' : ''}`,
+            'data-checkin-state': checkinState,
+            role: 'status',
+            title: checkinDetail,
+          }, `${t('chan.checkin.label')} `, h('b', null, checkinLabel)) : null,
           creditCapability ? h('span', { className: 'ofm_creditsummary' },
             h('span', { className: 'ofm_credittotal' },
               `${balanceLabel} `,
@@ -9778,32 +9976,38 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
-          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
+          snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
             : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
               : null,
+          catalogNotice ? h('p', { className: 'ofm_note', role: catalogNotice.ok ? 'status' : 'alert', 'data-model-refresh': catalogNotice.ok ? 'ok' : 'kept' }, catalogNotice.text) : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
-              : h(Fragment, null,
+            : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
-                  h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
+                  models.length > 0 ? h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
                     .replace('{enabled}', String(models.filter(model => model.disabled !== true).length))
-                    .replace('{total}', String(models.length))),
-                  h('button', {
+                    .replace('{total}', String(models.length))) : null,
+                  canRefresh ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.refreshHint'), 'aria-busy': busy === 'models:refresh' ? 'true' : undefined,
+                    onClick: () => void refreshModels(),
+                  }, busy === 'models:refresh' ? t('chan.model.refreshing') : t('chan.model.refresh')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:show' ? 'true' : undefined,
                     onClick: () => void setAllModels(false),
-                  }, t('chan.model.enableAll')),
-                  h('button', {
+                  }, t('chan.model.enableAll')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:hide' ? 'true' : undefined,
                     onClick: () => void setAllModels(true),
-                  }, t('chan.model.disableAll')),
-                  paidModelIds.length > 0 ? h('button', {
+                  }, t('chan.model.disableAll')) : null,
+                  models.length > 0 && paidModelIds.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
-                h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
+                models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
+                  : h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
               },
@@ -9820,7 +10024,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                     else await rpc('model.setDisabled', { provider: channel.id, modelId: model.id, disabled: model.disabled !== true })
                     await loadModels(); onChanged()
                   }),
-                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off'))))))) : null) : null)
+                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
+              )) : null) : null)
 
       const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
         h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },
@@ -9857,6 +10062,61 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     const CHANNEL_BACKUP_MAX_BYTES = 8 * 1024 * 1024
+
+    function SubagentAllowlistTools({ t, rpc, enabled }) {
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const pending = useRef(null)
+      useEffect(() => {
+        setBusy(false); setNotice(null)
+        return () => { if (pending.current) { pending.current.cancelled = true; pending.current = null } }
+      }, [rpc])
+      const run = async () => {
+        if (!enabled || !rpc || pending.current) return
+        const request = { transport: channelTransport(rpc), cancelled: false }
+        const current = () => pending.current === request && !request.cancelled
+          && sameChannelTransport(request.transport, channelTransport(rpc))
+        pending.current = request
+        setBusy(true); setNotice(null)
+        try {
+          const value = await rpc('subagent.allowlist.sync', {}, 120_000)
+          if (!current()) return
+          const count = entry => Number.isSafeInteger(entry) && entry >= 0
+          if (value?.applied !== true || value?.mode !== 'config-editor' || !count(value.added) || !count(value.total)) {
+            throw new Error('invalid-sync-response')
+          }
+          setNotice({ key: 'chan.subagent.done', enabled: value.enabled, values: { added: String(value.added), total: String(value.total) }, error: false })
+        } catch (error) {
+          if (!current()) return
+          const key = error?.code === 'config-editor-unavailable' ? 'chan.subagent.editorUnavailable'
+            : error?.code === 'subagent-settings-unavailable' ? 'chan.subagent.settingsUnavailable'
+              : 'chan.subagent.failed'
+          setNotice({ key, values: key === 'chan.subagent.failed' ? { reason: String(error?.message ?? error) } : {}, error: true })
+        } finally {
+          if (pending.current === request) {
+            pending.current = null
+            if (!request.cancelled) setBusy(false)
+          }
+        }
+      }
+      const message = notice === null ? ''
+        : notice.key === 'chan.subagent.done'
+          ? (notice.enabled === false ? t('chan.subagent.savedDisabled') : t('chan.subagent.done'))
+            .replace('{added}', String(notice.values.added ?? '')).replace('{total}', String(notice.values.total ?? ''))
+          : notice.key === 'chan.subagent.failed'
+            ? t('chan.subagent.failed').replace('{reason}', String(notice.values.reason ?? ''))
+            : notice.key === 'chan.subagent.editorUnavailable'
+              ? t('chan.subagent.editorUnavailable')
+              : t('chan.subagent.settingsUnavailable')
+      return h('section', { 'aria-label': t('chan.subagent.title'), 'data-subagent-allowlist': '' },
+        h('div', { className: 'ofm_row' },
+          h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: !enabled || busy,
+            'aria-busy': busy ? 'true' : undefined, onClick: () => void run(),
+          }, busy ? t('chan.subagent.running') : t('chan.subagent.sync'))),
+        h('p', { className: 'ofm_note' }, t('chan.subagent.note')),
+        notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message) : null)
+    }
 
     function ChannelBackupTools({ t, rpc, enabled, onChanged }) {
       const [busy, setBusy] = useState('')
@@ -9953,6 +10213,51 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message, warning ? ` ${warning}` : '') : null)
     }
 
+    function RateLimitSpreadControls({ t, rpc, enabled }) {
+      const [config, setConfig] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const owner = useRef(null)
+      const valid = data => typeof data?.delay === 'boolean' && typeof data?.rotation === 'boolean'
+      useEffect(() => {
+        const current = { rpc, pending: false }
+        owner.current = current
+        setFailed(false); setSaving(false); setConfig(null)
+        if (enabled && rpc) {
+          void rpc('rateLimit.spread', {}, 30_000).then(value => {
+            if (owner.current === current && valid(value?.rateLimitSpread)) setConfig(value.rateLimitSpread)
+          }).catch(() => { /* Older packs do not expose these controls. */ })
+        }
+        return () => { if (owner.current === current) owner.current = null }
+      }, [enabled, rpc])
+      if (!enabled || !config || owner.current?.rpc !== rpc) return null
+      const toggle = async key => {
+        const current = owner.current
+        if (!current || current.rpc !== rpc || current.pending) return
+        current.pending = true
+        setSaving(true); setFailed(false)
+        try {
+          const value = await rpc('rateLimit.spread', { [key]: !config[key] }, 60_000)
+          if (owner.current !== current) return
+          if (!valid(value?.rateLimitSpread)) throw new Error('invalid spread response')
+          setConfig(value.rateLimitSpread)
+        } catch {
+          if (owner.current === current) setFailed(true)
+        } finally {
+          current.pending = false
+          if (owner.current === current) setSaving(false)
+        }
+      }
+      return h('div', { className: 'ofm_row', 'data-rate-limit-spread': '', 'aria-busy': saving },
+        h('span', { className: 'ofm_note' }, t('chan.spread.title')),
+        h('span', { title: t('chan.spread.delayHint') },
+          h(Switch, { checked: config.delay, disabled: saving, label: t('chan.spread.delay'), onChange: () => toggle('delay') })),
+        h('span', { title: t('chan.spread.rotationHint') },
+          h(Switch, { checked: config.rotation, disabled: saving, label: t('chan.spread.rotation'), onChange: () => toggle('rotation') })),
+        failed ? h('span', { className: 'ofm_note', role: 'alert' }, t('chan.spread.saveFailed'))
+          : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
+    }
+
     function ChannelsPage(props) {
       const { t, ctx, summary } = props
       const { available, rpc } = useChannelRpc(ctx)
@@ -9968,20 +10273,6 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       useEffect(() => { void loadAuto() }, [loadAuto])
       const toggleAuto = async () => {
         try { const value = await rpc('usage.autoCheckin', { enabled: auto?.enabled !== true }, 60_000); setAuto(value?.autoCheckin ?? null) } catch { /* the status refresh tells */ }
-      }
-      // 「限流打散」的两个可选开关（rateLimit.spread）：延迟错开峰值、轮转分摊负载。
-      // 两个都默认关；关闭时保持原有行为。
-      const [spread, setSpread] = useState(undefined)
-      const loadSpread = useCallback(async () => {
-        if (!available) return
-        try { const value = await rpc('rateLimit.spread', {}, 30_000); setSpread(value?.rateLimitSpread ?? null) } catch { setSpread(null) }
-      }, [available, rpc])
-      useEffect(() => { void loadSpread() }, [loadSpread])
-      const toggleSpread = async key => {
-        try {
-          const value = await rpc('rateLimit.spread', { [key]: spread?.[key] !== true }, 60_000)
-          setSpread(value?.rateLimitSpread ?? null)
-        } catch { /* the status refresh tells */ }
       }
       const [statuses, setStatuses] = useState(undefined)
       const [error, setError] = useState('')
@@ -10077,14 +10368,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
-          // 两个独立开关，各自控制一种「事前打散」手段；都默认关。
-          spread == null ? null : h('div', { className: 'ofm_row' },
-            h('span', { className: 'ofm_note', title: t('chan.spread.title') }, t('chan.spread.title')),
-            h('span', { title: t('chan.spread.delayHint') },
-              h(Switch, { checked: spread.delay === true, label: t('chan.spread.delay'), onChange: () => void toggleSpread('delay') })),
-            h('span', { title: t('chan.spread.rotationHint') },
-              h(Switch, { checked: spread.rotation === true, label: t('chan.spread.rotation'), onChange: () => void toggleSpread('rotation') })),
-            h('span', { className: 'ofm_note' }, t('chan.spread.off'))),
+          h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }),
+          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
@@ -14255,7 +14540,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until }
     return module.exports
   },
 })

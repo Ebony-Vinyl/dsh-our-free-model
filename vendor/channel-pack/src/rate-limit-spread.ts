@@ -26,7 +26,7 @@
  * 改变既有延迟与选号顺序。缺键 / 损坏 / 非布尔一律回落 `false`。
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveChannelPackHome } from './channel-pack-store.js'
@@ -121,9 +121,14 @@ class FileRateLimitSpreadStore implements RateLimitSpreadStore {
 
   async save(config: RateLimitSpreadConfig): Promise<void> {
     mkdirSync(join(this.path, '..'), { recursive: true })
-    const tmp = `${this.path}.tmp`
-    writeFileSync(tmp, JSON.stringify({ schema: SCHEMA, delay: config.delay, rotation: config.rotation }, null, 2), 'utf-8')
-    renameSync(tmp, this.path)
+    const tmp = `${this.path}.${process.pid}.tmp`
+    try {
+      writeFileSync(tmp, JSON.stringify({ schema: SCHEMA, ...config }, null, 2), 'utf-8')
+      renameSync(tmp, this.path)
+    } catch (error) {
+      try { rmSync(tmp, { force: true }) } catch { /* preserve the original failure */ }
+      throw error
+    }
   }
 }
 
@@ -209,7 +214,7 @@ export function spreadDelayMs(random: () => number = Math.random): number {
   const r = random()
   const bounded = Number.isFinite(r) ? Math.min(Math.max(r, 0), 1) : 0
   // 落在 [50, 100) 之间。
-  return 50 + Math.floor(bounded * 50)
+  return 50 + Math.min(49, Math.floor(bounded * 50))
 }
 
 /**
@@ -224,7 +229,7 @@ export function spreadDelayMs(random: () => number = Math.random): number {
 export class RateLimitSpread {
   private config: RateLimitSpreadConfig = { ...DEFAULT_RATE_LIMIT_SPREAD }
   /** 按 `provider/model` 记的轮转游标（下一个候选的下标起点）。 */
-  private readonly cursors = new Map<string, number>()
+  private readonly cursors = new Map<string, { nextId: string }>()
   private static readonly MAX_CURSORS = 256
   private readonly window: LatencyWindow
   /** 测试注入点：恒定返回同一值，替代随机源。 */
@@ -248,6 +253,7 @@ export class RateLimitSpread {
   /** 更新配置并返回生效值。 */
   setConfig(next: Partial<RateLimitSpreadConfig>): RateLimitSpreadConfig {
     this.config = sanitizeRateLimitSpread({ ...this.config, ...next })
+    if (!this.config.rotation) this.cursors.clear()
     return { ...this.config }
   }
 
@@ -277,18 +283,32 @@ export class RateLimitSpread {
    * @returns 选中的下标；空列表返回 -1。
    */
   pickIndex(entries: readonly string[], provider: string, model: string): number {
-    if (entries.length === 0) return -1
-    if (!this.config.rotation || entries.length === 1) return 0
+    return this.reserveTurn(entries, provider, model).start
+  }
+
+  // Reserve before credential resolution so concurrent requests start at
+  // different accounts. Only this reservation can correct its own fallback.
+  reserveTurn(entries: readonly string[], provider: string, model: string) {
+    if (!this.config.rotation || entries.length < 2) {
+      return { start: entries.length ? 0 : -1, selected: (_id: string) => {} }
+    }
     const key = `${provider}/${model}`
-    const stale = this.cursors.get(key)
-    let cursor = stale === undefined || !Number.isFinite(stale) ? 0 : stale
-    if (cursor < 0 || cursor >= entries.length) cursor = 0
-    if (this.cursors.size >= RateLimitSpread.MAX_CURSORS && stale === undefined) {
+    const previous = this.cursors.get(key)
+    const start = previous ? Math.max(0, entries.indexOf(previous.nextId)) : 0
+    if (!previous && this.cursors.size >= RateLimitSpread.MAX_CURSORS) {
       const oldest = this.cursors.keys().next().value
       if (oldest !== undefined) this.cursors.delete(oldest)
     }
-    this.cursors.set(key, (cursor + 1) % entries.length)
-    return cursor
+    const turn = { nextId: entries[(start + 1) % entries.length] }
+    this.cursors.set(key, turn)
+    return {
+      start,
+      selected: (id: string) => {
+        if (id === entries[start] || this.cursors.get(key) !== turn) return
+        const chosen = entries.indexOf(id)
+        if (chosen >= 0) turn.nextId = entries[(chosen + 1) % entries.length]
+      },
+    }
   }
 
   /** 清空游标与窗口（测试用）。 */

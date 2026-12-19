@@ -13,8 +13,11 @@ import {
   uniquePaths
 } from "./chunk-GZCN76IJ.mjs";
 import {
-  cleanPowerShellEnv
-} from "./chunk-UMCUDP53.mjs";
+  WINDOWS_ADMINISTRATORS_SID,
+  cleanPowerShellEnv,
+  createWindowsAdministratorCheck,
+  isPrivateWindowsAcl
+} from "./chunk-VU6WVWFD.mjs";
 
 // src/plugin-platform/install/errors.mjs
 var InstallError = class extends Error {
@@ -269,6 +272,7 @@ async function sid() {
   });
   return sidPromise;
 }
+var isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => windowsSystem("whoami.exe"), options: processOptions });
 async function protectDirectory(input) {
   if (typeof input !== "string" || !path.isAbsolute(input)) fail("INSTALL_INVALID_INPUT");
   await fs.mkdir(input, { recursive: true, mode: 448 });
@@ -276,12 +280,13 @@ async function protectDirectory(input) {
   if (!stat.isDirectory() || stat.isSymbolicLink()) fail("INSTALL_STORAGE_UNSAFE");
   const directory = await fs.realpath(input);
   if (process.platform === "win32") {
-    const owner = await sid();
-    await execute(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${owner}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], processOptions);
+    const currentSid = await sid();
+    await execute(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${currentSid}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], processOptions);
     const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_INSTALL_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`;
     const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_INSTALL_ACL_PATH: directory } });
     const acl = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
-    if (acl.owner !== owner || !acl.rules.some((rule) => rule.sid === owner) || acl.rules.some((rule) => rule.type !== "Allow" || ![owner, "S-1-5-18"].includes(rule.sid))) fail("INSTALL_STORAGE_UNSAFE");
+    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator() : false;
+    if (!isPrivateWindowsAcl(acl, currentSid, administrator)) fail("INSTALL_STORAGE_UNSAFE");
   } else if (stat.mode & 63 || stat.uid !== process.getuid()) fail("INSTALL_STORAGE_UNSAFE");
   return directory;
 }

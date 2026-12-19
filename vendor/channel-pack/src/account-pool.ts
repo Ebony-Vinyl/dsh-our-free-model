@@ -9,7 +9,7 @@ import { createChannelPackStore, mergeLegacyLoomyLock, sanitizeAccounts, sanitiz
 import type { ChannelPackStore, ChannelPackState, ModelDisableMap, PermanentLockMap } from './channel-pack-store.js'
 import { createPermanentLockStore } from './permanent-lock-store.js'
 import type { PermanentLockStore } from './permanent-lock-store.js'
-import { RateLimitSpread, createRateLimitSpreadStore } from './rate-limit-spread.js'
+import { RateLimitSpread, createRateLimitSpreadStore, sanitizeRateLimitSpread } from './rate-limit-spread.js'
 import type { RateLimitSpreadStore } from './rate-limit-spread.js'
 import type {
   ProviderAccountEntry,
@@ -157,6 +157,7 @@ export class AccountPool {
   private readonly lockStore: PermanentLockStore
   /** 「限流打散」两个可选开关的独立文档后端。 */
   private readonly spreadStore: RateLimitSpreadStore
+  private spreadWrite: Promise<void> = Promise.resolve()
   /**
    * 「限流打散」运行期控制器（配置 + 轮转游标 + 延迟窗口）。
    *
@@ -984,14 +985,10 @@ export class AccountPool {
     // 起步，把负载分摊到多个账号上；关闭时严格保持上面的「手动顺序优先」。
     // 游标只决定**从谁开始**，失败仍沿候选顺序继续往后试 —— 与该开关关闭时
     // 的失败回退语义一致，不会因为游标指向一个坏凭据就整单失败。
-    const ordered = this.spread.rotationEnabled && candidates.length > 1
-      ? (() => {
-        const start = this.spread.pickIndex(candidates.map(a => a.id), provider, modelId)
-        if (start <= 0) return candidates
-        return [...candidates.slice(start), ...candidates.slice(0, start)]
-      })()
-      : candidates
-    //
+    const turn = this.spread.rotationEnabled && candidates.length > 1
+      ? this.spread.reserveTurn(candidates.map(entry => entry.id), provider, modelId)
+      : undefined
+    const ordered = turn?.start ? [...candidates.slice(turn.start), ...candidates.slice(0, turn.start)] : candidates
     // 逐个尝试解析凭据，跳过占位/损坏条目（并记录原因，避免静默失败）
     const failures: string[] = []
     for (const entry of ordered) {
@@ -1013,6 +1010,7 @@ export class AccountPool {
             `[channel-pack] ${failures.length} 个 ${provider} 账号不可用，已跳过：${failures.join('; ')}`,
           )
         }
+        turn?.selected(entry.id)
         return { entry, credential }
       } catch (error) {
         failures.push(`${entry.id}: 凭据 JSON 损坏 (${String(error)})`)
@@ -1044,14 +1042,16 @@ export class AccountPool {
    * 影响另一个。落盘失败照常抛出（与其它开关一致），不会静默假成功。
    */
   async setRateLimitSpread(next: { delay?: boolean; rotation?: boolean }): Promise<{ delay: boolean; rotation: boolean }> {
-    this.assertWritable()
-    const updated = this.spread.setConfig(next)
-    if (this.spreadStore.kind === 'memory') {
-      this.ctx.logger?.warn?.('[channel-pack] 无持久化后端，限流打散开关仅本次会话有效')
-      return updated
-    }
-    await this.spreadStore.save(updated)
-    return updated
+    // Serialize partial updates. Only publish settings once their write has
+    // succeeded; a rejected write must not poison subsequent edits.
+    const write = this.spreadWrite.then(async () => {
+      this.assertWritable()
+      const updated = sanitizeRateLimitSpread({ ...this.spread.state(), ...next })
+      await this.spreadStore.save(updated)
+      return this.spread.setConfig(updated)
+    })
+    this.spreadWrite = write.then(() => {}, () => {})
+    return write
   }
 
   /**

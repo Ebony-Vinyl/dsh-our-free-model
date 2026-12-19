@@ -64,6 +64,7 @@
     "src/canonical-json.js",
     "src/catalog.js",
     "src/chan-relay.js",
+    "src/session-header.js",
     "src/channel.js",
     "src/combos.js",
     "src/disclaimer.js",
