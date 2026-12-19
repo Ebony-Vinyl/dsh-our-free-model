@@ -37,7 +37,7 @@ export async function protectDirectory(input) {
     const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_INSTALL_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`
     const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_INSTALL_ACL_PATH: directory } })
     const acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
-    if (acl.owner !== owner || !acl.rules.some(rule => rule.sid === owner) || acl.rules.some(rule => rule.type !== 'Allow' || ![owner, 'S-1-5-18'].includes(rule.sid))) fail('INSTALL_STORAGE_UNSAFE')
+    if (acl.owner !== owner || !Array.isArray(acl.rules) || !acl.rules.some(rule => rule.sid === owner) || acl.rules.some(rule => rule.type !== 'Allow' || ![owner, 'S-1-5-18'].includes(rule.sid))) fail('INSTALL_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('INSTALL_STORAGE_UNSAFE')
   return directory
 }

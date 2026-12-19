@@ -38,7 +38,7 @@ import {
 import {
   readIndex,
   writeAtomic
-} from "./chunk-NHB2GXIU.mjs";
+} from "./chunk-DEN6ELDV.mjs";
 import {
   bounded,
   canonical,
@@ -4739,7 +4739,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-HFACNB2D.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-KPXEINTG.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
