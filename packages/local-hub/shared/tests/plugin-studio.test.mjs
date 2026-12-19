@@ -10,6 +10,8 @@ import { createGateway } from '../../gateway.mjs'
 import { createAgentsModule } from '../../agents/index.mjs'
 import { createVoiceModule } from '../../voice/index.mjs'
 import { createPluginStudio } from '../plugin-studio.mjs'
+import { createProductLocalHub } from '../product.mjs'
+import { openHubStore } from '../../store.mjs'
 import { startStandalone } from '../../../standalone/service.mjs'
 
 async function sandbox(t) {
@@ -145,4 +147,61 @@ test('standalone listener admits sessions during Hub startup and shutdown aborts
     if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
     else process.env.OFM_TEST_UPSTREAM = previous
   }
+})
+
+test('product hub close aborts a pending startup once and rejects later starts', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-product-hub-close-'))
+  t.after(async () => {
+    assert.equal(path.dirname(root), path.resolve(os.tmpdir()))
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+  const dataDir = path.join(root, 'first')
+  await fs.mkdir(dataDir, { recursive: true })
+  const store = await openHubStore({ dataDir })
+  let startedResolve
+  const started = new Promise(resolve => { startedResolve = resolve })
+  let aborts = 0
+  const gateway = { closes: 0, close() { this.closes++ } }
+  const hub = createProductLocalHub({
+    dataDir, logger: { warn() {} }, gateway,
+    localHubOptions: {
+      store,
+      factories: [async ctx => {
+        startedResolve()
+        await new Promise(resolve => {
+          if (ctx.signal.aborted) resolve()
+          else ctx.signal.addEventListener('abort', resolve, { once: true })
+        })
+        aborts++
+        ctx.signal.throwIfAborted()
+      }],
+    },
+    agentOrigin: () => null,
+  })
+  const ready = hub.start()
+  await started
+  const firstClose = hub.close()
+  const secondClose = hub.close()
+  assert.equal(firstClose, secondClose)
+  await firstClose
+  await assert.rejects(ready)
+  assert.equal(aborts, 1)
+  assert.equal(gateway.closes, 1)
+  assert.equal(hub.current, undefined)
+
+  const idleDir = path.join(root, 'second')
+  await fs.mkdir(idleDir, { recursive: true })
+  const idleStore = await openHubStore({ dataDir: idleDir })
+  const idleGateway = { closes: 0, close() { this.closes++ } }
+  const idle = createProductLocalHub({
+    dataDir: idleDir, logger: { warn() {} }, gateway: idleGateway,
+    localHubOptions: { store: idleStore, factories: [] },
+    agentOrigin: () => null,
+  })
+  const closed = idle.close()
+  assert.equal(closed, idle.close())
+  await closed
+  await assert.rejects(idle.start(), error => error.code === 'LH_CLOSED')
+  assert.equal(idleGateway.closes, 1)
+  await idleStore.close()
 })

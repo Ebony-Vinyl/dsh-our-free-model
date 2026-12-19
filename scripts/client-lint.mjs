@@ -125,6 +125,10 @@ const INDIRECT = new Set([
   'routing.ioExport', 'routing.ioImport', 'routing.ioNote', 'routing.ioInvalid',
   'routing.ioTooBig', 'routing.ioExported', 'routing.ioImported', 'routing.ioConfirm',
   'routing.ioExportFailed', 'routing.ioImportFailed',
+  // Market connectivity and sort options are interpolated from fixed enums.
+  'plugins.market.cachedTitle', 'plugins.market.connectedTitle',
+  'plugins.market.unconfiguredTitle', 'plugins.market.unknownTitle',
+  'plugins.sort.likes', 'plugins.sort.downloads', 'plugins.sort.weekDownloads', 'plugins.sort.weekUses',
 ])
 
 for (const language of ['zh', 'en', 'ru']) {

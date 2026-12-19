@@ -66,9 +66,9 @@ async function boot({ config = {}, settings = {} } = {}) {
   return { ctx, api, home }
 }
 
-function dispose(ctx) {
+async function dispose(ctx) {
   for (const disposer of ctx.__disposers.reverse()) {
-    try { disposer() } catch { /* a suite tearing down must not fail on teardown */ }
+    try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }
   }
 }
 
@@ -146,7 +146,7 @@ const dataDir = home => path.join(home, 'our-free-model')
   check('a model the roster does not carry answers 404 model-shaped', unknown?.status, 404)
   await callRoute(api(), 'POST', '/api/our-free-model/settings', { forward: { enabled: false, host: '127.0.0.1', port: forwardPort } })
 
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -179,7 +179,7 @@ const dataDir = home => path.join(home, 'our-free-model')
   const cleared = await callRoute(api(), 'POST', '/api/our-free-model/settings', { egress: { enabled: false, url: '' } })
   check('clearing it is still possible, and says so in the payload', [cleared.status, cleared.json.settings.egress.hasUrl], [200, false])
 
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -216,7 +216,7 @@ const dataDir = home => path.join(home, 'our-free-model')
   check('the model lane is untouched by the gate', [stillAlive.status, (stillAlive.json.catalog ?? []).length > 0], [200, true])
   check('and no feed cache was written', fs.existsSync(path.join(dataDir(home), 'feed.json')), false)
 
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -226,7 +226,7 @@ const dataDir = home => path.join(home, 'our-free-model')
   const meta = await callRoute(api(), 'GET', '/api/our-free-model/meta')
   check('a pre-seeded settings file manages the plugin too', meta.json.distribution, 'managed')
   check('and closes the same update route', (await callRoute(api(), 'POST', '/api/our-free-model/update/check')).status, 409)
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -244,7 +244,7 @@ const dataDir = home => path.join(home, 'our-free-model')
       pending.notify()
       check('the post-commit callback records the successor version', readInstalled(), version)
     } finally {
-      dispose(ctx)
+      await dispose(ctx)
       fs.rmSync(home, { recursive: true, force: true })
     }
   } finally {

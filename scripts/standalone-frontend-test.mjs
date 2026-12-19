@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { buildStats } from '../src/core/stats.js'
 import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
-import { usageDays, usageModels } from '../packages/standalone/frontend/usage-data.mjs'
+import { usageDays, usageModels, usageSamples } from '../packages/standalone/frontend/usage-data.mjs'
 import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } from '../packages/standalone/frontend/settings-data.mjs'
 import { verifySettingsHost } from './standalone-settings-host-test.mjs'
 import { verifyModelOperation } from './standalone-model-operation-test.mjs'
@@ -177,6 +177,18 @@ assert.deepEqual(usageDays(series, 3, new Date(2026, 0, 2, 1)), [
 assert.deepEqual(usageDays([], 1, new Date(2026, 9, 9)), [{ day: '2026-10-09', total: 0 }])
 assert.equal(usageDays(series, 30, new Date(2026, 0, 2)).length, 30)
 assert.deepEqual(series, seriesBaseline)
+const sampleRows = [
+  { model: 'fixture/sample-a', at: 1, ok: true, input: 10, output: 5 },
+  { model: 'fixture/sample-b', at: 2, ok: false, code: 'TIMEOUT', recoveryId: 'recovery-7' },
+  { model: 'fixture/sample-c', at: 3, ok: true, recovered: true, detail: 'Recovered fixture' },
+]
+const sampleBaseline = structuredClone(sampleRows)
+assert.equal(usageSamples(sampleRows).rows[0].model, 'fixture/sample-c', '最近尝试按时间倒序')
+assert.equal(usageSamples(sampleRows, { limit: 2 }).rows.length, 2)
+assert.equal(usageSamples(sampleRows, { search: 'timeout' }).total, 1)
+assert.equal(usageSamples(sampleRows, { search: 'recovery-7' }).rows[0].model, 'fixture/sample-b')
+assert.equal(usageSamples(sampleRows, { search: 'recovered fixture' }).rows[0].model, 'fixture/sample-c')
+assert.deepEqual(sampleRows, sampleBaseline, '尝试记录搜索不得修改原始样本')
 // 跨夏令时不能按固定 24 小时回退；本地日期在两个时区均应连续且不重复。
 for (const timezone of ['Asia/Shanghai', 'America/New_York']) {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
