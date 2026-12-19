@@ -115,9 +115,9 @@
             }
           }
         }
-      } else if (['account.list', 'model.list', 'credits.status', 'credits.balances'].includes(method)) {
+      } else if (['account.list', 'model.list', 'model.refresh', 'credits.status', 'credits.balances'].includes(method)) {
         record(value)
-        const key = method === 'model.list' ? 'models' : 'accounts'
+        const key = method === 'model.list' || method === 'model.refresh' ? 'models' : 'accounts'
         array(value[key], entry => {
           if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
           optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
@@ -133,12 +133,33 @@
             })
           }
         })
-        if (method === 'model.list' && value.catalog != null) {
+        if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
           const { source, refreshedAt } = value.catalog
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
+        if (method.startsWith('model.')) optional(value, 'canRefresh', boolean)
+        if (method === 'model.refresh') {
+          if (value.refreshed !== true || value.catalog?.source !== 'live') fail()
+          if (typeof value.provider !== 'string' || value.provider !== value.provider.trim() || value.provider === '') fail()
+        }
+      } else if (method === 'checkin.status') {
+        record(value)
+        if (!identifier(value.provider)) fail()
+        if (!['confirmed', 'partial', 'not-checked-in', 'unknown'].includes(value.state)) fail()
+        record(value.accounts)
+        for (const field of ['total', 'confirmed', 'notCheckedIn', 'unknown']) {
+          const count = value.accounts[field]
+          if (!Number.isSafeInteger(count) || count < 0) fail()
+        }
+        const { total, confirmed, notCheckedIn, unknown } = value.accounts
+        if (confirmed + notCheckedIn + unknown !== total) fail()
+        if (value.state === 'confirmed' && (!total || confirmed !== total)) fail()
+        if (value.state === 'not-checked-in' && (!total || notCheckedIn !== total)) fail()
+        if (value.state === 'partial' && (!confirmed || confirmed === total)) fail()
+        optional(value, 'checkedAt', entry => catalogInstant(entry))
+        optional(value, 'reason', text)
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
           record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
@@ -149,6 +170,12 @@
 
     const channelFailure = (error, t) => error?.code === 'INVALID_CHANNEL_RESPONSE'
       ? t('chan.invalidResponse') : String(error?.message ?? error)
+
+    const supportsCheckinStatus = provider => ['qoder', 'qodercn', 'trae', 'minimax', 'minimaxintl'].includes(provider)
+    const checkinStateLabel = (state, t) => state === 'confirmed' ? t('chan.checkin.confirmed')
+      : state === 'partial' ? t('chan.checkin.partial')
+        : state === 'not-checked-in' ? t('chan.checkin.notCheckedIn')
+          : t('chan.checkin.unknown')
 
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
@@ -196,7 +223,7 @@
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
           if (result?.ok === true) return validateChannelResult(method, result.value)
-          if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
+          if (result?.ok === false) throw Object.assign(new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed'), { code: result.error?.code })
           return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
@@ -290,12 +317,14 @@
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
       const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
       const snapshotDate = catalogValue?.source === 'static-snapshot'
         ? catalogValue.snapshotDate
         : liveCatalog !== undefined ? undefined : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
-      const [balanceError, setBalanceError] = useState('')
+      const [balanceFailure, setBalanceFailure] = useState(null)
+      const balanceError = balanceFailure ? channelFailure(balanceFailure.error, t) : ''
       const [balanceLoading, setBalanceLoading] = useState(false)
       const balancePending = useRef(null)
       const balanceGeneration = useRef(0)
@@ -353,7 +382,7 @@
           const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value?.catalog })
+          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh })
           setReadErrors(previous => ({ ...previous, models: '' }))
         } catch (error) {
           if (current()) {
@@ -387,7 +416,7 @@
         const transport = channelTransport(rpc)
         const current = () => generation === balanceGeneration.current && sameChannelTransport(transport, channelTransport(rpc))
         balancePending.current = request
-        setBalanceLoading(true); setBalanceError('')
+        setBalanceLoading(true); setBalanceFailure(null)
         request.promise = (async () => {
           try {
             const value = validateChannelResult('credits.balances', await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000))
@@ -395,7 +424,7 @@
           } catch (error) {
             if (current()) {
               setBalances([])
-              setBalanceError(channelFailure(error, t))
+              setBalanceFailure({ error })
             }
           } finally {
             if (current()) setBalanceLoading(false)
@@ -403,20 +432,25 @@
           }
         })()
         return request.promise
-      }, [rpc, channel.id, t])
+      }, [rpc, channel.id])
+      // The previous connection's account count may be stale after reconnect.
+      // Read once from the new transport. Only poll when accounts are possible.
+      const readBalance = Boolean(rpc && creditCapability) && status?.closed !== true
+      const pollBalances = readBalance && status?.accounts?.total !== 0
       useEffect(() => {
-        setBalances(undefined); setBalanceError('')
-        void loadBalances()
+        setBalances(readBalance ? undefined : []); setBalanceFailure(null)
+        if (readBalance) void loadBalances()
+        else setBalanceLoading(false)
         return () => { balanceGeneration.current++; balancePending.current = null }
-      }, [loadBalances])
+      }, [loadBalances, readBalance])
       // A slow heartbeat keeps the numbers honest while the page sits open:
       // balances move whenever a model is used elsewhere, and a stale credit
       // count reads as "I have more quota than I do".
       useEffect(() => {
-        if (!CHANNEL_CREDITS[channel.id]) return undefined
+        if (!pollBalances) return undefined
         const timer = setInterval(() => { void loadBalances() }, 90_000)
         return () => clearInterval(timer)
-      }, [channel.id, loadBalances])
+      }, [pollBalances, loadBalances])
       const balanceOf = accountId => {
         const row = (balances ?? []).find(entry => entry.accountId === accountId)
         return row?.balance === null || row?.balance === undefined ? null : row.balance
@@ -576,6 +610,7 @@
                 onChanged()
                 void loadAccounts()
                 void loadCredits()
+                void loadCheckin()
                 void loadBalances(true)
               }
             } else if (typeof value?.error === 'string' && value.error !== '') {
@@ -662,12 +697,22 @@
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
-          const failed = (value?.results ?? []).filter(row => row.outcome?.kind === 'failed')
+          const results = value?.results ?? []
+          const failed = results.filter(row => row.outcome?.kind === 'failed')
+          const unconfirmed = results.filter(row => row.outcome?.kind === 'unconfirmed')
           const successText = t('chan.claim.result').replace('{count}', String(claimed)).replace('{credit}', String(credit))
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
-          setNotice(failed.length > 0 ? claimed > 0 ? `${successText}；${failureText}` : failureText
-            : claimed > 0 ? successText : t('chan.claim.none'))
-          void loadCredits(); void loadBalances(true)
+          const unconfirmedReason = [...new Set(unconfirmed
+            .map(row => String(row.outcome?.message ?? '').trim()).filter(Boolean))].join('；')
+          const unconfirmedText = t('chan.claim.unconfirmed')
+            .replace('{count}', String(unconfirmed.length))
+            .replace('{reason}', unconfirmedReason || t('chan.claim.unconfirmedFallback'))
+          const notices = []
+          if (claimed > 0) notices.push(successText)
+          if (unconfirmed.length > 0) notices.push(unconfirmedText)
+          if (failed.length > 0) notices.push(failureText)
+          setNotice(notices.length > 0 ? notices.join('；') : t('chan.claim.none'))
+          void loadCredits(); void loadCheckin(); void loadBalances(true)
         } catch (error) { onError(channel, error) } finally { claimPending.current = false; setBusy('') }
       }
 
@@ -690,6 +735,81 @@
         window.addEventListener('storage', sync)
         return () => { window.removeEventListener('ofm:credits-display', sync); window.removeEventListener('storage', sync) }
       }, [])
+
+      const [checkin, setCheckin] = useState(null)
+      const checkinRequest = useRef(0)
+      const [catalogNotice, setCatalogNotice] = useState(null)
+      useEffect(() => { setCatalogNotice(null); setCheckin(null) }, [rpc, channel.id])
+      const modelRefreshPending = useRef(false)
+      const loadCheckin = useCallback(async () => {
+        if (!rpc || !supportsCheckinStatus(channel.id)) return
+        if (status?.accounts?.total === 0) {
+          ++checkinRequest.current
+          setCheckin(null)
+          return
+        }
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const request = ++checkinRequest.current
+        const transport = channelTransport(rpc)
+        const current = () => checkinRequest.current === request && modelRequest.current === owner
+          && sameChannelTransport(transport, channelTransport(rpc))
+        try {
+          const value = validateChannelResult('checkin.status', await rpc('checkin.status', { provider: channel.id }, 45_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          setCheckin(value)
+        } catch {
+          // 旧宿主没有该端点或状态接口失败：显示「未知」，绝不把领取尝试当成功
+          if (current()) setCheckin({ state: 'unknown', accounts: null })
+        }
+      }, [rpc, channel.id, status?.accounts?.total])
+      useEffect(() => { void loadCheckin() }, [loadCheckin, status])
+      useEffect(() => {
+        const onCheckinEvent = () => { void loadCheckin() }
+        window.addEventListener('ofm:channels', onCheckinEvent)
+        return () => window.removeEventListener('ofm:channels', onCheckinEvent)
+      }, [loadCheckin])
+      const refreshModels = async () => {
+        if (busy !== '' || !rpc || !canRefresh || modelRefreshPending.current) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && sameChannelTransport(transport, channelTransport(rpc))
+        ++owner.generation // Ignore any earlier model.list still in progress.
+        const oldTime = liveCatalogTime || snapshotDate || ''
+        modelRefreshPending.current = true
+        setBusy('models:refresh'); setCatalogNotice(null)
+        try {
+          const value = validateChannelResult('model.refresh', await rpc('model.refresh', { provider: channel.id }, 90_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          ++owner.generation
+          setModels(value.models)
+          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true })
+          setReadErrors(previous => ({ ...previous, models: '' }))
+          const newTime = value.catalog.refreshedAt === undefined ? '' : new Date(value.catalog.refreshedAt).toLocaleString()
+          setCatalogNotice({ ok: true, text: t('chan.model.refreshed').replace('{time}', newTime) })
+          onChanged()
+        } catch (error) {
+          if (!current()) return
+          const reason = error?.code === 'INVALID_CHANNEL_RESPONSE' ? t('chan.invalidResponse') : String(error?.message ?? error)
+          setCatalogNotice({ ok: false, text: oldTime
+            ? t('chan.model.refreshKept').replace('{time}', oldTime).replace('{reason}', reason)
+            : t('chan.model.refreshKeptNoTime').replace('{reason}', reason) })
+        } finally {
+          modelRefreshPending.current = false
+          setBusy('')
+        }
+      }
+      const checkinState = checkin?.provider === channel.id && ['confirmed', 'partial', 'not-checked-in'].includes(checkin?.state) ? checkin.state : 'unknown'
+      const checkinLabel = checkinStateLabel(checkinState, t)
+      const checkinDetail = checkin?.provider === channel.id && checkin?.accounts
+        ? t('chan.checkin.detail')
+            .replace('{confirmed}', String(checkin.accounts.confirmed))
+            .replace('{total}', String(checkin.accounts.total))
+            .replace('{unknown}', String(checkin.accounts.unknown))
+        : checkinLabel
 
       const card = h('article', {
         className: `ofm_chan ${compact ? 'compact' : 'ofm_glass'}${status?.closed === true ? ' off' : ''}`,
@@ -727,6 +847,12 @@
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
+          supportsCheckinStatus(channel.id) ? h('span', {
+            className: `ofm_tagpill ofm_checkin${checkinState === 'confirmed' ? ' free' : ''}`,
+            'data-checkin-state': checkinState,
+            role: 'status',
+            title: checkinDetail,
+          }, `${t('chan.checkin.label')} `, h('b', null, checkinLabel)) : null,
           creditCapability ? h('span', { className: 'ofm_creditsummary' },
             h('span', { className: 'ofm_credittotal' },
               `${balanceLabel} `,
@@ -890,32 +1016,38 @@
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
-          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
+          snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
             : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
               : null,
+          catalogNotice ? h('p', { className: 'ofm_note', role: catalogNotice.ok ? 'status' : 'alert', 'data-model-refresh': catalogNotice.ok ? 'ok' : 'kept' }, catalogNotice.text) : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
-              : h(Fragment, null,
+            : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
-                  h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
+                  models.length > 0 ? h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
                     .replace('{enabled}', String(models.filter(model => model.disabled !== true).length))
-                    .replace('{total}', String(models.length))),
-                  h('button', {
+                    .replace('{total}', String(models.length))) : null,
+                  canRefresh ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.refreshHint'), 'aria-busy': busy === 'models:refresh' ? 'true' : undefined,
+                    onClick: () => void refreshModels(),
+                  }, busy === 'models:refresh' ? t('chan.model.refreshing') : t('chan.model.refresh')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:show' ? 'true' : undefined,
                     onClick: () => void setAllModels(false),
-                  }, t('chan.model.enableAll')),
-                  h('button', {
+                  }, t('chan.model.enableAll')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:hide' ? 'true' : undefined,
                     onClick: () => void setAllModels(true),
-                  }, t('chan.model.disableAll')),
-                  paidModelIds.length > 0 ? h('button', {
+                  }, t('chan.model.disableAll')) : null,
+                  models.length > 0 && paidModelIds.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
-                h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
+                models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
+                  : h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
               },
@@ -932,7 +1064,8 @@
                     else await rpc('model.setDisabled', { provider: channel.id, modelId: model.id, disabled: model.disabled !== true })
                     await loadModels(); onChanged()
                   }),
-                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off'))))))) : null) : null)
+                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
+              )) : null) : null)
 
       const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
         h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },
@@ -969,6 +1102,61 @@
     }
 
     const CHANNEL_BACKUP_MAX_BYTES = 8 * 1024 * 1024
+
+    function SubagentAllowlistTools({ t, rpc, enabled }) {
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const pending = useRef(null)
+      useEffect(() => {
+        setBusy(false); setNotice(null)
+        return () => { if (pending.current) { pending.current.cancelled = true; pending.current = null } }
+      }, [rpc])
+      const run = async () => {
+        if (!enabled || !rpc || pending.current) return
+        const request = { transport: channelTransport(rpc), cancelled: false }
+        const current = () => pending.current === request && !request.cancelled
+          && sameChannelTransport(request.transport, channelTransport(rpc))
+        pending.current = request
+        setBusy(true); setNotice(null)
+        try {
+          const value = await rpc('subagent.allowlist.sync', {}, 120_000)
+          if (!current()) return
+          const count = entry => Number.isSafeInteger(entry) && entry >= 0
+          if (value?.applied !== true || value?.mode !== 'config-editor' || !count(value.added) || !count(value.total)) {
+            throw new Error('invalid-sync-response')
+          }
+          setNotice({ key: 'chan.subagent.done', enabled: value.enabled, values: { added: String(value.added), total: String(value.total) }, error: false })
+        } catch (error) {
+          if (!current()) return
+          const key = error?.code === 'config-editor-unavailable' ? 'chan.subagent.editorUnavailable'
+            : error?.code === 'subagent-settings-unavailable' ? 'chan.subagent.settingsUnavailable'
+              : 'chan.subagent.failed'
+          setNotice({ key, values: key === 'chan.subagent.failed' ? { reason: String(error?.message ?? error) } : {}, error: true })
+        } finally {
+          if (pending.current === request) {
+            pending.current = null
+            if (!request.cancelled) setBusy(false)
+          }
+        }
+      }
+      const message = notice === null ? ''
+        : notice.key === 'chan.subagent.done'
+          ? (notice.enabled === false ? t('chan.subagent.savedDisabled') : t('chan.subagent.done'))
+            .replace('{added}', String(notice.values.added ?? '')).replace('{total}', String(notice.values.total ?? ''))
+          : notice.key === 'chan.subagent.failed'
+            ? t('chan.subagent.failed').replace('{reason}', String(notice.values.reason ?? ''))
+            : notice.key === 'chan.subagent.editorUnavailable'
+              ? t('chan.subagent.editorUnavailable')
+              : t('chan.subagent.settingsUnavailable')
+      return h('section', { 'aria-label': t('chan.subagent.title'), 'data-subagent-allowlist': '' },
+        h('div', { className: 'ofm_row' },
+          h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: !enabled || busy,
+            'aria-busy': busy ? 'true' : undefined, onClick: () => void run(),
+          }, busy ? t('chan.subagent.running') : t('chan.subagent.sync'))),
+        h('p', { className: 'ofm_note' }, t('chan.subagent.note')),
+        notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message) : null)
+    }
 
     function ChannelBackupTools({ t, rpc, enabled, onChanged }) {
       const [busy, setBusy] = useState('')
@@ -1063,6 +1251,51 @@
           h('input', { ref: input, type: 'file', hidden: true, disabled: !enabled || busy !== '', accept: '.json,application/json', onChange: importFile })),
         h('p', { className: 'ofm_note', id: 'ofm-channel-backup-note' }, t('chan.backup.note')),
         notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message, warning ? ` ${warning}` : '') : null)
+    }
+
+    function RateLimitSpreadControls({ t, rpc, enabled }) {
+      const [config, setConfig] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const owner = useRef(null)
+      const valid = data => typeof data?.delay === 'boolean' && typeof data?.rotation === 'boolean'
+      useEffect(() => {
+        const current = { rpc, pending: false }
+        owner.current = current
+        setFailed(false); setSaving(false); setConfig(null)
+        if (enabled && rpc) {
+          void rpc('rateLimit.spread', {}, 30_000).then(value => {
+            if (owner.current === current && valid(value?.rateLimitSpread)) setConfig(value.rateLimitSpread)
+          }).catch(() => { /* Older packs do not expose these controls. */ })
+        }
+        return () => { if (owner.current === current) owner.current = null }
+      }, [enabled, rpc])
+      if (!enabled || !config || owner.current?.rpc !== rpc) return null
+      const toggle = async key => {
+        const current = owner.current
+        if (!current || current.rpc !== rpc || current.pending) return
+        current.pending = true
+        setSaving(true); setFailed(false)
+        try {
+          const value = await rpc('rateLimit.spread', { [key]: !config[key] }, 60_000)
+          if (owner.current !== current) return
+          if (!valid(value?.rateLimitSpread)) throw new Error('invalid spread response')
+          setConfig(value.rateLimitSpread)
+        } catch {
+          if (owner.current === current) setFailed(true)
+        } finally {
+          current.pending = false
+          if (owner.current === current) setSaving(false)
+        }
+      }
+      return h('div', { className: 'ofm_row', 'data-rate-limit-spread': '', 'aria-busy': saving },
+        h('span', { className: 'ofm_note' }, t('chan.spread.title')),
+        h('span', { title: t('chan.spread.delayHint') },
+          h(Switch, { checked: config.delay, disabled: saving, label: t('chan.spread.delay'), onChange: () => toggle('delay') })),
+        h('span', { title: t('chan.spread.rotationHint') },
+          h(Switch, { checked: config.rotation, disabled: saving, label: t('chan.spread.rotation'), onChange: () => toggle('rotation') })),
+        failed ? h('span', { className: 'ofm_note', role: 'alert' }, t('chan.spread.saveFailed'))
+          : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
     }
 
     function ChannelsPage(props) {
@@ -1175,6 +1408,8 @@
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }),
+          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,

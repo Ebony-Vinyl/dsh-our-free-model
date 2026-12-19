@@ -339,6 +339,77 @@ await check('a provider with a failed account is not covered by another successf
   checkin.stop()
 })
 
+await check('unconfirmed accounts are reported but never counted as claimed or marked complete', async () => {
+  const { checkin, state, stored } = harness({ clock: utc8('2026-10-27', 9) })
+  state.respond = () => ({ ok: true, value: { summary: {
+    claimed: 1, unconfirmed: 1, alreadyClaimed: 0, failed: 0, inactive: 0,
+    totalCredit: 400, totalByUnit: { token: 0, credit: 400 }, coversToday: 1,
+  }, accounts: [] } })
+  await checkin.runIfDue()
+  assert.equal(stored.lastDate, '')
+  assert.deepEqual(stored.providerDates, {})
+  assert.match(stored.lastResult, /1 个账号领取成功/)
+  assert.match(stored.lastResult, /1 个未确认/)
+  assert.doesNotMatch(stored.lastResult, /个失败/)
+  assert.match(stored.channels[0].text, /1 个未确认/)
+  assert.equal(checkin.state().ranToday, false)
+
+  state.clock = utc8('2026-10-27', 12)
+  state.respond = () => ({ ok: true, value: { summary: {
+    claimed: 1, unconfirmed: 0, alreadyClaimed: 1, failed: 0, inactive: 0,
+    totalCredit: 400, totalByUnit: { token: 0, credit: 400 }, coversToday: 2,
+  }, accounts: [] } })
+  await checkin.runIfDue()
+  assert.equal(stored.lastDate, '2026-10-27')
+  assert.deepEqual(stored.providerDates, { fixture: '2026-10-27' })
+  assert.equal(checkin.state().ranToday, true)
+  checkin.stop()
+})
+
+await check('MiniMax local midnight survives a restart without repeating other completed channels', async () => {
+  const zone = process.env.TZ
+  try {
+    process.env.TZ = 'America/Los_Angeles'
+    const midnight = Date.parse('2026-12-19T08:00:00Z')
+    const first = harness({ clock: midnight - 30_000 })
+    const ok = () => ({ ok: true, value: { summary: { claimed: 1, totalCredit: 400, alreadyClaimed: 0, failed: 0, inactive: 0 } } })
+    first.state.providers = ['minimax', 'minimaxintl', 'trae']
+    first.state.respond = ok
+    await first.checkin.runIfDue()
+    assert.deepEqual(first.stored.providerDates, { minimax: '2026-12-18', minimaxintl: '2026-12-18', trae: '2026-12-19' })
+    first.checkin.stop()
+    const next = harness({ doc: JSON.parse(JSON.stringify(first.stored)), clock: midnight + 30_000 })
+    next.state.providers = first.state.providers
+    next.state.respond = ok
+    assert.equal(next.checkin.state().ranToday, false)
+    await next.checkin.runIfDue()
+    assert.deepEqual(next.state.claims, ['minimax', 'minimaxintl'])
+    assert.equal(next.checkin.state().ranToday, true)
+    next.state.clock = Date.parse('2026-12-19T16:01:00Z')
+    await next.checkin.runIfDue()
+    assert.deepEqual(next.state.claims, ['minimax', 'minimaxintl', 'trae'])
+    next.checkin.stop()
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
+await check('an only-unconfirmed provider never shows attempt credit as success', async () => {
+  const { checkin, state, stored } = harness()
+  state.respond = () => ({ ok: true, value: { summary: {
+    claimed: 0, unconfirmed: 1, alreadyClaimed: 0, failed: 0, inactive: 0,
+    totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, coversToday: 0,
+  }, accounts: [] } })
+  await checkin.runIfDue()
+  assert.equal(stored.lastDate, '')
+  assert.deepEqual(stored.providerDates, {})
+  assert.doesNotMatch(stored.lastResult, /领取成功|积分/)
+  assert.match(stored.lastResult, /1 个未确认/)
+  assert.match(stored.channels[0].text, /1 个未确认/)
+  checkin.stop()
+})
+
 await check('默认常量符合设计（巡检 2.5h、退避 1h）', async () => {
   assert.equal(AUTO_CHECKIN_TICK_MS, 150 * 60 * 1000)
   assert.equal(AUTO_CHECKIN_RETRY_MS, 60 * 60 * 1000)

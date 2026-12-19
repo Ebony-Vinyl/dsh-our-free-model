@@ -18,7 +18,7 @@ import {
   safeError,
   waitFor,
   writeAtomic
-} from "./chunk-NHB2GXIU.mjs";
+} from "./chunk-5UCVNDAI.mjs";
 import {
   exactObject,
   requireThat
@@ -53,7 +53,7 @@ import {
   verifyArtifact,
   verifyIndex
 } from "./chunk-GZCN76IJ.mjs";
-import "./chunk-UMCUDP53.mjs";
+import "./chunk-VU6WVWFD.mjs";
 
 // src/plugin-platform/candidate-packages.mjs
 import path3 from "node:path";
@@ -706,7 +706,7 @@ var InstallStore = class {
     assertContract2("ManifestV3", row.manifest);
     if (metadata(row.manifest).dataVersion !== row.dataVersion || stable(row.provenance) !== stable(row.resolution.provenance)) fail("INSTALL_RECOVERY_REQUIRED");
   }
-  async restore() {
+  async restore(signal) {
     for (const name of ["artifacts", "staging", "data"]) {
       const dir = path2.join(this.#root, name);
       await fs2.mkdir(dir, { mode: 448 }).catch((error) => {
@@ -750,6 +750,7 @@ var InstallStore = class {
     const records = [...Object.values(this.#state.active), ...Object.values(this.#state.builtins), ...Object.values(this.#state.retained), ...Object.values(this.#state.history).flat()];
     if (records.length > 1024) fail("INSTALL_RECOVERY_REQUIRED");
     for (const row of records) {
+      checkAbort(signal);
       if (this.#identities.versions[`${row.id}@${row.version}`] !== row.artifactDigest) fail("INSTALL_RECOVERY_REQUIRED");
       await plain(this.#data(row.id, row.dataId), { directory: true });
     }
@@ -763,12 +764,17 @@ var InstallStore = class {
     await this.#cleanData();
     if (this.#runtime.listInstalled().length) fail("INSTALL_RUNTIME_NOT_EMPTY");
     try {
-      const verified = /* @__PURE__ */ new Set();
-      for (const row of records) if (!verified.has(row.artifactDigest)) {
-        await this.#verified(row);
+      const verified = /* @__PURE__ */ new Set(), activeInputs = /* @__PURE__ */ new Map();
+      for (const row of records) {
+        if (verified.has(row.artifactDigest)) continue;
+        const { input } = await this.#verified(row, void 0, signal);
         verified.add(row.artifactDigest);
+        if (this.#state.active[row.id] === row) activeInputs.set(row.id, input);
       }
-      for (const row of Object.values(this.#state.active)) await this.#mount(row);
+      for (const row of Object.values(this.#state.active)) {
+        checkAbort(signal);
+        await this.#runtime.install(activeInputs.get(row.id), { enabled: row.enabled });
+      }
     } catch (error) {
       for (const row of Object.values(this.#state.active)) await this.#runtime.uninstall(row.id).catch(() => {
       });
@@ -1293,6 +1299,7 @@ async function openInstallStore(options) {
   let release, claimedRuntime;
   try {
     if (!options || typeof options.verifyArtifact !== "function" || !options.sources || ["versions", "resolve", "fetchArtifact"].some((key) => typeof options.sources[key] !== "function") || !options.runtime || ["install", "uninstall", "enable", "disable", "listInstalled"].some((key) => typeof options.runtime[key] !== "function") || typeof options.directory !== "string" || !path2.isAbsolute(options.directory)) fail("INSTALL_TRUSTED_PORT_REQUIRED");
+    checkAbort(options.signal);
     if (options.runtime.listInstalled().length) fail("INSTALL_RUNTIME_NOT_EMPTY");
     if (runtimeOwners.has(options.runtime)) fail("INSTALL_RUNTIME_OWNED");
     runtimeOwners.add(options.runtime);
@@ -1320,7 +1327,7 @@ async function openInstallStore(options) {
       runtimeOwners.delete(options.runtime);
     };
     const store = new InstallStore(directory, release, options);
-    await store.restore();
+    await store.restore(initialized ? options.signal : void 0);
     await writeAtomic(directory, "store.json", { format: "ofm-install-root/1", initialized: true });
     return store;
   } catch (error) {

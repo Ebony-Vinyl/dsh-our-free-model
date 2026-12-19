@@ -198,7 +198,7 @@ npm run start:standalone
 | 路由 | 降级链编辑器 |
 | 省 Token | 压缩开关（含 Headroom）、两族提示词档位、五个本地应答（建议模式只检查最后一条用户消息）、节省统计 |
 | EAC 模型 | GitHub 授权与 Star 核验通过后显示模型清单和资源池负载 |
-| EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
+| EAC router | 管理账号、查看签到状态、核对 MiniMax 到账、刷新支持的渠道模型目录。DSH 可同步子代理模型白名单 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
 | 模型工作台（magpie） | 订阅账号与本地模型工作台，macOS / Linux 可启动通过签名校验的已安装版本 |
 | OFM 渠道扩展 | 渠道插件管理 |
@@ -218,7 +218,7 @@ npm run start:standalone
 每一项的完整说明、实测数字与已知限制都在[功能详解](docs/features.md)：
 
 - [免费车道](docs/features.md#免费车道)
-- [账号渠道与 EAC](docs/features.md#账号渠道与-eac)
+- [账号渠道与 EAC](docs/features.md#账号渠道与-eac)：含两个可选的「限流打散」开关（请求前延迟 50–100ms、多账号轮转分摊），默认关闭，在「渠道」页顶部打开。
 - [聚合渠道](docs/features.md#聚合渠道)
 - [省 Token](docs/features.md#省-token)
 - [路由](docs/features.md#路由)

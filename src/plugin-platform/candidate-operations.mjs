@@ -29,7 +29,9 @@ export async function openCandidateOperations({ directory, runtime, transport, t
   try {
     for (const registration of registrations) {
       const { packageId, providerId, artifactDigest, kinds, adapter, async: asynchronous = false } = registration
-      const provider = checkProvider(packageId, providerId), key = JSON.stringify([packageId, providerId])
+      // A disabled package may be enabled later. Register only after its
+      // artifact matches. Every operation still requires an enabled provider.
+      const provider = checkProvider(packageId, providerId, 'use', true), key = JSON.stringify([packageId, providerId])
       requireThat(!bindings.has(key) && provider.installed.artifactDigest === artifactDigest && artifactDigest && Array.isArray(kinds) && kinds.every(kind => provider.descriptor.operationKinds.includes(kind)), 'CANDIDATE_ADAPTER_IDENTITY_MISMATCH')
       bindings.set(key, artifactDigest)
       const wrapped = {}

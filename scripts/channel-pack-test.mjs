@@ -978,6 +978,8 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyChannelQueueRotation()
   const { verifyChannelPrFixes } = await import('./channel-pr-fixes-test.mjs')
   await verifyChannelPrFixes()
+  const { verifyRateLimitSpread } = await import('./rate-limit-spread-test.mjs')
+  await verifyRateLimitSpread()
   await verifyLoopResumeEvents()
   await verifyGatewayToolCallFrames()
   await verifyLobsteraiSuspendedAccount()

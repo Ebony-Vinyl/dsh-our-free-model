@@ -89,9 +89,10 @@ async function load(channel, suffix = 'auth') {
 {
   const { TraeAuth } = await load('trae')
   const credential = { access_token: 'fixture', refresh_token: 'fixture', uid: 'fixture', machine_id: 'fixture', device_id: 'fixture' }
-  let request
+  let request, catalogRequests = 0
   const ctx = { credentials: { resolve: async () => ({ value: JSON.stringify(credential) }) }, logger: { warn() {} } }
   const auth = new TraeAuth(ctx, { fetcher: async (url, init) => {
+    catalogRequests++
     request = { url, body: JSON.parse(init.body) }
     return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [
       { config_name: 'fixture-model', usage: 'chat_completion', display_config: { display_name: 'Fixture Model' } },
@@ -101,6 +102,10 @@ async function load(channel, suffix = 'auth') {
   assert.match(request.url, /batch_get_detail_param$/)
   assert.ok(request.body.functions.includes('solo_agent'))
   assert.ok(models.some(model => model.id === 'fixture-model'))
+  await auth.fetchModels()
+  assert.equal(catalogRequests, 1)
+  await auth.fetchModels(undefined, true)
+  assert.equal(catalogRequests, 2, 'explicit refresh bypasses the TRAE auth cache')
   auth.stop()
   const wrapped = new TraeAuth(ctx, { fetcher: async () => Response.json({ data: { function_configs: [{ function: 'solo_agent', config_info_list: [{ config_name: 'wrapped-model', usage: 'chat_completion' }] }] } }) })
   assert.ok((await wrapped.fetchModels()).some(model => model.id === 'wrapped-model'), 'TRAE batch feed can be wrapped in data')
