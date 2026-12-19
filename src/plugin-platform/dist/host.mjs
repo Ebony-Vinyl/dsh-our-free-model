@@ -4743,7 +4743,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-ONN7H7OT.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-VH5FHQ6C.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
