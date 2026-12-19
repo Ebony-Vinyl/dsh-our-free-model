@@ -9,6 +9,18 @@
   font-size: 0.95em;
 }
 
+.desktop-update-release-link {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--fg-2);
+}
+
+.desktop-update-release-link:hover,
+.desktop-update-release-link:focus-visible {
+  color: var(--fg-0);
+}
+
 /* 进度条在深色下需要自己的一层底：原生 <progress> 的默认轨道不跟主题 */
 .desktop-update-progress progress { color-scheme: light dark; }
 
