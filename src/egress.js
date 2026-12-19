@@ -62,6 +62,7 @@ import { lookup } from 'node:dns/promises'
 import { spawn } from 'node:child_process'
 import { bunFetch, findBunExecutable } from './bun-fetch.js'
 import { restrictPermissions } from './open-external.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 /** The loopback address the relay listens on. Never a routable one. */
 const RELAY_HOST = '127.0.0.1'
@@ -311,15 +312,6 @@ function isAbuseRefusal(text) {
   return ABUSE_MARKERS.some(marker => lower.includes(marker))
 }
 
-/** Parse a `retry-after` header (seconds or HTTP date) into milliseconds. */
-function laneRetryAfterMs(value) {
-  if (value === null || value === undefined || value === '') return undefined
-  const seconds = Number(value)
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
-  const date = Date.parse(String(value))
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined
-}
-
 /** The session a request belongs to, read off its headers (no new parameter). */
 function sessionOf(init) {
   const headers = init?.headers
@@ -552,7 +544,7 @@ export async function egressFetch(url, init) {
         noteLaneExitResult(exit, response.status)
         return response
       }
-      const retryAfterMs = laneRetryAfterMs(response.headers.get('retry-after'))
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
       if (response.status === 429) {
         noteLaneExitResult(exit, 429, retryAfterMs)
         if (index + 1 >= poolExits.length) return response
