@@ -380,6 +380,48 @@ try {
     assert.equal((await request('/api/management/settings', { body: { enabled: true } })).status, 200)
     assert.equal((await request('/v1/models', { headers: { authorization: `Bearer ${key}` } })).status, 200)
   })
+  await check('Token Saver 与本地优化设置可通过独立端管理接口读写', async () => {
+    const saver = await request('/api/management/token-saver')
+    assert.equal(saver.status, 200)
+    const initial = await saver.json()
+    assert.equal(initial.enabled, true)
+    assert.equal(initial.rtk, true)
+    assert.ok(Array.isArray(initial.cavemanLevels) && initial.cavemanLevels.includes('ultra'))
+    assert.equal(typeof initial.headroom?.url, 'string')
+
+    const badUrl = await request('/api/management/token-saver', { body: { headroom: { url: 'ftp://nope' } } })
+    assert.equal(badUrl.status, 400)
+    const badTimeout = await request('/api/management/token-saver', { body: { headroom: { timeoutMs: 0 } } })
+    assert.equal(badTimeout.status, 400)
+    const badLevel = await request('/api/management/token-saver', { body: { prompts: { caveman: 'unknown' } } })
+    assert.equal(badLevel.status, 400)
+
+    const saved = await request('/api/management/token-saver', {
+      body: { rtk: false, prompts: { caveman: 'ultra' }, headroom: { enabled: true, url: 'http://127.0.0.1:8787', timeoutMs: 4500 } },
+    })
+    assert.equal(saved.status, 200)
+    const savedBody = await saved.json()
+    assert.equal(savedBody.tokenSaver.rtk, false)
+    assert.equal(savedBody.tokenSaver.prompts.caveman, 'ultra')
+    assert.equal(savedBody.tokenSaver.headroom.enabled, true)
+    assert.equal(savedBody.tokenSaver.headroom.timeoutMs, 4500)
+    assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).tokenSaver.prompts.caveman, 'ultra')
+
+    const optimize = await request('/api/management/local-optimize')
+    assert.equal(optimize.status, 200)
+    const local = await optimize.json()
+    assert.equal(local.enabled, true)
+    assert.equal(local.title, true)
+    const updated = await request('/api/management/local-optimize', { body: { title: false } })
+    assert.equal(updated.status, 200)
+    const updatedBody = await updated.json()
+    assert.equal(updatedBody.localOptimize.title, false)
+    assert.equal(updatedBody.localOptimize.quota, true)
+    assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).localOptimize.title, false)
+
+    assert.equal((await request('/api/management/token-saver', { body: { rtk: true, prompts: { caveman: 'off' }, headroom: { enabled: false, url: '', timeoutMs: 3000 } } })).status, 200)
+    assert.equal((await request('/api/management/local-optimize', { body: { title: true } })).status, 200)
+  })
   await check('持久化失败不谎报成功且保留原配置与密钥', async () => {
     const nativeRename = fs.renameSync
     fs.renameSync = (source, target) => {

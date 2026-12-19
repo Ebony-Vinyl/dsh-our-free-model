@@ -186,8 +186,8 @@ function App() {
     },
     saveSettings: async (settings: Partial<ServiceSettings>) => {
       const write = ++settingsWrite.current
-      const value = await request<{ settings: ServiceSettings }>('/settings', settings)
-      if (write === settingsWrite.current) startTransition(() => resources.summary.update(previous => ({ ...previous, settings: value.settings })))
+      const value = await request<{ settings: ServiceSettings; lan?: Summary['lan'] }>('/settings', settings)
+      if (write === settingsWrite.current) startTransition(() => resources.summary.update(previous => ({ ...previous, settings: value.settings, ...(value.lan ? { lan: value.lan } : {}) })))
       return value.settings
     },
     clearLaneExits: async () => { const value = await request<{ exits: number }>('/lane/clear', {}); return Number(value?.exits) || 0 },
