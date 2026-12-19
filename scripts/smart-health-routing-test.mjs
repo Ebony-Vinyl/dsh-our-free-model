@@ -217,7 +217,7 @@ for (const standalone of [false, true]) test((standalone ? 'standalone' : 'share
     },
   }
   for (const name of ['ChainCard', 'Switch', 'Pencil', 'Trash2', 'RoutingEditor', 'ChainEditor', 'PageHero', 'Button', 'Pill', 'EffectBadge', 'Section',
-    'Layers3', 'RefreshCw', 'Search', 'Input', 'Plus', 'Badge', 'Route', 'CircleAlert']) view[name] = name
+    'Layers3', 'RefreshCw', 'Search', 'Input', 'Plus', 'Badge', 'Route', 'CircleAlert', 'Upload', 'Download']) view[name] = name
   let source
   if (standalone) {
     const { transformSync } = await import('esbuild')

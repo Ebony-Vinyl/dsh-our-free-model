@@ -88,7 +88,8 @@ try {
     assert.equal(entry.reasoning, false)
     assert.ok(!JSON.stringify(fixture.runtime.catalog).includes('hidden'))
     assert.ok(!fixture.runtime.catalog.some(row => row.id === 'ordinary-provider/forged'))
-    fixture.settings.update({ combos: [{ id: 'combo:subs', name: 'Subscription combo', models: rows.slice(0, 2).map(row => row.id) }] })
+    const comboModels = rows.slice(0, 2).map(row => row.id)
+    fixture.settings.update({ combos: [{ id: 'combo:subs', name: 'Subscription combo', models: comboModels }] })
     fixture.runtime.syncAggregateCatalog()
     const combo = fixture.runtime.catalog.find(row => row.id === 'combo:subs')
     assert.equal(combo.contextWindow, 64000)
@@ -99,7 +100,12 @@ try {
     assert.ok(fixture.runtime.publicModelRows().some(row => row.id === modelId && row.context_window === 131072))
     rows = []
     fixture.runtime.syncAggregateCatalog()
-    assert.ok(!fixture.runtime.catalog.some(row => row.channel === 'subscription' || row.channel === 'combo'))
+    assert.ok(!fixture.runtime.catalog.some(row => row.channel === 'subscription'))
+    const unavailableCombo = fixture.runtime.catalog.find(row => row.id === 'combo:subs')
+    assert.ok(unavailableCombo, 'the configured combo identity remains visible after its source account disappears')
+    assert.equal(unavailableCombo.available, false)
+    assert.deepEqual(unavailableCombo.combo, [])
+    assert.deepEqual(unavailableCombo.missingModels, comboModels)
     assert.deepEqual(subscriptionCatalog({ catalog: () => [model] }), [])
   })
 
