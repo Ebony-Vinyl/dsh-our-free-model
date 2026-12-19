@@ -392,6 +392,28 @@ check('gitLog: subjects and stats survive, commit-body prose does not', () => {
   assert.ok(out.length < GIT_LOG_SAMPLE.length)
 })
 
+check('gitLog: a --decorate ref list does not stop a commit being read', () => {
+  const decorated = [
+    'commit 3f2a1b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a (HEAD -> main, origin/main, tag: v2.2.3)',
+    'Author: Jane Doe <jane@example.com>',
+    'Date:   Fri Oct 10 12:00:00 2026 +0200',
+    '',
+    '    fix: keep the subject of a decorated commit',
+    '',
+    '    A body paragraph written for a human reviewer, which this filter exists',
+    '    to drop rather than forward to the model.',
+    '',
+    ' src/messages.js | 2 +-',
+    ' 1 file changed, 1 insertion(+), 1 deletion(-)',
+  ].join('\n')
+  const out = gitLog(decorated)
+  assert.ok(out.includes('Subject: fix: keep the subject of a decorated commit'), 'the subject is read and labelled')
+  assert.ok(!out.includes('A body paragraph'), 'the body is still dropped')
+  assert.ok(out.includes('  1 file changed, 1 insertion(+), 1 deletion(-)'), 'the diffstat keeps its indent')
+  assert.ok(out.length < decorated.length)
+  assert.equal(autoDetectFilter(decorated).filterName, 'git-log', 'and a fully decorated log is still a log')
+})
+
 check('buildOutput: npm log keeps deprecation sample, warnings and summary', () => {
   const out = buildOutput(NPM_SAMPLE)
   assert.ok(out.includes('npm warn deprecated inflight@1.0.6'), 'first deprecations kept')
