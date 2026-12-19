@@ -28,14 +28,20 @@ import { throwIfModelQueued } from './model-queue.js'
  *   大小写不敏感匹配等逻辑。
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { jwtExpiresAtMs } from './credential-expiry.js'
 import { TRAE_CHANNELS, type TraeProduct } from './trae-product.js'
 
 // ── 端点路径 ──
 
-/** 对话端点（SOLO 自定义 SSE）。 */
+/** 对话端点（SOLO 自定义 SSE；旧端点总输出被硬截断在 16000 token）。 */
 export const TRAE_CHAT_PATH = '/api/agent/v3/llm_utils_chat'
+/** 对话端点（raw_chat v2；按模型明细档位使用完整输出预算）。 */
+export const TRAE_RAW_CHAT_PATH = '/api/ide/v2/llm_raw_chat'
+/** raw_chat v2 校验所需的 IDE 版本号；低于该版本会以 4001 参数错误拒绝。 */
+export const TRAE_RAW_IDE_VERSION = '3.4.28'
+/** raw_chat v2 对应的 IDE 版本代码。 */
+export const TRAE_RAW_IDE_VERSION_CODE = '20261130'
 /** 模型列表（单通道）。 */
 export const TRAE_MODELS_PATH = '/api/ide/v1/get_detail_param'
 /**
@@ -221,6 +227,49 @@ export function traeSOLOHeaders(
   headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
   headers['X-Device-Id'] = traeChatDeviceId(credential)
   return headers
+}
+
+/**
+ * 构造 raw_chat v2 对话请求头。
+ *
+ * 旧 `llm_utils_chat` 端点的 completion 总输出被硬截断在 16000 token；
+ * `llm_raw_chat` v2 才按 `model_name` 的 `__dev` / `__max` 明细使用完整输出预算
+ * （`__max` 为 64000）。上游按 IDE 版本做参数校验：旧版本会直接返回 4001，
+ * 因此这里覆盖为已验证可用的版本，并补齐 raw_chat 路由/追踪所需的函数头。
+ *
+ * @param channel 对话通道（`X-App-Function` / `X-Ide-Function`），必须与模型
+ *   在同源目录里声明的 `function` 一致。
+ * @param machineIdGeneration 机器指纹轮换代次（默认 0 = 不轮换）。
+ */
+export function traeRawChatHeaders(
+  credential: TraeCredential,
+  product: TraeProduct,
+  channel: string,
+  machineIdGeneration = 0,
+): Record<string, string> {
+  const base = traeSOLOHeaders(credential, product, true, machineIdGeneration)
+  const trace = randomBytes(16).toString('hex')
+  return {
+    ...base,
+    'User-Agent': '',
+    'X-App-Version': 'default',
+    'X-Ide-Version': TRAE_RAW_IDE_VERSION,
+    'X-Ide-Version-Code': TRAE_RAW_IDE_VERSION_CODE,
+    'X-App-Version-Code': TRAE_RAW_IDE_VERSION_CODE,
+    'X-Ide-Version-Type': 'stable',
+    'X-Plugin-Channel': 'desktop',
+    'X-App-Function': channel,
+    'X-Ide-Function': channel,
+    'X-Request-Id': randomUUID(),
+    'X-Custom-Trace-Id': trace,
+    'X-Flow-Traceparent': `04-${trace}-${randomBytes(8).toString('hex')}-01`,
+    'Request-Traffic-Type': 'prod',
+    'X-Device-Cpu': 'AMD',
+    'X-System-Type': 'Windows',
+    'X-Device-Type': 'windows',
+    'X-OS-Version': 'Windows 10',
+    'X-Device-Brand': 'ASUS TUF Gaming A15',
+  }
 }
 
 /** TRAE 对话端点使用的设备号形态：15 位纯数字。 */
@@ -819,6 +868,14 @@ export interface TraeRemoteModel {
    * （Max 模式的输出上限，通常大于 `__dev` 那条）。
    */
   maxModeOutputTokens?: number
+  /**
+   * raw_chat v2 请求体里的 `model_name`（`__dev` 明细的 `model_name`）。
+   * raw_chat 不像旧 `llm_utils_chat` 那样按 `config_name` + 模式字段推断档位，
+   * 必须显式发送带档位后缀的明细模型名才能命中 dev / max 配置。
+   */
+  rawModelName?: string
+  /** raw_chat v2 请求体里的 Max 档 `model_name`（`__max` 明细的 `model_name`）。 */
+  maxModeRawModelName?: string
 }
 
 /**
@@ -920,6 +977,29 @@ function readDetailMaxTokens(
   if (chosen === undefined) return undefined
   const value = readNumberField(chosen, 'max_tokens') ?? readNumberField(chosen, 'MaxTokens')
   return value !== undefined && value > 0 ? Math.trunc(value) : undefined
+}
+
+/**
+ * 读取 `model_detail_list[].model_name`（raw_chat v2 的 `model_name` 字段）。
+ *
+ * 优先取后缀匹配的明细（`__dev` / `__max`）；未要求必须带后缀时回退到第一条
+ * 非空模型名。Max 档要求严格匹配 `__max`，避免把 Dev 模型名误当 Max 发送。
+ */
+function readDetailModelName(
+  entry: Record<string, unknown>,
+  preferredSuffix = '__dev',
+  requireSuffix = false,
+): string | undefined {
+  const raw = entry.model_detail_list ?? entry.ModelDetailList
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const names = raw
+    .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+    .map((item) => readStringField(item, 'model_name'))
+    .filter((name) => name.length > 0)
+  if (names.length === 0) return undefined
+  const preferred = names.find((name) => name.endsWith(preferredSuffix))
+  if (preferred !== undefined) return preferred
+  return requireSuffix ? undefined : names[0]
 }
 
 /**
@@ -1142,6 +1222,8 @@ function parseTraeConfigEntry(
       ?? readBooleanField(displayRecord, 'MaxMode')
   const maxContextWindow = readMaxContextWindowField(entry)
   const maxModeOutputTokens = readDetailMaxTokens(entry, '__max')
+  const rawModelName = readDetailModelName(entry)
+  const maxModeRawModelName = readDetailModelName(entry, '__max', true)
   // 图片能力（逐模型，见 `TraeRemoteModel.multimodal` 的说明）。
   // `multimodal` 与 `tool_response_multimodal` 是**两个独立字段**，不可合并。
   const multimodal = displayRecord === undefined
@@ -1173,6 +1255,8 @@ function parseTraeConfigEntry(
     ...toolResponseMultimodal === undefined ? {} : { toolResponseMultimodal },
     ...maxContextWindow === undefined ? {} : { maxContextWindow },
     ...maxModeOutputTokens === undefined ? {} : { maxModeOutputTokens },
+    ...rawModelName === undefined ? {} : { rawModelName },
+    ...maxModeRawModelName === undefined ? {} : { maxModeRawModelName },
     ...contextWindow === undefined ? {} : { contextWindow },
     ...maxOutputTokens === undefined ? {} : { maxOutputTokens },
     ...creditsRate === undefined ? {} : { creditsRate },

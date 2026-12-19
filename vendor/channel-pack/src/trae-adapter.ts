@@ -26,6 +26,7 @@ import {
   TRAE_DEV_CONTEXT_TOKENS,
   TRAE_DEFAULT_MODEL,
   TRAE_REQUEST_TIMEOUT_MS,
+  TRAE_RAW_CHAT_PATH,
   clampTraeMaxTokens,
   isTraeExpired,
   parseTraeSSELine,
@@ -37,7 +38,7 @@ import {
   isTraePlanRestricted,
   traeMaxModeFields,
   traeMaxWindow,
-  traeSOLOHeaders,
+  traeRawChatHeaders,
   transformToSOLOBody,
   type TraeCredential,
   type TraeSSEEvent,
@@ -1195,9 +1196,20 @@ export class TraeAdapter extends LlmAdapter {
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const bodyObj = transformToSOLOBody(openaiBody, undefined, this.channelFor(route.meta))
+    const channel = this.channelFor(route.meta)
+    const bodyObj = transformToSOLOBody(openaiBody, undefined, channel)
 
-    if (billing) bodyObj.session_id = billing.sessionId
+    // raw_chat v2 依据 `model_name` 的 `__dev` / `__max` 明细选择输出预算，
+    // 不再依赖旧端点的模式字段推断；旧端点的 16000 token 总输出截断由此解除。
+    const rawModelName = route.maxMode
+      ? route.meta?.maxModeRawModelName ?? route.meta?.rawModelName ?? options.model
+      : route.meta?.rawModelName ?? options.model
+    bodyObj.model_name = rawModelName
+    bodyObj.config_source = 1
+    if (billing) {
+      bodyObj.session_id = billing.sessionId
+      bodyObj.conversation_id = billing.sessionId
+    }
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
     const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
       if (!billing || !active.uid || !active.access_token) return undefined
@@ -1208,7 +1220,7 @@ export class TraeAdapter extends LlmAdapter {
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
-    let response = await this.send(credential, body, options)
+    let response = await this.send(credential, body, options, channel)
     let firstErrorText: string | undefined
     if (!response.ok && response.status === 403) firstErrorText = await response.text().catch(() => '')
     const firstKind = firstErrorText === undefined ? undefined : classifyTraeError(response.status, firstErrorText)
@@ -1226,7 +1238,7 @@ export class TraeAdapter extends LlmAdapter {
       if (this.options.accountPool !== undefined) {
         currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
       }
-      response = await this.send(credential, body, options)
+      response = await this.send(credential, body, options, channel)
     }
     if (!response.ok) {
       let errorText = firstErrorText ?? await response.text().catch(() => '')
@@ -1254,7 +1266,7 @@ export class TraeAdapter extends LlmAdapter {
           tried.add(next.entry.id)
           credential = next.credential as TraeCredential
           currentAccountId = next.entry.id
-          response = await this.send(credential, body, options)
+          response = await this.send(credential, body, options, channel)
           if (response.ok) {
             yield* this.consumeSse(response, options, billingContextFor(credential))
             return
@@ -1338,7 +1350,7 @@ export class TraeAdapter extends LlmAdapter {
           triedStreamAccounts.add(next.entry.id)
           credential = next.credential as TraeCredential
           currentAccountId = next.entry.id
-          response = await this.send(credential, body, options)
+          response = await this.send(credential, body, options, channel)
           if (!response.ok) {
             const text = await response.text().catch(() => '')
             const kind = classifyTraeError(response.status, text)
@@ -1358,7 +1370,7 @@ export class TraeAdapter extends LlmAdapter {
         if (!empty || attempt >= 1) throw error
         noteKind('server')
         if (options.signal?.aborted) throw error
-        response = await this.send(credential, body, options)
+        response = await this.send(credential, body, options, channel)
         if (!response.ok) {
           const text = await response.text().catch(() => '')
           throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(response.status), { status: response.status })
@@ -1372,13 +1384,14 @@ export class TraeAdapter extends LlmAdapter {
     credential: TraeCredential,
     body: string,
     options: GenerateOptions,
+    channel: string,
   ): Promise<Response> {
     this.sendCount += 1
     const headers = new Headers(
-      traeSOLOHeaders(credential, this.product, true, this.machineIdGeneration()),
+      traeRawChatHeaders(credential, this.product, channel, this.machineIdGeneration()),
     )
     try {
-      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}/api/agent/v3/llm_utils_chat`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}${TRAE_RAW_CHAT_PATH}`, {
         method: 'POST',
         headers,
         body,

@@ -39394,12 +39394,12 @@ function registerQoderLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError8, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash5, randomBytes as randomBytes4, randomUUID as randomUUID3 } from "node:crypto";
 
 // vendor/channel-pack/src/trae-product.ts
 var TRAE_AGENT_HOST = "https://trae-api-cn.mchost.guru";
@@ -39525,6 +39525,9 @@ var TRAE = {
 };
 
 // vendor/channel-pack/src/trae.ts
+var TRAE_RAW_CHAT_PATH = "/api/ide/v2/llm_raw_chat";
+var TRAE_RAW_IDE_VERSION = "3.4.28";
+var TRAE_RAW_IDE_VERSION_CODE = "20261130";
 var TRAE_BATCH_MODELS_PATH = "/api/ide/v1/batch_get_detail_param";
 var TRAE_EXCHANGE_PATH = "/cloudide/api/v3/trae/oauth/ExchangeToken";
 var TRAE_USER_INFO_PATH = "/cloudide/api/v3/trae/GetUserInfo";
@@ -39575,6 +39578,31 @@ function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0) {
   headers["X-Machine-Id"] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration);
   headers["X-Device-Id"] = traeChatDeviceId(credential);
   return headers;
+}
+function traeRawChatHeaders(credential, product, channel, machineIdGeneration = 0) {
+  const base = traeSOLOHeaders(credential, product, true, machineIdGeneration);
+  const trace = randomBytes4(16).toString("hex");
+  return {
+    ...base,
+    "User-Agent": "",
+    "X-App-Version": "default",
+    "X-Ide-Version": TRAE_RAW_IDE_VERSION,
+    "X-Ide-Version-Code": TRAE_RAW_IDE_VERSION_CODE,
+    "X-App-Version-Code": TRAE_RAW_IDE_VERSION_CODE,
+    "X-Ide-Version-Type": "stable",
+    "X-Plugin-Channel": "desktop",
+    "X-App-Function": channel,
+    "X-Ide-Function": channel,
+    "X-Request-Id": randomUUID3(),
+    "X-Custom-Trace-Id": trace,
+    "X-Flow-Traceparent": `04-${trace}-${randomBytes4(8).toString("hex")}-01`,
+    "Request-Traffic-Type": "prod",
+    "X-Device-Cpu": "AMD",
+    "X-System-Type": "Windows",
+    "X-Device-Type": "windows",
+    "X-OS-Version": "Windows 10",
+    "X-Device-Brand": "ASUS TUF Gaming A15"
+  };
 }
 var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/;
 function traeChatDeviceId(credential) {
@@ -39811,6 +39839,15 @@ function readDetailMaxTokens(entry, preferredSuffix = "__dev") {
   const value = readNumberField2(chosen, "max_tokens") ?? readNumberField2(chosen, "MaxTokens");
   return value !== void 0 && value > 0 ? Math.trunc(value) : void 0;
 }
+function readDetailModelName(entry, preferredSuffix = "__dev", requireSuffix = false) {
+  const raw = entry.model_detail_list ?? entry.ModelDetailList;
+  if (!Array.isArray(raw) || raw.length === 0) return void 0;
+  const names = raw.filter((item) => typeof item === "object" && item !== null).map((item) => readStringField2(item, "model_name")).filter((name2) => name2.length > 0);
+  if (names.length === 0) return void 0;
+  const preferred = names.find((name2) => name2.endsWith(preferredSuffix));
+  if (preferred !== void 0) return preferred;
+  return requireSuffix ? void 0 : names[0];
+}
 function readReasoningEffortConfig(entry) {
   const raw = entry.reasoning_effort_config ?? entry.ReasoningEffortConfig;
   if (typeof raw !== "object" || raw === null) return void 0;
@@ -39937,6 +39974,8 @@ function parseTraeConfigEntry(entry, channel) {
   const maxMode = displayRecord === void 0 ? void 0 : readBooleanField(displayRecord, "max_mode") ?? readBooleanField(displayRecord, "MaxMode");
   const maxContextWindow = readMaxContextWindowField(entry);
   const maxModeOutputTokens = readDetailMaxTokens(entry, "__max");
+  const rawModelName = readDetailModelName(entry);
+  const maxModeRawModelName = readDetailModelName(entry, "__max", true);
   const multimodal = displayRecord === void 0 ? void 0 : readBooleanField(displayRecord, "multimodal") ?? readBooleanField(displayRecord, "Multimodal");
   const toolResponseMultimodal = displayRecord === void 0 ? void 0 : readBooleanField(displayRecord, "tool_response_multimodal") ?? readBooleanField(displayRecord, "ToolResponseMultimodal");
   const reasoningConfig = readReasoningEffortConfig(entry);
@@ -39958,6 +39997,8 @@ function parseTraeConfigEntry(entry, channel) {
     ...toolResponseMultimodal === void 0 ? {} : { toolResponseMultimodal },
     ...maxContextWindow === void 0 ? {} : { maxContextWindow },
     ...maxModeOutputTokens === void 0 ? {} : { maxModeOutputTokens },
+    ...rawModelName === void 0 ? {} : { rawModelName },
+    ...maxModeRawModelName === void 0 ? {} : { maxModeRawModelName },
     ...contextWindow === void 0 ? {} : { contextWindow },
     ...maxOutputTokens === void 0 ? {} : { maxOutputTokens },
     ...creditsRate === void 0 ? {} : { creditsRate },
@@ -41190,7 +41231,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       return;
     }
     const singleTurn = id.startsWith("forward:") || id.startsWith("standalone:") || this.activeBillingSessions.has(id);
-    const sessionId = singleTurn ? randomUUID3() : id;
+    const sessionId = singleTurn ? randomUUID4() : id;
     if (!singleTurn) this.activeBillingSessions.add(id);
     try {
       yield* this.streamTurn(options, { sessionId, singleTurn });
@@ -41298,14 +41339,21 @@ var TraeAdapter = class extends LlmAdapter3 {
         ...wireMessages
       ];
     }
-    const bodyObj = transformToSOLOBody(openaiBody, void 0, this.channelFor(route.meta));
-    if (billing) bodyObj.session_id = billing.sessionId;
+    const channel = this.channelFor(route.meta);
+    const bodyObj = transformToSOLOBody(openaiBody, void 0, channel);
+    const rawModelName = route.maxMode ? route.meta?.maxModeRawModelName ?? route.meta?.rawModelName ?? options.model : route.meta?.rawModelName ?? options.model;
+    bodyObj.model_name = rawModelName;
+    bodyObj.config_source = 1;
+    if (billing) {
+      bodyObj.session_id = billing.sessionId;
+      bodyObj.conversation_id = billing.sessionId;
+    }
     const billingContextFor = (active2) => {
       if (!billing || !active2.uid || !active2.access_token) return void 0;
       return { ...billing, base: this.product.agentHost, uid: active2.uid, accessToken: active2.access_token };
     };
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
-    let response = await this.send(credential, body, options);
+    let response = await this.send(credential, body, options, channel);
     let firstErrorText;
     if (!response.ok && response.status === 403) firstErrorText = await response.text().catch(() => "");
     const firstKind = firstErrorText === void 0 ? void 0 : classifyTraeError(response.status, firstErrorText);
@@ -41321,7 +41369,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       if (this.options.accountPool !== void 0) {
         currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => "");
       }
-      response = await this.send(credential, body, options);
+      response = await this.send(credential, body, options, channel);
     }
     if (!response.ok) {
       let errorText = firstErrorText ?? await response.text().catch(() => "");
@@ -41349,7 +41397,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           tried.add(next.entry.id);
           credential = next.credential;
           currentAccountId = next.entry.id;
-          response = await this.send(credential, body, options);
+          response = await this.send(credential, body, options, channel);
           if (response.ok) {
             yield* this.consumeSse(response, options, billingContextFor(credential));
             return;
@@ -41407,7 +41455,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           triedStreamAccounts.add(next.entry.id);
           credential = next.credential;
           currentAccountId = next.entry.id;
-          response = await this.send(credential, body, options);
+          response = await this.send(credential, body, options, channel);
           if (!response.ok) {
             const text = await response.text().catch(() => "");
             const kind = classifyTraeError(response.status, text);
@@ -41423,7 +41471,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         if (!empty || attempt >= 1) throw error;
         noteKind("server");
         if (options.signal?.aborted) throw error;
-        response = await this.send(credential, body, options);
+        response = await this.send(credential, body, options, channel);
         if (!response.ok) {
           const text = await response.text().catch(() => "");
           throw new LlmError8(`trae: ${errorDetail3(text)}`, httpErrorCode3(response.status), { status: response.status });
@@ -41432,13 +41480,13 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
-  async send(credential, body, options) {
+  async send(credential, body, options, channel) {
     this.sendCount += 1;
     const headers = new Headers(
-      traeSOLOHeaders(credential, this.product, true, this.machineIdGeneration())
+      traeRawChatHeaders(credential, this.product, channel, this.machineIdGeneration())
     );
     try {
-      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}/api/agent/v3/llm_utils_chat`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}${TRAE_RAW_CHAT_PATH}`, {
         method: "POST",
         headers,
         body,
@@ -43219,10 +43267,10 @@ import { LlmError as LlmError10 } from "@deepseek-ai/dsh-llm";
 import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/loomy-oauth.ts
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash6, createHmac, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash6, createHmac, randomUUID as randomUUID5 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
   return createHash6("md5").update(body, "utf8").digest("base64");
@@ -43264,7 +43312,7 @@ function buildLoomySigningString(options) {
 }
 function loomyAuthHeaders(options) {
   const date = (/* @__PURE__ */ new Date()).toUTCString();
-  const nonce = randomUUID4();
+  const nonce = randomUUID5();
   const contentType = options.contentType ?? "application/json";
   const body = options.body ?? "";
   const stringToSign = buildLoomySigningString({ ...options, contentType, body, date, nonce });
@@ -43292,7 +43340,7 @@ function buildLoomyAccountBody(product, param) {
       devid: "web",
       // ⚠️ 硬编码 macOS：客户端在 Windows 上发的也是这个值，照抄不要改。
       ua: "Loomy|Desktop|Electron|macOS",
-      traceid: randomUUID5().replace(/-/g, "")
+      traceid: randomUUID6().replace(/-/g, "")
     },
     param
   };
@@ -43425,7 +43473,7 @@ async function bindLoomySkip(rcode, product, fetcher = fetch) {
 
 // vendor/channel-pack/src/loomy-wechat-login.ts
 import { createServer } from "node:http";
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-wechat.ts
 var LOOMY_WECHAT_APP_ID = "wx18d60be432287cf8";
@@ -43593,7 +43641,7 @@ async function startLoomyWechatLoginFlow(options) {
     settled = true;
     rejectResult(error);
   };
-  state.uuid = await fetchLoomyWechatUuid(randomUUID6(), fetcher);
+  state.uuid = await fetchLoomyWechatUuid(randomUUID7(), fetcher);
   const server = createServer((request, response) => {
     void handleRequest(request, response, {
       state,
@@ -45179,7 +45227,7 @@ function registerLoomyLlm(ctx, options) {
 import { LlmAdapter as LlmAdapter6, LlmError as LlmError12, ReasoningEffortId as ReasoningEffortId6 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/raccoon.ts
-import { createCipheriv, randomBytes as randomBytes4 } from "node:crypto";
+import { createCipheriv, randomBytes as randomBytes5 } from "node:crypto";
 var RACCOON_API_BASE = "https://xiaohuanxiong.com";
 var RACCOON_POINTS_PREFIX = "/api/web/points/v1";
 var RACCOON_DESKTOP_PREFIX = "/api/web/desktop/v1";
@@ -45223,7 +45271,7 @@ function isRaccoonRefreshable(credential) {
 }
 function encryptRaccoonPhone(phone, iv) {
   const key = Buffer.from(RACCOON_PHONE_CIPHER_SECRET, "utf8");
-  const nonce = iv ?? randomBytes4(16);
+  const nonce = iv ?? randomBytes5(16);
   const cipher = createCipheriv("aes-128-cfb", key, nonce);
   cipher.setAutoPadding(false);
   const ciphertext = Buffer.concat([cipher.update(Buffer.from(phone, "utf8")), cipher.final()]);
@@ -45709,9 +45757,9 @@ import { credentialRef as credentialRef4 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/lobsterai-oauth.ts
 import { createServer as createServer2 } from "node:http";
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 function createLobsteraiLoginSession(nowMs = Date.now()) {
-  return { uuid: randomUUID7(), firstKeyfrom: String(nowMs) };
+  return { uuid: randomUUID8(), firstKeyfrom: String(nowMs) };
 }
 function buildLobsteraiLoginUrl(port, state, product) {
   const redirectUri = `http://127.0.0.1:${port}${LOBSTERAI_CALLBACK_PATH}`;
@@ -45780,7 +45828,7 @@ async function startLobsteraiLoginFlow(options) {
   const fetcher = options.fetcher ?? fetch;
   const { product, clientVersion } = options;
   const session = createLobsteraiLoginSession();
-  const state = randomUUID7();
+  const state = randomUUID8();
   const lifetime = new AbortController();
   let closed = false;
   let exchanging = false;
@@ -48776,7 +48824,7 @@ async function fetchRaccoonOnboardingStatus(product, credential, fetcher = fetch
 }
 
 // vendor/channel-pack/src/raccoon-oauth.ts
-import { randomBytes as randomBytes5 } from "node:crypto";
+import { randomBytes as randomBytes6 } from "node:crypto";
 function parseEnvelope2(payload, status) {
   const record = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? payload : {};
   const code = typeof record.code === "number" ? record.code : status >= 400 ? status : 0;
@@ -48816,7 +48864,7 @@ async function postJson(url, body, fetcher, headers = {}) {
   return { envelope: parseEnvelope2(parsed, response.status), status: response.status };
 }
 function generateQrCode() {
-  return randomBytes5(16).toString("hex");
+  return randomBytes6(16).toString("hex");
 }
 function buildQrImageUrl(product, code) {
   const params = new URLSearchParams({ code, appname: "\u5546\u6C64\u5C0F\u6D63\u718A\u5B98\u7F51" });
@@ -52374,7 +52422,7 @@ var SerialQueue = class {
 };
 
 // vendor/channel-pack/src/zcode-login.ts
-import { randomBytes as randomBytes6, randomUUID as randomUUID8 } from "node:crypto";
+import { randomBytes as randomBytes7, randomUUID as randomUUID9 } from "node:crypto";
 var ZCODE_ORIGIN = "https://zcode.z.ai";
 var ZCODE_OAUTH_CLI_INIT_URL = `${ZCODE_ORIGIN}/api/v1/oauth/cli/init`;
 var zcodeOauthCliPollUrl = (flowId) => `${ZCODE_ORIGIN}/api/v1/oauth/cli/poll/${encodeURIComponent(flowId)}`;
@@ -52387,10 +52435,10 @@ var ZcodeLoginError = class extends Error {
   }
 };
 function generateFlowSecret() {
-  return randomBytes6(32).toString("hex");
+  return randomBytes7(32).toString("hex");
 }
 function generateDeviceMid() {
-  return randomUUID8();
+  return randomUUID9();
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   if (options.signal?.aborted) throw new ZcodeLoginError("\u767B\u5F55\u5DF2\u53D6\u6D88", "cancelled");
@@ -57231,7 +57279,7 @@ function minimaxSiteFetch(fetcher) {
 }
 
 // vendor/channel-pack/src/gemini.ts
-import { randomBytes as randomBytes7 } from "node:crypto";
+import { randomBytes as randomBytes8 } from "node:crypto";
 import { LlmError as LlmError16, ReasoningEffortId as ReasoningEffortId8 } from "@deepseek-ai/dsh-llm";
 var GEMINI_ENDPOINT_DAILY = "https://daily-cloudcode-pa.googleapis.com";
 var GEMINI_ENDPOINT_SANDBOX = "https://daily-cloudcode-pa.sandbox.googleapis.com";
@@ -57342,7 +57390,7 @@ function marshalAlphabetical(value) {
   return sortedStringify(value);
 }
 function newGeminiRequestId(nowMs = Date.now()) {
-  return `agent/${nowMs}/${randomBytes7(4).toString("hex")}`;
+  return `agent/${nowMs}/${randomBytes8(4).toString("hex")}`;
 }
 var GEMINI_UPSTREAM_FLASH = "gemini-3.8-flash";
 var GEMINI_WIRE_TIER = "tiered";
@@ -57701,7 +57749,7 @@ function quotaRejectionHint(text) {
 }
 
 // vendor/channel-pack/src/trae-max-context.ts
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID10 } from "node:crypto";
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname2, join as join6 } from "node:path";
 function maxContextFile(ctx) {
@@ -57722,7 +57770,7 @@ function readTraeMaxContext(ctx) {
 function writeTraeMaxContext(ctx, on) {
   const file = maxContextFile(ctx);
   mkdirSync5(dirname2(file), { recursive: true });
-  const tmp = `${file}.${randomUUID9()}.tmp`;
+  const tmp = `${file}.${randomUUID10()}.tmp`;
   try {
     writeFileSync6(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
     renameSync5(tmp, file);
@@ -58462,7 +58510,7 @@ async function fetchClineUsageLimits(credential, product, fetcher = fetch, optio
 }
 
 // vendor/channel-pack/src/lobsterai-credits.ts
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID11 } from "node:crypto";
 var LOBSTERAI_ACTIVITY_SLOT_PATH = "/api/client-activities/slot";
 var LOBSTERAI_ACTIVITY_CONTEXT_PATH = "/api/client-activities";
 var LOBSTERAI_PROFILE_SUMMARY_PATH = "/api/user/profile-summary";
@@ -58627,7 +58675,7 @@ async function claimLobsteraiDailyCheckin(credential, product, clientVersion, fe
     body: JSON.stringify({
       configRevision: slot2.configRevision,
       // 客户端幂等键（对齐 sigin.py:63 的 uuid4）：服务端据此去重。
-      idempotencyKey: randomUUID10(),
+      idempotencyKey: randomUUID11(),
       payload: {}
     })
   });
@@ -60862,7 +60910,7 @@ async function resetAllAccounts(pool, provider) {
 
 // vendor/channel-pack/src/opencode-rpc.ts
 import { credentialRef as credentialRef10 } from "@deepseek-ai/dsh-credentials";
-import { randomBytes as randomBytes8 } from "node:crypto";
+import { randomBytes as randomBytes9 } from "node:crypto";
 
 // vendor/channel-pack/src/opencode-proxy.ts
 var import_undici = __toESM(require_undici(), 1);
@@ -61074,8 +61122,8 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
       }
       case "opencode.addAnonymous": {
         const req = call.payload;
-        const id = `${OPENCODE.id}-anon-${randomBytes8(3).toString("hex")}`;
-        const refName = `OPENCODE_ANON_${randomBytes8(4).toString("hex").toUpperCase()}`;
+        const id = `${OPENCODE.id}-anon-${randomBytes9(3).toString("hex")}`;
+        const refName = `OPENCODE_ANON_${randomBytes9(4).toString("hex").toUpperCase()}`;
         const count2 = pool.listAccountsByProvider(OPENCODE.id).filter((a) => a.id.startsWith(`${OPENCODE.id}-anon-`)).length;
         const nickname = typeof req?.nickname === "string" && req.nickname.trim().length > 0 ? req.nickname.trim() : `\u533F\u540D\u901A\u9053 ${count2 + 1}`;
         await ctx.credentials.set(credentialRef10(refName), JSON.stringify({
@@ -65023,13 +65071,13 @@ function reply(rpcId, result) {
 
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
-import { randomUUID as randomUUID14 } from "node:crypto";
+import { randomUUID as randomUUID15 } from "node:crypto";
 import { homedir as homedir4 } from "node:os";
 import { join as join11 } from "node:path";
 
 // vendor/channel-pack/src/openai-gateway/auth.ts
 import { mkdirSync as mkdirSync8, readFileSync as readFileSync10, renameSync as renameSync8, writeFileSync as writeFileSync9, existsSync as existsSync8 } from "node:fs";
-import { randomBytes as randomBytes9 } from "node:crypto";
+import { randomBytes as randomBytes10 } from "node:crypto";
 import { join as join10 } from "node:path";
 var KEY_FILE = "api-key";
 var KEY_PATTERN2 = /^[A-Za-z0-9_-]{43}$/;
@@ -65049,7 +65097,7 @@ function loadOrCreateApiKey(home, env = process.env) {
       `\u7F51\u5173\u5BC6\u94A5\u6587\u4EF6\u5185\u5BB9\u5F02\u5E38\uFF08\u4E0D\u662F\u672C\u63D2\u4EF6\u751F\u6210\u7684\u5F62\u6001\uFF09\uFF1A${path2}\u3002\u53EF\u80FD\u662F\u88AB\u624B\u5DE5\u7F16\u8F91\u6216\u88AB\u5176\u5B83\u7A0B\u5E8F\u6539\u5199\uFF1B\u672C\u63D2\u4EF6\u4E0D\u4F1A\u9759\u9ED8\u66F4\u6362\u5B83\uFF0C\u5426\u5219\u5DF2\u914D\u7F6E\u7684\u5BA2\u6237\u7AEF\u4F1A\u5168\u90E8\u5931\u6548\u3002\u5982\u9700\u66F4\u6362\uFF1A\u5220\u9664\u8BE5\u6587\u4EF6\u540E\u91CD\u542F DSH\uFF08\u4F1A\u91CD\u65B0\u751F\u6210\uFF09\uFF0C\u6216\u6539\u7528 DSH_OPENAI_GATEWAY_API_KEY \u73AF\u5883\u53D8\u91CF\u3002`
     );
   }
-  const key = randomBytes9(32).toString("base64url");
+  const key = randomBytes10(32).toString("base64url");
   mkdirSync8(directory, { recursive: true });
   const temporary = `${path2}.${process.pid}.${Date.now()}.tmp`;
   writeFileSync9(temporary, key, { encoding: "utf8", mode: 384 });
@@ -65066,7 +65114,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 import { createToolResultMessage, ReasoningEffortId as ReasoningEffortId11 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -65255,7 +65303,7 @@ function gatewaySource() {
   return { kind: "plugin:dsh-openai-gateway" };
 }
 function createGatewayMessage(role, content, source) {
-  return { id: randomUUID11(), role, content, source };
+  return { id: randomUUID12(), role, content, source };
 }
 function createGatewayToolMessage(toolCallId, content, isError) {
   return createToolResultMessage({
@@ -65432,11 +65480,11 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash10, randomUUID as randomUUID13 } from "node:crypto";
+import { createHash as createHash10, randomUUID as randomUUID14 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 
 // vendor/channel-pack/src/openai-gateway/usage.ts
 function count(value) {
@@ -65582,7 +65630,7 @@ function consumeChunk(state, chunk) {
       return void 0;
   }
 }
-async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID12()}`, model, suggest) {
+async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID13()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -65636,7 +65684,7 @@ async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID12()}`, mo
     yield "data: [DONE]\n\n";
   }
 }
-async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID12()}`, model, suggest) {
+async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID13()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -65972,7 +66020,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   };
 }
 function hexId() {
-  return randomUUID13().replaceAll("-", "");
+  return randomUUID14().replaceAll("-", "");
 }
 function itemId(kind) {
   if (kind === "reasoning") return `rs_${hexId()}`;
@@ -66665,7 +66713,7 @@ function createOpenAiGateway(options) {
       });
       const stream = options.llm.stream(markGatewayChannel(generate));
       const fullId = `${route.provider}/${route.model}`;
-      const responseId = `resp_${randomUUID14().replaceAll("-", "")}`;
+      const responseId = `resp_${randomUUID15().replaceAll("-", "")}`;
       if (body.stream === true) {
         writeSseHead(response);
         for await (const event of toResponsesSse(stream, responseId, fullId, body, makeSuggestion(fullId))) {
@@ -67232,7 +67280,7 @@ import { Service as Service8 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef12 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash11, randomBytes as randomBytes10 } from "node:crypto";
+import { createHash as createHash11, randomBytes as randomBytes11 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message);
@@ -67336,7 +67384,7 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
   };
 }
 function createMinimaxPkce() {
-  const codeVerifier = randomBytes10(32).toString("base64url");
+  const codeVerifier = randomBytes11(32).toString("base64url");
   const codeChallenge = createHash11("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
@@ -68070,7 +68118,7 @@ function createChannelFetch(options = {}) {
 
 // vendor/channel-pack/src/gemini-oauth.ts
 import { createServer as createServer7 } from "node:http";
-import { randomBytes as randomBytes11 } from "node:crypto";
+import { randomBytes as randomBytes12 } from "node:crypto";
 var GEMINI_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 var GEMINI_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 var GEMINI_USERINFO_ENDPOINT = "https://www.googleapis.com/oauth2/v2/userinfo";
@@ -68324,7 +68372,7 @@ async function listenCallback(handler, preferredPort) {
   return attempt(preferredPort);
 }
 async function startGeminiOAuthFlow(options = {}) {
-  const state = randomBytes11(16).toString("hex");
+  const state = randomBytes12(16).toString("hex");
   let resolveCode = () => {
   };
   let rejectCode = () => {
