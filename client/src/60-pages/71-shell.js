@@ -87,6 +87,7 @@
 
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
+        ['guide', t('guide.title'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
@@ -106,7 +107,7 @@
          A group is drawn only when it has at least one visible page, so the
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
-        ['models', t('nav.group.models'), ['free', 'eac', 'workspace']],
+        ['models', t('nav.group.models'), ['free', 'guide', 'eac', 'workspace']],
         ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
         ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
         ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
@@ -222,6 +223,10 @@
       }, [cmdQuery, groups, tabLabel, tabCount])
       useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
       const jumpTo = id => {
+        if (id === 'subscriptions') {
+          setWorkspaceSection('accounts')
+          id = 'workspace'
+        }
         setTab(id)
         setGroupId(groupOf(id).gid)
         setDockOpen(false)
@@ -410,7 +415,8 @@
             h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
 
 
-      const page = tab === 'workspace'
+      const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo })
+        : tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'

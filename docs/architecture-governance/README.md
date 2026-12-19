@@ -70,6 +70,7 @@
 | 内置扩展首次装载与更新 | `src/plugin-platform/production-bundle.mjs`、`src/plugin-platform/builtin-catalog.mjs` | 先校验随包归档，再按摘要暂存扩展目录。桌面版、独立服务和插件共用。 |
 | F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
+| 任务选模事实筛选与排序 | `src/model-guide.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一纯函数，只使用目录事实与本机测量，不计算模型质量分 |
 | 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口，Windows 使用现有 Job 路径 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |
