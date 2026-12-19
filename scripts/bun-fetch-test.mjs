@@ -333,6 +333,20 @@ try {
       fs.rmSync(scratch, { recursive: true, force: true });
     }
   });
+  await test('Windows npm-global Bun is found from the account home without APPDATA', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-npm-global-'));
+    try {
+      const relative = path.join('AppData', 'Roaming', 'npm', 'node_modules', 'bun', 'bin', 'bun.exe');
+      const installed = path.join(home, relative);
+      nativeFixture(installed, 'win32');
+      // A GUI host can start the process without APPDATA in its environment.
+      const env = { PATH: '' };
+      assert.ok(bunExecutableCandidates({ platform: 'win32', env, home }).includes(installed));
+      assert.equal(findBunExecutable({ platform: 'win32', env, home }), installed);
+      // The explicit environment root still resolves to the same file.
+      assert.equal(findBunExecutable({ platform: 'win32', env: { PATH: '', APPDATA: path.join(home, 'AppData', 'Roaming') }, home }), installed);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
   const bun = findBunExecutable();
   if (bun) {
     await test('native Bun loopback byte and streaming verification', async () => {

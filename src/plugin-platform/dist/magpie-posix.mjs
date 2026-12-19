@@ -92,8 +92,9 @@ async function check() {
   for (const dir of safeDirs) await plain(dir, true);
   if ((await plain(configFile)).size > 256 * 1024) invalid();
   const saved = JSON.parse(await fs.readFile(configFile, "utf8"));
-  for (const name of ["noAutoUpdate", "noAutoDownload", "noAccountDiscovery"]) if (saved[name] !== true) invalid();
-  if (saved.autoRestart !== false || saved.lan !== false || saved.port !== info.gatewayPort) invalid();
+  for (const name of ["noAutoUpdate", "noAutoDownload"]) if (saved[name] !== true) invalid();
+  if (saved.noAccountDiscovery !== void 0 && typeof saved.noAccountDiscovery !== "boolean") invalid();
+  if (![void 0, false].includes(saved.autoRestart) || ![void 0, false].includes(saved.lan) || saved.port !== info.gatewayPort) invalid();
   if ((await request(false)).status !== 401) invalid();
   const response = await request(true);
   if (response.status !== 200) invalid();
@@ -104,7 +105,8 @@ async function check() {
     invalid();
   }
   if (!body || Array.isArray(body) || String(body.version).replace(/^v/, "") !== info.version.replace(/^v/, "") || !samePath(body.dir, path.dirname(configFile))) invalid();
-  for (const name of ["noAutoUpdate", "noAutoDownload", "noAccountDiscovery"]) if (body[name] !== true) invalid();
+  for (const name of ["noAutoUpdate", "noAutoDownload"]) if (body[name] !== true) invalid();
+  if (body.noAccountDiscovery !== void 0 && typeof body.noAccountDiscovery !== "boolean") invalid();
   if (![void 0, false].includes(body.autoRestart) || ![void 0, false].includes(body.lan) || body.port !== info.gatewayPort) invalid();
   if (child.exitCode !== null || child.signalCode !== null) throw Error();
   return { ready: true };
@@ -131,7 +133,7 @@ async function launch(input, supervisor) {
   try {
     gateway = await lease();
     info = { wrapperPid: process.pid, pid: null, webPort: web.address().port, gatewayPort: gateway.address().port, token: randomBytes(32).toString("hex"), version: input.version };
-    const next = { ...settings, port: info.gatewayPort, lan: false, noAutoUpdate: true, noAutoDownload: true, autoRestart: false, noAccountDiscovery: true };
+    const next = { ...settings, port: info.gatewayPort, lan: false, noAutoUpdate: true, noAutoDownload: true, autoRestart: false, ...present ? {} : { noAccountDiscovery: true } };
     const temporary = path.join(config, `.${randomBytes(12).toString("hex")}.next`);
     const file = await fs.open(temporary, "wx", 384);
     try {
@@ -163,7 +165,6 @@ async function launch(input, supervisor) {
     TMPDIR: dirs.tmp,
     MAGPIE_ADDR: `127.0.0.1:${info.gatewayPort}`,
     MAGPIE_WEB_KEY: info.token,
-    MAGPIE_NO_ACCOUNTS: "1",
     MAGPIE_NO_INSTALL: "1",
     MAGPIE_NO_HANDOVER: "1",
     MAGPIE_NO_SHORTCUT: "1",
