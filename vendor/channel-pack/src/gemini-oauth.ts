@@ -27,6 +27,8 @@ export const GEMINI_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/aut
 export const GEMINI_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
 export const GEMINI_USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v2/userinfo'
 export const GEMINI_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke'
+/** Token endpoint timeout; the browser authorization window is managed separately. */
+const GEMINI_TOKEN_TIMEOUT_MS = 20_000
 
 /** 上游 Cloud Code 客户端的公开 client（env 可覆盖，用于自建凭据的场景）。 */
 export const GEMINI_DEFAULT_CLIENT_ID =
@@ -132,6 +134,18 @@ export interface GeminiTokenGrant {
 export interface GeminiUserInfo {
   sub?: string
   email?: string
+}
+
+/** OAuth endpoint error, retaining its protocol code and HTTP status. */
+export class GeminiTokenEndpointError extends Error {
+  readonly status: number
+  readonly oauthCode: string
+  constructor(status: number, oauthCode: string, message: string) {
+    super(message)
+    this.name = 'GeminiTokenEndpointError'
+    this.status = status
+    this.oauthCode = oauthCode
+  }
 }
 
 /**
@@ -247,8 +261,10 @@ async function postGeminiForm(
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
+    signal: signal === undefined
+      ? AbortSignal.timeout(GEMINI_TOKEN_TIMEOUT_MS)
+      : AbortSignal.any([signal, AbortSignal.timeout(GEMINI_TOKEN_TIMEOUT_MS)]),
   }
-  if (signal !== undefined) init.signal = signal
   const response = await fetcher(endpoint, init)
   const text = await response.text()
   let parsed: unknown
@@ -261,7 +277,7 @@ async function postGeminiForm(
     const record = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {}
     const code = typeof record.error === 'string' ? record.error : `HTTP ${response.status}`
     const description = typeof record.error_description === 'string' ? record.error_description : ''
-    throw new Error(description === '' ? code : `${code}: ${description}`)
+    throw new GeminiTokenEndpointError(response.status, code, description === '' ? code : `${code}: ${description}`)
   }
   return parsed
 }
@@ -332,8 +348,12 @@ export async function fetchGeminiUserInfo(
   } = {},
 ): Promise<GeminiUserInfo> {
   const fetcher = options.fetcher ?? fetch
-  const init: RequestInit = { headers: { Authorization: `Bearer ${accessToken}` } }
-  if (options.signal !== undefined) init.signal = options.signal
+  const init: RequestInit = {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: options.signal === undefined
+      ? AbortSignal.timeout(GEMINI_TOKEN_TIMEOUT_MS)
+      : AbortSignal.any([options.signal, AbortSignal.timeout(GEMINI_TOKEN_TIMEOUT_MS)]),
+  }
   try {
     const response = await fetcher(GEMINI_USERINFO_ENDPOINT, init)
     if (!response.ok) {

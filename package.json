@@ -1,6 +1,6 @@
 {
   "name": "dsh-our-free-model",
-  "version": "3.1.2",
+  "version": "3.1.5",
   "private": true,
   "type": "module",
   "description": "Our Free Model (OFM) — 本地 AI 模型网关，支持桌面应用、独立服务和 DeepSeek Harness (DSH) 插件。统一接入免费模型、账号渠道与自带 API Key 的模型，提供 OpenAI 兼容接口和用量统计。",
@@ -114,6 +114,7 @@
     "src/updater.js",
     "src/update-channel.js",
     "src/upgrade-files.js",
+    "src/safe-remove.mjs",
     "src/upstream.js",
     "src/vault-anchor.js",
     "src/vault-data.js",

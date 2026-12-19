@@ -93,7 +93,7 @@ try {
       ]) {
         const file = path.join(home, relative);
         nativeFixture(file, platform);
-        assert.equal(findBunExecutable({ platform, env, home }), file, relative);
+        assert.equal(findBunExecutable({ platform, env, home, dshHome: path.join(home, 'dsh') }), file, relative);
         fs.unlinkSync(file);
       }
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
@@ -112,29 +112,38 @@ try {
         fs.writeFileSync(path.join(pnpm, 'bin', shim), source, { mode: 0o755 });
         nativeFixture(path.join(pnpm, target), platform);
         nativeFixture(path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe'), platform);
-        assert.equal(findBunExecutable({ platform, home, env: { PNPM_HOME: pnpm } }), path.join(pnpm, target));
+        assert.equal(findBunExecutable({ platform, home, dshHome: path.join(home, 'dsh'), env: { PNPM_HOME: pnpm } }), path.join(pnpm, target));
       }
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
   await test('PATH wins over manager fallbacks and invalid candidates are skipped (#1204)', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-precedence-'));
     const pnpm = path.join(home, 'pnpm');
-    const selected = path.join(home, 'selected', 'bun');
-    const yarn = path.join(home, '.yarn', 'bin', 'bun');
+    // The platform must match the real style of these paths: on Windows the fixture
+    // paths carry a drive letter, and bunPaths splits PATH by the *requested*
+    // platform's separator. Asking for 'linux' there would split `C:\...` at the
+    // drive colon into a relative fragment that resolves against the *current*
+    // drive, so the case went red or green depending on where the repo was checked
+    // out (#1305). Keep the precedence logic under test, not the path flavour.
+    const platform = process.platform === 'win32' ? 'win32' : 'linux';
+    const name = platform === 'win32' ? 'bun.exe' : 'bun';
+    const selected = path.join(home, 'selected', name);
+    const yarn = path.join(home, '.yarn', 'bin', name);
     const env = { PATH: path.dirname(selected), PNPM_HOME: pnpm };
-    const detect = () => findBunExecutable({ platform: 'linux', home, env });
+    // A managed Bun under ambient DSH_HOME takes priority over PATH.
+    const detect = () => findBunExecutable({ platform, home, env, dshHome: path.join(home, 'dsh') });
     try {
-      nativeFixture(selected, 'linux');
-      nativeFixture(path.join(pnpm, 'bun'), 'linux');
-      nativeFixture(yarn, 'linux');
+      nativeFixture(selected, platform);
+      nativeFixture(path.join(pnpm, name), platform);
+      nativeFixture(yarn, platform);
       assert.equal(detect(), selected);
       env.OUR_FREE_MODEL_BUN = yarn;
       assert.equal(detect(), yarn);
       delete env.OUR_FREE_MODEL_BUN;
       fs.unlinkSync(selected);
       fs.mkdirSync(selected);
-      fs.unlinkSync(path.join(pnpm, 'bun'));
-      fs.writeFileSync(path.join(pnpm, 'bun'), '#!/bin/sh\nexec "$basedir/global/5/node_modules/bun/bin/bun.exe" "$@"\n', { mode: 0o755 });
+      fs.unlinkSync(path.join(pnpm, name));
+      fs.writeFileSync(path.join(pnpm, name), '#!/bin/sh\nexec "$basedir/global/5/node_modules/bun/bin/bun.exe" "$@"\n', { mode: 0o755 });
       const pkg = path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe');
       fs.mkdirSync(path.dirname(pkg), { recursive: true });
       fs.writeFileSync(pkg, 'echo "Error: Bun postinstall did not run. Reinstall the package with scripts enabled."\nexit 1\n', { mode: 0o755 });
@@ -142,9 +151,11 @@ try {
       fs.unlinkSync(yarn);
       fs.writeFileSync(yarn, '', { mode: 0o755 });
       assert.equal(detect(), undefined);
-      if (process.platform !== 'win32') {
+      if (platform !== 'win32') {
+        // A wrong magic for this platform (ELF magic is only valid on linux) and the
+        // missing execute bit must both be rejected; the correct one must be accepted.
         fs.unlinkSync(yarn);
-        fs.writeFileSync(yarn, Buffer.alloc(128, Buffer.from('7f454c46', 'hex')), { mode: 0o644 });
+        fs.writeFileSync(yarn, Buffer.alloc(128, Buffer.from(platform === 'linux' ? '7f454c46' : 'cffaedfe', 'hex')), { mode: 0o644 });
         assert.equal(detect(), undefined);
         fs.chmodSync(yarn, 0o755);
         assert.equal(detect(), yarn);
@@ -292,7 +303,7 @@ try {
     }
   });
   await test('detection prefers OUR_FREE_MODEL_BUN and finds the standard ~/.bun/bin install', async () => {
-    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'APPDATA', 'PATH', 'USERPROFILE', 'HOME'];
+    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'APPDATA', 'PATH', 'USERPROFILE', 'HOME', 'DSH_HOME', 'OFM_HOME'];
     const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-detect-'));
     const name = process.platform === 'win32' ? 'bun.exe' : 'bun';
@@ -302,6 +313,8 @@ try {
       nativeFixture(standard);
       process.env.USERPROFILE = home;
       process.env.HOME = home;
+      process.env.DSH_HOME = path.join(scratch, 'dsh');
+      process.env.OFM_HOME = path.join(scratch, 'standalone');
       delete process.env.OUR_FREE_MODEL_BUN;
       delete process.env.BUN_INSTALL;
       delete process.env.APPDATA;

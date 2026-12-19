@@ -4,8 +4,8 @@ import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, 
 export const API_PREFIX = '/api/management/local-hub'
 const security = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 const messages = {
-  en: { [EAC_PAUSED.code]: 'EAC model service is temporarily unavailable during an upgrade.', LH_UNAUTHORIZED: 'Sign in to the management page first', LH_FORBIDDEN: 'A privileged management session is required', LH_INVALID_INPUT: 'Invalid Local Studio request', LH_NOT_FOUND: 'Local Studio item not found', LH_CLOSED: 'Local Studio is stopping', LH_REPLAY_EXPIRED: 'Reload Local Studio before reconnecting', LH_BODY_TOO_LARGE: 'Local Studio request is too large' },
-  zh: { [EAC_PAUSED.code]: EAC_PAUSED.message, LH_UNAUTHORIZED: '请先登录管理页面', LH_FORBIDDEN: '此操作需要本地管理会话', LH_INVALID_INPUT: '本地工坊请求无效', LH_NOT_FOUND: '未找到本地工坊项目', LH_CLOSED: '本地工坊正在关闭', LH_REPLAY_EXPIRED: '请刷新本地工坊后重连', LH_BODY_TOO_LARGE: '本地工坊请求过大' },
+  en: { [EAC_PAUSED.code]: 'EAC model service is temporarily unavailable during an upgrade.', LH_UNAUTHORIZED: 'Sign in to the management page first', LH_FORBIDDEN: 'A privileged management session is required', LH_INVALID_INPUT: 'Invalid Local Studio request', LH_NOT_FOUND: 'Local Studio item not found', LH_CLOSED: 'Local Studio is stopping', LH_REPLAY_EXPIRED: 'Reload Local Studio before reconnecting', LH_BODY_TOO_LARGE: 'Local Studio request is too large', LH_STORAGE_UNSAFE: 'Local Studio storage failed its safety checks. Check the data directory and restart.', LH_STORAGE_FAILED: 'Local Studio storage is unavailable. Check free space and directory permissions, then restart.' },
+  zh: { [EAC_PAUSED.code]: EAC_PAUSED.message, LH_UNAUTHORIZED: '请先登录管理页面', LH_FORBIDDEN: '此操作需要本地管理会话', LH_INVALID_INPUT: '本地工坊请求无效', LH_NOT_FOUND: '未找到本地工坊项目', LH_CLOSED: '本地工坊正在关闭', LH_REPLAY_EXPIRED: '请刷新本地工坊后重连', LH_BODY_TOO_LARGE: '本地工坊请求过大', LH_STORAGE_UNSAFE: '本地工坊存储未通过安全检查，请检查数据目录后重启。', LH_STORAGE_FAILED: '本地工坊存储不可用，请检查可用空间和目录权限后重启。' },
 }
 function json(res, status, value, lang) {
   const body = JSON.stringify(value)
@@ -76,7 +76,7 @@ function matchRoute(pattern, path) {
   return params
 }
 
-export function createHubApi({ ctx, registry, status }) {
+export function createHubApi({ ctx, registry, status, unavailable }) {
   const builtins = [
     { method: 'GET', path: '/status', handle: status },
     { method: 'GET', path: '/engines', handle: async () => ({ engines: (await status()).engines }) },
@@ -85,7 +85,7 @@ export function createHubApi({ ctx, registry, status }) {
     { method: 'GET', path: '/jobs/:id', handle: ({ params }) => ({ job: ctx.jobs.get(params.id) }) },
     { method: 'POST', path: '/jobs/:id/cancel', bodyKeys: [], handle: ({ params }) => ({ job: ctx.jobs.cancel(params.id) }) },
   ]
-  const routes = [...builtins, ...registry.routes()]
+  const routes = unavailable ? [] : [...builtins, ...registry.routes()]
   return async function handleRequest(req, res, { privileged = false, authenticated = false, pathname } = {}) {
     const target = new URL(req.url, 'http://127.0.0.1')
     pathname ??= target.pathname
@@ -98,6 +98,8 @@ export function createHubApi({ ctx, registry, status }) {
     try {
       if (!authenticated) fail('LH_UNAUTHORIZED', 401)
       if (!privileged) fail('LH_FORBIDDEN', 403)
+      // Never reveal a private storage failure to a caller without a management session.
+      if (unavailable) fail(unavailable, 503)
       if (ctx.signal.aborted) fail('LH_CLOSED', 503)
       const path = pathname.slice(API_PREFIX.length) || '/status'
       if (path === '/events' && req.method === 'GET') {

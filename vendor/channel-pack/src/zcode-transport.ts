@@ -1,3 +1,26 @@
+/*
+ * Portions adapted from https://github.com/magpie-community/plugins/blob/6390850/packages/zcode/index.mjs
+ * MIT License
+ * Copyright (c) 2026 magpie-community contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
 /**
  * ZCode 的**通道传输层**：只回答「这个模型走哪条腿、用什么凭据」。
  *
@@ -15,7 +38,7 @@
  * | 通道 | 端点 | 凭据 |
  * |---|---|---|
  * | `start-plan` | `zcode.z.ai/api/v1/zcode-plan/anthropic/v1/messages` | `zcode_jwt` |
- * | `coding-plan` | `api.z.ai/api/anthropic/v1/messages` | `coding_plan_key_zai` / `_bigmodel` |
+ * | `coding-plan` | `api.z.ai` 或 `open.bigmodel.cn` 的 Anthropic 端点 | 已有 key 或项目令牌 |
  *
  * ⚠ **积分制（`start-plan`）无论账号是 bigmodel 还是 zai，都发 `zcode.z.ai`**
  * （官方分派表规则 2/5）—— **不要**因为账号是国际版就改域名。
@@ -24,7 +47,8 @@
  * （逆向官方 `AccountProviderApiKeyResolver`），见 {@link fetchCodingPlanApiKey}。
  */
 
-import type { ZcodeCredential } from './zcode.js'
+import { resolveZcodeAppVersion, type ZcodeCredential } from './zcode.js'
+import { createHash } from 'node:crypto'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { buildZcodeHeaders, zcodeMessagesUrl } from './zcode-upstream.js'
 
@@ -41,10 +65,7 @@ export interface ZcodeChannelInfo {
 }
 
 /**
- * 换取 coding-plan api-key 时用的 biz origin。
- *
- * ⚠ 2026-10-03 实测：两个候选里只有它通（`chat.z.ai` 的
- * `/api/biz/customer/getCustomerInfo` 回 404）。
+ * Z.ai 的业务 origin；BigModel 使用 `https://bigmodel.cn`。
  */
 export const ZCODE_BIZ_ORIGIN = 'https://api.z.ai'
 
@@ -62,7 +83,8 @@ function available(credential: ZcodeCredential, channel: ZcodeChannel): boolean 
   if (channel === 'start-plan') {
     return typeof credential.zcode_jwt === 'string' && credential.zcode_jwt.length > 0
   }
-  return (typeof credential.coding_plan_key_zai === 'string' && credential.coding_plan_key_zai.length > 0)
+  return validLocation(credential.coding_plan_location)
+    || (typeof credential.coding_plan_key_zai === 'string' && credential.coding_plan_key_zai.length > 0)
     || (typeof credential.coding_plan_key_bigmodel === 'string' && credential.coding_plan_key_bigmodel.length > 0)
 }
 
@@ -123,16 +145,25 @@ export function buildChannelRequest(
   const token = channel === 'coding-plan'
     ? (credential.coding_plan_key_zai ?? credential.coding_plan_key_bigmodel)
     : credential.zcode_jwt
-  if (typeof token === 'string' && token.length > 0) headers.Authorization = `Bearer ${token}`
+  if (typeof token === 'string' && token.length > 0) {
+    headers.Authorization = `Bearer ${token}`
+    // 社区实现对订阅网关同时发送两种认证头；免费通道仍只发送 Bearer。
+    if (channel === 'coding-plan') headers['x-api-key'] = token
+  }
   if (channel === 'coding-plan') delete headers['HTTP-Referer']
   void body
-  return { url: zcodeMessagesUrl(channel), headers }
+  const isBigmodel = channel === 'coding-plan' && !credential.coding_plan_key_zai
+    && (!!credential.coding_plan_key_bigmodel || credential.coding_plan_location?.site === 'bigmodel')
+  return { url: isBigmodel ? 'https://open.bigmodel.cn/api/anthropic/v1/messages' : zcodeMessagesUrl(channel), headers }
 }
 
 /** 换取结果；`key` 为 undefined 时 `reason` 说明卡在哪一步。 */
 export interface ZcodeApiKeyResult {
   readonly key: string | undefined
   readonly reason?: 'no-oauth-token' | 'no-org' | 'no-key' | 'no-secret' | 'http-error'
+  readonly location?: NonNullable<ZcodeCredential['coding_plan_location']>
+  readonly businessToken?: string
+  readonly site?: 'zai' | 'bigmodel'
 }
 
 /**
@@ -143,6 +174,110 @@ export interface ZcodeApiKeyResult {
  * 常量表读出）—— **不是 `zcode`**。写错会让换取永远返回 `no-key`。
  */
 const API_KEY_NAME = 'zcode-api-key'
+
+type PlanLocation = NonNullable<ZcodeCredential['coding_plan_location']>
+function validLocation(location: ZcodeCredential['coding_plan_location']): location is PlanLocation {
+  return !!location && (location.site === 'zai' || location.site === 'bigmodel')
+    && [location.org, location.project, location.apiKeyId].every(v => typeof v === 'string' && v.length > 0)
+}
+
+// Adapted from magpie-community/plugins packages/zcode/index.mjs (MIT); see zcode-magpie-license.txt.
+// 只缓存短期令牌，哈希账号身份避免把登录令牌作为 Map 的明文键。
+type ProjectToken = { key: string; exp: number; renew: number }
+const projectTokens = new Map<string, ProjectToken>()
+const pendingProjectTokens = new Map<string, Promise<ProjectToken>>()
+const discoveredPlans = new Map<string, Partial<ZcodeCredential>>()
+const pendingDiscoveries = new Map<string, Promise<Partial<ZcodeCredential>>>()
+
+function waitForCaller<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work
+  if (signal.aborted) return Promise.reject(signal.reason)
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => { cleanup(); reject(signal.reason) }
+    const cleanup = () => signal.removeEventListener('abort', abort)
+    signal.addEventListener('abort', abort, { once: true })
+    work.then(value => { cleanup(); resolve(value) }, error => { cleanup(); reject(error) })
+  })
+}
+
+function cacheId(credential: ZcodeCredential): string {
+  return createHash('sha256').update(JSON.stringify([
+    credential.zcode_jwt, credential.user_id,
+    credential.bigmodel_access_token, credential.zai_access_token,
+    credential.coding_plan_business_token, credential.coding_plan_location,
+  ])).digest('hex')
+}
+
+function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
+  if (!map.has(key) && map.size >= 100) map.delete(map.keys().next().value as K)
+  map.set(key, value)
+}
+
+/** 存量账号没有位置时按需查已有 key；绝不创建云端 key。 */
+export async function discoverCodingPlan(credential: ZcodeCredential, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<ZcodeCredential> {
+  signal?.throwIfAborted()
+  if (available(credential, 'coding-plan')) return credential
+  if (!credential.zai_access_token && !credential.bigmodel_access_token) return credential
+  const id = cacheId(credential)
+  const cached = discoveredPlans.get(id)
+  if (cached) return { ...credential, ...cached }
+  let pending = pendingDiscoveries.get(id)
+  if (!pending) {
+    pending = (async () => {
+      const result = await fetchCodingPlanApiKey(credential, fetchImpl)
+      const patch: Partial<ZcodeCredential> = result.location
+        ? { coding_plan_location: result.location, coding_plan_business_token: result.businessToken }
+        : result.key ? result.site === 'bigmodel' ? { coding_plan_key_bigmodel: result.key } : { coding_plan_key_zai: result.key } : {}
+      if (result.location || result.key) remember(discoveredPlans, id, patch)
+      return patch
+    })()
+    pendingDiscoveries.set(id, pending)
+    void pending.finally(() => { if (pendingDiscoveries.get(id) === pending) pendingDiscoveries.delete(id) }).catch(() => {})
+  }
+  const patch = await waitForCaller(pending, signal)
+  return { ...credential, ...patch }
+}
+
+/** 将短期令牌临时注入本次请求的凭据，绝不写回凭据存储。 */
+export async function resolveCodingPlanCredential(credential: ZcodeCredential, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<ZcodeCredential> {
+  signal?.throwIfAborted()
+  if (credential.coding_plan_key_zai || credential.coding_plan_key_bigmodel) return credential
+  const location = credential.coding_plan_location
+  if (!validLocation(location)) return credential
+  const token = credential.coding_plan_business_token
+    ?? (location.site === 'bigmodel' ? credential.bigmodel_access_token : credential.zai_access_token)
+  if (!token) throw new Error('ZCode 订阅业务登录态缺失')
+  const id = cacheId(credential)
+  const cached = projectTokens.get(id)
+  if (cached && Date.now() < cached.renew) return { ...credential, [location.site === 'bigmodel' ? 'coding_plan_key_bigmodel' : 'coding_plan_key_zai']: cached.key }
+  let pending = pendingProjectTokens.get(id)
+  if (!pending) {
+    pending = (async () => {
+      const asked = Date.now()
+      const origin = location.site === 'bigmodel' ? 'https://bigmodel.cn' : ZCODE_BIZ_ORIGIN
+      const url = `${origin}/api/biz/v1/organization/${encodeURIComponent(location.org)}/projects/${encodeURIComponent(location.project)}/api_keys/${encodeURIComponent(location.apiKeyId)}/access_tokens`
+      let response: Response
+      try {
+        response = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': `ZCode/${resolveZcodeAppVersion(credential.app_version)}`, Authorization: `Bearer ${token.replace(/^Bearer\s+/i, '')}` }, body: JSON.stringify({ clientType: 'zcode', clientVersion: resolveZcodeAppVersion(credential.app_version) }), signal: AbortSignal.timeout(20_000) })
+      } catch {
+        if (cached && cached.exp > Date.now()) return { ...cached, renew: Math.min(cached.exp, Date.now() + 5_000) }
+        throw new Error('ZCode 项目令牌服务无法连接')
+      }
+      const raw = await response.json().catch(() => undefined)
+      const data = unwrapBizData(raw) as { enable?: unknown; accessToken?: unknown; expiresAt?: unknown; expiresIn?: unknown } | undefined
+      if (!response.ok || !data || data.enable === false) throw new Error('ZCode 项目令牌申请失败')
+      const times = [Number(data.expiresAt) * 1000, asked + Number(data.expiresIn) * 1000].filter(n => Number.isFinite(n) && n > 0)
+      const exp = Math.min(...times)
+      if (typeof data.accessToken !== 'string' || !data.accessToken.trim() || !Number.isFinite(exp) || exp <= Date.now()) throw new Error('ZCode 项目令牌响应无效')
+      return { key: data.accessToken.trim(), exp, renew: Math.max(asked, exp - 120_000) }
+    })()
+    pendingProjectTokens.set(id, pending)
+    void pending.finally(() => { if (pendingProjectTokens.get(id) === pending) pendingProjectTokens.delete(id) }).catch(() => {})
+  }
+  const resolved = await waitForCaller(pending, signal)
+  remember(projectTokens, id, resolved)
+  return { ...credential, [location.site === 'bigmodel' ? 'coding_plan_key_bigmodel' : 'coding_plan_key_zai']: resolved.key }
+}
 
 /** 官方挑「默认机构 / 默认项目」时用的名字关键词（常量 `F2` / `B2`）。 */
 const DEFAULT_ORG_NAME = '默认机构'
@@ -212,7 +347,7 @@ function bizHeaders(token: string, credential: ZcodeCredential): Record<string, 
   return {
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
-    'User-Agent': `ZCode/${credential.app_version ?? '3.14.4'}`,
+    'User-Agent': `ZCode/${resolveZcodeAppVersion(credential.app_version)}`,
     'X-Platform': 'win32',
     ...(typeof credential.device_mid === 'string' && credential.device_mid.length > 0
       ? { 'X-Device-Mid': credential.device_mid }
@@ -225,9 +360,10 @@ async function getJson(
   url: string,
   headers: Record<string, string>,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   try {
-    const res = await fetchImpl(url, { method: 'GET', headers })
+    const res = await fetchImpl(url, { method: 'GET', headers, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000) })
     if (!res.ok) {
       discardResponseBody(res)
       return undefined
@@ -238,8 +374,18 @@ async function getJson(
   }
 }
 
+/** 业务接口可能返回裸数据或 { success, code, data } 包装。 */
+function unwrapBizData(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
+  const envelope = value as Record<string, unknown>
+  if (!Object.prototype.hasOwnProperty.call(envelope, 'data')) return value
+  if (envelope.success === false) return undefined
+  if (envelope.code != null && !['0', '200'].includes(String(envelope.code))) return undefined
+  return envelope.data
+}
+
 /**
- * 用 OAuth access_token 换取 coding-plan 的 api-key（**三步，只 GET**）。
+ * 查找已有 coding-plan 密钥。Z.ai 先交换业务身份；复制被拒时保留项目位置。
  *
  * ## 链路来源（逆向官方 `app.asar` 的 `AccountProviderApiKeyResolver`）
  * ```
@@ -253,7 +399,7 @@ async function getJson(
  * （`loadCodingPlanApiKey` → `resolveProviderApiKey`）。这也正是
  * 「装了 IDE 的用户走 ② 路径有 key、纯插件登录用户需要自己换」的原因。
  *
- * ⚠ **只用 GET**（用户 2026-10-03 决定："不在云上建 key"）。
+ * ⚠ 不在云上创建 key：业务身份交换和项目令牌申请会使用 POST，均不创建密钥。
  * 官方实现在 ② 找不到时会 `POST` 建一个 —— **本实现不复刻那一支**。
  * 代价：从未建过 key 的账号拿不到（`reason='no-key'`），
  * 该账号的 coding-plan 通道标记为不可用，**不影响 start-plan**。
@@ -261,40 +407,66 @@ async function getJson(
 export async function fetchCodingPlanApiKey(
   credential: ZcodeCredential,
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<ZcodeApiKeyResult> {
-  const token = credential.zai_access_token ?? credential.bigmodel_access_token
+  signal?.throwIfAborted()
+  const site = credential.bigmodel_access_token ? 'bigmodel' : 'zai'
+  const token = site === 'bigmodel' ? credential.bigmodel_access_token : credential.zai_access_token
   if (typeof token !== 'string' || token.length === 0) return { key: undefined, reason: 'no-oauth-token' }
-  const headers = bizHeaders(token, credential)
+  const origin = site === 'bigmodel' ? 'https://bigmodel.cn' : ZCODE_BIZ_ORIGIN
+  let businessToken = token
+  if (site === 'zai') {
+    try {
+      const response = await fetchImpl(`${origin}/api/auth/z/login`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': `ZCode/${resolveZcodeAppVersion(credential.app_version)}`, 'X-ZCode-App-Version': resolveZcodeAppVersion(credential.app_version) },
+        body: JSON.stringify({ token }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
+      })
+      if (!response.ok) discardResponseBody(response)
+      const value = response.ok ? unwrapBizData(await response.json()) : undefined
+      const exchanged = (value as { access_token?: unknown } | undefined)?.access_token
+      if (typeof exchanged === 'string' && exchanged.trim()) businessToken = exchanged.trim()
+    } catch { signal?.throwIfAborted() /* 兼容已有直接接受登录令牌的上游。 */ }
+  }
+  const headers = bizHeaders(businessToken.replace(/^Bearer\s+/i, ''), credential)
+  if (site === 'bigmodel') headers.Authorization = businessToken
 
   // ① 组织与项目
-  const info = await getJson(
-    `${ZCODE_BIZ_ORIGIN}/api/biz/customer/getCustomerInfo`,
+  const info = unwrapBizData(await getJson(
+    `${origin}/api/biz/customer/getCustomerInfo`,
     headers,
     fetchImpl,
-  ) as { data?: { organizations?: unknown } } | undefined
-  const picked = pickOrgAndProject(info?.data)
+    signal,
+  ))
+  signal?.throwIfAborted()
+  const picked = pickOrgAndProject(info)
   if (picked === undefined) return { key: undefined, reason: 'no-org' }
   const { organizationId: org, projectId: proj } = picked
 
   // ② 列出 api_keys（★ 只 GET，不建）
-  const listUrl = `${ZCODE_BIZ_ORIGIN}/api/biz/v1/organization/${encodeURIComponent(org)}`
+  const listUrl = `${origin}/api/biz/v1/organization/${encodeURIComponent(org)}`
     + `/projects/${encodeURIComponent(proj)}/api_keys`
-  const list = await getJson(listUrl, headers, fetchImpl)
+  const list = unwrapBizData(await getJson(listUrl, headers, fetchImpl, signal))
+  signal?.throwIfAborted()
   const entries = Array.isArray(list) ? list as Array<{ name?: unknown, apiKey?: unknown }> : []
   const apiKeyRaw = entries.find((e) => e.name === API_KEY_NAME)?.apiKey
   const apiKey = typeof apiKeyRaw === 'string' ? apiKeyRaw.trim() : ''
   if (apiKey.length === 0) return { key: undefined, reason: 'no-key' }
 
   // ③ copy 取 secretKey
-  const copied = await getJson(
-    `${listUrl}/copy/${encodeURIComponent(apiKey)}`,
-    headers,
-    fetchImpl,
-  ) as { secretKey?: unknown } | undefined
+  let copied: { secretKey?: unknown } | undefined
+  try {
+    const response = await fetchImpl(`${listUrl}/copy/${encodeURIComponent(apiKey)}`, { method: 'GET', headers, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000) })
+    const body = await response.json().catch(() => undefined) as { code?: unknown } | undefined
+    if ([403, 404].includes(response.status) || [403, 404].includes(Number(body?.code))) {
+      return { key: undefined, location: { site, org, project: proj, apiKeyId: apiKey }, businessToken, site }
+    }
+    if (!response.ok) return { key: undefined, reason: 'http-error' }
+    copied = unwrapBizData(body) as { secretKey?: unknown } | undefined
+  } catch { signal?.throwIfAborted(); return { key: undefined, reason: 'http-error' } }
   const secret = typeof copied?.secretKey === 'string' ? copied.secretKey.trim() : ''
   if (secret.length === 0) return { key: undefined, reason: 'no-secret' }
 
-  return { key: `${apiKey}.${secret}` }
+  return { key: `${apiKey}.${secret}`, site }
 }
 
 /**

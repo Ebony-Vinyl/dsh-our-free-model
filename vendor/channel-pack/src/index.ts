@@ -50,7 +50,8 @@ import type { LoomyCredential } from './loomy.js'
 import type { RaccoonCredential } from './raccoon.js'
 import { MinimaxAuth } from './minimax-auth.js'
 import { registerMinimaxLlm } from './minimax-adapter.js'
-import { MINIMAX } from './minimax-product.js'
+import { minimaxSiteFetch } from './minimax-network.js'
+import { MINIMAX, MINIMAX_INTL } from './minimax-product.js'
 import type { MinimaxCredential } from './minimax.js'
 import { GeminiAuth } from './gemini-auth.js'
 import { registerGeminiLlm } from './gemini-adapter.js'
@@ -360,8 +361,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 而是本地回调 + authCode 换 token（见 src/lobsterai-oauth.ts）。
   // 服务名由 LobsteraiAuth 依 product.id 派生，注册为 ctx['our-free-model:lobsteraiAuth']。
   // 与其他 provider 一样不注册斜杠命令：入口在 Channel Pack 的 LobsterAI 面板。
-  const lobsterai = new LobsteraiAuth(ctx)
+  const lobsterai = new LobsteraiAuth(ctx, { fetcher: network.fetch })
   const lobsteraiAdapter = registerLobsteraiLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef(LOBSTERAI.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // 只从 LobsterAI 自己的账号池取账号，回退到自己的单凭据 ref，
@@ -412,9 +414,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // ===== Qoder (阿里系 AI IDE) 服务 =====
   // 第五个产品线，协议与四者**都不同源**：PKCE 设备码轮询登录
   // （不起本地回调服务器，见 src/qoder-oauth.ts）。
-  // 服务名由产品 id 派生，注册为 ctx.qoderAuth。
+  // 服务名由产品 id 派生，注册为 ctx['our-free-model:qoderAuth']。
   // 与其它 provider 一样不注册斜杠命令：入口在 Channel Pack 的 Qoder 面板。
-  const qoder = new QoderAuth(ctx)
+  const qoder = new QoderAuth(ctx, { fetcher: network.fetch })
   /**
    * 「本次实际使用的账号 id」跟踪表（provider id → 账号 id）。
    *
@@ -507,9 +509,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 732aef47-…、以及一张自己的 14 条模型表）。刻意**不复制**任何 qoder*.ts
   // 实现文件 —— 协议同源，复制会让同类缺陷（tools 不下发、工具历史丢
   // tool_calls、错误帧不抛错）修两遍。
-  // 服务名由 `${product.id}Auth` 派生，注册为 ctx.qoderCnAuth。
+  // 服务名由产品 id 派生，注册为 ctx['our-free-model:qodercnAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的「Qoder (中国版)」面板。
-  const qoderCn = new QoderAuth(ctx, { product: QODER_CN })
+  const qoderCn = new QoderAuth(ctx, { product: QODER_CN, fetcher: network.fetch })
   const qoderCnAdapter = registerQoderLlm(ctx, {
     fetchImpl: network.fetch,
     credentialRef: credentialRef(QODER_CN.defaultCredentialRef),
@@ -574,9 +576,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 第六个产品线，协议与前面几者**完全不同**：认证用 ExchangeToken（轮换 refreshToken），
   // 对话用 Cloud-IDE-JWT 鉴权，载荷需从 OpenAI 格式转换为 SOLO 格式，
   // SSE 为自定义格式（非 OpenAI 标准），需独立解析。
-  // 服务名由 TraeAuth 依 product.id 派生，注册为 ctx.traeAuth。
+  // 服务名由 TraeAuth 依 product.id 派生，注册为 ctx['our-free-model:traeAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 TRAE 面板。
-  const trae = new TraeAuth(ctx)
+  const trae = new TraeAuth(ctx, { fetcher: network.fetch })
   const traeAdapter = registerTraeLlm(ctx, {
     fetchImpl: network.fetch,
     ...ctx.logger === undefined ? {} : { logger: ctx.logger },
@@ -592,6 +594,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         reportLedgerAccount(TRAE.id, available.entry.id)
         return available.credential as TraeCredential
       }
+      throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000)
       const resolved = await ctx.credentials.resolve(credentialRef(TRAE.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -606,7 +609,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       if (available) await trae.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
       else await trae.refresh()
     },
-    fetchRemoteModels: () => trae.fetchModels(pool),
+    fetchRemoteModels: (force) => trae.fetchModels(pool, force),
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
@@ -620,7 +623,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 第七个产品线，协议与前面六者**都不同源**：登录是 **WorkOS 设备码轮询**
   // （api.workos.com，不起本地回调端口），鉴权头是 `Bearer workos:<jwt>`
   // （前缀**不可剥**），推理是**标准 OpenAI 兼容**端点。
-  // 服务名由 ClineAuth 依 product.id 派生，注册为 ctx.clineAuth。
+  // 服务名由 ClineAuth 依 product.id 派生，注册为 ctx['our-free-model:clineAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Cline 面板。
   const cline = new ClineAuth(ctx, { fetcher: network.fetch })
   /**
@@ -694,9 +697,9 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 第八个产品线，与前面七者**都不同源**：登录是**短信验证码**
   // （讯飞 CAccount，HMAC-SHA1 签名，没有 loginUrl 可打开），
   // 推理是标准 OpenAI 兼容（复用 openai-compat.ts）。
-  // 服务名由 LoomyAuth 依 product.id 派生，注册为 ctx.loomyAuth。
+  // 服务名由 LoomyAuth 依 product.id 派生，注册为 ctx['our-free-model:loomyAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Loomy 面板。
-  const loomy = new LoomyAuth(ctx)
+  const loomy = new LoomyAuth(ctx, { fetcher: network.fetch })
 
   /**
    * 按凭据 ref 解析 Loomy 凭据（供选号器与兜底路径共用）。
@@ -727,10 +730,12 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
    */
   const loomyBalanceSelector = new LoomyBalanceSelector({
     product: LOOMY,
+    fetcher: network.fetch,
     resolveCredential: resolveLoomyCredentialByRef,
   })
 
   const loomyAdapter = registerLoomyLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef(LOOMY.defaultCredentialRef),
     /**
      * 解析本轮该用哪个账号的凭据。
@@ -847,7 +852,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       } catch {
         return []
       }
-      const response = await fetch(`${LOOMY.apiBase}/models`, {
+      const response = await network.fetch(`${LOOMY.apiBase}/models`, {
         headers: { Accept: 'application/json', token: credential.access_token },
         signal: AbortSignal.timeout(30_000),
       })
@@ -872,10 +877,11 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 完全绕开该回调。凭据存插件自有的 ctx.credentials，不读客户端任何文件。
   // 见 tests/unit/raccoon-client-independence.spec.ts 的回归防线。
   //
-  // 服务名由 RaccoonAuth 依 product.id 派生，注册为 ctx.raccoonAuth。
+  // 服务名由 RaccoonAuth 依 product.id 派生，注册为 ctx['our-free-model:raccoonAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Raccoon 面板。
-  const raccoon = new RaccoonAuth(ctx)
+  const raccoon = new RaccoonAuth(ctx, { fetcher: network.fetch })
   const raccoonAdapter = registerRaccoonLlm(ctx, {
+    fetchImpl: network.fetch,
     credentialRef: credentialRef(RACCOON.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // 只从 raccoon 自己的账号池取账号，回退到自己的单凭据 ref，
@@ -942,10 +948,19 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 「干净地停止、无任何报错」，是 Qoder 早期的同型缺陷）。
   // 故**不传** `readImage` / `readImageRequest`（图片只在推理时有意义）。
   //
-  // 服务名由 MinimaxAuth 依 product.id 派生，注册为 ctx.minimaxAuth。
+  // 服务名由 MinimaxAuth 依 product.id 派生，注册为 ctx['our-free-model:minimaxAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 MiniMax 面板。
-  const minimax = new MinimaxAuth(ctx)
+  /**
+   * 每个 MiniMax provider 本次**实际使用**的账号 id（402 时用于标记并换号）。
+   *
+   * ⚠️ 必须记「实际解析出的账号」而不是池里的默认账号：池可能已因限流/换号
+   * 切到别的账号，按默认账号标记会把无辜账号标成余额不足。
+   */
+  const activeMinimaxAccountId = new Map<string, string | undefined>()
+  const minimaxFetch = minimaxSiteFetch(network.fetch)
+  const minimax = new MinimaxAuth(ctx, { fetchImpl: minimaxFetch })
   const minimaxAdapter = registerMinimaxLlm(ctx, {
+    fetchImpl: minimaxFetch,
     credentialRef: credentialRef(MINIMAX.defaultCredentialRef),
     resolveCredential: async (modelId?: string) => {
       // provider 实参用 MINIMAX.id 而非字面量：写死字面量在改名/多产品场景下
@@ -957,10 +972,12 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // 联合（历史遗留），与 `MinimaxCredential` 无充分重叠，故经 `unknown` 转换。
       // 运行时安全性由 provider 过滤保证：查询用 `MINIMAX.id`，取到的必是 minimax 凭据。
       if (available) {
+        activeMinimaxAccountId.set(MINIMAX.id, available.entry.id)
         // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
         reportLedgerAccount(MINIMAX.id, available.entry.id)
         return available.credential as unknown as MinimaxCredential
       }
+      activeMinimaxAccountId.set(MINIMAX.id, undefined)
       const resolved = await ctx.credentials.resolve(credentialRef(MINIMAX.defaultCredentialRef))
       if (!resolved) return undefined
       try {
@@ -969,7 +986,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         return undefined
       }
     },
-    refresh: async (accountId?: string) => {
+    refresh: async (accountId?: string, reason?: 'auth') => {
       // ⚠️ MiniMax **有** refresh 端点（`/oauth2/token` 的 refresh_token 授权），
       // 这里是真续期（与 Loomy 的「只能探测有效性」不同）。
       //
@@ -986,7 +1003,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
         // `available.id` / `available.credentialRef`（那是 `undefined`，
         // 会让续期**静默写不回账号池**）。
         await minimax.refreshAccountCredential(
-          available.entry.credentialRef, pool, available.entry.id,
+          available.entry.credentialRef, pool, available.entry.id, reason,
         )
       } else {
         await minimax.refresh()
@@ -1007,7 +1024,68 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 不凭猜测加一层（Qoder/Raccoon 是**实测撞了体积限制**才接的）。
     readImage: makeReadImage(ctx),
     accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX.id),
     product: MINIMAX,
+  })
+
+  // ===== MiniMax Code（国际版）服务 =====
+  //
+  // 与上方中国版**同一协议**：OAuth 设备码 + PKCE、Anthropic Messages 推理、
+  // 签到 / 积分路径都同形，只换主机、region 与凭据前缀（实测记录见
+  // `minimax-product.ts` 文件头「国际版」一节）。故这里只是第二份产品配置 +
+  // 第二个 auth 实例，不复制任何协议实现。
+  //
+  // ⚠️ 独立 provider（`minimaxintl`）而不是「单 provider 内按账号切站点」：
+  // 适配器在构造时固定 `apiHost`，账号池 / 续期 / 额度 / 模型目录也都按
+  // provider 分区。独立 provider 让两站账号可并存且互不串用凭据
+  //（与 Qoder 国际版 / 中国版同型）。
+  // 国际站使用独立服务名 ctx['our-free-model:minimaxintlAuth']。
+  const minimaxIntl = new MinimaxAuth(ctx, { product: MINIMAX_INTL, fetchImpl: minimaxFetch })
+  const minimaxIntlAdapter = registerMinimaxLlm(ctx, {
+    fetchImpl: minimaxFetch,
+    credentialRef: credentialRef(MINIMAX_INTL.defaultCredentialRef),
+    resolveCredential: async (modelId?: string) => {
+      // ⚠️ 只从国际版自己的账号池取账号，回退到 MINIMAXINTL_ACCESS_TOKEN；
+      // 绝不能回退到中国版的 MINIMAX_ACCESS_TOKEN（否则会用错站点的 token）。
+      const available = await pool.getAvailableAccount(MINIMAX_INTL.id, modelId ?? '')
+      if (available) {
+        activeMinimaxAccountId.set(MINIMAX_INTL.id, available.entry.id)
+        // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
+        reportLedgerAccount(MINIMAX_INTL.id, available.entry.id)
+        return available.credential as unknown as MinimaxCredential
+      }
+      activeMinimaxAccountId.set(MINIMAX_INTL.id, undefined)
+      const resolved = await ctx.credentials.resolve(credentialRef(MINIMAX_INTL.defaultCredentialRef))
+      if (!resolved) return undefined
+      try {
+        return JSON.parse(resolved.value) as MinimaxCredential
+      } catch {
+        return undefined
+      }
+    },
+    refresh: async (accountId?: string, reason?: 'auth') => {
+      // 同中国版：必须续期「解析凭据时所用的那一个」账号，而不是默认单凭据
+      // ref；并传 pool + entry.id 把新的 expiresAt 写回账号池。
+      const available = await accountForRefresh(MINIMAX_INTL.id, accountId)
+      if (available) {
+        await minimaxIntl.refreshAccountCredential(
+          available.entry.credentialRef, pool, available.entry.id, reason,
+        )
+      } else {
+        await minimaxIntl.refresh()
+      }
+    },
+    // 远端模型目录：委托给 MinimaxAuth.fetchModels（Bearer 头 + 信封解析同中国版）。
+    // 国际版实测目录白名单与国内站不同（M2.7 仅国内站），故必须以远端为准；
+    // 失败时返回兜底表（适配器侧也有兜底）。
+    fetchRemoteModels: () => minimaxIntl.fetchRemoteModelsOnly(pool),
+    // 图片桥接与中国版同口径（裸 base64 的 Anthropic `image.source.base64`）。
+    readImage: makeReadImage(ctx),
+    accountPool: pool,
+    // 402 余额不足时标记「本次使用的账号」并换号（见 MinimaxAdapter.switchAccountOnQuota）。
+    currentAccountId: () => activeMinimaxAccountId.get(MINIMAX_INTL.id),
+    product: MINIMAX_INTL,
   })
 
   // ===== Gemini（Google Cloud Code Assist 免费线）=====
@@ -1031,7 +1109,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   //      **不**暴露带后缀的模型名，也**不**暴露 lite（上游恒 404，用户
   //      2026-10-03 拍板移除）。
   //
-  // 服务名由 GeminiAuth 依 product.id 派生，注册为 ctx.geminiAuth。
+  // 服务名由 GeminiAuth 依 product.id 派生，注册为 ctx['our-free-model:geminiAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 Gemini 面板。
   const gemini = new GeminiAuth(ctx, { fetchImpl: network.fetch })
   const geminiSigStore = createGeminiSigStore(ctx)
@@ -1149,7 +1227,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
 // ⚠ **不可续期**：凭据是静态的（JWT 的 payload 里没有 `exp`）。
 // 失效时上游回 401/1002，适配器归为 AUTH 并提示用户重新登录。
 //
-// 服务名注册为 ctx.zcodeAuth（由 `Service` 基类完成）。
+// 服务名注册为 ctx['our-free-model:zcodeAuth']（由 `Service` 基类完成）。
 // 不注册斜杠命令：入口在 Channel Pack 的 ZCode 面板。
 //
 // ⚠ **必须把账号池传进去**：`ZcodeAuth.current()` 要从账号池里找用户在
@@ -1157,6 +1235,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
 // `ZCODE_CREDENTIAL`。不传的话「登录成功但面板显示未配置」。
 const zcode = new ZcodeAuth(ctx, {
   accountPool: pool,
+  fetchImpl: network.fetch,
   /**
    * ★ 二期内部载体（`src/captcha-carrier.ts`）的诊断日志。
    *
@@ -1208,6 +1287,7 @@ const resolveZcodeCaptchaConfig = async (): Promise<{ region: string; prefix: st
  */
 const activeZcodeAccountId = new Map<string, string | undefined>()
 const zcodeAdapter = registerZcodeLlm(ctx, {
+  fetchImpl: network.fetch,
   credentialRef: credentialRef(ZCODE.defaultCredentialRef),
   resolveCredential: async (modelId?: string) => {
     // 只从 zcode 自己的账号池取账号，回退到自己的单凭据 ref，
@@ -1441,6 +1521,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     // MiniMax **可续期**（refresh_token 授权，会轮换 refresh_token）。
     // 与 raccoon 同款：只按 refreshable 过滤，不看 enabled。
     ['minimax', (p) => minimax.refreshAll(p)],
+    ['minimaxintl', (p) => minimaxIntl.refreshAll(p)],
     // zcode **不可续期**（凭据是静态的）—— 但这个方法仍做实事：
     // 把各账号 ref 下最新的凭据回写一遍，让用户重新登录后无需重启 DSH。
     // ⚠ 只按 `refreshable` 过滤、**不看 `enabled`**（AGENTS.md 既有约定）。
@@ -1701,6 +1782,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
     loomy: pruned(LOOMY.id, loomyAdapter),
     raccoon: pruned(RACCOON.id, raccoonAdapter),
     minimax: pruned(MINIMAX.id, minimaxAdapter),
+    minimaxintl: pruned(MINIMAX_INTL.id, minimaxIntlAdapter),
     gemini: pruned(GEMINI.id, geminiAdapter),
     zcode: pruned(ZCODE.id, zcodeAdapter),
     ...(opencodeAdapter === undefined ? {} : { opencode: pruned(OPENCODE.id, opencodeAdapter) }),
@@ -1711,7 +1793,7 @@ const zcodeAdapter = registerZcodeLlm(ctx, {
   // 丢的却是「下一轮工具调用能不能带上签名」。
   ctx.effect(() => () => { void geminiSigStore.flush().catch(() => {}) })
 
-  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, modelAdapters, {
+  registerChannelPackRpc(ctx, pool, lobsterai, qoder, qoderCn, trae, cline, loomy, raccoon, minimax, zcode, gemini, minimaxIntl, modelAdapters, {
     ...config,
     // ⚠️ 配额等附属查询必须复用同一出口；省略会让 gemini-credits 回落到裸 fetch。
     fetcher: network.fetch,

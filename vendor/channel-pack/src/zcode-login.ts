@@ -43,6 +43,7 @@
 
 import { discardResponseBody } from '../../../src/response-body.js'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { resolveZcodeAppVersion, ZCODE_APP_VERSION_FALLBACK } from './zcode.js'
 
 /** ZCode 平台 origin。 */
 export const ZCODE_ORIGIN = 'https://zcode.z.ai'
@@ -161,10 +162,11 @@ export function generateDeviceMid(): string {
 /** 发起登录：拿到 `authorize_url`。 */
 export async function startZcodeLogin(
   fetchImpl: typeof fetch = fetch,
-  options: { provider?: ZcodeLoginProvider; appVersion?: string } = {},
+  options: { provider?: ZcodeLoginProvider; appVersion?: string; signal?: AbortSignal } = {},
 ): Promise<ZcodeLoginFlow> {
+  if (options.signal?.aborted) throw new ZcodeLoginError('登录已取消', 'cancelled')
   const flowSecret = generateFlowSecret()
-  const appVersion = options.appVersion ?? '3.14.3'
+  const appVersion = resolveZcodeAppVersion(options.appVersion)
   const provider = options.provider ?? ZCODE_LOGIN_PROVIDER
 
   let response: Response
@@ -182,9 +184,10 @@ export async function startZcodeLogin(
         'X-Platform': 'win32',
       },
       body: JSON.stringify({ provider }),
-      signal: AbortSignal.timeout(30_000),
+      signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
     })
   } catch (error) {
+    if (options.signal?.aborted) throw new ZcodeLoginError('登录已取消', 'cancelled')
     throw new ZcodeLoginError(
       `无法连接 ZCode 授权服务：${error instanceof Error ? error.message : String(error)}`,
       'init',
@@ -251,21 +254,25 @@ export type ZcodePollOutcome =
 export async function pollZcodeLogin(
   flow: Pick<ZcodeLoginFlow, 'flowId' | 'flowSecret'>,
   fetchImpl: typeof fetch = fetch,
-  appVersion = '3.14.3',
+  appVersion = ZCODE_APP_VERSION_FALLBACK,
+  signal?: AbortSignal,
 ): Promise<ZcodePollOutcome> {
+  if (signal?.aborted) throw new ZcodeLoginError('登录已取消', 'cancelled')
+  const resolvedAppVersion = resolveZcodeAppVersion(appVersion)
   let response: Response
   try {
     response = await fetchImpl(zcodeOauthCliPollUrl(flow.flowId), {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${flow.flowSecret}`,
-        'User-Agent': `ZCode/${appVersion}`,
+        'User-Agent': `ZCode/${resolvedAppVersion}`,
         'HTTP-Referer': ZCODE_ORIGIN,
-        'X-ZCode-App-Version': appVersion,
+        'X-ZCode-App-Version': resolvedAppVersion,
       },
-      signal: AbortSignal.timeout(20_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
     })
   } catch (error) {
+    if (signal?.aborted) throw new ZcodeLoginError('登录已取消', 'cancelled')
     /**
      * ⚠ 网络抖动**不算失败** —— 返回 `pending` 让调用方继续轮询。
      * 这与官方实现一致（它把 4xx（除 408/429）当失败，其余重试）。
@@ -306,7 +313,7 @@ export async function pollZcodeLogin(
   }
 
   const data = parsed.data
-  if (parsed.code !== 0 || data === undefined || data === null) {
+  if (!['0', '200'].includes(String(parsed.code)) || data === undefined || data === null) {
     return { kind: 'pending' }
   }
   const status = typeof data.status === 'string' ? data.status : undefined
@@ -342,12 +349,12 @@ export async function pollZcodeLogin(
    * 第三方 token 仅作备用身份。故这里**放宽为「二者有其一」**，并把实际
    * 拿到的那条存下来，而不是在缺失时拒绝整轮登录。
    */
-  const zcodeJwt = typeof data.token === 'string' ? data.token : undefined
+  const zcodeJwt = typeof data.token === 'string' && data.token.trim().length > 0 ? data.token : undefined
   const pickToken = (
     block: { access_token?: unknown; accessToken?: unknown } | undefined,
   ): string | undefined => {
-    if (typeof block?.access_token === 'string') return block.access_token
-    if (typeof block?.accessToken === 'string') return block.accessToken
+    if (typeof block?.access_token === 'string' && block.access_token.trim().length > 0) return block.access_token
+    if (typeof block?.accessToken === 'string' && block.accessToken.trim().length > 0) return block.accessToken
     return undefined
   }
   const bigmodelAccessToken = pickToken(data.bigmodel)
@@ -358,7 +365,7 @@ export async function pollZcodeLogin(
       ? data.user.id
       : undefined
 
-  if (zcodeJwt === undefined || userId === undefined) {
+  if (zcodeJwt === undefined || userId === undefined || userId.trim().length === 0) {
     return { kind: 'failed', message: '轮询响应缺关键字段（token / user_id）' }
   }
   if (bigmodelAccessToken === undefined && zaiAccessToken === undefined) {
@@ -418,6 +425,7 @@ export async function runZcodeLogin(
   const flow = await startZcodeLogin(fetchImpl, {
     appVersion: options.appVersion,
     provider: options.provider,
+    signal: options.signal,
   })
   options.onAuthorizeUrl?.(flow.authorizeUrl)
 
@@ -442,13 +450,18 @@ export async function runZcodeLogin(
     if (options.signal?.aborted === true) {
       throw new ZcodeLoginError('登录已取消', 'cancelled')
     }
-    const outcome = await pollZcodeLogin(flow, fetchImpl, options.appVersion)
+    const outcome = await pollZcodeLogin(flow, fetchImpl, options.appVersion, options.signal)
+    if (options.signal?.aborted) throw new ZcodeLoginError('登录已取消', 'cancelled')
     if (outcome.kind === 'ready') return outcome.result
     if (outcome.kind === 'failed') {
       throw new ZcodeLoginError(outcome.message, 'denied')
     }
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, intervalMs)
+    await new Promise<void>((resolve, reject) => {
+      const finish = (): void => { options.signal?.removeEventListener('abort', onAbort); resolve() }
+      const onAbort = (): void => { clearTimeout(timer); options.signal?.removeEventListener('abort', onAbort); reject(new ZcodeLoginError('登录已取消', 'cancelled')) }
+      const timer = setTimeout(finish, intervalMs)
+      if (options.signal?.aborted) onAbort()
+      else options.signal?.addEventListener('abort', onAbort, { once: true })
       /**
        * ⚠ **有意 `unref()`**：本函数跑在 DSH 常驻进程里，不该让一次
        * 未完成的登录轮询**拖住进程退出**（用户点了登录又立刻关 DSH 时）。

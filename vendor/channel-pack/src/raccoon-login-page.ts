@@ -90,7 +90,18 @@ export async function startRaccoonLoginFlow(
   options: RaccoonLoginFlowOptions = {},
 ): Promise<StartedRaccoonLoginFlow> {
   const product = options.product ?? RACCOON
-  const fetcher = options.fetcher ?? fetch
+  const upstreamFetch = options.fetcher ?? fetch
+  const flowAbort = new AbortController()
+  const fetcher: typeof fetch = async (input, init) => {
+    flowAbort.signal.throwIfAborted()
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    const response = await upstreamFetch(input, { ...init, signal: signal ? AbortSignal.any([signal, flowAbort.signal]) : flowAbort.signal })
+    if (flowAbort.signal.aborted) {
+      void response.body?.cancel().catch(() => {})
+      throw flowAbort.signal.reason
+    }
+    return response
+  }
   const state: FlowState = {
     qrCode: generateQrCode(),
     phone: '',
@@ -136,16 +147,15 @@ export async function startRaccoonLoginFlow(
   const port = await listenOnRandomPort(server)
   const loginUrl = `http://127.0.0.1:${port}${RACCOON_LOGIN_PAGE_PATHS.login}`
 
-  let closed = false
-  const close = async (): Promise<void> => {
-    if (closed) return
-    closed = true
-    // 尚未落定则先 reject，避免调用方拿到一个永远悬挂的 promise。
-    settleErr(new Error('raccoon: 登录流程已关闭'))
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve())
-    })
+  let closing: Promise<void> | undefined
+  const shutdown = (force: boolean): Promise<void> => {
+    if (force) settleErr(new Error('raccoon: 登录流程已关闭'))
+    if (!flowAbort.signal.aborted) flowAbort.abort(new Error('raccoon: 登录流程已关闭'))
+    if (closing === undefined) closing = new Promise<void>((resolve) => server.close(() => resolve()))
+    if (force) server.closeAllConnections()
+    return closing
   }
+  const close = (): Promise<void> => shutdown(true)
 
   const timeoutMs = options.timeoutMs ?? RACCOON_LOGIN_TIMEOUT_MS
   const timer = setTimeout(() => {
@@ -154,17 +164,10 @@ export async function startRaccoonLoginFlow(
   timer.unref?.()
 
   // 结果落定即关服务器（含超时与失败路径）。
-  void result
-    .catch(() => {})
-    .finally(() => {
-      clearTimeout(timer)
-      if (!closed) {
-        closed = true
-        void new Promise<void>((resolve) => {
-          server.close(() => resolve())
-        })
-      }
-    })
+  void result.then(
+    () => { clearTimeout(timer); void shutdown(false) },
+    () => { clearTimeout(timer); void shutdown(true) },
+  )
 
   return { loginUrl, result, close }
 }

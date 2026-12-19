@@ -3,7 +3,7 @@
  *
  * ## 它做什么
  *
- * DSH 启动后延迟一小段（默认 30 秒，见下），若这个开关开着、且**今天（UTC+8）
+ * DSH 启动后延迟一小段（默认 30 秒，见下），若这个开关开着、且**今天（按渠道结算日）
  * 还没跑过**，就串行遍历「账号池里真的有账号的渠道」，逐个调内部
  * `credits.claimAll`；跑完把日期与**逐渠道结果**写进文档 ⇒ **当天不再触发**。
  * 用户手动点「全部渠道签到」不受此限（那是显式操作，永远放行）。
@@ -89,7 +89,7 @@ export interface AutoCheckinDoc {
   lastAt: number
   /** 逐渠道结果（顺序即遍历顺序）；空数组 = 没有可展示的逐渠道信息。 */
   channels: Array<{ provider: string; text: string }>
-  /** Completed billing-day coverage by provider; partial rounds must not block other providers. */
+  /** Completed billing day per provider. MiniMax uses the client timezone. */
   providerDates?: Record<string, string>
   /**
    * 用户点过「关闭」的那一轮（存的是那一刻的 `lastAt`）。
@@ -169,13 +169,21 @@ export function sanitizeAutoCheckin(raw: unknown): AutoCheckinDoc {
 /**
  * 取「UTC+8 的当天日期」（`YYYY-MM-DD`）。
  *
- * ⚠️ 必须用**算术平移**而不是本机时区：日界归服务端（各渠道的每日额度按 UTC+8
+ * ⚠️ 必须用**算术平移**而不是本机时区：日界归服务端（使用固定时区的渠道按 UTC+8
  * 结算），取本机时区会在用户出差/改系统时区时得到错的「今天」—— 偏东会提前把
  * 当天记为已跑（真的漏签），偏西会一天跑两次。偏移量复用 `model-queue.ts` 的
  * `QODER_BILLING_UTC_OFFSET_MS`（同一口径，不另立常量）。
  */
 export function utc8DateString(nowMs: number = Date.now()): string {
   return new Date(nowMs + QODER_BILLING_UTC_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+// MiniMax explicitly receives the client's IANA timezone. Other providers
+// retain the historical UTC+8 day, as does the top-level lastDate field.
+export function checkinDate(provider: string, nowMs: number): string {
+  if (provider !== 'minimax' && provider !== 'minimaxintl') return utc8DateString(nowMs)
+  const date = new Date(nowMs)
+  return new Date(nowMs - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 }
 
 /** 环境变量：启动后延迟多久再尝试自动签到（毫秒）。 */
@@ -307,6 +315,8 @@ interface RunTotals {
   alreadyClaimed: number
   inactive: number
   failed: number
+  /** 领取请求已发出但未确认到账的账号数（不得计入成功或当天已完成）。 */
+  unconfirmed: number
   /**
    * 其中**能证明「今天这一轮已被处理」**的账号数（来自 `summary.coversToday`）。
    *
@@ -323,7 +333,7 @@ interface RunTotals {
 }
 
 function emptyTotals(): RunTotals {
-  return { providers: 0, claimed: 0, totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, alreadyClaimed: 0, inactive: 0, failed: 0, coversToday: 0, skipped: 0, errors: 0 }
+  return { providers: 0, claimed: 0, totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, alreadyClaimed: 0, inactive: 0, failed: 0, unconfirmed: 0, coversToday: 0, skipped: 0, errors: 0 }
 }
 
 /**
@@ -374,6 +384,7 @@ export function describeRun(totals: RunTotals): string {
     parts.push(`${totals.claimed} 个账号领取成功${amounts === null ? '' : `（${amounts}）`}`)
   }
   if (totals.alreadyClaimed > 0) parts.push(`${totals.alreadyClaimed} 个今天已领`)
+  if (totals.unconfirmed > 0) parts.push(`${totals.unconfirmed} 个未确认`)
   if (totals.failed > 0) parts.push(`${totals.failed} 个失败`)
   if (totals.errors > 0) parts.push(`${totals.errors} 个渠道出错`)
   if (totals.skipped > 0) parts.push(`${totals.skipped} 个渠道不支持签到`)
@@ -421,6 +432,8 @@ export function describeChannel(summary: {
   alreadyClaimed: number
   inactive: number
   failed: number
+  /** 未确认到账的账号数；旧响应缺失时按 0 处理。 */
+  unconfirmed?: number
   /** 见 `RpcCreditsClaimSummary.coversToday`；缺省按 `claimed+alreadyClaimed` 兜底。 */
   coversToday?: number
   /**
@@ -441,6 +454,8 @@ export function describeChannel(summary: {
     parts.push(amounts === null ? `${summary.claimed} 个领取成功` : `${summary.claimed} 个 ${amounts}`)
   }
   if (summary.alreadyClaimed > 0) parts.push(`${summary.alreadyClaimed} 个今天已领`)
+  const unconfirmed = Number(summary.unconfirmed ?? 0) || 0
+  if (unconfirmed > 0) parts.push(`${unconfirmed} 个未确认`)
   if (summary.failed > 0) parts.push(`${summary.failed} 个失败`)
   if (summary.inactive > 0) parts.push(`${summary.inactive} 个未开启`)
   if (parts.length === 0) return '无可领'
@@ -514,13 +529,17 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
   // Attempt time also covers failures that intentionally do not mark today.
   let lastAttemptAt = doc.lastAt
 
-  const today = (): string => utc8DateString(now())
+  function coveredToday(): boolean {
+    const time = now()
+    return doc.lastDate === utc8DateString(time)
+      && Object.entries(doc.providerDates ?? {}).every(([provider, date]) => date === checkinDate(provider, time))
+  }
 
   function state(): RpcUsageAutoCheckinState {
     return {
       enabled: doc.enabled,
       lastDate: doc.lastDate,
-      ranToday: doc.lastDate !== '' && doc.lastDate === today(),
+      ranToday: coveredToday(),
       running,
       lastResult: doc.lastResult,
       lastAt: doc.lastAt,
@@ -532,7 +551,8 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
 
   async function performRun(): Promise<void> {
     lastAttemptAt = now()
-    const runDate = today()
+    const runDate = utc8DateString(lastAttemptAt)
+    const dueDate = (provider: string) => checkinDate(provider, lastAttemptAt)
     const totals = emptyTotals()
     let providers: string[] = []
     try {
@@ -543,12 +563,13 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       return
     }
     const providerDates = Object.fromEntries(Object.entries(doc.providerDates ?? {})
-      .filter(([, date]) => date === runDate))
-    const channels = new Map<string, string>(doc.lastAt > 0 && utc8DateString(doc.lastAt) === runDate
-      ? doc.channels.map(entry => [entry.provider, entry.text]) : [])
+      .filter(([provider, date]) => providers.includes(provider) && date === dueDate(provider)))
+    const channels = new Map<string, string>(doc.channels
+      .filter(entry => providerDates[entry.provider] !== undefined)
+      .map(entry => [entry.provider, entry.text]))
     const unsupported = new Set<string>()
     for (const provider of providers) {
-      if (providerDates[provider] === runDate) continue
+      if (providerDates[provider] === dueDate(provider)) continue
       // ⚠️ 排除表先于**任何**上游请求生效（见 isAutoCheckinExcluded 的说明）：
       // zcode 的代价发生在**调用期间**（拉起浏览器产 captcha），事后再判断已经
       // 太晚 —— 必须在调 `claim` 之前就把它摘掉。
@@ -595,23 +616,25 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       totals.alreadyClaimed += summary.alreadyClaimed
       totals.inactive += summary.inactive
       totals.failed += summary.failed
+      const unconfirmed = Number(summary.unconfirmed ?? 0) || 0
+      totals.unconfirmed += unconfirmed
       // ⚠️ 记账口径**只认**这一项：渠道用 `coversToday` 自己声明「这条痕迹是不是
       // 今天这一轮的」。缺省回落到 `claimed + alreadyClaimed`，是为了兼容尚未
       // 上报该字段的旧响应（缺字段 ≠ 0，否则整轮会被判成「什么都没证明」）。
       const covered = summary.coversToday ?? (summary.claimed + summary.alreadyClaimed)
       totals.coversToday += covered
-      if (covered > 0 && summary.failed === 0
-        && covered >= summary.claimed + summary.alreadyClaimed) providerDates[provider] = runDate
+      if (covered > 0 && summary.failed === 0 && unconfirmed === 0
+        && covered >= summary.claimed + summary.alreadyClaimed) providerDates[provider] = dueDate(provider)
       channels.set(provider, describeChannel(summary))
     }
 
     const complete = Object.keys(providerDates).length > 0 && providers.every(provider =>
-      isAutoCheckinExcluded(provider) || unsupported.has(provider) || providerDates[provider] === runDate)
+      isAutoCheckinExcluded(provider) || unsupported.has(provider) || providerDates[provider] === dueDate(provider))
 
     doc = {
       ...doc,
       lastDate: complete ? runDate : '',
-      lastResult: describeRun(totals),
+      lastResult: complete && totals.providers === 0 ? doc.lastResult : describeRun(totals),
       lastAt: now(),
       channels: providers.flatMap(provider => channels.has(provider)
         ? [{ provider, text: channels.get(provider)! }] : []),
@@ -632,7 +655,7 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
   function runIfDue(): Promise<void> {
     if (inflight !== null) return inflight
     if (!doc.enabled) return Promise.resolve()
-    if (doc.lastDate !== '' && doc.lastDate === today()) return Promise.resolve()
+    if (coveredToday()) return Promise.resolve()
     running = true
     const task = performRun().catch((error: unknown) => {
       deps.warn?.(`[channel-pack] 自动签到异常: ${String(error)}`)
@@ -676,9 +699,11 @@ export function createAutoCheckin(deps: AutoCheckinDeps): AutoCheckin {
       const tickMs = deps.tickMs ?? AUTO_CHECKIN_TICK_MS
       if (tickMs > 0) {
         tick = (deps.scheduleTick ?? defaultScheduleTick)(() => {
-          if (doc.lastDate !== '' && doc.lastDate === today()) return
-          const attemptedToday = lastAttemptAt > 0 && utc8DateString(lastAttemptAt) === today()
-          if (attemptedToday && now() - lastAttemptAt < AUTO_CHECKIN_RETRY_MS) return
+          if (coveredToday()) return
+          const time = now()
+          const attemptedToday = lastAttemptAt > 0 && utc8DateString(lastAttemptAt) === utc8DateString(time)
+            && !doc.channels.some(({ provider }) => checkinDate(provider, lastAttemptAt) !== checkinDate(provider, time))
+          if (attemptedToday && time >= lastAttemptAt && time - lastAttemptAt < AUTO_CHECKIN_RETRY_MS) return
           void runIfDue()
         }, tickMs)
       }

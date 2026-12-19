@@ -531,6 +531,16 @@ test('trusted response transforms preserve bounded business codes and never expo
   const invalid = await collect(client.execute(plan(target.origin, { transport: 'sse' }), context([target.origin], { wire: 'openai-chat', retry: { maxAttempts: 1 }, trustedResponseTransform: { transform() { throw Object.assign(new Error('private'), { code: 'invalid private code', status: 999 }) } } })))
   assert.equal(invalid.at(-1).error.code, 'NETWORK_FAILED')
   assert.equal(invalid.at(-1).error.details, undefined)
+
+  let seen
+  const passthrough = async function* (bytes, options) { seen = options; for await (const chunk of bytes) yield chunk }
+  const body = 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+  const targetWithBody = await server(t, (_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(body) })
+  const clientWithBody = transport(t, [targetWithBody.origin])
+  const events = await collect(clientWithBody.execute(plan(targetWithBody.origin, { transport: 'sse' }), context([targetWithBody.origin], { wire: 'openai-chat', trustedResponseTransform: { transform: passthrough, requestId: 'req-model', model: 'deepseek-v4.1-flash-1214' } })))
+  assert.equal(events.at(-1).type, 'finish')
+  assert.equal(seen.model, 'deepseek-v4.1-flash-1214')
+  assert.equal(seen.requestId, 'fixture-request')
 })
 
 test('untrusted, malformed, non-JSON and oversized HTTP errors retain generic status errors', async t => {

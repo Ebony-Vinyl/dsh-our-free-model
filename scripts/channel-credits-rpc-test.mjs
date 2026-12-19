@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 /** 使用实际已打包 RPC，只提供账号池 ref，禁止真实网络与旧单凭据回退。 */
 export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState }) {
   const originalFetch = globalThis.fetch
-  const providers = ['qoder', 'qodercn', 'loomy', 'minimax', 'lobsterai', 'zcode', 'gemini']
+  const providers = ['qoder', 'qodercn', 'loomy', 'minimax', 'minimaxintl', 'lobsterai', 'zcode', 'gemini']
   let quotaRequests = 0, quotaFailed = true
   const originalResolve = ctx.credentials.resolve
   const resolvedRefs = []
@@ -52,8 +52,8 @@ export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outl
       assert.equal(result.value.accounts[0].balance?.total, 123, `${provider} 的账号池凭据应能查询余额`)
       assert.ok(resolvedRefs.includes(`FIXTURE_CREDITS_${provider.toUpperCase()}`))
     }
-    assert.equal((await ctx.zcodeAuth.current()).zcode_jwt, 'fixture-credits-jwt')
-    assert.equal((await ctx.zcodeAuth.status()).configured, true)
+    assert.equal((await ctx['our-free-model:zcodeAuth'].current()).zcode_jwt, 'fixture-credits-jwt')
+    assert.equal((await ctx['our-free-model:zcodeAuth'].status()).configured, true)
     creds.delete('FIXTURE_CREDITS_QODER')
     const missing = await call('credits.balances', { provider: 'qoder' })
     assert.equal(missing.value.accounts[0].balance, null)
@@ -70,7 +70,7 @@ export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outl
     await verifyGeminiQuotaUsesChannelFetcher({ call, outletState })
     await verifyRefreshDispatch({ ctx, call })
     for (const provider of ['qoder', 'qodercn']) {
-      const service = ctx[`${provider}Auth`], saved = service.refreshAccountCredential, calls = []
+      const service = ctx[`our-free-model:${provider}Auth`], saved = service.refreshAccountCredential, calls = []
       const ref = `FIXTURE_CREDITS_${provider.toUpperCase()}`
       // 默认账号之外的 B 必须由实际注册接线按 id 刷新，不能重新选默认 ref。
       const otherId = `fixture-auth-${provider}-b`, otherRef = `FIXTURE_AUTH_${provider.toUpperCase()}_B`
@@ -158,10 +158,10 @@ async function verifyGeminiQuotaUsesChannelFetcher({ call, outletState }) {
 async function verifyRefreshDispatch({ ctx, call }) {
   const providers = [
     'lobsterai', 'qoder', 'qodercn', 'trae',
-    'cline', 'loomy', 'raccoon', 'minimax', 'zcode', 'gemini',
+    'cline', 'loomy', 'raccoon', 'minimax', 'minimaxintl', 'zcode', 'gemini',
   ]
   for (const provider of providers) {
-    const service = ctx[`${provider === 'lobsterai' ? 'our-free-model:' : ''}${provider}Auth`]
+    const service = ctx[`our-free-model:${provider}Auth`]
     assert.ok(service, `${provider} auth service is mounted`)
     const saved = service.refreshAccountCredential
     const accountId = `fixture-refresh-${provider}`, ref = `FIXTURE_REFRESH_${provider.toUpperCase()}`
@@ -185,5 +185,5 @@ async function verifyRefreshDispatch({ ctx, call }) {
       await ctx.accountPool.removeAccount(accountId)
     }
   }
-  console.log('ok  refresh RPC: all 10 providers pass exact ref/pool/id; disabled accounts refresh; failures return ok:false')
+  console.log('ok  refresh RPC: all 11 providers pass exact ref/pool/id; disabled accounts refresh; failures return ok:false')
 }

@@ -141,6 +141,7 @@ export async function pollQoderDeviceToken(
         throw new Error(`${SERVER_ERROR_PREFIX}（HTTP ${response.status}）`)
       }
       const payload = parseQoderTokenPayload(await response.json() as unknown)
+      if (isAborted(options.signal)) throw new Error('登录已取消')
       if (payload.accessToken.length > 0) return payload
       // 2xx 但尚无 token：同样继续轮询
       await sleep(interval, options.signal)
