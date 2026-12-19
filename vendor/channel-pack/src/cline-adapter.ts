@@ -309,9 +309,11 @@ export class ClineAdapter extends LlmAdapter {
    * ⚠️ **并发去重**：`listModels` 与 `resolveModel` 会在启动时被 DSH 并发调用，
    * 不去重会打出多份重复的远端请求（两个端点各一次，乘以并发数）。
    */
-  private async ensureRemoteModels(): Promise<void> {
-    if (this.remoteModels !== undefined) return
-    await this.catalogGate.run(async () => {
+  refreshCatalog(): Promise<boolean> { return this.ensureRemoteModels(true) }
+
+  private async ensureRemoteModels(force = false): Promise<boolean> {
+    if (!force && this.remoteModels !== undefined) return true
+    return this.catalogGate.run(async () => {
       try {
         // 目录加载路径**没有**目标模型（它要一次列出全部模型），故不传 modelId：
         // 空串在 `getAvailableAccount` 里是「不按模型过滤」的合法语义，正是这里要的。
@@ -347,14 +349,13 @@ export class ClineAdapter extends LlmAdapter {
         if (!gotRemote) return false
         this.remoteModels = merged
         return true
-        return true
       } catch (error) {
         // 拉取失败保持未定义，后续 listModels/resolveModel 仍回退静态兜底表。
         // eslint-disable-next-line no-console
         console.warn(`[cline] 模型目录拉取失败：${error instanceof Error ? error.message : String(error)}`)
         return false
       }
-    })
+    }, force)
   }
 
   /**

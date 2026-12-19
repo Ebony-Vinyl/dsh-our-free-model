@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { fail } from './errors.mjs'
 import { relativeFile } from './paths.mjs'
 import { cleanPowerShellEnv } from '../windows-powershell.mjs'
+import { createWindowsAdministratorCheck, isPrivateWindowsAcl, WINDOWS_ADMINISTRATORS_SID } from '../windows-private-acl.mjs'
 
 const execute = promisify(execFile)
 export const windowsSystem = name => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
@@ -23,6 +24,7 @@ async function sid() {
   })
   return sidPromise
 }
+const isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => windowsSystem('whoami.exe'), options: processOptions })
 export async function protectDirectory(input) {
   if (typeof input !== 'string' || !path.isAbsolute(input)) fail('INSTALL_INVALID_INPUT')
   await fs.mkdir(input, { recursive: true, mode: 0o700 })
@@ -30,14 +32,15 @@ export async function protectDirectory(input) {
   if (!stat.isDirectory() || stat.isSymbolicLink()) fail('INSTALL_STORAGE_UNSAFE')
   const directory = await fs.realpath(input)
   if (process.platform === 'win32') {
-    const owner = await sid()
-    await execute(windowsSystem('icacls.exe'), [directory, '/inheritance:r', '/grant:r', `*${owner}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F'], processOptions)
+    const currentSid = await sid()
+    await execute(windowsSystem('icacls.exe'), [directory, '/inheritance:r', '/grant:r', `*${currentSid}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F'], processOptions)
     // Read the ACL via .NET directly and strip inherited PSModulePath so a
     // parent PowerShell 7 environment cannot break Windows PowerShell 5.1 (#1247).
     const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_INSTALL_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`
     const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_INSTALL_ACL_PATH: directory } })
     const acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
-    if (acl.owner !== owner || !acl.rules.some(rule => rule.sid === owner) || acl.rules.some(rule => rule.type !== 'Allow' || ![owner, 'S-1-5-18'].includes(rule.sid))) fail('INSTALL_STORAGE_UNSAFE')
+    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator() : false
+    if (!isPrivateWindowsAcl(acl, currentSid, administrator)) fail('INSTALL_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('INSTALL_STORAGE_UNSAFE')
   return directory
 }
