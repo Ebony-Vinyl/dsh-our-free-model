@@ -48,9 +48,9 @@ import { chanGatewayCredential, chanGatewayEnabled, chanGatewayPort, startChanRe
 import { createSessionHeaderAttacher } from './src/session-header.js'
 import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, providerProxy, maskProxyUrl } from './src/egress.js'
-import { directFetch, eacStatusFailure } from './src/eac.js'
+import { directFetch, eacProxyStatus, eacStatusFailure, eacNetworkDiagnostics, setEacSettingsReader } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from './src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl, eacLoginFailure } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
@@ -245,6 +245,8 @@ export function apply(ctx, config) {
       .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
+  const releaseEacSettings = setEacSettingsReader(() => settings.get())
+  ctx.effect(() => () => releaseEacSettings(), 'our-free-model: EAC settings')
 
   // Manual and package-manager installs bypass the in-app upgrade callback.
   // Reconcile with this module's version, including ordinary hot reloads, but
@@ -387,7 +389,7 @@ export function apply(ctx, config) {
       avatar: local?.avatar ?? '',
       savedAt: local?.savedAt ?? 0,
     }
-    const previous = eacAuthCache.data
+    const egress = await eacProxyStatus(`${eacGatewayRoot(credential)}/auth/status`)
     const signal = AbortSignal.timeout(15_000)
     let receivedResponse = false
     try {
@@ -405,18 +407,18 @@ export function apply(ctx, config) {
         authorized: data.authorized === true,
         login: typeof data.login === 'string' && data.login !== '' ? data.login : base.login,
         avatar: typeof data.avatar === 'string' && data.avatar !== '' ? data.avatar : base.avatar,
-        starred: local !== null && data.starred === true,
+        starred: local !== null ? (typeof data.starred === 'boolean' ? data.starred : null) : false,
         ...(data.unverified || data.lastCheckError ? { unverified: true } : {}),
         lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
         reason: typeof data.reason === 'string' ? data.reason : null,
         repo: typeof data.repo === 'string' ? data.repo : '',
-        checkedAt: Date.now(),
+        network: { gateway: 'reachable', egress }, checkedAt: Date.now(),
       }
       return generation === statusGeneration ? publishAccess(result) : eacAuthCache.data
     } catch (error) {
       const fallback = {
         ...base, authorized: local !== null, checkedAt: Date.now(),
-        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress }),
       }
       return generation === statusGeneration ? publishAccess(fallback) : eacAuthCache.data
     }
@@ -442,7 +444,9 @@ export function apply(ctx, config) {
       const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
-      return { url, link, opened: await openExternal(url) }
+      let opened = false
+      try { opened = await openExternal(url) === true } catch {}
+      return { url, link, opened }
     },
     /** Collect the token the browser flow just produced. */
     poll: link => eacLoginPoller.poll(link),
@@ -2429,13 +2433,14 @@ export function createApiRoutes(deps) {
       if (method === 'POST' && routePath === '/eac/login/start') {
         const started = await deps.eacAuth.start()
         if (started.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login start failed (${started.error}${started.detail ? `: ${started.detail}` : ''})`)
-        return send(started.error === undefined ? 200 : 404, started.error === undefined ? started : { error: started.error })
+        const failure = eacLoginFailure(started)
+        return send(failure.status, failure.body)
       }
       if (method === 'GET' && routePath === '/eac/login/poll') {
         const polled = await deps.eacAuth.poll(url.searchParams.get('link') ?? '')
         if (polled.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login poll failed (${polled.error}${polled.detail ? `: ${polled.detail}` : ''})`)
-        const status = polled.error === undefined ? 200 : polled.error === 'bad-link' ? 400 : polled.error === 'no-lane' ? 404 : 502
-        return send(status, polled)
+        const failure = eacLoginFailure(polled)
+        return send(failure.status, failure.body)
       }
       if (method === 'POST' && routePath === '/eac/login/cancel') {
         const cancelled = deps.eacAuth.cancel(url.searchParams.get('link') ?? '')
@@ -2443,6 +2448,10 @@ export function createApiRoutes(deps) {
       }
       if (method === 'GET' && routePath === '/eac/status') {
         return send(200, await deps.eacAuth.status())
+      }
+      if (method === 'GET' && routePath === '/eac/diagnostics') {
+        const auth = await deps.eacAuth.status()
+        return send(200, eacNetworkDiagnostics({ auth, settings: deps.settings.get(), egress: deps.egressInfo?.() }))
       }
       if (method === 'POST' && routePath === '/eac/logout') {
         return send(200, await deps.eacAuth.logout())

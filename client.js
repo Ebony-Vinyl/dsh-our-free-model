@@ -170,6 +170,44 @@ window.__ModuleLoader__.load({
         'eac.loggedIn': '已授权：@{login} · 上次复查 {when}',
         'eac.recheck': '重新检查',
         'eac.logout': '退出登录',
+        'eac.starUnknown': 'Star 状态未核验',
+        'eac.starred': 'GitHub Star 已确认',
+        'eac.notStarred': '尚未给仓库点 Star',
+        'eac.network.title': 'EAC 网络诊断',
+        'eac.network.open': '打开诊断',
+        'eac.network.retry': '重试诊断',
+        'eac.network.gateway': '网关可达性',
+        'eac.network.reachable': '网关可达',
+        'eac.network.unreachable': '网关不可达。请配置系统代理或自定义出口，再重试或打开诊断。',
+        'eac.network.unknown': '尚未确认',
+        'eac.network.unconfigured': '未配置 EAC 车道',
+        'eac.network.egress': '自定义出口',
+        'eac.network.enabled': '已启用且运行中',
+        'eac.network.disabledLabel': '未启用（可使用系统代理）',
+        'eac.network.disabled': '出口未启用。请启用自定义出口或配置系统代理，再重试或打开诊断。',
+        'eac.network.egressFailedLabel': '出口无响应',
+        'eac.network.egressFailed': '出口无响应。请检查代理是否运行及出口设置，再重试或打开诊断。',
+        'eac.network.egressAuth': '代理要求认证或拒绝了凭据。请检查保存的代理地址与认证信息。',
+        'eac.network.egressInactive': '订阅出口尚未运行。请检查订阅地址、Mihomo 设置和出口状态。',
+        'eac.network.egressInvalid': '出口地址格式无效。请检查协议、主机和代理地址。',
+        'eac.network.mode': '当前模式',
+        'eac.network.source': '实际选择',
+        'eac.network.source.custom': 'EAC 出口代理',
+        'eac.network.source.environment': '环境代理',
+        'eac.network.source.system': '系统代理',
+        'eac.network.source.direct': '直连',
+        'eac.network.mode.client': '自定义代理',
+        'eac.network.mode.subscription': '订阅出口',
+        'eac.network.mode.system': '系统代理 / 直连',
+        'eac.network.lastError': '最近出口错误',
+        'eac.network.noError': '未记录错误',
+        'eac.network.region': 'Issue #1237 报告了部分网络下的连接问题。本机登录成功或网关可达不等于上游模型请求成功；请结合模型调用的实际错误诊断出口。',
+        'eac.network.proxyHelp': '可开启代理软件的系统代理，或在免费模型页「出口代理」中配置自定义代理 / 订阅。修改后重试诊断；此处仅显示安全状态，不显示代理地址或凭据。',
+        'eac.network.authRequired': '需要重新授权。请重新发起 GitHub 登录。',
+        'eac.network.forbidden': '网关拒绝访问（HTTP 403）。请检查授权状态和当前出口，打开诊断后重试。',
+        'eac.network.invalid': '网关响应格式无效。请重试；持续失败时让管理员检查网关与反向代理。',
+        'eac.error.openCurrent': '打开当前授权页',
+        'eac.network.http': '网关返回 HTTP {status}。请稍后重试或打开诊断。',
         'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
@@ -1505,6 +1543,44 @@ window.__ModuleLoader__.load({
         'eac.loggedIn': 'Authorized: @{login} · last checked {when}',
         'eac.recheck': 'Check again',
         'eac.logout': 'Sign out',
+        'eac.starUnknown': 'Star status unverified',
+        'eac.starred': 'GitHub Star confirmed',
+        'eac.notStarred': 'Repository not starred',
+        'eac.network.title': 'EAC network diagnostics',
+        'eac.network.open': 'Open diagnostics',
+        'eac.network.retry': 'Retry diagnostics',
+        'eac.network.gateway': 'Gateway reachability',
+        'eac.network.reachable': 'Gateway reachable',
+        'eac.network.unreachable': 'The gateway is unreachable. Configure a system proxy or custom outlet, then retry or open diagnostics.',
+        'eac.network.unknown': 'Not checked yet',
+        'eac.network.unconfigured': 'EAC lane not configured',
+        'eac.network.egress': 'Custom outlet',
+        'eac.network.enabled': 'Enabled and running',
+        'eac.network.disabledLabel': 'Disabled (system proxy may apply)',
+        'eac.network.disabled': 'The outlet is disabled. Enable a custom outlet or configure a system proxy, then retry or open diagnostics.',
+        'eac.network.egressFailedLabel': 'Outlet not responding',
+        'eac.network.egressFailed': 'The outlet is not responding. Check that the proxy is running and review its settings, then retry or open diagnostics.',
+        'eac.network.egressAuth': 'The proxy requires authentication or rejected its credentials. Check the saved proxy address and credentials.',
+        'eac.network.egressInactive': 'The subscription outlet is not running. Check the subscription URL, Mihomo settings and outlet status.',
+        'eac.network.egressInvalid': 'The outlet address is invalid. Check the scheme, host and proxy address.',
+        'eac.network.mode': 'Current mode',
+        'eac.network.source': 'Selected route',
+        'eac.network.source.custom': 'EAC proxy',
+        'eac.network.source.environment': 'Environment proxy',
+        'eac.network.source.system': 'System proxy',
+        'eac.network.source.direct': 'Direct',
+        'eac.network.mode.client': 'Custom proxy',
+        'eac.network.mode.subscription': 'Subscription outlet',
+        'eac.network.mode.system': 'System proxy / direct',
+        'eac.network.lastError': 'Last outlet error',
+        'eac.network.noError': 'No error recorded',
+        'eac.network.region': 'Issue #1237 reports connection problems on some networks. Local sign-in or a reachable gateway does not confirm that an upstream model request will succeed. Diagnose the outlet against the actual model error.',
+        'eac.network.proxyHelp': 'Enable your proxy app’s system proxy, or configure a proxy / subscription in Free models → Egress outlet. Retry diagnostics after changing it. Only safe status is shown here; no proxy address or credentials.',
+        'eac.network.authRequired': 'Authorization is required. Start GitHub login again.',
+        'eac.network.forbidden': 'The gateway refused access (HTTP 403). Check authorization and the selected outlet, then open diagnostics and retry.',
+        'eac.network.invalid': 'The gateway returned an invalid response. Retry; if it persists, ask the administrator to check the gateway and reverse proxy.',
+        'eac.error.openCurrent': 'Open current authorization page',
+        'eac.network.http': 'The gateway returned HTTP {status}. Retry later or open diagnostics.',
         'eac.noLane': 'The EAC co-paid lane is not unlocked in this composition, so GitHub authorization is unavailable.',
         'eac.lockedTitle': 'Needs GitHub authorization and a star',
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
@@ -2783,6 +2859,44 @@ window.__ModuleLoader__.load({
         'eac.loggedIn': 'Авторизовано: @{login} · последняя проверка {when}',
         'eac.recheck': 'Проверить снова',
         'eac.logout': 'Выйти',
+        'eac.starUnknown': 'Статус звезды не проверен',
+        'eac.starred': 'Звезда GitHub подтверждена',
+        'eac.notStarred': 'Репозиторий ещё без звезды',
+        'eac.network.title': 'Диагностика сети EAC',
+        'eac.network.open': 'Открыть диагностику',
+        'eac.network.retry': 'Повторить диагностику',
+        'eac.network.gateway': 'Доступность шлюза',
+        'eac.network.reachable': 'Шлюз доступен',
+        'eac.network.unreachable': 'Шлюз недоступен. Настройте системный прокси или собственный выход, затем повторите попытку или откройте диагностику.',
+        'eac.network.unknown': 'Ещё не проверено',
+        'eac.network.unconfigured': 'Канал EAC не настроен',
+        'eac.network.egress': 'Собственный выход',
+        'eac.network.enabled': 'Включён и работает',
+        'eac.network.disabledLabel': 'Выключен (возможен системный прокси)',
+        'eac.network.disabled': 'Выход выключен. Включите собственный выход или системный прокси, затем повторите попытку или откройте диагностику.',
+        'eac.network.egressFailedLabel': 'Выход не отвечает',
+        'eac.network.egressFailed': 'Выход не отвечает. Проверьте работу и настройки прокси, затем повторите попытку или откройте диагностику.',
+        'eac.network.egressAuth': 'Прокси требует авторизацию или отклонил учётные данные. Проверьте сохранённый адрес и учётные данные прокси.',
+        'eac.network.egressInactive': 'Выход по подписке не запущен. Проверьте ссылку подписки, настройки Mihomo и статус выхода.',
+        'eac.network.egressInvalid': 'Адрес выхода некорректен. Проверьте схему, хост и адрес прокси.',
+        'eac.network.mode': 'Текущий режим',
+        'eac.network.source': 'Выбранный маршрут',
+        'eac.network.source.custom': 'Прокси EAC',
+        'eac.network.source.environment': 'Прокси окружения',
+        'eac.network.source.system': 'Системный прокси',
+        'eac.network.source.direct': 'Напрямую',
+        'eac.network.mode.client': 'Собственный прокси',
+        'eac.network.mode.subscription': 'Выход по подписке',
+        'eac.network.mode.system': 'Системный прокси / напрямую',
+        'eac.network.lastError': 'Последняя ошибка выхода',
+        'eac.network.noError': 'Ошибок не записано',
+        'eac.network.region': 'В issue #1237 сообщается о проблемах соединения в некоторых сетях. Локальный вход и доступность шлюза не подтверждают успешность запроса к модели. Проверяйте выход по фактической ошибке запроса.',
+        'eac.network.proxyHelp': 'Включите системный прокси или настройте прокси / подписку в разделе бесплатных моделей → Выход. После изменения повторите диагностику. Адреса прокси и учётные данные здесь не показываются.',
+        'eac.network.authRequired': 'Требуется авторизация. Запустите вход через GitHub заново.',
+        'eac.network.forbidden': 'Шлюз отказал в доступе (HTTP 403). Проверьте авторизацию и выбранный выход, откройте диагностику и повторите попытку.',
+        'eac.network.invalid': 'Некорректный ответ шлюза. Повторите попытку; если ошибка остаётся, попросите администратора проверить шлюз и обратный прокси.',
+        'eac.error.openCurrent': 'Открыть текущую страницу авторизации',
+        'eac.network.http': 'Шлюз вернул HTTP {status}. Повторите позже или откройте диагностику.',
         'eac.noLane': 'В этой конфигурации канал EAC с совместной оплатой не разблокирован, поэтому авторизация через GitHub недоступна.',
         'eac.lockedTitle': 'Нужна авторизация через GitHub и звезда',
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
@@ -4076,6 +4190,12 @@ window.__ModuleLoader__.load({
 /* ══ 提示条 ════════════════════════════════════════════════════════════ */
 .ofm_callout{display:flex;gap:9px;padding:10px 12px;border-radius:11px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 9%,transparent);font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-primary)}
 .ofm_error{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 9%,transparent)}
+/* ══ EAC 网络诊断 ══════════════════════════════════════════════════════ */
+.ofm_eacdiag{display:flex;flex-direction:column;gap:10px;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent)}
+.ofm_eacdiagbody{display:flex;flex-direction:column;gap:10px;min-width:0;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ofm_eacdiagreadings{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:6px 12px;align-items:baseline;margin:0;min-width:0}
+.ofm_eacdiagreadings dt{font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.ofm_eacdiagreadings dd{margin:0;min-width:0;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 /* ══ 小组件统计 ════════════════════════════════════════════════════════ */
 .ofm_stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
 .ofm_stat{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 78%,transparent);border:1px solid var(--dsw-alias-border-l1);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%)}
@@ -5511,6 +5631,12 @@ window.__ModuleLoader__.load({
 .ofm_root .ofm_card .ofm_perfnote{font-size:10px;color:var(--ofm-ink-3);margin:0}
 /* 状态说明（为什么不可用）比正文更轻 */
 .ofm_root .ofm_card>.ofm_note{font-size:11px;line-height:1.5;color:var(--ofm-ink-3);margin:0}
+/* EAC 网络诊断：嵌在授权卡片里的次级信息块，保持卡片节奏但不重复抬升层级 */
+.ofm_root .ofm_eacdiag{gap:var(--ofm-s3);padding:var(--ofm-s3);border-color:var(--ofm-hair);border-radius:var(--ofm-r-m);background:color-mix(in srgb,var(--ofm-well) 54%,var(--ofm-paper));box-shadow:var(--ofm-sheen)}
+.ofm_root .ofm_eacdiagbody{gap:var(--ofm-s3);padding-top:var(--ofm-s3);border-top-color:var(--ofm-hair)}
+.ofm_root .ofm_eacdiagreadings{gap:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_eacdiagreadings dt{color:var(--ofm-ink-3)}
+.ofm_root .ofm_eacdiagreadings dd{color:var(--ofm-ink)}
 /* 开关行：标签与控件对齐 */
 .ofm_root .ofm_card .ofm_sec{gap:var(--ofm-s2)}
 .ofm_root .ofm_card .ofm_switch{font-size:11.5px;color:var(--ofm-ink-2)}
@@ -5625,6 +5751,10 @@ window.__ModuleLoader__.load({
   .ofm_root .ofm_chan{padding:var(--ofm-s3);gap:var(--ofm-s2)}
   .ofm_root .ofm_panel{padding:var(--ofm-s3)}
   .ofm_root .ofm_grid{gap:var(--ofm-s2)}
+  .ofm_root .ofm_eacdiag{gap:var(--ofm-s2);padding:var(--ofm-s3)}
+  .ofm_root .ofm_eacdiagbody{gap:var(--ofm-s2);padding-top:var(--ofm-s2)}
+  .ofm_root .ofm_eacdiagreadings{grid-template-columns:minmax(0,1fr);gap:3px}
+  .ofm_root .ofm_eacdiagreadings dt:not(:first-child){margin-top:var(--ofm-s2)}
   /* 设置面板里的开关行：标签收一档字号，让「开关 + 说明徽章」留在同一行，
      而不是把徽章挤成一行孤儿 */
   .ofm_root .ofm_panel .ofm_switch{font-size:11px}
@@ -6313,18 +6443,27 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // 首帧动辄数十秒），/update/apply 要下载+校验+安装整包，/refresh /reprobe 要
       // 跑完一整轮探测——8 秒兜底套在它们身上只会“前端报失败、后端继续烧”，
       // 测速按钮因此几乎必失败而配额照付。
-      const { timeout = 8000, ...fetchOptions } = options ?? {}
+      const { timeout = 8000, signal, ...fetchOptions } = options ?? {}
       const ctrl = new AbortController()
+      const cancel = () => ctrl.abort()
+      if (signal?.aborted) cancel()
+      else signal?.addEventListener('abort', cancel, { once: true })
       const timer = setTimeout(() => ctrl.abort(), timeout)
       try {
         const response = await fetch(`${API}${path}`, { ...fetchOptions, redirect: 'error', signal: ctrl.signal })
         const text = await response.text()
         let payload
         try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
-        if (!response.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+        if (!response.ok) throw Object.assign(new Error(typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`), {
+          status: response.status,
+          code: typeof payload?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.code) ? payload.code : '',
+          detail: typeof payload?.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(payload.detail) ? payload.detail : '',
+          gatewayStatus: Number.isInteger(payload?.gatewayStatus) ? payload.gatewayStatus : undefined,
+        })
         return payload
       } finally {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', cancel)
       }
     }
 
@@ -8326,11 +8465,53 @@ function selectGuideModels(catalog, filters) {
       rememberEacLogin(null)
       return null
     }
+    function eacDiscoveryAccessStatus(auth, now = Date.now()) {
+      if (auth?.verificationFailure === 'gateway-unreachable' || auth?.network?.gateway === 'unreachable') return 'unreachable'
+      if (!auth || auth.unverified || auth.verificationFailure != null) return 'unverified'
+      if (auth.available === false || auth.mode === null || auth.mode === 'direct') return 'noLane'
+      if (auth.reason === 'unstarred') return 'needStar'
+      if (auth.authorized === false && (!auth.local || auth.reason)) return 'loginRequired'
+      if (auth.starred === false && (auth.local || auth.authorized === true)) return 'needStar'
+      if (auth.authorized === false) return 'loginRequired'
+      const age = now - auth.checkedAt
+      if (auth.available === true && auth.mode === 'worker' && auth.authorized === true && auth.starred === true
+          && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000) return 'verified'
+      return 'unverified'
+    }
+    function eacFailureText(error, t) {
+      const reason = String(error?.error ?? error?.message ?? error ?? '')
+      const code = error?.code ?? ''
+      const key = ({
+        EAC_GATEWAY_UNREACHABLE: t('eac.network.unreachable'), EAC_GATEWAY_TIMEOUT: t('eac.network.unreachable'),
+        EAC_EGRESS_DISABLED: t('eac.network.disabled'), EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'),
+        EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'), EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'),
+        EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
+        EAC_BINDING_UNCONFIRMED: t('eac.bindingUnavailable'), EAC_AUTH_EXPIRED: t('eac.sessionExpired'),
+        EAC_AUTH_REQUIRED: t('eac.network.authRequired'), EAC_GATEWAY_FORBIDDEN: t('eac.network.forbidden'),
+        EAC_AUTH_PERSIST_FAILED: t('eac.saveFailed'), EAC_LANE_UNAVAILABLE: t('eac.noLane'),
+        EAC_BAD_LINK: t('eac.sessionExpired'), EAC_GATEWAY_INVALID_RESPONSE: t('eac.network.invalid'),
+      })[code] ?? ({
+        unreachable: t('eac.network.unreachable'), timeout: t('eac.network.unreachable'), 'binding-unavailable': t('eac.bindingUnavailable'),
+        'egress-disabled': t('eac.network.disabled'), 'egress-unresponsive': t('eac.network.egressFailed'),
+        'egress-auth-required': t('eac.network.egressAuth'), 'egress-inactive': t('eac.network.egressInactive'),
+        'egress-invalid': t('eac.network.egressInvalid'),
+        expired: t('eac.sessionExpired'), 'bad-link': t('eac.sessionExpired'), 'no-lane': t('eac.noLane'),
+        'not-writable': t('eac.saveFailed'), malformed: t('eac.network.invalid'),
+        'gateway-http-401': t('eac.network.authRequired'), 'gateway-http-403': t('eac.network.forbidden'),
+      })[reason]
+      if (key) return key
+      const status = Number.isInteger(error?.gatewayStatus) ? error.gatewayStatus : /^gateway-http-\d{3}$/.test(reason) ? Number(reason.slice(-3)) : null
+      return status === null ? t('eac.network.unreachable') : t('eac.network.http').replace('{status}', String(status))
+    }
     function useEacLogin({ t, summary, onAuth }) {
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState('')
       const [pending, setPending] = useState(restoreEacLogin)
       const [copied, setCopied] = useState(false)
+      const [diagnostics, setDiagnostics] = useState(null)
+      const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
+      const [diagnosticsBusy, setDiagnosticsBusy] = useState(false)
+      const [diagnosticsError, setDiagnosticsError] = useState('')
       const starting = useRef(false)
       const cancelling = useRef(false)
       const attempt = useRef(0)
@@ -8341,36 +8522,77 @@ function selectGuideModels(catalog, filters) {
         rememberEacLogin(value)
         setPending(value)
       }
-      const statusRequest = useRef(0)
-      const refresh = useCallback(async () => {
-        const request = ++statusRequest.current
-        let data
-        try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
-        if (request !== statusRequest.current) return
-        if (typeof data?.authorized === 'boolean' && !data.unverified) {
-          onAuth(data)
-          // The initial summary may have preceded this fresh verdict.
-          if (freshEacCatalog(data)) void latest.current?.reload?.()
-        }
-        else onAuth(previous => ({
-          ...data, ...previous, authorized: previous?.authorized, unverified: true,
-          ...(data?.unverified === true ? {
-            verificationFailure: data.verificationFailure,
-            regionUnavailable: data.regionUnavailable === true,
-          } : {}),
-        }))
-      }, [onAuth])
+      const statusCheck = useRef(null)
+      const refresh = useCallback(() => statusCheck.current?.refresh(), [])
       useEffect(() => {
-        void refresh()
-        const timer = setInterval(refresh, 25_000)
-        return () => { statusRequest.current++; clearInterval(timer) }
-      }, [refresh])
+        let timer, flight, controller
+        const cancel = () => {
+          clearTimeout(timer)
+          controller?.abort()
+          flight = null
+        }
+        const check = async signal => {
+          let data
+          try { data = await api('/eac/status', { timeout: 20_000, signal }) }
+          catch { /* Keep the last confirmed identity for the account badge. */ }
+          if (signal.aborted) return
+          if (typeof data?.authorized === 'boolean' && !data.unverified) {
+            onAuth(data)
+            // The initial summary may have preceded this fresh verdict.
+            if (freshEacCatalog(data)) void latest.current?.reload?.()
+          }
+          else onAuth(previous => ({
+            ...data, ...previous, authorized: previous?.authorized, unverified: true,
+            ...(data?.unverified === true ? {
+              verificationFailure: data.verificationFailure,
+              regionUnavailable: data.regionUnavailable === true,
+              network: data.network,
+            } : {}),
+          }))
+          // Keep ten seconds of headroom within the server's 30s Star verdict.
+          const delay = eacDiscoveryAccessStatus(data) === 'verified'
+            ? Math.max(1000, data.checkedAt + 20_000 - Date.now()) : 60_000
+          if (!document.hidden) timer = setTimeout(resume, delay)
+          flight = null
+          return data ?? { unverified: true, verificationFailure: 'gateway-unreachable' }
+        }
+        const request = () => {
+          if (flight) return flight
+          clearTimeout(timer)
+          controller = new AbortController()
+          flight = check(controller.signal)
+          return flight
+        }
+        const resume = () => {
+          clearTimeout(timer)
+          if (!document.hidden) return request()
+        }
+        statusCheck.current = { refresh: request, cancel }
+        document.addEventListener?.('visibilitychange', resume)
+        void resume()
+        return () => {
+          document.removeEventListener?.('visibilitychange', resume)
+          statusCheck.current = null
+          cancel()
+        }
+      }, [onAuth])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
 
+      const openDiagnostics = async () => {
+        setDiagnosticsOpen(true)
+        if (diagnosticsBusy) return
+        setDiagnosticsBusy(true); setDiagnosticsError('')
+        try { setDiagnostics(await api('/eac/diagnostics', { timeout: 22_000 })) }
+        catch (error) { setDiagnosticsError(eacFailureText(error, latestT.current)) }
+        finally { setDiagnosticsBusy(false) }
+      }
+
       const loginSaved = result => {
+        if (!statusCheck.current) return
+        statusCheck.current.cancel()
         onAuth({ available: true, authorized: true, local: true, login: result.login ?? '' })
         void refresh()
         latest.current?.reload?.()
@@ -8404,12 +8626,12 @@ function selectGuideModels(catalog, filters) {
             else setNotice('')
           } catch (error) {
             if (!alive || cancelling.current || pendingRef.current?.link !== pending.link) return
-            const reason = String(error?.message ?? '')
-            if (reason === 'cancelled') { updatePending(null); setNotice(''); return }
-            // Never render response HTML, URL or credentials as diagnostics.
-            const safe = /^gateway-http-\d{3}$/.test(reason) ? `HTTP ${reason.slice(-3)}`
-              : ['unreachable', 'malformed', 'not-writable', 'cancelled', 'no-lane', 'bad-link', 'timeout'].includes(reason) ? reason : 'unreachable'
-            setNotice(reason === 'not-writable' ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', safe))
+            if (error?.message === 'cancelled' || error?.code === 'EAC_LOGIN_CANCELLED') { updatePending(null); setNotice(''); return }
+            if (['EAC_AUTH_EXPIRED', 'EAC_BAD_LINK', 'EAC_AUTH_REQUIRED'].includes(error?.code)) {
+              updatePending(null); setNotice(eacFailureText(error, t)); return
+            }
+            setNotice(error?.code === 'EAC_AUTH_PERSIST_FAILED' || error?.message === 'not-writable'
+              ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', eacFailureText(error, t)))
           }
           if (alive && pendingRef.current?.link === pending.link) timer = setTimeout(poll, 2500)
         }
@@ -8438,9 +8660,6 @@ function selectGuideModels(catalog, filters) {
           updatePending({ ...currentPending })
         } finally { cancelling.current = false; setBusy(false) }
       }
-      const loginStartNotice = reason => reason === 'binding-unavailable'
-        ? t('eac.bindingUnavailable')
-        : t('eac.startFailed').replace('{reason}', reason)
       const login = async () => {
         if (starting.current || cancelling.current || pendingRef.current !== null) return
         starting.current = true
@@ -8449,24 +8668,66 @@ function selectGuideModels(catalog, filters) {
         try {
           const started = await post('/eac/login/start', undefined, 30_000)
           if (current !== attempt.current) return
-          if (started?.error !== undefined) { setNotice(loginStartNotice(started.error)); return }
+          if (started?.error !== undefined) { setNotice(eacFailureText(started, t)); return }
           updatePending({ link: started.link, url: started.url, startedAt: Date.now() })
           if (started.opened !== true) setNotice(t('eac.openManually'))
         } catch (error) {
-          if (current === attempt.current) setNotice(loginStartNotice(error?.message === 'binding-unavailable' ? error.message : 'unreachable'))
+          if (current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', eacFailureText(error, t)))
         } finally { starting.current = false; setBusy(false) }
       }
       const logout = async () => {
         attempt.current++; updatePending(null); setBusy(true)
+        statusCheck.current?.cancel()
         try {
           const result = await post('/eac/logout')
           if (result.ok !== true) throw new Error('logout unconfirmed')
+          if (!statusCheck.current) return
+          statusCheck.current.cancel()
           onAuth({ available: true, authorized: false, local: false, login: '' })
-          void refresh()
           latest.current?.reload?.()
-        } catch { setNotice(t('eac.startFailed').replace('{reason}', 'unreachable')) } finally { setBusy(false) }
+        } catch (error) { setNotice(eacFailureText(error, t)) } finally { setBusy(false); void refresh() }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel }
+      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
+        diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics }
+    }
+
+    function EacNetworkDiagnostics({ t, auth, eacLogin, settings }) {
+      const { diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics } = eacLogin
+      const gateway = diagnostics?.gateway ?? auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
+        : auth?.unverified === true ? auth?.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
+          : auth?.checkedAt > 0 ? 'reachable' : 'unknown')
+      const egress = diagnostics?.egress ?? auth?.network?.egress ?? (settings?.egress ? {
+        enabled: settings.egress.enabled === true, active: settings.egress.active === true,
+        mode: settings.egress.mode, lastError: settings.egress.error ? 'EAC_EGRESS_UNRESPONSIVE' : '',
+      } : null)
+      const egressMessage = ({
+        EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'), EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'),
+        EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'), EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
+      })[egress?.code ?? egress?.lastError] ?? ''
+      const failed = Boolean(egressMessage || egress?.lastError)
+      const gatewayText = ({ reachable: t('eac.network.reachable'), unreachable: t('eac.pillUnreachable'), unconfigured: t('eac.network.unconfigured') })[gateway] ?? t('eac.network.unknown')
+      return h('div', { id: 'ofm-eac-diagnostics', className: 'ofm_eacdiag', 'aria-label': t('eac.network.title') },
+        h('div', { className: 'ofm_row' },
+          h('b', null, t('eac.network.title')),
+          h(Pill, { tone: gateway === 'reachable' ? 'ok' : 'warn' }, gatewayText),
+          h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, diagnosticsBusy ? t('loading') : t('eac.network.open'))),
+        diagnosticsOpen ? h('div', { className: 'ofm_eacdiagbody', role: 'status', 'aria-live': 'polite' },
+          h('dl', { className: 'ofm_eacdiagreadings' },
+            h('dt', null, t('eac.network.gateway')), h('dd', null, gatewayText),
+            h('dt', null, t('eac.network.egress')), h('dd', null, egress === null ? t('eac.network.unknown')
+              : egressMessage ? egressMessage : failed ? t('eac.network.egressFailedLabel') : egress.active ? t('eac.network.enabled') : t('eac.network.disabledLabel')),
+            h('dt', null, t('eac.network.mode')), h('dd', null, egress?.mode === 'client' ? t('eac.network.mode.client') : egress?.mode === 'subscription' ? t('eac.network.mode.subscription') : t('eac.network.mode.system')),
+            h('dt', null, t('eac.network.source')), h('dd', null, egress?.source === 'custom' ? t('eac.network.source.custom')
+              : egress?.source === 'environment' ? t('eac.network.source.environment')
+              : egress?.source === 'system' ? t('eac.network.source.system')
+              : egress?.source === 'direct' ? t('eac.network.source.direct') : t('eac.network.unknown')),
+            h('dt', null, t('eac.network.lastError')), h('dd', null, failed ? t('eac.network.egressFailedLabel') : t('eac.network.noError'))),
+          h('p', { className: 'ofm_note' }, t('eac.network.region')),
+          h('p', { className: 'ofm_note' }, t('eac.network.proxyHelp')),
+          diagnosticsError ? h('p', { className: 'ofm_note', role: 'alert' }, diagnosticsError) : null,
+          h('div', { className: 'ofm_row' },
+            h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, t('eac.network.retry')),
+            h(Button, { kind: 'ghost', disabled: eacLogin.busy || auth?.available === false, onClick: eacLogin.pending ? eacLogin.refresh : eacLogin.login }, eacLogin.pending ? t('eac.recheck') : t('eac.login')))) : null)
     }
 
     function eacStatusBadges(auth, t) {
@@ -8475,12 +8736,14 @@ function selectGuideModels(catalog, filters) {
         typeof auth.authorized === 'boolean'
           ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
           : null,
+        h(Pill, { tone: !auth.unverified && auth.starred === true ? 'ok' : 'warn' },
+          auth.unverified || typeof auth.starred !== 'boolean' ? t('eac.starUnknown') : auth.starred ? t('eac.starred') : t('eac.notStarred')),
         auth.unverified === true ? h(Pill, { tone: 'warn' }, auth.verificationFailure === 'gateway-unreachable'
           ? t('eac.pillUnreachable') : t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {
-      const { t, auth, eacLogin } = props
+      const { t, auth, eacLogin, settings } = props
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
       const bodyAckKey = `ofm.eac.body-ack:v1:${API}`
       const [bodyAcknowledged, setBodyAcknowledged] = useState(() => {
@@ -8495,7 +8758,8 @@ function selectGuideModels(catalog, filters) {
       }
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
-      if (auth.available === false && !auth.unverified) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
+      if (auth.available === false && !auth.unverified) return h(Fragment, null,
+        h('p', { className: 'ofm_note' }, t('eac.noLane')), h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
@@ -8523,10 +8787,11 @@ function selectGuideModels(catalog, filters) {
               h('div', null, t('eac.waiting')),
               h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
-                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
+                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, `${t('eac.error.openCurrent')}: ${pending.url}`),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
-        notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null)
+        notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
+        h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
     }
 
     function Dashboard(props) {
@@ -14883,6 +15148,7 @@ function selectGuideModels(catalog, filters) {
                   ? h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                     eacLogin.busy ? t('eac.starting') : t('eac.login'))
                   : null,
+                h(Button, { kind: 'ghost', disabled: eacLogin.diagnosticsBusy, onClick: eacLogin.openDiagnostics }, t('eac.network.open')),
                 h(StarButton, { t })),
               reading === null ? null : h(Fragment, null,
                 h('div', { className: 'ofm_poolstats' },
@@ -14898,7 +15164,7 @@ function selectGuideModels(catalog, filters) {
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
+        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin, settings: data.settings })),
         h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance')),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, granted ? h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy }) : null),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
