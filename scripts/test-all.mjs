@@ -203,6 +203,7 @@ const suites = [
   ['standalone-page-lifecycle', 'standalone-page-lifecycle-test.mjs', []],
   ['standalone-management', 'standalone-management-test.mjs', []],
   ['standalone-management-transport', 'standalone-management-transport-test.mjs', []],
+  ['market-stats', '../packages/market-service/tests/market-stats.test.mjs', []],
   ['standalone-lan', 'standalone-lan-test.mjs', []],
   ['standalone-health', 'standalone-health-test.mjs', []],
   ['standalone-frontend', 'standalone-frontend-test.mjs', []],

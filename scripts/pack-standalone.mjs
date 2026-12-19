@@ -96,7 +96,7 @@ const sourceFiles = [
   // embeddings-forward reads this file at runtime, outside the module import graph.
   'src/providers/eac-capabilities.json',
   'src/route/classify.js',
-  ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),
+  ...['index', 'inject', 'prompts', 'headroom'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine', 'registry']
     .map(name => `src/token-saver/compact/${name}.js`),
   ...['buildOutput', 'dedupLog', 'find', 'gitDiff', 'gitLog', 'gitStatus', 'grep', 'ls',

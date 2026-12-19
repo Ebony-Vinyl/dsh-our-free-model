@@ -47,6 +47,8 @@ export interface ServiceSettings {
   visibilityPolicy: VisibilityPolicy
   streamRecovery: boolean
   standaloneProbe: boolean
+  standaloneLanEnabled?: boolean
+  standaloneLanPort?: number
   probeIntervalMinutes: number
   defaultMaxTokens: number
   developerPlugins: boolean
@@ -227,6 +229,17 @@ export interface PluginsSummary {
   developerPlugins: boolean
 }
 
+export interface LanStatus {
+  enabled: boolean
+  running: boolean
+  host: string
+  requestedPort: number
+  port: number | null
+  addresses: string[]
+  baseUrls: string[]
+  error: string | null
+}
+
 export interface Summary {
   version: string
   baseUrl: string
@@ -235,6 +248,8 @@ export interface Summary {
   automaticRefresh: boolean
   catalogSyncedAt: number
   settings: ServiceSettings
+  capabilities?: { anonymous?: boolean; kilo?: boolean; eac?: boolean; accountChannels?: boolean; webUi?: boolean; lan?: boolean; modelWorkspace?: boolean }
+  lan?: LanStatus
   channels: { state: string; error?: string }
   eacAuth?: { available?: boolean; local?: boolean; authorized?: boolean; starred?: boolean; login?: string; repo?: string; regionUnavailable?: boolean
     mode?: string | null; unverified?: boolean; verificationFailure?: string | null; checkedAt?: number }
@@ -267,7 +282,16 @@ export interface Stats {
   days: { day: string; total: number }[]
   grand: { input: number; output: number; reasoning: number }
   models: UsageModel[]
-  samples: { model?: string; paused?: boolean; ok?: boolean; error?: string; at?: number; ms?: number }[]
+  samples: {
+    model?: string; paused?: boolean; ok?: boolean; error?: string; at?: number; ms?: number
+    input?: number; output?: number; ttftMs?: number | null; tps?: number | null
+    decodeMs?: number; decodeTokens?: number; effort?: string; origin?: string
+    truncated?: boolean; noUsage?: boolean; recoveryId?: string; attempt?: number
+    elapsedMs?: number; recoveryAttempt?: boolean; recoveryScheduled?: boolean
+    recovered?: boolean; aborted?: boolean; code?: string; upstreamCode?: string
+    status?: number; detail?: string; saved?: number; savedPrompt?: boolean
+    unknownTokens?: boolean; unknownCost?: boolean
+  }[]
 }
 export interface UsageModel {
   paused?: boolean

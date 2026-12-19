@@ -1,4 +1,4 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server } from 'lucide-react'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import type { ComponentType, KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
@@ -32,6 +32,7 @@ const CORE_NAVIGATION: NavGroup[] = [
     { id: 'models', name: t('nav.models'), icon: Boxes },
     { id: 'guide', name: t('guide.title'), icon: BookOpen },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
+    { id: 'saver', name: t('nav.saver'), icon: Scissors },
     { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
   { label: t('nav.groupChannels'), items: [
