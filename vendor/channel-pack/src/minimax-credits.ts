@@ -22,15 +22,22 @@
  *    「没有 Claimable」反推（与 Qoder「领取成功后列表仍非空」同型教训）。
  */
 
+import { createHash } from 'node:crypto'
 import {
   MINIMAX,
   MINIMAX_CREDIT_DETAILS_PATH,
   MINIMAX_REQUEST_TIMEOUT_MS,
   MINIMAX_SIGNIN_CLAIM_PATH,
   MINIMAX_SIGNIN_STATUS_PATH,
+  MINIMAX_USER_INFO_PATH,
   type MinimaxProduct,
 } from './minimax-product.js'
-import { minimaxHeaders, type MinimaxCredential } from './minimax.js'
+import {
+  MINIMAX_CHECKIN_QUERY,
+  buildMinimaxSignedRequest,
+  minimaxHeaders,
+  type MinimaxCredential,
+} from './minimax.js'
 import { roundCredits, type CheckinStatus, type ClaimOutcome, type CreditBalance } from './credits.js'
 
 /** 单日状态（asar `SigninDayStatus`）。 */
@@ -211,6 +218,7 @@ export function minimaxPanelToCheckinStatus(panel: MinimaxSigninPanel): CheckinS
   return {
     active: true,
     todayCheckedIn: claimedToday,
+    ...!claimedToday && today?.status !== MINIMAX_SIGNIN_STATUS.Claimable ? { todayUnknown: true as const } : {},
     streakDays,
     // ⚠️ points 就是总数，不相加 bonus_points
     dailyCredit: target?.points ?? 0,
@@ -274,18 +282,13 @@ function unwrapEnvelopeData(payload: Record<string, unknown>): Record<string, un
  *
  * ⚠️ 不抛错 —— 调用方按 `ok` 分支处理（批量领取时单账号失败不应中断其余账号）。
  */
-async function requestEnvelope(
+async function sendMinimaxRequest(
   url: string,
-  credential: MinimaxCredential,
+  headers: Headers,
   init: { method: string; body?: string },
   fetcher: typeof fetch,
 ): Promise<EnvelopeResult> {
   try {
-    // ⚠️ 必须传**真正的 `Headers` 实例**，不能 `{...headers}` 摊平成普通对象 ——
-    // 后者会被 fetch 正常接受（看不出问题），但调用方拿到的 `.headers` 不再有
-    // `.get()`，任何「断言某个头没被误设」的检查都会崩（写用例时实测到了）。
-    const headers = minimaxHeaders(credential)
-    if (init.body !== undefined) headers.set('Content-Type', 'application/json')
     const response = await fetcher(url, {
       method: init.method,
       headers,
@@ -308,11 +311,15 @@ async function requestEnvelope(
     if (typeof payload !== 'object' || payload === null) {
       return { ok: false, code: -1, message: '响应无法解析' }
     }
+    if (!response.ok) return { ok: false, code: response.status, message: `积分服务请求失败（HTTP ${response.status}）` }
     const record = payload as Record<string, unknown>
     const baseResp = typeof record.base_resp === 'object' && record.base_resp !== null
       ? record.base_resp as Record<string, unknown>
       : {}
-    const statusCode = finiteNumber(baseResp.status_code)
+    const statusCode = looseAmount(baseResp.status_code)
+    if (baseResp.status_code !== undefined && statusCode === undefined) {
+      return { ok: false, code: -1, message: '积分服务返回了无效状态码' }
+    }
     const statusMsg = typeof baseResp.status_msg === 'string' ? baseResp.status_msg : ''
     if (statusCode !== undefined && statusCode !== 0) {
       return { ok: false, code: statusCode, message: statusMsg || `业务错误 ${statusCode}` }
@@ -327,15 +334,117 @@ async function requestEnvelope(
   }
 }
 
-/** 构造带 `timezone_id` 的 URL。 */
-function withTimezone(
-  base: string,
-  path: string,
-  timezoneId: string,
-): string {
-  const url = new URL(`${base}${path}`)
-  url.searchParams.set('timezone_id', timezoneId)
-  return url.toString()
+async function requestEnvelope(
+  url: string,
+  credential: MinimaxCredential,
+  init: { method: string; body?: string },
+  fetcher: typeof fetch,
+): Promise<EnvelopeResult> {
+  // ⚠️ 必须传**真正的 `Headers` 实例**，不能 `{...headers}` 摊平成普通对象 ——
+  // 后者会被 fetch 正常接受（看不出问题），但调用方拿到的 `.headers` 不再有
+  // `.get()`，任何「断言某个头没被误设」的检查都会崩（写用例时实测到了）。
+  const headers = minimaxHeaders(credential)
+  if (init.body !== undefined) headers.set('Content-Type', 'application/json')
+  return sendMinimaxRequest(url, headers, init, fetcher)
+}
+
+const MINIMAX_USER_ID_CACHE_TTL_MS = 30 * 60 * 1000
+const MINIMAX_USER_ID_FAILURE_TTL_MS = 60 * 1000
+const MINIMAX_USER_ID_CACHE_LIMIT = 128
+const minimaxUserIdCache = new Map<string, { id: string | undefined; expiresAt: number }>()
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
+}
+
+function trimmedString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+function rememberMinimaxUserId(key: string, id: string | undefined, expiresAt: number): void {
+  if (!minimaxUserIdCache.has(key) && minimaxUserIdCache.size >= MINIMAX_USER_ID_CACHE_LIMIT) {
+    const oldest = minimaxUserIdCache.keys().next().value
+    if (oldest !== undefined) minimaxUserIdCache.delete(oldest)
+  }
+  minimaxUserIdCache.set(key, { id, expiresAt })
+}
+
+/**
+ * 解析账号 realUserID（签到/领取的 `user_id` 查询参数）。
+ *
+ * 页面口径要求带账号 `user_id`；凭据通常不含该字段，故按 MiniMax Code 的
+ * `/v1/api/user/info` 读取并缓存。读取失败时仍继续尝试（`user_id=0`），不因
+ * 这项附加查询阻断签到；是否入账由后续到账复核决定。
+ */
+async function resolveMinimaxUserId(
+  credential: MinimaxCredential,
+  fetcher: typeof fetch,
+  product: MinimaxProduct,
+): Promise<string> {
+  const known = trimmedString(credential.account_id)
+  if (!trimmedString(credential.access_token)) return known ?? '0'
+  const now = Date.now()
+  const cacheKey = createHash('sha256').update(product.apiHost).update('\n').update(credential.access_token).digest('hex')
+  const cached = minimaxUserIdCache.get(cacheKey)
+  if (cached !== undefined && cached.expiresAt > now) return cached.id ?? '0'
+
+  const request = buildMinimaxSignedRequest({
+    accessToken: credential.access_token,
+    product,
+    path: MINIMAX_USER_INFO_PATH,
+    method: 'GET',
+    userId: '0',
+    nowMs: now,
+  })
+  const result = await sendMinimaxRequest(request.url, request.headers, { method: 'GET' }, fetcher)
+  let id: string | undefined
+  if (result.ok) {
+    const data = unwrapEnvelopeData(result.payload)
+    const info = recordOf(data.userInfo)
+      ?? recordOf(data.user_info)
+      ?? recordOf(result.payload.userInfo)
+      ?? recordOf(result.payload.user_info)
+    const raw = info?.realUserID ?? info?.real_user_id
+    id = typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? String(raw) : trimmedString(raw)
+  }
+  const resolved = id ?? known
+  // 只有真正从 user/info 读到的 realUserID 才按成功态长缓存；查询失败时
+  // 即使暂用 credential.account_id 兜底，也只短缓存，稍后重新向账号接口确认。
+  const ttl = id === undefined ? MINIMAX_USER_ID_FAILURE_TTL_MS : MINIMAX_USER_ID_CACHE_TTL_MS
+  rememberMinimaxUserId(cacheKey, resolved, now + ttl)
+  return resolved ?? '0'
+}
+
+/** 发送带页面签名参数（桌面端查询 + x-timestamp/x-signature/yy）的账号 API 请求。 */
+async function requestSignedMinimaxEnvelope(
+  credential: MinimaxCredential,
+  product: MinimaxProduct,
+  fetcher: typeof fetch,
+  init: { path: string; method: 'GET' | 'POST'; body?: string; userId: string; timezoneId?: string },
+): Promise<EnvelopeResult> {
+  const request = buildMinimaxSignedRequest({
+    accessToken: credential.access_token,
+    product,
+    path: init.path,
+    method: init.method,
+    body: init.body,
+    query: MINIMAX_CHECKIN_QUERY,
+    userId: init.userId,
+    timezoneId: init.timezoneId,
+  })
+  return sendMinimaxRequest(
+    request.url,
+    request.headers,
+    {
+      method: init.method,
+      ...(request.body === undefined ? {} : { body: request.body }),
+    },
+    fetcher,
+  )
 }
 
 /** 查询签到状态；失败返回 `null`（不抛错）。 */
@@ -344,22 +453,81 @@ export async function fetchMinimaxSigninStatus(
   fetcher: typeof fetch = fetch,
   product: MinimaxProduct = MINIMAX,
 ): Promise<CheckinStatus | null> {
-  const url = withTimezone(
-    product.apiHost,
-    MINIMAX_SIGNIN_STATUS_PATH,
-    resolveMinimaxTimezoneId(),
-  )
-  const result = await requestEnvelope(url, credential, { method: 'GET' }, fetcher)
+  const userId = await resolveMinimaxUserId(credential, fetcher, product)
+  const result = await requestSignedMinimaxEnvelope(credential, product, fetcher, {
+    path: MINIMAX_SIGNIN_STATUS_PATH,
+    method: 'GET',
+    userId,
+    timezoneId: resolveMinimaxTimezoneId(),
+  })
   if (!result.ok) return null
   const panel = parseMinimaxSigninPanel(unwrapEnvelopeData(result.payload))
   return panel === undefined ? null : minimaxPanelToCheckinStatus(panel)
 }
 
+// Compare immutable grant times and amounts. A balance or expiry change
+// on an existing entry is not a new deposit.
+type GrantSnapshot = Map<number, number[]>
+
+async function fetchMinimaxCreditGrantSnapshot(
+  credential: MinimaxCredential,
+  fetcher: typeof fetch,
+  product: MinimaxProduct,
+): Promise<GrantSnapshot | null> {
+  const url = product.apiHost + MINIMAX_CREDIT_DETAILS_PATH
+  const result = await requestEnvelope(url, credential, { method: 'GET' }, fetcher)
+  if (!result.ok) return null
+  const data = unwrapEnvelopeData(result.payload)
+  const count = looseAmount(data.total_count)
+  if (data.total_count !== undefined && count === undefined) return null
+  // A zero-balance response may omit details. A partial page or a bad row
+  // cannot serve as the baseline for a before/after comparison.
+  const rows = data.details === undefined && count === 0 ? [] : data.details
+  if (!Array.isArray(rows) || (count !== undefined && rows.length !== count)) return null
+  const grants: GrantSnapshot = new Map()
+  for (const row of rows) {
+    const item = recordOf(row)
+    const time = looseAmount(item?.granted_at_ms)
+    const amount = looseAmount(item?.granted_amount)
+    if (time === undefined || !Number.isSafeInteger(time) || time <= 0 || amount === undefined || amount <= 0) return null
+    const amounts = grants.get(time) ?? []
+    amounts.push(amount)
+    grants.set(time, amounts)
+  }
+  return grants
+}
+
+/** Points include bonuses. Only count a unique matching deposit in the
+ * claim window. Never sum unrelated top-ups or restored history. */
+function confirmedGrant(before: GrantSnapshot, after: GrantSnapshot, points: number | undefined, started: number): number | undefined {
+  if (points === undefined || points <= 0) return undefined
+  const ended = Date.now()
+  if (ended < started) return undefined
+  // Allow timestamps rounded to seconds. Clock skew and delayed deposits
+  // outside this window stay unconfirmed.
+  const earliest = Math.floor(started / 1000) * 1000
+  let match: number | undefined
+  for (const [time, amounts] of after) {
+    if (time < earliest || time > ended || before.has(time)) continue
+    for (const amount of amounts) {
+      if (amount !== points) continue
+      if (match !== undefined) return undefined
+      match = amount
+    }
+  }
+  return match
+}
+
 /**
  * 领取每日签到。
  *
- * ⚠️ **幂等判据是 `claim_result`**（`1` = 本次真领取，`2` = 已领过），
+ * ⚠️ **幂等判据是 `claim_result`**（`1` = 请求已接受，`2` = 已领过），
  * **不是 HTTP 状态码**（重复领取同样 200）。
+ *
+ * ⚠️⚠️ **`claim_result === 1` 只代表领取请求被接受，不代表积分已到账**（issue
+ * #1335：未签名时上游返回 200 + claim_result=1，但约 40 秒后状态回到未签到、
+ * 积分明细也没有新增）。故 claim 前后必须比对积分明细；没有新增发放时返回
+ * `unconfirmed`，不得当作 `claimed` 计入成功，也不得让自动签到记当天已完成。
  *
  * ⚠️ 本函数**不抛错**（失败也返回 `failed`），保证批量领取不因单账号中断。
  */
@@ -368,17 +536,21 @@ export async function claimMinimaxDailyCheckin(
   fetcher: typeof fetch = fetch,
   product: MinimaxProduct = MINIMAX,
 ): Promise<ClaimOutcome> {
-  const url = withTimezone(
-    product.apiHost,
-    MINIMAX_SIGNIN_CLAIM_PATH,
-    resolveMinimaxTimezoneId(),
-  )
-  const result = await requestEnvelope(url, credential, { method: 'POST', body: '{}' }, fetcher)
+  const userId = await resolveMinimaxUserId(credential, fetcher, product)
+  const before = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product)
+  const started = Date.now()
+  const result = await requestSignedMinimaxEnvelope(credential, product, fetcher, {
+    path: MINIMAX_SIGNIN_CLAIM_PATH,
+    method: 'POST',
+    body: '{}',
+    userId,
+    timezoneId: resolveMinimaxTimezoneId(),
+  })
   if (!result.ok) {
     return { kind: 'failed', code: result.code, message: result.message }
   }
   const data = unwrapEnvelopeData(result.payload)
-  const claimResult = finiteNumber(data.claim_result)
+  const claimResult = looseAmount(data.claim_result)
 
   // ⚠️ 幂等：重复领取返回 2（AlreadyClaimed）
   if (claimResult === MINIMAX_CLAIM_RESULT.AlreadyClaimed) {
@@ -387,13 +559,34 @@ export async function claimMinimaxDailyCheckin(
   if (claimResult !== MINIMAX_CLAIM_RESULT.Claimed) {
     return { kind: 'failed', code: -1, message: '签到响应缺少有效的 claim_result' }
   }
-  // ⚠️ credit 取 points（总数，已含 bonus_points）
-  const points = finiteNumber(data.points) ?? 0
+  if (before === null) {
+    return {
+      kind: 'unconfirmed',
+      coversToday: false,
+      message: '签到请求已提交，但积分明细暂不可用，无法确认到账',
+    }
+  }
+  const after = await fetchMinimaxCreditGrantSnapshot(credential, fetcher, product)
+  if (after === null) {
+    return {
+      kind: 'unconfirmed',
+      coversToday: false,
+      message: '签到请求已提交，但积分明细查询失败，无法确认到账',
+    }
+  }
   const panel = parseMinimaxSigninPanel(data.panel)
   const status = panel === undefined ? undefined : minimaxPanelToCheckinStatus(panel)
+  const credit = confirmedGrant(before, after, looseAmount(data.points), started)
+  if (credit === undefined || (status && !status.todayCheckedIn)) {
+    return {
+      kind: 'unconfirmed',
+      coversToday: false,
+      message: '没有匹配本次签到的新增积分明细，未确认到账',
+    }
+  }
   return {
     kind: 'claimed',
-    credit: points,
+    credit: roundCredits(credit),
     streakDays: status?.streakDays ?? 0,
     isStreakDay: status?.isStreakDay ?? false,
   }

@@ -61,10 +61,12 @@ const sourceFiles = [
   // The market's native install path is imported by the standalone management
   // router; leaving it out would make every desktop 安装 button a module error.
   'src/native-market.js',
+  'src/trae-max-context.mjs',
   'src/canonical-json.js',
   'src/registry-locators.js',
   'src/plugin-platform/production-config.mjs',
   'src/plugin-platform/windows-powershell.mjs',
+  'src/plugin-platform/windows-private-acl.mjs',
   'src/plugin-platform/sources/security.mjs',
   ...['index', 'vault', 'security', 'errors'].map(name => `src/plugin-platform/auth/${name}.mjs`),
   // Local Hub consumes the existing raw helper authority, not another bundled

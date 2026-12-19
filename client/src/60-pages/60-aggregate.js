@@ -245,6 +245,8 @@
       const [enabled, setEnabled] = useState(state?.enabled !== false)
       const [baseUrl, setBaseUrl] = useState(state?.baseUrl ?? '')
       const [key, setKey] = useState('')
+      const [proxy, setProxy] = useState('')
+      const [removeProxy, setRemoveProxy] = useState(false)
       const [models, setModels] = useState((state?.models ?? []).join(', '))
       const [verdict, setVerdict] = useState(state?.lastTest ?? null)
       const [found, setFound] = useState(null)
@@ -260,8 +262,11 @@
       const save = () => run('save', async () => {
         const body = { providerId: provider.id, enabled, baseUrl, models: parseModelIds(models) }
         if (key !== '') body.apiKey = key
+        if (removeProxy || proxy.trim()) body.proxy = proxy.trim()
         const answer = await post('/providers', body)
         setKey('')
+        setProxy(''); setRemoveProxy(false)
+        setVerdict(answer.aggregate?.providers?.[provider.id]?.lastTest ?? null)
         onSaved(answer.aggregate, provider, fresh)
       })
       const clearKey = () => run('clear', async () => {
@@ -304,6 +309,13 @@
               autoComplete: 'off', disabled: busy !== '',
               onChange: event => setKey(event.target.value),
             })),
+          field(t('agg.proxy'),
+            h('input', {
+              className: 'ofm_input', type: 'password', value: proxy,
+              placeholder: state?.hasProxy && !removeProxy ? t('agg.proxyKeep') : 'http://host:port',
+              autoComplete: 'new-password', spellCheck: false, disabled: busy !== '',
+              onChange: event => { setProxy(event.target.value); setRemoveProxy(false) },
+            })),
           field(t('agg.baseUrl'),
             h('input', {
               className: 'ofm_input', value: baseUrl, placeholder: provider.baseUrl, disabled: busy !== '',
@@ -323,6 +335,11 @@
           h('span', { className: 'ofm_note' }, t('agg.baseUrlHint')),
           provider.baseUrl === '' ? null : h('span', { className: 'ofm_note' }, t('agg.baseUrlDefault').replace('{url}', provider.baseUrl)),
           provider.baseUrlOverrideEnv === '' ? null : h('span', { className: 'ofm_note' }, t('agg.baseUrlEnv').replace('{env}', provider.baseUrlOverrideEnv))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note' }, t('agg.proxyRisk')),
+          state?.hasProxy ? h('span', { className: 'ofm_note' }, removeProxy ? t('agg.proxyRemoving') : state.proxyHint) : null,
+          state?.hasProxy ? miniBtn(removeProxy ? t('agg.proxyUndo') : t('agg.proxyClear'),
+            () => { setProxy(''); setRemoveProxy(!removeProxy) }, { disabled: busy !== '' }) : null),
         h('p', { className: 'ofm_note' }, t('agg.modelsHint')),
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: busy !== '', onClick: save }, busy === 'save' ? t('agg.saving') : fresh ? t('agg.add') : t('agg.save')),
