@@ -73,6 +73,7 @@ import { isSubscriptionEntry } from './src/subscription-adapter.js'
 import { createMagpieEngine, findAgentCli } from './src/magpie-engine.js'
 import { createExtensionRuntime } from './src/extensions.js'
 import { resolveProductionMode } from './src/plugin-platform/production-config.mjs'
+import { readTraeMaxContextPreference, resolveTraeMaxContextHome, withTraeMaxContextPreference } from './src/trae-max-context.mjs'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
@@ -582,6 +583,15 @@ export function apply(ctx, config) {
     logger.warn?.('our-free-model: private subscription storage is unavailable')
   }
   let nativeModels
+  let nativeModelTraeMaxContext
+  const readNativeTraeMaxContext = () => readTraeMaxContextPreference(resolveTraeMaxContextHome(ctx, home))
+  const refreshNativeModelsForTraePreference = async () => {
+    if (!nativeModels) return
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+      await nativeModels.refresh()
+    }
+  }
   const nativeModelProxy = { catalog: () => nativeModels?.catalog() ?? [], handles: id => nativeModels?.handles(id) === true, complete: (...args) => nativeModels.complete(...args) }
   subscriptionRuntime = combineSubscriptionRuntimes(nativeModelProxy, magpieModels, subscriptionRuntime)
   // The OFM extension platform: the marketplace's client side. Created before
@@ -614,12 +624,15 @@ export function apply(ctx, config) {
     options.bindUsageReadModel?.(createUsageReadModel({ stats: stores.stats, catalog: () => modelRuntime.catalog }))
     return openCandidateHost({ directory: options.dataDir, options, extensions, ready: extensionsReady, hostVersion: packageVersion })
   })
+  const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
+  managementCandidate?.catch(() => {})
   nativeCandidateReady?.then(async candidate => {
     if (candidatePurpose !== 'product' || disposed) return
+    const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
     // Scopes come from the live runtime, not a boot-time snapshot: installing or
     // disabling a package through the store changes the provider set while the
     // process is up, and the catalog has to follow.
-    nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
+    nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
     await nativeModels.refresh()
   }).catch(error => logger.warn?.(`our-free-model: isolated native candidate unavailable (${error.code ?? 'CANDIDATE_FAILED'})`))
   extensionHookRuntime = extensions
@@ -668,6 +681,7 @@ export function apply(ctx, config) {
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
   ctx.on?.('llm/adapters-updated', () => {
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
+    void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model: native TRAE model catalog refresh failed (${error.code ?? 'CATALOG_FAILED'})`))
   })
 
   // ── registration ────────────────────────────────────────────────────────────
@@ -1357,7 +1371,7 @@ export function apply(ctx, config) {
   const api = createApiRoutes({
     settings, stats, availability, catalog: () => modelRuntime.catalog, state,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
-    extensions, nativeCandidate: nativeCandidateReady,
+    extensions, nativeCandidate: managementCandidate,
     bunAvailable,
     onVisibilityChanged: emitTopology,
     pool: fetchPoolSnapshot,

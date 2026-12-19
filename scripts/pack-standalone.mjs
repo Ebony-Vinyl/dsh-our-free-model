@@ -61,6 +61,7 @@ const sourceFiles = [
   // The market's native install path is imported by the standalone management
   // router; leaving it out would make every desktop 安装 button a module error.
   'src/native-market.js',
+  'src/trae-max-context.mjs',
   'src/canonical-json.js',
   'src/registry-locators.js',
   'src/plugin-platform/production-config.mjs',

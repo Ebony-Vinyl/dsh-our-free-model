@@ -112,6 +112,7 @@
     "src/subscriptions.js",
     "src/trust.js",
     "src/updater.js",
+    "src/trae-max-context.mjs",
     "src/update-channel.js",
     "src/upgrade-files.js",
     "src/safe-remove.mjs",
