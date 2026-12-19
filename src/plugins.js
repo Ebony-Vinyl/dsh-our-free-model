@@ -199,8 +199,22 @@ function isRelativeAsset(value) {
 
 /** Blank comments and string bodies so pattern scans read code, not prose. */
 export function stripStringsAndComments(source) {
+  return stripSegment(String(source ?? ''), 0, false).out
+}
+
+/**
+ * Blank the prose in one stretch of source and copy the code through.
+ *
+ * `inExpression` marks the inside of a template's `${...}` hole, where the
+ * scanner is back in ordinary source: a closing brace ends the segment, braces
+ * nest, and everything before that brace is code. Splitting the walk this way
+ * is what lets a template keep its holes visible — blanking the whole template
+ * hid `${process.env.HOME}` and every other interpolated call from the scans.
+ */
+function stripSegment(source, start, inExpression) {
   let out = ''
-  let index = 0
+  let index = start
+  let depth = 0
   while (index < source.length) {
     const char = source[index]
     const next = source[index + 1]
@@ -214,7 +228,7 @@ export function stripStringsAndComments(source) {
       index += 2
       continue
     }
-    if (char === '"' || char === "'" || char === '`') {
+    if (char === '"' || char === "'") {
       const end = stringEnd(source, index, char)
       if (end !== -1) {
         out += char + char
@@ -222,17 +236,62 @@ export function stripStringsAndComments(source) {
         continue
       }
     }
+    if (char === '`') {
+      const template = stripTemplate(source, index)
+      if (template !== null) {
+        out += template.out
+        index = template.end
+        continue
+      }
+    }
+    if (inExpression) {
+      if (char === '{') {
+        depth += 1
+      } else if (char === '}') {
+        if (depth === 0) return { out, end: index }
+        depth -= 1
+      }
+    }
     out += char
     index += 1
   }
-  return out
+  return { out, end: index }
+}
+
+/**
+ * Blank one template literal, keeping what runs: the literal chunks become
+ * empty, and each `${...}` hole is scanned as source and copied through.
+ *
+ * Returns null when the backtick opens nothing — a stray one inside a regular
+ * expression, or a template that never closes. The caller then copies the
+ * backtick literally and keeps scanning, so an unterminated template fails
+ * closed instead of swallowing the rest of the file.
+ */
+function stripTemplate(source, start) {
+  let out = '``'
+  let index = start + 1
+  while (index < source.length) {
+    const char = source[index]
+    if (char === '\\') { index += 2; continue }
+    if (char === '`') return { out, end: index + 1 }
+    if (char === '$' && source[index + 1] === '{') {
+      const inner = stripSegment(source, index + 2, true)
+      if (inner.end >= source.length) return null
+      out += ` ${inner.out} `
+      index = inner.end + 1
+      continue
+    }
+    index += 1
+  }
+  return null
 }
 
 /**
  * The index of the quote closing the string opened at `start`, or -1 when this
  * quote does not open one. A single- or double-quoted literal cannot span a raw
  * newline, so a lone quote is a character inside something else — a regular
- * expression such as `/['"]/`, for one.
+ * expression such as `/['"]/`, for one. Template literals are not handled here;
+ * they have their own scan because their holes contain code.
  */
 function stringEnd(source, start, quote) {
   let index = start + 1
@@ -240,7 +299,7 @@ function stringEnd(source, start, quote) {
     const char = source[index]
     if (char === '\\') { index += 2; continue }
     if (char === quote) return index
-    if (char === '\n' && quote !== '`') return -1
+    if (char === '\n') return -1
     index += 1
   }
   return -1
