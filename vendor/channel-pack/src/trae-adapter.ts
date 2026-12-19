@@ -226,7 +226,7 @@ export interface TraeAdapterOptions {
   /** 静默续期凭据。 */
   refresh: (accountId?: string, reason?: 'auth') => Promise<void>
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
-  fetchRemoteModels?: () => Promise<TraeRemoteModel[]>
+  fetchRemoteModels?: (force?: boolean) => Promise<TraeRemoteModel[]>
   fetchImpl?: typeof fetch
   logger?: { warn(message: string): void }
   /** 多账号池（用于限流时切换账号）。 */
@@ -755,20 +755,23 @@ export class TraeAdapter extends LlmAdapter {
     return { id, name: this.product.displayName }
   }
 
-  /** 懒加载远端模型目录（仅拉取一次）。 */
-  private async ensureRemoteModels(): Promise<void> {
+  /** 显式刷新同时绕过适配器与账号服务的目录缓存。 */
+  refreshCatalog(): Promise<boolean> { return this.ensureRemoteModels(true) }
+
+  private async ensureRemoteModels(force = false): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (this.remoteModels !== undefined || fetchRemote === undefined) return
+    if (fetchRemote === undefined) return false
+    if (!force && this.remoteModels !== undefined) return true
     // 闸门：并发去重 + 失败/空结果冷却（依据见 src/remote-catalog-gate.ts）。
     // Trae 的目录超时上限 30s（src/trae.ts:68），失败不冷却会被 buildModelCatalog
     // 放大成「每模型一次」。
-    await this.catalogGate.run(async () => {
-      const models = await fetchRemote()
+    return this.catalogGate.run(async () => {
+      const models = await fetchRemote(force)
       if (models.length === 0) return false
-      this.remoteModels = models
       this.remoteMeta = new Map(models.map((model) => [model.id, model]))
+      this.remoteModels = models
       return true
-    })
+    }, force)
   }
 
   /**
@@ -2026,7 +2029,7 @@ export class TraeAdapter extends LlmAdapter {
       options.signal?.throwIfAborted()
       yield { type: 'finish', reason: { kind: 'error', failure: {
         code: 'TRAE_REASONING_ONLY',
-        message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用。',
+        message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用（可能是上游截断或思考预算已用完；可降低思考档位后重试，或换用其他模型）。',
       } } }
       return
     }

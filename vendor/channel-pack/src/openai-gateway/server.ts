@@ -121,6 +121,33 @@ function authorized(request: IncomingMessage, key: string): boolean {
   return typeof value === 'string' && value === `Bearer ${key}`
 }
 
+// Prefer session-scoped fields. Some pi-ai clients send the same value in
+// x-client-request-id only; never let this fallback shadow an explicit session.
+function requestSessionId(request: IncomingMessage): string | undefined {
+  for (const name of ['session_id', 'x-session-affinity', 'x-session-id', 'x-client-request-id']) {
+    const value = request.headers[name]
+    if (typeof value !== 'string') continue
+    const trimmed = value.trim()
+    // Node joins duplicate fields with commas. Do not combine two sessions.
+    if (trimmed.length > 0 && trimmed.length <= 200 && !/[^\x20-\x7e]|,/.test(trimmed)) return trimmed
+  }
+  return undefined
+}
+
+/**
+ * 把请求头里的会话键补进请求体（只在 body 没给合法值时）。
+ *
+ * 不修改入参对象本身：调用方后续还要按原 body 判断 `stream` / `model` 等字段，
+ * 就地改会让「客户端到底传了什么」变得不可追溯。
+ */
+function withSessionHeader(body: OpenAiChatRequest, request: IncomingMessage): OpenAiChatRequest {
+  const existing = body.session_id
+  if (typeof existing === 'string' && existing.trim().length > 0 && existing.trim().length <= 200) return body
+  const sessionId = requestSessionId(request)
+  if (sessionId === undefined) return body
+  return { ...body, session_id: sessionId }
+}
+
 function getHome(options: OpenAiGatewayOptions): string {
   return options.home ?? options.env?.DSH_HOME ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
 }
@@ -327,7 +354,10 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): OpenAiGatewa
 
   const handleChat = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     await withRequest(request, response, async (signal) => {
-      const body = await readJson(request, signal)
+      // ⚠️ 先补账单归因键再往下走：DSH 把会话 id 放在 HTTP 头里，而
+      // `toGenerateOptions` 只认 `body.session_id`。不补这一跳，TRAE 的
+      // 缓存命中回查永远拿不到键 —— 详见 `withSessionHeader` 的注释。
+      const body = withSessionHeader(await readJson(request, signal), request)
       const route = parseModelRoute(body.model)
       const modelInfo = await resolveModelInfo(route, signal)
       const reasoningEffort = normalizeReasoningEffort(
@@ -366,7 +396,9 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): OpenAiGatewa
    */
   const handleResponses = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     await withRequest(request, response, async (signal) => {
-      const body = await readJson(request, signal) as OpenAiResponsesRequest
+      // 与 `handleChat` 同源：先把头里的会话键补进 body，否则 `/v1/responses`
+      // 这条路的 TRAE 缓存命中回查同样拿不到归因键。
+      const body = withSessionHeader(await readJson(request, signal), request) as OpenAiResponsesRequest
       const route = parseModelRoute(body.model)
       const modelInfo = await resolveModelInfo(route, signal)
       const reasoningEffort = normalizeReasoningEffort(
@@ -413,7 +445,7 @@ export function createOpenAiGateway(options: OpenAiGatewayOptions): OpenAiGatewa
     if (request.method === 'OPTIONS') {
       response.writeHead(204, {
         'access-control-allow-origin': '*',
-        'access-control-allow-headers': 'Authorization, Content-Type',
+        'access-control-allow-headers': 'Authorization, Content-Type, session_id, x-session-affinity, x-client-request-id, x-session-id',
         'access-control-allow-methods': 'GET, POST, OPTIONS',
       })
       response.end()

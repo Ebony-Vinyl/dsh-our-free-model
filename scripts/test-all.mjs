@@ -133,6 +133,10 @@ const suites = [
   ['channel-pack-loader', 'channel-pack-loader-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
   ['channel-pack-response-body', 'channel-pack-response-body-test.mjs', []],
+  // 账单归因键：宿主经 pi-ai 把会话 id 放在 HTTP 头里，网关补进 body 后 TRAE
+  // 才能回查缓存命中。两个脚本各自覆盖半边，必须分别跑。
+  ['session-header', 'session-header-test.mjs', []],
+  ['gateway-session-header', 'gateway-session-header-test.mjs', []],
   ['channel-qoder-stream', 'qoder-stream-boundary-test.mjs', []],
   ['channel-qoder-accounts', 'qoder-account-race-test.mjs', []],
   ['channel-qoder-login', 'qoder-login-isolation-test.mjs', []],
@@ -162,10 +166,12 @@ const suites = [
   ['channel-credits-rpc', 'channel-credits-rpc-test.mjs', []],
   ['channel-credits-ui', 'channel-credits-ui-test.mjs', []],
   ['channel-model-actions', 'channel-model-actions-test.mjs', []],
+  ['channel-card-status-refresh', 'channel-card-status-refresh-test.mjs', []],
   ['trae-max-context-ui', 'trae-max-context-ui-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
   ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],
+  ['subagent-allowlist', 'subagent-allowlist-test.mjs', []],
   ['qoder-catalog', 'qoder-catalog-test.mjs', []],
   ['qoder-machine', 'qoder-machine-test.mjs', []],
   ['zcode-4-contract', 'zcode-4-client-contract-test.mjs', []],

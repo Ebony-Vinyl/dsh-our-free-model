@@ -18,6 +18,16 @@ export function transitionFiles(tree, manifest, signingKey, verifyKey) {
     'src/upgrade-files.js', 'src/update-channel.js']) {
     if (!names.has(name)) throw new Error('missing transition requirement ' + name)
   }
+  // The old installer cannot run expand() until DSH opens the declared
+  // files. A stale copy at the old path must not mask a renamed host entry.
+  for (const [declared, name] of [
+    [tree.pkg.dsh?.bundle?.patch, 'cordis.patch.yml'],
+    [tree.pkg.exports?.['./client'], 'client.js'],
+  ]) {
+    if (declared !== undefined && declared !== name && declared !== './' + name) {
+      throw new Error('unexpected transition host path for ' + name)
+    }
+  }
   const archive = gzipSync(Buffer.concat(files.map(file => tree.readFile(file.path))))
   const parts = new Map()
   for (let i = 0; i < archive.length; i += partSize) {

@@ -505,6 +505,25 @@ let boundPort = 0
   const badUrl = await post('/providers', { providerId: 'groq', baseUrl: 'ftp://nope' })
   check('a non-http base URL is refused', badUrl.status, 400)
 
+  // #1162 review: the per-provider proxy must persist through the save API,
+  // validate, and never echo credentials back to the browser.
+  const proxySaved = await post('/providers', { providerId: 'groq', proxy: 'http://user:secret@127.0.0.1:7890' })
+  check('saving a proxy answers', proxySaved.status, 200)
+  const groqView = proxySaved.json.aggregate.providers.groq
+  check('proxy is reported as set', groqView.hasProxy, true)
+  check('proxy echo is masked to host only', groqView.proxyHint, 'http://127.0.0.1:7890')
+  checkThat('raw proxy credentials never reach the browser', !JSON.stringify(groqView).includes('secret'), JSON.stringify(groqView))
+  const proxyBad = await post('/providers', { providerId: 'groq', proxy: 'htp://nope' })
+  check('an invalid proxy scheme is refused', proxyBad.status, 400)
+  for (const invalid of [123, 'socks5:bad', 'https://invalid%zz:pass@localhost', 'http://test/' + 'x'.repeat(512)]) {
+    check('refuse malformed proxy without truncating it', (await post('/providers', { providerId: 'groq', proxy: invalid })).status, 400)
+  }
+  const kept = await post('/providers', { providerId: 'groq', enabled: true })
+  check('an unrelated edit leaves proxy credentials in place', kept.json.aggregate.providers.groq.proxyHint, 'http://127.0.0.1:7890')
+  const proxyCleared = await post('/providers', { providerId: 'groq', proxy: '' })
+  check('clearing the proxy answers', proxyCleared.status, 200)
+  check('and reports it unset', proxyCleared.json.aggregate.providers.groq.hasProxy, false)
+
   const removed = await post('/providers/remove', { providerId: 'groq' })
   check('removing a provider answers', removed.status, 200)
   checkThat('and its rows leave the catalog', !(await summary()).json.catalog.some(entry => entry.id.startsWith('groq/')), 'a groq row survived')
