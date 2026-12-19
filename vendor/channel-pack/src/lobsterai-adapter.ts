@@ -759,17 +759,20 @@ export class LobsteraiAdapter extends LlmAdapter {
    * `listModels` 与 `resolveModel` 共用：`resolveModel` 可能先于 `listModels`
    * 被调用（如直接从历史会话进入），此时同样需要触发一次拉取。
    */
-  private async ensureRemoteModels(): Promise<void> {
+  refreshCatalog(): Promise<boolean> { return this.ensureRemoteModels(true) }
+
+  private async ensureRemoteModels(force = false): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (this.remoteModels !== undefined || fetchRemote === undefined) return
+    if (fetchRemote === undefined) return false
+    if (!force && this.remoteModels !== undefined) return true
     // 闸门：并发去重 + 失败/空结果冷却（依据见 src/remote-catalog-gate.ts）。
-    await this.catalogGate.run(async () => {
+    return this.catalogGate.run(async () => {
       const models = await fetchRemote()
       if (models.length === 0) return false
-      this.remoteModels = models
       this.remoteMeta = new Map(models.map((model) => [model.id, model]))
+      this.remoteModels = models
       return true
-    })
+    }, force)
   }
 
   /**

@@ -474,3 +474,24 @@ await test('an IP HTTPS proxy is verified with host, not SNI', { timeout: 5000 }
     tls.connect = saved.tls
   }
 })
+
+await test('an EAC 429 honours Retry-After in HTTP-date form', async () => {
+  const saved = lane.fetch
+  const retryAt = new Date(Date.now() + 90_000).toUTCString()
+  try {
+    lane.fetch = async () => new Response(JSON.stringify({ error: { message: 'slow down' } }), {
+      status: 429,
+      headers: { 'content-type': 'application/json', 'retry-after': retryAt },
+    })
+    await assert.rejects(postSealedStreamed({
+      credential: { mode: 'direct', base: 'https://fixture.invalid/eac/v1', apiKey: 'fixture' },
+      body: { messages: [] },
+      signal: new AbortController().signal,
+      onData: () => {},
+    }), error => error instanceof UpstreamError && error.code === CODE.quota
+      && Number.isFinite(error.providerRetryAfterMs)
+      && error.providerRetryAfterMs > 80_000 && error.providerRetryAfterMs <= 91_000)
+  } finally {
+    lane.fetch = saved
+  }
+})
