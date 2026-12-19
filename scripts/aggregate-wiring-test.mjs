@@ -603,7 +603,7 @@ let boundPort = 0
 
 // ── teardown ────────────────────────────────────────────────────────────────
 for (const disposer of ctx.__disposers.reverse()) {
-  try { disposer() } catch { /* a suite tearing down must not fail on teardown */ }
+  try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }
 }
 await freeLane.close()
 await refusing.close()
