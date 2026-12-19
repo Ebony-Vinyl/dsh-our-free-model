@@ -312,14 +312,14 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       failures.push({ code, occurredAt: Date.now() })
       if (failures.length > 64) failures.shift()
     }
-    const check = (packageId, providerId, action = 'use') => {
+    const check = (packageId, providerId, action = 'use', registering = false) => {
       if (closed) throw platformError('CANDIDATE_CLOSED')
       packageServices?.assertUsable()
       assertContract('AccountRef', { packageId, providerId, accountId: 'scope' })
       assertIdentityAllowed({ packageId, providerId }, action, identityPolicy)
       const installed = runtime.describe(packageId)
       const matches = ['providers', 'channels'].flatMap(kind => (installed.manifest.contributes[kind] ?? []).filter(row => row.id === providerId).map(descriptor => ({ kind, descriptor })))
-      if (matches.length !== 1 || !installed.enabled) throw platformError('CANDIDATE_PROVIDER_UNAVAILABLE')
+      if (matches.length !== 1 || !installed.enabled && !registering) throw platformError('CANDIDATE_PROVIDER_UNAVAILABLE')
       requireAdmission(installed.manifest, action, identityPolicy)
       return { ...matches[0], installed }
     }

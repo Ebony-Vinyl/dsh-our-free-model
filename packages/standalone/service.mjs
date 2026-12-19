@@ -26,6 +26,7 @@ import { createSubscriptionRuntime } from '../../src/subscription-completion.js'
 import { createMagpieEngine, findAgentCli } from '../../src/magpie-engine.js'
 import { createExtensionRuntime } from '../../src/extensions.js'
 import { resolveProductionMode } from '../../src/plugin-platform/production-config.mjs'
+import { readTraeMaxContextPreference, withTraeMaxContextPreference } from '../../src/trae-max-context.mjs'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
   createNativeProductModels, createUsageReadModel, createOptionalWorkbench, openMarketStats,
@@ -212,6 +213,15 @@ export async function startStandalone({
   let marketStatsClient
   let nativeCandidateReady
   let nativeModels
+  let nativeModelTraeMaxContext
+  const readNativeTraeMaxContext = () => readTraeMaxContextPreference(dataDir)
+  const refreshNativeModelsForTraePreference = async () => {
+    if (!nativeModels) return
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+      await nativeModels.refresh()
+    }
+  }
   let magpieModels
   let eac
   let releaseEacSettings
@@ -432,7 +442,8 @@ export async function startStandalone({
         if (nativeCandidatePurpose !== 'product' || stopped) return
         // Scopes come from the live runtime: a store install or disable changes
         // the provider set while the service is up.
-        nativeModels = createNativeProductModels({ candidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+        const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
+        nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
         await nativeModels.refresh()
       }).catch(error => logger.warn?.(`our-free-model standalone: native candidate unavailable (${error?.code ?? 'CANDIDATE_FAILED'})`))
     }
@@ -467,7 +478,10 @@ export async function startStandalone({
     onStartupStage?.('CHANNEL_INIT')
     channels = await createChannelRuntime({
       dataDir, logger, stats: stores.stats,
-      onCatalogChanged: () => runtime?.syncAggregateCatalog(),
+      onCatalogChanged: () => {
+        runtime?.syncAggregateCatalog()
+        void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model standalone: native TRAE model catalog refresh failed (${error?.code ?? 'CATALOG_FAILED'})`))
+      },
     })
     onStartupStage?.('RUNTIME_INIT')
     const core = runtime
@@ -576,8 +590,10 @@ export async function startStandalone({
     })
     if (localHub) media.audio = createAudioHttp({ service: localHub.createAudioAdapter(eacModels) })
     onStartupStage?.('MANAGEMENT_INIT')
+    const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
+    managementCandidate?.catch(() => {})
     management = createManagement({
-      stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: nativeCandidateReady,
+      stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient, nativeCandidate: managementCandidate,
       magpieEngine, magpieModels, optionalWorkbench, media, localHub: localHub ?? unavailableHub,
       desktopPlatform, desktopArch,
       onEngineStarted: () => { settings.update({ magpieEnabled: true }); settings.flush() },

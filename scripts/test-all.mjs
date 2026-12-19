@@ -75,6 +75,7 @@ const suites = [
   ['canonical-json', 'canonical-json-test.mjs', []],
   ['account-health', 'account-health-test.mjs', []],
   ['updater', 'updater-test.mjs', []],
+  ['updater-windows', 'updater-windows-test.mjs', []],
   ['stable-channel', 'stable-channel-test.mjs', []],
   ['transition-upgrade', 'transition-upgrade-test.mjs', [], 120_000],
   ['upgrade-crash', 'upgrade-crash-test.mjs', []],
@@ -158,6 +159,10 @@ const suites = [
   // 后者是静默失败的高风险面：被丢弃的一条 usage 会让该轮 token 全部不可用。
   ['trae-billing', 'trae-billing-test.mjs', []],
   ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
+  // 「限流打散」两个可选开关（请求前延迟、多账号轮转）。也由 `channel-source`
+  // 通过 `channel-pack-test.mjs` 的 source 回归间接触发；登记为独立套件便于
+  // 用 `--only rate-limit-spread` 直接定位。
+  ['rate-limit-spread', 'rate-limit-spread-test.mjs', []],
   ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
   ['minimax-refresh-concurrency', 'minimax-refresh-concurrency-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
@@ -168,6 +173,7 @@ const suites = [
   ['channel-model-actions', 'channel-model-actions-test.mjs', []],
   ['channel-card-status-refresh', 'channel-card-status-refresh-test.mjs', []],
   ['trae-max-context-ui', 'trae-max-context-ui-test.mjs', []],
+  ['trae-max-context-product', 'trae-max-context-product-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
   ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],

@@ -109,6 +109,7 @@ export function ChannelBrowser({ rpc, summary }: { rpc: Rpc; summary: Summary & 
           }}><span /></button>
       </div>
     </div>
+    <shared.RateLimitSpreadControls t={t} rpc={rpc} enabled={!!statuses} />
     {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span><Button variant="ghost" onClick={() => { void reload() }}>{t('action.retry')}</Button></div>}
     {selectedProvider ? <div className="provider-detail" data-testid="provider-detail">
       <div className="provider-detail-top"><Button variant="outline" onClick={() => select(undefined)}><ArrowLeft size={15} />{t('cb.backToAll')}</Button>
