@@ -18,9 +18,65 @@ import { pathToFileURL } from 'node:url'
 import { verifyArtifact } from './artifacts/index.mjs'
 import { readProductionBundle } from './production-bundle.mjs'
 import { officialSources, officialTrust } from './sources/config.mjs'
+import { removeSync } from '../safe-remove.mjs'
 
 export const BUILTIN_SOURCE_ID = 'builtin-bundle'
 export const BUILTIN_AUTHORITY = 'ofm-bundled'
+// Reviewed predecessor bundles whose installed TRAE artifact is eligible for
+// the automatic builtin transition. The set spans the release line so a user
+// who skipped one or more intermediate versions still advances on the next boot.
+const PREVIOUS_BUNDLES = Object.freeze([
+  {
+    bundle: '52dc82d939b03c26ca1035820ac0b12bcefe7ceffbc56321dd15e2ae812011f4',
+    trae: 'e5627ad150e0bb00e42c69420978893fa7f2fb8eaec883a6b7ef88ec6c9adaf4',
+    version: '0.1.0',
+  },
+  {
+    bundle: '76a8daa29084f7138c08a489445d015559ff48677982754b2023daf08742b27a',
+    trae: '09512bd993d05d0853c013a52d3856af0f662740da7d5f43da0ab174371d29ef',
+    version: '0.1.1',
+  },
+  {
+    bundle: 'b3b26ecd81d82b81173de2dfe0c421c96d265a4340e0681132f3c27a022f63c2',
+    trae: '5f9b8e2649b2b5215bb627553b02e0613e99d55000ccdc84216baa4d77f9100b',
+    version: '0.1.1',
+  },
+  {
+    bundle: '512c5e8cca623da084cff939505b26e5b1b480b9049e06452445aba806420432',
+    trae: '2b4868b74a94eaae9e39176de347e67c730e9177059bb4f95ea03a33857b8258',
+    version: '0.1.2',
+  },
+])
+const UPDATED_BUNDLE = '30904fed58b646334b90fd411686b8a93556615ce2deca7b6afcc7e3f7e57c34'
+const UPDATED_TRAE = '8f7b3ee9644168aaa77a8ff17dded785299cc39a264a266fb9bcc628fadc5143'
+export const PREVIOUS_TRAE = PREVIOUS_BUNDLES[0].trae
+
+// Only the host that verified the complete replacement archive can mint this
+// transition. Never derive either identity from the writable installation store.
+const upgrades = new WeakMap()
+export const builtinUpgrade = installation => upgrades.get(installation)
+export const builtinUpgradeCandidates = upgrade => upgrade?.candidates ?? []
+export function registerBuiltinUpgrade(installation, bundle, directory) {
+  if (bundle.digest !== UPDATED_BUNDLE) return installation
+  const current = bundle.initialRequests
+  const candidates = PREVIOUS_BUNDLES.map(previous => {
+    const previousRequests = current.map(item => item.id === 'trae' ? { ...item, version: previous.version } : item)
+    return {
+      artifactDigest: previous.trae,
+      previous: {
+        catalog: builtinSources(`${directory}-artifacts-builtin`, previous.bundle),
+        initialRequests: previousRequests,
+      },
+    }
+  })
+  upgrades.set(installation, {
+    directory,
+    candidates,
+    current: { catalog: structuredClone(bundle.catalog), initialRequests: structuredClone(current) },
+    request: { ...current.find(item => item.id === 'trae'), artifactDigest: UPDATED_TRAE },
+  })
+  return installation
+}
 const METADATA_DIRECTORIES = new Set(['_staging', '_journals', '_locks'])
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -31,10 +87,9 @@ const documentBytes = document => Buffer.from(`${JSON.stringify(document, null, 
  * catalog reads. Mirrors `buildNativeRegistry` in the extensions repository, but
  * takes descriptors from `verifyArtifact` instead of re-deriving them.
  */
-function project(artifactsRoot, bundle) {
+function project(artifactsRoot, bundle, checkCancelled) {
   const sdk = bundle.packages[0].checked.descriptor.sdk
-  const expected = new Map(bundle.packages.map(({ id, checked }) =>
-    [`${id}/${checked.descriptor.version}`, checked.descriptor.digest]))
+  const expected = new Map(bundle.packages.map(({ id, checked }) => [`${id}/${checked.descriptor.version}`, checked.descriptor.digest]))
   const packages = []
   for (const name of fs.readdirSync(artifactsRoot).sort(cmp)) {
     if (METADATA_DIRECTORIES.has(name)) continue
@@ -43,6 +98,7 @@ function project(artifactsRoot, bundle) {
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw code('NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID')
     const versions = []
     for (const version of fs.readdirSync(directory).sort(cmp)) {
+      checkCancelled?.()
       const relative = `${name}/${version}`, target = path.join(directory, version)
       const versionStat = fs.lstatSync(target)
       if (!versionStat.isDirectory() || versionStat.isSymbolicLink()) throw code('NATIVE_BUILTIN_VERSION_DIRECTORY_INVALID')
@@ -73,6 +129,7 @@ function project(artifactsRoot, bundle) {
     if (!versions.length) throw code('NATIVE_BUILTIN_PACKAGE_EMPTY')
     packages.push({ id: name, versions })
   }
+  if (!packages.length) throw code('NATIVE_BUILTIN_INDEX_EMPTY')
   if (expected.size) throw code('NATIVE_BUILTIN_ARTIFACTS_MISSING')
   return { format: 'ofm-native-registry/1', generatedAt: new Date().toISOString(), sdk, packages }
 }
@@ -97,12 +154,10 @@ function copyPackages(source, target) {
 
 /**
  * Copy the expanded bundle into a digest-addressed directory that survives
- * reboots. `readProductionBundle` expands the shipped archive into a fresh
- * temporary directory every process, and the candidate binding digest covers the
- * catalog's absolute URLs — so pointing the source at the temp tree would make
- * every restart look like a different candidate.
+ * reboots. The candidate binding digest covers the catalog's absolute URLs,
+ * including paths created by earlier releases.
  */
-function stage(directory, bundle) {
+function stage(directory, bundle, checkCancelled) {
   const parent = path.join(directory, 'artifacts')
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
   if (!fs.lstatSync(parent).isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
@@ -114,7 +169,7 @@ function stage(directory, bundle) {
     const stat = fs.lstatSync(marker, { throwIfNoEntry: false })
     if (stat && !stat.isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
     if (stat) {
-      try { return { artifactsRoot: marker, index: project(marker, bundle) } }
+      try { return { artifactsRoot: marker, index: project(marker, bundle, checkCancelled) } }
       catch (error) {
         // A transient I/O error is not evidence that the cache is corrupt.
         if (error.syscall && error.code !== 'ENOENT') throw error
@@ -127,7 +182,7 @@ function stage(directory, bundle) {
   try {
     const packages = path.join(staging, 'packages')
     copyPackages(source, packages)
-    const index = project(packages, bundle)
+    const index = project(packages, bundle, checkCancelled)
     // Only replace the derived cache after the entire replacement verifies.
     // Preserve the damaged tree beside it, including any unexpected files.
     const previous = `${staging}.previous`
@@ -138,7 +193,7 @@ function stage(directory, bundle) {
       throw error
     }
     return { artifactsRoot: marker, index }
-  } finally { fs.rmSync(staging, { recursive: true, force: true }) }
+  } finally { removeSync(staging, { recursive: true, force: true }) }
 }
 
 /**
@@ -147,17 +202,27 @@ function stage(directory, bundle) {
  * `directory` must be a stable host-owned path (the candidate's data dir), not a
  * temporary one: the catalog URLs it produces feed the candidate binding digest.
  */
-export function builtinCatalog({ bundleRoot, directory }) {
-  const bundle = readProductionBundle(bundleRoot)
+export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
+  const bundle = readProductionBundle(bundleRoot, { cacheDirectory: path.join(directory, 'bundle-cache'), checkCancelled })
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   if (!fs.lstatSync(directory).isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
-  const { artifactsRoot, index } = stage(directory, bundle)
+  const { artifactsRoot, index } = stage(directory, bundle, checkCancelled)
   const indexFile = path.join(directory, `builtin-registry-${bundle.digest}.json`)
   const temporary = `${indexFile}.${randomUUID()}.tmp`
   try {
     fs.writeFileSync(temporary, documentBytes(index), { flag: 'wx', mode: 0o600 })
     fs.renameSync(temporary, indexFile)
-  } finally { fs.rmSync(temporary, { force: true }) }
+  } finally { removeSync(temporary, { force: true }) }
+  return {
+    catalog: builtinSources(directory, bundle.digest, artifactsRoot),
+    initialRequests: bundle.packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
+    packages: bundle.packages,
+    digest: bundle.digest,
+  }
+}
+
+function builtinSources(directory, digest, artifactsRoot = path.join(directory, 'artifacts', digest, 'packages')) {
+  const indexFile = path.join(directory, `builtin-registry-${digest}.json`)
   const artifactBase = pathToFileURL(artifactsRoot + path.sep).href
   const indexBase = pathToFileURL(directory + path.sep).href
   // The built-in bundle is one source among the official ones, not the whole
@@ -169,25 +234,17 @@ export function builtinCatalog({ bundleRoot, directory }) {
   // pinned key the published index is verified against.
   const official = officialSources(), officialKeys = officialTrust()
   return {
-    catalog: {
-      sources: [{
-        id: BUILTIN_SOURCE_ID, authority: BUILTIN_AUTHORITY, priority: 100, kind: 'local', format: 'native',
-        mirrors: [{ id: 'bundle-mirror', indexUrl: pathToFileURL(indexFile).href, artifactBaseUrl: artifactBase, allowedUrls: [artifactBase, indexBase] }],
-      }, ...official],
-      trust: { authorities: [...officialKeys.authorities] },
-      grants: [
-        // No authority key for the bundle: it is admitted as unsigned local
-        // development only, and this grant is the matching explicit opt-in.
-        { sourceId: BUILTIN_SOURCE_ID, enabled: true, unsignedLocal: true },
-        ...official.map(source => ({ sourceId: source.id, enabled: true })),
-      ],
-      network: {}, environment: {}, limits: {},
-    },
-    // Built-ins name their source explicitly. Once the official sources are
-    // present the same package id exists twice (bundled bytes and the published
-    // index), and an unqualified request would be SOURCE_AMBIGUOUS by design —
-    // the resolver refuses to guess which authority owns an install.
-    initialRequests: bundle.packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
-    packages: bundle.packages,
+    sources: [{
+      id: BUILTIN_SOURCE_ID, authority: BUILTIN_AUTHORITY, priority: 100, kind: 'local', format: 'native',
+      mirrors: [{ id: 'bundle-mirror', indexUrl: pathToFileURL(indexFile).href, artifactBaseUrl: artifactBase, allowedUrls: [artifactBase, indexBase] }],
+    }, ...official],
+    trust: { authorities: [...officialKeys.authorities] },
+    grants: [
+      // No authority key for the bundle: it is admitted as unsigned local
+      // development only, and this grant is the matching explicit opt-in.
+      { sourceId: BUILTIN_SOURCE_ID, enabled: true, unsignedLocal: true },
+      ...official.map(source => ({ sourceId: source.id, enabled: true })),
+    ],
+    network: {}, environment: {}, limits: {},
   }
 }

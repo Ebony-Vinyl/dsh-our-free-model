@@ -8,11 +8,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readProductionBundle, writeProductionBundleArchive } from '../src/plugin-platform/production-bundle.mjs'
 
 const HOST_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DEFAULT_EXTENSIONS = path.resolve(HOST_ROOT, '../ofm-extensions')
+const DEFAULT_EXTENSIONS = path.resolve(process.env.OFM_EXTENSIONS_ROOT || path.join(HOST_ROOT, '../ofm-extensions'))
+
+function verifySdkAuthority(api, extensionsRoot, sdkAuthorityRoot) {
+  const sdkLock = api.readJson(api.contained(extensionsRoot, 'sdk/sdk.lock.json'))
+  for (const file of sdkLock.files) {
+    api.need(/^artifact\/(?:src|generated)\/[A-Za-z0-9.-]+$/.test(file.path), 'UNSAFE_SDK_LOCK_PATH')
+    const bytes = api.readRegular(api.contained(sdkAuthorityRoot, `packages/plugin-sdk/${file.path.slice('artifact/'.length)}`))
+    api.need(bytes.length === file.bytes && api.sha256(bytes) === file.sha256, 'SDK_AUTHORITY_CONSUMER_DRIFT')
+  }
+}
 
 export async function syncBuiltins({ extensionsRoot = DEFAULT_EXTENSIONS, artifactsRoot = path.join(extensionsRoot, 'artifacts'), profileFile = path.join(HOST_ROOT, 'config/builtin-profile.json'), lockFile = path.join(HOST_ROOT, 'ofm-packages.lock.json'), destination, sdkAuthorityRoot = HOST_ROOT, candidate = false, check = false, signal, onProgress } = {}) {
   const api = await import(pathToFileURL(path.resolve(extensionsRoot, 'scripts/artifact-lib/index.mjs')).href)
-  const { need, readRegular, readJson, safeAbsolute, contained, canonical, sha256, jsonBytes, objectDigest, artifactRelative, verifyArtifact, sdkBinding, publishDirectory, walkFiles } = api
+  const { need, readRegular, safeAbsolute, contained, canonical, sha256, jsonBytes, objectDigest, artifactRelative, verifyArtifact, sdkBinding, publishDirectory, walkFiles } = api
   need(typeof destination === 'string' && destination.length > 0, 'EXPLICIT_BUNDLE_DESTINATION_REQUIRED')
   const profileBytes = readRegular(profileFile), lockBytes = readRegular(lockFile), profile = JSON.parse(profileBytes), lock = JSON.parse(lockBytes), sdk = sdkBinding()
   need(profile.schemaVersion === 1 && Array.isArray(profile.packages) && (candidate ? profile.candidate === true && profile.packages.length > 0 && profile.packages.length <= 256 : profile.packages.length === 20) && new Set(profile.packages).size === profile.packages.length && profile.packages.every(id => typeof id === 'string' && /^[a-z][a-z0-9-]{1,47}$/.test(id)), 'BUILTIN_PROFILE_MUST_CONTAIN_20_UNIQUE_PACKAGES')
@@ -20,13 +29,7 @@ export async function syncBuiltins({ extensionsRoot = DEFAULT_EXTENSIONS, artifa
   need(lock.schemaVersion === 1 && Array.isArray(lock.packages) && lock.packages.length === profile.packages.length && lock.profileSha256 === sha256(profileBytes) && canonical(lock.sdk) === canonical(sdk), 'PROFILE_OR_SDK_LOCK_MISMATCH')
   const lockIds = lock.packages.map(row => row.id).sort()
   need(canonical(lockIds) === canonical([...profile.packages].sort()), 'PROFILE_PACKAGE_LOCK_IDENTITY_MISMATCH')
-  // Verify the generated consumer against the authoritative host files as well.
-  const sdkLock = readJson(contained(extensionsRoot, 'sdk/sdk.lock.json'))
-  for (const file of sdkLock.files) {
-    need(/^artifact\/(?:src|generated)\/[A-Za-z0-9.-]+$/.test(file.path), 'UNSAFE_SDK_LOCK_PATH')
-    const bytes = readRegular(contained(sdkAuthorityRoot, `packages/plugin-sdk/${file.path.slice('artifact/'.length)}`))
-    need(bytes.length === file.bytes && sha256(bytes) === file.sha256, 'SDK_AUTHORITY_CONSUMER_DRIFT')
-  }
+  verifySdkAuthority(api, extensionsRoot, sdkAuthorityRoot)
   const resources = new Map(), packages = []
   for (const selected of [...lock.packages].sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
     need(/^[a-f0-9]{64}$/.test(selected.digest ?? ''), 'PACKAGE_LOCK_DIGEST_MISSING')
@@ -82,13 +85,84 @@ export async function buildProductionBundle({ extensionsRoot = DEFAULT_EXTENSION
   }
 }
 
+export async function updateProductionBundle({ extensionsRoot = DEFAULT_EXTENSIONS, destination = path.join(HOST_ROOT, 'vendor/ofm-native'), sourceRoot = destination, packageIds, check = false } = {}) {
+  const api = await import(pathToFileURL(path.resolve(extensionsRoot, 'scripts/artifact-lib/index.mjs')).href)
+  const loaded = readProductionBundle(sourceRoot)
+  api.need(Array.isArray(packageIds) && packageIds.length > 0 && new Set(packageIds).size === packageIds.length && packageIds.every(id => loaded.packages.some(row => row.id === id)), 'INVALID_BUNDLE_PACKAGE_UPDATE_SELECTION')
+  const previousLock = api.readJson(path.join(loaded.directory, 'ofm-packages.lock.json'))
+  if (check) {
+    api.need(api.canonical(previousLock.sdk) === api.canonical(api.sdkBinding()), 'PROFILE_OR_SDK_LOCK_MISMATCH')
+    verifySdkAuthority(api, extensionsRoot, HOST_ROOT)
+    for (const id of packageIds) {
+      const { descriptor } = api.preparePackage(api.contained(extensionsRoot, `packages/${id}`))
+      const locked = loaded.packages.find(row => row.id === id)
+      api.need(locked.checked.descriptorBytes.equals(api.jsonBytes(descriptor)), `BUNDLE_PACKAGE_SOURCE_MISMATCH:${id}`)
+    }
+    return { digest: loaded.digest, packages: loaded.packages.map(row => row.id), status: 'CHECKED', acceptance: 'NOT_RUN' }
+  }
+  const selected = new Set(packageIds), temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bundle-update-'))
+  try {
+    const artifactsRoot = path.join(temporary, 'artifacts'), replacements = new Map()
+    for (const row of loaded.packages) {
+      if (selected.has(row.id)) {
+        const built = api.buildPackage({ sourceDirectory: api.contained(extensionsRoot, `packages/${row.id}`), artifactsRoot })
+        replacements.set(row.id, { id: built.id, version: built.version, digest: built.digest })
+      } else {
+        const target = api.contained(artifactsRoot, api.artifactRelative(row.id, row.checked.descriptor.version))
+        fs.mkdirSync(target, { recursive: true })
+        fs.writeFileSync(path.join(target, 'artifact.json'), row.checked.descriptorBytes)
+        for (const [file, content] of row.checked.resources) {
+          const resource = api.contained(target, `files/${file}`)
+          fs.mkdirSync(path.dirname(resource), { recursive: true }); fs.writeFileSync(resource, content)
+        }
+      }
+    }
+    const profileFile = path.join(loaded.directory, 'builtin-profile.json'), profile = api.readJson(profileFile)
+    const lockFile = path.join(temporary, 'lock.json')
+    fs.writeFileSync(lockFile, api.jsonBytes({ ...previousLock, packages: previousLock.packages.map(row => replacements.get(row.id) ?? row) }))
+    const stagedRoot = path.join(temporary, 'candidate')
+    const options = { extensionsRoot, artifactsRoot, profileFile, lockFile, candidate: profile.candidate === true }
+    const candidate = await syncBuiltins({ ...options, destination: stagedRoot })
+    await syncBuiltins({ ...options, destination: stagedRoot, check: true })
+    const activeBytes = api.jsonBytes({ format: 'ofm-native-active/1', bundleDigest: candidate.digest })
+    fs.writeFileSync(path.join(stagedRoot, 'active.json'), activeBytes)
+    const stagedArchive = writeProductionBundleArchive(stagedRoot)
+    const archiveOnly = path.join(temporary, 'archive-check'); fs.mkdirSync(archiveOnly)
+    fs.writeFileSync(path.join(archiveOnly, 'active.json'), activeBytes)
+    fs.copyFileSync(stagedArchive, path.join(archiveOnly, path.basename(stagedArchive)))
+    const checked = readProductionBundle(archiveOnly)
+    api.need(checked.packages.length === loaded.packages.length && loaded.packages.every(row => selected.has(row.id) || checked.packages.find(next => next.id === row.id)?.checked.descriptor.digest === row.checked.descriptor.digest), 'UNSELECTED_BUNDLE_PACKAGE_DRIFT')
+    api.safeAbsolute(destination); fs.mkdirSync(destination, { recursive: true })
+    const archiveFile = api.contained(destination, path.basename(stagedArchive))
+    if (fs.existsSync(archiveFile)) api.need(api.readRegular(archiveFile).equals(api.readRegular(stagedArchive)), 'NATIVE_BUNDLE_ARCHIVE_CONFLICT')
+    else fs.copyFileSync(stagedArchive, archiveFile, fs.constants.COPYFILE_EXCL)
+    const activeFile = api.contained(destination, 'active.json'), next = `${activeFile}.${process.pid}.tmp`
+    if (fs.existsSync(activeFile)) {
+      api.need(api.readJson(activeFile).format === 'ofm-native-active/1', 'UNKNOWN_NATIVE_BUNDLE_POINTER')
+      if (path.resolve(destination) === path.resolve(sourceRoot)) api.need(api.readJson(activeFile).bundleDigest === loaded.digest, 'NATIVE_BUNDLE_ACTIVE_CHANGED')
+    }
+    try { fs.writeFileSync(next, activeBytes, { flag: 'wx' }); fs.renameSync(next, activeFile) }
+    finally { if (fs.existsSync(next)) fs.unlinkSync(next) }
+    return { digest: checked.digest, packages: checked.packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, digest: row.checked.descriptor.digest })), updatedPackages: [...selected].sort(), activeFile, archiveFile, acceptance: 'NOT_RUN' }
+  } finally {
+    api.need(path.dirname(temporary) === path.resolve(os.tmpdir()) && path.basename(temporary).startsWith('ofm-bundle-update-'), 'UNSAFE_BUILD_TEMPORARY')
+    fs.rmSync(temporary, { recursive: true, force: true })
+  }
+}
+
 async function main() {
   const options = {}, argv = process.argv.slice(2)
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index]
     if (flag === '--check') options.check = true
     else if (flag === '--production-candidate') options.productionCandidate = true
+    else if (flag === '--update-package') {
+      if (!argv[index + 1] || argv[index + 1].startsWith('--')) throw new Error(`INVALID_ARGUMENT:${flag}`)
+      options.packageIds ??= []
+      options.packageIds.push(argv[++index])
+    }
     else if (flag === '--help') return { usage: 'node scripts/sync-ofm-native.mjs --profile FILE --lock FILE --artifacts DIR --out DIR [--extensions-root DIR] [--check]',
+      update: 'node scripts/sync-ofm-native.mjs --update-package ID [--update-package ID] [--extensions-root DIR] [--out DIR] [--check]; replaces only the selected packages after verifying an archive-only candidate; OFM_EXTENSIONS_ROOT supplies the source root',
       profile: '{schemaVersion:1,fixture?:true,packages:[20 unique ids including autoclaw/raccoon/sensenova]}',
       lock: '{schemaVersion:1,profileSha256,sdk:{contract,artifactDigest,lockSha256},packages:[{id,version,digest}]}',
       output: '<out>/bundles/<digest>/{bundle.json,builtin-profile.json,ofm-packages.lock.json,packages/<id>/<version>/...same artifacts...}',
@@ -100,6 +174,7 @@ async function main() {
       options[fields[flag]] = path.resolve(argv[++index])
     }
   }
+  if (options.packageIds) return updateProductionBundle(options)
   if (options.productionCandidate) {
     delete options.productionCandidate
     if (options.check) {
