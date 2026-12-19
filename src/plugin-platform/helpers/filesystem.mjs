@@ -28,13 +28,37 @@ export async function protectDirectory(input) {
   const directory = await fs.realpath(input)
   if (process.platform === 'win32') {
     const owner = await sid()
-    await execute(windowsSystem('icacls.exe'), [directory, '/inheritance:r', '/grant:r', `*${owner}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F'], processOptions)
-    // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
-    // Read the same ACL through .NET without autoloading its Security module.
-    const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory } })
+    // Rebuild the DACL instead of editing it: icacls /grant:r replaces only the
+    // grants it names, so an explicit ACE left by an installer or an earlier
+    // administrator (or a Deny entry) survived and then failed the read-back
+    // below, turning a usable data directory into LOCAL_HUB_STORAGE_FAILED.
+    // SetAccessRuleProtection drops inherited ACEs; the explicit rules are
+    // removed before the two private ones are added, so the result is exactly
+    // {current user, SYSTEM} regardless of what the directory carried before.
+    const script = [
+      `$ErrorActionPreference='Stop'`,
+      `$path=$env:OFM_HELPER_ACL_PATH`,
+      `$owner=New-Object System.Security.Principal.SecurityIdentifier($env:OFM_HELPER_ACL_SID)`,
+      `$system=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')`,
+      `$acl=[System.IO.Directory]::GetAccessControl($path)`,
+      `$acl.SetOwner($owner)`,
+      `$acl.SetAccessRuleProtection($true,$false)`,
+      `foreach($rule in @($acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]))){$null=$acl.RemoveAccessRuleAll($rule)}`,
+      `foreach($sid in @($owner,$system)){$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}`,
+      `[System.IO.Directory]::SetAccessControl($path,$acl)`,
+      // Read the ACL back through .NET without autoloading its Security module:
+      // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
+      `$read=[System.IO.Directory]::GetAccessControl($path)`,
+      `$rules=@($read.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString();inherited=$_.IsInherited} })`,
+      `[pscustomobject]@{owner=$read.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$rules}|ConvertTo-Json -Depth 5 -Compress`,
+    ].join(';')
+    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, OFM_HELPER_ACL_SID: owner } })
     const acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
-    if (acl.owner !== owner || !Array.isArray(acl.rules) || !acl.rules.some(rule => rule.sid === owner) || acl.rules.some(rule => rule.type !== 'Allow' || ![owner, 'S-1-5-18'].includes(rule.sid))) fail('HELPER_STORAGE_UNSAFE')
+    // The rebuild is only trustworthy if the read-back shows exactly the two
+    // explicit Allow rules it installed: one per principal, none inherited.
+    const expected = [owner, 'S-1-5-18'], rules = Array.isArray(acl.rules) ? acl.rules : []
+    if (acl.owner !== owner || rules.length !== expected.length || new Set(rules.map(rule => rule.sid)).size !== expected.length
+      || rules.some(rule => rule.type !== 'Allow' || rule.inherited !== false || !expected.includes(rule.sid))) fail('HELPER_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('HELPER_STORAGE_UNSAFE')
   return directory
 }

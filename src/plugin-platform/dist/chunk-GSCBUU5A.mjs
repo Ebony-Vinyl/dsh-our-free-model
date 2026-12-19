@@ -277,11 +277,27 @@ async function protectDirectory(input) {
   const directory = await fs.realpath(input);
   if (process.platform === "win32") {
     const owner = await sid();
-    await execute(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${owner}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], processOptions);
-    const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`;
-    const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory } });
+    const script = [
+      `$ErrorActionPreference='Stop'`,
+      `$path=$env:OFM_HELPER_ACL_PATH`,
+      `$owner=New-Object System.Security.Principal.SecurityIdentifier($env:OFM_HELPER_ACL_SID)`,
+      `$system=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')`,
+      `$acl=[System.IO.Directory]::GetAccessControl($path)`,
+      `$acl.SetOwner($owner)`,
+      `$acl.SetAccessRuleProtection($true,$false)`,
+      `foreach($rule in @($acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]))){$null=$acl.RemoveAccessRuleAll($rule)}`,
+      `foreach($sid in @($owner,$system)){$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}`,
+      `[System.IO.Directory]::SetAccessControl($path,$acl)`,
+      // Read the ACL back through .NET without autoloading its Security module:
+      // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
+      `$read=[System.IO.Directory]::GetAccessControl($path)`,
+      `$rules=@($read.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString();inherited=$_.IsInherited} })`,
+      `[pscustomobject]@{owner=$read.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$rules}|ConvertTo-Json -Depth 5 -Compress`
+    ].join(";");
+    const { stdout } = await execute(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, OFM_HELPER_ACL_SID: owner } });
     const acl = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
-    if (acl.owner !== owner || !Array.isArray(acl.rules) || !acl.rules.some((rule) => rule.sid === owner) || acl.rules.some((rule) => rule.type !== "Allow" || ![owner, "S-1-5-18"].includes(rule.sid))) fail2("HELPER_STORAGE_UNSAFE");
+    const expected = [owner, "S-1-5-18"], rules = Array.isArray(acl.rules) ? acl.rules : [];
+    if (acl.owner !== owner || rules.length !== expected.length || new Set(rules.map((rule) => rule.sid)).size !== expected.length || rules.some((rule) => rule.type !== "Allow" || rule.inherited !== false || !expected.includes(rule.sid))) fail2("HELPER_STORAGE_UNSAFE");
   } else if (stat.mode & 63 || stat.uid !== process.getuid()) fail2("HELPER_STORAGE_UNSAFE");
   return directory;
 }

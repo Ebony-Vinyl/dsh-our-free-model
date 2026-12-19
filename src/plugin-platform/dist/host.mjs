@@ -34,7 +34,7 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-PZWLGPRZ.mjs";
+} from "./chunk-GSCBUU5A.mjs";
 import {
   readIndex,
   writeAtomic
