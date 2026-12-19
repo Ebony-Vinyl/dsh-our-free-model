@@ -11,6 +11,7 @@ import { once } from 'node:events'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const { createManagement } = await import(pathToFileURL(fileURLToPath(new URL('../packages/standalone/management.mjs', import.meta.url))).href)
+const { nativeMarketStatus, isNativeMarketInstallation } = await import('../src/native-market.js')
 
 const NATIVE_ID = 'fixture-native'
 const LEGACY_ID = 'fixture-legacy'
@@ -237,6 +238,24 @@ function managementWith({ candidate, extensions }) {
     await new Promise(resolve => server.close(resolve))
     await management.dispose()
   }
+}
+
+// A mounted candidate whose `packages.status` answers with nothing is not an
+// available store. Reporting it as available made the installed-package
+// lookup return "legacy" and sent the uninstall to the VM installer.
+{
+  const muted = Promise.resolve({ dispatch: async () => undefined })
+  check('a store that answers nothing is not available', await nativeMarketStatus(muted), {
+    available: false, packages: [], error: 'NATIVE_STATUS_UNAVAILABLE',
+  })
+  let code
+  try {
+    await isNativeMarketInstallation({ hasLegacyInstallation: () => false }, muted, NATIVE_ID)
+  } catch (error) { code = error.code }
+  check('an unanswered store cannot be read as a legacy installation', code, 'NATIVE_STATUS_UNAVAILABLE')
+  check('an honest empty store is still available', await nativeMarketStatus(Promise.resolve({
+    dispatch: async () => ({ enabled: true, revision: 0, packages: [] }),
+  })), { available: true, revision: 0, packages: [] })
 }
 
 if (failures > 0) {
