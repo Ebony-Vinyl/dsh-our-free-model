@@ -9,6 +9,8 @@
       const [query, setQuery] = useState('')
       const [typeFilter, setTypeFilter] = useState('all')
       const [sortKey, setSortKey] = useState('curated')
+      const [voting, setVoting] = useState('')
+      const voteInFlight = useRef(false)
       const [updatingAll, setUpdatingAll] = useState(false)
       /* 2.10 增补：自动更新开关与它的 soak 提示、索引来源、最近操作。
          `updates` 由后端在每次索引读取时算好（seenAt 记第一次看到新版本），
@@ -122,6 +124,67 @@
       const installed = state.installed ?? []
       const registry = state.registry
       const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      const stats = state.marketStats?.items ?? []
+      const statsById = new Map(stats.map(row => [row.itemId, row]))
+      const known = stats.filter(row => row.known === true)
+      const freshness = row => row.freshness ?? state.marketStats?.freshness
+      const unconfigured = stats.length > 0 && stats.every(row => ['endpoint-unconfigured', 'endpoint-unavailable'].includes(row.reason))
+      const connection = known.length > 0 ? known.some(row => freshness(row) === 'stale') ? 'cached' : 'connected'
+        : unconfigured ? 'unconfigured' : 'unknown'
+      const toggleLike = async stat => {
+        const owner = requestOwner.current
+        if (!owner?.isActive() || voteInFlight.current || busyId !== '' || stat?.known !== true || typeof stat.liked !== 'boolean') return
+        const mutation = owner.beginMutation()
+        const id = stat.itemId
+        const replaceStat = next => setState(current => {
+          if (!mutation.isCurrent() || !current.marketStats) return current
+          const items = current.marketStats.items.map(row => row.itemId === id ? next : row)
+          return { ...current, marketStats: { ...current.marketStats, items } }
+        })
+        voteInFlight.current = true
+        setVoting(id)
+        replaceStat({ ...stat, liked: !stat.liked, likeCount: Number.isFinite(stat.likeCount) ? Math.max(0, stat.likeCount + (stat.liked ? -1 : 1)) : null })
+        try {
+          // A DSH LAN page can have Web Crypto without the secure-context UUID helper.
+          const event = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
+          const result = await post(`/extensions/market-stats/${stat.liked ? 'unlike' : 'like'}`, {
+            id, idempotencyKey: `market-${event}`,
+          }, 20_000)
+          if (!mutation.isCurrent()) return
+          if (result?.known !== true || result.itemId !== id || typeof result.liked !== 'boolean') throw new Error('MARKET_STATS_UNAVAILABLE')
+          replaceStat({ ...result, freshness: 'fresh' })
+        } catch {
+          if (!mutation.isCurrent()) return
+          replaceStat(stat)
+          showToast({ title: t('ext.failed'), body: t('plugins.stats.unknown'), tone: 'warn' })
+        } finally {
+          voteInFlight.current = false
+          if (mutation.isCurrent()) {
+            setVoting('')
+            if (mutation.finish()) void load({ silent: true })
+          }
+        }
+      }
+      const renderStats = id => {
+        const stat = statsById.get(id)
+        if (!stat || unconfigured) return null
+        const unknown = t('guide.unknown')
+        const number = value => Number.isFinite(value) ? value.toLocaleString(t.locale) : unknown
+        const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(t.locale) : unknown
+        const values = {
+          likes: number(stat.likeCount), downloads: number(stat.downloads), weekDownloads: number(stat.weekDownloads),
+          weekUses: number(stat.weekUses), recommended: date(stat.recommendedAt), updated: date(stat.updatedAt),
+          magpie: number(stat.externalMagpieUsers), freshness: freshness(stat) === 'fresh' ? t('plugins.stats.live')
+            : freshness(stat) === 'stale' ? t('plugins.stats.cached') : unknown,
+        }
+        const counts = stat.known === true ? t('plugins.stats.counts').replace(/\{(\w+)\}/g, (_, key) => values[key] ?? unknown) : t('plugins.stats.unknown')
+        return h('div', { className: 'ofm_row', 'data-known': stat.known === true, style: { flexWrap: 'wrap' } },
+          h('span', { className: 'ofm_note', style: { flex: '1 1 14em' } }, counts,
+            stat.known && Number.isFinite(Date.parse(stat.sampledAt)) ? ` · ${new Date(stat.sampledAt).toLocaleString(t.locale)}` : ''),
+          h(Button, { kind: 'ghost', busy: voting === id, onClick: () => toggleLike(stat),
+            disabled: busyId !== '' || voting !== '' || stat.known !== true || typeof stat.liked !== 'boolean' },
+            stat.liked === true ? t('plugins.stats.unlike') : t('plugins.stats.like')))
+      }
       /* The native installation store's roster, as `/extensions` reports it.
          `undefined` when the server did not send one (older host, or a failed
          read) — never default it to an empty list, or a mounted store would look
@@ -151,6 +214,14 @@
       })
       if (sortKey === 'newest') discover.sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')))
       else if (sortKey === 'name') discover.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')))
+      else if (sortKey !== 'curated') {
+        const metric = sortKey === 'likes' ? 'likeCount' : sortKey
+        const score = row => {
+          const stat = statsById.get(row.id)
+          return stat?.known && Number.isFinite(stat[metric]) ? stat[metric] : -1
+        }
+        discover.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
+      }
       const indexRows = registry?.plugins ?? []
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
@@ -351,7 +422,7 @@
           return h('article', {
             className: `ofm_card ofm_extcard ${plugin.type === 'channel' ? 'channel' : 'enhancement'}${hasCover ? ' hascover' : ''}`,
             key: plugin.id, style: { '--i': String(index) },
-          }, h(ExtensionCover, { plugin }), head, blurb, tagRow, actions)
+          }, h(ExtensionCover, { plugin }), head, blurb, tagRow, renderStats(plugin.id), actions)
         }
         const fields = []
         /* A native store record carries only `{id, version, enabled}` — the
@@ -435,7 +506,7 @@
           className: `ofm_card ofm_extcard ${plugin.type === 'channel' ? 'channel' : 'enhancement'}${hasCover ? ' hascover' : ''}`,
           key: plugin.id, style: { '--i': String(index) },
         },
-          h(ExtensionCover, { plugin }), head, blurb, tagRow, actions,
+          h(ExtensionCover, { plugin }), head, blurb, tagRow, renderStats(plugin.id), actions,
           /* 可更新的卡片多一行：最新一条更新说明 + soak 状态。一个「有更新」
              徽标不解释为什么值得装，这一行解释。 */
           plugin.updateAvailable === true
@@ -465,6 +536,8 @@
             [['discover', t('ext.tabDiscover')], ['installed', t('ext.tabInstalled')], ['security', t('ext.tabSecurity')]].map(([key, label]) =>
               h('button', { key, type: 'button', 'aria-pressed': tab === key ? 'true' : 'false', onClick: () => setTab(key) }, label)))),
         h(NativeExtensionPagesPanel, { t }),
+        state.marketStats && tab !== 'security' ? h('div', { role: 'status', className: 'ofm_note', 'data-state': connection },
+          t(`plugins.market.${connection}Title`), known.length ? ` · ${known.length} / ${stats.length}` : '') : null,
         state.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, h('b', null, t('ext.empty')), h('div', null, state.error))) : null,
         tab === 'discover' ? h(Fragment, null,
           h('div', { className: 'ofm_row ofm_exttoolbar' },
@@ -478,9 +551,12 @@
               [['all', t('ext.all'), indexRows.length], ['channel', t('ext.channel'), channelCount], ['enhancement', t('ext.enhancement'), indexRows.length - channelCount]].map(([key, label, count]) =>
                 h('button', { key, type: 'button', 'aria-pressed': typeFilter === key ? 'true' : 'false', onClick: () => setTypeFilter(key) },
                   label, h('span', { className: 'ofm_segcount' }, String(count))))),
-            h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('ext.sort') },
-              [['curated', t('ext.sortCurated')], ['newest', t('ext.sortNewest')], ['name', t('ext.sortName')]].map(([key, label]) =>
-                h('button', { key, type: 'button', 'aria-pressed': sortKey === key ? 'true' : 'false', onClick: () => setSortKey(key) }, label)))),
+            h('select', { className: 'ofm_input', 'aria-label': t('ext.sort'), value: sortKey, onChange: event => setSortKey(event.target.value) },
+              h('option', { value: 'curated' }, t('ext.sortCurated')),
+              h('option', { value: 'newest' }, t('ext.sortNewest')),
+              h('option', { value: 'name' }, t('ext.sortName')),
+              state.marketStats && !unconfigured ? ['likes', 'downloads', 'weekDownloads', 'weekUses'].map(key =>
+                h('option', { key, value: key }, t(`plugins.sort.${key}`))) : null)),
           h('div', { className: 'ofm_row ofm_exttoolbar' },
             h('span', { className: 'ofm_inlinehint', title: t('ext.autoUpdateHint').replace('{h}', String(state.registryMeta?.soakHours ?? 2)) },
               h(Switch, {

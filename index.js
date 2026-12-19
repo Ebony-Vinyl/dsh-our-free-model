@@ -25,6 +25,7 @@ import { recordAccountHealth } from './src/health-stats.js'
  */
 
 import { discardResponseBody } from './src/response-body.js'
+import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -78,7 +79,7 @@ import { readTraeMaxContextPreference, resolveTraeMaxContextHome, withTraeMaxCon
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from './src/native-market.js'
 import {
   CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost, createProductionNativeCandidate,
-  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure,
+  createNativeProductModels, createUsageReadModel, createOptionalWorkbench, workbenchHttpFailure, openMarketStats,
   serveCandidateRpc, isCandidatePageResource,
 } from './src/plugin-platform/dist/host.mjs'
 import { builtinDescriptors } from './src/plugins.js'
@@ -612,6 +613,10 @@ export function apply(ctx, config) {
       try { modelRuntime.syncExtensionCatalog() } catch { /* the runtime may not exist yet during boot */ }
     },
   })
+  // The host owns the optional endpoint and anonymous identity. A missing or
+  // malformed endpoint leaves the local extension runtime fully operational.
+  const marketStatsClient = process.env.OFM_MARKET_STATS_ENDPOINT?.trim()
+    ? openMarketStats({ dataDir }).catch(() => undefined) : undefined
   // Built-ins register through the same kernel as installed plugins. The DSH
   // client renders channel/enhancement contributions; page contributions are
   // a desktop-console surface.
@@ -1388,7 +1393,7 @@ export function apply(ctx, config) {
   const api = createApiRoutes({
     settings, stats, availability, catalog: () => modelRuntime.catalog, state,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
-    extensions, nativeCandidate: managementCandidate,
+    extensions, marketStatsClient, nativeCandidate: managementCandidate,
     bunAvailable,
     onVisibilityChanged: emitTopology,
     pool: fetchPoolSnapshot,
@@ -1846,9 +1851,10 @@ export function apply(ctx, config) {
     const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions.dispose())
     magpieModels.close()
     const closing = magpieEngine.close()
+    const marketClosing = marketStatsClient?.then(client => client?.close())
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing])
+    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, marketClosing])
   }, 'our-free-model: stores')
 
   ctx.effect(() => {
@@ -2214,6 +2220,36 @@ function perfSnapshot(root, fetchImpl) {
     })
     .finally(() => { perfPending = null })
   return perfPending
+}
+
+// Only public registry IDs belong in the statistics request. Local installs,
+// store records and their configuration stay inside the host.
+async function readMarketStats(client, registry) {
+  const ids = [...new Set((registry?.plugins ?? []).map(row => row.id))]
+  const batches = []
+  for (let start = 0; start < ids.length; start += 100) batches.push(ids.slice(start, start + 100))
+  const chunks = await Promise.all(batches.map(async batch => {
+    try { return await client?.stats(batch) ?? { reason: 'endpoint-unconfigured' } }
+    catch { return { reason: 'unavailable' } }
+  }))
+  const items = chunks.flatMap((chunk, index) => {
+    const rows = new Map((Array.isArray(chunk.items) ? chunk.items : []).map(row => [row?.itemId, row]))
+    return batches[index].map(itemId => {
+      const row = rows.get(itemId)
+      if (row?.known === true) return { ...row, freshness: chunk.freshness ?? 'unknown' }
+      return {
+        itemId, known: false, reason: row?.reason ?? chunk.reason ?? 'unavailable',
+        sampledAt: chunk.sampledAt ?? null, likeCount: null, liked: null, downloads: null,
+        weekDownloads: null, weekUses: null, recommendedAt: null, updatedAt: null, externalMagpieUsers: null,
+      }
+    })
+  })
+  return {
+    items,
+    freshness: chunks.some(chunk => chunk.freshness === 'stale') ? 'stale'
+      : chunks.length && chunks.every(chunk => chunk.freshness === 'fresh') ? 'fresh' : 'unknown',
+    sampledAt: chunks.map(chunk => chunk.sampledAt).filter(Boolean).sort().at(-1) ?? null,
+  }
 }
 
 export function createApiRoutes(deps) {
@@ -2723,10 +2759,13 @@ export function createApiRoutes(deps) {
           // one every `/native/rpc` call is 503 NATIVE_CANDIDATE_NOT_ENABLED),
           // and which package ids the store already owns, so an installed native
           // row reads 已安装 instead of offering 安装 forever.
-          const nativeStatus = await nativeMarketStatus(deps.nativeCandidate)
+          const [nativeStatus, marketStats] = await Promise.all([
+            nativeMarketStatus(deps.nativeCandidate), readMarketStats(await deps.marketStatsClient, status.registry),
+          ])
           return send(200, {
             installed: extensions.listInstalled().filter(record => record.builtin !== true),
             native: nativeStatus,
+            marketStats,
             registry: status.registry,
             registryError: status.error,
             updates: extensions.updatesAvailable(),
@@ -2734,6 +2773,25 @@ export function createApiRoutes(deps) {
             audit: extensions.auditTail(30),
             autoUpdate: deps.settings.get().autoUpdateExtensions === true,
           })
+        }
+        if (method === 'POST' && ['/extensions/market-stats/like', '/extensions/market-stats/unlike', '/extensions/market-stats/download'].includes(routePath)) {
+          const { id, idempotencyKey } = await readJson(req) ?? {}
+          if (typeof id !== 'string' || !extensions.registryView()?.plugins?.some(row => row.id === id)) {
+            return send(400, { error: 'MARKET_STATS_INVALID_ITEM' })
+          }
+          if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(idempotencyKey)) {
+            return send(400, { error: 'MARKET_STATS_EVENT_REQUIRED' })
+          }
+          const client = await deps.marketStatsClient
+          const operation = routePath.split('/').at(-1)
+          try {
+            const result = operation === 'download'
+              ? await client?.signal(id, 'download', idempotencyKey)
+              : await client?.[operation](id, idempotencyKey)
+            return send(200, result ?? { itemId: id, known: false, reason: 'endpoint-unconfigured', likeCount: null, liked: null, downloads: null })
+          } catch {
+            return send(503, { error: 'MARKET_STATS_UNAVAILABLE' })
+          }
         }
         if (method === 'POST' && routePath === '/extensions/registry/refresh') {
           try {
@@ -2755,15 +2813,19 @@ export function createApiRoutes(deps) {
             // the installation store instead, which plans against the digest the
             // signed index published and verifies the bytes before mounting.
             const nativeRow = nativeMarketRow(extensions, id)
-            if (nativeRow !== undefined) {
-              const record = await installNativeMarketRow(deps.nativeCandidate, nativeRow, { version: typeof body?.version === 'string' ? body.version : undefined })
-              // The marker is `nativeInstall`, not `native`: the page spreads
-              // this response over its state, and `native` is the store roster
-              // block — reusing that key would replace the roster with `true`.
-              return send(200, { ok: true, record, nativeInstall: true, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            const options = { version: typeof body?.version === 'string' ? body.version : undefined }
+            const record = nativeRow !== undefined
+              ? await installNativeMarketRow(deps.nativeCandidate, nativeRow, options)
+              : await extensions.install(id, options)
+            if (deps.marketStatsClient) {
+              // A committed install gets one download event, outside the install transaction.
+              void Promise.resolve(deps.marketStatsClient).then(client => {
+                if (extensions.registryView()?.plugins?.some(row => row.id === id)) {
+                  return client?.signal(id, 'download', `install-${randomUUID()}`)
+                }
+              }).catch(() => {})
             }
-            const record = await extensions.install(id, { version: typeof body?.version === 'string' ? body.version : undefined })
-            return send(200, { ok: true, record, nativeInstall: false, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
+            return send(200, { ok: true, record, nativeInstall: nativeRow !== undefined, installed: extensions.listInstalled().filter(record => record.builtin !== true) })
           } catch (error) {
             return send(400, { error: String(error?.message ?? error) })
           }
