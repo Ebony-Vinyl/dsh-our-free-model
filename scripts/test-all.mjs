@@ -80,7 +80,7 @@ const suites = [
   ['transition-upgrade', 'transition-upgrade-test.mjs', [], 120_000],
   ['upgrade-crash', 'upgrade-crash-test.mjs', []],
   ['update-cadence', 'update-cadence-test.mjs', []],
-  ['upgrade-ui', 'upgrade-ui-test.mjs', []],
+  ['upgrade-ui', 'upgrade-ui-test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
   ['reload', 'reload-test.mjs', []],
   ['reload-notice', 'reload-notice-test.mjs', []],
   ['forward', 'forward-test.mjs', []],
