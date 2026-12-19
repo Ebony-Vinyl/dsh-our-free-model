@@ -365,6 +365,43 @@ check('gitDiff: a hunk over 100 lines is cut and both markers appear', () => {
   assert.ok(out.includes('[diff truncated by OFM; disable tool-output compression and request the diff again]'), 'the get-the-full-diff hint')
 })
 
+check('gitDiff: a C-quoted path is unquoted, never read as "unknown"', () => {
+  // `core.quotePath` is on by default, so git C-quotes any name holding a byte
+  // outside printable ASCII and escapes those bytes as octal. Such a header has
+  // no ` b/` separator to find, and every such file used to be labelled
+  // `unknown` — indistinguishable from the next one in the same patch.
+  const zh = '\\344\\270\\255\\346\\226\\207.txt'
+  const quoted = [
+    `diff --git "a/${zh}" "b/${zh}"`,
+    'index 814f4a4..879de50 100644',
+    `--- "a/${zh}"`,
+    `+++ "b/${zh}"`,
+    '@@ -1,2 +1,2 @@',
+    ' one',
+    '-two',
+    '+TWO',
+  ].join('\n')
+  const out = gitDiff(quoted)
+  assert.ok(out.includes('中文.txt'), 'the name is decoded')
+  assert.ok(!out.includes('unknown'), 'and never the placeholder')
+  assert.ok(out.includes('  +1 -1'), 'the per-file counts are unaffected')
+
+  // A quoted name may hold a space, so the quoted form is parsed by quotes
+  // rather than by the ` b/` separator an unquoted header uses.
+  const spaced = [
+    `diff --git "a/${zh.replace('.txt', ' \\347\\251\\272\\346\\240\\274.txt')}" "b/${zh.replace('.txt', ' \\347\\251\\272\\346\\240\\274.txt')}"`,
+    '@@ -1 +1 @@',
+    '-a',
+    '+b',
+  ].join('\n')
+  assert.ok(gitDiff(spaced).includes('中文 空格.txt'), 'a quoted space survives')
+
+  // The unquoted form still separates on ` b/`, spaces and all: git leaves a
+  // space in an ASCII name unquoted, so the header is the only place to split.
+  const ascii = ['diff --git a/my file.txt b/my file.txt', '@@ -1 +1 @@', '-x', '+y'].join('\n')
+  assert.ok(gitDiff(ascii).includes('my file.txt'), 'an unquoted space still splits on b/')
+})
+
 check('gitStatus: porcelain groups staged/modified/untracked with counts', () => {
   const out = gitStatus(GIT_STATUS_PORCELAIN)
   assert.ok(out.startsWith('* main...origin/main'))
