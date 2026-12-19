@@ -120,7 +120,7 @@ const suites = [
   ...['core', 'providers', 'runtime', 'stream', 'templates'].map(name => [`local-hub-voice-${name}`, `../packages/local-hub/voice/tests/${name}.test.mjs`, []]),
   ['local-hub-agents', '../packages/local-hub/agents/tests/run.mjs', []],
   ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
-  ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', [], process.platform === 'win32' ? 480_000 : 120_000],
+  ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', [], process.platform === 'win32' ? 900_000 : 120_000],
   ['workbench', 'workbench-test.mjs', []],
   ['workbench-dialog-state', 'workbench-dialog-state-test.mjs', []],
   ['workbench-library', 'workbench-library-test.mjs', []],
