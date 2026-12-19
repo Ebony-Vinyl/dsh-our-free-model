@@ -116,7 +116,7 @@ test('the plugin guide opens the owning page even when several channels share a 
   const { Shell } = bundle.factory(() => react).__test
   const cases = [
     [{ channel: 'combo' }, 'routing'],
-    [{ channel: 'subscription', nativeProvider: true }, 'workspace'],
+    [{ channel: 'subscription', nativeProvider: true }, 'studio'],
     [{ channel: 'subscription' }, 'workspace'],
     [{ channel: 'trae', accountChannel: true }, 'channels'],
     [{ channel: 'aggregate' }, 'aggregate'],
