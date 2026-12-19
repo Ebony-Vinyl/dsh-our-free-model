@@ -1004,14 +1004,14 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
           (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), true)
         check('the real status route grants a verified fixture', (await callRoute(api(), 'GET', '/api/our-free-model/eac/status')).json.starred, true)
       }
-      return { ctx, api, home, restore: () => {
+      return { ctx, api, home, restore: async () => {
         process.argv = previousArgv
         process.execPath = previousExecPath
         process.env.DSH_HOME = previousHome
         globalThis.fetch = realFetch
         lane.fetch = null
         for (const disposer of ctx.__disposers.reverse()) {
-          try { disposer() } catch { /* teardown best effort */ }
+          try { await disposer() } catch { /* teardown best effort */ }
         }
         fs.rmSync(home, { recursive: true, force: true })
       } }
@@ -1022,7 +1022,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       globalThis.fetch = realFetch
       lane.fetch = null
       for (const disposer of ctx.__disposers.reverse()) {
-        try { disposer() } catch { /* teardown best effort */ }
+        try { await disposer() } catch { /* teardown best effort */ }
       }
       fs.rmSync(home, { recursive: true, force: true })
       throw error
@@ -1053,7 +1053,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route proxies the gateway snapshot for approved hosts', poolRow.json, { ok: true, stars: 4, pool: 6, poolSource: 'formula', active24h: 2, inflight: 1, concurrencyPerIp: 5, ts: 0 })
     } finally {
-      restore()
+      await restore()
     }
   }
 
@@ -1072,7 +1072,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route answers on a web-desktop host too', poolRow.json?.ok, true)
     } finally {
-      restore()
+      await restore()
     }
   }
 
@@ -1089,7 +1089,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       ], [true, true])
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route answers on a DSH Tauri host', poolRow.json?.ok, true)
-    } finally { restore() }
+    } finally { await restore() }
   }
 
   {
@@ -1105,7 +1105,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const refusedPool = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('an unapproved host gets no pool snapshot either', refusedPool.status, 404)
     } finally {
-      restore()
+      await restore()
     }
   }
 }

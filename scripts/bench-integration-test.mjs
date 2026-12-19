@@ -44,7 +44,7 @@ try {
   assert.equal(unknown.status, 404)
   console.log('bench integration: real plugin management API + selected local upstream + manual measurement + durable store + refreshed summary + unknown model passed')
 } finally {
-  for (const dispose of ctx.__disposers.reverse()) dispose()
+  for (const dispose of ctx.__disposers.reverse()) await dispose()
   await upstream.close()
   fs.rmSync(home, { recursive: true, force: true })
 }
