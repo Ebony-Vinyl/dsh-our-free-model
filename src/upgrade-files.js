@@ -5,10 +5,122 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+// Keep this recovery entry self-contained: it is imported while the package is
+// being replaced and cannot rely on another module from the package.
+function removeEntry(target) {
+  let stat
+  try { stat = fs.lstatSync(target) } catch (error) {
+    if (error?.code === 'ENOENT') return
+    throw error
+  }
+  if (stat.isDirectory() && !stat.isSymbolicLink()) {
+    for (const name of fs.readdirSync(target)) removeEntry(path.join(target, name))
+    fs.rmdirSync(target)
+    return
+  }
+  fs.unlinkSync(target)
+}
+
+function removeSync(target, { recursive = false, force = false } = {}) {
+  if (typeof target !== 'string' || target.length === 0) throw new TypeError('removeSync requires a non-empty path')
+  let stat
+  try { stat = fs.lstatSync(target) } catch (error) {
+    if (force && error?.code === 'ENOENT') return
+    throw error
+  }
+  if (stat.isDirectory() && !stat.isSymbolicLink() && !recursive) {
+    throw Object.assign(new Error(`EISDIR: illegal operation on a directory, rmdir '${target}'`), { code: 'EISDIR' })
+  }
+  try {
+    removeEntry(target)
+  } catch (error) {
+    if (force && error?.code === 'ENOENT') return
+    throw error
+  }
+}
+
 const ENGINE_BINARY = /^vendor\/magpie\/bin\/magpie-(?:win32-(?:x64|arm64)\.exe|(?:linux|darwin)-(?:x64|arm64))$/
 // Windows can report these for a file in use or a permissions failure.
 const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const SHA_RE = /^[0-9a-f]{64}$/
+
+// The recovery entry and the updater constructor both need a synchronous guard.
+// As with the standalone service, only ESRCH proves the owner has gone away.
+// Publish a *unique* claim before scanning peers. On a local filesystem two
+// racers may both back off, but the later publication must see the first if
+// it is still held. Reaping a dead owner's name cannot unlink a new lease.
+// A directory name publishes the PID atomically, even across a SIGKILL.
+function ownerExited(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0) } catch (error) { return error.code === 'ESRCH' }
+  return false
+}
+
+function acquireUpgradeGuard(pkgDir, dataDir) {
+  const owned = []
+  const release = () => {
+    for (const claim of owned.splice(0)) {
+      try { fs.rmdirSync(claim) } catch { /* never remove unknown contents */ }
+    }
+  }
+  try {
+    makeDirectory(dataDir)
+    for (const dir of new Set([fs.realpathSync(pkgDir), fs.realpathSync(dataDir)])) {
+      const prefix = '.ofm-upgrade-lock-'
+      const name = prefix + process.pid + '-' + crypto.randomUUID()
+      const claim = path.join(dir, name)
+      fs.mkdirSync(claim, { mode: 0o700 })
+      owned.push(claim)
+      for (const other of fs.readdirSync(dir)) {
+        if (other === name || !other.startsWith(prefix)) continue
+        const match = /^(\d+)-[0-9a-f-]{36}$/.exec(other.slice(prefix.length))
+        if (!match || !ownerExited(Number(match[1]))) {
+          // A reused PID keeps a dead owner's claim looking alive. Tell the
+          // user the one safe manual step instead of reaping it ourselves.
+          throw Object.assign(new Error('an upgrade is already running (upgrade in progress). '
+            + 'If no DSH window or other OFM host is open, a closed process left this lock: '
+            + `remove the ${other} folder in ${dir} and retry`), { code: 'OFM_UPGRADE_BUSY' })
+        }
+        try { fs.rmdirSync(path.join(dir, other)) } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+        }
+      }
+    }
+    return release
+  } catch (error) {
+    release()
+    throw error
+  }
+}
+
+// Node can flush regular files on Windows but cannot portably fsync a
+// directory there or request MOVEFILE_WRITE_THROUGH. Even POSIX fsync does
+// not guarantee that a device has drained its volatile write cache.
+function syncPath(file, directory = false) {
+  if (directory && process.platform === 'win32') return
+  const fd = fs.openSync(file, process.platform === 'win32' ? 'r+' : 'r')
+  try { fs.fsyncSync(fd) }
+  finally { fs.closeSync(fd) }
+}
+
+function syncParent(file) {
+  syncPath(path.dirname(file), true)
+}
+
+function makeDirectory(dir) {
+  const first = fs.mkdirSync(dir, { recursive: true })
+  if (first) {
+    for (let current = path.resolve(dir); ; current = path.dirname(current)) {
+      syncParent(current)
+      if (current === path.resolve(first) || current === path.dirname(current)) break
+    }
+  }
+}
+
+function syncCreatedFile(file) {
+  syncPath(file)
+  syncParent(file)
+}
 
 function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex')
@@ -66,7 +178,7 @@ function existingPackageRoot(dir) {
 }
 
 function createPackageRoot(dir) {
-  fs.mkdirSync(dir, { recursive: true })
+  makeDirectory(dir)
   return fs.realpathSync(dir)
 }
 
@@ -187,17 +299,20 @@ async function backupPackage(pkgDir, backupDir) {
   const previous = `${backupDir}.previous-${crypto.randomUUID()}`
   let movedPrevious = false
   try {
-    fs.mkdirSync(pending, { recursive: true })
+    makeDirectory(pending)
     for (const file of snapshot.files) {
       const target = path.join(pending, ...file.path.split('/'))
-      fs.mkdirSync(path.dirname(target), { recursive: true })
+      makeDirectory(path.dirname(target))
       fs.copyFileSync(path.join(realPkgRoot, ...file.path.split('/')), target)
+      syncCreatedFile(target)
     }
     verifySnapshot(pending, snapshot)
     // Detect edits during backup too: the copy must describe the preimage
     // that is actually about to be replaced.
     verifySnapshot(realPkgRoot, snapshot)
-    fs.writeFileSync(path.join(pending, '.ofm-backup.json'), JSON.stringify(snapshot))
+    const receipt = path.join(pending, '.ofm-backup.json')
+    fs.writeFileSync(receipt, JSON.stringify(snapshot))
+    syncCreatedFile(receipt)
     if (fs.existsSync(backupDir)) {
       await renameWithRetry(backupDir, previous)
       movedPrevious = true
@@ -210,11 +325,11 @@ async function backupPackage(pkgDir, backupDir) {
     }
     // Failure to clean an older copy does not invalidate the new verified copy.
     if (movedPrevious) {
-      try { fs.rmSync(previous, { recursive: true, force: true }) } catch { /* retain it */ }
+      try { removeSync(previous, { recursive: true, force: true }) } catch { /* retain it */ }
     }
     return snapshot.files.length
   } finally {
-    try { fs.rmSync(pending, { recursive: true, force: true }) } catch { /* retain it */ }
+    try { removeSync(pending, { recursive: true, force: true }) } catch { /* retain it */ }
   }
 }
 
@@ -301,6 +416,9 @@ function restoreBackup(backupDir, pkgDir, transaction) {
     // follow a redirected scratch path or use it as a rollback source.
     for (const rel of installed) pendingInstallFile(realPkgRoot, rel + '.ofm-new')
     for (const rel of installed) removePending(realPkgRoot, rel)
+    for (const rel of [transaction.candidate, transaction.trial]) {
+      if (rel && pendingInstallFile(realPkgRoot, rel)) fs.unlinkSync(path.join(realPkgRoot, rel))
+    }
   }
   realPkgRoot ??= createPackageRoot(pkgDir)
   const failures = []
@@ -322,7 +440,11 @@ function restoreBackup(backupDir, pkgDir, transaction) {
         // before it can load the recovery entry.
         const pending = stageReplacement(realPkgRoot, file.path, source, file.sha256, '.ofm-old')
         fs.renameSync(pending, target)
-      } else copyIntoPackage(source, target)
+        syncParent(target)
+      } else {
+        copyIntoPackage(source, target)
+        syncCreatedFile(target)
+      }
     } catch (error) { failures.push(`${file.path} (${error?.message ?? error})`) }
   }
   // Restore first. Deleting every installed file before copying made a denied
@@ -331,7 +453,9 @@ function restoreBackup(backupDir, pkgDir, transaction) {
     for (const rel of obsolete) {
       try {
         assertSafePackageTarget(realPkgRoot, rel)
-        fs.rmSync(path.join(realPkgRoot, ...rel.split('/')), { force: true })
+        const target = path.join(realPkgRoot, ...rel.split('/'))
+        fs.rmSync(target, { force: true })
+        syncParent(target)
       }
       catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
     }
@@ -342,6 +466,7 @@ function restoreBackup(backupDir, pkgDir, transaction) {
       verifySnapshot(realPkgRoot, snapshot, true)
       assertSafePackageTarget(realPkgRoot, entry.path)
       fs.renameSync(pending, path.join(realPkgRoot, entry.path))
+      syncParent(pending)
     }
     verifySnapshot(realPkgRoot, snapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
@@ -349,7 +474,7 @@ function restoreBackup(backupDir, pkgDir, transaction) {
 }
 
 function copyIntoPackage(source, target) {
-  fs.mkdirSync(path.dirname(target), { recursive: true })
+  makeDirectory(path.dirname(target))
   try {
     fs.copyFileSync(source, target)
   } catch (error) {
@@ -376,13 +501,15 @@ async function renameWithRetry(from, to, beforeRename) {
     beforeRename?.()
     try {
       fs.renameSync(from, to)
-      return
+      break
     } catch (error) {
       if (attempt >= 4 || (!LOCKED_CODES.has(error?.code) && error?.code !== 'ENOENT')) throw error
       await new Promise(resolve => setTimeout(resolve, delay))
       delay *= 4
     }
   }
+  // Never retry a completed rename on a directory sync error.
+  syncParent(to)
 }
 
 /**
@@ -415,7 +542,7 @@ function removePending(root, rel, suffix = '.ofm-new') {
 function stageReplacement(root, rel, source, expected, suffix = '.ofm-new') {
   const pending = path.join(root, rel + suffix)
   assertSafePackageTarget(root, rel)
-  fs.mkdirSync(path.dirname(pending), { recursive: true })
+  makeDirectory(path.dirname(pending))
   removePending(root, rel, suffix)
   try {
     if (Buffer.isBuffer(source)) fs.writeFileSync(pending, source, { flag: 'wx', mode: 0o600 })
@@ -424,6 +551,7 @@ function stageReplacement(root, rel, source, expected, suffix = '.ofm-new') {
       throw new Error('pending file hash drift for ' + rel)
     }
     assertSafePackageTarget(root, rel)
+    syncCreatedFile(pending)
     return pending
   } catch (error) {
     if (error?.code !== 'EEXIST') {
@@ -482,16 +610,19 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart, recovery) {
     } catch (error) {
       if (!LOCKED_CODES.has(error?.code)) throw error
       retained.push({ path: rel, code: error.code })
+      continue
     }
+    syncParent(target)
   }
   if (recovery) {
-    // index.js is the commit point. A kill on either side leaves a bootable
-    // recovery entry or the entire new graph, never the new entry alone.
-    const files = [...recovery.hashes].filter(([rel]) => rel !== 'index.js')
-      .map(([path, sha256]) => ({ path, sha256 }))
-    verifyInstalled(realPkgRoot, { files })
-    await replaceFile(realPkgRoot, 'index.js', path.join(realStageRoot, 'index.js'), recovery.hashes.get('index.js'))
-    recovery.committed = true
+    // Keep the old, self-contained entry in charge until startup succeeds.
+    // A sibling preserves relative imports and import.meta.url's parent.
+    const candidate = path.join(realPkgRoot, recovery.record.candidate)
+    const staged = stageReplacement(realPkgRoot, 'index.js', path.join(realStageRoot, 'index.js'), recovery.hashes.get('index.js'))
+    await renameWithRetry(staged, candidate, () => {
+      if (pendingInstallFile(realPkgRoot, recovery.record.candidate)) throw new Error('unexpected startup file')
+    })
+    recovery.candidateUrl = pathToFileURL(candidate).href
   }
   return { retained }
 }
@@ -506,28 +637,106 @@ function verifyInstalled(pkgDir, manifest) {
   }
 }
 
-// This runs only when loading a package interrupted mid-swap. Static ESM
-// imports are linked before any top-level code runs, so this entry must have
-// no dependencies on the partly replaced tree, including updater.js itself.
+function verifyTrial(root, record, manifest, rel) {
+  // Pin the entire already signature-verified manifest in the old entry.
+  // Never let the journal authorize different bytes or choose a code path.
+  if (!manifest || sha256(JSON.stringify(manifest)) !== record.manifestHash) {
+    throw new Error('pending manifest changed during upgrade')
+  }
+  verifyInstalled(root, { files: manifest.files.map(file =>
+    file.path === 'index.js' ? { ...file, path: rel } : file) })
+}
+
+// This single rename is also the durable startup acknowledgement. Reconciliation
+// may finalize the journal only after verifying the signed graph (including
+// index.js). If we die before rename, the original entry restores the backup.
+function confirmStartup(root, record, manifest, rel) {
+  verifyTrial(root, record, manifest, rel)
+  assertSafePackageTarget(root, 'index.js')
+  const source = path.join(root, rel)
+  syncCreatedFile(source)
+  fs.renameSync(source, path.join(root, 'index.js'))
+  // Once published, rolling back here would rewrite a live graph with no
+  // recovery entry. Leave the signed bytes and journal for reconciliation.
+  try { syncParent(source) }
+  catch (error) { throw Object.assign(error, { startupPublished: true }) }
+}
+
+async function startCold(root, backup, record, manifest, release) {
+  const candidate = path.join(root, record.candidate)
+  const trial = path.join(root, record.trial)
+  const fail = error => {
+    try {
+      restoreBackup(backup, root, record)
+    } finally { release() }
+    // Never re-register an old plugin against a partly evaluated new ESM
+    // cache. The disk is restored now. A fresh host can load it normally.
+    throw new Error('upgrade startup failed, previous files restored. Restart the host: ' + error.message, { cause: error })
+  }
+  let plugin
+  try {
+    if (pendingInstallFile(root, record.trial)) throw new Error('unexpected startup file')
+    // Consume the one-shot attempt *before* linking the new module. SIGKILL
+    // during import/apply leaves no candidate, so the next boot restores.
+    fs.renameSync(candidate, trial)
+    syncParent(trial)
+    verifyTrial(root, record, manifest, record.trial)
+    plugin = await import(pathToFileURL(trial).href)
+    if (plugin.version !== manifest.version || typeof plugin.apply !== 'function') {
+      throw new Error('activation version mismatch or missing apply()')
+    }
+  } catch (error) { return fail(error) }
+  let started = false
+  let attempting = false
+  function success(result) {
+    try { confirmStartup(root, record, manifest, record.trial) }
+    catch (error) {
+      if (!error.startupPublished) return fail(error)
+      release()
+      throw error
+    }
+    started = true
+    release()
+    return result
+  }
+  return { ...plugin, apply(...args) {
+    if (started) return plugin.apply(...args)
+    if (attempting) throw new Error('plugin startup not confirmed')
+    attempting = true
+    let result
+    try { result = plugin.apply(...args) }
+    catch (error) { return fail(error) }
+    return result && typeof result.then === 'function' ? Promise.resolve(result).then(success, fail) : success(result)
+  } }
+}
+
+// Static ESM imports are linked before any top-level code runs. The entry
+// must not depend on the partly replaced tree, including updater.js itself.
 async function recoverBeforeImport(record) {
   const entry = fileURLToPath(import.meta.url)
   const root = fs.realpathSync(path.dirname(entry))
   if (sha256(root) !== record.rootHash) throw new Error('interrupted upgrade belongs to another installation')
   // A file watcher (or a second host) may observe the temporary entry during
   // a live install. Never roll back underneath its writer.
-  if (process.pid === record.pid) {
-    if (globalThis[Symbol.for('our-free-model.upgrade-locks')]?.size) throw new Error('upgrade in progress')
-  } else {
-    let active = true
-    try { process.kill(record.pid, 0) }
-    catch (error) {
-      if (error?.code !== 'ESRCH') throw error
-      active = false
-    }
-    if (active) throw new Error('upgrade in progress')
-  }
   const backup = path.resolve(root, record.backup)
-  restoreBackup(backup, root, record)
+  const release = acquireUpgradeGuard(root, path.dirname(backup))
+  try {
+    // The module may have been read before another process finished.
+    if (!fs.readFileSync(entry, 'utf8').startsWith('// OFM recovery ' + record.id + '\n')) throw new Error('upgrade entry changed, reload the plugin')
+    let state
+    try { state = JSON.parse(fs.readFileSync(path.join(path.dirname(backup), 'upgrade-state.json'), 'utf8')) }
+    catch { /* an unreadable journal can never authorize a trial */ }
+    if (state?.phase === 'awaiting-start' && state.transactionId === record.id &&
+        pendingInstallFile(root, record.candidate)) {
+      // Transfer ownership to the one-shot wrapper until apply settles.
+      return startCold(root, backup, record, state.pendingManifest, release)
+    }
+    if (state?.phase !== 'awaiting-start' && record.pid !== process.pid && !ownerExited(record.pid)) {
+      throw new Error('upgrade in progress')
+    }
+    restoreBackup(backup, root, record)
+  } catch (error) { release(); throw error }
+  release()
   // Node has already cached the temporary index under its normal URL.
   const url = pathToFileURL(path.join(root, 'index.js'))
   url.searchParams.set('ofm-restored', record.receiptHash)
@@ -537,8 +746,8 @@ async function recoverBeforeImport(record) {
 // END OFM RECOVERY RUNTIME
 export {
   listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled,
-  prepareRecovery, rollbackInstall,
-  ENGINE_BINARY, SHA_RE, sha256File, existingPackageRoot,
+  makeDirectory, syncCreatedFile, syncParent, acquireUpgradeGuard, prepareRecovery, rollbackInstall, verifyTrial, confirmStartup,
+  ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot,
   verifySnapshot, backupSnapshot, installStagedFiles,
 }
 
@@ -563,23 +772,22 @@ function prepareRecovery(root, backupDir, manifest) {
   const snapshot = backupSnapshot(backup, receiptHash)
   verifySnapshot(root, snapshot)
   for (const file of snapshot.files) pendingInstallFile(root, file.path + '.ofm-old')
+  const id = crypto.randomUUID()
   const record = {
-    rootHash: sha256(root), backup: path.relative(root, backup), receiptHash,
+    id, candidate: '.ofm-candidate-' + id + '.mjs', trial: '.ofm-trial-' + id + '.mjs',
+    manifestHash: sha256(JSON.stringify(manifest)), rootHash: sha256(root), backup: path.relative(root, backup), receiptHash,
     targets: [...hashes.keys()], pid: process.pid,
   }
-  const entry = Buffer.from(recoveryRuntime + `
+  const entry = Buffer.from('// OFM recovery ' + record.id + '\n' + recoveryRuntime + `
 export const { name, version, inject, apply, ANNOUNCEMENT_VERSION, loadChannelPack,
   createApiRoutes, createPushHub, fromOpenAiMessages, buildStats } =
   await recoverBeforeImport(${JSON.stringify(record)})
 `)
-  return { entry, hash: sha256(entry), record, hashes, armed: false, committed: false }
+  return { entry, hash: sha256(entry), record, hashes, armed: false }
 }
 
 async function rollbackInstall(root, backupDir, recovery) {
-  if (recovery.committed) {
-    // A reload can fail after publication. Re-arm before undoing that version.
-    await replaceFile(root, 'index.js', recovery.entry, recovery.hash)
-  } else if (!recovery.armed) {
+  if (!recovery.armed) {
     // A locked entry prevented even the first swap. There is nothing to undo.
     verifySnapshot(root, backupSnapshot(fs.realpathSync(backupDir), recovery.record.receiptHash))
     return

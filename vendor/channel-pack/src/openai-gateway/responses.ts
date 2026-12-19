@@ -65,6 +65,7 @@ import { toOpenAiUsage } from './usage.js'
 
 /** 请求体形状（只声明我们用到的字段；其余原样忽略）。 */
 export interface OpenAiResponsesRequest {
+  session_id?: unknown
   model?: unknown
   input?: unknown
   instructions?: unknown
@@ -597,7 +598,7 @@ export async function toResponsesGenerateOptions(
     ...maxTokens === undefined ? {} : { maxTokens },
     ...temperature === undefined ? {} : { temperature },
     ...reasoningEffort == null ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
-    ...sessionId && sessionId.length <= 200 ? { sessionId } : {},
+    ...(sessionId && sessionId.length <= 200 ? { sessionId: sessionId as GenerateOptions['sessionId'] } : {}),
     signal,
   }
 }

@@ -16,6 +16,8 @@
  * 不用 mock 替换被测函数 —— 被测的正是「网关入口把 header 转成 body 字段」这一跳。
  */
 import assert from 'node:assert/strict'
+import { createServer } from 'node:net'
+import { createSessionHeaderAttacher } from '../src/session-header.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -77,11 +79,16 @@ const fakeLlm = {
 
 const home = mkdtempSync(join(tmpdir(), 'session-header-test-'))
 
+// Let the OS choose a loopback port instead of competing with a user's gateway.
+const probe = createServer()
+await new Promise((resolve, reject) => probe.once('error', reject).listen(0, '127.0.0.1', resolve))
+const port = probe.address().port
+await new Promise(resolve => probe.close(resolve))
+
 const gateway = createOpenAiGateway({
   llm: fakeLlm,
   home,
-  // ⚠️ 必须用独立端口：默认 8326 是**运行中主实例**的网关，抢占会直接打断用户对话。
-  env: { DSH_OPENAI_GATEWAY_API_KEY: API_KEY, DSH_OPENAI_GATEWAY_PORT: '18326' },
+  env: { DSH_OPENAI_GATEWAY_API_KEY: API_KEY, DSH_OPENAI_GATEWAY_PORT: String(port) },
 })
 
 /**
@@ -253,6 +260,26 @@ cases.push({
     })
     assert.equal(response.status, 200, `unexpected status ${response.status}`)
     assert.equal(seen[0].sessionId, 'responses-session', '/v1/responses must forward the header too')
+  },
+})
+
+cases.push({
+  name: 'host session reaches the gateway without conflating request IDs, duplicate headers or different sessions',
+  run: async () => {
+    reset()
+    const attach = createSessionHeaderAttacher({ gatewayPort: port })
+    const chat = { model: 'trae/gpt-test', messages }
+    for (const sessionId of ['session-1', 'session-2', 'session-1']) {
+      const headers = new Headers()
+      assert.equal(attach({ baseURL: baseUrl + '/v1', sessionId }, headers), true)
+      assert.equal((await postChat(Object.fromEntries(headers), chat)).status, 200)
+      assert.equal(seen.at(-1).sessionId, sessionId)
+    }
+    assert.equal((await postChat({ 'x-client-request-id': 'one-request', 'x-session-id': 'stable' }, chat)).status, 200)
+    assert.equal(seen.at(-1).sessionId, 'stable')
+    assert.equal((await postChat({ session_id: 'ambiguous, merged' }, chat)).status, 200)
+    assert.equal(seen.length, 5)
+    assert.equal(seen.at(-1).sessionId, undefined)
   },
 })
 

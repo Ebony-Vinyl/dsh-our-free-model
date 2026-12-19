@@ -12,6 +12,7 @@
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import {
   QODER_REQUEST_TIMEOUT_MS,
   QODER_REFRESH_PATH,
@@ -103,11 +104,11 @@ declare module '@deepseek-ai/cordis' {
     /**
      * Qoder 的认证服务实例。
      */
-    qoderAuth: QoderAuth
+    'our-free-model:qoderAuth': QoderAuth
     /**
      * Qoder **中国版**的认证服务实例。
      */
-    qoderCnAuth: QoderAuth
+    'our-free-model:qodercnAuth': QoderAuth
   }
 }
 
@@ -159,10 +160,12 @@ export class QoderAuth extends Service {
   private lastRefreshError: string | undefined
   /** 登录会话是否仍处于活跃状态；logout()/stop() 置 false，防止在途刷新回写已登出凭据。 */
   private active = true
+  /** 默认凭据的登录代次；登出或较新的登录会使旧登录结果失效。 */
+  private defaultLoginGeneration = 0
 
   constructor(ctx: Context, private readonly options: QoderAuthOptions = {}) {
     const product = options.product ?? QODER
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
   }
@@ -188,12 +191,14 @@ export class QoderAuth extends Service {
     flowOptions: { refName?: string; accountId?: string; pool?: AccountPool } & Partial<QoderLoginFlowOptions> = {},
   ): Promise<QoderLoginResult> {
     this.active = true
+    const generation = !flowOptions.refName || flowOptions.refName === this.credentialRefName
+      ? ++this.defaultLoginGeneration : undefined
     const flow = await runQoderLoginFlow({
       product: this.product,
       ...this.options.fetcher === undefined ? {} : { fetcher: this.options.fetcher },
       ...flowOptions,
     })
-    return this.persistLogin(flow, flowOptions)
+    return this.persistLogin(flow, flowOptions, generation)
   }
 
   /**
@@ -205,16 +210,34 @@ export class QoderAuth extends Service {
     flowOptions: { refName?: string; accountId?: string; pool?: AccountPool } & Partial<QoderLoginFlowOptions> = {},
   ): Promise<{ loginUrl: string; result: Promise<QoderLoginResult>; close: () => Promise<void> }> {
     this.active = true
+    const generation = !flowOptions.refName || flowOptions.refName === this.credentialRefName
+      ? ++this.defaultLoginGeneration : undefined
     const started = await startQoderLoginFlow({
       product: this.product,
       ...this.options.fetcher === undefined ? {} : { fetcher: this.options.fetcher },
       ...flowOptions,
     })
-    const result = started.result.then((flow) => this.persistLogin(flow, flowOptions))
+    let closed = false
+    let persisting: Promise<QoderLoginResult> | undefined
+    const result = started.result.then((flow) => {
+      if (closed) throw new Error('Qoder 登录已取消')
+      persisting = this.persistLogin(flow, flowOptions, generation)
+      return persisting
+    })
     // 与 startQoderLoginFlow 同理：结果可能早于调用方 await 而落定，
     // 先挂空处理器避免「未处理的拒绝」告警（错误仍会传给真正的消费者）。
     result.catch(() => {})
-    return { loginUrl: started.loginUrl, result, close: started.close }
+    return {
+      loginUrl: started.loginUrl,
+      result,
+      close: async () => {
+        closed = true
+        await started.close()
+        // 不等待可能忽略取消的网络请求；只等已经开始的本地持久化，
+        // 让调用方随后删除账号时，旧写入不会在删除后复活凭据。
+        if (persisting !== undefined) await persisting.catch(() => {})
+      },
+    }
   }
 
   /**
@@ -226,9 +249,13 @@ export class QoderAuth extends Service {
   private async persistLogin(
     flow: QoderLoginFlowResult,
     flowOptions: { refName?: string; accountId?: string; pool?: AccountPool } = {},
+    generation?: number,
   ): Promise<QoderLoginResult> {
+    if (generation !== undefined && (!this.active || generation !== this.defaultLoginGeneration)) {
+      throw new Error('Qoder 登录已取消或被更新的登录取代')
+    }
     const ref = flowOptions.refName ? credentialRef(flowOptions.refName) : credentialRef(this.credentialRefName)
-    await this.ctx.credentials.set(ref, flow.access)
+    await withCredentialWriteLock(this.ctx.credentials, String(ref), () => this.ctx.credentials.set(ref, flow.access))
     this.refreshTokenInvalid = false
     this.lastRefreshError = undefined
     this.scheduleRefresh()
@@ -302,13 +329,18 @@ export class QoderAuth extends Service {
       const refreshed = await this.refreshCredential(credential)
       // 登出竞态保护：在途刷新期间已 logout()/stop() 时，跳过凭据回写与调度武装，
       // 避免已登出的凭据被在途刷新复活。
-      if (!this.active) return
-      await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
+      const saved = await withCredentialWriteLock(this.ctx.credentials, String(ref), async () => {
+        if (!this.active || (await this.ctx.credentials.resolve(ref))?.value !== resolved.value) return false
+        await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
+        return true
+      })
+      if (!saved) return
       this.refreshTokenInvalid = false
       this.lastRefreshError = undefined
       this.scheduleRefresh()
     } catch (error) {
-      if (error instanceof RefreshTokenExpiredError) this.markRefreshTokenInvalid()
+      if (error instanceof RefreshTokenExpiredError && this.active
+        && (await this.ctx.credentials.resolve(ref))?.value === resolved.value) this.markRefreshTokenInvalid()
       throw error
     }
   }
@@ -343,7 +375,12 @@ export class QoderAuth extends Service {
       throw new RefreshTokenExpiredError('无 refresh_token，请重新登录')
     }
     const refreshed = await this.refreshCredential(credential)
-    await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
+    await withCredentialWriteLock(this.ctx.credentials, String(ref), async () => {
+      if ((await this.ctx.credentials.resolve(ref))?.value !== resolved.value) {
+        throw new Error('Qoder 续期已取消：账号凭据已改变')
+      }
+      await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
+    })
     await syncAccountExpiry({
       pool,
       provider: this.product.id,
@@ -420,6 +457,7 @@ export class QoderAuth extends Service {
     const accounts = await pool.listAccounts(this.product.id)
     for (const entry of accounts) {
       if (!entry.refreshable) continue
+      let original: string | undefined
       try {
         const ref = credentialRef(entry.credentialRef)
         const resolved = await this.ctx.credentials.resolve(ref)
@@ -428,6 +466,7 @@ export class QoderAuth extends Service {
           continue
         }
         const credential = parseCredential(resolved.value)
+        original = resolved.value
         if (!credential || !isQoderRefreshable(credential)) {
           await pool.updateAccount(entry.id, { refreshable: false })
           continue
@@ -442,11 +481,20 @@ export class QoderAuth extends Service {
           accessors: QODER_EXPIRY_ACCESSORS,
           current: entry,
           refresh: (c) => this.refreshCredential(c),
-          save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
+          save: async (c) => {
+            await withCredentialWriteLock(this.ctx.credentials, String(ref), async () => {
+              if ((await this.ctx.credentials.resolve(ref))?.value !== resolved.value) {
+                throw new Error('Qoder 续期已取消：账号凭据已改变')
+              }
+              await this.ctx.credentials.set(ref, JSON.stringify(c))
+            })
+          },
           warn: (message) => this.ctx.logger?.warn?.(message),
         })
       } catch (error) {
         if (error instanceof RefreshTokenExpiredError) {
+          const latest = await this.ctx.credentials.resolve(credentialRef(entry.credentialRef)).catch(() => undefined)
+          if (!latest || original === undefined || latest.value !== original) continue
           try {
             await pool.updateAccount(entry.id, { refreshable: false })
           } catch {
@@ -472,13 +520,16 @@ export class QoderAuth extends Service {
   async logout(): Promise<void> {
     // 先置 inactive，再清凭据：在途刷新完成后不得回写/重新武装调度。
     this.active = false
+    this.defaultLoginGeneration++
     this.scheduler.stop()
-    await this.ctx.credentials.unset(credentialRef(this.credentialRefName))
+    await withCredentialWriteLock(this.ctx.credentials, this.credentialRefName, () =>
+      this.ctx.credentials.unset(credentialRef(this.credentialRefName)))
   }
 
   /** 停止刷新调度（不清理凭据）。 */
   stop(): void {
     this.active = false
+    this.defaultLoginGeneration++
     this.scheduler.stop()
   }
 

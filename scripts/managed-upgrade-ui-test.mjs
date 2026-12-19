@@ -16,7 +16,7 @@ const { build } = uiRequire('esbuild')
 const output = process.env.OFM_UI_SCREENSHOT_DIR ?? path.join(root, '.verify/managed-upgrade-ui')
 fs.mkdirSync(output, { recursive: true })
 const react = await build({ stdin: { contents: "import * as React from 'react';import{createRoot}from'react-dom/client';import{createPortal}from'react-dom';window.testReact=React;window.testDOM={createRoot,createPortal};", resolveDir: path.join(root, 'packages/standalone') }, bundle: true, write: false, format: 'iife', minify: true, define: { 'process.env.NODE_ENV': '"production"' } })
-const client = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+const client = fs.readFileSync(path.join(root, 'client.js'), 'utf8').replace('exports.__test = {', 'exports.__test = { showUpdateToast,')
 const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--dsw-alias-label-primary:#283445;--dsw-alias-label-secondary:#566576;--dsw-alias-label-tertiary:#647488;--dsw-alias-bg-base:#f4f7fb;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#f4f7fb;--dsw-alias-bg-layer-3:#eaf0f7;--dsw-alias-border-l1:#e1e7ef;--dsw-alias-border-l2:#ccd7e4;--dsw-alias-accent-primary:#4264a2;--dsw-alias-state-business-primary:#4264a2;--dsw-alias-state-success-primary:#28785b;--dsw-alias-state-error-primary:#ae4354}
 body{margin:0;background:#f4f7fb;font:14px 'Segoe UI','Microsoft YaHei',sans-serif}#plugin-root{max-width:1120px;margin:auto;padding:16px;box-sizing:border-box}#other-plugin{position:fixed;bottom:0;left:0;font-size:10px;filter:blur(1px);animation:other-move 2s infinite alternate}@keyframes other-move{to{transform:translateX(2px)}}
@@ -106,6 +106,7 @@ async function setup(variant, options = {}) {
         if (state.actionGate) await state.actionGate.promise
         return json({ ok: true, version: '2.5.7', reloaded: true })
       }
+      if (part === '/disclaimer') return json({ acknowledged: true })
       if (part === '/meta') return json({ version: '2.5.6', distribution: state.status.managed ? 'managed' : 'self' })
       if (part === '/announcements' || part === '/announcement') return json({ items: [], unread: 0 })
       // Denied storage makes Shell start on its default page, whose read-only panels also mount.
@@ -173,8 +174,25 @@ try {
       await page.getByText(managedText(locale), { exact: true }).waitFor()
       verify('localized managed guidance recovers after error', await allOwnerDisabled(page, locale))
       await capture(page, 'plugin-upgrade-' + locale + '-managed')
-      state.status.managed = false; await ownerEvent(page)
+      state.status.managed = false; state.status.notes = '<p>Release fixture</p>'; await ownerEvent(page)
       await page.waitForFunction(label => [...document.querySelectorAll('button')].find(el => el.textContent === label)?.disabled === false, n.apply)
+      const details = page.locator('.ofm_release details')
+      verify('notes initially collapsed', !await details.locator('.ofm_upnotes').isVisible())
+      await details.locator('summary').click()
+      verify('version notes open', await details.getByText('Release fixture').isVisible())
+      await details.locator('summary').click()
+      verify('notes collapse again', !await details.locator('.ofm_upnotes').isVisible())
+      await page.evaluate(locale => {
+        const { showUpdateToast, DICT } = window.plugin.__test
+        showUpdateToast({ current: '2.5.6', latest: '2.5.7', notes: '<p>Toast fixture</p><script>bad()</script>' }, key => DICT[locale][key])
+      }, locale)
+      const toast = page.locator('.ofm_toast.update')
+      await toast.locator('summary').click()
+      await toast.getByText('Toast fixture').waitFor()
+      verify('notification expands safe notes', await toast.locator('script').count() === 0)
+      await toast.locator('summary').click()
+      verify('notification folds without dismissing', !await toast.getByText('Toast fixture').isVisible())
+      await toast.locator('.ofm_toastclose').click()
       state.actionGate = defer()
       await page.getByRole('button', { name: n.apply, exact: true }).click()
       await page.getByRole('progressbar').waitFor()

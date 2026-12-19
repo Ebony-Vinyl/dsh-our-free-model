@@ -5,7 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import http from 'node:http'
 import { once } from 'node:events'
-import { createLocalHub } from '../../index.mjs'
+import { createLocalHub, pausedHubForStorageError } from '../../index.mjs'
 import { createEvents } from '../../events.mjs'
 import { createJobs } from '../../jobs.mjs'
 import { createRegistry } from '../../registry.mjs'
@@ -17,7 +17,7 @@ import { startByteProcess } from '../../../../src/plugin-platform/helpers/proces
 import { createHostPorts } from '../host-ports.mjs'
 import { createArchive } from '../archive.mjs'
 import { createSystemArchiveReader, readerInsideDirectory } from '../system-archive.mjs'
-import { createNvidiaAudioPort } from '../providers.mjs'
+import { createEacAudioPort } from '../providers.mjs'
 import { createCatalogNetwork } from '../catalog-network.mjs'
 import { crc32 } from 'node:zlib'
 import { ChildProcess, execFile } from 'node:child_process'
@@ -44,6 +44,38 @@ async function fixtureServer(handler) {
   await once(server, 'listening')
   return { server, base: `http://127.0.0.1:${server.address().port}`, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
 }
+
+test('a paused hub keeps storage diagnostics behind the existing privileged session boundary', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-paused-'))
+  const file = path.join(dir, 'local-hub')
+  let server
+  try {
+    await fs.writeFile(file, 'preserve the original')
+    const rejected = await createLocalHub({ dataDir: dir }).then(() => assert.fail('must not open storage'), error => error)
+    const paused = pausedHubForStorageError(rejected)
+    assert.ok(paused)
+    assert.equal(pausedHubForStorageError({ code: 'UNEXPECTED' }), null)
+    assert.equal(pausedHubForStorageError({ code: 'HELPER_STORAGE_UNSAFE' }).code, 'LH_STORAGE_UNSAFE')
+    assert.equal(pausedHubForStorageError({ code: 'EACCES' }).code, 'LH_STORAGE_FAILED')
+    const httpFixture = await fixtureServer((req, res) => paused.handleRequest(req, res, {
+      authenticated: ['member', 'owner'].includes(req.headers['x-fixture-session']),
+      privileged: req.headers['x-fixture-session'] === 'owner',
+    }))
+    server = httpFixture.server
+    const url = httpFixture.base + '/api/management/local-hub/status'
+    for (const [session, expected, code] of [['none', 401, 'LH_UNAUTHORIZED'], ['member', 403, 'LH_FORBIDDEN'], ['owner', 503, paused.code]]) {
+      const response = await fetch(url, { headers: { 'x-fixture-session': session } })
+      assert.equal(response.status, expected)
+      const result = await response.json()
+      assert.equal(result.error.code, code)
+      assert.equal(JSON.stringify(result).includes(dir), false)
+    }
+    assert.equal(await fs.readFile(file, 'utf8'), 'preserve the original')
+  } finally {
+    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
 
 test('capabilities require real evidence and model file/auxiliary metadata is separate', () => {
   assert.throws(() => validateCapability({ id: 'chat', state: 'available', evidence: { level: 'TESTED' } }), { code: 'LH_INVALID_INPUT' })
@@ -376,9 +408,9 @@ test('archive extracts bounded ZIP/TAR, permits espeak punctuation and rejects u
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('NVIDIA port delegates configured adapter without exposing credentials or claiming real evidence', async () => {
+test('EAC port delegates configured adapter without exposing credentials or claiming real evidence', async () => {
   let speech, transcription
-  const port = createNvidiaAudioPort({
+  const port = createEacAudioPort({
     describe: () => ({ speechModels: [{ id: 'tts-fixture', status: 'configured', voices: [{ id: 'voice-fixture', language: 'en-US' }] }], asrModels: [{ id: 'asr-fixture' }] }),
     speech: async (input, context) => { speech = input; assert.ok(context.signal); return { bytes: Buffer.from('fake') } },
     transcribe: async input => { transcription = input; return { text: 'fixture' } },

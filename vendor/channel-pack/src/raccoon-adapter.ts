@@ -1,3 +1,5 @@
+import { cooldownMs } from '../../../src/account-health.js'
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
@@ -71,50 +73,13 @@ function throwIfAccountRestricted(payload: unknown, status?: number): void {
   }
 }
 
-/**
- * 429（短时频率限制）的默认冷却。
- *
- * issue #782 的抓包里 429 **通常不带 Retry-After**，只给
- * `{"error":{"code":"user_model_rate_limited",...}}`；没有头时按 60 秒冷却，
- * 既能让当前账号立即让位给备用号，又不会像 402 那样锁到次日。
- */
-const RATE_LIMIT_DEFAULT_COOLDOWN_MS = 60_000
-
-/**
- * 429 冷却上限（15 分钟）。
- *
- * Retry-After 是外部输入：一个写错年份的 HTTP 日期或异常大的秒数会把账号
- * 锁上几小时/几天，反而让「短时限流」变成事实上的封号。
- */
-const RATE_LIMIT_MAX_COOLDOWN_MS = 15 * 60_000
-
-/**
- * 从 429 响应头解析冷却时长（秒数或 HTTP 日期）→ 毫秒。
- *
- * 解析规则收敛在 `retry-after.ts`（`0` 是合法值，判空必须用 `=== undefined`）。
- * 这里额外把非正数视为「没有可用的等待时长」：`0` 秒写进限流表等于不冷却，
- * 当前账号会在下一次选号时被立刻重选；且 `LlmError.providerRetryAfterMs`
- * 只接受正整数。
- */
+// Both HTTP and stream failures share the 60 s fallback and 15 min ceiling.
 function rateLimitCooldownFromHeaders(headers: { get(name: string): string | null }): number {
-  const parsed = retryAfterMsFromResponse(headers)
-  const requested = parsed !== undefined && parsed > 0 ? parsed : RATE_LIMIT_DEFAULT_COOLDOWN_MS
-  return Math.min(requested, RATE_LIMIT_MAX_COOLDOWN_MS)
+  return cooldownMs('raccoon', 'rate_limit', retryAfterMsFromResponse(headers))
 }
 
-/**
- * 从 429 错误取出冷却时长。
- *
- * 走 `LlmError.failure.providerRetryAfterMs`（dsh-llm 的官方契约字段，
- * 不是展开在 error 自身）；缺失或非法时退回 60 秒，并统一夹到上限。
- */
 function rateLimitCooldownFromError(error: LlmError): number {
-  // 可选链是防御：宿主/测试替身可能只实现了 `code` 与 `status`。
-  const requested = error.failure?.providerRetryAfterMs
-  if (requested === undefined || !Number.isFinite(requested) || requested <= 0) {
-    return RATE_LIMIT_DEFAULT_COOLDOWN_MS
-  }
-  return Math.min(requested, RATE_LIMIT_MAX_COOLDOWN_MS)
+  return cooldownMs('raccoon', 'rate_limit', error.failure?.providerRetryAfterMs)
 }
 
 function isQuotaError(data: Record<string, unknown>): boolean {
@@ -320,18 +285,21 @@ export class RaccoonAdapter extends LlmAdapter {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   private async loadModels(): Promise<RaccoonRemoteModel[]> {
-    if (this.remoteModels !== undefined) return this.remoteModels
+    if (this.remoteModels === undefined) await this.fetchCatalog(false)
+    return this.remoteModels ?? this.product.fallbackModels.map(fallbackToRemote)
+  }
+
+  refreshCatalog(): Promise<boolean> { return this.fetchCatalog(true) }
+
+  private async fetchCatalog(force: boolean): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (fetchRemote !== undefined) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote()
-        if (fetched.length === 0) return false
-        this.remoteModels = fetched
-        return true
-      })
-      if (this.remoteModels !== undefined) return this.remoteModels
-    }
-    return this.product.fallbackModels.map(fallbackToRemote)
+    if (fetchRemote === undefined) return false
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote()
+      if (fetched.length === 0) return false
+      this.remoteModels = fetched
+      return true
+    }, force)
   }
 
   private inputModalitiesFor(model: RaccoonRemoteModel | undefined): readonly ('text' | 'image')[] {
@@ -509,7 +477,7 @@ export class RaccoonAdapter extends LlmAdapter {
     /** 发送一次 chat 请求。 */
     const send = async (): Promise<Response> => {
       try {
-        return await this.fetchImpl(
+        return await dispatchAttempt(() => this.fetchImpl(
           `${this.product.apiBase}${this.product.llmApiPrefix}/chat/completions`,
           {
             method: 'POST',
@@ -517,7 +485,7 @@ export class RaccoonAdapter extends LlmAdapter {
             body: buildBody(),
             signal: options.signal,
           },
-        ).then(checkQueuedResponse)
+        ), accountId).then(checkQueuedResponse)
       } catch (error) {
         if (options.signal?.aborted) throw error
         if (isTransportError(error)) {
@@ -591,6 +559,7 @@ export class RaccoonAdapter extends LlmAdapter {
         // 429/RATE_LIMIT 与 402/QUOTA_EXCEEDED 都参与换号，但冷却语义不能混用：
         // 前者是短时限流（Retry-After 或 60s），后者是当日额度耗尽（次日 UTC+8 零点）。
         if (!quota && error.code !== 'RATE_LIMIT') throw error
+        noteKind(quota ? 'quota' : 'soft-rate')
         if (accountId) {
           await this.options.accountPool?.updateModelRateLimit(
             accountId,

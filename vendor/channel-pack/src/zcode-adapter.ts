@@ -1,3 +1,4 @@
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
@@ -66,12 +67,15 @@ import { AccountPool, providerCatalogVisible } from './account-pool.js'
 import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import { settingsNamespaceFor } from './settings-compat.js'
 import { collectImages, serializeMessages } from './openai-compat.js'
+import { collectHarnessSystem, normalizeHarnessMessages, type HarnessMessageLike } from './message-shape.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import type { ZcodeCredential } from './zcode.js'
 import { ZCODE, type ZcodeFallbackModel, type ZcodeProduct, type ZcodeRemoteModelLike } from './zcode-product.js'
 import {
   buildChannelRequest,
   describeChannels,
+  discoverCodingPlan,
+  resolveCodingPlanCredential,
   resolveChannelFor,
   shouldFallbackToOtherChannel,
   type ZcodeChannel,
@@ -397,18 +401,21 @@ export class ZcodeAdapter extends LlmAdapter {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   private async loadModels(): Promise<ZcodeRemoteModel[]> {
-    if (this.remoteModels !== undefined) return this.remoteModels
+    if (this.remoteModels === undefined) await this.fetchCatalog(false)
+    return this.remoteModels ?? this.product.fallbackModels.map(fallbackToRemote)
+  }
+
+  refreshCatalog(): Promise<boolean> { return this.fetchCatalog(true) }
+
+  private async fetchCatalog(force: boolean): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (fetchRemote !== undefined) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote()
-        if (fetched.length === 0) return false
-        this.remoteModels = fetched
-        return true
-      })
-      if (this.remoteModels !== undefined) return this.remoteModels
-    }
-    return this.product.fallbackModels.map(fallbackToRemote)
+    if (fetchRemote === undefined) return false
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote()
+      if (fetched.length === 0) return false
+      this.remoteModels = fetched
+      return true
+    }, force)
   }
 
   private inputModalitiesFor(model: ZcodeRemoteModel | undefined): readonly ('text' | 'image')[] {
@@ -612,6 +619,7 @@ export class ZcodeAdapter extends LlmAdapter {
    * —— **180s 是普通 API 请求的值，不是推理链路的**。旧实现误抄了后者。
    */
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    options.signal?.throwIfAborted()
     const controller = new AbortController()
     const timeoutMs = resolveRequestTimeoutMs(this.product)
     const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -760,8 +768,27 @@ export class ZcodeAdapter extends LlmAdapter {
      *   - `tools` 是**扁平** `input_schema` 形态（不是 OpenAI 的嵌套 `function`）
      */
     const wire = serializeMessages(options.messages, imageUrls)
+    // 共享 OpenAI 序列化器没有 is_error；在 Anthropic 转换前按工具调用 ID 恢复。
+    const toolErrors = new Map<string, boolean[]>()
+    for (const message of normalizeHarnessMessages(options.messages as unknown as readonly HarnessMessageLike[])) {
+      if (!Array.isArray(message.content)) continue
+      for (const item of message.content) {
+        if (typeof item !== 'object' || item === null) continue
+        const block = item as { type?: unknown; toolCallId?: unknown; isError?: unknown }
+        if (block.type !== 'tool-result' || typeof block.toolCallId !== 'string') continue
+        const flags = toolErrors.get(block.toolCallId) ?? []
+        flags.push(block.isError === true)
+        toolErrors.set(block.toolCallId, flags)
+      }
+    }
+    for (const message of wire) {
+      if (message.role !== 'tool' || typeof message.tool_call_id !== 'string') continue
+      if (toolErrors.get(message.tool_call_id)?.shift() === true) message.is_error = true
+    }
     const messages = withContextPrefix(toAnthropicMessages(wire))
-    const system = buildZcodeSystemBlocks(options.system, {
+    const callerSystem = [...new Set([options.system, collectHarnessSystem(options.messages)]
+      .filter((value): value is string => typeof value === 'string' && value.length > 0))].join('\n\n')
+    const system = buildZcodeSystemBlocks(callerSystem, {
       cwd: process.cwd(),
       provider: this.product.id,
       model: options.model,
@@ -976,8 +1003,17 @@ export class ZcodeAdapter extends LlmAdapter {
          * 凭据，而 captcha 是**两条通道共用**的可选头（param 一次性，每轮重产）。
          * 这里保持"有 param 就带上"的既有语义。
          */
+        const channels = describeChannels(credential)
+        const modelId = options.model.trim().toLowerCase()
+        if (!channels[0]?.models.includes(modelId) && channels[1]?.models.includes(modelId) && !channels[1].available) {
+          credential = await discoverCodingPlan(credential, this.fetchImpl, controller.signal)
+        }
         const requestChannel = resolveChannelFor(credential, options.model)
-        const channelRequest = buildChannelRequest(credential, requestChannel, JSON.stringify(body))
+        const requestCredential = requestChannel === 'coding-plan'
+          ? await resolveCodingPlanCredential(credential, this.fetchImpl, controller.signal)
+          : credential
+        controller.signal.throwIfAborted()
+        const channelRequest = buildChannelRequest(requestCredential, requestChannel, JSON.stringify(body))
         const headers = {
           ...channelRequest.headers,
           ...(captchaParam === undefined
@@ -1051,7 +1087,9 @@ export class ZcodeAdapter extends LlmAdapter {
         // ① 额度用尽 / 无权益 → **换账号**（不是重试）
         if (isZcodeQuotaExhausted(response.status, text)) {
           if (quotaRound < this.product.quotaSwitchMax) {
-            const switched = await this.switchAccountOnQuota(options, tried, activeAccountId)
+            const paidStillAvailable = requestChannel === 'start-plan'
+              && describeChannels(credential).find(info => info.channel === 'coding-plan')?.available === true
+            const switched = await this.switchAccountOnQuota(options, tried, activeAccountId, paidStillAvailable)
             if (switched !== undefined) {
               credential = switched.credential
               activeAccountId = switched.accountId
@@ -1059,19 +1097,6 @@ export class ZcodeAdapter extends LlmAdapter {
               break
             }
           }
-          /**
-           * 无法再切（没有账号池 / 池里没有别的可用账号 / 已切够轮数）——
-           * 如实报 `QUOTA_EXCEEDED`。
-           *
-           * ⚠ 必须是**不可重试**的码：`SERVER` 在 harness 的
-           * `DEFAULT_RETRYABLE_CODES` 里，会让「额度已用尽」这种**确定性**
-           * 错误被白退避重试 5 次（约 15.5 秒）—— qoder 那边记过同型缺陷。
-           */
-          throw new LlmError(
-            `zcode: ${describeUpstreamError(response.status, text)}`,
-            'QUOTA_EXCEEDED',
-            { status: response.status },
-          )
         }
 
         // ①′ ★ **额度/资源包用尽 ⇒ 换另一条通道重试一次**（2026-10-03）。
@@ -1097,33 +1122,57 @@ export class ZcodeAdapter extends LlmAdapter {
         ) {
           const current: ZcodeChannel = requestChannel
           const other: ZcodeChannel = current === 'start-plan' ? 'coding-plan' : 'start-plan'
+          if (other === 'coding-plan' && !describeChannels(credential)[1]?.available) {
+            credential = await discoverCodingPlan(credential, this.fetchImpl, controller.signal)
+          }
           const otherReady = describeChannels(credential).find((i) => i.channel === other)?.available === true
           if (otherReady) {
             this.options.log?.(
               `zcode: ${current} 额度用尽（HTTP ${response.status}）⇒ 换 ${other} 重发一次`,
             )
-            const otherRequest = buildChannelRequest(credential, other, JSON.stringify(body))
-            const otherResponse = await this.sendUpstream({
-              url: otherRequest.url,
-              headers: otherRequest.headers,
-              body,
-              signal: controller.signal,
-              userSignal: options.signal,
-              timeoutMs,
-              model: options.model,
-            })
-            if (otherResponse.ok) {
-              // 换腿成功 ⇒ 把它当作本轮的正式响应继续往下走（读流 / usage）
-              response = otherResponse
-              break
+            let otherCredential = credential
+            try {
+              if (other === 'coding-plan') otherCredential = await resolveCodingPlanCredential(credential, this.fetchImpl, controller.signal)
+            } catch {
+              // 订阅令牌未能取得，保留原通道的错误，不泄漏上游响应。
+              otherCredential = { ...credential, coding_plan_location: undefined, coding_plan_key_zai: undefined, coding_plan_key_bigmodel: undefined }
             }
-            discardResponseBody(otherResponse)
-            // 换腿也失败 ⇒ 落回原有错误处理（用**原**通道的 status/text，
-            //   免得把「换腿失败」报成用户看到的那个错误）
-            this.options.log?.(
-              `zcode: 换 ${other} 仍失败（HTTP ${otherResponse.status}）⇒ 回到 ${current} 的错误处理`,
-            )
+            controller.signal.throwIfAborted()
+            const otherRequest = buildChannelRequest(otherCredential, other, JSON.stringify(body))
+            if (otherRequest.headers.Authorization) {
+              const otherResponse = await this.sendUpstream({
+                url: otherRequest.url,
+                headers: otherRequest.headers,
+                body,
+                signal: controller.signal,
+                userSignal: options.signal,
+                timeoutMs,
+                model: options.model,
+              })
+              if (otherResponse.ok) {
+                // 换腿成功 ⇒ 把它当作本轮的正式响应继续往下走（读流 / usage）
+                response = otherResponse
+                break
+              }
+              discardResponseBody(otherResponse)
+              // 换腿失败时保留原通道的错误。
+              this.options.log?.(
+                `zcode: 换 ${other} 仍失败（HTTP ${otherResponse.status}）⇒ 回到 ${current} 的错误处理`,
+              )
+            }
           }
+        }
+
+        // 没有其他账号，且另一通道不可用或回退失败时才返回原额度错误。
+        if (isZcodeQuotaExhausted(response.status, text)) {
+          if (activeAccountId !== undefined && activeAccountId.length > 0 && this.options.accountPool !== undefined) {
+            await this.options.accountPool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
+          }
+          throw new LlmError(
+            `zcode: ${describeUpstreamError(response.status, text)}`,
+            'QUOTA_EXCEEDED',
+            { status: response.status },
+          )
         }
 
         // ② 并发限流 → 退避后再试（**不**换账号：换谁都一样撞）
@@ -1319,12 +1368,12 @@ export class ZcodeAdapter extends LlmAdapter {
     try {
       return await this.gate.run(
         model,
-        async () => await this.fetchImpl(url, {
+        async () => dispatchAttempt(() => this.fetchImpl(url, {
           method: 'POST',
           headers,
           body: JSON.stringify(body),
           signal,
-        }),
+        })),
         { signal },
       ).then(checkQueuedResponse)
     } catch (error) {
@@ -1389,17 +1438,19 @@ export class ZcodeAdapter extends LlmAdapter {
     options: GenerateOptions,
     tried: Set<string>,
     activeAccountId: string | undefined,
+    preserveCurrentModel = false,
   ): Promise<{ credential: ZcodeCredential; accountId: string } | undefined> {
+    noteKind('quota')
     const pool = this.options.accountPool
     if (pool === undefined) return undefined
 
-    if (activeAccountId !== undefined && activeAccountId.length > 0) {
-      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
-      tried.add(activeAccountId)
-    }
+    if (activeAccountId !== undefined && activeAccountId.length > 0) tried.add(activeAccountId)
 
     const next = await pool.getAvailableAccount(this.product.id, options.model, tried)
     if (next === null || next === undefined || tried.has(next.entry.id)) return undefined
+    if (!preserveCurrentModel && activeAccountId !== undefined && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
+    }
     tried.add(next.entry.id)
     return {
       // 池的凭据类型是历史遗留的联合类型；运行时安全性由 provider 过滤保证
@@ -1493,6 +1544,13 @@ export const ZCODE_CONCURRENCY_CODE = '3009'
  * 且**不切账号**（换账号也一样撞，白白标记掉一个可用账号）。
  */
 export function isZcodeConcurrencyLimited(status: number, body: string): boolean {
+  if (status === 429) {
+    try {
+      const payload = JSON.parse(body) as { code?: unknown; error?: { code?: unknown } }
+      const code = String(payload?.code ?? payload?.error?.code ?? '')
+      if (code === '3008' || code === '3009' || code === '3010') return true
+    } catch { /* 仍按既有文案兜底 */ }
+  }
   if (status !== 429) {
     // 少数情况下上游用 200/403 包裹限流体，故正文命中同样认。
     if (!body.includes(ZCODE_CONCURRENCY_CODE)) return false

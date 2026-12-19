@@ -1,7 +1,7 @@
 import { LocalHubError, assertId, assertKeys, fail, isRecord, publicJson } from '../contracts.mjs'
 import { inspectImage } from './images.mjs'
 
-const MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+const MODEL = 'eac/nemotron-3.5-super-vl-120b-a12b'
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 const MAX_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4
 const BODY_OVERHEAD = 64 * 1024

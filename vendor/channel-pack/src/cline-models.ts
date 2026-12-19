@@ -1,12 +1,13 @@
 /**
  * Cline 模型目录：远端拉取 + 兜底合并 + **免费判定**。
  *
- * ## 两个来源，必须都取
+ * ## 目录来源
  *
  * | 端点 | 内容 | 认证 |
  * |---|---|---|
  * | `GET {apiBase}/api/v1/ai/cline/recommended-models` | `{recommended[], free[], clinePass[]}`，**唯一权威的 free 集合** | **不需要** |
  * | `GET {apiBase}/api/v1/models` | 460 个 `{id, object, created, owned_by}` —— **只有 id** | 需要 |
+ * | `GET {apiBase}/api/v1/ai/cline/models` | 云目录中的名称、上下文和输入模态 | 不需要 |
  *
  * ⚠️ **远端 `/models` 的 460 个 id 里根本没有 `cline-free/*`**
  * （实测 `Select-String 'cline-free/'` 零命中）。免费模型**只**由
@@ -71,7 +72,7 @@ export interface ClineModel {
  * 免费模型 id 的**后缀**约定（内嵌目录里的 21 个 `:free` 条目）。
  *
  * ⚠️ 用**后缀**而非 `includes(':free')`：`openrouter/free` 这类 id 不含冒号，
- * 而 `nvidia/…-reasoning:free` 含。后缀判定恰好覆盖两者且不会误伤
+ * 而 `eac/…-reasoning:free` 含。后缀判定恰好覆盖两者且不会误伤
  * 形如 `foo:freebar` 的 id。
  */
 const FREE_ID_SUFFIX = ':free'
@@ -122,27 +123,35 @@ function nameFromId(id: string): string {
 /** 解析远端 `recommended-models` 响应，取出三个数组的条目。 */
 export interface ClineRecommendedModels {
   /** `free` 数组（免费模型，**最权威**）。 */
-  free: Array<{ id: string; name?: string; description?: string }>
+  free: Array<{ id: string; name?: string; description?: string; free?: boolean }>
   /** `recommended` 数组。 */
-  recommended: Array<{ id: string; name?: string; description?: string }>
+  recommended: Array<{ id: string; name?: string; description?: string; free?: boolean }>
   /** `clinePass` 数组（订阅制模型，**不属于免费集合**）。 */
-  clinePass: Array<{ id: string; name?: string; description?: string }>
+  clinePass: Array<{ id: string; name?: string; description?: string; free?: boolean }>
 }
 
 /** 把远端数组里的条目归一化（丢弃无 id 的垃圾项）。 */
-function parseEntryList(value: unknown): Array<{ id: string; name?: string; description?: string }> {
+function parseEntryList(value: unknown): Array<{ id: string; name?: string; description?: string; free?: boolean }> {
   if (!Array.isArray(value)) return []
-  const out: Array<{ id: string; name?: string; description?: string }> = []
+  const out: Array<{ id: string; name?: string; description?: string; free?: boolean }> = []
   for (const item of value) {
-    if (typeof item !== 'object' || item === null) continue
+    if (typeof item === 'string') {
+      const id = item.trim()
+      if (id) out.push({ id })
+      continue
+    }
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
     const record = item as Record<string, unknown>
-    const id = typeof record.id === 'string' ? record.id.trim() : ''
+    const id = [record.id, record.model, record.modelId, record.model_id, record.key, record.slug]
+      .find((v): v is string => typeof v === 'string' && v.trim().length > 0)?.trim() ?? ''
     if (id.length === 0) continue
-    const name = typeof record.name === 'string' && record.name.trim().length > 0 ? record.name.trim() : undefined
+    const name = [record.display_name, record.displayName, record.name, record.label]
+      .find((v): v is string => typeof v === 'string' && v.trim().length > 0)?.trim()
     const description = typeof record.description === 'string' && record.description.trim().length > 0
       ? record.description.trim()
       : undefined
-    out.push({ id, ...name === undefined ? {} : { name }, ...description === undefined ? {} : { description } })
+    out.push({ id, ...name === undefined ? {} : { name }, ...description === undefined ? {} : { description },
+      ...(record.free === true || record.free === 'true' ? { free: true } : {}) })
   }
   return out
 }
@@ -157,7 +166,13 @@ export function parseClineRecommendedModels(value: unknown): ClineRecommendedMod
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { free: [], recommended: [], clinePass: [] }
   }
-  const record = value as Record<string, unknown>
+  const outer = value as Record<string, unknown>
+  // The community Cline client accepts both the feed and { data: feed }.
+  // Keep the existing bare-feed shape authoritative when it is present.
+  const record = !Array.isArray(outer.free) && !Array.isArray(outer.recommended) && !Array.isArray(outer.clinePass)
+    && typeof outer.data === 'object' && outer.data !== null && !Array.isArray(outer.data)
+    ? outer.data as Record<string, unknown>
+    : outer
   return {
     free: parseEntryList(record.free),
     recommended: parseEntryList(record.recommended),
@@ -179,6 +194,41 @@ export function parseClineRemoteModelIds(value: unknown): string[] {
   return ids
 }
 
+/** Public Cline cloud catalog, adapted from magpie-community/plugins
+ * packages/cline/index.mjs (MIT; attribution in cline-auth.ts / NOTICE.md). */
+export interface ClineCloudModel {
+  id: string
+  name?: string
+  contextWindow?: number
+  supportsImage?: boolean
+  modalities?: readonly string[]
+}
+
+export function parseClineCloudModels(value: unknown): ClineCloudModel[] {
+  const data = Array.isArray(value) ? value
+    : typeof value === 'object' && value !== null ? (value as Record<string, unknown>).data : undefined
+  if (!Array.isArray(data)) return []
+  return data.flatMap((item): ClineCloudModel[] => {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return []
+    const r = item as Record<string, unknown>
+    const id = typeof r.id === 'string' ? r.id.trim() : ''
+    if (!id) return []
+    const name = [r.display_name, r.displayName, r.name].find((v): v is string => typeof v === 'string' && v.trim().length > 0)?.trim()
+    const top = typeof r.top_provider === 'object' && r.top_provider !== null ? r.top_provider as Record<string, unknown> : undefined
+    const context = [r.context_length, top?.context_length, r.context].map(v => typeof v === 'string' && v.trim() ? Number(v) : v)
+      .find((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    const architecture = typeof r.architecture === 'object' && r.architecture !== null ? r.architecture as Record<string, unknown> : undefined
+    const input = architecture?.input_modalities ?? r.input_modalities
+    const modalities = Array.isArray(input) && input.length > 0
+      ? ['text', 'image', 'audio', 'video', 'pdf'].filter(kind => input.some(v => typeof v === 'string' && v.toLowerCase() === kind))
+      : undefined
+    return [{ id, ...(name === undefined ? {} : { name }),
+      ...(context === undefined ? {} : { contextWindow: Math.floor(context) }),
+      ...(modalities === undefined ? {} : { supportsImage: modalities.includes('image'), modalities }),
+    }]
+  })
+}
+
 /**
  * 合并三个来源为最终目录。
  *
@@ -197,11 +247,21 @@ export function parseClineRemoteModelIds(value: unknown): string[] {
  */
 export function mergeClineModels(
   product: ClineProduct,
-  remote: { freeIds: readonly string[]; remoteIds: readonly string[]; entries: readonly { id: string; name?: string; description?: string }[] },
+  remote: { freeIds: readonly string[]; remoteIds: readonly string[]; entries: readonly { id: string; name?: string; description?: string }[]; cloud?: readonly ClineCloudModel[] },
 ): ClineModel[] {
   const fallbackIndex = new Map(product.fallbackModels.map((model) => [model.id, model]))
   const remoteFreeIds = new Set(remote.freeIds)
   const entryIndex = new Map(remote.entries.map((entry) => [entry.id, entry]))
+  const cloudIndex = new Map((remote.cloud ?? []).map((entry) => [entry.id, entry]))
+  const bareId = (id: string): string => (id.split('/').pop() ?? '').split(':')[0].toLowerCase()
+  const imageByBare = new Map<string, { image: boolean; signature: string } | null>()
+  for (const model of remote.cloud ?? []) {
+    if (model.supportsImage === undefined) continue
+    const bare = bareId(model.id)
+    const prior = imageByBare.get(bare)
+    const signature = (model.modalities ?? []).join(',')
+    imageByBare.set(bare, prior === undefined ? { image: model.supportsImage, signature } : prior?.signature === signature ? prior : null)
+  }
   const seen = new Set<string>()
   const out: ClineModel[] = []
 
@@ -209,15 +269,18 @@ export function mergeClineModels(
   const build = (id: string): ClineModel => {
     const fallback = fallbackIndex.get(id)
     const entry = entryIndex.get(id)
-    const name = fallback?.name ?? entry?.name ?? nameFromId(id)
+    const cloud = cloudIndex.get(id)
+    const relatedImage = cloud === undefined ? imageByBare.get(bareId(id)) : undefined
+    const supportsImage = fallback?.supportsImage ?? cloud?.supportsImage ?? relatedImage?.image
+    const name = fallback?.name ?? entry?.name ?? cloud?.name ?? nameFromId(id)
     const description = entry?.description ?? fallback?.description
     return {
       id,
       name,
       isFree: isClineFreeModel(id, remoteFreeIds, fallback),
-      ...fallback?.contextWindow === undefined ? {} : { contextWindow: fallback.contextWindow },
+      ...(fallback?.contextWindow ?? cloud?.contextWindow) === undefined ? {} : { contextWindow: fallback?.contextWindow ?? cloud?.contextWindow },
       ...fallback?.maxTokens === undefined ? {} : { maxTokens: fallback.maxTokens },
-      ...fallback?.supportsImage === undefined ? {} : { supportsImage: fallback.supportsImage },
+      ...supportsImage === undefined ? {} : { supportsImage },
       ...description === undefined ? {} : { description },
     }
   }
@@ -247,7 +310,7 @@ export function mergeClineModels(
   // 远端不可用时（离线 / 两个端点全挂）保持原样：此时兜底表仍是免费模型的
   // **唯一**来源，过滤掉它就等于让用户看不到任何免费模型。
   const remoteKnownIds = remote.entries.length > 0
-    ? new Set([...remote.freeIds, ...remote.entries.map((entry) => entry.id), ...remote.remoteIds])
+    ? new Set([...remote.freeIds, ...remote.entries.map((entry) => entry.id), ...remote.remoteIds, ...(remote.cloud ?? []).map((entry) => entry.id)])
     : undefined
   for (const model of product.fallbackModels) {
     if (remoteKnownIds !== undefined && !remoteKnownIds.has(model.id)) continue
@@ -257,6 +320,7 @@ export function mergeClineModels(
   for (const entry of remote.entries) push(entry.id)
   // 4) 远端 `/models` 的其余 id（数量大，放最后）。
   for (const id of remote.remoteIds) push(id)
+  for (const model of remote.cloud ?? []) push(model.id)
 
   return out
 }
@@ -266,6 +330,7 @@ export interface ClineRemoteModels {
   freeIds: string[]
   remoteIds: string[]
   entries: Array<{ id: string; name?: string; description?: string }>
+  cloud?: ClineCloudModel[]
   /** 各来源的失败原因（供日志与探针诊断；成功时为空）。 */
   warnings: string[]
 }
@@ -273,8 +338,8 @@ export interface ClineRemoteModels {
 /**
  * 拉取远端模型数据。
  *
- * **两个端点独立容错**：`recommended-models` 失败不应让 `/models` 的结果作废
- * （反之亦然）。任一端点挂掉时只记 warning，由 `mergeClineModels` 用兜底表
+ * **三个端点独立容错**：任一端点失败不应让其他端点的结果作废。
+ * 失败只记 warning，由 `mergeClineModels` 用兜底表
  * 补齐 —— 这样「目录服务抖动」不会让用户的模型列表整个消失。
  *
  * `recommended-models` **不需要认证**（实测匿名 200），故它可以在凭据缺失时
@@ -328,10 +393,27 @@ export async function fetchClineRemoteModels(
     }
   })()
 
-  const [recommended, remoteIds] = await Promise.all([recommendedPromise, modelsPromise])
+  const cloudPromise = (async (): Promise<ClineCloudModel[]> => {
+    try {
+      // Supplemental metadata must not hold a working model list for 20 seconds.
+      const timeout = AbortSignal.timeout(3_000)
+      const response = await fetcher(`${product.apiBase}/api/v1/ai/cline/models`, {
+        method: 'GET', headers: { Accept: 'application/json', ...product.clientHeaders },
+        signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+      })
+      if (!response.ok) { discardResponseBody(response); warnings.push(`cloud models HTTP ${response.status}`); return [] }
+      return parseClineCloudModels(await response.json())
+    } catch (error) {
+      warnings.push(`cloud models ${error instanceof Error ? error.message : String(error)}`)
+      return []
+    }
+  })()
+
+  const [recommended, remoteIds, cloud] = await Promise.all([recommendedPromise, modelsPromise, cloudPromise])
   return {
-    freeIds: recommended.free.map((entry) => entry.id),
+    freeIds: [...recommended.free, ...recommended.recommended.filter(entry => entry.free), ...recommended.clinePass.filter(entry => entry.free)].map(entry => entry.id),
     remoteIds,
+    cloud,
     // `recommended` 与 `clinePass` 都进 entries：前者让推荐模型拿到
     // description，后者保证订阅制模型也能在列表里被发现（它们不是免费，
     // 但用户可能在 Cline 里已订阅）。
@@ -362,5 +444,6 @@ export async function loadClineModels(
  * 用长度判「没拿到目录」是死代码，冷却永不触发 ⇒ 兜底被当成远端结果永久缓存。
  */
 export function hasClineRemoteModels(remote: ClineRemoteModels): boolean {
+  // Cloud alone cannot establish whether the free/recommended feed is complete.
   return remote.freeIds.length + remote.remoteIds.length + remote.entries.length > 0
 }

@@ -9,13 +9,13 @@ Add the import and factory once to the explicit registry/composition root:
 
 ```js
 import { createVoiceModule } from '../local-hub/voice/index.mjs'
-import { createNvidiaAudioPort } from '../local-hub/shared/providers.mjs'
+import { createEacAudioPort } from '../local-hub/shared/providers.mjs'
 let voicePort
 const voiceFactory = ctx => createVoiceModule(ctx, { expose: value => { voicePort = value } })
 // createLocalHub({factories:[...existingFactories,voiceFactory],
-//   ports:{...existingPorts,providers:{nvidiaAudio:createNvidiaAudioPort(nvidiaMultimodal)}}})
-// The existing nvidiaMultimodal instance already resolves aggregate credentials.
-const audio = createAudioHttp({ service: voicePort.createAudioAdapter(nvidiaMultimodal) })
+//   ports:{...existingPorts,providers:{eacAudio:createEacAudioPort(eacMultimodal)}}})
+// The existing eacMultimodal instance already resolves aggregate credentials.
+const audio = createAudioHttp({ service: voicePort.createAudioAdapter(eacMultimodal) })
 ```
 
 `voicePort` is host-private `{resolve,scheduler,createAudioAdapter}`. Factory return
@@ -66,7 +66,7 @@ redaction is mandatory for private content; a syntax filter cannot find all secr
 
 ## Frozen input ports / catalog / execution
 
-- `ctx.providers.nvidiaAudio` exactly matches B0's `createNvidiaAudioPort`; signal
+- `ctx.providers.eacAudio` exactly matches B0's `createEacAudioPort`; signal
   in synthesize/transcribe; listVoices returns the accepted host catalog DTO.
 - `ctx.catalog.get(entryId)` returns validated signed reviewed ModelEntry or null.
   GPU packs demand commercialOk=true and exact signed file metadata. Optional
@@ -78,7 +78,7 @@ redaction is mandatory for private content; a syntax filter cannot find all secr
   cleanup/trust and supplies private HOME/TEMP without inherited credentials.
 - `ctx.voice.vad({samples:Float64Array,sampleRate,signal}) -> [{start,end}]` and
   `ctx.voice.localTranscribe({audio:Buffer,format:'wav',signal})->{text}` optional
-  local-only reference prep ports. Do not inject NVIDIA as a silent fallback.
+  local-only reference prep ports. Do not inject EAC as a silent fallback.
 
 ## Focused test registration
 

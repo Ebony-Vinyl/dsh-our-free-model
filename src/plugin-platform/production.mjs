@@ -9,8 +9,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { CANDIDATE_CAPABILITIES } from './candidate.mjs'
 import { createProductionAuthPorts } from './production-auth.mjs'
 import { openExternal } from '../open-external.js'
-import { readProductionBundle } from './production-bundle.mjs'
-import { builtinCatalog } from './builtin-catalog.mjs'
+import { prepareBuiltinCatalog } from './builtin-catalog-async.mjs'
+import { registerBuiltinUpgrade, builtinUpgrade, builtinUpgradeCandidates } from './builtin-catalog.mjs'
+import { verifyArtifact } from './artifacts/index.mjs'
+import { setImmediate as yieldThread } from 'node:timers/promises'
 import { createProductionProcessPorts, validateProcessAccount } from './production-process.mjs'
 import { productionFactoryOptions, powerContextHost } from './production-ports.mjs'
 
@@ -208,7 +210,9 @@ function hash(value, { algorithm = 'sha256' } = {}) {
 }
 
 /** Build a product candidate and bind each package to constrained host ports. */
-export async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = 'unknown', usageReadModel, logger = console } = {}) {
+export async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = 'unknown', usageReadModel, logger = console, onPhase, signal } = {}) {
+  await yieldThread()
+  signal?.throwIfAborted()
   if (extensionsRoot !== undefined && (typeof extensionsRoot !== 'string' || !path.isAbsolute(extensionsRoot))) throw new TypeError('extensionsRoot must be absolute')
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw new TypeError('dataDir must be absolute')
   if (!record(hostPorts)) throw new TypeError('hostPorts must be a trusted host integration object')
@@ -233,12 +237,12 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     // update/rollback/uninstall work on the same records as a market install.
     // The staged tree sits beside the candidate directory: the candidate root
     // itself must stay empty until the host writes its binding marker.
-    builtinSource = builtinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` })
+    builtinSource = await prepareBuiltinCatalog({ bundleRoot, directory: `${artifactsRoot}-builtin` }, { onPhase, signal })
     const wanted = packageIds ? new Set(packageIds) : undefined
     selected = builtinSource.packages.filter(row => !wanted || wanted.has(row.id))
     if (wanted && wanted.size !== selected.length) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
   }
-  const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], initializers = [], importSelections = new Map()
+  const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], cleanupsByPackage = new Map(), initializers = [], importSelections = new Map()
   let credentialAuthority
   const withCredential = (...args) => {
     if (!credentialAuthority) throw Object.assign(new Error('NATIVE_AUTHORITY_NOT_READY'), { code: 'NATIVE_AUTHORITY_NOT_READY' })
@@ -248,8 +252,10 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     if (!credentialAuthority) throw Object.assign(new Error('NATIVE_AUTHORITY_NOT_READY'), { code: 'NATIVE_AUTHORITY_NOT_READY' })
     return credentialAuthority.refresh(...args)
   }
-  try {
-  for (const { id: packageId, root, checked } of selected) {
+  let bound = 0
+  async function bindPackage({ id: packageId, root, checked }) {
+    signal?.throwIfAborted()
+    onPhase?.({ phase: 'host-bindings', completed: bound++, total: selected.length })
     if (!PACKAGE_FACTORIES[packageId] && !PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)) throw new Error(`unknown trusted production factory: ${packageId}`)
     snapshotPackages.push({ root: path.join(root, 'files'), manifest: checked.runtime.manifest, files: checked.runtime.files, runtimeContentSha256: checked.descriptor.runtimeContentSha256, artifactDigest: checked.descriptor.digest, enabled: true })
     const hostless = PRODUCTION_HOSTLESS_PACKAGES.includes(packageId)
@@ -262,7 +268,9 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     const selectedImports = { desktop: { ...(auth.selectedImports?.[packageId]?.desktop ?? {}) }, cli: { ...(auth.selectedImports?.[packageId]?.cli ?? {}) } }
     importSelections.set(packageId, selectedImports)
     const authPorts = createProductionAuthPorts({ ...auth, selectedImports, packageId, manifest, host: () => host, withCredential, refreshAccount })
-    cleanups.push(async () => { await authPorts.close(); await host?.close?.() })
+    const cleanup = async () => { await authPorts.close(); await host?.close?.() }
+    cleanups.push(cleanup)
+    cleanupsByPackage.set(packageId, cleanup)
     const settingsKey = `package:${packageId}:settings`
     const processPorts = createProductionProcessPorts({ manager: helpers.manager, profiles: helpers.profiles?.[packageId], packageId, artifactDigest: checked.descriptor.digest, manifest, validateScope: input => validateProcessAccount(credentialAuthority, packageId, input) })
     const defaults = Object.fromEntries((manifest.config ?? []).filter(row => Object.hasOwn(row, 'default')).map(row => [row.key, row.default]))
@@ -284,10 +292,10 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     host = await factory(hostless ? commonPorts : productionFactoryOptions({ packageId, manifest, common: commonPorts,
       transportOptions: { network: auth.network, environment: auth.environment, resolveNetwork: auth.resolveNetwork },
       directory: path.join(path.dirname(dataDir), `${path.basename(dataDir)}-ports`, packageId), integrations: hostPorts, helpers }))
-    initializers.push(async () => {
+    initializers.push({ packageId, initialize: async () => {
       await host.initialize?.()
       if ((host.requiredNetworkOrigins ?? []).some(origin => !manifest.permissions.network.includes(origin))) throw new Error('NATIVE_NETWORK_GRANT_REQUIRED')
-    })
+    } })
     const providerIds = (checked.runtime.manifest.contributes.providers ?? []).map(row => row.id)
     trustedPackages.push({ packageId, artifactDigest: checked.descriptor.digest, services: host.services })
     const contributions = manifest.contributes
@@ -303,9 +311,19 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
       if (host.operations) trustedOperations.push({ packageId, providerId, artifactDigest: checked.descriptor.digest, ...host.operations })
     }
   }
-  if (snapshotPackages.length === 0 && !builtinSource) throw new Error('NATIVE_PRODUCTION_PACKAGES_EMPTY')
+  try {
+    for (const item of selected) await bindPackage(item)
+    if (snapshotPackages.length === 0 && !builtinSource) throw new Error('NATIVE_PRODUCTION_PACKAGES_EMPTY')
   } catch (error) { for (const close of cleanups.reverse()) await close().catch(() => {}); throw error }
   logger.info?.(`our-free-model: prepared ${(builtinSource?.packages ?? snapshotPackages).length} native production package(s)`)
+  const installation = builtinSource && registerBuiltinUpgrade({
+    catalog: builtinSource.catalog,
+    initialRequests: builtinSource.initialRequests,
+    authorize: () => true,
+    signal,
+    onPhase: row => onPhase?.({ phase: `installation-${row.phase}`, total: builtinSource.initialRequests.length }),
+    onStartup: onPhase,
+  }, builtinSource, path.resolve(dataDir))
   return {
     id: `production-${process.platform}-${process.arch}`,
     purpose: 'product',
@@ -314,12 +332,8 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     // `packages.*` surface that installs market packages also owns them. A host
     // that supplies `extensionsRoot` builds from source instead and keeps the
     // snapshot path: those artifacts are not published anywhere to install from.
-    ...(builtinSource
-      ? { installation: {
-        catalog: builtinSource.catalog,
-        initialRequests: builtinSource.initialRequests,
-        authorize: () => true,
-      } }
+    ...(installation
+      ? { installation }
       : { snapshot: { contract: 'ofm-native-mechanism/1', packages: snapshotPackages } }),
     trustedProviders,
     trustedOperations,
@@ -332,7 +346,43 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     } }, ...(auth.presentation ? { presentation: auth.presentation } : {}) },
     bindAuthAuthority(authority) { credentialAuthority = authority },
     bindUsageReadModel(port) { if (typeof port?.query !== 'function') throw new TypeError('usage read model required'); usageReadModel = port },
-    async initialize() { for (const initialize of initializers) await initialize() },
+    async initialize({ isPackageEnabled = () => true } = {}) {
+      for (const { packageId, initialize } of initializers) {
+        if (isPackageEnabled(packageId)) await initialize()
+      }
+    },
+    async reconcileBuiltins(installed) {
+      const active = new Map(installed.map(row => [row.manifest.id, row]))
+      for (const binding of [...trustedPackages]) {
+        const { packageId } = binding
+        const current = active.get(packageId)
+        if (binding.artifactDigest === current?.artifactDigest) continue
+        for (const rows of [trustedPackages, trustedProviders, trustedOperations, initializers]) {
+          for (let i = rows.length - 1; i >= 0; i--) if (rows[i].packageId === packageId) rows.splice(i, 1)
+        }
+        const index = snapshotPackages.findIndex(item => item.manifest.id === packageId)
+        if (index !== -1) snapshotPackages.splice(index, 1)
+        delete permissionGrants[packageId]
+        importSelections.delete(packageId)
+        const cleanup = cleanupsByPackage.get(packageId)
+        if (cleanup) {
+          await cleanup().catch(() => {})
+          cleanupsByPackage.delete(packageId)
+          const cleanupIndex = cleanups.indexOf(cleanup)
+          if (cleanupIndex !== -1) cleanups.splice(cleanupIndex, 1)
+        }
+        // A pin or explicit rollback can keep the previous reviewed adapter.
+        // Unknown/removed overlays retain their state without host privileges.
+        const upgrade = builtinUpgrade(installation)
+        const candidate = packageId === 'trae' && upgrade
+          ? builtinUpgradeCandidates(upgrade).find(row => row.artifactDigest === current?.artifactDigest)
+          : undefined
+        if (!candidate) continue
+        const root = path.join(dataDir, 'native-installation', 'artifacts', candidate.artifactDigest)
+        const checked = verifyArtifact(root, { expectedDigest: candidate.artifactDigest })
+        await bindPackage({ id: packageId, root, checked })
+      }
+    },
     selectImport({ packageId, kind, value }) {
       const selected = importSelections.get(packageId)?.[kind]
       if (!selected || !record(value) || Buffer.byteLength(JSON.stringify(value)) > 192 * 1024) throw Object.assign(new Error('NATIVE_IMPORT_SELECTION_INVALID'), { code: 'NATIVE_IMPORT_SELECTION_INVALID' })

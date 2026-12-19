@@ -431,8 +431,11 @@ async function upgradeFixture(outcome) {
     const api = ctx.__captured.serverRoutes.find(route => route.kind === 'prefix').handler
     const origin = await listen((req, res) => api(req, res, { principal: { kind: 'owner' }, signal: new AbortController().signal }))
     const request = (endpoint, version) => originalFetch(origin + '/api/our-free-model' + endpoint, {
-      signal: AbortSignal.timeout(12000),
-      ...(version && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version }) }),
+      // On Windows the real file swap can outlive an idle fixture socket.
+      // Give each concurrency probe its own connection, independent of the swap.
+      signal: AbortSignal.timeout(process.platform === 'win32' ? 60000 : 12000),
+      headers: { connection: 'close', ...(version && { 'content-type': 'application/json' }) },
+      ...(version && { method: 'POST', body: JSON.stringify({ version }) }),
     })
     const readProxy = async () => {
       const page = await request('/engine/ui/')

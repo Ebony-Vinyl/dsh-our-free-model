@@ -1,3 +1,4 @@
+import { createAccountHealth, healthId } from '../src/account-health.js'
 /** Offline regressions run inside channel-pack-test.mjs --source. */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -53,7 +54,10 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     })
     for (const product of [undefined, QODER_CN]) {
       let sent
+      const samples = []
       const adapter = new QoderAdapter({ credentialRef: 'FIXTURE', product,
+        accountPool: { health: createAccountHealth({ emit: row => samples.push(row) }) },
+        currentAccountId: () => 'agent',
         resolveCredential: async () => credential, refresh: async () => { throw new Error('unexpected refresh') },
         fetchImpl: async (_url, init) => { sent = JSON.parse(init.body); return answer() },
       })
@@ -61,6 +65,7 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         text('user', identity), text('assistant', oldIdentity)]
       const before = structuredClone(messages)
       await collect(adapter.stream({ ...options, messages, system: `prefix\n${identity}\nsuffix` }))
+      assert.deepEqual(samples.map(row => [row.account, row.kind]), [[healthId('channel', product?.id ?? 'qoder', 'agent'), 'ok']])
       assert.equal(sent.system[0].text, `prefix\n${neutral}\nsuffix`)
       assert.equal(sent.messages.find(row => row.role === 'system').content, `before ${neutral} after`)
       assert.equal(sent.messages.find(row => row.role === 'user').content, identity)
@@ -233,6 +238,10 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
       function: 'solo_work_lite',
       config_info_list: [batchEntry({ id, maxMode: false, dev: 200_000 })],
     })
+    const dev116Group = id => ({
+      function: 'solo_work_lite',
+      config_info_list: [batchEntry({ id, maxMode: false, dev: 116_000 })],
+    })
     const batch = parseTraeBatchModelList({
       function_configs: [
         // `solo_agent` 在前（真实响应顺序）：Max 只在这里声明，且该条目不声明
@@ -281,6 +290,11 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         maxGroup('solo_agent', 'tie', 981_504),
         maxGroup('chat_v3', 'tie', 981_504),
         maxGroup('solo_agent', 'shrinking', 184_000),
+        {
+          function: 'solo_agent',
+          config_info_list: [batchEntry({ id: 'max-200-from-116', maxMode: true, dev: 116_000, max: 200_000 })],
+        },
+        dev116Group('max-200-from-116'),
         maxGroup('solo_agent', 'capabilities', 981_504, {
           model_detail_list: [{ model_name: 'capabilities__max', max_tokens: 16_000 }],
         }),
@@ -299,6 +313,8 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     assert.equal(maxRoute.function, 'solo_agent', 'Max requests route to the channel that declared it')
     assert.equal(byId.get('max-not-bigger').maxMode, false, 'a Max window no larger than dev earns nothing')
     assert.equal(byId.get('max-not-bigger').maxModeRoute, undefined)
+    assert.equal(byId.get('max-200-from-116').contextWindow, 116_000)
+    assert.equal(byId.get('max-200-from-116').maxModeRoute.maxContextWindow, 200_000)
     assert.equal(byId.get('max-without-window').maxMode, true)
     assert.equal(byId.get('max-without-window').maxContextWindow, undefined)
 
@@ -356,6 +372,11 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
     const notBigger = await wireFor(true, 'max-not-bigger')
     assert.deepEqual(notBigger.resolved.context, { contextWindow: 200_000 }, 'dev stays the declared window, not the smaller Max entry')
     assert.equal(notBigger.sent.function, 'solo_agent')
+    const maxFrom116Off = await wireFor(false, 'max-200-from-116')
+    assert.deepEqual(maxFrom116Off.resolved.context, { contextWindow: 116_000 })
+    const maxFrom116On = await wireFor(true, 'max-200-from-116')
+    assert.deepEqual(maxFrom116On.resolved.context, { contextWindow: 200_000 })
+    assert.equal(maxFrom116On.sent.model_selection_strategy, 'max')
     const withoutWindow = await wireFor(true, 'max-without-window')
     // 没有 max 数值，不能绕开 Dev 的 200K 上限或改变计费策略。
     assert.deepEqual(withoutWindow, await wireFor(false, 'max-without-window'))

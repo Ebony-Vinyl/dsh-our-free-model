@@ -29,6 +29,7 @@
  * @module src/forward.js
  */
 
+import { normalizeEacId, pausedSelection, EAC_PAUSED } from './eac-compat.js'
 import http from 'node:http'
 import net from 'node:net'
 import dns from 'node:dns'
@@ -125,7 +126,7 @@ export function lanKeyAccepted(presented, expected) {
   return keyMatches(presented, expected)
 }
 
-function bearerOf(req) {
+export function bearerOf(req) {
   const header = String(req.headers.authorization ?? '')
   if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim()
   const key = req.headers['x-api-key']
@@ -168,6 +169,7 @@ function json(res, status, payload) {
 }
 
 const c10Errors = {
+  [EAC_PAUSED.code]: [503, EAC_PAUSED.message],
   invalid_api_key: [401, 'Missing or invalid API key.'],
   management_unauthenticated: [401, 'Sign in to the management page.'],
   management_forbidden: [403, 'A same-origin privileged management session is required.'],
@@ -500,8 +502,10 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       else openAiError(res, 401, 'invalid_request_error', 'missing or invalid API key')
       return
     }
+    const unavailable = id => pausedSelection(id, media?.combos?.())
     if (gemini) {
-      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows, route: gemini, url }), heartbeatMs, trace)
+      if (gemini.model && unavailable(gemini.model)) return sendForwardC10Error(res, EAC_PAUSED)
+      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows: media?.listedModelRows ?? modelRows, route: gemini, url }), heartbeatMs, trace)
       return
     }
     if (audioAction) {
@@ -516,7 +520,9 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       return
     }
     if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
-      const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : modelRows()
+      // Listing uses the cached visibility verdict. Dispatch below checks live
+      // authorization independently, including on the first request after boot.
+      const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : (media?.listedModelRows ?? modelRows)()
       json(res, 200, { object: 'list', data: rows })
       return
     }
@@ -530,6 +536,8 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
         openAiError(res, 400, 'invalid_request_error', '`input` is required')
         return
       }
+      body.model = normalizeEacId(body.model)
+      if (unavailable(body.model)) return sendForwardC10Error(res, EAC_PAUSED)
       if (!modelRows().some(row => row.id === body.model)) {
         openAiError(res, 404, 'not_found_error', `model "${body.model}" was not found`, 'model_not_found')
         return
@@ -560,15 +568,15 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       return
     }
     if (req.method === 'POST' && (path === '/v1/chat/completions' || path === '/chat/completions')) {
-      await serveCompletion(req, res, complete, chatCompletions, heartbeatMs, trace, { optimize })
+      await serveCompletion(req, res, complete, chatCompletions, heartbeatMs, trace, { optimize, unavailable })
       return
     }
     if (req.method === 'POST' && (path === '/v1/responses' || path === '/responses')) {
-      await serveCompletion(req, res, complete, responsesEndpoint, heartbeatMs, trace, { optimize })
+      await serveCompletion(req, res, complete, responsesEndpoint, heartbeatMs, trace, { optimize, unavailable })
       return
     }
     if (req.method === 'POST' && (path === '/v1/messages' || path === '/messages')) {
-      await serveCompletion(req, res, complete, messagesEndpoint, heartbeatMs, trace, { optimize })
+      await serveCompletion(req, res, complete, messagesEndpoint, heartbeatMs, trace, { optimize, unavailable })
       return
     }
     if (req.method === 'POST' && (path === '/v1/messages/count_tokens' || path === '/messages/count_tokens')) {
@@ -1101,6 +1109,7 @@ async function chatCompletions(req, res, complete, options = {}) {
   const body = await readBody(req)
   options.trace?.step('body_received')
   const model = baseModelId(String(body.model ?? ''))
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   if (model === '') {
     openAiError(res, 400, 'invalid_request_error', '`model` is required')
     return
@@ -1364,6 +1373,7 @@ async function responsesEndpoint(req, res, complete, options = {}) {
   const body = await readBody(req)
   options.trace?.step('body_received')
   const model = baseModelId(String(body.model ?? ''))
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   if (model === '') {
     openAiError(res, 400, 'invalid_request_error', '`model` is required')
     return
@@ -1720,6 +1730,7 @@ async function messagesEndpoint(req, res, complete, options = {}) {
     return
   }
   const model = baseModelId(parsed.model)
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   const wantsStream = parsed.stream === true
   const id = `msg_${crypto.randomBytes(12).toString('hex')}`
 

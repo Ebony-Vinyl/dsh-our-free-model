@@ -192,6 +192,18 @@ try {
           ? { success: true, data: { accessToken: 'workos:fixture-new', refreshToken: 'fixture-refresh', expiresAt: new Date(Date.now() + 3600000).toISOString() } }
           : { device_code: 'fixture-device', user_code: 'FIXTURE', verification_uri: 'https://example.invalid/login', expires_in: 300, interval: 5 })
       }
+      if (/^https:\/\/openapi\.qoder\.(?:sh|com\.cn)\/api\/v1\/deviceToken\/refresh$/.test(url)) {
+        assert.ok(init?.dispatcher, 'Qoder 两站的登录续期必须使用配置的出口')
+        seen.push({ url, body: init.body })
+        return Response.json({ token: 'fixture-qoder-new', refresh_token: 'fixture-qoder-refresh' })
+      }
+      if (/^https:\/\/(?:account|agent)\.minimax\.(?:cn|io)\//.test(url)) {
+        assert.ok(init?.dispatcher, 'MiniMax 两站的登录、目录和推理必须使用配置的出口')
+        seen.push({ url, body: init.body })
+        if (url.includes('/oauth2/token')) return Response.json({ access_token: 'fixture-mini-new', refresh_token: 'fixture-mini-refresh', expires_in: 3600, token_type: 'Bearer', scope: 'agent.default' })
+        if (url.includes('/mavis/api/v1/models')) return Response.json({ providers: [] })
+        return new Response('fixture unavailable', { status: 503 })
+      }
       throw new Error('离线测试禁止外部请求')
     }
     try {
@@ -224,7 +236,7 @@ try {
       const credential = JSON.parse(creds.get(account.credentialRef))
       assert.equal(credential.access_token, 'fixture-access')
       assert.equal(credential.email, 'fixture@example.invalid')
-      await ctx.geminiAuth.refreshAccountCredential(account.credentialRef, ctx.accountPool, account.id)
+      await ctx['our-free-model:geminiAuth'].refreshAccountCredential(account.credentialRef, ctx.accountPool, account.id)
       assert.equal(seen.filter(row => row.url.includes('/token')).length, 2)
       assert.match(seen.at(-1).body, /grant_type=refresh_token/)
       assert.equal(warnings.some(row => row.includes('background gemini login failed')), false)
@@ -236,15 +248,31 @@ try {
       assert.ok(seen.some(row => row.url.includes(':loadCodeAssist')))
       assert.ok(seen.some(row => row.url.includes(':streamGenerateContent')))
       creds.set('CLINE_FIXTURE', JSON.stringify({ access_token: 'workos:fixture-old', refresh_token: 'fixture-refresh', expire_time: Date.now() + 60000 }))
-      await ctx.clineAuth.refreshAccountCredential('CLINE_FIXTURE')
+      await ctx['our-free-model:clineAuth'].refreshAccountCredential('CLINE_FIXTURE')
       assert.equal(JSON.parse(creds.get('CLINE_FIXTURE')).access_token, 'workos:fixture-new')
-      const clineLogin = await ctx.clineAuth.startLogin()
+      const clineLogin = await ctx['our-free-model:clineAuth'].startLogin()
       assert.equal(clineLogin.loginUrl, 'https://example.invalid/login')
       await clineLogin.close()
       await clineLogin.result.catch(() => {})
+      for (const [service, ref] of [['our-free-model:qoderAuth', 'QODER_FIXTURE'], ['our-free-model:qodercnAuth', 'QODERCN_FIXTURE']]) {
+        creds.set(ref, JSON.stringify({ access_token: 'fixture-old', refresh_token: 'fixture-refresh', machine_id: 'fixture-machine' }))
+        await ctx[service].refreshAccountCredential(ref)
+        assert.equal(JSON.parse(creds.get(ref)).access_token, 'fixture-qoder-new')
+      }
+      for (const [provider, ref] of [['minimax', 'MINIMAX_ACCESS_TOKEN'], ['minimaxintl', 'MINIMAXINTL_ACCESS_TOKEN']]) {
+        creds.set(ref, JSON.stringify({ access_token: 'fixture-mini-old', refresh_token: 'fixture-mini-refresh', expires_at: String(Date.now() + 3600000) }))
+        const service = ctx[`our-free-model:${provider}Auth`]
+        await service.refreshAccountCredential(ref)
+        await service.fetchModelsWith(JSON.parse(creds.get(ref)))
+        const mini = adapters.get(provider)
+        await assert.rejects(async () => {
+          for await (const _ of mini.stream({ provider, model: mini.listAllModels()[0].id, messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })) {}
+        })
+        assert.ok(seen.some(row => row.url.includes('/mavis/api/v1/llm/v1/messages') && row.url.includes(provider === 'minimax' ? '.cn/' : '.io/')))
+      }
       transportCode = 'CERT_HAS_EXPIRED'
       const savedCredential = creds.get(account.credentialRef)
-      await assert.rejects(ctx.geminiAuth.refreshAccountCredential(account.credentialRef), error => {
+      await assert.rejects(ctx['our-free-model:geminiAuth'].refreshAccountCredential(account.credentialRef), error => {
         assert.equal(error.name, 'ChannelNetworkError', '网络证书问题不能废弃账号 refresh_token')
         assert.match(error.message, /CERT_HAS_EXPIRED/)
         return true

@@ -63,7 +63,7 @@ PROFILE_UPGRADE_REQUIRED: offline dependency migration is not yet available
 以真实目录手工安装时，使用可信源码打出的本地 tarball：
 
 1. 创建 `<DSH_HOME>/profiles/<profile>/vendor/`，在审核过的本仓库目录运行 `npm pack --ignore-scripts --pack-destination "<DSH_HOME>/profiles/<profile>/vendor"`，或将本仓库正式发布的同版本 tarball 放入该目录。本地打包不执行 npm 发布。
-2. 在 profile 的 `package.json` 的 dependencies 中加入 `"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.1.tgz"`。文件名版本跟随仓库 `package.json`，不要改成同名 npm 注册表版本；再通过宿主的安装流程解析依赖。
+2. 在 profile 的 `package.json` 的 dependencies 中加入 `"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.5.tgz"`。文件名版本跟随仓库 `package.json`，不要改成同名 npm 注册表版本；再通过宿主的安装流程解析依赖。
 3. 在 dsh.profile.bundles 末尾追加 `"dsh-our-free-model"`。
 
 包管理器拥有这份安装的字节时，同时将 bundle config 或插件 `settings.json` 的 `distribution` 设为 `managed`，由包管理器统一更新；应用内升级、公告 feed 与热重载会停用，模型功能保留。以后更新时替换可信 tarball 并同步依赖路径，避免包管理器按旧锁文件恢复旧版本。
@@ -110,6 +110,20 @@ DSH_HOME= dsh --profile  --dump-config | grep our-free-model
 应当只出现一个 id: our-free-model。
 
 ---
+
+## Windows 桌面版覆盖安装
+
+如果 3.1.0 下载完更新后安装程序没有打开，或提示「安装交接未就绪」，请手动覆盖安装一次。旧版仍负责启动第一次升级。
+
+1. 从[正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)的 Assets 下载 Windows x64 安装包和同一版本的 `SHA256SUMS`。下载困难时，可以在另一台能访问 GitHub 的设备上下载这两个文件后一起拷贝。
+2. 在文件所在目录打开 PowerShell，把下面命令中的 `<版本>` 换成实际版本号。命令只计算文件的 SHA-256 校验值。
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 -LiteralPath ".\Our.Free.Model_<版本>_x64-setup.exe" | Select-Object -ExpandProperty Hash
+   ```
+
+3. 用记事本打开 `SHA256SUMS`，找到安装包同名的那一行。逐字比较全部 64 位校验值，忽略字母大小写。如果找不到同名记录或数值不一致，请停止安装，重新下载并核对。
+4. 确认一致后退出 OFM，运行安装程序并选择原安装位置。保留 `~/.our-free-model` 配置目录。再次打开「应用更新」检查当前版本。
 
 ## 常见安装报错
 

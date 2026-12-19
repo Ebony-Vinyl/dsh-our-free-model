@@ -20,9 +20,9 @@ One local gateway for free models, your provider accounts and your own API keys.
 </div>
 
 <div align="center">
-  <img src="docs/images/qq-group-571344798.png" alt="QR code for OFM技术交流[4群] (QQ group: 571344798)" width="220">
+  <img src="docs/images/qq-group-1128964440.png" alt="QR code for OFM技术交流[5群] (QQ group: 1128964440)" width="220">
   <br>
-  <b>QQ group: 571344798 (OFM技术交流[4群])</b>
+  <b>QQ group: 1128964440 (OFM技术交流[5群])</b>
   <br>
   Scan the QR code to join, discuss OFM, report issues and share tips.
 </div>
@@ -95,8 +95,8 @@ Anonymous free channels require no account or API key. Availability depends on y
 | What you want to do | How OFM does it |
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
-| Use quota you already have | Ten account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane ships a registry of 77 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
+| Use quota you already have | Eleven account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
+| Use a key you already bought | The aggregate lane ships a registry of 76 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
@@ -127,7 +127,7 @@ In DSH, open **Discover → Settings → Plugin indexes** and add either source.
 
 Save the settings, refresh Discover and search for **Our Free Model**. Check that the package name is `@ebony-vinyl/dsh-our-free-model` and select **Install**. DSH selects the latest stable version compatible with your host.
 
-You can also install 3.1.0 directly from the command line.
+Version 3.1.0 is currently available on npm and can be installed from the command line.
 
 ```sh
 dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
@@ -150,7 +150,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.0.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.5.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -160,6 +160,8 @@ The filename version follows this repository's `package.json`; do not substitute
 Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest). The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
 
 ### Standalone local service
+
+**EAC models depend on gateway availability.** Sign in, complete Star verification and refresh the EAC list to see enabled chat models. Legacy hosted routes, embeddings and cloud speech remain paused. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
 
 Runs without dsh. From the root of the full repository:
 
@@ -180,8 +182,8 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | Free lane | The OpenCode keyless gateway | Nothing |
 | Kilo free pool | Kilo AI's public gateway | Nothing |
 | EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
-| Ten account channels | Each channel's own official endpoints | An account on that platform |
-| Aggregate lane | The official endpoints of 77 providers | Your own API key |
+| Eleven account channels | Each channel's own official endpoints | An account on that platform |
+| Aggregate lane | The official endpoints of 76 providers | Your own API key |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
 Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn. Kilo's free pool states on its model cards that prompts may be logged by the upstream provider and used to improve their services, so do not send sensitive content. The full destination list, triggers and local credential discovery paths are in [network and privacy boundaries](docs/privacy-and-network.md).
@@ -196,7 +198,7 @@ Settings → Our Free Model, thirteen pages:
 | Routing | Fallback chain editor |
 | Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
 | EAC models | EAC authorisation and models; the level is pool load |
-| EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
+| EAC router | Manage accounts, check daily sign-ins, verify MiniMax credit deposits and refresh supported model catalogs. In DSH, sync the subagent model allowlist. |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
 | Model workspace (magpie) | Subscription accounts and the local model workbench |
 | OFM channel extensions | Channel plugin management |
@@ -229,6 +231,7 @@ Past verification rounds, moved out of this README as of v2.9.1, are archived in
 The measured basis for each of these is in the [feature guide](docs/features.md#已知边界).
 
 - **"Unlimited" does not mean unrated.** The free lane has no quota system, but it meters by session and returns 429 when you saturate it in a short window. The plugin marks that model as rate-limited and the next probe restores it.
+- **Tool follow-ups.** Aggregate and API subscription requests replay reasoning only for the immediately preceding tool calls, once all results arrive and both source and destination are confirmed as the official DeepSeek Chat API. A different site or missing source record disables replay.
 - **Thinking and the answer share one output budget.** Some models stay silent for 60–70 seconds while reasoning and send no reasoning frames at all; such turns end with `stop` and an empty body. Raise the per-call output ceiling above 16K, or use a model whose card says `reasoning: false`.
 - **The speed column may read —.** A model whose answer lands in one or two large frames, or whose reasoning is not streamed, has no measurable window. The dashboard leaves it blank rather than counting thinking time as output speed.
 - **Upstream sessions are isolated per conversation.** A turn without a session id joins one reserved global session and shares upstream state with other id-less turns. Use the session-id call shape when running several sensitive conversations in parallel.
@@ -237,6 +240,7 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 - **The upgrade trust root is an Ed25519 public key pinned in the plugin.** A manifest must carry the release signature to install, so a poisoned mirror only makes the upgrade fail. Whoever holds the release key can push arbitrary code, which is equivalent to "can push to the repository" in this trust model.
 - **Authorisation level depends on the composition.** With a connection service mounted it matches the kernel's `/api`; a minimal composition falls back to a structural fence, and other local processes can still reach it.
 - **Qoder CN check-in needs the official client's device identity.** The daily 100 credits require the Qoder CN desktop client to be installed and signed in on the same machine (it writes `runtime-info` / `umid-cache.json`); without that identity the upstream only offers the subscription promo and the plugin cannot claim the daily credits. Once the client is signed in, restart DSH: the plugin reports "already claimed today" instead of claiming twice.
+- **ZCode requires the official 4.0 client contract.** The old 3.x identity block and headers get either a silent HTTP 200 acknowledgment or a 405/3012 rejection; the request shape is verified against the 4.0 client contract (including Start Plan models such as GLM-5.4).
 
 ## Network and privacy
 

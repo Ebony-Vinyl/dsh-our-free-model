@@ -1,3 +1,6 @@
+import { retryAfterMsFromResponse } from './retry-after.js'
+import { QUOTA_FALLBACK_MS, cooldownMs } from '../../../src/account-health.js'
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { throwIfModelQueued } from './model-queue.js'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
@@ -81,7 +84,7 @@ const EFFORT_NAMES: Readonly<Record<string, string>> = {
  * 取值与 `parseRateLimitError` 内部 JSON 路径下的 fallback 一致，
  * 避免同一场景在不同路径给出不同的冷却时长。
  */
-const LOBSTERAI_RATE_LIMIT_FALLBACK_MS = 3_600_000
+const LOBSTERAI_RATE_LIMIT_FALLBACK_MS = QUOTA_FALLBACK_MS
 
 /**
  * 单次请求最多换几个账号（含首次），对齐 Go 的 `MaxRotate`。
@@ -259,7 +262,14 @@ export function parseLobsteraiModels(body: unknown): LobsteraiRemoteModel[] {
     const model: LobsteraiRemoteModel = { id, name: name.length > 0 ? name : id }
 
     // 可选字段：只在远端确实给出合法值时才带上（见接口注释的「不编造值」约定）。
+    // The community catalog also accepts the upstream list of context options.
+    // When a direct value is absent, expose the largest valid advertised option.
+    const contextOptions = Array.isArray(record.contextWindowOptions)
+      ? record.contextWindowOptions.filter((value): value is number =>
+          typeof value === 'number' && Number.isFinite(value) && value > 0)
+      : []
     const contextWindow = readNumberField(record, 'contextWindow')
+      ?? (contextOptions.length > 0 ? contextOptions.reduce((largest, value) => Math.max(largest, value), 0) : undefined)
     if (contextWindow !== undefined && contextWindow > 0) model.contextWindow = contextWindow
     const maxTokens = readNumberField(record, 'maxTokens')
     if (maxTokens !== undefined && maxTokens > 0) model.maxTokens = maxTokens
@@ -749,17 +759,20 @@ export class LobsteraiAdapter extends LlmAdapter {
    * `listModels` 与 `resolveModel` 共用：`resolveModel` 可能先于 `listModels`
    * 被调用（如直接从历史会话进入），此时同样需要触发一次拉取。
    */
-  private async ensureRemoteModels(): Promise<void> {
+  refreshCatalog(): Promise<boolean> { return this.ensureRemoteModels(true) }
+
+  private async ensureRemoteModels(force = false): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (this.remoteModels !== undefined || fetchRemote === undefined) return
+    if (fetchRemote === undefined) return false
+    if (!force && this.remoteModels !== undefined) return true
     // 闸门：并发去重 + 失败/空结果冷却（依据见 src/remote-catalog-gate.ts）。
-    await this.catalogGate.run(async () => {
+    return this.catalogGate.run(async () => {
       const models = await fetchRemote()
       if (models.length === 0) return false
-      this.remoteModels = models
       this.remoteMeta = new Map(models.map((model) => [model.id, model]))
+      this.remoteModels = models
       return true
-    })
+    }, force)
   }
 
   /**
@@ -961,8 +974,13 @@ export class LobsteraiAdapter extends LlmAdapter {
     // 1. 获取凭据（过期则先静默续期）
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isLobsteraiExpired(credential)) {
-      await this.options.refresh()
-      credential = await this.options.resolveCredential(options.model)
+      const accountId = credential !== undefined && this.options.accountPool !== undefined
+        ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+        : ''
+      await this.options.refresh(accountId || undefined)
+      credential = accountId !== '' && this.options.accountPool !== undefined
+        ? await this.options.accountPool.resolveCredentialForAccount(accountId) as unknown as LobsteraiCredential | undefined
+        : await this.options.resolveCredential(options.model)
     }
     if (credential === undefined || credential.access_token.length === 0) {
       throw new LlmError('lobsterai: no usable credential; log in first', 'MISSING_CREDENTIAL')
@@ -1027,14 +1045,31 @@ export class LobsteraiAdapter extends LlmAdapter {
       bodyObj.reasoning_effort = options.reasoningEffort
     }
 
+    // Kimi K3's community adapter has a distinct request contract; other models
+    // keep the existing behavior. Source and MIT notice: lobsterai-magpie-license.txt.
+    const normalizedModel = options.model.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (normalizedModel === 'kimik3' || normalizedModel === 'kimik3youdaoinner') {
+      delete bodyObj.temperature
+      bodyObj.reasoning_effort = 'max'
+      for (const message of messages) {
+        if (message.role === 'assistant' && Array.isArray(message.tool_calls)
+          && message.tool_calls.length > 0 && !('reasoning_content' in message)) {
+          message.reasoning_content = ''
+        }
+      }
+    }
+
     const body = JSON.stringify(bodyObj)
 
-    // 4. 发送请求（401/403 时刷新一次凭据后重试）
+    // 4. 401 may indicate an expired token. 403 can be a restriction or
+    // permission failure, so leave it to the normal error classifier.
     let response = await this.send(credential, body, options)
-    if (!response.ok && (response.status === 401 || response.status === 403)) {
+    if (!response.ok && response.status === 401) {
       discardResponseBody(response)
-      await this.options.refresh(undefined, 'auth')
-      const refreshed = await this.options.resolveCredential(options.model)
+      await this.options.refresh(currentAccountId || undefined, 'auth')
+      const refreshed = currentAccountId !== '' && this.options.accountPool !== undefined
+        ? await this.options.accountPool.resolveCredentialForAccount(currentAccountId) as unknown as LobsteraiCredential | undefined
+        : await this.options.resolveCredential(options.model)
       if (refreshed === undefined || refreshed.access_token.length === 0) {
         throw new LlmError('lobsterai: credential expired and refresh failed', 'AUTH', { status: response.status })
       }
@@ -1114,6 +1149,7 @@ export class LobsteraiAdapter extends LlmAdapter {
       // 用**本轮**的 kind 判断是否该记徽章：`recordsLobsteraiRateLimit` 为真的
       // 类别才记（Go 的 Cooldown 三类 + 本插件新增的 banned/suspended），且必须
       // 记在**真正失败的那个账号**上 —— currentAccountId 在下面会被推进到下一个账号。
+      noteKind(lastKind)
       if (currentAccountId && recordsLobsteraiRateLimit(lastKind)) {
         // 两层取值：优先 `parseRateLimitError` 从错误体里抠出**服务端声明的**
         // 重置时刻；抠不到则用本地兜底。两者都要能落地 ——
@@ -1130,9 +1166,11 @@ export class LobsteraiAdapter extends LlmAdapter {
         await this.options.accountPool!.updateModelRateLimit(
           currentAccountId,
           parsed?.modelId ?? options.model,
-          // 三条取值都失败时的兜底：1 小时后，与 `parseRateLimitError` 自己的
-          // JSON fallback 同一口径，也与「标记只是快照、可主动重测」的语义一致。
-          suspendedResetAtMs ?? parsed?.resetTimeMs ?? Date.now() + LOBSTERAI_RATE_LIMIT_FALLBACK_MS,
+          // The server's suspension/quota reset is authoritative. Only a
+          // short rate limit uses Retry-After or the shared soft fallback.
+          lastKind === 'soft-rate'
+            ? Date.now() + cooldownMs(this.product.id, 'rate_limit', retryAfterMsFromResponse(response.headers))
+            : suspendedResetAtMs ?? parsed?.resetTimeMs ?? Date.now() + LOBSTERAI_RATE_LIMIT_FALLBACK_MS,
           lastKind === 'suspended',
         )
       }
@@ -1196,12 +1234,12 @@ export class LobsteraiAdapter extends LlmAdapter {
     const clientVersion = await this.clientVersion()
     const headers = new Headers(lobsteraiChatHeaders(credential, this.product, clientVersion))
     try {
-      return await this.fetchImpl(`${this.product.apiBase}${LOBSTERAI_CHAT_PATH}`, {
+      return await dispatchAttempt(() => this.fetchImpl(`${this.product.apiBase}${LOBSTERAI_CHAT_PATH}`, {
         method: 'POST',
         headers,
         body,
         signal: options.signal,
-      }).then(checkQueuedResponse)
+      })).then(checkQueuedResponse)
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {

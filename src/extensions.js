@@ -43,6 +43,7 @@ import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { removeSync } from './safe-remove.mjs'
 import { Worker } from 'node:worker_threads'
 import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
@@ -1187,7 +1188,7 @@ export function createExtensionRuntime({
     removeStoredValues(configPath, id)
     removeStoredValues(secretsPath, id)
     fs.rmSync(storagePathFor(id), { force: true })
-    fs.rmSync(installDir(id), { recursive: true, force: true })
+    removeSync(installDir(id), { recursive: true, force: true })
     delete lock.extensions[id]
     writeLock(lock)
     audit('uninstall', id)

@@ -121,60 +121,15 @@ function authorized(request: IncomingMessage, key: string): boolean {
   return typeof value === 'string' && value === `Bearer ${key}`
 }
 
-/**
- * 从 HTTP 头里取账单归因键，补进 `body.session_id`（缓存命中回查用）。
- *
- * ## 为什么必须补这一跳（实测依据）
- *
- * TRAE 的计费账单只按**客户端注入的** `session_id` 聚合。`toGenerateOptions`
- * 只认 `body.session_id`，而 DSH 经 pi-ai 走 OpenAI 兼容协议时，**会话 id 是放在
- * HTTP 头里的**，请求体里没有这个字段：
- *
- * ```js
- * // @earendil-works/pi-ai/dist/api/openai-completions.js
- * if (sessionId && compat.sendSessionAffinityHeaders) {
- *   if (compat.sessionAffinityFormat === 'openrouter') headers['x-session-id'] = sessionId
- *   else {
- *     if (compat.sessionAffinityFormat === 'openai') headers.session_id = sessionId
- *     headers['x-client-request-id'] = sessionId
- *     headers['x-session-affinity'] = sessionId
- *   }
- * }
- * ```
- *
- * 于是 `body.session_id` 恒为 undefined → `GenerateOptions.sessionId` 缺失 →
- * `TraeAdapter.stream()` 第一行判空直接跳过 billing → SSE 里的
- * `cache_read_input_tokens: 0` 原样透出，表现就是「命中率恒为 0」。
- *
- * ## 为什么这是正当来源而不是派生
- *
- * 头里的值是 DSH 内核盖的真实会话 id（`dsh-agent-loop` 的 `sessionId: this.session.id`），
- * 语义与客户端显式传 `body.session_id` 完全等价：天然唯一、跨轮稳定、不会碰撞。
- * 与「拿首条消息哈希派生」有本质区别 —— 后者会让共享 system prompt 的多会话
- * 挤在同一个账单键上，`singleTurn` 隔离一触发就再也查不到。
- *
- * ## 取值优先级（都必须是客户端显式给的，绝不本地生成）
- *
- *   1. `session_id`：pi-ai 的 `openai` 格式直接用它，语义最准；
- *   2. `x-session-affinity` / `x-client-request-id` / `x-session-id`：同一族
- *      亲和头，OpenAI SDK 与 OpenRouter 风格客户端各用其中一个；
- *   3. body 里已有合法值 → 原样保留，头不覆盖（显式 body 优先）。
- *
- * ⚠️ 只认字符串、trim 后非空、长度 ≤ 200：与 `toGenerateOptions` 的准入判据
- * 保持一致，避免把一个会被丢弃的值提前写进 body。
- */
+// Prefer session-scoped fields. Some pi-ai clients send the same value in
+// x-client-request-id only; never let this fallback shadow an explicit session.
 function requestSessionId(request: IncomingMessage): string | undefined {
-  const candidates = [
-    request.headers.session_id,
-    request.headers['x-session-affinity'],
-    request.headers['x-client-request-id'],
-    request.headers['x-session-id'],
-  ]
-  for (const candidate of candidates) {
-    // 同名头可能重复，Node 会把它们并成数组；多值无法确定归属，直接跳过。
-    if (typeof candidate !== 'string') continue
-    const trimmed = candidate.trim()
-    if (trimmed.length > 0 && trimmed.length <= 200) return trimmed
+  for (const name of ['session_id', 'x-session-affinity', 'x-session-id', 'x-client-request-id']) {
+    const value = request.headers[name]
+    if (typeof value !== 'string') continue
+    const trimmed = value.trim()
+    // Node joins duplicate fields with commas. Do not combine two sessions.
+    if (trimmed.length > 0 && trimmed.length <= 200 && !/[^\x20-\x7e]|,/.test(trimmed)) return trimmed
   }
   return undefined
 }
@@ -186,7 +141,7 @@ function requestSessionId(request: IncomingMessage): string | undefined {
  * 就地改会让「客户端到底传了什么」变得不可追溯。
  */
 function withSessionHeader(body: OpenAiChatRequest, request: IncomingMessage): OpenAiChatRequest {
-  const existing = (body as { session_id?: unknown }).session_id
+  const existing = body.session_id
   if (typeof existing === 'string' && existing.trim().length > 0 && existing.trim().length <= 200) return body
   const sessionId = requestSessionId(request)
   if (sessionId === undefined) return body

@@ -173,8 +173,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
-        'nvidiaNim.lockedTitle': 'NVIDIA NIM 需要 GitHub 登录并 Star',
-        'nvidiaNim.lockedNote': '需要先用 GitHub 登录并给本仓库点 Star，授权完成后即可使用 NVIDIA NIM 模型。',
+        'eacModels.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
+        'eacModels.lockedNote': '请先在 EAC 登录 GitHub、给仓库点 Star 并重新核验。',
+        'eacModels.maintenance': 'EAC 模型服务升级中，暂时不可用',
         'section.forward': '本地转发（OpenAI 兼容）',
         'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
@@ -442,6 +443,9 @@ window.__ModuleLoader__.load({
         'upgrade.history': '最近一次升级',
         'upgrade.from': '由 {from} 升级',
         'upgrade.notes': '更新说明',
+        'upgrade.expand': '展开更新内容',
+        'upgrade.less': '收起更新内容',
+        'upgrade.release': '在 GitHub 查看此版本',
         'upgrade.auto': '自动检查：每 {n} 小时',
         'upgrade.autoOff': '自动检查已关闭',
         'reload.now': '热重载插件',
@@ -663,6 +667,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} 条凭据未能导出，对应账号可能需要重新登录。',
         'chan.backup.imported': '已导入 {accounts} 个账号、{credentials} 条凭据。',
         'chan.backup.importWarnings': '过期账号 {expired} 个，缺失凭据账号 {missing} 个，跳过凭据 {skipped} 条；部分账号可能需要重新登录。',
+        'chan.subagent.title': '子代理模型白名单',
+        'chan.subagent.sync': '同步本插件模型',
+        'chan.subagent.note': '把当前已注册的 OFM 与渠道模型增量加入允许列表；保留手写项和旧项，不改变启用开关。仅对新会话生效。',
+        'chan.subagent.running': '同步中…',
+        'chan.subagent.done': '已同步：新增 {added} 条，共 {total} 条允许路由。请新建会话后选择这些模型。',
+        'chan.subagent.savedDisabled': '白名单已保存，新增 {added} 条，共 {total} 条。子代理模型选择仍关闭。需要使用时，请在 DSH 设置中启用并新建会话。',
+        'chan.subagent.failed': '同步失败：{reason}',
+        'chan.subagent.editorUnavailable': '当前宿主未提供配置编辑通道，无法保存白名单。请升级 DSH 或改用子代理设置页手动添加。',
+        'chan.subagent.settingsUnavailable': '当前宿主缺少子代理模型设置项，无法写入白名单。',
         'chan.name.qodercn': 'Qoder 中国版',
         'chan.org.youdao': '有道',
         'chan.org.alibaba': '阿里系',
@@ -677,7 +690,9 @@ window.__ModuleLoader__.load({
         'chan.note.cline': 'Cline 账号免费额度',
         'chan.note.loomy': '微信扫码，或短信验证码备用',
         'chan.note.raccoon': '手机号登录',
-        'chan.note.minimax': '设备码 + PKCE，每日签到',
+        'chan.note.minimax': '国内站端点：设备码 + PKCE，每日签到',
+        'chan.name.minimaxintl': 'MiniMax Code 国际版',
+        'chan.note.minimaxintl': '国际站端点：独立账号与积分',
         'chan.note.zcode': '浏览器登录（需本机可开浏览器）',
         'chan.note.gemini': '本地回调 OAuth 免费线',
         'chan.search': '搜索渠道、厂商或 ID',
@@ -735,6 +750,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': '测试失败：{reason}',
         'chan.claim.result': '已领取 {count} 个账号，共 {credit} 积分。',
         'chan.claim.none': '今天没有可领取的积分。',
+        'chan.claim.unconfirmed': '未确认到账 {count} 个账号：{reason}。积分可能稍后才入账，请稍后刷新余额或重新签到确认。',
+        'chan.claim.unconfirmedFallback': '未收到积分明细入账确认',
         'chan.credit.today': '今日已领 {credit}',
         'chan.model.free': '免费额度',
         'chan.model.dead': '已下架',
@@ -754,10 +771,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
-        'chan.model.refreshUnavailable': '远端目录刷新暂不可用：尚无已验证且获授权的目录请求契约。刷新账号、余额或签到不会更新此快照。请在 Qoder 官方客户端核对当前模型和价格。',
+        'chan.model.refreshUnavailable': '远端目录刷新暂不可用。当前显示的是历史快照，请在 Qoder 官方客户端核对模型和价格。',
         'chan.model.snapshotPrice': '快照参考：{name}',
         'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
-        'chan.model.liveNote': '目录已通过官方 models.list 实时接口刷新；重新打开模型页会按需更新。',
+        'chan.model.liveNote': '实时目录中的价格和倍率仅供参考，实际扣费以渠道为准。',
         'chan.error': '操作失败：{reason}',
         'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
@@ -869,6 +886,18 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': '今日已自动签到',
         'chan.auto.off': '今日尚未签到',
         'chan.auto.last': '上次结果：{result}',
+        'chan.checkin.label': '签到',
+        'chan.checkin.confirmed': '已签到',
+        'chan.checkin.partial': '部分确认',
+        'chan.checkin.notCheckedIn': '未签到',
+        'chan.checkin.unknown': '未知',
+        'chan.checkin.detail': '已确认 {confirmed}/{total} 个账号今日已签到，{unknown} 个账号状态未知',
+        'chan.model.refresh': '刷新模型目录',
+        'chan.model.refreshing': '刷新中…',
+        'chan.model.refreshHint': '立即向该渠道重新拉取模型列表；失败时保留当前目录',
+        'chan.model.refreshed': '模型目录已刷新（{time}）。',
+        'chan.model.refreshKept': '刷新未生效，沿用旧数据（{time}）：{reason}',
+        'chan.model.refreshKeptNoTime': '刷新未生效，沿用旧数据（原目录无刷新时间）：{reason}',
         'nav.tab.aggregate': '聚合渠道',
         'nav.tab.workspace': '模型工作台（magpie）',
         'engine.start': '打开工作台',
@@ -1136,15 +1165,19 @@ window.__ModuleLoader__.load({
         'routing.empty': '还没有降级链',
         'routing.emptyHint': '一条链就是一个虚拟模型：在模型选择器里选它，请求按顺序尝试链上的每个真实模型。用来兜住某个车道临时不可用的时段。',
         'routing.newChain': '新建链路',
+        'routing.auto': '自动组合',
+        'routing.autoHint': '按账号可用性、共同的图片与思考能力和上下文生成草稿，保存后生效。',
+        'routing.autoEmpty': '需要至少两个已启用、可用的账号模型。',
+        'routing.smartHint': '优先健康、额度重置较早的模型。粘性回合内保持首选，遇到冷却或额度用尽可提前切换。',
         'routing.name': '名称',
         'routing.namePlaceholder': '例如：先免费后协付',
         'routing.strategy': '策略',
         'routing.strategy.fallback': '顺序降级',
         'routing.strategy.roundRobin': '轮询',
-        'routing.strategy.smart': '额度优先',
+        'routing.strategy.smart': '智能选择',
         'routing.strategy.usage': '最少使用',
         'routing.strategy.pace': '每周额度节奏',
-        'routing.stickyLimit': '轮询粘滞次数',
+        'routing.stickyLimit': '粘性回合数',
         'routing.stickyHint': '轮询时同一个模型连续用多少次再换下一个。',
         'routing.members': '成员（按顺序）',
         'routing.addMember': '添加成员',
@@ -1385,8 +1418,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'The EAC co-paid lane is not unlocked in this composition, so GitHub authorization is unavailable.',
         'eac.lockedTitle': 'Needs GitHub authorization and a star',
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
-        'nvidiaNim.lockedTitle': 'NVIDIA NIM needs a GitHub login and a star',
-        'nvidiaNim.lockedNote': 'Sign in with GitHub and star this repository to unlock NVIDIA NIM models.',
+        'eacModels.lockedTitle': 'EAC models require GitHub sign-in and a Star',
+        'eacModels.lockedNote': 'Sign in with GitHub, star this repository and verify your EAC access.',
+        'eacModels.maintenance': 'EAC model service is temporarily unavailable during an upgrade.',
         'heat.title': 'Token heatmap',
         'heat.legend': 'Less',
         'heat.legendMore': 'More',
@@ -1598,6 +1632,9 @@ window.__ModuleLoader__.load({
         'upgrade.history': 'Last upgrade',
         'upgrade.from': 'from {from}',
         'upgrade.notes': 'Release notes',
+        'upgrade.expand': 'Show changes',
+        'upgrade.less': 'Hide changes',
+        'upgrade.release': 'View this release on GitHub',
         'upgrade.auto': 'Auto-check: every {n} h',
         'upgrade.autoOff': 'Auto-check off',
         'reload.now': 'Hot-reload plugin',
@@ -1818,6 +1855,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} credential(s) could not be exported; the affected accounts may need to sign in again.',
         'chan.backup.imported': 'Imported {accounts} account(s) and {credentials} credential(s).',
         'chan.backup.importWarnings': 'Expired accounts: {expired}; accounts missing credentials: {missing}; skipped credentials: {skipped}. Some accounts may need to sign in again.',
+        'chan.subagent.title': 'Subagent model allowlist',
+        'chan.subagent.sync': 'Sync plugin models',
+        'chan.subagent.note': 'Adds currently registered OFM and channel models to the allowlist. Hand-written and missing runtime entries stay; the enabled switch is unchanged. Applies to new sessions.',
+        'chan.subagent.running': 'Syncing…',
+        'chan.subagent.done': 'Synced: {added} route(s) added, {total} allowed route(s) total. Start a new session to use them.',
+        'chan.subagent.savedDisabled': 'Saved {added} new routes, {total} total. Model selection is still off. Enable it in DSH settings and start a new session to use these models.',
+        'chan.subagent.failed': 'Sync failed: {reason}',
+        'chan.subagent.editorUnavailable': 'This host does not provide the configuration editor, so the allowlist cannot be saved. Upgrade DSH or add models in Subagent settings.',
+        'chan.subagent.settingsUnavailable': 'This host does not expose the subagent model selection settings entry.',
         'chan.name.qodercn': 'Qoder China',
         'chan.org.youdao': 'Youdao',
         'chan.org.alibaba': 'Alibaba',
@@ -1832,7 +1878,9 @@ window.__ModuleLoader__.load({
         'chan.note.cline': 'Free quota with a Cline account',
         'chan.note.loomy': 'Scan with WeChat, or use an SMS code',
         'chan.note.raccoon': 'Phone number sign-in',
-        'chan.note.minimax': 'Device code + PKCE, daily check-in',
+        'chan.note.minimax': 'Mainland endpoint: device code + PKCE, daily check-in',
+        'chan.name.minimaxintl': 'MiniMax Code International',
+        'chan.note.minimaxintl': 'International endpoint: separate accounts and credits',
         'chan.note.zcode': 'Browser sign-in (requires a local browser)',
         'chan.note.gemini': 'Free OAuth lane with a local callback',
         'chan.search': 'Search channel, vendor or ID',
@@ -1890,6 +1938,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': 'Test failed: {reason}',
         'chan.claim.result': 'Claimed for {count} account(s), {credit} credits in total.',
         'chan.claim.none': 'Nothing to claim today.',
+        'chan.claim.unconfirmed': 'Check-in not confirmed for {count} account(s): {reason}. Credits may arrive later; refresh the balance or check in again later to confirm.',
+        'chan.claim.unconfirmedFallback': 'no matching credit entry was confirmed',
         'chan.credit.today': '{credit} claimed today',
         'chan.model.free': 'Free quota',
         'chan.model.dead': 'Retired',
@@ -1909,10 +1959,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
-        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable: a verified, authorized catalog request contract is missing. Refreshing accounts, balances or check-in does not update this snapshot. Check current models and prices in the official Qoder client.',
+        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable. Check current models and pricing in the official Qoder client.',
         'chan.model.snapshotPrice': 'Snapshot reference: {name}',
         'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
-        'chan.model.liveNote': 'The catalog was refreshed from the official models.list endpoint; reopening the model tab refreshes it as needed.',
+        'chan.model.liveNote': 'Live prices and multipliers are for reference. The provider determines actual charges.',
         'chan.error': 'Action failed: {reason}',
         'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
@@ -2024,6 +2074,18 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Checked in today',
         'chan.auto.off': 'Not checked in today',
         'chan.auto.last': 'Last result: {result}',
+        'chan.checkin.label': 'Check-in',
+        'chan.checkin.confirmed': 'Checked in today',
+        'chan.checkin.partial': 'Partially confirmed',
+        'chan.checkin.notCheckedIn': 'Not checked in',
+        'chan.checkin.unknown': 'Unknown',
+        'chan.checkin.detail': '{confirmed}/{total} accounts confirmed checked in today; {unknown} unknown',
+        'chan.model.refresh': 'Refresh models',
+        'chan.model.refreshing': 'Refreshing…',
+        'chan.model.refreshHint': 'Fetch the model list from this provider now; keep the current list on failure',
+        'chan.model.refreshed': 'Model catalog refreshed ({time}).',
+        'chan.model.refreshKept': 'Refresh did not apply; keeping previous data ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Refresh did not apply; keeping previous data (no previous timestamp): {reason}',
         'nav.tab.aggregate': 'Aggregate',
         'nav.tab.workspace': 'Model workspace (magpie)',
         'engine.start': 'Open workspace',
@@ -2291,15 +2353,19 @@ window.__ModuleLoader__.load({
         'routing.empty': 'No fallback chain yet',
         'routing.emptyHint': 'A chain is a virtual model: pick it in the model picker and the request tries each real model on the chain in order. Use one to cover the hours when a lane is down.',
         'routing.newChain': 'New chain',
+        'routing.auto': 'Auto compose',
+        'routing.autoHint': 'Draft a pair based on availability, shared vision and reasoning, and context size. Save to apply.',
+        'routing.autoEmpty': 'Requires two available models from enabled accounts.',
+        'routing.smartHint': 'Prefer healthy models with earlier quota resets. Keep the first choice for sticky turns unless it is cooling down or exhausted.',
         'routing.name': 'Name',
         'routing.namePlaceholder': 'e.g. free first, co-paid second',
         'routing.strategy': 'Strategy',
         'routing.strategy.fallback': 'Fallback',
         'routing.strategy.roundRobin': 'Round-robin',
-        'routing.strategy.smart': 'Quota reset priority',
+        'routing.strategy.smart': 'Smart selection',
         'routing.strategy.usage': 'Least used',
         'routing.strategy.pace': 'Weekly quota pace',
-        'routing.stickyLimit': 'Round-robin sticky limit',
+        'routing.stickyLimit': 'Sticky turns',
         'routing.stickyHint': 'How many calls in a row one model serves before the rotation moves on.',
         'routing.members': 'Members (in order)',
         'routing.addMember': 'Add member',
@@ -2540,8 +2606,9 @@ window.__ModuleLoader__.load({
         'eac.noLane': 'В этой конфигурации канал EAC с совместной оплатой не разблокирован, поэтому авторизация через GitHub недоступна.',
         'eac.lockedTitle': 'Нужна авторизация через GitHub и звезда',
         'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
-        'nvidiaNim.lockedTitle': 'Для NVIDIA NIM нужны вход через GitHub и звезда',
-        'nvidiaNim.lockedNote': 'Войдите через GitHub и поставьте звезду этому репозиторию, чтобы разблокировать модели NVIDIA NIM.',
+        'eacModels.lockedTitle': 'Для моделей EAC нужны вход через GitHub и звезда',
+        'eacModels.lockedNote': 'Войдите через GitHub, поставьте звезду репозиторию и подтвердите доступ в EAC.',
+        'eacModels.maintenance': 'Сервис моделей EAC временно недоступен из-за обновления.',
         'heat.title': 'Тепловая карта токенов',
         'heat.legend': 'Меньше',
         'heat.legendMore': 'Больше',
@@ -2753,6 +2820,9 @@ window.__ModuleLoader__.load({
         'upgrade.history': 'Последнее обновление',
         'upgrade.from': 'с {from}',
         'upgrade.notes': 'Заметки к выпуску',
+        'upgrade.expand': 'Показать изменения',
+        'upgrade.less': 'Скрыть изменения',
+        'upgrade.release': 'Открыть релиз на GitHub',
         'upgrade.auto': 'Автопроверка: раз в {n} h',
         'upgrade.autoOff': 'Автопроверка выключена',
         'reload.now': 'Горячая перезагрузка плагина',
@@ -2973,6 +3043,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': 'Часть учётных данных не выгружена ({count}); возможно, некоторым аккаунтам придётся войти заново.',
         'chan.backup.imported': 'Импортировано аккаунтов: {accounts}, учётных данных: {credentials}.',
         'chan.backup.importWarnings': 'Просроченные аккаунты: {expired}; без учётных данных: {missing}; пропущено данных: {skipped}. Возможно, части аккаунтов придётся войти заново.',
+        'chan.subagent.title': 'Белый список моделей субагентов',
+        'chan.subagent.sync': 'Синхронизировать модели плагина',
+        'chan.subagent.note': 'Добавляет зарегистрированные модели OFM и каналов в разрешённый список. Ручные и старые записи сохраняются, переключатель не меняется. Действует для новых сессий.',
+        'chan.subagent.running': 'Синхронизация…',
+        'chan.subagent.done': 'Синхронизировано: добавлено {added}, всего разрешено {total} маршрутов. Откройте новую сессию.',
+        'chan.subagent.savedDisabled': 'Сохранено новых маршрутов: {added}, всего: {total}. Выбор моделей отключён. Включите его в настройках DSH и начните новую сессию.',
+        'chan.subagent.failed': 'Ошибка синхронизации: {reason}',
+        'chan.subagent.editorUnavailable': 'Хост не предоставляет редактор конфигурации; обновите DSH или добавьте модели вручную.',
+        'chan.subagent.settingsUnavailable': 'В хосте нет настройки выбора моделей субагентов.',
         'chan.name.qodercn': 'Qoder China',
         'chan.org.youdao': 'Youdao',
         'chan.org.alibaba': 'Alibaba',
@@ -2987,7 +3066,9 @@ window.__ModuleLoader__.load({
         'chan.note.cline': 'Бесплатная квота с аккаунтом Cline',
         'chan.note.loomy': 'Сканирование в WeChat или код по SMS',
         'chan.note.raccoon': 'Вход по номеру телефона',
-        'chan.note.minimax': 'Device code + PKCE, ежедневная отметка',
+        'chan.note.minimax': 'Китай: код устройства + PKCE, ежедневная отметка',
+        'chan.name.minimaxintl': 'MiniMax Code Международный',
+        'chan.note.minimaxintl': 'Международный сервис: отдельные аккаунты и баланс',
         'chan.note.zcode': 'Вход через браузер (нужен локальный браузер)',
         'chan.note.gemini': 'Бесплатный канал OAuth с локальным callback',
         'chan.search': 'Поиск канала, вендора или ID',
@@ -3045,6 +3126,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': 'Проверка не удалась: {reason}',
         'chan.claim.result': 'Получено для {count} аккаунт(ов), всего {credit} кредитов.',
         'chan.claim.none': 'Сегодня получать нечего.',
+        'chan.claim.unconfirmed': 'Не подтверждено начисление для {count} аккаунт(ов): {reason}. Кредиты могут поступить позже — обновите баланс или повторите отметку позже.',
+        'chan.claim.unconfirmedFallback': 'начисление не подтверждено по детализации кредитов',
         'chan.credit.today': 'Сегодня получено {credit}',
         'chan.model.free': 'Бесплатная квота',
         'chan.model.dead': 'Выведен',
@@ -3064,10 +3147,10 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
         'chan.model.allScope': 'Применить ко всем моделям этого канала',
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
-        'chan.model.refreshUnavailable': 'Удалённое обновление каталога недоступно: нет проверенного и разрешённого контракта запроса каталога. Обновление аккаунтов, балансов и отметок этот снимок не меняет. Актуальные модели и цены смотрите в официальном клиенте Qoder.',
+        'chan.model.refreshUnavailable': 'Обновление сейчас недоступно. Проверьте модели и цены в официальном клиенте Qoder.',
         'chan.model.snapshotPrice': 'Справка из снимка: {name}',
         'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
-        'chan.model.liveNote': 'Каталог обновлён через официальный интерфейс models.list; при повторном открытии вкладки моделей он обновится по мере необходимости.',
+        'chan.model.liveNote': 'Цены и коэффициенты приведены для справки. Итоговое списание определяет провайдер.',
         'chan.error': 'Действие не удалось: {reason}',
         'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
@@ -3179,6 +3262,18 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Сегодня отмечено',
         'chan.auto.off': 'Сегодня не отмечено',
         'chan.auto.last': 'Последний результат: {result}',
+        'chan.checkin.label': 'Отметка',
+        'chan.checkin.confirmed': 'Отмечено сегодня',
+        'chan.checkin.partial': 'Частично подтверждено',
+        'chan.checkin.notCheckedIn': 'Не отмечено',
+        'chan.checkin.unknown': 'Неизвестно',
+        'chan.checkin.detail': 'Подтверждено {confirmed}/{total} аккаунтов на сегодня, неизвестно: {unknown}',
+        'chan.model.refresh': 'Обновить модели',
+        'chan.model.refreshing': 'Обновление…',
+        'chan.model.refreshHint': 'Сразу запросить список моделей у провайдера; при ошибке текущий список сохраняется',
+        'chan.model.refreshed': 'Каталог моделей обновлён ({time}).',
+        'chan.model.refreshKept': 'Обновление не применено, используются прежние данные ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Обновление не применено, используются прежние данные (время неизвестно): {reason}',
         'nav.tab.aggregate': 'Агрегированный канал',
         'nav.tab.workspace': 'Рабочая область моделей (magpie)',
         'engine.start': 'Открыть рабочую область',
@@ -3446,15 +3541,19 @@ window.__ModuleLoader__.load({
         'routing.empty': 'Цепочек деградации пока нет',
         'routing.emptyHint': 'Цепочка — это виртуальная модель: выберите её в списке моделей, и запрос по очереди переберёт все реальные модели цепочки. Заведите её, чтобы перекрыть часы, когда канал недоступен.',
         'routing.newChain': 'Новая цепочка',
+        'routing.auto': 'Автоподбор',
+        'routing.autoHint': 'Составить черновик с учётом доступности, поддержки изображений, рассуждений и размера контекста. Применится после сохранения.',
+        'routing.autoEmpty': 'Нужны две доступные модели из включённых аккаунтов.',
+        'routing.smartHint': 'Приоритет у стабильных моделей с ближайшим сбросом квоты. Первый выбор сохраняется на заданное число ходов, кроме паузы или исчерпания квоты.',
         'routing.name': 'Название',
         'routing.namePlaceholder': 'напр. сначала бесплатная, потом платная',
         'routing.strategy': 'Стратегия',
         'routing.strategy.fallback': 'Деградация',
         'routing.strategy.roundRobin': 'Круговой обход',
-        'routing.strategy.smart': 'Приоритет сброса квоты',
+        'routing.strategy.smart': 'Умный выбор',
         'routing.strategy.usage': 'Наименее используемая',
         'routing.strategy.pace': 'Темп недельной квоты',
-        'routing.stickyLimit': 'Лимит подряд при круговом обходе',
+        'routing.stickyLimit': 'Число ходов подряд',
         'routing.stickyHint': 'Сколько запросов подряд обслуживает одна модель, прежде чем ротация перейдёт дальше.',
         'routing.members': 'Участники (по порядку)',
         'routing.addMember': 'Добавить участника',
@@ -3776,18 +3875,27 @@ window.__ModuleLoader__.load({
 .ofm_newsbody hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:8px 0}
 .ofm_newsbody mark{background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 30%,transparent);border-radius:2px;padding:0 2px}
 .ofm_upgradecards{display:flex;gap:8px;flex-wrap:wrap}
-.ofm_upnotes{max-height:220px;overflow:auto;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ofm_release{display:grid;gap:8px;min-width:0;padding:14px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ofm_release summary,.ofm_release a{cursor:pointer;color:var(--dsw-alias-accent-primary);font-weight:500}
+.ofm_release details:not([open]) .ofm_hide,.ofm_release details[open] .ofm_show{display:none}
+.ofm_upnotes{margin-top:10px;overflow-wrap:anywhere;white-space:pre-line;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 /* ══ 进度条 ════════════════════════════════════════════════════════════ */
 .ofm_prog{height:4px;border-radius:99px;background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);overflow:hidden}
 .ofm_prog i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent),var(--dsw-alias-state-business-primary));animation:ofm-prog-slide 1.1s ease-in-out infinite}
 .ofm_prog i{position:relative;overflow:hidden}
 .ofm_prog i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 60%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-prog-shine 1.6s ease-in-out infinite}
 @keyframes ofm-prog-shine{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
+@media(prefers-reduced-motion:no-preference){
+ .ofm_root[data-ofm-effects="off"] .ofm_prog[role="progressbar"] i{animation:ofm-prog-slide 1.1s ease-in-out infinite!important}
+}
 @keyframes ofm-prog-slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
 /* ══ Toast（fixed 到视口，浮在所有层之上） ════════════════════════════ */
 .ofm_toasts{position:fixed;right:18px;bottom:18px;z-index:1200;display:flex;flex-direction:column;gap:10px;max-width:min(380px,calc(100vw - 36px));font-family:inherit}
 .ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
 .ofm_toast{transform-origin:bottom right}
+.ofm_toast.update{width:min(348px,calc(100vw - 36px));box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
+.ofm_toast.update summary,.ofm_toast.update>a{cursor:pointer;font-weight:560;color:var(--dsw-alias-accent-primary)}
+.ofm_toast.update details .ofm_toastbody{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);max-height:min(40vh,320px);white-space:pre-line}
 .ofm_toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--dsw-alias-state-business-primary)}
 .ofm_toast.warn::before{background:var(--dsw-alias-state-warning-primary,#f0a441)}
 .ofm_toast.urgent::before{background:var(--dsw-alias-state-error-primary)}
@@ -6400,6 +6508,42 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       return host
     }
 
+    function releaseUrl(version) {
+      return 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v' + encodeURIComponent(version)
+    }
+
+    function showUpdateToast(data, t) {
+      const body = t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? '')
+      const card = showToast({ title: t('toast.updateTitle'), body, tone: 'update', holdMs: 0 })
+      if (!card) return
+      const timer = setTimeout(() => card.remove(), 14000)
+      timer.unref?.()
+      const notes = parseSafeHtml(data.notes)
+      if (notes.length === 0) {
+        const link = document.createElement('a')
+        link.href = releaseUrl(data.latest)
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = t('upgrade.release')
+        card.appendChild(link)
+        return
+      }
+      const details = document.createElement('details')
+      const summary = document.createElement('summary')
+      const area = document.createElement('div')
+      summary.textContent = t('upgrade.expand')
+      area.className = 'ofm_toastbody'
+      details.appendChild(summary)
+      details.appendChild(area)
+      details.addEventListener('toggle', () => {
+        summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
+        if (!details.open) return
+        clearTimeout(timer)
+        if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+      })
+      card.appendChild(details)
+    }
+
     function showToast({ title, body, html, tone, actions = [], holdMs = 10000 }) {
       try {
         const host = toastHost()
@@ -6736,13 +6880,36 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     // ── model roster ──────────────────────────────────────────────────────────
+    // The display label must never replace the routing key in requests.
+    const eacDisplayName = (value, catalog = false) => typeof value === 'string'
+      ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
+        ? value.slice(value.lastIndexOf('/') + 1) : value)
+      : value
+    function freshEacCatalog(auth) {
+      const age = Date.now() - auth?.checkedAt
+      return auth?.available === true && auth.mode === 'worker' && auth.authorized === true
+        && auth.starred === true && auth.unverified !== true && auth.verificationFailure == null
+        && auth.regionUnavailable !== true && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000
+    }
+
+    function useEacCatalogAccess(auth) {
+      const [, tick] = useState(0)
+      const granted = freshEacCatalog(auth)
+      useEffect(() => {
+        if (!granted) return
+        const timer = setTimeout(() => tick(n => n + 1), Math.max(1, auth.checkedAt + 30_001 - Date.now()))
+        return () => clearTimeout(timer)
+      }, [granted, auth?.checkedAt])
+      return granted
+    }
+
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
+      const { model: m, t, onBench, bench, locked, eacModelsLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable } = props
       const [perfOpen, setPerfOpen] = useState(false)
       // Catalog rows may omit providerId, so retain the stable provider id as
       // a display-layer fallback instead of coupling this lock to model names.
-      const isNvidiaNim = m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))
-      const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true)
+      const isEacModels = m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))
+      const cardLocked = locked === true || (isEacModels && eacModelsLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
       const stateKey = `state.${m.availability}`
@@ -6790,15 +6957,15 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
-          cardLocked ? h('span', { className: 'ofm_chantag', title: isNvidiaNim ? t('nvidiaNim.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
+          cardLocked ? h('span', { className: 'ofm_chantag', title: isEacModels ? t('eacModels.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
           eacRegionUnavailable
             ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
             : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
-        h('div', { className: 'ofm_cardname', title: m.name }, m.name),
-        h('div', { className: 'ofm_id', title: m.id }, m.label ?? m.id),
+        h('div', { className: 'ofm_cardname', title: eacDisplayName(m.name) }, eacDisplayName(m.name)),
+        h('div', { className: 'ofm_id', title: eacDisplayName(m.id, m.channel === 'eac') }, eacDisplayName(m.label ?? m.id, m.channel === 'eac')),
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,
@@ -6831,9 +6998,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                 eacLogin.busy ? t('eac.starting') : t('eac.login'))))
           : null,
-        isNvidiaNim && nvidiaNimLocked === true
+        isEacModels && eacModelsLocked === true
           ? h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('nvidiaNim.lockedNote')),
+            h('p', { className: 'ofm_note' }, t('eacModels.lockedNote')),
             h('div', { className: 'ofm_row' },
               eacLogin === undefined ? null : h(Button, {
                 kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
@@ -6891,7 +7058,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true || (isNvidiaNim && nvidiaNimLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
+          h(Button, { disabled: bench?.running === true || (isEacModels && eacModelsLocked === true), onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
           bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
     }
 
@@ -7108,8 +7275,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy } = props
       const perfFigures = usePerfFigures()
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
-      const roster = only === undefined ? summary.catalog
-        : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
+      const granted = useEacCatalogAccess(auth)
+      const visible = summary.catalog.filter(m =>
+        (granted || m.channel !== 'eac') && m.providerId !== 'eac_models' && !m.id?.startsWith('eac_models/'))
+      const roster = only === undefined ? visible
+        : only === 'eac' ? visible.filter(m => m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
       // Featured rows lead their group: the pinned flag rides the catalog row, so
       // the order is the same on the EAC page and in the onboarding roster, and a
@@ -7202,17 +7372,18 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
       // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
       const locked = auth?.available === true && auth.authorized === false
-      // NIM requires both explicit positive authorization and a positive Star
+      // EAC requires both explicit positive authorization and a positive Star
       // verdict. Unknown or partial auth state stays locked until /eac/status
       // can verify both fields.
-      const nvidiaNimLocked = auth?.authorized !== true || auth?.starred !== true
+      const eacModelsLocked = auth?.available !== true || auth.mode !== 'worker'
+        || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
           h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
             key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked,
-            nvidiaNimLocked: nvidiaNimLocked && (m.providerId === 'nvidia_nim' || (typeof m.id === 'string' && m.id.startsWith('nvidia_nim/'))), eacLogin,
+            eacModelsLocked: eacModelsLocked && (m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))), eacLogin,
             eacRegionUnavailable: m.channel === 'eac' && auth?.regionUnavailable === true,
             onVisibility: toggleModel, busy,
             perf: perfFigures[m.id],
@@ -7466,7 +7637,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         let data
         try { data = await api('/eac/status', { timeout: 20_000 }) } catch { /* keep the last verdict */ }
         if (request !== statusRequest.current) return
-        if (typeof data?.authorized === 'boolean' && !data.unverified) onAuth(data)
+        if (typeof data?.authorized === 'boolean' && !data.unverified) {
+          onAuth(data)
+          // The initial summary may have preceded this fresh verdict.
+          if (freshEacCatalog(data)) void latest.current?.reload?.()
+        }
         else onAuth(previous => ({
           ...data, ...previous, authorized: previous?.authorized, unverified: true,
           ...(data?.unverified === true ? {
@@ -7477,7 +7652,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }, [onAuth])
       useEffect(() => {
         void refresh()
-        const timer = setInterval(refresh, 60_000)
+        const timer = setInterval(refresh, 25_000)
         return () => { statusRequest.current++; clearInterval(timer) }
       }, [refresh])
       const latest = useRef(summary)
@@ -8411,9 +8586,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
         !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
         !managed && (error || data?.error) ? h('div', { className: 'ofm_callout ofm_error' }, t('upgrade.failed').replace('{message}', error || data.error)) : null,
-        notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
-          h('span', { className: 'ofm_note' }, t('upgrade.notes')),
-          h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
+        !managed && data?.latest && (notes.length || data.available) ? h('div', { className: 'ofm_release' },
+          h('strong', null, t('upgrade.notes'), ' · v', data.latest),
+          notes.length ? h('details', { key: data.latest },
+            h('summary', null, h('span', { className: 'ofm_show' }, t('upgrade.expand')),
+              h('span', { className: 'ofm_hide' }, t('upgrade.less'))),
+            h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes)))
+            : h('a', { href: releaseUrl(data.latest),
+              target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.release'))) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
@@ -8782,7 +8962,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       { id: 'cline', name: 'Cline', org: 'Cline', accent: '#5B5BD6', note: 'Cline 账号免费额度', login: 'browser' },
       { id: 'loomy', name: 'Loomy', org: '讯飞', accent: '#2F6BFF', note: '微信扫码，或短信验证码备用', login: 'browser+sms' },
       { id: 'raccoon', name: 'Raccoon', org: '商汤', accent: '#00A6A6', note: '手机号登录', login: 'browser' },
-      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax · minimax.cn', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimaxintl', name: 'MiniMax Code 国际版', org: 'MiniMax · minimax.io', accent: '#C13584', note: '国际站端点：独立账号与积分', login: 'browser' },
       { id: 'zcode', name: 'ZCode', org: '智谱', accent: '#3B6EF6', note: '浏览器登录（需本机可开浏览器）', login: 'browser' },
       { id: 'gemini', name: 'Gemini', org: 'Google Code Assist', accent: '#4285F4', note: '本地回调 OAuth 免费线', login: 'browser' },
     ]
@@ -8798,6 +8979,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         case 'loomy': return { ...channel, org: t('chan.org.iflytek'), note: t('chan.note.loomy') }
         case 'raccoon': return { ...channel, org: t('chan.org.sensetime'), note: t('chan.note.raccoon') }
         case 'minimax': return { ...channel, note: t('chan.note.minimax') }
+        case 'minimaxintl': return { ...channel, name: t('chan.name.minimaxintl'), note: t('chan.note.minimaxintl') }
         case 'zcode': return { ...channel, org: t('chan.org.zhipu'), note: t('chan.note.zcode') }
         case 'gemini': return { ...channel, note: t('chan.note.gemini') }
         default: return channel
@@ -8814,6 +8996,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       loomy: { claim: true },
       raccoon: {},
       minimax: { claim: true, status: true },
+      minimaxintl: { claim: true, status: true },
       zcode: { claim: true, unit: 'tokens' },
       gemini: { unit: 'quota', quota: true },
     }
@@ -8871,9 +9054,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             }
           }
         }
-      } else if (['account.list', 'model.list', 'credits.status', 'credits.balances'].includes(method)) {
+      } else if (['account.list', 'model.list', 'model.refresh', 'credits.status', 'credits.balances'].includes(method)) {
         record(value)
-        const key = method === 'model.list' ? 'models' : 'accounts'
+        const key = method === 'model.list' || method === 'model.refresh' ? 'models' : 'accounts'
         array(value[key], entry => {
           if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
           optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
@@ -8889,12 +9072,33 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             })
           }
         })
-        if (method === 'model.list' && value.catalog != null) {
+        if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
           const { source, refreshedAt } = value.catalog
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
+        if (method.startsWith('model.')) optional(value, 'canRefresh', boolean)
+        if (method === 'model.refresh') {
+          if (value.refreshed !== true || value.catalog?.source !== 'live') fail()
+          if (typeof value.provider !== 'string' || value.provider !== value.provider.trim() || value.provider === '') fail()
+        }
+      } else if (method === 'checkin.status') {
+        record(value)
+        if (!identifier(value.provider)) fail()
+        if (!['confirmed', 'partial', 'not-checked-in', 'unknown'].includes(value.state)) fail()
+        record(value.accounts)
+        for (const field of ['total', 'confirmed', 'notCheckedIn', 'unknown']) {
+          const count = value.accounts[field]
+          if (!Number.isSafeInteger(count) || count < 0) fail()
+        }
+        const { total, confirmed, notCheckedIn, unknown } = value.accounts
+        if (confirmed + notCheckedIn + unknown !== total) fail()
+        if (value.state === 'confirmed' && (!total || confirmed !== total)) fail()
+        if (value.state === 'not-checked-in' && (!total || notCheckedIn !== total)) fail()
+        if (value.state === 'partial' && (!confirmed || confirmed === total)) fail()
+        optional(value, 'checkedAt', entry => catalogInstant(entry))
+        optional(value, 'reason', text)
       } else if (method === 'credits.claimAll' && value?.results !== undefined) {
         array(value.results, entry => {
           record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
@@ -8905,6 +9109,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 
     const channelFailure = (error, t) => error?.code === 'INVALID_CHANNEL_RESPONSE'
       ? t('chan.invalidResponse') : String(error?.message ?? error)
+
+    const supportsCheckinStatus = provider => ['qoder', 'qodercn', 'trae', 'minimax', 'minimaxintl'].includes(provider)
+    const checkinStateLabel = (state, t) => state === 'confirmed' ? t('chan.checkin.confirmed')
+      : state === 'partial' ? t('chan.checkin.partial')
+        : state === 'not-checked-in' ? t('chan.checkin.notCheckedIn')
+          : t('chan.checkin.unknown')
 
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
@@ -8952,7 +9162,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
           if (result?.ok === true) return validateChannelResult(method, result.value)
-          if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
+          if (result?.ok === false) throw Object.assign(new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed'), { code: result.error?.code })
           return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
@@ -9046,12 +9256,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
       const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
       const snapshotDate = catalogValue?.source === 'static-snapshot'
         ? catalogValue.snapshotDate
         : liveCatalog !== undefined ? undefined : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
-      const [balanceError, setBalanceError] = useState('')
+      const [balanceFailure, setBalanceFailure] = useState(null)
+      const balanceError = balanceFailure ? channelFailure(balanceFailure.error, t) : ''
       const [balanceLoading, setBalanceLoading] = useState(false)
       const balancePending = useRef(null)
       const balanceGeneration = useRef(0)
@@ -9109,7 +9321,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value?.catalog })
+          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh })
           setReadErrors(previous => ({ ...previous, models: '' }))
         } catch (error) {
           if (current()) {
@@ -9143,7 +9355,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         const transport = channelTransport(rpc)
         const current = () => generation === balanceGeneration.current && sameChannelTransport(transport, channelTransport(rpc))
         balancePending.current = request
-        setBalanceLoading(true); setBalanceError('')
+        setBalanceLoading(true); setBalanceFailure(null)
         request.promise = (async () => {
           try {
             const value = validateChannelResult('credits.balances', await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000))
@@ -9151,7 +9363,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           } catch (error) {
             if (current()) {
               setBalances([])
-              setBalanceError(channelFailure(error, t))
+              setBalanceFailure({ error })
             }
           } finally {
             if (current()) setBalanceLoading(false)
@@ -9159,20 +9371,25 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           }
         })()
         return request.promise
-      }, [rpc, channel.id, t])
+      }, [rpc, channel.id])
+      // The previous connection's account count may be stale after reconnect.
+      // Read once from the new transport. Only poll when accounts are possible.
+      const readBalance = Boolean(rpc && creditCapability) && status?.closed !== true
+      const pollBalances = readBalance && status?.accounts?.total !== 0
       useEffect(() => {
-        setBalances(undefined); setBalanceError('')
-        void loadBalances()
+        setBalances(readBalance ? undefined : []); setBalanceFailure(null)
+        if (readBalance) void loadBalances()
+        else setBalanceLoading(false)
         return () => { balanceGeneration.current++; balancePending.current = null }
-      }, [loadBalances])
+      }, [loadBalances, readBalance])
       // A slow heartbeat keeps the numbers honest while the page sits open:
       // balances move whenever a model is used elsewhere, and a stale credit
       // count reads as "I have more quota than I do".
       useEffect(() => {
-        if (!CHANNEL_CREDITS[channel.id]) return undefined
+        if (!pollBalances) return undefined
         const timer = setInterval(() => { void loadBalances() }, 90_000)
         return () => clearInterval(timer)
-      }, [channel.id, loadBalances])
+      }, [pollBalances, loadBalances])
       const balanceOf = accountId => {
         const row = (balances ?? []).find(entry => entry.accountId === accountId)
         return row?.balance === null || row?.balance === undefined ? null : row.balance
@@ -9332,6 +9549,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 onChanged()
                 void loadAccounts()
                 void loadCredits()
+                void loadCheckin()
                 void loadBalances(true)
               }
             } else if (typeof value?.error === 'string' && value.error !== '') {
@@ -9418,12 +9636,22 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
-          const failed = (value?.results ?? []).filter(row => row.outcome?.kind === 'failed')
+          const results = value?.results ?? []
+          const failed = results.filter(row => row.outcome?.kind === 'failed')
+          const unconfirmed = results.filter(row => row.outcome?.kind === 'unconfirmed')
           const successText = t('chan.claim.result').replace('{count}', String(claimed)).replace('{credit}', String(credit))
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
-          setNotice(failed.length > 0 ? claimed > 0 ? `${successText}；${failureText}` : failureText
-            : claimed > 0 ? successText : t('chan.claim.none'))
-          void loadCredits(); void loadBalances(true)
+          const unconfirmedReason = [...new Set(unconfirmed
+            .map(row => String(row.outcome?.message ?? '').trim()).filter(Boolean))].join('；')
+          const unconfirmedText = t('chan.claim.unconfirmed')
+            .replace('{count}', String(unconfirmed.length))
+            .replace('{reason}', unconfirmedReason || t('chan.claim.unconfirmedFallback'))
+          const notices = []
+          if (claimed > 0) notices.push(successText)
+          if (unconfirmed.length > 0) notices.push(unconfirmedText)
+          if (failed.length > 0) notices.push(failureText)
+          setNotice(notices.length > 0 ? notices.join('；') : t('chan.claim.none'))
+          void loadCredits(); void loadCheckin(); void loadBalances(true)
         } catch (error) { onError(channel, error) } finally { claimPending.current = false; setBusy('') }
       }
 
@@ -9446,6 +9674,81 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         window.addEventListener('storage', sync)
         return () => { window.removeEventListener('ofm:credits-display', sync); window.removeEventListener('storage', sync) }
       }, [])
+
+      const [checkin, setCheckin] = useState(null)
+      const checkinRequest = useRef(0)
+      const [catalogNotice, setCatalogNotice] = useState(null)
+      useEffect(() => { setCatalogNotice(null); setCheckin(null) }, [rpc, channel.id])
+      const modelRefreshPending = useRef(false)
+      const loadCheckin = useCallback(async () => {
+        if (!rpc || !supportsCheckinStatus(channel.id)) return
+        if (status?.accounts?.total === 0) {
+          ++checkinRequest.current
+          setCheckin(null)
+          return
+        }
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const request = ++checkinRequest.current
+        const transport = channelTransport(rpc)
+        const current = () => checkinRequest.current === request && modelRequest.current === owner
+          && sameChannelTransport(transport, channelTransport(rpc))
+        try {
+          const value = validateChannelResult('checkin.status', await rpc('checkin.status', { provider: channel.id }, 45_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          setCheckin(value)
+        } catch {
+          // 旧宿主没有该端点或状态接口失败：显示「未知」，绝不把领取尝试当成功
+          if (current()) setCheckin({ state: 'unknown', accounts: null })
+        }
+      }, [rpc, channel.id, status?.accounts?.total])
+      useEffect(() => { void loadCheckin() }, [loadCheckin, status])
+      useEffect(() => {
+        const onCheckinEvent = () => { void loadCheckin() }
+        window.addEventListener('ofm:channels', onCheckinEvent)
+        return () => window.removeEventListener('ofm:channels', onCheckinEvent)
+      }, [loadCheckin])
+      const refreshModels = async () => {
+        if (busy !== '' || !rpc || !canRefresh || modelRefreshPending.current) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && sameChannelTransport(transport, channelTransport(rpc))
+        ++owner.generation // Ignore any earlier model.list still in progress.
+        const oldTime = liveCatalogTime || snapshotDate || ''
+        modelRefreshPending.current = true
+        setBusy('models:refresh'); setCatalogNotice(null)
+        try {
+          const value = validateChannelResult('model.refresh', await rpc('model.refresh', { provider: channel.id }, 90_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          ++owner.generation
+          setModels(value.models)
+          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true })
+          setReadErrors(previous => ({ ...previous, models: '' }))
+          const newTime = value.catalog.refreshedAt === undefined ? '' : new Date(value.catalog.refreshedAt).toLocaleString()
+          setCatalogNotice({ ok: true, text: t('chan.model.refreshed').replace('{time}', newTime) })
+          onChanged()
+        } catch (error) {
+          if (!current()) return
+          const reason = error?.code === 'INVALID_CHANNEL_RESPONSE' ? t('chan.invalidResponse') : String(error?.message ?? error)
+          setCatalogNotice({ ok: false, text: oldTime
+            ? t('chan.model.refreshKept').replace('{time}', oldTime).replace('{reason}', reason)
+            : t('chan.model.refreshKeptNoTime').replace('{reason}', reason) })
+        } finally {
+          modelRefreshPending.current = false
+          setBusy('')
+        }
+      }
+      const checkinState = checkin?.provider === channel.id && ['confirmed', 'partial', 'not-checked-in'].includes(checkin?.state) ? checkin.state : 'unknown'
+      const checkinLabel = checkinStateLabel(checkinState, t)
+      const checkinDetail = checkin?.provider === channel.id && checkin?.accounts
+        ? t('chan.checkin.detail')
+            .replace('{confirmed}', String(checkin.accounts.confirmed))
+            .replace('{total}', String(checkin.accounts.total))
+            .replace('{unknown}', String(checkin.accounts.unknown))
+        : checkinLabel
 
       const card = h('article', {
         className: `ofm_chan ${compact ? 'compact' : 'ofm_glass'}${status?.closed === true ? ' off' : ''}`,
@@ -9483,6 +9786,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
+          supportsCheckinStatus(channel.id) ? h('span', {
+            className: `ofm_tagpill ofm_checkin${checkinState === 'confirmed' ? ' free' : ''}`,
+            'data-checkin-state': checkinState,
+            role: 'status',
+            title: checkinDetail,
+          }, `${t('chan.checkin.label')} `, h('b', null, checkinLabel)) : null,
           creditCapability ? h('span', { className: 'ofm_creditsummary' },
             h('span', { className: 'ofm_credittotal' },
               `${balanceLabel} `,
@@ -9646,32 +9955,38 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
-          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
+          snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
             : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
               : null,
+          catalogNotice ? h('p', { className: 'ofm_note', role: catalogNotice.ok ? 'status' : 'alert', 'data-model-refresh': catalogNotice.ok ? 'ok' : 'kept' }, catalogNotice.text) : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
-              : h(Fragment, null,
+            : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
-                  h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
+                  models.length > 0 ? h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
                     .replace('{enabled}', String(models.filter(model => model.disabled !== true).length))
-                    .replace('{total}', String(models.length))),
-                  h('button', {
+                    .replace('{total}', String(models.length))) : null,
+                  canRefresh ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.refreshHint'), 'aria-busy': busy === 'models:refresh' ? 'true' : undefined,
+                    onClick: () => void refreshModels(),
+                  }, busy === 'models:refresh' ? t('chan.model.refreshing') : t('chan.model.refresh')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:show' ? 'true' : undefined,
                     onClick: () => void setAllModels(false),
-                  }, t('chan.model.enableAll')),
-                  h('button', {
+                  }, t('chan.model.enableAll')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:hide' ? 'true' : undefined,
                     onClick: () => void setAllModels(true),
-                  }, t('chan.model.disableAll')),
-                  paidModelIds.length > 0 ? h('button', {
+                  }, t('chan.model.disableAll')) : null,
+                  models.length > 0 && paidModelIds.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
-                h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
+                models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
+                  : h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
               },
@@ -9688,7 +10003,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                     else await rpc('model.setDisabled', { provider: channel.id, modelId: model.id, disabled: model.disabled !== true })
                     await loadModels(); onChanged()
                   }),
-                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off'))))))) : null) : null)
+                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
+              )) : null) : null)
 
       const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
         h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },
@@ -9725,6 +10041,61 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     }
 
     const CHANNEL_BACKUP_MAX_BYTES = 8 * 1024 * 1024
+
+    function SubagentAllowlistTools({ t, rpc, enabled }) {
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const pending = useRef(null)
+      useEffect(() => {
+        setBusy(false); setNotice(null)
+        return () => { if (pending.current) { pending.current.cancelled = true; pending.current = null } }
+      }, [rpc])
+      const run = async () => {
+        if (!enabled || !rpc || pending.current) return
+        const request = { transport: channelTransport(rpc), cancelled: false }
+        const current = () => pending.current === request && !request.cancelled
+          && sameChannelTransport(request.transport, channelTransport(rpc))
+        pending.current = request
+        setBusy(true); setNotice(null)
+        try {
+          const value = await rpc('subagent.allowlist.sync', {}, 120_000)
+          if (!current()) return
+          const count = entry => Number.isSafeInteger(entry) && entry >= 0
+          if (value?.applied !== true || value?.mode !== 'config-editor' || !count(value.added) || !count(value.total)) {
+            throw new Error('invalid-sync-response')
+          }
+          setNotice({ key: 'chan.subagent.done', enabled: value.enabled, values: { added: String(value.added), total: String(value.total) }, error: false })
+        } catch (error) {
+          if (!current()) return
+          const key = error?.code === 'config-editor-unavailable' ? 'chan.subagent.editorUnavailable'
+            : error?.code === 'subagent-settings-unavailable' ? 'chan.subagent.settingsUnavailable'
+              : 'chan.subagent.failed'
+          setNotice({ key, values: key === 'chan.subagent.failed' ? { reason: String(error?.message ?? error) } : {}, error: true })
+        } finally {
+          if (pending.current === request) {
+            pending.current = null
+            if (!request.cancelled) setBusy(false)
+          }
+        }
+      }
+      const message = notice === null ? ''
+        : notice.key === 'chan.subagent.done'
+          ? (notice.enabled === false ? t('chan.subagent.savedDisabled') : t('chan.subagent.done'))
+            .replace('{added}', String(notice.values.added ?? '')).replace('{total}', String(notice.values.total ?? ''))
+          : notice.key === 'chan.subagent.failed'
+            ? t('chan.subagent.failed').replace('{reason}', String(notice.values.reason ?? ''))
+            : notice.key === 'chan.subagent.editorUnavailable'
+              ? t('chan.subagent.editorUnavailable')
+              : t('chan.subagent.settingsUnavailable')
+      return h('section', { 'aria-label': t('chan.subagent.title'), 'data-subagent-allowlist': '' },
+        h('div', { className: 'ofm_row' },
+          h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: !enabled || busy,
+            'aria-busy': busy ? 'true' : undefined, onClick: () => void run(),
+          }, busy ? t('chan.subagent.running') : t('chan.subagent.sync'))),
+        h('p', { className: 'ofm_note' }, t('chan.subagent.note')),
+        notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message) : null)
+    }
 
     function ChannelBackupTools({ t, rpc, enabled, onChanged }) {
       const [busy, setBusy] = useState('')
@@ -9931,6 +10302,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
@@ -11471,9 +11843,9 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             'aria-pressed': chosen.includes(row.id) ? 'true' : 'false',
             onClick: () => onPick(row.id),
           },
-          h('span', { className: 'ofm_pickhead' }, h('b', { title: row.name }, row.name ?? row.id)),
+          h('span', { className: 'ofm_pickhead' }, h('b', { title: eacDisplayName(row.name) }, eacDisplayName(row.name ?? row.id))),
           h('span', { className: 'ofm_pickmeta' },
-            h('span', { className: 'ofm_id' }, row.id),
+            h('span', { className: 'ofm_id' }, eacDisplayName(row.id)),
             h('span', { className: 'ofm_tag' }, lanes[row.channel] ?? row.channel),
             row.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
             row.maxOutput > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(row.maxOutput)}`) : null,
@@ -11516,9 +11888,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const [error, setError] = useState('')
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
-      const preview = useAsync(() => members.length
+      const maintenance = members.some(id => props.paused?.has(id))
+      const preview = useAsync(() => !maintenance && members.length
         ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models])
+        : Promise.resolve({ capacity: null }), [members, models, maintenance])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -11529,6 +11902,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         return next
       })
       const submit = async () => {
+        if (maintenance) return
         setBusy(true)
         setError('')
         try {
@@ -11559,7 +11933,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               onChange: event => { if (!busy) setStrategy(event.target.value) },
             }, Object.entries(strategyLabels(t))
               .map(([value, label]) => h('option', { key: value, value }, label)))),
-          strategy === 'round-robin'
+          (strategy === 'round-robin' || strategy === 'smart')
             ? h('div', { className: 'ofm_field' },
               h('span', null, t('routing.stickyLimit')),
               h('input', {
@@ -11569,9 +11943,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
               }))
             : null,
           h(Switch, {
-            checked: enabled, label: t('routing.enabled'), disabled: busy,
+            checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+        strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
@@ -11580,22 +11955,22 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, members.map((id, index) => {
             const row = byId.get(id)
             return h('div', { key: `${id}#${index}`, className: 'ofm_member' },
-              h('span', { className: 'ofm_id', title: id }, row?.name ?? id),
+              h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
           })),
-        preview.status === 'error'
-          ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
-          : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
-            : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : preview.status === 'error' ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
+            : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
+              : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
         h('div', { className: 'ofm_row' },
-          h(Button, { kind: 'primary', disabled: busy || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
+          h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
         error === '' ? null : h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, h('b', null, t('routing.failed')), h('div', null, error))))
@@ -11629,11 +12004,10 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           h('span', { className: 'ofm_note' }, t('routing.resolved')),
           resolved.length === 0
             ? h('span', { className: 'ofm_note' }, '—')
-            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${lookup.get(id)?.name ?? id} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
-        missing.length === 0
-          ? null
-          : h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.join(', '))),
+            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${eacDisplayName(lookup.get(id)?.name ?? id)} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
+        props.maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : missing.length === 0 ? null : h(Fragment, null,
+            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.map(eacDisplayName).join(', '))),
             h('p', { className: 'ofm_note' }, t('routing.notUsableWhy'))),
         h('div', { className: 'ofm_row' },
           miniBtn(t('routing.edit'), onEdit),
@@ -11659,6 +12033,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const downloads = useRef(new Map())
       const chains = panel.data?.combos ?? []
       const models = panel.data?.models ?? []
+      const paused = new Set(panel.data?.paused)
       const lookup = useMemo(() => new Map(models.map(row => [row.id, row])), [models])
 
       useEffect(() => () => {
@@ -11670,6 +12045,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }, [])
 
       const resolvedOf = chain => {
+        if (paused.has(chain.id)) return []
         const answered = (panel.data?.usable ?? []).find(row => row.id === chain.id)
         if (answered !== undefined) return answered.models
         return (chain.models ?? []).filter(id => lookup.has(id))
@@ -11682,14 +12058,14 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         const known = chains.some(chain => chain.id === row.id)
         const rows = known ? chains.map(chain => chain.id === row.id ? row : chain) : [...chains, row]
         const answer = await post('/combos', { combos: rows })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setEditing(null)
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
         const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setConfirm('')
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
@@ -11742,7 +12118,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             }
             if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
             const answer = await post('/combos', { combos: rows })
-            panel.patch({ combos: answer.combos, usable: answer.usable })
+            panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
             panel.reload()
             showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
           } catch (error) {
@@ -11754,6 +12130,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       }
       // A fresh chain is the same editor with an empty draft: the fields, the
       // member list and the validation are identical, only the id is absent.
+      const suggestion = panel.data?.suggestion
+      const autoButton = h(Button, {
+        kind: 'ghost', disabled: !suggestion,
+        title: suggestion ? t('routing.autoHint') : t('routing.autoEmpty'),
+        onClick: () => { if (suggestion) setEditing({ chain: suggestion }) },
+      }, t('routing.auto'))
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
 
       return h('div', { className: 'ofm_page' },
@@ -11777,7 +12159,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             // form squeezed into a 252 px column is a form nobody can order.
             editing !== null
               ? h(ChainEditor, {
-                t, models, chain: editing.chain,
+                t, models, paused, chain: editing.chain,
                 onSave: save, onCancel: () => setEditing(null),
               })
               : chains.length === 0
@@ -11785,11 +12167,13 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                   h('div', { className: 'ofm_paneltitle' }, t('routing.empty')),
                   h('p', { className: 'ofm_note' }, t('routing.emptyHint')),
                   h('div', { className: 'ofm_row' },
+                    autoButton,
                     h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))))
                 : h('div', { className: 'ofm_row' },
+                  autoButton,
                   h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))),
             chains.length === 0 ? null : h('div', { className: 'ofm_grid' }, chains.map((chain, index) => h(ChainCard, {
-              key: chain.id, t, index, chain, lookup,
+              key: chain.id, t, index, chain, lookup, maintenance: paused.has(chain.id),
               resolved: resolvedOf(chain), missing: missingOf(chain),
               capacity: (panel.data?.usable ?? []).find(row => row.id === chain.id),
               confirming: confirm === chain.id,
@@ -13661,7 +14045,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       const { pool, poolError } = usePool()
       const reading = pool === undefined || pool === null ? null : poolReading(pool)
       const levelText = reading === null ? '' : reading.level === 'over' ? t('pool.levelOver') : reading.level === 'busy' ? t('pool.levelBusy') : t('pool.levelOk')
-      const eacCount = data.catalog.filter(m => m.channel === 'eac').length
+      const granted = useEacCatalogAccess(eacAuth)
+      const eacCount = granted ? data.catalog.filter(m => m.channel === 'eac').length : 0
       const reasonText = pool === null
         ? (({ 'no-lane': t('pool.reasonNoLane'), 'gateway-status': t('pool.reasonGateway'), malformed: t('pool.reasonMalformed'), unreachable: t('pool.reasonUnreachable') })[poolError]
           ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
@@ -13709,7 +14094,8 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
         h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
+        h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance')),
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, granted ? h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy }) : null),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 
@@ -13963,11 +14349,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             let data
             try { data = JSON.parse(event.data) } catch { return }
             osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
-            showToast({
-              title: t('toast.updateTitle'),
-              body: t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''),
-              tone: 'warn', holdMs: 14000,
-            })
+            showUpdateToast(data, t)
             window.dispatchEvent(new CustomEvent('ofm:update', { detail: data }))
           })
           source.addEventListener('upgraded', event => {
@@ -14091,7 +14473,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until }
     return module.exports
   },
 })

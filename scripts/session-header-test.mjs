@@ -39,6 +39,22 @@ const gatewayRequest = {
 
 const cases = []
 
+cases.push({
+  name: 'configured headers win and invalid HTTP values do not disrupt the host',
+  run: () => {
+    const headers = new Headers({ session_id: 'configured' })
+    assert.equal(attach(gatewayRequest, headers), false)
+    assert.equal(headers.get('session_id'), 'configured')
+    for (const sessionId of ['invalid\r\nline', '两段', 'a,b', 'bad\x00id']) {
+      const empty = new Headers()
+      assert.equal(attach({ ...gatewayRequest, sessionId }, empty), false)
+      assert.equal(empty.has('session_id'), false)
+    }
+    assert.equal(attach({ ...gatewayRequest, baseURL: 'ftp://127.0.0.1:8326/' }, new Headers()), false)
+    assert.equal(attach(gatewayRequest, { set() { throw Error('read only') } }), false)
+  },
+})
+
 // ── 1. 正常路径：本机网关 + 有会话 id → 写头 ──
 cases.push({
   name: 'loopback gateway request gets session_id',

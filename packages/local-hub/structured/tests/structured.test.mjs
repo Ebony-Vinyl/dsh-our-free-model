@@ -5,8 +5,9 @@ import { once } from 'node:events'
 import { createHubApi, API_PREFIX } from '../../api.mjs'
 import { createRegistry } from '../../registry.mjs'
 import { ERROR_CODES, LocalHubError, publicJson } from '../../contracts.mjs'
-import { createStructuredModule, HOSTED_ENDPOINTS } from '../index.mjs'
+import { createStructuredModule } from '../index.mjs'
 import { REQUEST_KEYS, createStructuredEnvelope, validateStructuredEnvelope } from '../envelope.mjs'
+import { structuredHost } from '../hosted.mjs'
 import { DTYPES, isRfc3339Timestamp, validateStructuredSchema } from '../schema.mjs'
 
 function request(model = 'kumo-tabular') {
@@ -184,8 +185,8 @@ test('injected local HTTP transport forwards a normalized envelope and normalize
     res.end(JSON.stringify({ predictions: { format: 'arrays', columns: ['prediction', 'probabilities'], rows: [[false, [0.8, 0.2]]] }, warnings: ['Local transport check only'], modelInfo: { verified: true } }))
   })
   const address = await listen(upstream, context)
-  const { registry, call } = await management(context, { invoke: (envelope, { signal, endpoint }) => {
-    assert.equal(endpoint, HOSTED_ENDPOINTS['kumo-tabular'])
+  const { registry, call } = await management(context, { invoke: (envelope, { signal, model }) => {
+    assert.equal(model, 'kumo-tabular')
     return fetch(`${address}/v1/predictions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(envelope), signal })
   } })
   const response = await call('/structured/predict', request())
@@ -215,4 +216,52 @@ test('closing a module is idempotent and all routes reject further use', async (
   module.close()
   assert.equal(module.snapshot().state, 'closed')
   for (const route of module.routes) await assert.rejects(Promise.resolve().then(() => route.handle({ body: request() })), error => error instanceof LocalHubError && error.code === 'LH_CLOSED')
+})
+
+function tabular() {
+  return {
+    model: 'kumo-tabular', task: { kind: 'regression', target: { column_name: 'units', dtype: 'float64' } },
+    schema: { instance_table: { columns: { hours: { dtype: 'int64', stype: 'numerical' }, units: { dtype: 'float64', stype: 'numerical' } } } },
+    context: { instance_table: { format: 'arrays', columns: ['hours', 'units'], rows: [[1, 21], [2, 43]] } },
+    predict: { instance_table: { format: 'arrays', columns: ['hours'], rows: [[3], [4]] } },
+    output: { fields: ['prediction'] }, metadata: { request_id: 'test-request' },
+  }
+}
+
+test('SDK scoring rows omit the target and preserve the declared feature schema', () => {
+  const sample = tabular()
+  assert.deepEqual(createStructuredEnvelope(sample), sample)
+  sample.predict.instance_table.columns.push('units')
+  invalidAt(sample, 'predict.instance_table.columns')
+  const missing = tabular()
+  missing.task.target.column_name = 'not_a_column'
+  invalidAt(missing, 'task.target')
+})
+
+test('paused prediction and listing reject both authorized and unauthorized configurations locally', async context => {
+  let calls = 0
+  for (const starred of [true, false]) {
+    const { call, registry } = await management(context, structuredHost({
+      eacAccess: () => ({ starred }), eacAggregate: () => { calls++ },
+    }, async () => { calls++ }))
+    assert.deepEqual(registry.capabilities(), [])
+    assert.equal((await call('/structured/validate', tabular())).status, 200)
+    for (const result of [await call('/structured/predict', tabular()), await call('/structured/models')]) {
+      assert.equal(result.status, 503)
+      assert.equal((await result.json()).error.code, 'eac_service_unavailable')
+    }
+  }
+  assert.equal(calls, 0)
+})
+
+test('injected prediction rows are ordered and duplicates rejected', async context => {
+  let duplicate = false
+  const { call } = await management(context, { invoke: async () => ({
+    predictions: [{ row_index: 1, prediction: 80 }, { row_index: duplicate ? 1 : 0, prediction: 62 }],
+  }) })
+  const result = await (await call('/structured/predict', tabular())).json()
+  assert.deepEqual(result.rows, [{ prediction: 62 }, { prediction: 80 }])
+  assert.equal(result.modelInfo.verified, false)
+  duplicate = true
+  assert.equal((await call('/structured/predict', tabular())).status, 502)
 })

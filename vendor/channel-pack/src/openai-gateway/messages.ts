@@ -489,7 +489,7 @@ export async function toGenerateOptions(
     messages.push(await convertMessage(message, provider, model, images.bridge, limits))
   }
   // 只转交 TRAE 的显式会话号。user 和首条消息常常被多段对话共用。
-  const session = (body as { session_id?: unknown }).session_id
+  const session = body.session_id
   const sessionId = provider === 'trae' && typeof session === 'string' ? session.trim() : ''
   return {
     provider,

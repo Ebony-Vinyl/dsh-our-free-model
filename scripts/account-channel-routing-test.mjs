@@ -47,14 +47,14 @@ const setup = complete => {
 let server
 try {
   const projected = accountChannelCatalog({
-    catalog: () => [...models, { id: 'buddy/removed' }, { id: 'codearts/removed' }, { id: 'our-free-model/recursive' }].map(row => ({ ...row, access_token: 'never-copy' })),
+    catalog: () => [...models, { id: 'minimaxintl/model-c' }, { id: 'buddy/removed' }, { id: 'codearts/removed' }, { id: 'our-free-model/recursive' }].map(row => ({ ...row, access_token: 'never-copy' })),
     complete() {},
   })
-  assert.deepEqual(projected.map(row => row.id), models.map(row => `account:${row.id}`))
+  assert.deepEqual(projected.map(row => row.id), [...models.map(row => `account:${row.id}`), 'account:minimaxintl/model-c'])
   assert.equal(projected[0].contextWindow, 200000)
   assert.equal(projected[0].vision, true)
   assert.ok(projected.every(row => !Object.hasOwn(row, 'access_token')))
-  assert.equal(ACCOUNT_CHANNEL_PROVIDERS.length, 10)
+  assert.equal(ACCOUNT_CHANNEL_PROVIDERS.length, 11)
   console.log('ok account metadata is whitelisted, capability-preserving and credential-free')
 
   const expiredAccounts = [
@@ -66,6 +66,8 @@ try {
   assert.deepEqual([...dead.needsReauth], ['trae'])
   assert.deepEqual(Object.keys(dead.accounts[0]).sort(), ['enabled', 'id', 'needsReauth', 'provider'])
   assert.ok(dead.accounts.filter(row => row.provider !== 'trae').every(row => row.needsReauth === false))
+  const international = channelAuthSnapshot([{ id: 'intl', provider: 'minimaxintl', enabled: true, refreshable: false }])
+  assert.equal(international.needsReauth.has('minimaxintl'), true)
   const authFixture = setup(async () => { throw new Error('unusable lane must not dispatch') })
   authFixture.setRows([{ id: 'trae/model', needsReauth: dead.needsReauth.has('trae') }])
   assert.equal(authFixture.runtime.catalog.find(row => row.id === 'account:trae/model').needsReauth, true)
@@ -79,7 +81,7 @@ try {
 
   let listed = [], dispatched
   const host = createAccountChannelBridge({
-    listModels: async provider => { listed.push(provider); return provider === 'qoder' ? [{ id: 'model-a', name: 'A', inputModalities: ['text', 'image'] }] : [] },
+    listModels: async provider => { listed.push(provider); return ['qoder', 'minimaxintl'].includes(provider) ? [{ id: 'model-a', name: 'A', inputModalities: ['text', 'image'] }] : [] },
     resolveModelInfo: async () => ({ context: { contextWindow: 200000 }, defaultMaxTokens: 32000 }),
     async *stream(options) { dispatched = options; yield { type: 'finish', reason: { kind: 'stop' } } },
   })
@@ -89,6 +91,9 @@ try {
   assert.equal(dispatched.provider, 'qoder')
   assert.equal(dispatched.model, 'model-a')
   assert.equal(dispatched.sessionId, 'fixture-session')
+  await host.complete(input('minimaxintl/model-a'), () => {})
+  assert.equal(dispatched.provider, 'minimaxintl')
+  assert.equal(dispatched.model, 'model-a')
   const tools = [{ name: 'lookup', parameters: { type: 'object' } }]
   await host.complete({ ...input('qoder/model-a'), tools, toolChoice: 'none' }, () => {})
   assert.equal(dispatched.tools, undefined)
@@ -160,6 +165,16 @@ try {
   assert.equal(fixture.stats.get().requests - before, 2)
   assert.equal(fixture.stats.get().logical.turns, 2)
   console.log('ok real OpenAI forward listener executes the same account-channel combo')
+
+  fixture.setRows([...models, { id: 'minimaxintl/model-c', name: 'MiniMax International' }])
+  const internationalResponse = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
+    method: 'POST', headers: { authorization: 'Bearer fixture-key', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'account:minimaxintl/model-c', messages: [{ role: 'user', content: 'hello API' }] }),
+  })
+  assert.equal(internationalResponse.status, 200)
+  assert.equal((await internationalResponse.json()).choices[0].message.content, 'account answer')
+  assert.equal(requests.at(-1).model, 'minimaxintl/model-c')
+  console.log('ok MiniMax international projects and dispatches through the actual forward listener')
 
   let calls = 0
   const partial = setup(async (_request, emit) => {

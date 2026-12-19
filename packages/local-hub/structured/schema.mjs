@@ -35,11 +35,41 @@ export function validateStructuredSchema(envelope) {
   const issue = (path, message) => errors.push({ path, code: 'LH_INVALID_INPUT', message })
   if (!isRecord(envelope)) { issue('$', 'A structured prediction envelope is required'); return errors }
   if (!MODEL_IDS.includes(envelope.model)) issue('model', 'Unsupported structured prediction model')
-  if (!TASKS.includes(envelope.task)) issue('task', 'Unsupported structured prediction task')
+  // The SDK sends a task object and omits the target from rows to score.
+  // Keep accepting existing local validation documents with a string task.
+  const sdk = isRecord(envelope.task)
+  const kind = sdk ? envelope.task.kind : envelope.task
+  const target = sdk ? envelope.task.target?.column_name : undefined
+  if (!TASKS.includes(kind) && !(sdk && kind === 'classification')) issue('task', 'Unsupported structured prediction task')
+  if (sdk) {
+    const columns = envelope.schema?.instance_table?.columns
+    if (!name(target) || !isRecord(columns) || !own(columns, target) || envelope.task.target.dtype !== columns[target]?.dtype) {
+      issue('task.target', 'The target must name a schema column with its declared dtype')
+    }
+    for (const section of ['context', 'predict']) {
+      if (!envelope[section]?.instance_table?.rows?.length) issue(section, 'At least one row is required')
+    }
+    if (envelope.model === 'kumo-relational' && (!isRecord(envelope.schema?.related_tables)
+      || !Array.isArray(envelope.schema?.relationships) || !envelope.schema.relationships.length)) {
+      issue('schema.relationships', 'Use a materialized Kumo Relational request')
+    }
+  }
   for (const key of ['schema', 'context', 'predict', 'output']) {
     if (!isRecord(envelope[key])) issue(key, 'Required object is missing or invalid')
   }
-  const schema = isRecord(envelope.schema) ? envelope.schema : null
+  // Inspect related tables with the same column checks without rewriting
+  // the SDK's wire structure or losing its relation and time metadata.
+  const tablesOf = (section, path) => {
+    if (!isRecord(section)) return null
+    if (!sdk) return section
+    const related = section.related_tables
+    if (related !== undefined && (!isRecord(related) || own(related, 'instance_table') || envelope.model !== 'kumo-relational')) {
+      issue(path + '.related_tables', 'Unexpected related tables')
+      return null
+    }
+    return { instance_table: section.instance_table, ...related }
+  }
+  const schema = tablesOf(envelope.schema, 'schema')
   if (schema) {
     if (!own(schema, 'instance_table')) issue('schema.instance_table', 'The instance table schema is required')
     for (const [tableName, table] of Object.entries(schema)) {
@@ -65,7 +95,10 @@ export function validateStructuredSchema(envelope) {
     const definition = schema && own(schema, tableName) && isRecord(schema[tableName]?.columns) ? schema[tableName].columns : null
     if (schema && !definition) issue(path, 'Table data must have a matching schema')
     if (definition) {
+      const scoring = sdk && path === 'predict.instance_table'
+      if (scoring && value.columns.includes(target)) issue(path + '.columns', 'Do not include the target in rows to score')
       for (const column of Object.keys(definition)) {
+        if (scoring && column === target) continue
         if (!value.columns.includes(column)) issue(`${path}.columns`, 'Table columns must cover every schema column')
       }
       for (const column of value.columns) {
@@ -84,20 +117,21 @@ export function validateStructuredSchema(envelope) {
     }
   }
   for (const key of ['context', 'predict']) {
-    const tables = envelope[key]
+    const tables = tablesOf(envelope[key], key)
     if (!isRecord(tables)) continue
     if (!own(tables, 'instance_table')) issue(`${key}.instance_table`, 'The instance table is required')
     for (const [tableName, value] of Object.entries(tables)) tableData(value, tableName, `${key}.${tableName}`)
   }
   if (envelope.model === 'kumo-relational' && schema && isRecord(envelope.context)) {
-    const associated = Object.keys(schema).filter(tableName => tableName !== 'instance_table' && isRecord(envelope.context[tableName]))
+    const context = sdk ? envelope.context.related_tables : envelope.context
+    const associated = Object.keys(schema).filter(tableName => tableName !== 'instance_table' && isRecord(context?.[tableName]))
     if (!associated.length) issue('context', 'The relational model requires at least one associated table declared in schema')
     for (const tableName of Object.keys(schema)) {
-      if (tableName !== 'instance_table' && !own(envelope.context, tableName)) issue(`context.${tableName}`, 'An associated schema table requires context data')
+      if (tableName !== 'instance_table' && !own(context ?? {}, tableName)) issue(`context.${tableName}`, 'An associated schema table requires context data')
     }
   }
   if (isRecord(envelope.output)) {
-    const fields = envelope.output.fields, allowed = envelope.task === 'binary_classification' ? ['prediction', 'probabilities'] : ['prediction']
+    const fields = envelope.output.fields, allowed = ['binary_classification', 'classification'].includes(kind) ? ['prediction', 'probabilities'] : ['prediction']
     if (!Array.isArray(fields) || !fields.length || fields.some(field => !allowed.includes(field)) || new Set(fields).size !== fields.length) issue('output.fields', 'Output fields must be unique names supported by the model task')
   }
   return errors

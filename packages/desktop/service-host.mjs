@@ -75,7 +75,7 @@ try {
   const { startStandalone } = await import('../standalone/service.mjs')
   if (typeof startStandalone !== 'function') throw new TypeError()
   stage = 'SERVICE_CONFIG'
-  service = await startStandalone({ ...options, onStartupStage: next => { stage = stages.has(next) ? next : 'START' } })
+  service = await startStandalone({ ...options, isolateHubStorageFailure: true, onStartupStage: next => { stage = stages.has(next) ? next : 'START' } })
   if (parentGone) await stop()
   else process.stdout.write(JSON.stringify({
     protocol: 'ofm-desktop-ready/v1', product: service.product, pid: process.pid,

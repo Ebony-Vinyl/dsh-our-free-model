@@ -1,10 +1,11 @@
+import { displayModelName } from '../../eac-models'
 import { useEffect, useState } from 'react'
 import { ShieldCheck, ShieldAlert, ShieldQuestion, History, Save, SlidersHorizontal, ListChecks } from 'lucide-react'
 import { Badge, Button, Card } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { Empty, Field, Heading, Notice, number, ResourceState } from '../components'
 import { capabilityApi, useCapabilityAction } from '../capability-api'
-import { useHubResource } from '../state'
+import { useHub, useHubResource } from '../state'
 import type { GuardAudit, GuardDecideRequest, GuardDecideResult, GuardDecision, GuardPolicy, GuardStage } from '../capability-types'
 import type { StudioProps } from '../types'
 import '../capability.css'
@@ -39,7 +40,8 @@ function StructuredDecision() {
     : options.some(value => value.length > 160 || /[\u0000-\u001f]/.test(value)) ? t('lh.guard.decide.optionInvalid') : ''
   const thresholdValue = threshold.trim() === '' ? undefined : Number(threshold)
   const thresholdInvalid = thresholdValue !== undefined && (!Number.isFinite(thresholdValue) || thresholdValue < 0 || thresholdValue > 1)
-  const canRun = Boolean(input.trim()) && input.length <= 16000 && !optionsError && !thresholdInvalid && (!fallback || options.includes(fallback))
+  const decision = useHub().capability('routing.decide')
+  const canRun = !action.locked && !!decision && Boolean(input.trim()) && input.length <= 16000 && !optionsError && !thresholdInvalid && (!fallback || options.includes(fallback))
   const changed = () => { setResult(undefined); action.clearError() }
   const run = () => {
     if (!canRun || action.busy) return
@@ -78,7 +80,7 @@ function StructuredDecision() {
             <div><dt>{t('lh.guard.decide.choice')}</dt><dd><bdi>{result.decision ?? t('lh.guard.decide.choiceEmpty')}</bdi></dd></div>
             <div><dt>{t('lh.guard.decide.confidence')}</dt><dd><bdi>{hasConfidence ? String(result.confidence) : t('lh.guard.decide.notProvided')}</bdi></dd></div>
             <div><dt>{t('lh.guard.decide.appliedThreshold')}</dt><dd>{number(result.threshold, 20)}</dd></div>
-            <div><dt>{t('lh.guard.decide.model')}</dt><dd><bdi>{result.model}</bdi></dd></div>
+            <div><dt>{t('lh.guard.decide.model')}</dt><dd><bdi>{action.locked ? 'EAC' : displayModelName(result.model)}</bdi></dd></div>
           </dl>
           <p className="lh-help">{t('lh.guard.decide.confidenceHelp')}</p>
           <h3>{t('lh.guard.decide.reason')}</h3><p className="lh-cap-prose">{result.reason}</p>
@@ -122,9 +124,9 @@ export default function Guard(_props: StudioProps) {
   }
   const icon = decision?.action === 'allow' ? <ShieldCheck size={18} /> : decision?.action === 'block' ? <ShieldAlert size={18} /> : <ShieldQuestion size={18} />
   return <div className="lh-capability"><Heading page="guard" />
-    <div className="lh-cap-model">{icon}<div><span>{t('lh.guard.currentModel')}</span><strong><bdi>{decision?.model ?? 'nvidia/nemotron-3.5-content-safety'}</bdi></strong><p>{t('lh.guard.modelReason')}</p></div></div>
+    <div className="lh-cap-model">{icon}<div><span>{t('lh.guard.currentModel')}</span><strong><bdi>{action.locked ? 'EAC' : displayModelName(decision?.model ?? 'eac/nemotron-3.5-content-safety')}</bdi></strong><p>{t('lh.guard.modelReason')}</p></div></div>
     <ResourceState resource={policies} />
-    {action.error && <Notice error>{action.error}<div className="lh-actions"><Button size="sm" variant="outline" onClick={run}>{t('lh.action.retry')}</Button></div></Notice>}
+    {action.error && <Notice error>{action.error}<div className="lh-actions"><Button size="sm" variant="outline" disabled={action.locked} onClick={run}>{t('lh.action.retry')}</Button></div></Notice>}
     <div className="lh-cap-grid lh-review-grid">
       <Card className="lh-card">
         <div className="lh-title-icon lh-cap-card-title"><ShieldCheck size={18} /><h2>{t('lh.guard.input')}</h2></div>
@@ -133,7 +135,7 @@ export default function Guard(_props: StudioProps) {
         <Field label={t('lh.guard.policy')}><select value={policyId} disabled={Boolean(action.busy)} onChange={event => { setPolicyId(event.target.value); setDecision(undefined) }}>{(policies.data?.policies ?? []).map(policy => <option key={policy.id} value={policy.id}>{policy.id}</option>)}</select></Field>
         <label className="lh-guard-toggle"><input type="checkbox" checked={fastScreen} disabled={Boolean(action.busy)} onChange={event => setFastScreen(event.target.checked)} />{t('lh.guard.fastScreen')}</label>
         <p className="lh-help">{t('lh.guard.streamNote')}</p>
-        <Button className="lh-cap-full" busy={action.busy === 'screen'} disabled={!text.trim() || Boolean(action.busy)} onClick={run}><ShieldCheck size={16} />{t('lh.guard.run')}</Button>
+        <Button className="lh-cap-full" busy={action.busy === 'screen'} disabled={action.locked || !text.trim() || Boolean(action.busy)} onClick={run}><ShieldCheck size={16} />{t('lh.guard.run')}</Button>
       </Card>
       <Card className="lh-card" aria-busy={action.busy === 'screen'}>
         <div className="lh-section-title"><h2>{t('lh.guard.result')}</h2>{decision && <Badge tone={ACTION_TONE[decision.action] ?? 'neutral'}>{t(`lh.guard.action.${decision.action}`)}</Badge>}</div>
