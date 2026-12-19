@@ -1,5 +1,5 @@
 [
-  "_ofm-shared-client-D_7zxJKz.js",
+  "_ofm-shared-client-D209l3BE.js",
   "agent-access-drawer-CIvxLyUT.js",
   "agents-BbURfbVd.js",
   "agents-DpFwWkVv.js",
@@ -9,10 +9,10 @@
   "audio-lines-DLGCTjV9.js",
   "benchmarks-JfhUZxZU.js",
   "capability-_LOVz96f.js",
-  "channel-error-boundary-MUAz3a-K.js",
+  "channel-error-boundary-C2qfhA1B.js",
+  "channels-CbKvf9Cy.js",
   "channels-CwQQfgwB.js",
-  "channels-DL5TWZUM.js",
-  "channels-DMnxb7mo.js",
+  "channels-Cyi0pFck.js",
   "chat-DqmdgLVu.js",
   "chevron-down-CnPq4JNB.js",
   "chevron-up-Dup0XoZD.js",
@@ -35,7 +35,7 @@
   "models-D5_7E-SP.js",
   "monitor-BOPA3CLA.js",
   "multimodal-studio-DKA4sKMQ.js",
-  "native-CH0B1nnh.js",
+  "native-C9HWHcWb.js",
   "overview-BN90R-uC.js",
   "pencil-BHjeA0u8.js",
   "plugin-page-fnIMSM_S.js",
@@ -49,7 +49,7 @@
   "review-CFB9VHBK.js",
   "rotate-ccw-clock-CIAWOwpg.js",
   "router-BAjPttzi.js",
-  "routing-D6r0nDiB.js",
+  "routing-pr5P6RVd.js",
   "save-CbcTQ9-8.js",
   "send-CZPAxvDK.js",
   "settings-C9UFMf73.js",
@@ -62,5 +62,5 @@
   "vision-PSCfg-vI.js",
   "voice-CC8V8DoL.js",
   "workbench-dialog-ByiRe2LB.js",
-  "workspace-B07RjcyN.js"
+  "workspace-CLRSREZj.js"
 ]

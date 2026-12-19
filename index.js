@@ -61,7 +61,7 @@ import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
-import { buildComboCatalog, comboSettingsView, COMBO_STRATEGIES, isComboEntry, normalizeCombos } from './src/combos.js'
+import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
 import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
@@ -1503,6 +1503,7 @@ export function apply(ctx, config) {
           models: visibleModelRows(current.catalog, eacAuth.cached()).map(entry => ({
             id: entry.id, name: entry.name, channel: entry.channel ?? 'free', vision: entry.vision === true,
             contextWindow: entry.contextWindow, maxOutput: entry.maxOutput,
+            ...(isComboEntry(entry) ? { available: entry.available !== false } : {}),
           })),
           usable: current.catalog.filter(isComboEntry).map(publicCombo),
           strategies: [...COMBO_STRATEGIES],
@@ -1513,21 +1514,73 @@ export function apply(ctx, config) {
           || patch.models.length > 1000 || patch.models.some(id => typeof id !== 'string' || id.length > 300)) {
           throw httpError(400, 'models must be an array of model ids')
         }
-        const current = state()
-        if (patch.models.some(id => current.routing.paused.has(id.trim()))) return { capacity: null }
-        const entries = buildComboCatalog(normalizeCombos([{ name: 'preview', models: patch.models }]), current.catalog)
-        return { capacity: entries.length ? publicCombo(entries[0]) : null }
+        const strategy = patch.strategy ?? 'fallback'
+        if (!COMBO_STRATEGIES.includes(strategy)) throw httpError(400, 'invalid routing strategy')
+        const { entry, order } = previewCombo(normalizeCombos(settings.get().combos), patch.models, strategy, state())
+        return { capacity: entry ? publicCombo(entry) : null, order }
       },
       save: async patch => {
         if (patch === null || typeof patch !== 'object') throw httpError(400, 'the request body must be a JSON object')
         const rows = normalizeCombos(patch.combos)
+        if (hasComboCycle(rows)) throw httpError(400, '嵌套路由组形成循环引用')
         // Stored as entered. Links that name nothing right now are kept on purpose:
         // a chain that reaches an EAC model is still correct on a day the lane is
         // closed, and dropping the link would quietly rewrite the user's chain.
-        settings.update({ combos: rows })
-        settings.flush()
+        const previous = settings.get()
+        try {
+          settings.update({ combos: rows })
+          settings.flush()
+          if (settings.writeFailed) throw new Error('could not persist routing settings; check data directory permissions and disk space')
+        } catch (error) {
+          settings.value = previous
+          throw Object.assign(httpError(500, 'could not persist routing settings; check data directory permissions and disk space'), { code: 'ROUTING_PERSIST_FAILED' })
+        }
         const catalog = syncAggregateCatalog()
         return { ...comboSettingsView(rows, state().routing.paused), usable: catalog.filter(isComboEntry).map(publicCombo) }
+      },
+      import: async patch => {
+        if (patch === null || typeof patch !== 'object' || !Array.isArray(patch.combos)
+          || patch.combos.length === 0 || patch.combos.length > 1000) {
+          throw httpError(400, '路由组配置无效')
+        }
+        const previous = normalizeCombos(settings.get().combos)
+        const rows = patch.combos
+        const names = new Set(previous.map(row => row.name.normalize('NFKC').trim().toLowerCase()))
+        for (const row of rows) {
+          if (row === null || typeof row !== 'object' || Array.isArray(row)
+            || Object.keys(row).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'enabled'].includes(key))
+            || typeof row.name !== 'string' || !row.name.trim() || row.name.length > 120 || /[\0\r\n]/.test(row.name)
+            || !Array.isArray(row.models) || row.models.length === 0 || row.models.length > 100
+            || row.models.some(id => typeof id !== 'string' || !id.trim() || id.length > 300 || id === row.id)
+            || new Set(row.models).size !== row.models.length
+            || row.strategy !== undefined && !COMBO_STRATEGIES.includes(row.strategy)
+            || row.stickyLimit !== undefined && (!Number.isInteger(row.stickyLimit) || row.stickyLimit < 1 || row.stickyLimit > 100)
+            || row.enabled !== undefined && typeof row.enabled !== 'boolean'
+            || row.id !== undefined && (typeof row.id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(row.id))) {
+            throw httpError(400, '路由组配置无效')
+          }
+          const key = row.name.normalize('NFKC').trim().toLowerCase()
+          if (names.has(key)) throw Object.assign(httpError(409, '路由组名称或 ID 重复，请修改后重试'), { code: 'ROUTING_IMPORT_CONFLICT' })
+          names.add(key)
+        }
+        const combined = normalizeCombos([...previous, ...rows])
+        if (combined.length !== previous.length + rows.length) {
+          throw Object.assign(httpError(409, '路由组名称或 ID 重复，请修改后重试'), { code: 'ROUTING_IMPORT_CONFLICT' })
+        }
+        const known = new Set([...state().catalog.map(entry => entry.id), ...combined.map(row => row.id)])
+        if (rows.some(row => row.models.some(id => !known.has(id)))) throw httpError(400, '所选模型或路由组已不存在，请刷新模型清单')
+        if (hasComboCycle(combined)) throw httpError(400, '嵌套路由组形成循环引用')
+        const previousSettings = settings.get()
+        try {
+          settings.update({ combos: combined })
+          settings.flush()
+          if (settings.writeFailed) throw new Error('could not persist routing settings')
+        } catch {
+          settings.value = previousSettings
+          throw Object.assign(httpError(500, '无法保存路由组，请检查数据目录权限和磁盘空间'), { code: 'ROUTING_PERSIST_FAILED' })
+        }
+        const catalog = syncAggregateCatalog()
+        return { combos: combined, usable: catalog.filter(isComboEntry).map(publicCombo), imported: rows.length }
       },
     },
     // ── token savers ────────────────────────────────────────────────────────
@@ -2318,6 +2371,9 @@ export function createApiRoutes(deps) {
         const body = await readJson(req)
         return send(200, { ok: true, ...await deps.combos.save(body) })
       }
+      if (method === 'POST' && routePath === '/combos/import') {
+        return send(200, { ok: true, ...await deps.combos.import(await readJson(req)) })
+      }
       if (method === 'POST' && routePath === '/combos/preview') {
         return send(200, deps.combos.preview(await readJson(req)))
       }
@@ -2859,7 +2915,7 @@ export function createApiRoutes(deps) {
           413: 'request body too large', 499: 'Subscription request aborted',
         })[responseStatus] ?? 'Subscription operation failed' })
       }
-      return send(responseStatus, { error: String(error?.message ?? error) })
+      return send(responseStatus, { error: String(error?.message ?? error), ...(error?.code === 'ROUTING_PERSIST_FAILED' ? { code: error.code } : {}) })
     }
   }
 }
@@ -3113,6 +3169,7 @@ function publicCombo(entry) {
   return {
     id: entry.id, name: entry.name, models: entry.combo,
     contextWindow: entry.contextWindow, maxOutput: entry.maxOutput, vision: entry.vision === true,
+    available: entry.available !== false, missingModels: entry.missingModels ?? [],
   }
 }
 
