@@ -92,7 +92,7 @@ const PageContent = memo(function PageContent({ name, resources, host, active, d
   if (pluginPage) { const Component = pages['plugin-page'].Component; content = <Component page={pluginPage} onNotice={onNotice} /> }
   else if (name === 'overview' && stats) content = <Overview summary={summary} stats={stats} host={host} openStudio={openStudio} />
   else if (name === 'local-hub') content = <LocalStudio host={host} initialPage={studioPage} />
-  else if (name === 'models') content = <Models summary={summary} host={host} active={active} />
+  else if (name === 'models') content = <Models summary={summary} host={host} active={active} onOpenStudio={openStudio} />
   else if (name === 'usage' && stats) content = <Usage stats={stats} host={host} active={active} />
   else if ((name === 'channels' || name === 'eac') && channelSummary) content = <ChannelMount kind={name} summary={channelSummary} active={active} />
   else if (name === 'feedback' && !FEEDBACK_ENABLED) content = null

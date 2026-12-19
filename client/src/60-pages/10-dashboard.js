@@ -134,19 +134,6 @@
       rememberEacLogin(null)
       return null
     }
-    function eacDiscoveryAccessStatus(auth, now = Date.now()) {
-      if (auth?.verificationFailure === 'gateway-unreachable' || auth?.network?.gateway === 'unreachable') return 'unreachable'
-      if (!auth || auth.unverified || auth.verificationFailure != null) return 'unverified'
-      if (auth.available === false || auth.mode === null || auth.mode === 'direct') return 'noLane'
-      if (auth.reason === 'unstarred') return 'needStar'
-      if (auth.authorized === false && (!auth.local || auth.reason)) return 'loginRequired'
-      if (auth.starred === false && (auth.local || auth.authorized === true)) return 'needStar'
-      if (auth.authorized === false) return 'loginRequired'
-      const age = now - auth.checkedAt
-      if (auth.available === true && auth.mode === 'worker' && auth.authorized === true && auth.starred === true
-          && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000) return 'verified'
-      return 'unverified'
-    }
     function eacFailureText(error, t) {
       const reason = String(error?.error ?? error?.message ?? error ?? '')
       const code = error?.code ?? ''
@@ -219,7 +206,7 @@
             } : {}),
           }))
           // Keep ten seconds of headroom within the server's 30s Star verdict.
-          const delay = eacDiscoveryAccessStatus(data) === 'verified'
+          const delay = discoveryAccessStatus(data) === 'verified'
             ? Math.max(1000, data.checkedAt + 20_000 - Date.now()) : 60_000
           if (!document.hidden) timer = setTimeout(resume, delay)
           flight = null
