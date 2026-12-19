@@ -71,6 +71,21 @@ export interface TraeProduct {
   /** 操作系统版本（请求头 X-OS-Version）。 */
   osVersion: string
   /**
+   * CPU 厂商（请求头 X-Device-Cpu）。
+   *
+   * 官方客户端取 `getSystemInformation().cpuBrand`（由 CPU model 名归一化为
+   * `Intel` / `AMD` / `Apple` 等，见 `out/main.js` 的 `hst()`），再作为风险控制
+   * 头发送。插件固定一个值作为稳定设备指纹，不随宿主变化。
+   */
+  deviceCpu: string
+  /**
+   * 设备类型（请求头 X-Device-Type / 签到的 x-device-type）。
+   *
+   * 官方客户端取宿主 `os_name`（`windows` / `macos` / `linux`）；插件固定
+   * 一个产品身份，不随宿主变化。
+   */
+  deviceType: string
+  /**
    * **默认**对话通道（`function`），模型未标明所属通道时使用。
    *
    * ⚠️ 它不是「唯一的通道」——各通道模型集不同，真正的通道归属由远端目录
@@ -314,6 +329,8 @@ export const TRAE: TraeProduct = {
   ideVersionCode: '20260811',
   deviceBrand: 'Apple',
   osVersion: 'macOS 15.7.4',
+  deviceCpu: 'Apple',
+  deviceType: 'macos',
   function: 'solo_work_lite',
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
