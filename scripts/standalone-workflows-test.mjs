@@ -329,8 +329,8 @@ test('a successful save clears the draft while a save with newer edits keeps the
 })
 
 test('workflow errors and the local.saved dictionary entry are bilingual', () => {
-  assert.equal(workflowError({ details: { reason: 'REVISION_CONFLICT' } }, 'zh'), '工作流已被其他页面修改，请刷新后重试。')
-  assert.equal(workflowError({ details: { reason: 'REVISION_CONFLICT' } }, 'en'), 'This workflow was changed in another page. Refresh and try again.')
+  assert.equal(workflowError({ details: { reason: 'REVISION_CONFLICT' } }, 'zh'), '工作流已被其他页面修改；可覆盖远端版本，或先复制本地修改再刷新。')
+  assert.equal(workflowError({ details: { reason: 'REVISION_CONFLICT' } }, 'en'), 'This workflow was changed in another page. Overwrite the remote version, or copy your local changes before refreshing.')
   assert.equal(workflowError({ code: 'LH_BUSY' }, 'en'), 'The operation is busy or the workflow has a revision conflict. Try again shortly.')
   assert.equal(workflowError({ message: 'upstream detail' }, 'en'), 'upstream detail')
   assert.equal(workflowError({}, 'en'), 'Workflow operation failed. Please retry.')
@@ -383,7 +383,7 @@ test('the workflow editor waits for pending saves and restores unsaved drafts', 
   assert.match(source, /workflowDrafts\.remember\(current\.id, snapshotDraft\(\)\)/)
   assert.match(source, /workflowDrafts\.finishSave\(target\.id, \{ ok, draft: unsaved, error: saveErrorRef\.current \}\)/)
   assert.match(source, /await workflowDrafts\.wait\(id\)/)
-  assert.match(source, /const pendingDraft = workflowDrafts\.peek\(id\)/)
+  assert.match(source, /const queuedDraft = workflowDrafts\.peek\(id\)/)
   assert.match(source, /dirtyRef\.current = Boolean\(draft\); setDirty\(Boolean\(draft\)\)/)
   assert.match(source, /setSaveError\(restoredError\); saveErrorRef\.current = restoredError/)
   assert.match(source, /if \(type === 'run\.waiting'\) \{/)

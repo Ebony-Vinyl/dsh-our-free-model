@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { CSSProperties, DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { L, NODE_KINDS, NODE_WIDTH, nextEdgeId, nodePorts, portLabel, summarizeNode } from './catalog'
 import {
   TASK_CARD_HEIGHT, TASK_CARD_WIDTH, activityText, collectTaskLive, flowBandOffset, formatTokens,
@@ -183,22 +183,73 @@ export function WorkflowCanvas({
     return { x: (clientX - rect.left - view.x) / view.zoom, y: (clientY - rect.top - view.y) / view.zoom }
   }, [])
 
+  const selectNodeByKeyboard = useCallback((id: string) => {
+    const state = latest.current
+    state.onSelectNodes([id], null)
+    state.onSelectTask(null)
+    state.onSelectDependency(null)
+  }, [])
+
+  const selectTaskByKeyboard = useCallback((id: string) => {
+    const state = latest.current
+    state.onSelectTask(id)
+    state.onSelectNodes([], null)
+    state.onSelectDependency(null)
+  }, [])
+
+  const nudgeNodeByKeyboard = useCallback((id: string, dx: number, dy: number) => {
+    const state = latest.current
+    const ids = state.selectedNodeIds.has(id) ? state.selectedNodeIds : new Set([id])
+    if (!state.selectedNodeIds.has(id)) selectNodeByKeyboard(id)
+    state.onGestureStart()
+    state.onGraph({
+      ...state.graph,
+      nodes: state.graph.nodes.map(node => ids.has(node.id)
+        ? { ...node, position: { x: node.position.x + dx, y: node.position.y + dy } }
+        : node),
+    })
+  }, [selectNodeByKeyboard])
+
+  const nudgeTaskByKeyboard = useCallback((id: string, dx: number, dy: number) => {
+    const state = latest.current
+    if (!state.tasks.some(task => task.id === id)) return
+    selectTaskByKeyboard(id)
+    state.onGestureStart()
+    state.onGraph({
+      ...state.graph,
+      tasks: (state.graph.tasks ?? []).map(task => {
+        if (task.id !== id) return task
+        const current = task.position ?? state.tasks.find(row => row.id === id)?.position ?? { x: 0, y: 0 }
+        return { ...task, position: { x: current.x + dx, y: current.y + dy } }
+      }),
+    })
+  }, [selectTaskByKeyboard])
+
   useEffect(() => {
+    const release = () => {
+      spaceDown.current = false
+      container.current?.classList.remove('is-space')
+    }
     const down = (event: KeyboardEvent) => {
-      if (event.code === 'Space' && !/INPUT|TEXTAREA|SELECT/.test((event.target as HTMLElement)?.tagName ?? '')) {
+      const target = event.target as HTMLElement | null
+      if (event.code === 'Space' && !target?.closest('input, textarea, select, button, a, [contenteditable="true"], dialog[open]')) {
         spaceDown.current = true
         container.current?.classList.add('is-space')
+        event.preventDefault()
       }
     }
     const up = (event: KeyboardEvent) => {
-      if (event.code === 'Space') {
-        spaceDown.current = false
-        container.current?.classList.remove('is-space')
-      }
+      if (event.code === 'Space') release()
     }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', release)
+      release()
+    }
   }, [])
 
   useEffect(() => {
@@ -812,6 +863,8 @@ export function WorkflowCanvas({
         onPointerEnter={() => setHovered(`task:${task.id}`)}
         onPointerLeave={() => setHovered(current => current === `task:${task.id}` ? '' : current)}
         onDelete={onDeleteTask ? () => onDeleteTask(task.id) : undefined}
+        onKeyboardSelect={() => selectTaskByKeyboard(task.id)}
+        onKeyboardNudge={(dx, dy) => nudgeTaskByKeyboard(task.id, dx, dy)}
       />)}
 
       {showFlow && displayNodes.map(node => <NodeCard
@@ -826,13 +879,21 @@ export function WorkflowCanvas({
         onPortPointerDown={(event, direction, sourcePort) => onFlowPortPointerDown(event, node, direction, sourcePort)}
         onPointerEnter={() => setHovered(`node:${node.id}`)}
         onPointerLeave={() => setHovered(current => current === `node:${node.id}` ? '' : current)}
+        onKeyboardSelect={() => selectNodeByKeyboard(node.id)}
+        onKeyboardNudge={(dx, dy) => nudgeNodeByKeyboard(node.id, dx, dy)}
       />)}
       {marquee && <div className="wf-marquee" style={marqueeStyle} />}
-      {paletteMenu && <QuickPalette point={paletteMenu} onClose={() => setPaletteMenu(null)} onAddTask={() => { onAddTask(paletteMenu); setPaletteMenu(null) }} onPick={type => {
+    </div>
+    {paletteMenu && (() => {
+      const width = container.current?.clientWidth ?? 0
+      const height = container.current?.clientHeight ?? 0
+      const left = clamp(paletteMenu.x * viewport.zoom + viewport.x, 8, Math.max(8, width - 294))
+      const top = clamp(paletteMenu.y * viewport.zoom + viewport.y, 8, Math.max(8, height - 286))
+      return <QuickPalette style={{ left, top }} onClose={() => setPaletteMenu(null)} onAddTask={() => { onAddTask(paletteMenu); setPaletteMenu(null) }} onPick={type => {
         onAddNode(type, paletteMenu)
         setPaletteMenu(null)
-      }} />}
-    </div>
+      }} />
+    })()}
     <div className="wf-canvas-chrome wf-zoom-badge">{Math.round(viewport.zoom * 100)}%</div>
     {!hasVisibleContent && <button type="button" className="wf-empty-canvas" onClick={() => layer === 'plan' ? onAddTask() : onOpenPalette()}>
       <WfIcon name="plus" size={20} /><strong>{layer === 'plan' ? L('添加第一个任务', 'Add your first task') : L('添加第一个节点', 'Add your first node')}</strong>
@@ -841,7 +902,7 @@ export function WorkflowCanvas({
   </div>
 }
 
-function TaskCanvasCard({ task, run, nodes, defaultModel, now, selected, connecting, onPointerDown, onPortPointerDown, onPointerEnter, onPointerLeave, onDelete }: {
+function TaskCanvasCard({ task, run, nodes, defaultModel, now, selected, connecting, onPointerDown, onPortPointerDown, onPointerEnter, onPointerLeave, onDelete, onKeyboardSelect, onKeyboardNudge }: {
   task: WorkflowTask
   run?: WorkflowRun | null
   nodes: WorkflowNode[]
@@ -854,6 +915,8 @@ function TaskCanvasCard({ task, run, nodes, defaultModel, now, selected, connect
   onPointerEnter(): void
   onPointerLeave(): void
   onDelete?(): void
+  onKeyboardSelect(): void
+  onKeyboardNudge(dx: number, dy: number): void
 }) {
   const live = collectTaskLive(task, run, nodes, defaultModel, now)
   const difficulty = task.difficulty === 'easy' ? 'easy' : task.difficulty === 'hard' ? 'hard' : task.difficulty === 'expert' ? 'expert' : 'medium'
@@ -866,6 +929,9 @@ function TaskCanvasCard({ task, run, nodes, defaultModel, now, selected, connect
   const hotOut = connecting?.hoverTaskId === task.id && outbound
   const statusIconName = task.status === 'done' ? 'check' : task.status === 'pending_acceptance' ? 'userCheck' : task.status === 'blocked' ? 'alert' : task.status === 'in_progress' ? 'loader' : 'clock'
   return <div
+    role="group"
+    tabIndex={0}
+    aria-label={`${task.title || task.id}${selected ? `, ${L('已选择', 'selected')}` : ''}`}
     className={`wf-task-card wf-canvas-task wf-diff-${difficulty}${selected ? ' is-selected' : ''}${live.live ? ' is-live' : ''}${live.status === 'failed' ? ' has-run-error' : ''}`}
     style={{ left: task.position?.x ?? 0, top: task.position?.y ?? 0, width: TASK_CARD_WIDTH, height: TASK_CARD_HEIGHT }}
     data-task-card={task.id}
@@ -873,6 +939,14 @@ function TaskCanvasCard({ task, run, nodes, defaultModel, now, selected, connect
     onPointerDown={onPointerDown}
     onPointerEnter={onPointerEnter}
     onPointerLeave={onPointerLeave}
+    onKeyDown={event => {
+      if (event.target !== event.currentTarget) return
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onKeyboardSelect(); return }
+      const step = event.shiftKey ? 20 : 4
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+      if (dx !== 0 || dy !== 0) { event.preventDefault(); onKeyboardNudge(dx, dy) }
+    }}
   >
     <button type="button" className={`wf-task-port wf-task-port-in${inbound ? ' is-compatible' : ''}${inboundInvalid ? ' is-incompatible' : ''}${hotIn ? (connecting?.valid ? ' is-drop-ok' : ' is-drop-bad') : ''}`}
       data-task-port="in" data-task-id={task.id} aria-label={L('依赖输入端口', 'Dependency input')} tabIndex={-1}
@@ -925,7 +999,7 @@ function TaskCanvasCard({ task, run, nodes, defaultModel, now, selected, connect
   </div>
 }
 
-function NodeCard({ node, defaultModel, selected, status, now, connecting, onPointerDown, onPortPointerDown, onPointerEnter, onPointerLeave }: {
+function NodeCard({ node, defaultModel, selected, status, now, connecting, onPointerDown, onPortPointerDown, onPointerEnter, onPointerLeave, onKeyboardSelect, onKeyboardNudge }: {
   node: WorkflowNode
   defaultModel: string
   selected: boolean
@@ -936,6 +1010,8 @@ function NodeCard({ node, defaultModel, selected, status, now, connecting, onPoi
   onPortPointerDown(event: ReactPointerEvent<HTMLButtonElement>, direction: 'in' | 'out', sourcePort?: string): void
   onPointerEnter(): void
   onPointerLeave(): void
+  onKeyboardSelect(): void
+  onKeyboardNudge(dx: number, dy: number): void
 }) {
   const kind = NODE_KINDS[node.type]
   const outputs = nodePorts(node).outputs
@@ -954,6 +1030,9 @@ function NodeCard({ node, defaultModel, selected, status, now, connecting, onPoi
   const outboundInvalid = outbound && ((connecting.kind === 'new-backward' && connecting.targetId === node.id) || (connecting.kind === 'reconnect-source' && connecting.origin?.target === node.id))
   const hotIn = connecting?.hoverNodeId === node.id && connecting?.hoverPort === 'in'
   return <div
+    role="group"
+    tabIndex={0}
+    aria-label={`${node.name || kind.label}${selected ? `, ${L('已选择', 'selected')}` : ''}`}
     className={`wf-node wf-tone-${kind.tone}${selected ? ' is-selected' : ''} wf-state-${state}${connecting?.hoverNodeId === node.id ? ' is-drop-target' : ''}`}
     style={{ left: node.position.x, top: node.position.y, width: NODE_WIDTH }}
     data-node-card={node.id}
@@ -963,6 +1042,14 @@ function NodeCard({ node, defaultModel, selected, status, now, connecting, onPoi
     onPointerDown={onPointerDown}
     onPointerEnter={onPointerEnter}
     onPointerLeave={onPointerLeave}
+    onKeyDown={event => {
+      if (event.target !== event.currentTarget) return
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onKeyboardSelect(); return }
+      const step = event.shiftKey ? 20 : 4
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+      if (dx !== 0 || dy !== 0) { event.preventDefault(); onKeyboardNudge(dx, dy) }
+    }}
   >
     {node.type !== 'trigger' && <button type="button"
       className={`wf-port wf-port-in${inbound ? ' is-compatible' : ''}${inboundInvalid ? ' is-incompatible' : ''}${hotIn ? (connecting?.valid ? ' is-drop-ok' : ' is-drop-bad') : ''}`}
@@ -1007,13 +1094,13 @@ function NodeCard({ node, defaultModel, selected, status, now, connecting, onPoi
   </div>
 }
 
-function QuickPalette({ point, onClose, onPick, onAddTask }: { point: Point; onClose(): void; onPick(type: NodeType): void; onAddTask(): void }) {
+function QuickPalette({ style, onClose, onPick, onAddTask }: { style: CSSProperties; onClose(): void; onPick(type: NodeType): void; onAddTask(): void }) {
   const groups = [
     ['trigger', 'prompt', 'llm', 'agent'] as NodeType[],
     ['knowledge', 'memory', 'tool', 'condition'] as NodeType[],
     ['loop', 'approval', 'code', 'output'] as NodeType[],
   ]
-  return <div className="wf-quick-palette" style={{ left: point.x, top: point.y }} onPointerDown={event => event.stopPropagation()}>
+  return <div className="wf-quick-palette" style={style} onPointerDown={event => event.stopPropagation()}>
     <div className="wf-quick-head"><strong>{L('添加到画布', 'Add to canvas')}</strong><button type="button" onClick={onClose} aria-label={L('关闭', 'Close')}><WfIcon name="x" size={13} /></button></div>
     <button type="button" className="wf-quick-task" onClick={onAddTask}><WfIcon name="tree" size={14} /><span>{L('新建任务', 'New task')}</span><kbd>+</kbd></button>
     {groups.map((row, index) => <div className="wf-quick-grid" key={index}>{row.map(type => <button type="button" key={type} onClick={() => onPick(type)}>

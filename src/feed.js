@@ -554,7 +554,8 @@ export class ReleaseAnnouncementStore {
         }
         this.state.fetchedAt = Date.now()
         this.state.source = typeof intro.source === 'string' ? intro.source.slice(0, 500) : ''
-        this.state.pendingVersion = ''
+        // Do not discard a newer version queued while this fetch was in flight.
+        if (this.state.pendingVersion === pending) this.state.pendingVersion = ''
         this.error = ''
         this.persist()
         if (!existed) this.deps.onArrival?.([item])

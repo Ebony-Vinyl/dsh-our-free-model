@@ -93,6 +93,7 @@ const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'p
  * while the old relay's disposer tears the old one down.
  */
 let activeRelay = null
+let eacRelay = null
 
 /**
  * The OpenCode lane's own exits — a pool, not one address.
@@ -712,7 +713,13 @@ async function laneProxiedFetch(url, init, proxyUrl) {
   signal?.throwIfAborted()
   let socket
   let outgoing
+  let cleaned = false
   const tear = () => { outgoing?.destroy(); socket?.destroy() }
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    signal?.removeEventListener('abort', onAbort)
+  }
   const onAbort = () => tear()
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
@@ -751,17 +758,17 @@ async function laneProxiedFetch(url, init, proxyUrl) {
     }
     // The one-shot tunnel lives exactly as long as the response: finished,
     // destroyed or cancelled by the consumer, the socket goes with it.
-    upstream.on('close', () => socket.destroy())
+    upstream.on('close', () => { socket.destroy(); cleanup() })
+    upstream.on('error', cleanup)
     const webBody = Readable.toWeb(upstream, { strategy: { highWaterMark: 64 * 1024 } })
     return new Response(webBody, { status: upstream.statusCode ?? 502, statusText: upstream.statusMessage, headers: responseHeaders })
   } catch (error) {
     tear()
+    cleanup()
     if (signal?.aborted === true || error?.name === 'AbortError') {
       throw signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError')
     }
     throw error
-  } finally {
-    signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -773,7 +780,7 @@ async function laneProxiedFetch(url, init, proxyUrl) {
  * idempotence — close the old one first — and this function only builds the
  * new one or fails.
  */
-export async function startEgressRelay({ config, dataDir, log = () => {}, onDead }) {
+export async function startEgressRelay({ config, dataDir, log = () => {}, onDead, scope = 'global' }) {
   const cfg = { mode: 'subscription', url: '', mihomoPath: '', ...config() }
   const mode = cfg.mode === 'client' ? 'client' : 'subscription'
   const url = String(cfg.url ?? '').trim()
@@ -872,7 +879,8 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
     /** Set when the managed child dies after startup; the settings page shows it. */
     dead: '',
     close: async () => {
-      if (activeRelay === handle) activeRelay = null
+      if (scope === 'eac') { if (eacRelay === handle) eacRelay = null }
+      else if (activeRelay === handle) activeRelay = null
       lifetime.abort()
       for (const socket of sockets) socket.destroy()
       await new Promise(resolve => server.close(resolve))
@@ -891,7 +899,8 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
       try { onDead?.() } catch { /* a diagnostics callback cannot resurrect or worsen the relay */ }
     })
   }
-  activeRelay = handle
+  if (scope === 'eac') eacRelay = handle
+  else activeRelay = handle
   return handle
 }
 
@@ -1041,6 +1050,11 @@ export function egressOutlet() {
   return activeRelay?.outlet ?? null
 }
 
+/** EAC's scoped outlet when one was started for EAC, otherwise the global lane outlet. */
+export function eacEgressOutlet() {
+  return eacRelay?.outlet ?? activeRelay?.outlet ?? null
+}
+
 /** The relay is loopback-only: a non-2xx here is a local misconfiguration, answered as JSON like every other local refusal. */
 function sendLocal(res, status, message) {
   if (res.headersSent) { activeRelay?.log?.(`relay: sendLocal(${status}) after headers, destroying`); res.destroy(); return }
@@ -1078,22 +1092,27 @@ export async function openTunnel(upstream, outlet, onSocket, { ca } = {}) {
     socket = await netConnect(host, port, onSocket)
   }
   if (!isTls) return socket
-  return await withTimeout(new Promise((resolve, reject) => {
-    const secured = tls.connect({
-      socket,
-      // `servername` is SNI, which an IP literal must not send. It is also the
-      // default identity Node verifies; for an IP target the `host` option
-      // supplies that identity so the certificate's IP SAN is checked. Without
-      // one of the two, Node compares against an empty DNS name and every
-      // IP-only certificate fails.
-      ...(net.isIP(host) === 0 ? { servername: host } : { host }),
-      ALPNProtocols: ['http/1.1'],
-      ...(ca === undefined ? {} : { ca }),
-    })
-    secured.once('secureConnect', () => resolve(secured))
-    secured.once('error', error => { secured.destroy(); reject(error) })
-    onSocket?.(secured)
-  }), DIAL_TIMEOUT_MS, 'target TLS handshake', socket)
+  try {
+    return await withTimeout(new Promise((resolve, reject) => {
+      const secured = tls.connect({
+        socket,
+        // `servername` is SNI, which an IP literal must not send. It is also the
+        // default identity Node verifies; for an IP target the `host` option
+        // supplies that identity so the certificate's IP SAN is checked. Without
+        // one of the two, Node compares against an empty DNS name and every
+        // IP-only certificate fails.
+        ...(net.isIP(host) === 0 ? { servername: host } : { host }),
+        ALPNProtocols: ['http/1.1'],
+        ...(ca === undefined ? {} : { ca }),
+      })
+      secured.once('secureConnect', () => resolve(secured))
+      secured.once('error', error => { secured.destroy(); reject(error) })
+      onSocket?.(secured)
+    }), DIAL_TIMEOUT_MS, 'target TLS handshake', socket)
+  } catch (error) {
+    if (error && typeof error === 'object') error.egressPhase = 'target-tls'
+    throw error
+  }
 }
 
 /** Plain TCP with the dial budget applied. */

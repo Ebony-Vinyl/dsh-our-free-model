@@ -329,10 +329,13 @@ function validateConfig(node) {
     if (!['recall', 'save', 'distill'].includes(config.mode)) fail('memory.mode')
     if (config.kind !== undefined && !['fact', 'preference', 'decision', 'procedure', 'note'].includes(config.kind)) fail('memory.kind')
     if (config.scope !== undefined && !['global', 'project'].includes(config.scope)) fail('memory.scope')
+    if (config.scope === 'project' && (typeof config.project !== 'string' || !config.project.trim() || !text(config.project, 200))) fail('memory.project')
     if (config.tags !== undefined && (!Array.isArray(config.tags) || config.tags.length > 16 || config.tags.some(tag => !text(tag, 32)))) fail('memory.tags')
     if (config.importance !== undefined && (!Number.isFinite(config.importance) || config.importance < 0 || config.importance > 1)) fail('memory.importance')
     for (const key of ['query', 'text']) if (config[key] !== undefined && (typeof config[key] !== 'string' || config[key].length > MAX_TEXT || config[key].includes('\u0000'))) fail(`memory.${key}`)
     if (config.project !== undefined && !text(config.project, 200)) fail('memory.project')
+    if (config.maxChars !== undefined && (!Number.isSafeInteger(config.maxChars) || config.maxChars < 256 || config.maxChars > 16000)) fail('memory.maxChars')
+    if (config.topK !== undefined && (!Number.isSafeInteger(config.topK) || config.topK < 1 || config.topK > 50)) fail('memory.topK')
     if (config.model !== undefined && !text(config.model, 200)) fail('memory.model')
     return
   }
@@ -390,6 +393,9 @@ function validateConfig(node) {
     if (config.scope !== undefined && !['all', 'committed', 'uncommitted'].includes(config.scope)) fail('code_review.scope')
     if (config.mode !== undefined && !['auto', 'coderabbit', 'ofm'].includes(config.mode)) fail('code_review.mode')
     if (config.model !== undefined && !text(config.model, 200)) fail('code_review.model')
+    if (config.base !== undefined && !text(config.base, 200)) fail('code_review.base')
+    if (config.focus !== undefined && !text(config.focus, 2000)) fail('code_review.focus')
+    if (config.workspaceId !== undefined && !text(config.workspaceId, 200)) fail('code_review.workspaceId')
     return
   }
 }

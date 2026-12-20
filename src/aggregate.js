@@ -635,7 +635,8 @@ function requireVerifiedModel(providerId, modelId) {
 }
 
 /** Bound both successful and failed bodies, including chunked/decompressed responses. */
-export async function readAggregateJson(response) {
+export async function readAggregateJson(response, signal) {
+  signal?.throwIfAborted()
   const tooLarge = () => new UpstreamError('aggregate JSON response exceeded the size limit', CODE.server, { status: 502 })
   if (Number(response.headers.get('content-length')) > AGGREGATE_JSON_MAX_BYTES) {
     await response.body?.cancel().catch(() => {})
@@ -646,19 +647,25 @@ export async function readAggregateJson(response) {
   const decoder = new TextDecoder()
   let bytes = 0
   let result = ''
+  const onAbort = () => { reader.cancel().catch(() => {}) }
+  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     while (true) {
+      signal?.throwIfAborted()
       const { done, value } = await reader.read()
       if (done) break
       bytes += value.byteLength
       if (bytes > AGGREGATE_JSON_MAX_BYTES) throw tooLarge()
       result += decoder.decode(value, { stream: true })
     }
+    signal?.throwIfAborted()
     return result + decoder.decode()
   } catch (error) {
     await reader.cancel().catch(() => {})
+    if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
     throw error
   } finally {
+    signal?.removeEventListener('abort', onAbort)
     reader.releaseLock()
   }
 }
@@ -740,7 +747,7 @@ export async function fetchProviderModels(config, providerId, { signal, timeoutM
       await response.body?.cancel().catch(() => {})
       return null
     }
-    const body = await readAggregateJson(response)
+    const body = await readAggregateJson(response, controller.signal)
     const safe = redactJsonText(body, resolved.apiKey)
     if (safe === null) return null
     let payload
@@ -788,7 +795,9 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   try {
     const response = await listingResponse(resolved, controller.signal)
-    const body = await readAggregateJson(response).catch(() => '')
+    let body = ''
+    try { body = await readAggregateJson(response, controller.signal) }
+    catch (error) { if (controller.signal.aborted) throw error }
     if (!response.ok) {
       const failure = classifyUpstream(response.status, body, retryAfterMs(response), resolved.apiKey)
       return { ok: false, status: response.status, message: failure.message }
@@ -888,7 +897,7 @@ export async function postAggregateJson({ config, providerId, modelId, path, bod
         redirect: 'error',
         signal: controller.signal,
       })
-      const responseText = await readAggregateJson(response)
+      const responseText = await readAggregateJson(response, controller.signal)
       if (!response.ok) throw classifyUpstream(response.status, responseText, retryAfterMs(response), secret)
       const safeText = redactJsonText(responseText, secret)
       if (safeText === null) throw new UpstreamError('aggregate response could not be safely redacted', CODE.server, { status: 502 })
@@ -1057,7 +1066,11 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
 
   const setRetry = retryAfterMs(response)
   if (!response.ok) {
-    const refusal = await readAggregateJson(response).catch(() => '')
+    let refusal = ''
+    try { refusal = await readAggregateJson(response, signal) }
+    catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
+    }
     throw classifyUpstream(response.status, refusal, setRetry, secret)
   }
   if (response.body === null) throw new UpstreamError('model stream returned no body', CODE.empty)

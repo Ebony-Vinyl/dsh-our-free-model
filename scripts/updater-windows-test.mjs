@@ -150,7 +150,7 @@ test('v3.0.1 source reproduces native exe deletion failure followed by rollback 
   }
 })
 
-test('native Windows locks allow migration, exclude payload backups, and defer cleanup until engine stop', { skip: !windows }, async () => {
+test('native Windows locks allow migration, keep rollback payloads, and defer cleanup until engine stop', { skip: !windows }, async () => {
   const fixture = await releaseFixture()
   const unlock = await lockFiles(fixture.directory, [fixture.legacy, fixture.part])
   let released = false
@@ -165,7 +165,7 @@ test('native Windows locks allow migration, exclude payload backups, and defer c
     assert.equal(paused, true)
     assert.equal(result.version, '3.1.0')
     assert.equal(result.retained.length, 2)
-    for (const relative of [legacyRel, partRel]) assert.equal(fs.existsSync(path.join(updater.backupDir, ...relative.split('/'))), false)
+    for (const relative of [legacyRel, partRel]) assert.equal(fs.existsSync(path.join(updater.backupDir, ...relative.split('/'))), true)
     assert.equal(JSON.parse(fs.readFileSync(updater.cleanupFile, 'utf8')).files.length, 2)
     await unlock()
     released = true
@@ -195,7 +195,10 @@ test('native Windows lock rollback ignores a mismatching historical exe backup',
     writeFiles(updater.backupDir, { [legacyRel]: historical })
     const receiptFile = path.join(updater.backupDir, '.ofm-backup.json')
     const receipt = JSON.parse(fs.readFileSync(receiptFile, 'utf8'))
-    receipt.files.push({ path: legacyRel, size: historical.length, sha256: hash(historical) })
+    const legacyEntry = { path: legacyRel, size: historical.length, sha256: hash(historical) }
+    const index = receipt.files.findIndex(row => row.path === legacyRel)
+    if (index >= 0) receipt.files[index] = legacyEntry
+    else receipt.files.push(legacyEntry)
     fs.writeFileSync(receiptFile, JSON.stringify(receipt))
     fs.writeFileSync(path.join(fixture.pkgDir, 'index.js'), 'broken candidate')
     restoreBackup(updater.backupDir, fixture.pkgDir)
@@ -237,20 +240,20 @@ test('startup migration retries durable native locks and commits verified pendin
   }
 })
 
-test('one-time startup migration removes unshipped 3.0.1 payloads and never backs them up', { skip: !windows }, async () => {
+test('startup keeps legacy payloads for rollback instead of migrating them implicitly', { skip: !windows }, async () => {
   const fixture = await releaseFixture()
   try {
     fs.writeFileSync(path.join(fixture.pkgDir, 'package.json'), JSON.stringify({ version: '3.0.1', files: ['index.js', 'client.js'] }))
     const unlock = await lockFiles(fixture.directory, [fixture.legacy, fixture.part])
     try {
       const updater = fixture.updater()
-      assert.equal(updater.status().cleanupPending.length, 2)
+      assert.equal(updater.status().cleanupPending.length, 0)
       await backupPackage(fixture.pkgDir, updater.backupDir)
-      assert.equal(fs.existsSync(path.join(updater.backupDir, ...legacyRel.split('/'))), false)
+      for (const relative of [legacyRel, partRel]) assert.equal(fs.existsSync(path.join(updater.backupDir, ...relative.split('/'))), true)
     } finally { await unlock() }
     const restarted = fixture.updater()
     assert.deepEqual(restarted.status().cleanupPending, [])
-    assert.equal(fs.existsSync(fixture.legacy), false)
-    assert.equal(fs.existsSync(fixture.part), false)
+    assert.equal(fs.existsSync(fixture.legacy), true)
+    assert.equal(fs.existsSync(fixture.part), true)
   } finally { await fixture.close() }
 })

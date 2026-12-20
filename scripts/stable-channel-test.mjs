@@ -44,9 +44,12 @@ function fixture(t) {
   return env
 }
 test('no default path resolves main, master or the Release API', () => {
-  assert.equal(DEFAULT_MANIFEST_SOURCES.length, 5)
-  assert.match(DEFAULT_MANIFEST_SOURCES[0], /releases\/latest$/)
-  for (const source of DEFAULT_MANIFEST_SOURCES.slice(1)) assert.match(source, /channels\/stable\.json$/)
+  assert.equal(DEFAULT_MANIFEST_SOURCES.length, 4)
+  for (const source of DEFAULT_MANIFEST_SOURCES) {
+    assert.match(source, /channels\/stable\.json$/)
+    assert.doesNotMatch(source, /\/(?:main|master)\//)
+    assert.doesNotMatch(source, /releases\/latest$/)
+  }
 })
 for (const host of ['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'gcore.jsdelivr.net', 'gh-proxy.com']) {
   test('signed pointer pins all bytes via ' + host, async t => {
@@ -57,8 +60,8 @@ for (const host of ['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'gcore.jsde
     const result = await updater.apply({ activate: async () => ({ ok: true, version: env.pointer.version }) })
     assert.equal(result.version, env.pointer.version)
     assert.equal(env.calls.filter(u => u.hostname === host && u.pathname.endsWith('channels/stable.json')).length, 2)
-    assert.ok(env.calls.every(u => u.hostname === 'api.github.com'
-      || u.pathname.endsWith('channels/stable.json') || u.pathname.includes(env.pointer.commit + '/')))
+    assert.ok(env.calls.every(u => u.pathname.endsWith('channels/stable.json')
+      || u.pathname.includes(env.pointer.commit + '/')))
     assert.ok(env.calls.some(u => u.pathname.endsWith('/index.js') && u.hostname === host))
   })
 }
@@ -129,7 +132,7 @@ test('invalid signatures, loose fields, moving refs and prerelease versions cann
     env.pointer = pointer
     await assert.rejects(env.updater().check(), /stable pointer/)
   }
-  assert.ok(env.calls.every(u => u.hostname === 'api.github.com' || u.pathname.endsWith('channels/stable.json')))
+  assert.ok(env.calls.every(u => u.pathname.endsWith('channels/stable.json')))
   Object.assign(env, release(1, '2.0.0'))
   await assert.rejects(env.updater().check(), /installed/)
 })

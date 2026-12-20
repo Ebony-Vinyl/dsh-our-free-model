@@ -224,7 +224,7 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
   // they never become an installer source and must not name model channels.
   const notesFor = async release => {
     const tag = 'v' + release.version
-    if (hasReleaseBody(release.notes, tag) && releaseNotesPubliclyAllowed(release.notes)) {
+    if (hasReleaseBody(release.notes, tag) && releaseNotesPubliclyAllowed(release.notes, release.version)) {
       return release.notes.slice(0, 32768)
     }
     const resolved = await fetchReleaseNotes(tag, {

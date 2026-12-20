@@ -238,3 +238,15 @@ test('model-backed knowledge, memory and code review modes require a model befor
     }
   }
 })
+
+test('project-scoped memory nodes require a non-empty project', () => {
+  for (const project of [undefined, '', '   ']) {
+    const graph = base()
+    graph.nodes[1] = { id: 'n-llm', type: 'memory', name: 'Memory', position: { x: 100, y: 0 }, config: {
+      mode: 'recall', scope: 'project', ...(project === undefined ? {} : { project }),
+    } }
+    const result = validateGraph(graph, { forRun: true })
+    assert.equal(result.ok, false)
+    assert.ok(result.errors.some(row => row.code === 'WORKFLOW_CONFIG:memory.project'))
+  }
+})

@@ -5,7 +5,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { createRequire } from 'node:module'
 import { createAgentSessionGraph, decompressZstdFrames } from '../packages/standalone/agent-sessions.mjs'
-import { addTokens, makeFileCache, walkFiles } from '../packages/standalone/agent-sessions/shared.mjs'
+import { addTokens, isLocalSessionPath, makeFileCache, normalizeAgentNode, walkFiles } from '../packages/standalone/agent-sessions/shared.mjs'
 
 const require = createRequire(import.meta.url)
 const { DatabaseSync } = require('node:sqlite')
@@ -215,6 +215,26 @@ try {
     db.close()
   }
 
+  // OpenCode JSON storage: malformed ids must not escape the message/part roots.
+  const opencodeStorage = path.join(home, '.local', 'share', 'opencode', 'storage')
+  write(path.join(opencodeStorage, 'session', 'evil', 'ses_bad.json'), JSON.stringify({
+    id: '../outside-session', title: 'Traversal session', directory: repoB,
+    time: { created: now0 - 1_500, updated: now0 - 1_500 },
+  }), now0 - 1_500)
+  write(path.join(opencodeStorage, 'outside-session', 'msg.json'), JSON.stringify({
+    id: 'msg_out', role: 'assistant', summary: 'OC_SECRET_PREVIEW', time: { created: now0 - 1_400 },
+  }), now0 - 1_400)
+  write(path.join(opencodeStorage, 'session', 'good', 'ses_parts.json'), JSON.stringify({
+    id: 'ses_parts', title: 'Parts session', directory: repoB,
+    time: { created: now0 - 1_300, updated: now0 - 1_300 },
+  }), now0 - 1_300)
+  write(path.join(opencodeStorage, 'message', 'ses_parts', 'msg_parts.json'), JSON.stringify({
+    id: '../outside-part', role: 'assistant', time: { created: now0 - 1_200 },
+  }), now0 - 1_200)
+  write(path.join(opencodeStorage, 'outside-part', 'part.json'), JSON.stringify({
+    type: 'text', text: 'OC_PART_SECRET',
+  }), now0 - 1_200)
+
   // Cline tasks.
   const clineRoot = path.join(appdata, 'Code', 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'tasks')
   write(
@@ -405,6 +425,38 @@ try {
     assert.ok(leak && safe)
     assert.equal(leak.preview.includes('OUTSIDE_SECRET_VALUE'), false, 'outputFile outside the ZCode agents root must be ignored')
     assert.match(safe.preview, /SAFE METADATA OUTPUT/)
+  })
+
+  check('opencode storage ids cannot traverse message or part directories', () => {
+    assert.equal(serialized.includes('OC_SECRET_PREVIEW'), false)
+    assert.equal(serialized.includes('OC_PART_SECRET'), false)
+    assert.equal(first.agents.some(agent => agent.name === 'Traversal session'), false)
+  })
+
+  check('Windows UNC and device paths are rejected before filesystem probes', () => {
+    assert.equal(isLocalSessionPath('\\\\attacker.invalid\\share\\work', 'win32'), false)
+    assert.equal(isLocalSessionPath('//attacker.invalid/share/work', 'win32'), false)
+    assert.equal(isLocalSessionPath('\\\\.\\pipe\\session', 'win32'), false)
+    assert.equal(isLocalSessionPath('C:\\work\\repo', 'win32'), true)
+    assert.equal(isLocalSessionPath('/home/user/repo', 'linux'), true)
+  })
+
+  check('zstd magic floods fail closed and oversized agent fields are clipped', () => {
+    const magic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+    const flood = Buffer.alloc(64 * 1024)
+    for (let offset = 0; offset < flood.length; offset += magic.length) magic.copy(flood, offset)
+    const started = Date.now()
+    assert.equal(decompressZstdFrames(flood), null)
+    assert.ok(Date.now() - started < 2000, 'magic flood must not spend seconds scanning')
+    const large = 'x'.repeat(200_000)
+    const node = normalizeAgentNode({
+      id: 'probe:1', source: large, agent: large, agentName: large, model: large, capability: 'evil',
+      status: 'arbitrary', activity: { kind: large, label: large, hint: large },
+    }, { source: 'probe', agent: 'probe', agentName: 'Probe' })
+    assert.equal(node.capability, 'sessions')
+    assert.equal(node.status, 'done')
+    assert.ok(node.source.length <= 64 && node.agent.length <= 64 && node.agentName.length <= 120)
+    assert.ok(node.model.length <= 200 && node.activity.label.length <= 160 && node.activity.hint.length <= 80)
   })
 
   check('qoder, opencode, gemini, cline, and trae sessions are normalized', () => {

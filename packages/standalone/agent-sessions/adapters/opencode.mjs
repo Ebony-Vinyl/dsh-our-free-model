@@ -8,6 +8,31 @@ import {
 } from '../shared.mjs'
 
 const MAX_SESSIONS = 24
+const STORAGE_ID = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$/
+
+function safeStorageId(value) {
+  return typeof value === 'string' && STORAGE_ID.test(value) && value !== '.' && value !== '..' ? value : ''
+}
+
+function isInside(base, target) {
+  const relative = path.relative(path.resolve(base), path.resolve(target))
+  return Boolean(relative) && !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
+function safeStorageDirectory(root, ...segments) {
+  if (!segments.length || segments.some(segment => !safeStorageId(segment))) return ''
+  let base
+  try { base = fs.realpathSync(root) } catch { return '' }
+  let cursor = base
+  for (const segment of segments) {
+    cursor = path.join(cursor, segment)
+    try {
+      const stat = fs.lstatSync(cursor)
+      if (stat.isSymbolicLink() || !stat.isDirectory()) return ''
+    } catch { return '' }
+  }
+  return isInside(base, cursor) ? cursor : ''
+}
 
 function parseJson(value) {
   if (isRecord(value)) return value
@@ -209,21 +234,20 @@ function collectOpenCodeStorage(context) {
   const nodes = []
   for (const { file, mtimeMs } of capped) {
     const session = readJsonFile(file, 512 * 1024)
-    if (!isRecord(session) || typeof session.id !== 'string') continue
-    const storageRoot = roots.find(root => file.startsWith(path.join(root, 'session')))
-    const messageDir = storageRoot ? path.join(storageRoot, 'message', session.id) : ''
-    const messageFiles = messageDir && fs.existsSync(messageDir)
-      ? fs.readdirSync(messageDir).filter(name => name.endsWith('.json')).slice(0, 60)
-      : []
+    const sessionId = isRecord(session) ? safeStorageId(session.id) : ''
+    if (!isRecord(session) || !sessionId) continue
+    const storageRoot = roots.find(root => isInside(path.join(root, 'session'), file))
+    const messageDir = storageRoot ? safeStorageDirectory(storageRoot, 'message', sessionId) : ''
+    const messageFiles = messageDir ? fs.readdirSync(messageDir).filter(name => name.endsWith('.json')).slice(0, 60) : []
     const messages = messageFiles.map(name => readJsonFile(path.join(messageDir, name), 512 * 1024)).filter(isRecord)
       .map(data => ({ data, id: data.id, time: parseTime(data.time?.created) }))
       .sort((left, right) => left.time - right.time)
     const firstMessages = messages.slice(0, 6)
     const lastMessages = messages.slice(-12).reverse()
     const readParts = message => {
-      if (!storageRoot || !message?.id) return []
-      const dir = path.join(storageRoot, 'part', String(message.id))
-      if (!fs.existsSync(dir)) return []
+      const messageId = safeStorageId(message?.id)
+      const dir = storageRoot && messageId ? safeStorageDirectory(storageRoot, 'part', messageId) : ''
+      if (!dir) return []
       return fs.readdirSync(dir).filter(name => name.endsWith('.json')).slice(0, 60)
         .map(name => readJsonFile(path.join(dir, name), 512 * 1024)).filter(isRecord)
     }

@@ -9,6 +9,9 @@
 .studio-portal-nav button[aria-current="page"] { color: var(--accent-ink); background: var(--accent); }
 .studio-portal-tool { border: 1px solid var(--line-2); background: var(--bg-1); }
 .studio-portal-main { max-width: 1440px; margin: 0 auto; min-width: 0; }
+.studio-portal:has(.wf-page) { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+.studio-portal:has(.wf-page) .studio-portal-main { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.studio-portal-main:has(.wf-page) .wf-page { flex: 1 1 auto; height: 100%; min-height: 0; }
 .studio-portal-main > :is(.native-page, .lib-page, .wb-page, .ofm-sponsor-page) { animation: studio-enter .2s ease both; }
 .studio-portal-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--err-line); border-radius: var(--r-md); color: var(--err); background: var(--err-soft); overflow-wrap: anywhere; }
 .studio-portal-error .studio-portal-tool { flex: none; }

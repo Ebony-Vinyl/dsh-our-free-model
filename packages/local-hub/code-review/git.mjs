@@ -33,19 +33,21 @@ async function assertRealDirectory(directory) {
 }
 
 export function createGit({ exec, platform = process.platform } = {}) {
-  const commandArgs = (workspacePath, args) => ['-c', 'core.fsmonitor=false', '-C', workspacePath, ...args]
-  async function run(workspacePath, args, { signal, timeoutMs = 10_000, maxBuffer = 8 * 1024 * 1024 } = {}) {
-    return await exec.run('git', commandArgs(workspacePath, args), {
+  const commandArgs = (workspacePath, args, configArgs = []) => [
+    '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=', ...configArgs, '-C', workspacePath, ...args,
+  ]
+  async function run(workspacePath, args, { signal, timeoutMs = 10_000, maxBuffer = 8 * 1024 * 1024, configArgs = [] } = {}) {
+    return await exec.run('git', commandArgs(workspacePath, args, configArgs), {
       cwd: workspacePath, signal, timeoutMs, maxBuffer,
     })
   }
-  async function runBounded(workspacePath, args, { signal, maxChars = MAX_DIFF_CHARS } = {}) {
+  async function runBounded(workspacePath, args, { signal, maxChars = MAX_DIFF_CHARS, configArgs = [] } = {}) {
     if (typeof exec.runBounded === 'function') {
-      return await exec.runBounded('git', commandArgs(workspacePath, args), {
+      return await exec.runBounded('git', commandArgs(workspacePath, args, configArgs), {
         cwd: workspacePath, signal, timeoutMs: 10_000, maxChars,
       })
     }
-    return { stdout: await run(workspacePath, args, { signal }), truncated: false }
+    return { stdout: await run(workspacePath, args, { signal, configArgs }), truncated: false }
   }
   async function tryRun(workspacePath, args, options = {}) {
     try {
@@ -53,6 +55,38 @@ export function createGit({ exec, platform = process.platform } = {}) {
     } catch (error) {
       return { ok: false, stdout: error?.stdout ?? '', stderr: error?.stderr ?? '', error }
     }
+  }
+
+  /**
+   * Clean/smudge/process filters are repository-controlled programs. A plain
+   * `git diff` runs the clean filter for modified worktree files, so disabling
+   * only fsmonitor/external diff is not enough for untrusted repositories.
+   * Override every configured filter command (and global attributes) before
+   * any command that can hash or diff working-tree content.
+   */
+  async function disabledFilterArgs(workspacePath, { signal } = {}) {
+    const base = ['-c', 'core.attributesFile=']
+    const listed = await tryRun(workspacePath, [
+      'config', '--name-only', '-z', '--get-regexp', '^filter\\.',
+    ], { signal, timeoutMs: 5000 })
+    if (!listed.ok) {
+      if (CLI_FAILURES.has(listed.error?.code)) throw listed.error
+      if (listed.error?.exitCode === 1) return base
+      throw listed.error
+    }
+    const keys = []
+    for (const key of listed.stdout.split('\0')) {
+      if (!key || !/\.(clean|smudge|process|required)$/.test(key)) continue
+      if (!/^filter\.[A-Za-z0-9_.-]+\.(clean|smudge|process|required)$/.test(key)) {
+        throw Object.assign(new Error('repository defines an unsafe filter name'), { code: 'EXEC_FAILED' })
+      }
+      keys.push(key)
+    }
+    if (keys.length > 256) {
+      throw Object.assign(new Error('repository defines too many filters'), { code: 'EXEC_FAILED' })
+    }
+    for (const key of keys) base.push('-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`)
+    return base
   }
 
   async function resolveWorkspace(inputPath) {
@@ -82,9 +116,14 @@ export function createGit({ exec, platform = process.platform } = {}) {
   }
 
   async function changeList(workspacePath, { signal } = {}) {
+    let filterArgs
+    try { filterArgs = await disabledFilterArgs(workspacePath, { signal }) } catch (error) {
+      if (CLI_FAILURES.has(error?.code)) throw error
+      reviewError('OPERATION_FAILED', 'GIT_STATUS_FAILED')
+    }
     let stdout
     try {
-      stdout = await run(workspacePath, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--untracked-files=all'], { signal })
+      stdout = await run(workspacePath, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--untracked-files=all'], { signal, configArgs: filterArgs })
     } catch (error) {
       if (CLI_FAILURES.has(error?.code)) throw error
       reviewError('OPERATION_FAILED', 'GIT_STATUS_FAILED')
@@ -199,9 +238,14 @@ export function createGit({ exec, platform = process.platform } = {}) {
    */
   async function diff(workspacePath, { scope = 'all', base = null, signal } = {}) {
     if (!['all', 'committed', 'uncommitted'].includes(scope)) invalid('INVALID_SCOPE')
+    let filterArgs
+    try { filterArgs = await disabledFilterArgs(workspacePath, { signal }) } catch (error) {
+      if (CLI_FAILURES.has(error?.code)) throw error
+      reviewError('OPERATION_FAILED', 'GIT_DIFF_FAILED')
+    }
     const verifiedBase = scope === 'uncommitted' ? null : await validateBase(workspacePath, base, { signal })
     const head = await hasHead(workspacePath, { signal })
-    const common = ['-c', 'core.quotepath=false', '-c', 'core.pager=cat', 'diff', '--no-ext-diff', '--no-color', '--no-textconv']
+    const common = ['-c', 'core.quotepath=false', '-c', 'core.pager=cat', 'diff', '--no-ext-diff', '--no-color', '--no-textconv', '--submodule=short']
     let defaultBase = null
     if (!verifiedBase && scope !== 'uncommitted') {
       for (const candidate of ['origin/main', 'main', 'master', 'origin/master', 'develop', 'origin/develop']) {
@@ -230,7 +274,7 @@ export function createGit({ exec, platform = process.platform } = {}) {
     const args = [...common, ...spec, '--']
    let result
    try {
-     result = await runBounded(workspacePath, args, { signal, maxChars: MAX_DIFF_CHARS })
+     result = await runBounded(workspacePath, args, { signal, maxChars: MAX_DIFF_CHARS, configArgs: filterArgs })
    } catch (error) {
       if (CLI_FAILURES.has(error?.code)) throw error
      reviewError('OPERATION_FAILED', 'GIT_DIFF_FAILED')
@@ -244,7 +288,7 @@ export function createGit({ exec, platform = process.platform } = {}) {
       text = text.slice(0, MAX_DIFF_CHARS)
       truncated = true
     }
-    const names = await tryRun(workspacePath, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-ext-diff', '--no-color', ...spec, '--'], { signal, timeoutMs: 5000 })
+    const names = await tryRun(workspacePath, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-ext-diff', '--no-color', '--submodule=short', ...spec, '--'], { signal, timeoutMs: 5000, configArgs: filterArgs })
     const files = [...(names.ok
       ? names.stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean).slice(0, 200)
       : []), ...extra.files].slice(0, 200)

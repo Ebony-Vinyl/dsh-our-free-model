@@ -47,8 +47,34 @@ export function parseRetryAfterMs(
     const milliseconds = Number(text) * 1000
     return Number.isSafeInteger(milliseconds) ? milliseconds : undefined
   }
-  const at = Date.parse(text)
-  return Number.isFinite(at) ? Math.max(0, at - nowMs) : undefined
+  const at = parseHttpDateMs(text, nowMs)
+  return at === undefined ? undefined : Math.max(0, at - nowMs)
+}
+
+const HTTP_DATE_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** Parse the three RFC 9110 HTTP-date forms in GMT; reject dates Date.parse would roll. */
+function parseHttpDateMs(value: string, nowMs: number): number | undefined {
+  const short = /^[A-Za-z]+, (\d{2}-[A-Za-z]{3}-)(\d{2})( \d{2}:\d{2}:\d{2} GMT)$/.exec(value)
+  let at: number
+  if (short) {
+    const cutoff = new Date(nowMs)
+    cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50)
+    const endYear = cutoff.getUTCFullYear()
+    const year = endYear - ((endYear - Number(short[2])) % 100)
+    const read = (candidate: number) => Date.parse(short[1] + candidate + short[3])
+    at = read(year)
+    if (at > cutoff.getTime()) at = read(year - 100)
+  } else {
+    at = Date.parse(value.endsWith(' GMT') ? value : value + ' GMT')
+  }
+  if (!Number.isFinite(at)) return undefined
+  const date = new Date(at)
+  const canonical = date.toUTCString()
+  const [weekday, day, month, year, time] = canonical.split(/[ ,]+/)
+  const rfc850 = `${HTTP_DATE_WEEKDAYS[date.getUTCDay()]}, ${day}-${month}-${year.slice(-2)} ${time} GMT`
+  const asctime = `${weekday} ${month} ${String(Number(day)).padStart(2, ' ')} ${time} ${year}`
+  return /^[0-9]{4}$/.test(year) && [canonical, rfc850, asctime].includes(value) ? at : undefined
 }
 
 /**

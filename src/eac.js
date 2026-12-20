@@ -36,7 +36,7 @@ import { ReadableStream } from 'node:stream/web'
 import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { readEacUser } from './eac-user.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
-import { egressOutlet, openTunnel } from './egress.js'
+import { eacEgressOutlet, openTunnel } from './egress.js'
 
 const LISTING_TIMEOUT_MS = 15000
 /** The idle deadline when nothing overrides it (issue #433: it is the lane's only bound). */
@@ -252,7 +252,7 @@ async function proxyFor(target) {
     const validated = validateEacEgress({}, configured)
     return { outlet: proxyOutlet(validated.url), source: 'custom' }
   }
-  const outlet = egressOutlet()
+  const outlet = eacEgressOutlet()
   if (outlet !== null && !outlet.signal?.aborted) return { outlet, source: 'custom' }
   if (configured.enabled === true && configured.mode === 'subscription') {
     throw Object.assign(new Error('EAC subscription outlet is not running; configure a local HTTP or SOCKS proxy'), { code: 'EAC_EGRESS_INACTIVE', statusCode: 409 })
@@ -341,7 +341,7 @@ export function eacStatusFailure(error, { receivedResponse, timedOut, egress }) 
 export function eacNetworkDiagnostics({ auth, settings = {}, egress = {} }) {
   const enabled = settings.egress?.enabled === true
   const selected = auth?.network?.egress
-  const active = typeof selected?.active === 'boolean' ? selected.active : egress.active === true || egressOutlet() !== null
+  const active = typeof selected?.active === 'boolean' ? selected.active : egress.active === true || eacEgressOutlet() !== null
   const gateway = auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
     : auth?.unverified === true ? auth.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
       : Number.isFinite(auth?.checkedAt) && auth.checkedAt > 0 ? 'reachable' : 'unknown')
@@ -406,6 +406,7 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
         if (signal.reason?.name === 'TimeoutError') throw Object.assign(new Error('EAC egress timed out'), { code: 'EAC_EGRESS_UNRESPONSIVE' })
         throw new UpstreamError('request aborted', CODE.aborted)
       }
+      if (error?.egressPhase === 'target-tls') throw error
       throw Object.assign(new Error('EAC egress did not respond', { cause: error }), {
         code: error?.code === 'PROXY_AUTH_REQUIRED' ? 'EAC_EGRESS_AUTH_REQUIRED' : 'EAC_EGRESS_UNRESPONSIVE',
       })
@@ -459,7 +460,7 @@ async function laneFetch(url, { method = 'GET', headers = {}, body = undefined, 
         async json() { return JSON.parse(await this.text()) },
       })
     })
-    request.on('error', error => reject(outlet && !signal?.aborted
+    request.on('error', error => reject(outlet && forward && !signal?.aborted
       ? Object.assign(new Error('EAC egress did not respond', { cause: error }), { code: 'EAC_EGRESS_UNRESPONSIVE' }) : error))
     const abort = () => request.destroy(outlet && signal?.reason?.name === 'TimeoutError'
       ? Object.assign(new Error('EAC egress timed out'), { code: 'EAC_EGRESS_UNRESPONSIVE' }) : new UpstreamError('request aborted', CODE.aborted))

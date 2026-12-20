@@ -478,15 +478,15 @@ try {
   })
   await check('模型上游渠道名不会进入桌面更新说明', async () => {
     const updater = manager('forbidden-notes', { fetchImpl: async (url, options) => {
-      if (url.includes('/releases/tags/')) return Response.json({ tag_name: 'v2.7.3', body: '由 Dahl Inference 提供' })
-      if (url.startsWith('https://api.github.com/')) return Response.json([{ ...release('2.7.3'), body: 'NVIDIA channel note' }])
+      if (url.includes('/releases/tags/')) return Response.json({ tag_name: 'v3.2.0', body: '由 Dahl Inference 提供' })
+      if (url.startsWith('https://api.github.com/')) return Response.json([{ ...release('3.2.0'), body: 'NVIDIA channel note' }])
       if (url.startsWith('https://raw.githubusercontent.com/')) return new Response('Dahl channel note', { status: 200 })
       if (url.startsWith('https://cdn.jsdelivr.net/') || url.startsWith('https://gh-proxy.com/')) return new Response(null, { status: 404 })
       return fixtureFetch(url, options)
     } })
     const state = await runCheck(updater)
     assert.equal(state.latest.notes, '')
-    assert.equal(state.latest.releaseURL, 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v2.7.3')
+    assert.equal(state.latest.releaseURL, 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v3.2.0')
   })
   await check('重查失败清空上次的下载候选，不能继续下载过期版本', async () => {
     const updater = manager('recheck')

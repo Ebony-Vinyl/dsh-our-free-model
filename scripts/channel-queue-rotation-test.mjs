@@ -399,6 +399,10 @@ export async function verifyChannelQueueRotation() {
     assert.equal(parseRetryAfterMs(null), undefined)
     assert.equal(parseRetryAfterMs(undefined), undefined)
     assert.equal(parseRetryAfterMs(new Date(Date.UTC(2026, 11, 20, 0, 0, 5)).toUTCString(), Date.UTC(2026, 11, 20, 0, 0, 0)), 5_000)
+    const dateNow = Date.UTC(2026, 0, 1, 0, 0, 0)
+    assert.equal(parseRetryAfterMs('Thu Jan  1 00:00:07 2026', dateNow), 7_000, 'asctime is parsed in GMT')
+    assert.equal(parseRetryAfterMs('Mon, 30 Feb 2026 00:00:00 GMT', dateNow), undefined, 'invalid calendar dates are rejected')
+    assert.equal(parseRetryAfterMs('Saturday, 01-Jan-50 00:00:00 GMT', dateNow), Date.UTC(2050, 0, 1) - dateNow, 'RFC 850 uses the rolling 50-year window')
 
     const recordingPool = ids => {
       const pool = makePool('raccoon', ids), marked = []

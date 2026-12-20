@@ -56,6 +56,8 @@ check('release copy rejects upstream model channel names', () => {
   assert.equal(releaseNotesPubliclyAllowed('TRAE 渠道上下文修复。'), false)
   assert.equal(releaseNotesPubliclyAllowed('Kilo 免费池调整。'), false)
   assert.equal(releaseNotesPubliclyAllowed('EAC 模型维护。'), false)
+  assert.equal(releaseNotesPubliclyAllowed('TRAE 渠道上下文修复。', 'v3.1.5'), true)
+  assert.equal(releaseNotesPubliclyAllowed('TRAE 渠道上下文修复。', 'v3.2.0'), false)
 })
 
 await checkAsync('release notes prefer the immutable tag artifact', async () => {
@@ -104,14 +106,22 @@ await checkAsync('HTML error pages and forbidden channel names are rejected', as
     fetchImpl: async () => text('<html>gateway error</html>'),
   })
   assert.equal(htmlPage, null)
-  const forbidden = await fetchReleaseNotes('v3.1.5', {
-    fetchImpl: async url => url === rawV
-      ? text('# v3.1.5\n\n由 Dahl Inference 提供。')
-      : url === api
-        ? json({ tag_name: 'v3.1.5', body: '# v3.1.5\n\nNVIDIA channel' })
+  const raw320 = rawV.replace('v3.1.5', 'v3.2.0')
+  const api320 = api.replace('v3.1.5', 'v3.2.0')
+  const forbidden = await fetchReleaseNotes('v3.2.0', {
+    fetchImpl: async url => url === raw320
+      ? text('# v3.2.0\n\n由 Dahl Inference 提供。')
+      : url === api320
+        ? json({ tag_name: 'v3.2.0', body: '# v3.2.0\n\nNVIDIA channel' })
         : text('', 404),
   })
   assert.equal(forbidden, null)
+  const legacy = await fetchReleaseNotes('v3.1.5', {
+    fetchImpl: async url => url === rawV
+      ? text('# v3.1.5\n\nTRAE 渠道上下文修复。EAC 模型维护。')
+      : text('', 404),
+  })
+  assert.equal(legacy.notes, '# v3.1.5\n\nTRAE 渠道上下文修复。EAC 模型维护。')
 })
 
 check('release announcement shape has no channel field and keeps the exact-version link', () => {

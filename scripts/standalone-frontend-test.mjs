@@ -138,6 +138,11 @@ assert.match(entrySource, /import \{ Usage \} from '\.\/usage'/, 'usage page mus
 // merged console rather than disappearing during a branch integration.
 const workflowSource = fs.readFileSync(new URL('../packages/standalone/frontend/workflows/index.tsx', import.meta.url), 'utf8')
 assert.match(workflowSource, /data-testid="workflow-studio"/, 'Workflow Studio must expose its root page')
+assert.match(workflowSource, /LH_REPLAY_EXPIRED/, 'Workflow events must recover from an expired replay cursor')
+assert.match(workflowSource, /forceSaveLatest/, 'Workflow conflicts must expose a recovery action')
+assert.match(workflowSource, /rememberSessionDraft/, 'Workflow conflicts must persist unsaved drafts across refresh')
+const memorySource = fs.readFileSync(new URL('../packages/standalone/frontend/memory-panel.tsx', import.meta.url), 'utf8')
+assert.match(memorySource, /project: project\.trim\(\)/, 'Project-scoped memory previews must send the project filter')
 assert.ok(fs.existsSync(new URL('../packages/standalone/frontend/code-review/index.tsx', import.meta.url)), 'Code Review page missing')
 const agentGraphSource = fs.readFileSync(new URL('../packages/standalone/frontend/agent-graph.tsx', import.meta.url), 'utf8')
 assert.match(agentGraphSource, /\/workbench\/agent-graph/, 'agent graph must use the live sessions endpoint')

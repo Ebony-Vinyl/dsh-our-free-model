@@ -21,14 +21,21 @@ try {
   const clean = '# v3.1.0\n\n这一版修复了若干连接问题。'
   put('v3.1.0.md', clean)
   for (const tag of ['v3.1.0', '3.1.0']) assert.equal(render(tag), clean)
+  const legacyPublic = '# v3.1.5\n\nTRAE 渠道上下文修复与 EAC 模型维护。'
+  put('v3.1.5.md', legacyPublic)
+  assert.equal(render('v3.1.5'), legacyPublic)
+  assert.equal(releaseNotesPubliclyAllowed(legacyPublic, 'v3.1.5'), true)
+  assert.equal(releaseNotesPubliclyAllowed(legacyPublic, 'v3.2.0'), false)
+  assert.equal(releaseNotesPubliclyAllowed(clean, 'v3.2.0'), true)
+  assert.equal(releaseNotesPubliclyAllowed(read('docs/releases/v3.1.5.md'), 'v3.1.5'), true)
   for (const forbidden of [
-    '# v3.1.1\n\n由 Dahl Inference 提供。',
-    '# v3.1.1\n\nNVIDIA channel note',
-    '# v3.1.1\n\nTRAE 渠道修复',
-    '# v3.1.1\n\nKilo 免费池调整',
+    '# v3.2.0\n\n由 Dahl Inference 提供。',
+    '# v3.2.0\n\nNVIDIA channel note',
+    '# v3.2.0\n\nTRAE 渠道修复',
+    '# v3.2.0\n\nKilo 免费池调整',
   ]) {
-    put('v3.1.1.md', forbidden)
-    assert.throws(() => render('v3.1.1'), 'model channel names must fail release-note generation')
+    put('v3.2.0.md', forbidden)
+    assert.throws(() => render('v3.2.0'), 'model channel names must fail release-note generation')
   }
   assert.equal(releaseNotesPubliclyAllowed(read('feed/announcements.json')), true)
   console.log('Release notes: workflows, legacy name, clean body, channel-name guard and artifact policy passed')

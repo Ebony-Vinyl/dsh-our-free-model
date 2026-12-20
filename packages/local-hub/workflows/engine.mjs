@@ -49,7 +49,12 @@ function addUsage(total, usage) {
 function normalizeInput(input) {
   if (input === undefined || input === null) return {}
   if (typeof input !== 'object' || Array.isArray(input)) throw new LocalHubError('LH_INVALID_INPUT', 400, undefined, { reason: 'RUN_INPUT_INVALID' })
-  const encoded = JSON.stringify(input)
+  const encoded = JSON.stringify(input, (key, value) => {
+    if (key === '__proto__' || key === 'prototype' || key === 'constructor') {
+      throw new LocalHubError('LH_INVALID_INPUT', 400, undefined, { reason: 'RUN_INPUT_INVALID' })
+    }
+    return value
+  })
   if (Buffer.byteLength(encoded) > 64 * 1024) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
   return JSON.parse(encoded)
 }
@@ -383,21 +388,26 @@ export function createWorkflowEngine({
       if (entry.failController.signal.aborted && !combinedSignal.aborted) {
         record.status = 'cancelled'
         record.error = 'Stopped after another node failed'
-      } else if (code === 'LH_CANCELLED') {
+      } else if (code === 'LH_CANCELLED' && combinedSignal.aborted) {
         record.status = 'cancelled'
         record.error = timedOut ? 'Run timed out' : 'Cancelled'
       } else {
         record.status = 'failed'
-        record.error = code
-        record.errorMessage = safeText(error).slice(0, 500) || code
+        const reason = typeof error?.reason === 'string' && /^[A-Z][A-Z0-9_:.-]{0,120}$/.test(error.reason)
+          ? error.reason
+          : typeof error?.details?.reason === 'string' && /^[A-Z][A-Z0-9_:.-]{0,120}$/.test(error.details.reason)
+            ? error.details.reason
+            : ''
+        record.error = reason || code
+        record.errorMessage = reason === 'CODE_TIMEOUT' ? 'Code execution timed out.' : (safeText(error).slice(0, 500) || code)
         if (!failed) { failed = true; failureError = error }
       }
       record.completedAt = iso(clock)
       record.activity = { kind: record.status === 'failed' ? 'failed' : record.status === 'cancelled' ? 'interrupted' : 'done', at: iso(clock) }
       emitNodeActivity(entry, node.id)
-      emit(entry, { type: 'node.finished', nodeId: node.id, status: record.status, errorCode: code })
+      emit(entry, { type: 'node.finished', nodeId: node.id, status: record.status, errorCode: record.status === 'failed' ? record.error || code : code })
       resolveOutgoing(entry, node, undefined, runtime, false)
-      if (workflow.graph.settings?.errorPolicy !== 'continue' && code !== 'LH_CANCELLED') entry.failController.abort()
+      if (workflow.graph.settings?.errorPolicy !== 'continue' && record.status === 'failed') entry.failController.abort()
     }
 
     async function runNode(node) {
@@ -562,8 +572,13 @@ export function createWorkflowEngine({
       } else if (cancelled) {
         entry.run.status = 'cancelled'; entry.run.errorCode = 'LH_CANCELLED'
       } else if (failed) {
-        entry.run.status = 'failed'; entry.run.errorCode = toErrorCode(failureError, undefined)
-        entry.run.errorMessage = safeText(failureError).slice(0, 500) || 'A workflow node failed.'
+        const code = toErrorCode(failureError, undefined)
+        const failureReason = typeof failureError?.reason === 'string' ? failureError.reason : ''
+        entry.run.status = 'failed'; entry.run.errorCode = failureReason === 'CODE_TIMEOUT' ? 'LH_OPERATION_FAILED'
+          : code === 'LH_CANCELLED' ? 'LH_INTERRUPTED' : code
+        entry.run.errorMessage = failureError?.reason === 'CODE_TIMEOUT'
+          ? 'A code node timed out.'
+          : (safeText(failureError).slice(0, 500) || 'A workflow node failed.')
       } else {
         entry.run.status = 'succeeded'
       }

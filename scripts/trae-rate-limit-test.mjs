@@ -411,7 +411,9 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
       assert.ok(auth.modelForAccount('partial-0', 'model-partial-0-a'), 'the failed account keeps its last known snapshot by uid')
       assert.ok(second.some(model => model.id === 'fresh-partial-1'), 'successful accounts still refresh')
       assert.ok(!second.some(model => model.id === 'model-partial-1-a'), 'models removed from a successful account disappear')
-      assert.equal(auth.modelForAccount('partial-1', 'model-partial-1-a'), undefined)
+      assert.equal(auth.modelForAccount('partial-1', 'model-partial-1-a'), null,
+        'an existing account snapshot without the model is distinguishable from no snapshot')
+      assert.equal(auth.modelForAccount('missing-account', 'model-partial-1-a'), undefined)
     } finally {
       auth.stop()
     }
@@ -450,6 +452,21 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
       assert.equal(request.body.context_window_size, 1_000_000)
       assert.equal(request.body.max_tokens, 64_000)
     }
+    let borrowedRequest = 0
+    const noModelAdapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      product: { ...TRAE, maxMode: true },
+      resolveCredential: async () => ({ ...credential, access_token: 'fixture', uid: 'account-without-model' }),
+      refresh: async () => { assert.fail('unexpected refresh') },
+      fetchRemoteModels: async () => batch,
+      modelForAccount: () => null,
+      fetchImpl: async () => { borrowedRequest += 1; return new Response('unexpected') },
+    })
+    assert.equal(await noModelAdapter.refreshCatalog(), true)
+    await assert.rejects(async () => {
+      for await (const _chunk of noModelAdapter.stream({ ...options, model: id, maxTokens: 64_000 })) { /* consume */ }
+    }, error => error?.code === 'MODEL_NOT_FOUND', 'a known account snapshot without the model must not borrow merged metadata')
+    assert.equal(borrowedRequest, 0, 'an account that lacks the requested model never sends a request')
   }
 
   console.log('ok  TRAE catalog: all accounts, bounded concurrency, deadline, snapshot retention and metadata fallback')

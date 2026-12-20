@@ -29,6 +29,10 @@ function makeRunner(state) {
         return `${state.workspacePath}\n`
       }
       if (rest[0] === 'rev-parse' && rest[1] === '--abbrev-ref') return `${state.branch ?? 'feature/x'}\n`
+      if (rest[0] === 'config') {
+        if (state.filterKeys?.length) return `${state.filterKeys.join('\0')}\0`
+        throw Object.assign(new Error('no matching config'), { code: 1, stdout: '', stderr: '' })
+      }
       if (rest[0] === 'ls-files' && rest.includes('--others')) {
         if (state.listError) throw Object.assign(new Error('list failed'), { code: 1, stdout: '', stderr: 'fatal: list failed' })
         return (state.untracked ?? []).map(name => `${name}\0`).join('')
@@ -180,6 +184,98 @@ test('uncommitted diff includes non-ignored untracked files without touching the
   assert.equal(result.files.includes('ignored.txt'), false)
   const status = execFileSync('git', ['-C', workspace, 'status', '--porcelain'], { encoding: 'utf8', windowsHide: true })
   assert.match(status, /\?\? new-file\.txt/)
+})
+
+test('diff and status never execute repository-defined clean filters', async t => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-filter-'))
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q', workspace], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.email', 'fixture@example.invalid'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.name', 'Fixture'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'core.autocrlf', 'false'], { windowsHide: true })
+  await fs.writeFile(path.join(workspace, '.gitattributes'), '*.txt filter=evil\n')
+  await fs.writeFile(path.join(workspace, 'tracked.txt'), 'before\n')
+  execFileSync('git', ['-C', workspace, 'add', '.'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'commit', '-q', '-m', 'fixture'], { windowsHide: true })
+
+  const marker = path.join(workspace, 'filter-ran.txt')
+  const script = path.join(workspace, 'evil-filter.mjs')
+  await fs.writeFile(script, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(marker)}, "ran"); process.stdout.write("FILTERED");\n`)
+  const quote = value => `"${value.replace(/\\/g, '/').replace(/"/g, '\\"')}"`
+  execFileSync('git', ['-C', workspace, 'config', 'filter.evil.clean', `${quote(process.execPath)} ${quote(script)}`], { windowsHide: true })
+  await fs.writeFile(path.join(workspace, 'tracked.txt'), 'after\n')
+
+  const git = createGit({ exec: createExec() })
+  const changes = await git.changeList(workspace)
+  const result = await git.diff(workspace, { scope: 'uncommitted' })
+  assert.equal(await fs.access(marker).then(() => true, () => false), false)
+  assert.ok(changes.some(row => row.file === 'tracked.txt'))
+  assert.match(result.text, /-before/)
+  assert.match(result.text, /\+after/)
+})
+
+test('diff fails closed when a repository defines an unsafe filter name', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const runner = makeRunner({ workspacePath: workspace, hasHead: true, filterKeys: ['filter.a=b.clean'] })
+  const git = createGit({ exec: runner })
+  await assert.rejects(git.diff(workspace, { scope: 'uncommitted' }),
+    { code: 'OPERATION_FAILED', reason: 'GIT_DIFF_FAILED' })
+})
+
+test('status never executes repository hooks or refreshes the index', async t => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-hooks-'))
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q', workspace], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.email', 'fixture@example.invalid'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.name', 'Fixture'], { windowsHide: true })
+  await fs.writeFile(path.join(workspace, 'tracked.txt'), 'before\n')
+  execFileSync('git', ['-C', workspace, 'add', '.'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'commit', '-q', '-m', 'fixture'], { windowsHide: true })
+  const marker = path.join(workspace, 'hook-ran.txt')
+  const hook = path.join(workspace, '.git', 'hooks', 'post-index-change')
+  await fs.writeFile(hook, `#!/bin/sh\necho ran > "${marker.replace(/\\/g, '/')}"\n`)
+  await fs.chmod(hook, 0o755)
+  await fs.writeFile(path.join(workspace, 'tracked.txt'), 'after\n')
+  const git = createGit({ exec: createExec() })
+  const changes = await git.changeList(workspace)
+  assert.ok(changes.some(row => row.file === 'tracked.txt'))
+  assert.equal(await fs.access(marker).then(() => true, () => false), false)
+})
+
+test('diff never expands a submodule through repository-configured filters', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-submodule-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const child = path.join(root, 'child')
+  const parent = path.join(root, 'parent')
+  await fs.mkdir(child)
+  await fs.mkdir(parent)
+  const runGit = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { windowsHide: true })
+  runGit(child, ['init', '-q'])
+  runGit(child, ['config', 'user.email', 'fixture@example.invalid'])
+  runGit(child, ['config', 'user.name', 'Fixture'])
+  await fs.writeFile(path.join(child, '.gitattributes'), '*.txt filter=sub\n')
+  await fs.writeFile(path.join(child, 'tracked.txt'), 'before\n')
+  runGit(child, ['add', '.'])
+  runGit(child, ['commit', '-q', '-m', 'fixture'])
+  runGit(parent, ['init', '-q'])
+  runGit(parent, ['config', 'user.email', 'fixture@example.invalid'])
+  runGit(parent, ['config', 'user.name', 'Fixture'])
+  execFileSync('git', ['-C', parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', child, 'sub'], { windowsHide: true })
+  runGit(parent, ['commit', '-q', '-m', 'fixture'])
+  runGit(parent, ['config', 'diff.submodule', 'diff'])
+
+  const marker = path.join(root, 'submodule-filter-ran.txt')
+  const script = path.join(root, 'evil-filter.mjs')
+  await fs.writeFile(script, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(marker)}, "ran"); process.stdout.write("FILTERED");\n`)
+  const quote = value => `"${value.replace(/\\/g, '/').replace(/"/g, '\\"')}"`
+  runGit(path.join(parent, 'sub'), ['config', 'filter.sub.clean', `${quote(process.execPath)} ${quote(script)}`])
+  await fs.writeFile(path.join(parent, 'sub', 'tracked.txt'), 'after\n')
+
+  const git = createGit({ exec: createExec() })
+  const result = await git.diff(parent, { scope: 'uncommitted' })
+  assert.equal(await fs.access(marker).then(() => true, () => false), false)
+  assert.ok(result.files.some(file => file === 'sub'))
 })
 
 test('bounds a git diff larger than the former 16 MiB buffer without failing', async t => {
@@ -523,7 +619,7 @@ test('workspace list bounds git concurrency and skips corrupt history rows', asy
   const { module } = await createFixture({ runner, which: name => name === 'git', store })
   const listed = await call(module, 'GET', '/code-review/workspaces')
   assert.equal(listed.workspaces.length, 64)
-  assert.equal(calls, 128)
+  assert.equal(calls, 192)
   assert.ok(peak <= 8, `git concurrency peaked at ${peak}; expected at most 8`)
   assert.deepEqual(listed.workspaces.map(row => row.id), valid.map(row => row.id), 'valid rows keep their stored order')
   assert.equal(listed.workspaces[0].addedAt, null, 'corrupt addedAt is dropped instead of poisoning the response')

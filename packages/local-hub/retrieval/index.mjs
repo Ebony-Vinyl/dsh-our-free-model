@@ -118,14 +118,24 @@ export function createRetrievalModule(ctx, options = {}) {
   }
   async function answer(input, signal) {
     const parsed = searchInput(input, { answer: true })
-    const chat = options.chat ?? (typeof ctx.providers?.chat === 'function' ? ctx.providers.chat.bind(ctx.providers) : null)
+    const runtime = ctx.providers?.runtime
+    const runtimeChat = typeof runtime?.chat === 'function' ? runtime.chat.bind(runtime) : null
+    const chat = options.chat ?? runtimeChat
+      ?? (typeof ctx.providers?.chat === 'function' ? ctx.providers.chat.bind(ctx.providers) : null)
     if (!chat) throw new LocalHubError('LH_NOT_READY', 503)
+    let model = parsed.model
+    if (model === undefined && !options.chat && runtimeChat && typeof runtime.models === 'function') {
+      try {
+        const rows = await runtime.models()
+        model = Array.isArray(rows) ? rows.find(row => typeof row?.id === 'string' && row.id)?.id : undefined
+      } catch { /* The chat port reports a missing model explicitly below. */ }
+    }
     const results = await serial(() => search(parsed, signal))
     if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0 }
     let streamed = ''
-    const result = await chat({ ...(parsed.model === undefined ? {} : { model: parsed.model }), messages: answerMessages(parsed.query, results),
+    const result = await chat({ ...(model === undefined ? {} : { model }), messages: answerMessages(parsed.query, results),
       stream: false, max_tokens: 8192, signal }, frame => {
-      const content = frame?.choices?.[0]?.delta?.content
+      const content = frame?.type === 'text-delta' ? frame.text : frame?.choices?.[0]?.delta?.content
       if (typeof content === 'string') streamed += content
       if (streamed.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
     }, { signal })

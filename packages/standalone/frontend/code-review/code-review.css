@@ -1,15 +1,23 @@
 /* OFM Code Review workspace — calm triage surface shared with Workflow Studio tokens. */
 
-.page:has(.cr-page) { max-width: none; padding: 0; }
-.page:has(.cr-page) .page-stage { height: 100%; }
+.page:has(.cr-page) { max-width: none; padding: 0; display: flex; flex-direction: column; min-height: 0; }
+.page:has(.cr-page) .page-stage { height: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+
+.app-shell > main:has(.cr-page) {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
 
 .cr-page {
   --cr-rail-w: 272px;
   position: relative;
   display: flex;
   width: 100%;
-  height: calc(100vh - 114px);
-  min-height: 640px;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
   background: var(--bg-0);
   color: var(--fg-0);
@@ -48,7 +56,9 @@
 .cr-workspace-copy small { display: flex; align-items: center; gap: 4px; color: var(--fg-2); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cr-workspace-copy i { font-style: normal; color: var(--warn); }
 .cr-workspace-remove { margin-right: 3px; opacity: 0; transition: opacity var(--dur-fast) ease; }
-.cr-workspace:hover .cr-workspace-remove { opacity: 1; }
+.cr-workspace:hover .cr-workspace-remove,
+.cr-workspace:focus-within .cr-workspace-remove,
+.cr-workspace-remove:focus-visible { opacity: 1; }
 .cr-history-row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px; border: 0; border-radius: 11px; background: transparent; color: inherit; text-align: left; cursor: pointer; transition: background var(--dur-fast) ease; }
 .cr-history-row:hover { background: var(--bg-2); }
 .cr-history-row.is-active { background: var(--accent-soft); }
@@ -73,6 +83,8 @@
 .cr-header-left { min-width: 0; }
 .cr-header h1 { display: flex; align-items: center; gap: 9px; margin: 0 0 3px; font: 640 19px/1.25 var(--font-sans); letter-spacing: -.015em; }
 .cr-header p { margin: 0; color: var(--fg-2); font-size: 10.5px; }
+.cr-mobile-rail-toggle { display: none; }
+.cr-rail-scrim { display: none; }
 .cr-branch-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg-0); color: var(--fg-1); font: 500 9.5px/1 var(--mono-font); }
 .cr-header-badge { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 5px 9px; border: 1px solid var(--line-1); border-radius: 999px; background: var(--bg-0); color: var(--fg-2); font-size: 9.5px; white-space: nowrap; }
 
@@ -373,17 +385,38 @@
   .cr-review-summary .cr-stat:nth-child(n + 3) { padding-top: 12px; }
 }
 @media (max-width: 820px) {
-  .cr-page { --cr-rail-w: 204px; height: calc(100vh - 148px); min-height: 560px; }
+  .cr-page { --cr-rail-w: 204px; height: 100%; min-height: 0; }
   .cr-header-badge { display: none; }
   .cr-usage-grid, .cr-command-list { grid-template-columns: 1fr; }
   .cr-summary-actions { justify-content: flex-start; }
   .cr-review-head, .cr-mr-detail-head { flex-direction: column; }
 }
 @media (max-width: 680px) {
-  .cr-rail { display: none; }
-  .cr-page { height: calc(100vh - 132px); }
+  .cr-page { height: 100%; }
+  .cr-rail {
+    display: flex;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 12;
+    width: min(300px, calc(100vw - 40px));
+    box-shadow: var(--shadow-lg);
+    transform: translateX(-104%);
+    visibility: hidden;
+    transition: transform 180ms var(--ease-out-expo), visibility 0s linear 180ms;
+  }
+  .cr-rail.is-open { transform: none; visibility: visible; transition: transform 180ms var(--ease-out-expo), visibility 0s; }
+  .cr-rail-scrim { display: block; position: absolute; inset: 0; z-index: 11; border: 0; padding: 0; background: rgb(0 0 0 / 28%); cursor: pointer; }
+  .cr-mobile-rail-toggle { display: inline-flex; max-width: 180px; flex: none; }
+  .cr-mobile-rail-toggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cr-header { flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; }
+  .cr-header-left { flex: 1 1 200px; }
   .cr-gitlab-layout { flex-direction: column; }
   .cr-mr-list-pane { width: 100%; max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line-1); }
   .cr-finding-body { padding-left: 14px; }
   .cr-command-grid, .cr-usage-grid { grid-template-columns: 1fr; }
+}
+@media (hover: none) {
+  .cr-workspace-remove { opacity: 1; }
 }

@@ -1,7 +1,7 @@
 import { getLocale } from '../i18n.mjs'
 
 const REASON_MESSAGES = {
-  REVISION_CONFLICT: ['工作流已被其他页面修改，请刷新后重试。', 'This workflow was changed in another page. Refresh and try again.'],
+  REVISION_CONFLICT: ['工作流已被其他页面修改；可覆盖远端版本，或先复制本地修改再刷新。', 'This workflow was changed in another page. Overwrite the remote version, or copy your local changes before refreshing.'],
   WORKFLOW_TRIGGER_MISSING: ['需要一个开始节点。', 'Add a start node.'],
   WORKFLOW_OUTPUT_MISSING: ['需要一个输出节点。', 'Add an output node.'],
   WORKFLOW_CYCLE: ['图中存在循环，请使用循环节点。', 'The graph contains a cycle. Use a loop node instead.'],

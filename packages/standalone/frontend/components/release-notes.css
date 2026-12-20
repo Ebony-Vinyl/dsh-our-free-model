@@ -45,6 +45,44 @@
   font-size: .92em;
 }
 
+.rn-content a {
+  color: var(--fg-0);
+  text-decoration: underline;
+  text-decoration-color: var(--line-3);
+  text-underline-offset: 3px;
+}
+
+.rn-content a:hover { text-decoration-color: var(--fg-1); }
+
+.rn-content hr {
+  width: 100%;
+  height: 1px;
+  margin: 2px 0;
+  border: 0;
+  background: var(--line-1);
+}
+
+.rn-content .rn-code {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-1);
+  border-radius: 10px;
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font-family: var(--mono-font);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.rn-content .rn-code code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
 .rn-empty {
   margin: 0;
   font-size: 12.5px;

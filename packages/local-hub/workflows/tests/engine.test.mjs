@@ -228,7 +228,9 @@ test('code node runs in sandbox and failure policy stops dependent nodes', async
   const failedRun = await engine.startRun({ workflow: workflow('wf-code-fail', failing), input: {} })
   const failed = await waitFor(store, failedRun.id, row => ['succeeded', 'failed'].includes(row.status))
   assert.equal(failed.status, 'failed')
+  assert.equal(failed.errorCode, 'LH_OPERATION_FAILED')
   assert.equal(failed.nodes['n-code'].status, 'failed')
+  assert.equal(failed.nodes['n-code'].error, 'WORKFLOW_CODE_FAILED')
   assert.equal(failed.nodes['n-out'].status, 'skipped')
 })
 
@@ -254,6 +256,27 @@ test('retry creates a new run with the same input', async () => {
   const again = await waitFor(store, retried.id, row => ['succeeded', 'failed'].includes(row.status))
   assert.equal(again.status, 'failed')
   assert.deepEqual(again.input, { fail: true })
+})
+
+test('a node-level code timeout fails the run instead of reporting success', async () => {
+  const { engine, store, workflow } = await harness()
+  const definition = graph([
+    trigger(),
+    { id: 'n-code', type: 'code', name: 'Code', position: { x: 100, y: 0 }, config: { code: 'while (true) {}', timeoutMs: 100 } },
+    { id: 'n-out', type: 'output', name: 'Output', position: { x: 240, y: 0 }, config: { value: 'never' } },
+  ], [
+    { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-code', targetPort: 'in' },
+    { id: 'e2', source: 'n-code', sourcePort: 'out', target: 'n-out', targetPort: 'in' },
+  ])
+  const run = await engine.startRun({ workflow: workflow('wf-code-timeout', definition), input: {} })
+  const failed = await waitFor(store, run.id, row => ['succeeded', 'failed', 'cancelled'].includes(row.status))
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.errorCode, 'LH_OPERATION_FAILED')
+  assert.equal(failed.errorMessage, 'A code node timed out.')
+  assert.equal(failed.nodes['n-code'].status, 'failed')
+  assert.equal(failed.nodes['n-code'].error, 'CODE_TIMEOUT')
+  assert.equal(failed.nodes['n-out'].status, 'skipped')
+  assert.equal(failed.output, null)
 })
 
 test('a failed initial run persistence does not leave a ghost active run', async () => {

@@ -13,7 +13,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { startEgressRelay, egressFetch, egressActive, renderMihomoConfig, findMihomoBinary, outletLabel, readOutletSelection } from '../src/egress.js'
+import { startEgressRelay, egressFetch, egressActive, renderMihomoConfig, findMihomoBinary, outletLabel, readOutletSelection, proxiedFetch } from '../src/egress.js'
 import { directFetch } from '../src/eac.js'
 
 let checks = 0
@@ -163,6 +163,11 @@ function startTarget() {
       res.writeHead(200, { 'content-type': 'text/plain' })
       res.write('A')
       setTimeout(() => { res.write('B'); res.end() }, 150)
+      return
+    }
+    if (req.url === '/stall-after-headers') {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.write('A')
       return
     }
     const chunks = []
@@ -518,6 +523,20 @@ async function main() {
   check(refusedStatus === 502 && refusedBody.includes('407'), `the same proxy refuses a credentialless outlet (${refusedStatus}: ${refusedBody.slice(0, 120)})`)
   check(connectProxy.server.lastAuth === '', 'the credentialless dial presented no credentials')
   await credentialless.close()
+
+  stage = 'proxied fetch abort after headers'
+  const stalledAbort = new AbortController()
+  const stalledProxy = new URL(`http://ofm:s3cret@127.0.0.1:${connectProxy.port}`)
+  const stalled = await proxiedFetch(`${base}/stall-after-headers`, { signal: stalledAbort.signal }, stalledProxy)
+  let stalledTimer
+  const stalledOutcome = Promise.race([
+    stalled.text().then(() => 'resolved', () => 'rejected'),
+    new Promise(resolve => { stalledTimer = setTimeout(() => resolve('timeout'), 1200) }),
+  ])
+  setTimeout(() => stalledAbort.abort(), 60)
+  const settled = await stalledOutcome
+  clearTimeout(stalledTimer)
+  check(settled === 'rejected', `aborting a proxied response after headers terminates the body (${settled})`)
   await relay.close()
 
   // 10 — subscription mode with an explicit bad binary path fails before spawn.

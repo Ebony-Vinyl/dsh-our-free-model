@@ -32,6 +32,26 @@ const BLANK_GRAPH: WorkflowGraph = {
 const DEFAULT_VIEWPORT: WorkflowViewport = { x: 40, y: 32, zoom: 0.92 }
 const EMPTY_VALIDATION: ValidationResult = { ok: true, errors: [], warnings: [] }
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
+const NARROW_LAYOUT_QUERY = '(max-width: 680px)'
+const isNarrowLayout = () => typeof window !== 'undefined'
+  && typeof window.matchMedia === 'function' && window.matchMedia(NARROW_LAYOUT_QUERY).matches
+const IS_MAC = typeof navigator !== 'undefined' && /Macintosh|Mac OS/i.test(navigator.userAgent)
+const MOD_LABEL = IS_MAC ? '⌘' : 'Ctrl'
+const RUN_SHORTCUT = IS_MAC ? '⌘↵' : 'Ctrl+↵'
+const REDO_SHORTCUT = IS_MAC ? '⇧⌘Z' : 'Ctrl+Y'
+const sessionDraftKey = (id: string) => `ofm-workflow-draft:${id}`
+const rememberSessionDraft = (id: string, draft: unknown) => {
+  try { window.sessionStorage?.setItem(sessionDraftKey(id), JSON.stringify(draft)) } catch { /* Storage is optional. */ }
+}
+const readSessionDraft = (id: string): { workflow: Workflow; viewport: WorkflowViewport } | null => {
+  try {
+    const value = JSON.parse(window.sessionStorage?.getItem(sessionDraftKey(id)) ?? 'null')
+    return value?.workflow?.id === id && value.workflow.graph && value.viewport ? value : null
+  } catch { return null }
+}
+const clearSessionDraft = (id: string) => {
+  try { window.sessionStorage?.removeItem(sessionDraftKey(id)) } catch { /* Storage is optional. */ }
+}
 
 interface WorkspaceRow { id: string; name: string; branch: string; dirty?: boolean }
 
@@ -103,13 +123,14 @@ export default function Workflows() {
   const [taskView, setTaskView] = useState<'dependency' | 'board'>('board')
   const [railTab, setRailTab] = useState<'workflows' | 'nodes'>('workflows')
   const [inspectorOpen, setInspectorOpen] = useState(false)
-  const [railOpen, setRailOpen] = useState(true)
+  const [railOpen, setRailOpen] = useState(() => !isNarrowLayout())
   const [models, setModels] = useState<WorkflowModel[]>([])
   const [tools, setTools] = useState<ToolInfo[]>([])
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([])
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [saveConflict, setSaveConflict] = useState(false)
   const [validation, setValidation] = useState<ValidationResult>(EMPTY_VALIDATION)
   const [run, setRun] = useState<WorkflowRun | null>(null)
   const [runs, setRuns] = useState<WorkflowRun[]>([])
@@ -119,6 +140,7 @@ export default function Workflows() {
   const [aiOpen, setAiOpen] = useState(false)
   const [aiDefaultMode, setAiDefaultMode] = useState<'create' | 'edit'>('edit')
   const [aiInitialDocument, setAiInitialDocument] = useState<string | undefined>()
+  const [aiApplyError, setAiApplyError] = useState('')
   const [planModel, setPlanModelState] = useState(() => {
     try { return window.localStorage?.getItem('ofm-workflow-plan-model') ?? '' } catch { return '' }
   })
@@ -131,6 +153,10 @@ export default function Workflows() {
   const [workflowLoader] = useState(createWorkflowLoader)
 
   const mountedRef = useRef(true)
+  const aiCreateRef = useRef(false)
+  const retryRef = useRef(false)
+  const panelCloseRef = useRef<HTMLButtonElement>(null)
+  const panelTriggerRef = useRef<HTMLElement | null>(null)
   const workflowRef = useRef<Workflow | null>(null)
   const viewportRef = useRef(viewport)
   const dirtyRef = useRef(false)
@@ -151,6 +177,16 @@ export default function Workflows() {
   viewportRef.current = viewport
 
   const notify = useCallback((message: string) => setToast(message), [])
+  const closeRailIfNarrow = useCallback(() => {
+    if (isNarrowLayout()) setRailOpen(false)
+  }, [])
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia(NARROW_LAYOUT_QUERY)
+    const onChange = (event: MediaQueryListEvent) => setRailOpen(!event.matches)
+    media.addEventListener?.('change', onChange)
+    return () => media.removeEventListener?.('change', onChange)
+  }, [])
   const setPlanModel = useCallback((value: string) => {
     setPlanModelState(value)
     try {
@@ -220,6 +256,8 @@ export default function Workflows() {
             updateSummary(next)
             setSaveError('')
             saveErrorRef.current = ''
+            setSaveConflict(false)
+            clearSessionDraft(current.id)
             if (changeCounter.current === counter) { setDirty(false); dirtyRef.current = false }
             else { dirtyRef.current = true; setDirty(true) }
           } catch (reason) {
@@ -227,6 +265,10 @@ export default function Workflows() {
             const message = workflowError(reason)
             setSaveError(message)
             saveErrorRef.current = message
+            const failure = reason as { code?: string; details?: { reason?: string } } | null
+            const conflict = failure?.code === 'LH_BUSY' && failure?.details?.reason === 'REVISION_CONFLICT'
+            setSaveConflict(conflict)
+            if (conflict) rememberSessionDraft(current.id, snapshotDraft())
             ok = false
             break
           }
@@ -250,6 +292,25 @@ export default function Workflows() {
     })()
     return loop
   }, [snapshotDraft, updateSummary])
+
+  const forceSaveLatest = useCallback(async () => {
+    const current = workflowRef.current
+    if (!current || savingRef.current) return
+    try {
+      const latest = await wfApi.get(current.id)
+      const local = workflowRef.current
+      if (!local || local.id !== current.id) return
+      const next = { ...local, revision: latest.workflow.revision, updatedAt: latest.workflow.updatedAt }
+      workflowRef.current = next
+      setWorkflow(prev => prev && prev.id === next.id ? { ...prev, revision: next.revision, updatedAt: next.updatedAt } : prev)
+      setSaveConflict(false)
+      setSaveError('')
+      saveErrorRef.current = ''
+      dirtyRef.current = true
+      setDirty(true)
+      await persist()
+    } catch (reason) { notify(workflowError(reason)) }
+  }, [notify, persist])
 
   const flushBeforeSwitch = useCallback(async (): Promise<boolean> => {
     let saved = false
@@ -438,7 +499,9 @@ export default function Workflows() {
     }
   }, [refreshRun, scheduleRunRefresh, stopRunStream])
 
-  const loadWorkflow = useCallback(async (id: string, initial?: { layer?: 'all' | 'plan' | 'flow'; panel?: 'board' | 'document' | null }) => {
+  const loadWorkflow = useCallback(async (id: string, initial?: {
+    layer?: 'all' | 'plan' | 'flow'; panel?: 'board' | 'document' | null; taskView?: 'board' | 'dependency'
+  }) => {
     if (!mountedRef.current) return false
     return workflowLoader.load({
       flush: async () => mountedRef.current && await flushBeforeSwitch(),
@@ -450,7 +513,9 @@ export default function Workflows() {
       },
       commit: (result: { workflow: Workflow }, isCurrent: () => boolean) => {
         if (!mountedRef.current) return
-        const pendingDraft = workflowDrafts.peek(id)
+        const queuedDraft = workflowDrafts.peek(id)
+        const persistedDraft = queuedDraft?.draft ? null : readSessionDraft(id)
+        const pendingDraft = queuedDraft ?? (persistedDraft ? { draft: persistedDraft, error: '' } : null)
         const draft = pendingDraft?.draft ?? null
         const draftViewport = draft?.viewport ?? null
         const next = draft
@@ -469,11 +534,13 @@ export default function Workflows() {
         undoStack.current = []; redoStack.current = []
         setSelectedNodes([]); setSelectedEdgeId(null)
         setSelectedTaskId(''); setSelectedDependency(null)
-        setLayer(initial?.layer ?? 'all'); setPanel(initial?.panel ?? null); setTaskView('board')
+        setLayer(initial?.layer ?? 'all'); setPanel(initial?.panel ?? null); setTaskView(initial?.taskView ?? 'board')
         setInspectorOpen(false)
-        const restoredError = draft ? pendingDraft?.error ?? '' : ''
+        closeRailIfNarrow()
+        const restoredError = draft ? pendingDraft?.error || L('已恢复未保存的冲突修改', 'Restored unsaved conflicting changes') : ''
         dirtyRef.current = Boolean(draft); setDirty(Boolean(draft))
         setSaveError(restoredError); saveErrorRef.current = restoredError
+        setSaveConflict(false)
         if (draft) notify(restoredError || L('已恢复未保存的修改', 'Unsaved changes were restored'))
         activeRunRef.current = ''
         stopRunStream(); setRun(null); setDockOpen(false)
@@ -487,7 +554,7 @@ export default function Workflows() {
       fail: (reason: unknown) => notify(workflowError(reason)),
       finish: () => setPending(''),
     })
-  }, [flushBeforeSwitch, notify, stopRunStream, updateSummary, workflowLoader])
+  }, [closeRailIfNarrow, flushBeforeSwitch, notify, stopRunStream, updateSummary, workflowLoader])
 
   const loadLibrary = useCallback(async (preferredId?: string) => {
     const listed = await wfApi.list()
@@ -499,12 +566,13 @@ export default function Workflows() {
       workflows = [summaryOf(created.workflow)]
     }
     setLibrary({ workflows, templates: listed.templates })
-    let initial: { layer: 'all' | 'plan' | 'flow'; panel: 'board' | 'document' | null } = { layer: 'all', panel: null }
+    let initial: { layer: 'all' | 'plan' | 'flow'; panel: 'board' | 'document' | null; taskView?: 'board' | 'dependency' } = { layer: 'all', panel: null }
     let requestedId = preferredId
     try {
       requestedId ??= window.sessionStorage?.getItem('ofm-open-workflow') ?? undefined
       const requestedView = window.sessionStorage?.getItem('ofm-open-workflow-view')
       if (requestedView === 'documents') initial = { layer: 'all', panel: 'document' }
+      else if (requestedView === 'tasks') initial = { layer: 'all', panel: 'board', taskView: 'dependency' }
       window.sessionStorage?.removeItem('ofm-open-workflow')
       window.sessionStorage?.removeItem('ofm-open-workflow-view')
     } catch { /* Storage is optional for cross-page opening. */ }
@@ -558,8 +626,20 @@ export default function Workflows() {
             })()
           })
           if (!controller.signal.aborted) await wait(1200)
-        } catch {
+        } catch (reason) {
           if (controller.signal.aborted) break
+          const failure = reason as { code?: string; status?: number } | null
+          if (failure?.code === 'LH_REPLAY_EXPIRED' || failure?.status === 409) {
+            cursor = ''
+            seen.clear()
+            attempt = 0
+            try {
+              const listed = await wfApi.list()
+              if (!controller.signal.aborted) setLibrary(previous => ({ ...previous, workflows: listed.workflows, templates: listed.templates }))
+            } catch { /* Reconnect below even when the catch-up list is temporarily unavailable. */ }
+            await wait(250)
+            continue
+          }
           await wait(Math.min(15000, 1000 * 2 ** Math.min(attempt++, 4)))
         }
       }
@@ -683,8 +763,21 @@ export default function Workflows() {
 
   const togglePanel = useCallback((next: 'board' | 'document') => {
     if (panel === next) { setPanel(null); return }
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      panelTriggerRef.current = document.activeElement
+    }
     if (next === 'board') setTaskView('board')
     setPanel(next); setInspectorOpen(false); setSelectedDependency(null)
+  }, [panel])
+
+  useEffect(() => {
+    if (!panel) return
+    const trigger = panelTriggerRef.current
+    const frame = requestAnimationFrame(() => panelCloseRef.current?.focus())
+    return () => {
+      cancelAnimationFrame(frame)
+      if (trigger?.isConnected) trigger.focus()
+    }
   }, [panel])
 
   const addNode = useCallback((type: NodeType, point?: Point) => {
@@ -1005,7 +1098,8 @@ export default function Workflows() {
   }, [notify, refreshRun, run])
 
   const retryRun = useCallback(async () => {
-    if (!run) return
+    if (!run || retryRef.current) return
+    retryRef.current = true
     setPending('retry')
     try {
       const result = await wfApi.retry(run.id)
@@ -1013,7 +1107,7 @@ export default function Workflows() {
       setRun(result.run); setDockOpen(true)
       void subscribeRun(result.run.id)
     } catch (reason) { notify(workflowError(reason)) }
-    finally { setPending('') }
+    finally { retryRef.current = false; setPending('') }
   }, [notify, run, subscribeRun])
 
   const openHistoryRun = useCallback(async (id: string) => {
@@ -1064,6 +1158,7 @@ export default function Workflows() {
   const openAi = useCallback((mode: 'create' | 'edit', document?: string) => {
     setAiDefaultMode(mode)
     setAiInitialDocument(document)
+    setAiApplyError('')
     setAiOpen(true)
   }, [])
 
@@ -1071,7 +1166,7 @@ export default function Workflows() {
     const current = workflowRef.current
     if (!current) return
     applyGraph(clone(plan.graph))
-    patchWorkflow({ description: plan.description })
+    patchWorkflow({ name: plan.name, description: plan.description })
     setAiOpen(false)
     setAiInitialDocument(undefined)
     setSelectedNodes([]); setSelectedEdgeId(null); setSelectedTaskId('')
@@ -1080,17 +1175,23 @@ export default function Workflows() {
   }, [applyGraph, notify, patchWorkflow])
 
   const createFromAiPlan = useCallback(async (plan: { name: string; description: string; graph: WorkflowGraph }) => {
+    if (aiCreateRef.current) return
+    aiCreateRef.current = true
     setPending('ai-create')
+    setAiApplyError('')
     try {
-      if (!(await flushBeforeSwitch())) return
+      if (!(await flushBeforeSwitch())) {
+        setAiApplyError(saveErrorRef.current || L('请先处理当前工作流的保存问题，再创建新的工作流。', 'Resolve the current workflow save issue before creating another workflow.'))
+        return
+      }
       const created = await wfApi.create({ name: plan.name, description: plan.description, graph: clone(plan.graph) })
       setLibrary(prev => ({ ...prev, workflows: [summaryOf(created.workflow), ...prev.workflows] }))
       await loadWorkflow(created.workflow.id)
       setAiOpen(false)
       setAiInitialDocument(undefined)
       notify(L('已创建 AI 工作流', 'AI workflow created'))
-    } catch (reason) { notify(workflowError(reason)) }
-    finally { setPending('') }
+    } catch (reason) { setAiApplyError(workflowError(reason)) }
+    finally { aiCreateRef.current = false; setPending('') }
   }, [flushBeforeSwitch, loadWorkflow, notify])
 
   const deleteDependency = useCallback((dependency: { from: string; to: string }) => {
@@ -1110,6 +1211,7 @@ export default function Workflows() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       const editing = !!target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
+      if (target?.closest('dialog[open]') || document.querySelector('dialog[open]')) return
       const mod = event.metaKey || event.ctrlKey
       if (mod && event.key.toLowerCase() === 's') { event.preventDefault(); void persist(); return }
       if (editing) return
@@ -1119,12 +1221,14 @@ export default function Workflows() {
       if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateSelection(); return }
       if (mod && event.key.toLowerCase() === 'a') { event.preventDefault(); if (workflowRef.current) select(workflowRef.current.graph.nodes.map(node => node.id)); return }
       if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (target?.closest('button, a, [role="tab"], [role="menuitem"]')) return
         if (selectedDependency) { event.preventDefault(); deleteDependency(selectedDependency); return }
         if (selectedTaskId) { event.preventDefault(); deleteTask(selectedTaskId); return }
         if (selectedNodes.length || selectedEdgeId) { event.preventDefault(); deleteSelection() }
         return
       }
       if (event.key === 'Escape') {
+        if (railOpen && isNarrowLayout()) { setRailOpen(false); return }
         setSelectedNodes([]); setSelectedEdgeId(null); setSelectedTaskId(''); setSelectedDependency(null)
         setPanel(null); setValidationOpen(false); setModelDialogOpen(false); setConvertOpen(false)
         return
@@ -1134,7 +1238,7 @@ export default function Workflows() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deleteDependency, deleteSelection, deleteTask, duplicateSelection, fitView, persist, redo, requestRun, select, selectedDependency, selectedEdgeId, selectedNodes, selectedTaskId, undo])
+  }, [deleteDependency, deleteSelection, deleteTask, duplicateSelection, fitView, persist, railOpen, redo, requestRun, select, selectedDependency, selectedEdgeId, selectedNodes, selectedTaskId, undo])
 
   const selectedNodeObjects = useMemo(() => workflow?.graph.nodes.filter(node => selectedNodes.includes(node.id)) ?? [], [workflow?.graph.nodes, selectedNodes])
   const selectedNode = selectedNodeObjects.length === 1 ? selectedNodeObjects[0] : undefined
@@ -1157,7 +1261,7 @@ export default function Workflows() {
         <button type="button" className={`wf-icon-btn wf-rail-toggle${railOpen ? ' is-on' : ''}`}
           title={railOpen ? L('收起工作流列表', 'Hide workflow list') : L('展开工作流列表', 'Show workflow list')}
           aria-label={railOpen ? L('收起工作流列表', 'Hide workflow list') : L('展开工作流列表', 'Show workflow list')}
-          aria-expanded={railOpen} onClick={() => setRailOpen(value => !value)}>
+          aria-controls="wf-rail-panel" aria-expanded={railOpen} onClick={() => setRailOpen(value => !value)}>
           <WfIcon name="panelLeft" size={17} />
         </button>
         <span className="wf-brand-mark"><WfIcon name="workflow" size={17} /></span>
@@ -1166,6 +1270,7 @@ export default function Workflows() {
           <span className={`wf-save-state${dirty ? ' is-dirty' : ''}${saveError ? ' is-error' : ''}`} title={saveError || undefined}>
             {saving ? <WfIcon name="loader" size={12} className="wf-spin" /> : <span className="wf-save-dot" />}{saveLabel}
             {dirty && !saving && <button type="button" className="wf-text-btn" onClick={() => void persist()}>{L('立即保存', 'Save now')}</button>}
+            {dirty && !saving && saveConflict && <button type="button" className="wf-text-btn wf-danger" onClick={() => void forceSaveLatest()}>{L('覆盖远端', 'Overwrite remote')}</button>}
           </span>
         </div>
         <button type="button" className={`wf-model-chip${defaultModel ? ' has-model' : ''}`} onClick={() => setModelDialogOpen(true)} title={L('选择工作流模型，或让 AI 根据任务推荐', 'Choose a workflow model or let AI recommend one')}>
@@ -1177,16 +1282,16 @@ export default function Workflows() {
           {validation.ok && !validation.warnings.length ? <WfIcon name="check" size={13} /> : <WfIcon name="shieldAlert" size={13} />}
           {validation.ok && !validation.warnings.length ? L('校验通过', 'Valid') : L(`${validation.errors.length} 错误 · ${validation.warnings.length} 提示`, `${validation.errors.length} errors · ${validation.warnings.length} notes`)}
         </button>
-        <button type="button" className={`wf-btn wf-btn-ghost${panel === 'board' ? ' is-active' : ''}`} aria-pressed={panel === 'board'} onClick={() => togglePanel('board')} title={L('任务看板', 'Task board')}>
+        <button type="button" className={`wf-btn wf-btn-ghost${panel === 'board' ? ' is-active' : ''}`} aria-expanded={panel === 'board'} aria-controls="wf-workspace-sheet" onClick={() => togglePanel('board')} title={L('任务看板', 'Task board')}>
           <WfIcon name="tree" size={14} />{L('看板', 'Board')}{tasks.length > 0 && <span className="wf-topbar-count">{tasks.length}</span>}
         </button>
-        <button type="button" className={`wf-btn wf-btn-ghost${panel === 'document' ? ' is-active' : ''}`} aria-pressed={panel === 'document'} onClick={() => togglePanel('document')} title={L('工作流文档', 'Workflow document')}>
+        <button type="button" className={`wf-btn wf-btn-ghost${panel === 'document' ? ' is-active' : ''}`} aria-expanded={panel === 'document'} aria-controls="wf-workspace-sheet" onClick={() => togglePanel('document')} title={L('工作流文档', 'Workflow document')}>
           <WfIcon name="fileCode" size={14} />{L('文档', 'Doc')}{hasDocument && <i className="wf-tab-dot" />}
         </button>
         <button type="button" className="wf-btn wf-btn-ghost" onClick={() => setHistoryOpen(true)}><WfIcon name="history" size={14} />{L('历史', 'History')}</button>
         <button type="button" className="wf-btn wf-btn-ai" onClick={() => openAi(panel === 'document' && workflow.graph.document?.trim() ? 'create' : 'edit', panel === 'document' ? workflow.graph.document : undefined)}><WfIcon name="magic" size={14} />AI {L('生成', 'Build')}</button>
         <button type="button" className="wf-btn wf-btn-primary" disabled={Boolean(pending) || saving} onClick={() => void requestRun()}>
-          {pending === 'run' ? <WfIcon name="loader" size={14} className="wf-spin" /> : <WfIcon name="play" size={14} />}{L('运行', 'Run')}<kbd>⌘↵</kbd>
+          {pending === 'run' ? <WfIcon name="loader" size={14} className="wf-spin" /> : <WfIcon name="play" size={14} />}{L('运行', 'Run')}<kbd>{RUN_SHORTCUT}</kbd>
         </button>
       </div>
     </header>
@@ -1194,14 +1299,15 @@ export default function Workflows() {
       {railOpen && <WorkflowLeftRail
         tab={railTab} onTab={setRailTab} workflows={library.workflows} templates={library.templates}
         currentId={workflow.id} loading={loading}
-        onSelect={id => { if (id !== workflow.id) void loadWorkflow(id) }}
+        onSelect={id => { if (id !== workflow.id) void loadWorkflow(id); closeRailIfNarrow() }}
         onCreate={() => void createBlank()}
         onAiCreate={() => openAi('create')}
         onUseTemplate={id => void useTemplate(id)}
         onDelete={id => void deleteWorkflow(id)}
         onDuplicate={id => void duplicateWorkflow(id)}
-        onAddNode={type => addNode(type)}
+        onAddNode={type => { addNode(type); closeRailIfNarrow() }}
       />}
+      {railOpen && <button type="button" className="wf-rail-scrim" aria-label={L('关闭工作流列表', 'Close workflow list')} onClick={() => setRailOpen(false)} />}
       <main className="wf-stage">
         <div className="wf-stage-body">
           <div className="wf-canvas-wrap">
@@ -1228,8 +1334,8 @@ export default function Workflows() {
               </button>)}
             </div>
             <div className="wf-canvas-toolbar" role="toolbar" aria-label={L('画布工具', 'Canvas tools')}>
-              <button type="button" title={`${L('撤销', 'Undo')} (⌘Z)`} disabled={!undoStack.current.length} onClick={undo}><WfIcon name="undo" size={15} /></button>
-              <button type="button" title={`${L('重做', 'Redo')} (⇧⌘Z)`} disabled={!redoStack.current.length} onClick={redo}><WfIcon name="redo" size={15} /></button>
+              <button type="button" title={`${L('撤销', 'Undo')} (${MOD_LABEL}Z)`} disabled={!undoStack.current.length} onClick={undo}><WfIcon name="undo" size={15} /></button>
+              <button type="button" title={`${L('重做', 'Redo')} (${REDO_SHORTCUT})`} disabled={!redoStack.current.length} onClick={redo}><WfIcon name="redo" size={15} /></button>
               <span className="wf-toolbar-sep" />
               <button type="button" title={L('缩小', 'Zoom out')} onClick={() => zoomBy(0.86)}><WfIcon name="minus" size={15} /></button>
               <button type="button" title={L('放大', 'Zoom in')} onClick={() => zoomBy(1.16)}><WfIcon name="plus" size={15} /></button>
@@ -1258,12 +1364,12 @@ export default function Workflows() {
           </div>
           {panel && <>
             <div className="wf-sheet-scrim" onClick={() => setPanel(null)} aria-hidden="true" />
-            <section className={`wf-sheet is-${panel}`} data-testid={panel === 'board' ? 'wf-board-sheet' : 'wf-doc-sheet'}
+            <section id="wf-workspace-sheet" className={`wf-sheet is-${panel}`} data-testid={panel === 'board' ? 'wf-board-sheet' : 'wf-doc-sheet'}
               role="dialog" aria-modal="false" aria-label={panel === 'board' ? L('任务看板', 'Task board') : L('工作流文档', 'Workflow document')}>
               <header className="wf-sheet-head">
                 <div><span className="wf-sheet-icon"><WfIcon name={panel === 'board' ? 'tree' : 'fileCode'} size={15} /></span>
                   <strong>{panel === 'board' ? L('任务看板', 'Task board') : L('工作流文档', 'Workflow document')}</strong></div>
-                <button type="button" className="wf-icon-btn" onClick={() => setPanel(null)} aria-label={L('关闭', 'Close')}><WfIcon name="x" size={15} /></button>
+                <button ref={panelCloseRef} type="button" className="wf-icon-btn" onClick={() => setPanel(null)} aria-label={L('关闭', 'Close')}><WfIcon name="x" size={15} /></button>
               </header>
               <div className="wf-sheet-body">
                 {panel === 'board' && <TaskWorkspace
@@ -1305,15 +1411,17 @@ export default function Workflows() {
               onOpenModelDialog={() => setModelDialogOpen(true)}
             />}
           </aside>}
-          {dockOpen && run && <RunDock run={run} workflow={workflow} now={now} onClose={() => setDockOpen(false)}
+          {dockOpen && run && <RunDock run={run} workflow={workflow} now={now} busy={pending === 'retry'} onClose={() => setDockOpen(false)}
             onCancel={() => void cancelRun()} onRetry={() => void retryRun()} onApprove={(approved, note) => void approveRun(approved, note)} />}
+          {toast && <div className="wf-toast" role="status">{toast}</div>}
         </div>
       </main>
     </div>
-    {toast && <div className="wf-toast" role="status">{toast}</div>}
     {runInputOpen && <RunInputDialog workflow={workflow} busy={pending === 'run'} onClose={() => setRunInputOpen(false)} onStart={input => void startRun(input)} />}
     <AiDialog open={aiOpen} workflow={workflow} models={models} defaultMode={aiDefaultMode} initialDocument={aiInitialDocument} planModel={planModel} onPlanModelChange={setPlanModel}
-      onClose={() => { setAiOpen(false); setAiInitialDocument(undefined) }}
+      applying={pending === 'ai-create'} applyError={aiApplyError}
+      onClearApplyError={() => setAiApplyError('')}
+      onClose={() => { setAiOpen(false); setAiInitialDocument(undefined); setAiApplyError('') }}
       onApply={plan => applyAiPlan({ ...plan, graph: { ...plan.graph, viewport } })} onCreate={plan => void createFromAiPlan(plan)} />
     <HistoryDialog open={historyOpen} runs={runs} onClose={() => setHistoryOpen(false)} onLoad={id => void openHistoryRun(id)} />
     <ValidationDialog open={validationOpen} errors={validation.errors} warnings={validation.warnings} onClose={() => setValidationOpen(false)} />

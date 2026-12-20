@@ -957,6 +957,7 @@ export class AccountPool {
     provider: string,
     modelId: string,
     excludeAccountIds?: ReadonlySet<string>,
+    accept?: (entry: ProviderAccountEntry, credential: StoredTokenCredential) => boolean,
   ): Promise<{ entry: ProviderAccountEntry; credential: StoredTokenCredential } | null> {
     const candidates = this.readAccounts()
       .filter(a => a.provider === provider && a.enabled)
@@ -1005,6 +1006,10 @@ export class AccountPool {
       }
       try {
         const credential = JSON.parse(resolved.value) as StoredTokenCredential
+        if (accept && !accept(entry, credential)) {
+          this.ctx.logger?.debug?.(`[channel-pack] ${entry.id} 当前目录不含 ${provider}/${modelId}，跳过`)
+          continue
+        }
         if (failures.length > 0) {
           this.ctx.logger?.warn?.(
             `[channel-pack] ${failures.length} 个 ${provider} 账号不可用，已跳过：${failures.join('; ')}`,

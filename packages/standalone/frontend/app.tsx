@@ -183,7 +183,7 @@ function App() {
   }, [resources])
   const host = useMemo<Host>(() => ({
     navigate: next => {
-      const target = next === 'local-models' || next === 'multimodal-studio' ? 'local-hub' : next
+      const target = next
       if (pageIds.includes(target)) {
         navigate(target)
         setError('')

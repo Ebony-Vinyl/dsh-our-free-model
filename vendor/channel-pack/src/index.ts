@@ -588,7 +588,14 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // 传空串会让 `getAvailableAccount` 的限流过滤整体短路
       //（`if (modelId.length === 0) return true`）→ 被标记限流的账号仍被选中，
       // 换号形同虚设（用户报障「没有切换」的根因之一）。
-      const available = await pool.getAvailableAccount(TRAE.id, modelId ?? '')
+      const available = await pool.getAvailableAccount(
+        TRAE.id, modelId ?? '', undefined,
+        (_entry, accountCredential) => {
+          const uid = (accountCredential as TraeCredential).uid ?? ''
+          if (!uid || !modelId) return true
+          return trae.modelForAccount(uid, modelId) !== null
+        },
+      )
       // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
       if (available) {
         reportLedgerAccount(TRAE.id, available.entry.id)

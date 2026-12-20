@@ -60,10 +60,35 @@ export async function openCandidatePackages({ directory, runtime, configuration,
       return { enabled: true, revision: snapshot.revision, recoveryRequired: snapshot.recoveryRequired || cleanupRequired, packages: Object.values(snapshot.active).map(view),
         retained: Object.values(snapshot.retained).map(view), settings: snapshot.settings, verifier: artifactVerifierBinding(), sources: sources.status() }
     }
-    async function mutation(operation, signal) {
+    async function initializeEnabledChanges(before, after, onlyId) {
+      const targets = Object.values(after.active).filter(row => row.enabled
+        && (onlyId !== undefined
+          ? row.id === onlyId
+          : !(before.active[row.id]?.enabled === true && before.active[row.id]?.artifactDigest === row.artifactDigest)))
+      for (const row of targets) {
+        try {
+          await initializePackage(row.id, row.artifactDigest)
+        } catch (error) {
+          try {
+            await store.disable(row.id)
+          } catch (rollbackError) {
+            cleanupRequired = true
+            throw Object.assign(fault('CANDIDATE_INSTALL_RECOVERY_NOT_READY'), { cause: rollbackError, initializeError: error })
+          }
+          throw error
+        }
+      }
+    }
+    async function mutation(operation, signal, { initialize = 'changed', initializeId } = {}) {
       requireThat(!cleanupRequired, 'CANDIDATE_INSTALL_RECOVERY_NOT_READY')
       return lifecycle.write(async () => {
-        try { return await operation() }
+        const before = store.snapshot()
+        try {
+          const result = await operation()
+          if (initialize === 'force') await initializeEnabledChanges(before, store.snapshot(), initializeId)
+          else if (initialize === 'changed') await initializeEnabledChanges(before, store.snapshot())
+          return result
+        }
         finally {
           try { await onChanged(store.snapshot()) }
           catch { cleanupRequired = true; requireThat(false, 'CANDIDATE_INSTALL_RECOVERY_NOT_READY') }
@@ -112,23 +137,9 @@ export async function openCandidatePackages({ directory, runtime, configuration,
       if (method === 'packages.enable') {
         exactObject(params, ['id'])
         return mutation(async () => {
-          const wasEnabled = store.snapshot().active[params.id]?.enabled === true
-          const after = await store.enable(params.id)
-          if (!wasEnabled) {
-            // An enabled package must never serve requests half-initialized:
-            // restore its host state now, or roll the enable back.
-            try { await initializePackage(params.id, after.active[params.id].artifactDigest) }
-            catch (error) {
-              try { await store.disable(params.id) }
-              catch (rollbackError) {
-                cleanupRequired = true
-                throw Object.assign(fault('CANDIDATE_INSTALL_RECOVERY_NOT_READY'), { cause: rollbackError, initializeError: error })
-              }
-              throw error
-            }
-          }
+          await store.enable(params.id)
           return status()
-        }, signal)
+        }, signal, { initialize: 'force', initializeId: params.id })
       }
       if (method === 'packages.uninstall') {
         exactObject(params, ['id', 'data'])

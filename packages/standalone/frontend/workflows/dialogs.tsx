@@ -78,7 +78,7 @@ export function RunInputDialog({ workflow, busy, onStart, onClose }: { workflow:
   </WorkbenchDialog>
 }
 
-export function AiDialog({ open, workflow, models, defaultMode, initialDocument, planModel, onPlanModelChange, onClose, onApply, onCreate }: {
+export function AiDialog({ open, workflow, models, defaultMode, initialDocument, planModel, onPlanModelChange, onClose, onApply, onCreate, applying = false, applyError = '', onClearApplyError }: {
   open: boolean
   workflow?: Workflow
   models: WorkflowModel[]
@@ -89,6 +89,9 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
   onClose(): void
   onApply(plan: AiPlan): void
   onCreate(plan: AiPlan): void
+  applying?: boolean
+  applyError?: string
+  onClearApplyError?(): void
 }) {
   const [prompt, setPrompt] = useState('')
   const [mode, setMode] = useState<'create' | 'edit'>(defaultMode ?? (workflow ? 'edit' : 'create'))
@@ -159,6 +162,7 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
   }
   const generate = async () => {
     if (!canGenerate || busy) return
+    onClearApplyError?.()
     const abort = new AbortController(); controller.current = abort
     setBusy(true); setError(''); setPlan(undefined)
     try {
@@ -184,7 +188,7 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
     counts[task.difficulty] = (counts[task.difficulty] ?? 0) + 1
     return counts
   }, {})
-  return <WorkbenchDialog title={L('AI 一键生成工作流', 'AI workflow builder')} onClose={onClose} busy={busy}>
+  return <WorkbenchDialog title={L('AI 一键生成工作流', 'AI workflow builder')} onClose={onClose} busy={busy || applying}>
     <div className="wf-modal wf-ai-modal">
       {!plan ? <>
         <div className="wf-modal-intro">
@@ -261,12 +265,16 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
           </div>
         </div>}
         {plan.graph.document && <details className="wf-ai-doc-preview"><summary><WfIcon name="text" size={13} />{L('查看生成的 Markdown 文档', 'View generated Markdown')}</summary><MarkdownPreview markdown={plan.graph.document} /></details>}
+        {applyError && <p className="wf-form-error" role="alert"><WfIcon name="alert" size={14} />{applyError}</p>}
         <div className="wf-ai-node-list">
           {plan.graph.nodes.map(node => <div key={node.id}><code>{node.id}</code><strong>{node.name}</strong><span>{node.type}</span></div>)}
         </div>
         <ModalActions>
-          <button type="button" className="wf-btn wf-btn-ghost" onClick={() => setPlan(undefined)}><WfIcon name="edit" size={14} />{L('返回修改', 'Edit prompt')}</button>
-          <button type="button" className="wf-btn wf-btn-primary" onClick={apply}><WfIcon name="check" size={14} />{mode === 'edit' ? L('应用到当前画布', 'Apply to canvas') : L('创建并进入编辑', 'Create and edit')}</button>
+          <button type="button" className="wf-btn wf-btn-ghost" disabled={applying} onClick={() => { onClearApplyError?.(); setPlan(undefined) }}><WfIcon name="edit" size={14} />{L('返回修改', 'Edit prompt')}</button>
+          <button type="button" className="wf-btn wf-btn-primary" disabled={applying} onClick={apply}>
+            {applying ? <WfIcon name="loader" size={14} className="wf-spin" /> : <WfIcon name="check" size={14} />}
+            {applying ? L('正在创建…', 'Creating…') : mode === 'edit' ? L('应用到当前画布', 'Apply to canvas') : L('创建并进入编辑', 'Create and edit')}
+          </button>
         </ModalActions>
       </>}
     </div>

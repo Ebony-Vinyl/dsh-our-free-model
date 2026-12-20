@@ -232,7 +232,7 @@ export interface TraeAdapterOptions {
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
   fetchRemoteModels?: (force?: boolean) => Promise<TraeRemoteModel[]>
   /** 真实选号后按 UID 查询同一批目录，缺失时不可借用其他账号的档位。 */
-  modelForAccount?: (uid: string, model: string) => TraeRemoteModel | undefined
+  modelForAccount?: (uid: string, model: string) => TraeRemoteModel | null | undefined
   isCatalogCurrent?: (models: readonly TraeRemoteModel[]) => boolean
   fetchImpl?: typeof fetch
   logger?: { warn(message: string): void }
@@ -848,6 +848,9 @@ export class TraeAdapter extends LlmAdapter {
     // 表与旧聊天端点。
     const accountMeta = uid !== undefined && uid.length > 0 && this.options.modelForAccount
       ? this.options.modelForAccount(uid, model) : undefined
+    if (accountMeta === null) {
+      throw new LlmError(`trae: model "${model}" is not available on this account.`, 'MODEL_NOT_FOUND', { status: 404 })
+    }
     const dev = accountMeta ?? this.remoteMeta.get(model)
     const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
     const contextWindow = declared === undefined ? undefined : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS)
@@ -860,6 +863,12 @@ export class TraeAdapter extends LlmAdapter {
       }
     }
     return { meta: dev, maxMode: false, contextWindow, rawModel: dev?.rawModelName }
+  }
+
+  private accountCarriesModel(credential: TraeCredential, model: string): boolean {
+    const uid = credential.uid ?? ''
+    if (!uid || !this.options.modelForAccount) return true
+    return this.options.modelForAccount(uid, model) !== null
   }
 
   /**
@@ -1246,7 +1255,10 @@ export class TraeAdapter extends LlmAdapter {
 
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
           const next = rotateBudget > 0
-            ? await this.options.accountPool.getAvailableAccount(this.product.id, options.model, triedAccounts)
+            ? await this.options.accountPool.getAvailableAccount(
+              this.product.id, options.model, triedAccounts,
+              (_entry, nextCredential) => this.accountCarriesModel(nextCredential as TraeCredential, options.model),
+            )
             : null
           if (next && !triedAccounts.has(next.entry.id)) {
             rotateBudget -= 1
@@ -1295,6 +1307,7 @@ export class TraeAdapter extends LlmAdapter {
 
           const next = await this.options.accountPool.getAvailableAccount(
             this.product.id, options.model, triedAccounts,
+            (_entry, nextCredential) => this.accountCarriesModel(nextCredential as TraeCredential, options.model),
           )
           if (next === null || next === undefined || triedAccounts.has(next.entry.id)) throw error
           rotateBudget -= 1

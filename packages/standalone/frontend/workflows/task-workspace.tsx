@@ -82,7 +82,10 @@ export function TaskWorkspace({
       draggable={board}
       className={`wf-task-card wf-diff-${difficultyTone(task.difficulty)}${selectedTaskId === task.id ? ' is-selected' : ''}${hovered === task.id ? ' is-hovered' : ''}${runFailed ? ' has-run-error' : ''}`}
       onClick={() => onSelectTask(task.id)}
-      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelectTask(task.id) } }}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelectTask(task.id) }
+      }}
       onPointerEnter={() => setHovered(task.id)}
       onPointerLeave={() => setHovered('')}
       onDragStart={event => {

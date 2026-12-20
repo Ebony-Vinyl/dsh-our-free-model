@@ -134,16 +134,21 @@ function DistillDialog({ onClose, onSaved }: { onClose(): void; onSaved(): Promi
 function ContextDialog({ onClose }: { onClose(): void }) {
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState('')
+  const [project, setProject] = useState('')
   const [maxChars, setMaxChars] = useState(4000)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ text: string; memories: { id: string; text: string; kind: string; score: number }[]; truncated: boolean } | null>(null)
   const [error, setError] = useState('')
   const preview = async () => {
     if (busy) return
+    if (scope === 'project' && !project.trim()) {
+      setError(T('请输入项目名称或路径。', 'Enter a project name or path.'))
+      return
+    }
     setBusy(true); setError('')
     try {
       const value = await management<{ text: string; memories: any[]; truncated: boolean }>('/local-hub/memory/context', {
-        query: query.trim(), ...(scope ? { scope } : {}), maxChars,
+        query: query.trim(), ...(scope ? { scope } : {}), ...(scope === 'project' ? { project: project.trim() } : {}), maxChars,
       })
       setResult(value)
     } catch (reason) { setError(failureMessage(reason)) }
@@ -154,6 +159,7 @@ function ContextDialog({ onClose }: { onClose(): void }) {
       <div className="wb-form-grid">
         <label>{T('问题 / 主题', 'Query / topic')}<Input value={query} onChange={event => setQuery(event.target.value)} placeholder={T('例如：用户的代码审查偏好', 'e.g. user review preferences')} /></label>
         <label>{T('范围', 'Scope')}<select value={scope} onChange={event => setScope(event.target.value)}><option value="">{T('全部', 'All')}</option><option value="global">{T('全局', 'Global')}</option><option value="project">{T('项目', 'Project')}</option></select></label>
+        {scope === 'project' && <label>{T('项目', 'Project')}<Input value={project} onChange={event => setProject(event.target.value)} placeholder={T('项目名称或路径', 'Project name or path')} /></label>}
       </div>
       <label>{T('最大字符数', 'Max characters')}<Input type="number" min={256} max={16000} step={256} value={maxChars} onChange={event => setMaxChars(Number(event.target.value))} /></label>
       <div className="wb-form-actions"><Button variant="outline" busy={busy} onClick={() => void preview()}><Eye size={15} />{T('生成预览', 'Preview')}</Button><Button onClick={onClose}>{T('关闭', 'Close')}</Button></div>
@@ -163,7 +169,7 @@ function ContextDialog({ onClose }: { onClose(): void }) {
   </WorkbenchDialog>
 }
 
-export function MemoryPanel({ active }: { active: boolean }) {
+export function MemoryPanel({ active, refreshToken = 0 }: { active: boolean; refreshToken?: number }) {
   const [query, setQuery] = useState('')
   const [appliedQuery, setAppliedQuery] = useState('')
   const [kind, setKind] = useState('')
@@ -185,6 +191,7 @@ export function MemoryPanel({ active }: { active: boolean }) {
   const requestId = useRef(0)
   const requestController = useRef<AbortController | null>(null)
   const loadMoreLock = useRef(false)
+  const refreshTokenRef = useRef(refreshToken)
   const rows = list?.memories ?? []
   useEffect(() => {
     const timer = window.setTimeout(() => setAppliedQuery(query.trim()), 250)
@@ -245,6 +252,11 @@ export function MemoryPanel({ active }: { active: boolean }) {
     }, 30000)
     return () => window.clearInterval(timer)
   }, [active, editor, distillOpen, contextOpen, busy, loading, loadingMore, loadFirst, rows.length])
+  useEffect(() => {
+    if (refreshTokenRef.current === refreshToken) return
+    refreshTokenRef.current = refreshToken
+    if (active) void loadFirst(false, Math.max(MEMORY_PAGE_LIMIT, rows.length))
+  }, [refreshToken, active, loadFirst, rows.length])
   const loadMore = async () => {
     if (!active || loading || loadMoreLock.current || nextOffset === null || query.trim() !== appliedQuery) return
     const generation = requestId.current

@@ -184,10 +184,8 @@ const PACKAGE_RUNTIME_DIRS = [
 const PACKAGE_RUNTIME_FILES = [
   'packages/standalone/workbench.mjs',
   'packages/standalone/library.mjs',
-  'packages/standalone/embeddings-forward.mjs',
   'packages/standalone/release-notes.mjs',
   'packages/standalone/client-terminal.mjs',
-  'packages/standalone/open-external.mjs',
 ]
 const PACKAGE_RUNTIME_FILE_SET = new Set(PACKAGE_RUNTIME_FILES)
 const LEGACY_PAYLOAD_DIRS = ['vendor/magpie/bin', 'src/engine-parts', 'vendor/magpie/engine-parts']
@@ -459,6 +457,12 @@ function listLegacyPayloadFiles(realRoot) {
   return files
 }
 
+function listSnapshotFiles(dir) {
+  const realRoot = existingPackageRoot(dir)
+  if (realRoot === null) return []
+  return [...new Set([...listPackageFiles(realRoot), ...listLegacyPayloadFiles(realRoot)])]
+}
+
 function obsoletePackageFiles(realRoot, kept) {
   if (realRoot === null) return []
   const obsolete = listPackageFiles(realRoot).filter(rel => !kept.has(rel))
@@ -517,7 +521,7 @@ async function backupPackage(pkgDir, backupDir) {
 }
 
 function packageSnapshot(dir) {
-  const files = listPackageFiles(dir).sort().map(rel => {
+  const files = listSnapshotFiles(dir).sort().map(rel => {
     const found = assertSafePackageTarget(dir, rel)
     if (!found?.stat.isFile()) throw new Error(`rollback file missing: ${rel}`)
     return { path: rel, size: found.stat.size, sha256: sha256File(found.path) }
@@ -531,7 +535,8 @@ function packageSnapshot(dir) {
 function verifySnapshot(dir, snapshot, pendingEntry = false) {
   const realRoot = existingPackageRoot(dir)
   const paths = realRoot === null ? [] : listPackageFiles(realRoot).sort()
-  if (paths.join('\n') !== snapshot.files.map(file => file.path).sort().join('\n')) {
+  const expected = snapshot.files.map(file => file.path).filter(rel => !isLegacyPayload(rel)).sort()
+  if (paths.join('\n') !== expected.join('\n')) {
     throw new Error('rollback file set mismatch')
   }
   for (const file of snapshot.files) {
@@ -544,7 +549,7 @@ function verifySnapshot(dir, snapshot, pendingEntry = false) {
 }
 
 function backupSnapshot(backupDir, receiptHash) {
-  if (listPackageFiles(backupDir).length === 0) {
+  if (listSnapshotFiles(backupDir).length === 0) {
     throw new Error(`no rollback copy in ${backupDir} — leaving the installed package untouched`)
   }
   const metadata = assertSafePackageTarget(backupDir, '.ofm-backup.json')
@@ -568,7 +573,7 @@ function backupSnapshot(backupDir, receiptHash) {
   const runtimeSnapshot = {
     files: snapshot.files.filter(file => {
       const top = file.path.split('/', 1)[0]
-      return !isLegacyPayload(file.path) && top !== 'scripts' && top !== 'tests'
+      return top !== 'scripts' && top !== 'tests'
         && (top !== 'packages' || isShippedPackageRuntimeFile(file.path))
     }),
   }
@@ -586,6 +591,8 @@ function restoreBackup(backupDir, pkgDir, transaction) {
   const realBackupRoot = existingPackageRoot(backupDir) ?? backupDir
   const snapshot = backupSnapshot(realBackupRoot, transaction?.receiptHash)
   const kept = new Set(snapshot.files.map(file => file.path))
+  const installedTargets = new Set(Array.isArray(transaction?.targets) ? transaction.targets : [])
+  const preservedLegacy = new Set()
   let realPkgRoot = existingPackageRoot(pkgDir)
   if (realPkgRoot !== null) for (const rel of kept) {
     assertSafePackageTarget(realPkgRoot, rel)
@@ -612,10 +619,18 @@ function restoreBackup(backupDir, pkgDir, transaction) {
     const target = path.join(realPkgRoot, ...parts)
     // A denied replacement can leave the original file intact and locked.
     // The verified receipt lets us avoid writing it again during rollback.
+    let current = null
     try {
-      const stat = fs.lstatSync(target, { throwIfNoEntry: false })
-      if (stat?.isFile() && stat.size === file.size && sha256File(target) === file.sha256) continue
+      current = fs.lstatSync(target, { throwIfNoEntry: false })
+      if (current?.isFile() && current.size === file.size && sha256File(target) === file.sha256) continue
     } catch { /* Try restoring a target that could not be verified. */ }
+    // A legacy engine can still be mapped by a running host. Never overwrite
+    // an existing image from a mismatching historical backup unless the upgrade
+    // itself targeted that path; a missing legacy payload is still restored.
+    if (isLegacyPayload(file.path) && !installedTargets.has(file.path) && current?.isFile()) {
+      preservedLegacy.add(file.path)
+      continue
+    }
     // Attempt every entry even when a previous file could not be restored.
     try {
       const source = path.join(realBackupRoot, ...parts)
@@ -645,16 +660,19 @@ function restoreBackup(backupDir, pkgDir, transaction) {
       }
       catch (error) { failures.push(`${rel} (${error?.message ?? error})`) }
     }
+    const verifiedSnapshot = preservedLegacy.size > 0
+      ? { files: snapshot.files.filter(file => !preservedLegacy.has(file.path)) }
+      : snapshot
     if (transaction && !failures.length) {
       // Keep the recovery entry in place until *everything* has been restored.
       const entry = snapshot.files.find(file => file.path === 'index.js')
       const pending = stageReplacement(realPkgRoot, entry.path, path.join(realBackupRoot, entry.path), entry.sha256, '.ofm-old')
-      verifySnapshot(realPkgRoot, snapshot, true)
+      verifySnapshot(realPkgRoot, verifiedSnapshot, true)
       assertSafePackageTarget(realPkgRoot, entry.path)
       fs.renameSync(pending, path.join(realPkgRoot, entry.path))
       syncParent(pending)
     }
-    verifySnapshot(realPkgRoot, snapshot)
+    verifySnapshot(realPkgRoot, verifiedSnapshot)
   } catch (error) { failures.push(String(error?.message ?? error)) }
   if (failures.length > 0) throw updateFailure('UPDATE_ROLLBACK_INCOMPLETE', `rollback incomplete: ${failures.slice(0, 3).join('; ')}${failures.length > 3 ? ` +${failures.length - 3} more` : ''}`)
 }

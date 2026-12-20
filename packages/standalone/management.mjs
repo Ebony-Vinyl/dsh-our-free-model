@@ -18,7 +18,7 @@ import {
   isModelHiddenByAllowlist, hiddenIdsFor, visibleIdsFor, visibilityLaneOf,
   updatePromptView, updatePromptPatch,
 } from '../../src/store.js'
-import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, egressOutlet, outletLabel, normalizeSubscriptionInterval } from '../../src/egress.js'
+import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, eacEgressOutlet, outletLabel, normalizeSubscriptionInterval } from '../../src/egress.js'
 import { createWorkbench } from './workbench.mjs'
 import { createAgentSessionGraph } from './agent-sessions.mjs'
 import { createProviderManagement } from './providers.mjs'
@@ -367,7 +367,7 @@ export function managementSettings(value, canManageEgress = false) {
       subscriptionIntervalSeconds: value.egress?.subscriptionIntervalSeconds ?? 86400,
       ...(value.egress?.url ? { urlLabel: outletLabel(value.egress.url) } : {}),
       hasUrl: String(value.egress?.url ?? '') !== '',
-      active: egressOutlet() !== null || value.egress?.enabled === true && value.egress?.mode === 'client' && String(value.egress?.url ?? '') !== '',
+      active: eacEgressOutlet() !== null || value.egress?.enabled === true && value.egress?.mode === 'client' && String(value.egress?.url ?? '') !== '',
     } }),
   }
 }

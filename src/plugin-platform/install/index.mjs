@@ -268,7 +268,7 @@ class InstallStore {
     // this is a fresh grant/trust check, never a fallback or persisted-lock reuse.
     await this.#checkSource(resolution, signal)
     checkAbort(signal)
-    return { id: resolution.id, version: resolution.version, artifactDigest: resolution.artifactDigest, runtimeContentSha256: checked.runtime.runtimeContentSha256, manifest: clone(resolution.manifest), provenance: clone(resolution.provenance), resolution: clone(resolution), dataVersion: info.dataVersion, dataId: generation, enabled: this.#state.active[resolution.id]?.enabled ?? true, origin: item.builtin ? 'builtin' : 'overlay' }
+    return { id: resolution.id, version: resolution.version, artifactDigest: resolution.artifactDigest, runtimeContentSha256: checked.runtime.runtimeContentSha256, manifest: clone(resolution.manifest), provenance: clone(resolution.provenance), resolution: clone(resolution), dataVersion: info.dataVersion, dataId: generation, enabled: this.#state.active[resolution.id]?.enabled ?? this.#state.retained[resolution.id]?.enabled ?? true, origin: item.builtin ? 'builtin' : 'overlay' }
   }
   async #checkSource(resolution, signal) {
     let refreshed

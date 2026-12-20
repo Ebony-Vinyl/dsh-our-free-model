@@ -38,50 +38,136 @@ export interface AgentGraphSummary {
   refresh(): void
 }
 
-/** Lightweight live summary used by the Agents page and the console top bar. */
-export function useAgentGraphSummary(active = true): AgentGraphSummary {
-  const [data, setData] = useState<AgentGraphSummaryResponse>()
-  const [error, setError] = useState('')
-  const [tick, setTick] = useState(0)
-  const refresh = useCallback(() => setTick(value => value + 1), [])
-  useEffect(() => {
-    if (!active) return
-    let disposed = false
-    let controller: AbortController | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
-    function schedule() {
-      if (disposed) return
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => { void load() }, 12000)
+const SUMMARY_POLL_MS = 12000
+interface SummaryCache {
+  data?: AgentGraphSummaryResponse
+  error?: string
+  at: number
+  listeners: Set<() => void>
+  active: number
+  timer?: ReturnType<typeof setTimeout>
+  controller?: AbortController
+  loading?: Promise<void>
+  visibilityBound: boolean
+}
+const summaryCache: SummaryCache = {
+  at: 0,
+  listeners: new Set(),
+  active: 0,
+  visibilityBound: false,
+}
+
+function notifySummary() {
+  for (const listener of summaryCache.listeners) {
+    try { listener() } catch { /* A stale subscriber must not break polling. */ }
+  }
+}
+
+function loadAgentGraphSummary(): Promise<void> {
+  if (summaryCache.loading) return summaryCache.loading
+  const controller = new AbortController()
+  summaryCache.controller = controller
+  let task: Promise<void>
+  task = management<AgentGraphSummaryResponse>('/workbench/agent-graph?summary=1', undefined, controller.signal)
+    .then(value => {
+      if (controller.signal.aborted) return
+      summaryCache.data = value
+      summaryCache.error = ''
+      summaryCache.at = Date.now()
+      notifySummary()
+    })
+    .catch(reason => {
+      if (controller.signal.aborted || errorName(reason) === 'AbortError') return
+      summaryCache.error = failureMessage(reason)
+      notifySummary()
+    })
+    .finally(() => {
+      if (summaryCache.controller === controller) summaryCache.controller = undefined
+      if (summaryCache.loading === task) summaryCache.loading = undefined
+    })
+  summaryCache.loading = task
+  return task
+}
+
+function stopSummaryTimer() {
+  if (summaryCache.timer) clearTimeout(summaryCache.timer)
+  summaryCache.timer = undefined
+}
+
+function abortSummaryLoad() {
+  summaryCache.controller?.abort()
+  summaryCache.controller = undefined
+  summaryCache.loading = undefined
+}
+
+function scheduleSummary() {
+  if (summaryCache.timer || summaryCache.active <= 0) return
+  summaryCache.timer = setTimeout(() => {
+    summaryCache.timer = undefined
+    if (summaryCache.active <= 0) return
+    if (typeof document === 'undefined' || !document.hidden) void loadAgentGraphSummary()
+    scheduleSummary()
+  }, SUMMARY_POLL_MS)
+}
+
+function bindSummaryVisibility() {
+  if (summaryCache.visibilityBound || typeof document === 'undefined') return
+  summaryCache.visibilityBound = true
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopSummaryTimer()
+      abortSummaryLoad()
+      return
     }
-    async function load() {
-      if (disposed) return
-      if (typeof document !== 'undefined' && document.hidden) { schedule(); return }
-      controller?.abort()
-      const current = new AbortController()
-      controller = current
-      try {
-        const value = await management<AgentGraphSummaryResponse>('/workbench/agent-graph?summary=1', undefined, current.signal)
-        if (!disposed && !current.signal.aborted) { setData(value); setError('') }
-      } catch (reason) {
-        if (!disposed && !current.signal.aborted && errorName(reason) !== 'AbortError') setError(failureMessage(reason))
-      } finally {
-        if (!disposed && !current.signal.aborted) schedule()
+    if (summaryCache.active > 0) {
+      void loadAgentGraphSummary()
+      scheduleSummary()
+    }
+  })
+}
+
+/** Lightweight live summary shared by the Agents page and the console top bar.
+ *  One request feeds every mounted subscriber instead of polling the filesystem
+ *  once per page surface. */
+export function useAgentGraphSummary(active = true): AgentGraphSummary {
+  const [snapshot, setSnapshot] = useState<{ data?: AgentGraphSummaryResponse; error?: string }>(() => ({
+    data: summaryCache.data,
+    error: summaryCache.error,
+  }))
+  const refresh = useCallback(() => {
+    if (summaryCache.active > 0) void loadAgentGraphSummary()
+  }, [])
+  useEffect(() => {
+    bindSummaryVisibility()
+    const update = () => setSnapshot({ data: summaryCache.data, error: summaryCache.error })
+    summaryCache.listeners.add(update)
+    if (!active) {
+      update()
+      return () => { summaryCache.listeners.delete(update) }
+    }
+    summaryCache.active += 1
+    if ((!summaryCache.data || Date.now() - summaryCache.at > SUMMARY_POLL_MS)
+      && (typeof document === 'undefined' || !document.hidden)) void loadAgentGraphSummary()
+    scheduleSummary()
+    return () => {
+      summaryCache.listeners.delete(update)
+      summaryCache.active = Math.max(0, summaryCache.active - 1)
+      if (summaryCache.active === 0) {
+        stopSummaryTimer()
+        abortSummaryLoad()
+        summaryCache.data = undefined
+        summaryCache.error = undefined
+        summaryCache.at = 0
       }
     }
-    const onVisible = () => {
-      if (typeof document !== 'undefined' && !document.hidden) void load()
-    }
-    void load()
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      disposed = true
-      controller?.abort()
-      if (timer) clearTimeout(timer)
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [active, tick])
-  return { counts: data?.counts, project: data?.project, projectCount: data?.projectCount, error: error || undefined, refresh }
+  }, [active])
+  return {
+    counts: snapshot.data?.counts,
+    project: snapshot.data?.project,
+    projectCount: snapshot.data?.projectCount,
+    error: snapshot.error || undefined,
+    refresh,
+  }
 }
 
 function StatusPill({ status, compact = false }: { status: string; compact?: boolean }) {
@@ -252,6 +338,7 @@ function TreeView({ forest, collapsed, selectedId, now, onSelect, onToggleCollap
         style={{ paddingLeft: 12 + depth * 22 }}
         onClick={() => onSelect(agent.id)}
         onKeyDown={event => {
+          if (event.target !== event.currentTarget) return
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(agent.id) }
         }}
       >
@@ -305,7 +392,7 @@ function DetailPanel({ agent, open, now, focused, onClose, onFocus, onClearFocus
   const tools = [...(agent.tools ?? [])].reverse().slice(0, 8)
   const activity = activityText(agent.activity)
   const runtimeOnly = agent.capability === 'runtime'
-  return <aside className={`ag-detail${open ? ' is-open' : ''}`} aria-hidden={!open} aria-label={T('智能体详情', 'Agent details')}>
+  return <aside className={`ag-detail${open ? ' is-open' : ''}`} aria-hidden={!open} inert={!open} aria-label={T('智能体详情', 'Agent details')}>
     <header className="ag-detail-head">
       <span className="ag-detail-icon"><ProviderIcon id={agent.source} name={sourceLabel(agent.source, agent.agentName)} size={19} /></span>
       <div className="ag-detail-title">
@@ -382,6 +469,7 @@ export interface AgentGraphProps {
 
 export function AgentGraph({ active, initialProject, onOpenClients }: AgentGraphProps) {
   const [data, setData] = useState<AgentGraphResponse>()
+  const [projectRows, setProjectRows] = useState<AgentGraphResponse['projects']>([])
   const [loading, setLoading] = useState(active)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -421,7 +509,11 @@ export function AgentGraph({ active, initialProject, onOpenClients }: AgentGraph
 
   useEffect(() => {
     if (!initialProject) return
+    if (initialProject === resolvedProjectRef.current) return
     resolvedProjectRef.current = initialProject
+    setData(undefined)
+    setLoading(true)
+    setError('')
     setProjectId(initialProject)
   }, [initialProject])
 
@@ -452,6 +544,7 @@ export function AgentGraph({ active, initialProject, onOpenClients }: AgentGraph
         if (disposed || current.signal.aborted) return
         if (!requested && value.project?.id) resolvedProjectRef.current = value.project.id
         setData(value)
+        setProjectRows(value.projects ?? [])
         setError('')
         setNow(Date.now())
         setLoading(false)
@@ -480,7 +573,7 @@ export function AgentGraph({ active, initialProject, onOpenClients }: AgentGraph
   }, [active, projectId, refreshTick])
 
   const agents = useMemo(() => data?.agents ?? [], [data?.agents])
-  const projects = data?.projects ?? []
+  const projects = data?.projects ?? projectRows
   const project = data?.project
   const hasData = Boolean(data)
   const currentProjectId = projectId || resolvedProjectRef.current || project?.id || ''
@@ -661,6 +754,7 @@ export function AgentGraph({ active, initialProject, onOpenClients }: AgentGraph
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
+      if ((event.target as Element | null)?.closest?.('dialog[open]') || document.querySelector('dialog[open]')) return
       if (detail) closeDetail()
       else if (focusId) clearFocus()
     }
@@ -706,6 +800,10 @@ export function AgentGraph({ active, initialProject, onOpenClients }: AgentGraph
   const changeProject = (next: string) => {
     resolvedProjectRef.current = next
     setProjectId(next)
+    setData(undefined)
+    setLoading(true)
+    setError('')
+    setBusy(false)
     setSource('all')
     setStatusFilter('all')
     setFocusId(null)
@@ -773,7 +871,7 @@ export function AgentGraph({ active, initialProject, onOpenClients }: AgentGraph
   }
 
   const copySummary = async () => {
-    const list = visibleAgents.length > 0 ? visibleAgents : agents
+    const list = visibleAgents
     if (list.length === 0) { setToast(T('暂无可复制的智能体', 'No agents to copy')); return }
     try {
       await navigator.clipboard.writeText(summarizeAgents(list, data?.project?.name))

@@ -8,6 +8,7 @@ interface RunDockProps {
   run?: WorkflowRun | null
   workflow?: Workflow
   now?: number
+  busy?: boolean
   onClose(): void
   onCancel(): void
   onRetry(): void
@@ -39,7 +40,7 @@ const stringifyOutput = (value: unknown) => {
   try { return JSON.stringify(value, null, 2) } catch { return String(value) }
 }
 
-export function RunDock({ run, workflow, now = Date.now(), onClose, onCancel, onRetry, onApprove }: RunDockProps) {
+export function RunDock({ run, workflow, now = Date.now(), busy = false, onClose, onCancel, onRetry, onApprove }: RunDockProps) {
   const [selected, setSelected] = useState('')
   const [note, setNote] = useState('')
   const [approvalError, setApprovalError] = useState('')
@@ -95,7 +96,9 @@ export function RunDock({ run, workflow, now = Date.now(), onClose, onCancel, on
       </div>
       <div className="wf-dock-actions">
         {active && <button type="button" className="wf-text-btn wf-danger" onClick={onCancel}><WfIcon name="stop" size={13} />{L('停止', 'Stop')}</button>}
-        {!active && <button type="button" className="wf-text-btn" onClick={onRetry}><WfIcon name="refresh" size={13} />{L('再次运行', 'Run again')}</button>}
+        {!active && <button type="button" className="wf-text-btn" disabled={busy} onClick={onRetry}>
+          <WfIcon name={busy ? 'loader' : 'refresh'} size={13} className={busy ? 'wf-spin' : undefined} />{L('再次运行', 'Run again')}
+        </button>}
         <button type="button" className="wf-icon-btn" onClick={onClose} aria-label={L('关闭运行面板', 'Close run panel')}><WfIcon name="x" size={15} /></button>
       </div>
     </header>

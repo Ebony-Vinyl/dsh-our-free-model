@@ -9,7 +9,7 @@ for (const file of releaseNotePaths(tag)) {
   const candidate = readFileSync(file, 'utf8').trim()
   if (hasReleaseBody(candidate, tag)) { notes = candidate; break }
 }
-if (notes !== '' && !releaseNotesPubliclyAllowed(notes)) {
+if (notes !== '' && !releaseNotesPubliclyAllowed(notes, tag)) {
   throw new Error('Release notes cannot name a model upstream channel/provider (for example NVIDIA or Dahl)')
 }
 if (!notes) console.error('::warning::No release notes found for ' + tag)

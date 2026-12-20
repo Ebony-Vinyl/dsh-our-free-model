@@ -314,14 +314,29 @@ const rawSnapshot = rawSource.replace('/main/', `/${SNAPSHOT}/`)
 const cdnSnapshot = cdnSource.replace('@main/', `@${SNAPSHOT}/`)
 const gcoreSnapshot = gcoreSource.replace('@main/', `@${SNAPSHOT}/`)
 
-check('default sources only use GitHub Releases and the signed main feed with one CDN fallback', () => {
+check('default sources only use the explicitly promoted signed stable channel', () => {
   assert.deepEqual(DEFAULT_MANIFEST_SOURCES, [
-    releaseLatestUrl,
     `https://raw.githubusercontent.com/${REPOSITORY}/channels/stable.json`,
     `https://cdn.jsdelivr.net/gh/${REPOSITORY}@channels/stable.json`,
     `https://gcore.jsdelivr.net/gh/${REPOSITORY}@channels/stable.json`,
     `https://gh-proxy.com/https://raw.githubusercontent.com/${REPOSITORY}/channels/stable.json`,
   ])
+})
+
+await checkAsync('unpromoted Release metadata is not consulted by the default source', async () => {
+  const pointer = stablePointer()
+  const called = []
+  const fetchImpl = async url => {
+    const target = String(url)
+    called.push(target)
+    if (target === releaseLatestUrl) return Response.json({ tag_name: 'v9.9.9' })
+    if (target.endsWith('/channels/stable.json')) return Response.json(pointer)
+    if (target === rawSnapshot) return Response.json(stableSigned)
+    return new Response(null, { status: 404 })
+  }
+  const selected = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { fetchImpl, verifyKey: STABLE_PUBLIC_KEY })
+  assert.equal(selected.manifest.version, NEW)
+  assert.equal(called.includes(releaseLatestUrl), false)
 })
 
 function snapshotFetch({ source = rawSnapshot, resolver = { sha: SNAPSHOT }, resolverStatus = 200, manifest = newManifest, files = newFiles } = {}) {
@@ -353,7 +368,7 @@ await checkAsync('latest stable Release resolves a signed feed at its immutable 
     if (target === contentsSnapshot) return new Response(JSON.stringify(newManifest))
     return new Response(null, { status: 404 })
   }
-  const selected = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
+  const selected = await downloadManifest([releaseLatestUrl], { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
   assert.equal(selected.manifest.version, '1.1.0')
   assert.equal(selected.releaseTag, releaseTag)
   assert.equal(selected.source, contentsSnapshot)
@@ -393,7 +408,7 @@ await checkAsync('a refused Contents feed falls back to raw at the same SHA and 
     if (url === rawSnapshot) return Response.json(newManifest)
     throw new Error('unexpected request')
   }
-  const selected = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
+  const selected = await downloadManifest([releaseLatestUrl], { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
   assert.equal(selected.source, rawSnapshot)
   assert.equal(selected.releaseAsset, undefined)
   assert.deepEqual(calls, [releaseLatestUrl, releaseTagResolverUrl, contentsSnapshot, rawSnapshot])
@@ -408,7 +423,7 @@ await checkAsync('unavailable Releases API preserves the signed stable-channel c
     if (target === rawSnapshot) return Response.json(stableSigned)
     return new Response(null, { status: 404 })
   }
-  const selected = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { fetchImpl, verifyKey: STABLE_PUBLIC_KEY })
+  const selected = await downloadManifest([releaseLatestUrl, ...DEFAULT_MANIFEST_SOURCES], { fetchImpl, verifyKey: STABLE_PUBLIC_KEY })
   assert.equal(selected.source, rawSnapshot)
   assert.equal(selected.manifest.version, '1.1.0')
   assert.equal(selected.pointer.version, NEW)
@@ -999,7 +1014,7 @@ await checkAsync('apply uses the exact release asset and Contents API for missin
     throw new Error('unexpected download')
   }
   try {
-    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, settings: () => ({}), fetchImpl, manifestPublicKey: TEST_PUBLIC_KEY })
+    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, settings: () => ({}), fetchImpl, defaultSources: [releaseLatestUrl], manifestPublicKey: TEST_PUBLIC_KEY })
     await updater.apply({ version: NEW, activate: async () => ({ ok: true, version: NEW }) })
     assert.deepEqual(calls.map(call => call.url), [releaseLatestUrl, releaseTagResolverUrl, contentsSnapshot,
       releaseDownloadUrl, releaseAssetUrl, redirect,
@@ -1216,7 +1231,7 @@ await checkAsync('old recovery receipts can verify an earlier signed tag using o
   }
   try {
     fs.writeFileSync(path.join(data, 'upgrade-state.json'), JSON.stringify({ from: OLD, to: NEW, phase: 'recovery-required' }))
-    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: NEW, settings: () => ({}), fetchImpl, manifestPublicKey: TEST_PUBLIC_KEY })
+    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: NEW, settings: () => ({}), fetchImpl, defaultSources: [releaseLatestUrl], manifestPublicKey: TEST_PUBLIC_KEY })
     assert.equal((await updater.check()).available, true)
     assert.equal(updater.status().phase, 'complete')
     assert.deepEqual(calls, [releaseLatestUrl, nextTagResolver, nextContents, releaseTagResolverUrl, contentsSnapshot])
@@ -2672,6 +2687,28 @@ await checkAsync('a locked file the new release drops is retained instead of fai
   }
 })
 
+await checkAsync('failed activation rollback restores legacy engine payload', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const legacyRel = 'vendor/magpie/bin/magpie-win32-x64.exe'
+  const legacy = path.join(pkg, ...legacyRel.split('/'))
+  fs.mkdirSync(path.dirname(legacy), { recursive: true })
+  fs.writeFileSync(legacy, 'old engine bytes')
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: false, error: 'activation refused', restored: true }) }),
+      /previous files restored/,
+    )
+    assert.equal(fs.readFileSync(legacy, 'utf8'), 'old engine bytes')
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.equal(updater.status().phase, 'rolled-back')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
 await checkAsync('a persistently locked manifest file is named and its intact original needs no rollback write', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
@@ -2842,10 +2879,13 @@ await checkAsync('a pending update waits for the installed version to run and ve
     assert.equal(waiting.phase, 'awaiting-start')
     assert.equal(waiting.restartRequired, true)
     assert.equal(waiting.recoveryRequired, false)
+    // The next host import of the recovery entry publishes the verified candidate.
+    fs.writeFileSync(path.join(pkg, 'index.js'), newFiles['index.js'])
     const activated = restartedStatus(pkg, data, NEW)
-    assert.equal(activated.phase, 'recovery-required')
+    assert.equal(activated.phase, 'complete')
     assert.equal(activated.restartRequired, false)
-    assert.equal(activated.recoveryRequired, true)
+    assert.equal(activated.recoveryRequired, false)
+    assert.equal(activated.error, '')
   } finally {
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
@@ -2899,33 +2939,40 @@ for (const checkout of ['directory', 'file', 'release']) {
     const pkg = makePackage(OLD)
     const data = makeDataDir()
     const legacy = ['vendor/magpie/bin/magpie-win32-x64.exe', 'src/engine-parts/win.part', 'vendor/magpie/engine-parts/win.part']
+    const writePackage = version => fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version, files: ['index.js', 'client.js'] }))
     const populate = () => {
       for (const rel of legacy) {
         fs.mkdirSync(path.dirname(path.join(pkg, rel)), { recursive: true })
         fs.writeFileSync(path.join(pkg, rel), 'engine bytes')
       }
     }
-    const verify = stage => {
+    const verify = (stage, removed) => {
       for (const rel of legacy) {
         const target = path.join(pkg, rel)
-        if (checkout === 'release') assert.equal(fs.existsSync(target), false, `${stage}: ${rel}`)
+        if (checkout === 'release' && removed) assert.equal(fs.existsSync(target), false, `${stage}: ${rel}`)
         else assert.equal(fs.readFileSync(target, 'utf8'), 'engine bytes', `${stage}: ${rel}`)
       }
     }
     try {
       if (checkout === 'directory') fs.mkdirSync(path.join(pkg, '.git'))
       if (checkout === 'file') fs.writeFileSync(path.join(pkg, '.git'), 'gitdir: ../worktrees/fixture\n')
-      fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: OLD, files: ['index.js', 'client.js'] }))
+      writePackage(OLD)
       populate()
       const updater = fixtureUpdater(pkg, data)
-      verify('startup migration')
+      verify('startup without receipt', false)
       populate()
-      fs.writeFileSync(updater.cleanupFile, JSON.stringify({ pkgDir: path.resolve(pkg), files: legacy.map(path => ({ path })) }))
+      fs.writeFileSync(updater.cleanupFile, JSON.stringify({ pkgDir: path.resolve(pkg), targetVersion: NEW, files: legacy.map(rel => ({ path: rel })) }))
       updater.retryDeferredCleanup({ force: true })
-      verify('deferred cleanup')
+      verify('stale receipt for another version', false)
       populate()
+      writePackage(NEW)
+      fs.writeFileSync(updater.cleanupFile, JSON.stringify({ pkgDir: path.resolve(pkg), targetVersion: NEW, files: legacy.map(rel => ({ path: rel })) }))
+      updater.retryDeferredCleanup({ force: true })
+      verify('receipt cleanup for the installed target', true)
+      populate()
+      writePackage(OLD)
       await updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
-      verify('installation sweep')
+      verify('installation sweep', true)
     } finally {
       fs.rmSync(pkg, { recursive: true, force: true })
       fs.rmSync(data, { recursive: true, force: true })
@@ -3072,15 +3119,15 @@ await checkAsync('native bundle and plugin-sdk runtime assets are backed up, res
     'packages/plugin-studio/web/app.js': Buffer.from('export const app = "old";\n'),
     'packages/standalone/workbench.mjs': Buffer.from('export const workbench = "old";\n'),
     'packages/standalone/library.mjs': Buffer.from('export const library = "old";\n'),
-    'packages/standalone/embeddings-forward.mjs': Buffer.from('export const embeddings = "old";\n'),
     'packages/standalone/client-terminal.mjs': Buffer.from('export const terminal = "old";\n'),
-    'packages/standalone/open-external.mjs': Buffer.from('export const external = "old";\n'),
   }
   const scaffolding = {
     'vendor/ofm-native/bundles/dev/bundle.json': 'expanded dev bundle\n',
     'packages/plugin-sdk/src/vectors.mjs': 'test vectors\n',
     'packages/plugin-sdk/tests/contracts.test.mjs': 'sdk test\n',
     'packages/standalone/service.mjs': 'standalone source\n',
+    'packages/standalone/embeddings-forward.mjs': 'standalone-only source\n',
+    'packages/standalone/open-external.mjs': 'standalone-only source\n',
     'packages/desktop/dev.txt': 'desktop source',
     'packages/plugin-sdk/scripts/local.mjs': 'sdk build script',
     'packages/local-hub/.git/config': 'git admin data',

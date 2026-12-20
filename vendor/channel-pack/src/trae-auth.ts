@@ -270,8 +270,10 @@ export class TraeAuth extends Service {
   }
 
   /** 合并目录用于展示。发请求只查实际账号的内存快照，不缓存令牌或另发请求。 */
-  modelForAccount(uid: string, model: string): TraeRemoteModel | undefined {
-    return this.modelsCache?.byUid.get(uid)?.get(model)
+  modelForAccount(uid: string, model: string): TraeRemoteModel | null | undefined {
+    const snapshot = this.modelsCache?.byUid.get(uid)
+    if (snapshot === undefined) return undefined
+    return snapshot.get(model) ?? null
   }
 
   /** 模型目录缓存有效期（毫秒）。短 TTL：新登录的账号最多 30s 后可见。 */

@@ -3,7 +3,7 @@ import path from 'node:path'
 import {
   ACTIVE_WINDOW_MS, MAX_NAME, MAX_PREVIEW, MAX_PROMPT, MAX_TOOLS,
   cleanMarkdown, clipHint, closeQuietly, extractTaskPayload, firstMeaningfulLine, isRecord,
-  isProcessAlive, normalizeAgentNode, normalizeTokens, openSqlite, parseTime, readJsonFile, safeAll, safeGet, sanitizeText,
+  isLocalSessionPath, isProcessAlive, normalizeAgentNode, normalizeTokens, openSqlite, parseTime, readJsonFile, safeAll, safeGet, sanitizeText,
   sqliteTables, stripPromptWrappers, toolHint, walkFiles,
 } from '../shared.mjs'
 
@@ -319,9 +319,12 @@ function collectZCodeMetadata(context, existingIds) {
 }
 
 function readTextFile(file, allowedRoot) {
-  if (typeof file !== 'string' || !file || !path.isAbsolute(file) || !allowedRoot) return ''
+  if (typeof file !== 'string' || !file || !path.isAbsolute(file) || !allowedRoot || !isLocalSessionPath(file)) return ''
+  const candidate = path.resolve(file)
+  const lexical = path.relative(allowedRoot, candidate)
+  if (!lexical || lexical.startsWith('..') || path.isAbsolute(lexical)) return ''
   try {
-    const resolved = fs.realpathSync(file)
+    const resolved = fs.realpathSync(candidate)
     const relative = path.relative(allowedRoot, resolved)
     if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return ''
     const stat = fs.statSync(resolved)

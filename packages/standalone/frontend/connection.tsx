@@ -42,6 +42,11 @@ export function Connection({ summary, host, active }: { summary: Summary; host: 
   const lan = summary.lan
   const lanAvailable = summary.capabilities?.lan !== false
   const lanRunning = lan?.running === true
+  useEffect(() => {
+    if (lanRunning) return
+    setLanKey('')
+    setLanKeyShown(false)
+  }, [lanRunning])
   const lanUrl = lanRunning && lan?.port
     ? (lan.baseUrls?.[0] ?? (lan.addresses?.[0] ? `http://${lan.addresses[0]}:${lan.port}/v1` : ''))
     : ''

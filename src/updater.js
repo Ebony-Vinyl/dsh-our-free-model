@@ -42,7 +42,7 @@ import {
   ENGINE_BINARY, SHA_RE, sha256, sha256File, existingPackageRoot, verifySnapshot, backupSnapshot,
   makeDirectory, syncCreatedFile, syncParent, acquireUpgradeGuard, confirmStartup, verifyTrial,
   backupPackage, prepareRecovery, rollbackInstall, installStagedFiles, verifyInstalled,
-  packagePathParts, assertSafePackageTarget, listLegacyPayloadFiles, isSourceCheckout,
+  packagePathParts, assertSafePackageTarget, isSourceCheckout,
 } from './upgrade-files.js'
 export { backupPackage, restoreBackup, listPackageFiles, installStaged, verifyInstalled } from './upgrade-files.js'
 export { stableStringify }
@@ -71,13 +71,9 @@ function releaseMirrors(ref, file) {
   ]
 }
 export const STABLE_MANIFEST_SOURCES = Object.freeze(releaseMirrors('channels', 'stable.json'))
-/** Discovery locations, in preference order. The official Release is tried
- *  first so its npm archive can be used as a fast path; the signed stable
- *  channel mirrors remain the replay-resistant fallback for every install. */
-export const DEFAULT_MANIFEST_SOURCES = Object.freeze([
-  `https://api.github.com/repos/${REPO}/releases/latest`,
-  ...STABLE_MANIFEST_SOURCES,
-])
+/** The default updater only trusts the explicitly promoted, replay-resistant
+ *  stable pointer. A Release API response is metadata, not promotion. */
+export const DEFAULT_MANIFEST_SOURCES = STABLE_MANIFEST_SOURCES
 
 /**
  * The Ed25519 public key (SPKI, base64) every release manifest must be signed
@@ -250,6 +246,17 @@ function timestampOf(value) {
   if (typeof value !== 'string' || value === '') return undefined
   const ms = Date.parse(value)
   return Number.isFinite(ms) ? ms : undefined
+}
+
+/** Reconcile a persisted parsed manifest whose publishedAt was stored as a
+ *  millisecond number. Normal manifests keep the historical string-only parser
+ *  so signatures created by older clients continue to verify. */
+function parsePendingManifest(payload) {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)
+    && Number.isSafeInteger(payload.publishedAt) && payload.publishedAt >= 0 && payload.publishedAt <= 8.64e15) {
+    return parseManifest({ ...payload, publishedAt: new Date(payload.publishedAt).toISOString() })
+  }
+  return parseManifest(payload)
 }
 
 /** Resolve one manifest-relative path against the URL the manifest came from. */
@@ -1236,7 +1243,7 @@ export class PluginUpdater {
     this.errorCode = ''
     this.applying = false
     this.history = this.loadHistory()
-    if (!managed) this.retryDeferredCleanup({ migrate: true })
+    if (!managed) this.retryDeferredCleanup()
     try { if (!managed) this.reconcileRecovery() } catch (error) {
       this.error = `could not commit startup upgrade state (${error?.message ?? error}); close the host and restart to retry`
       this.errorCode = LOCKED_CODES.has(error?.code) ? 'UPDATE_FILE_LOCKED' : 'UPDATE_WRITE_FAILED'
@@ -1255,7 +1262,7 @@ export class PluginUpdater {
     return lease !== undefined && (lease.unavailable || lease.token !== upgradeLockTokens.get(this.deps.pkgDir))
   }
 
-  retryDeferredCleanup({ migrate = false, force = false } = {}) {
+  retryDeferredCleanup({ force = false } = {}) {
     if ((upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()) && !force) return this.deferredCleanup ?? []
     try {
       const realRoot = existingPackageRoot(this.deps.pkgDir)
@@ -1263,31 +1270,32 @@ export class PluginUpdater {
       const state = this.loadUpgradeState()
       if (['installing', 'activating', 'recovery-required'].includes(state?.phase)) return this.deferredCleanup ?? []
       let entries = []
+      let targetVersion = ''
       try {
         const receipt = JSON.parse(fs.readFileSync(this.cleanupFile, 'utf8'))
         if (receipt.pkgDir !== path.resolve(this.deps.pkgDir) || !Array.isArray(receipt.files)
           || receipt.files.some(file => packagePathParts(file?.path) === null || !isLegacyPayload(file.path))) {
           throw new Error('invalid deferred cleanup receipt')
         }
+        targetVersion = typeof receipt.targetVersion === 'string' && parseVersion(receipt.targetVersion) !== null
+          ? receipt.targetVersion : ''
         entries = receipt.files
       } catch (error) { if (error?.code !== 'ENOENT') throw error }
-      if (realRoot !== null && (migrate || entries.length > 0)) {
+      if (realRoot !== null && entries.length > 0) {
         const pkg = JSON.parse(fs.readFileSync(path.join(realRoot, 'package.json'), 'utf8'))
         const shipped = pkg.files
-        // A manual reinstall can make a previously obsolete engine live again.
-        // A cleanup receipt from the old target must not remove that engine.
-        if (state?.phase === 'pending' && pkg.version !== state.to) return this.deferredCleanup = []
+        // A rollback or manual reinstall can make a previously obsolete engine
+        // live again. Only clean a receipt written for the installed target.
+        if (!targetVersion || pkg.version !== targetVersion) return this.deferredCleanup = []
+        if (state && (state.to !== targetVersion || pkg.version !== state.to)) return this.deferredCleanup = []
         if (Array.isArray(shipped) && shipped.some(rel => typeof rel === 'string'
           && LEGACY_PAYLOAD_DIRS.some(directory => rel === directory || rel.startsWith(`${directory}/`) || directory.startsWith(`${rel}/`)))) {
           return this.deferredCleanup = []
         }
-        if (migrate && Array.isArray(shipped)) {
-          entries.push(...listLegacyPayloadFiles(realRoot).map(rel => ({ path: rel, code: 'pending' })))
-        }
       }
       const unique = [...new Map(entries.map(file => [file.path, file])).values()]
       if (unique.length === 0) return this.deferredCleanup = []
-      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: unique })
+      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), targetVersion, files: unique })
       const remaining = []
       for (const file of unique) {
         try {
@@ -1299,7 +1307,7 @@ export class PluginUpdater {
         }
       }
       this.deferredCleanup = remaining
-      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: remaining })
+      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), targetVersion, files: remaining })
       return remaining
     } catch (error) {
       this.deps.log?.(`our-free-model: deferred engine cleanup pending (${error?.message ?? error}); close the host and restart to retry`)
@@ -1395,7 +1403,7 @@ export class PluginUpdater {
     if (state?.phase === 'recovery-required' && state.pendingManifest
       && installedVersion === state.to && running === state.to) {
       try {
-        const manifest = parseManifest(state.pendingManifest)
+        const manifest = parsePendingManifest(state.pendingManifest)
         if (manifest.version !== state.to || !verifyManifestSignature(manifest, this.deps.manifestPublicKey)) {
           throw new Error('pending release signature or version is invalid')
         }
@@ -1415,7 +1423,7 @@ export class PluginUpdater {
       try {
         // A version string alone cannot clear the recovery blocker. Verify
         // the signed target again and read back every installed byte.
-        const manifest = parseManifest(pendingManifest)
+        const manifest = parsePendingManifest(pendingManifest)
         if (manifest.version !== state.to || !verifyManifestSignature(manifest, this.deps.manifestPublicKey)) {
           throw new Error('pending release signature or version is invalid')
         }
@@ -1615,8 +1623,7 @@ export class PluginUpdater {
   }
 
   commitRecoveredRelease(state, manifest) {
-    const parsed = parseManifest(manifest)
-    if (Number.isSafeInteger(manifest.publishedAt)) parsed.publishedAt = manifest.publishedAt
+    const parsed = parsePendingManifest(manifest)
     if (parsed.version !== this.currentVersion() || !verifyManifestSignature(parsed, this.deps.manifestPublicKey)) {
       throw new Error('recovered release signature or version is invalid')
     }
@@ -1733,7 +1740,7 @@ export class PluginUpdater {
           const legacy = swap.retained.filter(file => isLegacyPayload(file.path))
           if (legacy.length > 0) {
             this.deferredCleanup = legacy
-            writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: legacy })
+            writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), targetVersion: manifest.version, files: legacy })
           }
         }
         verifyTrial(pkgRoot, recovery.record, manifest, recovery.record.candidate)

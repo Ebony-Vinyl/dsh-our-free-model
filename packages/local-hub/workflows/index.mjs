@@ -287,27 +287,80 @@ export function createWorkflowsModule(ctx, options = {}) {
       if (res.destroyed || res.writableEnded) return
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
     }
-    res.writeHead(200, {
+    const terminalStatus = status => ['succeeded', 'failed', 'cancelled'].includes(status)
+    const terminalEvent = type => ['run.completed', 'run.failed', 'run.cancelled'].includes(type)
+    const headers = {
       'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store',
       'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-accel-buffering': 'no',
-    })
-    write('snapshot', run)
-    if (['succeeded', 'failed', 'cancelled'].includes(run.status) || !engine.state(run.id)) {
+    }
+    // A finished run needs only its stored snapshot.
+    if (terminalStatus(run.status) || !engine.state(run.id)) {
+      res.writeHead(200, headers)
+      write('snapshot', run)
       write('stream.closed', { runId: run.id })
       res.end()
       return
     }
-    const unsubscribe = engine.subscribe(run.id, event => {
-      if (res.destroyed || res.writableEnded) return
-      write(event.type, event)
-      if (['run.completed', 'run.failed', 'run.cancelled', 'stream.closed'].includes(event.type)) {
-        unsubscribe(); clearInterval(heartbeat); if (!res.writableEnded) res.end()
+
+    // Subscribe before writing the snapshot. Events emitted while the snapshot
+    // is being assembled are buffered, so a run that finishes immediately
+    // cannot race past the subscription and leave this SSE response open
+    // forever with only keep-alive comments.
+    let closed = false
+    let streaming = false
+    let heartbeat
+    const buffered = []
+    let unsubscribe = () => {}
+    const close = () => {
+      if (closed) return
+      closed = true
+      if (heartbeat) clearInterval(heartbeat)
+      unsubscribe()
+      res.removeListener('close', onClose)
+      signal?.removeEventListener('abort', onClose)
+    }
+    const onClose = () => close()
+    const finish = () => {
+      if (closed) return
+      if (!res.writableEnded) {
+        write('stream.closed', { runId: run.id })
+        res.end()
       }
-    })
-    const heartbeat = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(': keep-alive\n\n') }, 15000)
+      close()
+    }
+    const onEvent = event => {
+      if (closed || res.destroyed || res.writableEnded) return
+      if (!streaming) { buffered.push(event); return }
+      write(event.type, event)
+      if (terminalEvent(event.type)) finish()
+    }
+    unsubscribe = engine.subscribe(run.id, onEvent)
+    res.once('close', onClose)
+    signal?.addEventListener('abort', onClose, { once: true })
+    try {
+      res.writeHead(200, headers)
+    } catch (error) {
+      close()
+      throw error
+    }
+    write('snapshot', run)
+    streaming = true
+    for (const event of buffered.splice(0)) onEvent(event)
+    if (closed) return
+    // The run can also finish between the pre-check and subscribe(). Terminal
+    // events emitted before subscribe() are not replayed, so reconcile once
+    // after subscribing.
+    const latest = await store.getRun(params.id).catch(() => null)
+    if (closed || res.destroyed || res.writableEnded) {
+      close()
+      return
+    }
+    if (!latest || terminalStatus(latest.status) || !engine.state(run.id)) {
+      finish()
+      return
+    }
+    heartbeat = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(': keep-alive\n\n') }, 15000)
     heartbeat.unref?.()
-    const close = () => { unsubscribe(); clearInterval(heartbeat) }
-    res.once('close', close); signal?.addEventListener('abort', close, { once: true })
   }
 
   const routes = [

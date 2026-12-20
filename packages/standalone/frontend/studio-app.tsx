@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { Activity, Boxes, Coffee, Database, Languages, Monitor, Moon, Sun, UsersRound } from './system/icons'
+import { Activity, Boxes, Coffee, Database, Languages, Monitor, Moon, Sun, UsersRound, Workflow } from './system/icons'
 import './theme.mjs'
 import './app.css'
 import './workbench.css'
@@ -21,6 +21,7 @@ const Library = pages.library.Component
 const Agents = pages.agents.Component
 const SponsorPage = pages.sponsor.Component
 const Usage = lazy(() => import('./usage').then(({ Usage }) => ({ default: Usage })))
+const Workflows = lazy(() => import('./workflows'))
 
 const localPages = new Set<LocalStudioPage>([
   'overview', 'models', 'chat', 'router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured',
@@ -28,6 +29,7 @@ const localPages = new Set<LocalStudioPage>([
 ])
 const sections = [
   { id: 'studio', Icon: Boxes, label: t('lh.nav.title') },
+  { id: 'workflows', Icon: Workflow, label: getLocale() === 'en' ? 'Workflows' : '工作流' },
   { id: 'native', Icon: UsersRound, label: getLocale() === 'en' ? 'Accounts' : '原生账户' },
   { id: 'clients', Icon: Monitor, label: t('ag.clients') },
   { id: 'library', Icon: Database, label: t('nav.library') },
@@ -152,6 +154,7 @@ function StudioApp() {
         <Suspense fallback={<DelayedLoading />}>
           {awaitingData && !dataError && (documentActive ? <DelayedLoading /> : <p role="status">{t('lh.state.offline')}</p>)}
           {section === 'studio' && <LocalStudio host={host} initialPage={initialPage} />}
+          {section === 'workflows' && <Workflows />}
           {section === 'native' && <NativeAccounts host={host} />}
           {section === 'clients' && summary.data && <Agents summary={summary.data} active host={host} subscriptionsInHost />}
           {section === 'library' && <Library active />}

@@ -128,25 +128,37 @@ function FindingCard({ finding, reviewId, onFix, onIgnore, gitlab, onThread, onR
 }
 
 function PromptDialog({ open, title, prompt, onClose, onChange, onCopy, onOpenWorkflow }: {
-  open: boolean; title: string; prompt: string; onClose(): void; onChange(value: string): void; onCopy(): void; onOpenWorkflow?(): void
+  open: boolean; title: string; prompt: string; onClose(): void; onChange(value: string): void
+  onCopy(): Promise<boolean> | boolean; onOpenWorkflow?(): Promise<boolean> | boolean
 }) {
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  useEffect(() => { if (open) setCopyState('idle') }, [open])
   if (!open) return null
   return <WorkbenchDialog title={title} onClose={onClose}>
     <div className="cr-modal">
       <div className="cr-modal-intro"><span className="cr-icon-badge is-violet"><Sparkles size={17} weight="duotone" /></span>
         <div><strong>{T('修复提示词', 'Fix prompt')}</strong><p>{T('复制到任意 Agent 中使用。', 'Copy it into any agent.')}</p></div></div>
-      <textarea className="cr-textarea cr-prompt-area" rows={14} value={prompt} onChange={event => onChange(event.target.value)} spellCheck={false} />
+      <textarea className="cr-textarea cr-prompt-area" rows={14} value={prompt} onChange={event => { onChange(event.target.value); setCopyState('idle') }} spellCheck={false} />
+      {copyState === 'copied' && <Notice kind="success">{T('提示词已复制到剪贴板。', 'Prompt copied to clipboard.')}</Notice>}
+      {copyState === 'failed' && <Notice kind="error">{T('无法访问剪贴板，请手动选择文本复制。', 'Clipboard unavailable; select the text manually.')}</Notice>}
       <div className="cr-modal-actions">
         <button type="button" className="cr-btn" onClick={onClose}>{T('关闭', 'Close')}</button>
-        {onOpenWorkflow && <button type="button" className="cr-btn" onClick={onOpenWorkflow}><ArrowRight size={13} />{T('复制并前往工作流', 'Copy & open workflows')}</button>}
-        <button type="button" className="cr-btn cr-btn-primary" onClick={onCopy}><Copy size={13} />{T('复制提示词', 'Copy prompt')}</button>
+        {onOpenWorkflow && <button type="button" className="cr-btn" onClick={async () => {
+          const copied = await onOpenWorkflow()
+          if (!copied) setCopyState('failed')
+        }}><ArrowRight size={13} />{T('复制并前往工作流', 'Copy & open workflows')}</button>}
+        <button type="button" className="cr-btn cr-btn-primary" onClick={async () => {
+          const copied = await onCopy()
+          setCopyState(copied ? 'copied' : 'failed')
+        }}>{copyState === 'copied' ? <Check size={13} /> : <Copy size={13} />}{copyState === 'copied' ? T('已复制', 'Copied') : T('复制提示词', 'Copy prompt')}</button>
       </div>
     </div>
   </WorkbenchDialog>
 }
 
-function CommandDialog({ open, mr, state, busy, onClose, onRun }: {
+function CommandDialog({ open, mr, state, busy, error = '', onClose, onRun }: {
   open: boolean; mr?: any; state?: any; busy: boolean; onClose(): void
+  error?: string
   onRun(action: 'pause' | 'resume' | 'cancel', until?: number): void
 }) {
   const [timer, setTimer] = useState('none')
@@ -177,6 +189,7 @@ function CommandDialog({ open, mr, state, busy, onClose, onRun }: {
         <p className="cr-help">{T('定时恢复需要保持本页面或 OFM 服务运行。', 'Timed resume needs this page or the OFM service running.')}</p>
       </> : <Notice>{T('请先选择一个 GitLab MR。', 'Select a GitLab merge request first.')}</Notice>}
       {state?.message && <Notice kind="success">{state.message}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
       {state?.timer && <Notice kind="warn">{T('已设定自动恢复：', 'Timed resume scheduled: ')}{new Date(state.timer.until).toLocaleString()}<button type="button" className="cr-link-btn" disabled={busy} onClick={() => onRun('cancel')}>{T('取消计时', 'Cancel timer')}</button></Notice>}
       <div className="cr-modal-actions"><button type="button" className="cr-btn" onClick={onClose}>{T('关闭', 'Close')}</button></div>
     </div>
@@ -193,8 +206,12 @@ export default function CodeReview({ host }: { host?: Host }) {
   const [activeReview, setActiveReview] = useState<ReviewRecord | null>(null)
   const [models, setModels] = useState<{ id: string }[]>([])
   const [loading, setLoading] = useState(true)
+  const [workspaceLoading, setWorkspaceLoading] = useState(false)
+  const [activeReviewLoading, setActiveReviewLoading] = useState(false)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
+  const [railOpen, setRailOpen] = useState(false)
+  const railToggleRef = useRef<HTMLButtonElement>(null)
   const [tab, setTab] = useState<'triage' | 'gitlab' | 'usage' | 'commands'>('triage')
   const [newPath, setNewPath] = useState('')
   const [adding, setAdding] = useState(false)
@@ -219,6 +236,7 @@ export default function CodeReview({ host }: { host?: Host }) {
   const [commandState, setCommandState] = useState<any>(null)
   const [commandOpen, setCommandOpen] = useState(false)
   const [commandBusy, setCommandBusy] = useState(false)
+  const [commandError, setCommandError] = useState('')
   const [commandQuery, setCommandQuery] = useState('')
   const [copiedCommand, setCopiedCommand] = useState('')
   const jobPoll = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -243,6 +261,16 @@ export default function CodeReview({ host }: { host?: Host }) {
   }, [])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2600); return () => clearTimeout(t) }, [toast])
   useEffect(() => { if (!error) return; /* error stays until dismissed or next action */ }, [error])
+  useEffect(() => {
+    if (!railOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return
+      setRailOpen(false)
+      requestAnimationFrame(() => railToggleRef.current?.focus())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [railOpen])
 
   const notify = (message: string) => setToast(message)
 
@@ -258,43 +286,69 @@ export default function CodeReview({ host }: { host?: Host }) {
     const token = reviewGate.begin()
     fixPromptGate.invalidate()
     localReviewTargetRef.current = ''
+    const current = () => alive.current && reviewGate.isCurrent(token)
+      && (selectionToken === undefined || workspaceGate.isCurrent(selectionToken))
+    setError('')
+    setActiveReviewLoading(true)
     try {
       const result = await crApi.review(id)
-      if (alive.current && reviewGate.isCurrent(token)
-        && (selectionToken === undefined || workspaceGate.isCurrent(selectionToken))) {
+      if (current()) {
         localReviewTargetRef.current = reviewTargetKey(result.review)
         setActiveReview(result.review)
       }
-    } catch { /* keep the summary row */ }
+    } catch (reason) {
+      if (current()) setError(crError(reason))
+    } finally {
+      if (current()) setActiveReviewLoading(false)
+    }
   }, [reviewGate, workspaceGate, fixPromptGate])
 
   const loadWorkspaceData = useCallback(async (id: string, suppliedToken?: number) => {
     const token = suppliedToken ?? workspaceGate.begin()
     if (!workspaceGate.isCurrent(token)) return
     setError('')
+    setWorkspaceLoading(true)
     try {
-      const [statusResult, reviewsValue] = await Promise.all([
-        crApi.status(id).then(value => ({ value }), reason => ({ error: reason })),
+      const [statusResult, reviewsResult] = await Promise.allSettled([
+        crApi.status(id),
         crApi.reviews({ workspaceId: id, limit: 30 }),
       ])
       if (!alive.current || !workspaceGate.isCurrent(token)) return
-      if ('error' in statusResult) {
+      if (statusResult.status === 'rejected') {
         setStatus(null)
-        setStatusError(crError(statusResult.error))
+        setStatusError(crError(statusResult.reason))
       } else {
         setStatus(statusResult.value)
         setStatusError('')
       }
-      setReviews(reviewsValue.reviews)
-      const first = reviewsValue.reviews[0]
-      if (first) await loadReview(first.id, token)
-      else if (workspaceGate.isCurrent(token)) {
+      if (reviewsResult.status === 'rejected') {
+        setReviews([])
+        setActiveReview(null)
+        setActiveReviewLoading(false)
+        setError(crError(reviewsResult.reason))
         fixPromptGate.invalidate()
         localReviewTargetRef.current = ''
-        setActiveReview(null)
+      } else {
+        const rows = reviewsResult.value.reviews
+        setReviews(rows)
+        const first = rows[0]
+        if (first) await loadReview(first.id, token)
+        else {
+          setActiveReview(null)
+          setActiveReviewLoading(false)
+          fixPromptGate.invalidate()
+          localReviewTargetRef.current = ''
+        }
       }
-      if (alive.current && workspaceGate.isCurrent(token)) void loadUsage(id, token)
-    } catch (reason) { if (alive.current && workspaceGate.isCurrent(token)) setError(crError(reason)) }
+      if (alive.current && workspaceGate.isCurrent(token)) {
+        fixPromptGate.invalidate()
+        void loadUsage(id, token)
+      }
+    } catch (reason) {
+      if (alive.current && workspaceGate.isCurrent(token)) setError(crError(reason))
+    } finally {
+      if (alive.current && workspaceGate.isCurrent(token)) setWorkspaceLoading(false)
+    }
   }, [loadReview, loadUsage, workspaceGate, fixPromptGate])
 
   const selectWorkspace = useCallback(async (id: string) => {
@@ -307,6 +361,8 @@ export default function CodeReview({ host }: { host?: Host }) {
     fixPromptGate.invalidate()
     localReviewTargetRef.current = ''
     mrTargetRef.current = ''
+    setRailOpen(false)
+    setActiveReviewLoading(false)
     setWorkspaceId(id)
     setStatus(null); setStatusError(''); setReviews([]); setActiveReview(null); setUsage(null)
     try { localStorage.setItem('ofm-code-review-workspace', id) } catch {}
@@ -425,6 +481,9 @@ export default function CodeReview({ host }: { host?: Host }) {
           fixPromptGate.invalidate()
           localReviewTargetRef.current = ''
           mrTargetRef.current = ''
+          setRailOpen(false)
+          setWorkspaceLoading(false)
+          setActiveReviewLoading(false)
           setWorkspaceId(''); setStatus(null); setReviews([]); setActiveReview(null); setUsage(null)
           setActiveMr(null); setMrTarget(null); setMrDiffs(null); setMrLoading(false); setInbox([]); setInboxState('idle')
         }
@@ -598,12 +657,19 @@ export default function CodeReview({ host }: { host?: Host }) {
     const token = commandGate.begin()
     commandBusyRef.current = true
     setCommandBusy(true)
+    setCommandError('')
     try {
       const result = await crApi.command({ action, repo: target.repo, iid: target.iid, url: target.url, ...(until ? { until } : {}) })
       if (!alive.current || !commandGate.isCurrent(token)) return
-      setCommandState(result.state); notify(result.state.message || T('命令状态已更新', 'Command state updated'))
+      setCommandState(result.state)
+      setCommandError('')
+      notify(result.state.message || T('命令状态已更新', 'Command state updated'))
     } catch (reason) {
-      if (alive.current && commandGate.isCurrent(token)) setError(crError(reason))
+      if (alive.current && commandGate.isCurrent(token)) {
+        const message = crError(reason)
+        setCommandError(message)
+        setError(message)
+      }
     } finally {
       commandBusyRef.current = false
       if (alive.current) setCommandBusy(false)
@@ -614,10 +680,8 @@ export default function CodeReview({ host }: { host?: Host }) {
     if (!promptDialog) return false
     try {
       await navigator.clipboard.writeText(promptDialog.prompt)
-      notify(T('修复提示词已复制', 'Fix prompt copied'))
       return true
     } catch {
-      notify(T('无法访问剪贴板，请手动选择文本复制', 'Clipboard unavailable; select the text manually'))
       return false
     }
   }
@@ -647,7 +711,7 @@ export default function CodeReview({ host }: { host?: Host }) {
   const filteredCommands = commandCheatSheet.filter(row => !commandQuery.trim() || `${row.command} ${row.desc}`.toLowerCase().includes(commandQuery.trim().toLowerCase()))
 
   return <div className="cr-page" data-testid="code-review">
-    <aside className="cr-rail">
+    <aside id="cr-rail-panel" className={`cr-rail${railOpen ? ' is-open' : ''}`}>
       <div className="cr-rail-head">
         <span className="cr-brand"><GitPullRequest size={18} weight="duotone" /></span>
         <div><strong>{T('代码审查', 'Code Review')}</strong></div>
@@ -672,9 +736,9 @@ export default function CodeReview({ host }: { host?: Host }) {
         </section>
         <section className="cr-rail-section">
           <div className="cr-section-head"><span>{T('本地审查历史', 'Local review history')}</span><button type="button" className="cr-icon-btn" onClick={() => workspaceId && void loadWorkspaceData(workspaceId)}><RefreshCw size={13} /></button></div>
-          {!reviews.length && <p className="cr-rail-empty">{T('还没有本地审查记录。', 'No local reviews yet.')}</p>}
+          {!reviews.length && !loading && !workspaceLoading && <p className="cr-rail-empty">{T('还没有本地审查记录。', 'No local reviews yet.')}</p>}
           <div className="cr-history-list">
-            {reviews.map(review => <button type="button" key={review.id} className={`cr-history-row${activeReview?.id === review.id && tab === 'triage' ? ' is-active' : ''}`} onClick={() => { setTab('triage'); setActiveReview(null); void loadReview(review.id); setExpanded('') }}>
+            {reviews.map(review => <button type="button" key={review.id} className={`cr-history-row${activeReview?.id === review.id && tab === 'triage' ? ' is-active' : ''}`} onClick={() => { setRailOpen(false); setTab('triage'); setActiveReview(null); void loadReview(review.id); setExpanded('') }}>
               <span className={`cr-history-dot is-${review.status}`} />
               <span className="cr-history-copy"><strong>{review.branch}</strong><small>{relativeTime(review.completedAt)} · {review.engine === 'ofm' ? 'OFM' : 'CodeRabbit'} · {review.stats?.open ?? 0} {T('待处理', 'open')}</small></span>
               <ChevronRight size={13} />
@@ -688,11 +752,15 @@ export default function CodeReview({ host }: { host?: Host }) {
         </section>
       </div>
     </aside>
+    {railOpen && <button type="button" className="cr-rail-scrim" aria-label={T('关闭工作区面板', 'Close workspace panel')} onClick={() => setRailOpen(false)} />}
     <main className="cr-main">
       <header className="cr-header">
+        <button ref={railToggleRef} type="button" className="cr-btn cr-mobile-rail-toggle" aria-label={T('打开工作区面板', 'Open workspace panel')} aria-expanded={railOpen} aria-controls="cr-rail-panel" onClick={() => setRailOpen(value => !value)}>
+          <FolderGit2 size={14} /><span>{workspace?.name ?? T('工作区', 'Workspaces')}</span>
+        </button>
         <div className="cr-header-left">
           <h1>{workspace?.name ?? T('选择工作区', 'Choose a workspace')}<span className="cr-branch-badge"><GitMerge size={12} />{status?.branch ?? workspace?.branch ?? '—'}</span></h1>
-          <p>{status ? (status.dirty ? T(`${status.changes?.length ?? 0} 个文件有未提交改动`, `${status.changes?.length ?? 0} changed file(s)`) : T('工作区干净', 'Working tree is clean')) : statusError || (workspaceId ? T('正在读取工作区…', 'Loading workspace…') : '')}</p>
+          <p>{status ? (status.dirty ? T(`${status.changes?.length ?? 0} 个文件有未提交改动`, `${status.changes?.length ?? 0} changed file(s)`) : T('工作区干净', 'Working tree is clean')) : statusError || ((loading || workspaceLoading) && workspaceId ? T('正在读取工作区…', 'Loading workspace…') : workspaceId && !loading ? T('工作区状态不可用', 'Workspace status unavailable') : '')}</p>
         </div>
         <div className="cr-header-badge"><span className={`cr-cli-dot${cli.coderabbit ? ' is-on' : ''}`} />CodeRabbit CLI {cli.coderabbit ? T('已安装', 'installed') : T('未安装', 'unavailable')}</div>
       </header>
@@ -735,9 +803,11 @@ export default function CodeReview({ host }: { host?: Host }) {
             {reviewJob || startingReview ? <Spinner /> : <Play size={14} />}{currentJob ? T(`${currentJob.phase}…`, `${currentJob.phase}…`) : reviewJob ? T('其他工作区正在审查', 'Review running in another workspace') : startingReview ? T('正在提交审查…', 'Starting review…') : T('开始审查', 'Start review')}
           </button>
         </section>
-        {!workspaceId ? <div className="cr-empty"><FolderGit2 size={30} weight="duotone" /><h2>{T('先添加一个 Git 工作区', 'Add a Git workspace first')}</h2><p>{T('添加本地仓库后即可开始审查。', 'Add a local repository to start reviewing.')}</p><button type="button" className="cr-btn cr-btn-primary" onClick={() => setShowPath(true)}><Plus size={14} />{T('添加工作区', 'Add workspace')}</button></div>
+        {loading && !workspaceId ? <div className="cr-empty"><span className="cr-processing-ring"><Spinner /></span><h2>{T('正在读取工作区…', 'Loading workspaces…')}</h2></div>
+          : !workspaceId ? <div className="cr-empty"><FolderGit2 size={30} weight="duotone" /><h2>{T('先添加一个 Git 工作区', 'Add a Git workspace first')}</h2><p>{T('添加本地仓库后即可开始审查。', 'Add a local repository to start reviewing.')}</p><button type="button" className="cr-btn cr-btn-primary" onClick={() => { setRailOpen(true); setShowPath(true) }}><Plus size={14} />{T('添加工作区', 'Add workspace')}</button></div>
           : currentJob ? <div className="cr-empty"><span className="cr-processing-ring"><Spinner /></span><h2>{T('正在审查变更…', 'Reviewing changes…')}</h2><p>{T('阶段：', 'Phase: ')}{currentJob.phase}</p></div>
           : startingReview ? <div className="cr-empty"><span className="cr-processing-ring"><Spinner /></span><h2>{T('正在提交审查…', 'Starting review…')}</h2></div>
+          : (workspaceLoading || activeReviewLoading) ? <div className="cr-empty"><span className="cr-processing-ring"><Spinner /></span><h2>{workspaceLoading ? T('正在读取工作区…', 'Loading workspace…') : T('正在读取审查结果…', 'Loading review…')}</h2></div>
           : !activeReview ? <div className="cr-empty"><FileDiff size={30} weight="duotone" /><h2>{T('还没有审查结果', 'No review yet')}</h2><p>{T('选择范围并点击“开始审查”。', 'Pick a scope and start a review.')}</p></div>
           : <div className="cr-triage">
             <div className="cr-review-summary">
@@ -804,7 +874,7 @@ export default function CodeReview({ host }: { host?: Host }) {
               <div><span className="cr-mr-ref">{mrTarget.repo} !{mrTarget.iid}</span><h2>{activeMr?.mr?.title ?? mrTarget.title ?? T('合并请求', 'Merge request')}</h2>
                 {activeMr?.mr && <p><GitMerge size={12} />{activeMr.mr.branch} → {activeMr.mr.base}{activeMr.mr.url && <a href={activeMr.mr.url} target="_blank" rel="noreferrer">{T('在 GitLab 打开', 'Open in GitLab')}<ExternalLink size={11} /></a>}</p>}</div>
               <div className="cr-summary-actions">
-                <button type="button" className="cr-btn" disabled={!activeMr} onClick={() => setCommandOpen(true)}><Clock size={13} />{T('暂停 / 恢复', 'Pause / resume')}</button>
+                <button type="button" className="cr-btn" disabled={!activeMr} onClick={() => { setCommandError(''); setCommandOpen(true) }}><Clock size={13} />{T('暂停 / 恢复', 'Pause / resume')}</button>
                 <button type="button" className="cr-btn" onClick={() => void refreshMr()}><RefreshCw size={13} />{T('刷新', 'Refresh')}</button>
               </div>
             </div>
@@ -876,8 +946,8 @@ export default function CodeReview({ host }: { host?: Host }) {
     {toast && <div className="cr-toast" role="status">{toast}</div>}
     <PromptDialog open={Boolean(promptDialog)} title={promptDialog?.title ?? ''} prompt={promptDialog?.prompt ?? ''}
       onClose={() => setPromptDialog(null)} onChange={prompt => promptDialog && setPromptDialog({ ...promptDialog, prompt })}
-      onCopy={() => void copyPrompt()} onOpenWorkflow={host ? async () => { if (await copyPrompt()) { setPromptDialog(null); host.navigate('workflows') } } : undefined} />
+      onCopy={copyPrompt} onOpenWorkflow={host ? async () => { const copied = await copyPrompt(); if (copied) { setPromptDialog(null); host.navigate('workflows') } return copied } : undefined} />
     <CommandDialog open={commandOpen} mr={mrTarget && activeMr ? { repo: mrTarget.repo, iid: mrTarget.iid, title: activeMr.mr?.title ?? mrTarget.title, url: mrTarget.url } : mrTarget} state={commandState}
-      busy={commandBusy} onClose={() => setCommandOpen(false)} onRun={(action, until) => void runCommand(action, until)} />
+      busy={commandBusy} error={commandError} onClose={() => setCommandOpen(false)} onRun={(action, until) => void runCommand(action, until)} />
   </div>
 }

@@ -12,13 +12,13 @@ import { createRetrievalModule } from '../index.mjs'
 import { createRetrievalStore, MAX_CHUNKS } from '../store.mjs'
 import { chunkDocument, MAX_DOCUMENT_BYTES } from '../chunk.mjs'
 
-async function fixture(t, options = {}) {
+async function fixture(t, options = {}, context = {}) {
   const root = path.join(import.meta.dirname, '.module-test-data')
   await fs.mkdir(root, { recursive: true })
   const directory = await fs.mkdtemp(path.join(root, 'ofm-retrieval-'))
   const store = await openHubStore({ dataDir: directory })
   const controller = new AbortController()
-  const ctx = { dataDir: directory, store, signal: controller.signal, clock: () => Date.now(), shared: new Map() }
+  const ctx = { dataDir: directory, store, signal: controller.signal, clock: () => Date.now(), shared: new Map(), ...context }
   const module = createRetrievalModule(ctx, options)
   t.after(async () => {
     await module.close(); await store.close(); await removeOwned(root, directory)
@@ -208,6 +208,25 @@ test('answer generation calls a real HTTP chat port and returns source-number ci
   publicJson(result)
   await assert.rejects(f.call('POST', '/rag/answer', { query: 'hybrid invalid', model: 'local-model' }), { code: 'LH_INTERRUPTED' })
   await assert.rejects(f.call('POST', '/rag/answer', { query: 'hybrid uncited', model: 'local-model' }), { code: 'LH_INTERRUPTED' })
+})
+
+test('workflow answer uses the runtime chat port and resolves a default model when omitted', async t => {
+  let seen
+  const f = await fixture(t, {}, { providers: { runtime: {
+    models: async () => [{ id: 'runtime-default' }],
+    chat: async (request, onChunk) => {
+      seen = request
+      onChunk?.({ type: 'text-delta', text: 'Runtime answer [1].' })
+      return { text: 'Runtime answer [1].', usage: { total_tokens: 4 } }
+    },
+  } } })
+  await f.call('POST', '/rag/documents', { id: 'runtime', title: 'Runtime guide', text: 'Workflow knowledge uses the runtime chat port.' })
+  const host = f.ctx.shared.get('retrieval')
+  const result = await host.answer({ query: 'runtime chat', topK: 3 }, new AbortController().signal)
+  assert.equal(seen?.model, 'runtime-default')
+  assert.match(result.answer, /\[1\]/)
+  assert.equal(result.usedChunks, 1)
+  assert.equal(result.citations[0].documentId, 'runtime')
 })
 
 test('document pages remain within the public DTO budget and concurrent uploads retain every write', async t => {

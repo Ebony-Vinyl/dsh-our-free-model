@@ -2,8 +2,13 @@
 // fallback. Release introductions are public product copy: model channels and
 // upstream provider brands must never be shown in them.
 export const RELEASE_REPOSITORY = 'Ebony-Vinyl/dsh-our-free-model'
+const RELEASE_REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
 const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/
+// Public copy avoids naming model channels. Earlier releases were published
+// before that rule existed; keep their immutable release notes readable while
+// enforcing the rule for every release from 3.2.0 onward.
+const PUBLIC_COPY_POLICY_SINCE = [3, 2, 0]
 const MAX_NOTES_BYTES = 128 * 1024
 const MAX_RELEASE_JSON_BYTES = 512 * 1024
 // Public release introductions name product changes, never the channel or
@@ -35,9 +40,27 @@ export function hasReleaseBody(notes, tag) {
   return !!body && body !== tag && body !== tag.replace(/^v/, '')
 }
 
-/** True when release copy avoids naming a model's upstream channel/provider. */
-export function releaseNotesPubliclyAllowed(notes) {
-  return typeof notes === 'string' && !FORBIDDEN_CHANNEL_NAME.test(notes)
+function versionTuple(value) {
+  const match = /^v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:[-+].*)?$/.exec(String(value ?? '').trim())
+  return match ? match.slice(1, 4).map(Number) : null
+}
+
+function publicCopyPolicyApplies(version) {
+  const parsed = versionTuple(version)
+  if (!parsed) return true
+  for (let index = 0; index < PUBLIC_COPY_POLICY_SINCE.length; index++) {
+    if (parsed[index] !== PUBLIC_COPY_POLICY_SINCE[index]) return parsed[index] > PUBLIC_COPY_POLICY_SINCE[index]
+  }
+  return true
+}
+
+/** True when release copy avoids naming a model's upstream channel/provider.
+ *  Pass the release version to retain compatibility with notes published before
+ *  3.2.0; omitting it keeps the strict policy. */
+export function releaseNotesPubliclyAllowed(notes, version) {
+  if (typeof notes !== 'string') return false
+  if (version !== undefined && !publicCopyPolicyApplies(version)) return true
+  return !FORBIDDEN_CHANNEL_NAME.test(notes)
 }
 
 function escapeHtml(value) {
@@ -172,6 +195,7 @@ function readBounded(response, limit) {
 export async function fetchReleaseNotes(tag, {
   fetchImpl = fetch, timeoutMs = 8000, repo = RELEASE_REPOSITORY, signal,
 } = {}) {
+  if (typeof repo !== 'string' || !RELEASE_REPOSITORY_PATTERN.test(repo)) return null
   const normalizedTag = String(tag ?? '').trim().replace(/^v?/, 'v')
   const version = releaseVersion(normalizedTag)
   const paths = releaseNotePaths(normalizedTag)
@@ -212,7 +236,7 @@ export async function fetchReleaseNotes(tag, {
         if (release?.draft === true || release?.prerelease === true
           || releaseTag.replace(/^v/, '') !== version
           || !hasReleaseBody(release?.body, normalizedTag)
-          || !releaseNotesPubliclyAllowed(release.body)) continue
+          || !releaseNotesPubliclyAllowed(release.body, version)) continue
         const publishedAt = Date.parse(release.published_at ?? '')
         return {
           tag: normalizedTag,
@@ -226,7 +250,7 @@ export async function fetchReleaseNotes(tag, {
       }
       const notes = (await readBounded(response, MAX_NOTES_BYTES)).trim()
       if (!hasReleaseBody(notes, normalizedTag) || /^\s*</.test(notes)
-        || !releaseNotesPubliclyAllowed(notes)) continue
+        || !releaseNotesPubliclyAllowed(notes, version)) continue
       return {
         tag: normalizedTag,
         version,

@@ -48,7 +48,7 @@ export function WorkflowLeftRail({ tab, onTab, workflows, templates, currentId, 
   const visibleWorkflows = useMemo(() => workflows.filter(row => !needle || `${row.name} ${row.description}`.toLowerCase().includes(needle)), [workflows, needle])
   const visibleTemplates = useMemo(() => templates.filter(row => !templateQuery.trim() || `${row.name} ${row.description} ${row.category}`.toLowerCase().includes(templateQuery.trim().toLowerCase())), [templates, templateQuery])
 
-  return <aside className="wf-rail" aria-label={L('工作流资源', 'Workflow resources')}>
+  return <aside id="wf-rail-panel" className="wf-rail" aria-label={L('工作流资源', 'Workflow resources')}>
     <div className="wf-rail-tabs" role="tablist">
       <button type="button" role="tab" aria-selected={tab === 'workflows'} className={tab === 'workflows' ? 'is-active' : ''} onClick={() => onTab('workflows')}>
         <WfIcon name="workflow" size={15} />{L('工作流', 'Workflows')}<span>{workflows.length}</span>

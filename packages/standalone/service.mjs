@@ -8,6 +8,7 @@ import { ROUTE_MAIN, ROUTE_REGION } from '../../src/adapter.js'
 import { modelAvailability } from '../../src/model-test.js'
 import { STATE } from '../../src/probe.js'
 import { buildModelVisibility, isModelHidden } from '../../src/store.js'
+import { isComboEntry } from '../../src/combos.js'
 import { openAiMediaRows, publicModelRows as publicCoreModelRows } from '../../src/core/completion.js'
 import { createEacMultimodal } from '../../src/multimodal.js'
 import { createAudioHttp } from '../../src/audio-http.js'
@@ -16,7 +17,7 @@ import { generateKey, rankLanAddresses, startForwardServer, startLanRelay } from
 import { createEmbeddingsForward } from './embeddings-forward.mjs'
 import { setEacAccessReader, visibleModelRows } from '../../src/aggregate.js'
 import { isLoopbackHost } from '../../src/trust.js'
-import { setFreeLaneProxies, setFreeLaneMaxTries, startEgressRelay, egressOutlet } from '../../src/egress.js'
+import { setFreeLaneProxies, setFreeLaneMaxTries, startEgressRelay, eacEgressOutlet } from '../../src/egress.js'
 import { setEacSettingsReader } from '../../src/eac.js'
 import { createManagement } from './management.mjs'
 import { createStandaloneEac } from './eac.mjs'
@@ -230,6 +231,22 @@ export async function startStandalone({
   let egressRelay
   let egressFingerprint = ''
   let egressChanges = Promise.resolve()
+  let egressUpSince = 0
+  let egressRestartAttempts = 0
+  let egressRestartTimer = null
+  const EGRESS_STABLE_MS = 120_000
+  function scheduleEgressRestart() {
+    if (stopped || egressRestartTimer !== null) return
+    if (Date.now() - egressUpSince >= EGRESS_STABLE_MS) egressRestartAttempts = 0
+    const delay = Math.min(15_000 * 2 ** egressRestartAttempts, 600_000)
+    egressRestartAttempts += 1
+    logger.warn?.(`our-free-model standalone: EAC subscription outlet went down; restarting in ${Math.round(delay / 1000)}s (attempt ${egressRestartAttempts})`)
+    egressRestartTimer = setTimeout(() => {
+      egressRestartTimer = null
+      if (!stopped) void reconcileEgress().catch(() => {})
+    }, delay)
+    egressRestartTimer.unref?.()
+  }
   // The management server and both inference listeners share a synchronous
   // view. A directory read must not trigger a network request.
   const readAccess = c10?.mode === 'demo' && typeof c10.catalogStatus === 'function' ? c10.catalogStatus : () => eac?.cached()
@@ -247,17 +264,20 @@ export async function startStandalone({
         egressFingerprint = ''
         await closing.close().catch(() => {})
       }
-      if (stopped || !enabled || mode === 'client' || url === '' || egressOutlet() !== null) return
+      if (stopped || !enabled || mode === 'client' || url === '' || eacEgressOutlet() !== null) return
       try {
         const relayHandle = await startEgressRelay({
           config: () => value,
           dataDir,
           log: message => logger.info?.(`our-free-model standalone egress: ${message}`),
+          onDead: scheduleEgressRestart,
+          scope: 'eac',
         })
         if (stopped) await relayHandle.close().catch(() => {})
         else {
           egressRelay = relayHandle
           egressFingerprint = fingerprint
+          egressUpSince = Date.now()
         }
       } catch {
         logger.warn?.('our-free-model standalone: EAC subscription outlet could not start')
@@ -614,7 +634,7 @@ export async function startStandalone({
       const main = []
       const region = []
       for (const entry of usable) {
-        if (entry.needsReauth === true) continue
+        if (entry.needsReauth === true || (isComboEntry(entry) && entry.available === false)) continue
         if (isModelHidden(entry, settings, visibility)) continue
         if (verdictOf(entry) !== STATE.regionBlocked) main.push(entry)
         else if (expose) region.push(entry)
@@ -818,6 +838,7 @@ export async function startStandalone({
         startup.abort()
         clearTimeout(timer)
         clearInterval(registryTimer)
+        if (egressRestartTimer !== null) { clearTimeout(egressRestartTimer); egressRestartTimer = null }
         const closers = []
         const start = step => {
           try { closers.push(Promise.resolve(step())) }
@@ -870,6 +891,7 @@ export async function startStandalone({
     startup.abort()
     clearTimeout(timer)
     clearInterval(registryTimer)
+    if (egressRestartTimer !== null) { clearTimeout(egressRestartTimer); egressRestartTimer = null }
     const cleanupErrors = await runCleanupSteps([
       () => management?.dispose(),
       () => localHub?.close(),

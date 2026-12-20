@@ -26,6 +26,8 @@ export const MAX_NAME = 80
 export const SCAN_CACHE_MS = 5000
 export const UNKNOWN_PROJECT = Object.freeze({ id: 'unknown', name: 'Unknown' })
 const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+const MAX_ZSTD_OFFSETS = 16_384
+const MAX_ZSTD_ATTEMPTS = 32_768
 const TOOL_HINT_KEYS = ['description', 'cmd', 'command', 'path', 'file_path', 'filePath', 'file', 'query', 'pattern', 'url', 'target', 'expression', 'prompt', 'message']
 const PATH_RE = /^(?:[A-Za-z]:[\\/]|\\\\|\/|[^<>|:*?"\r\n]+[\\/])/
 
@@ -279,8 +281,15 @@ export function toolStatusFromOutput(output) {
   return 'done'
 }
 
+/** Reject Windows UNC/device paths before any filesystem probe can reach SMB. */
+export function isLocalSessionPath(value, platform = process.platform) {
+  if (typeof value !== 'string' || !value || value.includes('\0')) return false
+  if (platform !== 'win32') return true
+  return !/^[\\/]{2}/.test(value) && !/^[\\/]\?\?[\\/]/.test(value)
+}
+
 export function projectIdentity(cwd, cache) {
-  if (!cwd || typeof cwd !== 'string' || cwd.startsWith('opaque:')) return UNKNOWN_PROJECT
+  if (!cwd || typeof cwd !== 'string' || cwd.startsWith('opaque:') || !isLocalSessionPath(cwd)) return UNKNOWN_PROJECT
   const normalized = path.resolve(cwd)
   if (cache.has(normalized)) return cache.get(normalized)
   let root = normalized
@@ -297,7 +306,11 @@ export function projectIdentity(cwd, cache) {
   let canonical = root
   try { canonical = fs.realpathSync(root) } catch { /* Keep the resolved path when it no longer exists. */ }
   const name = path.basename(canonical) || canonical.split(/[\\/]/).filter(Boolean).at(-1) || 'Workspace'
-  const identity = { id: crypto.createHash('sha1').update(canonical.toLowerCase()).digest('hex').slice(0, 16), name }
+  // Windows paths are case-insensitive by default. On POSIX systems two
+  // directories that differ only by case are distinct projects and must not
+  // share one graph identity.
+  const identityKey = process.platform === 'win32' ? canonical.toLowerCase() : canonical
+  const identity = { id: crypto.createHash('sha1').update(identityKey).digest('hex').slice(0, 16), name }
   cache.set(normalized, identity)
   return identity
 }
@@ -425,6 +438,7 @@ export function collectRecentFiles(roots, matcher, { windowHours, limit, now, ca
       ? refreshHotFiles(fileListCache.get(root, now, () => listRootFiles(root)), now)
       : listRootFiles(root)
     for (const row of listed) {
+      if (!Number.isFinite(row.size) || row.size <= 0 || row.size > MAX_FILE_BYTES) continue
       if (!matcher(path.basename(row.path))) continue
       const resolved = path.resolve(row.path)
       if (seen.has(resolved)) continue
@@ -443,8 +457,10 @@ export function collectRecentFiles(roots, matcher, { windowHours, limit, now, ca
 
 export function decompressZstdFrames(buffer) {
   if (typeof zlib.zstdDecompressSync !== 'function' || !Buffer.isBuffer(buffer) || !buffer.length) return null
+  if (buffer.length > MAX_FILE_BYTES) return null
+  const maxOutput = MAX_FILE_BYTES
   if (buffer.length >= 4 && !buffer.subarray(0, 4).equals(ZSTD_MAGIC)) {
-    try { return zlib.zstdDecompressSync(buffer) } catch { return null }
+    try { return zlib.zstdDecompressSync(buffer, { maxOutputLength: maxOutput }) } catch { return null }
   }
   const offsets = []
   let from = 0
@@ -452,6 +468,7 @@ export function decompressZstdFrames(buffer) {
     const index = buffer.indexOf(ZSTD_MAGIC, from)
     if (index < 0) break
     offsets.push(index)
+    if (offsets.length > MAX_ZSTD_OFFSETS) return null
     from = index + 4
   }
   if (!offsets.length) return null
@@ -459,35 +476,41 @@ export function decompressZstdFrames(buffer) {
   let total = 0
   let index = 0
   let frames = 0
+  let attempts = 0
   while (index < offsets.length && frames < 24_000) {
     let matched = false
     for (let next = index + 1; next <= offsets.length; next++) {
       const start = offsets[index]
       const end = next < offsets.length ? offsets[next] : buffer.length
       if (end <= start) continue
+      if (++attempts > MAX_ZSTD_ATTEMPTS) return null
       try {
-        const output = zlib.zstdDecompressSync(buffer.subarray(start, end))
+        const output = zlib.zstdDecompressSync(buffer.subarray(start, end), { maxOutputLength: Math.max(1, maxOutput - total) })
         chunks.push(output)
         total += output.length
+        if (total > maxOutput) return null
         frames++
         index = next
         matched = true
         break
       } catch { /* The magic may occur inside a compressed frame; extend the slice. */ }
-      if (total > MAX_FILE_BYTES * 2) return null
       if (next - index > 64) break
     }
     if (!matched) index++
   }
-  if (!chunks.length) return null
+  if (!chunks.length || total === 0) return null
   return Buffer.concat(chunks).toString('utf8')
 }
 
 export function readSessionText(file) {
+  try {
+    const stat = fs.statSync(file)
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_FILE_BYTES) return null
+  } catch { return null }
   let buffer
   try { buffer = fs.readFileSync(file) } catch { return null }
+  if (buffer.length > MAX_FILE_BYTES) return null
   if (/\.zst(?:d)?$/i.test(file)) return decompressZstdFrames(buffer)
-  if (buffer.length > MAX_FILE_BYTES * 2) return null
   return buffer.toString('utf8')
 }
 
@@ -571,24 +594,35 @@ export function sqliteTables(db) {
 }
 
 export function normalizeAgentNode(raw, fallback) {
+  const identifier = (value, max) => sanitizeText(String(value ?? ''), max).trim()
+  const source = identifier(raw.source || fallback.source || 'unknown', 64) || 'unknown'
+  const status = ['running', 'waiting', 'done', 'failed', 'interrupted', 'idle'].includes(raw.status) ? raw.status : 'done'
   return {
-    id: String(raw.id),
-    parentId: raw.parentId ? String(raw.parentId) : null,
-    rootId: String(raw.rootId || raw.parentId || raw.id),
-    projectKey: raw.projectKey ? String(raw.projectKey) : '',
-    ...(raw.projectName ? { projectName: String(raw.projectName) } : {}),
+    id: identifier(raw.id, 300),
+    parentId: raw.parentId ? identifier(raw.parentId, 300) : null,
+    rootId: identifier(raw.rootId || raw.parentId || raw.id, 300),
+    projectKey: raw.projectKey ? identifier(raw.projectKey, 4096) : '',
+    ...(raw.projectName ? { projectName: identifier(raw.projectName, 120) } : {}),
     name: clip(raw.name || raw.agentName || fallback.agentName || 'Session', MAX_NAME),
     role: raw.role === 'subagent' ? 'subagent' : 'main',
     agentType: clip(raw.agentType || (raw.role === 'subagent' ? 'subagent' : 'main'), 64),
     ...(raw.nickname ? { nickname: clip(raw.nickname, 64) } : {}),
     ...(raw.agentPath ? { agentPath: String(raw.agentPath).slice(0, 160) } : {}),
-    source: raw.source || fallback.source,
-    agent: raw.agent || fallback.agent,
-    agentName: raw.agentName || fallback.agentName,
-    capability: raw.capability || 'sessions',
-    model: raw.model || 'unknown',
-    status: raw.status || 'done',
-    activity: raw.activity || { kind: 'idle' },
+    source,
+    agent: identifier(raw.agent || fallback.agent || source, 64),
+    agentName: clip(raw.agentName || fallback.agentName || source, 120),
+    capability: raw.capability === 'runtime' ? 'runtime' : 'sessions',
+    model: clip(raw.model || 'unknown', 200),
+    status,
+    activity: isRecord(raw.activity)
+      ? {
+        ...(typeof raw.activity.kind === 'string' ? { kind: raw.activity.kind.slice(0, 32) } : {}),
+        ...(typeof raw.activity.tool === 'string' ? { tool: clip(raw.activity.tool, 64) } : {}),
+        ...(typeof raw.activity.hint === 'string' ? { hint: clipHint(raw.activity.hint) } : {}),
+        ...(typeof raw.activity.label === 'string' ? { label: clip(raw.activity.label, 160) } : {}),
+        ...(Number.isFinite(raw.activity.at) ? { at: raw.activity.at } : {}),
+      }
+      : { kind: 'idle' },
     prompt: sanitizeText(raw.prompt ?? '', MAX_PROMPT),
     preview: cleanMarkdown(raw.preview ?? '', MAX_PREVIEW),
     startedAt: Number.isFinite(raw.startedAt) ? raw.startedAt : null,

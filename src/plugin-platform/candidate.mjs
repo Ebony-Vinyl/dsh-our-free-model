@@ -217,10 +217,13 @@ export async function openCandidateHost({ directory, options, extensions, ready,
         transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter(item => item.enabled).flatMap(item => item.manifest.permissions.network))].filter(origin => /^https?:/.test(origin)))
       },
       initializePackage: async (packageId, artifactDigest) => {
-        const result = await options.initialize?.({ packageIds: [packageId], artifactDigest, isPackageEnabled: id => id === packageId && runtime.describe(id).enabled })
-        if (result && Array.isArray(result.matchedPackageIds) && !result.matchedPackageIds.includes(packageId)) {
-          throw Object.assign(new Error('NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE'), { code: 'NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE' })
+        const unavailable = () => Object.assign(new Error('NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE'), { code: 'NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE' })
+        if (typeof options.initialize !== 'function') {
+          if (options.purpose === 'product') throw unavailable()
+          return
         }
+        const result = await options.initialize({ packageIds: [packageId], artifactDigest, isPackageEnabled: id => id === packageId && runtime.describe(id).enabled })
+        if (!result || !Array.isArray(result.matchedPackageIds) || !result.matchedPackageIds.includes(packageId)) throw unavailable()
       },
     })
     const pending = pendingBindings.get(options.installation)
