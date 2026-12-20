@@ -48,12 +48,22 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;')
 }
 
+// Inline code is a literal span: lift each one out before the emphasis and
+// link rules run, so `**x**` or `[x](https://…)` inside backticks stays text.
+// Callers strip NUL from the input, so a slot marker can only come from here.
+const CODE_SLOT = '\u0000'
+
 function inlineMarkdown(value) {
-  let text = escapeHtml(value)
-  text = text.replace(/`([^`]+)`/g, '<code>$1</code>')
+  const code = []
+  let text = escapeHtml(String(value ?? '').replaceAll(CODE_SLOT, ''))
+  text = text.replace(/`([^`\n]+)`/g, (_match, content) => {
+    code.push(`<code>${content}</code>`)
+    return `${CODE_SLOT}${code.length - 1}${CODE_SLOT}`
+  })
   text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-  return text
+  text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (match, label, href) =>
+    href.includes(CODE_SLOT) ? match : `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+  return text.replace(/\u0000(\d+)\u0000/g, (match, index) => code[Number(index)] ?? match)
 }
 
 /**
@@ -101,7 +111,7 @@ export function releaseNotesToHtml(markdown) {
     if (/^#{1,6}\s+/.test(line)) {
       flushParagraph(); closeList()
       const level = Math.min(6, (line.match(/^#+/) ?? ['#'])[0].length + 1)
-      out.push(`<h${level}>${inlineMarkdown(line.replace(/^#{1,6}\s+/, ''))}</h${level}>`)
+      out.push(`<h${level}>${inlineMarkdown(line.replace(/^#{1,6}\s+/, '').replace(/\s+#+\s*$/, ''))}</h${level}>`)
       continue
     }
     if (/^(?:---+|\*\*\*+|___+)$/.test(line)) {
@@ -118,8 +128,11 @@ export function releaseNotesToHtml(markdown) {
       continue
     }
     if (list !== '' && /^\s{2,}/.test(raw)) {
+      // An indented continuation belongs to the open item: insert the break
+      // before its closing tag instead of emitting <br> as a sibling of <li>.
       const previous = out.pop() ?? ''
-      out.push(`${previous}<br>${inlineMarkdown(line)}`)
+      const continuation = `<br>${inlineMarkdown(line)}`
+      out.push(previous.endsWith('</li>') ? `${previous.slice(0, -5)}${continuation}</li>` : `${previous}${continuation}`)
       continue
     }
     closeList()

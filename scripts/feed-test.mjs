@@ -49,6 +49,27 @@ check('release Markdown is escaped and rendered safely', () => {
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/)
 })
 
+check('inline code is literal and continuation lines stay inside the list item', () => {
+  assert.equal(
+    releaseNotesToHtml('`a **b** c` and `[x](https://example.com)`'),
+    '<p><code>a **b** c</code> and <code>[x](https://example.com)</code></p>',
+  )
+  assert.equal(
+    releaseNotesToHtml('**修复 `--flag` 的问题**'),
+    '<p><strong>修复 <code>--flag</code> 的问题</strong></p>',
+  )
+  assert.equal(
+    releaseNotesToHtml('[`--flag` 说明](https://example.com/docs)'),
+    '<p><a href="https://example.com/docs" target="_blank" rel="noopener noreferrer"><code>--flag</code> 说明</a></p>',
+  )
+  assert.equal(releaseNotesToHtml('\u00000\u0000 `x`'), '<p>0 <code>x</code></p>')
+  assert.equal(
+    releaseNotesToHtml('- 第一项\n  续行 **重点**\n- 第二项'),
+    '<ul><li>第一项<br>续行 <strong>重点</strong></li><li>第二项</li></ul>',
+  )
+  assert.equal(releaseNotesToHtml('## v3.1.6 ##'), '<h3>v3.1.6</h3>')
+})
+
 check('release copy rejects upstream model channel names', () => {
   assert.equal(releaseNotesPubliclyAllowed('修复上下文窗口和限流分类。'), true)
   assert.equal(releaseNotesPubliclyAllowed('由 Dahl Inference 提供服务。'), false)
