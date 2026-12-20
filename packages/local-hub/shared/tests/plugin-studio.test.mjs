@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import net from 'node:net'
 import { once } from 'node:events'
 import { createApiRoutes } from '../../../../index.js'
 import { createGateway } from '../../gateway.mjs'
@@ -12,7 +13,7 @@ import { createVoiceModule } from '../../voice/index.mjs'
 import { createPluginStudio } from '../plugin-studio.mjs'
 import { createProductLocalHub } from '../product.mjs'
 import { openHubStore } from '../../store.mjs'
-import { startStandalone } from '../../../standalone/service.mjs'
+import { runCleanupSteps, startStandalone } from '../../../standalone/service.mjs'
 
 async function sandbox(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-studio-test-'))
@@ -26,6 +27,23 @@ async function sandbox(t) {
   const store = { dataDir, read: async (area, name, fallback) => structuredClone(values.get(area + name) ?? fallback),
     write: async (area, name, value) => values.set(area + name, structuredClone(value)), close: async () => {} }
   return { root, store }
+}
+
+async function freeLoopbackPort() {
+  const server = net.createServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const port = server.address().port
+  await new Promise(resolve => server.close(resolve))
+  return port
+}
+
+async function loopbackPortFree(port) {
+  const server = net.createServer()
+  return new Promise(resolve => {
+    server.once('error', () => resolve(false))
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
+  })
 }
 
 test('plugin Studio reuses owner routes, native dispatch, workbench library, voice admission and the mounted MCP transport', { timeout: 120000 }, async t => {
@@ -204,4 +222,139 @@ test('product hub close aborts a pending startup once and rejects later starts',
   await assert.rejects(idle.start(), error => error.code === 'LH_CLOSED')
   assert.equal(idleGateway.closes, 1)
   await idleStore.close()
+})
+
+test('cleanup helper keeps running after rejected and throwing steps in order', async () => {
+  const calls = []
+  const asyncError = new Error('async cleanup failed')
+  const syncError = new Error('sync cleanup failed')
+  const errors = await runCleanupSteps([
+    async () => { calls.push('one'); throw asyncError },
+    () => { calls.push('two') },
+    () => { calls.push('three'); throw syncError },
+    async () => { calls.push('four') },
+  ])
+  assert.deepEqual(calls, ['one', 'two', 'three', 'four'])
+  assert.deepEqual(errors, [asyncError, syncError])
+})
+
+test('standalone startup failure finishes cleanup after a rejected lifecycle step and keeps the startup error', { timeout: 90000 }, async t => {
+  const { root } = await sandbox(t)
+  const previous = process.env.OFM_TEST_UPSTREAM
+  process.env.OFM_TEST_UPSTREAM = 'fixture'
+  t.after(() => {
+    if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
+    else process.env.OFM_TEST_UPSTREAM = previous
+  })
+  const port = await freeLoopbackPort()
+  const original = Object.assign(new Error('logger warning failed'), { code: 'LOGGER_WARNING_FAILED' })
+  const warnings = []
+  await assert.rejects(startStandalone({
+    dataDir: root, port, refresh: false, nativeCandidate: false,
+    lanEnabled: true, lanPort: 0,
+    startRelay: async () => { throw new Error('fixture relay cannot start') },
+    logger: {
+      info() {},
+      warn(message) {
+        warnings.push(String(message))
+        if (String(message).includes('LAN relay could not start')) throw original
+      },
+    },
+  }), error => error === original)
+  assert.ok(warnings.some(message => message.includes('LAN relay could not start')))
+  assert.equal(await loopbackPortFree(port), true)
+  await assert.rejects(fs.access(path.join(root, 'service.lock')), error => error?.code === 'ENOENT')
+})
+
+test('standalone close cleans up after a rejected relay change and stays idempotent', { timeout: 90000 }, async t => {
+  const { root } = await sandbox(t)
+  const previous = process.env.OFM_TEST_UPSTREAM
+  process.env.OFM_TEST_UPSTREAM = 'fixture'
+  let service
+  try {
+    service = await startStandalone({
+      dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, info() {} },
+      lanEnabled: true, lanPort: 0,
+      startRelay: async () => ({ port: 0, close: async () => { throw Object.assign(new Error('fixture relay close failed'), { code: 'RELAY_CLOSE_FAILED' }) } }),
+    })
+    const token = new URLSearchParams(new URL(service.managementUrl).hash.slice(1)).get('login')
+    const login = await fetch(service.url + '/api/management/session', {
+      method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' },
+      body: JSON.stringify({ bootstrapToken: token }), signal: AbortSignal.timeout(10000),
+    })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.get('set-cookie').split(';')[0]
+    const update = await fetch(service.url + '/api/management/settings', {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json', connection: 'close' },
+      body: JSON.stringify({ standaloneLanEnabled: false }), signal: AbortSignal.timeout(10000),
+    })
+    assert.equal(update.status, 500)
+    await update.text()
+    const port = service.port
+    const closing = service.close()
+    assert.equal(service.close(), closing)
+    await closing
+    assert.equal(await loopbackPortFree(port), true)
+    await assert.rejects(fs.access(path.join(root, 'service.lock')), error => error?.code === 'ENOENT')
+    await assert.rejects(fetch(service.url + '/api/management/summary', { signal: AbortSignal.timeout(1000), headers: { connection: 'close' } }))
+  } finally {
+    await service?.close()?.catch?.(() => {})
+    if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
+    else process.env.OFM_TEST_UPSTREAM = previous
+  }
+})
+
+test('standalone shutdown after a relay close does not bind a replacement relay', { timeout: 90000 }, async t => {
+  const { root } = await sandbox(t)
+  const previous = process.env.OFM_TEST_UPSTREAM
+  process.env.OFM_TEST_UPSTREAM = 'fixture'
+  let service
+  let releaseClose
+  try {
+    const closeGate = new Promise(resolve => { releaseClose = resolve })
+    let markCloseStarted
+    const closeStarted = new Promise(resolve => { markCloseStarted = resolve })
+    let starts = 0
+    let closes = 0
+    service = await startStandalone({
+      dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, info() {} },
+      lanEnabled: true, lanPort: 0,
+      startRelay: async () => {
+        starts += 1
+        return { port: 0, host: '0.0.0.0', close: async () => { closes += 1; markCloseStarted(); await closeGate } }
+      },
+    })
+    assert.equal(starts, 1)
+    const token = new URLSearchParams(new URL(service.managementUrl).hash.slice(1)).get('login')
+    const login = await fetch(service.url + '/api/management/session', {
+      method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' },
+      body: JSON.stringify({ bootstrapToken: token }), signal: AbortSignal.timeout(10000),
+    })
+    assert.equal(login.status, 200)
+    const cookie = login.headers.get('set-cookie').split(';')[0]
+    const changing = fetch(service.url + '/api/management/settings', {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json', connection: 'close' },
+      body: JSON.stringify({ standaloneLanPort: 43434 }), signal: AbortSignal.timeout(15000),
+    }).then(async response => { await response.text().catch(() => {}); return response.status }, () => 'fetch-failed')
+    let timer
+    await Promise.race([
+      closeStarted,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('relay close did not start')), 5000); timer.unref?.() }),
+    ])
+    clearTimeout(timer)
+    const closing = service.close()
+    releaseClose()
+    await closing
+    const changeStatus = await changing
+    assert.ok(changeStatus === 'fetch-failed' || typeof changeStatus === 'number', `unexpected settings status: ${changeStatus}`)
+    assert.equal(starts, 1)
+    assert.equal(closes, 1)
+    assert.equal(await loopbackPortFree(service.port), true)
+    await assert.rejects(fs.access(path.join(root, 'service.lock')), error => error?.code === 'ENOENT')
+  } finally {
+    releaseClose?.()
+    await service?.close()?.catch?.(() => {})
+    if (previous === undefined) delete process.env.OFM_TEST_UPSTREAM
+    else process.env.OFM_TEST_UPSTREAM = previous
+  }
 })

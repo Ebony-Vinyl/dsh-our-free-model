@@ -17,14 +17,14 @@ export interface ReviewRecord {
   gitlabStats?: { open: number; resolved: number; security: number; risk?: string; checks?: string[]; limit?: { remaining: number; rate?: number; at: number; retryAt?: number }; lastCommand?: string }
   summaryText?: string; statusText?: string; truncated?: boolean; omittedFindings?: number
 }
-export interface WorkspaceRow { id: string; name: string; branch: string; dirty: boolean; changes?: { file: string; status: string }[]; baseCandidates?: string[]; coderabbit?: { installed: boolean }; addedAt?: string }
+export interface WorkspaceRow { id: string; name: string; branch: string; dirty: boolean; statusUnknown?: boolean; changes?: { file: string; status: string }[]; baseCandidates?: string[]; coderabbit?: { installed: boolean }; addedAt?: string }
 
 export const crApi = {
-  workspaces: (signal?: AbortSignal) => management<{ workspaces: WorkspaceRow[]; cli: { coderabbit: boolean; glab: boolean; git: boolean } }>(cr('/workspaces'), undefined, signal),
+  workspaces: (signal?: AbortSignal) => management<{ workspaces: WorkspaceRow[]; cli: { coderabbit: boolean; glab: boolean; git: boolean }; cliReasons?: Partial<Record<'coderabbit' | 'glab' | 'git', string>> }>(cr('/workspaces'), undefined, signal),
   addWorkspace: (path: string, signal?: AbortSignal) => management<{ workspace: WorkspaceRow }>(cr('/workspaces'), { path }, signal),
   removeWorkspace: (id: string, signal?: AbortSignal) => management<{ deleted: boolean }>(cr(`/workspaces/${enc(id)}`), {}, signal, { method: 'DELETE' }),
   status: (id: string, signal?: AbortSignal) => management<WorkspaceRow>(cr(`/workspaces/${enc(id)}/status`), undefined, signal),
-  usage: (id: string, signal?: AbortSignal) => management<{ installed: boolean; text: string; error?: string }>(cr(`/workspaces/${enc(id)}/usage`), undefined, signal, { timeoutMs: 60000 }),
+  usage: (id: string, signal?: AbortSignal) => management<{ installed: boolean; text: string; error?: string; reason?: string }>(cr(`/workspaces/${enc(id)}/usage`), undefined, signal, { timeoutMs: 60000 }),
   localReview: (id: string, body: { scope: string; base?: string; mode: string; focus?: string; model?: string }, signal?: AbortSignal) =>
     management<{ job: { id: string }; run?: { id: string }; reviewId: string }>(cr(`/workspaces/${enc(id)}/local`), body, signal, { timeoutMs: 30000 }),
   job: (id: string, signal?: AbortSignal) => management<{ job: { id: string; state: string; phase: string; errorCode?: string } }>(`${HUB}/jobs/${enc(id)}`, undefined, signal),
@@ -39,6 +39,8 @@ export const crApi = {
   ignore: (reviewId: string, findingId: string, ignored: boolean) => management<{ review: ReviewRecord }>(cr(`/reviews/${enc(reviewId)}/ignore`), { findingId, ignored }),
   fixPrompt: (reviewId: string, body: { findingIds?: string[]; includeNits?: boolean; mode?: 'copy' | 'workflow' }) =>
     management<{ prompt: string; findingIds: string[]; truncated?: boolean }>(cr(`/reviews/${enc(reviewId)}/fix-prompt`), body),
+  gitlabFixPrompt: (repo: string, iid: number | string, body: { findingIds?: string[]; includeNits?: boolean; mode?: 'copy' | 'workflow' }) =>
+    management<{ prompt: string; findingIds: string[]; truncated?: boolean }>(cr('/gitlab/fix-prompt'), { repo, iid, ...body }),
   inbox: (workspaceId?: string, signal?: AbortSignal) => management<{ mrs: any[]; hostConfigured: boolean }>(cr(`/gitlab/inbox${workspaceId ? `?workspaceId=${enc(workspaceId)}` : ''}`), undefined, signal, { timeoutMs: 45000 }),
   mr: (repo: string, iid: number | string, signal?: AbortSignal) => management<{ review: ReviewRecord }>(cr(`/gitlab/mr?repo=${enc(repo)}&iid=${enc(iid)}`), undefined, signal, { timeoutMs: 45000 }),
   diffs: (repo: string, iid: number | string, signal?: AbortSignal) => management<{ rows: { file: string; status: string; diff: string; limited?: boolean }[]; more?: boolean }>(cr(`/gitlab/mr/diffs?repo=${enc(repo)}&iid=${enc(iid)}`), undefined, signal, { timeoutMs: 45000 }),
@@ -54,6 +56,8 @@ export function crError(reason: unknown): string {
   const value = reason as { code?: string; message?: string; details?: { reason?: string } }
   const map: Record<string, string> = {
     CODERABBIT_MISSING: '未检测到 CodeRabbit CLI。可切换到 OFM 模型审查，或安装 coderabbit CLI。',
+    CLI_SHIM_UNSUPPORTED: '检测到 Windows 批处理垫片（.cmd/.bat），出于安全原因不会通过 shell 执行。请安装原生 CodeRabbit / glab 可执行文件，或改用 OFM 模型审查。',
+    CLI_NOT_EXECUTABLE: 'CLI 文件存在但无法执行（可能缺少执行权限或不是可执行程序）。请检查 CodeRabbit / glab 安装后重试。',
     MODEL_RUNTIME_UNAVAILABLE: '模型运行时不可用，无法执行 OFM 模型审查。',
     GITLAB_NOT_CONFIGURED: '尚未配置 GitLab：请设置 GITLAB_HOST 或运行 glab auth login。',
     GLAB_MISSING: '未检测到 glab CLI。',

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NODE_KINDS, L, defaultConfig } from './catalog'
+import { removeForcedJson, usesForcedJson } from './config-state.mjs'
 import { WfIcon } from './icons'
 import { TASK_DIFFICULTY_LABEL, TASK_DIFFICULTY_ORDER, TASK_STATUSES, TASK_STATUS_LABEL, taskDependents } from './task-utils'
 import type {
@@ -42,17 +43,31 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange(value
   return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`wf-switch${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}><span /></button>
 }
 
-function JsonArea({ value, onChange, rows = 5, placeholder }: { value: unknown; onChange(value: unknown): void; rows?: number; placeholder?: string }) {
+function JsonArea({ value, onChange, rows = 5, placeholder, validate }: {
+  value: unknown; onChange(value: unknown): void; rows?: number; placeholder?: string; validate?(value: unknown): string | undefined
+}) {
   const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2))
   const [error, setError] = useState('')
   const dirty = useRef(false)
+  const previous = useRef(value)
   useEffect(() => {
-    if (!dirty.current) setText(JSON.stringify(value ?? {}, null, 2))
+    let changed = false
+    try { changed = JSON.stringify(value) !== JSON.stringify(previous.current) } catch { changed = true }
+    if (!dirty.current || changed) {
+      dirty.current = false
+      setText(JSON.stringify(value ?? {}, null, 2))
+      setError('')
+    }
+    previous.current = value
   }, [value])
   const commit = (next: string) => {
     setText(next)
-    try { const parsed = JSON.parse(next); setError(''); onChange(parsed); dirty.current = false }
-    catch { setError(L('JSON 格式无效', 'Invalid JSON')); dirty.current = true }
+    try {
+      const parsed = JSON.parse(next)
+      const invalid = validate?.(parsed)
+      if (invalid) { setError(invalid); dirty.current = true; return }
+      setError(''); onChange(parsed); dirty.current = false
+    } catch { setError(L('JSON 格式无效', 'Invalid JSON')); dirty.current = true }
   }
   return <div className="wf-json-area">
     <textarea className={`${inputClass} wf-mono`} rows={rows} spellCheck={false} value={text} placeholder={placeholder}
@@ -89,10 +104,10 @@ export function WorkflowInspector({
   workflow, node, edge, task, models, tools, workspaces, onNodeChange, onEdgeChange, onWorkflowChange,
   onDeleteNode, onDeleteEdge, onTaskChange, onDeleteTask, onOpenModelDialog, onClose,
 }: InspectorProps) {
-  if (edge) return <EdgeInspector edge={edge} onChange={onEdgeChange} onDelete={onDeleteEdge} onClose={onClose} />
-  if (node) return <NodeInspector workflow={workflow} node={node} models={models} tools={tools} workspaces={workspaces}
+  if (edge) return <EdgeInspector key={edge.id} edge={edge} onChange={onEdgeChange} onDelete={onDeleteEdge} onClose={onClose} />
+  if (node) return <NodeInspector key={node.id} workflow={workflow} node={node} models={models} tools={tools} workspaces={workspaces}
     onChange={onNodeChange} onDelete={onDeleteNode} onClose={onClose} />
-  if (task) return <TaskInspector workflow={workflow} task={task} onChange={onTaskChange} onDelete={onDeleteTask} onClose={onClose} />
+  if (task) return <TaskInspector key={task.id} workflow={workflow} task={task} onChange={onTaskChange} onDelete={onDeleteTask} onClose={onClose} />
   return <WorkflowSettingsPanel workflow={workflow} models={models} onChange={onWorkflowChange} onOpenModelDialog={onOpenModelDialog} onClose={onClose} />
 }
 
@@ -167,7 +182,11 @@ function NodeInspector({ workflow, node, models, tools, workspaces, onChange, on
                 {(selectedModel?.efforts?.length ? selectedModel.efforts : ['low', 'medium', 'high']).map(effort => <option value={effort} key={effort}>{effort}</option>)}
               </select>
             </Field>
-            <div className="wf-inline-toggle"><span>{L('强制 JSON 输出', 'Request JSON output')}</span><Toggle checked={config.json === true} label={L('强制 JSON 输出', 'Request JSON output')} onChange={json => setConfig({ json })} /></div>
+            <p className="wf-help">{L('暂不支持强制 JSON 输出；请在提示词中说明所需 JSON 结构。', 'Forced JSON output is not supported; describe the required JSON structure in the prompt instead.')}</p>
+            {usesForcedJson(config) && <div className="wf-inline-toggle">
+              <span>{L('当前节点仍启用了已停用的强制 JSON 输出。', 'This node still enables the retired forced JSON output setting.')}</span>
+              <button type="button" className="wf-text-btn" onClick={() => onChange({ config: removeForcedJson(config) })}>{L('移除此设置', 'Remove setting')}</button>
+            </div>}
           </>}
           {node.type === 'agent' && <>
             <Field label={L('可用工具', 'Enabled tools')} hint={L('Agent 会在循环中按需调用所选工具。', 'The agent calls selected tools in a loop as needed.')}>
@@ -391,8 +410,15 @@ function LoopFields({ config, setConfig, variables, nodes, models, defaultModel 
       {(step.type === 'llm' || step.type === 'agent') && <Field label={L('模型', 'Model')}><select className={selectClass} value={String(step.config?.model ?? '')} onChange={event => update(index, { config: { ...(step.config ?? {}), model: event.target.value } })}>
         <option value="">{inheritLabel}</option>{models.map(row => <option key={row.id} value={row.id}>{row.id}</option>)}
       </select></Field>}
+      {step.type === 'llm' && usesForcedJson(step.config) && <div className="wf-inline-toggle">
+        <span>{L('此步骤仍启用了已停用的强制 JSON 输出。', 'This step still enables the retired forced JSON output setting.')}</span>
+        <button type="button" className="wf-text-btn" onClick={() => update(index, { config: removeForcedJson(step.config) })}>{L('移除此设置', 'Remove setting')}</button>
+      </div>}
       <Field label={L('步骤配置（JSON）', 'Step config (JSON)')}>
-        <JsonArea value={step.config ?? {}} onChange={value => update(index, { config: value })} rows={5} />
+        <JsonArea value={step.config ?? {}} onChange={value => update(index, { config: value })} rows={5}
+          validate={value => step.type === 'llm' && usesForcedJson(value)
+            ? L('暂不支持强制 JSON 输出；请移除 "json": true，并在提示词中说明所需结构。', 'Forced JSON output is unsupported; remove "json": true and describe the required structure in the prompt.')
+            : undefined} />
       </Field>
     </div>)}
   </>

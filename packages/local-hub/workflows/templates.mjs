@@ -153,7 +153,7 @@ export const WORKFLOW_TEMPLATES = Object.freeze([
       }),
       node('n-fix', 'llm', 'Fixer', 1660, 20, {
         model: '', system: 'Address the reviewer findings with the smallest correct change. Do not argue; fix or justify.',
-        prompt: 'Task:\n{{ vars.task }}\n\nImplementation:\n{{ node.build.text }}\n\nReview:\n{{ input.text }}\n\nReturn the corrected implementation.',
+        prompt: 'Task:\n{{ vars.task }}\n\nImplementation:\n{{ node.build.text }}\n\nReview:\n{{ node.review.text }}\n\nReturn the corrected implementation.',
         temperature: 0.2, maxTokens: 2600,
       }, { outputKey: 'fix' }),
       node('n-pass', 'prompt', 'Accepted', 1660, 190, { template: '{{ node.build.text }}' }),

@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import { createTransport, readJson, TransportError } from './transport/index.mjs'
 import { AuthError } from './auth/errors.mjs'
 import { openExternal } from '../open-external.js'
-import { authorizeBrowserSession } from './production-browser.mjs'
+import { authorizeBrowserSession, browserTokenValid } from './production-browser.mjs'
 
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -211,7 +211,7 @@ export function createProductionAuthPorts({ packageId, manifest, host, environme
       browserJobs.add(task)
       const result = await task
       open(controller.signal)
-      if (!record(result) || typeof result.token !== 'string' || !result.token.trim() || result.token.length > 65536 || /[\u0000-\u001f\u007f]/.test(result.token)) fail('NATIVE_AUTH_BROWSER_INVALID_RESULT')
+      if (!record(result) || !browserTokenValid(result.token)) fail('NATIVE_AUTH_BROWSER_INVALID_RESULT')
       return { token: result.token }
     } finally { browserJobs.delete(task); controllers.delete(controller); input.signal?.removeEventListener('abort', abort) }
   }

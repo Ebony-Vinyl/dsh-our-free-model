@@ -143,6 +143,19 @@ async function acquireServiceLock(dataDir) {
   }
 }
 
+/** Run cleanup steps in order; a rejected or throwing step never skips later steps. */
+export async function runCleanupSteps(steps) {
+  const errors = []
+  for (const step of steps) {
+    try {
+      await step()
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  return errors
+}
+
 /** 直接创建核心和 HTTP 服务，不加载插件入口、Cordis 或 DSH 凭据。 */
 export async function startStandalone({
   dataDir = resolveStandaloneDataDir(), host = '127.0.0.1', port,
@@ -256,6 +269,7 @@ export async function startStandalone({
   const visibleRows = () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog)
   let releaseEacAccess
   let timer
+  let registryTimer
   let refreshInFlight
   let closing
   let stopped = false
@@ -308,7 +322,7 @@ export async function startStandalone({
     }
   }
   function reconcileRelay() {
-    relayChanges = relayChanges.then(async () => {
+    const change = relayChanges.then(async () => {
       const value = stores.settings.get()
       const wantedPort = value.standaloneLanPort ?? 0
       relayError = null
@@ -318,6 +332,7 @@ export async function startStandalone({
       }
       if (relay && relayRequestedPort === wantedPort) return
       await closeRelay()
+      if (stopped) return
       try {
         if (typeof value.standaloneLanKey !== 'string' || value.standaloneLanKey === '' ||
             value.standaloneLanKey === value.forwardKey) {
@@ -335,6 +350,7 @@ export async function startStandalone({
             complete: runtime.complete, modelRows: runtime.publicModelRows, media,
           })
         }
+        if (stopped) { await closeRelay(); return }
         const targetPort = relayTarget?.port ?? listener.port
         const started = await startRelay({
           config: () => ({
@@ -354,7 +370,8 @@ export async function startStandalone({
         logger.warn?.(relayError)
       }
     })
-    return relayChanges
+    relayChanges = change.catch(() => {})
+    return change
   }
   function settingsPersist(patch) {
     const previous = stores.settings.get()
@@ -748,7 +765,7 @@ export async function startStandalone({
     // The marketplace index refreshes on its own cadence too: an update that
     // lands upstream should reach the Installed tab without the user opening
     // the market first. The TTL cache keeps ticks cheap; failures are silent.
-    const registryTimer = setInterval(() => {
+    registryTimer = setInterval(() => {
       void extensions.refreshRegistry().catch(() => {})
       // Same contract as the plugin side: the automatic updater rides the
       // registry tick and only ever installs a soaked, still-enabled update.
@@ -799,31 +816,51 @@ export async function startStandalone({
         if (closing !== undefined) return closing
         stopped = true
         startup.abort()
-        const hubClosing = localHub.close()
         clearTimeout(timer)
         clearInterval(registryTimer)
-        const managementClosing = management.dispose()
-        eac.dispose()
-        magpieModels?.close()
-        nativeModels?.close()
-        const engineClosing = magpieEngine?.close()
+        const closers = []
+        const start = step => {
+          try { closers.push(Promise.resolve(step())) }
+          catch (error) { closers.push(Promise.reject(error)) }
+        }
+        // Start every closer before awaiting so one failure cannot skip the rest.
+        start(() => localHub.close())
+        start(() => management.dispose())
+        start(() => closeRelay())
+        start(() => listener.close())
+        start(() => channels.close())
+        start(() => eac.dispose())
+        start(() => magpieModels?.close())
+        start(() => nativeModels?.close())
+        start(() => magpieEngine?.close())
+        start(() => optionalWorkbench?.close())
+        start(() => marketStatsClient?.close?.())
+        start(() => runtime.dispose())
         const nativeClosing = nativeCandidateReady === undefined
           ? Promise.resolve()
           : nativeCandidateReady.then(candidate => candidate.close()).catch(() => {})
             .then(() => nativeCandidateOptions.then(options => options.close?.())).catch(() => {})
-        const extensionsClosing = Promise.resolve(nativeClosing).then(() => extensions?.dispose())
-        runtime.dispose()
+        closers.push(Promise.resolve(nativeClosing).then(() => extensions?.dispose()))
+        closers.push((async () => {
+          await Promise.allSettled([relayChanges, egressChanges])
+          const pending = egressRelay
+          egressRelay = undefined
+          await pending?.close().catch(() => {})
+        })())
         closing = (async () => {
+          const errors = []
           try {
-            await relayChanges
-            await egressChanges
-            const egressClosing = egressRelay?.close().catch(() => {})
-            egressRelay = undefined
-            await Promise.all([hubClosing, managementClosing, closeRelay(), listener.close(), channels.close(), engineClosing, optionalWorkbench?.close(), extensionsClosing, egressClosing])
-            await marketStatsClient?.close?.()
+            const results = await Promise.allSettled(closers)
+            for (const result of results) if (result.status === 'rejected') errors.push(result.reason)
           } finally {
-            try { releaseEacAccess?.(); releaseEacSettings?.(); stores.dispose() } finally { await releaseLock() }
+            errors.push(...await runCleanupSteps([
+              () => releaseEacAccess?.(),
+              () => releaseEacSettings?.(),
+              () => stores.dispose(),
+              () => releaseLock(),
+            ]))
           }
+          if (errors.length > 0) throw errors[0]
         })()
         return closing
       },
@@ -832,26 +869,40 @@ export async function startStandalone({
     stopped = true
     startup.abort()
     clearTimeout(timer)
-    await management?.dispose()
-    await localHub?.close().catch(() => {})
-    localGateway?.close()
-    nativeModels?.close()
-    await nativeCandidateReady?.then(candidate => candidate.close()).catch(() => {})
-    await nativeCandidateOptions?.then(options => options.close?.()).catch(() => {})
-    eac?.dispose()
-    releaseEacAccess?.()
-    releaseEacSettings?.()
-    magpieModels?.close()
-    await magpieEngine?.close()
-    await optionalWorkbench?.close()
-    await extensions?.dispose()
-    await marketStatsClient?.close?.()
-    runtime?.dispose()
-    await relayChanges
-    await closeRelay()
-    if (listener) await listener.close()
-    await channels?.close()
-    try { stores?.dispose() } finally { await releaseLock() }
+    clearInterval(registryTimer)
+    const cleanupErrors = await runCleanupSteps([
+      () => management?.dispose(),
+      () => localHub?.close(),
+      () => localGateway?.close(),
+      () => nativeModels?.close(),
+      () => nativeCandidateReady?.then(candidate => candidate.close()),
+      () => nativeCandidateOptions?.then(options => options.close?.()),
+      () => eac?.dispose(),
+      () => releaseEacAccess?.(),
+      () => releaseEacSettings?.(),
+      () => magpieModels?.close(),
+      () => magpieEngine?.close(),
+      () => optionalWorkbench?.close(),
+      () => extensions?.dispose(),
+      () => marketStatsClient?.close?.(),
+      () => runtime?.dispose(),
+      () => relayChanges,
+      () => egressChanges,
+      async () => {
+        const pending = egressRelay
+        egressRelay = undefined
+        await pending?.close().catch(() => {})
+      },
+      () => closeRelay(),
+      () => listener?.close(),
+      () => channels?.close(),
+      () => stores?.dispose(),
+      () => releaseLock(),
+    ])
+    if (cleanupErrors.length > 0) {
+      const reasons = cleanupErrors.map(error => String(error?.code ?? error?.message ?? error)).join('; ').slice(0, 500)
+      try { logger.warn?.(`our-free-model standalone: startup cleanup reported ${cleanupErrors.length} error(s): ${reasons}`) } catch { /* keep the original startup error */ }
+    }
     throw error
   }
 }

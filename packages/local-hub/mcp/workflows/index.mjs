@@ -28,6 +28,13 @@ const workflowSummary = workflow => ({
 
 const jsonSafe = value => JSON.parse(JSON.stringify(value))
 
+const PROJECTABLE = new Set([
+  'NOT_READY', 'CANCELLED', 'INVALID_INPUT', 'TEXT_TOO_LARGE', 'UNSUPPORTED',
+  'WORKFLOW_UNAVAILABLE', 'NOT_FOUND', 'CONFLICT', 'WORKFLOW_INVALID', 'AI_PLAN_INVALID',
+  'AI_PROMPT_INVALID', 'AI_TASKS_INVALID', 'WORKFLOW_TASK_CYCLE', 'WORKFLOW_TASK_DEPENDENCY',
+  'MODEL_NOT_CONFIGURED', 'MODEL_RUNTIME_UNAVAILABLE',
+])
+
 function publicGraph(graph) {
   return {
     nodes: graph.nodes,
@@ -39,11 +46,26 @@ function publicGraph(graph) {
   }
 }
 
+function projectReason(value) {
+  if (typeof value !== 'string' || !/^[A-Z][A-Z0-9_:.-]{0,120}$/.test(value)) return null
+  if (PROJECTABLE.has(value)) return value
+  if (value.startsWith('AI_TASK')) return 'AI_TASKS_INVALID'
+  if (value.startsWith('AI_')) return 'AI_PLAN_INVALID'
+  if (value.startsWith('WORKFLOW_')) return 'WORKFLOW_INVALID'
+  return null
+}
+
 function mapError(error) {
   if (error?.code === 'LH_NOT_FOUND') return toolError('NOT_FOUND')
   if (error?.code === 'LH_BUSY') return toolError('CONFLICT')
-  if (error?.code === 'LH_INVALID_INPUT') return toolError(error?.details?.reason && /^[A-Z][A-Z0-9_]+$/.test(error.details.reason) ? error.details.reason : 'WORKFLOW_INVALID')
-  if (typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]+$/.test(error.code)) return toolError(error.code)
+  if (error?.code === 'LH_CANCELLED') return toolError('CANCELLED')
+  const reason = projectReason(error?.details?.reason)
+  if (error?.code === 'LH_NOT_READY') return toolError(reason ?? 'NOT_READY')
+  if (error?.code === 'LH_INVALID_INPUT') return toolError(reason ?? 'WORKFLOW_INVALID')
+  if (reason) return toolError(reason)
+  if (error?.code === 'LH_BODY_TOO_LARGE') return toolError('TEXT_TOO_LARGE')
+  if (PROJECTABLE.has(error?.code)) return toolError(error.code)
+  if (typeof error?.code === 'string' && error.code.startsWith('LH_')) return toolError('WORKFLOW_UNAVAILABLE')
   return error
 }
 
@@ -142,7 +164,7 @@ export function createWorkflowsServer(ctx, { instanceId, authenticate, allowedOr
         name: { type: 'string', minLength: 1, maxLength: 120 },
         description: { type: 'string', maxLength: 2000 },
         graph: { type: 'object' },
-      }, ['name']),
+      }),
       call: callTool(async input => {
         const workflowHost = host()
         if (input.workflowId) {
@@ -155,7 +177,7 @@ export function createWorkflowsServer(ctx, { instanceId, authenticate, allowedOr
           workflowHost.publishSaved?.(workflow, 'mcp')
           return { workflow, summary: workflowSummary(workflow) }
         }
-        if (!input.graph) throw toolError('WORKFLOW_INVALID')
+        if (!input.name || !input.graph) throw toolError('WORKFLOW_INVALID')
         const workflow = await workflowHost.createWorkflow({ name: input.name, description: input.description ?? '', graph: input.graph, source: 'mcp' })
         return { workflow, summary: workflowSummary(workflow) }
       }),

@@ -8,6 +8,9 @@ import { createApiRoutes } from '../index.js'
 import { createManagement } from '../packages/standalone/management.mjs'
 import { startStandalone } from '../packages/standalone/service.mjs'
 import { createOptionalWorkbench } from '../src/plugin-platform/dist/host.mjs'
+import { PROVIDERS } from '../src/providers/index.js'
+import { pausedProvider } from '../src/eac-compat.js'
+import { isDeniedChannel } from '../src/magpie-policy.js'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-workbench-http-'))
 const previousRegistry = process.env.OFM_EXTENSIONS_REGISTRY
@@ -123,6 +126,66 @@ try {
         headers: { authorization: `Bearer ${key}`, origin: 'http://hostile.invalid' },
       })).status, 403)
     }
+    const sensitiveRoutes = [
+      ['GET', '/lan/key'],
+      ['POST', '/lan/key/rotate'],
+      ['GET', '/key'],
+      ['POST', '/key/rotate'],
+      ['GET', '/token-saver'],
+      ['POST', '/token-saver'],
+      ['POST', '/token-saver/headroom-test'],
+      ['POST', '/local-optimize'],
+      ['POST', '/lane/echo'],
+      ['POST', '/lane/clear'],
+    ]
+    for (const [method, route] of sensitiveRoutes) {
+      const body = method === 'POST' ? '{}' : undefined
+      const bearer = await fetch(service.url + '/api/management' + route, {
+        method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body,
+      })
+      assert.equal(bearer.status, 403, `inference bearer must not call ${method} ${route}`)
+      const low = await fetch(service.url + '/api/management' + route, {
+        method, headers: { cookie: inferenceCookie, 'content-type': 'application/json' }, body,
+      })
+      assert.equal(low.status, 403, `inference-key session must not call ${method} ${route}`)
+    }
+    const sensitiveSettings = [
+      { egress: { enabled: false } },
+      { freeLane: { proxies: [] } },
+      { standaloneLanEnabled: true },
+      { enabled: false },
+    ]
+    for (const patch of sensitiveSettings) {
+      const bearer = await fetch(service.url + '/api/management/settings', {
+        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(patch),
+      })
+      assert.equal(bearer.status, 403, `inference bearer must not change security setting ${Object.keys(patch)[0]}`)
+      const low = await fetch(service.url + '/api/management/settings', {
+        method: 'POST', headers: { cookie: inferenceCookie, 'content-type': 'application/json' }, body: JSON.stringify(patch),
+      })
+      assert.equal(low.status, 403, `inference-key session must not change security setting ${Object.keys(patch)[0]}`)
+    }
+    for (const headers of [{ authorization: `Bearer ${key}` }, { cookie: inferenceCookie }]) {
+      const toggle = await fetch(service.url + '/api/management/channels/rpc', {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'gateway.setEnabled', payload: { enabled: false } }),
+      })
+      assert.equal(toggle.status, 403, 'non-privileged caller must not toggle the inference gateway')
+      const backup = await fetch(service.url + '/api/management/channels/rpc', {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'backup.export', payload: {} }),
+      })
+      assert.equal(backup.status, 403, 'non-privileged caller must not export channel credentials')
+    }
+    assert.equal((await fetch(service.url + '/api/management/settings', {
+      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ hiddenModelIds: [] }),
+    })).status, 200, 'documented ordinary model visibility settings remain available')
+    assert.equal((await fetch(service.url + '/api/management/summary', {
+      headers: { authorization: `Bearer ${key}` },
+    })).status, 200, 'read-only summary remains available to the inference key')
+    assert.equal((await call('/api/management/models/refresh', { probe: 'invalid' })).status, 400,
+      'the non-probing refresh route stays reachable to the inference key without triggering an upstream refresh')
     assert.equal((await call('/v1/models', undefined, true)).status, 200)
     assert.equal((await fetch(service.url + '/v1/models', { headers: { authorization: `Bearer ${managementKey}` } })).status, 401)
     assert.equal(JSON.stringify((await api('/summary')).body).includes(managementKey), false)
@@ -144,7 +207,14 @@ try {
   })
   await check('provider directory exposes only user-managed presets with no stored secret', async () => {
     const before = await api('/providers')
-    assert.equal(before.body.registry.length, 76)
+    const expectedIds = PROVIDERS
+      .filter(row => !pausedProvider(row.id)
+        && !isDeniedChannel(row.id, `${row.name} ${row.notes ?? ''} ${row.baseUrl ?? ''}`)
+        && row.id !== 'ofm_local')
+      .map(row => row.id)
+      .sort()
+    assert.deepEqual(before.body.registry.map(row => row.id).sort(), expectedIds,
+      'provider directory must exactly project the active registry minus paused, denied and local-only entries')
     assert.equal(before.body.registry.some(row => row.id === 'eac_models'), false)
     for (const action of ['save', 'test', 'discover', 'remove']) {
       const paused = await api('/providers/' + action, { providerId: 'eac_models' })

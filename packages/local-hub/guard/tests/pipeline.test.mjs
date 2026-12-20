@@ -104,6 +104,22 @@ test('audit preserves all bounded categories from scores and labels including th
   assert.deepEqual(audit.body.entries[0].categories, [...Object.keys(scores), ...categories, 'high-risk'])
 })
 
+test('audit response stays inside the public DTO budget under maximal category payloads', async t => {
+  const scores = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`s${String(index).padStart(2, '0')}${'x'.repeat(77)}`, 1]))
+  const categories = Array.from({ length: 64 }, (_, index) => `c${String(index).padStart(2, '0')}${'y'.repeat(77)}`)
+  const request = await environment(t, { classify: async () => ({ allowed: false, scores, categories }) })
+  for (let index = 0; index < 70; index++) {
+    assert.equal((await request('/guard/pipeline', { text: `x-${index}`, stage: 'input' })).status, 200)
+  }
+  const audit = await request('/guard/audit')
+  assert.equal(audit.status, 200)
+  assert.equal(audit.body.total, 70)
+  assert.ok(audit.body.entries.length > 0 && audit.body.entries.length < audit.body.total)
+  assert.equal(audit.body.truncated, true)
+  assert.equal(audit.body.entries.at(-1).categories.length, 129)
+  assert.ok(Buffer.byteLength(JSON.stringify(audit.body), 'utf8') <= 256 * 1024)
+})
+
 test('an output warning never claims revocation and never stores the text', async t => {
   const request = await environment(t, { classify: async () => unsafe })
   const result = await request('/guard/pipeline', { text: 'leaked output text', stage: 'output' })

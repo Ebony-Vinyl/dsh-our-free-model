@@ -11,6 +11,7 @@ import { management, failureMessage } from '../management'
 import type { Host } from '../types'
 import { crApi, crError } from './api'
 import type { ReviewFinding, ReviewRecord, ReviewStats, WorkspaceRow } from './api'
+import { commandPollDelay, createLatestGuard, reviewTargetKey, shouldBootstrapCommandState, shouldClearReply } from './client-state.mjs'
 import './code-review.css'
 
 const T = (zh: string, en: string) => getLocale() === 'en' ? en : zh
@@ -24,6 +25,11 @@ const relativeTime = (iso?: string) => {
   if (delta < 3_600_000) return T(`${Math.floor(delta / 60_000)} 分钟前`, `${Math.floor(delta / 60_000)}m ago`)
   if (delta < 86_400_000) return T(`${Math.floor(delta / 3_600_000)} 小时前`, `${Math.floor(delta / 3_600_000)}h ago`)
   return T(`${Math.floor(delta / 86_400_000)} 天前`, `${Math.floor(delta / 86_400_000)}d ago`)
+}
+function useLatestGuard() {
+  const ref = useRef<ReturnType<typeof createLatestGuard> | null>(null)
+  if (!ref.current) ref.current = createLatestGuard()
+  return ref.current
 }
 const commandCheatSheet = [
   { command: '@coderabbitai review', desc: T('对当前 MR 触发一次完整审查', 'Trigger a full review on the merge request') },
@@ -60,17 +66,30 @@ function FindingCard({ finding, reviewId, onFix, onIgnore, gitlab, onThread, onR
   onIgnore?(finding: ReviewFinding): void
   gitlab?: boolean
   onThread?(finding: ReviewFinding, action: 'resolve' | 'reopen'): void
-  onReply?(finding: ReviewFinding, body: string): Promise<void>
+  onReply?(finding: ReviewFinding, body: string): Promise<boolean>
   expanded: boolean; onToggle(): void
 }) {
   const [reply, setReply] = useState('')
+  const replyRef = useRef('')
   const [replying, setReplying] = useState(false)
   const [sending, setSending] = useState(false)
   const severity = String(finding.severity ?? 'info').toLowerCase()
+  const updateReply = (value: string) => {
+    replyRef.current = value
+    setReply(value)
+  }
   const sendReply = async () => {
-    if (!reply.trim() || !onReply) return
+    if (sending || !replyRef.current.trim() || !onReply) return
+    const draft = replyRef.current
     setSending(true)
-    try { await onReply(finding, reply.trim()); setReply(''); setReplying(false) } finally { setSending(false) }
+    try {
+      const delivered = await onReply(finding, draft.trim())
+      if (shouldClearReply(delivered, replyRef.current, draft)) {
+        replyRef.current = ''
+        setReply('')
+        setReplying(false)
+      }
+    } finally { setSending(false) }
   }
   return <article className={`cr-finding is-${severity}${finding.ignored ? ' is-ignored' : ''}${finding.resolved ? ' is-resolved' : ''}`} data-finding-id={finding.id}>
     <div className="cr-finding-bar" />
@@ -93,13 +112,13 @@ function FindingCard({ finding, reviewId, onFix, onIgnore, gitlab, onThread, onR
           <button type="button" className="cr-btn cr-btn-primary-soft" onClick={() => onFix(finding)}><Sparkles size={13} />{T('用 AI 修复', 'Fix with AI')}</button>
           {onIgnore && <button type="button" className="cr-btn" onClick={() => onIgnore(finding)}>{finding.ignored ? <RotateCcw size={13} /> : <Ban size={13} />}{finding.ignored ? T('取消忽略', 'Unignore') : T('忽略', 'Ignore')}</button>}
           {gitlab && onThread && <button type="button" className="cr-btn" onClick={() => onThread(finding, finding.resolved ? 'reopen' : 'resolve')}>{finding.resolved ? <RotateCcw size={13} /> : <Check size={13} />}{finding.resolved ? T('重新打开', 'Reopen') : T('标记已解决', 'Resolve')}</button>}
-          {gitlab && onReply && <button type="button" className="cr-btn" onClick={() => setReplying(value => !value)}><MessageSquare size={13} />{T('回复', 'Reply')}</button>}
+          {gitlab && onReply && <button type="button" className="cr-btn" disabled={sending} onClick={() => setReplying(value => !value)}><MessageSquare size={13} />{T('回复', 'Reply')}</button>}
           {finding.url && <a className="cr-btn" href={finding.url} target="_blank" rel="noreferrer"><ExternalLink size={13} />GitLab</a>}
         </div>
         {replying && <div className="cr-reply-box">
-          <textarea className="cr-textarea" rows={3} value={reply} onChange={event => setReply(event.target.value)} placeholder={T('回复 CodeRabbit 讨论…', 'Reply to the CodeRabbit thread…')} />
+          <textarea className="cr-textarea" rows={3} value={reply} readOnly={sending} aria-busy={sending} onChange={event => updateReply(event.target.value)} placeholder={T('回复 CodeRabbit 讨论…', 'Reply to the CodeRabbit thread…')} />
           <div className="cr-reply-actions">
-            <button type="button" className="cr-btn" onClick={() => setReplying(false)}>{T('取消', 'Cancel')}</button>
+            <button type="button" className="cr-btn" disabled={sending} onClick={() => setReplying(false)}>{T('取消', 'Cancel')}</button>
             <button type="button" className="cr-btn cr-btn-primary" disabled={!reply.trim() || sending} onClick={() => void sendReply()}>{sending ? <Spinner /> : <MessageSquare size={13} />}{T('发送回复', 'Send reply')}</button>
           </div>
         </div>}
@@ -169,6 +188,7 @@ export default function CodeReview({ host }: { host?: Host }) {
   const [cli, setCli] = useState({ coderabbit: false, glab: false, git: false })
   const [workspaceId, setWorkspaceId] = useState('')
   const [status, setStatus] = useState<WorkspaceRow | null>(null)
+  const [statusError, setStatusError] = useState('')
   const [reviews, setReviews] = useState<ReviewRecord[]>([])
   const [activeReview, setActiveReview] = useState<ReviewRecord | null>(null)
   const [models, setModels] = useState<{ id: string }[]>([])
@@ -180,7 +200,8 @@ export default function CodeReview({ host }: { host?: Host }) {
   const [adding, setAdding] = useState(false)
   const [showPath, setShowPath] = useState(false)
   const [config, setConfig] = useState({ scope: 'uncommitted', base: '', mode: 'auto', focus: '', model: '' })
-  const [reviewJob, setReviewJob] = useState<{ jobId: string; reviewId: string; phase: string } | null>(null)
+  const [reviewJob, setReviewJob] = useState<{ jobId: string; reviewId: string; phase: string; workspaceId: string } | null>(null)
+  const [startingReview, setStartingReview] = useState(false)
   const [severityFilter, setSeverityFilter] = useState('open')
   const [findingQuery, setFindingQuery] = useState('')
   const [expanded, setExpanded] = useState('')
@@ -202,54 +223,111 @@ export default function CodeReview({ host }: { host?: Host }) {
   const [copiedCommand, setCopiedCommand] = useState('')
   const jobPoll = useRef<ReturnType<typeof setTimeout> | null>(null)
   const alive = useRef(true)
+  const reviewStartLock = useRef(false)
+  const commandBusyRef = useRef(false)
+  const selectedWorkspaceRef = useRef('')
+  const localReviewTargetRef = useRef('')
+  const mrTargetRef = useRef('')
+  const workspaceGate = useLatestGuard()
+  const reviewGate = useLatestGuard()
+  const inboxGate = useLatestGuard()
+  const mrGate = useLatestGuard()
+  const usageGate = useLatestGuard()
+  const jobGate = useLatestGuard()
+  const fixPromptGate = useLatestGuard()
+  const commandGate = useLatestGuard()
 
-  useEffect(() => () => { alive.current = false; if (jobPoll.current) clearTimeout(jobPoll.current) }, [])
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false; if (jobPoll.current) clearTimeout(jobPoll.current) }
+  }, [])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2600); return () => clearTimeout(t) }, [toast])
   useEffect(() => { if (!error) return; /* error stays until dismissed or next action */ }, [error])
 
   const notify = (message: string) => setToast(message)
 
-  const loadUsage = useCallback(async (id: string) => {
-    try { const value = await crApi.usage(id); if (alive.current) setUsage(value) } catch { if (alive.current) setUsage({ installed: cli.coderabbit, text: '', error: 'USAGE_UNAVAILABLE' }) }
-  }, [cli.coderabbit])
+  const loadUsage = useCallback(async (id: string, selectionToken?: number) => {
+    const token = usageGate.begin()
+    const current = () => alive.current && usageGate.isCurrent(token)
+      && (selectionToken === undefined || workspaceGate.isCurrent(selectionToken))
+    try { const value = await crApi.usage(id); if (current()) setUsage(value) }
+    catch { if (current()) setUsage({ installed: cli.coderabbit, text: '', error: 'USAGE_UNAVAILABLE' }) }
+  }, [cli.coderabbit, usageGate, workspaceGate])
 
-  const loadReview = useCallback(async (id: string) => {
-    try { const result = await crApi.review(id); if (alive.current) setActiveReview(result.review) } catch { /* keep the summary row */ }
-  }, [])
+  const loadReview = useCallback(async (id: string, selectionToken?: number) => {
+    const token = reviewGate.begin()
+    fixPromptGate.invalidate()
+    localReviewTargetRef.current = ''
+    try {
+      const result = await crApi.review(id)
+      if (alive.current && reviewGate.isCurrent(token)
+        && (selectionToken === undefined || workspaceGate.isCurrent(selectionToken))) {
+        localReviewTargetRef.current = reviewTargetKey(result.review)
+        setActiveReview(result.review)
+      }
+    } catch { /* keep the summary row */ }
+  }, [reviewGate, workspaceGate, fixPromptGate])
 
-  const loadWorkspaceData = useCallback(async (id: string) => {
+  const loadWorkspaceData = useCallback(async (id: string, suppliedToken?: number) => {
+    const token = suppliedToken ?? workspaceGate.begin()
+    if (!workspaceGate.isCurrent(token)) return
     setError('')
     try {
-      const [statusValue, reviewsValue] = await Promise.all([
-        crApi.status(id).catch(() => null),
+      const [statusResult, reviewsValue] = await Promise.all([
+        crApi.status(id).then(value => ({ value }), reason => ({ error: reason })),
         crApi.reviews({ workspaceId: id, limit: 30 }),
       ])
-      if (!alive.current) return
-      setStatus(statusValue)
+      if (!alive.current || !workspaceGate.isCurrent(token)) return
+      if ('error' in statusResult) {
+        setStatus(null)
+        setStatusError(crError(statusResult.error))
+      } else {
+        setStatus(statusResult.value)
+        setStatusError('')
+      }
       setReviews(reviewsValue.reviews)
       const first = reviewsValue.reviews[0]
-      if (first) await loadReview(first.id); else setActiveReview(null)
-      void loadUsage(id)
-    } catch (reason) { if (alive.current) setError(crError(reason)) }
-  }, [loadReview, loadUsage])
+      if (first) await loadReview(first.id, token)
+      else if (workspaceGate.isCurrent(token)) {
+        fixPromptGate.invalidate()
+        localReviewTargetRef.current = ''
+        setActiveReview(null)
+      }
+      if (alive.current && workspaceGate.isCurrent(token)) void loadUsage(id, token)
+    } catch (reason) { if (alive.current && workspaceGate.isCurrent(token)) setError(crError(reason)) }
+  }, [loadReview, loadUsage, workspaceGate, fixPromptGate])
 
   const selectWorkspace = useCallback(async (id: string) => {
+    const selection = workspaceGate.begin()
+    selectedWorkspaceRef.current = id
+    reviewGate.invalidate()
+    inboxGate.invalidate()
+    mrGate.invalidate()
+    usageGate.invalidate()
+    fixPromptGate.invalidate()
+    localReviewTargetRef.current = ''
+    mrTargetRef.current = ''
     setWorkspaceId(id)
+    setStatus(null); setStatusError(''); setReviews([]); setActiveReview(null); setUsage(null)
     try { localStorage.setItem('ofm-code-review-workspace', id) } catch {}
-    setActiveMr(null); setMrTarget(null); setMrDiffs(null); setInbox([]); setInboxState('idle')
-    await loadWorkspaceData(id)
-    if (tab === 'gitlab') void loadInbox(id)
-  }, [loadWorkspaceData, tab])
+    setActiveMr(null); setMrTarget(null); setMrDiffs(null); setMrLoading(false); setInbox([]); setInboxState('idle')
+    await loadWorkspaceData(id, selection)
+  }, [workspaceGate, reviewGate, inboxGate, mrGate, usageGate, fixPromptGate, loadWorkspaceData])
 
   const loadInbox = useCallback(async (id = workspaceId) => {
+    const token = inboxGate.begin()
     setInboxState('loading'); setInboxError('')
     try {
       const result = await crApi.inbox(id || undefined)
-      if (!alive.current) return
+      if (!alive.current || !inboxGate.isCurrent(token) || selectedWorkspaceRef.current !== id) return
       if (!result.hostConfigured) { setInbox([]); setInboxState('unconfigured'); return }
       setInbox(result.mrs); setInboxState('ready')
-    } catch (reason) { if (alive.current) { setInboxState('error'); setInboxError(crError(reason)) } }
-  }, [workspaceId])
+    } catch (reason) {
+      if (alive.current && inboxGate.isCurrent(token) && selectedWorkspaceRef.current === id) {
+        setInboxState('error'); setInboxError(crError(reason))
+      }
+    }
+  }, [workspaceId, inboxGate])
 
   useEffect(() => {
     let cancelled = false
@@ -265,7 +343,11 @@ export default function CodeReview({ host }: { host?: Host }) {
         let saved = ''
         try { saved = localStorage.getItem('ofm-code-review-workspace') ?? '' } catch {}
         const first = workspaceResult.workspaces.find(row => row.id === saved) ?? workspaceResult.workspaces[0]
-        if (first) { setWorkspaceId(first.id); await loadWorkspaceData(first.id) }
+        if (first) {
+          selectedWorkspaceRef.current = first.id
+          setWorkspaceId(first.id)
+          await loadWorkspaceData(first.id, workspaceGate.begin())
+        }
       } catch (reason) { if (!cancelled) setError(crError(reason)) }
       finally { if (!cancelled) setLoading(false) }
     })()
@@ -277,19 +359,40 @@ export default function CodeReview({ host }: { host?: Host }) {
     if (tab === 'gitlab' && workspaceId && inboxState === 'idle') void loadInbox(workspaceId)
   }, [tab, workspaceId, inboxState, loadInbox])
 
+  const loadCommands = useCallback(async () => {
+    if (commandBusyRef.current) return
+    const token = commandGate.begin()
+    try {
+      const result = await crApi.commands()
+      if (alive.current && commandGate.isCurrent(token)) setCommandState(result.state)
+    } catch { /* retry from the usage tab */ }
+  }, [commandGate])
+
+  const tickCommands = useCallback(async () => {
+    if (commandBusyRef.current) return
+    const token = commandGate.begin()
+    try {
+      const result = await crApi.tick()
+      if (alive.current && commandGate.isCurrent(token)) setCommandState(result.state)
+    } catch { /* next tick retries */ }
+  }, [commandGate])
+
   useEffect(() => {
-    if (!commandState?.timer) return
-    const timer = setInterval(async () => {
-      try { const result = await crApi.tick(); if (alive.current) setCommandState(result.state) } catch { /* next tick retries */ }
-    }, 15000)
+    if (shouldBootstrapCommandState(alive.current)) void loadCommands()
+  }, [loadCommands])
+
+  useEffect(() => {
+    const delay = commandPollDelay(commandState)
+    if (delay === null) return
+    const timer = setInterval(() => { void tickCommands() }, delay)
     return () => clearInterval(timer)
-  }, [commandState?.timer?.until])
+  }, [commandState?.timer?.until, tickCommands])
 
   useEffect(() => {
     if (tab !== 'usage' || !workspaceId) return
     void loadUsage(workspaceId)
-    void crApi.commands().then(result => { if (alive.current) setCommandState(result.state) }).catch(() => {})
-  }, [tab, workspaceId, loadUsage])
+    void loadCommands()
+  }, [tab, workspaceId, loadUsage, loadCommands])
 
   const addWorkspace = async () => {
     if (!newPath.trim() || adding) return
@@ -309,63 +412,121 @@ export default function CodeReview({ host }: { host?: Host }) {
       await crApi.removeWorkspace(id)
       const listed = await crApi.workspaces()
       setWorkspaces(listed.workspaces)
-      if (workspaceId === id) {
+      if (selectedWorkspaceRef.current === id) {
         const next = listed.workspaces[0]
-        if (next) await selectWorkspace(next.id); else { setWorkspaceId(''); setStatus(null); setReviews([]); setActiveReview(null) }
+        if (next) await selectWorkspace(next.id)
+        else {
+          selectedWorkspaceRef.current = ''
+          workspaceGate.invalidate()
+          reviewGate.invalidate()
+          inboxGate.invalidate()
+          mrGate.invalidate()
+          usageGate.invalidate()
+          fixPromptGate.invalidate()
+          localReviewTargetRef.current = ''
+          mrTargetRef.current = ''
+          setWorkspaceId(''); setStatus(null); setReviews([]); setActiveReview(null); setUsage(null)
+          setActiveMr(null); setMrTarget(null); setMrDiffs(null); setMrLoading(false); setInbox([]); setInboxState('idle')
+        }
       }
       notify(T('工作区已移除', 'Workspace removed'))
     } catch (reason) { setError(crError(reason)) }
   }
 
-  const pollJob = useCallback(async (jobId: string, reviewId: string, workspace: string) => {
+  const pollJob = useCallback(async (jobId: string, reviewId: string, workspace: string, jobToken: number) => {
     try {
       const result = await crApi.job(jobId)
-      if (!alive.current) return
+      if (!alive.current || !jobGate.isCurrent(jobToken)) return
       if (['succeeded', 'failed', 'cancelled'].includes(result.job.state)) {
-        setReviewJob(null)
+        setReviewJob(prev => prev?.jobId === jobId ? null : prev)
         if (result.job.state === 'succeeded') {
-          await loadWorkspaceData(workspace)
-          await loadReview(reviewId)
-          notify(T('代码审查完成', 'Code review finished'))
-        } else if (result.job.state === 'failed') setError(T(`审查失败：${result.job.errorCode ?? '未知错误'}`, `Review failed: ${result.job.errorCode ?? 'unknown error'}`))
-        else notify(T('审查已取消', 'Review cancelled'))
+          if (selectedWorkspaceRef.current === workspace) {
+            const selection = workspaceGate.begin()
+            await loadWorkspaceData(workspace, selection)
+            if (alive.current && workspaceGate.isCurrent(selection) && selectedWorkspaceRef.current === workspace) {
+              await loadReview(reviewId, selection)
+            }
+          }
+          if (selectedWorkspaceRef.current === workspace) notify(T('代码审查完成', 'Code review finished'))
+        } else if (result.job.state === 'failed') {
+          if (selectedWorkspaceRef.current === workspace) {
+            setError(T(`审查失败：${result.job.errorCode ?? '未知错误'}`, `Review failed: ${result.job.errorCode ?? 'unknown error'}`))
+          }
+        } else if (selectedWorkspaceRef.current === workspace) notify(T('审查已取消', 'Review cancelled'))
         return
       }
-      setReviewJob(prev => prev ? { ...prev, phase: result.job.phase } : prev)
-      jobPoll.current = setTimeout(() => void pollJob(jobId, reviewId, workspace), 700)
+      setReviewJob(prev => prev?.jobId === jobId ? { ...prev, phase: result.job.phase } : prev)
+      jobPoll.current = setTimeout(() => void pollJob(jobId, reviewId, workspace, jobToken), 700)
     } catch {
-      if (alive.current) jobPoll.current = setTimeout(() => void pollJob(jobId, reviewId, workspace), 1200)
+      if (alive.current && jobGate.isCurrent(jobToken)) {
+        jobPoll.current = setTimeout(() => void pollJob(jobId, reviewId, workspace, jobToken), 1200)
+      }
     }
-  }, [loadReview, loadWorkspaceData])
+  }, [jobGate, workspaceGate, loadReview, loadWorkspaceData])
 
   const startReview = async () => {
-    if (!workspaceId || reviewJob) return
+    if (!workspaceId || reviewJob || reviewStartLock.current) return
+    const workspace = workspaceId
+    const jobToken = jobGate.begin()
+    reviewStartLock.current = true
+    setStartingReview(true)
+    fixPromptGate.invalidate()
+    localReviewTargetRef.current = ''
     setError(''); setActiveReview(null)
     try {
-      const result = await crApi.localReview(workspaceId, {
+      const result = await crApi.localReview(workspace, {
         scope: config.scope, ...(config.scope !== 'uncommitted' && config.base.trim() ? { base: config.base.trim() } : {}),
         mode: config.mode, ...(config.focus.trim() ? { focus: config.focus.trim() } : {}), ...(config.model ? { model: config.model } : {}),
       })
-      setReviewJob({ jobId: result.job.id, reviewId: result.reviewId, phase: 'preflight' })
-      void pollJob(result.job.id, result.reviewId, workspaceId)
-    } catch (reason) { setError(crError(reason)) }
+      if (!alive.current || !jobGate.isCurrent(jobToken)) return
+      setReviewJob({ jobId: result.job.id, reviewId: result.reviewId, phase: 'preflight', workspaceId: workspace })
+      void pollJob(result.job.id, result.reviewId, workspace, jobToken)
+    } catch (reason) {
+      if (alive.current && jobGate.isCurrent(jobToken) && selectedWorkspaceRef.current === workspace) setError(crError(reason))
+    } finally {
+      reviewStartLock.current = false
+      if (alive.current) setStartingReview(false)
+    }
   }
 
   const openFixPrompt = async (review: ReviewRecord, findingIds?: string[]) => {
+    const workspace = selectedWorkspaceRef.current
+    const expected = reviewTargetKey(review)
+    const isMr = Boolean(review.mr?.repo && review.mr?.iid)
+    const targetMatches = () => (isMr ? mrTargetRef.current : localReviewTargetRef.current) === expected
+    if (!targetMatches()) return
+    const token = fixPromptGate.begin()
     try {
-      const result = await crApi.fixPrompt(review.id, { ...(findingIds ? { findingIds } : {}), includeNits: true, mode: 'copy' })
+      const options = { ...(findingIds ? { findingIds } : {}), includeNits: true, mode: 'copy' as const }
+      const result = review.mr?.repo && review.mr?.iid
+        ? await crApi.gitlabFixPrompt(review.mr.repo, review.mr.iid, options)
+        : await crApi.fixPrompt(review.id, options)
+      if (!alive.current || !fixPromptGate.isCurrent(token)
+        || selectedWorkspaceRef.current !== workspace || !targetMatches()) return
       setPromptDialog({ title: findingIds?.length === 1 ? T('修复单个问题', 'Fix one finding') : T('修复全部问题', 'Fix all issues'), prompt: result.prompt, findingIds: result.findingIds ?? findingIds ?? [] })
-    } catch (reason) { setError(crError(reason)) }
+    } catch (reason) {
+      if (alive.current && fixPromptGate.isCurrent(token)
+        && selectedWorkspaceRef.current === workspace && targetMatches()) setError(crError(reason))
+    }
   }
 
   const toggleIgnore = async (review: ReviewRecord, finding: ReviewFinding) => {
+    const workspace = selectedWorkspaceRef.current
+    const token = reviewGate.begin()
     try {
       const result = await crApi.ignore(review.id, finding.id, !finding.ignored)
-      if (review === activeMr) setActiveMr(result.review); else setActiveReview(result.review)
-    } catch (reason) { setError(crError(reason)) }
+      if (!alive.current || !reviewGate.isCurrent(token) || selectedWorkspaceRef.current !== workspace) return
+      if (review === activeMr) setActiveMr(result.review)
+      else setActiveReview(result.review)
+    } catch (reason) {
+      if (alive.current && reviewGate.isCurrent(token) && selectedWorkspaceRef.current === workspace) setError(crError(reason))
+    }
   }
 
   const openMr = async (mr: any) => {
+    const token = mrGate.begin()
+    fixPromptGate.invalidate()
+    mrTargetRef.current = reviewTargetKey({ mr: { repo: mr.repo, iid: mr.iid } })
     setMrLoading(true); setMrDiffs(null); setActiveMr(null)
     setMrTarget({ repo: mr.repo, iid: mr.iid, url: mr.url, title: mr.title })
     try {
@@ -373,43 +534,92 @@ export default function CodeReview({ host }: { host?: Host }) {
         crApi.mr(mr.repo, mr.iid),
         crApi.diffs(mr.repo, mr.iid).catch(() => null),
       ])
-      if (!alive.current) return
+      if (!alive.current || !mrGate.isCurrent(token)) return
+      mrTargetRef.current = reviewTargetKey(reviewResult.review)
       setActiveMr(reviewResult.review); setMrDiffs(diffResult)
-    } catch (reason) { setError(crError(reason)) }
-    finally { if (alive.current) setMrLoading(false) }
+    } catch (reason) { if (alive.current && mrGate.isCurrent(token)) setError(crError(reason)) }
+    finally { if (alive.current && mrGate.isCurrent(token)) setMrLoading(false) }
+  }
+
+  const refreshMrTarget = async (target: { repo: string; iid: number }, token: number) => {
+    try {
+      const result = await crApi.mr(target.repo, target.iid)
+      if (alive.current && mrGate.isCurrent(token)) setActiveMr(result.review)
+    } catch (reason) {
+      if (alive.current && mrGate.isCurrent(token)) setError(crError(reason))
+    }
   }
 
   const refreshMr = async () => {
     if (!mrTarget) return
-    try { const result = await crApi.mr(mrTarget.repo, mrTarget.iid); if (alive.current) setActiveMr(result.review) } catch (reason) { setError(crError(reason)) }
+    await refreshMrTarget(mrTarget, mrGate.begin())
   }
 
   const threadAction = async (finding: ReviewFinding, action: 'resolve' | 'reopen') => {
     if (!mrTarget) return
-    try { await crApi.thread({ repo: mrTarget.repo, iid: mrTarget.iid, discussionId: finding.id, action }); await refreshMr(); notify(action === 'resolve' ? T('讨论已标记为已解决', 'Discussion resolved') : T('讨论已重新打开', 'Discussion reopened')) }
-    catch (reason) { setError(crError(reason)) }
+    const target = mrTarget
+    const token = mrGate.begin()
+    try {
+      await crApi.thread({ repo: target.repo, iid: target.iid, discussionId: finding.id, action })
+      if (!alive.current || !mrGate.isCurrent(token)) return
+      await refreshMrTarget(target, token)
+      if (alive.current && mrGate.isCurrent(token)) {
+        notify(action === 'resolve' ? T('讨论已标记为已解决', 'Discussion resolved') : T('讨论已重新打开', 'Discussion reopened'))
+      }
+    } catch (reason) { if (alive.current && mrGate.isCurrent(token)) setError(crError(reason)) }
   }
 
   const replyToFinding = async (finding: ReviewFinding, body: string) => {
-    if (!mrTarget) return
-    try { await crApi.thread({ repo: mrTarget.repo, iid: mrTarget.iid, discussionId: finding.id, action: 'reply', body }); await refreshMr(); notify(T('回复已发布', 'Reply posted')) }
-    catch (reason) { setError(crError(reason)) }
+    if (!mrTarget) return false
+    const target = mrTarget
+    const token = mrGate.begin()
+    try {
+      await crApi.thread({ repo: target.repo, iid: target.iid, discussionId: finding.id, action: 'reply', body })
+      if (alive.current && mrGate.isCurrent(token)) {
+        await refreshMrTarget(target, token)
+        if (alive.current && mrGate.isCurrent(token)) notify(T('回复已发布', 'Reply posted'))
+      }
+      return true
+    } catch (reason) {
+      if (alive.current && mrGate.isCurrent(token)) setError(crError(reason))
+      return false
+    }
   }
 
-  const runCommand = async (action: 'pause' | 'resume' | 'cancel', until?: number) => {
-    if (!mrTarget || commandBusy) return
+  const runCommand = async (
+    action: 'pause' | 'resume' | 'cancel',
+    until?: number,
+    explicitTarget?: { repo: string; iid: number; url: string },
+  ) => {
+    const target = explicitTarget ?? (action === 'cancel' && commandState?.timer
+      ? { repo: commandState.timer.repo, iid: commandState.timer.iid, url: commandState.timer.url }
+      : mrTarget)
+    if (!target || commandBusyRef.current) return
+    const token = commandGate.begin()
+    commandBusyRef.current = true
     setCommandBusy(true)
     try {
-      const result = await crApi.command({ action, repo: mrTarget.repo, iid: mrTarget.iid, url: mrTarget.url, ...(until ? { until } : {}) })
+      const result = await crApi.command({ action, repo: target.repo, iid: target.iid, url: target.url, ...(until ? { until } : {}) })
+      if (!alive.current || !commandGate.isCurrent(token)) return
       setCommandState(result.state); notify(result.state.message || T('命令状态已更新', 'Command state updated'))
-    } catch (reason) { setError(crError(reason)) }
-    finally { setCommandBusy(false) }
+    } catch (reason) {
+      if (alive.current && commandGate.isCurrent(token)) setError(crError(reason))
+    } finally {
+      commandBusyRef.current = false
+      if (alive.current) setCommandBusy(false)
+    }
   }
 
   const copyPrompt = async () => {
-    if (!promptDialog) return
-    try { await navigator.clipboard.writeText(promptDialog.prompt); notify(T('修复提示词已复制', 'Fix prompt copied')) }
-    catch { notify(T('无法访问剪贴板，请手动选择文本复制', 'Clipboard unavailable; select the text manually')) }
+    if (!promptDialog) return false
+    try {
+      await navigator.clipboard.writeText(promptDialog.prompt)
+      notify(T('修复提示词已复制', 'Fix prompt copied'))
+      return true
+    } catch {
+      notify(T('无法访问剪贴板，请手动选择文本复制', 'Clipboard unavailable; select the text manually'))
+      return false
+    }
   }
 
   const copyCommand = async (command: string) => {
@@ -417,6 +627,7 @@ export default function CodeReview({ host }: { host?: Host }) {
     catch { notify(T('无法访问剪贴板', 'Clipboard unavailable')) }
   }
 
+  const currentJob = reviewJob?.workspaceId === workspaceId ? reviewJob : null
   const currentReview = tab === 'gitlab' ? activeMr : activeReview
   const findings = useMemo(() => {
     const list = (currentReview?.findings ?? []).filter(finding => {
@@ -481,7 +692,7 @@ export default function CodeReview({ host }: { host?: Host }) {
       <header className="cr-header">
         <div className="cr-header-left">
           <h1>{workspace?.name ?? T('选择工作区', 'Choose a workspace')}<span className="cr-branch-badge"><GitMerge size={12} />{status?.branch ?? workspace?.branch ?? '—'}</span></h1>
-          <p>{status ? (status.dirty ? T(`${status.changes?.length ?? 0} 个文件有未提交改动`, `${status.changes?.length ?? 0} changed file(s)`) : T('工作区干净', 'Working tree is clean')) : workspaceId ? T('正在读取工作区…', 'Loading workspace…') : ''}</p>
+          <p>{status ? (status.dirty ? T(`${status.changes?.length ?? 0} 个文件有未提交改动`, `${status.changes?.length ?? 0} changed file(s)`) : T('工作区干净', 'Working tree is clean')) : statusError || (workspaceId ? T('正在读取工作区…', 'Loading workspace…') : '')}</p>
         </div>
         <div className="cr-header-badge"><span className={`cr-cli-dot${cli.coderabbit ? ' is-on' : ''}`} />CodeRabbit CLI {cli.coderabbit ? T('已安装', 'installed') : T('未安装', 'unavailable')}</div>
       </header>
@@ -520,12 +731,13 @@ export default function CodeReview({ host }: { host?: Host }) {
             {models.map(row => <option key={row.id} value={row.id}>{row.id}</option>)}
           </select></div>}
           <div className="cr-config-field cr-config-focus"><label>{T('关注点（可选）', 'Focus (optional)')}</label><input className="cr-input" value={config.focus} maxLength={300} placeholder={T('例如：并发安全、权限校验', 'e.g. concurrency, auth checks')} onChange={event => setConfig({ ...config, focus: event.target.value })} /></div>
-          <button type="button" className="cr-btn cr-btn-primary cr-run-btn" disabled={!workspaceId || Boolean(reviewJob)} onClick={() => void startReview()}>
-            {reviewJob ? <Spinner /> : <Play size={14} />}{reviewJob ? T(`${reviewJob.phase}…`, `${reviewJob.phase}…`) : T('开始审查', 'Start review')}
+          <button type="button" className="cr-btn cr-btn-primary cr-run-btn" disabled={!workspaceId || Boolean(reviewJob) || startingReview} onClick={() => void startReview()}>
+            {reviewJob || startingReview ? <Spinner /> : <Play size={14} />}{currentJob ? T(`${currentJob.phase}…`, `${currentJob.phase}…`) : reviewJob ? T('其他工作区正在审查', 'Review running in another workspace') : startingReview ? T('正在提交审查…', 'Starting review…') : T('开始审查', 'Start review')}
           </button>
         </section>
         {!workspaceId ? <div className="cr-empty"><FolderGit2 size={30} weight="duotone" /><h2>{T('先添加一个 Git 工作区', 'Add a Git workspace first')}</h2><p>{T('添加本地仓库后即可开始审查。', 'Add a local repository to start reviewing.')}</p><button type="button" className="cr-btn cr-btn-primary" onClick={() => setShowPath(true)}><Plus size={14} />{T('添加工作区', 'Add workspace')}</button></div>
-          : reviewJob ? <div className="cr-empty"><span className="cr-processing-ring"><Spinner /></span><h2>{T('正在审查变更…', 'Reviewing changes…')}</h2><p>{T('阶段：', 'Phase: ')}{reviewJob.phase}</p></div>
+          : currentJob ? <div className="cr-empty"><span className="cr-processing-ring"><Spinner /></span><h2>{T('正在审查变更…', 'Reviewing changes…')}</h2><p>{T('阶段：', 'Phase: ')}{currentJob.phase}</p></div>
+          : startingReview ? <div className="cr-empty"><span className="cr-processing-ring"><Spinner /></span><h2>{T('正在提交审查…', 'Starting review…')}</h2></div>
           : !activeReview ? <div className="cr-empty"><FileDiff size={30} weight="duotone" /><h2>{T('还没有审查结果', 'No review yet')}</h2><p>{T('选择范围并点击“开始审查”。', 'Pick a scope and start a review.')}</p></div>
           : <div className="cr-triage">
             <div className="cr-review-summary">
@@ -550,6 +762,9 @@ export default function CodeReview({ host }: { host?: Host }) {
                 <StatCard label={T('已忽略', 'Ignored')} value={stats.ignored} tone="neutral" />
               </div>
             </div>
+            {activeReview.truncated && <Notice kind="warn">{activeReview.omittedFindings
+              ? T(`审查结果较多，仅显示了前 ${activeReview.findings.length} 条问题，另有 ${activeReview.omittedFindings} 条未展示。`, `The review is large; only the first ${activeReview.findings.length} findings are shown and ${activeReview.omittedFindings} were omitted.`)
+              : T('审查结果较多，部分内容已截断显示。', 'The review is large; some content was truncated.')}</Notice>}
             <div className="cr-filter-bar">
               <div className="cr-segmented">
                 {[['open', T('待处理', 'Open')], ['all', T('全部', 'All')], ['critical', T('严重', 'Critical')], ['major', T('重要', 'Major')], ['minor', T('次要', 'Minor')], ['nitpick', T('细节', 'Nitpick')], ['resolved', T('已解决', 'Resolved')], ['ignored', T('已忽略', 'Ignored')]].map(([id, label]) => <button type="button" key={id} className={severityFilter === id ? 'is-active' : ''} onClick={() => setSeverityFilter(id)}>{label}</button>)}
@@ -594,7 +809,9 @@ export default function CodeReview({ host }: { host?: Host }) {
               </div>
             </div>
             {activeMr && <>
-              {activeMr.truncated && <Notice kind="warn">{T('此 MR 的讨论过多，只显示了前 500 条，其余内容已截断。', 'This MR has too many discussions; only the first 500 are shown.')}</Notice>}
+              {activeMr.truncated && <Notice kind="warn">{activeMr.omittedFindings
+                ? T(`内容较多，仅显示了前 ${activeMr.findings.length} 条发现，另有 ${activeMr.omittedFindings} 条未展示。`, `Too much content; only the first ${activeMr.findings.length} findings are shown and ${activeMr.omittedFindings} were omitted.`)
+                : T('此 MR 的内容过多，部分发现或活动已截断。', 'This MR has too much content; some findings or activity were truncated.')}</Notice>}
               <div className="cr-stat-grid">
                 <StatCard label={T('待讨论', 'Open threads')} value={stats.open} tone={stats.open ? 'warn' : 'ok'} />
                 <StatCard label={T('已解决', 'Resolved')} value={stats.resolved} tone="ok" />
@@ -635,8 +852,8 @@ export default function CodeReview({ host }: { host?: Host }) {
                 <Clock size={18} /><div><strong>{commandState.timer.repo} !{commandState.timer.iid}</strong><span>{T('计划恢复时间', 'Scheduled resume')} {new Date(commandState.timer.until).toLocaleString()}</span></div>
               </div>
               <div className="cr-card-actions">
-                <button type="button" className="cr-btn" disabled={commandBusy} onClick={async () => { setCommandBusy(true); try { const result = await crApi.command({ action: 'cancel', repo: commandState.timer.repo, iid: commandState.timer.iid, url: commandState.timer.url }); setCommandState(result.state) } catch (reason) { setError(crError(reason)) } finally { setCommandBusy(false) } }}><X size={13} />{T('取消计时', 'Cancel timer')}</button>
-                <button type="button" className="cr-btn" disabled={commandBusy} onClick={async () => { setCommandBusy(true); try { const result = await crApi.command({ action: 'resume', repo: commandState.timer.repo, iid: commandState.timer.iid, url: commandState.timer.url }); setCommandState(result.state) } catch (reason) { setError(crError(reason)) } finally { setCommandBusy(false) } }}><Play size={13} />{T('立即恢复审查', 'Resume now')}</button>
+                <button type="button" className="cr-btn" disabled={commandBusy} onClick={() => void runCommand('cancel', undefined, commandState.timer)}><X size={13} />{T('取消计时', 'Cancel timer')}</button>
+                <button type="button" className="cr-btn" disabled={commandBusy} onClick={() => void runCommand('resume', undefined, commandState.timer)}><Play size={13} />{T('立即恢复审查', 'Resume now')}</button>
               </div>
             </> : <p className="cr-help">{T('暂无定时恢复。可在 GitLab MR 中设置。', 'No timed resume scheduled. Set one from a GitLab MR.')}</p>}
             {commandState?.message && <Notice kind="info">{commandState.message}</Notice>}
@@ -659,7 +876,7 @@ export default function CodeReview({ host }: { host?: Host }) {
     {toast && <div className="cr-toast" role="status">{toast}</div>}
     <PromptDialog open={Boolean(promptDialog)} title={promptDialog?.title ?? ''} prompt={promptDialog?.prompt ?? ''}
       onClose={() => setPromptDialog(null)} onChange={prompt => promptDialog && setPromptDialog({ ...promptDialog, prompt })}
-      onCopy={() => void copyPrompt()} onOpenWorkflow={host ? async () => { await copyPrompt(); setPromptDialog(null); host.navigate('workflows') } : undefined} />
+      onCopy={() => void copyPrompt()} onOpenWorkflow={host ? async () => { if (await copyPrompt()) { setPromptDialog(null); host.navigate('workflows') } } : undefined} />
     <CommandDialog open={commandOpen} mr={mrTarget && activeMr ? { repo: mrTarget.repo, iid: mrTarget.iid, title: activeMr.mr?.title ?? mrTarget.title, url: mrTarget.url } : mrTarget} state={commandState}
       busy={commandBusy} onClose={() => setCommandOpen(false)} onRun={(action, until) => void runCommand(action, until)} />
   </div>

@@ -126,6 +126,8 @@ function collectZCodeRuntime(context) {
           let lastMessages = []
           let turnRows = []
           let modelRows = []
+          let turnTotals = null
+          let modelTotals = null
           let toolRows = []
           let toolCount = 0
           let firstPromptParts = []
@@ -145,10 +147,12 @@ function collectZCodeRuntime(context) {
             }
           }
           if (hasTurnUsage) {
-            turnRows = safeAll(db, 'SELECT input_tokens, output_tokens, reasoning_tokens, cache_read_input_tokens, cache_creation_input_tokens, computed_total_tokens, status, started_at, completed_at FROM turn_usage WHERE session_id = ? LIMIT 200', id)
+            turnRows = safeAll(db, 'SELECT input_tokens, output_tokens, reasoning_tokens, cache_read_input_tokens, cache_creation_input_tokens, computed_total_tokens, status, started_at, completed_at FROM turn_usage WHERE session_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 200', id)
+            turnTotals = safeGet(db, 'SELECT SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, SUM(reasoning_tokens) AS reasoning_tokens, SUM(cache_read_input_tokens) AS cache_read_input_tokens, SUM(cache_creation_input_tokens) AS cache_creation_input_tokens, SUM(computed_total_tokens) AS computed_total_tokens FROM turn_usage WHERE session_id = ?', id)
           }
           if (hasModelUsage) {
             modelRows = safeAll(db, 'SELECT provider_id, model_id, input_tokens, output_tokens, reasoning_tokens, cache_read_input_tokens, cache_creation_input_tokens, computed_total_tokens, status, started_at, completed_at FROM model_usage WHERE session_id = ? ORDER BY started_at DESC LIMIT 120', id)
+            modelTotals = safeGet(db, 'SELECT SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, SUM(reasoning_tokens) AS reasoning_tokens, SUM(cache_read_input_tokens) AS cache_read_input_tokens, SUM(cache_creation_input_tokens) AS cache_creation_input_tokens, SUM(computed_total_tokens) AS computed_total_tokens FROM model_usage WHERE session_id = ?', id)
           }
           if (hasToolUsage) {
             toolRows = safeAll(db, 'SELECT tool_name, status, started_at, completed_at FROM tool_usage WHERE session_id = ? ORDER BY started_at DESC LIMIT 24', id)
@@ -165,7 +169,7 @@ function collectZCodeRuntime(context) {
             modelRows[0]?.provider_id ?? modelSelection?.providerId ?? modelSelection?.provider ?? assistantMessage?.providerId,
             modelRows[0]?.model_id ?? modelSelection?.modelId ?? modelSelection?.model ?? assistantMessage?.modelId,
           )
-          const latestTurn = turnRows.find(row => Number(row.completed_at) > 0) ?? turnRows[0]
+          const latestTurn = turnRows[0] ?? null
           const updatedMs = Number(row.time_updated) || 0
           const liveRecent = updatedMs >= context.now - 10 * 60_000
           const runtime = runtimeIds.has(id)
@@ -177,30 +181,8 @@ function collectZCodeRuntime(context) {
               ?? (liveRecent && lastRole === 'user' ? 'running' : assistantMessage ? 'done' : 'interrupted')
 
           let tokens = null
-          if (turnRows.length) {
-            const sum = { input_tokens: 0, output_tokens: 0, reasoning_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, computed_total_tokens: 0 }
-            for (const row of turnRows) {
-              sum.input_tokens += Number(row.input_tokens) || 0
-              sum.output_tokens += Number(row.output_tokens) || 0
-              sum.reasoning_tokens += Number(row.reasoning_tokens) || 0
-              sum.cache_read_input_tokens += Number(row.cache_read_input_tokens) || 0
-              sum.cache_creation_input_tokens += Number(row.cache_creation_input_tokens) || 0
-              sum.computed_total_tokens += Number(row.computed_total_tokens) || 0
-            }
-            tokens = normalizeTokens(sum)
-          }
-          if (!tokens && modelRows.length) {
-            const sum = { input_tokens: 0, output_tokens: 0, reasoning_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, computed_total_tokens: 0 }
-            for (const row of modelRows) {
-              sum.input_tokens += Number(row.input_tokens) || 0
-              sum.output_tokens += Number(row.output_tokens) || 0
-              sum.reasoning_tokens += Number(row.reasoning_tokens) || 0
-              sum.cache_read_input_tokens += Number(row.cache_read_input_tokens) || 0
-              sum.cache_creation_input_tokens += Number(row.cache_creation_input_tokens) || 0
-              sum.computed_total_tokens += Number(row.computed_total_tokens) || 0
-            }
-            tokens = normalizeTokens(sum)
-          }
+          if (turnTotals) tokens = normalizeTokens(turnTotals)
+          if (!tokens && modelTotals) tokens = normalizeTokens(modelTotals)
 
           const prompt = sanitizeText(extractTaskPayload(stripPromptWrappers(partText(firstPromptParts))), MAX_PROMPT).trim()
           const previewText = partText([...lastAssistantParts].reverse())
@@ -273,6 +255,8 @@ function collectZCodeRuntime(context) {
 function collectZCodeMetadata(context, existingIds) {
   const root = path.join(context.home, '.zcode', 'cli', 'agents')
   if (!fs.existsSync(root)) return { nodes: [], found: false }
+  let allowedRoot
+  try { allowedRoot = fs.realpathSync(root) } catch { return { nodes: [], found: false } }
   const files = []
   walkFiles(root, name => name === 'metadata.json', files, 0, 600)
   const rows = []
@@ -324,7 +308,7 @@ function collectZCodeMetadata(context, existingIds) {
       activity: status === 'failed' ? { kind: 'failed', ...(meta.error ? { label: sanitizeText(meta.error, 160).trim() } : {}) }
         : status === 'done' ? { kind: 'done' } : status === 'interrupted' ? { kind: 'interrupted' } : { kind: 'thinking' },
       prompt,
-      preview: cleanMarkdown(readTextFile(meta.outputFile) || readTextFile(meta.taskOutputFile) || '', MAX_PREVIEW),
+      preview: cleanMarkdown(readTextFile(meta.outputFile, allowedRoot) || readTextFile(meta.taskOutputFile, allowedRoot) || '', MAX_PREVIEW),
       startedAt: createdAt, endedAt: completedAt || null,
       durationMs: Number.isFinite(meta.totalDurationMs) ? meta.totalDurationMs : (createdAt && completedAt ? Math.max(0, completedAt - createdAt) : null),
       tokens, tools: [], toolCount: Number.isFinite(meta.totalToolUseCount) ? meta.totalToolUseCount : 0,
@@ -334,12 +318,15 @@ function collectZCodeMetadata(context, existingIds) {
   return { nodes, found: rows.length > 0 }
 }
 
-function readTextFile(file) {
-  if (typeof file !== 'string' || !file) return ''
+function readTextFile(file, allowedRoot) {
+  if (typeof file !== 'string' || !file || !path.isAbsolute(file) || !allowedRoot) return ''
   try {
-    const stat = fs.statSync(file)
+    const resolved = fs.realpathSync(file)
+    const relative = path.relative(allowedRoot, resolved)
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return ''
+    const stat = fs.statSync(resolved)
     if (!stat.isFile() || stat.size > 256 * 1024) return ''
-    return fs.readFileSync(file, 'utf8')
+    return fs.readFileSync(resolved, 'utf8')
   } catch {
     return ''
   }

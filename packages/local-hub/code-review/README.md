@@ -20,7 +20,10 @@ triage, fix-with-AI prompts and pause/resume command control.
    and returns `{ text }` (or a string).
 3. `coderabbit`, `glab` and `git` are optional host CLIs. Tests inject `options.runner`,
    `options.which`, `options.bins`, `options.chat` and `options.clock`. Production uses
-   `child_process.execFile` only (never a shell).
+   `child_process.execFile`/`spawn` with `shell: false` only (never a shell). On Windows,
+   `.exe`/`.com` files run directly; `.cmd`/`.bat` shims are detected but never executed
+   (no `cmd.exe /c` wrapper) and are reported as `CLI_SHIM_UNSUPPORTED` instead of being
+   silently treated as missing.
 4. GitLab host comes from `options.gitlabHost`, `GITLAB_HOST`, or `glab config get host`.
    Tokens stay in the user's `glab` session; this module never reads or stores them.
 5. Call `POST /code-review/commands/tick` every 15 seconds while the review panel is
@@ -48,6 +51,11 @@ triage, fix-with-AI prompts and pause/resume command control.
 | POST | `/code-review/commands` | `{ action: 'pause'\|'resume'\|'cancel', url, repo?, iid?, until? }` |
 | POST | `/code-review/commands/tick` | Claim a due timer and post at most one resume |
 
+`GET /code-review/workspaces` keeps `cli: { coderabbit, glab, git }` booleans and adds
+`cliReasons` only when a detected CLI is an unsupported Windows shim (for example
+`{ coderabbit: 'CLI_SHIM_UNSUPPORTED' }`). Starting a `coderabbit` review or reading its
+usage reports the same reason; `auto` mode still falls back to OFM.
+
 `repoToken` is `base64url(projectPath)` because Local Hub route parameters cannot contain
 `/`. Use the exported `encodeRepoToken(repo)` helper in the UI; plain `repo` is returned in
 MR DTOs for display. Because Local Hub caps route parameters at 160 characters, the query/body
@@ -70,6 +78,11 @@ job DTO; poll `/reviews/:reviewId` or wait for the job. Job results only carry `
 
 - Workspace paths are persisted base64url-encoded (`pathB64`) and never returned in a DTO.
   Registration rejects relative paths, UNC/extended paths, symlink ancestors and non-git dirs.
+- Loading workspace history drops corrupt rows (invalid id/base64/UTF-8/path, UNC or control
+  characters, oversized paths, invalid `addedAt`, duplicate ids) and truncates to 64 workspaces
+  instead of failing the list or poisoning the response. Listing probes workspaces with a
+  concurrency cap of 4 (at most 8 Git processes) while preserving stored order, and propagates
+  cancellation instead of returning partial `statusUnknown` rows.
 - Every response passes `publicJson` (including its 16,000-char per-string limit). Reviews and
   diffs are fitted below the 256 KiB route ceiling with `truncated`/`omittedFindings` or `more`.
 - History keeps at most 200 reviews, 10 per workspace+branch, and trims to 6 MiB on disk.
@@ -84,6 +97,6 @@ job DTO; poll `/reviews/:reviewId` or wait for the job. Job results only carry `
 node --test packages/local-hub/code-review/tests/*.test.mjs
 ```
 
-The 29 tests cover CodeRabbit NDJSON parsing, OFM fallback, workspace privacy, history and
-ignore state, fix prompts, GitLab MR/thread parsing, pause/resume/tick control, size fencing
-and `publicJson` safety using injected CLI and chat fixtures.
+The suites cover CodeRabbit NDJSON parsing, OFM fallback, workspace privacy, history and
+ignore state, fix prompts, GitLab MR/thread parsing, pause/resume/tick control, bounded
+diffs, host normalization, size fencing and `publicJson` safety using injected CLI and chat fixtures.

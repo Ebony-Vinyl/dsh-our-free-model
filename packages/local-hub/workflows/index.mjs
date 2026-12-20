@@ -121,7 +121,7 @@ export function createWorkflowsModule(ctx, options = {}) {
   const executors = createWorkflowExecutors(ctx, options)
   const engine = createWorkflowEngine({
     store, executors, clock: options.clock,
-    maxConcurrency: options.maxConcurrency,
+    maxConcurrency: options.maxConcurrency, maxActiveRuns: options.maxActiveRuns,
     publish: payload => { try { ctx.events?.publish?.('workflow.updated', payload) } catch {} },
   })
   let closed = false
@@ -197,28 +197,41 @@ export function createWorkflowsModule(ctx, options = {}) {
     }
     const client = workbench.clients().find(row => row.id === clientId)
     if (!client || client.installed !== true) throw new LocalHubError('LH_NOT_READY', 409, undefined, { reason: 'CLIENT_NOT_READY' })
-    if (client.running) throw new LocalHubError('LH_BUSY', 409, undefined, { reason: 'CLIENT_RUNNING' })
+    if (client.running || client.launching) throw new LocalHubError('LH_BUSY', 409, undefined, { reason: 'CLIENT_RUNNING' })
     const agentId = `workbench-${clientId}`
     const existing = (library.list()?.resources ?? []).filter(row => row.clientId === clientId)
     const keep = existing
       .filter(row => !(row.kind === 'mcp' && row.name === WORKFLOWS_MCP_SERVER) && !(row.kind === 'prompt' && row.name === WORKFLOWS_MCP_INSTRUCTION))
       .map(row => ({ kind: row.kind, name: row.name, content: row.content }))
-    const wasConfigured = existing.some(row => row.kind === 'mcp' && row.name === WORKFLOWS_MCP_SERVER && row.enabled === true)
-    let activated = false
+    const rollbackFailed = () => new LocalHubError('LH_OPERATION_FAILED', 502, undefined, { reason: 'AGENT_MCP_ROLLBACK_FAILED' })
+    let addedService = false
+    let removedService = false
     try {
       if (enabled) {
-        await mcp.ensureService({ agentId, service: 'workflows' })
-        activated = !wasConfigured
+        const receipt = await mcp.ensureService({ agentId, service: 'workflows' })
+        addedService = receipt?.added === true
         const bindingPath = await mcp.describeBinding({ agentId })
         const plan = await library.planAgentResources({ clientId, resources: [...keep, ...workflowsMcpResources({ bindingPath })] })
         await library.applyAgentResources({ clientId, plan })
       } else {
         const plan = await library.planAgentResources({ clientId, resources: keep })
-        await library.applyAgentResources({ clientId, plan })
-        await mcp.removeService({ agentId, service: 'workflows' })
+        const receipt = await mcp.removeService({ agentId, service: 'workflows' })
+        removedService = receipt?.removed === true
+        try {
+          await library.applyAgentResources({ clientId, plan })
+        } catch (error) {
+          if (removedService) {
+            try { await mcp.ensureService({ agentId, service: 'workflows' }) }
+            catch { throw rollbackFailed() }
+          }
+          throw error
+        }
       }
     } catch (error) {
-      if (enabled && activated) { try { await mcp.removeService({ agentId, service: 'workflows' }) } catch {} }
+      if (enabled && addedService) {
+        try { await mcp.removeService({ agentId, service: 'workflows' }) }
+        catch { throw rollbackFailed() }
+      }
       if (error instanceof LocalHubError) throw error
       if (error?.statusCode === 409) throw new LocalHubError('LH_BUSY', 409, undefined, { reason: 'CLIENT_RUNNING' })
       throw new LocalHubError('LH_OPERATION_FAILED', 502, undefined, { reason: 'AGENT_MCP_FAILED' })
@@ -231,7 +244,7 @@ export function createWorkflowsModule(ctx, options = {}) {
     let graph, name = body.name, description = body.description
     if (body.templateId !== undefined) {
       const template = instantiateTemplate(String(body.templateId), name)
-      if (!template) fail('LH_INVALID_INPUT', 400, undefined, { reason: 'TEMPLATE_UNKNOWN' })
+      if (!template) fail('LH_INVALID_INPUT', 400, { reason: 'TEMPLATE_UNKNOWN' })
       graph = template.graph
       name ??= template.name
       description ??= template.description
@@ -239,7 +252,7 @@ export function createWorkflowsModule(ctx, options = {}) {
       graph = body.graph ?? structuredClone(BLANK_GRAPH)
     }
     const validation = validateGraph(graph)
-    if (!validation.graph) fail('LH_INVALID_INPUT', 400, undefined, { reason: validation.errors[0]?.code ?? 'GRAPH_INVALID' })
+    if (!validation.graph) fail('LH_INVALID_INPUT', 400, { reason: validation.errors[0]?.code ?? 'GRAPH_INVALID' })
     const workflow = await store.createWorkflow({ name: name ?? 'Untitled workflow', description, graph: validation.graph, templateId: body.templateId })
     publishCreated(workflow, 'ui')
     return { workflow }
@@ -253,7 +266,7 @@ export function createWorkflowsModule(ctx, options = {}) {
     if (body.description !== undefined) patch.description = body.description
     if (body.graph !== undefined) {
       const validation = validateGraph(body.graph)
-      if (!validation.graph) fail('LH_INVALID_INPUT', 400, undefined, { reason: validation.errors[0]?.code ?? 'GRAPH_INVALID' })
+      if (!validation.graph) fail('LH_INVALID_INPUT', 400, { reason: validation.errors[0]?.code ?? 'GRAPH_INVALID' })
       patch.graph = validation.graph
     }
     return { workflow: await store.updateWorkflow(params.id, body.expectedRevision, patch) }
@@ -262,7 +275,7 @@ export function createWorkflowsModule(ctx, options = {}) {
   async function runWorkflow({ params, body }) {
     const workflow = await store.getWorkflow(params.id)
     const validation = validateGraph(workflow.graph, { forRun: true })
-    if (!validation.ok) fail('LH_INVALID_INPUT', 400, undefined, { reason: validation.errors[0]?.code ?? 'GRAPH_INVALID' })
+    if (!validation.ok) fail('LH_INVALID_INPUT', 400, { reason: validation.errors[0]?.code ?? 'GRAPH_INVALID' })
     const run = await engine.startRun({ workflow, input: validateInput(body) })
     return { run }
   }
@@ -382,7 +395,7 @@ export function createWorkflowsModule(ctx, options = {}) {
   if (ctx.shared && typeof ctx.shared.set === 'function') ctx.shared.set('workflows', workflowHost)
 
   return {
-    id: 'workflows', routes, engines: [],
+    id: 'workflows', routes: routes.map(route => ({ ...route, privateResponse: true })), engines: [],
     capabilities: [
       { id: 'workflows.run', state: 'experimental', evidence: { level: 'TESTED' } },
       { id: 'workflows.ai', state: 'experimental', evidence: { level: 'TESTED' } },

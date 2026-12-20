@@ -370,7 +370,7 @@ export function createWorkflowExecutors(ctx, options = {}) {
         if (!available.has(name)) toolResult = { isError: true, error: { code: 'TOOL_NOT_SELECTED', message: 'Tool was not enabled for this agent.' } }
         else toolResult = await callTool(name, args, { signal, timeoutMs: 60000 })
         onActivity?.({ kind: 'tool_end', tool: name, hint, step: steps, callId, isError: toolResult.isError === true })
-        trace.push({ step, name, input: args, isError: toolResult.isError === true })
+        trace.push({ step, name, hint, callId, isError: toolResult.isError === true })
         messages.push({
           role: 'tool', tool_call_id: callId,
           content: JSON.stringify(toolResult.isError ? { error: toolResult.error } : toolResult.result ?? null).slice(0, 24000),
@@ -570,7 +570,8 @@ export function createWorkflowExecutors(ctx, options = {}) {
         let accumulator = null
         for (let index = 0; index < items.length; index++) {
           signal?.throwIfAborted?.()
-          const steps = { ...(context.steps ?? {}), item: items[index], index, accumulator, itemVar: node.config.itemVar ?? 'item', step: null }
+          const itemVar = node.config.itemVar ?? 'item'
+          const steps = { ...(context.steps ?? {}), item: items[index], [itemVar]: items[index], index, accumulator, step: null }
           let currentInput = input
           let last = null
           for (const [stepIndex, step] of (node.config.steps ?? []).entries()) {
@@ -591,9 +592,13 @@ export function createWorkflowExecutors(ctx, options = {}) {
       case 'approval': {
         if (typeof waitApproval !== 'function') fail('LH_NOT_READY', 503, 'APPROVAL_UNAVAILABLE')
         const message = render(node.config.message ?? 'Approve to continue.', input, context)
-        const decision = await waitApproval({ message: String(message ?? '').slice(0, 4000), nodeId: node.id })
+        const decision = await waitApproval({
+          message: String(message ?? '').slice(0, 4000), nodeId: node.id,
+          noteRequired: node.config.noteRequired === true,
+        })
         const approved = decision?.approved === true
-        return { approved, note: typeof decision?.note === 'string' ? decision.note.slice(0, 2000) : '', branch: approved ? 'approved' : 'rejected' }
+        const carried = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+        return { ...carried, approved, note: typeof decision?.note === 'string' ? decision.note.slice(0, 2000) : '', branch: approved ? 'approved' : 'rejected' }
       }
       case 'code_review': return executeCodeReview(node, input, context, runtime)
       case 'output': return render(node.config.value ?? '{{ input }}', input, context)

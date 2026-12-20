@@ -12,7 +12,7 @@ import { protectDirectory, windowsSystem } from '../filesystem.mjs'
 import { compileLock, computeDependencyDigest } from '../lock.mjs'
 import { fixtureLock, assetLock, finalize } from './fixture-lock.mjs'
 import { openAuthAuthority } from '../../auth/index.mjs'
-import { hasWindowsAdministratorGroup, isPrivateWindowsAcl } from '../../windows-private-acl.mjs'
+import { createWindowsAdministratorCheck, hasWindowsAdministratorGroup, isPrivateWindowsAcl } from '../../windows-private-acl.mjs'
 import { allow, TEST_ADMINISTRATORS_SID, TEST_STRANGER_SID, TEST_SYSTEM_SID, TEST_USER_SID, withWindowsAclStub } from '../../tests/fixtures/windows-private-acl-fixture.mjs'
 
 const defer = () => { let resolve; const promise = new Promise(a => { resolve = a }); return { promise, resolve } }
@@ -50,6 +50,22 @@ describe('Windows private directory ACL validation', () => {
     assert.equal(hasWindowsAdministratorGroup('"BUILTIN\\Administrators","Alias","S-1-5-32-544","Enabled group"\n'), true)
     assert.equal(hasWindowsAdministratorGroup('"BUILTIN\\Users","Alias","S-1-5-32-545","Enabled group"\n'), false)
     assert.equal(hasWindowsAdministratorGroup('"S-1-5-32-544","Alias","S-1-5-32-545","Enabled group"\n'), false)
+  })
+
+  test('administrator membership retries after a transient whoami failure', async () => {
+    let calls = 0
+    const check = createWindowsAdministratorCheck({
+      whoami: 'whoami.exe',
+      options: {},
+      async execute() {
+        calls += 1
+        if (calls === 1) throw Object.assign(new Error('transient timeout'), { code: 'ETIMEDOUT' })
+        return { stdout: '"BUILTIN\\Administrators","Alias","S-1-5-32-544","Enabled group"\n' }
+      },
+    })
+    assert.equal(await check(), false)
+    assert.equal(await check(), true)
+    assert.equal(calls, 2)
   })
 
   test('accepts Administrators ownership without permitting access by the group', () => {

@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { createWorkbenchLibrary } from '../packages/standalone/library.mjs'
+import { isScopedResource } from '../packages/standalone/frontend/library-resource-state.mjs'
 import { prepareClientLaunch, privateWrite } from '../packages/standalone/workbench.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-library-'))
@@ -370,6 +371,33 @@ try {
       path.join(profileDir('gemini'), '.gemini/settings.json'),
       path.join(profileDir('codex'), '.workbench-library.json'),
     ]) assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  })
+  check('scoped resources remain read-only through generic library mutations and the UI wiring marks them', () => {
+    assert.equal(isScopedResource({ id: 'scoped', clientId: 'codex' }), true)
+    assert.equal(isScopedResource({ id: 'global' }), false)
+    assert.equal(isScopedResource({ id: 'blank', clientId: '' }), false)
+    const scopedDir = path.join(scratch, 'scoped-library')
+    fs.mkdirSync(scopedDir, { recursive: true })
+    const scopedLibrary = createWorkbenchLibrary({ dataDir: scopedDir, workbench })
+    const plan = scopedLibrary.planAgentResources({
+      clientId: 'codex',
+      resources: [{ kind: 'mcp', name: 'ofm-workflows', content: '{"url":"https://tools.example.test/mcp"}' }],
+    })
+    const receipt = scopedLibrary.applyAgentResources({ clientId: 'codex', plan })
+    const resource = scopedLibrary.list().resources.find(row => row.id === receipt.resourceIds[0])
+    assert.equal(resource?.clientId, 'codex')
+    assert.throws(() => scopedLibrary.saveResource({
+      id: resource.id, kind: resource.kind, name: resource.name, content: resource.content, enabled: false,
+    }), error => error.statusCode === 409 && /scoped resources/.test(error.message))
+    assert.throws(() => scopedLibrary.removeResource({ id: resource.id }),
+      error => error.statusCode === 409 && /scoped resources/.test(error.message))
+    const source = fs.readFileSync(new URL('../packages/standalone/frontend/library.tsx', import.meta.url), 'utf8')
+    assert.match(source, /const scoped = isScopedResource\(resource\)/)
+    assert.match(source, /disabled=\{blocked \|\| scoped\}/)
+    assert.match(source, /\{scoped\s*\?\s*<div className="lib-actions">/)
+    assert.match(source, /!scoped && removing === resource\.id/)
+    assert.match(source, /来源绑定/)
+    assert.match(source, /只读/)
   })
   check('corrupt persistence is rejected; remove profile persists', () => {
     library.removeProfile({ id: savedProfile.id })

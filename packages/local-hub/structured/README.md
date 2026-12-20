@@ -19,7 +19,7 @@ validateStructuredSchema(envelope)
 isRfc3339Timestamp(value)
 ```
 
-`index.mjs` 导出模块工厂及只读 `HOSTED_ENDPOINTS`；`envelope.mjs` 导出 envelope 工厂、校验函数和 `REQUEST_KEYS`；`schema.mjs` 导出 schema 校验、时间戳校验、`DTYPES`、`MODEL_IDS` 和 `TASKS`。
+`index.mjs` 导出模块工厂及只读 `HOSTED_ENDPOINTS`；`envelope.mjs` 导出 envelope 工厂、校验函数和 `REQUEST_KEYS`；`schema.mjs` 导出 schema 校验、时间戳校验、`DTYPES`、`MODEL_IDS`、`TASKS`、`MAX_STRUCTURED_BYTES`、`MAX_STRUCTURED_ROWS` 和 `MAX_STRUCTURED_NODES`。
 
 `createStructuredModule` 返回 `{id:'structured', routes, engines:[], capabilities, snapshot, close}`。模块只通过显式工厂注册，由集成人在公共 registry 装配；本文件域不修改注册表。`close()` 幂等，关闭后拒绝继续使用路由，并通过 `AbortSignal` 取消在途调用。
 
@@ -31,7 +31,7 @@ isRfc3339Timestamp(value)
 | POST | `/structured/validate` | `{valid,errors:[{path,code,message}],normalized}`；失败时 `normalized:null` |
 | POST | `/structured/predict` | 缺调用端口时 HTTP 503；注入后返回 `{rows,warnings,modelInfo}` |
 
-两个 POST 路由要求六个 envelope 基本字段，可选字段包括 `metadata` 和 `inference`。`createStructuredEnvelope` 在无效输入时抛出附带 `errors` 的 `LocalHubError`。校验结果中的错误码及所有抛错沿用现有 Local Hub `ERROR_CODES`。
+两个 POST 路由要求六个 envelope 基本字段，可选字段包括 `metadata` 和 `inference`。`createStructuredEnvelope` 在无效输入时抛出附带 `errors` 的 `LocalHubError`。校验结果中的错误码及所有抛错沿用现有 Local Hub `ERROR_CODES`。`/structured/validate` 与 `/structured/predict` 的 HTTP 请求体上限为 `MAX_STRUCTURED_BYTES`（192 KiB，包含 JSON 空白），schema 同时对整份 envelope 的 JSON 字节数、所有数据表的合计行数（`MAX_STRUCTURED_ROWS`，4,000）和 JSON 节点数（`MAX_STRUCTURED_NODES`，10,000）做硬上限，以保证合法请求的规范化响应仍落在公共管理 DTO 的 256 KiB / 12,000 节点预算内；超过任一上限返回 `LH_INVALID_INPUT`，HTTP 请求体超限返回 `LH_BODY_TOO_LARGE`。
 
 调用端口为宿主内部注入的函数：
 

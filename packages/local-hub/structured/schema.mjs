@@ -3,8 +3,23 @@ import { isRecord } from '../contracts.mjs'
 export const DTYPES = Object.freeze(['bool', 'float32', 'float64', 'int32', 'int64', 'string', 'stringlist', 'timestamp[us]'])
 export const MODEL_IDS = Object.freeze(['kumo-relational', 'kumo-tabular'])
 export const TASKS = Object.freeze(['binary_classification', 'regression'])
+export const MAX_STRUCTURED_BYTES = 192 * 1024
+export const MAX_STRUCTURED_ROWS = 4_000
+export const MAX_STRUCTURED_NODES = 10_000
 const own = (value, key) => Object.hasOwn(value, key)
 const name = value => typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f]/.test(value) && !['__proto__', 'prototype', 'constructor'].includes(value)
+
+function nodeCount(value) {
+  let nodes = 0
+  const stack = [value]
+  while (stack.length) {
+    const item = stack.pop()
+    if (++nodes > MAX_STRUCTURED_NODES) return nodes
+    if (Array.isArray(item)) for (const child of item) stack.push(child)
+    else if (item && typeof item === 'object') for (const child of Object.values(item)) stack.push(child)
+  }
+  return nodes
+}
 
 export function isRfc3339Timestamp(value) {
   if (typeof value !== 'string') return false
@@ -34,6 +49,17 @@ export function validateStructuredSchema(envelope) {
   const errors = []
   const issue = (path, message) => errors.push({ path, code: 'LH_INVALID_INPUT', message })
   if (!isRecord(envelope)) { issue('$', 'A structured prediction envelope is required'); return errors }
+  let serialized
+  try { serialized = JSON.stringify(envelope) } catch { issue('$', 'The envelope must contain JSON data'); return errors }
+  if (typeof serialized !== 'string') { issue('$', 'The envelope must contain JSON data'); return errors }
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_STRUCTURED_BYTES) {
+    issue('$', `Structured envelope exceeds ${MAX_STRUCTURED_BYTES} bytes`)
+    return errors
+  }
+  if (nodeCount(envelope) > MAX_STRUCTURED_NODES) {
+    issue('$', `Structured envelope exceeds ${MAX_STRUCTURED_NODES} nodes`)
+    return errors
+  }
   if (!MODEL_IDS.includes(envelope.model)) issue('model', 'Unsupported structured prediction model')
   // The SDK sends a task object and omits the target from rows to score.
   // Keep accepting existing local validation documents with a string task.
@@ -83,6 +109,7 @@ export function validateStructuredSchema(envelope) {
       }
     }
   }
+  let totalRows = 0, rowLimitReported = false
   function tableData(value, tableName, path) {
     if (!isRecord(value) || value.format !== 'arrays' || !Array.isArray(value.columns) || !value.columns.length || !Array.isArray(value.rows)) {
       issue(path, 'A table requires format arrays, columns and rows')
@@ -92,6 +119,12 @@ export function validateStructuredSchema(envelope) {
       issue(`${path}.columns`, 'Column names must be valid and unique')
       return
     }
+    if (totalRows + value.rows.length > MAX_STRUCTURED_ROWS) {
+      if (!rowLimitReported) issue('$', `Structured envelope exceeds ${MAX_STRUCTURED_ROWS} rows`)
+      rowLimitReported = true
+      return
+    }
+    totalRows += value.rows.length
     const definition = schema && own(schema, tableName) && isRecord(schema[tableName]?.columns) ? schema[tableName].columns : null
     if (schema && !definition) issue(path, 'Table data must have a matching schema')
     if (definition) {

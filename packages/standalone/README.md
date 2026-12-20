@@ -64,14 +64,18 @@ LAN Key 保存在当前独立目录的 `settings.json` 的 `standaloneLanKey` �
 本机 API Key 和管理会话继续可用。轮换本机 API Key 后中继自动使用新本机密钥。
 只把 LAN Key 交给可信客户端，并在需要时通过防火墙限制访问来源。
 
-本机管理 API 使用已有会话或本机 Bearer Key，契约如下：
+本机管理 API 区分普通兼容接口与特权管理会话。`forwardKey` Bearer 兼容会话可以调用摘要、
+统计、模型可见性/探测设置、渠道只读目录与状态、EAC 日常接口；读取或轮换本机密钥、修改安全敏感设置
+（服务总开关、LAN/Egress/Free Lane/开发者插件/扩展自动更新）、Token Saver、Lane 测试、
+渠道账号与凭据变更/备份导入导出、以及工作台、资源库、供应商、订阅、路由、引擎、插件等特权功能，均要求管理链接或
+`managementKey` 建立的特权会话。LAN 相关契约如下：
 
-| 接口 | 请求或返回 |
-| --- | --- |
-| `POST /api/management/settings` | 接受 `standaloneLanEnabled`（布尔）和 `standaloneLanPort`（0 到 65535 整数）；返回 `settings` 和 `lan` |
-| `GET /api/management/summary` | `settings` 包含上述设置；`lan` 包含运行状态，不含密钥 |
-| `GET /api/management/lan/key` | `{key}`；尚未生成时为空字符串 |
-| `POST /api/management/lan/key/rotate` | 请求必须恰好是 `{confirm:true}`；返回新 `{key}` |
+| 接口 | 所需权限 | 请求或返回 |
+| --- | --- | --- |
+| `POST /api/management/settings` | LAN 字段需特权会话 | 接受 `standaloneLanEnabled`（布尔）和 `standaloneLanPort`（0 到 65535 整数）；返回 `settings` 和 `lan` |
+| `GET /api/management/summary` | 普通兼容 | `settings` 包含上述设置；`lan` 包含运行状态，不含密钥 |
+| `GET /api/management/lan/key` | 特权会话 | `{key}`；尚未生成时为空字符串 |
+| `POST /api/management/lan/key/rotate` | 特权会话 | 请求必须恰好是 `{confirm:true}`；返回新 `{key}` |
 
 `lan` 字段为 `{enabled,running,host,requestedPort,port,addresses,baseUrls,error}`。
 `enabled` 表示保存的 LAN 意愿；服务总开关关闭时它可以为 true，而 `running` 为 false。

@@ -68,7 +68,7 @@ export function checkDocumentedPaths(repositoryRoot, { extensionsRoot = path.res
   return { paths, uncheckedExternalPaths }
 }
 
-export function checkNativeTestRegistration(repositoryRoot) {
+function registeredTestSuites(repositoryRoot) {
   const runner = ts.createSourceFile('test-all.mjs', read(repositoryRoot, 'scripts/test-all.mjs'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
   const registered = new Set()
   let foundRegistry = false
@@ -86,21 +86,59 @@ export function checkNativeTestRegistration(repositoryRoot) {
   }
   visit(runner)
   assert.ok(foundRegistry, 'test-all.mjs must declare its suites registry')
-  const directory = path.join(repositoryRoot, 'src/plugin-platform/tests')
-  const files = fs.readdirSync(directory).filter(name => name.endsWith('.test.mjs'))
-  assert.ok(files.length > 0, 'native platform test directory must not be empty')
+  return registered
+}
+
+function checkTestRegistration(repositoryRoot, directories, label) {
+  const registered = registeredTestSuites(repositoryRoot)
+  let total = 0
   let exemptions = 0
-  for (const file of files) {
-    if (registered.has(path.join(directory, file))) continue
-    const reason = /^\/\/ governance: not-registered (\S[^\r\n]*)$/m.exec(fs.readFileSync(path.join(directory, file), 'utf8'))
-    assert.ok(reason, `${file} must be registered in scripts/test-all.mjs or declare // governance: not-registered <reason>`)
-    exemptions += 1
+  for (const relative of directories) {
+    const directory = path.join(repositoryRoot, relative)
+    const files = fs.readdirSync(directory).filter(name => name.endsWith('.test.mjs'))
+    assert.ok(files.length > 0, `${label} test directory must not be empty: ${relative}`)
+    total += files.length
+    for (const file of files) {
+      if (registered.has(path.join(directory, file))) continue
+      const reason = /^\/\/ governance: not-registered (\S[^\r\n]*)$/m.exec(fs.readFileSync(path.join(directory, file), 'utf8'))
+      assert.ok(reason, `${file} must be registered in scripts/test-all.mjs or declare // governance: not-registered <reason>`)
+      exemptions += 1
+    }
   }
-  return { total: files.length, registered: files.length - exemptions, exemptions }
+  return { total, registered: total - exemptions, exemptions }
+}
+
+export function checkNativeTestRegistration(repositoryRoot) {
+  return checkTestRegistration(repositoryRoot, ['src/plugin-platform/tests'], 'native platform')
+}
+
+const localHubTestRegistrationDirectories = Object.freeze([
+  'packages/local-hub/workflows/tests',
+  'packages/local-hub/memory/tests',
+  'packages/local-hub/code-review/tests',
+  'packages/local-hub/mcp/tests',
+  'packages/local-hub/shared/tests',
+  'packages/local-hub/guard/tests',
+  'packages/local-hub/research/tests',
+  'packages/local-hub/retrieval/tests',
+  'packages/local-hub/review/tests',
+  'packages/local-hub/router/tests',
+  'packages/local-hub/vision',
+  'packages/local-hub/structured/tests',
+  'packages/local-hub/market/tests',
+  'packages/local-hub/runtime/tests',
+])
+
+export function checkLocalHubTestRegistration(repositoryRoot) {
+  return checkTestRegistration(repositoryRoot, localHubTestRegistrationDirectories, 'Local Hub managed')
 }
 
 const forbiddenFrontendModules = new Set(['fs', 'child_process', 'net', 'http', 'https', 'tls', 'path'])
-const frontendStorageKeys = new Set(['ofm-lang', 'ofm-theme', 'ofm-motion'])
+const frontendStorageKeys = new Set([
+  'ofm-lang', 'ofm-theme', 'ofm-motion',
+  'ofm-workflow-plan-model', 'ofm-code-review-workspace',
+  'ofm-agent-graph-view', 'ofm-agent-graph-fold', 'ofm-agent-graph-follow',
+])
 
 function visitFrontend(repositoryRoot, inspect) {
   let files = 0
@@ -152,7 +190,11 @@ function memberName(node) {
 
 export function checkFrontendStorageKeys(repositoryRoot) {
   return visitFrontend(repositoryRoot, (node, source) => {
-    if (!ts.isCallExpression(node) || !['getItem', 'setItem'].includes(memberName(node.expression))) return
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && /(?:KEY|STORAGE)$/i.test(node.name.text)
+      && node.initializer && ts.isStringLiteralLike(node.initializer) && node.initializer.text.startsWith('ofm-')) {
+      assert.ok(frontendStorageKeys.has(node.initializer.text), `${frontendLocation(node.initializer, source)} localStorage preference constant ${JSON.stringify(node.initializer.text)} is not an approved UI preference; update the whitelist and architecture ADR/README for new keys`)
+    }
+    if (!ts.isCallExpression(node) || !['getItem', 'setItem', 'removeItem'].includes(memberName(node.expression))) return
     const storage = node.expression.expression
     const localStorage = ts.isIdentifier(storage) && storage.text === 'localStorage'
       || memberName(storage) === 'localStorage' && ts.isIdentifier(storage.expression) && ['window', 'globalThis'].includes(storage.expression.text)
@@ -224,6 +266,9 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     await context.test('every native test is registered or has an explicit reason', child => {
       child.diagnostic(JSON.stringify(checkNativeTestRegistration(root)))
     })
+    await context.test('every managed Local Hub test is registered or has an explicit reason', child => {
+      child.diagnostic(JSON.stringify(checkLocalHubTestRegistration(root)))
+    })
     await context.test('standalone frontend has no Node runtime dependencies', child => {
       child.diagnostic(`${checkFrontendRuntimeDependencies(root)} frontend source files checked`)
     })
@@ -261,16 +306,21 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       for (const operation of [
         "localStorage.setItem('installed-state', '{}')",
         "localStorage.getItem('installed-state')",
+        "localStorage.removeItem('installed-state')",
         "window.localStorage?.setItem('installed-state', '{}')",
         "globalThis.localStorage['getItem']('installed-state')",
       ]) {
         fs.writeFileSync(fixture, operation)
         assert.throws(() => checkFrontendStorageKeys(directory), /localStorage key "installed-state" is not an approved UI preference/)
       }
+      fs.writeFileSync(fixture, "const VIEW_KEY = 'ofm-unapproved-view'\nexport const view = VIEW_KEY\n")
+      assert.throws(() => checkFrontendStorageKeys(directory), /localStorage preference constant "ofm-unapproved-view" is not an approved UI preference/)
+      fs.writeFileSync(fixture, "const VIEW_KEY = 'ofm-agent-graph-view'\nexport const view = VIEW_KEY\n")
+      assert.equal(checkFrontendStorageKeys(directory), 1)
       fs.writeFileSync(fixture, [...frontendStorageKeys].map(key => `localStorage.setItem('${key}', 'on'); window.localStorage?.getItem('${key}')`).join('\n'))
       assert.equal(checkFrontendStorageKeys(directory), 1)
       assert.equal(checkFrontendRuntimeDependencies(directory), 1)
-      child.diagnostic('installed-state reads and writes were rejected; ofm-lang, ofm-theme and ofm-motion passed both frontend checkers')
+      child.diagnostic('installed-state reads/writes/removals and an unapproved constant key were rejected; approved UI preferences passed both frontend checkers')
     })
     await context.test('deletion control: corrupt client header fails in a separate process', child => {
       const directory = temporaryRepository(child)
@@ -330,6 +380,34 @@ client.bytes = Buffer.concat(client.parts.map(part => part.bytes))`)
       fs.writeFileSync(added, '// governance: not-registered Dedicated real-host acceptance; run explicitly.\n')
       assert.deepEqual(checkNativeTestRegistration(directory), { total: 2, registered: 1, exemptions: 1 })
       child.diagnostic('unregistered test and blank exemption were both rejected')
+    })
+    await context.test('deletion control: an added unregistered Local Hub test fails', child => {
+      const directory = temporaryRepository(child)
+      fs.mkdirSync(path.join(directory, 'scripts'))
+      const suites = []
+      for (const [index, relative] of localHubTestRegistrationDirectories.entries()) {
+        const tests = path.join(directory, relative)
+        fs.mkdirSync(tests, { recursive: true })
+        const entry = `../${relative}/registered.test.mjs`
+        fs.writeFileSync(path.join(tests, 'registered.test.mjs'), '')
+        suites.push(`['local-hub-${index}-registered', '${entry}', []]`)
+      }
+      fs.writeFileSync(path.join(directory, 'scripts/test-all.mjs'), `const suites = [${suites.join(', ')}]\n`)
+      assert.deepEqual(checkLocalHubTestRegistration(directory), {
+        total: localHubTestRegistrationDirectories.length,
+        registered: localHubTestRegistrationDirectories.length,
+        exemptions: 0,
+      })
+      const added = path.join(directory, 'packages/local-hub/workflows/tests/forgotten.test.mjs')
+      fs.writeFileSync(added, '')
+      assert.throws(() => checkLocalHubTestRegistration(directory), /forgotten\.test\.mjs must be registered/)
+      fs.writeFileSync(added, '// governance: not-registered Dedicated real-host acceptance; run explicitly.\n')
+      assert.deepEqual(checkLocalHubTestRegistration(directory), {
+        total: localHubTestRegistrationDirectories.length + 1,
+        registered: localHubTestRegistrationDirectories.length,
+        exemptions: 1,
+      })
+      child.diagnostic('unregistered Local Hub tests fail and explicit exemptions are counted')
     })
     await context.test('deletion control: missing authority import and private comparator fail', child => {
       const directory = temporaryRepository(child)

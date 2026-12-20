@@ -39,6 +39,12 @@ function textValue(response) {
   return JSON.parse(response.content.find(item => item.type === 'text').text)
 }
 
+function errorCode(response) {
+  assert.equal(response.isError, true, JSON.stringify(response))
+  const value = JSON.parse(response.content.find(item => item.type === 'text').text)
+  return value.code
+}
+
 test('workflows MCP service exposes plan/list/get/save/set_task_status and works through the stdio bridge', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-workflows-mcp-'))
   const values = new Map()
@@ -104,11 +110,35 @@ test('workflows MCP service exposes plan/list/get/save/set_task_status and works
   const fetched = textValue(await remote.callTool({ name: 'ofm-workflows/get', input: { workflowId: planned.workflowId } }))
   assert.equal(fetched.workflow.graph.tasks.find(task => task.id === 't-plan').status, 'in_progress')
 
+  const updated = textValue(await remote.callTool({ name: 'ofm-workflows/save', input: {
+    workflowId: planned.workflowId, expectedRevision: 2, graph: fetched.workflow.graph,
+  } }))
+  assert.equal(updated.summary.name, 'MCP plan')
+  assert.equal(updated.summary.revision, 3)
   const saved = textValue(await remote.callTool({ name: 'ofm-workflows/save', input: {
-    workflowId: planned.workflowId, expectedRevision: 2, name: 'MCP plan refined', graph: fetched.workflow.graph,
+    workflowId: planned.workflowId, expectedRevision: 3, name: 'MCP plan refined', graph: fetched.workflow.graph,
   } }))
   assert.equal(saved.summary.name, 'MCP plan refined')
-  assert.equal(saved.summary.revision, 3)
+  assert.equal(saved.summary.revision, 4)
+  const missingName = await remote.callTool({ name: 'ofm-workflows/save', input: { graph: fetched.workflow.graph } })
+  assert.equal(errorCode(missingName), 'WORKFLOW_INVALID')
+  const invalidGraph = await remote.callTool({ name: 'ofm-workflows/save', input: {
+    name: 'Invalid graph',
+    graph: {
+      nodes: [
+        { id: 'dup', type: 'trigger', config: {} },
+        { id: 'dup', type: 'output', config: {} },
+      ],
+      edges: [],
+    },
+  } })
+  assert.equal(errorCode(invalidGraph), 'WORKFLOW_INVALID')
+
+  const originalChat = ctx.providers.runtime.chat
+  ctx.providers.runtime.chat = async () => ({ text: 'not a workflow plan' })
+  const invalidPlan = await remote.callTool({ name: 'ofm-workflows/plan', input: { prompt: 'Return an invalid plan', save: false } })
+  assert.equal(errorCode(invalidPlan), 'AI_PLAN_INVALID')
+  ctx.providers.runtime.chat = originalChat
   await remote.close()
 
   const input = new PassThrough(), output = new PassThrough(), pending = new Map(); let sequence = 0, held = ''
@@ -133,4 +163,33 @@ test('workflows MCP service exposes plan/list/get/save/set_task_status and works
   assert.equal(textValue(bridged.result).workflows.length, 1)
   input.end()
   await running
+})
+
+test('mount ensureService and removeService return receipts for real binding changes', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-workflows-receipt-'))
+  const dataDir = path.join(root, 'hub')
+  await fs.mkdir(dataDir, { recursive: true })
+  const protect = async value => {
+    await fs.mkdir(value, { recursive: true, mode: 0o700 })
+    return fs.realpath(value)
+  }
+  const mount = createAgentMcpMount({ dataDir }, { origin: async () => 'http://127.0.0.1:18900', protect })
+  t.after(async () => {
+    await mount.close()
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+
+  assert.equal(await mount.removeService({ agentId: 'claude', service: 'workflows' }), null)
+  const added = await mount.ensureService({ agentId: 'claude', service: 'workflows' })
+  assert.equal(added.changed, true)
+  assert.equal(added.added, true)
+  const existing = await mount.ensureService({ agentId: 'claude', service: 'workflows' })
+  assert.equal(existing.changed, false)
+  assert.equal(existing.added, false)
+  const removed = await mount.removeService({ agentId: 'claude', service: 'workflows' })
+  assert.equal(removed.changed, true)
+  assert.equal(removed.removed, true)
+  const absent = await mount.removeService({ agentId: 'claude', service: 'workflows' })
+  assert.equal(absent.changed, false)
+  assert.equal(absent.removed, false)
 })

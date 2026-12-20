@@ -78,6 +78,16 @@ test('runtime host ports validate chat input and map cancellation and upstream f
   const failed = createRuntimeHostPorts({ runtime: { complete: async () => ({ error: { code: 'UPSTREAM' } }) } })
   await assert.rejects(failed.runtime.chat({ model: 'x', messages: [{ role: 'user', content: 'x' }] }),
     { code: 'LH_OPERATION_FAILED', status: 502 })
+  const partialFailure = createRuntimeHostPorts({ runtime: { complete: async () => ({
+    text: 'partial answer', error: 'upstream ended early', failure: { code: 'TRANSPORT' },
+  }) } })
+  await assert.rejects(partialFailure.runtime.chat({ model: 'x', messages: [{ role: 'user', content: 'x' }] }),
+    { code: 'LH_OPERATION_FAILED', status: 502 })
+  const partialAbort = createRuntimeHostPorts({ runtime: { complete: async () => ({
+    text: 'partial answer', error: 'request aborted', failure: { code: 'ABORTED' },
+  }) } })
+  await assert.rejects(partialAbort.runtime.chat({ model: 'x', messages: [{ role: 'user', content: 'x' }] }),
+    { code: 'LH_CANCELLED', status: 499 })
   const controller = new AbortController()
   controller.abort()
   const cancelled = createRuntimeHostPorts({ runtime: { complete: async () => { throw new Error('should not run') } } })

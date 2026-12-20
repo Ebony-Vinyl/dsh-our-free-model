@@ -66,7 +66,10 @@ export function createRuntimeHostPorts({ runtime, candidate, candidateReady } = 
       }
       throw new LocalHubError('LH_OPERATION_FAILED', 502, undefined, { reason: 'MODEL_FAILED' })
     }
-    if (outcome?.error !== undefined && !outcome?.text) {
+    if (outcome?.error != null || outcome?.failure != null) {
+      if (request.signal?.aborted || outcome?.failure?.code === 'ABORTED') {
+        throw new LocalHubError('LH_CANCELLED', 499)
+      }
       throw new LocalHubError('LH_OPERATION_FAILED', 502, undefined, { reason: 'MODEL_FAILED' })
     }
     const toolCalls = Array.isArray(outcome?.toolCalls) ? outcome.toolCalls.map(call => ({

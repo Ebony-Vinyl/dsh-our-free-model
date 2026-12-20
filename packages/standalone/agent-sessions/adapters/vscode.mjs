@@ -91,7 +91,7 @@ function normalizeEntry(entry, index, { id, agentName, foundAt, now, projectKey 
   const recent = lastAt && now - lastAt <= ACTIVE_WINDOW_MS
   const rawStatus = String(entry.status ?? '').toLowerCase()
   const status = entry.running === true || entry.isRunning === true || rawStatus === 'running'
-    ? 'running'
+    ? (recent ? 'running' : 'interrupted')
     : ['failed', 'error'].includes(rawStatus) ? 'failed'
       : ['cancelled', 'interrupted'].includes(rawStatus) ? 'interrupted'
         : lastRole === 'user' && recent ? 'running' : 'done'

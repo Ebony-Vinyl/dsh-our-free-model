@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { LocalHubError, fail } from '../contracts.mjs'
-import { MAX_RUNS, MAX_WORKFLOWS, WORKFLOW_SCHEMA } from './constants.mjs'
+import {
+  MAX_RUNS, MAX_RUN_STORE_BYTES, MAX_STORED_LOG_BYTES, MAX_STORED_OUTPUT_BYTES, MAX_WORKFLOWS, WORKFLOW_SCHEMA,
+  boundedJson, boundedText, jsonByteLength,
+} from './constants.mjs'
 import { normalizeGraph, validateGraph, autoLayout } from './schema.mjs'
 
 export const WORKFLOW_ID = /^wf-[a-f0-9-]{8,40}$/
@@ -56,8 +59,8 @@ export function createWorkflowStore(ctx, { clock = () => Date.now() } = {}) {
     return operation
   }
 
-  const persistWorkflows = () => ctx.store.write('workflows', 'workflows.json', doc)
-  const persistRuns = () => ctx.store.write('workflows', 'runs.json', runsDoc)
+  const persistWorkflows = document => ctx.store.write('workflows', 'workflows.json', document)
+  const persistRuns = document => ctx.store.write('workflows', 'runs.json', document)
 
   function summary(workflow) {
     const last = runsDoc.runs.find(run => run.workflowId === workflow.id)
@@ -104,7 +107,7 @@ export function createWorkflowStore(ctx, { clock = () => Date.now() } = {}) {
     return serialize(async () => {
       if (doc.workflows.length >= MAX_WORKFLOWS) fail('LH_BODY_TOO_LARGE', 413)
       const validated = validateGraph(graph ?? { nodes: [], edges: [] })
-      if (!validated.graph) fail('LH_INVALID_INPUT', 400)
+      if (!validated.graph) fail('LH_INVALID_INPUT', 400, { reason: 'GRAPH_INVALID' })
       const stamp = nowIso(clock)
       const workflow = {
         schema: WORKFLOW_SCHEMA,
@@ -117,8 +120,9 @@ export function createWorkflowStore(ctx, { clock = () => Date.now() } = {}) {
         updatedAt: stamp,
       }
       if (templateId !== undefined) workflow.templateId = String(templateId).slice(0, 60)
-      doc.workflows.push(workflow)
-      await persistWorkflows()
+      const nextDoc = { ...doc, workflows: [...doc.workflows, workflow] }
+      await persistWorkflows(nextDoc)
+      doc = nextDoc
       return clone(workflow)
     })
   }
@@ -141,8 +145,9 @@ export function createWorkflowStore(ctx, { clock = () => Date.now() } = {}) {
       }
       next.revision = current.revision + 1
       next.updatedAt = nowIso(clock)
-      doc.workflows[index] = next
-      await persistWorkflows()
+      const nextDoc = { ...doc, workflows: doc.workflows.map((row, position) => position === index ? next : row) }
+      await persistWorkflows(nextDoc)
+      doc = nextDoc
       return clone(next)
     })
   }
@@ -158,8 +163,9 @@ export function createWorkflowStore(ctx, { clock = () => Date.now() } = {}) {
         revision: 1, createdAt: stamp, updatedAt: stamp,
       }
       delete copy.templateId
-      doc.workflows.push(copy)
-      await persistWorkflows()
+      const nextDoc = { ...doc, workflows: [...doc.workflows, copy] }
+      await persistWorkflows(nextDoc)
+      doc = nextDoc
       return clone(copy)
     })
   }
@@ -169,69 +175,158 @@ export function createWorkflowStore(ctx, { clock = () => Date.now() } = {}) {
       const index = doc.workflows.findIndex(row => row.id === id)
       if (index < 0) fail('LH_NOT_FOUND', 404)
       for (const run of activeRuns.values()) {
-        if (run.workflowId === id && !TERMINAL.has(run.status)) fail('LH_BUSY', 409, undefined, { reason: 'RUN_ACTIVE' })
+        if (run.workflowId === id && !TERMINAL.has(run.status)) fail('LH_BUSY', 409, { reason: 'RUN_ACTIVE' })
       }
-      doc.workflows.splice(index, 1)
-      await persistWorkflows()
+      const nextDoc = { ...doc, workflows: doc.workflows.filter((_, position) => position !== index) }
+      await persistWorkflows(nextDoc)
+      doc = nextDoc
       return { deleted: true }
     })
+  }
+
+  function boundEntries(entries, limit) {
+    const bounded = entries.slice(-limit).map(entry => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return boundedJson(entry, 2048)
+      const copy = {}
+      for (const [key, value] of Object.entries(entry)) {
+        copy[key] = typeof value === 'string' ? boundedText(value, 1024) : value
+      }
+      return boundedJson(copy, 2048)
+    })
+    while (bounded.length && jsonByteLength(bounded) > MAX_STORED_LOG_BYTES) bounded.shift()
+    return bounded
   }
 
   function boundRun(run) {
     const value = clone(run)
     for (const node of Object.values(value.nodes ?? {})) {
-      if (node.output !== undefined) {
-        const encoded = JSON.stringify(node.output)
-        if (encoded.length > 32 * 1024) node.output = { truncated: true, preview: encoded.slice(0, 32000) }
-      }
-      if (Array.isArray(node.logs) && node.logs.length > 60) node.logs = node.logs.slice(-60)
-      if (Array.isArray(node.events) && node.events.length > 80) node.events = node.events.slice(-80)
+      if (node.output !== undefined) node.output = boundedJson(node.output, MAX_STORED_OUTPUT_BYTES)
+      if (node.stream !== undefined) node.stream = boundedText(String(node.stream), MAX_STORED_OUTPUT_BYTES)
+      if (Array.isArray(node.logs)) node.logs = boundEntries(node.logs, 60)
+      if (Array.isArray(node.events)) node.events = boundEntries(node.events, 80)
     }
-    if (Array.isArray(value.events) && value.events.length > 200) value.events = value.events.slice(-200)
-    if (value.output !== undefined) {
-      const encoded = JSON.stringify(value.output)
-      if (encoded.length > 64 * 1024) value.output = { truncated: true, preview: encoded.slice(0, 64000) }
-    }
+    if (Array.isArray(value.events)) value.events = boundEntries(value.events, 200)
+    if (value.output !== undefined) value.output = boundedJson(value.output, MAX_STORED_OUTPUT_BYTES)
     return value
   }
 
-  function trimRuns() {
-    while (runsDoc.runs.length > MAX_RUNS) {
-      const index = runsDoc.runs.findIndex(run => TERMINAL.has(run.status))
+  function trimRuns(document, protectedId = null) {
+    while (document.runs.length > MAX_RUNS) {
+      let index = -1
+      for (let position = document.runs.length - 1; position >= 0; position -= 1) {
+        if (document.runs[position].id !== protectedId && TERMINAL.has(document.runs[position].status)) {
+          index = position
+          break
+        }
+      }
       if (index < 0) break
-      runsDoc.runs.splice(index, 1)
+      document.runs.splice(index, 1)
     }
+  }
+
+  function compactRun(run, outputsOnly) {
+    let changed = false
+    for (const node of Object.values(run.nodes ?? {})) {
+      if (!outputsOnly) {
+        if (Array.isArray(node.logs) && node.logs.length) { node.logs = []; changed = true }
+        if (Array.isArray(node.events) && node.events.length) { node.events = []; changed = true }
+        if (typeof node.stream === 'string' && node.stream) { delete node.stream; changed = true }
+      } else if (node.output !== undefined) {
+        node.output = { truncated: true, reason: 'STORAGE_BUDGET' }
+        changed = true
+      }
+    }
+    if (!outputsOnly) {
+      if (Array.isArray(run.events) && run.events.length) { run.events = []; changed = true }
+    } else if (run.output !== undefined) {
+      run.output = { truncated: true, reason: 'STORAGE_BUDGET' }
+      changed = true
+    }
+    return changed
+  }
+
+  function documentBytes(runs, sizes) {
+    return jsonByteLength({ version: 1, runs: [] })
+      + sizes.reduce((total, size) => total + size, 0)
+      + Math.max(0, sizes.length - 1)
+  }
+
+  function fitRunsDocument(runs, protectedId = null) {
+    const document = { version: 1, runs: runs.map(boundRun) }
+    trimRuns(document, protectedId)
+    const sizes = document.runs.map(jsonByteLength)
+    let bytes = documentBytes(document.runs, sizes)
+    while (bytes > MAX_RUN_STORE_BYTES) {
+      let terminal = -1
+      for (let index = document.runs.length - 1; index >= 0; index -= 1) {
+        if (document.runs[index].id !== protectedId && TERMINAL.has(document.runs[index].status)) {
+          terminal = index
+          break
+        }
+      }
+      if (terminal >= 0) {
+        document.runs.splice(terminal, 1)
+        const removed = sizes.splice(terminal, 1)[0]
+        bytes -= removed + (sizes.length > 0 ? 1 : 0)
+        continue
+      }
+      let changed = false
+      for (let index = document.runs.length - 1; index >= 0 && !changed; index -= 1) {
+        changed = compactRun(document.runs[index], false)
+      }
+      if (!changed) {
+        for (let index = document.runs.length - 1; index >= 0 && !changed; index -= 1) {
+          changed = compactRun(document.runs[index], true)
+        }
+      }
+      if (!changed) fail('LH_BODY_TOO_LARGE', 413)
+      document.runs.forEach((run, index) => { sizes[index] = jsonByteLength(run) })
+      bytes = documentBytes(document.runs, sizes)
+    }
+    return document
   }
 
   async function createRun(run) {
-    await load()
-    runsDoc.runs.unshift(boundRun(run))
-    trimRuns()
-    activeRuns.set(run.id, run)
-    await persistRuns()
-    return clone(run)
+    return serialize(async () => {
+      const nextDoc = fitRunsDocument([run, ...runsDoc.runs], run.id)
+      if (!nextDoc.runs.some(row => row.id === run.id)) fail('LH_BODY_TOO_LARGE', 413, { reason: 'RUN_NOT_PERSISTED' })
+      await persistRuns(nextDoc)
+      runsDoc = nextDoc
+      if (!TERMINAL.has(run.status)) activeRuns.set(run.id, run)
+      return clone(run)
+    })
   }
 
   async function saveRun(run) {
-    await load()
-    activeRuns.set(run.id, run)
-    const index = runsDoc.runs.findIndex(row => row.id === run.id)
-    const value = boundRun(run)
-    if (index < 0) runsDoc.runs.unshift(value)
-    else runsDoc.runs[index] = value
-    trimRuns()
-    await persistRuns()
-    if (TERMINAL.has(run.status)) activeRuns.delete(run.id)
-    return value
+    return serialize(async () => {
+      const index = runsDoc.runs.findIndex(row => row.id === run.id)
+      const runs = runsDoc.runs.slice()
+      if (index < 0) runs.unshift(run)
+      else runs[index] = run
+      let persisted = false
+      try {
+        const nextDoc = fitRunsDocument(runs, run.id)
+        const stored = nextDoc.runs.find(row => row.id === run.id) ?? null
+        if (!stored) return null
+        await persistRuns(nextDoc)
+        runsDoc = nextDoc
+        persisted = true
+        activeRuns.set(run.id, run)
+        if (TERMINAL.has(run.status)) activeRuns.delete(run.id)
+        return stored
+      } finally {
+        if (!persisted) activeRuns.delete(run.id)
+      }
+    })
   }
 
   async function getRun(id) {
     await load()
     const active = activeRuns.get(id)
-    if (active) return clone(active)
+    if (active && !TERMINAL.has(active.status)) return boundRun(active)
     const stored = runsDoc.runs.find(row => row.id === id)
     if (!stored) fail('LH_NOT_FOUND', 404)
-    return clone(stored)
+    return boundRun(stored)
   }
 
   async function listRuns({ workflowId, limit = 30 } = {}) {
@@ -240,12 +335,13 @@ export function createWorkflowStore(ctx, { clock = () => Date.now() } = {}) {
     const rows = []
     const seen = new Set()
     for (const run of activeRuns.values()) {
+      if (TERMINAL.has(run.status)) continue
       if (workflowId && run.workflowId !== workflowId) continue
-      rows.push(clone(run)); seen.add(run.id)
+      rows.push(boundRun(run)); seen.add(run.id)
     }
     for (const run of runsDoc.runs) {
       if (seen.has(run.id) || workflowId && run.workflowId !== workflowId) continue
-      rows.push(clone(run))
+      rows.push(boundRun(run))
     }
     rows.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
     return rows.slice(0, safeLimit)

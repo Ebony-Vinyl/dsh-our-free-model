@@ -192,6 +192,9 @@ function stage(directory, bundle, checkCancelled) {
       if (cached) fs.renameSync(previous, root)
       throw error
     }
+    if (cached) {
+      try { removeSync(previous, { recursive: true, force: true }) } catch { /* The verified replacement is already live. */ }
+    }
     return { artifactsRoot: marker, index }
   } finally { removeSync(staging, { recursive: true, force: true }) }
 }

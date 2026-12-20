@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { LocalHubError } from '../contracts.mjs'
-import { DEFAULT_CONCURRENCY, DEFAULT_RUN_TIMEOUT_MS } from './constants.mjs'
+import {
+  DEFAULT_CONCURRENCY, DEFAULT_RUN_TIMEOUT_MS, MAX_ACTIVE_RUNS, MAX_STORED_OUTPUT_BYTES, boundedJson,
+} from './constants.mjs'
 import { compileExpression } from './expression.mjs'
 import { reachableFromTriggers } from './schema.mjs'
 import { TERMINAL } from './store.mjs'
@@ -52,6 +54,35 @@ function normalizeInput(input) {
   return JSON.parse(encoded)
 }
 
+function validateRunInput(workflow, input) {
+  const fields = new Map()
+  for (const node of workflow.graph.nodes ?? []) {
+    if (node?.type !== 'trigger' || !Array.isArray(node.config?.inputs)) continue
+    for (const field of node.config.inputs) {
+      if (!field || typeof field.key !== 'string') continue
+      const existing = fields.get(field.key)
+      if (!existing) fields.set(field.key, { ...field })
+      else if (field.required === true) existing.required = true
+    }
+  }
+  const missing = value => value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
+  for (const field of fields.values()) {
+    const provided = Object.hasOwn(input, field.key)
+    const value = provided ? input[field.key] : field.default
+    if (missing(value)) {
+      if (field.required === true) throw new LocalHubError('LH_INVALID_INPUT', 400, undefined, { reason: 'RUN_INPUT_REQUIRED' })
+      continue
+    }
+    if (!provided) continue
+    const type = field.type ?? 'string'
+    const valid = type === 'json' ? true
+      : type === 'number' ? typeof value === 'number' && Number.isFinite(value)
+        : type === 'boolean' ? typeof value === 'boolean'
+          : typeof value === 'string'
+    if (!valid) throw new LocalHubError('LH_INVALID_INPUT', 400, undefined, { reason: 'RUN_INPUT_TYPE' })
+  }
+}
+
 function mergeIncoming(activeIncoming, workflowNodes, fallback) {
   if (!activeIncoming.length) return fallback
   if (activeIncoming.length === 1) return activeIncoming[0].value
@@ -73,8 +104,13 @@ function toErrorCode(error, signal) {
   return 'LH_OPERATION_FAILED'
 }
 
-export function createWorkflowEngine({ store, executors, events, clock = () => Date.now(), maxConcurrency = DEFAULT_CONCURRENCY, publish = () => {} }) {
+export function createWorkflowEngine({
+  store, executors, events, clock = () => Date.now(), maxConcurrency = DEFAULT_CONCURRENCY,
+  maxActiveRuns = MAX_ACTIVE_RUNS, publish = () => {},
+}) {
   const active = new Map()
+  const activeLimit = Number.isSafeInteger(maxActiveRuns) && maxActiveRuns > 0 ? maxActiveRuns : MAX_ACTIVE_RUNS
+  const activeRunCount = () => [...active.values()].filter(entry => !TERMINAL.has(entry.run.status)).length
   let closed = false
 
   function emit(entry, event) {
@@ -84,24 +120,91 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
     for (const listener of entry.listeners) {
       try { listener(payload) } catch { /* A dead SSE client must not fail the run. */ }
     }
-    if (['run.created', 'run.completed', 'run.waiting', 'run.failed', 'node.finished'].includes(event.type)) {
+    if (['run.created', 'run.completed', 'run.waiting', 'run.failed', 'run.cancelled', 'node.finished'].includes(event.type)) {
       try { publish({ runId: entry.run.id, workflowId: entry.run.workflowId, status: entry.run.status }) } catch {}
     }
   }
 
+  function emitClose(entry) {
+    for (const listener of entry.listeners) { try { listener({ type: 'stream.closed', runId: entry.run.id }) } catch {} }
+    entry.listeners.clear()
+  }
+
+  function recordPersistFailure(entry, error) {
+    if (!entry.persistError) entry.persistError = error
+  }
+
+  function persistErrorCode(error) {
+    return typeof error?.code === 'string' && /^LH_[A-Z0-9_]+$/.test(error.code) ? error.code : 'LH_OPERATION_FAILED'
+  }
+
+  function markPersistFailure(entry, error) {
+    recordPersistFailure(entry, error)
+    entry.run.status = 'failed'
+    entry.run.errorCode = persistErrorCode(error)
+    entry.run.errorMessage = safeText(error).slice(0, 500) || 'Workflow state could not be saved.'
+    entry.run.completedAt = entry.run.completedAt ?? iso(clock)
+    entry.run.durationMs = Number.isFinite(entry.run.durationMs)
+      ? entry.run.durationMs : Math.max(0, clock() - entry.startedAtMs)
+    for (const record of Object.values(entry.run.nodes ?? {})) {
+      if (['pending', 'running', 'waiting'].includes(record.status)) {
+        record.status = 'skipped'
+        record.completedAt = record.completedAt ?? iso(clock)
+      }
+    }
+  }
+
+  function enqueuePersist(entry) {
+    const operation = entry.persistQueue.then(async () => {
+      const saved = await store.saveRun(entry.run)
+      if (!saved || saved.id !== entry.run.id) {
+        throw new LocalHubError('LH_BODY_TOO_LARGE', 413, undefined, { reason: 'RUN_NOT_PERSISTED' })
+      }
+      return saved
+    })
+    entry.persistQueue = operation.then(() => undefined, error => {
+      recordPersistFailure(entry, error)
+      return undefined
+    })
+    return operation
+  }
+
   function schedulePersist(entry) {
-    if (entry.persistTimer || closed) return
+    if (entry.persistTimer || closed || entry.finished || entry.persistError) return
     entry.persistTimer = setTimeout(() => {
       entry.persistTimer = null
-      entry.persistQueue = entry.persistQueue.then(() => store.saveRun(entry.run)).catch(() => {})
+      if (closed || entry.finished || entry.persistError) return
+      void enqueuePersist(entry).catch(error => {
+        recordPersistFailure(entry, error)
+        entry.controller.abort()
+      })
     }, 100)
     entry.persistTimer.unref?.()
   }
 
   async function persistNow(entry) {
     if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null }
-    entry.persistQueue = entry.persistQueue.then(() => store.saveRun(entry.run)).catch(() => {})
-    await entry.persistQueue
+    try {
+      await enqueuePersist(entry)
+      return true
+    } catch (error) {
+      recordPersistFailure(entry, error)
+      return false
+    }
+  }
+
+  async function settleTerminal(entry) {
+    if (entry.terminalSettled) return
+    entry.terminalSettled = true
+    const saved = await persistNow(entry)
+    if (!saved) markPersistFailure(entry, entry.persistError)
+    else if (entry.persistError && entry.run.status !== 'failed') markPersistFailure(entry, entry.persistError)
+    const type = entry.run.status === 'succeeded' ? 'run.completed'
+      : entry.run.status === 'cancelled' ? 'run.cancelled' : 'run.failed'
+    emit(entry, { type, status: entry.run.status, errorCode: entry.run.errorCode ?? null })
+    active.delete(entry.run.id)
+    emitClose(entry)
+    entry.done?.()
   }
 
   function deltaEmitter(entry, nodeId) {
@@ -229,10 +332,7 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
         pump()
       },
       boundOutput(value) {
-        let encoded
-        try { encoded = JSON.stringify(value ?? null) } catch { encoded = 'null' }
-        if (encoded.length <= 24 * 1024) return encoded === 'undefined' ? null : JSON.parse(encoded)
-        return { truncated: true, preview: encoded.slice(0, 24000) }
+        return boundedJson(value, MAX_STORED_OUTPUT_BYTES)
       },
       working: new Map(),
     }
@@ -248,6 +348,7 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
     const timeoutMs = workflow.graph.settings?.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS
     timeoutTimer = setTimeout(() => { timedOut = true; controller.abort() }, timeoutMs)
     timeoutTimer.unref?.()
+    entry.stop = stop
 
     const combinedSignal = AbortSignal.any([controller.signal, ...(entry.ctxSignal ? [entry.ctxSignal] : [])])
 
@@ -383,12 +484,16 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
       const waitApproval = details => new Promise((resolve, reject) => {
         if (signal.aborted) { reject(new LocalHubError('LH_CANCELLED', 499)); return }
         record.status = 'waiting'
-        record.approval = { message: details.message, requestedAt: iso(clock), decision: null }
+        record.approval = {
+          message: details.message, requestedAt: iso(clock), decision: null,
+          ...(details.noteRequired === true ? { noteRequired: true } : {}),
+        }
         entry.run.status = 'waiting'
         const abort = () => { entry.approval = null; reject(new LocalHubError('LH_CANCELLED', 499)) }
         signal.addEventListener('abort', abort, { once: true })
         entry.approval = {
           nodeId: node.id,
+          noteRequired: details.noteRequired === true,
           resolve: decision => {
             signal.removeEventListener('abort', abort)
             entry.approval = null
@@ -398,8 +503,11 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
             resolve(decision)
           },
         }
-        emit(entry, { type: 'run.waiting', nodeId: node.id, message: details.message })
-        void persistNow(entry)
+        emit(entry, {
+          type: 'run.waiting', nodeId: node.id, message: details.message,
+          ...(details.noteRequired === true ? { noteRequired: true } : {}),
+        })
+        void persistNow(entry).then(saved => { if (!saved) entry.controller.abort() })
       })
       try {
         const output = await executors.execute(node, input, {
@@ -447,7 +555,9 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
       }
       if (Object.keys(tokens).length) entry.run.tokens = tokens
       const cancelled = controller.signal.aborted && !timedOut
-      if (timedOut) {
+      if (entry.persistError) {
+        markPersistFailure(entry, entry.persistError)
+      } else if (timedOut) {
         entry.run.status = 'failed'; entry.run.errorCode = 'LH_INTERRUPTED'; entry.run.errorMessage = 'Workflow run timed out.'
       } else if (cancelled) {
         entry.run.status = 'cancelled'; entry.run.errorCode = 'LH_CANCELLED'
@@ -462,14 +572,7 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
       for (const record of Object.values(entry.run.nodes)) {
         if (['pending', 'running', 'waiting'].includes(record.status)) { record.status = 'skipped'; record.completedAt = iso(clock) }
       }
-      emit(entry, { type: entry.run.status === 'succeeded' ? 'run.completed' : entry.run.status === 'cancelled' ? 'run.cancelled' : 'run.failed', status: entry.run.status, errorCode: entry.run.errorCode ?? null })
-      entry.persistQueue = entry.persistQueue.then(() => store.saveRun(entry.run)).catch(() => {})
-      entry.persistQueue.finally(() => { active.delete(entry.run.id); emitClose(entry); entry.done?.() }).catch(() => {})
-    }
-
-    function emitClose(entry) {
-      for (const listener of entry.listeners) { try { listener({ type: 'stream.closed', runId: entry.run.id }) } catch {} }
-      entry.listeners.clear()
+      void settleTerminal(entry)
     }
 
     let pumping = false
@@ -508,7 +611,12 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
     const donePromise = new Promise(resolve => { entry.done = resolve })
     entry.run.status = 'running'
     emit(entry, { type: 'run.started' })
-    await persistNow(entry)
+    if (!await persistNow(entry)) {
+      stop()
+      markPersistFailure(entry, entry.persistError)
+      await settleTerminal(entry)
+      return
+    }
     pump()
     await donePromise
   }
@@ -517,6 +625,10 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
     if (closed) throw new LocalHubError('LH_CLOSED', 503)
     const safeInput = normalizeInput(input)
     if (!workflow?.graph) throw new LocalHubError('LH_INVALID_INPUT', 400)
+    validateRunInput(workflow, safeInput)
+    if (activeRunCount() >= activeLimit) {
+      throw new LocalHubError('LH_BUSY', 409, undefined, { reason: 'ACTIVE_RUN_LIMIT' })
+    }
     const runId = `run-${randomUUID().slice(0, 18)}`
     const started = iso(clock)
     const run = {
@@ -529,20 +641,34 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
     const entry = {
       run, controller: new AbortController(), failController: new AbortController(),
       ctxSignal: undefined, approval: null, listeners: new Set(), lastEvents: [], nodeOutputs: {},
-      vars: {}, startedAtMs: clock(), finished: false, done: null, persistTimer: null, persistQueue: Promise.resolve(),
+      vars: {}, startedAtMs: clock(), finished: false, done: null, persistTimer: null, persistError: null,
+      terminalSettled: false, persistQueue: Promise.resolve(),
     }
     active.set(runId, entry)
-    await store.createRun(run)
+    try {
+      await store.createRun(run)
+    } catch (error) {
+      active.delete(runId)
+      entry.finished = true
+      throw error
+    }
     emit(entry, { type: 'run.created' })
     entry.execution = executeRun(entry, workflow).catch(error => {
+      entry.stop?.()
       entry.run.status = 'failed'
       entry.run.errorCode = toErrorCode(error, entry.controller.signal)
-      entry.run.errorMessage = safeText(error).slice(0, 500)
-      entry.run.completedAt = iso(clock)
+      entry.run.errorMessage = safeText(error).slice(0, 500) || 'Workflow execution failed.'
+      entry.run.completedAt = entry.run.completedAt ?? iso(clock)
+      entry.run.durationMs = Number.isFinite(entry.run.durationMs)
+        ? entry.run.durationMs : Math.max(0, clock() - entry.startedAtMs)
       entry.finished = true
-      emit(entry, { type: 'run.failed', status: 'failed', errorCode: entry.run.errorCode })
-      entry.persistQueue = entry.persistQueue.then(() => store.saveRun(entry.run)).catch(() => {})
-      entry.persistQueue.finally(() => { active.delete(runId); emitClose(entry); entry.done?.() })
+      for (const record of Object.values(entry.run.nodes ?? {})) {
+        if (['pending', 'running', 'waiting'].includes(record.status)) {
+          record.status = 'skipped'
+          record.completedAt = record.completedAt ?? iso(clock)
+        }
+      }
+      return settleTerminal(entry)
     })
     return clone(run)
   }
@@ -569,7 +695,11 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
       throw new LocalHubError('LH_INVALID_TRANSITION', 409)
     }
     if (!entry.approval) throw new LocalHubError('LH_INVALID_TRANSITION', 409)
-    entry.approval.resolve({ approved: approved === true, note: typeof note === 'string' ? note.slice(0, 2000) : '' })
+    const noteText = typeof note === 'string' ? note.slice(0, 2000) : ''
+    if (entry.approval.noteRequired === true && !noteText.trim()) {
+      throw new LocalHubError('LH_INVALID_INPUT', 400, undefined, { reason: 'APPROVAL_NOTE_REQUIRED' })
+    }
+    entry.approval.resolve({ approved: approved === true, note: noteText })
     schedulePersist(entry)
     return clone(entry.run)
   }
@@ -594,7 +724,7 @@ export function createWorkflowEngine({ store, executors, events, clock = () => D
 
   return {
     startRun, cancel, approve, retry, subscribe, state,
-    active: () => [...active.values()].filter(entry => !TERMINAL.has(entry.run.status)).length,
+    active: activeRunCount,
     async close() {
       if (closed) return
       closed = true

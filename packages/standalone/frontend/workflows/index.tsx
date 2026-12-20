@@ -10,6 +10,7 @@ import { WfIcon } from './icons'
 import { WorkflowInspector } from './inspector'
 import { WorkflowLeftRail } from './left-rail'
 import { WorkflowModelDialog } from './model-dialog'
+import { createWorkflowLoader, flushBeforeChange, workflowDrafts } from './persistence.mjs'
 import { RunDock } from './run-dock'
 import { TaskWorkspace } from './task-workspace'
 import { TASK_CARD_HEIGHT, TASK_CARD_WIDTH, flowBandOffset, layoutTasksCompact, nextTaskId } from './task-utils'
@@ -127,7 +128,9 @@ export default function Workflows() {
   const [pending, setPending] = useState('')
   const [toast, setToast] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const [workflowLoader] = useState(createWorkflowLoader)
 
+  const mountedRef = useRef(true)
   const workflowRef = useRef<Workflow | null>(null)
   const viewportRef = useRef(viewport)
   const dirtyRef = useRef(false)
@@ -180,21 +183,37 @@ export default function Workflows() {
     }))
   }, [])
 
+  const snapshotDraft = useCallback(() => {
+    const current = workflowRef.current
+    if (!current) return null
+    return { workflow: current, viewport: viewportRef.current }
+  }, [])
+
   const persist = useCallback(async (): Promise<boolean> => {
-    if (savingRef.current) return savingRef.current
-    if (!workflowRef.current) return true
-    const loop = (async () => {
-      setSaving(true)
+    if (savingRef.current) {
+      const current = workflowRef.current
+      if (current && dirtyRef.current) workflowDrafts.remember(current.id, snapshotDraft())
+      return savingRef.current
+    }
+    if (!workflowRef.current || !dirtyRef.current) return true
+    const target = workflowRef.current
+    let settle: (value: boolean) => void = () => {}
+    const loop = new Promise<boolean>(resolve => { settle = resolve })
+    savingRef.current = loop
+    setSaving(true)
+    workflowDrafts.beginSave(target.id, snapshotDraft(), loop)
+    void (async () => {
       let ok = true
       try {
         while (dirtyRef.current && workflowRef.current) {
           const current = workflowRef.current
           const counter = changeCounter.current
           dirtyRef.current = false
+          workflowDrafts.remember(current.id, snapshotDraft())
           const graph: WorkflowGraph = { ...current.graph, viewport: viewportRef.current }
           try {
             const result = await wfApi.save(current.id, current.revision, { name: current.name, description: current.description, graph })
-            if (workflowRef.current?.id !== current.id) return ok
+            if (workflowRef.current?.id !== current.id) return
             const next = { ...workflowRef.current, revision: result.workflow.revision, updatedAt: result.workflow.updatedAt }
             workflowRef.current = next
             setWorkflow(prev => prev && prev.id === next.id ? { ...prev, revision: next.revision, updatedAt: next.updatedAt } : prev)
@@ -205,27 +224,79 @@ export default function Workflows() {
             else { dirtyRef.current = true; setDirty(true) }
           } catch (reason) {
             dirtyRef.current = true; setDirty(true)
-            setSaveError(workflowError(reason))
-            saveErrorRef.current = workflowError(reason)
+            const message = workflowError(reason)
+            setSaveError(message)
+            saveErrorRef.current = message
             ok = false
             break
           }
         }
+      } catch (reason) {
+        dirtyRef.current = true; setDirty(true)
+        const message = workflowError(reason)
+        setSaveError(message)
+        saveErrorRef.current = message
+        ok = false
       } finally {
-        savingRef.current = null
+        const current = workflowRef.current
+        const unsaved = current?.id === target.id && dirtyRef.current
+          ? { workflow: current, viewport: viewportRef.current }
+          : null
+        workflowDrafts.finishSave(target.id, { ok, draft: unsaved, error: saveErrorRef.current })
+        if (savingRef.current === loop) savingRef.current = null
         setSaving(false)
+        settle(ok)
       }
-      return ok
     })()
-    savingRef.current = loop
     return loop
-  }, [updateSummary])
+  }, [snapshotDraft, updateSummary])
+
+  const flushBeforeSwitch = useCallback(async (): Promise<boolean> => {
+    let saved = false
+    try {
+      saved = await flushBeforeChange({
+        dirty: dirtyRef.current,
+        saving: Boolean(savingRef.current),
+        save: persist,
+      })
+    } catch { saved = false }
+    if (!saved) notify(saveErrorRef.current || L('保存失败，已保留当前修改', 'Save failed; your changes were kept.'))
+    return saved
+  }, [notify, persist])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      workflowLoader.invalidate()
+    }
+  }, [workflowLoader])
 
   useEffect(() => {
     if (!dirty || !workflow) return
     const timer = setTimeout(() => { void persist() }, 1050)
     return () => clearTimeout(timer)
   }, [dirty, workflow?.id, workflow?.revision, workflow?.graph, workflow?.name, workflow?.description, viewport.x, viewport.y, viewport.zoom, persist])
+
+  useEffect(() => {
+    const flush = () => { if (dirtyRef.current || savingRef.current) void persist() }
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current && !savingRef.current) return
+      flush()
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      flush()
+    }
+  }, [persist])
 
   const stopRunStream = useCallback(() => {
     sseRef.current?.abort(); sseRef.current = null
@@ -330,7 +401,24 @@ export default function Workflows() {
           return
         }
         if (['node.finished', 'run.created', 'run.started', 'run.waiting', 'run.completed', 'run.failed', 'run.cancelled'].includes(type)) {
-          if (type === 'run.waiting') setRun(previous => previous && previous.id === runId ? { ...previous, status: 'waiting' } : previous)
+          if (type === 'run.waiting') {
+            const nodeId = typeof value.nodeId === 'string' ? value.nodeId : ''
+            const eventMessage = typeof value.message === 'string' ? value.message : ''
+            setRun(previous => {
+              if (!previous || previous.id !== runId) return previous
+              const node = nodeId ? previous.nodes[nodeId] : undefined
+              if (!node) return { ...previous, status: 'waiting' }
+              const approval = {
+                ...(node.approval ?? {
+                  message: eventMessage,
+                  requestedAt: typeof value.at === 'string' ? value.at : new Date().toISOString(),
+                  decision: null,
+                }),
+                ...(value.noteRequired === true ? { noteRequired: true } : {}),
+              }
+              return { ...previous, status: 'waiting', nodes: { ...previous.nodes, [nodeId]: { ...node, status: 'waiting', approval } } }
+            })
+          }
           if (type === 'run.completed' || type === 'run.failed' || type === 'run.cancelled') {
             void refreshRun(runId)
             return
@@ -351,35 +439,63 @@ export default function Workflows() {
   }, [refreshRun, scheduleRunRefresh, stopRunStream])
 
   const loadWorkflow = useCallback(async (id: string, initial?: { layer?: 'all' | 'plan' | 'flow'; panel?: 'board' | 'document' | null }) => {
-    if (dirtyRef.current) await persist()
-    setPending('load')
-    try {
-      const result = await wfApi.get(id)
-      const next = result.workflow
-      workflowRef.current = next
-      setWorkflow(next)
-      if (next.graph.viewport) setViewport(next.graph.viewport)
-      undoStack.current = []; redoStack.current = []
-      setSelectedNodes([]); setSelectedEdgeId(null)
-      setSelectedTaskId(''); setSelectedDependency(null)
-      setLayer(initial?.layer ?? 'all'); setPanel(initial?.panel ?? null); setTaskView('board')
-      setInspectorOpen(false)
-      dirtyRef.current = false; setDirty(false); setSaveError('')
-      activeRunRef.current = ''
-      stopRunStream(); setRun(null); setDockOpen(false)
-      setRuns([])
-      void wfApi.runs(id).then(value => setRuns(value.runs)).catch(() => {})
-      fitOnReady.current = next.graph.viewport ? '' : next.id
-      if (!next.graph.viewport) setViewport(DEFAULT_VIEWPORT)
-    } catch (reason) { notify(workflowError(reason)) }
-    finally { setPending('') }
-  }, [notify, persist, stopRunStream])
+    if (!mountedRef.current) return false
+    return workflowLoader.load({
+      flush: async () => mountedRef.current && await flushBeforeSwitch(),
+      start: () => setPending('load'),
+      fetch: async (signal: AbortSignal) => {
+        await workflowDrafts.wait(id)
+        if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+        return wfApi.get(id, signal)
+      },
+      commit: (result: { workflow: Workflow }, isCurrent: () => boolean) => {
+        if (!mountedRef.current) return
+        const pendingDraft = workflowDrafts.peek(id)
+        const draft = pendingDraft?.draft ?? null
+        const draftViewport = draft?.viewport ?? null
+        const next = draft
+          ? {
+            ...result.workflow,
+            name: draft.workflow.name,
+            description: draft.workflow.description,
+            graph: { ...draft.workflow.graph, ...(draftViewport ? { viewport: draftViewport } : {}) },
+          }
+          : result.workflow
+        workflowRef.current = next
+        setWorkflow(next)
+        updateSummary(next)
+        if (draftViewport) setViewport(draftViewport)
+        else if (next.graph.viewport) setViewport(next.graph.viewport)
+        undoStack.current = []; redoStack.current = []
+        setSelectedNodes([]); setSelectedEdgeId(null)
+        setSelectedTaskId(''); setSelectedDependency(null)
+        setLayer(initial?.layer ?? 'all'); setPanel(initial?.panel ?? null); setTaskView('board')
+        setInspectorOpen(false)
+        const restoredError = draft ? pendingDraft?.error ?? '' : ''
+        dirtyRef.current = Boolean(draft); setDirty(Boolean(draft))
+        setSaveError(restoredError); saveErrorRef.current = restoredError
+        if (draft) notify(restoredError || L('已恢复未保存的修改', 'Unsaved changes were restored'))
+        activeRunRef.current = ''
+        stopRunStream(); setRun(null); setDockOpen(false)
+        setRuns([])
+        void wfApi.runs(id).then(value => {
+          if (isCurrent() && mountedRef.current && workflowRef.current?.id === id) setRuns(value.runs)
+        }).catch(() => {})
+        fitOnReady.current = draftViewport || next.graph.viewport ? '' : next.id
+        if (!draftViewport && !next.graph.viewport) setViewport(DEFAULT_VIEWPORT)
+      },
+      fail: (reason: unknown) => notify(workflowError(reason)),
+      finish: () => setPending(''),
+    })
+  }, [flushBeforeSwitch, notify, stopRunStream, updateSummary, workflowLoader])
 
   const loadLibrary = useCallback(async (preferredId?: string) => {
     const listed = await wfApi.list()
+    if (!mountedRef.current) return
     let workflows = listed.workflows
     if (!workflows.length) {
       const created = await wfApi.create({ name: L('未命名工作流', 'Untitled workflow'), graph: clone(BLANK_GRAPH) })
+      if (!mountedRef.current) return
       workflows = [summaryOf(created.workflow)]
     }
     setLibrary({ workflows, templates: listed.templates })
@@ -435,8 +551,8 @@ export default function Workflows() {
                 if (controller.signal.aborted) return
                 setLibrary(previous => ({ ...previous, workflows: listed.workflows, templates: listed.templates }))
                 if (workflowId !== workflowRef.current?.id) {
-                  await loadWorkflow(workflowId, { layer: 'all', panel: 'board' })
-                  notify(L('Agent 已通过 MCP 生成工作流', 'Agent built a workflow via MCP'))
+                  const loaded = await loadWorkflow(workflowId, { layer: 'all', panel: 'board' })
+                  if (loaded) notify(L('Agent 已通过 MCP 生成工作流', 'Agent built a workflow via MCP'))
                 }
               } catch { /* The next manual reload catches up if the event raced a save. */ }
             })()
@@ -806,40 +922,43 @@ export default function Workflows() {
     if (pending || saving) { notify(L('当前有操作正在进行', 'Another action is in progress')); return }
     setPending('create')
     try {
-      if (dirtyRef.current && !(await persist())) { notify(L('请先解决保存失败', 'Fix the save error first')); return }
+      if (!(await flushBeforeSwitch())) return
       const created = await wfApi.create({ name: L('未命名工作流', 'Untitled workflow'), graph: clone(BLANK_GRAPH) })
       setLibrary(prev => ({ ...prev, workflows: [summaryOf(created.workflow), ...prev.workflows] }))
       await loadWorkflow(created.workflow.id)
     } catch (reason) { notify(workflowError(reason)) }
     finally { setPending('') }
-  }, [loadWorkflow, notify, pending, persist, saving])
+  }, [flushBeforeSwitch, loadWorkflow, notify, pending, saving])
 
   const useTemplate = useCallback(async (templateId: string) => {
     if (pending || saving) { notify(L('当前有操作正在进行', 'Another action is in progress')); return }
     setPending('template')
     try {
-      if (dirtyRef.current && !(await persist())) { notify(L('请先解决保存失败', 'Fix the save error first')); return }
+      if (!(await flushBeforeSwitch())) return
       const created = await wfApi.create({ templateId })
       setLibrary(prev => ({ ...prev, workflows: [summaryOf(created.workflow), ...prev.workflows] }))
       await loadWorkflow(created.workflow.id)
       notify(L('已从模板创建工作流', 'Workflow created from template'))
     } catch (reason) { notify(workflowError(reason)) }
     finally { setPending('') }
-  }, [loadWorkflow, notify, pending, persist, saving])
+  }, [flushBeforeSwitch, loadWorkflow, notify, pending, saving])
 
   const duplicateWorkflow = useCallback(async (id: string) => {
     try {
-      if (dirtyRef.current) await persist()
+      if (!(await flushBeforeSwitch())) return
+      await workflowDrafts.wait(id)
       const result = await wfApi.duplicate(id)
       setLibrary(prev => ({ ...prev, workflows: [summaryOf(result.workflow), ...prev.workflows] }))
       await loadWorkflow(result.workflow.id)
     } catch (reason) { notify(workflowError(reason)) }
-  }, [loadWorkflow, notify, persist])
+  }, [flushBeforeSwitch, loadWorkflow, notify])
 
   const deleteWorkflow = useCallback(async (id: string) => {
     try {
-      if (workflowRef.current?.id === id && dirtyRef.current) await persist()
+      if (workflowRef.current?.id === id && !(await flushBeforeSwitch())) return
+      await workflowDrafts.wait(id)
       await wfApi.remove(id)
+      workflowDrafts.clear(id)
       const remaining = library.workflows.filter(row => row.id !== id)
       setLibrary(prev => ({ ...prev, workflows: prev.workflows.filter(row => row.id !== id) }))
       if (workflowRef.current?.id === id) {
@@ -848,32 +967,32 @@ export default function Workflows() {
       }
       notify(L('工作流已删除', 'Workflow deleted'))
     } catch (reason) { notify(workflowError(reason)) }
-  }, [createBlank, library.workflows, loadWorkflow, notify, persist])
+  }, [createBlank, flushBeforeSwitch, library.workflows, loadWorkflow, notify])
 
   const requestRun = useCallback(async () => {
     if (!workflowRef.current || pending) return
-    if (dirtyRef.current && !(await persist())) { notify(saveErrorRef.current || L('保存失败', 'Save failed')); return }
+    if (!(await flushBeforeSwitch())) return
     try {
       const check = await wfApi.validate({ ...workflowRef.current.graph, viewport: viewportRef.current }, true)
       setValidation(check)
       if (!check.ok) { setValidationOpen(true); return }
       setRunInputOpen(true)
     } catch (reason) { notify(workflowError(reason)) }
-  }, [notify, pending, persist])
+  }, [flushBeforeSwitch, notify, pending])
 
   const startRun = useCallback(async (input: Record<string, unknown>) => {
     const current = workflowRef.current
     if (!current) return
     setPending('run')
     try {
-      if (dirtyRef.current && !(await persist())) { setRunInputOpen(false); notify(saveErrorRef.current || L('保存失败', 'Save failed')); return }
+      if (!(await flushBeforeSwitch())) { setRunInputOpen(false); return }
       const result = await wfApi.run(current.id, input)
       activeRunRef.current = result.run.id
       setRun(result.run); setRunInputOpen(false); setDockOpen(true)
       void subscribeRun(result.run.id)
     } catch (reason) { notify(workflowError(reason)) }
     finally { setPending('') }
-  }, [notify, persist, subscribeRun])
+  }, [flushBeforeSwitch, notify, subscribeRun])
 
   const cancelRun = useCallback(async () => {
     if (!run) return
@@ -963,7 +1082,7 @@ export default function Workflows() {
   const createFromAiPlan = useCallback(async (plan: { name: string; description: string; graph: WorkflowGraph }) => {
     setPending('ai-create')
     try {
-      if (dirtyRef.current) await persist()
+      if (!(await flushBeforeSwitch())) return
       const created = await wfApi.create({ name: plan.name, description: plan.description, graph: clone(plan.graph) })
       setLibrary(prev => ({ ...prev, workflows: [summaryOf(created.workflow), ...prev.workflows] }))
       await loadWorkflow(created.workflow.id)
@@ -972,7 +1091,7 @@ export default function Workflows() {
       notify(L('已创建 AI 工作流', 'AI workflow created'))
     } catch (reason) { notify(workflowError(reason)) }
     finally { setPending('') }
-  }, [loadWorkflow, notify, persist])
+  }, [flushBeforeSwitch, loadWorkflow, notify])
 
   const deleteDependency = useCallback((dependency: { from: string; to: string }) => {
     const current = workflowRef.current

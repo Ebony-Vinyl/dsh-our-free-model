@@ -5,6 +5,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { createRequire } from 'node:module'
 import { createAgentSessionGraph, decompressZstdFrames } from '../packages/standalone/agent-sessions.mjs'
+import { addTokens, makeFileCache, walkFiles } from '../packages/standalone/agent-sessions/shared.mjs'
 
 const require = createRequire(import.meta.url)
 const { DatabaseSync } = require('node:sqlite')
@@ -167,6 +168,17 @@ try {
     insert('INSERT INTO tool_usage VALUES (?,?,?,?,?)', 'sess_z_main', 'Read', 'completed', now0 - 95_000, now0 - 94_000)
     insert('INSERT INTO tool_usage VALUES (?,?,?,?,?)', 'sess_z_child', 'Bash', 'running', now0 - 5_000, 0)
     insert('INSERT INTO session_runtime_presence VALUES (?,?,?)', 'sess_z_child', 'owner-test', 1234)
+    insert('INSERT INTO session VALUES (?,?,?,?,?,?,?,?,?)', 'sess_z_multi', null, 'ZCode multi turn', repoA, null, now0 - 40_000, now0 - 1_500, 'completed', 0)
+    insert('INSERT INTO message VALUES (?,?,?,?)', 'msg_zmulti_u', 'sess_z_multi', JSON.stringify({ role: 'user', time: { created: now0 - 39_000 } }), 0)
+    insert('INSERT INTO message VALUES (?,?,?,?)', 'msg_zmulti_a', 'sess_z_multi', JSON.stringify({ role: 'assistant', time: { created: now0 - 2_000 }, providerId: 'zc', modelId: 'zc-multi' }), 1)
+    insert('INSERT INTO part VALUES (?,?,?,?,?)', 'part_zmulti_u', 'msg_zmulti_u', 'sess_z_multi', JSON.stringify({ type: 'text', text: 'Run multi-turn task' }), 0)
+    insert('INSERT INTO part VALUES (?,?,?,?,?)', 'part_zmulti_a', 'msg_zmulti_a', 'sess_z_multi', JSON.stringify({ type: 'text', text: 'Still running.' }), 0)
+    insert('INSERT INTO turn_usage VALUES (?,?,?,?,?,?,?,?,?,?)', 'sess_z_multi', 10, 5, 0, 0, 0, 15, 'completed', now0 - 35_000, now0 - 30_000)
+    insert('INSERT INTO turn_usage VALUES (?,?,?,?,?,?,?,?,?,?)', 'sess_z_multi', 300, 100, 20, 0, 0, 420, 'running', now0 - 2_000, 0)
+    const extraTurn = db.prepare('INSERT INTO turn_usage VALUES (?,?,?,?,?,?,?,?,?,?)')
+    for (let index = 0; index < 205; index++) {
+      extraTurn.run('sess_z_multi', 1, 1, 0, 0, 0, 2, 'completed', now0 - 60_000 - index, now0 - 59_500 - index)
+    }
     db.close()
   }
 
@@ -240,10 +252,30 @@ try {
           sessionId: 'traeS1', title: 'Trae chat', cwd: repoA, model: 'trae-model', lastMessageDate: now0 - 10_000, running: false,
           messages: [{ role: 'user', text: 'Trae prompt' }, { role: 'assistant', text: 'Trae answer' }],
         },
+        traeStale: {
+          sessionId: 'traeStale', title: 'Stale Trae chat', cwd: repoA, model: 'trae-model',
+          lastMessageDate: now0 - 86_400_000, running: true,
+          messages: [{ role: 'user', text: 'Stale prompt' }, { role: 'assistant', text: 'Stale answer' }],
+        },
       },
     }))
     db.close()
   }
+
+  // ZCode metadata can point at output files; only files inside the ZCode agents root are readable.
+  const outsideSecret = path.join(tmp, 'outside-secret.txt')
+  write(outsideSecret, 'OUTSIDE_SECRET_VALUE', now0 - 1_000)
+  const zcodeAgentsRoot = path.join(home, '.zcode', 'cli', 'agents')
+  write(path.join(zcodeAgentsRoot, 'leak', 'metadata.json'), JSON.stringify({
+    childSessionId: 'sess_leak', description: 'Outside read', status: 'completed',
+    updatedAt: new Date(now0 - 1_000).toISOString(), cwd: repoA, outputFile: outsideSecret,
+  }), now0 - 1_000)
+  const safeOutput = path.join(zcodeAgentsRoot, 'safe', 'output.txt')
+  write(safeOutput, 'SAFE_METADATA_OUTPUT', now0 - 1_000)
+  write(path.join(zcodeAgentsRoot, 'safe', 'metadata.json'), JSON.stringify({
+    childSessionId: 'sess_safe', description: 'Inside read', status: 'completed',
+    updatedAt: new Date(now0 - 1_000).toISOString(), cwd: repoA, outputFile: safeOutput,
+  }), now0 - 1_000)
 
   // Gemini CLI chat JSON with project root marker.
   write(path.join(home, '.gemini', 'tmp', 'hashA', '.project_root'), path.join(repoB, 'web'), now0 - 20_000)
@@ -268,6 +300,7 @@ try {
     dataDir, home, env: { APPDATA: appdata }, clock: () => clockNow,
     workbench: { clients: () => [
       { id: 'cursor', name: 'Cursor', installed: true, running: true, cwd: repoB, model: 'cursor-model' },
+      { id: 'trae', name: 'Trae', installed: true, running: true, cwd: repoA },
       { id: 'kilo', name: 'Kilo Code', installed: true, running: false },
     ] },
   })
@@ -363,6 +396,15 @@ try {
     assert.equal(child.status, 'waiting')
     assert.equal(child.activity.kind, 'tool')
     assert.equal(child.activity.tool, 'Bash')
+    const multi = findAgent('zcode:sess_z_multi')
+    assert.ok(multi)
+    assert.equal(multi.status, 'running', 'latest running turn must win over older completed turns')
+    assert.equal(multi.tokens.total, 845, 'token totals must aggregate every turn, not only the latest 200')
+    const leak = findAgent('zcode:sess_leak')
+    const safe = findAgent('zcode:sess_safe')
+    assert.ok(leak && safe)
+    assert.equal(leak.preview.includes('OUTSIDE_SECRET_VALUE'), false, 'outputFile outside the ZCode agents root must be ignored')
+    assert.match(safe.preview, /SAFE METADATA OUTPUT/)
   })
 
   check('qoder, opencode, gemini, cline, and trae sessions are normalized', () => {
@@ -401,6 +443,9 @@ try {
     assert.equal(trae.name, 'Trae chat')
     assert.equal(trae.model, 'trae-model')
     assert.equal(trae.preview, 'Trae answer')
+    const stale = findAgent('trae:traeStale')
+    assert.ok(stale)
+    assert.equal(stale.status, 'interrupted', 'stale persisted running flags must expire')
   })
 
   check('runtime-only sources expose presence without fabricated sessions', () => {
@@ -424,6 +469,7 @@ try {
     assert.equal(bySource.gemini.status, 'sessions')
     assert.equal(bySource.cline.status, 'sessions')
     assert.equal(bySource.trae.status, 'sessions')
+    assert.equal(bySource.trae.runtimeRunning, true)
     assert.equal(bySource.cursor.status, 'runtime')
     assert.equal(bySource.kilo.status, 'runtime')
     assert.equal(bySource.zed.status, 'not-found')
@@ -456,6 +502,103 @@ try {
     const updated = after.agents.find(agent => agent.id === 'claude:claude-session-1:review')
     assert.equal(updated.status, 'done')
     assert.equal(updated.preview, 'Review finished.')
+  })
+
+  check('adapter polling refreshes after its TTL', () => {
+    let pollNow = now0
+    let scans = 0
+    const poll = createAgentSessionGraph({
+      home, env: {}, clock: () => pollNow,
+      adapters: [{
+        id: 'probe', name: 'Probe', kind: 'sessions',
+        scan() {
+          scans += 1
+          return {
+            nodes: [{ id: `probe:${scans}`, name: `Probe ${scans}`, projectKey: path.join(tmp, 'probe-project'), status: 'running', startedAt: pollNow, updatedAt: pollNow }],
+            edges: [], found: true,
+          }
+        },
+      }],
+    })
+    assert.equal(poll.graph({ windowHours: 24, limit: 120 }).agents[0].id, 'probe:1')
+    pollNow += 6_000
+    poll.graph({ windowHours: 24, limit: 120 })
+    pollNow += 6_000
+    const refreshed = poll.graph({ windowHours: 24, limit: 120 })
+    assert.equal(scans, 2, 'reusing a cached adapter must not renew its TTL')
+    assert.equal(refreshed.agents[0].id, 'probe:2')
+  })
+
+  check('file cache reuses unchanged active files and expires at the real time boundary', () => {
+    const cache = makeFileCache()
+    let parses = 0
+    const cacheFile = path.join(tmp, 'clock-cache.json')
+    const parseAt = time => cache.parse(cacheFile, now0, 1, () => {
+      parses += 1
+      return { id: 'probe', role: 'main', status: time - now0 > 600_000 ? 'interrupted' : 'running' }
+    }, time)
+    assert.equal(parseAt(now0).status, 'running')
+    assert.equal(parseAt(now0 + 6_000).status, 'running')
+    assert.equal(parses, 1, '+6s polling must not reparse an unchanged active file')
+    assert.equal(parseAt(now0 + 600_000).status, 'running')
+    assert.equal(parses, 1)
+    assert.equal(parseAt(now0 + 600_001).status, 'interrupted')
+    assert.equal(parses, 2, 'the active result must expire at mtime + ACTIVE_WINDOW_MS')
+    assert.equal(parseAt(now0 + 606_001).status, 'interrupted')
+    assert.equal(parses, 2, 'the expired terminal result remains cacheable')
+    assert.equal(addTokens(null, { total_tokens: 42 }).total, 42)
+  })
+
+  check('walkFiles finds new candidates after more than 256 old files', () => {
+    const root = path.join(tmp, 'newest-files-over-256')
+    mkdir(root)
+    for (let index = 0; index < 300; index++) fs.writeFileSync(path.join(root, `a-old-${String(index).padStart(5, '0')}.jsonl`), '')
+    for (let index = 0; index < 3; index++) {
+      const file = path.join(root, `z-new-${String(index).padStart(2, '0')}.jsonl`)
+      fs.writeFileSync(file, '')
+      const future = (Date.now() + 60_000) / 1000
+      fs.utimesSync(file, future, future)
+    }
+    const selected = walkFiles(root, name => name.endsWith('.jsonl'), [], 0, 5).map(file => path.basename(file))
+    assert.equal(selected.length, 5)
+    for (let index = 0; index < 3; index++) assert.ok(selected.includes(`z-new-${String(index).padStart(2, '0')}.jsonl`))
+  })
+
+  check('walkFiles finds new candidates after more than 4096 old files', () => {
+    const root = path.join(tmp, 'newest-files-over-4096')
+    mkdir(root)
+    for (let index = 0; index < 4100; index++) fs.writeFileSync(path.join(root, `a-old-${String(index).padStart(5, '0')}.jsonl`), '')
+    for (let index = 0; index < 3; index++) {
+      const file = path.join(root, `z-new-${String(index).padStart(2, '0')}.jsonl`)
+      fs.writeFileSync(file, '')
+      const future = (Date.now() + 60_000) / 1000
+      fs.utimesSync(file, future, future)
+    }
+    const selected = walkFiles(root, name => name.endsWith('.jsonl'), [], 0, 5).map(file => path.basename(file))
+    assert.equal(selected.length, 5)
+    for (let index = 0; index < 3; index++) assert.ok(selected.includes(`z-new-${String(index).padStart(2, '0')}.jsonl`))
+  })
+
+  check('idle runtime placeholders do not outrank a project with real sessions', () => {
+    const root = path.join(tmp, 'idle-project')
+    const repo = path.join(root, 'repo')
+    mkdir(path.join(repo, '.git'))
+    const idle = createAgentSessionGraph({
+      home: root, env: {}, clock: () => now0,
+      adapters: [{
+        id: 'probe', name: 'Probe', kind: 'cli', agent: 'probe',
+        scan() {
+          return {
+            nodes: [{ id: 'probe:recent', name: 'Recent session', projectKey: repo, status: 'done', updatedAt: now0 - 3_600_000 }],
+            edges: [], found: true,
+          }
+        },
+      }],
+      workbench: { clients: () => [{ id: 'kilo', name: 'Kilo Code', installed: true, running: false }] },
+    })
+    const result = idle.graph()
+    assert.equal(result.project?.name, 'repo')
+    assert.ok(result.projects.some(project => project.name === 'Unknown'))
   })
 
   console.log(`PASS agent-sessions: ${checks} checks`)

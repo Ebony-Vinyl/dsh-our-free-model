@@ -196,7 +196,263 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
   await verifyTraeRawChat(TraeAdapter)
   await verifyTraeReasoningOnlyOutcome(TraeAdapter)
   await verifyTraeStagedReasoning(TraeAdapter)
+  await verifyTraeMixedFailureRotation(TraeAdapter)
+  await verifyTraeCatalogRefresh(TraeAdapter)
   console.log('ok  #1183: TRAE honours Retry-After or falls back to 60 seconds for soft limits; quota stays at one hour')
+}
+
+async function verifyTraeMixedFailureRotation(TraeAdapter) {
+  const success = traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' })
+  const quota = traeSse('error', { code: 4008, message: 'out of credits' })
+  const stream = body => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+
+  const run = async ({ label, answerFor, expectedMarks, expectedCode }) => {
+    const accounts = ['a', 'b', 'c'].map(id => ({
+      id,
+      token: `token-${id}`,
+      credential: { ...credential, uid: id, access_token: `token-${id}` },
+    }))
+    const remaining = new Set(accounts.map(row => row.id))
+    const calls = []
+    const rotations = []
+    const marks = []
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => accounts[0].credential,
+      refresh: async () => assert.fail('mixed rotation must not refresh'),
+      accountPool: {
+        findAccountIdByCredential: async (_provider, token) => accounts.find(row => row.token === token)?.id ?? '',
+        getAvailableAccount: async (_provider, _model, tried) => {
+          const row = accounts.find(candidate => remaining.has(candidate.id) && !tried?.has(candidate.id))
+          if (row === undefined) return undefined
+          remaining.delete(row.id)
+          rotations.push(row.id)
+          return { entry: { id: row.id }, credential: row.credential }
+        },
+        updateModelRateLimit: async (...args) => { marks.push(args) },
+      },
+      fetchImpl: async (_url, init) => {
+        const uid = new Headers(init.headers).get('x-uid')
+        calls.push(uid)
+        return answerFor(uid)
+      },
+    })
+
+    let error
+    const chunks = []
+    try {
+      for await (const chunk of adapter.stream({ ...options, model: 'glm-5' })) chunks.push(chunk)
+    } catch (caught) {
+      error = caught
+    }
+
+    assert.deepEqual(calls, ['a', 'b', 'c'], label)
+    assert.deepEqual(rotations, ['b', 'c'], label)
+    assert.deepEqual(marks.map(row => row[0]), expectedMarks, label)
+    if (expectedCode !== undefined) {
+      assert.equal(error?.code, expectedCode, label)
+    } else {
+      assert.equal(error, undefined, label)
+      assert.ok(chunks.some(row => row.type === 'text-delta' && row.text === 'ok'), label)
+      assert.equal(chunks.at(-1)?.reason?.kind, 'stop', label)
+    }
+  }
+
+  await run({
+    label: 'HTTP failure followed by a pre-content SSE quota error must continue to the next account',
+    answerFor: uid => uid === 'a'
+      ? new Response('rate limited', { status: 429 })
+      : uid === 'b' ? stream(quota) : stream(success),
+    expectedMarks: ['a', 'b'],
+  })
+  await run({
+    label: 'pre-content SSE quota error followed by an HTTP failure must continue to the next account',
+    answerFor: uid => uid === 'a'
+      ? stream(quota)
+      : uid === 'b' ? new Response('rate limited', { status: 429 }) : stream(success),
+    expectedMarks: ['a', 'b'],
+  })
+  await run({
+    label: 'the last HTTP-failing account is recorded before the rotation budget is exhausted',
+    answerFor: () => new Response('rate limited', { status: 429 }),
+    expectedMarks: ['a', 'b', 'c'],
+    expectedCode: 'RATE_LIMIT',
+  })
+}
+
+async function verifyTraeCatalogRefresh(TraeAdapter) {
+  const { TraeAuth } = await import('../vendor/channel-pack/src/trae-auth.ts')
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const { parseTraeBatchModelList } = await import('../vendor/channel-pack/src/trae.ts')
+
+  {
+    const accounts = Array.from({ length: 10 }, (_, index) => ({
+      id: `catalog-${index}`, provider: TRAE.id, enabled: true, credentialRef: `TRAE_CATALOG_${index}`,
+    }))
+    const creds = new Map(accounts.map((entry, index) => [entry.credentialRef, {
+      ...credential, access_token: `token-${index}`, uid: `catalog-user-${index}`,
+    }]))
+    const pool = { listAccountsByProvider: provider => provider === TRAE.id ? accounts : [] }
+    let active = 0, peak = 0
+    const auth = new TraeAuth({
+      credentials: { resolve: async ref => creds.has(String(ref)) ? { value: JSON.stringify(creds.get(String(ref))) } : undefined },
+      logger: { warn() {} },
+      provide() {},
+    }, {
+      catalogConcurrency: 3,
+      fetcher: async (_url, init) => {
+        active += 1
+        peak = Math.max(peak, active)
+        const index = Number(new Headers(init.headers).get('x-uid').split('-').at(-1))
+        await new Promise(resolve => setTimeout(resolve, 5))
+        active -= 1
+        return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [
+          { config_name: 'shared-catalog-model', config_switch: true, usage: 'chat_completion',
+            context_window_tokens: { dev: 100_000 + index * 1_000 },
+            display_config: { display_name: 'Shared', is_custom_model: false } },
+          { config_name: `unique-catalog-${index}`, config_switch: true, usage: 'chat_completion',
+            context_window_tokens: { dev: 128_000 },
+            display_config: { display_name: `Unique ${index}`, is_custom_model: false } },
+        ] }] })
+      },
+    })
+    try {
+      const models = await auth.fetchModels(pool, true)
+      assert.equal(peak, 3, 'catalog refresh uses bounded concurrency instead of serial account fetches')
+      assert.ok(models.some(model => model.id === 'unique-catalog-9'), 'all enabled accounts contribute, not only the first eight')
+      assert.equal(models.find(model => model.id === 'shared-catalog-model').contextWindow, 109_000)
+      assert.equal(auth.modelForAccount('catalog-user-9', 'unique-catalog-9')?.id, 'unique-catalog-9')
+      assert.equal(auth.modelForAccount('catalog-user-0', 'shared-catalog-model')?.contextWindow, 100_000)
+      assert.equal(auth.isCatalogCurrent(models), true)
+    } finally {
+      auth.stop()
+    }
+  }
+
+  {
+    const accounts = [0, 1, 2, 3].map(index => ({
+      id: `deadline-${index}`, provider: TRAE.id, enabled: true, credentialRef: `TRAE_DEADLINE_${index}`,
+    }))
+    const creds = new Map(accounts.map((entry, index) => [entry.credentialRef, {
+      ...credential, access_token: `deadline-token-${index}`, uid: `deadline-${index}`,
+    }]))
+    const pool = { listAccountsByProvider: provider => provider === TRAE.id ? accounts : [] }
+    const signals = new Map()
+    const auth = new TraeAuth({
+      credentials: { resolve: async ref => creds.has(String(ref)) ? { value: JSON.stringify(creds.get(String(ref))) } : undefined },
+      logger: { warn() {} },
+      provide() {},
+    }, {
+      catalogConcurrency: 2,
+      catalogTimeoutMs: 200,
+      fetcher: async (_url, init) => {
+        const uid = new Headers(init.headers).get('x-uid')
+        signals.set(uid, init.signal)
+        if (uid === 'deadline-0' || uid === 'deadline-1') {
+          return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [{
+            config_name: `fast-${uid}`, config_switch: true, usage: 'chat_completion',
+            context_window_tokens: { dev: 128_000 }, display_config: { display_name: uid, is_custom_model: false },
+          }] }] })
+        }
+        if (uid === 'deadline-2') {
+          return await new Promise((_, reject) => {
+            init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true })
+          })
+        }
+        return new Promise(() => {})
+      },
+    })
+    try {
+      const started = Date.now()
+      const models = await auth.fetchModels(pool, true)
+      const elapsed = Date.now() - started
+      assert.ok(elapsed < 1500, `a stalled account must not defeat the catalog deadline (took ${elapsed}ms)`)
+      assert.deepEqual(models.map(model => model.id).sort(), ['fast-deadline-0', 'fast-deadline-1'])
+      assert.equal(signals.get('deadline-2')?.aborted, true, 'catalog deadline aborts in-flight account requests')
+      assert.ok(signals.has('deadline-3'), 'second worker starts the remaining account before the deadline')
+    } finally {
+      auth.stop()
+    }
+  }
+
+  {
+    const accounts = [0, 1].map(index => ({
+      id: `partial-${index}`, provider: TRAE.id, enabled: true, credentialRef: `TRAE_PARTIAL_${index}`,
+    }))
+    const creds = new Map(accounts.map((entry, index) => [entry.credentialRef, {
+      ...credential, access_token: `partial-token-${index}`, uid: `partial-${index}`,
+    }]))
+    const pool = { listAccountsByProvider: provider => provider === TRAE.id ? accounts : [] }
+    let partial = false
+    const auth = new TraeAuth({
+      credentials: { resolve: async ref => creds.has(String(ref)) ? { value: JSON.stringify(creds.get(String(ref))) } : undefined },
+      logger: { warn() {} },
+      provide() {},
+    }, {
+      catalogConcurrency: 2,
+      fetcher: async (_url, init) => {
+        const uid = new Headers(init.headers).get('x-uid')
+        if (uid === 'partial-0' && partial) return new Response('upstream down', { status: 503 })
+        const ids = partial && uid === 'partial-1' ? ['fresh-partial-1'] : [`model-${uid}-a`, `model-${uid}-b`]
+        return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: ids.map(id => ({
+          config_name: id, config_switch: true, usage: 'chat_completion',
+          context_window_tokens: { dev: 200_000 }, display_config: { display_name: id, is_custom_model: false },
+        })) }] })
+      },
+    })
+    try {
+      const first = await auth.fetchModels(pool, true)
+      assert.ok(first.some(model => model.id === 'model-partial-0-a'))
+      assert.ok(auth.modelForAccount('partial-0', 'model-partial-0-a'))
+      partial = true
+      const second = await auth.fetchModels(pool, true)
+      assert.ok(second.some(model => model.id === 'model-partial-0-a'), 'a failed account keeps its last known merged models')
+      assert.ok(second.some(model => model.id === 'model-partial-0-b'))
+      assert.ok(auth.modelForAccount('partial-0', 'model-partial-0-a'), 'the failed account keeps its last known snapshot by uid')
+      assert.ok(second.some(model => model.id === 'fresh-partial-1'), 'successful accounts still refresh')
+      assert.ok(!second.some(model => model.id === 'model-partial-1-a'), 'models removed from a successful account disappear')
+      assert.equal(auth.modelForAccount('partial-1', 'model-partial-1-a'), undefined)
+    } finally {
+      auth.stop()
+    }
+  }
+
+  {
+    const id = 'fallback-meta-model'
+    const batch = parseTraeBatchModelList({ function_configs: [{ function: 'solo_agent', config_info_list: [{
+      config_name: id, config_switch: true, usage: 'chat_completion',
+      context_window_tokens: { dev: 200_000, max: 1_000_000 },
+      display_config: { display_name: id, is_custom_model: false, max_mode: true },
+      model_detail_list: [
+        { model_name: id + '__dev', max_tokens: 16_000 },
+        { model_name: id + '__max', max_tokens: 64_000 },
+      ],
+    }] }] })
+    for (const uid of ['account-without-snapshot', undefined]) {
+      let request
+      const adapter = new TraeAdapter({
+        credentialRef: 'FIXTURE',
+        product: { ...TRAE, maxMode: true },
+        resolveCredential: async () => ({ ...credential, access_token: 'fixture', ...(uid === undefined ? { uid: undefined } : { uid }) }),
+        refresh: async () => { assert.fail('unexpected refresh') },
+        fetchRemoteModels: async () => batch,
+        modelForAccount: () => undefined,
+        fetchImpl: async (url, init) => {
+          request = { url: String(url), body: JSON.parse(init.body) }
+          return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+        },
+      })
+      assert.equal(await adapter.refreshCatalog(), true)
+      for await (const _chunk of adapter.stream({ ...options, model: id, maxTokens: 64_000 })) { /* consume */ }
+      assert.equal(new URL(request.url).pathname, '/api/ide/v2/llm_raw_chat', 'missing account metadata falls back to the merged catalog instead of the legacy chat endpoint')
+      assert.equal(request.body.function, 'solo_agent')
+      assert.equal(request.body.model_name, id + '__max')
+      assert.equal(request.body.context_window_size, 1_000_000)
+      assert.equal(request.body.max_tokens, 64_000)
+    }
+  }
+
+  console.log('ok  TRAE catalog: all accounts, bounded concurrency, deadline, snapshot retention and metadata fallback')
 }
 
 function traeSse(event, data) {

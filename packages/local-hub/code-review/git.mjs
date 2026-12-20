@@ -6,6 +6,7 @@ import { LIMITS, oneLine } from './util.mjs'
 const CONTROL = /[\u0000-\u001f\u007f]/
 const BASE_CANDIDATES = ['main', 'master', 'origin/main', 'origin/master', 'develop', 'origin/develop']
 const MAX_DIFF_CHARS = LIMITS.diff
+const CLI_FAILURES = new Set(['CLI_MISSING', 'CLI_UNAVAILABLE', 'CANCELLED', 'TIMEOUT'])
 
 function samePath(left, right, platform = process.platform) {
   const a = path.resolve(left)
@@ -32,8 +33,19 @@ async function assertRealDirectory(directory) {
 }
 
 export function createGit({ exec, platform = process.platform } = {}) {
+  const commandArgs = (workspacePath, args) => ['-c', 'core.fsmonitor=false', '-C', workspacePath, ...args]
   async function run(workspacePath, args, { signal, timeoutMs = 10_000, maxBuffer = 8 * 1024 * 1024 } = {}) {
-    return await exec.run('git', ['-C', workspacePath, ...args], { cwd: workspacePath, signal, timeoutMs, maxBuffer })
+    return await exec.run('git', commandArgs(workspacePath, args), {
+      cwd: workspacePath, signal, timeoutMs, maxBuffer,
+    })
+  }
+  async function runBounded(workspacePath, args, { signal, maxChars = MAX_DIFF_CHARS } = {}) {
+    if (typeof exec.runBounded === 'function') {
+      return await exec.runBounded('git', commandArgs(workspacePath, args), {
+        cwd: workspacePath, signal, timeoutMs: 10_000, maxChars,
+      })
+    }
+    return { stdout: await run(workspacePath, args, { signal }), truncated: false }
   }
   async function tryRun(workspacePath, args, options = {}) {
     try {
@@ -53,7 +65,7 @@ export function createGit({ exec, platform = process.platform } = {}) {
     try {
       topLevel = (await run(requested, ['rev-parse', '--show-toplevel'])).trim()
     } catch (error) {
-      if (error?.code === 'CLI_MISSING' || error?.code === 'CANCELLED') throw error
+      if (CLI_FAILURES.has(error?.code)) throw error
       invalid('NOT_A_GIT_REPOSITORY')
     }
     if (!topLevel || !path.isAbsolute(topLevel)) invalid('NOT_A_GIT_REPOSITORY')
@@ -70,10 +82,15 @@ export function createGit({ exec, platform = process.platform } = {}) {
   }
 
   async function changeList(workspacePath, { signal } = {}) {
-    const result = await tryRun(workspacePath, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--untracked-files=all'], { signal })
-    if (!result.ok) return []
+    let stdout
+    try {
+      stdout = await run(workspacePath, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--untracked-files=all'], { signal })
+    } catch (error) {
+      if (CLI_FAILURES.has(error?.code)) throw error
+      reviewError('OPERATION_FAILED', 'GIT_STATUS_FAILED')
+    }
     const changes = []
-    for (const line of result.stdout.split(/\r?\n/)) {
+    for (const line of stdout.split(/\r?\n/)) {
       if (line.length < 4) continue
       const code = line.slice(0, 2)
       let file = line.slice(3).trim()
@@ -114,6 +131,68 @@ export function createGit({ exec, platform = process.platform } = {}) {
     return (await tryRun(workspacePath, ['rev-parse', '--verify', 'HEAD'], { signal, timeoutMs: 5000 })).ok
   }
 
+  async function untrackedDiff(workspacePath, { signal } = {}) {
+    const listed = await tryRun(workspacePath, ['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '-z'], {
+      signal, timeoutMs: 5000, maxBuffer: 1024 * 1024,
+    })
+    if (!listed.ok) {
+      if (CLI_FAILURES.has(listed.error?.code)) throw listed.error
+      reviewError('OPERATION_FAILED', 'GIT_DIFF_FAILED')
+    }
+    const names = listed.stdout.split('\0').filter(Boolean).sort()
+    const files = []
+    const chunks = []
+    let used = 0
+    let truncated = names.length > 500
+    for (const relative of names.slice(0, 500)) {
+      if (signal?.aborted) throw Object.assign(new Error('cancelled'), { code: 'CANCELLED' })
+      if (!relative || relative.startsWith('/') || relative.split('/').some(part => !part || part === '.' || part === '..')
+        || CONTROL.test(relative)) continue
+      const full = path.resolve(workspacePath, ...relative.split('/'))
+      const within = path.relative(workspacePath, full)
+      if (!within || within.startsWith('..') || path.isAbsolute(within)) continue
+      let stat
+      try { stat = await fs.lstat(full) } catch { continue }
+      if (stat.isSymbolicLink() || !stat.isFile()) continue
+      const header = `diff --git a/${relative} b/${relative}\nnew file mode 100644\n--- /dev/null\n+++ b/${relative}\n`
+      let body
+      if (stat.size > 256 * 1024) {
+        body = '@@ -0,0 +1,1 @@\n+[untracked file omitted: exceeds 256 KiB]\n'
+        truncated = true
+        if (used + header.length + body.length > MAX_DIFF_CHARS) { truncated = true; break }
+        chunks.push(header + body)
+        used += header.length + body.length
+        files.push(relative)
+        continue
+      }
+      let bytes
+      try { bytes = await fs.readFile(full, signal ? { signal } : undefined) } catch {
+        if (signal?.aborted) throw Object.assign(new Error('cancelled'), { code: 'CANCELLED' })
+        continue
+      }
+      if (bytes.includes(0)) {
+        body = `Binary files /dev/null and b/${relative} differ\n`
+      } else {
+        const content = bytes.toString('utf8').replace(/\r\n?/g, '\n')
+        if (content.length === 0) {
+          body = ''
+        } else {
+          const newline = content.endsWith('\n')
+          const lines = content.split('\n')
+          if (newline) lines.pop()
+          body = `@@ -0,0 +1,${lines.length} @@\n${lines.map(line => `+${line}`).join('\n')}\n`
+          if (!newline) body += '\\ No newline at end of file\n'
+        }
+      }
+      const chunk = header + body
+      if (used + chunk.length > MAX_DIFF_CHARS) { truncated = true; break }
+      chunks.push(chunk)
+      used += chunk.length
+      files.push(relative)
+    }
+    return { text: chunks.join(''), files: files.slice(0, 200), truncated }
+  }
+
   /**
    * Bounded unified diff for the requested scope. Never invokes an external diff
    * driver, so repository config cannot execute arbitrary programs.
@@ -149,21 +228,26 @@ export function createGit({ exec, platform = process.platform } = {}) {
       spec = ['--cached']
     }
     const args = [...common, ...spec, '--']
-    const result = await tryRun(workspacePath, args, { signal, maxBuffer: 16 * 1024 * 1024 })
-    if (!result.ok) {
-      if (result.error?.code === 'CLI_MISSING' || result.error?.code === 'CANCELLED') throw result.error
-      reviewError('OPERATION_FAILED', 'GIT_DIFF_FAILED')
-    }
-    let text = result.stdout
-    let truncated = false
+   let result
+   try {
+     result = await runBounded(workspacePath, args, { signal, maxChars: MAX_DIFF_CHARS })
+   } catch (error) {
+      if (CLI_FAILURES.has(error?.code)) throw error
+     reviewError('OPERATION_FAILED', 'GIT_DIFF_FAILED')
+   }
+    const extra = scope === 'uncommitted' || scope === 'all'
+      ? await untrackedDiff(workspacePath, { signal })
+      : { text: '', files: [], truncated: false }
+    let text = result.stdout + (extra.text ? `${result.stdout && !result.stdout.endsWith('\n') ? '\n' : ''}${extra.text}` : '')
+   let truncated = result.truncated === true || extra.truncated
     if (text.length > MAX_DIFF_CHARS) {
       text = text.slice(0, MAX_DIFF_CHARS)
       truncated = true
     }
     const names = await tryRun(workspacePath, ['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-ext-diff', '--no-color', ...spec, '--'], { signal, timeoutMs: 5000 })
-    const files = names.ok
+    const files = [...(names.ok
       ? names.stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean).slice(0, 200)
-      : []
+      : []), ...extra.files].slice(0, 200)
     return { text, files, truncated, base: verifiedBase ?? defaultBase }
   }
 

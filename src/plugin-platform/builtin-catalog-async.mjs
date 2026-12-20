@@ -7,7 +7,9 @@ const cancelled = () => Object.assign(new Error('NATIVE_BUILTIN_PREPARATION_CANC
 
 async function removeInterruptedArchives(cacheDirectory) {
   for (const entry of await fs.readdir(cacheDirectory, { withFileTypes: true })) {
-    if (/^ofm-native-archive-[A-Za-z0-9]{6}$/.test(entry.name)) await removeOwned(cacheDirectory, path.join(cacheDirectory, entry.name))
+    if (/^(?:ofm-native-archive-[A-Za-z0-9]{6}|[a-f0-9]{64}\.invalid-[0-9a-f-]+)$/.test(entry.name)) {
+      await removeOwned(cacheDirectory, path.join(cacheDirectory, entry.name))
+    }
   }
 }
 
