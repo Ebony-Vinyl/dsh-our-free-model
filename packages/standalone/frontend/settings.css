@@ -703,7 +703,6 @@ label.settings-field { cursor: pointer; }
 .desktop-update-notes {
   font-size: 13px;
   line-height: 1.8;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--fg-1);
 }

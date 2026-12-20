@@ -15,20 +15,19 @@ function section(start, end) {
   return source.slice(first, last)
 }
 
-function clockFixture({ updateHours = 6, feedMinutes = 30, managed = false } = {}) {
+function clockFixture({ updateHours = 6, managed = false } = {}) {
   let now = 0
   const timers = new Map()
   const effects = []
-  const feeds = []
   const checks = []
   const context = {
     managed,
     disposed: false,
     performance: { now: () => now },
-    settings: { get: () => ({ updateCheckHours: updateHours, feedPollMinutes: feedMinutes }) },
+    settings: { get: () => ({ updateCheckHours: updateHours }) },
     ctx: { effect: (effect) => effects.push(effect()) },
-    feed: { poll: () => { feeds.push(now) } },
-    updater: { check: async () => { checks.push(now) } },
+    checkForUpdates: async () => { checks.push(now); return { latest: '3.1.6' } },
+    releaseAnnouncements: { pendingVersion: '', refresh: async () => ({}) },
     pushUpdate: () => {},
     setTimeout: (callback, delay) => {
       // Node clamps overlarge delays to one millisecond.
@@ -40,12 +39,10 @@ function clockFixture({ updateHours = 6, feedMinutes = 30, managed = false } = {
   }
   vm.runInNewContext([
     section('function positiveOr(', '/**\n * Coerce the settings'),
-    section('// Feed poll:', '// Automatic availability probing'),
     section('// The first update check', '// Keep the module-level'),
   ].join('\n'), context)
 
   return {
-    feeds,
     checks,
     advanceTo(target) {
       for (;;) {
@@ -69,22 +66,18 @@ function clockFixture({ updateHours = 6, feedMinutes = 30, managed = false } = {
   }
 }
 
-test('announcement polls leave the six-hour update schedule alone', () => {
+test('the plugin no longer polls the manual announcement feed', () => {
+  assert.equal(source.includes('AnnouncementFeed'), false)
+  assert.equal(source.includes("feed/announcements.json"), false)
+  assert.equal(source.includes('feed.poll'), false)
+})
+
+test('automatic update checks start after boot and repeat on the configured cadence', () => {
   const clock = clockFixture()
   clock.advanceTo(startupDelay)
   assert.deepEqual(clock.checks, [startupDelay])
-  clock.advanceTo(30 * minute)
-  assert.deepEqual(clock.feeds, [12_000, 30 * minute])
-  assert.deepEqual(clock.checks, [startupDelay])
   clock.advanceTo(startupDelay + 6 * hour)
   assert.deepEqual(clock.checks, [startupDelay, startupDelay + 6 * hour])
-})
-
-test('a slower announcement feed does not delay hourly update checks', () => {
-  const clock = clockFixture({ updateHours: 1, feedMinutes: 120 })
-  clock.advanceTo(startupDelay + hour)
-  assert.deepEqual(clock.feeds, [12_000])
-  assert.deepEqual(clock.checks, [startupDelay, startupDelay + hour])
 })
 
 test('settings changes reschedule the next check and zero stops checks', () => {
@@ -106,7 +99,6 @@ test('managed installs and disposed timers never start an automatic check', () =
   const managed = clockFixture({ managed: true })
   managed.advanceTo(8 * hour)
   assert.deepEqual(managed.checks, [])
-  assert.deepEqual(managed.feeds, [])
 
   const disposed = clockFixture({ updateHours: 1 })
   disposed.advanceTo(startupDelay)
@@ -117,7 +109,7 @@ test('managed installs and disposed timers never start an automatic check', () =
 })
 
 test('periods above the Node timer limit do not schedule a premature check', () => {
-  const clock = clockFixture({ feedMinutes: 500, updateHours: 700 })
+  const clock = clockFixture({ updateHours: 700 })
   clock.advanceTo(startupDelay + 0x7fffffff + 1)
   assert.deepEqual(clock.checks, [startupDelay])
   clock.advanceTo(startupDelay + 700 * hour)

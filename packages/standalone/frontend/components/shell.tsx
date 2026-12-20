@@ -10,7 +10,7 @@ import { useMotionField } from '../motion/field'
 import { useAgentGraphSummary } from '../agent-graph'
 import type { AppIconProps } from '../system/icons'
 import type { Host, Page, PluginPage, Summary } from '../types'
-import { hasDesktopBridge } from '../desktop-update'
+import { hasDesktopBridge, type UpdateSignal } from '../desktop-update-types'
 import { preloadPage } from '../runtime/pages'
 
 type NavIcon = ComponentType<AppIconProps>
@@ -235,7 +235,7 @@ export function pageLabel(page: Page, pluginPages: PluginPage[] = []): string {
   return pluginPages.find(entry => entry.id === page)?.title ?? pageNames[page] ?? t('nav.pluginPage')
 }
 
-export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }: { page: Page; summary?: Summary; host: Host; onDisclaimer(): void; pluginPages?: PluginPage[] }) {
+export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], desktopUpdate }: { page: Page; summary?: Summary; host: Host; onDisclaimer(): void; pluginPages?: PluginPage[]; desktopUpdate?: UpdateSignal }) {
   // 装饰层挂到 document.body（见 motion/field.tsx 里的理由：外壳的
   // backdrop-filter 与 overflow 会成为 fixed 后代的裁剪容器）。
   useMotionField()
@@ -307,6 +307,7 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [] }:
         onFocus={() => { setRoving(item.id); preloadPage(item.id) }} onPointerEnter={event => { preloadPage(item.id); onItemPointerEnter(event) }} onClick={() => host.navigate(item.id)}>
         <item.icon size={17} weight="duotone" /><span>{item.name}</span>
         {item.id === 'models' && <span className="count-badge">{summary?.catalog.length ?? '—'}</span>}
+        {item.id === 'updates' && desktopUpdate?.available && <span className="count-badge update-badge">{desktopUpdate.version ? `v${desktopUpdate.version}` : 'NEW'}</span>}
       </button>)}
     </div>)}</nav>
     <div className="sidebar-support"><ShieldCheck size={16} weight="duotone" /><div><strong>{t('nav.localStorage')}</strong><p>{t('nav.localNote')}</p></div></div>

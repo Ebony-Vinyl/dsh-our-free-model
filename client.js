@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
         'mdl.discovery.disabled': '已停用',
         'mdl.discovery.configured': '已配置，待启用',
         'mdl.discovery.setup': '需配置',
-        'mdl.discovery.nimHelp': '使用 NVIDIA NIM 前，请登录 GitHub、给仓库点 Star 并配置 NVIDIA API Key。',
+        'mdl.discovery.nimHelp': '使用该渠道前，请完成所需授权，并配置对应的访问密钥。',
         'mdl.discovery.setupHelp': '在提供商页面完成连接。',
         title: 'Our Free Model',
         refresh: '刷新清单',
@@ -468,8 +468,8 @@ window.__ModuleLoader__.load({
         'ann.f4': 'OpenAI 兼容转发端口 + 可生成的 API Key。',
         'ann.f5': '全部数据留在本机，不上传任何遥测。',
         'ann.updates': '公告与升级',
-        'ann.u1': '公告中心：仓库主人推送的新公告会实时到达，支持图文排版（HTML）。',
-        'ann.u2': '系统通知：开启后，新公告与插件更新会弹出系统级通知。',
+        'ann.u1': '公告中心：更新版本后，这里会显示从 GitHub 发布产物拉取的版本介绍。',
+        'ann.u2': '系统通知：开启后，版本公告与插件更新会弹出系统级通知。',
         'ann.u3': '应用内升级：自主管理的安装可在设置页升级；宿主管理的安装请通过原安装方式更新。',
         'ann.u4': '自主管理的安装可尝试应用内升级与热重载；宿主管理的安装请通过原安装方式更新，按宿主提示重新加载。',
         'section.news': '公告中心',
@@ -480,22 +480,22 @@ window.__ModuleLoader__.load({
         'news.unread': '{n} 条未读',
         'news.allRead': '全部已读',
         'news.markRead': '标记已读',
-        'news.expand': '展开公告',
-        'news.collapse': '收起公告',
-        'news.refresh': '检查新公告',
-        'news.refreshing': '检查中…',
-        'news.empty': '暂无公告。仓库主人推送的新公告会出现在这里。',
-        'news.emptyHint': '公告内容支持图文排版，由仓库主人在插件仓库中编辑发布。',
+        'news.expand': '展开更新说明',
+        'news.collapse': '收起更新说明',
+        'news.refresh': '重新获取更新说明',
+        'news.refreshing': '获取中…',
+        'news.empty': '暂无更新说明。更新到新版本后，这里会显示从 GitHub 发布产物拉取的版本介绍。',
+        'news.emptyHint': '不再推送手工公告；只有版本更新说明会作为公告出现。',
         'news.osEnable': '开启系统通知',
         'news.osOn': '系统通知已开启',
         'news.osOff': '系统通知未开启',
         'news.osDenied': '浏览器拒绝了通知权限；需要在系统/浏览器设置里手动恢复。',
         'news.link': '查看详情',
-        'news.urgentTitle': '重要公告',
+        'news.urgentTitle': '重要更新',
         'news.holdHint': '为确保读完，{s} 秒后可关闭',
         'news.gotIt': '知道了',
-        'news.lastFetch': '最近拉取',
-        'news.fetchFailed': '公告源暂不可达（显示的是缓存）',
+        'news.lastFetch': '最近获取',
+        'news.fetchFailed': '版本说明暂不可达',
         'level.info': '通知',
         'level.update': '更新',
         'level.warn': '注意',
@@ -543,9 +543,37 @@ window.__ModuleLoader__.load({
         'reload.done': '插件已热重载（第 {n} 次）。',
         'reload.refresh': '刷新页面',
         'reload.auto': '文件变化自动热重载',
-        'toast.annTitle': '新公告',
+        'toast.annTitle': '版本更新公告',
         'toast.updateTitle': '插件可升级',
-        'toast.updateBody': '发现新版本 {latest}（当前 {current}），可到设置页升级。',
+        'toast.updateBody': '发现新版本 {latest}（当前 {current}）。点击查看更新内容并下载。',
+        'updatePrompt.eyebrow': 'OUR FREE MODEL · 新版本',
+        'updatePrompt.title': '发现新版本',
+        'updatePrompt.subtitle': '当前 v{current}，最新 v{latest}。查看更新内容后可直接升级。',
+        'updatePrompt.current': '当前版本',
+        'updatePrompt.latest': '新版本',
+        'updatePrompt.notesTitle': '这个版本更新了什么',
+        'updatePrompt.notesEmpty': '此版本暂未附带文字更新说明，仍可直接下载并安装。',
+        'updatePrompt.source': '说明来自 GitHub 正式发布',
+        'updatePrompt.release': '在 GitHub 查看此版本',
+        'updatePrompt.view': '查看更新并下载',
+        'updatePrompt.later': '稍后提醒',
+        'updatePrompt.never': '永不提醒',
+        'updatePrompt.neverHint': '不再提醒这个版本；下一个新版本仍会弹出提醒',
+        'updatePrompt.apply': '立即升级',
+        'updatePrompt.applying': '正在升级…',
+        'updatePrompt.phase.download': '正在下载并校验新版本…',
+        'updatePrompt.phase.install': '正在安装新版本文件…',
+        'updatePrompt.phase.reload': '正在切换到新版本…',
+        'updatePrompt.success': '已升级到 v{version}。',
+        'updatePrompt.restart': '新版本已就绪，请重启宿主应用完成切换。',
+        'updatePrompt.refresh': '刷新页面',
+        'updatePrompt.close': '关闭',
+        'updatePrompt.retry': '重试升级',
+        'updatePrompt.error': '升级未完成：{message}',
+        'updatePrompt.actionFailed': '提醒设置保存失败，请重试。',
+        'updatePrompt.laterDone': '已对当前版本选择稍后提醒；下次发布新版本时仍会提示。',
+        'updatePrompt.neverDone': '已对当前版本选择永不提醒；下次发布新版本时仍会提示。',
+        'updatePrompt.snoozeNote': '提醒设置仅作用于 v{latest}；发布新版本时会重新提示。',
         'nav.tab.free': '免费模型',
         'nav.tab.eac': 'EAC 模型',
         'nav.tab.channels': 'EAC router',
@@ -1446,7 +1474,7 @@ window.__ModuleLoader__.load({
         'mdl.discovery.disabled': 'Disabled',
         'mdl.discovery.configured': 'Configured, pending activation',
         'mdl.discovery.setup': 'Setup required',
-        'mdl.discovery.nimHelp': 'Sign in with GitHub, star the repository and configure an NVIDIA API key to use NVIDIA NIM.',
+        'mdl.discovery.nimHelp': 'Complete the required authorization and configure the access key before using this channel.',
         'mdl.discovery.setupHelp': 'Connect this provider on the Providers page.',
         title: 'Our Free Model',
         refresh: 'Refresh roster',
@@ -1836,8 +1864,8 @@ window.__ModuleLoader__.load({
         'ann.f4': 'OpenAI-compatible forward port with a generated API key.',
         'ann.f5': 'Everything stays on this machine — no telemetry.',
         'ann.updates': 'News & upgrades',
-        'ann.u1': 'Announcement center: pushes from the repository owner arrive live, with rich (HTML) layout.',
-        'ann.u2': 'OS notifications: once enabled, new announcements and plugin updates raise system-level toasts.',
+        'ann.u1': 'Announcement center: after a version update, the release introduction fetched from the GitHub artifact appears here.',
+        'ann.u2': 'OS notifications: once enabled, release announcements and plugin updates raise system-level toasts.',
         'ann.u3': 'In-app upgrades: self-managed installs can update from settings; host-managed installs use their original installation method.',
         'ann.u4': 'Self-managed installs can use in-app upgrades and hot reload. For host-managed installs, update through the original installation method and reload as instructed by the host.',
         'section.news': 'Announcement center',
@@ -1848,22 +1876,22 @@ window.__ModuleLoader__.load({
         'news.unread': '{n} unread',
         'news.allRead': 'Mark all read',
         'news.markRead': 'Mark read',
-        'news.expand': 'Show announcements',
-        'news.collapse': 'Hide announcements',
-        'news.refresh': 'Check for new announcements',
-        'news.refreshing': 'Checking…',
-        'news.empty': 'No announcements yet. Anything the owner pushes will appear here.',
-        'news.emptyHint': 'Announcements support rich layout and are published by editing the plugin repository.',
+        'news.expand': 'Show release notes',
+        'news.collapse': 'Hide release notes',
+        'news.refresh': 'Reload release notes',
+        'news.refreshing': 'Loading…',
+        'news.empty': 'No release notes yet. After updating to a new version, its GitHub release introduction appears here.',
+        'news.emptyHint': 'Manual announcement posts are retired; only release introductions appear here.',
         'news.osEnable': 'Enable OS notifications',
         'news.osOn': 'OS notifications on',
         'news.osOff': 'OS notifications off',
         'news.osDenied': 'Notification permission was denied; restore it in your system or browser settings.',
         'news.link': 'Read more',
-        'news.urgentTitle': 'Important announcement',
+        'news.urgentTitle': 'Important update',
         'news.holdHint': 'Read on — this dialog can close in {s}s',
         'news.gotIt': 'Got it',
-        'news.lastFetch': 'Last fetch',
-        'news.fetchFailed': 'Feed unreachable right now (showing the cached copy)',
+        'news.lastFetch': 'Last loaded',
+        'news.fetchFailed': 'Release introduction unavailable',
         'level.info': 'Notice',
         'level.update': 'Update',
         'level.warn': 'Heads-up',
@@ -1911,9 +1939,37 @@ window.__ModuleLoader__.load({
         'reload.done': 'Plugin hot-reloaded (#{n}).',
         'reload.refresh': 'Reload page',
         'reload.auto': 'Hot-reload on file change',
-        'toast.annTitle': 'New announcement',
+        'toast.annTitle': 'Release update',
         'toast.updateTitle': 'Plugin update available',
-        'toast.updateBody': 'Version {latest} is out (installed {current}). Upgrade from the settings page.',
+        'toast.updateBody': 'Version {latest} is out (installed {current}). Click to review the changes and download.',
+        'updatePrompt.eyebrow': 'OUR FREE MODEL · NEW RELEASE',
+        'updatePrompt.title': 'Update available',
+        'updatePrompt.subtitle': 'You are on v{current}. Version v{latest} is ready — review the changes and upgrade directly.',
+        'updatePrompt.current': 'Current',
+        'updatePrompt.latest': 'New release',
+        'updatePrompt.notesTitle': "What's new in this release",
+        'updatePrompt.notesEmpty': 'No written release notes were attached to this version. You can still download and install it.',
+        'updatePrompt.source': 'Notes from the official GitHub release',
+        'updatePrompt.release': 'View this release on GitHub',
+        'updatePrompt.view': 'View update & download',
+        'updatePrompt.later': 'Remind me later',
+        'updatePrompt.never': 'Never remind',
+        'updatePrompt.neverHint': 'Do not remind me about this version; the next release will still prompt.',
+        'updatePrompt.apply': 'Upgrade now',
+        'updatePrompt.applying': 'Upgrading…',
+        'updatePrompt.phase.download': 'Downloading and verifying the new version…',
+        'updatePrompt.phase.install': 'Installing the new files…',
+        'updatePrompt.phase.reload': 'Switching to the new version…',
+        'updatePrompt.success': 'Upgraded to v{version}.',
+        'updatePrompt.restart': 'The new version is ready. Restart the host application to finish.',
+        'updatePrompt.refresh': 'Reload page',
+        'updatePrompt.close': 'Close',
+        'updatePrompt.retry': 'Retry upgrade',
+        'updatePrompt.error': 'Upgrade did not finish: {message}',
+        'updatePrompt.actionFailed': 'Could not save the reminder preference; try again.',
+        'updatePrompt.laterDone': 'Remind later set for this version. A future release will still prompt.',
+        'updatePrompt.neverDone': 'Reminders muted for this version only. A future release will still prompt.',
+        'updatePrompt.snoozeNote': 'Reminder settings apply only to v{latest}; a newer release will prompt again.',
         'nav.tab.free': 'Free models',
         'nav.tab.eac': 'EAC models',
         'nav.tab.channels': 'EAC router',
@@ -2813,7 +2869,7 @@ window.__ModuleLoader__.load({
         'mdl.discovery.disabled': 'Отключено',
         'mdl.discovery.configured': 'Настроено, ожидает активации',
         'mdl.discovery.setup': 'Нужна настройка',
-        'mdl.discovery.nimHelp': 'Для NVIDIA NIM войдите через GitHub, поставьте звезду репозиторию и укажите ключ API NVIDIA.',
+        'mdl.discovery.nimHelp': 'Перед использованием этого канала выполните требуемую авторизацию и укажите ключ доступа.',
         'mdl.discovery.setupHelp': 'Завершите подключение на странице провайдеров.',
         title: 'Our Free Model',
         refresh: 'Обновить список моделей',
@@ -3203,8 +3259,8 @@ window.__ModuleLoader__.load({
         'ann.f4': 'OpenAI-совместимый порт переадресации со сгенерированным API-ключом.',
         'ann.f5': 'Всё остаётся на этой машине — без телеметрии.',
         'ann.updates': 'Новости и обновления',
-        'ann.u1': 'Центр объявлений: рассылки от владельца репозитория приходят в реальном времени, с расширенной (HTML) вёрсткой.',
-        'ann.u2': 'Уведомления ОС: после включения новые объявления и обновления плагина показываются системными тостами.',
+        'ann.u1': 'Центр объявлений: после обновления версии здесь появится описание релиза, загруженное из GitHub-артефакта.',
+        'ann.u2': 'Уведомления ОС: после включения объявления о версиях и обновления плагина показываются системными тостами.',
         'ann.u3': 'Обновления в приложении: самостоятельно установленные копии обновляются из настроек; управляемые хостом — исходным способом установки.',
         'ann.u4': 'Самостоятельные установки поддерживают обновление в приложении и горячую перезагрузку. Управляемые хостом обновляются исходным способом установки, а перезагрузка — по инструкции хоста.',
         'section.news': 'Центр объявлений',
@@ -3215,22 +3271,22 @@ window.__ModuleLoader__.load({
         'news.unread': '{n} непрочитанных',
         'news.allRead': 'Отметить все прочитанными',
         'news.markRead': 'Отметить прочитанным',
-        'news.expand': 'Показать объявления',
-        'news.collapse': 'Скрыть объявления',
-        'news.refresh': 'Проверить новые объявления',
-        'news.refreshing': 'Проверка…',
-        'news.empty': 'Объявлений пока нет. Всё, что пришлёт владелец, появится здесь.',
-        'news.emptyHint': 'Объявления поддерживают расширенную вёрстку и публикуются правкой репозитория плагина.',
+        'news.expand': 'Показать описание обновления',
+        'news.collapse': 'Скрыть описание обновления',
+        'news.refresh': 'Загрузить описание обновления',
+        'news.refreshing': 'Загрузка…',
+        'news.empty': 'Описаний пока нет. После обновления до новой версии здесь появится описание её GitHub-релиза.',
+        'news.emptyHint': 'Ручные объявления отключены; здесь показываются только описания релизов.',
         'news.osEnable': 'Включить уведомления ОС',
         'news.osOn': 'Уведомления ОС включены',
         'news.osOff': 'Уведомления ОС выключены',
         'news.osDenied': 'Доступ к уведомлениям запрещён; восстановить его можно в настройках системы или браузера.',
         'news.link': 'Подробнее',
-        'news.urgentTitle': 'Важное объявление',
+        'news.urgentTitle': 'Важное обновление',
         'news.holdHint': 'Читайте дальше — окно может закрыться через {s} с',
         'news.gotIt': 'Понятно',
         'news.lastFetch': 'Последняя загрузка',
-        'news.fetchFailed': 'Лента сейчас недоступна (показана копия из кеша)',
+        'news.fetchFailed': 'Описание релиза сейчас недоступно',
         'level.info': 'Уведомление',
         'level.update': 'Обновление',
         'level.warn': 'Предупреждение',
@@ -3278,9 +3334,37 @@ window.__ModuleLoader__.load({
         'reload.done': 'Плагин перезагружен (#{n}).',
         'reload.refresh': 'Перезагрузить страницу',
         'reload.auto': 'Горячая перезагрузка при изменении файлов',
-        'toast.annTitle': 'Новое объявление',
+        'toast.annTitle': 'Обновление версии',
         'toast.updateTitle': 'Доступно обновление плагина',
-        'toast.updateBody': 'Вышла версия {latest} (установлена {current}). Обновление — на странице настроек.',
+        'toast.updateBody': 'Вышла версия {latest} (установлена {current}). Нажмите, чтобы посмотреть изменения и скачать.',
+        'updatePrompt.eyebrow': 'OUR FREE MODEL · НОВЫЙ ВЫПУСК',
+        'updatePrompt.title': 'Доступно обновление',
+        'updatePrompt.subtitle': 'Установлена версия v{current}, доступна v{latest}. Посмотрите изменения и обновитесь.',
+        'updatePrompt.current': 'Текущая',
+        'updatePrompt.latest': 'Новая версия',
+        'updatePrompt.notesTitle': 'Что нового в этом выпуске',
+        'updatePrompt.notesEmpty': 'Для этой версии нет текстового описания, но её всё равно можно скачать и установить.',
+        'updatePrompt.source': 'Описание из официального релиза GitHub',
+        'updatePrompt.release': 'Открыть релиз на GitHub',
+        'updatePrompt.view': 'Открыть обновление и скачать',
+        'updatePrompt.later': 'Напомнить позже',
+        'updatePrompt.never': 'Не напоминать',
+        'updatePrompt.neverHint': 'Не напоминать об этой версии; следующий выпуск снова покажет окно.',
+        'updatePrompt.apply': 'Обновить сейчас',
+        'updatePrompt.applying': 'Обновление…',
+        'updatePrompt.phase.download': 'Загрузка и проверка новой версии…',
+        'updatePrompt.phase.install': 'Установка новых файлов…',
+        'updatePrompt.phase.reload': 'Переключение на новую версию…',
+        'updatePrompt.success': 'Обновлено до v{version}.',
+        'updatePrompt.restart': 'Новая версия готова. Перезапустите приложение-хост для завершения.',
+        'updatePrompt.refresh': 'Обновить страницу',
+        'updatePrompt.close': 'Закрыть',
+        'updatePrompt.retry': 'Повторить обновление',
+        'updatePrompt.error': 'Обновление не завершено: {message}',
+        'updatePrompt.actionFailed': 'Не удалось сохранить настройку напоминания; повторите попытку.',
+        'updatePrompt.laterDone': 'Для этой версии выбрано «напомнить позже». Следующий выпуск снова покажет окно.',
+        'updatePrompt.neverDone': 'Напоминания отключены только для этой версии. Следующий выпуск снова покажет окно.',
+        'updatePrompt.snoozeNote': 'Настройка напоминания действует только для v{latest}; новый выпуск снова покажет окно.',
         'nav.menu': 'Разделы',
         'nav.cmdPlaceholder': 'Поиск страницы или раздела…',
         'nav.cmdEmpty': 'Ничего не найдено',
@@ -4443,6 +4527,8 @@ window.__ModuleLoader__.load({
 .ofm_toast.update{width:min(348px,calc(100vw - 36px));box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
 .ofm_toast.update summary,.ofm_toast.update>a{cursor:pointer;font-weight:560;color:var(--dsw-alias-accent-primary)}
 .ofm_toast.update details .ofm_toastbody{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);max-height:min(40vh,320px);white-space:pre-line}
+.ofm_toast[data-ofm-update-toast="true"]{cursor:pointer;border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l2));transition:border-color .18s ease,box-shadow .22s ease,transform .22s cubic-bezier(.16,1,.3,1)}
+.ofm_toast[data-ofm-update-toast="true"]:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 56%,var(--dsw-alias-border-l2));box-shadow:inset 0 1px 0 rgb(255 255 255 / 9%),0 18px 46px color-mix(in srgb,var(--dsw-alias-state-business-primary) 18%,rgb(0 0 0 / 22%));transform:translateY(-2px)}
 .ofm_toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--dsw-alias-state-business-primary)}
 .ofm_toast.warn::before{background:var(--dsw-alias-state-warning-primary,#f0a441)}
 .ofm_toast.urgent::before{background:var(--dsw-alias-state-error-primary)}
@@ -4465,6 +4551,265 @@ window.__ModuleLoader__.load({
 .ofm_modalbody{padding:4px 20px 16px;overflow:auto;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary)}
 .ofm_modalbody p{margin:0 0 6px}
 .ofm_modalfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent)}
+/* ══ 更新弹窗（版本提示、更新说明、稍后/永不提醒） ═══════════════════════ */
+.ofm_scrim[data-ofm-update-prompt="true"]{
+  z-index:1300;
+  padding:20px;
+  background:
+    radial-gradient(46% 42% at 50% 18%,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 16%,transparent),transparent 72%),
+    rgb(3 6 12 / 64%);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  animation:ofm-update-scrim .26s ease both;
+}
+@keyframes ofm-update-scrim{from{opacity:0}to{opacity:1}}
+.ofm_updateprompt{
+  position:relative;
+  isolation:isolate;
+  display:flex;
+  flex-direction:column;
+  width:min(660px,calc(100vw - 32px));
+  max-height:min(88dvh,760px);
+  border-radius:24px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 28%,var(--dsw-alias-border-l2,rgb(255 255 255 / 16%)));
+  background:linear-gradient(158deg,color-mix(in srgb,var(--dsw-alias-bg-layer-2,#202124) 97%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 99%,transparent));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 10%),inset 0 0 0 1px rgb(255 255 255 / 3%),0 34px 96px rgb(0 0 0 / 50%),0 0 70px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 14%,transparent);
+  overflow:hidden;
+  animation:ofm-update-modal .48s cubic-bezier(.16,1,.3,1) both;
+}
+@keyframes ofm-update-modal{
+  0%{opacity:0;transform:translateY(22px) scale(.94)}
+  62%{opacity:1;transform:translateY(-2px) scale(1.006)}
+  100%{opacity:1;transform:none}
+}
+.ofm_updateprompt_glow{
+  position:absolute;
+  inset:-36% -12% auto;
+  height:270px;
+  z-index:0;
+  pointer-events:none;
+  background:
+    radial-gradient(38% 60% at 18% 24%,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 28%,transparent),transparent 72%),
+    radial-gradient(34% 56% at 82% 8%,color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 18%,transparent),transparent 74%);
+  filter:blur(10px);
+  animation:ofm-update-aurora 12s ease-in-out infinite alternate;
+}
+.ofm_updateprompt>:not(.ofm_updateprompt_glow){position:relative;z-index:1}
+@keyframes ofm-update-aurora{
+  from{transform:translate3d(-2%,-1%,0) scale(1)}
+  to{transform:translate3d(2%,2%,0) scale(1.09)}
+}
+.ofm_updateprompt_head{position:relative;display:flex;align-items:flex-start;gap:14px;padding:22px 24px 16px}
+.ofm_updateprompt_mark{
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:46px;
+  height:46px;
+  border-radius:15px;
+  font-size:20px;
+  font-weight:800;
+  line-height:1;
+  color:var(--dsw-alias-label-on-accent,#fff);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 92%,#fff),color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 62%,#10131a));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 28%),0 10px 26px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 36%,transparent);
+  animation:ofm-update-mark 1s cubic-bezier(.16,1,.3,1) both .1s;
+}
+@keyframes ofm-update-mark{
+  0%{opacity:0;transform:scale(.72) rotate(-8deg)}
+  100%{opacity:1;transform:none}
+}
+.ofm_updateprompt_heading{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.ofm_updateprompt_eyebrow{
+  font-size:10px;
+  line-height:1.2;
+  font-weight:700;
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 72%,var(--dsw-alias-label-tertiary,#8a8e99));
+}
+.ofm_updateprompt_title{margin:0;font-size:20px;line-height:1.25;font-weight:760;letter-spacing:-.4px;color:var(--dsw-alias-label-primary,#f5f6f8);overflow-wrap:anywhere}
+.ofm_updateprompt_sub{margin:0;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary,#b7bac2);text-wrap:pretty}
+.ofm_updateprompt_close{
+  flex:none;
+  width:34px;
+  height:34px;
+  padding:0;
+  border-radius:11px;
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--dsw-alias-label-tertiary,#8a8e99);
+  font:inherit;
+  font-size:15px;
+  line-height:1;
+  cursor:pointer;
+  transition:background .18s ease,border-color .18s ease,color .18s ease,transform .22s cubic-bezier(.34,1.4,.4,1);
+}
+.ofm_updateprompt_close:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 84%,transparent);border-color:var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));color:var(--dsw-alias-label-primary,#f5f6f8);transform:rotate(5deg)}
+.ofm_updateprompt_close:disabled{opacity:.34;cursor:default}
+.ofm_updateprompt_versions{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:0 24px 16px}
+.ofm_updateprompt_version{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+  padding:11px 14px;
+  border-radius:14px;
+  border:1px solid var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 70%,transparent);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);
+  animation:ofm-update-rise .44s cubic-bezier(.16,1,.3,1) both .12s;
+}
+.ofm_updateprompt_version.ofm_updateprompt_latest{
+  border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 48%,var(--dsw-alias-border-l2,rgb(255 255 255 / 16%)));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 16%,var(--dsw-alias-bg-layer-2,#202124)),color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 8%,var(--dsw-alias-bg-layer-1,#18191a)));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 0 26px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 14%,transparent);
+  animation-delay:.2s;
+}
+.ofm_updateprompt_vlabel{font-size:10.5px;font-weight:650;letter-spacing:.03em;color:var(--dsw-alias-label-tertiary,#8a8e99);white-space:nowrap}
+.ofm_updateprompt_vvalue{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;font-weight:700;letter-spacing:-.2px;color:var(--dsw-alias-label-primary,#f5f6f8);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ofm_updateprompt_newdot{
+  flex:none;
+  padding:3px 6px;
+  border-radius:999px;
+  font-size:9px;
+  line-height:1;
+  font-weight:800;
+  letter-spacing:.08em;
+  color:var(--dsw-alias-label-on-accent,#fff);
+  background:linear-gradient(135deg,var(--dsw-alias-state-business-primary,#5b8cff),color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 52%,var(--dsw-alias-state-business-primary,#5b8cff)));
+  box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 32%,transparent);
+}
+.ofm_updateprompt_arrow{
+  font-size:17px;
+  font-weight:700;
+  color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 76%,var(--dsw-alias-label-tertiary,#8a8e99));
+  animation:ofm-update-arrow 2.2s ease-in-out infinite;
+}
+@keyframes ofm-update-arrow{
+  0%,100%{transform:translateX(-2px);opacity:.68}
+  50%{transform:translateX(2px);opacity:1}
+}
+.ofm_updateprompt_body{display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;padding:0 24px 18px;overflow:auto;overscroll-behavior:contain}
+.ofm_updateprompt_noteshead{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ofm_updateprompt_notes_title{margin:0;font-size:13px;line-height:1.4;font-weight:680;color:var(--dsw-alias-label-primary,#f5f6f8)}
+.ofm_updateprompt_notesmeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:10.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#8a8e99)}
+.ofm_updateprompt_source{display:inline-flex;align-items:center;gap:5px}
+.ofm_updateprompt_source::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#3ecf9a);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 16%,transparent)}
+.ofm_updateprompt_release{color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 84%,var(--dsw-alias-label-primary,#f5f6f8));font-weight:600;text-decoration:none}
+.ofm_updateprompt_release:hover{text-decoration:underline}
+.ofm_updateprompt_notes{
+  max-height:min(34dvh,300px);
+  padding:14px 16px;
+  border-radius:15px;
+  border:1px solid var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 88%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 66%,transparent));
+  overflow:auto;
+  overscroll-behavior:contain;
+  animation:ofm-update-rise .46s cubic-bezier(.16,1,.3,1) both .24s;
+}
+.ofm_updateprompt_notes h1,.ofm_updateprompt_notes h2,.ofm_updateprompt_notes h3,.ofm_updateprompt_notes h4{margin:8px 0 5px;font-size:13.5px;line-height:1.45;color:var(--dsw-alias-label-primary,#f5f6f8)}
+.ofm_updateprompt_notes h1:first-child,.ofm_updateprompt_notes h2:first-child,.ofm_updateprompt_notes h3:first-child,.ofm_updateprompt_notes h4:first-child{margin-top:0}
+.ofm_updateprompt_notes p,.ofm_updateprompt_notes li{font-size:12.5px;line-height:1.72}
+.ofm_updateprompt_notes ul,.ofm_updateprompt_notes ol{gap:5px}
+.ofm_updateprompt_notes a{font-weight:600;text-underline-offset:3px}
+.ofm_updateprompt_empty{margin:0;font-size:12px;line-height:1.7;color:var(--dsw-alias-label-tertiary,#8a8e99)}
+.ofm_updateprompt_status{display:flex;flex-direction:column;gap:9px;padding:0 24px 14px;animation:ofm-update-rise .3s cubic-bezier(.16,1,.3,1) both}
+.ofm_updateprompt_status[hidden]{display:none}
+.ofm_updateprompt_phase{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary,#b7bac2)}
+.ofm_updateprompt_status[data-state="success"] .ofm_updateprompt_phase{color:var(--dsw-alias-state-success-primary,#3ecf9a);font-weight:600}
+.ofm_updateprompt_progress{position:relative;height:6px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 86%,transparent);box-shadow:inset 0 1px 2px rgb(0 0 0 / 22%);overflow:hidden}
+.ofm_updateprompt_progress[hidden]{display:none}
+.ofm_updateprompt_progress i{
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:0;
+  width:42%;
+  border-radius:999px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 58%,transparent),var(--dsw-alias-state-business-primary,#5b8cff),color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 68%,var(--dsw-alias-state-business-primary,#5b8cff)));
+  box-shadow:0 0 14px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 46%,transparent);
+  animation:ofm-update-progress 1.25s cubic-bezier(.4,0,.2,1) infinite;
+  overflow:hidden;
+}
+.ofm_updateprompt_progress i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgb(255 255 255 / 46%) 50%,transparent 80%);transform:translateX(-100%);animation:ofm-update-sheen 1.5s ease-in-out infinite}
+@keyframes ofm-update-progress{0%{transform:translateX(-110%)}100%{transform:translateX(250%)}}
+@keyframes ofm-update-sheen{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
+.ofm_updateprompt_error{
+  padding:9px 12px;
+  border-radius:11px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef5b67) 38%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef5b67) 10%,transparent);
+  color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef5b67) 72%,var(--dsw-alias-label-primary,#f5f6f8));
+  font-size:12px;
+  line-height:1.55;
+}
+.ofm_updateprompt_error[hidden]{display:none}
+.ofm_updateprompt_foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding:14px 24px 18px;
+  border-top:1px solid var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 66%,transparent));
+  animation:ofm-update-rise .46s cubic-bezier(.16,1,.3,1) both .3s;
+}
+.ofm_updateprompt_scope{flex:1 1 210px;min-width:0;font-size:10.5px;line-height:1.55;color:var(--dsw-alias-label-tertiary,#8a8e99)}
+.ofm_updateprompt_actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-left:auto}
+.ofm_updateprompt_actions .ofm_btn{height:36px;padding:0 15px;border-radius:11px;font-size:12px;font-weight:620}
+.ofm_updateprompt_actions .ofm_btn[hidden]{display:none}
+.ofm_updateprompt_actions .ofm_btn.ghost{
+  color:var(--dsw-alias-label-secondary,#b7bac2);
+  border-color:var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 46%,transparent);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+.ofm_updateprompt_actions .ofm_btn.ghost:hover:not(:disabled){
+  color:var(--dsw-alias-label-primary,#f5f6f8);
+  border-color:var(--dsw-alias-border-l2,rgb(255 255 255 / 16%));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 76%,transparent);
+}
+.ofm_updateprompt_actions .ofm_btn.primary{
+  color:var(--dsw-alias-label-on-accent,#fff);
+  border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 74%,#000);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 92%,#fff),color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 70%,#0b0d12));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 26%),0 8px 22px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 28%,transparent);
+}
+.ofm_updateprompt_actions .ofm_btn.primary:hover:not(:disabled){
+  transform:translateY(-1px);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 30%),0 12px 28px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 36%,transparent);
+}
+@keyframes ofm-update-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:620px){
+  .ofm_scrim[data-ofm-update-prompt="true"]{padding:10px}
+  .ofm_updateprompt{width:calc(100vw - 20px);max-height:calc(100dvh - 20px);border-radius:20px}
+  .ofm_updateprompt_head{gap:11px;padding:18px 16px 12px}
+  .ofm_updateprompt_mark{width:40px;height:40px;border-radius:13px;font-size:18px}
+  .ofm_updateprompt_title{font-size:18px}
+  .ofm_updateprompt_versions{gap:8px;padding:0 16px 13px}
+  .ofm_updateprompt_version{flex-direction:column;align-items:flex-start;gap:3px;padding:9px 10px}
+  .ofm_updateprompt_body{padding:0 16px 14px}
+  .ofm_updateprompt_notes{max-height:min(38dvh,280px);padding:12px 13px}
+  .ofm_updateprompt_status{padding:0 16px 12px}
+  .ofm_updateprompt_foot{padding:12px 16px 15px}
+  .ofm_updateprompt_scope{flex-basis:100%}
+  .ofm_updateprompt_actions{width:100%;flex-direction:column-reverse;align-items:stretch}
+  .ofm_updateprompt_actions .ofm_btn{width:100%}
+}
+@media (prefers-reduced-motion:reduce){
+  .ofm_scrim[data-ofm-update-prompt="true"],
+  .ofm_updateprompt,
+  .ofm_updateprompt *,
+  .ofm_updateprompt *::before,
+  .ofm_updateprompt *::after{animation:none!important;transition:none!important}
+}
+html[data-ofm-quality="low"] .ofm_updateprompt,
+html[data-ofm-quality="low"] .ofm_updateprompt *,
+html[data-ofm-quality="low"] .ofm_updateprompt *::before,
+html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important;transition:none!important;backdrop-filter:none!important;filter:none!important}
 @media (max-width:720px){.ofm_sec_hint{margin-left:0;width:100%}.ofm_pills{margin-left:0;width:100%}}
 /* ══ 北辰 API 赞助横幅：免费模型页首屏入口，与桌面端保持独立 ═══════ */
 .ofm_sponsor_banner{position:relative;display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:14px;padding:13px 16px;border:1px solid rgb(121 151 204 / 42%);border-radius:14px;overflow:hidden;background:linear-gradient(115deg,#0b1425 0%,#17253d 54%,#263654 100%);color:#f3f7ff;box-shadow:0 9px 20px rgb(12 24 49 / 20%),inset 0 1px 0 rgb(255 255 255 / 13%)}
@@ -7153,6 +7498,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
             dialog.querySelector('.ofm_annfoot button:last-child,.ofm_modalfoot button:last-child')?.click()
           } else if (dialog.matches('.ofm_engineoverlay')) dialog.dispatchEvent(new Event('cancel', { bubbles: false, cancelable: true }))
           else if (dialog.closest('[data-ofm-urgent]')) dialog.querySelector('.ofm_modalfoot button:not(:disabled)')?.click()
+          else if (dialog.matches('.ofm_updateprompt')) dialog.querySelector('[data-ofm-update-close]:not(:disabled)')?.click()
           return
         }
         const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null
@@ -7275,12 +7621,73 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
       return 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v' + encodeURIComponent(version)
     }
 
+    let activeUpdatePrompt
+
+    /** Whether this status should interrupt the user now. Snooze and never
+     *  travel with the exact version they were chosen for, so a newer release
+     *  becomes eligible again without clearing the old preference. */
+    function updatePromptDue(data, now = Date.now()) {
+      if (data === null || typeof data !== 'object' || data.managed === true || data.available !== true) return false
+      const latest = typeof data.latest === 'string' ? data.latest.trim() : ''
+      if (latest === '') return false
+      const prompt = data.prompt
+      if (prompt !== null && typeof prompt === 'object') {
+        if (prompt.never === true) return false
+        if (Number(prompt.snoozedUntil) > now) return false
+        if (prompt.shouldPrompt === false) return false
+      }
+      return true
+    }
+
+    function updatePromptPhaseLabel(t, phase) {
+      if (phase === 'download') return t('updatePrompt.phase.download')
+      if (phase === 'install') return t('updatePrompt.phase.install')
+      if (phase === 'reload') return t('updatePrompt.phase.reload')
+      return ''
+    }
+
+    function updatePromptErrorCopy(error, t) {
+      const raw = String(error?.message ?? error ?? '')
+      if (/signature|digest|sha256|integrity|verification/i.test(raw)) return t('upgrade.integrity')
+      if (/UPDATE_FILE_LOCKED|EPERM|EBUSY|EACCES/i.test(raw)) return t('upgrade.busyFile')
+      if (/network|fetch failed|timed? ?out|timeout|ECONN|ETIMEDOUT|EAI_AGAIN/i.test(raw)) return t('upgrade.network')
+      return t('upgrade.retryHint')
+    }
+
+    function dismissUpdateToasts() {
+      try {
+        for (const node of document.querySelectorAll('.ofm_toast[data-ofm-update-toast="true"]')) node.remove()
+      } catch { /* best effort */ }
+    }
+
+    function dismissUpdatePrompt() {
+      try { activeUpdatePrompt?.dispose() } catch { /* best effort */ }
+    }
+
+    function updateNode(tag, className, text) {
+      const node = document.createElement(tag)
+      if (className !== undefined) node.className = className
+      if (text !== undefined) node.textContent = text
+      return node
+    }
+
     function showUpdateToast(data, t) {
+      if (data === null || typeof data !== 'object' || typeof data.latest !== 'string' || data.latest === '') return
       const body = t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? '')
       const card = showToast({ title: t('toast.updateTitle'), body, tone: 'update', holdMs: 0 })
       if (!card) return
-      const timer = setTimeout(() => card.remove(), 14000)
+      card.setAttribute('data-ofm-update-toast', 'true')
+      let timer = setTimeout(() => card.remove(), 16000)
       timer.unref?.()
+      const open = () => {
+        clearTimeout(timer)
+        card.remove()
+        showUpdatePrompt(data, t)
+      }
+      card.addEventListener('click', event => {
+        if (event.target instanceof Element && event.target.closest('a,button,summary,details')) return
+        open()
+      })
       const notes = parseSafeHtml(data.notes)
       if (notes.length === 0) {
         const link = document.createElement('a')
@@ -7289,22 +7696,314 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         link.rel = 'noopener noreferrer'
         link.textContent = t('upgrade.release')
         card.appendChild(link)
-        return
+      } else {
+        const details = document.createElement('details')
+        const summary = document.createElement('summary')
+        const area = document.createElement('div')
+        summary.textContent = t('upgrade.expand')
+        area.className = 'ofm_toastbody'
+        details.appendChild(summary)
+        details.appendChild(area)
+        details.addEventListener('toggle', () => {
+          summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
+          if (!details.open) return
+          clearTimeout(timer)
+          if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+        })
+        card.appendChild(details)
       }
-      const details = document.createElement('details')
-      const summary = document.createElement('summary')
-      const area = document.createElement('div')
-      summary.textContent = t('upgrade.expand')
-      area.className = 'ofm_toastbody'
-      details.appendChild(summary)
-      details.appendChild(area)
-      details.addEventListener('toggle', () => {
-        summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
-        if (!details.open) return
-        clearTimeout(timer)
-        if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+      const row = document.createElement('div')
+      row.className = 'ofm_toastactions'
+      const view = document.createElement('button')
+      view.type = 'button'
+      view.className = 'ofm_btn primary'
+      view.textContent = t('updatePrompt.view')
+      view.addEventListener('click', event => {
+        event.stopPropagation()
+        open()
       })
-      card.appendChild(details)
+      row.appendChild(view)
+      card.appendChild(row)
+    }
+
+    /** Rich update prompt for an available plugin release. Later and never are
+     *  persisted server-side for the exact version shown; a newer release opens
+     *  its own prompt. */
+    function showUpdatePrompt(data, t, options = {}) {
+      if (data === null || typeof data !== 'object' || data.managed === true || data.available !== true
+        || typeof data.latest !== 'string' || data.latest === '') return undefined
+      if (activeUpdatePrompt?.version === data.latest && activeUpdatePrompt.element?.isConnected === true) {
+        activeUpdatePrompt.focus()
+        return activeUpdatePrompt
+      }
+      activeUpdatePrompt?.dispose()
+
+      const current = String(data.current ?? '') || '—'
+      const latest = String(data.latest)
+      const scrim = updateNode('div', 'ofm_scrim')
+      scrim.setAttribute('data-ofm-update-prompt', 'true')
+      const modal = updateNode('div', 'ofm_updateprompt')
+      modal.setAttribute('role', 'dialog')
+      modal.setAttribute('aria-modal', 'true')
+      modal.setAttribute('aria-labelledby', 'ofm-update-title')
+      modal.setAttribute('aria-describedby', 'ofm-update-sub')
+
+      const glow = updateNode('span', 'ofm_updateprompt_glow')
+      glow.setAttribute('aria-hidden', 'true')
+      const head = updateNode('div', 'ofm_updateprompt_head')
+      const mark = updateNode('span', 'ofm_updateprompt_mark', '↑')
+      mark.setAttribute('aria-hidden', 'true')
+      const heading = updateNode('div', 'ofm_updateprompt_heading')
+      heading.appendChild(updateNode('span', 'ofm_updateprompt_eyebrow', t('updatePrompt.eyebrow')))
+      const title = updateNode('h2', 'ofm_updateprompt_title', `${t('updatePrompt.title')} · v${latest}`)
+      title.id = 'ofm-update-title'
+      const subtitle = updateNode('p', 'ofm_updateprompt_sub',
+        t('updatePrompt.subtitle').replace('{current}', current).replace('{latest}', latest))
+      subtitle.id = 'ofm-update-sub'
+      heading.appendChild(title)
+      heading.appendChild(subtitle)
+      const close = updateNode('button', 'ofm_updateprompt_close', '✕')
+      close.type = 'button'
+      close.setAttribute('data-ofm-update-close', 'true')
+      close.setAttribute('aria-label', t('updatePrompt.close'))
+      close.title = t('updatePrompt.close')
+      head.appendChild(mark)
+      head.appendChild(heading)
+      head.appendChild(close)
+
+      const versions = updateNode('div', 'ofm_updateprompt_versions')
+      const currentTile = updateNode('div', 'ofm_updateprompt_version')
+      currentTile.appendChild(updateNode('span', 'ofm_updateprompt_vlabel', t('updatePrompt.current')))
+      currentTile.appendChild(updateNode('strong', 'ofm_updateprompt_vvalue', `v${current}`))
+      const arrow = updateNode('span', 'ofm_updateprompt_arrow', '→')
+      arrow.setAttribute('aria-hidden', 'true')
+      const latestTile = updateNode('div', 'ofm_updateprompt_version ofm_updateprompt_latest')
+      latestTile.appendChild(updateNode('span', 'ofm_updateprompt_vlabel', t('updatePrompt.latest')))
+      latestTile.appendChild(updateNode('strong', 'ofm_updateprompt_vvalue', `v${latest}`))
+      latestTile.appendChild(updateNode('span', 'ofm_updateprompt_newdot', 'NEW'))
+      versions.appendChild(currentTile)
+      versions.appendChild(arrow)
+      versions.appendChild(latestTile)
+
+      const body = updateNode('div', 'ofm_updateprompt_body')
+      const notesHead = updateNode('div', 'ofm_updateprompt_noteshead')
+      notesHead.appendChild(updateNode('h3', 'ofm_updateprompt_notes_title', t('updatePrompt.notesTitle')))
+      const notesMeta = updateNode('div', 'ofm_updateprompt_notesmeta')
+      notesMeta.appendChild(updateNode('span', 'ofm_updateprompt_source', t('updatePrompt.source')))
+      const release = updateNode('a', 'ofm_updateprompt_release', t('updatePrompt.release'))
+      release.href = releaseUrl(latest)
+      release.target = '_blank'
+      release.rel = 'noopener noreferrer'
+      notesMeta.appendChild(release)
+      notesHead.appendChild(notesMeta)
+      const notes = updateNode('div', 'ofm_updateprompt_notes ofm_newsbody')
+      const parsed = parseSafeHtml(data.notes)
+      if (parsed.length > 0) for (const node of htmlToDom(parsed)) notes.appendChild(node)
+      else notes.appendChild(updateNode('p', 'ofm_updateprompt_empty', t('updatePrompt.notesEmpty')))
+      body.appendChild(notesHead)
+      body.appendChild(notes)
+
+      const statusBox = updateNode('div', 'ofm_updateprompt_status')
+      statusBox.hidden = true
+      const phaseText = updateNode('div', 'ofm_updateprompt_phase')
+      phaseText.setAttribute('role', 'status')
+      phaseText.setAttribute('aria-live', 'polite')
+      const progress = updateNode('div', 'ofm_updateprompt_progress')
+      progress.hidden = true
+      progress.setAttribute('role', 'progressbar')
+      progress.setAttribute('aria-label', t('updatePrompt.applying'))
+      progress.appendChild(document.createElement('i'))
+      const errorBox = updateNode('div', 'ofm_updateprompt_error')
+      errorBox.hidden = true
+      errorBox.setAttribute('role', 'alert')
+      statusBox.appendChild(phaseText)
+      statusBox.appendChild(progress)
+      statusBox.appendChild(errorBox)
+
+      const foot = updateNode('div', 'ofm_updateprompt_foot')
+      const scope = updateNode('span', 'ofm_updateprompt_scope',
+        t('updatePrompt.snoozeNote').replace('{latest}', latest))
+      const actions = updateNode('div', 'ofm_updateprompt_actions')
+      const later = updateNode('button', 'ofm_btn', t('updatePrompt.later'))
+      later.type = 'button'
+      later.setAttribute('data-ofm-update-action', 'later')
+      const never = updateNode('button', 'ofm_btn ghost', t('updatePrompt.never'))
+      never.type = 'button'
+      never.title = t('updatePrompt.neverHint')
+      never.setAttribute('data-ofm-update-action', 'never')
+      const apply = updateNode('button', 'ofm_btn primary', t('updatePrompt.apply'))
+      apply.type = 'button'
+      apply.setAttribute('data-ofm-update-action', 'apply')
+      apply.setAttribute('autofocus', '')
+      actions.appendChild(later)
+      actions.appendChild(never)
+      actions.appendChild(apply)
+      foot.appendChild(scope)
+      foot.appendChild(actions)
+
+      modal.appendChild(glow)
+      modal.appendChild(head)
+      modal.appendChild(versions)
+      modal.appendChild(body)
+      modal.appendChild(statusBox)
+      modal.appendChild(foot)
+      scrim.appendChild(modal)
+
+      let disposed = false
+      let busy = false
+      let completed = false
+      let phase = ''
+      let doneAction = ''
+      let doneLabel = ''
+      let errorText = ''
+      let phaseTimers = []
+      const clearPhaseTimers = () => {
+        for (const timer of phaseTimers) clearTimeout(timer)
+        phaseTimers = []
+      }
+      const sync = () => {
+        if (disposed) return
+        const pending = phase !== ''
+        const blocked = pending || busy
+        close.disabled = blocked
+        later.hidden = completed
+        never.hidden = completed
+        scope.hidden = completed
+        later.disabled = blocked
+        never.disabled = blocked
+        if (blocked) {
+          apply.disabled = true
+          if (pending) apply.setAttribute('aria-busy', 'true')
+          else apply.removeAttribute('aria-busy')
+          return
+        }
+        apply.removeAttribute('aria-busy')
+        if (completed) {
+          apply.disabled = false
+          apply.textContent = doneAction === 'refresh' ? t('updatePrompt.refresh') : t('updatePrompt.close')
+          apply.setAttribute('data-ofm-update-action', doneAction)
+          statusBox.hidden = false
+          statusBox.setAttribute('data-state', 'success')
+          progress.hidden = true
+          phaseText.textContent = doneLabel
+          errorBox.hidden = true
+          return
+        }
+        apply.disabled = false
+        apply.textContent = errorText === '' ? t('updatePrompt.apply') : t('updatePrompt.retry')
+        apply.setAttribute('data-ofm-update-action', 'apply')
+        statusBox.removeAttribute('data-state')
+        progress.hidden = true
+        if (errorText === '') {
+          statusBox.hidden = true
+          phaseText.textContent = ''
+          errorBox.hidden = true
+        } else {
+          statusBox.hidden = false
+          phaseText.textContent = ''
+          errorBox.textContent = errorText
+          errorBox.hidden = false
+        }
+      }
+      const setPhase = next => {
+        phase = next
+        apply.textContent = t('updatePrompt.applying')
+        statusBox.hidden = false
+        progress.hidden = false
+        phaseText.textContent = updatePromptPhaseLabel(t, next)
+        errorBox.hidden = true
+        sync()
+      }
+      const applyUpgrade = async () => {
+        if (busy || completed) return
+        busy = true
+        errorText = ''
+        setPhase('download')
+        phaseTimers.push(setTimeout(() => { if (!disposed && phase === 'download') setPhase('install') }, 1400))
+        phaseTimers.push(setTimeout(() => { if (!disposed && (phase === 'download' || phase === 'install')) setPhase('reload') }, 4500))
+        try {
+          const result = await post('/update/apply', {}, 600_000)
+          if (disposed) return
+          clearPhaseTimers()
+          busy = false
+          phase = ''
+          completed = true
+          doneAction = result?.restartRequired === true ? 'close' : 'refresh'
+          doneLabel = result?.restartRequired === true
+            ? t('updatePrompt.restart')
+            : t('updatePrompt.success').replace('{version}', String(result?.version ?? latest))
+          dismissUpdateToasts()
+          sync()
+          options.onUpgraded?.(result)
+        } catch (error) {
+          if (disposed) return
+          clearPhaseTimers()
+          busy = false
+          phase = ''
+          errorText = t('updatePrompt.error').replace('{message}', updatePromptErrorCopy(error, t))
+          sync()
+        }
+      }
+      const promptAction = async action => {
+        if (busy) return
+        busy = true
+        errorText = ''
+        sync()
+        try {
+          const result = await post('/update/prompt', { action })
+          if (disposed) return
+          dismissUpdateToasts()
+          options.onResolved?.(action, result?.status)
+          dispose()
+          showToast({
+            title: t('toast.updateTitle'),
+            body: action === 'later' ? t('updatePrompt.laterDone') : t('updatePrompt.neverDone'),
+            holdMs: 6000,
+          })
+        } catch {
+          if (disposed) return
+          busy = false
+          errorText = t('updatePrompt.actionFailed')
+          sync()
+        }
+      }
+
+      const dispose = () => {
+        if (disposed) return
+        disposed = true
+        clearPhaseTimers()
+        scrim.remove()
+        if (activeUpdatePrompt === controller) activeUpdatePrompt = undefined
+        options.onClose?.()
+      }
+      const controller = {
+        version: latest,
+        element: modal,
+        dispose,
+        focus: () => {
+          if (phase === '' && busy === false && completed === false) apply.focus({ preventScroll: true })
+          else modal.focus?.({ preventScroll: true })
+        },
+      }
+      activeUpdatePrompt = controller
+
+      close.addEventListener('click', () => { if (!busy && phase === '') dispose() })
+      scrim.addEventListener('click', event => { if (event.target === scrim && !busy && phase === '') dispose() })
+      later.addEventListener('click', () => { void promptAction('later') })
+      never.addEventListener('click', () => { void promptAction('never') })
+      apply.addEventListener('click', () => {
+        const action = apply.getAttribute('data-ofm-update-action')
+        if (action === 'refresh') {
+          try { window.location.reload() } catch { dispose() }
+          return
+        }
+        if (action === 'close') { dispose(); return }
+        void applyUpgrade()
+      })
+
+      document.body.appendChild(scrim)
+      sync()
+      return controller
     }
 
     function showToast({ title, body, html, tone, actions = [], holdMs = 10000 }) {
@@ -15843,6 +16542,36 @@ function selectGuideModels(catalog, filters) {
       // whichever panel is mounted can refresh itself. EventSource reconnects
       // by itself; the hot reload closes every stream server-side, so a swap
       // simply shows up as a fresh `hello` a second later.
+      let updatePromptSeen = ''
+      let updatePromptRetryTimer
+      function clearUpdatePromptRetry() {
+        if (updatePromptRetryTimer !== undefined) {
+          clearTimeout(updatePromptRetryTimer)
+          updatePromptRetryTimer = undefined
+        }
+      }
+      function scheduleUpdatePromptRetry(status) {
+        clearUpdatePromptRetry()
+        if (status === null || typeof status !== 'object' || status.managed === true || status.available !== true) return
+        const until = Number(status.prompt?.snoozedUntil ?? 0)
+        if (!Number.isFinite(until) || until <= Date.now()) return
+        updatePromptRetryTimer = setTimeout(() => {
+          updatePromptRetryTimer = undefined
+          void retryUpdatePrompt()
+        }, Math.min(until - Date.now() + 250, 0x7fffffff))
+        updatePromptRetryTimer.unref?.()
+      }
+      async function retryUpdatePrompt() {
+        try {
+          const status = await api('/update/status')
+          if (!updatePromptDue(status)) { scheduleUpdatePromptRetry(status); return }
+          updatePromptSeen = status.latest
+          showUpdateToast(status, t)
+          showUpdatePrompt(status, t, {
+            onResolved: (_action, next) => { scheduleUpdatePromptRetry(next ?? status) },
+          })
+        } catch { /* backend absent; the next page load tries again */ }
+      }
       ctx.effect(() => {
         if (typeof EventSource !== 'function') return
         let osEnabled = false
@@ -15907,13 +16636,26 @@ function selectGuideModels(catalog, filters) {
           source.addEventListener('update', event => {
             let data
             try { data = JSON.parse(event.data) } catch { return }
-            osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
-            showUpdateToast(data, t)
+            if (updatePromptDue(data)) {
+              osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
+              showUpdateToast(data, t)
+              if (updatePromptSeen !== data.latest) {
+                updatePromptSeen = data.latest
+                showUpdatePrompt(data, t, {
+                  onResolved: (_action, next) => { scheduleUpdatePromptRetry(next ?? data) },
+                })
+              }
+            } else {
+              scheduleUpdatePromptRetry(data)
+            }
             window.dispatchEvent(new CustomEvent('ofm:update', { detail: data }))
           })
           source.addEventListener('upgraded', event => {
             let data
             try { data = JSON.parse(event.data) } catch { data = {} }
+            updatePromptSeen = ''
+            clearUpdatePromptRetry()
+            dismissUpdateToasts()
             window.dispatchEvent(new CustomEvent('ofm:upgraded', { detail: data }))
           })
           source.addEventListener('hello', event => {
@@ -15950,8 +16692,41 @@ function selectGuideModels(catalog, filters) {
           if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
           try { source?.close() } catch { /* already closed */ }
           clearUrgentModal?.()
+          clearUpdatePromptRetry()
+          dismissUpdatePrompt()
         }
       }, 'our-free-model: push subscription')
+
+      // An old install should hear about a newer release while it is in use,
+      // even before the host's first delayed automatic check fires. When the
+      // server has no check snapshot yet, ask once now (unless auto checks are
+      // disabled) and reuse the returned status for the prompt.
+      ctx.effect(() => {
+        let alive = true
+        void (async () => {
+          try {
+            let status = await api('/update/status')
+            if (!alive || status?.managed === true) return
+            if ((typeof status?.latest !== 'string' || status.latest === '') && status?.autoCheck === true) {
+              try {
+                const checked = await post('/update/check', undefined, 60_000)
+                status = checked?.status ?? await api('/update/status')
+              } catch { return }
+            }
+            if (!alive) return
+            if (!updatePromptDue(status)) { scheduleUpdatePromptRetry(status); return }
+            if (updatePromptSeen === status.latest) return
+            updatePromptSeen = status.latest
+            let resolved = false
+            showUpdatePrompt(status, t, {
+              onResolved: (_action, next) => { resolved = true; scheduleUpdatePromptRetry(next ?? status) },
+              onUpgraded: () => { resolved = true },
+              onClose: () => { if (alive && !resolved) showUpdateToast(status, t) },
+            })
+          } catch { /* backend absent; the SSE stream owns later attempts */ }
+        })()
+        return () => { alive = false; clearUpdatePromptRetry(); dismissUpdatePrompt() }
+      }, 'our-free-model: update prompt')
 
       // A hot reload or in-app upgrade swaps this bundle while the page stays
       // open. The server records the acknowledgement, so the successor
@@ -16032,7 +16807,7 @@ function selectGuideModels(catalog, filters) {
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until, showUpdateToast, showUpdatePrompt, updatePromptDue, dismissUpdatePrompt }
     return module.exports
   },
 })

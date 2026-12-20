@@ -207,38 +207,27 @@ say(`aggregate provider stub at ${aggregateBase}`)
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-ui-preview-'))
 process.env.DSH_HOME = home
 const forwardPort = await freePort()
-// The plugin fires a first announcement-feed poll 12 s after boot. Its shipped
-// sources are GitHub URLs, and a `feedUrl` override is tried *before* them rather
-// than instead of them — so pointing it at a dead port would still fall through to
-// the internet. A local feed that answers on the first try is what keeps this run
-// on the machine; the news section then renders two real cards in every pass.
-const feedItems = [
-  { id: 'ui-preview-1', title: '预览用公告：本机 feed', level: 'info', createdAt: new Date(Date.now() - 86_400_000).toISOString(), html: '<p>这一条来自 ui-preview 起的本地 feed，用来把「公告中心」渲染成有内容的状态。</p>' },
-  { id: 'ui-preview-2', title: '预览用公告：更新提示', level: 'update', createdAt: new Date(Date.now() - 3_600_000).toISOString(), html: '<p>第二条，用来验证 <code>update</code> 级别的徽章与排版。</p>', link: { url: 'https://example.invalid/notes', label: '说明' } },
-]
-let feedRequests = 0
-const feedServer = http.createServer((req, res) => {
-  if (String(req.url ?? '').startsWith('/feed.json')) {
-    feedRequests += 1
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ fetchedAt: Date.now(), source: 'ui-preview', announcements: feedItems }))
-    return
-  }
-  res.writeHead(404)
-  res.end()
+// Announcements are version-bound release introductions. A stale installed
+// version plus an injected fetch fixture keeps this preview on the machine and
+// renders the post-update announcement card without any network access.
+const releaseIntroFixture = version => ({
+  version,
+  id: `release-v${version}`,
+  title: `v${version} 更新说明`,
+  level: 'update',
+  html: '<p>这一条来自 ui-preview 的发布产物夹具，用来渲染版本更新后的公告中心。</p><p><code>update</code> 级别与图文排版均可检查。</p>',
+  source: 'ui-preview',
+  link: { url: 'https://example.invalid/notes', label: '说明' },
 })
-await new Promise(resolve => feedServer.listen(0, '127.0.0.1', resolve))
-feedServer.unref()
-const feedPort = feedServer.address().port
 const dataDir = path.join(home, 'our-free-model')
 fs.mkdirSync(dataDir, { recursive: true })
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   enabled: true,
   probeIntervalMinutes: 15,
-  // Nothing in this run may leave the machine: the release check is off outright,
-  // and the feed is pointed at a dead loopback port (see `feedPort` above).
+  // Nothing in this run may leave the machine: automatic update checks are off
+  // and the announcement fetch is injected below.
   updateCheckHours: 0,
-  feedUrl: `http://127.0.0.1:${feedPort}/feed.json`,
+  installedVersion: '0.0.0',
   forward: { enabled: true, host: '127.0.0.1', port: forwardPort, lan: { enabled: false, port: 0 } },
   // Both savers on, at levels that are not the shipped default ('off' for the
   // prompt families) — the segmented picker has to show a real selection.
@@ -414,7 +403,7 @@ if (fs.existsSync(extensionRegistryPath)) {
 const { apply, inject } = await import(pathToFileURL(path.join(ROOT, 'index.js')).href)
 const routes = []
 const ctx = fakeContext({ inject, mounted: ['llm', 'webServer', 'timer', 'connection', 'attachments'], onRegister: route => routes.push(route) })
-apply(ctx, {})
+apply(ctx, { releaseNotesFetch: async version => releaseIntroFixture(version) })
 const api = () => routes.find(route => route.kind === 'prefix')?.handler
 await until(() => api() !== undefined, { what: 'the settings API route', timeoutMs: 5000 })
 say(`plugin booted; DSH_HOME ${home}`)
@@ -454,13 +443,12 @@ const statsView = (await callRoute(api(), 'GET', '/api/our-free-model/stats')).j
 say(`savings: ${JSON.stringify(statsView.savings)}`)
 await until(async () => (await callRoute(api(), 'GET', '/api/our-free-model/clients')).json?.running === true,
   { what: 'the forward listener to be up', timeoutMs: 30000 })
-// The first feed poll lands 12 s after boot. Waiting for it here is what makes the
-// news section identical in every pass, and the report below is what proves the run
-// read the local copy instead of falling through to the shipped GitHub sources.
+// The version-update intro is fetched once at boot from the injected artifact
+// fixture, making the announcement section deterministic across preview passes.
 await until(async () => (await callRoute(api(), 'GET', '/api/our-free-model/announcements')).json?.fetchedAt > 0,
-  { what: 'the first feed poll', timeoutMs: 30000 })
+  { what: 'the release introduction', timeoutMs: 30000 })
 const feedView = (await callRoute(api(), 'GET', '/api/our-free-model/announcements')).json
-say(`feed: ${(feedView.items ?? []).length} item(s) from "${feedView.source}" — local feed server answered ${feedRequests} request(s)${feedView.error ? `, error ${feedView.error}` : ''}`)
+say(`announcements: ${(feedView.items ?? []).length} release item(s) from "${feedView.source}"${feedView.error ? `, error ${feedView.error}` : ''}`)
 const summaryView = (await callRoute(api(), 'GET', '/api/our-free-model/summary')).json
 say(`forward listener: running=${summaryView.settings.forward.running} port=${summaryView.settings.forward.actualPort}`)
 say(`catalog: ${summaryView.catalog.length} rows (free ${summaryView.catalog.filter(row => row.channel === undefined || row.channel === null).length}, aggregate ${summaryView.catalog.filter(row => row.channel === 'aggregate').length}, combo ${summaryView.catalog.filter(row => row.channel === 'combo').length})`)
@@ -1018,7 +1006,6 @@ if (process.argv.includes('--hold')) {
 server.close()
 for (const dispose of ctx.__disposers ?? []) { try { dispose() } catch { /* teardown is best effort */ } }
 freeLane.close()
-feedServer.close()
 aggregateServer.close()
 // Windows keeps a handle on the scratch home for a beat after the browser and
 // the extension workers let go; a locked temp dir must not fail an otherwise

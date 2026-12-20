@@ -8,6 +8,8 @@ import { Overview } from './components/overview'
 import { t, getLocale as locale, switchLocale } from './i18n.mjs'
 import { managementTransport } from './management-transport'
 import { DisclaimerDialog } from './components/disclaimer-dialog'
+import { DesktopUpdatePrompt } from './desktop-update-prompt'
+import type { UpdateSignal } from './desktop-update-types'
 import { ToastProvider } from './components/ui'
 import type { Host, LocalStudioPage, Page, PluginPage as PluginPageRecord, ProbeOutcome, ServiceSettings, Summary, Stats } from './types'
 import { canRevalidate, Resource, useResource, useResourceData, useResourceSelection } from './runtime/resource'
@@ -115,6 +117,7 @@ function App() {
   const [notice, setNotice] = useState(''), [error, setError] = useState('')
   const [studioPage, setStudioPage] = useState<LocalStudioPage>('overview')
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
+  const [desktopUpdate, setDesktopUpdate] = useState<UpdateSignal>({ available: false, version: '' })
   const generation = useRef(0)
   const settingsWrite = useRef(0)
   const sessionLifetime = useRef(new AbortController())
@@ -167,6 +170,7 @@ function App() {
     setError(reason)
     setNotice('')
     setDisclaimerOpen(false)
+    setDesktopUpdate({ available: false, version: '' })
     setMode('login')
   }, [resources, reset])
   onUnauthorized.current = enterLogin
@@ -281,7 +285,7 @@ function App() {
       const target = document.querySelector<HTMLElement>('[data-page-stage]:not([hidden]) h1, [data-page-stage]:not([hidden])')
       if (target) { target.tabIndex = -1; target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'start' }) }
     }}>{locale() === 'en' ? 'Skip to page content' : '跳至页面内容'}</a>
-    <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></aside>
+    <aside className="sidebar"><Sidebar page={page} summary={summary} host={host} pluginPages={pluginPages} onDisclaimer={openDisclaimer} desktopUpdate={desktopUpdate} /></aside>
     <main id="console-main" tabIndex={-1}><header className="topbar"><Topbar page={page} summary={summary} pluginPages={pluginPages} /><CommandPalette host={host} pageIds={pageIds} pluginPages={pluginPages} onDisclaimer={openDisclaimer} /></header>
       {shell?.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}
       {notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}
@@ -291,6 +295,7 @@ function App() {
     </main>
     <SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" />
     <DisclaimerDialog open={disclaimerOpen} onClose={() => setDisclaimerOpen(false)} />
+    <DesktopUpdatePrompt active={mode === 'ready'} onUpdate={setDesktopUpdate} />
   </div></ToastProvider>
 }
 createRoot(document.getElementById('root')!).render(<PageBoundary><App /></PageBoundary>)

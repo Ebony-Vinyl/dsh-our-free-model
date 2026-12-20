@@ -35,7 +35,7 @@ new Function('window', 'document', 'navigator', source)(
   { __ModuleLoader__: { load: value => { record = value } } },
   { createElement: () => ({ setAttribute() {}, style: {}, remove() {} }), head: { appendChild() {} }, body: { appendChild() {}, removeChild() {} } },
   { language: 'zh-CN' })
-const { PicksPage, RecoCard, parseSafeHtml, DICT } = record.factory(name => {
+const { PicksPage, RecoCard, DICT } = record.factory(name => {
   if (name === 'react') return react
   if (name === 'react-dom') return { createPortal: (children, container) => ({ type: 'portal', children, container }) }
   throw new Error(`the browser half may only require react or react-dom; it asked for "${name}"`)
@@ -130,7 +130,7 @@ check('the page renders all three projects and the ask', () => {
   assert.equal(text(tree).includes('picks.foot'), true)
 })
 
-check('the three projects are the ones the announcement names', () => {
+check('the three projects are the ones the page names', () => {
   const tree = PicksPage({ t: zh })
   const page = text(tree)
   for (const name of ['EAC-Desktop', 'EAC-Pack', 'EAC-design-world']) assert.equal(page.includes(name), true, `${name} is on the page`)
@@ -163,30 +163,11 @@ check('translated totals count only projects with real star readings', () => {
   picksFixture = undefined
 })
 
-// The announcement is the only thing that tells users the page exists, and it is
-// published by a separate push — so it has to name the same repositories the
-// page renders, and its HTML has to survive the client's allowlist parser with
-// both links intact. A typo in one URL here is a broken promise, not a style nit.
-check('the shipped announcement links every project through the sanitizer', () => {
+// Manual announcement posts are retired (2026-12-20): the feed must stay empty
+// so no hand-written model/channel notice can reappear in existing installs.
+check('the manual announcement feed stays empty', () => {
   const feed = JSON.parse(fs.readFileSync(new URL('../feed/announcements.json', import.meta.url), 'utf8'))
-  const item = feed.announcements.find(row => row.id === '2026-10-16-picks-page')
-  assert.ok(item !== undefined, 'the picks announcement is in the feed')
-  // The parser's virtual tree, not a rendered one: `{type:'el'}` nodes whose text
-  // children are plain strings.
-  const hrefs = []
-  const words = []
-  const walk = node => {
-    if (typeof node === 'string') { words.push(node); return }
-    if (node === null || typeof node !== 'object') return
-    if (node.props?.href !== undefined) hrefs.push(node.props.href)
-    for (const child of node.children ?? []) walk(child)
-  }
-  for (const node of parseSafeHtml(item.html)) walk(node)
-  for (const repo of ['https://github.com/Ebony-Vinyl/EAC-Desktop', 'https://github.com/Ebony-Vinyl/EAC-Pack', 'https://github.com/Ebony-Vinyl/EAC-design-world']) {
-    assert.equal(hrefs.includes(repo), true, `${repo} is linked`)
-  }
-  const body = words.join(' ')
-  for (const name of ['EAC-Desktop', 'EAC-Pack', 'EAC-design-world']) assert.equal(body.includes(name), true, `${name} is named`)
+  assert.deepEqual(feed.announcements, [])
 })
 
 console.log(failures === 0 ? '\npicks-ui: three cards, three working asks' : `\n${failures} check(s) failed`)

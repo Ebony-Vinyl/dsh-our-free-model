@@ -66,7 +66,7 @@ PROFILE_UPGRADE_REQUIRED: offline dependency migration is not yet available
 2. 在 profile 的 `package.json` 的 dependencies 中加入 `"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.5.tgz"`。文件名版本跟随仓库 `package.json`，不要改成同名 npm 注册表版本；再通过宿主的安装流程解析依赖。
 3. 在 dsh.profile.bundles 末尾追加 `"dsh-our-free-model"`。
 
-包管理器拥有这份安装的字节时，同时将 bundle config 或插件 `settings.json` 的 `distribution` 设为 `managed`，由包管理器统一更新；应用内升级、公告 feed 与热重载会停用，模型功能保留。以后更新时替换可信 tarball 并同步依赖路径，避免包管理器按旧锁文件恢复旧版本。
+包管理器拥有这份安装的字节时，同时将 bundle config 或插件 `settings.json` 的 `distribution` 设为 `managed`，由包管理器统一更新；应用内升级、版本公告与热重载会停用，模型功能保留。以后更新时替换可信 tarball 并同步依赖路径，避免包管理器按旧锁文件恢复旧版本。
 
 若手工复制发布文件，必须复制完整包，包括 `adapter/`、`src/`、`locale/`、`vendor/` 下的引擎资源目录（`engine.json`、LICENSE、NOTICE 与对应二进制），以及 `vendor/channel-pack/` 下的 `pack.js`、WASM、LICENSE、NOTICE；只复制入口脚本会导致渠道加载失败。
 
@@ -79,7 +79,7 @@ patch 层会自动生效；两处同时注册将报错 duplicate loader entry id
 
 插件由整合包（EAC 整合包、Mojobox 等）安装时，更新时机与文件字节由安装方控制：
 安装时将 bundle config 设为 distribution: 'managed'（或向 settings.json 写入
-同一字段），插件的应用内升级、公告 feed 与热重载即全部停用——两个写入方同时操作
+同一字段），插件的应用内升级、版本公告与热重载即全部停用——两个写入方同时操作
 同一安装目录只会导致目录损坏；模型 lane 不受影响。相关验收见
 scripts/offline-test.mjs；目录就绪记录（manifest 0.15 / 出处 / 许可 / 完整性）
 位于 catalog/ 下。

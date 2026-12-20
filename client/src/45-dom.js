@@ -403,6 +403,7 @@
             dialog.querySelector('.ofm_annfoot button:last-child,.ofm_modalfoot button:last-child')?.click()
           } else if (dialog.matches('.ofm_engineoverlay')) dialog.dispatchEvent(new Event('cancel', { bubbles: false, cancelable: true }))
           else if (dialog.closest('[data-ofm-urgent]')) dialog.querySelector('.ofm_modalfoot button:not(:disabled)')?.click()
+          else if (dialog.matches('.ofm_updateprompt')) dialog.querySelector('[data-ofm-update-close]:not(:disabled)')?.click()
           return
         }
         const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null
@@ -525,12 +526,73 @@
       return 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v' + encodeURIComponent(version)
     }
 
+    let activeUpdatePrompt
+
+    /** Whether this status should interrupt the user now. Snooze and never
+     *  travel with the exact version they were chosen for, so a newer release
+     *  becomes eligible again without clearing the old preference. */
+    function updatePromptDue(data, now = Date.now()) {
+      if (data === null || typeof data !== 'object' || data.managed === true || data.available !== true) return false
+      const latest = typeof data.latest === 'string' ? data.latest.trim() : ''
+      if (latest === '') return false
+      const prompt = data.prompt
+      if (prompt !== null && typeof prompt === 'object') {
+        if (prompt.never === true) return false
+        if (Number(prompt.snoozedUntil) > now) return false
+        if (prompt.shouldPrompt === false) return false
+      }
+      return true
+    }
+
+    function updatePromptPhaseLabel(t, phase) {
+      if (phase === 'download') return t('updatePrompt.phase.download')
+      if (phase === 'install') return t('updatePrompt.phase.install')
+      if (phase === 'reload') return t('updatePrompt.phase.reload')
+      return ''
+    }
+
+    function updatePromptErrorCopy(error, t) {
+      const raw = String(error?.message ?? error ?? '')
+      if (/signature|digest|sha256|integrity|verification/i.test(raw)) return t('upgrade.integrity')
+      if (/UPDATE_FILE_LOCKED|EPERM|EBUSY|EACCES/i.test(raw)) return t('upgrade.busyFile')
+      if (/network|fetch failed|timed? ?out|timeout|ECONN|ETIMEDOUT|EAI_AGAIN/i.test(raw)) return t('upgrade.network')
+      return t('upgrade.retryHint')
+    }
+
+    function dismissUpdateToasts() {
+      try {
+        for (const node of document.querySelectorAll('.ofm_toast[data-ofm-update-toast="true"]')) node.remove()
+      } catch { /* best effort */ }
+    }
+
+    function dismissUpdatePrompt() {
+      try { activeUpdatePrompt?.dispose() } catch { /* best effort */ }
+    }
+
+    function updateNode(tag, className, text) {
+      const node = document.createElement(tag)
+      if (className !== undefined) node.className = className
+      if (text !== undefined) node.textContent = text
+      return node
+    }
+
     function showUpdateToast(data, t) {
+      if (data === null || typeof data !== 'object' || typeof data.latest !== 'string' || data.latest === '') return
       const body = t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? '')
       const card = showToast({ title: t('toast.updateTitle'), body, tone: 'update', holdMs: 0 })
       if (!card) return
-      const timer = setTimeout(() => card.remove(), 14000)
+      card.setAttribute('data-ofm-update-toast', 'true')
+      let timer = setTimeout(() => card.remove(), 16000)
       timer.unref?.()
+      const open = () => {
+        clearTimeout(timer)
+        card.remove()
+        showUpdatePrompt(data, t)
+      }
+      card.addEventListener('click', event => {
+        if (event.target instanceof Element && event.target.closest('a,button,summary,details')) return
+        open()
+      })
       const notes = parseSafeHtml(data.notes)
       if (notes.length === 0) {
         const link = document.createElement('a')
@@ -539,22 +601,314 @@
         link.rel = 'noopener noreferrer'
         link.textContent = t('upgrade.release')
         card.appendChild(link)
-        return
+      } else {
+        const details = document.createElement('details')
+        const summary = document.createElement('summary')
+        const area = document.createElement('div')
+        summary.textContent = t('upgrade.expand')
+        area.className = 'ofm_toastbody'
+        details.appendChild(summary)
+        details.appendChild(area)
+        details.addEventListener('toggle', () => {
+          summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
+          if (!details.open) return
+          clearTimeout(timer)
+          if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+        })
+        card.appendChild(details)
       }
-      const details = document.createElement('details')
-      const summary = document.createElement('summary')
-      const area = document.createElement('div')
-      summary.textContent = t('upgrade.expand')
-      area.className = 'ofm_toastbody'
-      details.appendChild(summary)
-      details.appendChild(area)
-      details.addEventListener('toggle', () => {
-        summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
-        if (!details.open) return
-        clearTimeout(timer)
-        if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+      const row = document.createElement('div')
+      row.className = 'ofm_toastactions'
+      const view = document.createElement('button')
+      view.type = 'button'
+      view.className = 'ofm_btn primary'
+      view.textContent = t('updatePrompt.view')
+      view.addEventListener('click', event => {
+        event.stopPropagation()
+        open()
       })
-      card.appendChild(details)
+      row.appendChild(view)
+      card.appendChild(row)
+    }
+
+    /** Rich update prompt for an available plugin release. Later and never are
+     *  persisted server-side for the exact version shown; a newer release opens
+     *  its own prompt. */
+    function showUpdatePrompt(data, t, options = {}) {
+      if (data === null || typeof data !== 'object' || data.managed === true || data.available !== true
+        || typeof data.latest !== 'string' || data.latest === '') return undefined
+      if (activeUpdatePrompt?.version === data.latest && activeUpdatePrompt.element?.isConnected === true) {
+        activeUpdatePrompt.focus()
+        return activeUpdatePrompt
+      }
+      activeUpdatePrompt?.dispose()
+
+      const current = String(data.current ?? '') || '—'
+      const latest = String(data.latest)
+      const scrim = updateNode('div', 'ofm_scrim')
+      scrim.setAttribute('data-ofm-update-prompt', 'true')
+      const modal = updateNode('div', 'ofm_updateprompt')
+      modal.setAttribute('role', 'dialog')
+      modal.setAttribute('aria-modal', 'true')
+      modal.setAttribute('aria-labelledby', 'ofm-update-title')
+      modal.setAttribute('aria-describedby', 'ofm-update-sub')
+
+      const glow = updateNode('span', 'ofm_updateprompt_glow')
+      glow.setAttribute('aria-hidden', 'true')
+      const head = updateNode('div', 'ofm_updateprompt_head')
+      const mark = updateNode('span', 'ofm_updateprompt_mark', '↑')
+      mark.setAttribute('aria-hidden', 'true')
+      const heading = updateNode('div', 'ofm_updateprompt_heading')
+      heading.appendChild(updateNode('span', 'ofm_updateprompt_eyebrow', t('updatePrompt.eyebrow')))
+      const title = updateNode('h2', 'ofm_updateprompt_title', `${t('updatePrompt.title')} · v${latest}`)
+      title.id = 'ofm-update-title'
+      const subtitle = updateNode('p', 'ofm_updateprompt_sub',
+        t('updatePrompt.subtitle').replace('{current}', current).replace('{latest}', latest))
+      subtitle.id = 'ofm-update-sub'
+      heading.appendChild(title)
+      heading.appendChild(subtitle)
+      const close = updateNode('button', 'ofm_updateprompt_close', '✕')
+      close.type = 'button'
+      close.setAttribute('data-ofm-update-close', 'true')
+      close.setAttribute('aria-label', t('updatePrompt.close'))
+      close.title = t('updatePrompt.close')
+      head.appendChild(mark)
+      head.appendChild(heading)
+      head.appendChild(close)
+
+      const versions = updateNode('div', 'ofm_updateprompt_versions')
+      const currentTile = updateNode('div', 'ofm_updateprompt_version')
+      currentTile.appendChild(updateNode('span', 'ofm_updateprompt_vlabel', t('updatePrompt.current')))
+      currentTile.appendChild(updateNode('strong', 'ofm_updateprompt_vvalue', `v${current}`))
+      const arrow = updateNode('span', 'ofm_updateprompt_arrow', '→')
+      arrow.setAttribute('aria-hidden', 'true')
+      const latestTile = updateNode('div', 'ofm_updateprompt_version ofm_updateprompt_latest')
+      latestTile.appendChild(updateNode('span', 'ofm_updateprompt_vlabel', t('updatePrompt.latest')))
+      latestTile.appendChild(updateNode('strong', 'ofm_updateprompt_vvalue', `v${latest}`))
+      latestTile.appendChild(updateNode('span', 'ofm_updateprompt_newdot', 'NEW'))
+      versions.appendChild(currentTile)
+      versions.appendChild(arrow)
+      versions.appendChild(latestTile)
+
+      const body = updateNode('div', 'ofm_updateprompt_body')
+      const notesHead = updateNode('div', 'ofm_updateprompt_noteshead')
+      notesHead.appendChild(updateNode('h3', 'ofm_updateprompt_notes_title', t('updatePrompt.notesTitle')))
+      const notesMeta = updateNode('div', 'ofm_updateprompt_notesmeta')
+      notesMeta.appendChild(updateNode('span', 'ofm_updateprompt_source', t('updatePrompt.source')))
+      const release = updateNode('a', 'ofm_updateprompt_release', t('updatePrompt.release'))
+      release.href = releaseUrl(latest)
+      release.target = '_blank'
+      release.rel = 'noopener noreferrer'
+      notesMeta.appendChild(release)
+      notesHead.appendChild(notesMeta)
+      const notes = updateNode('div', 'ofm_updateprompt_notes ofm_newsbody')
+      const parsed = parseSafeHtml(data.notes)
+      if (parsed.length > 0) for (const node of htmlToDom(parsed)) notes.appendChild(node)
+      else notes.appendChild(updateNode('p', 'ofm_updateprompt_empty', t('updatePrompt.notesEmpty')))
+      body.appendChild(notesHead)
+      body.appendChild(notes)
+
+      const statusBox = updateNode('div', 'ofm_updateprompt_status')
+      statusBox.hidden = true
+      const phaseText = updateNode('div', 'ofm_updateprompt_phase')
+      phaseText.setAttribute('role', 'status')
+      phaseText.setAttribute('aria-live', 'polite')
+      const progress = updateNode('div', 'ofm_updateprompt_progress')
+      progress.hidden = true
+      progress.setAttribute('role', 'progressbar')
+      progress.setAttribute('aria-label', t('updatePrompt.applying'))
+      progress.appendChild(document.createElement('i'))
+      const errorBox = updateNode('div', 'ofm_updateprompt_error')
+      errorBox.hidden = true
+      errorBox.setAttribute('role', 'alert')
+      statusBox.appendChild(phaseText)
+      statusBox.appendChild(progress)
+      statusBox.appendChild(errorBox)
+
+      const foot = updateNode('div', 'ofm_updateprompt_foot')
+      const scope = updateNode('span', 'ofm_updateprompt_scope',
+        t('updatePrompt.snoozeNote').replace('{latest}', latest))
+      const actions = updateNode('div', 'ofm_updateprompt_actions')
+      const later = updateNode('button', 'ofm_btn', t('updatePrompt.later'))
+      later.type = 'button'
+      later.setAttribute('data-ofm-update-action', 'later')
+      const never = updateNode('button', 'ofm_btn ghost', t('updatePrompt.never'))
+      never.type = 'button'
+      never.title = t('updatePrompt.neverHint')
+      never.setAttribute('data-ofm-update-action', 'never')
+      const apply = updateNode('button', 'ofm_btn primary', t('updatePrompt.apply'))
+      apply.type = 'button'
+      apply.setAttribute('data-ofm-update-action', 'apply')
+      apply.setAttribute('autofocus', '')
+      actions.appendChild(later)
+      actions.appendChild(never)
+      actions.appendChild(apply)
+      foot.appendChild(scope)
+      foot.appendChild(actions)
+
+      modal.appendChild(glow)
+      modal.appendChild(head)
+      modal.appendChild(versions)
+      modal.appendChild(body)
+      modal.appendChild(statusBox)
+      modal.appendChild(foot)
+      scrim.appendChild(modal)
+
+      let disposed = false
+      let busy = false
+      let completed = false
+      let phase = ''
+      let doneAction = ''
+      let doneLabel = ''
+      let errorText = ''
+      let phaseTimers = []
+      const clearPhaseTimers = () => {
+        for (const timer of phaseTimers) clearTimeout(timer)
+        phaseTimers = []
+      }
+      const sync = () => {
+        if (disposed) return
+        const pending = phase !== ''
+        const blocked = pending || busy
+        close.disabled = blocked
+        later.hidden = completed
+        never.hidden = completed
+        scope.hidden = completed
+        later.disabled = blocked
+        never.disabled = blocked
+        if (blocked) {
+          apply.disabled = true
+          if (pending) apply.setAttribute('aria-busy', 'true')
+          else apply.removeAttribute('aria-busy')
+          return
+        }
+        apply.removeAttribute('aria-busy')
+        if (completed) {
+          apply.disabled = false
+          apply.textContent = doneAction === 'refresh' ? t('updatePrompt.refresh') : t('updatePrompt.close')
+          apply.setAttribute('data-ofm-update-action', doneAction)
+          statusBox.hidden = false
+          statusBox.setAttribute('data-state', 'success')
+          progress.hidden = true
+          phaseText.textContent = doneLabel
+          errorBox.hidden = true
+          return
+        }
+        apply.disabled = false
+        apply.textContent = errorText === '' ? t('updatePrompt.apply') : t('updatePrompt.retry')
+        apply.setAttribute('data-ofm-update-action', 'apply')
+        statusBox.removeAttribute('data-state')
+        progress.hidden = true
+        if (errorText === '') {
+          statusBox.hidden = true
+          phaseText.textContent = ''
+          errorBox.hidden = true
+        } else {
+          statusBox.hidden = false
+          phaseText.textContent = ''
+          errorBox.textContent = errorText
+          errorBox.hidden = false
+        }
+      }
+      const setPhase = next => {
+        phase = next
+        apply.textContent = t('updatePrompt.applying')
+        statusBox.hidden = false
+        progress.hidden = false
+        phaseText.textContent = updatePromptPhaseLabel(t, next)
+        errorBox.hidden = true
+        sync()
+      }
+      const applyUpgrade = async () => {
+        if (busy || completed) return
+        busy = true
+        errorText = ''
+        setPhase('download')
+        phaseTimers.push(setTimeout(() => { if (!disposed && phase === 'download') setPhase('install') }, 1400))
+        phaseTimers.push(setTimeout(() => { if (!disposed && (phase === 'download' || phase === 'install')) setPhase('reload') }, 4500))
+        try {
+          const result = await post('/update/apply', {}, 600_000)
+          if (disposed) return
+          clearPhaseTimers()
+          busy = false
+          phase = ''
+          completed = true
+          doneAction = result?.restartRequired === true ? 'close' : 'refresh'
+          doneLabel = result?.restartRequired === true
+            ? t('updatePrompt.restart')
+            : t('updatePrompt.success').replace('{version}', String(result?.version ?? latest))
+          dismissUpdateToasts()
+          sync()
+          options.onUpgraded?.(result)
+        } catch (error) {
+          if (disposed) return
+          clearPhaseTimers()
+          busy = false
+          phase = ''
+          errorText = t('updatePrompt.error').replace('{message}', updatePromptErrorCopy(error, t))
+          sync()
+        }
+      }
+      const promptAction = async action => {
+        if (busy) return
+        busy = true
+        errorText = ''
+        sync()
+        try {
+          const result = await post('/update/prompt', { action })
+          if (disposed) return
+          dismissUpdateToasts()
+          options.onResolved?.(action, result?.status)
+          dispose()
+          showToast({
+            title: t('toast.updateTitle'),
+            body: action === 'later' ? t('updatePrompt.laterDone') : t('updatePrompt.neverDone'),
+            holdMs: 6000,
+          })
+        } catch {
+          if (disposed) return
+          busy = false
+          errorText = t('updatePrompt.actionFailed')
+          sync()
+        }
+      }
+
+      const dispose = () => {
+        if (disposed) return
+        disposed = true
+        clearPhaseTimers()
+        scrim.remove()
+        if (activeUpdatePrompt === controller) activeUpdatePrompt = undefined
+        options.onClose?.()
+      }
+      const controller = {
+        version: latest,
+        element: modal,
+        dispose,
+        focus: () => {
+          if (phase === '' && busy === false && completed === false) apply.focus({ preventScroll: true })
+          else modal.focus?.({ preventScroll: true })
+        },
+      }
+      activeUpdatePrompt = controller
+
+      close.addEventListener('click', () => { if (!busy && phase === '') dispose() })
+      scrim.addEventListener('click', event => { if (event.target === scrim && !busy && phase === '') dispose() })
+      later.addEventListener('click', () => { void promptAction('later') })
+      never.addEventListener('click', () => { void promptAction('never') })
+      apply.addEventListener('click', () => {
+        const action = apply.getAttribute('data-ofm-update-action')
+        if (action === 'refresh') {
+          try { window.location.reload() } catch { dispose() }
+          return
+        }
+        if (action === 'close') { dispose(); return }
+        void applyUpgrade()
+      })
+
+      document.body.appendChild(scrim)
+      sync()
+      return controller
     }
 
     function showToast({ title, body, html, tone, actions = [], holdMs = 10000 }) {

@@ -26,7 +26,7 @@
 拒绝是 409，且发生在任何写入之前（不拉清单、不 staging、不动字节）。错误信息会给出可执行路径：
 
 - 由 pnpm 统一更新：`pnpm update dsh-our-free-model`；
-- 或把 bundle config / `settings.json` 的 `distribution` 设为 `managed`：应用内升级、公告 feed 与热重载停用，模型功能保留；
+- 或把 bundle config / `settings.json` 的 `distribution` 设为 `managed`：应用内升级、版本公告与热重载停用，模型功能保留；
 - 或改成相对 `link:` 依赖（插件树放在 profile 内的真实目录），应用内升级恢复可用。
 
 ## 已知限制

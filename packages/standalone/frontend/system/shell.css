@@ -295,6 +295,13 @@ button { font: inherit; color: inherit; }
   line-height: 1.6;
 }
 .console-nav-item.selected .count-badge { background: var(--accent); color: var(--accent-ink); }
+.count-badge.update-badge {
+  border: 1px solid var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-weight: 650;
+}
+.console-nav-item.selected .count-badge.update-badge { background: var(--ok); color: var(--ok-ink, var(--accent-ink)); border-color: transparent; }
 
 .ofm-sponsor-nav { color: var(--fg-2); }
 

@@ -4,30 +4,19 @@
 不会被安装到用户机器上，也不出现在 [`README.md`](../README.md) 里——README 只讲使用者
 需要知道的事。
 
-对支持稳定渠道的客户端，合入 main 只产生候选。首次同步前，旧版仍从 main 升级，须保留[过渡桥](#旧客户端过渡)。推送公告只更新公告内容，正式升级需要受保护的手动签名和渠道提升。公告源的 `feedUrl` 设置不能改变应用内升级源。
+对支持稳定渠道的客户端，合入 main 只产生候选。首次同步前，旧版仍从 main 升级，须保留[过渡桥](#旧客户端过渡)。版本公告只使用该版本 GitHub 发布产物里的介绍，不再推送手工公告；正式升级仍需要受保护的手动签名和渠道提升。
 
-## 推送公告
+## 版本介绍即公告
 
-编辑 [`feed/announcements.json`](../feed/announcements.json)，往 `announcements`
-数组加一条：
+每个正式版只写一份 [`docs/releases/vX.Y.Z.md`](releases/)，发布工作流会通过
+`scripts/release-notes.mjs` 把它作为 GitHub Release 正文。用户更新到该版本后，插件
+从 GitHub 标签产物读取这份介绍并显示在公告中心；桌面端「应用更新」读取同一份发布
+介绍。全新安装不补发历史公告，运行期间也不再轮询手工公告。
 
-```json
-{
-  "id": "2026-10-01-something",        // 全局唯一，出现过的 id 不会重复提醒
-  "title": "一句话标题",
-  "level": "info",                     // info | update | warn | urgent
-  "pinned": false,                     // 可选，置顶
-  "createdAt": "2026-10-01T00:00:00Z",
-  "expiresAt": "2026-10-15T00:00:00Z", // 可选，过期自动消失
-  "link": { "url": "https://…", "label": "查看详情" },  // 可选
-  "holdSeconds": 3,                   // 可选：urgent 弹层的关闭锁，0-30 秒倒数后才允许关闭
-  "html": "<p>正文，<strong>支持受限白名单的 HTML</strong></p>"
-}
-```
-
-`urgent` 会触发全屏弹窗。正文 HTML 由客户端白名单渲染器解析——脚本、事件属性、
-`javascript:` URL、iframe 等一律被丢弃（测试见 `scripts/sanitize-test.mjs`），
-所以仓库被篡改也不会变成代码执行。
+发布介绍只讲产品改动，不得出现模型渠道或上游提供商名称（例如 NVIDIA、Dahl）。
+`scripts/release-notes.mjs` 与发布工作流会拦截这类文案。手工公告文件
+[`feed/announcements.json`](../feed/announcements.json) 保持空数组，让仍轮询旧源的
+客户端在下一次拉取时清掉历史手工公告。
 
 ## 稳定渠道与一次性配置
 
@@ -40,7 +29,7 @@
 
 ## 发布正式版
 
-Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择公告。以 v3.1.0 为例，优先使用 `docs/releases/v3.1.0.md`，也兼容 `docs/releases/3.1.0.md`。只有标题时继续找另一份。打标签前可运行 `node scripts/release-notes.mjs v3.1.0` 预览正文。
+Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择版本说明。对新版本 `X.Y.Z`，优先使用 `docs/releases/vX.Y.Z.md`，也兼容 `docs/releases/X.Y.Z.md`。只有标题时继续找另一份。打标签前可运行 `node scripts/release-notes.mjs vX.Y.Z` 预览正文；包含模型渠道或上游提供商名称会直接失败。历史发布说明保留原样，不用于新版本生成。
 
 以下操作仅供获准发布时执行。每个正式版使用新的严格递增 `X.Y.Z`，不得替换已发布版本。准备前查看 `origin/channels:stable.json` 的版本和序号。首次以主线旧清单的版本为下界，序号为 1。
 
@@ -134,29 +123,20 @@ npm publish /临时目录/scoped --access public   # 或把该目录打成 tarba
 
 # Releasing and announcements (repository owner)
 
-Main contains candidates. Announcements remain independently editable. Only explicit stable promotion makes a release visible to the current in-app updater.
+Main contains candidates. Announcements are version-bound: they come only from the GitHub release artifact after a user updates. Only explicit stable promotion makes a release visible to the current in-app updater.
 
-## Push an announcement
+## Release introduction as the announcement
 
-Edit [`feed/announcements.json`](../feed/announcements.json) and add one entry:
+Write the version introduction in [`docs/releases/vX.Y.Z.md`](releases/). The
+release workflow uses `scripts/release-notes.mjs` to publish it as the GitHub Release
+body. After a user updates, the plugin reads that exact tag artifact for the
+announcement center; the desktop update page reads the same introduction. Fresh
+installs do not replay older announcements, and no manual announcement feed is polled.
 
-```json
-{
-  "id": "2026-10-01-something",        // unique; a seen id never re-alerts
-  "title": "One-line title",
-  "level": "info",                     // info | update | warn | urgent
-  "pinned": false,                     // optional
-  "createdAt": "2026-10-01T00:00:00Z",
-  "expiresAt": "2026-10-15T00:00:00Z", // optional
-  "link": { "url": "https://…", "label": "Read more" },
-  "html": "<p>Body with <strong>allowlisted HTML</strong></p>"
-}
-```
-
-`urgent` opens a full-screen modal. Bodies are rendered by a client-side allowlist
-parser — scripts, event handlers, `javascript:` URLs, iframes and friends are all
-dropped (see `scripts/sanitize-test.mjs`), so a compromised repository does not
-become code execution.
+Release copy describes product changes and must not name model channels or upstream
+providers (for example NVIDIA or Dahl). `scripts/release-notes.mjs` rejects such copy.
+[`feed/announcements.json`](../feed/announcements.json) stays empty so old clients
+clear previously cached manual notices on their next poll.
 
 ## Stable channel runbook
 

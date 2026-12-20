@@ -1,26 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, Check, CircleAlert, ExternalLink, RefreshCw, RotateCw, ShieldCheck } from './system/icons'
 import { Badge, Button, Card } from './components/ui'
+import { ReleaseNotesContent } from './components/release-notes'
 import { management } from './management'
 import { t, numLocale } from './i18n.mjs'
+import { hasDesktopBridge, bytes, type NativeWindow, type UpdateStatus } from './desktop-update-types'
 import './settings.css'
 import './desktop-update.css'
 
-interface UpdateStatus {
-  currentVersion: string
-  supported: boolean
-  releasesURL: string
-  phase: 'idle' | 'checking' | 'downloading' | 'ready' | 'error'
-  latest: { version: string; notes: string; publishedAt: string | null; releaseURL: string; size: number } | null
-  available: boolean
-  checkedAt: number | null
-  received: number
-  total: number
-  error: string
-}
-type NativeWindow = Window & { __TAURI__?: { core?: { invoke<T>(command: string): Promise<T> } } }
-export const hasDesktopBridge = () => typeof window !== 'undefined' && typeof (window as NativeWindow).__TAURI__?.core?.invoke === 'function'
-const bytes = (value: number) => `${(value / 1024 / 1024).toFixed(1)} MB`
+export { hasDesktopBridge } from './desktop-update-types'
 
 function ReleaseNotes({ release }: { release: NonNullable<UpdateStatus['latest']> }) {
   // Show plain text safely, including older notes without Markdown sections.
@@ -37,9 +25,7 @@ function ReleaseNotes({ release }: { release: NonNullable<UpdateStatus['latest']
         <span className="desktop-release-more">{t('upd.expand')}</span>
         <span className="desktop-release-less">{t('upd.less')}</span>
       </summary>
-      <div className="desktop-update-notes">{lines.map((line, i) =>
-        /^#{1,6} /.test(line) ? <h3 key={i}>{line.replace(/^#+ /, '')}</h3> :
-          <p key={i}>{line.replace(/^[-*] /, '• ')}</p>)}</div>
+      <div className="desktop-update-notes"><ReleaseNotesContent notes={release.notes} /></div>
     </details>}
     {release.releaseURL && <a className="desktop-release-link" href={release.releaseURL} target="_blank" rel="noopener noreferrer">
       {t('upd.releaseLink')} <ExternalLink size={13} aria-hidden="true" />

@@ -16,6 +16,7 @@ import { openLoginTerminal } from './login-terminal.mjs'
 import {
   publicModelVisibility, validateModelVisibility, isModelHiddenByGroup, isModelHiddenByLane,
   isModelHiddenByAllowlist, hiddenIdsFor, visibleIdsFor, visibilityLaneOf,
+  updatePromptView, updatePromptPatch,
 } from '../../src/store.js'
 import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, egressOutlet, outletLabel, normalizeSubscriptionInterval } from '../../src/egress.js'
 import { createWorkbench } from './workbench.mjs'
@@ -476,6 +477,14 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       stores.settings.value = previous
       throw Object.assign(fail(500, '无法保存设置，请检查数据目录权限和磁盘空间'), { en: 'Unable to save settings; check the data directory permissions and disk space' })
     }
+  }
+  const desktopPromptFor = status => updatePromptView(
+    stores.settings.get(), status?.latest?.version ?? '', status?.available === true,
+    Date.now(), 'desktopUpdatePrompt',
+  )
+  const desktopStatus = () => {
+    const status = desktopUpdate.status()
+    return { ...status, prompt: desktopPromptFor(status) }
   }
   const dataDir = typeof info().dataDir === 'string' ? info().dataDir : null
   const workbench = runtime && dataDir ? createWorkbench({
@@ -1029,13 +1038,24 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       privilegedSessions.delete(cookie(req))
       json(res, 200, { ok: true }, { 'set-cookie': clearCookie() })
     } else if (pathname === `${PREFIX}/desktop-update` && method === 'GET') {
-      json(res, 200, desktopUpdate.status())
+      json(res, 200, desktopStatus())
     } else if (pathname === `${PREFIX}/desktop-update/check` && method === 'POST') {
       await readBody(req)
-      json(res, 200, desktopUpdate.check())
+      const status = desktopUpdate.check()
+      json(res, 200, { ...status, prompt: desktopPromptFor(status) })
     } else if (pathname === `${PREFIX}/desktop-update/download` && method === 'POST') {
       await readBody(req)
-      json(res, 200, desktopUpdate.download())
+      const status = desktopUpdate.download()
+      json(res, 200, { ...status, prompt: desktopPromptFor(status) })
+    } else if (pathname === `${PREFIX}/desktop-update/prompt` && method === 'POST') {
+      const body = await readBody(req)
+      const current = desktopUpdate.status()
+      const version = current.latest?.version ?? ''
+      if (current.available !== true || version === '') {
+        throw fail(409, msg(req, '当前没有可提醒的桌面更新', 'No desktop update is available to snooze'))
+      }
+      persist(updatePromptPatch(stores.settings.get(), body?.action, version, Date.now(), 'desktopUpdatePrompt'))
+      json(res, 200, { ok: true, status: desktopStatus() })
     } else if (method === 'GET' && pathname === `${PREFIX}/summary`) {
       json(res, 200, summary(req))
     } else if (method === 'GET' && pathname === `${PREFIX}/stats`) {

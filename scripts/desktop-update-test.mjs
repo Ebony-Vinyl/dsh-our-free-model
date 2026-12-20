@@ -451,7 +451,13 @@ try {
     for (const mode of ['legacy', 'unreachable', 'absent', 'full', 'html']) {
       const seen = []
       const updater = manager(mode, { fetchImpl: async (url, options) => {
-        if (url.startsWith('https://api.github.com/')) return Response.json([{ ...release('2.7.3'), body: mode === 'full' ? '已有正文' : '# v2.7.3' }])
+        if (url.startsWith('https://api.github.com/')) {
+          if (url.includes('/releases/tags/')) return Response.json({ tag_name: 'v2.7.3', body: '# v2.7.3' })
+          return Response.json([{ ...release('2.7.3'), body: mode === 'full' ? '已有正文' : '# v2.7.3' }])
+        }
+        if (url.startsWith('https://cdn.jsdelivr.net/') || url.startsWith('https://gh-proxy.com/')) {
+          return new Response(null, { status: 404 })
+        }
         if (!url.startsWith('https://raw.githubusercontent.com/')) return fixtureFetch(url)
         assert.equal(options.redirect, 'error')
         seen.push(url.split('/').at(-1))
@@ -462,11 +468,25 @@ try {
       } })
       const state = await runCheck(updater)
       assert.equal(state.latest.notes, mode === 'legacy' ? '旧格式公告' : mode === 'full' ? '已有正文' : '')
-      assert.deepEqual(seen, mode === 'full' ? [] : mode === 'unreachable' ? ['v2.7.3.md'] : ['v2.7.3.md', '2.7.3.md'])
+      assert.deepEqual(seen, mode === 'full' ? []
+        : mode === 'unreachable' ? ['v2.7.3.md', '2.7.3.md']
+          : ['v2.7.3.md', '2.7.3.md'])
       assert.equal(state.latest.releaseURL, 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v2.7.3')
       updater.download()
       assert.equal((await updater.settled()).phase, 'ready')
     }
+  })
+  await check('模型上游渠道名不会进入桌面更新说明', async () => {
+    const updater = manager('forbidden-notes', { fetchImpl: async (url, options) => {
+      if (url.includes('/releases/tags/')) return Response.json({ tag_name: 'v2.7.3', body: '由 Dahl Inference 提供' })
+      if (url.startsWith('https://api.github.com/')) return Response.json([{ ...release('2.7.3'), body: 'NVIDIA channel note' }])
+      if (url.startsWith('https://raw.githubusercontent.com/')) return new Response('Dahl channel note', { status: 200 })
+      if (url.startsWith('https://cdn.jsdelivr.net/') || url.startsWith('https://gh-proxy.com/')) return new Response(null, { status: 404 })
+      return fixtureFetch(url, options)
+    } })
+    const state = await runCheck(updater)
+    assert.equal(state.latest.notes, '')
+    assert.equal(state.latest.releaseURL, 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v2.7.3')
   })
   await check('重查失败清空上次的下载候选，不能继续下载过期版本', async () => {
     const updater = manager('recheck')
@@ -555,6 +575,23 @@ try {
         await new Promise(resolve => setTimeout(resolve, 10))
       }
       assert.equal(status.latest.version, '2.7.3')
+      assert.equal(status.prompt.shouldPrompt, true)
+      assert.equal((await request(api + '/prompt', { method: 'POST', body: JSON.stringify({ action: 'later' }) })).status, 401)
+      const later = await request(api + '/prompt', { method: 'POST', body: JSON.stringify({ action: 'later' }), headers: { cookie } })
+      assert.equal(later.status, 200)
+      const laterBody = await later.json()
+      assert.equal(laterBody.status.prompt.shouldPrompt, false)
+      assert.ok(laterBody.status.prompt.snoozedUntil > Date.now())
+      const snoozed = await (await request(api, { headers: { cookie } })).json()
+      assert.equal(snoozed.prompt.shouldPrompt, false)
+      assert.equal((await request(api + '/prompt', { method: 'POST', body: JSON.stringify({ action: 'invalid' }), headers: { cookie } })).status, 400)
+      const never = await request(api + '/prompt', { method: 'POST', body: JSON.stringify({ action: 'never' }), headers: { cookie } })
+      assert.equal(never.status, 200)
+      const neverBody = await never.json()
+      assert.equal(neverBody.status.prompt.never, true)
+      assert.equal(neverBody.status.prompt.shouldPrompt, false)
+      const muted = await (await request(api, { headers: { cookie } })).json()
+      assert.equal(muted.prompt.never, true)
     } finally {
       await service?.close()
       globalThis.fetch = savedFetch

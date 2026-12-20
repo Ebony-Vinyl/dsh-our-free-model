@@ -8,10 +8,11 @@ import { recordAccountHealth } from './src/health-stats.js'
  * forward listener.
  *
  * On top of the model lane the plugin owns a small distribution channel of its
- * own: a remote announcement feed the repository owner publishes by pushing a
- * JSON document, an in-app self-updater that verifies and installs new releases
- * from the same repository, and a self hot-reload that swaps the running plugin
- * for the code now on disk. All three report to the browser over one
+ * own: after an installed version changes, it reads that exact version's
+ * introduction from the GitHub release artifact for the announcement center;
+ * an in-app self-updater verifies and installs new releases from the same
+ * repository, and a self hot-reload swaps the running plugin for the code now
+ * on disk. All of them report to the browser over one
  * Server-Sent-Events route, because the kernel has no notification service and
  * the settings page should not have to poll.
  *
@@ -36,7 +37,7 @@ import { ROUTE_LABELS, ROUTE_MAIN, ROUTE_REGION, createAccountChannelBridge } fr
 import {
   DATA_DIR_NAME, resolveDshHome, publicModelVisibility, validateModelVisibility,
   visibilityLaneOf, isModelHiddenByGroup, isModelHiddenByLane, isModelHiddenByAllowlist,
-  hiddenIdsFor, visibleIdsFor,
+  hiddenIdsFor, visibleIdsFor, updatePromptView, updatePromptPatch,
 } from './src/store.js'
 import { isEacEntry, isKiloEntry } from './src/catalog.js'
 import { STATE } from './src/probe.js'
@@ -55,9 +56,11 @@ import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStart
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
-import { AnnouncementFeed, createFeedback, releaseAnnouncement } from './src/feed.js'
+import { ReleaseAnnouncementStore, createFeedback, fetchReleaseIntro } from './src/feed.js'
+import { releaseNotesPubliclyAllowed } from './packages/standalone/release-notes.mjs'
 import { createPickStats } from './src/picks.js'
 import { PluginUpdater, installationIsManaged } from './src/updater.js'
+import { compareVersions } from './src/semver.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
@@ -165,11 +168,11 @@ export const ANNOUNCEMENT_VERSION = '2026-10-17.3'
 /**
  * Who owns the plugin's bytes — the distribution mode:
  *
- * - `self` (default): the plugin updates itself from its repository, publishes
- *   its announcement feed, and hot-reloads, exactly as before.
+ * - `self` (default): the plugin updates itself from its repository, reads the
+ *   installed version's GitHub release introduction after an update, and hot-reloads.
  * - `managed`: the plugin arrived through a distribution pack (an EAC
  *   integration pack, a Mojobox install). The pack manager owns the bytes now,
- *   so the in-app updater, the announcement channel and the hot reload stand
+ *   so the in-app updater, the version-announcement channel and the hot reload stand
  *   down — two writers to one installed directory is a corrupted install. The
  *   model lane is untouched; this is about who ships the code, not what it does.
  *
@@ -249,6 +252,7 @@ export function apply(ctx, config) {
       .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
+  const previousInstalledVersion = String(settings.get().installedVersion ?? '')
   const releaseEacSettings = setEacSettingsReader(() => settings.get())
   ctx.effect(() => () => releaseEacSettings(), 'our-free-model: EAC settings')
 
@@ -488,31 +492,34 @@ export function apply(ctx, config) {
   /** Set of announcement ids the user has acknowledged. */
   const ackedIds = () => new Set(Array.isArray(settings.get().announcementsAcked) ? settings.get().announcementsAcked : [])
 
-  const feed = new AnnouncementFeed({
-    settings: () => settings.get(),
-    cacheFile: path.join(dataDir, 'feed.json'),
+  const fetchReleaseIntroFor = typeof config?.releaseNotesFetch === 'function'
+    ? (version, options) => config.releaseNotesFetch(version, options)
+    : (version, options) => fetchReleaseIntro(version, options)
+  const releaseAnnouncements = new ReleaseAnnouncementStore({
+    cacheFile: path.join(dataDir, 'release-announcements.json'),
+    fetchIntro: fetchReleaseIntroFor,
     onArrival: items => {
       push.emit('announcements', { items, unread: feedView().unread })
       refreshUpdatePush?.()
     },
     log: message => logger.info?.(message),
   })
-  feed.load()
+  releaseAnnouncements.load()
+  ctx.effect(() => () => releaseAnnouncements.dispose(), 'our-free-model: release announcements')
+  if (!managed && packageVersion !== '' && previousInstalledVersion !== ''
+    && compareVersions(packageVersion, previousInstalledVersion) > 0) {
+    releaseAnnouncements.noteUpdate(packageVersion)
+  }
 
-  // The recommendation page's star counts. Not part of the feed: the feed is
-  // the owner's channel to the user, this is a read of GitHub's public numbers,
-  // and a failure here only ever costs the page its figures.
+  // The recommendation page's star counts. Not part of release announcements:
+  // this is a read of GitHub's public numbers, and a failure here only ever
+  // costs the page its figures.
   const picks = createPickStats({
     cacheFile: path.join(dataDir, 'picks.json'),
     log: message => logger.info?.(message),
   })
 
   // The feedback form's server half: device-flow sign-in against the project's
-  // collector, and submission of one problem report or feature wish. It lives
-  // beside the feed because both are "one remote endpoint, fail-soft, validated
-  // on the way in", and because a shipped module of its own would break the
-  // 80-file release-set ceiling that older upgraders enforce.
-  //
   // `persist` writes through the settings store, so the token survives a restart
   // on this machine only — it is never sent back to the page.
   const feedback = createFeedback({
@@ -521,13 +528,13 @@ export function apply(ctx, config) {
   })
 
   /**
-   * The announcement view the settings page reads. A managed install polls no
-   * feed and caches no copy — the pack speaks for the plugin — so its view is a
-   * fixed empty one that names its source honestly.
+   * The announcement view the settings page reads. Announcements are release
+   * introductions fetched from GitHub only after this install's version changes.
+   * A managed install leaves the release channel to its pack.
    */
   const MANAGED_FEED_VIEW = { items: [], unread: 0, fetchedAt: 0, source: 'managed', error: '', lastError: '' }
   function feedView() {
-    return managed ? MANAGED_FEED_VIEW : feed.view({ ackedIds: ackedIds() })
+    return managed ? MANAGED_FEED_VIEW : releaseAnnouncements.view({ ackedIds: ackedIds() })
   }
 
   const updater = new PluginUpdater({
@@ -540,12 +547,54 @@ export function apply(ctx, config) {
   /** Update versions we have already pushed a notification for. */
   let updateNotifiedFor = typeof settings.get().updateNotifiedFor === 'string' ? settings.get().updateNotifiedFor : ''
 
+  let latestReleaseIntro = null
+  async function hydrateLatestReleaseIntro(version) {
+    if (managed || typeof version !== 'string' || version === '') return ''
+    if (latestReleaseIntro?.version === version) return latestReleaseIntro.html
+    try {
+      const intro = await fetchReleaseIntroFor(version)
+      if (intro !== null && intro !== undefined && intro.version === version && typeof intro.html === 'string') {
+        latestReleaseIntro = { version, html: intro.html, source: String(intro.source ?? '') }
+      }
+    } catch { /* release notes are optional display text */ }
+    return latestReleaseIntro?.version === version ? latestReleaseIntro.html : ''
+  }
+
   /** Push an `update` event once per version (manual checks force a re-push). */
-  // Read the cached feed only when signed notes are absent. Never mutate the
-  // signed manifest or replace notes with an unrelated version's announcement.
+  // Signed manifest notes stay authoritative; when they are empty, fall back to
+  // the introduction attached to that exact GitHub release artifact.
   function updateNotes(status) {
-    return status.notes?.trim() || managed || !status.latest
-      ? status.notes : releaseAnnouncement(feedView().items, status.latest)
+    const signed = typeof status.notes === 'string' ? status.notes.trim() : ''
+    if (signed !== '' && releaseNotesPubliclyAllowed(signed)) return signed
+    if (managed || !status.latest) return ''
+    return latestReleaseIntro?.version === status.latest ? latestReleaseIntro.html : ''
+  }
+  /** The status payload, including the per-version prompt gate the browser uses. */
+  function updateView() {
+    const hotReloadAvailable = canSafelyHotReload(ctx.loader, PKG_URL.href)
+    const status = {
+      ...updater.status(),
+      hotReloadAvailable,
+      autoReloadWatch: !managed && hotReloadAvailable && settings.get().autoReloadWatch === true,
+      autoCheck: !managed && Number(settings.get().updateCheckHours ?? 6) > 0,
+    }
+    status.notes = updateNotes(status)
+    if (managed) {
+      return { ...status, managed: true, available: false, latest: '', prompt: updatePromptView(settings.get(), '', false) }
+    }
+    return {
+      ...status,
+      notifiedFor: updateNotifiedFor,
+      prompt: updatePromptView(settings.get(), status.latest, status.available === true),
+    }
+  }
+  async function checkForUpdates() {
+    const result = await updater.check()
+    const signed = updater.status().notes
+    if (typeof signed !== 'string' || signed.trim() === '' || !releaseNotesPubliclyAllowed(signed)) {
+      await hydrateLatestReleaseIntro(result.latest)
+    }
+    return result
   }
   function pushUpdate(force = false) {
     if (disposed || managed) return
@@ -554,7 +603,14 @@ export function apply(ctx, config) {
     if (!force && status.latest === updateNotifiedFor) return
     updateNotifiedFor = status.latest
     settings.update({ updateNotifiedFor: status.latest })
-    push.emit('update', { current: status.current, latest: status.latest, notes: updateNotes(status) })
+    push.emit('update', {
+      current: status.current,
+      latest: status.latest,
+      notes: updateNotes(status),
+      available: true,
+      restartRequired: status.restartRequired === true,
+      prompt: updatePromptView(settings.get(), status.latest, true),
+    })
   }
   let refreshUpdatePush = undefined
   /** Set when this generation is disposed; late async callbacks must stand down. */
@@ -1275,6 +1331,10 @@ export function apply(ctx, config) {
           return selfReload(ctx, { logger, packageUrl: PKG_URL.href, entryUrl: candidateUrl, expectedVersion: installed.version })
         },
       })
+      if (typeof result?.version === 'string' && result.version !== ''
+        && compareVersions(result.version, packageVersion) > 0) {
+        releaseAnnouncements.noteUpdate(result.version)
+      }
       // Notification uses the successor's stores and hub. The predecessor's
       // effects have already been disposed by the swap.
       try { pending?.notify?.() } catch (error) { logger.warn?.(`our-free-model: upgrade notification failed (${error?.message ?? error})`) }
@@ -1784,22 +1844,28 @@ export function apply(ctx, config) {
         settings.flush()
         return feedView()
       },
-      refresh: () => feed.poll(),
+      refresh: () => releaseAnnouncements.refresh(),
     },
     update: {
-      status: () => {
-        const hotReloadAvailable = canSafelyHotReload(ctx.loader, PKG_URL.href)
-        const status = { ...updater.status(), hotReloadAvailable,
-          autoReloadWatch: !managed && hotReloadAvailable && settings.get().autoReloadWatch === true }
-        status.notes = updateNotes(status)
-        return managed ? { ...status, managed: true, available: false, latest: '' }
-          : { ...status, notifiedFor: updateNotifiedFor }
-      },
+      status: updateView,
       check: async () => {
         if (managed) throw httpError(409, MANAGED_MESSAGE)
-        const result = await updater.check()
+        const result = await checkForUpdates()
         pushUpdate(true)
         return result
+      },
+      prompt: action => {
+        if (managed) throw httpError(409, MANAGED_MESSAGE)
+        const status = updater.status()
+        if (status.available !== true) throw httpError(409, 'no update is available to prompt')
+        const previous = settings.get()
+        settings.update(updatePromptPatch(previous, action, status.latest))
+        settings.flush()
+        if (settings.writeFailed === true) {
+          settings.value = previous
+          throw httpError(500, 'could not persist update prompt preference')
+        }
+        return updateView()
       },
       reschedule: syncAutomaticUpdateCheck,
       apply: applyUpgrade,
@@ -1994,16 +2060,6 @@ export function apply(ctx, config) {
     })().catch(error => logger.warn?.(`our-free-model: startup refresh failed (${error?.message ?? error})`))
   }, 'our-free-model: boot refresh')
 
-  // Feed poll: shortly after boot, then on the configured period. Concurrency
-  // with a manual refresh is harmless — polls share one in-flight request.
-  // A managed install polls nothing: the pack speaks for the plugin.
-  ctx.effect(() => {
-    if (managed) return
-    const first = setTimeout(() => { void feed.poll() }, 12_000)
-    first.unref?.()
-    return () => clearTimeout(first)
-  }, 'our-free-model: first feed poll')
-
   /**
    * Run one task every `ms` for as long as this generation lives.
    *
@@ -2033,9 +2089,6 @@ export function apply(ctx, config) {
     ctx.effect(() => () => clearTimeout(handle), 'our-free-model: interval')
   }
 
-  if (!managed) {
-    every(() => { void feed.poll() }, () => positiveOr(settings.get().feedPollMinutes, 30, 5) * 60_000)
-  }
   // Automatic availability probing is disabled by owner policy. This loop only
   // refreshes the listing and reads the egress; the interval keeps its setting
   // name for upgrade compatibility. `/reprobe` is the only path that still asks
@@ -2083,7 +2136,7 @@ export function apply(ctx, config) {
       const now = performance.now()
       if (now >= dueAt) {
         lastAutomaticUpdateCheckAt = now
-        void updater.check().then(() => pushUpdate(false)).catch(() => {})
+        void checkForUpdates().then(() => pushUpdate(false)).catch(() => {})
       }
       syncAutomaticUpdateCheck()
     }, delay)
@@ -2097,6 +2150,7 @@ export function apply(ctx, config) {
   // Keep the module-level "notified" marker in sync with the stored one so a
   // reload does not re-toast the same version.
   refreshUpdatePush = () => pushUpdate(false)
+  if (!managed && releaseAnnouncements.pendingVersion !== '') void releaseAnnouncements.refresh()
 
   function emitTopology() {
     // The composer refreshes on the host LLM service's own notification.
@@ -2616,7 +2670,7 @@ export function createApiRoutes(deps) {
         const body = await readJson(req)
         const acked = ackedSet(deps)
         if (body.all === true) {
-          // "mark all read": every announcement currently in the feed.
+          // "mark all read": every release announcement currently stored.
           for (const item of deps.announcements.view().items) acked.add(item.id)
         }
         if (typeof body.id === 'string' && body.id !== '') acked.add(body.id)
@@ -2640,6 +2694,10 @@ export function createApiRoutes(deps) {
         const body = await readJson(req)
         const result = await deps.update.apply(body?.version === undefined ? undefined : String(body.version))
         return send(200, { ok: true, ...result })
+      }
+      if (method === 'POST' && routePath === '/update/prompt') {
+        const body = await readJson(req)
+        return send(200, { ok: true, status: deps.update.prompt(body?.action) })
       }
       if (method === 'POST' && routePath === '/reload') {
         // A managed install does not swap its own bytes; the pack owns them.
