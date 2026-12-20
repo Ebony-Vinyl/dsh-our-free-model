@@ -1,5 +1,5 @@
 import { EAC_PAUSED } from '../../src/eac-compat.js'
-import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, publicJson, safeErrorDetails } from './contracts.mjs'
+import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, privateJson, publicJson, safeErrorDetails } from './contracts.mjs'
 
 export const API_PREFIX = '/api/management/local-hub'
 const security = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
@@ -116,7 +116,12 @@ export function createHubApi({ ctx, registry, status, unavailable }) {
         const body = ['GET', 'HEAD'].includes(req.method) ? null : await readJson(req, route.bodyKeys ?? [], route.maxBodyBytes ?? 64 * 1024, controller.signal)
         controller.signal.throwIfAborted()
         const value = await route.handle({ ctx, params, query: target.searchParams, body, req, res, signal: controller.signal, lang })
-        if (!res.headersSent && !res.writableEnded) json(res, 200, publicJson(value ?? {}), lang)
+        if (!res.headersSent && !res.writableEnded) {
+          const body = route.privateResponse === true
+            ? privateJson(value ?? {}, { maxBytes: 16 * 1024 * 1024 })
+            : publicJson(value ?? {})
+          json(res, 200, body, lang)
+        }
         return true
       }
       fail(pathExists || path === '/events' ? 'LH_METHOD_NOT_ALLOWED' : 'LH_NOT_FOUND', pathExists || path === '/events' ? 405 : 404)

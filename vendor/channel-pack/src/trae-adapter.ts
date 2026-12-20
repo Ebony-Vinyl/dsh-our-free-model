@@ -843,8 +843,12 @@ export class TraeAdapter extends LlmAdapter {
 
   /** 每次选择只读一次偏好。缺少有效 Max 数值或无法扩大窗口时，完整沿用 Dev 路由。 */
   private routeFor(model: string, enabled = this.product.maxMode, uid?: string) {
-    const dev = uid !== undefined && this.options.modelForAccount
-      ? this.options.modelForAccount(uid, model) : this.remoteMeta.get(model)
+    // 账号级快照决定该账号实际可走的通道与 Max 路由；目录刷新部分失败
+    // 或旧凭据缺 uid 时没有快照，退回合并目录的元数据，避免跌回静态兜底
+    // 表与旧聊天端点。
+    const accountMeta = uid !== undefined && uid.length > 0 && this.options.modelForAccount
+      ? this.options.modelForAccount(uid, model) : undefined
+    const dev = accountMeta ?? this.remoteMeta.get(model)
     const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
     const contextWindow = declared === undefined ? undefined : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS)
     const whitelist = this.product.maxModeModels
@@ -1185,6 +1189,8 @@ export class TraeAdapter extends LlmAdapter {
     }
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
+    const triedAccounts = new Set<string>()
+    if (currentAccountId.length > 0) triedAccounts.add(currentAccountId)
     let response = await sendFor(credential)
     let firstErrorText: string | undefined
     if (!response.ok && response.status === 403) firstErrorText = await response.text().catch(() => '')
@@ -1202,149 +1208,109 @@ export class TraeAdapter extends LlmAdapter {
       credential = refreshed
       if (this.options.accountPool !== undefined) {
         currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+        if (currentAccountId.length > 0) triedAccounts.add(currentAccountId)
       }
       response = await sendFor(credential)
     }
-    if (!response.ok) {
-      let errorText = firstErrorText ?? await response.text().catch(() => '')
-      let lastStatus = response.status
-      let lastKind = classifyTraeError(response.status, errorText)
-      noteKind(lastKind)
 
-      if (this.options.accountPool && shouldRotateTraeAccount(lastKind)) {
-        const tried = new Set<string>()
-        if (currentAccountId) tried.add(currentAccountId)
-
-        const maxRotate = TRAE_MAX_ROTATE - 1
-        for (let round = 0; round < maxRotate; round++) {
-          if (currentAccountId && recordsTraeRateLimit(lastKind)) {
-            await this.options.accountPool.updateModelRateLimit(
-              currentAccountId,
-              options.model,
-              traeRateLimitResetAtMs(lastKind, response.headers),
-            )
-          }
-          const next = await this.options.accountPool.getAvailableAccount(
-            this.product.id, options.model, tried,
-          )
-          if (!next || tried.has(next.entry.id)) break
-          tried.add(next.entry.id)
-          credential = next.credential as TraeCredential
-          currentAccountId = next.entry.id
-          response = await sendFor(credential)
-          if (response.ok) {
-            yield* this.consumeSse(response, options, billingContextFor(credential))
-            return
-          }
-          errorText = await response.text().catch(() => '')
-          lastStatus = response.status
-          lastKind = classifyTraeError(response.status, errorText)
-          noteKind(lastKind)
-          if (!shouldRotateTraeAccount(lastKind)) break
-        }
-        throw new LlmError(
-          `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(errorText)}）`
-            + (lastKind === 'quota-exceeded' ? TRAE_QUOTA_ADVICE : ''),
-          lastKind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : httpErrorCode(lastStatus),
-          { status: lastStatus },
-        )
-      }
-
-      if (lastKind === 'quota-exceeded') {
-        throw new LlmError(
-          `trae: 积分不足（${errorDetail(errorText)}）${TRAE_QUOTA_ADVICE}`,
-          'QUOTA_EXCEEDED',
-          { status: lastStatus },
-        )
-      }
-      if (lastKind === 'hard-plan') {
-        throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(errorText)}）`, 'PERMISSION_DENIED', { status: lastStatus })
-      }
-      throw new LlmError(`trae: ${errorDetail(errorText)}`, httpErrorCode(lastStatus), { status: lastStatus })
-    }
-
-    // 5. 消费 SSE 流（SOLO → OpenAI 转换）
+    // 5. 单账号尝试状态机
     //
-    // ## 两条重试路径，共用同一个循环
+    // HTTP 非 2xx、流内首事件前的 4008/4011、空响应与账号轮换都在同一循环
+    // 里处理。任何一个候选账号失败后，先记健康分类并持久化该账号的模型
+    // 限流，再决定是重试当前账号还是换下一个账号；这样 HTTP 层换号后不会
+    // 丢失流内错误重试，流内换号后也不会把 HTTP 错误响应当成 SSE 读取。
     //
-    // ① **空响应**（HTTP 200 但一个事件都没发）→ 重试一次（同账号）；
-    // ② **流内可换号错误**（`event:error` 4008/4011，见
-    //    {@link TraeRotatableStreamError}）→ **换号重发**。
-    //
-    // 两者都**只在尚未产出任何 chunk 时**才允许：`consumeSse` 保证空响应
-    // 错误只在首个事件前抛；流内错误则由 `!gotAnyContent` 把关。因此不存在
-    // 「已经吐了一半再重放」的重复计费与重复执行工具风险（对齐 CN 项目的
-    // `TRAE_REMOTE_WORK_FALLBACK` 语义）。
-    const triedStreamAccounts = new Set<string>()
-    if (currentAccountId.length > 0) triedStreamAccounts.add(currentAccountId)
+    // 空响应只在首个上游事件之前重试一次；流内错误由 consumeSse 的
+    // !gotAnyContent 把关，已吐出的内容永远不会被重放。
     let rotateBudget = TRAE_MAX_ROTATE - 1
+    let emptyRetried = false
+    let responseErrorText: string | undefined = firstErrorText
 
-    for (let attempt = 0; ; attempt++) {
+    for (;;) {
+      if (!response.ok) {
+        const status = response.status
+        const text = responseErrorText ?? await response.text().catch(() => '')
+        responseErrorText = undefined
+        const kind = classifyTraeError(status, text)
+        noteKind(kind)
+
+        // Do not drop the last failed account: record it before deciding whether
+        // another candidate can be tried.
+        if (this.options.accountPool && currentAccountId && recordsTraeRateLimit(kind)) {
+          await this.options.accountPool.updateModelRateLimit(
+            currentAccountId,
+            options.model,
+            traeRateLimitResetAtMs(kind, response.headers),
+          )
+        }
+
+        if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
+          const next = rotateBudget > 0
+            ? await this.options.accountPool.getAvailableAccount(this.product.id, options.model, triedAccounts)
+            : null
+          if (next && !triedAccounts.has(next.entry.id)) {
+            rotateBudget -= 1
+            triedAccounts.add(next.entry.id)
+            credential = next.credential as TraeCredential
+            currentAccountId = next.entry.id
+            response = await sendFor(credential)
+            continue
+          }
+          throw new LlmError(
+            `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(text)}）`
+              + (kind === 'quota-exceeded' ? TRAE_QUOTA_ADVICE : ''),
+            kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : httpErrorCode(status),
+            { status },
+          )
+        }
+
+        if (kind === 'quota-exceeded') {
+          throw new LlmError(
+            `trae: 积分不足（${errorDetail(text)}）${TRAE_QUOTA_ADVICE}`,
+            'QUOTA_EXCEEDED',
+            { status },
+          )
+        }
+        if (kind === 'hard-plan') {
+          throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(text)}）`, 'PERMISSION_DENIED', { status })
+        }
+        throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(status), { status })
+      }
+
       try {
         yield* this.consumeSse(response, options, billingContextFor(credential))
         return
       } catch (error) {
-        // ② 流内可换号错误 → 标记当前账号 + 取下一个账号重发。
         if (error instanceof TraeRotatableStreamError) {
           noteKind(error.kind)
-          // 无账号池、或换号预算用尽 → 直接报告上游额度或限流错误。
-          if (this.options.accountPool === undefined || rotateBudget <= 0) {
-            throw error
-          }
           if (options.signal?.aborted) throw error
-
-          rotateBudget -= 1
-          // 标记当前账号在本模型上受限（UI 据此亮「限额重置」徽章）。
-          //
-          // ⚠️ 与 HTTP 层同款：只标记**该模型**，该账号在别的模型上仍可用。
-          if (currentAccountId.length > 0) {
+          if (this.options.accountPool && currentAccountId && recordsTraeRateLimit(error.kind)) {
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
               traeRateLimitResetAtMs(error.kind, response.headers),
             )
           }
-          // 取下一个账号。
-          //
-          // ⚠️ **必须传真实 modelId 且传 `tried`**：
-          // - 传空串会让限流过滤整体短路（`if (modelId.length === 0) return true`），
-          //   刚标记的账号立刻又被选中 —— 换号形同虚设；
-          // - 不传 `tried` 会在 A/B 之间反复空转（Qoder 已踩过，见
-          //   `qoder-adapter.ts` 的 `switchAccountOnQuota` 注释）。
+          if (this.options.accountPool === undefined || rotateBudget <= 0) throw error
+
           const next = await this.options.accountPool.getAvailableAccount(
-            this.product.id, options.model, triedStreamAccounts,
+            this.product.id, options.model, triedAccounts,
           )
-          if (next === null || next === undefined || triedStreamAccounts.has(next.entry.id)) {
-            throw error
-          }
-          triedStreamAccounts.add(next.entry.id)
+          if (next === null || next === undefined || triedAccounts.has(next.entry.id)) throw error
+          rotateBudget -= 1
+          triedAccounts.add(next.entry.id)
           credential = next.credential as TraeCredential
           currentAccountId = next.entry.id
           response = await sendFor(credential)
-          if (!response.ok) {
-            const text = await response.text().catch(() => '')
-            const kind = classifyTraeError(response.status, text)
-            noteKind(kind)
-            if (!shouldRotateTraeAccount(kind)) {
-              throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(response.status), { status: response.status })
-            }
-            // 新账号在 HTTP 层就失败 → 继续下一轮（受 rotateBudget 约束）。
-            continue
-          }
           continue
         }
 
-        // ① 空响应重试（同账号，一次）。
         const empty = error instanceof LlmError
           && error.message.includes('upstream returned no events')
-        if (!empty || attempt >= 1) throw error
+        if (!empty || emptyRetried || options.signal?.aborted) throw error
+        emptyRetried = true
         noteKind('server')
-        if (options.signal?.aborted) throw error
         response = await sendFor(credential)
-        if (!response.ok) {
-          const text = await response.text().catch(() => '')
-          throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(response.status), { status: response.status })
-        }
       }
     }
   }

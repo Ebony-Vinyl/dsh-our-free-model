@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, FileText, Globe, Lock, ShieldCheck } from 'lucide-react'
+import { ExternalLink, FileText, Globe, Lock, ShieldCheck } from '../../system/icons'
 import { Badge, Button, Card } from '../../components/ui'
 import { WorkbenchDialog } from '../../components/workbench-dialog'
 import { t } from '../../i18n.mjs'

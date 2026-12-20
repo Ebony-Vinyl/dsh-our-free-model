@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Image as ImageIcon, Film } from 'lucide-react'
+import { Image as ImageIcon, Film } from '../../system/icons'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { WorkbenchDialog } from '../../components/workbench-dialog'
 import { t } from '../../i18n.mjs'

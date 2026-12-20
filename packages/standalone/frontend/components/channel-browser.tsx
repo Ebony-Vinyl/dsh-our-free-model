@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, CircleAlert, Network, Search, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CircleAlert, Network, Search, ShieldCheck, SlidersHorizontal } from '../system/icons'
 import { providers } from 'ofm-provider-list'
 import { shared } from 'ofm-shared-client'
 import { Badge, Button, Card, Input } from './ui'

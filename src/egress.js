@@ -157,9 +157,12 @@ function parseExitEntry(raw) {
   let pool = false
   if (/^pool\+/i.test(text)) { text = text.slice(5).trim(); pool = true }
   if (/#pool$/i.test(text)) { text = text.replace(/#pool$/i, '').trim(); pool = true }
-  const parsed = new URL(text)
+  let parsed
+  try { parsed = new URL(text) } catch {
+    throw new Error('Invalid URL: proxy address could not be parsed')
+  }
   if (!CLIENT_SCHEMES.has(parsed.protocol)) {
-    throw new Error(`unsupported proxy scheme "${parsed.protocol}" in "${text}" — use http, https, socks5 or socks5h`)
+    throw new Error(`unsupported proxy scheme "${parsed.protocol}" — use http, https, socks5 or socks5h`)
   }
   return { url: parsed, pool, coolingUntil: 0, lastError: '' }
 }

@@ -3,12 +3,13 @@ import { sendHubError } from '../api.mjs'
 import { LocalHubError } from '../contracts.mjs'
 import { createEacAudioPort } from './providers.mjs'
 import { createManagedAgentPorts } from './agent-host.mjs'
+import { createRuntimeHostPorts } from './runtime-ports.mjs'
 
 /** Host-owned settings, account admission and the existing loopback listener
  * stay live across provider edits, workbench startup and listener changes. */
 export function createProductLocalHub({
   dataDir, logger = console, settings, eac, eacAccess, gateway, localHubOptions,
-  workbench, library, agentOrigin, onReady,
+  runtime, candidateReady, workbench, library, agentOrigin, onReady,
 }) {
   const ports = localHubOptions?.ports
   const startup = new AbortController()
@@ -27,6 +28,7 @@ export function createProductLocalHub({
       ports: {
         ...ports, gateway, agentOrigin,
         providers: {
+          ...createRuntimeHostPorts({ runtime, candidateReady }),
           ...ports?.providers,
           eacAudio: createEacAudioPort(eac),
           eacAccess,

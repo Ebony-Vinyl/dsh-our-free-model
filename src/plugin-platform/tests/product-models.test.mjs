@@ -131,8 +131,235 @@ test('multi-account catalog preserves reasoning metadata and routes effort and i
   assert.equal(requests.at(-1).input.reasoning_effort, 'low')
   await runtime.complete({ model: row.id, messages: [], reasoningEffort: 'high' })
   assert.equal(requests.at(-1).accountRef.accountId, 'high-account')
-  await runtime.complete({ model: row.id, messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'img', mediaType: 'image/png' } }] }] })
+  await runtime.complete({ model: row.id, messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'img', mediaType: 'image/png', url: 'data:image/png;base64,AA==' } }] }] })
   assert.equal(requests.at(-1).accountRef.accountId, 'high-account')
+  runtime.close()
+})
+
+test('effort menus are judged only from currently eligible accounts', async () => {
+  const scope = { packageId: 'trae', providerId: 'trae-cn' }
+  const menuAccount = { ...scope, accountId: 'menu-account' }
+  const plainAccount = { ...scope, accountId: 'plain-account' }
+  let accounts = [menuAccount, plainAccount]
+  const requests = []
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') {
+        return accounts.map(accountRef => ({ accountRef, enabled: true, state: 'ready', order: 0 }))
+      }
+      if (input.method === 'models.list') {
+        const menu = input.params.accountRef.accountId === menuAccount.accountId
+        return [{ id: 'shared-model', operationKinds: ['chat'], contextWindow: 200_000, maxOutput: 32_000,
+          extensions: menu ? { reasoning: { support_thinking: true, options: ['low', 'high'] } } : { reasoning: true } }]
+      }
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'trae', contributes: { providers: [{ id: 'trae-cn' }] } } }] } })
+  await runtime.refresh()
+  const row = runtime.catalog()[0]
+  accounts = [plainAccount]
+  await runtime.complete({ model: row.id, messages: [], reasoningEffort: 'balanced' })
+  assert.equal(requests.at(-1).accountRef.accountId, 'plain-account')
+  assert.equal(requests.at(-1).input.reasoning_effort, 'balanced')
+  runtime.close()
+})
+
+test('multi-account catalog advertises capacities from one account instead of combining maxima', async () => {
+  const scope = { packageId: 'trae', providerId: 'trae-cn' }
+  const longContext = { ...scope, accountId: 'long-context' }
+  const largeOutput = { ...scope, accountId: 'large-output' }
+  let accounts = [longContext, largeOutput]
+  const requests = []
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') return accounts.map((accountRef, order) => ({ accountRef, enabled: true, state: 'ready', order, modelAllowlist: [] }))
+      if (input.method === 'models.list') {
+        const long = input.params.accountRef.accountId === longContext.accountId
+        return [{ id: 'shared-model', operationKinds: ['chat'], contextWindow: long ? 1_000_000 : 200_000, maxOutput: long ? 32_000 : 64_000,
+          inputModalities: long ? ['text'] : ['text', 'image'],
+          extensions: { reasoning: { support_thinking: true, options: long ? ['low'] : ['high'], default_level: long ? 'low' : 'high' } } }]
+      }
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'trae', contributes: { providers: [{ id: 'trae-cn' }] } } }] } })
+  await runtime.refresh()
+  const row = runtime.catalog()[0]
+  assert.equal(row.contextWindow, 1_000_000)
+  assert.equal(row.maxOutput, 32_000)
+  assert.equal(row.vision, true)
+  assert.deepEqual(row.efforts, ['low', 'high'])
+  assert.equal(row.effortDefault, 'low')
+  await runtime.complete({ model: row.id, messages: [], maxTokens: 64_000 })
+  assert.equal(requests.at(-1).accountRef.accountId, 'large-output')
+  assert.equal(requests.at(-1).input.max_tokens, 64_000)
+  accounts = [longContext, largeOutput]
+  await runtime.refresh()
+  assert.equal(runtime.catalog()[0].contextWindow, 1_000_000)
+  assert.equal(runtime.catalog()[0].maxOutput, 32_000)
+  runtime.close()
+})
+
+test('multi-account capability mismatch rejects instead of downgrading', async () => {
+  const scope = { packageId: 'trae', providerId: 'trae-cn' }
+  const low = { ...scope, accountId: 'low' }
+  const high = { ...scope, accountId: 'high' }
+  let highState = 'ready'
+  const requests = []
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') return [
+        { accountRef: low, enabled: true, state: 'ready', order: 0, modelAllowlist: [] },
+        { accountRef: high, enabled: true, state: highState, order: 1, modelAllowlist: [] },
+      ]
+      if (input.method === 'models.list') {
+        const capable = input.params.accountRef.accountId === high.accountId
+        return [{ id: 'shared-model', operationKinds: ['chat'], contextWindow: 200_000, maxOutput: capable ? 64_000 : 32_000,
+          inputModalities: capable ? ['text', 'image'] : ['text'],
+          extensions: { reasoning: { support_thinking: true, options: capable ? ['high'] : ['low'], default_level: capable ? 'high' : 'low' } } }]
+      }
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'trae', contributes: { providers: [{ id: 'trae-cn' }] } } }] } })
+  await runtime.refresh()
+  const row = runtime.catalog()[0]
+  highState = 'disabled'
+  await assert.rejects(runtime.complete({ model: row.id, messages: [], reasoningEffort: 'high' }), error => error.code === 'INVALID_INPUT' && error.statusCode === 400)
+  await assert.rejects(runtime.complete({ model: row.id, messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'img', mediaType: 'image/png', url: 'data:image/png;base64,AA==' } }] }] }), error => error.code === 'UNSUPPORTED_CONTENT' && error.statusCode === 400)
+  await assert.rejects(runtime.complete({ model: row.id, messages: [], maxTokens: 64_000 }), error => error.code === 'INVALID_INPUT' && error.statusCode === 400)
+  assert.equal(requests.length, 0)
+  await runtime.complete({ model: row.id, messages: [], reasoningEffort: 'low' })
+  assert.equal(requests.at(-1).accountRef.accountId, 'low')
+  assert.equal(requests.at(-1).input.reasoning_effort, 'low')
+  runtime.close()
+})
+
+test('message hooks recompute capability criteria before account selection', async () => {
+  const scope = { packageId: 'trae', providerId: 'trae-cn' }
+  const general = { ...scope, accountId: 'general' }
+  const specialized = { ...scope, accountId: 'specialized' }
+  const requests = []
+  let mode = 'image'
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') return [general, specialized].map((accountRef, order) => ({ accountRef, enabled: true, state: 'ready', order, modelAllowlist: [] }))
+      if (input.method === 'models.list') {
+        const special = input.params.accountRef.accountId === specialized.accountId
+        return [{ id: 'shared-model', upstreamId: special ? 'shared-special' : 'shared-general', operationKinds: ['chat'],
+          contextWindow: special ? 200_000 : 1_000_000, maxOutput: 32_000,
+          inputModalities: special ? ['text', 'image'] : ['text'],
+          extensions: { reasoning: { support_thinking: true, options: special ? ['high'] : ['low'], default_level: special ? 'high' : 'low' } } }]
+      }
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  candidate.applyHooks = async event => {
+    if (event.type !== 'messages') return { event, cancelled: false }
+    if (mode === 'image') return { event: { ...event, payload: { ...event.payload, messages: [
+      ...event.payload.messages,
+      { role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }] },
+    ] } }, cancelled: false }
+    return { event: { ...event, payload: { ...event.payload, reasoning_effort: 'high' } }, cancelled: false }
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'trae', contributes: { providers: [{ id: 'trae-cn' }] } } }] } })
+  await runtime.refresh()
+  const row = runtime.catalog()[0]
+  await runtime.complete({ model: row.id, messages: [{ role: 'user', content: 'hello' }] })
+  assert.equal(requests.at(-1).accountRef.accountId, 'specialized')
+  assert.equal(requests.at(-1).input.model, 'shared-special')
+  assert.equal(requests.at(-1).modelId, 'shared-special')
+  mode = 'effort'
+  await runtime.complete({ model: row.id, messages: [{ role: 'user', content: 'hello' }] })
+  assert.equal(requests.at(-1).accountRef.accountId, 'specialized')
+  assert.equal(requests.at(-1).input.reasoning_effort, 'high')
+  assert.equal(requests.at(-1).input.model, 'shared-special')
+  runtime.close()
+})
+
+test('multi-account allowlists are evaluated for each entry, not the catalog representative', async () => {
+  const scope = { packageId: 'trae', providerId: 'trae-cn' }
+  const text = { ...scope, accountId: 'text-account' }
+  const vision = { ...scope, accountId: 'vision-account' }
+  const requests = []
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') return [
+        { accountRef: text, enabled: true, state: 'ready', order: 0, modelAllowlist: ['text-upstream'] },
+        { accountRef: vision, enabled: true, state: 'ready', order: 1, modelAllowlist: ['vision-upstream'] },
+      ]
+      if (input.method === 'models.list') {
+        const special = input.params.accountRef.accountId === vision.accountId
+        return [{ id: 'shared-model', upstreamId: special ? 'vision-upstream' : 'text-upstream', operationKinds: ['chat'],
+          contextWindow: special ? 200_000 : 1_000_000, maxOutput: 32_000,
+          inputModalities: special ? ['text', 'image'] : ['text'] }]
+      }
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'trae', contributes: { providers: [{ id: 'trae-cn' }] } } }] } })
+  await runtime.refresh()
+  const row = runtime.catalog()[0]
+  await runtime.complete({ model: row.id, messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'img', mediaType: 'image/png', url: 'data:image/png;base64,AA==' } }] }] })
+  assert.equal(requests.at(-1).accountRef.accountId, 'vision-account')
+  assert.equal(requests.at(-1).modelId, 'vision-upstream')
+  assert.equal(requests.at(-1).input.model, 'vision-upstream')
+  await runtime.complete({ model: row.id, messages: [{ role: 'user', content: 'hello' }] })
+  assert.equal(requests.at(-1).accountRef.accountId, 'text-account')
+  assert.equal(requests.at(-1).modelId, 'text-upstream')
+  assert.equal(requests.at(-1).input.model, 'text-upstream')
+  runtime.close()
+})
+
+test('reasoning models without a declared effort menu keep passing the request effort', async () => {
+  const scope = { packageId: 'sample', providerId: 'sample' }
+  const accountRef = { ...scope, accountId: 'account' }
+  const requests = []
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input) {
+      if (input.method === 'accounts.list') return [{ accountRef, enabled: true, state: 'ready', order: 0, modelAllowlist: [] }]
+      if (input.method === 'models.list') return [{ id: 'reasoning-model', operationKinds: ['chat'], extensions: { reasoning: true } }]
+      if (input.method === 'request.execute') {
+        requests.push({ ...input.params.request, signal: undefined })
+        return (async function* () { yield { type: 'finish', reason: 'stop', requestId: 'r', sequence: 0 } })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, snapshot: { packages: [{ manifest: { id: 'sample', contributes: { providers: [{ id: 'sample' }] } } }] } })
+  await runtime.refresh()
+  const row = runtime.catalog()[0]
+  assert.equal(row.reasoning, true)
+  assert.equal(row.efforts, undefined)
+  await runtime.complete({ model: row.id, messages: [], reasoningEffort: 'balanced' })
+  assert.equal(requests.at(-1).input.reasoning_effort, 'balanced')
   runtime.close()
 })
 

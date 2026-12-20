@@ -183,4 +183,4 @@ try {
 }
 
 console.log(`\n${failures === 0 ? 'ok' : 'FAIL'} ${checks - failures}/${checks} checks passed`)
-process.exit(failures === 0 ? 0 : 1)
+process.exitCode = failures === 0 ? 0 : 1

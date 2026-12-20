@@ -27,6 +27,12 @@ const sourceFiles = [
   'packages/standalone/account-health.mjs',
   'packages/standalone/desktop-update.mjs',
   'packages/standalone/release-notes.mjs',
+  // Live subagent graph adapters imported by the standalone service.
+  'packages/standalone/agent-sessions.mjs',
+  'packages/standalone/agent-sessions/index.mjs',
+  'packages/standalone/agent-sessions/shared.mjs',
+  ...['claude', 'cline', 'codex', 'dsh', 'gemini', 'generic-jsonl', 'opencode', 'qoder', 'qwen', 'vscode', 'zcode', 'zed']
+    .map(name => `packages/standalone/agent-sessions/adapters/${name}.mjs`),
   'packages/standalone/login-terminal.mjs',
   'packages/standalone/open-external.mjs',
   'packages/standalone/eac.mjs',
@@ -40,6 +46,7 @@ const sourceFiles = [
   ...['business', 'contracts', 'credentials', 'images', 'runtime', 'worker']
     .map(name => `packages/standalone/channels/${name}.mjs`),
   'packages/standalone/web/index.html',
+  'packages/standalone/web/studio.html',
   'packages/standalone/web/assets.json',
   ...['account-health', 'health-stats', 'adapter', 'aggregate', 'anthropic', 'audio-http', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
     'egress', 'embeddings-forward', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
@@ -93,6 +100,7 @@ const sourceFiles = [
   'src/providers/index.js',
   'src/eac-compat.js',
   'src/providers/registry.json',
+  'src/providers/nvidia-capabilities.json',
   // embeddings-forward reads this file at runtime, outside the module import graph.
   'src/providers/eac-capabilities.json',
   'src/route/classify.js',
@@ -139,7 +147,7 @@ export function standaloneSourceFiles() {
   if (verifier.format !== 'ofm-artifact-verifier/1' || !Array.isArray(verifier.files) || verifier.files.length === 0 || verifier.files.some(row => !/^(?:sdk|scripts)\/[A-Za-z0-9._/-]+$/.test(row.path) || row.path.split('/').some(part => ['.', '..', ''].includes(part)))) throw new Error('Artifact verifier consumer lock is invalid')
   const bundleRoot = defaultProductionBundleRoot()
   const nativeFiles = fs.existsSync(path.join(bundleRoot, 'active.json')) ? readProductionBundle(bundleRoot).files.map(file => `vendor/ofm-native/${file}`) : []
-  return [
+  return [...new Set([
     ...sourceFiles,
     ...localHubSourceFiles(),
     ...platformBundleFiles(repositoryRoot),
@@ -147,7 +155,7 @@ export function standaloneSourceFiles() {
     consumerPrefix + 'consumer.lock.json',
     ...verifier.files.map(row => consumerPrefix + row.path),
     ...assets.map(name => `packages/standalone/web/${name}`),
-  ].sort()
+  ])].sort()
 }
 
 function regularBytes(file) {

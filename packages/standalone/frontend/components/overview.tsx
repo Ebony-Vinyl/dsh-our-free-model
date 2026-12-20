@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { providers } from 'ofm-provider-list'
 import { displayModelName } from '../eac-models'
-import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from 'lucide-react'
+import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from '../system/icons'
 import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
 import { formatNumber, formatCompact } from '../format.mjs'
@@ -55,7 +55,7 @@ const MetricCard = memo(function MetricCard({ name, value, detail, icon: Icon, t
   const ref = useCardMotion()
   const spark = sparkGeometry(trend)
   return <Card className="ov-metric ov-intent-card m-tilt m-spot" ref={ref}>
-    <div><span>{name}</span><div className="ov-metric-icon"><Icon size={15} /></div></div>
+    <div><span>{name}</span><div className="ov-metric-icon"><Icon size={17} weight="duotone" /></div></div>
     <strong><AnimatedNumber value={value} format={format} /></strong><p>{detail}</p>
     {spark ? <svg className="ov-spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
       <polygon points={spark.area} /><polyline points={spark.line} />
@@ -136,14 +136,14 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
             <span>{day.id.slice(5).replace('-', '/')}</span>
             <small className="chart-tooltip" aria-hidden="true">{number(day.value)} Token</small>
           </div>)}
-          {total === 0 && <div className="ov-chart-empty"><Activity size={20} /><span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small>
+          {total === 0 && <div className="ov-chart-empty"><Activity size={20} weight="duotone" /><span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small>
             <button onClick={() => host.navigate('connection')}>{t('ov.viewConfig')} <ArrowRight size={13} /></button></div>}
         </div>
         <div className="card-foot"><span>{t('ov.chartFoot')}</span><button onClick={() => host.navigate('usage')}>{t('ov.viewAllUsage')} <ArrowRight size={13} /></button></div>
       </Card>
 
       <Card className="ov-quick ov-intent-card m-tilt m-spot" ref={quickRef}>
-        <div className="ov-quick-icon"><Terminal size={18} /></div>
+        <div className="ov-quick-icon"><Terminal size={19} weight="duotone" /></div>
         <h2>{t('nav.connection')}</h2><p>{t('ov.quickSub')}</p>
         <label>API BASE URL</label>
         <div className="ov-endpoint"><code>{summary.baseUrl}/v1</code>
@@ -164,7 +164,7 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
         <div className="card-heading"><div><h2>{t('ov.sourcesTitle')}</h2><p>{t('ov.sourcesSub')}</p></div><Network size={16} /></div>
         <div className="ov-source-list m-reveal" ref={reveal}>{sources.map((source, index) => <button className="ov-source-row" key={source.name} onClick={() => host.navigate(source.page)}
           style={{ '--i': index } as React.CSSProperties}>
-          <span className="ov-source-icon"><source.icon size={16} /></span>
+          <span className="ov-source-icon"><source.icon size={17} weight="duotone" /></span>
           <span><strong>{source.name}</strong><small>{source.sub}</small></span>
           <Badge>{t.format('ov.sourceModels', { n: source.count })}</Badge><ArrowRight size={13} />
         </button>)}</div>

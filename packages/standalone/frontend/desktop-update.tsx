@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, Check, CircleAlert, ExternalLink, RefreshCw, RotateCw, ShieldCheck } from 'lucide-react'
+import { ArrowDownToLine, Check, CircleAlert, ExternalLink, RefreshCw, RotateCw, ShieldCheck } from './system/icons'
 import { Badge, Button, Card } from './components/ui'
 import { management } from './management'
 import { t, numLocale } from './i18n.mjs'

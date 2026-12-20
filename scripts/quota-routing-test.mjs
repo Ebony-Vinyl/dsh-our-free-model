@@ -69,6 +69,19 @@ check('nested groups preserve capacities, ordered leaf routing and deduplicate s
   assert.equal(outer.vision, true, 'a nested chain advertises images when an eligible leaf supports them')
   assert.deepEqual(comboChain(outer, [...models, ...rows]).map(row => row.id), ['third', 'second', 'first', 'fourth'])
 })
+check('nested group availability reports only raw members that did not resolve', () => {
+  const definitions = normalizeCombos([
+    { id: 'combo:outer', name: 'outer', models: ['combo:inner', 'first', 'gone'], strategy: 'fallback' },
+    { id: 'combo:inner', name: 'inner', models: ['third', 'gone-leaf'], strategy: 'fallback' },
+  ])
+  const rows = buildComboCatalog(definitions, models)
+  const outer = rows.find(row => row.id === 'combo:outer')
+  const inner = rows.find(row => row.id === 'combo:inner')
+  assert.equal(inner.available, true)
+  assert.deepEqual(inner.missingModels, ['gone-leaf'])
+  assert.deepEqual(outer.combo, ['combo:inner', 'first'])
+  assert.deepEqual(outer.missingModels, ['gone'], 'a resolved nested group must not be reported as a missing raw member')
+})
 check('nested cycles and every dependent group fail closed without recursion or advertisement', () => {
   const definitions = normalizeCombos([
     { id: 'combo:a', name: 'a', models: ['combo:b', 'first'] },

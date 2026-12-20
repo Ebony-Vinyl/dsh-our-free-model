@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, CircleAlert, Gauge, LoaderCircle, MessageSquareText, RefreshCw, Scissors, Sparkles, Wrench, Zap } from 'lucide-react'
+import { Activity, CircleAlert, Gauge, LoaderCircle, MessageSquareText, RefreshCw, Scissors, Sparkles, Wrench, Zap } from './system/icons'
 import { Badge, Button, Card, Input, Switch } from './components/ui'
 import { t, numLocale } from './i18n.mjs'
 import { formatNumber } from './format.mjs'

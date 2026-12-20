@@ -1,7 +1,7 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
-import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, LockKeyhole, LogIn, Play, RefreshCw, Search, SlidersHorizontal, Square, Star, X } from 'lucide-react'
+import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, LockKeyhole, LogIn, Play, RefreshCw, Search, SlidersHorizontal, Square, Star, X } from './system/icons'
 import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
 import { t, numLocale, providerText } from './i18n.mjs'

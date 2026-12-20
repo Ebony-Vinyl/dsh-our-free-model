@@ -37,7 +37,7 @@ export const ERROR_CODES = Object.freeze([
 /** @typedef {{id:string, signal:AbortSignal, update:(patch:object)=>void, log:(code:string)=>void, evidence:(evidence:Evidence)=>void}} JobContext */
 /** @typedef {{id:string,state:'hidden'|'experimental'|'available',evidence:Evidence,engineId?:string,modelId?:string}} Capability */
 /** @typedef {{id:string,family:string,params:number,activeParams?:number,files:{name:string,size:number,sha256:string,url:string[]}[],quant:string,minVramGB:number|null,minRamGB:number|null,ctxMax:number|null,mmproj?:string,license:{code:string,weights:string,commercialOk:boolean|null},capabilities:string[],tiers:string[],auxiliaryParams?:{name:string,params:number}[],evidence?:Evidence}} ModelEntry */
-/** @typedef {{method:'GET'|'POST'|'PUT'|'PATCH'|'DELETE'|'HEAD',path:string,bodyKeys?:string[],maxBodyBytes?:number,handle:Function}} ModuleRoute */
+/** @typedef {{method:'GET'|'POST'|'PUT'|'PATCH'|'DELETE'|'HEAD',path:string,bodyKeys?:string[],maxBodyBytes?:number,privateResponse?:boolean,handle:Function}} ModuleRoute */
 /** @typedef {{id:string,routes:ModuleRoute[],engines:Engine[],capabilities:Capability[],snapshot:()=>object|Promise<object>,close:()=>void|Promise<void>}} HubModule */
 /**
  * @typedef {object} HubContext
@@ -210,6 +210,35 @@ export function publicJson(value, { maxBytes = 256 * 1024 } = {}) {
     if (!isRecord(item)) fail('LH_PUBLIC_DATA_UNSAFE', 500)
     for (const [key, child] of Object.entries(item)) {
       if (privateKey.test(key) || ['__proto__', 'prototype', 'constructor'].includes(key)) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+      inspect(child, depth + 1)
+    }
+  }
+  inspect(value)
+  const encoded = JSON.stringify(value)
+  if (Buffer.byteLength(encoded) > maxBytes) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+  return JSON.parse(encoded)
+}
+
+/**
+ * Bounded JSON copy for privileged module routes that intentionally carry
+ * private user content (workflows, memory, reviews). Unlike publicJson it does
+ * not reject legitimate local paths, URLs, headers-shaped user data or long
+ * documents, but still blocks non-JSON values, prototype keys, excessive depth
+ * and unbounded responses.
+ */
+export function privateJson(value, { maxBytes = 16 * 1024 * 1024, maxNodes = 200000, maxDepth = 48 } = {}) {
+  let nodes = 0
+  function inspect(item, depth = 0) {
+    if (++nodes > maxNodes || depth > maxDepth) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+    if (item === null || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item))) return
+    if (typeof item === 'string') {
+      if (item.length > 4 * 1024 * 1024) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+      return
+    }
+    if (Array.isArray(item)) { for (const child of item) inspect(child, depth + 1); return }
+    if (!isRecord(item)) fail('LH_PUBLIC_DATA_UNSAFE', 500)
+    for (const [key, child] of Object.entries(item)) {
+      if (['__proto__', 'prototype', 'constructor'].includes(key) || key.length > 200) fail('LH_PUBLIC_DATA_UNSAFE', 500)
       inspect(child, depth + 1)
     }
   }

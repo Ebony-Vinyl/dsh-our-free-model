@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { Activity, Boxes, Coffee, Database, Languages, Monitor, Moon, Sun, UsersRound } from 'lucide-react'
+import { Activity, Boxes, Coffee, Database, Languages, Monitor, Moon, Sun, UsersRound } from './system/icons'
 import './theme.mjs'
 import './app.css'
 import './workbench.css'

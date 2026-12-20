@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Compass, Copy, RefreshCw } from 'lucide-react'
+import { Compass, Copy, RefreshCw } from './system/icons'
 import { Button } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { t, numLocale } from './i18n.mjs'

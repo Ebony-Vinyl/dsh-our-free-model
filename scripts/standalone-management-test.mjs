@@ -366,6 +366,58 @@ try {
     assert.equal((await request('/api/management/settings', { body: {}, headers: { 'content-type': 'text/plain' } })).status, 415)
     assert.equal((await request('/api/management/settings', { body: { huge: 'x'.repeat(17000) } })).status, 413)
   })
+  await check('invalid proxy errors never echo credentials', async () => {
+    const username = 'proxy-user-91c7'
+    const credentialTail = ['fixture', '91c7a2'].join('-')
+    const proxies = [
+      `ftp://${username}:${credentialTail}@example.invalid:21`,
+      `http://${username}:${credentialTail}@[broken`,
+    ]
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    for (const proxy of proxies) {
+      const settings = await request('/api/management/settings', { body: { freeLane: { proxies: [proxy] } } })
+      assert.equal(settings.status, 400)
+      const settingsText = await settings.text()
+      assert.ok(!settingsText.includes(username) && !settingsText.includes(credentialTail),
+        'settings validation error must not echo proxy credentials')
+
+      const echo = await request('/api/management/lane/echo', { body: { proxy } })
+      assert.equal(echo.status, 502)
+      const echoText = await echo.text()
+      assert.ok(!echoText.includes(username) && !echoText.includes(credentialTail),
+        'lane echo error must not echo proxy credentials')
+    }
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected proxy values must not persist')
+
+    const { setFreeLaneProxies } = await import('../src/egress.js')
+    for (const proxy of proxies) {
+      assert.throws(() => setFreeLaneProxies([proxy]), error => {
+        const message = String(error?.message ?? error)
+        assert.ok(!message.includes(username) && !message.includes(credentialTail),
+          'egress validation error must not echo proxy credentials')
+        return true
+      })
+    }
+  })
+  await check('Headroom rejects embedded credentials without echoing them', async () => {
+    const username = 'headroom-user-72f1'
+    const credentialTail = ['fixture', '44b8d9'].join('-')
+    const marker = `http://${username}:${credentialTail}@127.0.0.1:8787`
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    const save = await request('/api/management/token-saver', {
+      body: { headroom: { enabled: true, url: marker } },
+    })
+    assert.equal(save.status, 400)
+    const saveText = await save.text()
+    assert.ok(!saveText.includes(username) && !saveText.includes(credentialTail),
+      'saving a credential-bearing Headroom URL must not echo it')
+    const probe = await request('/api/management/token-saver/headroom-test', { body: { url: marker } })
+    assert.equal(probe.status, 400)
+    const probeText = await probe.text()
+    assert.ok(!probeText.includes(username) && !probeText.includes(credentialTail),
+      'Headroom probe must not echo a credential-bearing URL')
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected Headroom URL must not persist')
+  })
   await check('设置保存后立即落盘，推理暂停时管理页面可恢复服务', async () => {
     const patch = { enabled: false, exposeRegionModels: false, streamRecovery: false, standaloneProbe: true, defaultMaxTokens: 8192, probeIntervalMinutes: 12 }
     assert.equal((await request('/api/management/settings', { body: patch })).status, 200)
@@ -806,7 +858,7 @@ try {
       Date.now = () => started + 10 * 60_000 + 1000
       assert.equal((await request('/api/management/session', { cookie: '', body: { bootstrapToken: token } })).status, 401)
     } finally { Date.now = nativeNow }
-    cookie = await login({ key })
+    cookie = await login({ bootstrapToken: token })
     const visible = await (await request('/v1/models', { headers: { authorization: `Bearer ${key}` } })).json()
     assert.equal(visible.data.some(row => row.id === model), false)
     assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [], hideEacModels: false } })).status, 200)
@@ -828,7 +880,8 @@ try {
       await service.close()
       service = await startStandalone({ dataDir, refresh: true, logger: { warn() {} } })
       await service.ready
-      cookie = await login({ key })
+      const currentToken = new URLSearchParams(new URL(service.managementUrl).hash.slice(1)).get('login')
+      cookie = await login({ bootstrapToken: currentToken })
       assert.equal(scheduled.delay, 5 * 60_000)
       const oldHandle = scheduled.handle
       assert.equal((await request('/api/management/settings', { body: { probeIntervalMinutes: 12, standaloneProbe: false } })).status, 200)

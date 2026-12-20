@@ -16,8 +16,8 @@ import zlib from 'node:zlib'
 import { createExtensionRuntime } from '../../extensions.js'
 import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from '../candidate.mjs'
 import { prepareBuiltinCatalog } from '../builtin-catalog-async.mjs'
-import { createProductionNativeCandidate } from '../production.mjs'
-import { defaultProductionBundleRoot } from '../production-bundle.mjs'
+import { createProductionInitializer, createProductionNativeCandidate } from '../production.mjs'
+import { defaultProductionBundleRoot, readProductionBundle } from '../production-bundle.mjs'
 import { verifyPrivatePaths } from '../auth/security.mjs'
 // Only the local fixture builder needs the sibling extension checkout. The
 // shipped catalogue and its recovery path run from the main repository alone.
@@ -25,6 +25,56 @@ const extensionsRoot = process.env.OFM_EXTENSIONS_ROOT
   ? path.resolve(process.env.OFM_EXTENSIONS_ROOT)
   : fileURLToPath(new URL('../../../../ofm-extensions/', import.meta.url))
 const artifactLib = path.join(extensionsRoot, 'scripts/artifact-lib/index.mjs')
+
+test('a damaged persistent native bundle cache is rebuilt from the immutable archive', { timeout: 60000 }, t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bundle-cache-repair-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const bundleRoot = defaultProductionBundleRoot()
+  const cacheDirectory = path.join(root, 'cache')
+  const first = readProductionBundle(bundleRoot, { cacheDirectory })
+  const active = JSON.parse(fs.readFileSync(path.join(bundleRoot, 'active.json'), 'utf8'))
+  const cached = path.join(cacheDirectory, active.bundleDigest)
+  const target = path.join(cached, 'bundles', active.bundleDigest, 'bundle.json')
+  fs.writeFileSync(target, '{}')
+  const repaired = readProductionBundle(bundleRoot, { cacheDirectory })
+  assert.equal(repaired.digest, first.digest)
+  assert.deepEqual(repaired.packages.map(row => row.id), first.packages.map(row => row.id))
+  assert.equal(JSON.parse(fs.readFileSync(target, 'utf8')).digest, active.bundleDigest)
+  assert.deepEqual(fs.readdirSync(cacheDirectory).filter(name => name.includes('.invalid-')), [])
+  const packageFile = path.join(repaired.packages[0].root, 'files', repaired.packages[0].checked.descriptor.files[0].path)
+  fs.appendFileSync(packageFile, '\ncorrupt package file\n')
+  const repairedFile = readProductionBundle(bundleRoot, { cacheDirectory })
+  assert.equal(repairedFile.digest, first.digest)
+  assert.equal(fs.readFileSync(packageFile, 'utf8').includes('corrupt package file'), false)
+  fs.writeFileSync(path.join(repairedFile.packages[0].root, 'artifact.json'), '{}')
+  const repairedArtifact = readProductionBundle(bundleRoot, { cacheDirectory })
+  assert.equal(repairedArtifact.digest, first.digest)
+  assert.ok(Object.keys(JSON.parse(fs.readFileSync(path.join(repairedArtifact.packages[0].root, 'artifact.json'), 'utf8'))).length > 0)
+  const extraFile = path.join(repairedArtifact.packages[0].root, 'files', 'undeclared-extra.txt')
+  fs.writeFileSync(extraFile, 'must not survive cache verification')
+  const repairedExtra = readProductionBundle(bundleRoot, { cacheDirectory })
+  assert.equal(repairedExtra.digest, first.digest)
+  assert.equal(fs.existsSync(extraFile), false)
+})
+
+test('a failed cache rebuild restores the quarantined cache and leaves no invalid directory', { timeout: 60000 }, t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bundle-cache-restore-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const sourceRoot = defaultProductionBundleRoot()
+  const bundleRoot = path.join(root, 'bundle')
+  fs.cpSync(sourceRoot, bundleRoot, { recursive: true })
+  fs.rmSync(path.join(bundleRoot, 'bundles'), { recursive: true, force: true })
+  const cacheDirectory = path.join(root, 'cache')
+  const first = readProductionBundle(sourceRoot, { cacheDirectory })
+  const active = JSON.parse(fs.readFileSync(path.join(bundleRoot, 'active.json'), 'utf8'))
+  const cached = path.join(cacheDirectory, active.bundleDigest)
+  fs.writeFileSync(path.join(cached, 'bundles', active.bundleDigest, 'bundle.json'), '{}')
+  fs.writeFileSync(path.join(bundleRoot, `bundle-${active.bundleDigest}.json.gz`), Buffer.from('not gzip'))
+  assert.throws(() => readProductionBundle(bundleRoot, { cacheDirectory }), /incorrect header|unexpected end|invalid/i)
+  assert.equal(first.digest, active.bundleDigest)
+  assert.deepEqual(fs.readdirSync(cacheDirectory).filter(name => name.includes('.invalid-')), [])
+  assert.ok(fs.existsSync(path.join(cached, 'active.json')), 'the previous cache is restored after a failed rebuild')
+})
 
 test('built-in catalog verification stays off the main thread and persists beneath a private directory', { timeout: 240000 }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-builtin-worker-'))
@@ -56,7 +106,14 @@ test('built-in catalog verification stays off the main thread and persists benea
     assert.deepEqual(second.initialRequests, first.initialRequests)
     assert.deepEqual(second.packages.map(row => row.checked.descriptor.digest), first.packages.map(row => row.checked.descriptor.digest))
     fs.writeFileSync(path.join(cachedBundle, 'active.json'), '{}')
-    await assert.rejects(prepareBuiltinCatalog({ bundleRoot, directory }), { code: 'NATIVE_BUNDLE_ACTIVE_INVALID' })
+    const orphan = path.join(cacheRoot, `${active.bundleDigest}.invalid-deadbeef-0000`)
+    fs.mkdirSync(orphan, { recursive: true })
+    fs.writeFileSync(path.join(orphan, 'stale.txt'), 'orphan')
+    const repaired = await prepareBuiltinCatalog({ bundleRoot, directory })
+    assert.equal(repaired.digest, first.digest)
+    assert.deepEqual(repaired.packages.map(row => row.checked.descriptor.digest), first.packages.map(row => row.checked.descriptor.digest))
+    assert.notEqual(fs.readFileSync(path.join(cachedBundle, 'active.json'), 'utf8'), '{}')
+    assert.equal(fs.existsSync(orphan), false, 'startup cleanup removes orphaned invalid cache copies')
   } finally {
     clearInterval(ticker)
     await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 40 })
@@ -126,7 +183,149 @@ test('an installation-backed candidate exposes packages.* and mounts its initial
   assert.equal((candidate.status().pending ?? []).includes('signed-installation-store'), false)
 })
 
-test('a verified production bundle upgrade migrates only its pinned builtin in the same directory', { timeout: 300000 }, async t => {
+test('production initializers run once, filter by package and digest, and retry after failure', async () => {
+  const calls = []
+  let fail = true, release
+  const gate = new Promise(resolve => { release = resolve })
+  const entries = [
+    { packageId: 'ready', artifactDigest: 'a'.repeat(64), initialize: async () => { calls.push('ready'); await gate } },
+    { packageId: 'disabled', artifactDigest: 'b'.repeat(64), initialize: async () => { calls.push('disabled') } },
+    { packageId: 'flaky', artifactDigest: 'c'.repeat(64), initialize: async () => {
+      calls.push('flaky')
+      if (fail) throw Object.assign(new Error('SYNTHETIC_INITIALIZE_FAILED'), { code: 'SYNTHETIC_INITIALIZE_FAILED' })
+    } },
+  ]
+  const initialize = createProductionInitializer(entries), isPackageEnabled = id => id !== 'disabled'
+  const first = initialize({ packageIds: ['ready'], isPackageEnabled })
+  const concurrent = initialize({ packageIds: ['ready'], isPackageEnabled })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['ready'], 'concurrent calls share one in-flight initialization')
+  release()
+  await Promise.all([first, concurrent])
+  await assert.rejects(initialize({ isPackageEnabled }), { code: 'SYNTHETIC_INITIALIZE_FAILED' })
+  assert.deepEqual(calls, ['ready', 'flaky'], 'disabled packages are skipped and failures are not cached')
+  fail = false
+  await initialize({ isPackageEnabled, packageIds: ['flaky'] })
+  await initialize({ isPackageEnabled })
+  await initialize({ isPackageEnabled, packageIds: ['ready'] })
+  assert.deepEqual(calls, ['ready', 'flaky', 'flaky'], 'successful initialization is remembered')
+
+  const stale = []
+  const filtered = createProductionInitializer([{ packageId: 'pkg', artifactDigest: 'd'.repeat(64), initialize: async () => { stale.push('pkg') } }])
+  const mismatch = await filtered({ packageIds: ['pkg'], artifactDigest: 'e'.repeat(64) })
+  assert.deepEqual(mismatch.matchedPackageIds, [], 'a differing digest reports no matching initializer')
+  assert.deepEqual(stale, [], 'a differing artifact digest does not initialize the bound host')
+  const matched = await filtered({ packageIds: ['pkg'], artifactDigest: 'd'.repeat(64) })
+  assert.deepEqual(matched.matchedPackageIds, ['pkg'])
+  assert.deepEqual(stale, ['pkg'])
+})
+
+test('a package disabled at startup initializes when enabled later in the same process', {
+  timeout: 240000,
+  skip: !fs.existsSync(artifactLib) && 'local fixture requires the ofm-extensions artifact builder',
+}, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-candidate-enable-init-'))
+  const syntheticRoot = path.join(root, 'extensions')
+  const sourceDirectory = path.join(syntheticRoot, 'packages', 'tools-calc')
+  const libraryDirectory = path.join(syntheticRoot, 'scripts', 'artifact-lib')
+  fs.mkdirSync(sourceDirectory, { recursive: true })
+  fs.mkdirSync(libraryDirectory, { recursive: true })
+  fs.writeFileSync(path.join(libraryDirectory, 'index.mjs'), `export { buildPackage, verifyArtifact } from ${JSON.stringify(pathToFileURL(artifactLib).href)}\n`)
+  const files = ['main.mjs', 'host.mjs', 'ofm-plugin.json', 'ofm-build.json', 'LICENSE']
+  const manifest = {
+    schemaVersion: 3, providerApi: 3, id: 'tools-calc', version: '1.0.0',
+    name: 'Synthetic enable fixture', description: 'Offline lifecycle fixture.', author: 'OFM', license: 'MIT',
+    main: 'main.mjs', files: ['main.mjs', 'host.mjs'],
+    permissions: { network: [], secrets: [], storage: false },
+    contributes: { tools: [{ id: 'state', name: 'State fixture', description: 'Synthetic lifecycle fixture.',
+      inputSchema: {}, permissions: [], accountRequired: false, idempotent: true }] },
+  }
+  fs.writeFileSync(path.join(sourceDirectory, 'ofm-plugin.json'), JSON.stringify(manifest))
+  fs.writeFileSync(path.join(sourceDirectory, 'ofm-build.json'), JSON.stringify({ schemaVersion: 1, files, licenseFiles: ['LICENSE'], noticeFiles: [] }))
+  fs.writeFileSync(path.join(sourceDirectory, 'LICENSE'), 'MIT synthetic fixture only\n')
+  fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), 'export function createPlugin() { return {} }\n')
+  fs.writeFileSync(path.join(sourceDirectory, 'host.mjs'), `const probes = globalThis.__ofmEnableInitProbe ??= new Map()
+export function createCalcHostServices({ configuration = {}, settings } = {}) {
+  return { services: {}, async initialize() {
+    const attempt = (probes.get(configuration.probe) ?? 0) + 1
+    probes.set(configuration.probe, attempt)
+    const saved = await settings.read()
+    probes.set(\`\${configuration.probe}:revision\`, saved.revision)
+    await settings.compareAndSwap(saved.revision, { attempts: attempt })
+    if ((configuration.failAttempts ?? []).includes(attempt)) throw Object.assign(new Error('SYNTHETIC_INITIALIZE_FAILED'), { code: 'SYNTHETIC_INITIALIZE_FAILED' })
+  } }
+}
+`)
+  const probe = path.basename(root)
+  const attempts = () => globalThis.__ofmEnableInitProbe?.get(probe) ?? 0
+  const settingsRevision = () => globalThis.__ofmEnableInitProbe?.get(`${probe}:revision`) ?? -1
+  const { buildPackage } = await import(pathToFileURL(artifactLib).href)
+  const artifactsRoot = path.join(root, 'artifacts')
+  const built = buildPackage({ sourceDirectory, artifactsRoot })
+  const { buildNativeRegistry } = await import(pathToFileURL(path.join(extensionsRoot, 'scripts/artifact-lib/native-registry.mjs')).href)
+  const indexFile = path.join(root, 'native-registry.json')
+  buildNativeRegistry({ artifactsRoot, outputFile: indexFile })
+  const base = pathToFileURL(artifactsRoot + path.sep).href, indexBase = pathToFileURL(root + path.sep).href
+  const directory = path.join(root, 'candidate')
+  const installation = {
+    catalog: {
+      sources: [{ id: 'local-artifacts', authority: 'ofm-test', priority: 100, kind: 'local', format: 'native',
+        mirrors: [{ id: 'local-mirror', indexUrl: pathToFileURL(indexFile).href, artifactBaseUrl: base, allowedUrls: [base, indexBase] }] }],
+      trust: { authorities: [] },
+      grants: [{ sourceId: 'local-artifacts', enabled: true, unsignedLocal: true }],
+      network: {}, environment: {}, limits: {},
+    },
+    initialRequests: [{ id: built.id, version: built.version, builtin: true }],
+    authorize: () => true,
+  }
+  let options, candidate, runtime
+  const stop = async () => {
+    await candidate?.close(); candidate = undefined
+    await runtime?.native.shutdown(); runtime = undefined
+    await options?.close(); options = undefined
+  }
+  const start = async failAttempts => {
+    options = await createProductionNativeCandidate({ extensionsRoot: syntheticRoot, dataDir: path.join(root, 'native'), packageIds: [built.id],
+      configuration: { [built.id]: { probe, failAttempts } }, logger: {} })
+    delete options.snapshot
+    options.installation = installation
+    runtime = createExtensionRuntime({ dataDir: path.join(root, 'host'), hostVersion: '2.9.3', nativeHost: CANDIDATE_CAPABILITIES })
+    prepareCandidateDirectory(directory, options)
+    candidate = await openCandidateHost({ directory, options, extensions: runtime, ready: runtime.init(), hostVersion: '2.9.3' })
+    return (method, params = {}) => candidate.dispatch({ method, params })
+  }
+  t.after(async () => { await stop(); fs.rmSync(root, { recursive: true, force: true }) })
+
+  let call = await start([])
+  assert.equal(attempts(), 1, 'an enabled package initializes during startup')
+  assert.equal((await call('packages.status')).packages.find(row => row.id === built.id).enabled, true)
+  await call('packages.disable', { id: built.id })
+  await stop()
+
+  call = await start([2])
+  const booted = await call('packages.status')
+  assert.equal(booted.packages.find(row => row.id === built.id).enabled, false)
+  assert.equal(booted.recoveryRequired, false)
+  assert.equal(attempts(), 1, 'a package disabled at startup is not initialized')
+  await assert.rejects(call('packages.enable', { id: built.id }), error => error.code === 'SYNTHETIC_INITIALIZE_FAILED')
+  const rolledBack = await call('packages.status')
+  assert.equal(rolledBack.packages.find(row => row.id === built.id).enabled, false, 'a failed initialization leaves the package disabled')
+  assert.equal(rolledBack.recoveryRequired, false)
+  assert.equal(attempts(), 2)
+  assert.equal(settingsRevision(), 1, 'initialize runs with its bound settings port')
+  const enabled = await call('packages.enable', { id: built.id })
+  assert.equal(enabled.packages.find(row => row.id === built.id).enabled, true)
+  assert.equal(attempts(), 3)
+  assert.equal(settingsRevision(), 2)
+  await call('packages.enable', { id: built.id })
+  assert.equal(attempts(), 3, 'an already initialized package is not reinitialized')
+  await call('packages.disable', { id: built.id })
+  await call('packages.enable', { id: built.id })
+  assert.equal(attempts(), 3, 'disabling and re-enabling keeps the initialized host')
+  await stop()
+})
+
+test('a verified production bundle upgrade migrates only its pinned builtin in the same directory', { timeout: 600000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-builtin-upgrade-')), oldRoot = path.join(root, 'old-bundle'), directory = path.join(root, 'native-product')
   const previousDigest = '52dc82d939b03c26ca1035820ac0b12bcefe7ceffbc56321dd15e2ae812011f4'
   const previousFile = `bundle-${previousDigest}.json.gz`

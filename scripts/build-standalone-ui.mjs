@@ -46,6 +46,7 @@ const assets = [...files.keys()].filter(name => name !== 'index.html' && name !=
 if (assets.some(name => !/^[\w-]+\.(js|css)$/.test(name))) throw new Error('构建产生了未支持的资源路径')
 for (const [page, base] of [['index.html', '/assets/'], ['studio.html', './assets/']]) {
   for (const [, url] of files.get(page).matchAll(/(?:src|href)="([^"]+)"/g)) {
+    if (url.startsWith('data:')) continue
     if (!url.startsWith(base) || !assets.includes(url.slice(base.length))) throw new Error(`${page} 引用了未登记的静态资源：${url}`)
   }
 }

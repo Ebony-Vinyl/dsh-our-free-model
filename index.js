@@ -66,7 +66,7 @@ import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, norma
 import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
-import { probeHeadroom } from './src/token-saver/headroom.js'
+import { buildCompressEndpoint, probeHeadroom } from './src/token-saver/headroom.js'
 import { OPTIMIZATIONS } from './src/local-optimize.js'
 import { createModelRuntime, createRuntimeStores, openAiMediaRows } from './src/core.js'
 import { createSubscriptions } from './src/subscriptions.js'
@@ -1634,7 +1634,9 @@ export function apply(ctx, config) {
             const url = String(patch.headroom.url ?? '').trim()
             // An empty URL is legal — it is how the section is switched off —
             // but anything set must be a URL this module would actually dial.
-            if (url !== '' && !/^https?:\/\//i.test(url)) throw httpError(400, 'the Headroom URL must be an http(s) address')
+            if (url !== '' && buildCompressEndpoint(url) === '') {
+              throw httpError(400, 'the Headroom URL must be a credential-free http(s) address')
+            }
             headroom.url = url.slice(0, 512)
           }
           if (patch.headroom.timeoutMs !== undefined) {

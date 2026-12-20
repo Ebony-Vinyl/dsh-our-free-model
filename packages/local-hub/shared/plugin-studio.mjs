@@ -110,7 +110,8 @@ export function createPluginStudio({
   let closed = false
   let closing
   const hub = createProductLocalHub({
-    dataDir, logger, settings, eac, eacAccess, gateway, localHubOptions, onReady,
+    dataDir, logger, settings, eac, eacAccess, gateway, localHubOptions, runtime,
+    candidateReady: nativeCandidate, onReady,
     workbench: () => workbench,
     library: () => library,
     agentOrigin: getAgentOrigin,

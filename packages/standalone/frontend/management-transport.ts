@@ -68,9 +68,10 @@ export async function managementTransport<T>(url: string, options: ManagementTra
     if (connectTimer !== undefined) clearTimeout(connectTimer)
   }
   signal.throwIfAborted()
-  const failure = (message: string, code?: string) => {
+  const failure = (message: string, code?: string, details?: unknown) => {
     const error = Object.assign(new Error(redact(message, body, t('manage.redacted'))), { status: response.status })
     if (code) Object.assign(error, { code })
+    if (details && typeof details === 'object' && !Array.isArray(details)) Object.assign(error, { details })
     const retryAfter = response.headers.get('Retry-After')
     if (code === 'upstream_rate_limited' && retryAfter) Object.assign(error, { retryAfter })
     if (response.status === 401 && options.signOutOn401 !== false
@@ -93,8 +94,9 @@ export async function managementTransport<T>(url: string, options: ManagementTra
   if (!response.ok || (options.rejectBusinessEnvelope !== false && value?.ok === false)) {
     const reason = value?.error?.message ?? value?.error ?? value?.message
     const code = value?.code ?? value?.error?.code
+    const details = value?.error?.details ?? value?.details
     throw failure(typeof reason === 'string' ? reason : t.format('manage.requestFailed', { status: response.status }),
-      typeof code === 'string' ? code : undefined)
+      typeof code === 'string' ? code : undefined, details)
   }
   return value as T
 }

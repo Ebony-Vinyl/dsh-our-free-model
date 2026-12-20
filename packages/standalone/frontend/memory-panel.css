@@ -1,0 +1,118 @@
+.mem-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* One quiet strip carries the four totals; the memories themselves stay the focus. */
+.mem-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--line-1);
+  border-radius: 20px;
+  background: var(--bg-1);
+}
+.mem-stat { display: flex; flex-direction: column; gap: 3px; padding: 12px 16px; min-width: 0; }
+.mem-stat + .mem-stat { border-left: 1px solid var(--line-1); }
+.mem-stat span { color: var(--fg-2); font-size: 10px; }
+.mem-stat strong { font: 640 19px/1.1 var(--font-sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+.mem-toolbar { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.mem-toolbar-main, .mem-toolbar-secondary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.mem-toolbar-secondary { padding-top: 2px; }
+.mem-toolbar .wb-search {
+  flex: 1 1 240px;
+  width: auto;
+  min-width: 180px;
+  max-width: 420px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--bg-1);
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.mem-toolbar .wb-search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-glow); }
+.mem-toolbar .wb-search input { height: 34px; font: 11.5px/1 var(--font-sans); }
+.mem-toolbar select {
+  height: 36px;
+  min-width: 124px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--bg-1);
+  color: var(--fg-0);
+  font: 11px/1 var(--font-sans);
+  outline: none;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.mem-toolbar select:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-glow); }
+.mem-toolbar-secondary .ui-button { height: 34px; }
+
+.mem-list { display: flex; flex-direction: column; gap: 10px; animation: mem-reveal 220ms var(--ease-out-expo) both; }
+.ui-card.mem-card {
+  padding: 15px 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 22px;
+  border-color: var(--line-1);
+  background: var(--bg-1);
+  box-shadow: var(--shadow-xs);
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.ui-card.mem-card::before { display: none; }
+.mem-card:hover { border-color: var(--line-2); box-shadow: var(--shadow-sm); }
+.mem-card.is-pinned { border-color: color-mix(in srgb, var(--warn) 34%, var(--line-2)); background: color-mix(in srgb, var(--warn) 2%, var(--bg-1)); }
+.mem-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mem-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.mem-importance { color: var(--fg-3); font-size: 9.5px; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.mem-actions { display: flex; align-items: center; gap: 1px; flex: none; opacity: .7; transition: opacity var(--dur-fast) ease; }
+.mem-card:hover .mem-actions, .mem-card:focus-within .mem-actions { opacity: 1; }
+.mem-text { margin: 0; color: var(--fg-0); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.mem-card-foot > span { display: flex; flex-wrap: wrap; gap: 4px; }
+.mem-card-foot code { padding: 2px 6px; border-radius: 6px; background: var(--bg-2); color: var(--fg-2); font: 9.5px/1.4 var(--mono-font); }
+.mem-card-foot small { color: var(--fg-3); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.mem-confirm { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding-top: 10px; border-top: 1px solid var(--err-line); color: var(--err); font-size: 10.5px; animation: mem-reveal 180ms var(--ease-out-expo) both; }
+.mem-confirm span { margin-right: auto; }
+
+.mem-empty { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 40px 20px; border: 1px dashed var(--line-2); border-radius: 22px; color: var(--fg-2); text-align: center; }
+.mem-empty-icon { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 4px; border: 1px solid var(--line-1); border-radius: 14px; background: var(--bg-2); color: var(--fg-1); }
+.mem-empty strong { font: 570 12px/1.3 var(--font-sans); color: var(--fg-0); }
+.mem-empty p { max-width: 440px; margin: 0; font-size: 10.5px; line-height: 1.55; }
+.mem-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 30px; color: var(--fg-2); font-size: 11px; }
+.mem-spin { animation: mem-spin 1s linear infinite; }
+@keyframes mem-spin { to { transform: rotate(360deg); } }
+@keyframes mem-reveal { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.mem-form { display: flex; flex-direction: column; gap: 12px; min-width: min(520px, 76vw); }
+.mem-form label { display: flex; flex-direction: column; gap: 5px; color: var(--fg-1); font-size: 10.5px; }
+.mem-form select { height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg-1); color: var(--fg-0); font: 11px/1 var(--font-sans); }
+.mem-form .ui-input { border-radius: 12px; }
+.mem-textarea { width: 100%; min-height: 104px; padding: 10px 11px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg-1); color: var(--fg-0); font: 11.5px/1.55 var(--font-sans); resize: vertical; outline: none; transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease; }
+.mem-textarea:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-glow); }
+.mem-help { margin: 0; color: var(--fg-2); font-size: 10.5px; line-height: 1.55; }
+.mem-context-pre { margin: 0; padding: 12px 13px; max-height: 300px; overflow: auto; border: 1px solid var(--line-1); border-radius: 14px; background: var(--bg-0); color: var(--fg-1); font: 10.5px/1.6 var(--mono-font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-distill-result { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--ok-line); border-radius: 16px; background: var(--ok-soft); }
+.mem-result-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--bg-1); color: var(--ok); }
+.mem-distill-result strong { display: block; font: 570 11.5px/1.3 var(--font-sans); }
+.mem-distill-result p { margin: 2px 0 0; color: var(--fg-2); font-size: 10px; }
+.mem-result-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.mem-result-list > div { display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border: 1px solid var(--line-1); border-radius: 14px; background: var(--bg-2); }
+.mem-result-list p { margin: 0; font-size: 10.5px; line-height: 1.5; }
+
+.mem-panel :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mem-panel *, .mem-panel *::before, .mem-panel *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+[data-motion="off"] .mem-panel *,
+[data-motion="off"] .mem-panel *::before,
+[data-motion="off"] .mem-panel *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+
+@media (max-width: 900px) {
+  .mem-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mem-stat:nth-child(3) { border-left: 0; }
+  .mem-stat:nth-child(n + 3) { border-top: 1px solid var(--line-1); }
+  .mem-toolbar .wb-search { flex-basis: 100%; max-width: none; }
+}
+@media (max-width: 680px) {
+  .mem-form { min-width: 0; }
+  .mem-toolbar-main > select, .mem-toolbar-secondary > select { flex: 1 1 140px; }
+}

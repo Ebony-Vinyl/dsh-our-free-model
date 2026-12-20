@@ -60,10 +60,11 @@ async function fixture(t, options = {}) {
   }
   t.after(async () => {
     for (const service of services) await service.close()
-    server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
+    const closed = new Promise(resolve => server.close(resolve))
+    server.closeAllConnections(); await closed
     const checked = path.resolve(scratch), base = path.resolve(os.tmpdir())
     assert.ok(path.relative(base, checked).startsWith('ofm-b1-download-'))
-    await fs.rm(checked, { recursive: true, force: true })
+    await fs.rm(checked, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   return { state, file, entry, catalog, create, scratch }
 }
@@ -161,7 +162,7 @@ test('parallel ranges are bounded to four; pause, cancel and removal respect lif
   fx.state.slow = true
   const running = service.ensure({ entryId: 'tiny' }, { update: () => reached.resolve() })
   const failed = assert.rejects(running)
-  await reached.promise
+  await Promise.race([reached.promise, running])
   await service.pause(fx.file.sha256); await failed
   assert.equal((await service.list())[0].state, 'paused')
   await service.cancel(fx.file.sha256)

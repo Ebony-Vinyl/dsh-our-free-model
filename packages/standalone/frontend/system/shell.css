@@ -33,6 +33,17 @@ body {
 
 [hidden] { display: none !important; }
 
+/* Tailwind preflight zeroes every element's margin, including <dialog>, which
+   removes the UA `margin: auto` that centers top-layer modals. Restore the
+   modal geometry once at the shared layer so every dialog (including future
+   ones) stays centered; component-specific side drawers can still override
+   inset/margin with higher specificity. */
+dialog:modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+}
+
 h1, h2, h3, h4 { margin: 0; font-weight: 620; letter-spacing: -0.012em; line-height: 1.32; }
 h1 { font-size: 26px; }
 h2 { font-size: 15px; }
@@ -198,8 +209,33 @@ button { font: inherit; color: inherit; }
 .workspace-switch .ui-badge { margin-left: auto; flex: none; }
 
 /* ── 导航 ─────────────────────────────────────────────────────────────────── */
-.console-nav { padding-top: 6px; }
-.nav-group { margin-bottom: 14px; }
+.console-nav { position: relative; padding-top: 6px; }
+.console-nav-glider {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  width: var(--glider-w, 0px);
+  height: var(--glider-h, 0px);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-3) 84%, var(--bg-1)), var(--bg-3));
+  box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 36%);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(var(--glider-x, 0px), var(--glider-y, 0px), 0);
+  transition:
+    transform 320ms var(--ease-spring),
+    width 260ms var(--ease-out-expo),
+    height 260ms var(--ease-out-expo),
+    opacity 140ms ease;
+  will-change: transform, width, height;
+}
+[data-theme="dark"] .console-nav-glider {
+  box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+.console-nav-glider.is-instant { transition: none; }
+.nav-group { position: relative; z-index: 1; margin-bottom: 14px; }
 .nav-group-label {
   display: block;
   padding: 0 10px 6px;
@@ -212,6 +248,7 @@ button { font: inherit; color: inherit; }
 
 .console-nav-item {
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -230,9 +267,9 @@ button { font: inherit; color: inherit; }
     color var(--dur-fast) var(--ease-snap),
     transform var(--dur-base) var(--ease-spring);
 }
-.console-nav-item svg { flex: none; opacity: .78; transition: opacity var(--dur-fast) ease, transform var(--dur-base) var(--ease-spring); }
+.console-nav-item svg { flex: none; opacity: .78; transition: opacity var(--dur-fast) ease, color var(--dur-fast) ease; }
 .console-nav-item:hover { background: var(--bg-3); color: var(--fg-0); }
-.console-nav-item:hover svg { opacity: 1; transform: translateX(1px); }
+.console-nav-item:hover svg { opacity: 1; }
 .console-nav-item:active { transform: scale(.985); }
 .console-nav-item.selected {
   background: var(--bg-3);
@@ -240,20 +277,11 @@ button { font: inherit; color: inherit; }
   font-weight: 560;
 }
 .console-nav-item.selected svg { opacity: 1; }
-
-/* 选中态左侧的竖条：从中间展开，不是硬切 */
-.console-nav-indicator {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 2px;
-  height: 0;
-  border-radius: var(--r-pill);
-  background: var(--fg-0);
-  transform: translateY(-50%);
-  transition: height var(--dur-base) var(--ease-spring);
-}
-.console-nav-item.selected .console-nav-indicator { height: 16px; }
+.console-nav.has-glider .console-nav-item:hover,
+.console-nav.has-glider .console-nav-item.selected { background: transparent; }
+.console-nav-item .ofm-icon { color: var(--fg-1); }
+.console-nav-item:hover .ofm-icon,
+.console-nav-item.selected .ofm-icon { color: var(--fg-0); }
 
 .count-badge {
   margin-left: auto;
@@ -400,6 +428,41 @@ button { font: inherit; color: inherit; }
   color: var(--fg-2);
 }
 .topbar-divider { width: 1px; height: 11px; background: var(--line-2); }
+.topbar-agent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--ok-line);
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--fg-0);
+  font: 560 10.5px/1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, transform 120ms var(--ease-out-expo);
+}
+.topbar-agent-badge:hover { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.topbar-agent-badge:active { transform: scale(.96); }
+.topbar-agent-badge.is-error { border-color: var(--err-line); background: var(--err-soft); }
+.topbar-agent-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-soft);
+  animation: m-pulse 1.4s ease-in-out infinite;
+}
+.topbar-agent-badge.is-error .topbar-agent-dot { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
+.topbar-agent-badge small { color: var(--err); font: 600 9px/1 var(--mono-font); }
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar-agent-dot { animation: none !important; }
+  .topbar-agent-badge { transition: none !important; }
+}
+[data-motion="off"] .topbar-agent-dot { animation: none !important; }
 
 /* ── 通知条 ───────────────────────────────────────────────────────────────── */
 .notice {
@@ -1031,6 +1094,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
     mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
   }
+  .console-nav-glider { display: none; }
+  .console-nav.has-glider .console-nav-item.selected { background: var(--bg-3); }
+  .console-nav.has-glider .console-nav-item:hover:not(.selected) { background: var(--bg-3); }
   .console-nav::-webkit-scrollbar { display: none; }
   .nav-group { display: flex; gap: 6px; margin-bottom: 0; align-items: center; flex: none; }
   .nav-group-label { display: none; }

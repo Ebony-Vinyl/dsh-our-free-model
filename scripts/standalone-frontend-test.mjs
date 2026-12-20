@@ -61,6 +61,14 @@ assert.deepEqual(themedSidebarPosition.map(rule => rule.selectors), [],
   '主题层不得声明 .sidebar 的 position，否则会覆盖基础层的 sticky')
 const baseSidebar = rules.find(rule => rule.selectors === '.sidebar' && /position\s*:\s*sticky/.test(rule.body))
 assert.ok(baseSidebar, '侧边栏必须由基础层保持 position: sticky')
+// Tailwind preflight 会清零所有元素的 margin，原生 <dialog> 因而失去 UA 的居中。
+// 公共层必须恢复模态弹窗的 fixed + inset:0 + margin:auto，避免只有个别页面居中。
+const modalBase = rules.find(rule => rule.selectors === 'dialog:modal')
+assert.ok(modalBase
+  && /position\s*:\s*fixed/.test(modalBase.body)
+  && /inset\s*:\s*0/.test(modalBase.body)
+  && /margin\s*:\s*auto/.test(modalBase.body),
+  '所有原生模态弹窗必须在公共层显式居中，不能依赖被 preflight 清掉的 UA margin')
 // 构建会压缩选择器（`.app-shell > *:not(.sidebar)` 会变成 `.app-shell>:not(.sidebar)`），
 // 所以按语义判断：主题层里任何覆盖 .app-shell 直接子元素的定位规则都必须排除侧边栏。
 const themedShellChild = rules.filter(rule =>
@@ -77,6 +85,20 @@ assert.ok(!/\/assets\/models-[\w-]+\.js/.test(html), '模型页面不应在登�
 assert.ok(!html.includes('settings-'), '设置页面不应在登录首屏预加载')
 assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')
+const app = fs.readFileSync(new URL('app.js', web), 'utf8')
+const iconSource = fs.readFileSync(new URL('../packages/standalone/frontend/system/icons.tsx', import.meta.url), 'utf8')
+const iconCss = fs.readFileSync(new URL('../packages/standalone/frontend/system/icons.css', import.meta.url), 'utf8')
+const motionCss = fs.readFileSync(new URL('../packages/standalone/frontend/system/motion.css', import.meta.url), 'utf8')
+const shellSource = fs.readFileSync(new URL('../packages/standalone/frontend/components/shell.tsx', import.meta.url), 'utf8')
+assert.match(iconSource, /@phosphor-icons\/react/, 'icons must use the open-source Phosphor icon family')
+assert.doesNotMatch(iconSource, /lucide-react/, 'icons must not keep the replaced Lucide dependency')
+assert.match(iconCss, /prefers-reduced-motion:\s*reduce/, 'icon motion must honor reduced-motion')
+assert.match(iconCss, /\[data-motion="off"\]/, 'icon motion must honor the in-app motion switch')
+assert.match(motionCss, /prefers-reduced-motion:\s*reduce/, 'motion layer must honor reduced-motion')
+assert.match(motionCss, /\[data-motion="off"\]/, 'motion layer must honor the in-app motion switch')
+assert.match(shellSource, /console-nav-glider/, 'sidebar navigation must keep its gliding selection surface')
+assert.match(shellSource, /useNavGlider/, 'sidebar navigation must track the active row geometrically')
+assert.ok(!app.includes('lucide-react'), 'the built frontend must not bundle Lucide')
 // Rollup can put the page registry in a shared module. Follow only static
 // dependencies of the desktop entry, keeping Studio's imports out of its graph.
 const modules = new Map()
@@ -111,6 +133,19 @@ for (const marker of ['models-ready', 'usage-ready']) {
 const entrySource = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
 assert.match(entrySource, /import \{ Models \} from '\.\/models'/, 'models page must be in the first-paint bundle')
 assert.match(entrySource, /import \{ Usage \} from '\.\/usage'/, 'usage page must be in the first-paint bundle')
+
+// Local workflow studio and the live subagent graph must stay wired into the
+// merged console rather than disappearing during a branch integration.
+const workflowSource = fs.readFileSync(new URL('../packages/standalone/frontend/workflows/index.tsx', import.meta.url), 'utf8')
+assert.match(workflowSource, /data-testid="workflow-studio"/, 'Workflow Studio must expose its root page')
+assert.ok(fs.existsSync(new URL('../packages/standalone/frontend/code-review/index.tsx', import.meta.url)), 'Code Review page missing')
+const agentGraphSource = fs.readFileSync(new URL('../packages/standalone/frontend/agent-graph.tsx', import.meta.url), 'utf8')
+assert.match(agentGraphSource, /\/workbench\/agent-graph/, 'agent graph must use the live sessions endpoint')
+assert.match(agentGraphSource, /export function useAgentGraphSummary/, 'agent graph summary hook must remain available')
+assert.match(shellSource, /useAgentGraphSummary/, 'shell must surface live subagent activity')
+const managementSource = fs.readFileSync(new URL('../packages/standalone/management.mjs', import.meta.url), 'utf8')
+assert.match(managementSource, /workbench\/agent-graph/, 'management API must expose the live agent graph')
+assert.ok(fs.existsSync(new URL('../packages/standalone/agent-sessions.mjs', import.meta.url)), 'agent session adapters must ship with the standalone service')
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
 const settingsSource = fs.readFileSync(new URL('../packages/standalone/frontend/settings.tsx', import.meta.url), 'utf8')
 assert.match(modelsSource, /visibilityPolicy/)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ChevronDown, CircleAlert, Check, LoaderCircle, RotateCcw, Save, Settings2, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ChevronDown, CircleAlert, Check, LoaderCircle, RotateCcw, Save, Settings2, RefreshCw, ShieldCheck } from './system/icons'
 import { Badge, Button, Card, Input } from './components/ui'
 import { t } from './i18n.mjs'
 import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } from './settings-data.mjs'
@@ -126,21 +126,21 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
     </header>
     <form onSubmit={event => { void submit(event) }} noValidate>
       <fieldset disabled={saving} className="settings-fieldset">
-        <Card className="settings-card"><div className="settings-card-heading"><Settings2 size={16} /><div><h2>{t('cfg.inferenceTitle')}</h2><p>{t('cfg.inferenceSub')}</p></div></div>
+        <Card className="settings-card"><div className="settings-card-heading"><Settings2 size={18} weight="duotone" /><div><h2>{t('cfg.inferenceTitle')}</h2><p>{t('cfg.inferenceSub')}</p></div></div>
           {toggle('enabled', t('cfg.enabled'), t('cfg.enabledHelp'), false, visibility.timingLive, visibility.timingLiveHelp)}
           {toggle('exposeRegionModels', t('cfg.exposeRegion'), t('cfg.exposeRegionHelp'), false, visibility.timingLive, visibility.timingLiveHelp)}
           {toggle('streamRecovery', t('cfg.recovery'), t('cfg.recoveryHelp'), false, visibility.timingNextRequest, visibility.timingNextRequestHelp)}
           {numeric('defaultMaxTokens', t('cfg.maxTokens'), t('cfg.maxTokensHelp'), 512, 131072, visibility.timingNextRequest, visibility.timingNextRequestHelp)}
           <p className="settings-note" role="note"><CircleAlert size={15} /><span>{visibility.managedInModels}</span></p>
         </Card>
-        <Card className="settings-card"><div className="settings-card-heading"><RefreshCw size={16} /><div><h2>{t('cfg.refreshTitle')}</h2><p>{t('cfg.refreshSub')}</p></div></div>
+        <Card className="settings-card"><div className="settings-card-heading"><RefreshCw size={18} weight="duotone" /><div><h2>{t('cfg.refreshTitle')}</h2><p>{t('cfg.refreshSub')}</p></div></div>
           {numeric('probeIntervalMinutes', t('cfg.interval'), t('cfg.intervalHelp'), 1, 1440, visibility.timingNextCycle, visibility.timingNextCycleHelp)}
           {toggle('standaloneProbe', t('cfg.probe'), t('cfg.probeHelp'), true, visibility.timingNextCycle, visibility.timingNextCycleHelp)}
           <p className="settings-note" role="note"><CircleAlert size={15} /><span>{summary.automaticRefresh
             ? t('cfg.refreshOn')
             : t('cfg.refreshOff')}</span></p>
         </Card>
-        <Card className="settings-card"><div className="settings-card-heading"><ShieldCheck size={16} /><div><h2>{t('cfg.laneTitle')}</h2><p>{t('cfg.laneSub')}</p></div></div>
+        <Card className="settings-card"><div className="settings-card-heading"><ShieldCheck size={18} weight="duotone" /><div><h2>{t('cfg.laneTitle')}</h2><p>{t('cfg.laneSub')}</p></div></div>
           <div className="settings-field settings-exits-field">
             <label htmlFor="setting-laneExits"><strong>{t('cfg.laneExitsLabel')}{timing(visibility.timingNextConnection, visibility.timingNextConnectionHelp)}</strong><small>{t('cfg.laneExitsHelp')}</small></label>
             <textarea id="setting-laneExits" name="laneExits" rows={4} className="settings-textarea"

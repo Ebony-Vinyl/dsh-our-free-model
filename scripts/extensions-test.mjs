@@ -33,9 +33,13 @@ process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
 // run: which workers loaded, and which were asked to terminate.
 const workersLoaded = new Set()
 const workersStopped = new Set()
+const workerLoadIds = []
 const workerPostMessage = Worker.prototype.postMessage
 Worker.prototype.postMessage = function (message, ...rest) {
-  if (message !== null && typeof message === 'object' && message.action === 'load') workersLoaded.add(this)
+  if (message !== null && typeof message === 'object' && message.action === 'load') {
+    workersLoaded.add(this)
+    workerLoadIds.push(message.manifest?.id ?? '')
+  }
   return workerPostMessage.call(this, message, ...rest)
 }
 const workerTerminate = Worker.prototype.terminate
@@ -202,8 +206,34 @@ function makeRegistry() {
 let registryPort
 let registryPayload
 let signature
+let slowRegistryRequests = 0
+let slowRegistryClosed = 0
+const slowSockets = new Set()
+let slowModelRequests = 0
+let slowModelGate = true
+const slowModelSockets = new Set()
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x')
+  if (url.pathname === '/slow-models') {
+    slowModelRequests += 1
+    slowModelSockets.add(req.socket)
+    req.socket.once('close', () => slowModelSockets.delete(req.socket))
+    res.writeHead(200, { 'content-type': 'application/json' })
+    if (slowModelGate) { res.end('{}'); return }
+    res.write('{')
+    return
+  }
+  if (url.pathname === '/slow-registry.json' || url.pathname === '/slow-registry.sig') {
+    slowRegistryRequests += 1
+    slowSockets.add(req.socket)
+    res.once('close', () => {
+      slowRegistryClosed += 1
+      slowSockets.delete(req.socket)
+    })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.write('{')
+    return
+  }
   if (url.pathname === '/registry.json') {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(registryPayload))
@@ -607,6 +637,146 @@ console.log('\n=== 8. reconciling the market never orphans a worker ===')
   const orphaned = [...workersLoaded].filter(worker => !workersStopped.has(worker))
   check('every worker that ever loaded was terminated', orphaned.length, 0)
   check('the run spawned workers, so the check above is not vacuous', workersLoaded.size > 0, true)
+}
+
+console.log('\n=== 9. dispose aborts in-flight fetches and keeps stopped runtimes inert ===')
+{
+  const disposeDir = path.join(dataDir, 'dispose-registry')
+  const savedRegistry = process.env.OFM_EXTENSIONS_REGISTRY
+  process.env.OFM_EXTENSIONS_REGISTRY = `http://127.0.0.1:${registryPort}/slow-registry.json`
+  const beforeRequests = slowRegistryRequests
+  const beforeClosed = slowRegistryClosed
+  let runtime
+  try {
+    runtime = createExtensionRuntime({ dataDir: disposeDir, logger: { warn: () => {} }, hostVersion: '2.8.1' })
+    let refreshSettled = false
+    const refreshing = runtime.refreshRegistry({ force: true })
+    refreshing.then(() => { refreshSettled = true }, () => { refreshSettled = true })
+    const deadline = Date.now() + 5000
+    while (slowRegistryRequests - beforeRequests < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('both in-flight registry fetches reached the slow mirror', slowRegistryRequests - beforeRequests, 2)
+    const disposing = runtime.dispose()
+    check('dispose is idempotent', runtime.dispose() === disposing, true)
+    const settledPromptly = await Promise.race([
+      refreshing.then(() => true, () => true),
+      new Promise(resolve => setTimeout(() => resolve(false), 2000)),
+    ])
+    await disposing
+    await Promise.resolve()
+    check('the in-flight registry refresh rejects promptly after dispose', settledPromptly, true)
+    check('dispose waits for the aborted registry refresh to settle', refreshSettled, true)
+    const closeDeadline = Date.now() + 1000
+    while (slowRegistryClosed - beforeClosed < 2 && Date.now() < closeDeadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('the aborted registry sockets are closed', slowRegistryClosed - beforeClosed, 2)
+    check('an aborted refresh writes no cache', fs.existsSync(path.join(disposeDir, 'extensions', 'registry-cache.json')), false)
+    const stopped = error => /stopped/i.test(String(error?.message ?? error))
+    check('the aborted refresh fails as stopped', await refreshing.then(() => false, stopped), true)
+    const requestsAfterDispose = slowRegistryRequests
+    check('a disposed runtime refuses new registry work', await runtime.refreshRegistry({ force: true }).then(() => false, stopped), true)
+    check('a disposed runtime refuses new installs', await runtime.install('missing-extension').then(() => false, stopped), true)
+    check('a disposed runtime refuses page RPCs', await runtime.pageRpc('missing-plugin', 'page', 'plugin.info').then(() => false, stopped), true)
+    check('a disposed runtime serves no cover fetch', await runtime.coverImage('missing-plugin'), null)
+    const stoppedCall = async run => {
+      try { await run(); return false } catch (error) { return stopped(error) }
+    }
+    check('a disposed runtime refuses config and secret writes', [
+      await stoppedCall(() => runtime.saveConfig('missing', {})),
+      await stoppedCall(() => runtime.saveSecret('missing', 'key', 'value')),
+    ], [true, true])
+    check('a disposed runtime refuses pin, enable, rollback and uninstall mutations', [
+      await stoppedCall(() => runtime.setPinnedVersion('missing', null)),
+      await stoppedCall(() => runtime.setEnabled('missing', true)),
+      await stoppedCall(() => runtime.rollback('missing', '1.0.0')),
+      await stoppedCall(() => runtime.uninstall('missing')),
+    ], [true, true, true, true])
+    check('a disposed runtime refuses self-tests, builtins, pages and update scans', [
+      await stoppedCall(() => runtime.runSelfTest('missing')),
+      await stoppedCall(() => runtime.registerBuiltin({})),
+      await stoppedCall(() => runtime.pages()),
+      await stoppedCall(() => runtime.updatesAvailable()),
+    ], [true, true, true, true])
+    await new Promise(resolve => setTimeout(resolve, 30))
+    check('a disposed runtime starts no new fetches', slowRegistryRequests, requestsAfterDispose)
+  } finally {
+    if (runtime) await runtime.dispose().catch(() => {})
+    for (const socket of slowSockets) socket.destroy()
+    if (savedRegistry === undefined) delete process.env.OFM_EXTENSIONS_REGISTRY
+    else process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+  }
+}
+
+console.log('\n=== 10. dispose stops an in-flight remount/listModels and trims late workers ===')
+{
+  const disposeDir = path.join(dataDir, 'dispose-remount')
+  const sourcesRoot = path.join(dataDir, 'local-sources')
+  const origin = `http://127.0.0.1:${registryPort}`
+  const makeLocalChannel = (id, source, models) => {
+    const dir = path.join(sourcesRoot, id)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'main.mjs'), source)
+    fs.writeFileSync(path.join(dir, 'ofm-plugin.json'), JSON.stringify({
+      schemaVersion: 1, id, name: id, version: '1.0.0', type: 'channel',
+      main: 'main.mjs', files: ['main.mjs'],
+      permissions: { network: [origin], secrets: [], storage: false },
+      ...(models ? { models } : {}),
+    }))
+    return dir
+  }
+  const alphaId = 'remount-alpha'
+  const betaId = 'remount-beta'
+  const alphaDir = makeLocalChannel(alphaId, `export default {
+    async listModels(ctx) {
+      await ctx.fetch('${origin}/slow-models')
+      return [{ id: 'alpha-model', name: 'Alpha Model', contextWindow: 4096, maxOutput: 512, vision: false, reasoning: false }]
+    },
+    async prepareChat() { return { url: '${origin}/chat', wire: 'chat' } },
+  }
+  `)
+  const betaDir = makeLocalChannel(betaId, `export default {
+    async prepareChat() { return { url: '${origin}/chat', wire: 'chat' } },
+  }
+  `, [{ id: 'beta-model', name: 'Beta Model', contextWindow: 4096, maxOutput: 512, vision: false, reasoning: false }])
+
+  const workersBefore = new Set(workersLoaded)
+  let runtime
+  try {
+    slowModelGate = true
+    runtime = createExtensionRuntime({ dataDir: disposeDir, logger: { warn: () => {} }, hostVersion: '2.8.1' })
+    await runtime.installLocal({ path: alphaDir, acknowledgeUnsigned: true })
+    await runtime.installLocal({ path: betaDir, acknowledgeUnsigned: true })
+    check('both channel extensions mount before the race', runtime.listInstalled().filter(row => row.state === 'ready').length, 2)
+    await runtime.setEnabled(betaId, false)
+    const betaLoadsBefore = workerLoadIds.filter(id => id === betaId).length
+    slowModelGate = false
+    const requestsBefore = slowModelRequests
+    const enabling = runtime.setEnabled(betaId, true)
+    void enabling.catch(() => {})
+    const deadline = Date.now() + 5000
+    while (slowModelRequests === requestsBefore && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('the remount reached the in-flight listModels fetch', slowModelRequests > requestsBefore, true)
+    const loadsAtDispose = workerLoadIds.length
+    const disposing = runtime.dispose()
+    check('dispose is idempotent while remount is in flight', runtime.dispose() === disposing, true)
+    await disposing
+    await enabling.then(() => true, () => true)
+    await new Promise(resolve => setTimeout(resolve, 150))
+    check('no second channel worker starts after dispose', workerLoadIds.slice(loadsAtDispose).filter(id => id === betaId).length, 0)
+    check('the second channel never reloads after the disposed remount', workerLoadIds.filter(id => id === betaId).length, betaLoadsBefore)
+    check('no extension state is resurrected after dispose', runtime.listInstalled().map(row => [row.id, row.state]), [[alphaId, 'stopped'], [betaId, 'stopped']])
+    check('the disposed runtime serves no catalog rows', runtime.catalog, [])
+    const orphaned = [...workersLoaded].filter(worker => !workersBefore.has(worker) && !workersStopped.has(worker))
+    check('no worker from the disposed remount is left running', orphaned.length, 0)
+    const closeDeadline = Date.now() + 1000
+    while (slowModelSockets.size > 0 && Date.now() < closeDeadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('the in-flight remount fetch socket is closed', slowModelSockets.size, 0)
+    const secondDispose = runtime.dispose()
+    check('the second dispose returns the same idle promise', secondDispose === disposing, true)
+    check('the second dispose resolves cleanly', await secondDispose.then(() => true, () => false), true)
+  } finally {
+    if (runtime) await runtime.dispose().catch(() => {})
+    for (const socket of slowModelSockets) socket.destroy()
+    slowModelGate = true
+  }
 }
 
 server.close()
