@@ -1,8 +1,10 @@
 # Local Studio UI
 
-> 2026-12-19 update: the default Local Hub registry now composes the concrete
-> module factories, including workflows, memory, code review, retrieval and
-> NVIDIA capability modules. See
+> 2026-12-19 update: the default Local Hub registry composes the concrete
+> module factories, including workflows, memory, code review, retrieval and the
+> guard/router/review/research/vision/structured capability modules. Dependent
+> hosted-model routes remain experimental and paused (503) because the default
+> factories do not inject model ports. See
 > [workflows-memory-code-review.md](workflows-memory-code-review.md); the B7
 > history below is retained as historical context.
 >

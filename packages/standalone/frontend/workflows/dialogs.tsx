@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { WorkbenchDialog } from '../components/workbench-dialog'
 import { L } from './catalog'
 import { wfApi, workflowError } from './api'
+import { hasWorkflowErrorReason } from './errors.mjs'
 import { WfIcon } from './icons'
 import { MarkdownPreview } from './markdown-preview'
 import { ModelRecommendationPanel } from './model-dialog'
@@ -13,6 +14,13 @@ import type {
 
 function ModalActions({ children }: { children: ReactNode }) {
   return <div className="wf-modal-actions">{children}</div>
+}
+
+function validationMessage(row: { code: string; message?: string }): string {
+  if (hasWorkflowErrorReason(row.code)) {
+    return workflowError({ code: row.code, details: { reason: row.code } })
+  }
+  return row.message || row.code
 }
 
 interface RunField { key: string; label?: string; type?: string; required?: boolean; default?: unknown }
@@ -241,8 +249,8 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
           <span><WfIcon name="workflow" size={14} />{depCount} {L('条依赖', 'deps')}</span>
           <span><WfIcon name="cpu" size={14} />{usedModel}</span>
         </div>
-        {!plan.validation.ok && <div className="wf-ai-issues is-error"><strong>{L('需要修正', 'Needs fixes')}</strong>{plan.validation.errors.map((row, index) => <span key={index}>{row.message || row.code}</span>)}</div>}
-        {plan.validation.warnings.length > 0 && <div className="wf-ai-issues is-warning"><strong>{L('提示', 'Notes')}</strong>{plan.validation.warnings.slice(0, 5).map((row, index) => <span key={index}>{row.message || row.code}</span>)}</div>}
+        {!plan.validation.ok && <div className="wf-ai-issues is-error"><strong>{L('需要修正', 'Needs fixes')}</strong>{plan.validation.errors.map((row, index) => <span key={index}>{validationMessage(row)}</span>)}</div>}
+        {plan.validation.warnings.length > 0 && <div className="wf-ai-issues is-warning"><strong>{L('提示', 'Notes')}</strong>{plan.validation.warnings.slice(0, 5).map((row, index) => <span key={index}>{validationMessage(row)}</span>)}</div>}
         {taskCount > 0 && <div className="wf-ai-task-preview">
           <div className="wf-ai-section-head"><span>{L('任务与难度', 'Tasks & difficulty')}</span><div>{Object.entries(difficultyCounts).map(([key, value]) => <span key={key} className={`wf-difficulty-pill is-${key}`}>{TASK_DIFFICULTY_LABEL[key as keyof typeof TASK_DIFFICULTY_LABEL] ?? key} {value}</span>)}</div></div>
           <div className="wf-ai-task-list">
@@ -292,7 +300,7 @@ export function ValidationDialog({ open, errors, warnings, onClose }: { open: bo
       <div className="wf-issue-list">
         {rows.map((row, index) => <div key={index} className={`wf-issue-row is-${row.severity}`}>
           <WfIcon name={row.severity === 'error' ? 'alert' : 'shieldAlert'} size={15} />
-          <div><strong>{row.message || row.code}</strong>{row.nodeId && <code>{row.nodeId}</code>}</div>
+          <div><strong>{validationMessage(row)}</strong>{row.nodeId && <code>{row.nodeId}</code>}</div>
         </div>)}
       </div>
       <ModalActions><button type="button" className="wf-btn wf-btn-primary" onClick={onClose}>{L('知道了', 'Done')}</button></ModalActions>

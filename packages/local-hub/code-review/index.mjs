@@ -11,7 +11,7 @@ import {
 } from './reviews.mjs'
 import { buildFixPrompt } from './prompts.mjs'
 import {
-  CodeReviewError, invalid, notFound, notReady, reviewError, wrapRoute,
+  CodeReviewError, cancelled, invalid, notFound, notReady, reviewError, wrapRoute,
 } from './errors.mjs'
 import {
   LIMITS, oneLine, optionalPositiveInt, optionalText, queryString, requireText, safeText,
@@ -21,6 +21,8 @@ const WORKSPACE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3
 const REVIEW_ID = /^[A-Za-z0-9_-]{8,100}$/
 const SCOPE_VALUES = ['all', 'committed', 'uncommitted']
 const MODE_VALUES = ['auto', 'coderabbit', 'ofm']
+const CONTROL_PATH = /[\u0000-\u001f\u007f]/
+const WORKSPACE_STATUS_CONCURRENCY = 4
 const GITLAB_ID = value => {
   const id = Number(value)
   if (!Number.isSafeInteger(id) || id < 1) invalid('INVALID_MERGE_REQUEST')
@@ -46,6 +48,19 @@ function samePath(left, right) {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
+async function mapLimit(items, limit, worker) {
+  const results = new Array(items.length)
+  let next = 0
+  const run = async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await worker(items[index], index)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, run))
+  return results
+}
+
 function workspaceStore(ctx) {
   let pending = Promise.resolve()
   let cache = null
@@ -62,13 +77,22 @@ function workspaceStore(ctx) {
       throw new CodeReviewError('STORAGE_FAILED', 'INVALID_WORKSPACE_STORE')
     }
     const rows = []
+    const seen = new Set()
     for (const row of doc.workspaces) {
-      if (!row || typeof row !== 'object' || !WORKSPACE_ID.test(String(row.id ?? ''))
+      if (rows.length >= LIMITS.workspaces) break
+      if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !WORKSPACE_ID.test(row.id)
         || typeof row.pathB64 !== 'string' || !/^[A-Za-z0-9_-]+$/.test(row.pathB64)) continue
+      if (seen.has(row.id)) continue
       let workspacePath
-      try { workspacePath = Buffer.from(row.pathB64, 'base64url').toString('utf8') } catch { continue }
-      if (!path.isAbsolute(workspacePath)) continue
-      rows.push({ id: row.id, name: oneLine(row.name ?? path.basename(workspacePath), 120), path: workspacePath, addedAt: row.addedAt ?? null })
+      try { workspacePath = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(row.pathB64, 'base64url')) } catch { continue }
+      if (!workspacePath || workspacePath.length > LIMITS.path || CONTROL_PATH.test(workspacePath)
+        || /^(?:\\\\|\/\/)/.test(workspacePath) || !path.isAbsolute(workspacePath)) continue
+      const addedAt = typeof row.addedAt === 'string' && row.addedAt.length <= 64 && Number.isFinite(Date.parse(row.addedAt))
+        ? row.addedAt : null
+      const fallbackName = oneLine(path.basename(workspacePath), 120) || 'Workspace'
+      const name = oneLine(typeof row.name === 'string' ? row.name : '', 120) || fallbackName
+      seen.add(row.id)
+      rows.push({ id: row.id, name, path: workspacePath, addedAt })
     }
     cache = { version: 1, workspaces: rows }
     return cache
@@ -102,20 +126,22 @@ function workspaceStore(ctx) {
       return structuredClone(row)
     },
     add: row => serial(async () => {
-      const doc = await load()
+      const doc = structuredClone(await load())
       const existing = doc.workspaces.find(item => samePath(item.path, row.path))
       if (existing) return structuredClone(existing)
       if (doc.workspaces.length >= LIMITS.workspaces) invalid('WORKSPACE_LIMIT')
       doc.workspaces.push(row)
       await persist(doc)
+      cache = doc
       return structuredClone(row)
     }),
     remove: id => serial(async () => {
-      const doc = await load()
+      const doc = structuredClone(await load())
       const index = doc.workspaces.findIndex(item => item.id === id)
       if (index < 0) notFound('WORKSPACE_NOT_FOUND')
       doc.workspaces.splice(index, 1)
       await persist(doc)
+      cache = doc
       return { deleted: true }
     }),
     count: async () => (await load()).workspaces.length,
@@ -126,7 +152,7 @@ function workspaceStore(ctx) {
 function publicWorkspace(row, extra = {}) {
   return {
     id: row.id,
-    name: oneLine(row.name ?? 'Workspace', 120),
+    name: oneLine(row.name ?? 'Workspace', 120) || 'Workspace',
     addedAt: row.addedAt ?? null,
     ...extra,
   }
@@ -145,11 +171,21 @@ function normalizeReviewBody(input) {
   return { scope, mode, base, focus: focus ? safeText(focus, 2000) : null, model: model ? oneLine(model, 160) : null }
 }
 
+function validateFixPromptOptions(body) {
+  assertKeys(body, ['findingIds', 'includeNits', 'mode'])
+  if (body.findingIds !== undefined && (!Array.isArray(body.findingIds) || body.findingIds.some(id => typeof id !== 'string'))) {
+    invalid('INVALID_FINDING')
+  }
+  if (body.includeNits !== undefined && typeof body.includeNits !== 'boolean') invalid('INVALID_INPUT')
+  if (body.mode !== undefined && !['copy', 'workflow'].includes(body.mode)) invalid('INVALID_MODE')
+}
+
 const SEVERITY_RANK = { Critical: 0, Major: 1, Minor: 2, Nitpick: 3, Info: 4 }
 
 /** Keep the wire copy below Local Hub's 256 KiB projection ceiling and disclose omissions. */
 function fitReviewDto(review, maxBytes = 190 * 1024) {
   const copy = structuredClone(review)
+  const priorOmitted = Number.isSafeInteger(review.omittedFindings) && review.omittedFindings > 0 ? review.omittedFindings : 0
   const size = () => Buffer.byteLength(JSON.stringify(copy))
   if (size() <= maxBytes) return copy
   const original = copy.findings.length
@@ -170,9 +206,9 @@ function fitReviewDto(review, maxBytes = 190 * 1024) {
     if (typeof copy.summary === 'string') copy.summary = safeText(copy.summary, 1500)
   }
   while (copy.findings.length > 0 && size() > maxBytes) copy.findings.pop()
-  if (original > copy.findings.length) {
+  if (original > copy.findings.length || priorOmitted > 0) {
     copy.truncated = true
-    copy.omittedFindings = original - copy.findings.length
+    copy.omittedFindings = priorOmitted + original - copy.findings.length
   }
   return copy
 }
@@ -231,6 +267,7 @@ export function createCodeReviewModule(ctx, options = {}) {
     bins: options.bins,
     runner: options.runner,
     which: options.which,
+    ...(options.platform ? { platform: options.platform } : {}),
   })
   const git = options.git ?? createGit({ exec })
   const gitlab = options.gitlab ?? createGitLab({ exec, options, env: options.env })
@@ -240,6 +277,14 @@ export function createCodeReviewModule(ctx, options = {}) {
   const now = () => (typeof clock === 'function' ? clock() : Date.now())
   let closed = false
   let pending = Promise.resolve()
+
+  function shimReason(name) {
+    if (typeof exec.unavailableReason !== 'function') return null
+    try {
+      return exec.unavailableReason(name) === 'CLI_SHIM_UNSUPPORTED' ? 'CLI_SHIM_UNSUPPORTED' : null
+    } catch { return null }
+  }
+  const coderabbitUnavailable = () => shimReason('coderabbit') ?? 'CODERABBIT_MISSING'
 
   const chatPort = () => {
     const candidate = options.chat ?? ctx.providers?.runtime?.chat ?? ctx.providers?.chat
@@ -302,7 +347,14 @@ export function createCodeReviewModule(ctx, options = {}) {
         cwd: row.path, timeoutMs: 15 * 60 * 1000, maxBuffer: LIMITS.outputBytes, signal,
       })
     } catch (error) {
-      if (error?.code === 'CLI_MISSING' && request.mode === 'auto') return null
+      if (error?.code === 'CLI_MISSING') {
+        if (request.mode === 'auto') return null
+        notReady('CODERABBIT_MISSING')
+      }
+      if (error?.code === 'CLI_UNAVAILABLE') {
+        if (request.mode === 'auto') return null
+        throw error
+      }
       if (error?.code === 'CANCELLED' || error?.code === 'TIMEOUT') throw error
       if (error?.stdout && error.stdout.trim()) {
         output = error.stdout
@@ -358,12 +410,12 @@ export function createCodeReviewModule(ctx, options = {}) {
     let result = null
     let engine = 'coderabbit'
     const canRunCoderabbit = request.mode !== 'ofm' && exec.available('coderabbit')
-    if (request.mode === 'coderabbit' && !canRunCoderabbit) notReady('CODERABBIT_MISSING')
+    if (request.mode === 'coderabbit' && !canRunCoderabbit) notReady(coderabbitUnavailable())
     if (canRunCoderabbit) {
       result = await runCoderabbit(row, request, { signal, job })
     }
     if (!result) {
-      if (request.mode === 'coderabbit') notReady('CODERABBIT_MISSING')
+      if (request.mode === 'coderabbit') notReady(coderabbitUnavailable())
       engine = 'ofm'
       result = await runOfmReview(row, branch, request, { signal, job })
     }
@@ -378,6 +430,8 @@ export function createCodeReviewModule(ctx, options = {}) {
       status: result.status,
       summary: result.summary,
       findings: result.findings,
+      omittedFindings: result.omittedFindings,
+      truncated: result.truncated === true,
       startedAt,
       completedAt: now(),
     })
@@ -406,16 +460,23 @@ export function createCodeReviewModule(ctx, options = {}) {
   const routes = [
     { method: 'GET', path: '/code-review/workspaces', handle: wrap(async ({ signal }) => {
       const rows = await workspaces.list()
-      const visible = await Promise.all(rows.map(async row => {
+      const visible = await mapLimit(rows, WORKSPACE_STATUS_CONCURRENCY, async row => {
         try {
           return publicWorkspace(row, await workspaceLite(row, signal))
-        } catch {
-          return publicWorkspace(row, { branch: 'unknown', dirty: false })
+        } catch (error) {
+          if (signal?.aborted || error?.code === 'CANCELLED' || error?.code === 'ABORT_ERR') cancelled()
+          return publicWorkspace(row, { branch: 'unknown', dirty: false, statusUnknown: true })
         }
-      }))
+      })
+      const cli = { coderabbit: exec.available('coderabbit'), glab: exec.available('glab'), git: exec.available('git') }
+      const cliReasons = {}
+      for (const name of ['coderabbit', 'glab', 'git']) {
+        if (!cli[name] && shimReason(name)) cliReasons[name] = 'CLI_SHIM_UNSUPPORTED'
+      }
       return {
         workspaces: visible,
-        cli: { coderabbit: exec.available('coderabbit'), glab: exec.available('glab'), git: exec.available('git') },
+        cli,
+        ...(Object.keys(cliReasons).length ? { cliReasons } : {}),
       }
     }) },
     { method: 'POST', path: '/code-review/workspaces', bodyKeys: ['path'], handle: wrap(async ({ body, signal }) => {
@@ -423,7 +484,7 @@ export function createCodeReviewModule(ctx, options = {}) {
       const input = requireText(body.path, LIMITS.path, 'path')
       const row = await prepareWorkspace(input)
       const saved = await workspaces.add(row)
-      const extra = await workspaceLite(saved, signal).catch(() => ({ branch: 'unknown', dirty: false }))
+      const extra = await workspaceLite(saved, signal).catch(() => ({ branch: 'unknown', dirty: false, statusUnknown: true }))
       return { workspace: publicWorkspace(saved, extra) }
     }) },
     { method: 'DELETE', path: '/code-review/workspaces/:id', bodyKeys: [], handle: wrap(async ({ params }) => {
@@ -438,7 +499,10 @@ export function createCodeReviewModule(ctx, options = {}) {
     { method: 'GET', path: '/code-review/workspaces/:id/usage', handle: wrap(async ({ params, signal }) => {
       if (!WORKSPACE_ID.test(params.id)) invalid('INVALID_WORKSPACE_ID')
       const row = await workspaces.get(params.id)
-      if (!exec.available('coderabbit')) return { installed: false, text: '' }
+      if (!exec.available('coderabbit')) {
+        const reason = shimReason('coderabbit')
+        return { installed: false, text: '', ...(reason ? { reason } : {}) }
+      }
       try {
         const output = await gitlab.usage(row.path, { signal })
         return { installed: true, text: safeText(String(output ?? ''), 4000) }
@@ -452,7 +516,7 @@ export function createCodeReviewModule(ctx, options = {}) {
       const request = normalizeReviewBody(body)
       const hasCoderabbit = exec.available('coderabbit')
       const hasChat = Boolean(chatPort())
-      if (request.mode === 'coderabbit' && !hasCoderabbit) notReady('CODERABBIT_MISSING')
+      if (request.mode === 'coderabbit' && !hasCoderabbit) notReady(coderabbitUnavailable())
       if (request.mode === 'ofm' && !hasChat) notReady('MODEL_RUNTIME_UNAVAILABLE')
       if (request.mode === 'auto' && !hasCoderabbit && !hasChat) notReady('MODEL_RUNTIME_UNAVAILABLE')
       if (!hasCoderabbit && request.mode !== 'coderabbit' && options.chat === undefined
@@ -489,13 +553,16 @@ export function createCodeReviewModule(ctx, options = {}) {
     }) },
     { method: 'POST', path: '/code-review/reviews/:id/fix-prompt', bodyKeys: ['findingIds', 'includeNits', 'mode'], handle: wrap(async ({ params, body }) => {
       if (!REVIEW_ID.test(params.id)) invalid('INVALID_REVIEW_ID')
-      assertKeys(body, ['findingIds', 'includeNits', 'mode'])
-      if (body.findingIds !== undefined && (!Array.isArray(body.findingIds) || body.findingIds.some(id => typeof id !== 'string'))) {
-        invalid('INVALID_FINDING')
-      }
-      if (body.includeNits !== undefined && typeof body.includeNits !== 'boolean') invalid('INVALID_INPUT')
-      if (body.mode !== undefined && !['copy', 'workflow'].includes(body.mode)) invalid('INVALID_MODE')
+      validateFixPromptOptions(body)
       const review = await reviews.get(params.id)
+      return buildFixPrompt(review, { findingIds: body.findingIds, includeNits: body.includeNits === true })
+    }) },
+    { method: 'POST', path: '/code-review/gitlab/fix-prompt', bodyKeys: ['repo', 'iid', 'findingIds', 'includeNits', 'mode'], handle: wrap(async ({ body, signal }) => {
+      assertKeys(body, ['repo', 'iid', 'findingIds', 'includeNits', 'mode'])
+      const repo = validateRepo(body.repo)
+      const iid = GITLAB_ID(body.iid)
+      validateFixPromptOptions({ findingIds: body.findingIds, includeNits: body.includeNits, mode: body.mode })
+      const review = await gitlab.readMr(repo, iid, { signal })
       return buildFixPrompt(review, { findingIds: body.findingIds, includeNits: body.includeNits === true })
     }) },
     { method: 'GET', path: '/code-review/gitlab/inbox', handle: wrap(async ({ query, signal }) => {
@@ -506,7 +573,7 @@ export function createCodeReviewModule(ctx, options = {}) {
         configured = await gitlab.host({ signal })
       } catch (error) {
         if ([error?.code, error?.reason].some(value =>
-          ['GITLAB_NOT_CONFIGURED', 'GLAB_MISSING', 'INVALID_GITLAB_HOST', 'NOT_READY'].includes(value))) {
+          ['GITLAB_NOT_CONFIGURED', 'GLAB_MISSING', 'CLI_UNAVAILABLE', 'INVALID_GITLAB_HOST', 'NOT_READY'].includes(value))) {
           return { mrs: [], hostConfigured: false }
         }
         throw error
@@ -572,8 +639,10 @@ export function createCodeReviewModule(ctx, options = {}) {
   ]
 
   async function workspaceLite(row, signal) {
-    const [branch, changes] = await Promise.all([git.branch(row.path, { signal }), git.changeList(row.path, { signal })])
-    return { branch: oneLine(branch, 200), dirty: changes.length > 0 }
+    const [branch, changes] = await Promise.allSettled([git.branch(row.path, { signal }), git.changeList(row.path, { signal })])
+    if (branch.status === 'rejected') throw branch.reason
+    if (changes.status === 'rejected') throw changes.reason
+    return { branch: oneLine(branch.value, 200), dirty: changes.value.length > 0 }
   }
 
   async function snapshot() {

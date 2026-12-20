@@ -1,13 +1,15 @@
 import {
   MAX_NODES, MAX_EDGES, MAX_TEXT, NODE_TYPES, DEFAULT_CONCURRENCY, MAX_CONCURRENCY,
-  DEFAULT_RUN_TIMEOUT_MS, MAX_RUN_TIMEOUT_MS, WORKFLOW_SCHEMA, MAX_DOCUMENT_BYTES, nodePorts,
+  DEFAULT_RUN_TIMEOUT_MS, MAX_RUN_TIMEOUT_MS, WORKFLOW_SCHEMA, MAX_DOCUMENT_BYTES, MAX_OUTPUT_BYTES, nodePorts,
 } from './constants.mjs'
 import { compileExpression } from './expression.mjs'
 import { normalizeTasks, validateTaskGraph } from './tasks.mjs'
 
 const ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/
+const CASE_ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/
 const EDGE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 const VARIABLE = /^[a-zA-Z_$][A-Za-z0-9_$]{0,47}$/
+const TRIGGER_TYPES = new Set(['string', 'text', 'number', 'boolean', 'json'])
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const text = (value, max = MAX_TEXT) => typeof value === 'string' && value.length <= max && !value.includes('\u0000')
@@ -136,9 +138,12 @@ function normalizeVariable(input) {
 
 export function normalizeSettings(input) {
   const source = record(input) ? input : {}
+  const integer = (value, min, max, fallback) => Number.isFinite(value)
+    ? Math.min(max, Math.max(min, Math.trunc(value)))
+    : fallback
   return {
-    timeoutMs: clampNumber(source.timeoutMs, 1000, MAX_RUN_TIMEOUT_MS, DEFAULT_RUN_TIMEOUT_MS),
-    maxConcurrency: clampNumber(source.maxConcurrency, 1, MAX_CONCURRENCY, DEFAULT_CONCURRENCY),
+    timeoutMs: integer(source.timeoutMs, 1000, MAX_RUN_TIMEOUT_MS, DEFAULT_RUN_TIMEOUT_MS),
+    maxConcurrency: integer(source.maxConcurrency, 1, MAX_CONCURRENCY, DEFAULT_CONCURRENCY),
     errorPolicy: source.errorPolicy === 'continue' ? 'continue' : 'fail',
     ...(typeof source.defaultModel === 'string' && source.defaultModel.trim() && text(source.defaultModel.trim(), 200)
       ? { defaultModel: source.defaultModel.trim() } : {}),
@@ -167,6 +172,15 @@ export function normalizeGraph(input, { forRun = false } = {}) {
   if (input.nodes.length > MAX_NODES || input.nodes.length === 0) throw new Error('WORKFLOW_NODE_COUNT')
   const nodes = input.nodes.map(normalizeNode)
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) throw new Error('WORKFLOW_DUPLICATE_NODE')
+  const outputKeys = new Set(nodes.map(node => node.id))
+  const explicitOutputKeys = new Set()
+  for (const node of nodes) {
+    if (!node.outputKey) continue
+    if (node.outputKey !== node.id && outputKeys.has(node.outputKey)) throw new Error('WORKFLOW_OUTPUT_KEY')
+    if (explicitOutputKeys.has(node.outputKey)) throw new Error('WORKFLOW_OUTPUT_KEY')
+    explicitOutputKeys.add(node.outputKey)
+    outputKeys.add(node.outputKey)
+  }
   const rawEdges = Array.isArray(input.edges) ? input.edges : []
   if (rawEdges.length > MAX_EDGES) throw new Error('WORKFLOW_EDGE_COUNT')
   const edges = rawEdges.map(normalizeEdge)
@@ -176,7 +190,7 @@ export function normalizeGraph(input, { forRun = false } = {}) {
     if (node.type !== 'switch' || !Array.isArray(node.config.cases)) continue
     const ids = new Set()
     for (const row of node.config.cases) {
-      if (!record(row) || typeof row.id !== 'string' || !ID.test(row.id) || ids.has(row.id)) throw new Error('WORKFLOW_SWITCH_CASES')
+      if (!record(row) || typeof row.id !== 'string' || !CASE_ID.test(row.id) || ids.has(row.id)) throw new Error('WORKFLOW_SWITCH_CASES')
       ids.add(row.id)
     }
   }
@@ -262,19 +276,37 @@ function validateConfig(node) {
   const fail = reason => { throw new Error(`WORKFLOW_CONFIG:${reason}`) }
   if (type === 'trigger') {
     if (config.inputs !== undefined && (!Array.isArray(config.inputs) || config.inputs.length > 20)) fail('trigger.inputs')
+    const keys = new Set()
     for (const row of config.inputs ?? []) {
       if (!record(row) || typeof row.key !== 'string' || !VARIABLE.test(row.key) || row.key.length > 48) fail('trigger.input')
+      if (keys.has(row.key)) fail('trigger.input_duplicate')
+      keys.add(row.key)
+      if (row.label !== undefined && (typeof row.label !== 'string' || row.label.length > 120 || row.label.includes('\u0000'))) fail('trigger.input_label')
+      if (row.type !== undefined && !TRIGGER_TYPES.has(row.type)) fail('trigger.input_type')
+      if (row.required !== undefined && typeof row.required !== 'boolean') fail('trigger.input_required')
     }
     return
   }
   if (type === 'prompt') { if (!text(config.template ?? '', MAX_TEXT)) fail('prompt.template'); return }
-  if (type === 'output') { if (!text(config.value ?? '', MAX_TEXT)) fail('output.value'); return }
+  if (type === 'output') {
+    const value = config.value
+    if (value === undefined) return
+    if (typeof value === 'string') { if (!text(value, MAX_TEXT)) fail('output.value'); return }
+    if (value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return
+    try {
+      if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_OUTPUT_BYTES) fail('output.value')
+    } catch {
+      fail('output.value')
+    }
+    return
+  }
   if (type === 'llm') {
     if (config.model !== undefined && !text(config.model, 200)) fail('llm.model')
     for (const key of ['system', 'prompt']) if (config[key] !== undefined && !text(config[key], MAX_TEXT)) fail(`llm.${key}`)
     if (config.temperature !== undefined && (!Number.isFinite(config.temperature) || config.temperature < 0 || config.temperature > 2)) fail('llm.temperature')
     if (config.maxTokens !== undefined && (!Number.isSafeInteger(config.maxTokens) || config.maxTokens < 1 || config.maxTokens > 32768)) fail('llm.maxTokens')
     if (config.json !== undefined && typeof config.json !== 'boolean') fail('llm.json')
+    if (config.json === true) fail('llm.json_unsupported')
     return
   }
   if (type === 'agent') {
@@ -290,6 +322,7 @@ function validateConfig(node) {
     if (!text(config.query ?? '', 8000)) fail('knowledge.query')
     if (config.topK !== undefined && (!Number.isSafeInteger(config.topK) || config.topK < 1 || config.topK > 20)) fail('knowledge.topK')
     if (config.mode !== undefined && !['search', 'answer'].includes(config.mode)) fail('knowledge.mode')
+    if (config.model !== undefined && !text(config.model, 200)) fail('knowledge.model')
     return
   }
   if (type === 'memory') {
@@ -298,6 +331,9 @@ function validateConfig(node) {
     if (config.scope !== undefined && !['global', 'project'].includes(config.scope)) fail('memory.scope')
     if (config.tags !== undefined && (!Array.isArray(config.tags) || config.tags.length > 16 || config.tags.some(tag => !text(tag, 32)))) fail('memory.tags')
     if (config.importance !== undefined && (!Number.isFinite(config.importance) || config.importance < 0 || config.importance > 1)) fail('memory.importance')
+    for (const key of ['query', 'text']) if (config[key] !== undefined && (typeof config[key] !== 'string' || config[key].length > MAX_TEXT || config[key].includes('\u0000'))) fail(`memory.${key}`)
+    if (config.project !== undefined && !text(config.project, 200)) fail('memory.project')
+    if (config.model !== undefined && !text(config.model, 200)) fail('memory.model')
     return
   }
   if (type === 'tool') {
@@ -310,31 +346,50 @@ function validateConfig(node) {
     if (config.timeoutMs !== undefined && (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs < 100 || config.timeoutMs > 30000)) fail('code.timeoutMs')
     return
   }
-  if (type === 'condition') { if (!text(config.expression ?? '', 4000) || !config.expression.trim()) fail('condition.expression'); return }
+  if (type === 'condition') {
+    if (!text(config.expression ?? '', 4000) || !config.expression.trim()) fail('condition.expression')
+    try { compileExpression(config.expression) } catch { fail('condition.expression') }
+    return
+  }
   if (type === 'switch') {
     if (!text(config.expression ?? '', 4000) || !config.expression.trim()) fail('switch.expression')
+    try { compileExpression(config.expression) } catch { fail('switch.expression') }
     if (!Array.isArray(config.cases) || !config.cases.length || config.cases.length > 12) fail('switch.cases')
     const ids = new Set()
     for (const row of config.cases) {
-      if (!record(row) || typeof row.id !== 'string' || !ID.test(row.id) || ids.has(row.id) || !text(row.expression ?? '', 4000)) fail('switch.case')
+      if (!record(row) || typeof row.id !== 'string' || !CASE_ID.test(row.id) || ids.has(row.id) || !text(row.expression ?? '', 4000)) fail('switch.case')
+      try { compileExpression(row.expression) } catch { fail('switch.case') }
       ids.add(row.id)
     }
     return
   }
   if (type === 'loop') {
-    if (!text(config.items ?? '', 8000)) fail('loop.items')
+    if (Array.isArray(config.items)) {
+      if (config.items.length > 256) fail('loop.items')
+      try { if (Buffer.byteLength(JSON.stringify(config.items), 'utf8') > MAX_TEXT) fail('loop.items') } catch { fail('loop.items') }
+    } else if (!text(config.items ?? '', 8000)) fail('loop.items')
+    if (config.itemVar !== undefined && (typeof config.itemVar !== 'string' || !VARIABLE.test(config.itemVar))) fail('loop.itemVar')
     if (config.maxIterations !== undefined && (!Number.isSafeInteger(config.maxIterations) || config.maxIterations < 1 || config.maxIterations > 50)) fail('loop.maxIterations')
+    if (config.until !== undefined) {
+      if (!text(config.until, 4000) || !config.until.trim()) fail('loop.until')
+      try { compileExpression(config.until) } catch { fail('loop.until') }
+    }
     if (!Array.isArray(config.steps) || !config.steps.length || config.steps.length > 12) fail('loop.steps')
     for (const step of config.steps) {
       if (!record(step) || typeof step.type !== 'string' || !['prompt', 'llm', 'agent', 'knowledge', 'memory', 'tool', 'web_fetch', 'code'].includes(step.type)) fail('loop.step')
-      normalizeConfig(step.type, step.config)
+      validateConfig({ type: step.type, config: normalizeConfig(step.type, step.config) })
     }
     return
   }
-  if (type === 'approval') { if (config.message !== undefined && !text(config.message, 2000)) fail('approval.message'); return }
+  if (type === 'approval') {
+    if (config.message !== undefined && !text(config.message, 2000)) fail('approval.message')
+    if (config.noteRequired !== undefined && typeof config.noteRequired !== 'boolean') fail('approval.noteRequired')
+    return
+  }
   if (type === 'code_review') {
     if (config.scope !== undefined && !['all', 'committed', 'uncommitted'].includes(config.scope)) fail('code_review.scope')
     if (config.mode !== undefined && !['auto', 'coderabbit', 'ofm'].includes(config.mode)) fail('code_review.mode')
+    if (config.model !== undefined && !text(config.model, 200)) fail('code_review.model')
     return
   }
 }
@@ -360,12 +415,12 @@ function requiresModel(node, settings = {}) {
   if (explicit) return false
   if (node.type === 'loop') {
     return Array.isArray(node.config?.steps) && node.config.steps.some(step =>
-      ['llm', 'agent'].includes(step?.type) && !step?.config?.model)
+      requiresModel({ type: step?.type, config: step?.config ?? {} }, settings))
   }
   return ['llm', 'agent'].includes(node.type)
     || (node.type === 'knowledge' && node.config.mode === 'answer')
     || (node.type === 'memory' && node.config.mode === 'distill')
-    || (node.type === 'code_review' && node.config.mode === 'ofm')
+    || (node.type === 'code_review' && (!node.config.workspaceId || node.config.mode === 'ofm'))
 }
 
 /** Returns { ok, errors, warnings, graph }. Structural errors are fatal for storage. */

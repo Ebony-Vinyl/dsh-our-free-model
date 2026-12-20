@@ -203,7 +203,7 @@ export default {
         return text ? parseDshSession(text, { mtimeMs: file.mtimeMs, now: context.now }) : null
       }
       const node = context.fileCache
-        ? context.fileCache.parse(file.path, file.mtimeMs, file.size, parse)
+        ? context.fileCache.parse(file.path, file.mtimeMs, file.size, parse, context.now)
         : parse()
       if (node) nodes.push(node)
     }

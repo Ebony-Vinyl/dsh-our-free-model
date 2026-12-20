@@ -203,3 +203,177 @@ test('one-click agent MCP config preserves existing agent resources and material
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })
+
+test('disabling workflow MCP leaves client resources and binding unchanged on remove failure, and restores the service on apply failure', async () => {
+  const { ctx } = fakeContext()
+  const client = { id: 'codex', installed: true, running: false, launching: false }
+  let resources = [
+    { kind: 'mcp', name: 'ofm-mouth', content: '{}', clientId: 'codex', enabled: true },
+    { kind: 'mcp', name: 'ofm-workflows', content: '{}', clientId: 'codex', enabled: true },
+    { kind: 'prompt', name: 'ofm-workflows-instructions', content: 'instructions', clientId: 'codex', enabled: true },
+  ]
+  let failRemove = true
+  let failApply = false
+  let removeCalls = 0
+  let ensureCalls = 0
+  let applied = 0
+  let bindingHasWorkflows = true
+  const library = {
+    list: () => ({ resources: structuredClone(resources) }),
+    planAgentResources: async ({ clientId, resources: next }) => ({ clientId, resources: structuredClone(next) }),
+    applyAgentResources: async ({ clientId, plan }) => {
+      applied += 1
+      if (failApply) throw new Error('apply failed')
+      resources = [
+        ...resources.filter(row => row.clientId !== clientId),
+        ...plan.resources.map(row => ({ ...row, clientId, enabled: true })),
+      ]
+    },
+  }
+  const mcp = {
+    describeBinding: async () => path.resolve('workflow-binding.json'),
+    removeService: async ({ service }) => {
+      removeCalls += 1
+      if (failRemove) throw new Error('remove failed')
+      if (service === 'workflows' && bindingHasWorkflows) {
+        bindingHasWorkflows = false
+        return { instanceId: 'test-instance', changed: true, removed: true }
+      }
+      return { instanceId: 'test-instance', changed: false, removed: false }
+    },
+    ensureService: async ({ service }) => {
+      ensureCalls += 1
+      if (service === 'workflows' && !bindingHasWorkflows) {
+        bindingHasWorkflows = true
+        return { instanceId: 'test-instance', changed: true, added: true }
+      }
+      return { instanceId: 'test-instance', changed: false, added: false }
+    },
+  }
+  ctx.agents = { workbench: { clients: () => [client] }, library }
+  ctx.mcp = mcp
+  const module = createWorkflowsModule(ctx)
+
+  await assert.rejects(
+    () => callRoute(module, 'POST', '/workflow-ai/agent-mcp', { clientId: 'codex', enabled: false }),
+    error => error.code === 'LH_OPERATION_FAILED',
+  )
+  assert.equal(removeCalls, 1)
+  assert.equal(applied, 0)
+  assert.equal(bindingHasWorkflows, true)
+  assert.deepEqual(resources.map(row => row.name).sort(), ['ofm-mouth', 'ofm-workflows', 'ofm-workflows-instructions'])
+
+  failRemove = false
+  failApply = true
+  await assert.rejects(
+    () => callRoute(module, 'POST', '/workflow-ai/agent-mcp', { clientId: 'codex', enabled: false }),
+    error => error.code === 'LH_OPERATION_FAILED',
+  )
+  assert.equal(ensureCalls, 1)
+  assert.equal(bindingHasWorkflows, true)
+  assert.deepEqual(resources.map(row => row.name).sort(), ['ofm-mouth', 'ofm-workflows', 'ofm-workflows-instructions'])
+
+  failApply = false
+  await callRoute(module, 'POST', '/workflow-ai/agent-mcp', { clientId: 'codex', enabled: false })
+  assert.equal(bindingHasWorkflows, false)
+  assert.deepEqual(resources.map(row => row.name).sort(), ['ofm-mouth'])
+  await module.close()
+})
+
+function mcpScenario({ binding = true, libraryEnabled = true } = {}) {
+  const { ctx } = fakeContext()
+  const client = { id: 'codex', installed: true, running: false, launching: false }
+  const mouth = { kind: 'mcp', name: 'ofm-mouth', content: '{}', clientId: 'codex', enabled: true }
+  const workflows = [
+    { kind: 'mcp', name: 'ofm-workflows', content: '{}', clientId: 'codex', enabled: true },
+    { kind: 'prompt', name: 'ofm-workflows-instructions', content: 'instructions', clientId: 'codex', enabled: true },
+  ]
+  let resources = libraryEnabled ? [mouth, ...workflows] : [mouth]
+  const state = { binding, failApply: false, failRemove: false, failEnsure: false, removeCalls: 0, ensureCalls: 0, applyCalls: 0 }
+  const library = {
+    list: () => ({ resources: structuredClone(resources) }),
+    planAgentResources: async ({ clientId, resources: next }) => ({ clientId, resources: structuredClone(next) }),
+    applyAgentResources: async ({ clientId, plan }) => {
+      state.applyCalls += 1
+      if (state.failApply) throw new Error('apply failed')
+      resources = [
+        ...resources.filter(row => row.clientId !== clientId),
+        ...plan.resources.map(row => ({ ...row, clientId, enabled: true })),
+      ]
+    },
+  }
+  const mcp = {
+    describeBinding: async () => path.resolve('workflow-binding.json'),
+    removeService: async ({ service }) => {
+      state.removeCalls += 1
+      if (state.failRemove) throw new Error('remove failed')
+      if (service !== 'workflows' || !state.binding) return null
+      state.binding = false
+      return { instanceId: 'test-instance', changed: true, removed: true }
+    },
+    ensureService: async ({ service }) => {
+      state.ensureCalls += 1
+      if (state.failEnsure) throw new Error('ensure failed')
+      if (service !== 'workflows' || state.binding) return { instanceId: 'test-instance', changed: false, added: false }
+      state.binding = true
+      return { instanceId: 'test-instance', changed: true, added: true }
+    },
+  }
+  ctx.agents = { workbench: { clients: () => [client] }, library }
+  ctx.mcp = mcp
+  const module = createWorkflowsModule(ctx)
+  return { ctx, module, state, resources: () => resources }
+}
+
+test('workflow MCP rollback uses real binding receipts and propagates rollback failures', async () => {
+  {
+    const scenario = mcpScenario({ binding: false, libraryEnabled: true })
+    scenario.state.failApply = true
+    await assert.rejects(
+      callRoute(scenario.module, 'POST', '/workflow-ai/agent-mcp', { clientId: 'codex', enabled: false }),
+      error => error.code === 'LH_OPERATION_FAILED' && error.details?.reason === 'AGENT_MCP_FAILED',
+    )
+    assert.equal(scenario.state.removeCalls, 1)
+    assert.equal(scenario.state.ensureCalls, 0)
+    assert.equal(scenario.state.binding, false)
+    assert.deepEqual(scenario.resources().map(row => row.name).sort(), ['ofm-mouth', 'ofm-workflows', 'ofm-workflows-instructions'])
+    await scenario.module.close()
+  }
+  {
+    const scenario = mcpScenario({ binding: true, libraryEnabled: false })
+    scenario.state.failApply = true
+    await assert.rejects(
+      callRoute(scenario.module, 'POST', '/workflow-ai/agent-mcp', { clientId: 'codex', enabled: true }),
+      error => error.code === 'LH_OPERATION_FAILED' && error.details?.reason === 'AGENT_MCP_FAILED',
+    )
+    assert.equal(scenario.state.ensureCalls, 1)
+    assert.equal(scenario.state.removeCalls, 0)
+    assert.equal(scenario.state.binding, true)
+    assert.deepEqual(scenario.resources().map(row => row.name), ['ofm-mouth'])
+    await scenario.module.close()
+  }
+  {
+    const scenario = mcpScenario({ binding: false, libraryEnabled: false })
+    scenario.state.failApply = true
+    scenario.state.failRemove = true
+    await assert.rejects(
+      callRoute(scenario.module, 'POST', '/workflow-ai/agent-mcp', { clientId: 'codex', enabled: true }),
+      error => error.code === 'LH_OPERATION_FAILED' && error.details?.reason === 'AGENT_MCP_ROLLBACK_FAILED',
+    )
+    assert.equal(scenario.state.ensureCalls, 1)
+    assert.equal(scenario.state.removeCalls, 1)
+    await scenario.module.close()
+  }
+  {
+    const scenario = mcpScenario({ binding: true, libraryEnabled: true })
+    scenario.state.failApply = true
+    scenario.state.failEnsure = true
+    await assert.rejects(
+      callRoute(scenario.module, 'POST', '/workflow-ai/agent-mcp', { clientId: 'codex', enabled: false }),
+      error => error.code === 'LH_OPERATION_FAILED' && error.details?.reason === 'AGENT_MCP_ROLLBACK_FAILED',
+    )
+    assert.equal(scenario.state.removeCalls, 1)
+    assert.equal(scenario.state.ensureCalls, 1)
+    await scenario.module.close()
+  }
+})

@@ -260,16 +260,31 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   checkThat('the panel gets a rendered summary', typeof stats.savings?.summary === 'string' && stats.savings.summary.includes('token saver'), stats.savings?.summary)
   check('the percentage is a number', typeof stats.savings?.percent, 'number')
 
+  // Chat transcripts carrying tools are intentionally skipped by Headroom
+  // (the compressor must never rebuild tool-call structure). Exercise the
+  // external compressor with a separate plain-text turn instead.
+  checkThat('a tool-bearing chat transcript is skipped by Headroom', headroomSeen.length === 0, `${headroomSeen.length} calls`)
+  const beforeHeadroom = freeLane.requests.length
+  for await (const _chunk of adapter.stream({
+    provider: 'our-free-model',
+    model: 'deepseek-v4-flash-free',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'Please summarize this plain transcript for the user.' }] }],
+    sessionId: 'wiring:headroom-plain',
+  }, null, ctx.__captured ? undefined : undefined)) { /* drain */ }
+  await until(() => freeLane.requests.length > beforeHeadroom, { what: 'the plain upstream request', timeoutMs: 5000 })
+  const plainSent = freeLane.requests.slice(beforeHeadroom).at(-1)
+  const statsWithHeadroom = (await get('/stats')).json
+
   // Headroom runs after RTK on the same dispatch build, so one turn exercises
   // both: the diff was compacted in-process and the whole transcript then went
   // through the external service, whose answer was installed into the payload
   // that actually reached the lane.
   checkThat('the external compressor was called for the turn', headroomSeen.length > 0, `${headroomSeen.length} calls`)
-  checkThat('and it received the whole transcript', headroomSeen[0]?.messages >= 3, JSON.stringify(headroomSeen[0]))
-  checkThat('the proxy answer rode the payload to the lane', String(sent.body.messages[0]?.content ?? '').includes('[headroom]'), String(sent.body.messages[0]?.content ?? '').slice(0, 120))
-  checkThat('its token estimate is accounted in its own unit', stats.savings?.headroomSaved > 0, JSON.stringify(stats.savings))
-  checkThat('and its call was counted separately', stats.savings?.headroomCalls > 0, JSON.stringify(stats.savings))
-  checkThat('the byte counters stayed byte-only', stats.savings.saved > 0 && stats.savings.saved !== stats.savings.headroomSaved, JSON.stringify(stats.savings))
+  checkThat('and it received the projected messages', headroomSeen[0]?.messages >= 1, JSON.stringify(headroomSeen[0]))
+  checkThat('the proxy answer rode the payload to the lane', String(plainSent?.body.messages[0]?.content ?? '').includes('[headroom]'), String(plainSent?.body.messages[0]?.content ?? '').slice(0, 120))
+  checkThat('its token estimate is accounted in its own unit', statsWithHeadroom.savings?.headroomSaved > 0, JSON.stringify(statsWithHeadroom.savings))
+  checkThat('and its call was counted separately', statsWithHeadroom.savings?.headroomCalls > 0, JSON.stringify(statsWithHeadroom.savings))
+  checkThat('the byte counters stayed byte-only', statsWithHeadroom.savings.saved > 0 && statsWithHeadroom.savings.saved !== statsWithHeadroom.savings.headroomSaved, JSON.stringify(statsWithHeadroom.savings))
 }
 
 // ── 3. a chain walks past a refusing link ────────────────────────────────────
@@ -568,6 +583,11 @@ let boundPort = 0
   check('and a dead one is a clean no', badProbe.json.ok, false)
   const badHeadroomUrl = await post('/token-saver', { headroom: { url: 'ftp://nope' } })
   check('a non-http headroom URL is refused', badHeadroomUrl.status, 400)
+  const credentialHeadroomUrl = await post('/token-saver', { headroom: { url: 'http://user:pass@127.0.0.1:1' } })
+  check('a credential-bearing headroom URL is refused', credentialHeadroomUrl.status, 400)
+  const credentialProbe = await post('/token-saver/headroom-test', { url: 'http://user:pass@127.0.0.1:1' })
+  check('credential-bearing probe URL is rejected without echo', credentialProbe.json.ok, false)
+  checkThat('and its response contains no credentials', !JSON.stringify(credentialProbe.json).includes('user:'), JSON.stringify(credentialProbe.json))
   const badHeadroomTimeout = await post('/token-saver', { headroom: { timeoutMs: 0 } })
   check('a zero timeout is refused', badHeadroomTimeout.status, 400)
   const headroomToggled = await post('/token-saver', { headroom: { compressUserMessages: true } })

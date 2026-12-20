@@ -109,6 +109,34 @@ try {
     assert.deepEqual(subscriptionCatalog({ catalog: () => [model] }), [])
   })
 
+  await check('subscription catalog keeps normalized efforts, defaults and reasoning flags consistent', () => {
+    const rows = subscriptionCatalog({
+      catalog: () => [
+        { ...model, reasoning: { support_thinking: false }, efforts: ['low'], effortDefault: 'low' },
+        { ...model, id: 'subscription:fake-account/model-three', reasoning: ['reasoning'], efforts: ['HIGH', 'low'], effortDefault: 'HIGH' },
+        { ...model, id: 'subscription:fake-account/model-four', reasoning: { efforts: [{ id: 'high' }] }, efforts: ['high', 'high'], effortDefault: 'high' },
+        { ...model, id: 'subscription:fake-account/model-five', reasoning: true, efforts: ['HIGH'], effortDefault: 'HIGH' },
+      ],
+      complete: async () => {},
+    })
+    const disabled = rows.find(row => row.id === modelId)
+    assert.equal(disabled.reasoning, false)
+    assert.deepEqual(disabled.efforts, ['low'])
+    assert.equal(disabled.effortDefault, 'low')
+    const arrayReasoning = rows.find(row => row.id === 'subscription:fake-account/model-three')
+    assert.equal(arrayReasoning.reasoning, false)
+    assert.deepEqual(arrayReasoning.efforts, ['low'])
+    assert.equal(Object.hasOwn(arrayReasoning, 'effortDefault'), false,
+      'a default absent from the normalized effort menu must not escape')
+    const objectReasoning = rows.find(row => row.id === 'subscription:fake-account/model-four')
+    assert.equal(objectReasoning.reasoning, true)
+    assert.deepEqual(objectReasoning.efforts, ['high'])
+    assert.equal(objectReasoning.effortDefault, 'high')
+    const invalidEfforts = rows.find(row => row.id === 'subscription:fake-account/model-five')
+    assert.equal(Object.hasOwn(invalidEfforts, 'efforts'), false)
+    assert.equal(Object.hasOwn(invalidEfforts, 'effortDefault'), false)
+  })
+
   await check('callback bridge streams before completion and aborts hung producers and early consumers', async () => {
     const gate = defer(), seen = []
     const bridge = subscriptionChunks({ complete: async (request, emit) => {

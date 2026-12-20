@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { call, createFixture, tempWorkspace } from './helpers.mjs'
+import { execFileSync } from 'node:child_process'
+import { call, createFixture, memoryStore, tempWorkspace } from './helpers.mjs'
+import { createGit } from '../git.mjs'
+import { createExec } from '../exec.mjs'
 
 function gitResult(args) {
   return args
@@ -14,14 +17,26 @@ function makeRunner(state) {
   async function run(command, args, options) {
     calls.push({ command, args: [...args], input: options?.input })
     if (command === 'git') {
+      const fsmonitor = args.indexOf('core.fsmonitor=false')
+      if (fsmonitor < 1 || args[fsmonitor - 1] !== '-c') {
+        throw Object.assign(new Error('git command omitted core.fsmonitor=false'), { code: 1, stdout: '', stderr: '' })
+      }
       const directoryIndex = args.indexOf('-C')
-      const rest = directoryIndex >= 0 ? args.slice(directoryIndex + 2) : args
+      let rest = directoryIndex >= 0 ? args.slice(directoryIndex + 2) : args
+      while (rest[0] === '-c') rest = rest.slice(2)
       if (rest[0] === 'rev-parse' && rest[1] === '--show-toplevel') {
         if (state.notGit) throw Object.assign(new Error('not a git repository'), { code: 128, stdout: '', stderr: 'fatal: not a git repository' })
         return `${state.workspacePath}\n`
       }
       if (rest[0] === 'rev-parse' && rest[1] === '--abbrev-ref') return `${state.branch ?? 'feature/x'}\n`
-      if (rest.includes('status') && rest.includes('--porcelain=v1')) return state.status ?? ' M src/a.js\n?? src/b.js\n'
+      if (rest[0] === 'ls-files' && rest.includes('--others')) {
+        if (state.listError) throw Object.assign(new Error('list failed'), { code: 1, stdout: '', stderr: 'fatal: list failed' })
+        return (state.untracked ?? []).map(name => `${name}\0`).join('')
+      }
+      if (rest.includes('status') && rest.includes('--porcelain=v1')) {
+        if (state.statusError) throw Object.assign(new Error('status failed'), { code: 128, stdout: '', stderr: 'fatal: status failed' })
+        return state.status ?? ' M src/a.js\n?? src/b.js\n'
+      }
       if (rest.includes('remote') && rest.includes('get-url')) {
         if (!state.remote) throw Object.assign(new Error('no remote'), { code: 2, stdout: '', stderr: 'no remote' })
         return `${state.remote}\n`
@@ -93,6 +108,7 @@ test('registers a git workspace privately, deduplicates it and reports status', 
   const list = await call(module, 'GET', '/code-review/workspaces')
   assert.equal(list.workspaces.length, 1)
   assert.deepEqual(list.cli, { coderabbit: true, glab: false, git: true })
+  assert.ok(runner.calls.filter(row => row.command === 'git').every(row => row.args.includes('core.fsmonitor=false')))
 
   const status = await call(module, 'GET', `/code-review/workspaces/${added.workspace.id}/status`)
   assert.equal(status.branch, 'feature/x')
@@ -101,6 +117,94 @@ test('registers a git workspace privately, deduplicates it and reports status', 
   assert.ok(status.baseCandidates.includes('main'))
   assert.equal(status.coderabbit.installed, true)
   assert.equal('path' in status, false)
+})
+
+test('git status failures are explicit instead of reporting a clean workspace', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const runner = makeRunner({ workspacePath: workspace, statusError: true })
+  const git = createGit({ exec: runner })
+  await assert.rejects(git.changeList(workspace), { code: 'OPERATION_FAILED', reason: 'GIT_STATUS_FAILED' })
+  assert.ok(runner.calls.every(row => row.args.includes('core.fsmonitor=false')))
+})
+
+test('untracked listing failures are explicit instead of dropping new files', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const runner = makeRunner({ workspacePath: workspace, hasHead: true, listError: true })
+  const git = createGit({ exec: runner })
+  await assert.rejects(git.diff(workspace, { scope: 'uncommitted' }),
+    { code: 'OPERATION_FAILED', reason: 'GIT_DIFF_FAILED' })
+})
+
+test('workspace store keeps its previous cache when persistence fails', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const store = memoryStore()
+  const originalWrite = store.write.bind(store)
+  let fail = false
+  store.write = async (...args) => {
+    if (fail) throw new Error('disk full')
+    return originalWrite(...args)
+  }
+  const runner = makeRunner({ workspacePath: workspace, baseOk: true })
+  const { module } = await createFixture({ runner, which: name => name === 'git', store })
+  const added = await call(module, 'POST', '/code-review/workspaces', { path: workspace })
+  fail = true
+  await assert.rejects(call(module, 'DELETE', `/code-review/workspaces/${added.workspace.id}`),
+    error => error.code === 'LH_STORAGE_FAILED' && error.details?.reason === 'WORKSPACE_STORE_WRITE_FAILED')
+  assert.equal((await call(module, 'GET', '/code-review/workspaces')).workspaces.length, 1)
+})
+
+test('uncommitted diff includes non-ignored untracked files without touching the index', async t => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-untracked-'))
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q', workspace], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.email', 'fixture@example.invalid'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.name', 'Fixture'], { windowsHide: true })
+  await fs.writeFile(path.join(workspace, 'tracked.txt'), 'tracked\n')
+  await fs.writeFile(path.join(workspace, '.gitignore'), 'ignored.txt\n')
+  execFileSync('git', ['-C', workspace, 'add', '.'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'commit', '-q', '-m', 'fixture'], { windowsHide: true })
+  await fs.writeFile(path.join(workspace, 'new-file.txt'), 'UNTRACKED_CONTENT\n')
+  await fs.writeFile(path.join(workspace, 'no-newline.txt'), 'LAST_LINE_WITHOUT_NEWLINE')
+  await fs.writeFile(path.join(workspace, 'empty.txt'), '')
+  await fs.writeFile(path.join(workspace, 'ignored.txt'), 'IGNORED_CONTENT\n')
+  const result = await createGit({ exec: createExec() }).diff(workspace, { scope: 'uncommitted' })
+  assert.match(result.text, /\+UNTRACKED_CONTENT/)
+  assert.match(result.text, /\+LAST_LINE_WITHOUT_NEWLINE\n\\ No newline at end of file\n/)
+  assert.match(result.text, /diff --git a\/empty\.txt b\/empty\.txt\nnew file mode 100644/)
+  assert.equal(result.text.includes('IGNORED_CONTENT'), false)
+  assert.ok(result.files.includes('new-file.txt'))
+  assert.ok(result.files.includes('empty.txt'))
+  assert.equal(result.files.includes('ignored.txt'), false)
+  const status = execFileSync('git', ['-C', workspace, 'status', '--porcelain'], { encoding: 'utf8', windowsHide: true })
+  assert.match(status, /\?\? new-file\.txt/)
+})
+
+test('bounds a git diff larger than the former 16 MiB buffer without failing', async t => {
+  const exec = createExec()
+  if (!exec.available('git')) {
+    t.skip('git is not installed')
+    return
+  }
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-large-diff-'))
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q', workspace], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.email', 'fixture@example.invalid'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'user.name', 'Fixture'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'config', 'core.autocrlf', 'false'], { windowsHide: true })
+  const largePath = path.join(workspace, 'large.txt')
+  await fs.writeFile(largePath, 'base\n')
+  execFileSync('git', ['-C', workspace, 'add', 'large.txt'], { windowsHide: true })
+  execFileSync('git', ['-C', workspace, 'commit', '-q', '-m', 'fixture'], { windowsHide: true })
+  await fs.writeFile(largePath, `${'x'.repeat(17 * 1024 * 1024)}\n`)
+
+  const result = await createGit({ exec }).diff(workspace, { scope: 'uncommitted' })
+  assert.equal(result.truncated, true)
+  assert.ok(result.text.length > 0 && result.text.length <= 200_000)
+  assert.match(result.text, /diff --git a\/large\.txt b\/large\.txt/)
+  assert.ok(result.files.includes('large.txt'))
 })
 
 test('rejects relative paths, non-git directories and missing workspaces', async t => {
@@ -270,4 +374,256 @@ test('fits oversized review payloads under the Local Hub 256 KiB response ceilin
   assert.equal(review.truncated, true)
   assert.equal(review.omittedFindings, 80 - review.findings.length)
   assert.ok(review.findings.some(finding => finding.severity === 'Critical'), 'critical findings survive trimming first')
+})
+
+test('windows .cmd/.bat shims are discovered but never executed without a shell', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-shims-'))
+  t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  const cmdShim = path.join(dir, 'coderabbit.cmd')
+  const batShim = path.join(dir, 'glab.bat')
+  await fs.writeFile(cmdShim, '@echo off\r\nexit /b 0\r\n')
+  await fs.writeFile(batShim, '@echo off\r\nexit /b 0\r\n')
+
+  const shims = createExec({ platform: 'win32', pathEnv: dir })
+  assert.equal(shims.available('coderabbit'), false)
+  assert.equal(shims.unavailableReason('coderabbit'), 'CLI_SHIM_UNSUPPORTED')
+  assert.equal(shims.unavailableReason('glab'), 'CLI_SHIM_UNSUPPORTED')
+  assert.equal(shims.unavailableReason('git'), 'CLI_MISSING')
+  for (const name of ['coderabbit', 'glab']) {
+    await assert.rejects(shims.run(name, ['review']),
+      error => error.code === 'CLI_UNAVAILABLE' && error.reason === 'CLI_SHIM_UNSUPPORTED')
+    await assert.rejects(shims.runBounded(name, ['review']),
+      error => error.code === 'CLI_UNAVAILABLE' && error.reason === 'CLI_SHIM_UNSUPPORTED')
+  }
+
+  const executableDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-exe-'))
+  t.after(() => fs.rm(executableDir, { recursive: true, force: true }))
+  await fs.writeFile(path.join(executableDir, 'coderabbit.exe'), '')
+  await fs.writeFile(path.join(executableDir, 'coderabbit.cmd'), '@echo off\r\n')
+  const preferred = createExec({ platform: 'win32', pathEnv: executableDir })
+  assert.equal(preferred.available('coderabbit'), true, 'a direct executable wins over a sibling shim')
+  assert.equal(preferred.unavailableReason('coderabbit'), null)
+
+  const explicit = createExec({ platform: 'win32', bins: { glab: batShim }, which: () => false })
+  assert.equal(explicit.unavailableReason('glab'), 'CLI_SHIM_UNSUPPORTED')
+  await assert.rejects(explicit.run('glab', ['api', 'version']),
+    error => error.code === 'CLI_UNAVAILABLE' && error.reason === 'CLI_SHIM_UNSUPPORTED')
+})
+
+test('exec wraps unavailable binaries and permission failures with explicit reasons', async () => {
+  const denied = createExec({
+    runner: { run: async () => { throw Object.assign(new Error('permission denied'), { code: 'EACCES' }) } },
+    which: () => true,
+  })
+  await assert.rejects(denied.run('git', ['status']),
+    error => error.code === 'CLI_UNAVAILABLE' && error.reason === 'CLI_NOT_EXECUTABLE')
+
+  const missing = createExec({
+    runner: { run: async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) } },
+    which: () => true,
+  })
+  await assert.rejects(missing.run('git', ['status']),
+    error => error.code === 'CLI_MISSING' && error.reason === 'CLI_MISSING')
+
+  const controller = new AbortController()
+  controller.abort()
+  await assert.rejects(createExec({ which: () => true }).run('git', ['status'], { signal: controller.signal }),
+    error => error.code === 'CANCELLED' && error.reason === 'CANCELLED')
+
+  if (process.platform === 'win32') {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-sync-spawn-'))
+    const target = path.join(dir, 'probe.cmd')
+    await fs.writeFile(target, '@echo off\r\n')
+    try {
+      await assert.rejects(createExec({ platform: 'linux', bins: { probe: target }, which: () => true }).run('probe', []),
+        error => error.name === 'CodeReviewError' && error.code === 'EXEC_FAILED' && error.reason === 'CLI_FAILED')
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('shim-only CodeRabbit is reported explicitly and auto mode still falls back to OFM', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-cli-shim-'))
+  t.after(() => fs.rm(dir, { recursive: true, force: true }))
+  const shim = path.join(dir, 'coderabbit.cmd')
+  await fs.writeFile(shim, '@echo off\r\n')
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const state = { workspacePath: workspace, baseOk: true, diff: 'diff --git a/src/a.js b/src/a.js\n+const value = 1\n', diffFiles: ['src/a.js'] }
+  const runner = makeRunner(state)
+  const chat = async () => ({ text: JSON.stringify({ summary: 'Clean.', findings: [] }) })
+  const { module, jobs } = await createFixture({
+    runner, chat, which: name => name === 'git', bins: { coderabbit: shim }, platform: 'win32',
+  })
+
+  const workspace_ = await call(module, 'POST', '/code-review/workspaces', { path: workspace })
+  const list = await call(module, 'GET', '/code-review/workspaces')
+  assert.equal(list.cli.coderabbit, false)
+  assert.deepEqual(list.cliReasons, { coderabbit: 'CLI_SHIM_UNSUPPORTED' })
+
+  const usage = await call(module, 'GET', `/code-review/workspaces/${workspace_.workspace.id}/usage`)
+  assert.deepEqual(usage, { installed: false, text: '', reason: 'CLI_SHIM_UNSUPPORTED' })
+  await assert.rejects(call(module, 'POST', `/code-review/workspaces/${workspace_.workspace.id}/local`, {
+    scope: 'all', mode: 'coderabbit',
+  }), error => error.code === 'LH_NOT_READY' && error.details?.reason === 'CLI_SHIM_UNSUPPORTED')
+
+  const started = await call(module, 'POST', `/code-review/workspaces/${workspace_.workspace.id}/local`, {
+    scope: 'all', mode: 'auto',
+  })
+  await jobs.wait(started.job.id)
+  const { review } = await call(module, 'GET', `/code-review/reviews/${started.reviewId}`)
+  assert.equal(review.engine, 'ofm')
+  assert.equal(runner.calls.some(entry => entry.command === 'coderabbit'), false)
+})
+
+test('workspace list bounds git concurrency and skips corrupt history rows', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const encode = value => Buffer.from(value, 'utf8').toString('base64url')
+  const makeId = index => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+  const valid = Array.from({ length: 64 }, (_, index) => ({
+    id: makeId(index),
+    name: index === 1 ? { corrupt: true } : `Workspace ${index}`,
+    pathB64: encode(workspace),
+    addedAt: index === 0 ? 'C:\\Users\\secret\\added.txt' : '2026-12-19T08:00:00.000Z',
+  }))
+  const store = memoryStore()
+  store.data.set('code-review:workspaces.json', {
+    version: 1,
+    workspaces: [
+      null,
+      'bad-row',
+      { id: 'not-a-uuid', pathB64: encode(workspace) },
+      { id: makeId(100), pathB64: 'not base64!' },
+      { id: makeId(101), pathB64: encode('relative/repo') },
+      { id: makeId(102), pathB64: encode('\\\\server\\share\\repo') },
+      { id: makeId(103), pathB64: encode(`${workspace}\n`) },
+      { id: makeId(104), pathB64: encode(`/${'a'.repeat(1100)}`) },
+      ...valid,
+    ],
+  })
+  const base = makeRunner({ workspacePath: workspace, baseOk: true })
+  let active = 0, peak = 0, calls = 0
+  const runner = {
+    calls: base.calls,
+    async run(command, args, options) {
+      if (command !== 'git') return base.run(command, args, options)
+      active += 1
+      calls += 1
+      peak = Math.max(peak, active)
+      try {
+        await new Promise(resolve => setTimeout(resolve, 15))
+        return await base.run(command, args, options)
+      } finally {
+        active -= 1
+      }
+    },
+  }
+  const { module } = await createFixture({ runner, which: name => name === 'git', store })
+  const listed = await call(module, 'GET', '/code-review/workspaces')
+  assert.equal(listed.workspaces.length, 64)
+  assert.equal(calls, 128)
+  assert.ok(peak <= 8, `git concurrency peaked at ${peak}; expected at most 8`)
+  assert.deepEqual(listed.workspaces.map(row => row.id), valid.map(row => row.id), 'valid rows keep their stored order')
+  assert.equal(listed.workspaces[0].addedAt, null, 'corrupt addedAt is dropped instead of poisoning the response')
+  assert.equal(listed.workspaces[1].name, path.basename(workspace), 'non-string names fall back to the workspace basename')
+  assert.ok(listed.workspaces.every(row => row.branch === 'feature/x' && row.dirty === true))
+})
+
+test('git timeouts propagate instead of being misreported as repository or status failures', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const runner = {
+    async run() {
+      throw Object.assign(new Error('git timed out'), { code: 'ETIMEDOUT', killed: true })
+    },
+  }
+  const git = createGit({ exec: createExec({ runner, which: name => name === 'git' }) })
+  await assert.rejects(git.resolveWorkspace(workspace), error => error.code === 'TIMEOUT' && error.reason === 'CLI_TIMEOUT')
+  await assert.rejects(git.changeList(workspace), error => error.code === 'TIMEOUT' && error.reason === 'CLI_TIMEOUT')
+  await assert.rejects(git.diff(workspace, { scope: 'uncommitted' }), error => error.code === 'TIMEOUT' && error.reason === 'CLI_TIMEOUT')
+  assert.equal(await git.branch(workspace), 'unknown')
+  assert.deepEqual(await git.baseCandidates(workspace), [])
+
+  const store = memoryStore()
+  store.data.set('code-review:workspaces.json', {
+    version: 1,
+    workspaces: [{
+      id: '22222222-2222-4222-8222-222222222222',
+      name: 'Timeout workspace',
+      pathB64: Buffer.from(workspace, 'utf8').toString('base64url'),
+      addedAt: '2026-12-19T08:00:00.000Z',
+    }],
+  })
+  const { module } = await createFixture({ runner, which: name => name === 'git', store })
+  await assert.rejects(call(module, 'GET', '/code-review/workspaces/22222222-2222-4222-8222-222222222222/status'),
+    error => error.code === 'LH_OPERATION_FAILED' && error.status === 504 && error.details?.reason === 'CLI_TIMEOUT')
+})
+
+test('workspace list rethrows cancellation instead of returning partial unknown statuses', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const store = memoryStore()
+  store.data.set('code-review:workspaces.json', {
+    version: 1,
+    workspaces: [{
+      id: '33333333-3333-4333-8333-333333333333',
+      name: 'Cancel workspace',
+      pathB64: Buffer.from(workspace, 'utf8').toString('base64url'),
+      addedAt: null,
+    }],
+  })
+
+  const aborted = new AbortController()
+  aborted.abort()
+  const first = await createFixture({ runner: makeRunner({ workspacePath: workspace }), which: name => name === 'git', store })
+  await assert.rejects(call(first.module, 'GET', '/code-review/workspaces', undefined, { signal: aborted.signal }),
+    { code: 'LH_CANCELLED' })
+
+  const runner = {
+    async run(command, args) {
+      const rest = args.slice(args.indexOf('-C') + 2)
+      if (rest[0] === 'rev-parse' && rest[1] === '--abbrev-ref') return 'feature/x\n'
+      if (rest.includes('status')) throw Object.assign(new Error('cancelled'), { code: 'ABORT_ERR' })
+      throw Object.assign(new Error('unexpected'), { code: 1, stdout: '', stderr: '' })
+    },
+  }
+  const cancelStore = memoryStore()
+  cancelStore.data.set('code-review:workspaces.json', {
+    version: 1,
+    workspaces: [{
+      id: '44444444-4444-4444-8444-444444444444',
+      name: 'Cancel workspace',
+      pathB64: Buffer.from(workspace, 'utf8').toString('base64url'),
+      addedAt: null,
+    }],
+  })
+  const second = await createFixture({ runner, which: name => name === 'git', store: cancelStore })
+  await assert.rejects(call(second.module, 'GET', '/code-review/workspaces'), { code: 'LH_CANCELLED' })
+})
+
+test('workspace history drops invalid UTF-8, duplicate ids and rows beyond the workspace cap', async t => {
+  const workspace = await tempWorkspace()
+  t.after(() => fs.rm(workspace, { recursive: true, force: true }))
+  const encode = value => Buffer.from(value, 'utf8').toString('base64url')
+  const makeId = index => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+  const rows = [
+    { id: makeId(1), pathB64: '__4', addedAt: null },
+    { id: makeId(2), name: 'Keep first', pathB64: encode(workspace), addedAt: '2026-12-19T08:00:00.000Z' },
+    { id: makeId(2), name: 'Duplicate id', pathB64: encode(workspace), addedAt: '2026-12-19T08:00:00.000Z' },
+  ]
+  for (let index = 3; index <= 67; index++) {
+    rows.push({ id: makeId(index), name: `Row ${index}`, pathB64: encode(workspace), addedAt: null })
+  }
+  const store = memoryStore()
+  store.data.set('code-review:workspaces.json', { version: 1, workspaces: rows })
+  const { module } = await createFixture({ runner: makeRunner({ workspacePath: workspace }), which: name => name === 'git', store })
+  const listed = await call(module, 'GET', '/code-review/workspaces')
+  assert.equal(listed.workspaces.length, 64)
+  assert.equal(listed.workspaces[0].id, makeId(2))
+  assert.equal(listed.workspaces[0].name, 'Keep first')
+  assert.equal(listed.workspaces.at(-1).id, makeId(65))
+  assert.equal(new Set(listed.workspaces.map(row => row.id)).size, 64)
+  assert.equal(listed.workspaces.some(row => row.id === makeId(1) || row.id === makeId(66) || row.id === makeId(67)), false)
 })

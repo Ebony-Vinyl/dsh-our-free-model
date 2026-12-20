@@ -6,14 +6,16 @@ import { Badge, Button, Input, Switch } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management } from './management'
 import { t, numLocale, getLocale } from './i18n.mjs'
+import { isScopedResource } from './library-resource-state.mjs'
 import { MemoryPanel } from './memory-panel'
 
 type ResourceKind = 'mcp' | 'prompt' | 'skill' | 'agent'
-interface Resource { id: string; kind: ResourceKind; name: string; content: string; enabled: boolean }
+interface Resource { id: string; kind: ResourceKind; name: string; content: string; enabled: boolean; clientId?: string }
 interface ProfileClient { id: string; mode: 'gateway' | 'native'; model: string; cwd: string; executable: string }
 interface Profile { id: string; name: string; clients: ProfileClient[] }
 interface LibraryData { profiles: Profile[]; resources: Resource[] }
 const libraryScroll = new Map<string, number>()
+const L = (zh: string, en: string) => getLocale() === 'en' ? en : zh
 type LibraryFilters = { tab: 'resources' | 'profiles' | 'memory'; search: string; kind: string }
 const readLibraryFilters = (): LibraryFilters => {
   const params = new URL(window.location.href).searchParams
@@ -306,6 +308,7 @@ export function Library({ active }: { active: boolean }) {
   }
   const blocked = !!busy || !data || !!editor || profileEditor
   const openEditor = (resource?: Resource) => {
+    if (resource && isScopedResource(resource)) return
     editorTrigger.current = document.activeElement as HTMLElement
     setError(''); setStatus('')
     if (resource) setEditor(resource)
@@ -365,17 +368,21 @@ export function Library({ active }: { active: boolean }) {
   </>
   const renderResource = (resource: Resource, index: number) => {
         const type = kinds.find(row => row.id === resource.kind)!
+        const scoped = isScopedResource(resource)
         return <div className="lib-resource" key={resource.id} data-resource-id={resource.id} tabIndex={0} style={{ '--i': String(index) } as CSSProperties}>
           <div className="lib-resource-row">
             <span className={`wb-app-icon ${resource.kind === 'skill' || resource.kind === 'agent' ? 'is-green' : ''}`}><type.icon size={20} /></span>
-            <div className="lib-name"><strong>{resource.name}</strong><small>{t.format('lib.bytes', { n: resourceBytes(resource) })}</small></div>
-            <Badge>{type.name}</Badge><Switch checked={resource.enabled} disabled={blocked} aria-label={t.format('lib.enableResource', { name: resource.name })}
-              onCheckedChange={enabled => void run('/library/resources/save', { ...resource, enabled }, resource.id, enabled ? t('lib.resourceEnabled') : t('lib.resourceDisabled'))} />
-            <div className="lib-actions"><Button variant="ghost" aria-label={t.format('lib.editResourceAria', { name: resource.name })} title={t('lib.editResource')} disabled={blocked} onClick={() => openEditor(resource)}><Pencil size={15} /></Button>
-              <Button variant="ghost" className="wb-danger" aria-label={t.format('lib.deleteResourceAria', { name: resource.name })} title={t('lib.deleteResource')} disabled={blocked} onClick={() => setRemoving(resource.id)}><Trash2 size={15} /></Button></div>
+            <div className="lib-name"><strong>{resource.name}</strong><small>{t.format('lib.bytes', { n: resourceBytes(resource) })}{scoped && ` · ${L('来源绑定', 'Source-bound')}: ${resource.clientId} · ${L('只读', 'Read-only')}`}</small></div>
+            <Badge>{type.name}</Badge><Switch checked={resource.enabled} disabled={blocked || scoped}
+              aria-label={scoped ? L(`来源绑定 ${resource.clientId}，只读`, `Source-bound ${resource.clientId}, read-only`) : t.format('lib.enableResource', { name: resource.name })}
+              onCheckedChange={enabled => { if (!scoped) void run('/library/resources/save', { id: resource.id, kind: resource.kind, name: resource.name, content: resource.content, enabled }, resource.id, enabled ? t('lib.resourceEnabled') : t('lib.resourceDisabled')) }} />
+            {scoped
+              ? <div className="lib-actions"><Badge title={L('由 Agent 绑定管理；请通过绑定的回滚或重新配置操作修改。', 'Managed by an agent binding; modify it through the binding rollback or reconfigure flow.')}>{L('只读', 'Read-only')}</Badge></div>
+              : <div className="lib-actions"><Button variant="ghost" aria-label={t.format('lib.editResourceAria', { name: resource.name })} title={t('lib.editResource')} disabled={blocked} onClick={() => openEditor(resource)}><Pencil size={15} /></Button>
+                <Button variant="ghost" className="wb-danger" aria-label={t.format('lib.deleteResourceAria', { name: resource.name })} title={t('lib.deleteResource')} disabled={blocked} onClick={() => setRemoving(resource.id)}><Trash2 size={15} /></Button></div>}
           </div>
           {rowErrors[resource.id] && <p className="wb-error lib-row-error" role="alert">{rowErrors[resource.id]}</p>}
-          {removing === resource.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteResource', { name: resource.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
+          {!scoped && removing === resource.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteResource', { name: resource.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
             <Button variant="outline" className="wb-danger" busy={busy === resource.id} disabled={!!busy} onClick={() => void run('/library/resources/remove', { id: resource.id }, resource.id, t('lib.resourceDeleted'))}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
         </div>
   }

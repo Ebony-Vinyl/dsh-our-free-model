@@ -8,7 +8,7 @@ import { ERROR_CODES, LocalHubError, publicJson } from '../../contracts.mjs'
 import { createStructuredModule } from '../index.mjs'
 import { REQUEST_KEYS, createStructuredEnvelope, validateStructuredEnvelope } from '../envelope.mjs'
 import { structuredHost } from '../hosted.mjs'
-import { DTYPES, isRfc3339Timestamp, validateStructuredSchema } from '../schema.mjs'
+import { DTYPES, MAX_STRUCTURED_BYTES, MAX_STRUCTURED_NODES, MAX_STRUCTURED_ROWS, isRfc3339Timestamp, validateStructuredSchema } from '../schema.mjs'
 
 function request(model = 'kumo-tabular') {
   const value = {
@@ -22,6 +22,42 @@ function request(model = 'kumo-tabular') {
     value.schema.purchases = { columns: { customer_id: { dtype: 'int64' }, amount: { dtype: 'float64' } } }
     value.context.purchases = { format: 'arrays', columns: ['customer_id', 'amount'], rows: [[1, 20.5], [2, 4]] }
   }
+  return value
+}
+
+function largeEnvelope(rows = 1000) {
+  return {
+    model: 'kumo-tabular', task: 'regression',
+    schema: { instance_table: { columns: { id: { dtype: 'int64' }, note: { dtype: 'string' }, active: { dtype: 'bool' } } } },
+    context: { instance_table: { format: 'arrays', columns: ['id', 'note', 'active'],
+      rows: Array.from({ length: rows }, (_, index) => [index, `note-${index}-${'x'.repeat(48)}`, index % 2 === 0]) } },
+    predict: { instance_table: { format: 'arrays', columns: ['id', 'note', 'active'],
+      rows: Array.from({ length: rows }, (_, index) => [index + rows, `predict-${index}-${'x'.repeat(48)}`, index % 2 === 0]) } },
+    output: { fields: ['prediction'] },
+  }
+}
+
+function rowEnvelope(contextRows) {
+  return {
+    model: 'kumo-tabular', task: 'regression',
+    schema: { instance_table: { columns: { value: { dtype: 'int64' } } } },
+    context: { instance_table: { format: 'arrays', columns: ['value'], rows: Array.from({ length: contextRows }, (_, index) => [index]) } },
+    predict: { instance_table: { format: 'arrays', columns: ['value'], rows: [[0]] } },
+    output: { fields: ['prediction'] },
+  }
+}
+
+function sizeEnvelope(totalBytes) {
+  const value = {
+    model: 'kumo-tabular', task: 'regression',
+    schema: { instance_table: { columns: { id: { dtype: 'int64' }, payload: { dtype: 'string' } } } },
+    context: { instance_table: { format: 'arrays', columns: ['id', 'payload'], rows: [[1, '']] } },
+    predict: { instance_table: { format: 'arrays', columns: ['id', 'payload'], rows: [[2, '']] } },
+    output: { fields: ['prediction'] },
+  }
+  const emptyBytes = Buffer.byteLength(JSON.stringify(value), 'utf8')
+  if (totalBytes < emptyBytes) throw new Error('sizeEnvelope budget is too small')
+  value.context.instance_table.rows[0][1] = 'x'.repeat(totalBytes - emptyBytes)
   return value
 }
 
@@ -59,6 +95,24 @@ async function management(context, options = {}) {
   return { registry, call }
 }
 
+test('structured routes declare the schema body cap and accept valid envelopes above 64 KiB', async context => {
+  const { registry, call } = await management(context)
+  for (const path of ['/structured/validate', '/structured/predict']) {
+    const route = registry.routes().find(candidate => candidate.method === 'POST' && candidate.path === path)
+    assert.equal(route.maxBodyBytes, MAX_STRUCTURED_BYTES)
+  }
+  const large = largeEnvelope(1000)
+  assert.ok(Buffer.byteLength(JSON.stringify(large), 'utf8') > 64 * 1024)
+  const validated = await call('/structured/validate', large)
+  assert.equal(validated.status, 200)
+  assert.equal((await validated.json()).valid, true)
+  const predicted = await call('/structured/predict', large)
+  assert.equal(predicted.status, 503)
+  const failure = await predicted.json()
+  assert.equal(failure.error.code, 'LH_NOT_READY')
+  assert.equal(failure.error.details.verified, false)
+})
+
 test('valid tabular and relational envelopes normalize independently of caller data', () => {
   for (const model of ['kumo-tabular', 'kumo-relational']) {
     const value = request(model), result = validateStructuredEnvelope(value)
@@ -71,6 +125,31 @@ test('valid tabular and relational envelopes normalize independently of caller d
     publicJson(result)
   }
   assert.deepEqual(DTYPES, ['bool', 'float32', 'float64', 'int32', 'int64', 'string', 'stringlist', 'timestamp[us]'])
+})
+
+test('schema bounds serialized envelope bytes and total rows at exact limits', () => {
+  const exactBytes = sizeEnvelope(MAX_STRUCTURED_BYTES)
+  assert.equal(Buffer.byteLength(JSON.stringify(exactBytes), 'utf8'), MAX_STRUCTURED_BYTES)
+  assert.equal(validateStructuredEnvelope(exactBytes).valid, true)
+  const overBytes = validateStructuredEnvelope(sizeEnvelope(MAX_STRUCTURED_BYTES + 1))
+  assert.equal(overBytes.valid, false)
+  assert.ok(overBytes.errors.some(error => error.path === '$' && error.message.includes('bytes')))
+
+  assert.equal(validateStructuredEnvelope(rowEnvelope(MAX_STRUCTURED_ROWS - 1)).valid, true)
+  const overRows = validateStructuredEnvelope(rowEnvelope(MAX_STRUCTURED_ROWS))
+  assert.equal(overRows.valid, false)
+  assert.ok(overRows.errors.some(error => error.path === '$' && error.message.includes('rows')))
+
+  const nodeHeavy = rowEnvelope(MAX_STRUCTURED_ROWS - 1)
+  nodeHeavy.context.instance_table.columns.push('extra')
+  nodeHeavy.schema.instance_table.columns.extra = { dtype: 'int64' }
+  nodeHeavy.predict.instance_table.columns.push('extra')
+  nodeHeavy.context.instance_table.rows = nodeHeavy.context.instance_table.rows.map(row => [...row, 0])
+  nodeHeavy.predict.instance_table.rows = nodeHeavy.predict.instance_table.rows.map(row => [...row, 0])
+  assert.ok(MAX_STRUCTURED_ROWS * 3 > MAX_STRUCTURED_NODES)
+  const overNodes = validateStructuredEnvelope(nodeHeavy)
+  assert.equal(overNodes.valid, false)
+  assert.ok(overNodes.errors.some(error => error.path === '$' && error.message.includes('nodes')))
 })
 
 for (const field of REQUEST_KEYS) {

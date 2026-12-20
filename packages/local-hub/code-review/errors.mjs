@@ -61,6 +61,7 @@ export function mapError(error) {
       return new LocalHubError('LH_RATE_LIMITED', 429, undefined, details)
     case 'NOT_READY':
     case 'CLI_MISSING':
+    case 'CLI_UNAVAILABLE':
     case 'GITLAB_NOT_CONFIGURED':
     case 'AUTH_REQUIRED':
     case 'GITLAB_UNAVAILABLE':

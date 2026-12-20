@@ -284,7 +284,7 @@ export default {
         return text ? parseCodexSession(text, { filePath: file.path, mtimeMs: file.mtimeMs, now: context.now }) : null
       }
       const parsed = context.fileCache
-        ? context.fileCache.parse(file.path, file.mtimeMs, file.size, parse)
+        ? context.fileCache.parse(file.path, file.mtimeMs, file.size, parse, context.now)
         : parse()
       if (!parsed) continue
       nodes.push(parsed.node)

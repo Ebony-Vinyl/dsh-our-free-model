@@ -248,13 +248,6 @@ export function createAgentSessionGraph(options = {}) {
         rawEdges.push({ from: String(edge.from), to: String(edge.to), kind: String(edge.kind ?? 'message') })
       }
     }
-    const scanFinishedAt = clock()
-    for (let adapterIndex = 0; adapterIndex < adapters.length; adapterIndex++) {
-      const adapter = adapters[adapterIndex]
-      const cached = adapterCaches.get(`${adapter.id}:${adapterIndex}:${hours}:${maxAgents}`)
-      if (cached) cached.at = Math.max(cached.at, scanFinishedAt)
-    }
-
     const sessionProjectBySource = new Map()
     for (const node of rawNodes) {
       if (node.capability === 'runtime') continue
@@ -382,7 +375,8 @@ export function createAgentSessionGraph(options = {}) {
       status: client.running ? 'running' : 'idle',
       activity: client.running ? { kind: 'running', label: '客户端运行中' } : { kind: 'idle' },
       prompt: '', preview: '', startedAt: client.lastLaunchedAt ?? null, endedAt: null, durationMs: null,
-      tokens: null, tools: [], toolCount: 0, depth: 0, updatedAt: client.lastLaunchedAt ?? now,
+      tokens: null, tools: [], toolCount: 0, depth: 0,
+      updatedAt: client.lastLaunchedAt ?? (client.running ? now : 0),
     }, { source, agent: source, agentName })
   }
 

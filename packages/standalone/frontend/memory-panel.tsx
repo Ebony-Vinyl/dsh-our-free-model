@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Brain, Check, Download, Eye, Pencil, Pin, Plus, RefreshCw, Search, Sparkles, Trash2, Upload, X } from './system/icons'
 import { Badge, Button, Card, Input, Switch } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
-import { failureMessage, management, useManagementResource } from './management'
+import { failureMessage, management } from './management'
 import { getLocale, t } from './i18n.mjs'
+import { collectAllMemoryPages, MEMORY_PAGE_LIMIT, memoryListPath, mergeMemoryRows, nextMemoryOffset } from './memory-export.mjs'
 import './memory-panel.css'
 
 const T = (zh: string, en: string) => getLocale() === 'en' ? en : zh
@@ -30,11 +31,15 @@ function MemoryEditor({ entry, onClose, onSaved }: { entry?: MemoryEntry; onClos
   const save = async () => {
     if (busy || !live.current) return
     if (!String(draft.text ?? '').trim()) { setError(T('请输入记忆内容', 'Enter memory text')); return }
+    if (draft.scope === 'project' && !String(draft.project ?? '').trim()) {
+      setError(T('请填写项目标识', 'Enter a project identifier')); return
+    }
     setBusy(true); setError('')
     try {
       const body = {
         text: String(draft.text).trim(), kind: draft.kind, scope: draft.scope,
         ...(draft.scope === 'project' && draft.project?.trim() ? { project: draft.project.trim() } : {}),
+        ...(entry && draft.scope !== 'project' ? { project: null } : {}),
         tags: Array.isArray(draft.tags) ? draft.tags : [], importance: Number(draft.importance ?? 0.5),
         pinned: draft.pinned === true, ...(entry ? {} : { source: { type: 'manual' } }),
       }
@@ -74,7 +79,7 @@ function DistillDialog({ onClose, onSaved }: { onClose(): void; onSaved(): Promi
   const [model, setModel] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [result, setResult] = useState<{ memories: MemoryEntry[]; saved: number } | null>(null)
+  const [result, setResult] = useState<{ memories: MemoryEntry[]; saved: number; inputTruncated?: boolean; inputChars?: number; processedChars?: number } | null>(null)
   useEffect(() => {
     let alive = true
     void management<{ models: { id: string }[] }>('/local-hub/workflow-models').then(value => {
@@ -90,7 +95,7 @@ function DistillDialog({ onClose, onSaved }: { onClose(): void; onSaved(): Promi
     if (!model) { setError(T('请选择一个用于蒸馏的模型。', 'Choose a model for distillation.')); return }
     setBusy(true); setError('')
     try {
-      const value = await management<{ memories: MemoryEntry[]; saved: number }>('/local-hub/memory/distill', {
+      const value = await management<{ memories: MemoryEntry[]; saved: number; inputTruncated?: boolean; inputChars?: number; processedChars?: number }>('/local-hub/memory/distill', {
         text: text.trim(), ...(title.trim() ? { title: title.trim() } : {}), kind, scope, model,
         ...(scope === 'project' && project.trim() ? { project: project.trim() } : {}), save: true,
       }, undefined, { timeoutMs: 120000 })
@@ -118,6 +123,7 @@ function DistillDialog({ onClose, onSaved }: { onClose(): void; onSaved(): Promi
         <div className="wb-form-actions"><Button variant="outline" disabled={busy} onClick={onClose}>{T('取消', 'Cancel')}</Button><Button busy={busy} disabled={!text.trim() || !model} onClick={() => void submit()}><Sparkles size={15} weight="duotone" />{T('蒸馏并保存', 'Distill & save')}</Button></div>
       </> : <>
         <div className="mem-distill-result"><span className="mem-result-icon"><Check size={18} weight="duotone" /></span><div><strong>{T(`已蒸馏 ${result.memories.length} 条，新增 ${result.saved} 条`, `Distilled ${result.memories.length}, saved ${result.saved} new`)}</strong><p>{T('重复项已跳过。', 'Duplicates skipped.')}</p></div></div>
+        {result.inputTruncated && <p className="mem-help">{T(`素材共 ${result.inputChars ?? '—'} 个字符，本次仅处理前 ${result.processedChars ?? '—'} 个。`, `Only the first ${result.processedChars ?? '—'} of ${result.inputChars ?? '—'} characters were processed.`)}</p>}
         <div className="mem-result-list">{result.memories.map(row => <div key={row.id}><Badge>{KIND_LABEL[row.kind] ?? row.kind}</Badge><p>{row.text}</p></div>)}</div>
         <div className="wb-form-actions"><Button onClick={onClose}>{T('完成', 'Done')}</Button></div>
       </>}
@@ -158,10 +164,15 @@ function ContextDialog({ onClose }: { onClose(): void }) {
 }
 
 export function MemoryPanel({ active }: { active: boolean }) {
-  const list = useManagementResource<MemoryList>(active ? '/local-hub/memory?limit=200' : '', active)
   const [query, setQuery] = useState('')
+  const [appliedQuery, setAppliedQuery] = useState('')
   const [kind, setKind] = useState('')
   const [scope, setScope] = useState('')
+  const [list, setList] = useState<MemoryList | null>(null)
+  const [nextOffset, setNextOffset] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [listError, setListError] = useState('')
   const [editor, setEditor] = useState<MemoryEntry | 'new' | null>(null)
   const [distillOpen, setDistillOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)
@@ -171,12 +182,99 @@ export function MemoryPanel({ active }: { active: boolean }) {
   const [status, setStatus] = useState('')
   const [importMode, setImportMode] = useState<'skip' | 'replace'>('skip')
   const fileInput = useRef<HTMLInputElement>(null)
-  const rows = list.data?.memories ?? []
-  const filtered = useMemo(() => rows.filter(row =>
-    (!kind || row.kind === kind) && (!scope || row.scope === scope)
-    && (!query.trim() || `${row.text} ${row.tags.join(' ')} ${row.project ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
-  ), [rows, kind, scope, query])
-  const reload = async () => { await list.reload() }
+  const requestId = useRef(0)
+  const requestController = useRef<AbortController | null>(null)
+  const loadMoreLock = useRef(false)
+  const rows = list?.memories ?? []
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedQuery(query.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [query])
+  const loadFirst = useCallback(async (clear = true, wanted = MEMORY_PAGE_LIMIT) => {
+    if (!active) {
+      setLoading(false)
+      setLoadingMore(false)
+      loadMoreLock.current = false
+      return
+    }
+    const generation = ++requestId.current
+    requestController.current?.abort()
+    const controller = new AbortController()
+    requestController.current = controller
+    loadMoreLock.current = false
+    setLoadingMore(false)
+    setLoading(true)
+    setListError('')
+    if (clear) {
+      setList(null)
+      setNextOffset(null)
+    }
+    try {
+      const requested = Math.max(MEMORY_PAGE_LIMIT, Math.min(500, Number.isSafeInteger(wanted) ? wanted : MEMORY_PAGE_LIMIT))
+      const page = await management<MemoryList>(
+        memoryListPath({ query: appliedQuery, kind, scope }, { offset: 0, limit: requested }),
+        undefined,
+        controller.signal,
+      )
+      if (generation !== requestId.current || controller.signal.aborted) return
+      setList(page)
+      setNextOffset(nextMemoryOffset(0, page))
+    } catch (reason) {
+      if (generation !== requestId.current || controller.signal.aborted) return
+      setListError(failureMessage(reason))
+    } finally {
+      if (generation === requestId.current) {
+        setLoading(false)
+        requestController.current = null
+      }
+    }
+  }, [active, appliedQuery, kind, scope])
+  useEffect(() => {
+    void loadFirst(true)
+    return () => {
+      requestId.current += 1
+      requestController.current?.abort()
+      requestController.current = null
+      loadMoreLock.current = false
+    }
+  }, [loadFirst])
+  useEffect(() => {
+    if (!active || editor || distillOpen || contextOpen || busy || loading || loadingMore) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadFirst(false, Math.max(MEMORY_PAGE_LIMIT, rows.length))
+    }, 30000)
+    return () => window.clearInterval(timer)
+  }, [active, editor, distillOpen, contextOpen, busy, loading, loadingMore, loadFirst, rows.length])
+  const loadMore = async () => {
+    if (!active || loading || loadMoreLock.current || nextOffset === null || query.trim() !== appliedQuery) return
+    const generation = requestId.current
+    const offset = nextOffset
+    const controller = new AbortController()
+    requestController.current = controller
+    loadMoreLock.current = true
+    setLoadingMore(true)
+    setListError('')
+    try {
+      const page = await management<MemoryList>(
+        memoryListPath({ query: appliedQuery, kind, scope }, { offset, limit: MEMORY_PAGE_LIMIT }),
+        undefined,
+        controller.signal,
+      )
+      if (generation !== requestId.current || controller.signal.aborted) return
+      setList(current => current ? { ...page, memories: mergeMemoryRows(current.memories, page.memories) } : page)
+      setNextOffset(nextMemoryOffset(offset, page))
+    } catch (reason) {
+      if (generation !== requestId.current || controller.signal.aborted) return
+      setListError(failureMessage(reason))
+    } finally {
+      if (generation === requestId.current) {
+        loadMoreLock.current = false
+        setLoadingMore(false)
+        requestController.current = null
+      }
+    }
+  }
+  const reload = async () => { await loadFirst(false, Math.max(MEMORY_PAGE_LIMIT, rows.length)) }
   const notice = (message: string) => { setStatus(message); setError('') }
   const togglePin = async (row: MemoryEntry) => {
     setBusy(row.id); setError('')
@@ -193,14 +291,14 @@ export function MemoryPanel({ active }: { active: boolean }) {
   const exportMemories = async () => {
     setBusy('export'); setError('')
     try {
-      const all: MemoryEntry[] = []
-      let offset = 0
-      for (let page = 0; page < 20; page++) {
-        const result = await management<{ memories: MemoryEntry[]; nextOffset?: number }>(`/local-hub/memory/export?offset=${offset}&limit=500`)
-        all.push(...result.memories)
-        if (result.nextOffset === undefined) break
-        offset = result.nextOffset
-      }
+      const all: MemoryEntry[] = await collectAllMemoryPages(
+        (offset: number) => management<{ memories: MemoryEntry[]; total?: number; nextOffset?: number; revision?: number }>(`/local-hub/memory/export?offset=${offset}&limit=500`),
+        {
+          invalid: T('记忆导出分页响应异常，请重试。', 'Memory export returned invalid pagination; retry.'),
+          incomplete: T('记忆导出不完整，未生成文件，请重试。', 'Memory export was incomplete; no file was saved. Retry.'),
+          changed: T('导出期间记忆发生变化，请重试。', 'Memories changed during export; retry.'),
+        },
+      )
       const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), memories: all }, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a'); anchor.href = url; anchor.download = `ofm-memories-${new Date().toISOString().slice(0, 10)}.json`; anchor.click()
@@ -224,10 +322,10 @@ export function MemoryPanel({ active }: { active: boolean }) {
   }
   return <div className="mem-panel" data-testid="memory-panel">
     <div className="mem-stats" role="group" aria-label={T('记忆统计', 'Memory stats')}>
-      <div className="mem-stat"><span>{T('记忆总数', 'Total')}</span><strong>{list.data?.stats.total ?? '—'}</strong></div>
-      <div className="mem-stat"><span>{T('活跃', 'Active')}</span><strong>{list.data?.stats.active ?? '—'}</strong></div>
-      <div className="mem-stat"><span>{T('置顶', 'Pinned')}</span><strong>{list.data?.stats.pinned ?? '—'}</strong></div>
-      <div className="mem-stat"><span>{T('项目', 'Projects')}</span><strong>{list.data?.stats.projects ?? '—'}</strong></div>
+      <div className="mem-stat"><span>{T('记忆总数', 'Total')}</span><strong>{list?.stats.total ?? '—'}</strong></div>
+      <div className="mem-stat"><span>{T('活跃', 'Active')}</span><strong>{list?.stats.active ?? '—'}</strong></div>
+      <div className="mem-stat"><span>{T('置顶', 'Pinned')}</span><strong>{list?.stats.pinned ?? '—'}</strong></div>
+      <div className="mem-stat"><span>{T('项目', 'Projects')}</span><strong>{list?.stats.projects ?? '—'}</strong></div>
     </div>
     <div className="mem-toolbar">
       <div className="mem-toolbar-main">
@@ -245,13 +343,13 @@ export function MemoryPanel({ active }: { active: boolean }) {
         <Button variant="outline" busy={busy === 'export'} disabled={Boolean(busy)} onClick={() => void exportMemories()}><Download size={15} />{T('导出', 'Export')}</Button>
       </div>
     </div>
-    {(error || list.error) && <div className="wb-feedback wb-error" role="alert"><span>{error || list.error}</span><Button variant="outline" onClick={() => { setError(''); void reload() }}><RefreshCw size={14} />{t('action.retry')}</Button></div>}
+    {(error || listError) && <div className="wb-feedback wb-error" role="alert"><span>{error || listError}</span><Button variant="outline" onClick={() => { setError(''); void reload() }}><RefreshCw size={14} />{t('action.retry')}</Button></div>}
     {status && <div className="wb-feedback wb-status" role="status"><Check size={16} /><span>{status}</span></div>}
-    {list.data && list.data.total > rows.length && <p className="mem-help">{T(`显示最近 ${rows.length} / ${list.data.total} 条`, `Showing ${rows.length} of ${list.data.total}`)}</p>}
-    {list.loading && !list.data && <div className="mem-loading" role="status"><RefreshCw size={18} className="mem-spin" />{T('正在读取记忆…', 'Loading memories…')}</div>}
-    {!list.loading && !filtered.length && <div className="mem-empty"><span className="mem-empty-icon"><Brain size={26} weight="duotone" /></span><strong>{query || kind || scope ? T('没有匹配的记忆', 'No matching memories') : T('还没有长期记忆', 'No long-term memories yet')}</strong><p>{query || kind || scope ? T('调整筛选条件或关键词。', 'Adjust the filter or query.') : T('手动添加，或从对话和文档中蒸馏。', 'Add one manually or distill from conversations and docs.')}</p>{(query || kind || scope) && <Button variant="outline" onClick={() => { setQuery(''); setKind(''); setScope('') }}>{t('action.clearFilters')}</Button>}</div>}
+    {list && list.total > rows.length && <div className="mem-toolbar-main"><span className="mem-help">{T(`已显示 ${rows.length} / ${list.total} 条`, `Showing ${rows.length} of ${list.total}`)}</span>{nextOffset !== null && <Button variant="outline" size="sm" busy={loadingMore} disabled={!active || loading || query.trim() !== appliedQuery || Boolean(busy)} onClick={() => void loadMore()}>{T('加载更多', 'Load more')}</Button>}</div>}
+    {loading && !list && <div className="mem-loading" role="status"><RefreshCw size={18} className="mem-spin" />{T('正在读取记忆…', 'Loading memories…')}</div>}
+    {!loading && list && !rows.length && <div className="mem-empty"><span className="mem-empty-icon"><Brain size={26} weight="duotone" /></span><strong>{query || kind || scope ? T('没有匹配的记忆', 'No matching memories') : T('还没有长期记忆', 'No long-term memories yet')}</strong><p>{query || kind || scope ? T('调整筛选条件或关键词。', 'Adjust the filter or query.') : T('手动添加，或从对话和文档中蒸馏。', 'Add one manually or distill from conversations and docs.')}</p>{(query || kind || scope) && <Button variant="outline" onClick={() => { setQuery(''); setAppliedQuery(''); setKind(''); setScope('') }}>{t('action.clearFilters')}</Button>}</div>}
     <div className="mem-list">
-      {filtered.map(row => <Card key={row.id} className={`mem-card${row.pinned ? ' is-pinned' : ''}`}>
+      {rows.map(row => <Card key={row.id} className={`mem-card${row.pinned ? ' is-pinned' : ''}`}>
         <div className="mem-card-head">
           <div className="mem-badges"><Badge tone={row.kind === 'decision' ? 'blue' : row.kind === 'preference' ? 'success' : 'neutral'}>{KIND_LABEL[row.kind] ?? row.kind}</Badge>{row.pinned && <Badge tone="warning"><Pin size={10} />{T('置顶', 'Pinned')}</Badge>}{row.scope === 'project' && <Badge>{T('项目', 'Project')} · {row.project || '—'}</Badge>}<span className="mem-importance" title={T('重要度', 'Importance')}>{Math.round((row.importance ?? 0) * 100)}%</span></div>
           <div className="mem-actions"><Button size="sm" variant="ghost" title={row.pinned ? T('取消置顶', 'Unpin') : T('置顶', 'Pin')} disabled={Boolean(busy)} onClick={() => void togglePin(row)}><Pin size={14} /></Button><Button size="sm" variant="ghost" title={T('编辑', 'Edit')} disabled={Boolean(busy)} onClick={() => setEditor(row)}><Pencil size={14} /></Button><Button size="sm" variant="ghost" title={T('删除', 'Delete')} disabled={Boolean(busy)} onClick={() => setRemoveId(row.id)}><Trash2 size={14} /></Button></div>

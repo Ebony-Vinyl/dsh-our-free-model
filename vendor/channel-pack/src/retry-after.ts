@@ -39,10 +39,13 @@ export function parseRetryAfterMs(
   // Retry-After 的秒数形式只接受非负整数。`Number()` 会把 `0x2`、`1e2`、
   // `1.5` 甚至 `-5` 都吃成数字；前两者会变成意外的等待时长，后两者再落到
   // `Date.parse` 时还可能被当成年份。凡是「看起来像数字」的非法形态，都在
-  // 这里直接判为未声明，交给调用方使用保守兜底。
+  // 这里直接判为未声明，交给调用方使用保守兜底。秒数还要通过安全整数校验：
+  // 极大数字会溢出为 `Infinity` 或超出安全整数范围，不能变成永久冷却；这与
+  // 主仓 `src/accounts/core/upstream-signals.js` 的语义保持一致。
   if (/^[+-]?\d/.test(text)) {
     if (!/^\d+$/.test(text)) return undefined
-    return Math.ceil(Number(text) * 1000)
+    const milliseconds = Number(text) * 1000
+    return Number.isSafeInteger(milliseconds) ? milliseconds : undefined
   }
   const at = Date.parse(text)
   return Number.isFinite(at) ? Math.max(0, at - nowMs) : undefined

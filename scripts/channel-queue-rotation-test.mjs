@@ -391,9 +391,14 @@ export async function verifyChannelQueueRotation() {
     const { nextUtc8DayStartMs } = await import('../vendor/channel-pack/src/model-queue.ts')
     const { parseRetryAfterMs } = await import('../vendor/channel-pack/src/retry-after.ts')
     assert.equal(parseRetryAfterMs('0'), 0, 'zero means release now')
-    for (const invalid of ['0x2', '1e2', '1.5', '+2', '-5']) {
-      assert.equal(parseRetryAfterMs(invalid), undefined, `${invalid} is not an integer-seconds Retry-After`)
+    assert.equal(parseRetryAfterMs('9007199254740'), 9_007_199_254_740_000, 'the largest safe millisecond value is preserved')
+    for (const invalid of ['0x2', '1e2', '1.5', '+2', '-5', '9007199254741', '9'.repeat(307)]) {
+      assert.equal(parseRetryAfterMs(invalid), undefined, 'non-safe or non-integer seconds are rejected')
     }
+    assert.equal(parseRetryAfterMs(''), undefined)
+    assert.equal(parseRetryAfterMs(null), undefined)
+    assert.equal(parseRetryAfterMs(undefined), undefined)
+    assert.equal(parseRetryAfterMs(new Date(Date.UTC(2026, 11, 20, 0, 0, 5)).toUTCString(), Date.UTC(2026, 11, 20, 0, 0, 0)), 5_000)
 
     const recordingPool = ids => {
       const pool = makePool('raccoon', ids), marked = []

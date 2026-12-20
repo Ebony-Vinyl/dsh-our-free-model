@@ -42,6 +42,7 @@ const stringifyOutput = (value: unknown) => {
 export function RunDock({ run, workflow, now = Date.now(), onClose, onCancel, onRetry, onApprove }: RunDockProps) {
   const [selected, setSelected] = useState('')
   const [note, setNote] = useState('')
+  const [approvalError, setApprovalError] = useState('')
   const [tab, setTab] = useState<'output' | 'logs'>('output')
   const [copied, setCopied] = useState(false)
   const nodeOrder = workflow?.graph.nodes ?? []
@@ -58,11 +59,21 @@ export function RunDock({ run, workflow, now = Date.now(), onClose, onCancel, on
     const failed = rows.find(row => row.record?.status === 'failed')
     setSelected(failed?.node.id ?? running?.node.id ?? rows.at(-1)?.node.id ?? nodeOrder[0]?.id ?? '')
   }, [run?.id, run?.status, rows.length])
-  useEffect(() => { setNote(''); setCopied(false) }, [run?.id])
+  useEffect(() => { setCopied(false) }, [run?.id])
   const selectedRecord = run?.nodes[selected]
   const selectedNode = workflow?.graph.nodes.find(node => node.id === selected)
   const approvalNode = useMemo(() => Object.values(run?.nodes ?? {}).find(record => record.status === 'waiting' && record.approval?.decision === null), [run])
+  const approvalNoteRequired = approvalNode?.approval?.noteRequired === true
+  useEffect(() => { setNote(''); setApprovalError('') }, [run?.id, approvalNode?.nodeId])
   if (!run) return null
+  const submitApproval = (approved: boolean) => {
+    if (approvalNoteRequired && !note.trim()) {
+      setApprovalError(L('请填写审批备注。', 'Enter an approval note.'))
+      return
+    }
+    setApprovalError('')
+    onApprove(approved, note)
+  }
   const active = ['queued', 'running', 'waiting'].includes(run.status)
   const outputText = selectedRecord ? (selectedRecord.stream && selectedRecord.status === 'running' && !selectedRecord.output
     ? selectedRecord.stream
@@ -90,10 +101,31 @@ export function RunDock({ run, workflow, now = Date.now(), onClose, onCancel, on
     </header>
     {run.status === 'waiting' && approvalNode && <div className="wf-approval-bar" role="status">
       <span className="wf-node-icon wf-tone-amber"><WfIcon name="userCheck" size={17} /></span>
-      <div className="wf-approval-copy"><strong>{L('需要人工审核', 'Human approval required')}</strong><p>{approvalNode.approval?.message}</p></div>
-      <input className="wf-input wf-approval-note" value={note} onChange={event => setNote(event.target.value)} placeholder={L('备注（可选）', 'Note (optional)')} maxLength={2000} />
-      <button type="button" className="wf-btn wf-btn-ghost" onClick={() => onApprove(false, note)}>{L('拒绝', 'Reject')}</button>
-      <button type="button" className="wf-btn wf-btn-primary" onClick={() => onApprove(true, note)}><WfIcon name="check" size={14} />{L('批准继续', 'Approve')}</button>
+      <div className="wf-approval-copy">
+        <strong>{L('需要人工审核', 'Human approval required')}</strong>
+        <p>{approvalNode.approval?.message}</p>
+        {approvalNoteRequired && !approvalError && <small id="wf-approval-note-hint" className="wf-help">{L('必须填写备注后才能批准或拒绝。', 'A note is required before approving or rejecting.')}</small>}
+        {approvalError && <small id="wf-approval-note-error" className="wf-field-error" role="alert">{approvalError}</small>}
+      </div>
+      <input
+        className="wf-input wf-approval-note"
+        data-required={approvalNoteRequired ? 'true' : undefined}
+        value={note}
+        onChange={event => {
+          const value = event.target.value
+          setNote(value)
+          if (approvalError && value.trim()) setApprovalError('')
+        }}
+        placeholder={approvalNoteRequired ? L('备注（必填）', 'Note (required)') : L('备注（可选）', 'Note (optional)')}
+        maxLength={2000}
+        required={approvalNoteRequired}
+        aria-required={approvalNoteRequired}
+        aria-invalid={approvalError ? true : undefined}
+        aria-describedby={approvalError ? 'wf-approval-note-error' : approvalNoteRequired ? 'wf-approval-note-hint' : undefined}
+        aria-label={approvalNoteRequired ? L('审批备注（必填）', 'Approval note (required)') : L('审批备注（可选）', 'Approval note (optional)')}
+      />
+      <button type="button" className="wf-btn wf-btn-ghost" onClick={() => submitApproval(false)}>{L('拒绝', 'Reject')}</button>
+      <button type="button" className="wf-btn wf-btn-primary" onClick={() => submitApproval(true)}><WfIcon name="check" size={14} />{L('批准继续', 'Approve')}</button>
     </div>}
     <div className="wf-dock-body">
       <div className="wf-dock-timeline" role="list">

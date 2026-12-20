@@ -45,7 +45,7 @@ export function createWindowsAdministratorCheck({ execute, whoami, options }) {
     pending ??= Promise.resolve()
       .then(() => execute(typeof whoami === 'function' ? whoami() : whoami, ['/groups', '/fo', 'csv', '/nh'], options))
       .then(({ stdout }) => hasWindowsAdministratorGroup(stdout))
-      .catch(() => false)
+      .catch(() => { pending = undefined; return false })
     return pending
   }
 }

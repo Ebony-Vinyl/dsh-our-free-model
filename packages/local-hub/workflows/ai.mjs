@@ -6,7 +6,7 @@ import { autoLayoutTasks, deriveTasksFromGraph, normalizeTasks, taskTopologicalO
 const NODE_GUIDE = [
   'trigger: inputs [{key,label,type,default,required}] — run entry; one per workflow.',
   'prompt: template string — render text from variables.',
-  'llm: model, system, prompt, temperature, maxTokens, json — single model call.',
+  'llm: model, system, prompt, temperature, maxTokens — single model call. Do not set json:true; JSON response mode is unsupported.',
   'agent: model, system, prompt, tools [names], maxSteps — model + tool loop (tools: web_search, calculator, memory_search, memory_save, time_now, or installed extension tools).',
   'knowledge: query, topK, mode "search"|"answer", model — Local Hub knowledge base.',
   'memory: mode "recall"|"save"|"distill", query/text, kind, scope, project, tags, importance, topK.',

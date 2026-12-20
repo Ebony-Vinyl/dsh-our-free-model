@@ -1496,7 +1496,7 @@ textarea.wf-input { resize: vertical; min-height: 56px; }
   .wf-btn kbd { display: none; }
   .wf-rail-foot { display: none; }
   .wf-dock-timeline { width: 186px; }
-  .wf-approval-note { display: none; }
+  .wf-approval-note:not([data-required="true"]) { display: none; }
   .wf-doc-split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .wf-doc-pane + .wf-doc-pane { border-left: 0; border-top: 1px solid var(--line-1); }
   .wf-model-chip > span { max-width: 120px; }

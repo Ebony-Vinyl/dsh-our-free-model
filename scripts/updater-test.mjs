@@ -3368,9 +3368,154 @@ await checkAsync('package root under an external ancestor junction still backs u
   }
 })
 
+await checkAsync('source checkout upgrades keep nested tests, docs and local notes', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-source-upgrade-'))
+  const pkg = path.join(root, 'pkg'), stage = path.join(root, 'stage')
+  try {
+    fs.mkdirSync(path.join(pkg, '.git'), { recursive: true })
+    const manifest = JSON.stringify({
+      name: 'source-checkout-fixture', version: '1.0.0', type: 'module',
+      files: ['packages/local-hub/example/index.mjs', 'src/keep.js'],
+    })
+    const runtime = 'packages/local-hub/example/index.mjs'
+    const runtimeSrc = 'src/keep.js'
+    const devFiles = {
+      'packages/local-hub/example/tests/unit.test.mjs': 'export const test = true\n',
+      'packages/local-hub/example/README.md': '# Development notes\n',
+      'packages/local-hub/example/local-notes.md': 'untracked local work\n',
+      'src/plugin-platform/tests/nested.test.mjs': 'export const nested = true\n',
+      'src/plugin-platform/README.md': '# Nested development notes\n',
+      'client/src/ui.js': 'export const client = true\n',
+      'README.md': '# Root development notes\n',
+    }
+    fs.writeFileSync(path.join(pkg, 'package.json'), manifest)
+    fs.mkdirSync(path.dirname(path.join(pkg, ...runtime.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(pkg, ...runtime.split('/')), 'export const version = "old"\n')
+    fs.mkdirSync(path.dirname(path.join(pkg, ...runtimeSrc.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(pkg, ...runtimeSrc.split('/')), 'export const srcVersion = "old"\n')
+    for (const [rel, body] of Object.entries(devFiles)) {
+      const target = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, body)
+    }
+    const listed = listPackageFiles(pkg)
+    assert.ok(listed.includes(runtime))
+    assert.ok(listed.includes(runtimeSrc))
+    for (const rel of Object.keys(devFiles)) assert.equal(listed.includes(rel), false, `${rel} stays outside the upgrade set`)
+
+    fs.mkdirSync(stage, { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), manifest)
+    fs.mkdirSync(path.dirname(path.join(stage, ...runtime.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(stage, ...runtime.split('/')), 'export const version = "new"\n')
+    fs.mkdirSync(path.dirname(path.join(stage, ...runtimeSrc.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(stage, ...runtimeSrc.split('/')), 'export const srcVersion = "new"\n')
+    await installStaged(stage, pkg, ['package.json', runtime, runtimeSrc])
+
+    assert.equal(fs.readFileSync(path.join(pkg, ...runtime.split('/')), 'utf8'), 'export const version = "new"\n')
+    assert.equal(fs.readFileSync(path.join(pkg, ...runtimeSrc.split('/')), 'utf8'), 'export const srcVersion = "new"\n')
+    for (const [rel, body] of Object.entries(devFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), body, `${rel} survives the source checkout upgrade`)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('source checkout glob allowlists include zero-level globstar and filter package directories', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-source-glob-'))
+  const pkg = path.join(root, 'pkg'), stage = path.join(root, 'stage')
+  try {
+    fs.mkdirSync(path.join(pkg, '.git'), { recursive: true })
+    const manifest = JSON.stringify({
+      name: 'source-glob-fixture', version: '1.0.0', type: 'module',
+      files: ['src/**/*.js', 'packages/local-hub/example/*.mjs'],
+    })
+    const files = {
+      'src/direct.js': 'export const direct = true\n',
+      'src/nested/deep.js': 'export const deep = true\n',
+      'src/skip.test.mjs': 'export const skipped = true\n',
+      'packages/local-hub/example/keep.mjs': 'export const keep = true\n',
+      'packages/local-hub/example/README.md': '# keep dev docs\n',
+      'packages/local-hub/example/tests/unit.test.mjs': 'export const test = true\n',
+    }
+    for (const [rel, body] of Object.entries(files)) {
+      const target = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, body)
+    }
+    fs.writeFileSync(path.join(pkg, 'package.json'), manifest)
+    const listed = new Set(listPackageFiles(pkg))
+    for (const rel of ['src/direct.js', 'src/nested/deep.js', 'packages/local-hub/example/keep.mjs']) {
+      assert.equal(listed.has(rel), true, `${rel} must be allowed by glob`)
+    }
+    for (const rel of ['src/skip.test.mjs', 'packages/local-hub/example/README.md', 'packages/local-hub/example/tests/unit.test.mjs']) {
+      assert.equal(listed.has(rel), false, `${rel} must stay outside the allowlist`)
+    }
+    fs.mkdirSync(path.join(stage, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), manifest)
+    fs.writeFileSync(path.join(stage, 'src/direct.js'), 'export const direct = "new"\n')
+    fs.mkdirSync(path.join(stage, 'packages/local-hub/example'), { recursive: true })
+    fs.writeFileSync(path.join(stage, 'packages/local-hub/example/keep.mjs'), 'export const keep = "new"\n')
+    await installStaged(stage, pkg, ['package.json', 'src/direct.js', 'packages/local-hub/example/keep.mjs'])
+    for (const rel of ['src/skip.test.mjs', 'packages/local-hub/example/README.md', 'packages/local-hub/example/tests/unit.test.mjs']) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), files[rel], `${rel} survives the glob upgrade`)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('source checkout package-directory allowlists honor negation and absent directories', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-source-glob-hub-'))
+  const pkg = path.join(root, 'pkg'), bare = path.join(root, 'bare')
+  try {
+    for (const dir of [pkg, bare]) fs.mkdirSync(path.join(dir, '.git'), { recursive: true })
+    const files = {
+      'src/a.js': 'a\n', 'src/b.js': 'b\n', 'src/c.mjs': 'c\n', 'src/d.cjs': 'd\n', 'src/e.txt': 'e\n',
+      'packages/local-hub/example/keep.mjs': 'keep\n',
+      'packages/local-hub/example/README.md': 'docs\n',
+      'packages/local-hub/example/tests/unit.test.mjs': 'test\n',
+    }
+    for (const dir of [pkg, bare]) {
+      for (const [rel, body] of Object.entries(files)) {
+        const target = path.join(dir, ...rel.split('/'))
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, body)
+      }
+    }
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({
+      name: 'source-glob-hub', version: '1.0.0', type: 'module',
+      files: ['src/[ab].js', 'src/*.{mjs,cjs}', 'packages/local-hub/example/**', '!packages/local-hub/example/tests/**'],
+    }))
+    const listed = new Set(listPackageFiles(pkg))
+    for (const rel of ['src/a.js', 'src/b.js', 'src/c.mjs', 'src/d.cjs', 'packages/local-hub/example/keep.mjs', 'packages/local-hub/example/README.md']) {
+      assert.equal(listed.has(rel), true, `${rel} must match the source checkout allowlist`)
+    }
+    for (const rel of ['src/e.txt', 'packages/local-hub/example/tests/unit.test.mjs']) {
+      assert.equal(listed.has(rel), false, `${rel} must be excluded`)
+    }
+    fs.writeFileSync(path.join(bare, 'package.json'), JSON.stringify({
+      name: 'source-glob-bare', version: '1.0.0', type: 'module',
+      files: ['src/[ab].js', 'src/*.{mjs,cjs}'],
+    }))
+    const bareListed = new Set(listPackageFiles(bare))
+    assert.equal(bareListed.has('src/a.js'), true)
+    assert.equal(bareListed.has('packages/local-hub/example/keep.mjs'), false,
+      'a package directory absent from package.json#files contributes no source checkout files')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 check('listPackageFiles covers every shipped file listed in package.json', () => {
   const repoRoot = fileURLToPath(new URL('..', import.meta.url))
   const pkgJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
+  const nativeEntries = pkgJson.files.filter(rel => rel === 'vendor/ofm-native' || rel.startsWith('vendor/ofm-native/'))
+  assert.ok(nativeEntries.includes('vendor/ofm-native/active.json'))
+  for (const rel of nativeEntries) {
+    assert.match(rel, /^vendor\/ofm-native\/(?:active\.json|bundle-[0-9a-f]{64}\.json\.gz)$/,
+      `native bundle packaging must name immutable files, not its mutable cache: ${rel}`)
+  }
   const listed = new Set(listPackageFiles(repoRoot))
   const missing = []
   const walk = rel => {

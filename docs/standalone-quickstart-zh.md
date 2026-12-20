@@ -76,7 +76,7 @@ node --env-file=packages/standalone/.env packages/standalone/cli.mjs
 | `forwardKey` | 本机模型 API 的 Bearer 密钥；不要把它当作完整管理权限令牌 |
 | `standaloneLanKey` | 显式开启 LAN 推理中继后供局域网客户端使用的独立密钥 |
 
-当前实现仍允许 `forwardKey` 建立兼容管理会话或调用部分普通管理接口，但涉及模型工作台、资源库、供应商、订阅、路由、引擎、插件等特权管理功能时，要求使用一次性链接或 `managementKey` 建立的管理会话。管理 Cookie 不能用于模型推理；`managementKey` 也不是推理 API Key。
+当前实现仍允许 `forwardKey` 建立兼容管理会话或调用部分普通管理接口（摘要、统计、渠道只读目录与状态、EAC 日常接口、模型可见性与普通探测设置），但涉及模型工作台、资源库、供应商、订阅、路由、引擎、插件、Token Saver、LAN/Egress/Free Lane/开发者开关、渠道账号与凭据变更或备份导入导出时，要求使用一次性链接或 `managementKey` 建立的管理会话。管理 Cookie 不能用于模型推理；`managementKey` 也不是推理 API Key。
 
 ## 接入模型 API
 

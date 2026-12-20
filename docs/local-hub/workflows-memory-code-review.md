@@ -17,14 +17,21 @@ enter HTTP responses.
 - Execution is event-driven with parallel branch merging, conditions, switch,
   loops, approval waits, cancellation, timeouts, retries and SSE events. Runs,
   node outputs, usage, logs and history persist in the `workflows` store area.
-- The `code` node runs in a Worker + VM sandbox without `process`, `require`,
-  `fetch`, filesystem or network access.
+- The `code` node runs in a Worker with a clean VM realm. Host objects and
+  functions are never injected; `input`/`vars`/`steps` are parsed inside that
+  realm, and the process, `require`, filesystem and network are unavailable.
 - LLM, Agent, Knowledge and Memory nodes reuse the unified OFM runtime through
   `runtime-ports.mjs`: aggregate providers, smart/free/EAC/account routes and
   local models all work through the same `runtime.complete` path.
 - Knowledge answers use the unified runtime chat port and keep citation
-  validation; when NVIDIA embeddings are not configured, retrieval degrades to
-  lexical search instead of failing document writes.
+  validation. The standalone production mount currently registers retrieval
+  without an embedding port, so RAG search is BM25 lexical-only and reports
+  `vectorEnabled: false` (`vectorDimension: null` on a fresh store); document
+  writes still succeed. Embedding injection remains a module-level option for
+  custom hosts and tests (`options.embed`). With no port, retrieval stays
+  lexical-only; when a port is configured, embedding failures surface as
+  operation errors rather than silently switching modes. Memory separately
+  catches optional embedding failures and falls back to lexical ranking.
 - `POST /workflow-ai/generate` asks a selected OFM model for a workflow plan and
   validates/auto-lays out the resulting graph, Markdown document, task list and
   acyclic dependency DAG. At most two repair attempts are made before the plan
@@ -97,7 +104,8 @@ store area (5000 entries / 16 MiB). It supports:
 
 - CRUD, filtering by kind/scope/project, pinning, archive and CAS updates.
 - Search with multilingual lexical scoring, importance, pin/recency boosts and
-  optional embeddings when configured; failures fall back to lexical results.
+  optional embeddings when a host injects `options.embed`; upstream embedding
+  failures fall back to lexical results rather than failing requests.
 - Context assembly for prompts with bounded characters and usage accounting.
 - AI distillation from pasted material with strict JSON validation, dedupe,
   preview and optional persistence. The UI and workflow nodes require choosing
@@ -107,6 +115,18 @@ store area (5000 entries / 16 MiB). It supports:
 Routes: `GET/POST /memory`, `PUT/DELETE /memory/:id`, `POST /memory/search`,
 `POST /memory/context`, `POST /memory/distill`, `GET /memory/export`,
 `POST /memory/import`.
+
+**Production embedding boundary**: the standalone/desktop entry mounts
+`createMemoryModule` through the default module registry with no
+`options.embed`, so production memory recall is lexical-only and
+`snapshot.vectorEnabled` is `false`. Only `memory.recall` and `memory.distill`
+are advertised capabilities; no vector/semantic capability is claimed. The
+standalone `/v1/embeddings` forwarding endpoint is separate from Local Hub
+memory and is not connected to it. The optional `embed` hook exists for custom
+hosts and module tests; `snapshot.vectorEnabled: true` means a host injected
+the port, not that an upstream embedding service passed a health check. Any
+future production wiring must avoid awaiting an embedding port inside the
+module's serialized state operations and requires its own product verification.
 
 The Library page adds a **Memory** tab and exposes CRUD, search, context preview,
 export/import and AI distillation.
@@ -137,12 +157,13 @@ Routes: `/code-review/workspaces`, `/code-review/workspaces/:id/{status,local,us
 Local unit/integration suites cover workflow schema/expression/engine/sandbox,
 task/planning routes, CLI plan parsing and repair through a fake workbench spawn,
 workflow MCP tools through the authenticated mount and stdio bridge, one-click
-agent MCP configuration with resource preservation, and,
-memory CRUD/search/context/distill/import/export, code-review parsing/GitLab/
-timer behavior, and real standalone HTTP workflow runs against a loopback
-OpenAI-compatible upstream for LLM, Agent tool loop, knowledge answer and memory
-distillation. Browser smoke coverage verifies the Agents CLI-plan dialog,
-dependency preview, task-view hand-off, one-click MCP setup/removal,
-`ofm-workflows/plan`, and MCP event auto-open. Real CodeRabbit CLI/GitLab
+agent MCP configuration with resource preservation, memory CRUD/search/context/
+distill/import/export, code-review parsing/GitLab/timer behavior, and Local Hub
+capability wiring against a synthetic loopback OpenAI-compatible upstream
+(`scripts/local-hub-capability-e2e.mjs`). Standalone lifecycle and management
+suites exercise the real local HTTP service. Real CodeRabbit CLI/GitLab
 accounts, real CLI provider accounts and live upstream accounts remain external
-acceptance items; fixture passes do not claim those are verified.
+acceptance items; fixture passes do not claim those are verified. The optional
+memory-embedding tests inject an in-process embed port and verify module
+behavior only; they do not claim semantic retrieval is wired or verified in the
+standalone production entry.

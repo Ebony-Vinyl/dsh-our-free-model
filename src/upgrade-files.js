@@ -271,6 +271,110 @@ function listContainedRuntimeDir(realRoot, dirRel, matchName) {
   return out
 }
 
+const regexSpecial = character => /[.+^${}()|[\]\\]/.test(character)
+
+function globBody(entry) {
+  let pattern = ''
+  for (let index = 0; index < entry.length; index += 1) {
+    const character = entry[index]
+    if (character === '*') {
+      if (entry[index + 1] === '*') {
+        index += 1
+        if (entry[index + 1] === '/') { index += 1; pattern += '(?:.*/)?' }
+        else pattern += '.*'
+      } else pattern += '[^/]*'
+    } else if (character === '?') pattern += '[^/]'
+    else if (character === '[') {
+      const end = entry.indexOf(']', index + 1)
+      if (end > index + 1) {
+        let content = entry.slice(index + 1, end)
+        if (content.startsWith('!')) content = `^${content.slice(1)}`
+        pattern += `[${content.replace(/\\/g, '\\\\')}]`
+        index = end
+      } else pattern += '\\['
+    } else if (character === '{') {
+      let depth = 0, end = -1
+      for (let cursor = index; cursor < entry.length; cursor += 1) {
+        if (entry[cursor] === '{') depth += 1
+        else if (entry[cursor] === '}') { depth -= 1; if (depth === 0) { end = cursor; break } }
+      }
+      if (end > index + 1) {
+        pattern += `(?:${entry.slice(index + 1, end).split(',').map(globBody).join('|')})`
+        index = end
+      } else pattern += '\\{'
+    } else pattern += regexSpecial(character) ? `\\${character}` : character
+  }
+  return pattern
+}
+
+const globPattern = entry => new RegExp(`^${globBody(entry)}$`)
+
+function createAllowMatcher(realRoot, entries, { exact = [], prefixes = [], patterns = [] } = {}) {
+  const allowedExact = new Set(exact)
+  const allowedPrefixes = new Set(prefixes)
+  const allowedPatterns = [...patterns]
+  const excluded = []
+  for (const raw of entries) {
+    const normalized = raw.replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '')
+    if (!normalized || normalized.startsWith('/') || normalized.split('/').includes('..')) continue
+    const negated = normalized.startsWith('!')
+    const entry = negated ? normalized.slice(1) : normalized
+    if (!entry) continue
+    if (/[*?[\]{}]/.test(entry)) {
+      const body = globBody(entry)
+      if (negated) excluded.push(new RegExp(`^${body}(?:/.*)?$`))
+      else allowedPatterns.push(new RegExp(`^${body}$`))
+      continue
+    }
+    let found = null
+    try { found = inspectPackagePath(realRoot, entry) } catch { /* ignore invalid manifest path */ }
+    if (negated) {
+      excluded.push(new RegExp(`^${globBody(entry)}(?:/.*)?$`))
+      continue
+    }
+    if (found?.stat.isDirectory()) allowedPrefixes.add(`${entry}/`)
+    else if (found?.stat.isFile()) allowedExact.add(entry)
+  }
+  return rel => !excluded.some(pattern => pattern.test(rel))
+    && (allowedExact.has(rel) || [...allowedPrefixes].some(prefix => rel.startsWith(prefix))
+      || allowedPatterns.some(pattern => pattern.test(rel)))
+}
+
+/** Source checkouts carry development files beside the shipped runtime. Limit
+ *  every shipped path to the explicit `package.json#files` entries (plus the
+ *  runtime lists maintained above) so a future upgrade cannot classify tests,
+ *  docs or local fixtures anywhere in the tree as obsolete. */
+function declaredRuntimeAllowlists(realRoot) {
+  if (!isSourceCheckout(realRoot)) return null
+  let entries
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(realRoot, 'package.json'), 'utf8'))
+    if (!Array.isArray(pkg?.files)) return null
+    entries = pkg.files.filter(entry => typeof entry === 'string')
+  } catch { return null }
+  const includes = createAllowMatcher(realRoot, entries, {
+    exact: ['package.json', ...VENDOR_RUNTIME_FILES, ...PLUGIN_SDK_RUNTIME_FILES, ...PACKAGE_RUNTIME_FILES],
+    prefixes: ['packages/standalone/web/', 'packages/plugin-studio/web/', `${PLUGIN_SDK_GENERATED}/`],
+    patterns: [/^vendor\/ofm-native\/bundle-[0-9a-f]{64}\.json\.gz$/],
+  })
+  const dirs = new Map(PACKAGE_RUNTIME_DIRS.map(directory => {
+    const scoped = entries.filter(entry => {
+      const bare = entry.startsWith('!') ? entry.slice(1) : entry
+      return bare === directory || bare.startsWith(`${directory}/`)
+    })
+    const hasNegations = scoped.some(entry => entry.startsWith('!'))
+    const whole = !hasNegations && scoped.some(entry => {
+      if (entry === directory) return true
+      if (/[*?[\]{}]/.test(entry)) return false
+      try { return inspectPackagePath(realRoot, entry)?.stat.isDirectory() === true } catch { return false }
+    })
+    if (whole) return [directory, null]
+    if (scoped.length === 0) return [directory, () => false]
+    return [directory, createAllowMatcher(realRoot, scoped)]
+  }))
+  return { includes, dirs }
+}
+
 /**
  * Walk a directory into relative file paths, skipping release scratch files and
  * anything that belongs to the repository rather than to the package.
@@ -283,6 +387,8 @@ function listPackageFiles(dir) {
   const out = []
   const realRoot = existingPackageRoot(dir)
   if (realRoot === null) return out
+  const runtimePlan = declaredRuntimeAllowlists(realRoot)
+  const runtimeAllowlists = runtimePlan?.dirs ?? null
   const visit = (current, rel) => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       if (entry.name.endsWith('.ofm-new') || entry.name.endsWith('.ofm-old')) continue
@@ -291,7 +397,7 @@ function listPackageFiles(dir) {
       const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`
       if (LEGACY_PAYLOAD_DIRS.includes(childRel)) continue
       if (entry.isDirectory()) visit(child, childRel)
-      else if (entry.isFile()) out.push(childRel)
+      else if (entry.isFile() && (!runtimePlan || runtimePlan.includes(childRel))) out.push(childRel)
     }
   }
   visit(realRoot, '')
@@ -299,20 +405,23 @@ function listPackageFiles(dir) {
     const found = inspectPackagePath(realRoot, rel)
     if (found?.stat.isFile()) out.push(rel)
   }
-  for (const directory of PACKAGE_RUNTIME_DIRS) out.push(...listContainedRuntimeTree(realRoot, directory))
+  for (const directory of PACKAGE_RUNTIME_DIRS) {
+    out.push(...listContainedRuntimeTree(realRoot, directory, runtimeAllowlists?.get(directory) ?? null))
+  }
   for (const rel of PACKAGE_RUNTIME_FILES) {
     const found = inspectPackagePath(realRoot, rel)
     if (found?.stat.isFile()) out.push(rel)
   }
   out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
   out.push(...listContainedRuntimeDir(realRoot, PLUGIN_SDK_GENERATED, isGeneratedSdkFile))
-  return out
+  return [...new Set(out)]
 }
 
-function listContainedRuntimeTree(realRoot, directory) {
+function listContainedRuntimeTree(realRoot, directory, allowed = null) {
   const found = inspectPackagePath(realRoot, directory)
   if (!found?.stat.isDirectory()) return []
   const files = []
+  const accepts = typeof allowed === 'function' ? allowed : null
   const visit = relative => {
     const current = inspectPackagePath(realRoot, relative)
     if (!current?.stat.isDirectory()) return
@@ -322,7 +431,7 @@ function listContainedRuntimeTree(realRoot, directory) {
       const child = `${relative}/${entry.name}`
       const target = inspectPackagePath(realRoot, child)
       if (target?.stat.isDirectory()) visit(child)
-      else if (target?.stat.isFile()) files.push(child)
+      else if (target?.stat.isFile() && (!accepts || accepts(child))) files.push(child)
     }
   }
   visit(directory)

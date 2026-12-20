@@ -7,6 +7,7 @@ const MAX_CONTEXT = 16000
 const MIN_CONTEXT = 256
 const MAX_DISTILL_ITEMS = 12
 const MAX_DISTILL_INPUT = 64000
+const MAX_DISTILL_SOURCE = 48000
 const MAX_DISTILL_TEXT = 4000
 const MAX_PUBLIC_BYTES = 240 * 1024
 const PART_ENTRIES = 200
@@ -130,12 +131,15 @@ function parseDistillInput(input) {
     if (!trimmed || trimmed.length > 160 || /[\u0000-\u001f\u007f]/.test(trimmed)) V.invalid('INVALID_TITLE')
     title = trimmed
   }
+  const scope = V.cleanScope(input.scope, 'global')
+  const project = scope === 'project' ? V.cleanProject(input.project) : undefined
+  if (scope === 'project' && project === undefined) V.invalid('INVALID_PROJECT')
   return {
     text: V.cleanText(input.text, { max: MAX_DISTILL_INPUT, reason: 'INVALID_TEXT' }),
     title,
     kind: V.cleanKind(input.kind, 'fact'),
-    scope: V.cleanScope(input.scope, 'global'),
-    project: V.cleanProject(input.project),
+    scope,
+    project,
     model: V.cleanModel(input.model),
     save: V.cleanBoolean(input.save, true, 'INVALID_SAVE'),
   }
@@ -199,7 +203,7 @@ function statsOf(memories) {
   for (const memory of memories) {
     if (!memory.archived) active++
     if (memory.pinned) pinned++
-    if (memory.project) projects.add(memory.project)
+    if (memory.scope === 'project' && memory.project) projects.add(memory.project)
   }
   return { total: memories.length, active, pinned, projects: projects.size }
 }
@@ -237,7 +241,7 @@ function parseStoredEntry(row) {
     throw new Error('invalid memory entry')
   }
   const { vector: rawVector, ...rest } = row
-  const entry = V.parseImportEntry(rest, { now: new Date(0).toISOString() })
+  const entry = V.parseImportEntry(rest, { now: new Date(0).toISOString(), legacyProjectFallback: true })
   if (rawVector !== undefined) {
     const vector = V.parseVector(rawVector)
     if (vector === null) throw new Error('invalid memory vector')
@@ -284,7 +288,11 @@ export function createMemoryModule(ctx, options = {}) {
   const available = () => { if (closed || ctx.signal?.aborted) throw new LocalHubError('LH_CLOSED', 503) }
 
   function serial(action) {
-    const operation = pending.then(async () => { available(); return action() })
+    const operation = pending.then(async () => {
+      available()
+      if (pendingCleanup) await sweep(pendingCleanup)
+      return action()
+    })
     pending = operation.catch(() => {})
     return operation
   }
@@ -326,11 +334,34 @@ export function createMemoryModule(ctx, options = {}) {
     return new LocalHubError('LH_STORAGE_FAILED', 500)
   }
 
+  let pendingCleanup = null
+  async function sweep(live) {
+    if (typeof ctx.store.list !== 'function' || typeof ctx.store.remove !== 'function') return true
+    pendingCleanup = new Set(live)
+    try {
+      for (const name of await ctx.store.list('memory')) {
+        if (!PART_NAME.test(name) && !VECTOR_NAME.test(name)) continue
+        if (live.has(name)) continue
+        await ctx.store.remove('memory', name)
+      }
+      pendingCleanup = null
+      return true
+    } catch {
+      // The committed manifest stays authoritative. Keep a retry marker so a
+      // later operation reclaims superseded plaintext after a transient error.
+      return false
+    }
+  }
+
   async function load() {
     if (state) return state
     let raw
     try { raw = await ctx.store.read('memory', 'memories.json', null) } catch (error) { throw storageFailure(error) }
-    if (raw === null) return state = { version: 1, revision: 0, memories: [] }
+    if (raw === null) {
+      state = { version: 1, revision: 0, memories: [] }
+      await sweep(new Set())
+      return state
+    }
     try {
       if (!isRecord(raw) || raw.version !== 1 || !Number.isSafeInteger(raw.revision) || raw.revision < 0) {
         throw new Error('invalid memory document')
@@ -339,6 +370,8 @@ export function createMemoryModule(ctx, options = {}) {
       if (Array.isArray(raw.memories) && raw.parts === undefined) {
         if (raw.memories.length > V.MAX_ENTRIES) throw new Error('invalid memory document')
         memories = raw.memories.map(parseStoredEntry)
+        state = { version: 1, revision: raw.revision, memories }
+        await sweep(new Set())
       } else {
         if (!Array.isArray(raw.parts) || raw.parts.length > 100 || !Array.isArray(raw.vectorParts ?? [])
           || (raw.vectorParts ?? []).length > 100) throw new Error('invalid memory document')
@@ -373,8 +406,10 @@ export function createMemoryModule(ctx, options = {}) {
           const vector = vectors.get(memory.id)
           if (vector) memory.vector = vector
         }
+        state = { version: 1, revision: raw.revision, memories }
+        await sweep(new Set([...raw.parts, ...(raw.vectorParts ?? [])]))
       }
-      return state = { version: 1, revision: raw.revision, memories }
+      return state
     } catch {
       throw new LocalHubError('LH_STORAGE_FAILED', 500)
     }
@@ -406,6 +441,7 @@ export function createMemoryModule(ctx, options = {}) {
       throw new LocalHubError('LH_STORAGE_FAILED', 500)
     }
     state = { version: 1, revision, memories }
+    await sweep(new Set([...manifest.parts, ...manifest.vectorParts]))
     return state
   }
 
@@ -640,7 +676,9 @@ export function createMemoryModule(ctx, options = {}) {
     const parsed = parseDistillInput(input)
     const chat = options.chat ?? ctx.providers?.runtime?.chat ?? ctx.providers?.chat
     if (typeof chat !== 'function') throw new LocalHubError('LH_NOT_READY', 503)
-    const material = `${parsed.title ? `Title: ${parsed.title}\n` : ''}${parsed.text.slice(0, 48000)}`
+    const source = parsed.text.slice(0, MAX_DISTILL_SOURCE)
+    const inputTruncated = parsed.text.length > source.length
+    const material = `${parsed.title ? `Title: ${parsed.title}\n` : ''}${source}`
     let result
     try {
       result = await chat({
@@ -678,7 +716,12 @@ export function createMemoryModule(ctx, options = {}) {
         if (current.memories.length + additions.length > V.MAX_ENTRIES) V.tooLarge('MEMORY_LIMIT')
         await persist([...current.memories, ...additions])
       }
-      return { memories: views, saved: parsed.save ? additions.length : 0, ...(parsed.model === undefined ? {} : { model: parsed.model }) }
+      return {
+        memories: views, saved: parsed.save ? additions.length : 0,
+        ...(parsed.model === undefined ? {} : { model: parsed.model }),
+        inputTruncated,
+        ...(inputTruncated ? { inputChars: parsed.text.length, processedChars: source.length } : {}),
+      }
     })
   }
 
@@ -690,7 +733,7 @@ export function createMemoryModule(ctx, options = {}) {
       const rows = current.memories
       const page = rows.slice(parsed.offset, parsed.offset + Math.min(parsed.limit, 500))
       return fitPublic(page, (memories, truncated) => ({
-        version: 1, exportedAt: nowIso(), memories: memories.map(V.view), total: rows.length,
+        version: 1, exportedAt: nowIso(), revision: current.revision, memories: memories.map(V.view), total: rows.length,
         offset: parsed.offset, ...(truncated ? { truncated: true } : {}),
         ...(parsed.offset + memories.length < rows.length ? { nextOffset: parsed.offset + memories.length } : {}),
       }))
@@ -781,7 +824,7 @@ export function createMemoryModule(ctx, options = {}) {
     snapshot: () => serial(async () => {
       const current = await load()
       return { state: 'ready', count: current.memories.length, active: current.memories.filter(memory => !memory.archived).length,
-        vectorEnabled: Boolean(embed), revision: current.revision }
+        vectorEnabled: Boolean(embed), revision: current.revision, ...(pendingCleanup ? { cleanupPending: true } : {}) }
     }),
     search: host.search, context: host.context, save: host.save, list: host.list, remove: host.remove, distill: host.distill,
     close,

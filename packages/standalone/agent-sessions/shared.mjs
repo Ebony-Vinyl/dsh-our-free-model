@@ -228,7 +228,7 @@ export function addTokens(current, raw) {
   const reasoning = numberOrZero(raw.reasoning_output_tokens ?? raw.reasoning_tokens ?? raw.reasoningTokens ?? raw.reasoning)
   const cached = numberOrZero(raw.cached_input_tokens ?? raw.cache_read_input_tokens ?? raw.cacheReadTokens ?? raw.cacheRead ?? raw.cached)
   const reported = numberOrZero(raw.total_tokens ?? raw.totalTokens ?? raw.computed_total_tokens ?? raw.total)
-  if (!input && !output && !reasoning && !cached) return current
+  if (!input && !output && !reasoning && !cached && !reported) return current
   const total = Math.max(reported, input + output)
   if (!current) return { input, output, reasoning, cached, total }
   return {
@@ -321,16 +321,70 @@ export function projectForNode(node, cache) {
   return UNKNOWN_PROJECT
 }
 
-export function walkFiles(root, matcher, out = [], depth = 0, maxFiles = MAX_SCAN_FILES * 8) {
-  if (depth > 8 || out.length >= maxFiles) return out
-  let entries
-  try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { return out }
-  for (const entry of entries) {
-    if (out.length >= maxFiles) break
-    const full = path.join(root, entry.name)
-    if (entry.isDirectory()) walkFiles(full, matcher, out, depth + 1, maxFiles)
-    else if (entry.isFile() && matcher(entry.name)) out.push(full)
+const compareWorstFirst = (left, right) => left.mtimeMs - right.mtimeMs || right.file.localeCompare(left.file)
+
+function offerCandidate(heap, candidate, limit) {
+  if (limit <= 0) return
+  if (heap.length < limit) {
+    heap.push(candidate)
+    let index = heap.length - 1
+    while (index > 0) {
+      const parent = (index - 1) >> 1
+      if (compareWorstFirst(heap[index], heap[parent]) >= 0) break
+      const current = heap[index]
+      heap[index] = heap[parent]
+      heap[parent] = current
+      index = parent
+    }
+    return
   }
+  if (compareWorstFirst(candidate, heap[0]) <= 0) return
+  heap[0] = candidate
+  let index = 0
+  while (true) {
+    const left = index * 2 + 1
+    const right = left + 1
+    let worst = index
+    if (left < heap.length && compareWorstFirst(heap[left], heap[worst]) < 0) worst = left
+    if (right < heap.length && compareWorstFirst(heap[right], heap[worst]) < 0) worst = right
+    if (worst === index) break
+    const current = heap[index]
+    heap[index] = heap[worst]
+    heap[worst] = current
+    index = worst
+  }
+}
+
+export function walkFiles(root, matcher, out = [], depth = 0, maxFiles = MAX_SCAN_FILES * 8) {
+  const limit = Number.isFinite(maxFiles) ? Math.max(0, Math.floor(maxFiles)) : MAX_SCAN_FILES * 8
+  const remaining = limit - out.length
+  if (remaining <= 0 || depth > 8) return out
+  const best = []
+  const visit = (directory, level) => {
+    let handle
+    try { handle = fs.opendirSync(directory) } catch { return }
+    try {
+      while (true) {
+        let entry
+        try { entry = handle.readSync() } catch { break }
+        if (!entry) break
+        const file = path.join(directory, entry.name)
+        if (entry.isDirectory()) {
+          if (level < 8) visit(file, level + 1)
+          continue
+        }
+        if (!entry.isFile() || !matcher(entry.name)) continue
+        let stat
+        try { stat = fs.statSync(file) } catch { continue }
+        if (stat.isFile()) offerCandidate(best, { file, mtimeMs: stat.mtimeMs }, remaining)
+      }
+    } finally {
+      try { handle.closeSync() } catch {}
+    }
+  }
+  visit(root, depth)
+  best.sort(compareWorstFirst).reverse()
+  for (const row of best) out.push(row.file)
   return out
 }
 
@@ -437,14 +491,28 @@ export function readSessionText(file) {
   return buffer.toString('utf8')
 }
 
+function hasActiveStatus(value) {
+  if (Array.isArray(value)) return value.some(hasActiveStatus)
+  if (value === null || typeof value !== 'object') return false
+  if (typeof value.id === 'string' && typeof value.role === 'string') {
+    return value.status === 'running' || value.status === 'waiting'
+  }
+  return hasActiveStatus(value.node)
+}
+
 export function makeFileCache(limit = 2000) {
   const cache = new Map()
   return {
-    parse(file, mtimeMs, size, parseFn) {
+    parse(file, mtimeMs, size, parseFn, nowMs = null) {
+      const now = Number.isFinite(nowMs) ? nowMs : null
       const hit = cache.get(file)
-      if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.value
+      if (hit && hit.mtimeMs === mtimeMs && hit.size === size
+        && (now === null || hit.expiresAt === null || now < hit.expiresAt)) return hit.value
       const value = parseFn()
-      cache.set(file, { mtimeMs, size, value })
+      const expiresAt = hasActiveStatus(value) && Number.isFinite(mtimeMs) && mtimeMs > 0
+        ? Math.floor(mtimeMs + ACTIVE_WINDOW_MS) + 1
+        : null
+      cache.set(file, { mtimeMs, size, value, expiresAt })
       if (cache.size > limit) cache.delete(cache.keys().next().value)
       return value
     },

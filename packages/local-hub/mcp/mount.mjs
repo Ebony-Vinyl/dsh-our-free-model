@@ -10,21 +10,33 @@ import { toolError } from './service.mjs'
 
 const PREFIX = '/api/local-hub-agents/'
 const SERVICES = ['mouth', 'eyes', 'workflows']
+const LOOPBACK_HOSTS = ['127.0.0.1', '[::1]']
 const safeId = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,60}$/.test(value)
 const capability = () => randomBytes(32).toString('base64url')
 const equalToken = (input, expected) => typeof input === 'string' && input.length === expected.length && timingSafeEqual(Buffer.from(input), Buffer.from(expected))
 const reply = (res, status, value = {}) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(value)) }
+function validStoredAddress(value, instanceId, service) {
+  if (typeof value !== 'string') return false
+  let address
+  try { address = new URL(value) } catch { return false }
+  const port = address.port === '' ? 80 : Number(address.port)
+  return address.protocol === 'http:' && LOOPBACK_HOSTS.includes(address.hostname)
+    && !address.username && !address.password && !address.search && !address.hash
+    && Number.isInteger(port) && port >= 1 && port <= 65535
+    && address.pathname === `${PREFIX}${instanceId}/${service}`
+}
 
 /** No listener: B0 mounts this handler on the existing loopback service. Every
  * MCP service and hook gets a distinct revocable capability, never forwardKey. */
-export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => ({}) } = {}) {
+export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => ({}), protect = protectDirectory } = {}) {
+  if (typeof protect !== 'function') throw toolError('INVALID_INPUT')
   const records = new Map(), pending = new Map(), stateDir = path.join(ctx.dataDir, 'agent-journal', 'bindings')
   let closed = false
   function bindingPath(agentId) { if (!safeId(agentId)) throw toolError('INVALID_INPUT'); return path.join(stateDir, agentId, 'binding.json') }
   async function checkedOrigin() {
     if (typeof origin !== 'function') throw toolError('NOT_READY')
     const address = new URL(await origin())
-    if (address.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(address.hostname) || address.username || address.password || address.search || address.hash || address.pathname !== '/') throw toolError('NOT_READY')
+    if (address.protocol !== 'http:' || !LOOPBACK_HOSTS.includes(address.hostname) || address.username || address.password || address.search || address.hash || address.pathname !== '/') throw toolError('NOT_READY')
     return address.origin
   }
   async function load(agentId) {
@@ -39,30 +51,47 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     if (!stat) return null
     if (stat.size > 8192) throw toolError('NOT_READY')
     const descriptor = JSON.parse(await fs.readFile(file, 'utf8'))
-    if (descriptor.schemaVersion !== 1 || descriptor.agentId !== agentId || !/^[a-f0-9-]{36}$/.test(descriptor.instanceId ?? '') || typeof descriptor.services !== 'object' || !descriptor.hook) throw toolError('NOT_READY')
+    if (descriptor.schemaVersion !== 1 || descriptor.agentId !== agentId || !/^[a-f0-9-]{36}$/.test(descriptor.instanceId ?? '')
+      || !descriptor.services || typeof descriptor.services !== 'object' || Array.isArray(descriptor.services) || !descriptor.hook) throw toolError('NOT_READY')
     const base = await checkedOrigin()
+    let migrated = false
     for (const [service, row] of [...Object.entries(descriptor.services), ['hook', descriptor.hook]]) {
-      if (![...SERVICES, 'hook'].includes(service) || !/^[A-Za-z0-9_-]{43}$/.test(row?.capability ?? '') || row.address !== `${base}${PREFIX}${descriptor.instanceId}/${service}`) throw toolError('NOT_READY')
+      if (![...SERVICES, 'hook'].includes(service) || !row || typeof row !== 'object' || Array.isArray(row)
+        || !/^[A-Za-z0-9_-]{43}$/.test(row.capability ?? '') || !validStoredAddress(row.address, descriptor.instanceId, service)) throw toolError('NOT_READY')
+      const address = `${base}${PREFIX}${descriptor.instanceId}/${service}`
+      if (row.address !== address) {
+        row.address = address
+        migrated = true
+      }
     }
-    return descriptor
+    return { descriptor, migrated }
   }
   async function instantiate(descriptor) {
     const policy = await resolvePolicy({ agentId: descriptor.agentId })
-    const record = { descriptor, services: new Map(), spoken: createSpokenHandler(ctx, { instanceId: descriptor.instanceId, summaryConsent: policy.spokenSummary === true }) }
-    for (const service of Object.keys(descriptor.services)) {
-      const authenticate = async req => {
-        if (closed || !records.has(descriptor.instanceId)) return null
-        const value = req.headers.authorization
-        if (!equalToken(value, `Bearer ${descriptor.services[service].capability}`)) return null
-        return { principal: descriptor.instanceId, scope: record.services.get(service).scope }
+    let record
+    try {
+      record = { descriptor, services: new Map(), spoken: createSpokenHandler(ctx, { instanceId: descriptor.instanceId, summaryConsent: policy.spokenSummary === true }) }
+      for (const service of Object.keys(descriptor.services)) {
+        const authenticate = async req => {
+          if (closed || records.get(descriptor.instanceId) !== record) return null
+          const value = req.headers.authorization
+          if (!equalToken(value, `Bearer ${descriptor.services[service].capability}`)) return null
+          return { principal: descriptor.instanceId, scope: record.services.get(service).scope }
+        }
+        record.services.set(service, service === 'mouth' ? createMouthServer(ctx, { instanceId: descriptor.instanceId, authenticate })
+          : service === 'eyes' ? createEyesServer(ctx, { instanceId: descriptor.instanceId, authenticate, policy,
+            captureScreen: policy.captureScreen, readClipboard: policy.readClipboard })
+            : createWorkflowsServer(ctx, { instanceId: descriptor.instanceId, authenticate }))
       }
-      record.services.set(service, service === 'mouth' ? createMouthServer(ctx, { instanceId: descriptor.instanceId, authenticate })
-        : service === 'eyes' ? createEyesServer(ctx, { instanceId: descriptor.instanceId, authenticate, policy,
-          captureScreen: policy.captureScreen, readClipboard: policy.readClipboard })
-          : createWorkflowsServer(ctx, { instanceId: descriptor.instanceId, authenticate }))
+      records.set(descriptor.instanceId, record)
+      return record
+    } catch (error) {
+      if (record) {
+        await Promise.allSettled([...record.services.values()].map(server => server.close()))
+        await record.spoken.close().catch(() => {})
+      }
+      throw error
     }
-    records.set(descriptor.instanceId, record)
-    return record
   }
   async function mutateBinding(agentId, mutate, { signal, create = true } = {}) {
     if (closed) throw toolError('NOT_READY')
@@ -70,13 +99,15 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     if (pending.has(agentId)) throw toolError('NOT_READY')
     const operation = (async () => {
       await plain(path.join(ctx.dataDir, 'agent-journal'), { directory: true, missing: true })
-      await protectDirectory(path.join(ctx.dataDir, 'agent-journal'))
+      await protect(path.join(ctx.dataDir, 'agent-journal'))
       await plain(stateDir, { directory: true, missing: true })
-      await protectDirectory(stateDir)
+      await protect(stateDir)
       const targetDirectory = path.dirname(bindingPath(agentId))
       await plain(targetDirectory, { directory: true, missing: true })
-      const directory = await protectDirectory(targetDirectory), base = await checkedOrigin()
-      let previous = await load(agentId)
+      const directory = await protect(targetDirectory), base = await checkedOrigin()
+      const loaded = await load(agentId)
+      let previous = loaded?.descriptor ?? null
+      const migrated = loaded?.migrated === true
       const before = previous ? structuredClone(previous) : null
       signal?.throwIfAborted()
       if (!previous) {
@@ -85,12 +116,27 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
       }
       const descriptor = mutate(structuredClone(previous), base)
       descriptor.hook ??= { address: `${base}${PREFIX}${descriptor.instanceId}/hook`, capability: capability() }
-      if (before && JSON.stringify(descriptor) === JSON.stringify(before)) return { instanceId: descriptor.instanceId }
-      await writeAtomic(directory, 'binding.json', descriptor)
+      signal?.throwIfAborted()
+      const changed = !before || JSON.stringify(descriptor) !== JSON.stringify(before)
+      const needsWrite = changed || migrated
       const current = records.get(descriptor.instanceId)
-      if (current) { await Promise.allSettled([...current.services.values()].map(server => server.close())); await current.spoken.close(); records.delete(descriptor.instanceId) }
-      try { await instantiate(descriptor) }
-      catch (error) { if (before) await writeAtomic(directory, 'binding.json', before); else await fs.unlink(bindingPath(agentId)).catch(() => {}); throw error }
+      if (!needsWrite && current) return { instanceId: descriptor.instanceId }
+      if (needsWrite) await writeAtomic(directory, 'binding.json', descriptor)
+      if (!current || needsWrite) {
+        try {
+          await instantiate(descriptor)
+        } catch (error) {
+          if (needsWrite) {
+            if (before) await writeAtomic(directory, 'binding.json', before).catch(() => {})
+            else await fs.unlink(bindingPath(agentId)).catch(() => {})
+          }
+          throw error
+        }
+        if (current) {
+          await Promise.allSettled([...current.services.values()].map(server => server.close()))
+          await current.spoken.close().catch(() => {})
+        }
+      }
       return { instanceId: descriptor.instanceId }
     })()
     pending.set(agentId, operation)
@@ -106,26 +152,36 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
   }
   async function ensureService({ agentId, service, signal } = {}) {
     if (!safeId(agentId) || !SERVICES.includes(service)) throw toolError('INVALID_INPUT')
-    return mutateBinding(agentId, (previous, base) => {
+    let added = false
+    const result = await mutateBinding(agentId, (previous, base) => {
       if (previous.services[service]) return previous
+      added = true
       return { ...previous, services: { ...previous.services, [service]: { address: `${base}${PREFIX}${previous.instanceId}/${service}`, capability: capability() } } }
     }, { signal })
+    return { ...(result ?? {}), changed: added, added }
   }
   async function removeService({ agentId, service } = {}) {
     if (!safeId(agentId) || !SERVICES.includes(service)) throw toolError('INVALID_INPUT')
-    return mutateBinding(agentId, previous => {
+    let removed = false
+    const result = await mutateBinding(agentId, previous => {
       if (!previous.services[service]) return previous
+      removed = true
       const services = { ...previous.services }
       delete services[service]
       return { ...previous, services }
     }, { create: false })
+    if (!result) return null
+    return { ...result, changed: removed, removed }
   }
   async function revoke({ agentId }) {
     if (!safeId(agentId)) throw toolError('INVALID_INPUT')
-    const descriptor = await load(agentId)
-    if (!descriptor) return
+    const loaded = await load(agentId)
+    if (!loaded) return
+    const { descriptor } = loaded
     const record = records.get(descriptor.instanceId); records.delete(descriptor.instanceId)
-    if (record) { await record.spoken.close(); await Promise.allSettled([...record.services.values()].map(server => server.close())) }
+    if (record) {
+      await Promise.allSettled([record.spoken.close(), ...[...record.services.values()].map(server => server.close())])
+    }
     await fs.unlink(bindingPath(agentId))
   }
   async function restorePrivateBindings() {
@@ -137,8 +193,13 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
       if (!safeId(agentId)) throw toolError('NOT_READY')
       const directory = await fs.lstat(path.dirname(bindingPath(agentId)))
       if (!directory.isDirectory() || directory.isSymbolicLink()) throw toolError('NOT_READY')
-      const descriptor = await load(agentId)
-      if (descriptor) await instantiate(descriptor)
+      const loaded = await load(agentId)
+      if (!loaded) continue
+      if (loaded.migrated) {
+        const directory = await protect(path.dirname(bindingPath(agentId)))
+        await writeAtomic(directory, 'binding.json', loaded.descriptor)
+      }
+      await instantiate(loaded.descriptor)
     }
   }
   async function handle(req, res) {
@@ -174,7 +235,7 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     } catch { if (!res.headersSent) reply(res, 503, { code: 'NOT_READY' }); else res.destroy(); return true }
   }
   async function testAgent({ agentId }) {
-    const descriptor = await load(agentId), record = descriptor && records.get(descriptor.instanceId)
+    const loaded = await load(agentId), record = loaded && records.get(loaded.descriptor.instanceId)
     return { agentId, state: record ? 'needs-trust' : 'not-ready', toolsVerified: false,
       mouth: Boolean(record?.services.has('mouth') && ctx.voice?.speak), eyes: Boolean(record?.services.has('eyes') && ctx.vision?.describe),
       workflows: Boolean(record?.services.has('workflows') && ctx.shared?.get?.('workflows')) }

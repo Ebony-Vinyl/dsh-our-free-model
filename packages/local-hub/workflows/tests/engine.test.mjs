@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { createWorkflowStore } from '../store.mjs'
 import { createWorkflowExecutors } from '../executors.mjs'
 import { createWorkflowEngine } from '../engine.mjs'
+import { instantiateTemplate } from '../templates.mjs'
+import { validateGraph } from '../schema.mjs'
 
 function fakeContext({ chat } = {}) {
   const values = new Map()
@@ -42,11 +44,21 @@ async function waitFor(store, runId, predicate, timeoutMs = 4000) {
   throw new Error(`run ${runId} did not reach expected state`)
 }
 
+async function waitForEvent(find, timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const value = find()
+    if (value) return value
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw new Error('timed out waiting for a workflow event')
+}
+
 async function harness(options = {}) {
   const ctx = fakeContext(options)
   const store = createWorkflowStore(ctx)
   const executors = createWorkflowExecutors(ctx, { chat: options.chat, services: options.services })
-  const engine = createWorkflowEngine({ store, executors })
+  const engine = createWorkflowEngine({ store, executors, ...(options.engineOptions ?? {}) })
   const workflow = (id, definition) => ({ id, name: id, revision: 1, graph: definition })
   return { ctx, store, executors, engine, workflow }
 }
@@ -127,6 +139,27 @@ test('approval node waits, resumes after approval and propagates rejection branc
   assert.equal(rejected.status, 'succeeded'); assert.equal(rejected.output, 'rejected')
 })
 
+test('approval preserves upstream data and the multi-agent template delivers its implementation', async () => {
+  const template = instantiateTemplate('multi-agent-delivery', 'Delivery')
+  template.graph.settings = { ...template.graph.settings, defaultModel: 'test/model' }
+  const { engine, store, workflow } = await harness({
+    chat: async request => {
+      const prompt = String(request.messages.at(-1)?.content ?? '')
+      const text = prompt.includes('Write an implementation plan') ? 'PLAN'
+        : prompt.includes('Produce the implementation and verification notes') ? 'IMPLEMENTATION'
+          : prompt.includes('Review for correctness') ? 'APPROVED'
+            : 'OTHER'
+      return { text }
+    },
+  })
+  const run = await engine.startRun({ workflow: workflow('wf-delivery', template.graph), input: { task: 'Ship it', context: 'repo' } })
+  await waitFor(store, run.id, row => row.status === 'waiting')
+  await engine.approve(run.id, true, 'ok')
+  const done = await waitFor(store, run.id, row => ['succeeded', 'failed'].includes(row.status))
+  assert.equal(done.status, 'succeeded', JSON.stringify(done.nodes))
+  assert.deepEqual(done.output, { implementation: 'IMPLEMENTATION', approved: true, note: 'ok' })
+})
+
 test('cancelling a waiting run finishes it as cancelled', async () => {
   const { engine, store, workflow } = await harness()
   const definition = graph([
@@ -150,9 +183,9 @@ test('loop node executes inline steps and respects item splitting', async () => 
   const definition = graph([
     { ...trigger(), config: { inputs: [{ key: 'items', type: 'json', default: ['a', 'b', 'c'] }] } },
     { id: 'n-loop', type: 'loop', name: 'Loop', position: { x: 100, y: 0 }, config: {
-      items: '{{ input.items }}', itemVar: 'item', maxIterations: 10,
+      items: '{{ input.items }}', itemVar: 'section', maxIterations: 10,
       steps: [
-        { type: 'prompt', config: { template: 'item={{ item }}' } },
+        { type: 'prompt', config: { template: 'section={{ section }}' } },
         { type: 'llm', config: { model: 'test/model', prompt: '{{ input.text }}', maxTokens: 100 } },
       ],
     }, outputKey: 'loop' },
@@ -166,7 +199,7 @@ test('loop node executes inline steps and respects item splitting', async () => 
   assert.equal(done.status, 'succeeded')
   assert.equal(done.output, 3)
   assert.equal(done.nodes['n-loop'].output.items.length, 3)
-  assert.match(done.nodes['n-loop'].output.items[2].text, /reply:item=c/)
+  assert.match(done.nodes['n-loop'].output.items[2].text, /reply:section=c/)
 })
 
 test('code node runs in sandbox and failure policy stops dependent nodes', async () => {
@@ -221,4 +254,220 @@ test('retry creates a new run with the same input', async () => {
   const again = await waitFor(store, retried.id, row => ['succeeded', 'failed'].includes(row.status))
   assert.equal(again.status, 'failed')
   assert.deepEqual(again.input, { fail: true })
+})
+
+test('a failed initial run persistence does not leave a ghost active run', async () => {
+  const ctx = fakeContext()
+  const store = createWorkflowStore(ctx)
+  ctx.store.write = async () => { throw new Error('disk full') }
+  const executors = createWorkflowExecutors(ctx)
+  const engine = createWorkflowEngine({ store, executors })
+  const definition = graph([
+    trigger(),
+    { id: 'n-out', type: 'output', name: 'Output', position: { x: 200, y: 0 }, config: { value: '{{ input }}' } },
+  ], [{ id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-out', targetPort: 'in' }])
+  await assert.rejects(engine.startRun({ workflow: { id: 'wf-ghost', name: 'Ghost', revision: 1, graph: definition }, input: {} }))
+  assert.equal(engine.active(), 0)
+  assert.equal((await store.listRuns()).length, 0)
+})
+
+test('run input enforces required trigger fields and declared types before creating a run', async () => {
+  const { engine, store, workflow } = await harness()
+  const definition = graph([
+    { ...trigger(), config: { inputs: [
+      { key: 'ticket', type: 'string', required: true },
+      { key: 'limit', type: 'number', required: false },
+      { key: 'enabled', type: 'boolean', required: false },
+      { key: 'mode', type: 'string', required: true, default: 'fast' },
+    ] } },
+    output,
+  ], [{ id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-out', targetPort: 'in' }])
+  const wf = workflow('wf-input-contract', definition)
+  for (const input of [{}, { ticket: '   ' }]) {
+    await assert.rejects(engine.startRun({ workflow: wf, input }),
+      error => error.code === 'LH_INVALID_INPUT' && error.details?.reason === 'RUN_INPUT_REQUIRED')
+  }
+  await assert.rejects(engine.startRun({ workflow: wf, input: { ticket: 'T', limit: '5' } }),
+    error => error.code === 'LH_INVALID_INPUT' && error.details?.reason === 'RUN_INPUT_TYPE')
+  assert.equal(engine.active(), 0)
+  const run = await engine.startRun({ workflow: wf, input: { ticket: 'T', limit: 0, enabled: false } })
+  const done = await waitFor(store, run.id, row => ['succeeded', 'failed'].includes(row.status))
+  assert.equal(done.status, 'succeeded')
+  assert.deepEqual(done.input, { ticket: 'T', limit: 0, enabled: false })
+  await engine.close()
+})
+
+test('approval noteRequired rejects an empty note and keeps the run waiting', async () => {
+  const { engine, store, workflow } = await harness()
+  const definition = graph([
+    trigger(),
+    { id: 'n-approve', type: 'approval', name: 'Approve', position: { x: 100, y: 0 }, config: { message: 'Review', noteRequired: true } },
+    output,
+  ], [
+    { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-approve', targetPort: 'in' },
+    { id: 'e2', source: 'n-approve', sourcePort: 'approved', target: 'n-out', targetPort: 'in' },
+    { id: 'e3', source: 'n-approve', sourcePort: 'rejected', target: 'n-out', targetPort: 'in' },
+  ])
+  const run = await engine.startRun({ workflow: workflow('wf-note-required', definition), input: {} })
+  const waiting = await waitFor(store, run.id, row => row.status === 'waiting')
+  assert.equal(waiting.nodes['n-approve'].approval.noteRequired, true)
+  for (const approved of [true, false]) {
+    await assert.rejects(engine.approve(run.id, approved, '   '),
+      error => error.code === 'LH_INVALID_INPUT' && error.details?.reason === 'APPROVAL_NOTE_REQUIRED')
+  }
+  assert.equal((await store.getRun(run.id)).status, 'waiting')
+  await engine.approve(run.id, true, 'looks good')
+  const done = await waitFor(store, run.id, row => ['succeeded', 'failed', 'cancelled'].includes(row.status))
+  assert.equal(done.status, 'succeeded')
+  await engine.close()
+})
+
+test('the engine enforces a global active run limit and releases slots on terminal states', async () => {
+  const { engine, store, workflow } = await harness({ engineOptions: { maxActiveRuns: 2 } })
+  const definition = graph([
+    trigger(),
+    { id: 'n-approve', type: 'approval', name: 'Approve', position: { x: 100, y: 0 }, config: { message: 'Wait' } },
+    output,
+  ], [
+    { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-approve', targetPort: 'in' },
+    { id: 'e2', source: 'n-approve', sourcePort: 'approved', target: 'n-out', targetPort: 'in' },
+  ])
+  const wf = workflow('wf-active-limit', definition)
+  const first = await engine.startRun({ workflow: wf, input: {} })
+  const second = await engine.startRun({ workflow: wf, input: {} })
+  await waitFor(store, first.id, row => row.status === 'waiting')
+  await waitFor(store, second.id, row => row.status === 'waiting')
+  await assert.rejects(engine.startRun({ workflow: wf, input: {} }),
+    error => error.code === 'LH_BUSY' && error.details?.reason === 'ACTIVE_RUN_LIMIT')
+  await engine.cancel(first.id)
+  await waitFor(store, first.id, row => row.status === 'cancelled')
+  const third = await engine.startRun({ workflow: wf, input: {} })
+  assert.match(third.id, /^run-/)
+  await engine.close()
+  assert.equal(engine.active(), 0)
+})
+
+test('an empty output config validates and uses the default input passthrough', async () => {
+  const { engine, store, workflow } = await harness()
+  const definition = graph([
+    { ...trigger(), config: { inputs: [{ key: 'value', type: 'string', required: true }] } },
+    { id: 'n-out', type: 'output', name: 'Output', position: { x: 200, y: 0 }, config: {} },
+  ], [{ id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-out', targetPort: 'in' }])
+  assert.equal(validateGraph(definition, { forRun: true }).ok, true)
+  const run = await engine.startRun({ workflow: workflow('wf-output-default', definition), input: { value: 'hello' } })
+  const done = await waitFor(store, run.id, row => ['succeeded', 'failed'].includes(row.status))
+  assert.equal(done.status, 'succeeded')
+  assert.deepEqual(done.output, { value: 'hello' })
+  await engine.close()
+})
+
+test('a final run persistence failure emits run.failed without exposing an unpersisted terminal ghost', async () => {
+  const ctx = fakeContext()
+  const originalWrite = ctx.store.write
+  let writes = 0
+  ctx.store.write = async (...args) => {
+    writes += 1
+    if (writes >= 4) throw Object.assign(new Error('disk full'), { code: 'LH_STORAGE_FAILED' })
+    return originalWrite(...args)
+  }
+  const store = createWorkflowStore(ctx)
+  const executors = createWorkflowExecutors(ctx)
+  const engine = createWorkflowEngine({ store, executors })
+  const definition = graph([
+    trigger(),
+    { id: 'n-approve', type: 'approval', name: 'Approve', position: { x: 100, y: 0 }, config: { message: 'Go?' } },
+    output,
+  ], [
+    { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-approve', targetPort: 'in' },
+    { id: 'e2', source: 'n-approve', sourcePort: 'approved', target: 'n-out', targetPort: 'in' },
+    { id: 'e3', source: 'n-approve', sourcePort: 'rejected', target: 'n-out', targetPort: 'in' },
+  ])
+  const run = await engine.startRun({ workflow: { id: 'wf-persist-final', name: 'Persist', revision: 1, graph: definition }, input: {} })
+  await waitFor(store, run.id, row => row.status === 'waiting')
+  const events = []
+  engine.subscribe(run.id, event => events.push(event))
+  await engine.approve(run.id, true, 'ok')
+  const failed = await waitForEvent(() => events.find(event => event.type === 'run.failed'))
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.errorCode, 'LH_STORAGE_FAILED')
+  assert.equal(events.some(event => event.type === 'run.completed'), false)
+  await engine.close()
+  assert.equal(engine.active(), 0)
+  const persisted = await store.getRun(run.id)
+  assert.equal(persisted.status, 'waiting')
+})
+
+test('a background run persistence failure aborts the run and surfaces the storage error', async () => {
+  const ctx = fakeContext()
+  const originalWrite = ctx.store.write
+  let writes = 0
+  ctx.store.write = async (...args) => {
+    writes += 1
+    if (writes >= 3) throw Object.assign(new Error('disk full'), { code: 'LH_STORAGE_FAILED' })
+    return originalWrite(...args)
+  }
+  const store = createWorkflowStore(ctx)
+  const executors = {
+    execute: async (node, input, context, runtime = {}) => {
+      if (node.type === 'prompt') {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 250)
+          runtime.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('aborted')) }, { once: true })
+        })
+      }
+      return { text: 'ok' }
+    },
+  }
+  const engine = createWorkflowEngine({ store, executors })
+  const definition = graph([
+    trigger(),
+    { id: 'n-slow', type: 'prompt', name: 'Slow', position: { x: 100, y: 0 }, config: { template: 'slow' } },
+    output,
+  ], [
+    { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-slow', targetPort: 'in' },
+    { id: 'e2', source: 'n-slow', sourcePort: 'out', target: 'n-out', targetPort: 'in' },
+  ])
+  const run = await engine.startRun({ workflow: { id: 'wf-persist-bg', name: 'Persist BG', revision: 1, graph: definition }, input: {} })
+  const events = []
+  engine.subscribe(run.id, event => events.push(event))
+  const failed = await waitForEvent(() => events.find(event => event.type === 'run.failed'))
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.errorCode, 'LH_STORAGE_FAILED')
+  await engine.close()
+  assert.equal(engine.active(), 0)
+  assert.equal((await store.getRun(run.id)).status, 'running')
+})
+
+test('a null saveRun result fails the run instead of emitting run.completed', async () => {
+  const { ctx, store: baseStore, workflow } = await harness()
+  let saves = 0
+  const store = {
+    ...baseStore,
+    async saveRun(run) {
+      saves += 1
+      if (saves >= 3) return null
+      return baseStore.saveRun(run)
+    },
+  }
+  const engine = createWorkflowEngine({ store, executors: createWorkflowExecutors(ctx) })
+  const definition = graph([
+    trigger(),
+    { id: 'n-approve', type: 'approval', name: 'Approve', position: { x: 100, y: 0 }, config: { message: 'Go?' } },
+    output,
+  ], [
+    { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-approve', targetPort: 'in' },
+    { id: 'e2', source: 'n-approve', sourcePort: 'approved', target: 'n-out', targetPort: 'in' },
+    { id: 'e3', source: 'n-approve', sourcePort: 'rejected', target: 'n-out', targetPort: 'in' },
+  ])
+  const run = await engine.startRun({ workflow: workflow('wf-null-save', definition), input: {} })
+  await waitFor(store, run.id, row => row.status === 'waiting')
+  const events = []
+  engine.subscribe(run.id, event => events.push(event))
+  await engine.approve(run.id, true, 'ok')
+  const failed = await waitForEvent(() => events.find(event => event.type === 'run.failed'))
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.errorCode, 'LH_BODY_TOO_LARGE')
+  assert.equal(events.some(event => event.type === 'run.completed'), false)
+  await engine.close()
+  await baseStore.close()
 })

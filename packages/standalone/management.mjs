@@ -62,6 +62,18 @@ function publicLocalOptimize(section) {
   return out
 }
 
+function normalHeadroomUrl(value, { maxLength = null } = {}) {
+  const raw = String(value ?? '').trim()
+  if (raw === '') return ''
+  const url = maxLength === null ? raw : raw.slice(0, maxLength)
+  let parsed
+  try { parsed = new URL(url) } catch { throw fail(400, 'the Headroom URL must be an http(s) address') }
+  if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed['pass' + 'word']) {
+    throw fail(400, 'the Headroom URL must be an http(s) address without embedded credentials')
+  }
+  return url
+}
+
 function validateTokenSaverPatch(patch, current) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw fail(400, 'the request body must be a JSON object')
@@ -86,9 +98,7 @@ function validateTokenSaverPatch(patch, current) {
     if (patch.headroom.enabled !== undefined) headroom.enabled = patch.headroom.enabled === true
     if (patch.headroom.compressUserMessages !== undefined) headroom.compressUserMessages = patch.headroom.compressUserMessages === true
     if (patch.headroom.url !== undefined) {
-      const url = String(patch.headroom.url ?? '').trim()
-      if (url !== '' && !/^https?:\/\//i.test(url)) throw fail(400, 'the Headroom URL must be an http(s) address')
-      headroom.url = url.slice(0, 512)
+      headroom.url = normalHeadroomUrl(patch.headroom.url, { maxLength: 512 })
     }
     if (patch.headroom.timeoutMs !== undefined) {
       const timeout = Number(patch.headroom.timeoutMs)
@@ -230,6 +240,21 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
   return value
 }
 
+const PRIVILEGED_SETTINGS_KEYS = new Set([
+  'enabled', 'egress', 'freeLane', 'standaloneLanEnabled', 'standaloneLanPort',
+  'developerPlugins', 'autoUpdateExtensions',
+])
+
+// The inference key keeps the documented read-only channel surface; account,
+// credential and configuration mutations require a privileged management
+// session. Unknown methods fall through to the privileged gate by default.
+const COMPATIBILITY_CHANNEL_METHODS = new Set([
+  'account.list', 'backup.status', 'captcha.carrierUrl', 'captcha.demand', 'checkin.status',
+  'cline.quota', 'cline.requestLog', 'credits.balances', 'credits.status', 'gateway.getEnabled',
+  'model.getMaxContext', 'model.list', 'onboarding.status', 'provider.getOrder', 'provider.status',
+  'usage.badge', 'usage.tokenLedger', 'usage.tokenLedgerHistory',
+])
+
 function validateSettings(patch, lang = 'zh', currentEgress = {}) {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
@@ -298,7 +323,7 @@ function validateFreeLane(value) {
       if (/^pool\+/i.test(candidate)) candidate = candidate.slice(5).trim()
       if (/#pool$/i.test(candidate)) candidate = candidate.replace(/#pool$/i, '').trim()
       let parsed
-      try { parsed = new URL(candidate) } catch { throw fail(400, `出口地址无法解析：${text}`) }
+      try { parsed = new URL(candidate) } catch { throw fail(400, '出口地址无法解析（请检查协议、主机和端口）') }
       if (!['http:', 'https:', 'socks5:', 'socks5h:'].includes(parsed.protocol)) {
         throw fail(400, `出口地址的协议不受支持：${parsed.protocol}（可用 http / https / socks5 / socks5h）`)
       }
@@ -725,21 +750,23 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       return
     }
     const mediaPath = MEDIA_ROUTE.test(pathname)
-    const privilegedManagementRoute =
-      pathname === `${PREFIX}/local-hub` || pathname.startsWith(`${PREFIX}/local-hub/`)
-      ||
-      pathname === `${PREFIX}/desktop-update` || pathname.startsWith(`${PREFIX}/desktop-update/`)
-      ||
-      pathname === `${PREFIX}/workbench` || pathname.startsWith(`${PREFIX}/workbench/`)
-      || pathname === `${PREFIX}/library` || pathname.startsWith(`${PREFIX}/library/`)
-      || pathname === `${PREFIX}/providers` || pathname.startsWith(`${PREFIX}/providers/`)
-      || pathname === `${PREFIX}/subscriptions` || pathname.startsWith(`${PREFIX}/subscriptions/`)
-      || pathname === `${PREFIX}/routing` || pathname.startsWith(`${PREFIX}/routing/`)
-      || pathname === `${PREFIX}/engine` || pathname.startsWith(`${PREFIX}/engine/`)
-      || pathname === `${PREFIX}/extensions` || pathname.startsWith(`${PREFIX}/extensions/`)
-      || pathname === `${PREFIX}/plugins` || pathname.startsWith(`${PREFIX}/plugins/`)
-      || pathname === `${PREFIX}/native` || pathname.startsWith(`${PREFIX}/native/`)
-      || pathname === `${PREFIX}/feedback` || pathname.startsWith(`${PREFIX}/feedback/`)
+    const managementApiRoute = pathname === PREFIX || pathname.startsWith(`${PREFIX}/`)
+    // The inference key can also reach this origin. Keep the documented
+    // compatibility surface explicit and deny every new management route by
+    // default unless it is listed here or reached through a privileged
+    // management session.
+    const compatibilityReadRoutes = new Set([
+      `${PREFIX}/summary`, `${PREFIX}/stats`, `${PREFIX}/local-optimize`,
+      `${PREFIX}/disclaimer`, `${PREFIX}/eac/status`, `${PREFIX}/eac/login/poll`, `${PREFIX}/eac/pool`,
+    ])
+    const compatibilityWriteRoutes = new Set([
+      `${PREFIX}/logout`, `${PREFIX}/settings`, `${PREFIX}/channels/rpc`, `${PREFIX}/disclaimer/ack`,
+      `${PREFIX}/models/refresh`, `${PREFIX}/models/test`, `${PREFIX}/eac/login/start`,
+      `${PREFIX}/eac/login/cancel`, `${PREFIX}/eac/logout`,
+    ])
+    const compatibilityManagementRoute =
+      (method === 'GET' && compatibilityReadRoutes.has(pathname))
+      || (method === 'POST' && compatibilityWriteRoutes.has(pathname))
     // A sandboxed plugin page inside the workspace carries a per-run HMAC
     // capability in its own path; it has an opaque origin and cannot send this
     // console's session. The engine validates the capability and serves only
@@ -756,8 +783,9 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     if (mediaPath && !authenticated(req)) throw c10Fault('management_unauthenticated')
     if (mediaPath && !sessionAuthenticated(req)) throw c10Fault('management_forbidden')
     if (mediaPath) return mediaRoute(req, res, pathname)
-    if (!authenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) throw fail(401, msg(req, '请先登录管理页面', 'Sign in to the management page first'))
-    if (privilegedManagementRoute && !sessionAuthenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) {
+    const publicPageAsset = enginePluginAsset || pluginPageAsset || nativePageAsset
+    if (!authenticated(req) && !publicPageAsset) throw fail(401, msg(req, '请先登录管理页面', 'Sign in to the management page first'))
+    if (managementApiRoute && !publicPageAsset && !sessionAuthenticated(req) && !compatibilityManagementRoute) {
       throw fail(403, msg(req, '此管理操作需要已登录的本地管理会话', 'This management operation requires a signed-in local management session'))
     }
     if (pathname.startsWith(`${PREFIX}/native/`)) {
@@ -1026,8 +1054,8 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     } else if (method === 'POST' && pathname === `${PREFIX}/token-saver/headroom-test`) {
       const body = await readBody(req)
       const url = typeof body?.url === 'string' && body.url.trim() !== ''
-        ? body.url.trim()
-        : stores.settings.get().tokenSaver?.headroom?.url ?? ''
+        ? normalHeadroomUrl(body.url)
+        : normalHeadroomUrl(stores.settings.get().tokenSaver?.headroom?.url ?? '')
       json(res, 200, await probeHeadroom(url, { timeoutMs: 5000 }))
     } else if (method === 'GET' && pathname === `${PREFIX}/local-optimize`) {
       json(res, 200, publicLocalOptimize(stores.settings.get().localOptimize))
@@ -1184,8 +1212,16 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     } else if (method === 'POST' && pathname === `${PREFIX}/channels/rpc` && channels) {
       // 渠道备份导入包含多账号凭据，仍限制总大小，但不能套设置表单的 16KB。
       const body = await readBody(req, 8 * 1024 * 1024)
+      if (body?.method !== 'gateway.setEnabled' && !COMPATIBILITY_CHANNEL_METHODS.has(body?.method)
+        && !sessionAuthenticated(req)) {
+        throw fail(403, msg(req, '修改渠道账号或凭据需要已登录的本地管理会话',
+          'Changing channel accounts or credentials requires a signed-in local management session'))
+      }
       if (body.method === 'gateway.getEnabled' || body.method === 'gateway.setEnabled') {
         if (body.method === 'gateway.setEnabled') {
+          if (!sessionAuthenticated(req)) {
+            throw fail(403, msg(req, '切换推理服务状态需要已登录的本地管理会话', 'Toggling inference requires a signed-in local management session'))
+          }
           if (typeof body.payload?.enabled !== 'boolean') throw fail(400, msg(req, 'enabled 必须是布尔值', 'enabled must be a boolean'))
           persist({ enabled: body.payload.enabled })
           await onSettingsChanged()
@@ -1245,14 +1281,14 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       json(res, 200, { ok: true, acknowledged: true })
     } else if (method === 'POST' && pathname === `${PREFIX}/settings`) {
       const body = await readBody(req)
-      const canManageEgress = sessionAuthenticated(req)
-      if (Object.hasOwn(body, 'egress') && !canManageEgress) {
-        throw fail(403, msg(req, '修改 EAC 出口需要已登录的本地管理会话', 'Changing the EAC outlet requires a local management session'))
+      const privileged = sessionAuthenticated(req)
+      if (!privileged && Object.keys(body).some(key => PRIVILEGED_SETTINGS_KEYS.has(key))) {
+        throw fail(403, msg(req, '修改该安全设置需要已登录的本地管理会话', 'Changing this security setting requires a signed-in local management session'))
       }
       const patch = validateSettings(body, langOf(req), stores.settings.get().egress ?? {})
       persist(patch)
       await onSettingsChanged()
-      json(res, 200, { settings: managementSettings(stores.settings.get(), canManageEgress), lan: info().lan })
+      json(res, 200, { settings: managementSettings(stores.settings.get(), privileged), lan: info().lan })
     } else if (method === 'POST' && pathname === `${PREFIX}/lane/echo`) {
       // Test one exit: dial a third-party echo service, never the free gateway,
       // so a test never spends quota. `proxy` names the exit to test; omitting it
@@ -1294,6 +1330,9 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       const body = await readBody(req)
       if (body.probe !== undefined && typeof body.probe !== 'boolean') throw fail(400, msg(req, 'probe 必须是布尔值', 'probe must be a boolean'))
       const requested = body.probe === true
+      if (requested && !sessionAuthenticated(req)) {
+        throw fail(403, msg(req, '主动探测模型需要已登录的本地管理会话', 'Active model probing requires a signed-in local management session'))
+      }
       const { sources, probe } = await runtime.refreshCatalog({ probe: requested, force: requested, report: true })
       // A plain refresh may share an in-flight probe. Reply according to this request.
       json(res, 200, { ...summary(req), sources, ...(requested ? { probe } : {}) })

@@ -148,7 +148,7 @@ test('agent runs emit live model, tool and usage activity and persist bounded te
   assert.equal(done.tokens.total_tokens, 25)
   assert.ok(done.nodes['n-out'].status === 'succeeded')
 
-  const leaked = JSON.stringify({ tools: node.tools, activity: node.activity, events: activities })
+  const leaked = JSON.stringify({ node, run: done, tools: node.tools, activity: node.activity, events: activities })
   assert.equal(leaked.includes('SECRET_TOKEN'), false, 'authorization value leaked into telemetry')
   assert.equal(leaked.includes('authorization'), false, 'header key leaked into telemetry')
 })

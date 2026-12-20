@@ -106,7 +106,7 @@ export async function tempWorkspace(prefix = 'ofm-code-review-') {
 }
 
 export async function createFixture({
-  runner, chat, models, which, clock, gitlabHost, store = memoryStore(), jobs = fakeJobs(), env = {}, bins,
+  runner, chat, models, which, clock, gitlabHost, store = memoryStore(), jobs = fakeJobs(), env = {}, bins, platform,
 } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-code-review-data-'))
   const now = clock ?? (() => Date.parse('2026-12-19T08:00:00.000Z'))
@@ -127,6 +127,7 @@ export async function createFixture({
     gitlabHost,
     env,
     ...(bins ? { bins } : {}),
+    ...(platform ? { platform } : {}),
   }
   const module = createCodeReviewModule(ctx, options)
   return { ctx, module, store, jobs, dataDir, now }

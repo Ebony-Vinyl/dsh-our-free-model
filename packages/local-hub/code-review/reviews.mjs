@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import path from 'node:path'
 import {
   CodeReviewError, invalid, notFound, reviewError,
 } from './errors.mjs'
 import {
-  LIMITS, cleanFinding, isoFrom, jsonFromModel, normalizeRelativePath,
-  oneLine, safeText,
+  LIMITS, cleanFinding, isoFrom, jsonFromModel,
+  oneLine, relativeFindingPath, safeText,
 } from './util.mjs'
 
 const SCOPES = new Set(['all', 'committed', 'uncommitted', 'gitlab'])
@@ -22,7 +21,7 @@ export function normalizeFindings(raw, { workspacePath = null, idPrefix = 'local
     if (candidate.file !== undefined || candidate.fileName !== undefined) {
       candidate.file = relativeFindingPath(candidate.file ?? candidate.fileName, workspacePath)
     }
-    const cleaned = cleanFinding(candidate)
+    const cleaned = cleanFinding(candidate, { workspacePath })
     if (!cleaned) continue
     let id = cleaned.id
     if (!id || seen.has(id)) id = `${idPrefix}-${result.length}`
@@ -31,20 +30,6 @@ export function normalizeFindings(raw, { workspacePath = null, idPrefix = 'local
     result.push({ ...cleaned, id })
   }
   return result
-}
-
-function relativeFindingPath(fileName, workspacePath) {
-  if (typeof fileName !== 'string' || !fileName.trim()) return 'General'
-  const normalized = fileName.trim().replace(/\\/g, '/')
-  if (workspacePath && (path.isAbsolute(fileName) || /^[a-zA-Z]:[\\/]/.test(fileName))) {
-    try {
-      const relative = path.relative(workspacePath, path.resolve(fileName)).replace(/\\/g, '/')
-      if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) return normalizeRelativePath(relative)
-    } catch { /* fall through to basename */ }
-    const base = path.basename(normalized)
-    return normalizeRelativePath(base)
-  }
-  return normalizeRelativePath(normalized)
 }
 
 export function computeStats(findings) {
@@ -62,8 +47,10 @@ export function computeStats(findings) {
 
 export function parseCoderabbitStream(output, { failed = false, workspacePath = null } = {}) {
   const findings = []
+  const textOptions = workspacePath ? { localPaths: [workspacePath] } : {}
   let complete = null
   let errorMessage = ''
+  let findingEvents = 0
   for (const line of String(output ?? '').split(/\r?\n/)) {
     const trimmed = line.trim()
     if (!trimmed.startsWith('{')) continue
@@ -71,8 +58,10 @@ export function parseCoderabbitStream(output, { failed = false, workspacePath = 
     try { event = JSON.parse(trimmed) } catch { continue }
     if (!event || typeof event !== 'object' || Array.isArray(event)) continue
     if (event.type === 'complete') complete = event
-    else if (event.type === 'error') errorMessage = safeText(String(event.message ?? 'Review failed'), 1000, { allowNewlines: false })
+    else if (event.type === 'error') errorMessage = safeText(String(event.message ?? 'Review failed'), 1000, { ...textOptions, allowNewlines: false })
     else if (event.type === 'finding') {
+      findingEvents += 1
+      if (findings.length >= LIMITS.findings) continue
       const body = [event.comment, event.codegenInstructions].filter(value => typeof value === 'string' && value.trim()).join('\n\n')
       findings.push({
         file: event.fileName ?? event.file ?? 'General',
@@ -86,7 +75,6 @@ export function parseCoderabbitStream(output, { failed = false, workspacePath = 
         ignored: false,
         replies: [],
       })
-      if (findings.length >= LIMITS.findings) break
     }
   }
   const completeStatus = String(complete?.status ?? '').toLowerCase()
@@ -94,9 +82,13 @@ export function parseCoderabbitStream(output, { failed = false, workspacePath = 
   const status = incomplete ? 'incomplete'
     : completeStatus === 'review_skipped' ? 'no_changes'
       : 'complete'
-  const summary = safeText(errorMessage || String(complete?.message ?? complete?.summary ?? ''), LIMITS.summary)
+  const summary = safeText(errorMessage || String(complete?.message ?? complete?.summary ?? ''), LIMITS.summary, textOptions)
   const normalized = normalizeFindings(findings, { workspacePath })
-  return { status, summary, findings: normalized, stats: computeStats(normalized) }
+  const omittedFindings = Math.max(0, findingEvents - normalized.length)
+  return {
+    status, summary, findings: normalized, stats: computeStats(normalized),
+    ...(omittedFindings > 0 ? { omittedFindings, truncated: true } : {}),
+  }
 }
 
 export function reviewFromOfmPayload(payload, { workspacePath = null } = {}) {
@@ -107,7 +99,8 @@ export function reviewFromOfmPayload(payload, { workspacePath = null } = {}) {
     reviewError('OPERATION_FAILED', 'INVALID_MODEL_RESPONSE')
   }
   const findings = normalizeFindings(payload.findings ?? [], { workspacePath })
-  const summary = safeText(typeof payload.summary === 'string' ? payload.summary : '', LIMITS.summary)
+  const summary = safeText(typeof payload.summary === 'string' ? payload.summary : '', LIMITS.summary,
+    workspacePath ? { localPaths: [workspacePath] } : {})
   return { status: 'complete', summary, findings, stats: computeStats(findings) }
 }
 
@@ -120,12 +113,13 @@ export function reviewFromModelText(text, options = {}) {
 export function buildReviewRecord({
   id = randomUUID(), workspaceId = null, workspaceName = 'Workspace', branch = 'unknown',
   scope = 'all', base = null, engine = 'coderabbit', status = 'complete', summary = '',
-  findings = [], startedAt, completedAt, date,
+  findings = [], omittedFindings = 0, truncated = false, startedAt, completedAt, date,
 }) {
   if (!SCOPES.has(scope)) invalid('INVALID_SCOPE')
   if (!ENGINES.has(engine)) invalid('INVALID_ENGINE')
   if (!STATUSES.has(status)) invalid('INVALID_STATUS')
   const cleaned = normalizeFindings(findings)
+  const omitted = Number.isSafeInteger(omittedFindings) && omittedFindings > 0 ? omittedFindings : 0
   const end = isoFrom(completedAt ?? Date.now())
   return {
     id,
@@ -139,6 +133,8 @@ export function buildReviewRecord({
     summary: safeText(summary, LIMITS.summary),
     findings: cleaned,
     stats: computeStats(cleaned),
+    ...(omitted ? { omittedFindings: omitted } : {}),
+    ...(truncated === true || omitted > 0 ? { truncated: true } : {}),
     date: isoFrom(date ?? completedAt ?? Date.now()),
     startedAt: isoFrom(startedAt ?? completedAt ?? Date.now()),
     completedAt: end,
@@ -199,7 +195,7 @@ export function reviewStore(store, clock = Date.now) {
     if (!doc || doc.version !== 1 || !Array.isArray(doc.reviews)) {
       throw new CodeReviewError('STORAGE_FAILED', 'INVALID_REVIEW_STORE')
     }
-    cache = structuredClone(doc)
+    cache = { version: 1, reviews: structuredClone(doc.reviews.filter(validReview)) }
     return cache
   }
   async function persist(doc) {
@@ -221,7 +217,7 @@ export function reviewStore(store, clock = Date.now) {
   return {
     async add(review) {
       return serial(async () => {
-        const doc = await load()
+        const doc = structuredClone(await load())
         doc.reviews.unshift(structuredClone(review))
         doc.reviews = doc.reviews.slice(0, LIMITS.reviews)
         const counts = new Map()
@@ -233,6 +229,7 @@ export function reviewStore(store, clock = Date.now) {
         })
         trimToBytes(doc)
         await persist(doc)
+        cache = doc
         return structuredClone(review)
       })
     },
@@ -251,13 +248,14 @@ export function reviewStore(store, clock = Date.now) {
     },
     async mutate(id, fn) {
       return serial(async () => {
-        const doc = await load()
+        const doc = structuredClone(await load())
         const index = doc.reviews.findIndex(row => row.id === id)
         if (index < 0) notFound('REVIEW_NOT_FOUND')
         const updated = fn(structuredClone(doc.reviews[index]))
         doc.reviews[index] = updated
         trimToBytes(doc)
         await persist(doc)
+        cache = doc
         return structuredClone(updated)
       })
     },

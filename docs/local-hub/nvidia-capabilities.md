@@ -1,6 +1,8 @@
-# NVIDIA 号池能力与 OFM 接入
+# NVIDIA 号池能力与 OFM 接入（2026-12-12 历史记录）
 
 本文记录 2026-12-12 对服务器号池的实测结果与 OFM 侧的接入方式。只记录可复现的请求与返回，不把目录存在当作可用。
+
+> 本文是历史证据，不是当前默认接线或可用性声明。`nvidia_nim` provider 与 NVIDIA 专用 Local Hub 适配器已经退役，当前目录使用 `eac_models`；托管 EAC 模型服务当前暂停。现行边界见 [EAC 模型维护状态](eac-capabilities.md) 与 [Local Studio UI](ui.md)。
 
 ## 实测边界
 
@@ -44,7 +46,7 @@ curl http://127.0.0.1:<port>/v1/embeddings \
 
 上游返回体原样透传，`content-type` 保留。`input_type` 为 NVIDIA 专有字段，OpenAI 客户端可忽略。
 
-## Local Hub 能力
+## Local Hub 能力（历史记录）
 
 | 模块 | 路由 | 状态 |
 | --- | --- | --- |
@@ -56,7 +58,7 @@ curl http://127.0.0.1:<port>/v1/embeddings \
 | `research` | `/research/plan`、`/research/run`、`/research/reports`、`/research/reports/:id` | 联网调研与引用报告，测试 20 项通过 |
 | `vision` | `/vision/describe`、`/vision/extract`、`/vision/compare` | 视觉理解，测试 8 项通过 |
 
-全部模块通过 `ctx.providers.nvidiaAggregate` 读取号池配置，端口实现在 `packages/local-hub/shared/nvidia-ports.mjs`；接线测试在 `packages/local-hub/shared/tests/capability-wiring.test.mjs`，覆盖 6 条真实 HTTP 端到端路径。
+2026-12-12 的实验实现曾通过 `ctx.providers.nvidiaAggregate` 读取号池配置，端口曾位于 `packages/local-hub/shared/nvidia-ports.mjs`。该 provider、适配器和专用测试已随合并退役，不再打包或接线；当前默认模块工厂不为这些托管能力注入模型端口，依赖模型的托管路由在产品决策前保持暂停（503）。当前 Local Hub 能力测试使用 EAC fixture（`packages/local-hub/shared/eac-ports.mjs` 与 `packages/local-hub/shared/tests/capability-wiring.test.mjs`），覆盖的是本机 fixture 端到端路径，不是 NVIDIA 号池接线或真实上游验收。
 
 ## 思考强度与输出预算
 

@@ -228,7 +228,7 @@ export default {
         return text ? parseClaudeSession(text, { filePath: file.path, mtimeMs: file.mtimeMs, now: context.now }) : []
       }
       const parsed = context.fileCache
-        ? context.fileCache.parse(file.path, file.mtimeMs, file.size, parse)
+        ? context.fileCache.parse(file.path, file.mtimeMs, file.size, parse, context.now)
         : parse()
       nodes.push(...parsed)
     }

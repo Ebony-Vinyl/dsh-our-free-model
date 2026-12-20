@@ -7,8 +7,9 @@ import {
   DISCUSSION_ID, HOST, MR_IID, MR_URL, OTHER_DISCUSSION_ID, REPO,
   createGlabRunner, makeState,
 } from './gitlab-fake.mjs'
-import { encodeRepoToken, normalizeHost, parseMrUrl } from '../gitlab.mjs'
+import { createGitLab, encodeRepoToken, normalizeHost, parseMrUrl } from '../gitlab.mjs'
 import { signals } from '../signals.mjs'
+import { canonicalHost, isLoopbackHost } from '../util.mjs'
 
 test('validates merge request URLs and repository tokens', () => {
   assert.deepEqual(parseMrUrl(MR_URL, HOST), { repo: REPO, iid: MR_IID, url: MR_URL })
@@ -19,6 +20,29 @@ test('validates merge request URLs and repository tokens', () => {
   const token = encodeRepoToken(REPO)
   assert.match(token, /^[A-Za-z0-9_-]+$/)
   assert.equal(token.includes('/'), false)
+})
+
+test('normalizes configured hosts and rejects loopback aliases', () => {
+  assert.equal(normalizeHost('HTTPS://GitLab.Example./'), 'gitlab.example')
+  assert.equal(canonicalHost('GitLab.Example.:8443'), 'gitlab.example:8443')
+  for (const host of [
+    'localhost', 'localhost.', 'LOCALHOST.', 'foo.localhost', 'foo.localhost.',
+    '127.0.0.1', '127.1', '127.0.1', '127.0.0.1.', '2130706433', '0x7f000001', '0177.0.0.1',
+    '::1', '[::1]', '::ffff:127.0.0.1', '::ffff:7f00:1',
+  ]) {
+    assert.equal(isLoopbackHost(host), true, `${host} must be recognized as loopback`)
+  }
+  for (const host of ['gitlab.example', 'gitlab.example:8443', '127.example', '198.51.100.1']) {
+    assert.equal(isLoopbackHost(host), false, `${host} must remain reachable`)
+  }
+  for (const host of ['localhost.', '127.1', '2130706433', '0x7f000001']) {
+    assert.throws(() => normalizeHost(host), { reason: 'INVALID_GITLAB_HOST' })
+  }
+  assert.throws(() => parseMrUrl('https://localhost./group/app/-/merge_requests/1', 'localhost'),
+    { reason: 'INVALID_MERGE_REQUEST_URL' })
+  assert.deepEqual(parseMrUrl('https://gitlab.example./group/app/-/merge_requests/5', 'gitlab.example'), {
+    repo: 'group/app', iid: 5, url: 'https://gitlab.example/group/app/-/merge_requests/5',
+  })
 })
 
 test('lists authored and current-branch merge requests for the configured host', async t => {
@@ -67,6 +91,60 @@ test('reports hostConfigured false when glab is missing and no host was given', 
   assert.deepEqual(inbox, { mrs: [], hostConfigured: false })
 })
 
+test('reports a shim-only glab explicitly while keeping the inbox graceful', async () => {
+  const state = makeState()
+  const glab = createGlabRunner(state)
+  const { module } = await createFixture({
+    runner: { run: (command, args, options) => glab.run(command, args, options) },
+    which: name => name !== 'glab', bins: { glab: 'glab.cmd' }, platform: 'win32',
+  })
+  const inbox = await call(module, 'GET', '/code-review/gitlab/inbox')
+  assert.deepEqual(inbox, { mrs: [], hostConfigured: false })
+  await assert.rejects(call(module, 'GET', '/code-review/gitlab/mr', null, {
+    query: { repo: REPO, iid: String(MR_IID) },
+  }), error => error.code === 'LH_NOT_READY' && error.details?.reason === 'CLI_SHIM_UNSUPPORTED')
+})
+
+test('propagates glab cancellation and permission failures instead of masking them', async () => {
+  const cancellation = await createFixture({
+    runner: { run: async () => { throw Object.assign(new Error('cancelled'), { code: 'ABORT_ERR' }) } },
+    gitlabHost: HOST, which: () => true,
+  })
+  await assert.rejects(call(cancellation.module, 'GET', '/code-review/gitlab/mr', null, {
+    query: { repo: REPO, iid: String(MR_IID) },
+  }), { code: 'LH_CANCELLED' })
+
+  const denied = await createFixture({
+    runner: { run: async () => { throw Object.assign(new Error('permission denied'), { code: 'EACCES' }) } },
+    gitlabHost: HOST, which: () => true,
+  })
+  await assert.rejects(call(denied.module, 'GET', '/code-review/gitlab/mr', null, {
+    query: { repo: REPO, iid: String(MR_IID) },
+  }), error => error.code === 'LH_NOT_READY' && error.details?.reason === 'CLI_NOT_EXECUTABLE')
+})
+
+test('host discovery propagates cancellation and timeout instead of reporting unconfigured', async () => {
+  const cancelled = await createFixture({
+    runner: { run: async () => { throw Object.assign(new Error('cancelled'), { code: 'ABORT_ERR' }) } },
+    which: () => true,
+  })
+  await assert.rejects(call(cancelled.module, 'GET', '/code-review/gitlab/inbox'), { code: 'LH_CANCELLED' })
+
+  const timedOut = await createFixture({
+    runner: { run: async () => { throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT', killed: true }) } },
+    which: () => true,
+  })
+  await assert.rejects(call(timedOut.module, 'GET', '/code-review/gitlab/inbox'),
+    error => error.code === 'LH_OPERATION_FAILED' && error.status === 504 && error.details?.reason === 'CLI_TIMEOUT')
+
+  const configured = createGitLab({
+    exec: { available: () => false, run: async () => { throw new Error('glab must not run') } },
+    options: { gitlabHost: HOST },
+    env: {},
+  })
+  assert.equal(await configured.host(), HOST)
+})
+
 test('reads CodeRabbit findings, summary, activity and diffs from a merge request', async () => {
   const state = makeState()
   const glab = createGlabRunner(state)
@@ -96,6 +174,12 @@ test('reads CodeRabbit findings, summary, activity and diffs from a merge reques
   assert.ok(review.gitlabStats.checks.includes('Error · CI failed'))
   assert.equal(review.truncated, false)
 
+  const fix = await call(module, 'POST', '/code-review/gitlab/fix-prompt', {
+    repo: REPO, iid: MR_IID, findingIds: [DISCUSSION_ID], includeNits: true, mode: 'copy',
+  })
+  assert.match(fix.prompt, /SQL injection/)
+  assert.deepEqual(fix.findingIds, [DISCUSSION_ID])
+
   const diffs = await call(module, 'GET', `/code-review/gitlab/mrs/${token}/${MR_IID}/diffs`)
   assert.equal(diffs.rows.length, 1)
   assert.equal(diffs.rows[0].file, 'src/db.js')
@@ -114,6 +198,25 @@ test('parses availability notices and pause commands from GitLab notes', () => {
   assert.equal(result.limit.remaining, 0)
   assert.equal(result.limit.rate, 2)
   assert.equal(result.limit.retryAt, Date.parse('2026-12-19T07:05:00Z'))
+})
+
+test('truncates over 120 CodeRabbit findings without hiding truncation', async () => {
+  const state = makeState()
+  const base = state.discussions[0]
+  state.discussions = Array.from({ length: 121 }, (_, index) => ({
+    id: `${String(index).padStart(40, '0')}`,
+    notes: [{ ...base.notes[0], id: 5000 + index, body: `**Minor** | **Minor**\n\n**Finding ${index}**\n\nBody` }],
+  }))
+  const glab = createGlabRunner(state)
+  const { module } = await createFixture({
+    runner: { run: (command, args, options) => glab.run(command, args, options) },
+    gitlabHost: HOST, which: () => true,
+  })
+  const token = encodeRepoToken(REPO)
+  const { review } = await call(module, 'GET', `/code-review/gitlab/mrs/${token}/${MR_IID}`)
+  assert.equal(review.findings.length, 120)
+  assert.equal(review.omittedFindings, 1)
+  assert.equal(review.truncated, true)
 })
 
 test('replies to, resolves and reopens CodeRabbit discussions only', async () => {

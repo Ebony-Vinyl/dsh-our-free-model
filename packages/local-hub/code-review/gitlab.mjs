@@ -3,7 +3,7 @@ import {
   invalid, notFound, notReady, rateLimited, reviewError,
 } from './errors.mjs'
 import {
-  LIMITS, cleanFinding, oneLine, safeText,
+  LIMITS, canonicalHost, cleanFinding, isLoopbackHost, oneLine, safeText,
 } from './util.mjs'
 import {
   buildReviewRecord, computeStats,
@@ -13,14 +13,9 @@ const REPO = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/
 const HOST_RE = /^[a-z0-9][a-z0-9.-]*(?::\d+)?$/
 const DISCUSSION_RE = /^[A-Za-z0-9_-]{8,100}$/
 
-function isLoopback(host) {
-  const name = String(host ?? '').toLowerCase().replace(/^\[|\]$/g, '').replace(/:\d+$/, '')
-  return name === 'localhost' || name === '127.0.0.1' || name === '::1' || name.endsWith('.localhost')
-}
-
 export function normalizeHost(raw) {
-  const value = String(raw ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase()
-  if (!HOST_RE.test(value) || isLoopback(value)) invalid('INVALID_GITLAB_HOST')
+  const value = canonicalHost(String(raw ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, ''))
+  if (!HOST_RE.test(value) || isLoopbackHost(value)) invalid('INVALID_GITLAB_HOST')
   return value
 }
 
@@ -60,7 +55,7 @@ export function slugOfRemote(remote, host) {
   if (typeof remote !== 'string' || !remote.trim()) return null
   try {
     const parsed = new URL(remote.trim().replace(/^git@([^:]+):/, 'ssh://git@$1/'))
-    if (!['https:', 'http:', 'ssh:'].includes(parsed.protocol) || parsed.host.toLowerCase() !== host) return null
+    if (!['https:', 'http:', 'ssh:'].includes(parsed.protocol) || canonicalHost(parsed.host) !== canonicalHost(host)) return null
     const slug = parsed.pathname.slice(1).replace(/\/$/, '').replace(/\.git$/, '')
     validateRepo(slug)
     return slug.toLowerCase()
@@ -76,13 +71,14 @@ export function parseMrUrl(raw, host) {
   if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
     invalid('INVALID_MERGE_REQUEST_URL')
   }
-  if (isLoopback(parsed.hostname) || parsed.host.toLowerCase() !== host) invalid('INVALID_MERGE_REQUEST_URL')
+  const parsedHost = canonicalHost(parsed.host)
+  if (isLoopbackHost(parsed.hostname) || parsedHost !== canonicalHost(host)) invalid('INVALID_MERGE_REQUEST_URL')
   const match = /^\/(.+)\/-\/merge_requests\/(\d+)\/?$/.exec(parsed.pathname)
   if (!match) invalid('INVALID_MERGE_REQUEST_URL')
   let repo
   try { repo = decodeURIComponent(match[1]) } catch { invalid('INVALID_MERGE_REQUEST_URL') }
   validateRepo(repo)
-  return { repo, iid: validateIid(match[2]), url: `${parsed.origin}/${repo}/-/merge_requests/${match[2]}` }
+  return { repo, iid: validateIid(match[2]), url: `${parsed.protocol}//${parsedHost}/${repo}/-/merge_requests/${match[2]}` }
 }
 
 function stripMarkdown(value, max = 6000) {
@@ -194,15 +190,21 @@ export function gitlabStats(notes, mr) {
 export function createGitLab({ exec, options = {}, env = process.env } = {}) {
   let hostCache
   let viewerCache
+  function unavailable(name, fallback) {
+    let reason = null
+    try { reason = typeof exec.unavailableReason === 'function' ? exec.unavailableReason(name) : null } catch { /* treat as missing */ }
+    return notReady(reason === 'CLI_SHIM_UNSUPPORTED' ? reason : fallback)
+  }
   const host = async ({ signal, refresh = false } = {}) => {
     if (!refresh && hostCache) return hostCache
     let raw = options.gitlabHost ?? env.GITLAB_HOST
     if (!raw) {
-      if (!exec.available('glab')) notReady('GLAB_MISSING')
+      if (!exec.available('glab')) unavailable('glab', 'GLAB_MISSING')
       try {
         raw = (await exec.run('glab', ['config', 'get', 'host'], { timeoutMs: 5000, signal })).trim()
       } catch (error) {
-        if (error?.code === 'CLI_MISSING') notReady('GLAB_MISSING')
+        if (error?.code === 'CLI_MISSING') unavailable('glab', 'GLAB_MISSING')
+        if (error?.code === 'CLI_UNAVAILABLE' || error?.code === 'CANCELLED' || error?.code === 'TIMEOUT') throw error
         notReady('GITLAB_NOT_CONFIGURED')
       }
     }
@@ -211,8 +213,8 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
   }
 
   function mapGlabFailure(error) {
-    if (error?.code === 'CLI_MISSING') notReady('GLAB_MISSING')
-    if (error?.code === 'CANCELLED' || error?.code === 'TIMEOUT') return error
+    if (error?.code === 'CLI_MISSING') unavailable('glab', 'GLAB_MISSING')
+    if (error?.code === 'CLI_UNAVAILABLE' || error?.code === 'CANCELLED' || error?.code === 'TIMEOUT') return error
     const text = `${error?.stderr ?? ''}\n${error?.detail ?? ''}\n${error?.message ?? ''}`
     if (/\b401\b|unauthorized|not logged/i.test(text)) notReady('GITLAB_AUTH_REQUIRED')
     if (/\b403\b|forbidden/i.test(text)) notReady('GITLAB_FORBIDDEN')
@@ -231,7 +233,7 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
         timeoutMs: 30_000, maxBuffer: LIMITS.outputBytes, signal,
       })
     } catch (error) {
-      mapGlabFailure(error)
+      throw mapGlabFailure(error)
     }
     if (!raw.trim()) return {}
     try { return JSON.parse(raw) } catch { reviewError('OPERATION_FAILED', 'INVALID_GITLAB_RESPONSE') }
@@ -316,6 +318,7 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
     const discussionPage = await listPages(`${mrPath(repo, iid)}/discussions`, { size: 100, max: 500, signal })
     const discussions = discussionPage.rows
     const findings = []
+    let findingCount = 0
     let latestDate = ''
     let summary = ''
     for (const discussion of discussions) {
@@ -324,6 +327,7 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
       const updated = String(note.updated_at ?? note.created_at ?? '')
       if (updated > latestDate) latestDate = updated
       if (note.resolvable || note.position) {
+        findingCount += 1
         if (findings.length < LIMITS.findings) findings.push(parseNote(note, discussion, mrUrl))
       } else if (/summarize by coderabbit|## Summary by CodeRabbit|## Walkthrough/i.test(String(note.body ?? ''))) {
         const body = String(note.body ?? '')
@@ -334,7 +338,6 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
     const allNotes = discussions.flatMap(discussion => Array.isArray(discussion?.notes) ? discussion.notes : [])
       .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
       .slice(0, 2000)
-    const truncated = discussionPage.more
     const activity = allNotes.slice(0, 100).map(note => ({
       who: note.author?.username === 'coderabbitai' ? 'CodeRabbit' : oneLine(note.author?.username ?? 'GitLab', 80),
       date: typeof note.created_at === 'string' ? oneLine(note.created_at, 40) : null,
@@ -347,6 +350,8 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
       const cleaned = cleanFinding({ ...finding, id: finding.id || `gl-${index}` }) ?? finding
       return cleaned
     }).filter(Boolean)
+    const omittedFindings = Math.max(0, findingCount - normalizedFindings.length)
+    const truncated = discussionPage.more || omittedFindings > 0
     const stats = gitlabStats(allNotes, mr)
     const base = buildReviewRecord({
       workspaceId: null,
@@ -358,6 +363,8 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
       status: latestDate || summary || normalizedFindings.length ? 'complete' : 'no_changes',
       summary: summary || (latestDate ? '' : 'No CodeRabbit review yet'),
       findings: normalizedFindings,
+      omittedFindings,
+      truncated: discussionPage.more,
       date: latestDate || undefined,
     })
     return {
@@ -372,6 +379,7 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
       activity,
       gitlabStats: stats,
       truncated,
+      ...(omittedFindings > 0 ? { omittedFindings } : {}),
     }
   }
 
@@ -395,13 +403,14 @@ export function createGitLab({ exec, options = {}, env = process.env } = {}) {
   }
 
   async function usage(workspacePath, { signal } = {}) {
-    if (!exec.available('coderabbit')) notReady('CODERABBIT_MISSING')
+    if (!exec.available('coderabbit')) unavailable('coderabbit', 'CODERABBIT_MISSING')
     try {
       return await exec.run('coderabbit', ['usage', '--agent'], {
         cwd: workspacePath, timeoutMs: 30_000, maxBuffer: 2 * 1024 * 1024, signal,
       })
     } catch (error) {
-      if (error?.code === 'CLI_MISSING') notReady('CODERABBIT_MISSING')
+      if (error?.code === 'CLI_MISSING') unavailable('coderabbit', 'CODERABBIT_MISSING')
+      if (error?.code === 'CLI_UNAVAILABLE') throw error
       if (error?.code === 'CANCELLED' || error?.code === 'TIMEOUT') throw error
       reviewError('OPERATION_FAILED', 'CODERABBIT_USAGE_FAILED')
     }

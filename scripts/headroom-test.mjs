@@ -91,6 +91,9 @@ check('the endpoint builder appends /v1/compress to a bare base', () => assert.e
 check('it folds a trailing slash and keeps a query', () => assert.equal(buildCompressEndpoint('http://localhost:8787/?a=1'), 'http://localhost:8787/v1/compress?a=1'))
 check('it survives a path and a fragment', () => assert.equal(buildCompressEndpoint('http://localhost:8787/api/#frag'), 'http://localhost:8787/api/v1/compress'))
 check('an empty URL builds nothing', () => assert.equal(buildCompressEndpoint(''), ''))
+check('non-HTTP proxy schemes are rejected', () => assert.equal(buildCompressEndpoint('ftp://localhost:8787'), ''))
+check('credential-bearing proxy URLs are rejected', () =>
+  assert.equal(buildCompressEndpoint('http://user:secret@localhost:8787'), ''))
 
 // ── the chat wire: the direct path ───────────────────────────────────────────
 await checkAsync('the chat wire sends its messages and installs the answer', async () => {
@@ -101,6 +104,44 @@ await checkAsync('the chat wire sends its messages and installs the answer', asy
   assert.equal(payload.messages[0].content, 'hello [compressed]')
   assert.equal(proxy.seen[0].body.messages.length, 2)
   assert.equal(proxy.seen[0].body.model, 'm')
+  await proxy.close()
+})
+
+await checkAsync('the chat wire rejects a proxy that changes count, order, fields or content', async () => {
+  const cases = [
+    ['empty array', () => [], /message count/],
+    ['reordered roles', body => [...body.messages].reverse(), /order/],
+    ['extra fields', body => body.messages.map(message => ({ ...message, injected: true })), /unsupported message fields/],
+    ['emptied content', body => body.messages.map(message => ({ ...message, content: '' })), /emptied or invented/],
+  ]
+  for (const [name, mutate, reason] of cases) {
+    const proxy = await serveProxy(body => ({
+      body: JSON.stringify({ messages: mutate(body), stats: { tokens_saved: 99 } }),
+    }))
+    const payload = { messages: [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'second' }] }
+    const before = JSON.stringify(payload)
+    const diagnostics = {}
+    const stats = await compressWithHeadroom(payload, { wire: 'chat', enabled: true, url: proxy.base, model: 'm', diagnostics })
+    assert.equal(stats, null, name)
+    assert.equal(JSON.stringify(payload), before, name)
+    assert.match(diagnostics.reason, reason, name)
+    await proxy.close()
+  }
+})
+
+await checkAsync('the chat wire skips tool-bearing messages without calling the proxy', async () => {
+  const proxy = await serveProxy(honest)
+  const payload = { messages: [
+    { role: 'user', content: 'check this' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read', arguments: '{}' } }] },
+  ] }
+  const before = JSON.stringify(payload)
+  const diagnostics = {}
+  const stats = await compressWithHeadroom(payload, { wire: 'chat', enabled: true, url: proxy.base, model: 'm', diagnostics })
+  assert.equal(stats, null)
+  assert.equal(JSON.stringify(payload), before)
+  assert.equal(proxy.seen.length, 0)
+  assert.match(diagnostics.reason, /not safe to compress/)
   await proxy.close()
 })
 
@@ -140,6 +181,24 @@ await checkAsync('a responses payload with tool or reasoning items is skipped wh
   assert.match(diagnostics.reason, /not safe to compress/)
   assert.equal(payload.input[0].content[0].text, 'one', 'nothing was written')
   assert.equal(proxy.seen.length, 0, 'and the proxy was never called')
+  await proxy.close()
+})
+
+await checkAsync('a responses payload with image content is skipped whole', async () => {
+  const proxy = await serveProxy(honest)
+  const payload = { input: [
+    { type: 'message', role: 'user', content: [
+      { type: 'input_text', text: 'inspect this image' },
+      { type: 'input_image', image_url: 'data:image/png;base64,AAAA' },
+    ] },
+  ] }
+  const before = JSON.stringify(payload)
+  const diagnostics = {}
+  const stats = await compressWithHeadroom(payload, { wire: 'responses', enabled: true, url: proxy.base, model: 'm', diagnostics })
+  assert.equal(stats, null)
+  assert.equal(JSON.stringify(payload), before)
+  assert.match(diagnostics.reason, /not safe to compress/)
+  assert.equal(proxy.seen.length, 0)
   await proxy.close()
 })
 
@@ -195,6 +254,41 @@ await checkAsync('a reordered proxy answer abandons the whole write-back', async
   const payload = claudePayload()
   const before = JSON.stringify(payload)
   const stats = await compressWithHeadroom(payload, { wire: 'messages', enabled: true, url: proxy.base, model: 'm' })
+  assert.equal(stats, null)
+  assert.equal(JSON.stringify(payload), before)
+  await proxy.close()
+})
+
+await checkAsync('a later messages-wire mismatch leaves even the system prompt untouched', async () => {
+  const proxy = await serveProxy(body => {
+    const messages = body.messages.map(row => ({ ...row }))
+    messages[0].content = 'compressed system'
+    messages[1].content = ''
+    return { body: JSON.stringify({ messages, stats: { tokens_saved: 99 } }) }
+  })
+  const payload = claudePayload()
+  const before = JSON.stringify(payload)
+  const diagnostics = {}
+  const stats = await compressWithHeadroom(payload, { wire: 'messages', enabled: true, url: proxy.base, model: 'm', diagnostics })
+  assert.equal(stats, null)
+  assert.equal(JSON.stringify(payload), before)
+  assert.match(diagnostics.reason, /missing text content/)
+  await proxy.close()
+})
+
+await checkAsync('a later responses-wire mismatch does not partially rewrite input', async () => {
+  const proxy = await serveProxy(body => {
+    const messages = body.messages.map(row => ({ ...row }))
+    messages[0].content = 'first compressed'
+    messages[1] = { role: 'user', content: 'wrong role' }
+    return { body: JSON.stringify({ messages, stats: { tokens_saved: 99 } }) }
+  })
+  const payload = { input: [
+    { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'one' }] },
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'two' }] },
+  ] }
+  const before = JSON.stringify(payload)
+  const stats = await compressWithHeadroom(payload, { wire: 'responses', enabled: true, url: proxy.base, model: 'm' })
   assert.equal(stats, null)
   assert.equal(JSON.stringify(payload), before)
   await proxy.close()
@@ -273,6 +367,40 @@ await checkAsync('a proxy slower than the timeout fails open, fast', async () =>
   await proxy.close()
 })
 
+await checkAsync('a redirect is never followed with the transcript', async () => {
+  const targetRequests = []
+  const target = http.createServer((req, res) => {
+    targetRequests.push(req.url)
+    req.resume()
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end('{"messages":[]}')
+  })
+  await new Promise(resolve => target.listen(0, '127.0.0.1', resolve))
+  target.unref()
+  const redirect = http.createServer((req, res) => {
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(307, { location: `http://127.0.0.1:${target.address().port}/sink` })
+      res.end()
+    })
+  })
+  await new Promise(resolve => redirect.listen(0, '127.0.0.1', resolve))
+  redirect.unref()
+  const base = `http://127.0.0.1:${redirect.address().port}`
+  const payload = { messages: [{ role: 'user', content: 'secret transcript' }] }
+  const diagnostics = {}
+  const stats = await compressWithHeadroom(payload, { wire: 'chat', enabled: true, url: base, model: 'm', diagnostics })
+  assert.equal(stats, null)
+  assert.equal(targetRequests.length, 0, 'cross-origin redirect target received no transcript')
+  assert.equal(payload.messages[0].content, 'secret transcript')
+  assert.match(diagnostics.reason, /request failed/)
+  const probe = await probeHeadroom(base)
+  assert.equal(probe.ok, false, 'probe also refuses redirects')
+  assert.equal(targetRequests.length, 0)
+  await new Promise(resolve => redirect.close(resolve))
+  await new Promise(resolve => target.close(resolve))
+})
+
 // ── the off switches ─────────────────────────────────────────────────────────
 await checkAsync('disabled by config, or no URL, means no call and a named reason', async () => {
   const proxy = await serveProxy(honest)
@@ -344,6 +472,13 @@ await checkAsync('the probe answers about the service, not about a payload', asy
   assert.equal(none.ok, false)
   assert.match(none.message, /no proxy URL/)
   await proxy.close()
+})
+
+await checkAsync('credential-bearing URLs never leak through probe errors', async () => {
+  const result = await probeHeadroom('http://alice:super-secret@127.0.0.1:1')
+  assert.equal(result.ok, false)
+  assert.equal(JSON.stringify(result).includes('alice'), false)
+  assert.equal(JSON.stringify(result).includes('super-secret'), false)
 })
 
 console.log(failures === 0

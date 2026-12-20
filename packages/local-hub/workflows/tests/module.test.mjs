@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { publicJson } from '../../contracts.mjs'
+import { EventEmitter } from 'node:events'
+import { API_PREFIX, createHubApi } from '../../api.mjs'
+import { privateJson, publicJson } from '../../contracts.mjs'
 import { createWorkflowsModule } from '../index.mjs'
 
 function fakeResponse() {
@@ -12,6 +14,7 @@ function fakeResponse() {
     end(chunk) { if (chunk !== undefined) chunks.push(String(chunk)); this.writableEnded = true; this.headersSent = true },
     destroy() { this.destroyed = true },
     once() {},
+    removeListener() {},
   }
 }
 
@@ -57,9 +60,29 @@ async function callRoute(module, method, path, body, extra = {}) {
     if (!match) continue
     const response = extra.res ?? fakeResponse()
     const value = await route.handle({ params, body, query: new URLSearchParams(extra.query ?? ''), res: response, signal: extra.signal ?? new AbortController().signal })
-    return response.writableEnded ? response : publicJson(value ?? {})
+    return response.writableEnded ? response : (route.privateResponse === true
+      ? privateJson(value ?? {}, { maxBytes: 16 * 1024 * 1024 })
+      : publicJson(value ?? {}))
   }
   throw new Error(`no route ${method} ${path}`)
+}
+
+async function callApi(api, method, path, body) {
+  const req = new EventEmitter()
+  req.method = method
+  req.url = API_PREFIX + path
+  req.headers = { 'content-type': 'application/json', host: '127.0.0.1:1' }
+  const res = fakeResponse()
+  const pending = api(req, res, { authenticated: true, privileged: true })
+  if (method !== 'GET' && method !== 'HEAD') {
+    setImmediate(() => {
+      req.emit('data', Buffer.from(JSON.stringify(body ?? {})))
+      req.emit('end')
+    })
+  }
+  await pending
+  assert.equal(res.status, 200, res.chunks.join(''))
+  return JSON.parse(res.chunks.join(''))
 }
 
 async function waitFor(fn, predicate, timeoutMs = 3000) {
@@ -119,6 +142,43 @@ test('workflow module refuses to run without a model and exposes validation', as
   assert.equal(validation.ok, false)
   assert.ok(validation.errors.some(row => row.code === 'WORKFLOW_MODEL_REQUIRED'))
   await assert.rejects(callRoute(module, 'POST', `/workflows/${workflowId}/run`, { input: { topic: 'x' } }), error => error.code === 'LH_INVALID_INPUT')
+  await module.close()
+})
+
+test('workflow HTTP private DTOs accept long paths, URLs and headers without duplicate runs', async () => {
+  const { ctx } = fakeContext()
+  const module = createWorkflowsModule(ctx)
+  const api = createHubApi({
+    ctx, registry: { routes: () => module.routes, capabilities: () => [] },
+    status: async () => ({ state: 'ready' }),
+  })
+  const code = `// ${'x'.repeat(17000)}\nreturn input`
+  const graph = {
+    nodes: [
+      { id: 'n-start', type: 'trigger', name: 'Start', position: { x: 0, y: 0 }, config: { inputs: [] } },
+      { id: 'n-code', type: 'code', name: 'Transform', position: { x: 100, y: 0 }, config: { code, input: '{{ input }}' } },
+      { id: 'n-out', type: 'output', name: 'Output', position: { x: 200, y: 0 }, config: { value: '{{ input }}' } },
+    ],
+    edges: [
+      { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-code', targetPort: 'in' },
+      { id: 'e2', source: 'n-code', sourcePort: 'out', target: 'n-out', targetPort: 'in' },
+    ],
+    variables: [], settings: {},
+    document: 'C:\\Users\\private\\design.md\nhttp://localhost:8787/private',
+    tasks: [],
+  }
+  const created = await callApi(api, 'POST', '/workflows', {
+    name: 'Private content', description: 'C:\\private\\workflow', graph,
+  })
+  assert.match(created.workflow.id, /^wf-/)
+  const fetched = await callApi(api, 'GET', `/workflows/${created.workflow.id}`)
+  assert.equal(fetched.workflow.graph.document, graph.document)
+  const started = await callApi(api, 'POST', `/workflows/${created.workflow.id}/run`, {
+    input: { headers: { authorization: 'synthetic-secret' }, url: 'http://localhost:8787/private' },
+  })
+  assert.match(started.run.id, /^run-/)
+  const runs = await callApi(api, 'GET', `/workflow-runs?workflowId=${created.workflow.id}`)
+  assert.equal(runs.runs.length, 1, 'a successful response must not be paired with a duplicate run')
   await module.close()
 })
 
@@ -224,9 +284,73 @@ test('SSE route streams node and run completion events for an active run', async
   await new Promise(resolve => setTimeout(resolve, 20))
   await callRoute(module, 'POST', `/workflow-runs/${run.id}/approve`, { approved: true, note: 'ok' })
   await stream
+  await waitFor(async () => res, response => response.writableEnded)
   const text = res.chunks.join('')
   assert.match(text, /event: snapshot/)
   assert.match(text, /event: node\.finished/)
   assert.match(text, /event: run\.completed/)
+  await module.close()
+})
+
+test('workflow routes preserve safe reason details for template, graph, config and active-run errors', async () => {
+  const { ctx } = fakeContext()
+  const module = createWorkflowsModule(ctx)
+  await assert.rejects(
+    callRoute(module, 'POST', '/workflows', { name: 'Missing template', templateId: 'does-not-exist' }),
+    error => error.code === 'LH_INVALID_INPUT' && error.details?.reason === 'TEMPLATE_UNKNOWN',
+  )
+
+  const duplicateGraph = {
+    nodes: [
+      { id: 'dup', type: 'trigger', name: 'Start', position: { x: 0, y: 0 }, config: {} },
+      { id: 'dup', type: 'output', name: 'Output', position: { x: 100, y: 0 }, config: {} },
+    ],
+    edges: [],
+  }
+  await assert.rejects(
+    callRoute(module, 'POST', '/workflows', { name: 'Duplicate graph', graph: duplicateGraph }),
+    error => error.code === 'LH_INVALID_INPUT' && error.details?.reason === 'WORKFLOW_DUPLICATE_NODE',
+  )
+
+  const invalidConfigGraph = {
+    nodes: [
+      { id: 'n-start', type: 'trigger', name: 'Start', position: { x: 0, y: 0 }, config: {} },
+      { id: 'n-llm', type: 'llm', name: 'LLM', position: { x: 100, y: 0 }, config: { model: 123, prompt: 'x' } },
+      { id: 'n-out', type: 'output', name: 'Output', position: { x: 200, y: 0 }, config: {} },
+    ],
+    edges: [
+      { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-llm', targetPort: 'in' },
+      { id: 'e2', source: 'n-llm', sourcePort: 'out', target: 'n-out', targetPort: 'in' },
+    ],
+  }
+  const invalid = (await callRoute(module, 'POST', '/workflows', { name: 'Invalid config', graph: invalidConfigGraph })).workflow
+  await assert.rejects(
+    callRoute(module, 'POST', `/workflows/${invalid.id}/run`, { input: {} }),
+    error => error.code === 'LH_INVALID_INPUT' && error.details?.reason === 'WORKFLOW_CONFIG:llm.model',
+  )
+  await assert.rejects(
+    module.host.store.updateWorkflow(invalid.id, invalid.revision, { graph: duplicateGraph }),
+    error => error.code === 'LH_INVALID_INPUT' && error.details?.reason === 'GRAPH_INVALID',
+  )
+
+  const approvalGraph = {
+    nodes: [
+      { id: 'n-start', type: 'trigger', name: 'Start', position: { x: 0, y: 0 }, config: {} },
+      { id: 'n-approve', type: 'approval', name: 'Approve', position: { x: 100, y: 0 }, config: { message: 'Go?' } },
+      { id: 'n-out', type: 'output', name: 'Output', position: { x: 200, y: 0 }, config: {} },
+    ],
+    edges: [
+      { id: 'e1', source: 'n-start', sourcePort: 'out', target: 'n-approve', targetPort: 'in' },
+      { id: 'e2', source: 'n-approve', sourcePort: 'approved', target: 'n-out', targetPort: 'in' },
+      { id: 'e3', source: 'n-approve', sourcePort: 'rejected', target: 'n-out', targetPort: 'in' },
+    ],
+  }
+  const active = (await callRoute(module, 'POST', '/workflows', { name: 'Active run', graph: approvalGraph })).workflow
+  const run = (await callRoute(module, 'POST', `/workflows/${active.id}/run`, { input: {} })).run
+  await waitFor(async () => (await callRoute(module, 'GET', `/workflow-runs/${run.id}`)).run, row => row.status === 'waiting')
+  await assert.rejects(
+    callRoute(module, 'DELETE', `/workflows/${active.id}`),
+    error => error.code === 'LH_BUSY' && error.details?.reason === 'RUN_ACTIVE',
+  )
   await module.close()
 })

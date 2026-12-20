@@ -107,7 +107,7 @@ export interface NodeRun {
   activity?: LiveActivity
   tools?: LiveTool[]
   steps?: number
-  approval?: { message: string; requestedAt: string; decision: string | null; decidedAt?: string; note?: string }
+  approval?: { message: string; requestedAt: string; decision: string | null; decidedAt?: string; note?: string; noteRequired?: boolean }
 }
 export interface WorkflowRun {
   id: string; workflowId: string; workflowName: string; workflowRevision: number
@@ -135,4 +135,5 @@ export type WorkflowStreamEvent =
   | { type: 'snapshot'; [key: string]: unknown }
   | { type: 'node.started' | 'node.finished' | 'node.skipped' | 'node.delta'; nodeId?: string; status?: NodeRunStatus; output?: unknown; delta?: string }
   | { type: 'node.activity'; nodeId?: string; activity?: LiveActivity; tools?: LiveTool[]; usage?: Record<string, number>; model?: string; steps?: number }
-  | { type: 'run.created' | 'run.started' | 'run.waiting' | 'run.completed' | 'run.failed' | 'run.cancelled' | 'stream.closed'; status?: string; errorCode?: string | null; nodeId?: string; message?: string }
+  | { type: 'run.waiting'; status?: string; nodeId?: string; message?: string; noteRequired?: boolean; at?: string }
+  | { type: 'run.created' | 'run.started' | 'run.completed' | 'run.failed' | 'run.cancelled' | 'stream.closed'; status?: string; errorCode?: string | null; nodeId?: string; message?: string }

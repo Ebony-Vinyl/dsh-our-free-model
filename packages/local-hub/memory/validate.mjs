@@ -151,12 +151,14 @@ export function parseVector(value) {
 
 export function parseCreate(input, { now, source } = {}) {
   assertKeys(input, ['text', 'kind', 'scope', 'project', 'tags', 'importance', 'pinned', 'source'])
-  const project = cleanProject(input.project)
+  const scope = cleanScope(input.scope, 'global')
+  const project = scope === 'project' ? cleanProject(input.project) : undefined
+  if (scope === 'project' && project === undefined) invalid('INVALID_PROJECT')
   const entry = {
     id: randomUUID(),
     text: cleanText(input.text),
     kind: cleanKind(input.kind, 'note'),
-    scope: cleanScope(input.scope, 'global'),
+    scope,
     ...(project === undefined ? {} : { project }),
     tags: cleanTags(input.tags),
     importance: cleanImportance(input.importance),
@@ -194,19 +196,23 @@ export function parseUpdate(input, existing, { now } = {}) {
     if (project === undefined) delete next.project
     else next.project = project
   }
+  if (next.scope === 'global') delete next.project
+  else if ((Object.hasOwn(input, 'scope') || Object.hasOwn(input, 'project')) && !next.project) invalid('INVALID_PROJECT')
   if (next.text !== existing.text) delete next.vector
   assertPublicEntry(next)
   return next
 }
 
-export function parseImportEntry(input, { now, defaultSource = 'import' } = {}) {
+export function parseImportEntry(input, { now, defaultSource = 'import', legacyProjectFallback = false } = {}) {
   assertKeys(input, ['id', 'text', 'kind', 'scope', 'project', 'tags', 'importance', 'pinned', 'archived',
     'source', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount'])
   const id = input.id === undefined ? randomUUID() : uuid(input.id)
   const createdAt = cleanTime(input.createdAt, now)
   const updatedAt = cleanTime(input.updatedAt, createdAt)
   const lastUsedAt = input.lastUsedAt === undefined ? undefined : cleanTime(input.lastUsedAt)
-  const project = cleanProject(input.project)
+  const scope = cleanScope(input.scope, 'global')
+  const project = scope === 'project' ? cleanProject(input.project) : undefined
+  if (scope === 'project' && project === undefined && !legacyProjectFallback) invalid('INVALID_PROJECT')
   if (input.useCount !== undefined && (!Number.isSafeInteger(input.useCount) || input.useCount < 0 || input.useCount > 1_000_000_000)) {
     invalid('INVALID_USE_COUNT')
   }
@@ -214,7 +220,7 @@ export function parseImportEntry(input, { now, defaultSource = 'import' } = {}) 
     id,
     text: cleanText(input.text),
     kind: cleanKind(input.kind, 'note'),
-    scope: cleanScope(input.scope, 'global'),
+    scope: scope === 'project' && project === undefined ? 'global' : scope,
     ...(project === undefined ? {} : { project }),
     tags: cleanTags(input.tags),
     importance: cleanImportance(input.importance),

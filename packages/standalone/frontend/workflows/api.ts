@@ -1,4 +1,5 @@
 import { management } from '../management'
+import { workflowError as formatWorkflowError } from './errors.mjs'
 import type {
   AiPlan, MarkdownConvertResult, ModelRecommendationResult, TaskPlanResult, ToolInfo, ValidationResult, Workflow,
   WorkflowGraph, WorkflowModel, WorkflowRun, WorkflowSummary, WorkflowTask, WorkflowTemplate,
@@ -8,55 +9,7 @@ const HUB = '/local-hub'
 const enc = (value: string) => encodeURIComponent(value)
 
 export function workflowError(reason: unknown): string {
-  const value = reason as { code?: string; message?: string; details?: { reason?: string } }
-  if (value?.details?.reason && /^[A-Z][A-Z0-9_:.-]+$/.test(value.details.reason)) {
-    const localized: Record<string, string> = {
-      REVISION_CONFLICT: '工作流已被其他页面修改，请刷新后重试。',
-      WORKFLOW_TRIGGER_MISSING: '需要一个开始节点。',
-      WORKFLOW_OUTPUT_MISSING: '需要一个输出节点。',
-      WORKFLOW_CYCLE: '图中存在循环，请使用循环节点。',
-      WORKFLOW_UNREACHABLE_NODE: '存在未连接到开始节点的节点。',
-      WORKFLOW_MODEL_REQUIRED: '请为所有模型节点选择模型。',
-      MODEL_RUNTIME_UNAVAILABLE: '模型运行时暂不可用。',
-      MODEL_FAILED: '模型调用失败。',
-      MEMORY_UNAVAILABLE: '记忆服务不可用。',
-      KNOWLEDGE_UNAVAILABLE: '知识库服务不可用。',
-      APPROVAL_UNAVAILABLE: '人工审核不可用。',
-      AI_PLAN_INVALID: 'AI 生成的工作流无效，请调整提示后重试。',
-      AI_PROMPT_INVALID: '请输入有效的描述。',
-      TEMPLATE_UNKNOWN: '模板不存在。',
-      GRAPH_INVALID: '工作流图无效。',
-      CODE_TIMEOUT: '代码执行超时。',
-      WORKFLOW_CODE_FAILED: '代码执行失败。',
-      WORKFLOW_TOOL_UNAVAILABLE: '所选工具不可用。',
-      WORKFLOW_TASK_DEPENDENCY: '任务依赖引用了不存在的任务。',
-      WORKFLOW_TASK_CYCLE: '任务依赖存在循环，请调整依赖关系。',
-      WORKFLOW_TASK_DUPLICATE: '任务 ID 重复。',
-      WORKFLOW_DOCUMENT_TOO_LARGE: 'Markdown 文档过大。',
-      MARKDOWN_INPUT_INVALID: '请输入要转换的文字。',
-      AI_TASKS_INVALID: 'AI 返回的任务规划无效，请重试。',
-      AI_TASKS_REQUIRED: '请先生成或添加任务。',
-      AI_TASK_MODE_INVALID: '任务规划模式无效。',
-      AI_MODEL_INVALID: 'AI 未返回可用的模型，已保留当前选择。',
-      AI_DOCUMENT_INVALID: 'Markdown 文档无效。',
-      AI_DOCUMENT_TOO_LARGE: 'Markdown 文档过大。',
-      MODEL_NOT_CONFIGURED: '尚未配置可用模型。',
-      CLI_PLAN_UNAVAILABLE: 'CLI 计划服务暂不可用。',
-      CLI_CLIENT_NOT_READY: '客户端尚未就绪，请先安装或接入本地网关。',
-      CLI_PLAN_TIMEOUT: 'CLI 生成超时，请重试或换一个模型。',
-      CLI_PLAN_FAILED: 'CLI 生成失败，请检查客户端是否可用。',
-      AGENT_MCP_UNAVAILABLE: 'Agent MCP 服务暂不可用。',
-      AGENT_MCP_FAILED: '配置 Agent MCP 失败，请重试。',
-      CLIENT_RUNNING: '请先停止运行中的客户端再修改 MCP 配置。',
-      CLIENT_NOT_READY: '未找到可用的 CLI 客户端。',
-    }
-    if (localized[value.details.reason]) return localized[value.details.reason]
-  }
-  if (value?.code === 'LH_BUSY') return '操作繁忙或版本冲突，请稍后重试。'
-  if (value?.code === 'LH_NOT_READY') return '所需服务尚未就绪。'
-  if (value?.code === 'LH_CANCELLED') return '操作已取消。'
-  if (value?.message) return value.message
-  return '工作流操作失败，请重试。'
+  return formatWorkflowError(reason)
 }
 
 export const wfApi = {
