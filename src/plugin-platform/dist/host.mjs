@@ -4739,11 +4739,17 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   if (!["mechanism-fixtures", "product"].includes(options?.purpose) || !extensions?.native) throw platformError("NATIVE_CANDIDATE_NOT_READY");
   await ready;
   const runtime = extensions.native, providers = /* @__PURE__ */ new Map(), lifecycle = createCandidateLifecycle({ drainTimeoutMs: options.drainTimeoutMs });
+  const refreshProviders = () => {
+    providers.clear();
+    for (const item of runtime.listInstalled()) for (const kind of ["providers", "channels"]) for (const row of item.manifest.contributes[kind] ?? []) {
+      providers.set(JSON.stringify([item.manifest.id, row.id]), { kind, descriptor: row });
+    }
+  };
   let authority, transport, providerState, agentServices, operationServices, packageServices;
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-R75OXUCP.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-2NHKRH6R.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -4753,10 +4759,14 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
         onChanged: async (snapshot) => {
           await authority?.reconcilePackagePurges(snapshot.credentialEpochs ?? {});
           await providerState?.reconcilePackagePurges(snapshot.credentialEpochs ?? {});
+          await options.reconcileBuiltins?.(runtime.listInstalled());
+          refreshProviders();
           transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter((item) => item.enabled).flatMap((item) => item.manifest.permissions.network))].filter((origin2) => /^https?:/.test(origin2)));
         },
         initializePackage: async (packageId, artifactDigest) => {
           const unavailable = () => Object.assign(new Error("NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE"), { code: "NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE" });
+          const trusted = (options.trustedPackageIds ?? []).includes(packageId) || [...options.trustedPackages ?? [], ...options.trustedProviders ?? [], ...options.trustedOperations ?? []].some((row) => row.packageId === packageId);
+          if (options.purpose === "product" && !trusted) return;
           if (typeof options.initialize !== "function") {
             if (options.purpose === "product") throw unavailable();
             return;
@@ -4783,9 +4793,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
       }
       await options.reconcileBuiltins?.(runtime.listInstalled());
     }
-    for (const item of runtime.listInstalled()) for (const kind of ["providers", "channels"]) for (const row of item.manifest.contributes[kind] ?? []) {
-      providers.set(JSON.stringify([item.manifest.id, row.id]), { kind, descriptor: row });
-    }
+    refreshProviders();
     const grantedOrigins = (packageId) => [...new Set((options.trustedProviders ?? []).filter((row) => row.packageId === packageId).flatMap((row) => row.networkGrants ?? []))];
     for (const origin2 of (options.trustedProviders ?? []).flatMap((row) => row.networkGrants ?? [])) {
       let url;
@@ -8437,6 +8445,8 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     if (wanted && wanted.size !== selected.length) throw new Error("NATIVE_BUNDLE_PACKAGE_NOT_FOUND");
   }
   const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], cleanupsByPackage = /* @__PURE__ */ new Map(), initializers = [], importSelections = /* @__PURE__ */ new Map();
+  const builtinArtifacts = /* @__PURE__ */ new Map();
+  if (builtinSource) for (const row of selected) builtinArtifacts.set(row.id, row.checked.descriptor.digest);
   let credentialAuthority;
   const withCredential = (...args) => {
     if (!credentialAuthority) throw Object.assign(new Error("NATIVE_AUTHORITY_NOT_READY"), { code: "NATIVE_AUTHORITY_NOT_READY" });
@@ -8555,6 +8565,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     trustedOperations,
     trustedPackages,
     permissionGrants,
+    trustedPackageIds: selected.map((row) => row.id),
     nativeCapabilities: CANDIDATE_CAPABILITIES,
     authHost: { browser: { async open(value) {
       const url = new URL(typeof value === "string" ? value : value.url);
@@ -8596,6 +8607,15 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
         const root = path13.join(dataDir, "native-installation", "artifacts", candidate.artifactDigest);
         const checked2 = verifyArtifact(root, { expectedDigest: candidate.artifactDigest });
         await bindPackage({ id: packageId, root, checked: checked2 });
+      }
+      if (builtinSource) {
+        for (const [packageId, artifactDigest] of builtinArtifacts) {
+          if (active.get(packageId)?.artifactDigest !== artifactDigest) continue;
+          if (trustedPackages.some((row) => row.packageId === packageId && row.artifactDigest === artifactDigest)) continue;
+          const root = path13.join(dataDir, "native-installation", "artifacts", artifactDigest);
+          const checked2 = verifyArtifact(root, { expectedDigest: artifactDigest });
+          await bindPackage({ id: packageId, root, checked: checked2 });
+        }
       }
     },
     selectImport({ packageId, kind, value }) {

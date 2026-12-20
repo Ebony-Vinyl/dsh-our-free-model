@@ -205,6 +205,12 @@ export async function openCandidateHost({ directory, options, extensions, ready,
   if (!['mechanism-fixtures', 'product'].includes(options?.purpose) || !extensions?.native) throw platformError('NATIVE_CANDIDATE_NOT_READY')
   await ready
   const runtime = extensions.native, providers = new Map(), lifecycle = createCandidateLifecycle({ drainTimeoutMs: options.drainTimeoutMs })
+  const refreshProviders = () => {
+    providers.clear()
+    for (const item of runtime.listInstalled()) for (const kind of ['providers', 'channels']) for (const row of item.manifest.contributes[kind] ?? []) {
+      providers.set(JSON.stringify([item.manifest.id, row.id]), { kind, descriptor: row })
+    }
+  }
   let authority, transport, providerState, agentServices, operationServices, packageServices
   try {
   providerState = await openProviderState({ directory: path.join(directory, 'native-provider-state') })
@@ -214,10 +220,16 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       onChanged: async snapshot => {
         await authority?.reconcilePackagePurges(snapshot.credentialEpochs ?? {})
         await providerState?.reconcilePackagePurges(snapshot.credentialEpochs ?? {})
+        await options.reconcileBuiltins?.(runtime.listInstalled())
+        refreshProviders()
         transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter(item => item.enabled).flatMap(item => item.manifest.permissions.network))].filter(origin => /^https?:/.test(origin)))
       },
       initializePackage: async (packageId, artifactDigest) => {
         const unavailable = () => Object.assign(new Error('NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE'), { code: 'NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE' })
+        const trusted = (options.trustedPackageIds ?? []).includes(packageId)
+          || [...(options.trustedPackages ?? []), ...(options.trustedProviders ?? []), ...(options.trustedOperations ?? [])]
+            .some(row => row.packageId === packageId)
+        if (options.purpose === 'product' && !trusted) return
         if (typeof options.initialize !== 'function') {
           if (options.purpose === 'product') throw unavailable()
           return
@@ -240,9 +252,7 @@ export async function openCandidateHost({ directory, options, extensions, ready,
     }
     await options.reconcileBuiltins?.(runtime.listInstalled())
   }
-  for (const item of runtime.listInstalled()) for (const kind of ['providers', 'channels']) for (const row of item.manifest.contributes[kind] ?? []) {
-    providers.set(JSON.stringify([item.manifest.id, row.id]), { kind, descriptor: row })
-  }
+  refreshProviders()
   const grantedOrigins = packageId => [...new Set((options.trustedProviders ?? []).filter(row => row.packageId === packageId).flatMap(row => row.networkGrants ?? []))]
   for (const origin of (options.trustedProviders ?? []).flatMap(row => row.networkGrants ?? [])) {
     let url; try { url = new URL(origin) } catch { throw platformError('CANDIDATE_NETWORK_GRANT_INVALID') }

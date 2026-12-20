@@ -898,6 +898,13 @@ export async function startEgressRelay({ config, dataDir, log = () => {}, onDead
       // give-up) — this only reports the death once, on the way down.
       try { onDead?.() } catch { /* a diagnostics callback cannot resurrect or worsen the relay */ }
     })
+    if (exited !== null || child.exitCode !== null) {
+      queueMicrotask(() => {
+        handle.dead = 'the managed mihomo process exited'
+        lifetime.abort()
+        try { onDead?.() } catch { /* a diagnostics callback cannot resurrect or worsen the relay */ }
+      })
+    }
   }
   if (scope === 'eac') eacRelay = handle
   else activeRelay = handle
@@ -1047,12 +1054,14 @@ function relayConnect(req, client, head) {
  * Calls that dial it directly use its signal to stop when this relay closes.
  */
 export function egressOutlet() {
-  return activeRelay?.outlet ?? null
+  return activeRelay && !activeRelay.dead && !activeRelay.outlet?.signal?.aborted ? activeRelay.outlet : null
 }
 
 /** EAC's scoped outlet when one was started for EAC, otherwise the global lane outlet. */
 export function eacEgressOutlet() {
-  return eacRelay?.outlet ?? activeRelay?.outlet ?? null
+  return eacRelay && !eacRelay.dead && !eacRelay.outlet?.signal?.aborted
+    ? eacRelay.outlet
+    : egressOutlet()
 }
 
 /** The relay is loopback-only: a non-2xx here is a local misconfiguration, answered as JSON like every other local refusal. */
@@ -1110,7 +1119,10 @@ export async function openTunnel(upstream, outlet, onSocket, { ca } = {}) {
       onSocket?.(secured)
     }), DIAL_TIMEOUT_MS, 'target TLS handshake', socket)
   } catch (error) {
-    if (error && typeof error === 'object') error.egressPhase = 'target-tls'
+    const code = typeof error?.code === 'string' ? error.code : ''
+    if (error && typeof error === 'object' && /^(?:CERT_|ERR_TLS_CERT_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT)/.test(code)) {
+      error.egressPhase = 'target-tls'
+    }
     throw error
   }
 }

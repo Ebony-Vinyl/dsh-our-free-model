@@ -238,6 +238,8 @@ export interface TraeAdapterOptions {
   logger?: { warn(message: string): void }
   /** 多账号池（用于限流时切换账号）。 */
   accountPool?: AccountPool
+  /** Optional model-aware account filter applied during queue rotation and retries. */
+  acceptAccount?: (model: string, entry: unknown, credential: unknown) => boolean
   /**
    * 读取图片附件的原始字节（内联为 `data:` URL 用）。
    *

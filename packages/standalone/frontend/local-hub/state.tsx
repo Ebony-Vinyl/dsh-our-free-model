@@ -61,7 +61,8 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
   }, [])
   useEffect(() => {
     const controller = new AbortController(); lifecycle.current = controller
-    let cursor = '', attempt = 0, refreshTimer: ReturnType<typeof setTimeout> | undefined, progressTimer: ReturnType<typeof setTimeout> | undefined
+    let cursor = '', attempt = 0, refreshAfterConnect = true
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined, progressTimer: ReturnType<typeof setTimeout> | undefined
     const stagedJobs = new Map<string, Job>()
     const flushJobs = () => { progressTimer = undefined; const batch = [...stagedJobs.values()]; stagedJobs.clear(); setJobs(rows => batch.reduce(mergeJob, rows)) }
     const update = (event: HubEvent) => {
@@ -82,12 +83,15 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
       const timer = setTimeout(done, ms); controller.signal.addEventListener('abort', done, { once: true })
     })
     void (async () => {
-      await refresh()
       while (!controller.signal.aborted) {
         try {
           const response = await hubStream(`/events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`, controller.signal)
           if (controller.signal.aborted) break
           setConnection('live'); attempt = 0
+          if (refreshAfterConnect) {
+            refreshAfterConnect = false
+            await refresh().catch(() => {})
+          }
           // Cold start may return 503 before the hub is ready. An idle stream
           // sends no events to repair that partial initial snapshot.
           if (incomplete.current) void refresh()
@@ -100,7 +104,7 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
         } catch (reason) {
           if (controller.signal.aborted) break
           const failure = reason as { code?: string; status?: number }
-          if (failure.code === 'LH_REPLAY_EXPIRED') { cursor = ''; await refresh(); continue }
+          if (failure.code === 'LH_REPLAY_EXPIRED') { cursor = ''; refreshAfterConnect = true; continue }
           if (failure.status === 401 || failure.status === 403 || failure.status === 404) { setConnection('denied'); break }
           setConnection('offline')
         }

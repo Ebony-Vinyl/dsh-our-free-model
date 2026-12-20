@@ -231,6 +231,8 @@ test('code node runs in sandbox and failure policy stops dependent nodes', async
   assert.equal(failed.errorCode, 'LH_OPERATION_FAILED')
   assert.equal(failed.nodes['n-code'].status, 'failed')
   assert.equal(failed.nodes['n-code'].error, 'WORKFLOW_CODE_FAILED')
+  assert.equal(failed.nodes['n-code'].errorMessage, 'boom')
+  assert.equal(failed.errorMessage, 'boom')
   assert.equal(failed.nodes['n-out'].status, 'skipped')
 })
 

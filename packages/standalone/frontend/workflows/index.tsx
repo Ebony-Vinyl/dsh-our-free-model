@@ -630,6 +630,7 @@ export default function Workflows() {
     const controller = new AbortController()
     let cursor = ''
     let attempt = 0
+    let refreshAfterConnect = false
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const seen = new Set<string>()
     const wait = (ms: number) => new Promise<void>(resolve => {
@@ -642,6 +643,13 @@ export default function Workflows() {
         try {
           const response = await management<Response>(`/local-hub/events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`, undefined, controller.signal, { responseType: 'stream', timeoutMs: 15000 })
           attempt = 0
+          if (refreshAfterConnect) {
+            refreshAfterConnect = false
+            try {
+              const listed = await wfApi.list()
+              if (!controller.signal.aborted) setLibrary(previous => ({ ...previous, workflows: listed.workflows, templates: listed.templates }))
+            } catch { /* The live subscription below still catches future events. */ }
+          }
           await readEventStream(response, controller.signal, frame => {
             if (frame.id) cursor = frame.id
             if (frame.type !== 'workflow.created' || seen.has(frame.id)) return
@@ -680,11 +688,7 @@ export default function Workflows() {
             cursor = ''
             seen.clear()
             attempt = 0
-            try {
-              const listed = await wfApi.list()
-              if (!controller.signal.aborted) setLibrary(previous => ({ ...previous, workflows: listed.workflows, templates: listed.templates }))
-            } catch { /* Reconnect below even when the catch-up list is temporarily unavailable. */ }
-            await wait(250)
+            refreshAfterConnect = true
             continue
           }
           await wait(Math.min(15000, 1000 * 2 ** Math.min(attempt++, 4)))

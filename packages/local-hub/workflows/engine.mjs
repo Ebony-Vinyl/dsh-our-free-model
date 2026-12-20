@@ -399,7 +399,10 @@ export function createWorkflowEngine({
             ? error.details.reason
             : ''
         record.error = reason || code
-        record.errorMessage = reason === 'CODE_TIMEOUT' ? 'Code execution timed out.' : (safeText(error).slice(0, 500) || code)
+        const detail = typeof error?.detail === 'string' && error.detail.trim() ? error.detail.trim().slice(0, 500) : ''
+        record.errorMessage = reason === 'CODE_TIMEOUT'
+          ? 'Code execution timed out.'
+          : reason === 'WORKFLOW_CODE_FAILED' ? (detail || 'Code execution failed.') : (safeText(error).slice(0, 500) || code)
         if (!failed) { failed = true; failureError = error }
       }
       record.completedAt = iso(clock)
@@ -576,9 +579,13 @@ export function createWorkflowEngine({
         const failureReason = typeof failureError?.reason === 'string' ? failureError.reason : ''
         entry.run.status = 'failed'; entry.run.errorCode = failureReason === 'CODE_TIMEOUT' ? 'LH_OPERATION_FAILED'
           : code === 'LH_CANCELLED' ? 'LH_INTERRUPTED' : code
+        const failureDetail = typeof failureError?.detail === 'string' && failureError.detail.trim()
+          ? failureError.detail.trim().slice(0, 500) : ''
         entry.run.errorMessage = failureError?.reason === 'CODE_TIMEOUT'
           ? 'A code node timed out.'
-          : (safeText(failureError).slice(0, 500) || 'A workflow node failed.')
+          : failureError?.reason === 'WORKFLOW_CODE_FAILED'
+            ? (failureDetail || 'Code execution failed.')
+            : (safeText(failureError).slice(0, 500) || 'A workflow node failed.')
       } else {
         entry.run.status = 'succeeded'
       }

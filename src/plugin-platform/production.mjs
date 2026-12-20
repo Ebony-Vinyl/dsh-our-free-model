@@ -267,6 +267,8 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     if (wanted && wanted.size !== selected.length) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
   }
   const snapshotPackages = [], trustedProviders = [], trustedPackages = [], trustedOperations = [], permissionGrants = {}, cleanups = [], cleanupsByPackage = new Map(), initializers = [], importSelections = new Map()
+  const builtinArtifacts = new Map()
+  if (builtinSource) for (const row of selected) builtinArtifacts.set(row.id, row.checked.descriptor.digest)
   let credentialAuthority
   const withCredential = (...args) => {
     if (!credentialAuthority) throw Object.assign(new Error('NATIVE_AUTHORITY_NOT_READY'), { code: 'NATIVE_AUTHORITY_NOT_READY' })
@@ -363,6 +365,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     trustedProviders,
     trustedOperations,
     trustedPackages, permissionGrants,
+    trustedPackageIds: selected.map(row => row.id),
     nativeCapabilities: CANDIDATE_CAPABILITIES,
     authHost: { browser: { async open(value) {
       const url = new URL(typeof value === 'string' ? value : value.url)
@@ -402,6 +405,15 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
         const root = path.join(dataDir, 'native-installation', 'artifacts', candidate.artifactDigest)
         const checked = verifyArtifact(root, { expectedDigest: candidate.artifactDigest })
         await bindPackage({ id: packageId, root, checked })
+      }
+      if (builtinSource) {
+        for (const [packageId, artifactDigest] of builtinArtifacts) {
+          if (active.get(packageId)?.artifactDigest !== artifactDigest) continue
+          if (trustedPackages.some(row => row.packageId === packageId && row.artifactDigest === artifactDigest)) continue
+          const root = path.join(dataDir, 'native-installation', 'artifacts', artifactDigest)
+          const checked = verifyArtifact(root, { expectedDigest: artifactDigest })
+          await bindPackage({ id: packageId, root, checked })
+        }
       }
     },
     selectImport({ packageId, kind, value }) {

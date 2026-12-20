@@ -13,6 +13,22 @@ const request = value => {
   return value
 }
 const optionsOf = (params, signal) => ({ signal, ...(params.timeoutMs === undefined ? {} : { timeoutMs: params.timeoutMs }) })
+function packageDependencies(row) {
+  const value = row?.manifest?.extensions?.['ofm.install']?.packageDependencies
+  return Array.isArray(value) ? value.map(dep => dep?.id).filter(id => typeof id === 'string' && id) : []
+}
+function disableOrder(ids, active) {
+  const pending = new Set(ids.filter(id => active[id]?.enabled === true))
+  const order = []
+  while (pending.size) {
+    const dependedOn = new Set()
+    for (const id of pending) for (const dep of packageDependencies(active[id])) if (pending.has(dep)) dependedOn.add(dep)
+    const ready = [...pending].filter(id => !dependedOn.has(id)).sort()
+    if (!ready.length) { order.push(...[...pending].sort()); break }
+    for (const id of ready) { order.push(id); pending.delete(id) }
+  }
+  return order
+}
 export async function openCandidatePackages({ directory, runtime, configuration, identityPolicy, lifecycle, onChanged = () => {}, initializePackage = async () => {} }) {
   requireThat(configuration && typeof configuration.authorize === 'function' && configuration.catalog && typeof configuration.catalog === 'object', 'CANDIDATE_INSTALL_AUTHORITY_REQUIRED')
   exactObject(configuration.catalog, ['sources', 'trust', 'grants', 'network', 'environment', 'limits'])
@@ -65,19 +81,31 @@ export async function openCandidatePackages({ directory, runtime, configuration,
         && (onlyId !== undefined
           ? row.id === onlyId
           : !(before.active[row.id]?.enabled === true && before.active[row.id]?.artifactDigest === row.artifactDigest)))
+      let initializeError
       for (const row of targets) {
         try {
           await initializePackage(row.id, row.artifactDigest)
         } catch (error) {
-          try {
-            await store.disable(row.id)
-          } catch (rollbackError) {
-            cleanupRequired = true
-            throw Object.assign(fault('CANDIDATE_INSTALL_RECOVERY_NOT_READY'), { cause: rollbackError, initializeError: error })
-          }
-          throw error
+          initializeError = error
+          break
         }
       }
+      if (!initializeError) return
+      const current = store.snapshot()
+      const rollbackErrors = []
+      for (const id of disableOrder(targets.map(row => row.id), current.active)) {
+        if (store.snapshot().active[id]?.enabled !== true) continue
+        try {
+          await store.disable(id)
+        } catch (error) {
+          rollbackErrors.push(error)
+        }
+      }
+      if (rollbackErrors.length) {
+        cleanupRequired = true
+        throw Object.assign(fault('CANDIDATE_INSTALL_RECOVERY_NOT_READY'), { cause: rollbackErrors[0], initializeError })
+      }
+      throw initializeError
     }
     async function mutation(operation, signal, { initialize = 'changed', initializeId } = {}) {
       requireThat(!cleanupRequired, 'CANDIDATE_INSTALL_RECOVERY_NOT_READY')
@@ -85,6 +113,8 @@ export async function openCandidatePackages({ directory, runtime, configuration,
         const before = store.snapshot()
         try {
           const result = await operation()
+          try { await onChanged(store.snapshot()) }
+          catch (error) { cleanupRequired = true; throw error }
           if (initialize === 'force') await initializeEnabledChanges(before, store.snapshot(), initializeId)
           else if (initialize === 'changed') await initializeEnabledChanges(before, store.snapshot())
           return result

@@ -48,9 +48,11 @@ function finish(payload) {
 }
 
 function finishError(error) {
-  const message = error instanceof Error && typeof error.message === 'string'
-    ? error.message.slice(0, 500) : 'CODE_FAILED'
-  finish({ ok: false, error: /timed out/i.test(message) ? 'CODE_TIMEOUT' : message })
+  const raw = typeof error === 'string'
+    ? error
+    : error && typeof error === 'object' && typeof error.message === 'string' ? error.message : ''
+  const message = raw ? raw.slice(0, 500) : 'CODE_FAILED'
+  finish({ ok: false, error: error?.code === 'CODE_TIMEOUT' || /timed out/i.test(message) ? 'CODE_TIMEOUT' : message })
 }
 
 async function main() {

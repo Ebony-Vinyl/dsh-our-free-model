@@ -2,12 +2,15 @@ import { observeStream } from './account-health.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { AccountPool } from './account-pool.js'
+import type { StoredTokenCredential } from './credential-expiry.js'
 import { pickSlot, type IdentitySlot } from './opencode-auth.js'
 import { ModelQueuedError, QUEUE_MAX_ATTEMPTS, QUEUE_MAX_DELAY_MS } from './model-queue.js'
 import { reportLedgerAccount } from './token-ledger.js'
+import type { ProviderAccountEntry } from './types.js'
 
 interface QueueOptions {
   accountPool?: AccountPool
+  acceptAccount?: (model: string, entry: ProviderAccountEntry, credential: StoredTokenCredential) => boolean
   health?: AccountPool['health']
   resolveCredential?: (model?: string) => Promise<unknown>
   refresh?: (accountId?: string, reason?: 'auth', signal?: AbortSignal) => Promise<unknown>
@@ -73,11 +76,13 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
     scoped.accountPool = new Proxy(pool, {
       get(target, prop) {
         if (prop === 'getAvailableAccount') {
-          return async (id: string, model: string, excluded?: ReadonlySet<string>) => {
+          return async (id: string, model: string, excluded?: ReadonlySet<string>, accept?: (entry: ProviderAccountEntry, credential: StoredTokenCredential) => boolean) => {
             const request = active()
             const relevant = request !== undefined && id === provider && model === request.model
             const skipped = relevant ? new Set([...request.tried, ...excluded ?? []]) : excluded
-            const account = await target.getAvailableAccount(id, model, skipped)
+            const configured = options.acceptAccount
+            const matcher = accept ?? (configured ? (entry: ProviderAccountEntry, credential: StoredTokenCredential) => configured(model, entry, credential) : undefined)
+            const account = await target.getAvailableAccount(id, model, skipped, matcher)
             if (account !== null && relevant) remember(request, account)
             return account
           }
@@ -116,8 +121,11 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
             remember(request, { entry, credential: next.credential as Account['credential'] })
             return next.credential
           }
-          const next = await pool.getAvailableAccount(provider, request.model, others)
-            ?? await pool.getAvailableAccount(provider, request.model, request.tried)
+          const matcher = options.acceptAccount
+            ? (entry: ProviderAccountEntry, credential: StoredTokenCredential) => options.acceptAccount!(request.model, entry, credential)
+            : undefined
+          const next = await pool.getAvailableAccount(provider, request.model, others, matcher)
+            ?? await pool.getAvailableAccount(provider, request.model, request.tried, matcher)
           if (next === null) throw new LlmError(`${provider}: 当前账号不可用，且没有可用的备用账号`, 'QUEUE')
           remember(request, next)
           return next.credential
@@ -198,7 +206,10 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
             const next = await requests.run(request, () => scoped.nextAccount!(model, request.tried))
             if (next !== undefined) continue
           } else if (pool !== undefined) {
-            const next = await pool.getAvailableAccount(provider, model, request.tried)
+            const matcher = options.acceptAccount
+              ? (entry: ProviderAccountEntry, credential: StoredTokenCredential) => options.acceptAccount!(model, entry, credential)
+              : undefined
+            const next = await pool.getAvailableAccount(provider, model, request.tried, matcher)
             if (next !== null) {
               remember(request, next)
               continue

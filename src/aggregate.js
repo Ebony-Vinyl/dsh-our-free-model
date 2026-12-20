@@ -1067,10 +1067,14 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
   const setRetry = retryAfterMs(response)
   if (!response.ok) {
     let refusal = ''
-    try { refusal = await readAggregateJson(response, signal) }
+    const errorBody = new AbortController()
+    const timer = setTimeout(() => errorBody.abort(new UpstreamError('upstream error body idle past its deadline', CODE.timeout)), timeoutMs)
+    timer.unref?.()
+    const errorSignal = signal ? AbortSignal.any([signal, errorBody.signal]) : errorBody.signal
+    try { refusal = await readAggregateJson(response, errorSignal) }
     catch (error) {
-      if (signal?.aborted || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
-    }
+      if (signal?.aborted === true || error?.name === 'AbortError') throw new UpstreamError('request aborted', CODE.aborted)
+    } finally { clearTimeout(timer) }
     throw classifyUpstream(response.status, refusal, setRetry, secret)
   }
   if (response.body === null) throw new UpstreamError('model stream returned no body', CODE.empty)

@@ -19,6 +19,13 @@ test('sandbox exposes no process, require or filesystem globals', async () => {
   assert.deepEqual(outcome.result, { process: 'undefined', require: 'undefined', fetch: 'undefined' })
 })
 
+test('sandbox preserves the message of a user-authored thrown error', async () => {
+  await assert.rejects(runWorkflowCode({
+    code: 'throw new Error("boom from workflow")', input: null, vars: {}, timeoutMs: 5000,
+  }), error => error.code === 'LH_OPERATION_FAILED' && error.reason === 'WORKFLOW_CODE_FAILED'
+    && error.detail === 'boom from workflow')
+})
+
 test('sandbox cannot climb an injected value prototype into the host realm', async () => {
   for (const code of [
     'return vars.constructor.constructor("return typeof process")()',

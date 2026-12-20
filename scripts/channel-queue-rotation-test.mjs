@@ -17,8 +17,9 @@ export async function verifyChannelQueueRotation() {
       findAccountIdByIdentityField: async (id, field, token) => rows.find(row => row.entry.provider === id && row.credential[field] === token)?.entry.id ?? '',
       resolveCredentialForAccount: async id => rows.find(row => row.entry.id === id)?.credential,
       disabledModelsFor: () => new Set(),
-      getAvailableAccount: async (id, model, excluded = new Set()) => rows.find(row => row.entry.provider === id && row.entry.enabled
-        && !excluded.has(row.entry.id) && !(row.entry.modelRateLimits[model] > Date.now())) ?? null,
+      getAvailableAccount: async (id, model, excluded = new Set(), accept) => rows.find(row => row.entry.provider === id && row.entry.enabled
+        && !excluded.has(row.entry.id) && !(row.entry.modelRateLimits[model] > Date.now())
+        && (typeof accept !== 'function' || accept(row.entry, row.credential))) ?? null,
     }
   }
   const clock = () => {
@@ -618,6 +619,33 @@ export async function verifyChannelQueueRotation() {
     }
     assert.ok(checked.some(([id, time]) => id === 'a' && time >= 60_000), '沿用真实余额缓存，并在过期后重查')
     console.log(`ok  Loomy queue after balance TTL: locked=${locked}, backup=${addBackup}, unknown=${unknown}`)
+  }
+  {
+    const pool = makePool('fixture', ['a', 'b', 'c']), sent = [], picks = []
+    const original = pool.getAvailableAccount
+    pool.getAvailableAccount = async (...args) => {
+      const row = await original(...args)
+      if (row) picks.push(row.entry.id)
+      return row
+    }
+    let now = 0
+    const adapter = withQueueAccountRotation('fixture', {
+      accountPool: pool,
+      resolveCredential: async () => credential('a'),
+      acceptAccount: (_model, entry) => entry.id !== 'b',
+    }, options => ({
+      async *stream() {
+        const next = await options.accountPool.getAvailableAccount('fixture', 'model', new Set())
+        if (!next) { yield { type: 'text-delta', text: 'done' }; return }
+        sent.push(next.entry.id)
+        throw queued()
+      },
+    }), { now: () => now, sleep: async () => { now += 30_000 } })
+    const chunks = await collect(adapter.stream({ model: 'model' }))
+    assert.equal(sent.includes('b'), false)
+    assert.equal(picks.includes('b'), false, 'queue rotation and retries must preserve the model-aware account filter')
+    assert.ok(picks.includes('a') && picks.includes('c'))
+    assert.equal(chunks.at(-1)?.text, 'done')
   }
   const { verifyChannelQueuePolicies } = await import('./channel-queue-policy-test.mjs')
   await verifyChannelQueuePolicies({ makePool, collect, success, sse })

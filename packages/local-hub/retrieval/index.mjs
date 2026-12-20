@@ -131,7 +131,7 @@ export function createRetrievalModule(ctx, options = {}) {
       } catch { /* The chat port reports a missing model explicitly below. */ }
     }
     const results = await serial(() => search(parsed, signal))
-    if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0 }
+    if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0, results: [] }
     let streamed = ''
     const result = await chat({ ...(model === undefined ? {} : { model }), messages: answerMessages(parsed.query, results),
       stream: false, max_tokens: 8192, signal }, frame => {
@@ -145,7 +145,12 @@ export function createRetrievalModule(ctx, options = {}) {
     const cited = new Set([...text.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1])))
     if ([...cited].some(number => number < 1 || number > results.length)) throw new LocalHubError('LH_INTERRUPTED', 502)
     if (!cited.size) throw new LocalHubError('LH_INTERRUPTED', 502)
-    return { answer: text, citations: results.map(row => row.citation), usedChunks: results.length }
+    const usage = result && typeof result === 'object' && result.usage && typeof result.usage === 'object' && !Array.isArray(result.usage)
+      ? result.usage : undefined
+    return {
+      answer: text, citations: results.map(row => row.citation), usedChunks: results.length, results,
+      ...(usage ? { usage } : {}),
+    }
   }
   const hostSearch = guarded((input, signal) => {
     const parsed = searchInput(input)

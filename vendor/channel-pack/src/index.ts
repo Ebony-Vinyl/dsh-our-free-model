@@ -579,6 +579,11 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 服务名由 TraeAuth 依 product.id 派生，注册为 ctx['our-free-model:traeAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 TRAE 面板。
   const trae = new TraeAuth(ctx, { fetcher: network.fetch })
+  const traeAcceptsModel = (modelId: string, _entry: unknown, accountCredential: unknown) => {
+    const uid = (accountCredential as TraeCredential).uid ?? ''
+    if (!uid || !modelId) return true
+    return trae.modelForAccount(uid, modelId) !== null
+  }
   const traeAdapter = registerTraeLlm(ctx, {
     fetchImpl: network.fetch,
     ...ctx.logger === undefined ? {} : { logger: ctx.logger },
@@ -590,11 +595,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
       // 换号形同虚设（用户报障「没有切换」的根因之一）。
       const available = await pool.getAvailableAccount(
         TRAE.id, modelId ?? '', undefined,
-        (_entry, accountCredential) => {
-          const uid = (accountCredential as TraeCredential).uid ?? ''
-          if (!uid || !modelId) return true
-          return trae.modelForAccount(uid, modelId) !== null
-        },
+        (entry, accountCredential) => traeAcceptsModel(modelId ?? '', entry, accountCredential),
       )
       // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
       if (available) {
@@ -625,6 +626,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
     // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
     readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
+    acceptAccount: traeAcceptsModel,
     product: { ...TRAE, get maxMode() { return readTraeMaxContext(ctx).on } },
   })
 

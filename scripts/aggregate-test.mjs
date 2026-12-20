@@ -23,7 +23,7 @@
  */
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateJson, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
+import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateJson, postAggregateStreamed, postCompatibleStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
 import { UpstreamError } from '../src/http.js'
 import { toClaudeMessages } from '../src/messages.js'
 import { parseProviderModelId } from '../src/providers/index.js'
@@ -930,6 +930,25 @@ await checkAsync('a complete body carrying tool calls is projected as a tool-cal
 })
 
 // ── teardown ─────────────────────────────────────────────────────────────────
+await checkAsync('a refused stream bounds an error body that stalls after headers', async () => {
+  const stalled = new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('{"error":')) },
+    cancel() {},
+  })
+  const started = Date.now()
+  let failure
+  try {
+    await postCompatibleStreamed({
+      url: 'https://provider.invalid/v1/chat/completions',
+      headers: {}, body: '{}', onData: () => {}, timeoutMs: 120,
+      fetch: async () => new Response(stalled, { status: 429, headers: { 'content-type': 'application/json' } }),
+    })
+  } catch (error) { failure = error }
+  assert.equal(failure?.code, 'RATE_LIMIT')
+  assert.equal(failure?.status, 429)
+  assert.ok(Date.now() - started < 1000, 'the error body must not hang past its timeout')
+})
+
 for (const response of openResponses) response.destroy()
 server.closeAllConnections?.()
 await new Promise(resolve => server.close(resolve))

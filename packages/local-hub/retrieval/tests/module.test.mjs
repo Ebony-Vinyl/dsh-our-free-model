@@ -227,6 +227,8 @@ test('workflow answer uses the runtime chat port and resolves a default model wh
   assert.match(result.answer, /\[1\]/)
   assert.equal(result.usedChunks, 1)
   assert.equal(result.citations[0].documentId, 'runtime')
+  assert.equal(result.results[0].documentId, 'runtime')
+  assert.deepEqual(result.usage, { total_tokens: 4 })
 })
 
 test('document pages remain within the public DTO budget and concurrent uploads retain every write', async t => {

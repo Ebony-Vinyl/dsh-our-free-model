@@ -29138,11 +29138,13 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
     scoped.accountPool = new Proxy(pool, {
       get(target, prop) {
         if (prop === "getAvailableAccount") {
-          return async (id, model, excluded) => {
+          return async (id, model, excluded, accept) => {
             const request = active2();
             const relevant = request !== void 0 && id === provider && model === request.model;
             const skipped = relevant ? /* @__PURE__ */ new Set([...request.tried, ...excluded ?? []]) : excluded;
-            const account = await target.getAvailableAccount(id, model, skipped);
+            const configured = options.acceptAccount;
+            const matcher = accept ?? (configured ? (entry, credential) => configured(model, entry, credential) : void 0);
+            const account = await target.getAvailableAccount(id, model, skipped, matcher);
             if (account !== null && relevant) remember2(request, account);
             return account;
           };
@@ -29178,7 +29180,8 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
             remember2(request, { entry, credential: next2.credential });
             return next2.credential;
           }
-          const next = await pool.getAvailableAccount(provider, request.model, others) ?? await pool.getAvailableAccount(provider, request.model, request.tried);
+          const matcher = options.acceptAccount ? (entry, credential2) => options.acceptAccount(request.model, entry, credential2) : void 0;
+          const next = await pool.getAvailableAccount(provider, request.model, others, matcher) ?? await pool.getAvailableAccount(provider, request.model, request.tried, matcher);
           if (next === null) throw new LlmError2(`${provider}: \u5F53\u524D\u8D26\u53F7\u4E0D\u53EF\u7528\uFF0C\u4E14\u6CA1\u6709\u53EF\u7528\u7684\u5907\u7528\u8D26\u53F7`, "QUEUE");
           remember2(request, next);
           return next.credential;
@@ -29254,7 +29257,8 @@ function withQueueAccountRotation(provider, options, create, timing = {}) {
             const next = await requests.run(request, () => scoped.nextAccount(model, request.tried));
             if (next !== void 0) continue;
           } else if (pool !== void 0) {
-            const next = await pool.getAvailableAccount(provider, model, request.tried);
+            const matcher = options.acceptAccount ? (entry, credential) => options.acceptAccount(model, entry, credential) : void 0;
+            const next = await pool.getAvailableAccount(provider, model, request.tried, matcher);
             if (next !== null) {
               remember2(request, next);
               continue;
@@ -66803,6 +66807,11 @@ function apply(ctx, config = {}) {
     }
   });
   const trae = new TraeAuth(ctx, { fetcher: network.fetch });
+  const traeAcceptsModel = (modelId, _entry, accountCredential) => {
+    const uid = accountCredential.uid ?? "";
+    if (!uid || !modelId) return true;
+    return trae.modelForAccount(uid, modelId) !== null;
+  };
   const traeAdapter = registerTraeLlm(ctx, {
     fetchImpl: network.fetch,
     ...ctx.logger === void 0 ? {} : { logger: ctx.logger },
@@ -66812,11 +66821,7 @@ function apply(ctx, config = {}) {
         TRAE.id,
         modelId ?? "",
         void 0,
-        (_entry, accountCredential) => {
-          const uid = accountCredential.uid ?? "";
-          if (!uid || !modelId) return true;
-          return trae.modelForAccount(uid, modelId) !== null;
-        }
+        (entry, accountCredential) => traeAcceptsModel(modelId ?? "", entry, accountCredential)
       );
       if (available2) {
         reportLedgerAccount(TRAE.id, available2.entry.id);
@@ -66846,6 +66851,7 @@ function apply(ctx, config = {}) {
     // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
     readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
+    acceptAccount: traeAcceptsModel,
     product: { ...TRAE, get maxMode() {
       return readTraeMaxContext(ctx).on;
     } }

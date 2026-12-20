@@ -389,6 +389,7 @@ export function createWorkflowExecutors(ctx, options = {}) {
     if (node.config.mode === 'answer') {
       if (typeof retrieval.answer === 'function') {
         const result = await retrieval.answer({ query: String(query), topK, ...(node.config.model ? { model: node.config.model } : {}) }, signal)
+        if (result.usage && typeof result.usage === 'object') onActivity?.({ kind: 'usage', usage: result.usage })
         return { answer: result.answer, citations: result.citations ?? [], results: result.results ?? [] }
       }
       const results = await retrieval.search({ query: String(query), topK }, signal)

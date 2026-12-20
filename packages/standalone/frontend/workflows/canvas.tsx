@@ -183,9 +183,16 @@ export function WorkflowCanvas({
     return { x: (clientX - rect.left - view.x) / view.zoom, y: (clientY - rect.top - view.y) / view.zoom }
   }, [])
 
-  const selectNodeByKeyboard = useCallback((id: string) => {
+  const selectNodeByKeyboard = useCallback((id: string, additive = false) => {
     const state = latest.current
-    state.onSelectNodes([id], null)
+    let next = [id]
+    if (additive) {
+      const selected = new Set(state.selectedNodeIds)
+      if (selected.has(id)) selected.delete(id)
+      else selected.add(id)
+      next = [...selected]
+    }
+    state.onSelectNodes(next, null)
     state.onSelectTask(null)
     state.onSelectDependency(null)
   }, [])
@@ -879,7 +886,7 @@ export function WorkflowCanvas({
         onPortPointerDown={(event, direction, sourcePort) => onFlowPortPointerDown(event, node, direction, sourcePort)}
         onPointerEnter={() => setHovered(`node:${node.id}`)}
         onPointerLeave={() => setHovered(current => current === `node:${node.id}` ? '' : current)}
-        onKeyboardSelect={() => selectNodeByKeyboard(node.id)}
+        onKeyboardSelect={additive => selectNodeByKeyboard(node.id, additive)}
         onKeyboardNudge={(dx, dy) => nudgeNodeByKeyboard(node.id, dx, dy)}
       />)}
       {marquee && <div className="wf-marquee" style={marqueeStyle} />}
@@ -1010,7 +1017,7 @@ function NodeCard({ node, defaultModel, selected, status, now, connecting, onPoi
   onPortPointerDown(event: ReactPointerEvent<HTMLButtonElement>, direction: 'in' | 'out', sourcePort?: string): void
   onPointerEnter(): void
   onPointerLeave(): void
-  onKeyboardSelect(): void
+  onKeyboardSelect(additive: boolean): void
   onKeyboardNudge(dx: number, dy: number): void
 }) {
   const kind = NODE_KINDS[node.type]
@@ -1044,7 +1051,11 @@ function NodeCard({ node, defaultModel, selected, status, now, connecting, onPoi
     onPointerLeave={onPointerLeave}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onKeyboardSelect(); return }
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault(); event.stopPropagation()
+        onKeyboardSelect(event.shiftKey || event.ctrlKey || event.metaKey)
+        return
+      }
       const step = event.shiftKey ? 20 : 4
       const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
       const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0

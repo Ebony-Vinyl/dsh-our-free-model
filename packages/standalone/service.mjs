@@ -237,7 +237,7 @@ export async function startStandalone({
   const EGRESS_STABLE_MS = 120_000
   function scheduleEgressRestart() {
     if (stopped || egressRestartTimer !== null) return
-    if (Date.now() - egressUpSince >= EGRESS_STABLE_MS) egressRestartAttempts = 0
+    if (egressUpSince > 0 && Date.now() - egressUpSince >= EGRESS_STABLE_MS) egressRestartAttempts = 0
     const delay = Math.min(15_000 * 2 ** egressRestartAttempts, 600_000)
     egressRestartAttempts += 1
     logger.warn?.(`our-free-model standalone: EAC subscription outlet went down; restarting in ${Math.round(delay / 1000)}s (attempt ${egressRestartAttempts})`)
@@ -281,6 +281,7 @@ export async function startStandalone({
         }
       } catch {
         logger.warn?.('our-free-model standalone: EAC subscription outlet could not start')
+        if (!stopped) scheduleEgressRestart()
       }
     })
     egressChanges = change.catch(() => {})

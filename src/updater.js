@@ -491,8 +491,8 @@ async function fetchReleaseBytes(url, fetchImpl, signal, maxBytes) {
 }
 
 /**
- * Prefer the official Release. A valid signed feed at its tag ends discovery.
- * Custom source sets still select the highest publisher-signed release.
+ * A signed stable pointer or snapshot ends discovery. Custom source sets still
+ * select the highest publisher-signed release.
  *
  * A source is only believed when its document carries a signature made with
  * `verifyKey` (see {@link verifyManifestSignature}): every mirror — the
@@ -509,12 +509,12 @@ export async function downloadManifest(sources, { timeoutMs = 15000, fetchImpl =
   const revisions = new Map()
   const candidates = []
   const official = sources[0] === OFFICIAL_RELEASES_LATEST || sources[0]?.startsWith(`${CONTENTS_FEED}?ref=`)
-  // The UI waits 60 seconds for a check. Bound all official transports
-  // together, including resolution and reading bodies, leaving time to respond.
-  const checkDeadline = official ? AbortSignal.timeout(50_000) : undefined
-  const legSignal = () => checkDeadline
+  // The UI waits 60 seconds for a check. Bound all transports together,
+  // including resolution and reading bodies, leaving time to respond.
+  const checkDeadline = AbortSignal.timeout(50_000)
+  const legSignal = () => official
     ? AbortSignal.any([checkDeadline, AbortSignal.timeout(Math.min(timeoutMs, 8000))])
-    : AbortSignal.timeout(timeoutMs)
+    : AbortSignal.any([checkDeadline, AbortSignal.timeout(timeoutMs)])
   for (const source of sources) {
     if (checkDeadline?.aborted) break
     let release

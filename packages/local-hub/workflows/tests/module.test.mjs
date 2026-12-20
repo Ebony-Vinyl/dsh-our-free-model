@@ -227,7 +227,10 @@ test('workflow memory distillation and knowledge nodes pass host signals outside
     search: async () => [],
     answer: async (input, signal) => {
       seen.answer = { input, signal }
-      return { answer: 'Grounded answer [1].', citations: [], results: [] }
+      return {
+        answer: 'Grounded answer [1].', citations: [], results: [{ documentId: 'doc-1', text: 'grounded' }],
+        usage: { total_tokens: 7 },
+      }
     },
   })
   const graph = {
@@ -257,6 +260,8 @@ test('workflow memory distillation and knowledge nodes pass host signals outside
   assert.deepEqual(seen.answer.input, { query: 'what happened?', topK: 6, model: 'test/model' })
   assert.equal(seen.answer.signal instanceof AbortSignal, true)
   assert.equal(finished.output, 'Grounded answer [1].')
+  assert.equal(finished.nodes['n-knowledge'].usage.total_tokens, 7)
+  assert.equal(finished.tokens.total_tokens, 7)
   await module.close()
 })
 
