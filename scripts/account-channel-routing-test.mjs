@@ -219,6 +219,94 @@ try {
   assert.equal(early.stats.get().logical.models['combo:accounts'].turns, 1)
   console.log('ok consumer return closes the child and records one physical request and logical turn')
 
+  // #1339: an account turn that thinks and then stops without an answer gets
+  // the same one continuation from its checkpoint as the free lane.
+  const thinkOnly = (emit, ending = { kind: 'stop' }) => {
+    emit({ type: 'block-start', index: 0, blockType: 'reasoning' })
+    emit({ type: 'reasoning-delta', index: 0, text: 'checkpoint: the answer is 42' })
+    emit({ type: 'block-end', index: 0, block: { type: 'reasoning', text: 'checkpoint: the answer is 42' } })
+    emit({ type: 'usage', usage: { inputTokens: 100, outputTokens: 16000, reasoningTokens: 16000 } })
+    emit({ type: 'finish', reason: ending })
+  }
+  const recoveryFixture = first => {
+    const seen = []
+    const fixture = setup(async (request, emit) => {
+      seen.push(request)
+      if (seen.length === 1) return first(emit)
+      success(emit)
+    })
+    return { ...fixture, seen }
+  }
+  for (const [label, ending] of [
+    ['a normal stop', { kind: 'stop' }],
+    ['EMPTY_RESPONSE', { kind: 'error', failure: { code: 'EMPTY_RESPONSE', message: 'no answer' } }],
+    ['TRAE_REASONING_ONLY', { kind: 'error', failure: { code: 'TRAE_REASONING_ONLY', message: 'reasoning only' } }],
+  ]) {
+    const recovering = recoveryFixture(emit => thinkOnly(emit, ending))
+    const tools = [{ name: 'lookup', parameters: { type: 'object' } }]
+    const run = await collect(recovering.runtime.adapter.stream({ ...input(`account:${models[0].id}`), tools, maxTokens: 32000 }))
+    assert.equal(recovering.seen.length, 2, `${label}: one continuation is dispatched`)
+    const [, continuation] = recovering.seen
+    assert.equal(continuation.tools, undefined, `${label}: the continuation cannot call tools`)
+    assert.equal(continuation.maxTokens, 8192, `${label}: the continuation uses the recovery budget`)
+    const checkpoint = continuation.messages.at(-1).content[0].text
+    assert.match(checkpoint, /checkpoint: the answer is 42/, `${label}: the reasoning is sent back as the checkpoint`)
+    assert.equal(continuation.messages.length, input().messages.length + 1)
+    const last = run.chunks.at(-1)
+    assert.equal(last.type, 'finish')
+    assert.equal(last.reason.kind, 'stop', `${label}: the turn ends with the recovered answer`)
+    assert.equal(run.chunks.filter(row => row.type === 'finish').length, 1, `${label}: the first ending is not forwarded`)
+    assert.deepEqual(run.chunks.filter(row => row.type === 'text-delta').map(row => row.text), ['account answer'])
+    assert.ok(run.chunks.filter(row => row.type === 'text-delta').every(row => row.index > 0), `${label}: continuation blocks do not reuse the reasoning block index`)
+    assert.deepEqual(run.chunks.filter(row => row.type === 'usage').map(row => row.usage),
+      [{ inputTokens: 107, outputTokens: 16004, reasoningTokens: 16000 }], `${label}: one usage frame covers both requests`)
+    const samples = recovering.stats.get().samples
+    assert.deepEqual(samples.map(row => [row.ok, row.recoveryScheduled === true, row.recoveryAttempt === true, row.recovered === true]),
+      [[false, true, false, false], [true, false, true, true]])
+    assert.equal(samples[0].recoveryId, samples[1].recoveryId)
+    assert.equal(recovering.stats.get().logical.turns, 1)
+    assert.equal(recovering.stats.get().logical.recovered, 1)
+  }
+  console.log('ok #1339: a reasoning-only account turn continues once from its checkpoint')
+
+  const pictured = recoveryFixture(emit => thinkOnly(emit))
+  const image = { type: 'image', data: 'A'.repeat(3_000_000), mimeType: 'image/png' }
+  await collect(pictured.runtime.adapter.stream({ ...input(`account:${models[0].id}`), messages: [{ role: 'user', content: [{ type: 'text', text: 'look' }, image] }] }))
+  assert.equal(pictured.seen.length, 2, 'inline image bytes do not count as checkpoint text')
+  assert.equal(pictured.seen[1].messages[0].content[1], image, 'the continuation still carries the original image')
+  console.log('ok #1339: a conversation with an inline image still continues')
+
+  let exhaustedCalls = 0
+  const exhausted = setup(async (_request, emit) => {
+    if (++exhaustedCalls === 1) return thinkOnly(emit)
+    emit({ type: 'reasoning-delta', index: 0, text: 'still thinking' })
+    emit({ type: 'finish', reason: { kind: 'stop' } })
+  })
+  const exhaustedRun = await collect(exhausted.runtime.adapter.stream(input(`account:${models[0].id}`)))
+  assert.equal(exhausted.stats.get().requests, 2, 'only one continuation is attempted')
+  assert.equal(exhaustedRun.chunks.at(-1).reason.failure.code, 'STREAM_CUT', 'a spent turn is not handed back for a blind replay')
+  assert.deepEqual(exhaustedRun.chunks.filter(row => row.type === 'usage').map(row => row.usage),
+    [{ inputTokens: 100, outputTokens: 16000, reasoningTokens: 16000 }], 'the first request is still billed when the continuation reports no usage')
+  console.log('ok #1339: a continuation that still has no answer fails without another retry')
+
+  const disabled = recoveryFixture(emit => thinkOnly(emit, { kind: 'error', failure: { code: 'EMPTY_RESPONSE', message: 'no answer' } }))
+  disabled.settings.update({ streamRecovery: false })
+  const disabledRun = await collect(disabled.runtime.adapter.stream(input(`account:${models[0].id}`)))
+  assert.equal(disabled.seen.length, 1)
+  assert.equal(disabledRun.chunks.at(-1).reason.failure.code, 'EMPTY_RESPONSE')
+  const answeredFirst = recoveryFixture(emit => {
+    emit({ type: 'reasoning-delta', index: 0, text: 'thinking' })
+    emit({ type: 'tool-call-delta', index: 1, id: 'call-1', name: 'lookup', argumentsDelta: '{}' })
+    emit({ type: 'finish', reason: { kind: 'tool-calls' } })
+  })
+  await collect(answeredFirst.runtime.adapter.stream(input(`account:${models[0].id}`)))
+  assert.equal(answeredFirst.seen.length, 1, 'a turn with a tool call is not reasoning-only')
+  const otherFault = recoveryFixture(emit => thinkOnly(emit, { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'quota' } }))
+  const otherRun = await collect(otherFault.runtime.adapter.stream(input(`account:${models[0].id}`)))
+  assert.equal(otherFault.seen.length, 1, 'other provider failures keep their own handling')
+  assert.equal(otherRun.chunks.at(-1).reason.failure.code, 'RATE_LIMIT')
+  console.log('ok #1339: recovery stays off when disabled, after a tool call, or for unrelated failures')
+
   const budgets = []
   const budgeted = setup(async (request, emit) => { budgets.push(request.maxTokens); success(emit) })
   budgeted.settings.update({ defaultMaxTokens: 1234 })

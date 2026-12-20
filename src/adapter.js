@@ -666,7 +666,7 @@ export class FreeModelAdapter {
     }, entry, plan)
     if (isAccountChannelEntry(entry)) return yield * this.runAccountChannel({
       ...options, maxTokens: Math.min(options.maxTokens ?? settings.defaultMaxTokens ?? entry.maxOutput, entry.maxOutput),
-    }, entry, plan)
+    }, entry, plan, recoveryPolicy(settings.streamRecovery))
 
     const guardedVision = assertC10Vision(entry, snapshot, options.messages, {
       resolveHostImages: typeof this.deps.resolveImage === 'function',
@@ -1155,83 +1155,163 @@ export class FreeModelAdapter {
     }
   }
 
-  /** Dispatch once to the native channel; its own account rotation stays intact. */
-  async * runAccountChannel(options, entry, plan) {
+  /**
+   * Dispatch to the native channel; its own account rotation stays intact.
+   *
+   * A turn that thinks and then ends without an answer gets the free lane's
+   * single continuation from its checkpoint (#1339): the same predicate, the
+   * same instruction, no tools, and the remaining budget capped by the
+   * recovery policy. Everything else is dispatched exactly once.
+   */
+  async * runAccountChannel(options, entry, plan, policy = recoveryPolicy(undefined)) {
     const started = Date.now()
-    let first
-    let answered = false
-    let usage
-    let ending
-    let ok = false
-    let dispatched = false
-    let stream
-    let failure
-    let upstreamCode
+    const messages = repairToolPairing(options.messages ?? [])
+    const budget = Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput)
     const blocks = createBlockTracker()
+    let attemptMessages = messages
+    let attemptBudget = budget
+    let answered = false
+    let ok = false
+    let recovered = false
+    let attempts = 0
+    let indexBase = 0
+    let carried
+    let recoveryId
     try {
-      const runtime = this.deps.accountChannelRuntime
-      if (typeof runtime?.complete !== 'function') throw new UpstreamError('Account channel runtime is unavailable', CODE.server)
-      const request = nativeAccountRequest({
-        ...options, model: entry.accountModelId, provider: entry.accountProvider,
-        messages: repairToolPairing(options.messages ?? []),
-        maxTokens: Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput),
-        // This adapter owns OFM's one physical sample and logical turn. The
-        // native provider's separate token ledger continues to record normally.
-        recordUsage: false, recordTurn: false,
-      })
-      dispatched = true
-      stream = subscriptionChunks(runtime, request)
-      while (true) {
-        const row = await stream.next()
-        if (row.done) {
-          if (row.value?.error) throw Object.assign(new Error(row.value.error), row.value.failure)
-          break
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const recovering = attempt === 1
+        const attemptStarted = Date.now()
+        let first
+        let usage
+        let usageRow
+        let ending
+        let dispatched = false
+        let scheduled = false
+        let stream
+        let failure
+        let upstreamCode
+        let reasoning = ''
+        let maxIndex = -1
+        let toolCall = false
+        // Usage is held until the attempt settles, so a turn reports one total:
+        // an attempt that hands over to its continuation reports none of its own.
+        const settledUsage = () => {
+          if (usageRow === undefined) return carried === undefined ? [] : [{ type: 'usage', usage: carried }]
+          return [carried === undefined ? usageRow : { ...usageRow, usage: addUsage(carried, usageRow.usage, true) }]
         }
-        const chunk = row.value
-        if (chunk.type === 'finish') { ending = chunk; continue }
-        if (chunk.type === 'usage') usage = chunk.usage
-        if (commitsAnswer(chunk)) { answered = true; first ??= Date.now() }
-        blocks.accept(chunk)
-        yield chunk
+        try {
+          const runtime = this.deps.accountChannelRuntime
+          if (typeof runtime?.complete !== 'function') throw new UpstreamError('Account channel runtime is unavailable', CODE.server)
+          const request = nativeAccountRequest({
+            ...options, model: entry.accountModelId, provider: entry.accountProvider,
+            messages: attemptMessages, maxTokens: attemptBudget,
+            ...recovering ? { toolChoice: 'none' } : {},
+            // This adapter owns OFM's physical samples and logical turn. The
+            // native provider's separate token ledger continues to record normally.
+            recordUsage: false, recordTurn: false,
+          })
+          dispatched = true
+          attempts = attempt + 1
+          stream = subscriptionChunks(runtime, request)
+          while (true) {
+            const row = await stream.next()
+            if (row.done) {
+              if (row.value?.error) throw Object.assign(new Error(row.value.error), row.value.failure)
+              break
+            }
+            let chunk = row.value
+            if (chunk.type === 'finish') { ending = chunk; continue }
+            if (isToolChunk(chunk)) {
+              if (recovering) throw new UpstreamError('Account channel continuation unexpectedly requested a tool', 'STREAM_CUT')
+              toolCall = true
+            }
+            if (Number.isSafeInteger(chunk.index)) {
+              maxIndex = Math.max(maxIndex, chunk.index)
+              if (indexBase > 0) chunk = { ...chunk, index: chunk.index + indexBase }
+            }
+            if (chunk.type === 'usage') { usage = chunk.usage; usageRow = chunk; continue }
+            if (chunk.type === 'reasoning-delta' && typeof chunk.text === 'string') reasoning += chunk.text
+            if (commitsAnswer(chunk)) { answered = true; first ??= Date.now() }
+            blocks.accept(chunk)
+            yield chunk
+          }
+          if (!ending) throw new UpstreamError('Account channel ended without a finish event', CODE.transport)
+          const kind = ending.reason?.kind
+          const code = ending.reason?.failure?.code
+          const reasoningOnly = !answered && !toolCall && reasoning.trim() !== ''
+            && (kind === 'stop' || (kind === 'error' && REASONING_ONLY_CODES.has(code)))
+          if (!recovering && reasoningOnly && policy.enabled && options.signal?.aborted !== true
+            && Date.now() - started < policy.totalTimeoutMs) {
+            const continuationBudget = Math.min(budget - (usage?.outputTokens ?? 0), policy.maxOutputTokens)
+            const nextMessages = recoveryMessages(messages, reasoning)
+            // The provider builds its own wire body; estimate the text, not inline image bytes.
+            if (continuationBudget >= MIN_BUDGET
+              && checkpointFits({ messages: withoutImageBytes(nextMessages) }, entry, reasoning, continuationBudget)) {
+              scheduled = true
+              recoveryId = mintRequestId()
+              failure = { code: kind === 'stop' ? CODE.empty : code }
+              carried = usage
+              indexBase = maxIndex + 1
+              attemptMessages = nextMessages
+              attemptBudget = continuationBudget
+              this.deps.warn?.('our-free-model: an account turn held only its reasoning; continuing once from its checkpoint')
+              for (const chunk of blocks.close()) yield chunk
+              continue
+            }
+          }
+          if (kind === 'error' || kind === 'aborted') {
+            throw Object.assign(new Error(ending.reason.failure?.message ?? 'Account channel failed'), ending.reason.failure, {
+              code: kind === 'aborted' ? CODE.aborted : code,
+            })
+          }
+          if (recovering && !answered) {
+            throw new UpstreamError('Account channel continuation ended without an answer; automatic recovery exhausted', 'STREAM_CUT')
+          }
+          ok = true
+          recovered = recovering
+          yield * settledUsage()
+          yield ending
+          return { ok: true, advance: false, verdict: null, recovered }
+        } catch (error) {
+          const aborted = options.signal?.aborted === true || error?.code === CODE.aborted
+          failure = toFailure({ ...error, message: error?.message, code: aborted ? CODE.aborted : error?.code, status: error?.status ?? error?.statusCode })
+          // A host retry must not replay already delivered output, nor a
+          // continuation that already spent the turn's reasoning.
+          if (!aborted && failure.code !== 'STREAM_CUT'
+            && (recovering || (answered && this.providerRetryPolicy().retryableCodes.includes(failure.code)))) {
+            upstreamCode = failure.code
+            failure = { ...failure, code: 'STREAM_CUT' }
+          }
+          const verdict = aborted ? null : classifyFailure(failure)
+          for (const chunk of blocks.close()) yield chunk
+          yield * settledUsage()
+          yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
+          return { ok: false, advance: plan.allowAdvance === true && !aborted && !answered && shouldAdvance(verdict), verdict }
+        } finally {
+          await stream?.return()
+          const succeeded = ok && !scheduled
+          if (!succeeded && failure === undefined) failure = { code: CODE.aborted }
+          if (dispatched) this.deps.recordUsage?.({
+            at: attemptStarted, model: entry.id, ok: succeeded,
+            input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0,
+            reasoning: usage?.reasoningTokens ?? 0, cacheRead: usage?.cacheReadTokens ?? 0,
+            origin: 'harness', elapsedMs: Date.now() - attemptStarted,
+            ttftMs: first === undefined ? undefined : first - attemptStarted,
+            decodeMs: first === undefined ? 0 : Date.now() - first,
+            decodeTokens: succeeded ? windowTokens(usage, false) : 0,
+            noUsage: usage === undefined, aborted: failure?.code === CODE.aborted || options.signal?.aborted === true,
+            ...recoveryId === undefined ? {} : { recoveryId, attempt },
+            ...scheduled ? { truncated: true, recoveryScheduled: true } : {},
+            ...recovering ? { recoveryAttempt: true } : {},
+            ...recovering && succeeded ? { recovered: true } : {},
+            ...succeeded ? {} : { failure },
+            ...upstreamCode === undefined ? {} : { upstreamCode },
+          })
+        }
       }
-      if (!ending) throw new UpstreamError('Account channel ended without a finish event', CODE.transport)
-      if (ending.reason?.kind === 'error' || ending.reason?.kind === 'aborted') {
-        throw Object.assign(new Error(ending.reason.failure?.message ?? 'Account channel failed'), ending.reason.failure, {
-          code: ending.reason.kind === 'aborted' ? CODE.aborted : ending.reason.failure?.code,
-        })
-      }
-      ok = true
-      yield ending
-      return { ok: true, advance: false, verdict: null, recovered: false }
-    } catch (error) {
-      const aborted = options.signal?.aborted === true || error?.code === CODE.aborted
-      failure = toFailure({ ...error, message: error?.message, code: aborted ? CODE.aborted : error?.code, status: error?.status ?? error?.statusCode })
-      // A host retry must not replay already delivered tool/text output.
-      if (answered && this.providerRetryPolicy().retryableCodes.includes(failure.code)) {
-        upstreamCode = failure.code
-        failure = { ...failure, code: 'STREAM_CUT' }
-      }
-      const verdict = aborted ? null : classifyFailure(failure)
-      for (const chunk of blocks.close()) yield chunk
-      yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
-      return { ok: false, advance: plan.allowAdvance === true && !aborted && !answered && shouldAdvance(verdict), verdict }
     } finally {
-      await stream?.return()
-      if (!ok && failure === undefined) failure = { code: CODE.aborted }
-      if (dispatched) this.deps.recordUsage?.({
-        at: started, model: entry.id, ok,
-        input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0,
-        reasoning: usage?.reasoningTokens ?? 0, cacheRead: usage?.cacheReadTokens ?? 0,
-        origin: 'harness', elapsedMs: Date.now() - started,
-        ttftMs: first === undefined ? undefined : first - started,
-        decodeMs: first === undefined ? 0 : Date.now() - first,
-        decodeTokens: ok ? windowTokens(usage, false) : 0,
-        noUsage: usage === undefined, aborted: failure?.code === CODE.aborted || options.signal?.aborted === true,
-        ...failure === undefined ? {} : { failure },
-        ...upstreamCode === undefined ? {} : { upstreamCode },
-      })
       if (plan.recordTurn !== false) this.deps.recordTurn?.({
-        at: started, model: plan.turnModel ?? entry.id, ok, recovered: false, attempts: 1, origin: 'harness',
+        at: started, model: plan.turnModel ?? entry.id, ok, recovered, attempts: Math.max(attempts, 1), origin: 'harness',
       })
     }
   }
@@ -1447,6 +1527,25 @@ function commitsAnswer(chunk) {
   if (chunk.block?.type === 'reasoning') return false
   if (chunk.block?.type === 'text') return typeof chunk.block.text === 'string' && chunk.block.text.trim() !== ''
   return true
+}
+
+function isToolChunk(chunk) {
+  return chunk?.type === 'tool-call-delta' || chunk?.blockType === 'tool-call' || chunk?.block?.type === 'tool-call'
+}
+
+/**
+ * Account-channel endings that mean "thought, then stopped without an answer".
+ * A provider may report that state as a plain stop, as the host contract's
+ * EMPTY_RESPONSE, or under its own code (TRAE's, since #1309).
+ */
+const REASONING_ONLY_CODES = new Set([CODE.empty, 'TRAE_REASONING_ONLY'])
+
+/** Host messages with inline image bytes blanked, for a text-size estimate only. */
+function withoutImageBytes(messages) {
+  return messages.map(message => !Array.isArray(message?.content) ? message : {
+    ...message,
+    content: message.content.map(block => block?.type === 'image' ? { type: 'image' } : block),
+  })
 }
 
 /** What the token savers measured for one dispatched body, as usage-record fields. */
