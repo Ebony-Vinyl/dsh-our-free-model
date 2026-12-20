@@ -34,6 +34,19 @@ function safeStorageDirectory(root, ...segments) {
   return isInside(base, cursor) ? cursor : ''
 }
 
+function readStoredJson(directory, name) {
+  if (!name.endsWith('.json') || path.basename(name) !== name || name.includes('\\')) return null
+  const file = path.join(directory, name)
+  if (path.dirname(file) !== directory) return null
+  try {
+    const stat = fs.lstatSync(file)
+    if (stat.isSymbolicLink() || !stat.isFile()) return null
+  } catch {
+    return null
+  }
+  return readJsonFile(file, 512 * 1024)
+}
+
 function parseJson(value) {
   if (isRecord(value)) return value
   if (typeof value !== 'string' || !value.trim()) return null
@@ -239,7 +252,7 @@ function collectOpenCodeStorage(context) {
     const storageRoot = roots.find(root => isInside(path.join(root, 'session'), file))
     const messageDir = storageRoot ? safeStorageDirectory(storageRoot, 'message', sessionId) : ''
     const messageFiles = messageDir ? fs.readdirSync(messageDir).filter(name => name.endsWith('.json')).slice(0, 60) : []
-    const messages = messageFiles.map(name => readJsonFile(path.join(messageDir, name), 512 * 1024)).filter(isRecord)
+    const messages = messageFiles.map(name => readStoredJson(messageDir, name)).filter(isRecord)
       .map(data => ({ data, id: data.id, time: parseTime(data.time?.created) }))
       .sort((left, right) => left.time - right.time)
     const firstMessages = messages.slice(0, 6)
@@ -249,7 +262,7 @@ function collectOpenCodeStorage(context) {
       const dir = storageRoot && messageId ? safeStorageDirectory(storageRoot, 'part', messageId) : ''
       if (!dir) return []
       return fs.readdirSync(dir).filter(name => name.endsWith('.json')).slice(0, 60)
-        .map(name => readJsonFile(path.join(dir, name), 512 * 1024)).filter(isRecord)
+        .map(name => readStoredJson(dir, name)).filter(isRecord)
     }
     const firstUser = firstMessages.find(message => messageRole(message.data) === 'user')
     const lastAssistant = lastMessages.find(message => messageRole(message.data) === 'assistant')

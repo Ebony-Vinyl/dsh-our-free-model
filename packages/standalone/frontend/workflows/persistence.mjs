@@ -32,7 +32,7 @@ export function createRequestEpoch() {
  * Entries are keyed by workflow id so a later mount can wait for an in-flight
  * save and restore an unsaved draft instead of overwriting it with a stale GET.
  *
- * @typedef {{ workflow: any, viewport: any }} WorkflowDraft
+ * @typedef {{ workflow: any, viewport: any, conflict?: boolean, baseRevision?: number }} WorkflowDraft
  * @typedef {{ pending: Promise<boolean> | null, draft: WorkflowDraft | null, error: string }} WorkflowDraftEntry
  */
 export function createWorkflowDraftStore() {

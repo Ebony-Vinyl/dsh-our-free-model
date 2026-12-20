@@ -30,6 +30,7 @@ const MAX_ZSTD_OFFSETS = 16_384
 const MAX_ZSTD_ATTEMPTS = 32_768
 const TOOL_HINT_KEYS = ['description', 'cmd', 'command', 'path', 'file_path', 'filePath', 'file', 'query', 'pattern', 'url', 'target', 'expression', 'prompt', 'message']
 const PATH_RE = /^(?:[A-Za-z]:[\\/]|\\\\|\/|[^<>|:*?"\r\n]+[\\/])/
+const CONTROL_TEXT_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g
 
 export const AGENT_META = Object.freeze({
   codex: { name: 'Codex', kind: 'cli' },
@@ -90,7 +91,7 @@ export function isProcessAlive(pid) {
 }
 
 export function sanitizeText(value, max) {
-  const text = String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+  const text = String(value ?? '').replace(CONTROL_TEXT_RE, '')
   return text.length > max ? text.slice(0, max) : text
 }
 
@@ -99,7 +100,7 @@ export function squash(value) {
 }
 
 export function clip(value, max) {
-  const text = squash(value)
+  const text = squash(String(value ?? '').replace(CONTROL_TEXT_RE, ''))
   return text.length > max ? `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…` : text
 }
 
@@ -607,7 +608,7 @@ export function normalizeAgentNode(raw, fallback) {
     role: raw.role === 'subagent' ? 'subagent' : 'main',
     agentType: clip(raw.agentType || (raw.role === 'subagent' ? 'subagent' : 'main'), 64),
     ...(raw.nickname ? { nickname: clip(raw.nickname, 64) } : {}),
-    ...(raw.agentPath ? { agentPath: String(raw.agentPath).slice(0, 160) } : {}),
+    ...(raw.agentPath ? { agentPath: sanitizeText(raw.agentPath, 160) } : {}),
     source,
     agent: identifier(raw.agent || fallback.agent || source, 64),
     agentName: clip(raw.agentName || fallback.agentName || source, 120),
@@ -616,7 +617,7 @@ export function normalizeAgentNode(raw, fallback) {
     status,
     activity: isRecord(raw.activity)
       ? {
-        ...(typeof raw.activity.kind === 'string' ? { kind: raw.activity.kind.slice(0, 32) } : {}),
+        ...(typeof raw.activity.kind === 'string' ? { kind: sanitizeText(raw.activity.kind, 32).trim() } : {}),
         ...(typeof raw.activity.tool === 'string' ? { tool: clip(raw.activity.tool, 64) } : {}),
         ...(typeof raw.activity.hint === 'string' ? { hint: clipHint(raw.activity.hint) } : {}),
         ...(typeof raw.activity.label === 'string' ? { label: clip(raw.activity.label, 160) } : {}),

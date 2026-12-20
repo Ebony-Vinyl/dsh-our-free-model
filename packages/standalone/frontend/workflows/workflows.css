@@ -1302,7 +1302,7 @@ textarea.wf-input { resize: vertical; min-height: 56px; }
 .wf-task-card:hover, .wf-task-card.is-hovered { border-color: var(--fg-0); box-shadow: var(--wf-card-shadow-hover); transform: translateY(-2px); }
 .wf-task-card.is-selected { border-color: var(--fg-0); box-shadow: 0 0 0 3px var(--task-soft), var(--wf-card-shadow-hover); }
 .wf-task-card.has-run-error { border-color: var(--err-line); }
-.wf-task-card[role="button"]:focus-visible,
+.wf-task-card:focus-visible,
 .wf-node:focus-visible,
 .wf-canvas-task:focus-visible { outline: 2px solid var(--fg-0); outline-offset: 3px; }
 .wf-diff-easy { --task-tone: #12a16b; --task-soft: color-mix(in srgb, #12a16b 12%, transparent); }

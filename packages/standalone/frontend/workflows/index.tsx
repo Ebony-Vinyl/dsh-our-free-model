@@ -3,7 +3,7 @@ import { management } from '../management'
 import { readEventStream } from '../local-hub/events'
 import { wfApi, workflowError } from './api'
 import { WorkflowCanvas } from './canvas'
-import { L, NODE_KINDS, NODE_WIDTH, autoLayoutGraph, defaultConfig, nextEdgeId, nextNodeId } from './catalog'
+import { L, NODE_KINDS, NODE_WIDTH, autoLayoutGraph, defaultConfig, nextEdgeId, nextNodeId, nodePorts } from './catalog'
 import { AiDialog, HistoryDialog, RunInputDialog, TextToMarkdownDialog, ValidationDialog } from './dialogs'
 import { DocumentPanel } from './document-panel'
 import { WfIcon } from './icons'
@@ -43,7 +43,7 @@ const sessionDraftKey = (id: string) => `ofm-workflow-draft:${id}`
 const rememberSessionDraft = (id: string, draft: unknown) => {
   try { window.sessionStorage?.setItem(sessionDraftKey(id), JSON.stringify(draft)) } catch { /* Storage is optional. */ }
 }
-const readSessionDraft = (id: string): { workflow: Workflow; viewport: WorkflowViewport } | null => {
+const readSessionDraft = (id: string): { workflow: Workflow; viewport: WorkflowViewport; conflict?: boolean; baseRevision?: number } | null => {
   try {
     const value = JSON.parse(window.sessionStorage?.getItem(sessionDraftKey(id)) ?? 'null')
     return value?.workflow?.id === id && value.workflow.graph && value.viewport ? value : null
@@ -155,12 +155,14 @@ export default function Workflows() {
   const mountedRef = useRef(true)
   const aiCreateRef = useRef(false)
   const retryRef = useRef(false)
+  const railToggleRef = useRef<HTMLButtonElement>(null)
   const panelCloseRef = useRef<HTMLButtonElement>(null)
   const panelTriggerRef = useRef<HTMLElement | null>(null)
   const workflowRef = useRef<Workflow | null>(null)
   const viewportRef = useRef(viewport)
   const dirtyRef = useRef(false)
   const savingRef = useRef<Promise<boolean> | null>(null)
+  const saveConflictRef = useRef(false)
   const saveErrorRef = useRef('')
   const changeCounter = useRef(0)
   const undoStack = useRef<WorkflowGraph[]>([])
@@ -178,8 +180,17 @@ export default function Workflows() {
 
   const notify = useCallback((message: string) => setToast(message), [])
   const closeRailIfNarrow = useCallback(() => {
-    if (isNarrowLayout()) setRailOpen(false)
+    if (!isNarrowLayout()) return
+    setRailOpen(false)
+    requestAnimationFrame(() => railToggleRef.current?.focus())
   }, [])
+  useEffect(() => {
+    if (!railOpen || !isNarrowLayout()) return
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('#wf-rail-panel button, #wf-rail-panel input')?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [railOpen])
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
     const media = window.matchMedia(NARROW_LAYOUT_QUERY)
@@ -226,6 +237,7 @@ export default function Workflows() {
   }, [])
 
   const persist = useCallback(async (): Promise<boolean> => {
+    if (saveConflictRef.current) return false
     if (savingRef.current) {
       const current = workflowRef.current
       if (current && dirtyRef.current) workflowDrafts.remember(current.id, snapshotDraft())
@@ -256,6 +268,7 @@ export default function Workflows() {
             updateSummary(next)
             setSaveError('')
             saveErrorRef.current = ''
+            saveConflictRef.current = false
             setSaveConflict(false)
             clearSessionDraft(current.id)
             if (changeCounter.current === counter) { setDirty(false); dirtyRef.current = false }
@@ -267,8 +280,9 @@ export default function Workflows() {
             saveErrorRef.current = message
             const failure = reason as { code?: string; details?: { reason?: string } } | null
             const conflict = failure?.code === 'LH_BUSY' && failure?.details?.reason === 'REVISION_CONFLICT'
+            saveConflictRef.current = conflict
             setSaveConflict(conflict)
-            if (conflict) rememberSessionDraft(current.id, snapshotDraft())
+            if (conflict) rememberSessionDraft(current.id, { ...snapshotDraft(), conflict: true, baseRevision: current.revision })
             ok = false
             break
           }
@@ -303,6 +317,7 @@ export default function Workflows() {
       const next = { ...local, revision: latest.workflow.revision, updatedAt: latest.workflow.updatedAt }
       workflowRef.current = next
       setWorkflow(prev => prev && prev.id === next.id ? { ...prev, revision: next.revision, updatedAt: next.updatedAt } : prev)
+      saveConflictRef.current = false
       setSaveConflict(false)
       setSaveError('')
       saveErrorRef.current = ''
@@ -311,6 +326,29 @@ export default function Workflows() {
       await persist()
     } catch (reason) { notify(workflowError(reason)) }
   }, [notify, persist])
+
+  const discardConflict = useCallback(async () => {
+    const current = workflowRef.current
+    if (!current || savingRef.current) return
+    try {
+      const latest = await wfApi.get(current.id)
+      if (workflowRef.current?.id !== current.id) return
+      clearSessionDraft(current.id)
+      workflowDrafts.clear(current.id)
+      saveConflictRef.current = false
+      setSaveConflict(false)
+      dirtyRef.current = false
+      setDirty(false)
+      saveErrorRef.current = ''
+      setSaveError('')
+      workflowRef.current = latest.workflow
+      setWorkflow(latest.workflow)
+      updateSummary(latest.workflow)
+      if (latest.workflow.graph.viewport) setViewport(latest.workflow.graph.viewport)
+      undoStack.current = []; redoStack.current = []
+      notify(L('已放弃本地修改并载入远端版本', 'Discarded local changes and loaded the remote version'))
+    } catch (reason) { notify(workflowError(reason)) }
+  }, [notify, updateSummary])
 
   const flushBeforeSwitch = useCallback(async (): Promise<boolean> => {
     let saved = false
@@ -334,13 +372,13 @@ export default function Workflows() {
   }, [workflowLoader])
 
   useEffect(() => {
-    if (!dirty || !workflow) return
+    if (!dirty || !workflow || saveConflict) return
     const timer = setTimeout(() => { void persist() }, 1050)
     return () => clearTimeout(timer)
-  }, [dirty, workflow?.id, workflow?.revision, workflow?.graph, workflow?.name, workflow?.description, viewport.x, viewport.y, viewport.zoom, persist])
+  }, [dirty, saveConflict, workflow?.id, workflow?.revision, workflow?.graph, workflow?.name, workflow?.description, viewport.x, viewport.y, viewport.zoom, persist])
 
   useEffect(() => {
-    const flush = () => { if (dirtyRef.current || savingRef.current) void persist() }
+    const flush = () => { if ((dirtyRef.current || savingRef.current) && !saveConflictRef.current) void persist() }
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!dirtyRef.current && !savingRef.current) return
@@ -518,6 +556,7 @@ export default function Workflows() {
         const pendingDraft = queuedDraft ?? (persistedDraft ? { draft: persistedDraft, error: '' } : null)
         const draft = pendingDraft?.draft ?? null
         const draftViewport = draft?.viewport ?? null
+        const conflict = draft?.conflict === true || persistedDraft?.conflict === true
         const next = draft
           ? {
             ...result.workflow,
@@ -537,10 +576,18 @@ export default function Workflows() {
         setLayer(initial?.layer ?? 'all'); setPanel(initial?.panel ?? null); setTaskView(initial?.taskView ?? 'board')
         setInspectorOpen(false)
         closeRailIfNarrow()
-        const restoredError = draft ? pendingDraft?.error || L('已恢复未保存的冲突修改', 'Restored unsaved conflicting changes') : ''
+        const restoredError = draft
+          ? conflict
+            ? L('远端已有更新。请选择覆盖远端或放弃本地修改；在此之前不会自动保存。', 'The remote workflow changed. Choose Overwrite remote or Discard local before saving.')
+            : pendingDraft?.error || L('已恢复未保存的修改', 'Restored unsaved changes')
+          : ''
         dirtyRef.current = Boolean(draft); setDirty(Boolean(draft))
         setSaveError(restoredError); saveErrorRef.current = restoredError
-        setSaveConflict(false)
+        saveConflictRef.current = conflict
+        setSaveConflict(conflict)
+        if (draft && conflict) {
+          rememberSessionDraft(id, { ...draft, conflict: true, baseRevision: persistedDraft?.baseRevision })
+        }
         if (draft) notify(restoredError || L('已恢复未保存的修改', 'Unsaved changes were restored'))
         activeRunRef.current = ''
         stopRunStream(); setRun(null); setDockOpen(false)
@@ -763,12 +810,13 @@ export default function Workflows() {
 
   const togglePanel = useCallback((next: 'board' | 'document') => {
     if (panel === next) { setPanel(null); return }
+    closeRailIfNarrow()
     if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
       panelTriggerRef.current = document.activeElement
     }
     if (next === 'board') setTaskView('board')
     setPanel(next); setInspectorOpen(false); setSelectedDependency(null)
-  }, [panel])
+  }, [closeRailIfNarrow, panel])
 
   useEffect(() => {
     if (!panel) return
@@ -962,6 +1010,25 @@ export default function Workflows() {
     const group = { id: `g-${Date.now().toString(36)}`, label: L(`分组 ${(current.graph.groups?.length ?? 0) + 1}`, `Group ${(current.graph.groups?.length ?? 0) + 1}`), x: minX, y: minY, width: maxX - minX, height: maxY - minY, color: 'indigo' }
     applyGraph({ ...current.graph, groups: [...(current.graph.groups ?? []), group] })
     notify(L('已创建分组', 'Group created'))
+  }, [applyGraph, notify, selectedNodes])
+
+  const connectSelected = useCallback(() => {
+    const current = workflowRef.current
+    if (!current || selectedNodes.length !== 2) return
+    const [sourceId, targetId] = selectedNodes
+    const source = current.graph.nodes.find(node => node.id === sourceId)
+    const target = current.graph.nodes.find(node => node.id === targetId)
+    if (!source || !target || sourceId === targetId) return
+    const sourcePort = nodePorts(source).outputs[0] ?? 'out'
+    if (current.graph.edges.some(edge => edge.source === sourceId && edge.sourcePort === sourcePort && edge.target === targetId)) {
+      notify(L('这两个节点已经连接', 'These nodes are already connected'))
+      return
+    }
+    const edge: WorkflowEdge = {
+      id: nextEdgeId(current.graph.edges), source: sourceId, sourcePort, target: targetId, targetPort: 'in',
+    }
+    applyGraph({ ...current.graph, edges: [...current.graph.edges, edge] })
+    notify(L('已连接所选节点', 'Selected nodes connected'))
   }, [applyGraph, notify, selectedNodes])
 
   const removeGroup = useCallback((groupId: string) => {
@@ -1212,6 +1279,10 @@ export default function Workflows() {
       const target = event.target as HTMLElement | null
       const editing = !!target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
       if (target?.closest('dialog[open]') || document.querySelector('dialog[open]')) return
+      if (panel) {
+        if (event.key === 'Escape') { event.preventDefault(); setPanel(null) }
+        return
+      }
       const mod = event.metaKey || event.ctrlKey
       if (mod && event.key.toLowerCase() === 's') { event.preventDefault(); void persist(); return }
       if (editing) return
@@ -1221,24 +1292,28 @@ export default function Workflows() {
       if (mod && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateSelection(); return }
       if (mod && event.key.toLowerCase() === 'a') { event.preventDefault(); if (workflowRef.current) select(workflowRef.current.graph.nodes.map(node => node.id)); return }
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (target?.closest('button, a, [role="tab"], [role="menuitem"]')) return
+        if (target?.closest('button, a, [role="button"], [role="dialog"], [role="tab"], [role="menuitem"], [role="treeitem"]')) return
         if (selectedDependency) { event.preventDefault(); deleteDependency(selectedDependency); return }
         if (selectedTaskId) { event.preventDefault(); deleteTask(selectedTaskId); return }
         if (selectedNodes.length || selectedEdgeId) { event.preventDefault(); deleteSelection() }
         return
       }
       if (event.key === 'Escape') {
-        if (railOpen && isNarrowLayout()) { setRailOpen(false); return }
+        if (railOpen && isNarrowLayout()) {
+          setRailOpen(false)
+          requestAnimationFrame(() => railToggleRef.current?.focus())
+          return
+        }
         setSelectedNodes([]); setSelectedEdgeId(null); setSelectedTaskId(''); setSelectedDependency(null)
         setPanel(null); setValidationOpen(false); setModelDialogOpen(false); setConvertOpen(false)
         return
       }
-      if (event.key.toLowerCase() === 'n' && !mod) { setRailTab('nodes'); setRailOpen(true); return }
+      if (event.key.toLowerCase() === 'n' && !mod) { setPanel(null); setRailTab('nodes'); setRailOpen(true); return }
       if (event.key.toLowerCase() === 'f' && !mod) { fitView(true); return }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deleteDependency, deleteSelection, deleteTask, duplicateSelection, fitView, persist, railOpen, redo, requestRun, select, selectedDependency, selectedEdgeId, selectedNodes, selectedTaskId, undo])
+  }, [deleteDependency, deleteSelection, deleteTask, duplicateSelection, fitView, panel, persist, railOpen, redo, requestRun, select, selectedDependency, selectedEdgeId, selectedNodes, selectedTaskId, undo])
 
   const selectedNodeObjects = useMemo(() => workflow?.graph.nodes.filter(node => selectedNodes.includes(node.id)) ?? [], [workflow?.graph.nodes, selectedNodes])
   const selectedNode = selectedNodeObjects.length === 1 ? selectedNodeObjects[0] : undefined
@@ -1258,10 +1333,10 @@ export default function Workflows() {
   return <div className="wf-page" data-testid="workflow-studio">
     <header className="wf-topbar">
       <div className="wf-topbar-left">
-        <button type="button" className={`wf-icon-btn wf-rail-toggle${railOpen ? ' is-on' : ''}`}
+        <button ref={railToggleRef} type="button" className={`wf-icon-btn wf-rail-toggle${railOpen ? ' is-on' : ''}`}
           title={railOpen ? L('收起工作流列表', 'Hide workflow list') : L('展开工作流列表', 'Show workflow list')}
           aria-label={railOpen ? L('收起工作流列表', 'Hide workflow list') : L('展开工作流列表', 'Show workflow list')}
-          aria-controls="wf-rail-panel" aria-expanded={railOpen} onClick={() => setRailOpen(value => !value)}>
+          aria-controls="wf-rail-panel" aria-expanded={railOpen} onClick={() => setRailOpen(value => { if (!value) setPanel(null); return !value })}>
           <WfIcon name="panelLeft" size={17} />
         </button>
         <span className="wf-brand-mark"><WfIcon name="workflow" size={17} /></span>
@@ -1269,8 +1344,11 @@ export default function Workflows() {
           <input className="wf-title-input" value={workflow.name} maxLength={120} aria-label={L('工作流名称', 'Workflow name')} onChange={event => patchWorkflow({ name: event.target.value })} onBlur={() => { if (!workflow.name.trim()) patchWorkflow({ name: L('未命名工作流', 'Untitled workflow') }) }} />
           <span className={`wf-save-state${dirty ? ' is-dirty' : ''}${saveError ? ' is-error' : ''}`} title={saveError || undefined}>
             {saving ? <WfIcon name="loader" size={12} className="wf-spin" /> : <span className="wf-save-dot" />}{saveLabel}
-            {dirty && !saving && <button type="button" className="wf-text-btn" onClick={() => void persist()}>{L('立即保存', 'Save now')}</button>}
-            {dirty && !saving && saveConflict && <button type="button" className="wf-text-btn wf-danger" onClick={() => void forceSaveLatest()}>{L('覆盖远端', 'Overwrite remote')}</button>}
+            {dirty && !saving && !saveConflict && <button type="button" className="wf-text-btn" onClick={() => void persist()}>{L('立即保存', 'Save now')}</button>}
+            {dirty && !saving && saveConflict && <>
+              <button type="button" className="wf-text-btn" onClick={() => void discardConflict()}>{L('放弃本地', 'Discard local')}</button>
+              <button type="button" className="wf-text-btn wf-danger" onClick={() => void forceSaveLatest()}>{L('覆盖远端', 'Overwrite remote')}</button>
+            </>}
           </span>
         </div>
         <button type="button" className={`wf-model-chip${defaultModel ? ' has-model' : ''}`} onClick={() => setModelDialogOpen(true)} title={L('选择工作流模型，或让 AI 根据任务推荐', 'Choose a workflow model or let AI recommend one')}>
@@ -1295,6 +1373,7 @@ export default function Workflows() {
         </button>
       </div>
     </header>
+    {railOpen && <button type="button" className="wf-rail-scrim" aria-label={L('关闭工作流列表', 'Close workflow list')} onClick={closeRailIfNarrow} />}
     <div className={`wf-layout${railOpen ? '' : ' is-rail-closed'}`}>
       {railOpen && <WorkflowLeftRail
         tab={railTab} onTab={setRailTab} workflows={library.workflows} templates={library.templates}
@@ -1307,7 +1386,6 @@ export default function Workflows() {
         onDuplicate={id => void duplicateWorkflow(id)}
         onAddNode={type => { addNode(type); closeRailIfNarrow() }}
       />}
-      {railOpen && <button type="button" className="wf-rail-scrim" aria-label={L('关闭工作流列表', 'Close workflow list')} onClick={() => setRailOpen(false)} />}
       <main className="wf-stage">
         <div className="wf-stage-body">
           <div className="wf-canvas-wrap">
@@ -1354,6 +1432,7 @@ export default function Workflows() {
             </div>}
             {selectedNodeObjects.length > 1 && <div className="wf-multiselect-bar">
               <strong>{selectedNodeObjects.length} {L('个节点已选', 'nodes selected')}</strong>
+              {selectedNodes.length === 2 && <button type="button" onClick={connectSelected} title={L('将第一个选中的节点连接到第二个', 'Connect the first selected node to the second')}><WfIcon name="branch" size={13} />{L('连接所选', 'Connect')}</button>}
               <button type="button" onClick={() => alignSelection('left')}>{L('左对齐', 'Align left')}</button>
               <button type="button" onClick={() => alignSelection('top')}>{L('顶对齐', 'Align top')}</button>
               <button type="button" onClick={() => alignSelection('horizontal')}>{L('水平分布', 'Distribute')}</button>
@@ -1394,7 +1473,7 @@ export default function Workflows() {
             </section>
           </>}
           {showInspector && <aside className="wf-inspector-pane">
-            {selectedNodeObjects.length > 1 ? <MultiSelectInspector count={selectedNodeObjects.length} onDuplicate={duplicateSelection} onGroup={groupSelection} onDelete={deleteSelection} onClose={() => select([])} /> : <WorkflowInspector
+            {selectedNodeObjects.length > 1 ? <MultiSelectInspector count={selectedNodeObjects.length} onConnect={selectedNodes.length === 2 ? connectSelected : undefined} onDuplicate={duplicateSelection} onGroup={groupSelection} onDelete={deleteSelection} onClose={() => select([])} /> : <WorkflowInspector
               workflow={workflow}
               node={selectedNode}
               edge={selectedEdge}
@@ -1430,7 +1509,7 @@ export default function Workflows() {
   </div>
 }
 
-function MultiSelectInspector({ count, onDuplicate, onGroup, onDelete, onClose }: { count: number; onDuplicate(): void; onGroup(): void; onDelete(): void; onClose(): void }) {
+function MultiSelectInspector({ count, onConnect, onDuplicate, onGroup, onDelete, onClose }: { count: number; onConnect?(): void; onDuplicate(): void; onGroup(): void; onDelete(): void; onClose(): void }) {
   return <div className="wf-inspector wf-multi-inspector">
     <div className="wf-inspector-head">
       <span className="wf-node-icon wf-tone-indigo"><WfIcon name="layers" size={18} /></span>
@@ -1438,6 +1517,7 @@ function MultiSelectInspector({ count, onDuplicate, onGroup, onDelete, onClose }
       <button type="button" className="wf-icon-btn" onClick={onClose}><WfIcon name="x" size={15} /></button>
     </div>
     <div className="wf-multi-actions">
+      {onConnect && <button type="button" className="wf-btn wf-btn-ghost" onClick={onConnect}><WfIcon name="branch" size={14} />{L('连接所选节点', 'Connect selected nodes')}</button>}
       <button type="button" className="wf-btn wf-btn-ghost" onClick={onGroup}><WfIcon name="layers" size={14} />{L('创建分组', 'Group selection')}</button>
       <button type="button" className="wf-btn wf-btn-ghost" onClick={onDuplicate}><WfIcon name="copy" size={14} />{L('复制节点', 'Duplicate nodes')}</button>
       <button type="button" className="wf-btn wf-btn-ghost wf-danger" onClick={onDelete}><WfIcon name="trash" size={14} />{L('删除所选', 'Delete selection')}</button>

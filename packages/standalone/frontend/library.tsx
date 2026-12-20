@@ -211,6 +211,7 @@ export function Library({ active }: { active: boolean }) {
   const [data, setData] = useState<LibraryData>()
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [memoryLoading, setMemoryLoading] = useState(false)
   const [stale, setStale] = useState(false)
   const [showLoading, setShowLoading] = useState(false)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
@@ -416,7 +417,7 @@ export function Library({ active }: { active: boolean }) {
   ] as const
   return <div className="wb-page lib-page" aria-busy={loading}>
     <header className="wb-heading"><div><h1>{t('nav.library')}</h1></div>
-      <Button variant="outline" aria-label={t('lib.refresh')} title={t('lib.refresh')} busy={tab === 'memory' ? false : showLoading} disabled={!!busy || (tab !== 'memory' && loading) || !!editor || profileEditor} onClick={() => { if (tab === 'memory') setMemoryRefresh(value => value + 1); else void reload() }}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
+      <Button variant="outline" aria-label={t('lib.refresh')} title={t('lib.refresh')} busy={tab === 'memory' ? memoryLoading : showLoading} disabled={!!busy || (tab === 'memory' ? memoryLoading : loading) || !!editor || profileEditor} onClick={() => { if (tab === 'memory') setMemoryRefresh(value => value + 1); else void reload() }}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
     <div className="lib-tabs" role="tablist" aria-label={t('lib.tabsAria')}>
       {tabs.map(([id, name, count]) =>
         <button key={id} type="button" role="tab" id={`lib-tab-${id}`} aria-controls={`lib-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
@@ -429,7 +430,7 @@ export function Library({ active }: { active: boolean }) {
           }}>{name}{count !== null && <span>{data ? needle || id === 'resources' && kind !== 'all' ? `${id === 'resources' ? visibleResources.length : visibleProfiles.length} / ${count}` : count : '—'}</span>}</button>)}
     </div>
     {tab === 'memory'
-      ? <div id="lib-panel-memory" role="tabpanel" aria-labelledby="lib-tab-memory"><MemoryPanel active={active} refreshToken={memoryRefresh} /></div>
+      ? <div id="lib-panel-memory" role="tabpanel" aria-labelledby="lib-tab-memory"><MemoryPanel active={active} refreshToken={memoryRefresh} onLoadingChange={setMemoryLoading} /></div>
       : <>
         <div className="wb-toolbar lib-toolbar" data-search-pending={search !== deferredSearch || undefined}>
           <label className="wb-search"><Search size={16} /><Input aria-label={tab === 'resources' ? t('lib.searchResources') : t('lib.searchProfiles')} placeholder={tab === 'resources' ? t('lib.searchResourcesPlaceholder') : t('lib.searchProfilesPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>

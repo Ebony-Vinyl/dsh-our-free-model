@@ -77,8 +77,9 @@ export function TaskWorkspace({
     const tools = toolChips(live.tools, 2)
     return <div
       key={task.id}
-      role="button"
+      role="group"
       tabIndex={0}
+      aria-label={`${task.title || task.id}${selectedTaskId === task.id ? `, ${L('已选择', 'selected')}` : ''}`}
       draggable={board}
       className={`wf-task-card wf-diff-${difficultyTone(task.difficulty)}${selectedTaskId === task.id ? ' is-selected' : ''}${hovered === task.id ? ' is-hovered' : ''}${runFailed ? ' has-run-error' : ''}`}
       onClick={() => onSelectTask(task.id)}

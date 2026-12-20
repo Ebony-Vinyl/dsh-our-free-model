@@ -169,7 +169,7 @@ function ContextDialog({ onClose }: { onClose(): void }) {
   </WorkbenchDialog>
 }
 
-export function MemoryPanel({ active, refreshToken = 0 }: { active: boolean; refreshToken?: number }) {
+export function MemoryPanel({ active, refreshToken = 0, onLoadingChange }: { active: boolean; refreshToken?: number; onLoadingChange?(loading: boolean): void }) {
   const [query, setQuery] = useState('')
   const [appliedQuery, setAppliedQuery] = useState('')
   const [kind, setKind] = useState('')
@@ -193,6 +193,7 @@ export function MemoryPanel({ active, refreshToken = 0 }: { active: boolean; ref
   const loadMoreLock = useRef(false)
   const refreshTokenRef = useRef(refreshToken)
   const rows = list?.memories ?? []
+  useEffect(() => { onLoadingChange?.(loading) }, [loading, onLoadingChange])
   useEffect(() => {
     const timer = window.setTimeout(() => setAppliedQuery(query.trim()), 250)
     return () => window.clearTimeout(timer)

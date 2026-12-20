@@ -211,6 +211,8 @@ export default function CodeReview({ host }: { host?: Host }) {
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
   const [railOpen, setRailOpen] = useState(false)
+  const railRef = useRef<HTMLElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
   const railToggleRef = useRef<HTMLButtonElement>(null)
   const [tab, setTab] = useState<'triage' | 'gitlab' | 'usage' | 'commands'>('triage')
   const [newPath, setNewPath] = useState('')
@@ -263,13 +265,38 @@ export default function CodeReview({ host }: { host?: Host }) {
   useEffect(() => { if (!error) return; /* error stays until dismissed or next action */ }, [error])
   useEffect(() => {
     if (!railOpen) return
+    const panel = railRef.current
+    const main = mainRef.current
+    main?.setAttribute('inert', '')
+    const frame = requestAnimationFrame(() => {
+      const first = panel?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')
+      ;(first ?? panel)?.focus()
+    })
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return
-      setRailOpen(false)
-      requestAnimationFrame(() => railToggleRef.current?.focus())
+      if (document.querySelector('dialog[open]')) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        main?.removeAttribute('inert')
+        setRailOpen(false)
+        requestAnimationFrame(() => railToggleRef.current?.focus())
+        return
+      }
+      if (event.key !== 'Tab' || !panel) return
+      const items = [...panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')]
+        .filter(item => item.offsetParent !== null)
+      if (!items.length) { event.preventDefault(); panel.focus(); return }
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey && (active === first || !panel.contains(active))) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && (active === last || !panel.contains(active))) { event.preventDefault(); first.focus() }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('keydown', onKey)
+      main?.removeAttribute('inert')
+    }
   }, [railOpen])
 
   const notify = (message: string) => setToast(message)
@@ -663,6 +690,7 @@ export default function CodeReview({ host }: { host?: Host }) {
       if (!alive.current || !commandGate.isCurrent(token)) return
       setCommandState(result.state)
       setCommandError('')
+      setError('')
       notify(result.state.message || T('命令状态已更新', 'Command state updated'))
     } catch (reason) {
       if (alive.current && commandGate.isCurrent(token)) {
@@ -711,7 +739,7 @@ export default function CodeReview({ host }: { host?: Host }) {
   const filteredCommands = commandCheatSheet.filter(row => !commandQuery.trim() || `${row.command} ${row.desc}`.toLowerCase().includes(commandQuery.trim().toLowerCase()))
 
   return <div className="cr-page" data-testid="code-review">
-    <aside id="cr-rail-panel" className={`cr-rail${railOpen ? ' is-open' : ''}`}>
+    <aside ref={railRef} id="cr-rail-panel" className={`cr-rail${railOpen ? ' is-open' : ''}`} tabIndex={-1}>
       <div className="cr-rail-head">
         <span className="cr-brand"><GitPullRequest size={18} weight="duotone" /></span>
         <div><strong>{T('代码审查', 'Code Review')}</strong></div>
@@ -752,8 +780,8 @@ export default function CodeReview({ host }: { host?: Host }) {
         </section>
       </div>
     </aside>
-    {railOpen && <button type="button" className="cr-rail-scrim" aria-label={T('关闭工作区面板', 'Close workspace panel')} onClick={() => setRailOpen(false)} />}
-    <main className="cr-main">
+    {railOpen && <button type="button" className="cr-rail-scrim" aria-label={T('关闭工作区面板', 'Close workspace panel')} onClick={() => { mainRef.current?.removeAttribute('inert'); setRailOpen(false); requestAnimationFrame(() => railToggleRef.current?.focus()) }} />}
+    <main ref={mainRef} className="cr-main">
       <header className="cr-header">
         <button ref={railToggleRef} type="button" className="cr-btn cr-mobile-rail-toggle" aria-label={T('打开工作区面板', 'Open workspace panel')} aria-expanded={railOpen} aria-controls="cr-rail-panel" onClick={() => setRailOpen(value => !value)}>
           <FolderGit2 size={14} /><span>{workspace?.name ?? T('工作区', 'Workspaces')}</span>

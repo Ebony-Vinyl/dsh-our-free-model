@@ -19,6 +19,8 @@ import vscode from './adapters/vscode.mjs'
 import zed from './adapters/zed.mjs'
 import generic from './adapters/generic-jsonl.mjs'
 
+const MAX_GRAPH_BYTES = 2 * 1024 * 1024
+
 const DEFAULT_ADAPTERS = [
   codex, claude, gemini, qwen, dsh, zcode, opencode, qoder,
   ...(Array.isArray(cline) ? cline : [cline]),
@@ -395,9 +397,32 @@ export function createAgentSessionGraph(options = {}) {
       return { at: snapshot.at, counts: emptyCounts(), projects: [], project: null, agents: [], edges: [], sources: snapshot.sources }
     }
     const chosen = limitAgents(selected.nodes, snapshot.maxAgents)
-    const chosenIds = new Set(chosen.map(node => node.id))
-    const agents = chosen.map(node => ({ ...publicAgent(node), projectId: node.projectId }))
-    const edges = snapshot.edges.filter(edge => chosenIds.has(edge.from) && chosenIds.has(edge.to))
+    const chosenIds = new Set()
+    const agents = []
+    let bytes = 0
+    let truncated = false
+    for (const node of chosen) {
+      const agent = { ...publicAgent(node), projectId: node.projectId }
+      const size = Buffer.byteLength(JSON.stringify(agent), 'utf8') + 2
+      if (agents.length > 0 && bytes + size > MAX_GRAPH_BYTES) {
+        truncated = true
+        break
+      }
+      agents.push(agent)
+      chosenIds.add(node.id)
+      bytes += size
+    }
+    const edges = []
+    for (const edge of snapshot.edges) {
+      if (!chosenIds.has(edge.from) || !chosenIds.has(edge.to)) continue
+      const size = Buffer.byteLength(JSON.stringify(edge), 'utf8') + 2
+      if (bytes + size > MAX_GRAPH_BYTES) {
+        truncated = true
+        break
+      }
+      edges.push(edge)
+      bytes += size
+    }
     return {
       at: snapshot.at,
       counts: { ...selected.counts },
@@ -405,6 +430,7 @@ export function createAgentSessionGraph(options = {}) {
       project: projectDto(selected),
       agents,
       edges,
+      truncated,
       sources: snapshot.sources,
     }
   }
