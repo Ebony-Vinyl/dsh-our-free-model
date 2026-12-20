@@ -37,7 +37,7 @@ EAC 渠道由项目维护者提供，在兼容宿主中通过 GitHub 登录和�
 
 DSHEAC AIO（Tauri 壳）：内核路径、内嵌 node、web-desktop profile 三重信号同时命中才解锁；
 
-DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供的 `desktop` 或 `tauri` profile 上下文；仅有命令行参数不作为通过依据。
+DeepSeek Harness 桌面端（Electron 壳）、DSH Tauri 与 DSHM（HarmonyOS 端侧 Host）：使用内核提供的 `desktop`、`tauri` 或 `ondevice` profile 上下文；仅有命令行参数不作为通过依据。
 
 内核声明的 `web` / `web-desktop` profile 同样支持该渠道。未通过宿主识别时，不展示渠道、不发请求；通过识别后仍需满足独立的 GitHub 授权要求。
 
