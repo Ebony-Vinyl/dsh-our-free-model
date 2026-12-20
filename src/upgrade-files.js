@@ -185,6 +185,7 @@ const PACKAGE_RUNTIME_FILES = [
   'packages/standalone/workbench.mjs',
   'packages/standalone/library.mjs',
   'packages/standalone/embeddings-forward.mjs',
+  'packages/standalone/release-notes.mjs',
   'packages/standalone/client-terminal.mjs',
   'packages/standalone/open-external.mjs',
 ]

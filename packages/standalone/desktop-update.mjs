@@ -1,6 +1,6 @@
 /** 桌面更新只下载本仓库正式安装包；安装交接留给原生窗口。 */
 import fs from 'node:fs'
-import { hasReleaseBody, releaseNotePaths } from './release-notes.mjs'
+import { fetchReleaseNotes, hasReleaseBody, releaseNotesPubliclyAllowed } from './release-notes.mjs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { mkdir, open, rename, unlink } from 'node:fs/promises'
@@ -220,32 +220,18 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
       }
     }
   }
-  const readText = async (response, limit) => {
-    let bytes = 0; const chunks = []
-    try {
-      for await (const chunk of response.body) { bytes += chunk.length; if (bytes > limit) throw fail('更新信息超过大小限制'); chunks.push(chunk) }
-      return Buffer.concat(chunks).toString('utf8')
-    } catch (error) { await response.body?.cancel().catch(() => {}); throw error }
-  }
-  // Notes are optional display text. A fixed tag on the official raw host
-  // never becomes an installer source. Both filename variants share a budget.
+  // Notes are optional display text fetched from the published release artifact;
+  // they never become an installer source and must not name model channels.
   const notesFor = async release => {
     const tag = 'v' + release.version
-    if (hasReleaseBody(release.notes, tag)) return release.notes
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(NOTES_TIMEOUT_MS)])
-    for (const file of releaseNotePaths(tag)) {
-      try {
-        const url = `https://raw.githubusercontent.com/${REPO}/refs/tags/${tag}/${file}`
-        const response = await fetchImpl(url, { redirect: 'error', signal })
-        if (!response.ok) { await response.body?.cancel(); continue }
-        const notes = await readText(response, 128 * 1024)
-        if (hasReleaseBody(notes, tag) && !/^\s*</.test(notes)) return notes.slice(0, 32768)
-      } catch {
-        controller.signal.throwIfAborted()
-        break
-      }
+    if (hasReleaseBody(release.notes, tag) && releaseNotesPubliclyAllowed(release.notes)) {
+      return release.notes.slice(0, 32768)
     }
-    return ''
+    const resolved = await fetchReleaseNotes(tag, {
+      fetchImpl, repo: REPO, timeoutMs: NOTES_TIMEOUT_MS, signal: controller.signal,
+    })
+    controller.signal.throwIfAborted()
+    return resolved?.notes?.slice(0, 32768) ?? ''
   }
   // GitHub's web release endpoint can remain reachable when its API is not.
   // Only take a stable tag from this repository's own latest-release redirect.

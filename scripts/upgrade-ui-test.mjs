@@ -76,7 +76,7 @@ async function mount(fixture = baseline, { locale, initialPending } = {}) {
       return endpoint === '/update/status' ? getStatus() : sendAction(endpoint, options)
     },
   })
-  const { UpgradePanel, DICT } = bundle.factory(name => name === 'react' ? react : {}).__test
+  const { UpgradePanel, DICT, updatePromptDue } = bundle.factory(name => name === 'react' ? react : {}).__test
   const t = locale ? Object.assign(key => DICT[locale][key], { locale }) : key => key
   const props = { t, settings: { autoReloadWatch: true, updateCheckHours: 6 }, onApply: patch => patches.push(patch), busy: false }
   const draw = () => {
@@ -91,7 +91,7 @@ async function mount(fixture = baseline, { locale, initialPending } = {}) {
   const flush = async () => { await tick(); draw(); await tick(); return draw() }
   draw(); await flush()
   return {
-    calls, patches, draw, flush, props,
+    calls, patches, draw, flush, props, updatePromptDue,
     button: label => draw().find(node => node?.children?.includes(t(label)) && typeof node?.props?.onClick === 'function'),
     setStatus(value) { status = value; getStatus = () => response(status); window.dispatchEvent({ type: 'ofm:upgraded', detail: {} }) },
     setStatusLoader(loader) { getStatus = loader },
@@ -108,6 +108,17 @@ await check('upgrade panel names both running and disk versions', async () => {
   assert.ok(app.draw().includes('upgrade.installed: 1.4.6'))
   assert.ok(app.draw().includes('upgrade.mismatch'))
   assert.ok(!app.draw().includes('upgrade.upToDate')); app.dispose()
+})
+await check('client update prompt checks availability and per-version suppression flags', async () => {
+  const app = await mount()
+  const now = 1_700_000_000_000
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', prompt: { never: false, snoozedUntil: 0, shouldPrompt: true } }, now), true)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', prompt: { never: true, snoozedUntil: 0, shouldPrompt: false } }, now), false)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', prompt: { never: false, snoozedUntil: now + 1, shouldPrompt: false } }, now), false)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.1', prompt: { never: false, snoozedUntil: 0, shouldPrompt: true } }, now), true)
+  assert.equal(app.updatePromptDue({ available: false, latest: '2.0.0' }, now), false)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', managed: true }, now), false)
+  app.dispose()
 })
 await check('same-version incomplete install still warns and disables upgrade and reload', async () => {
   const app = await mount({ ...baseline, recoveryRequired: true, recoveryBackup: '/retained/rollback', error: 're-import failed; rollback also failed' })

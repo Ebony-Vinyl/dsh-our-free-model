@@ -222,7 +222,7 @@ Full descriptions, measured numbers and known limits for every lane are in the [
 - [Routing](docs/features.md#路由)
 - [Local gateway](docs/features.md#本地网关)
 - [Plugin centre](docs/features.md#插件中心)
-- [Announcements and upgrades](docs/features.md#公告与升级)
+- [Announcements and upgrades](docs/features.md#公告与升级): the plugin and desktop client automatically prompt when a new version is found, showing that release's notes with direct upgrade/download actions; "remind me later" and "never remind" apply only to the version you answered for, and the next release prompts again.
 - [Dashboard and interface](docs/features.md#看板与界面)
 
 Past verification rounds, moved out of this README as of v2.9.1, are archived in [verification history](docs/verification-history-en.md).
@@ -249,7 +249,7 @@ The desktop app and standalone service default to `~/.our-free-model`. The DSH p
 
 The local forward listener binds to loopback only, `127.0.0.1:18899` by default, and rejects requests without a key. Rebinding it to a routable address is refused. Cross-machine use requires explicitly enabling the LAN relay, which binds a routable address, requires a separate LAN key on every request, and carries only five model API paths.
 
-Announcement and update manifests, the plugin market index, egress IP probes, account-channel login and inference, and aggregate provider requests each have their own trigger. The full boundary is in [network and privacy boundaries](docs/privacy-and-network.md).
+Release introductions and update manifests, the plugin market index, egress IP probes, account-channel login and inference, and aggregate provider requests each have their own trigger. The full boundary is in [network and privacy boundaries](docs/privacy-and-network.md).
 
 ## Disclaimer
 

@@ -118,7 +118,7 @@ export const PINNED_EXTENSIONS_PUBLIC_KEY = process.env.OFM_EXTENSIONS_PUBLIC_KE
 
 /**
  * Registry sources, first alive wins: raw, then the two jsDelivr edges, then
- * the same plain-read proxy the announcement feed uses (the feed's comment on
+ * the same plain-read proxy the release-introduction reader uses (its comment on
  * mirrors applies verbatim here).
  */
 export function registrySources() {

@@ -301,6 +301,7 @@
     "packages/plugin-sdk/generated",
     "packages/standalone/client-terminal.mjs",
     "packages/standalone/library.mjs",
+    "packages/standalone/release-notes.mjs",
     "packages/standalone/workbench.mjs",
     "packages/standalone/web",
     "src/stream.js",
