@@ -1,5 +1,6 @@
 import { healthForStats } from '../health-stats.js'
 import crypto from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { toChatMessages, toToolDefs } from '../messages.js'
 import { foldForwardOutcome } from '../core.js'
 import { recordUsage, recordTurn } from '../store.js'
@@ -134,7 +135,7 @@ function mergeModel(entries) {
  * `snapshot` stays supported for the mechanism fixtures, which restore a fixed
  * set before the host opens.
  */
-export function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {}, logger = console } = {}) {
+export function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {}, onRefreshed, logger = console } = {}) {
   const health = healthForStats(stats)
   const fixed = (snapshot?.packages ?? []).flatMap(item => (item.manifest.contributes.providers ?? []).map(provider => ({ packageId: item.manifest.id, providerId: provider.id })))
   const currentScopes = () => (typeof scopesOf === 'function' ? scopesOf() : fixed)
@@ -161,12 +162,16 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         }
       }
       if (!closed) {
-        bindings = models
-        catalog = [...models].map(([id, { model, scope, entries }]) => {
+        const nextCatalog = [...models].map(([id, { scope, entries }]) => {
           const merged = mergeModel(entries)
           return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: 'ofm-native', nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: merged.contextWindow ?? undefined, maxOutput: merged.maxOutput ?? undefined, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...(merged.efforts ? { efforts: merged.efforts } : {}), ...(merged.effortDefault === undefined ? {} : { effortDefault: merged.effortDefault }) }
         })
-        onChanged()
+        // Routing may change without changing any public picker row.
+        const catalogChanged = !isDeepStrictEqual(nextCatalog, catalog)
+        bindings = models
+        if (catalogChanged) catalog = nextCatalog
+        onRefreshed?.({ catalogChanged })
+        if (catalogChanged) onChanged()
       }
       return catalog
     })().finally(() => { pending = undefined })

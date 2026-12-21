@@ -733,11 +733,13 @@ export function apply(ctx, config) {
         scan = { preference: readNativeTraeMaxContext(), attempted: false, listed: false }
         return candidate.providerScopes()
       },
-      onChanged: () => {
+      onRefreshed: ({ catalogChanged }) => {
         if (disposed) return
-        // The host can synchronously echo the adapter update back to this plugin.
+        // Announce the first mount and explicit preference transitions even when
+        // no model rows changed. Record the scan before a synchronous host echo.
+        const announce = catalogChanged || publishedTraeScan?.preference !== scan.preference
         publishedTraeScan = { preference: scan.preference, failed: scan.attempted && !scan.listed }
-        modelRuntime.syncAggregateCatalog()
+        if (announce) modelRuntime.syncAggregateCatalog()
       },
     })
     await nativeModels.refresh()

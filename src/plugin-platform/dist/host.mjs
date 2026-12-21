@@ -5837,6 +5837,7 @@ async function openMarketStats({ dataDir, endpoint, fetchImpl, timeoutMs, now } 
 // src/plugin-platform/product-models.mjs
 import { healthForStats } from "../../health-stats.js";
 import crypto3 from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { toChatMessages, toToolDefs } from "../../messages.js";
 import { foldForwardOutcome } from "../../core.js";
 import { recordUsage, recordTurn } from "../../store.js";
@@ -5960,7 +5961,7 @@ function mergeModel(entries) {
   };
 }
 function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {
-}, logger = console } = {}) {
+}, onRefreshed, logger = console } = {}) {
   const health = healthForStats(stats);
   const fixed = (snapshot?.packages ?? []).flatMap((item) => (item.manifest.contributes.providers ?? []).map((provider) => ({ packageId: item.manifest.id, providerId: provider.id })));
   const currentScopes = () => typeof scopesOf === "function" ? scopesOf() : fixed;
@@ -5992,12 +5993,15 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         }
       }
       if (!closed) {
-        bindings = models;
-        catalog = [...models].map(([id, { model, scope, entries }]) => {
+        const nextCatalog = [...models].map(([id, { scope, entries }]) => {
           const merged = mergeModel(entries);
           return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: "ofm-native", nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: merged.contextWindow ?? void 0, maxOutput: merged.maxOutput ?? void 0, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...merged.efforts ? { efforts: merged.efforts } : {}, ...merged.effortDefault === void 0 ? {} : { effortDefault: merged.effortDefault } };
         });
-        onChanged();
+        const catalogChanged = !isDeepStrictEqual(nextCatalog, catalog);
+        bindings = models;
+        if (catalogChanged) catalog = nextCatalog;
+        onRefreshed?.({ catalogChanged });
+        if (catalogChanged) onChanged();
       }
       return catalog;
     })().finally(() => {

@@ -49,6 +49,48 @@ test('native catalog enters existing picker without guessed model capacities', a
   runtime.close()
 })
 
+test('catalog notifications track picker rows, not refreshes or account identity', async t => {
+  const scope = { packageId: 'sample', providerId: 'sample' }
+  let scopes = [], accountId = 'first', contextWindow = 2048
+  const notices = [], scans = [], dispatched = []
+  const candidate = {
+    async dispatch({ method, params }) {
+      if (method === 'accounts.list') return [{ accountRef: { ...scope, accountId }, enabled: true, state: 'ready', order: 0 }]
+      if (method === 'models.list') return [{ id: 'same', name: 'Same', contextWindow, operationKinds: ['chat'] }]
+      if (method === 'request.execute') {
+        dispatched.push(params.request.accountRef.accountId)
+        return (async function* () { yield { type: 'finish', reason: 'stop' } })()
+      }
+      throw new Error(method)
+    },
+  }
+  const runtime = createNativeProductModels({
+    candidate, scopesOf: () => scopes,
+    onRefreshed: ({ catalogChanged }) => scans.push(catalogChanged),
+    onChanged: () => notices.push(runtime.catalog().map(row => row.contextWindow)),
+  })
+  t.after(() => runtime.close())
+  await runtime.refresh()
+  await runtime.refresh()
+  assert.deepEqual(notices, [], 'empty initial and repeated scans do not change the picker')
+  scopes = [scope]
+  await runtime.refresh()
+  await runtime.refresh()
+  accountId = 'replacement'
+  await runtime.refresh()
+  assert.deepEqual(notices, [[2048]])
+  await runtime.complete({ model: runtime.catalog()[0].id, messages: [] })
+  assert.deepEqual(dispatched, ['replacement'], 'unchanged picker still gets current routing bindings')
+  contextWindow = 8192
+  await runtime.refresh()
+  assert.deepEqual(notices, [[2048], [8192]], 'same model id, different advertised capacity')
+  scopes = []
+  await runtime.refresh()
+  await runtime.refresh()
+  assert.deepEqual(notices, [[2048], [8192], []], 'announce removal once')
+  assert.deepEqual(scans, [false, false, true, false, false, true, true, false])
+})
+
 test('multi-account catalog keeps stable capacities and routes to the capable account', async () => {
   const scope = { packageId: 'trae', providerId: 'trae-cn' }
   const weak = { ...scope, accountId: 'weak-account' }
