@@ -39,7 +39,24 @@ export function validateSchema(schema, value, { definitions = CONTRACT_SCHEMAS, 
   const jsonIssues = preflight(value, path, 0)
   if (jsonIssues.length) return jsonIssues
   const active = new WeakSet()
+  // Memoize (rule, input) results: nested anyOf/oneOf otherwise re-validates
+  // the same sub-value exponentially many times and wedges the event loop.
+  const memo = new WeakMap()
+  let visits = 0
   const visit = (rule, input, at) => {
+    if (++visits > 500000) return [{ path: at, message: "validation budget exceeded" }]
+    const cacheable = rule !== null && typeof rule === "object" && input !== null && typeof input === "object"
+    if (cacheable) {
+      let byInput = memo.get(rule)
+      if (byInput && byInput.has(input)) return byInput.get(input).slice()
+      const result = visitInner(rule, input, at)
+      if (!byInput) { byInput = new WeakMap(); memo.set(rule, byInput) }
+      byInput.set(input, result.slice())
+      return result
+    }
+    return visitInner(rule, input, at)
+  }
+  const visitInner = (rule, input, at) => {
     if (rule === true) return []
     if (rule === false) return [{ path: at, message: 'value is forbidden' }]
     if (rule.$ref) {
