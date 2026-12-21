@@ -1114,7 +1114,7 @@
               manualError === '' ? null : h('p', { className: 'ofm_note', role: 'alert' }, manualError),
             ) : null,
             login.url === '' ? null : h('code', { className: 'ofm_mono', style: { wordBreak: 'break-all', whiteSpace: 'pre-wrap' } }, login.url),
-            h('p', { className: 'ofm_note ofm_scanline', role: 'status' }, t(pollUnreadable ? 'chan.login.statusUnavailable' : 'chan.login.waiting'))),
+            h('p', { className: 'ofm_note ofm_scanline', role: 'status' }, pollUnreadable ? t('chan.login.statusUnavailable') : t('chan.login.waiting'))),
           h('div', { className: 'ofm_modalfoot' },
             login.url === '' ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
             h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))))
