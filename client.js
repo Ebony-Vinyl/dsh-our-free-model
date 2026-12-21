@@ -859,6 +859,7 @@ window.__ModuleLoader__.load({
         'chan.login.open': '打开登录页',
         'chan.login.cancel': '取消',
         'chan.login.waiting': '已打开登录页，等待授权…（最长等待 10 分钟）',
+        'chan.login.statusUnavailable': '暂时无法读取本机登录状态，正在重试。无需重复网页授权。',
         'chan.login.expired': '等待超时，请重新发起登录。',
         'chan.login.done': '已接入：{login}',
         'chan.login.failed': '登录未完成：{reason}',
@@ -2254,6 +2255,7 @@ window.__ModuleLoader__.load({
         'chan.login.open': 'Open sign-in page',
         'chan.login.cancel': 'Cancel',
         'chan.login.waiting': 'Sign-in page opened; waiting for authorization… (up to 10 minutes)',
+        'chan.login.statusUnavailable': 'Unable to read the local sign-in status. Retrying; no need to authorize again in the browser.',
         'chan.login.expired': 'Timed out — please start the sign-in again.',
         'chan.login.done': 'Connected: {login}',
         'chan.login.failed': 'Sign-in did not complete: {reason}',
@@ -3649,6 +3651,7 @@ window.__ModuleLoader__.load({
         'chan.login.open': 'Открыть страницу входа',
         'chan.login.cancel': 'Отмена',
         'chan.login.waiting': 'Страница входа открыта; ждём авторизацию… (до 10 минут)',
+        'chan.login.statusUnavailable': 'Не удалось прочитать локальный статус входа. Повторяем попытку; снова подтверждать вход в браузере не нужно.',
         'chan.login.expired': 'Время ожидания истекло — запустить вход заново.',
         'chan.login.done': 'Подключено: {login}',
         'chan.login.failed': 'Вход не завершён: {reason}',
@@ -11272,6 +11275,7 @@ function selectGuideModels(catalog, filters) {
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState('')
       const [login, setLogin] = useState(null)
+      const [pollUnreadable, setPollUnreadable] = useState(false)
       const [manualUrl, setManualUrl] = useState('')
       const [manualBusy, setManualBusy] = useState(false)
       const [manualError, setManualError] = useState('')
@@ -11514,6 +11518,7 @@ function selectGuideModels(catalog, filters) {
               try { window.open(url, '_blank', 'noopener') } catch { /* the modal offers the link too */ }
             }
           } else { closeLoginPopup(attempt.popup); attempt.popup = null }
+          setPollUnreadable(false)
           setLogin({ accountId, url: typeof url === 'string' ? url : '', startedAt: Date.now() })
           setOpen('accounts')
         } catch (error) {
@@ -11560,15 +11565,18 @@ function selectGuideModels(catalog, filters) {
       // window the pack keeps a pending login link alive for.
       useEffect(() => {
         if (login === null) return undefined
-        let alive = true
+        let alive = true, polling = false
         const timer = setInterval(async () => {
           if (Date.now() - login.startedAt > 10 * 60_000) {
             if (alive) { setLogin(null); setNotice(t('chan.login.expired')) }
             return
           }
+          if (polling) return
+          polling = true
           try {
             const value = await rpc('login.poll', { accountId: login.accountId, provider: channel.id })
             if (!alive) return
+            setPollUnreadable(false)
             if (value?.done === true) {
               setLogin(null)
               if (value.success === false) {
@@ -11585,7 +11593,10 @@ function selectGuideModels(catalog, filters) {
               setLogin(null)
               setNotice(t('chan.login.failed').replace('{reason}', value.error))
             }
-          } catch { /* the link may still complete; keep polling */ }
+          } catch {
+            // A local status read failed. It does not mean the browser grant failed.
+            if (alive) setPollUnreadable(true)
+          } finally { polling = false }
         }, 3000)
         return () => { alive = false; clearInterval(timer) }
       }, [login, rpc, channel.id, t, onChanged, loadAccounts, loadCredits, loadBalances])
@@ -12071,7 +12082,7 @@ function selectGuideModels(catalog, filters) {
               manualError === '' ? null : h('p', { className: 'ofm_note', role: 'alert' }, manualError),
             ) : null,
             login.url === '' ? null : h('code', { className: 'ofm_mono', style: { wordBreak: 'break-all', whiteSpace: 'pre-wrap' } }, login.url),
-            h('p', { className: 'ofm_note ofm_scanline' }, t('chan.login.waiting'))),
+            h('p', { className: 'ofm_note ofm_scanline', role: 'status' }, pollUnreadable ? t('chan.login.statusUnavailable') : t('chan.login.waiting'))),
           h('div', { className: 'ofm_modalfoot' },
             login.url === '' ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
             h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))))

@@ -307,6 +307,7 @@
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState('')
       const [login, setLogin] = useState(null)
+      const [pollUnreadable, setPollUnreadable] = useState(false)
       const [manualUrl, setManualUrl] = useState('')
       const [manualBusy, setManualBusy] = useState(false)
       const [manualError, setManualError] = useState('')
@@ -549,6 +550,7 @@
               try { window.open(url, '_blank', 'noopener') } catch { /* the modal offers the link too */ }
             }
           } else { closeLoginPopup(attempt.popup); attempt.popup = null }
+          setPollUnreadable(false)
           setLogin({ accountId, url: typeof url === 'string' ? url : '', startedAt: Date.now() })
           setOpen('accounts')
         } catch (error) {
@@ -595,15 +597,18 @@
       // window the pack keeps a pending login link alive for.
       useEffect(() => {
         if (login === null) return undefined
-        let alive = true
+        let alive = true, polling = false
         const timer = setInterval(async () => {
           if (Date.now() - login.startedAt > 10 * 60_000) {
             if (alive) { setLogin(null); setNotice(t('chan.login.expired')) }
             return
           }
+          if (polling) return
+          polling = true
           try {
             const value = await rpc('login.poll', { accountId: login.accountId, provider: channel.id })
             if (!alive) return
+            setPollUnreadable(false)
             if (value?.done === true) {
               setLogin(null)
               if (value.success === false) {
@@ -620,7 +625,10 @@
               setLogin(null)
               setNotice(t('chan.login.failed').replace('{reason}', value.error))
             }
-          } catch { /* the link may still complete; keep polling */ }
+          } catch {
+            // A local status read failed. It does not mean the browser grant failed.
+            if (alive) setPollUnreadable(true)
+          } finally { polling = false }
         }, 3000)
         return () => { alive = false; clearInterval(timer) }
       }, [login, rpc, channel.id, t, onChanged, loadAccounts, loadCredits, loadBalances])
@@ -1106,7 +1114,7 @@
               manualError === '' ? null : h('p', { className: 'ofm_note', role: 'alert' }, manualError),
             ) : null,
             login.url === '' ? null : h('code', { className: 'ofm_mono', style: { wordBreak: 'break-all', whiteSpace: 'pre-wrap' } }, login.url),
-            h('p', { className: 'ofm_note ofm_scanline' }, t('chan.login.waiting'))),
+            h('p', { className: 'ofm_note ofm_scanline', role: 'status' }, pollUnreadable ? t('chan.login.statusUnavailable') : t('chan.login.waiting'))),
           h('div', { className: 'ofm_modalfoot' },
             login.url === '' ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
             h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))))
