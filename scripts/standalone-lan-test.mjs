@@ -557,7 +557,7 @@ try {
         process: { argv: ['node', 'cli.mjs', ...flags], once() {}, stdout: { write: text => { output += text } }, stderr: { write: text => { output += text } } },
       })
       await new Promise(resolve => setImmediate(resolve))
-      assert.deepEqual(JSON.parse(JSON.stringify(received)), expected)
+      assert.deepEqual(JSON.parse(JSON.stringify(received)), { ...expected, backgroundLocalHub: true })
       assert.ok(!output.includes(localKey) && !output.includes(lanKey))
     }
     for (const value of ['-1', '65536', '1.5', 'abc']) {

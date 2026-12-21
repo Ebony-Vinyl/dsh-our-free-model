@@ -101,6 +101,43 @@ test('port changes migrate persisted bindings and keep enable, disable and revok
   await assert.rejects(fs.stat(file), { code: 'ENOENT' })
 })
 
+test('an unwritable stale binding stays inactive without blocking other port migrations', async t => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-mcp-readonly-'))
+  const warnings = []
+  const ctx = { dataDir, logger: { warn: code => warnings.push(code) } }
+  const first = createAgentMcpMount(ctx, { origin: () => 'http://127.0.0.1:19001', protect: fastProtect })
+  const blocked = await first.describeBinding({ agentId: 'claude' })
+  const healthy = await first.describeBinding({ agentId: 'codex' })
+  let restored
+  t.after(async () => {
+    await first.close()
+    await restored?.close()
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+  for (const agentId of ['claude', 'codex']) await first.activate({ agentId, services: ['mouth'] })
+  const original = await fs.readFile(blocked, 'utf8')
+  await first.close()
+  // Windows rejects replacement of a read-only file. POSIX rename checks
+  // the directory instead, so model a read-only mount at the protection step.
+  if (process.platform === 'win32') await fs.chmod(blocked, 0o400)
+  const protect = async directory => {
+    if (process.platform !== 'win32' && directory === path.dirname(blocked)) throw Object.assign(new Error('private path'), { code: 'EROFS' })
+    return fastProtect(directory)
+  }
+  restored = createAgentMcpMount(ctx, { origin: () => 'http://127.0.0.1:19002', protect })
+  await restored.restorePrivateBindings()
+  assert.deepEqual(warnings, ['LH_AGENT_BINDING_SKIPPED'])
+  assert.equal(await fs.readFile(blocked, 'utf8'), original)
+  assert.equal((await restored.testAgent({ agentId: 'claude' })).state, 'not-ready')
+  assert.equal((await restored.testAgent({ agentId: 'codex' })).state, 'needs-trust')
+  assert.equal(new URL(JSON.parse(await fs.readFile(healthy, 'utf8')).hook.address).port, '19002')
+  if (process.platform === 'win32') await fs.chmod(blocked, 0o600)
+  await restored.close()
+  restored = createAgentMcpMount(ctx, { origin: () => 'http://127.0.0.1:19002', protect: fastProtect })
+  await restored.restorePrivateBindings()
+  assert.equal((await restored.testAgent({ agentId: 'claude' })).state, 'needs-trust')
+})
+
 test('direct service enable migrates a stale-origin binding without restore', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-mcp-migrate-'))
   const ctx = { dataDir: path.join(root, 'hub'), voice: { speak: async () => ({}), stop: async () => {}, listVoices: async () => [] } }

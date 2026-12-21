@@ -5,8 +5,8 @@ import {
   protectDirectory,
   safe,
   writeAtomic
-} from "./chunk-SY7HPYQT.mjs";
-import "./chunk-IEXV3KEC.mjs";
+} from "./chunk-AAMCUZ5P.mjs";
+import "./chunk-ZHK7IRP5.mjs";
 
 // src/magpie/launcher-worker.mjs
 import fs from "node:fs/promises";

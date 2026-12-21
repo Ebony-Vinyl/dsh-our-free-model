@@ -32,7 +32,7 @@ async function main() {
       options[flag === '--port' ? 'port' : 'lanPort'] = Number(value)
     } else options.dataDir = path.resolve(value)
   }
-  const service = await startStandalone(options)
+  const service = await startStandalone({ ...options, backgroundLocalHub: true })
   let stopping = false
   const shutdown = () => {
     if (stopping) return

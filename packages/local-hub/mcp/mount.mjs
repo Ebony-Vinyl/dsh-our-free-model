@@ -51,7 +51,7 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     if (!stat) return null
     if (stat.size > 8192) throw toolError('NOT_READY')
     const descriptor = JSON.parse(await fs.readFile(file, 'utf8'))
-    if (descriptor.schemaVersion !== 1 || descriptor.agentId !== agentId || !/^[a-f0-9-]{36}$/.test(descriptor.instanceId ?? '')
+    if (descriptor?.schemaVersion !== 1 || descriptor.agentId !== agentId || !/^[a-f0-9-]{36}$/.test(descriptor.instanceId ?? '')
       || !descriptor.services || typeof descriptor.services !== 'object' || Array.isArray(descriptor.services) || !descriptor.hook) throw toolError('NOT_READY')
     const base = await checkedOrigin()
     let migrated = false
@@ -184,21 +184,41 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     }
     await fs.unlink(bindingPath(agentId))
   }
-  async function restorePrivateBindings() {
-    // Reads only OFM-owned bindings, never native application config.
-    const info = await fs.lstat(stateDir).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error))
-    if (!info) return
-    if (!info.isDirectory() || info.isSymbolicLink()) throw toolError('NOT_READY')
-    for (const agentId of await fs.readdir(stateDir)) {
-      if (!safeId(agentId)) throw toolError('NOT_READY')
-      const directory = await fs.lstat(path.dirname(bindingPath(agentId)))
-      if (!directory.isDirectory() || directory.isSymbolicLink()) throw toolError('NOT_READY')
-      const loaded = await load(agentId)
-      if (!loaded) continue
-      if (loaded.migrated) {
-        const directory = await protect(path.dirname(bindingPath(agentId)))
-        await writeAtomic(directory, 'binding.json', loaded.descriptor)
+  async function restorePrivateBindings(signal) {
+    // Never follow a redirected journal. A stale or unsafe saved binding must
+    // remain inactive without preventing unrelated bindings or OFM from starting.
+    const warn = () => ctx.logger?.warn?.('LH_AGENT_BINDING_SKIPPED')
+    let agentIds
+    try {
+      for (const dir of [path.dirname(stateDir), stateDir]) {
+        if (!await plain(dir, { directory: true, missing: true })) return
       }
+      agentIds = await fs.readdir(stateDir)
+    } catch (error) {
+      if (!['HELPER_STORAGE_UNSAFE', 'EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error
+      return warn()
+    }
+    for (const agentId of agentIds) {
+      signal?.throwIfAborted()
+      if (!safeId(agentId)) { warn(); continue }
+      let loaded
+      try {
+        loaded = await load(agentId)
+        if (!loaded) continue
+        // Only activate a migrated binding once its new address is durable.
+        if (loaded.migrated) {
+          const directory = await protect(path.dirname(bindingPath(agentId)), { signal })
+          signal?.throwIfAborted()
+          await writeAtomic(directory, 'binding.json', loaded.descriptor)
+        }
+      } catch (error) {
+        if (!(error instanceof SyntaxError) && ![
+          'NOT_READY', 'HELPER_STORAGE_UNSAFE', 'HELPER_STORAGE_FAILED', 'HELPER_FILE_BOUNDARY',
+          'EACCES', 'EPERM', 'EROFS', 'EBUSY', 'ENOENT', 'ENOTDIR',
+        ].includes(error?.code)) throw error
+        warn(); continue
+      }
+      signal?.throwIfAborted()
       await instantiate(loaded.descriptor)
     }
   }

@@ -34,11 +34,11 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-SY7HPYQT.mjs";
+} from "./chunk-AAMCUZ5P.mjs";
 import {
   readIndex,
   writeAtomic
-} from "./chunk-LIQ5CRAY.mjs";
+} from "./chunk-JKSXAL4B.mjs";
 import {
   bounded,
   canonical,
@@ -83,7 +83,7 @@ import {
   cleanPowerShellEnv,
   createWindowsAdministratorCheck,
   isPrivateWindowsAcl
-} from "./chunk-IEXV3KEC.mjs";
+} from "./chunk-ZHK7IRP5.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -4743,7 +4743,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-5KT7AGYZ.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-QSN67THC.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
