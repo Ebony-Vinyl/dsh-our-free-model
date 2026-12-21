@@ -77,7 +77,28 @@ export async function protectDirectory(input, { signal } = {}) {
   `
   // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
   // Read the same ACL through .NET without autoloading its Security module.
-  const script = `$ErrorActionPreference='Stop';${create}$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r;protected=$a.AreAccessRulesProtected}|ConvertTo-Json -Depth 5 -Compress`
+  // Serialize plain framework collections inside this same PowerShell process.
+  // ConvertTo-Json can spend the entire launcher deadline formatting the result
+  // even when Windows has already returned the full DACL.
+  const script = `$ErrorActionPreference='Stop';
+    ${create}
+    $a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);
+    $r=[System.Collections.ArrayList]::new();
+    $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object {
+      $rule=[System.Collections.Generic.Dictionary[string,object]]::new();
+      $rule.Add('sid',$_.IdentityReference.Value);
+      $rule.Add('type',$_.AccessControlType.ToString());
+      [void]$r.Add($rule);
+    };
+    $row=[System.Collections.Generic.Dictionary[string,object]]::new();
+    $row.Add('owner',$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value);
+    $row.Add('rules',$r);
+    $row.Add('protected',$a.AreAccessRulesProtected);
+    [void][System.Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35');
+    $serializer=[System.Web.Script.Serialization.JavaScriptSerializer]::new();
+    $serializer.MaxJsonLength=65536;
+    [Console]::WriteLine($serializer.Serialize($row));
+  `
   const { stdout } = await aclCommand(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, ...(existing ? {} : { OFM_HELPER_ACL_SID: currentSid }) })
   let acl
   try { acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim()) } catch { fail('HELPER_STORAGE_FAILED') }
