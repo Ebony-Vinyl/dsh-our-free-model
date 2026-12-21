@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Radio, ShieldCheck } from 'lucide-react'
+import { Radio, ShieldCheck } from '../../system/icons'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { CapabilityBadge, Confirm, Empty, Field, Heading, JobQueue, Notice, ResourceState, Time } from '../components'

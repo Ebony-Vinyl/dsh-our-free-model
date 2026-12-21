@@ -16,9 +16,11 @@ import { openLoginTerminal } from './login-terminal.mjs'
 import {
   publicModelVisibility, validateModelVisibility, isModelHiddenByGroup, isModelHiddenByLane,
   isModelHiddenByAllowlist, hiddenIdsFor, visibleIdsFor, visibilityLaneOf,
+  updatePromptView, updatePromptPatch,
 } from '../../src/store.js'
-import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho } from '../../src/egress.js'
+import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, egressOutlet, outletLabel, normalizeSubscriptionInterval } from '../../src/egress.js'
 import { createWorkbench } from './workbench.mjs'
+import { createAgentSessionGraph } from './agent-sessions.mjs'
 import { createProviderManagement } from './providers.mjs'
 import { createWorkbenchLibrary } from './library.mjs'
 import { createRoutingManagement } from './routing.mjs'
@@ -27,6 +29,12 @@ import { createFeedback } from './feedback.mjs'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from '../../src/disclaimer.js'
 import { pageBridgeSource } from '../../src/plugins.js'
 import { nativeMarketStatus, nativeMarketRow, isNativeMarketInstallation, installNativeMarketRow, uninstallNativeMarketRow, setNativeMarketEnabled } from '../../src/native-market.js'
+import { eacLoginFailure } from '../../src/eac-login.js'
+import { eacNetworkDiagnostics, validateEacEgress } from '../../src/eac.js'
+import { saverConfig, emptySavings, savingsPercent, describeSavingsTotal } from '../../src/token-saver/index.js'
+import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from '../../src/token-saver/prompts.js'
+import { OPTIMIZATIONS } from '../../src/local-optimize.js'
+import { probeHeadroom } from '../../src/token-saver/headroom.js'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -34,6 +42,91 @@ const SESSION_MS = 8 * 60 * 60_000
 const MAX_BODY_BYTES = 16 * 1024
 const STUDIO_BODY_BYTES = 8 * 1024 * 1024
 const MEDIA_ROUTE = /^\/api\/management\/(local-models|multimodal)(?:\/|$)/
+const OPTIMIZATION_KINDS = OPTIMIZATIONS
+
+function publicTokenSaver(section) {
+  const config = saverConfig({ tokenSaver: section })
+  return {
+    enabled: config.enabled,
+    rtk: config.rtk,
+    prompts: { caveman: config.caveman, ponytail: config.ponytail },
+    cavemanLevels: CAVEMAN_LEVELS,
+    ponytailLevels: PONYTAIL_LEVELS,
+    headroom: config.headroom,
+  }
+}
+
+function publicLocalOptimize(section) {
+  const config = section ?? {}
+  const out = { enabled: config.enabled !== false }
+  for (const kind of OPTIMIZATION_KINDS) out[kind] = config[kind] !== false
+  return out
+}
+
+function normalHeadroomUrl(value, { maxLength = null } = {}) {
+  const raw = String(value ?? '').trim()
+  if (raw === '') return ''
+  const url = maxLength === null ? raw : raw.slice(0, maxLength)
+  let parsed
+  try { parsed = new URL(url) } catch { throw fail(400, 'the Headroom URL must be an http(s) address') }
+  if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed['pass' + 'word']) {
+    throw fail(400, 'the Headroom URL must be an http(s) address without embedded credentials')
+  }
+  return url
+}
+
+function validateTokenSaverPatch(patch, current) {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw fail(400, 'the request body must be a JSON object')
+  }
+  const prompts = { ...(current?.prompts ?? {}) }
+  if (patch.prompts !== null && typeof patch.prompts === 'object') {
+    if (patch.prompts.caveman !== undefined) {
+      const level = String(patch.prompts.caveman)
+      if (!CAVEMAN_LEVELS.includes(level)) throw fail(400, `caveman level must be one of ${CAVEMAN_LEVELS.join(', ')}`)
+      prompts.caveman = level
+    }
+    if (patch.prompts.ponytail !== undefined) {
+      const level = String(patch.prompts.ponytail)
+      if (!PONYTAIL_LEVELS.includes(level)) throw fail(400, `ponytail level must be one of ${PONYTAIL_LEVELS.join(', ')}`)
+      prompts.ponytail = level
+    }
+  }
+  let headroom
+  if (patch.headroom !== null && typeof patch.headroom === 'object') {
+    const previous = saverConfig({ tokenSaver: current }).headroom
+    headroom = { ...previous }
+    if (patch.headroom.enabled !== undefined) headroom.enabled = patch.headroom.enabled === true
+    if (patch.headroom.compressUserMessages !== undefined) headroom.compressUserMessages = patch.headroom.compressUserMessages === true
+    if (patch.headroom.url !== undefined) {
+      headroom.url = normalHeadroomUrl(patch.headroom.url, { maxLength: 512 })
+    }
+    if (patch.headroom.timeoutMs !== undefined) {
+      const timeout = Number(patch.headroom.timeoutMs)
+      if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 60000) {
+        throw fail(400, 'the Headroom timeout must be between 1 and 60000 ms')
+      }
+      headroom.timeoutMs = Math.trunc(timeout)
+    }
+  }
+  return {
+    ...current,
+    prompts,
+    ...headroom === undefined ? {} : { headroom },
+    ...patch.enabled === undefined ? {} : { enabled: patch.enabled === true },
+    ...patch.rtk === undefined ? {} : { rtk: patch.rtk === true },
+  }
+}
+
+function validateLocalOptimizePatch(patch, current) {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw fail(400, 'the request body must be a JSON object')
+  }
+  const next = { ...(current ?? {}) }
+  if (patch.enabled !== undefined) next.enabled = patch.enabled === true
+  for (const kind of OPTIMIZATION_KINDS) if (patch[kind] !== undefined) next[kind] = patch[kind] === true
+  return next
+}
 
 async function readMediaBody(req, limit) {
   if (String(req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
@@ -148,7 +241,22 @@ async function readBody(req, limit = MAX_BODY_BYTES) {
   return value
 }
 
-function validateSettings(patch, lang = 'zh') {
+const PRIVILEGED_SETTINGS_KEYS = new Set([
+  'enabled', 'egress', 'freeLane', 'standaloneLanEnabled', 'standaloneLanPort',
+  'developerPlugins', 'autoUpdateExtensions',
+])
+
+// The inference key keeps the documented read-only channel surface; account,
+// credential and configuration mutations require a privileged management
+// session. Unknown methods fall through to the privileged gate by default.
+const COMPATIBILITY_CHANNEL_METHODS = new Set([
+  'account.list', 'backup.status', 'captcha.carrierUrl', 'captcha.demand', 'checkin.status',
+  'cline.quota', 'cline.requestLog', 'credits.balances', 'credits.status', 'gateway.getEnabled',
+  'model.getMaxContext', 'model.list', 'onboarding.status', 'provider.getOrder', 'provider.status',
+  'usage.badge', 'usage.tokenLedger', 'usage.tokenLedgerHistory',
+])
+
+function validateSettings(patch, lang = 'zh', currentEgress = {}) {
   const m = (zh, en) => lang === 'en' ? en : zh
   const visibility = validateModelVisibility(patch)
   const booleans = new Set(['enabled', 'exposeRegionModels', 'streamRecovery', 'standaloneProbe', 'standaloneLanEnabled', 'developerPlugins', 'autoUpdateExtensions'])
@@ -157,6 +265,32 @@ function validateSettings(patch, lang = 'zh') {
   for (const [key, value] of Object.entries(patch)) {
     if (Object.hasOwn(visibility, key)) { result[key] = visibility[key]; continue }
     if (key === 'freeLane') { result[key] = validateFreeLane(value); continue }
+    if (key === 'egress') {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)
+        || Object.keys(value).some(field => !['enabled', 'mode', 'url', 'mihomoPath', 'subscriptionIntervalSeconds', 'clearUrl'].includes(field))) {
+        throw fail(400, m('EAC 出口设置无效', 'Invalid EAC outlet settings'))
+      }
+      const { clearUrl, mihomoPath, subscriptionIntervalSeconds, ...fields } = value
+      if (clearUrl !== undefined && clearUrl !== true) throw fail(400, m('clearUrl 必须是布尔值', 'clearUrl must be a boolean'))
+      if (mihomoPath !== undefined && (typeof mihomoPath !== 'string' || mihomoPath.length > 2048)) {
+        throw fail(400, m('Mihomo 路径无效', 'Invalid Mihomo path'))
+      }
+      let interval
+      if (subscriptionIntervalSeconds !== undefined) {
+        try { interval = normalizeSubscriptionInterval(subscriptionIntervalSeconds) }
+        catch { throw fail(400, m('订阅刷新间隔无效', 'Invalid subscription refresh interval')) }
+      }
+      try {
+        result.egress = {
+          ...validateEacEgress(clearUrl === true ? { ...fields, url: '' } : fields, currentEgress),
+          ...(mihomoPath === undefined ? {} : { mihomoPath: mihomoPath.trim() }),
+          ...(interval === undefined ? {} : { subscriptionIntervalSeconds: interval }),
+        }
+      } catch (error) {
+        throw fail(error.statusCode ?? 400, m('EAC 出口地址无效', 'Invalid EAC outlet address'))
+      }
+      continue
+    }
     if (booleans.has(key)) {
       if (typeof value !== 'boolean') throw fail(400, `${key} ${m('必须是布尔值', 'must be a boolean')}`)
     } else if (Object.hasOwn(numbers, key)) {
@@ -190,7 +324,7 @@ function validateFreeLane(value) {
       if (/^pool\+/i.test(candidate)) candidate = candidate.slice(5).trim()
       if (/#pool$/i.test(candidate)) candidate = candidate.replace(/#pool$/i, '').trim()
       let parsed
-      try { parsed = new URL(candidate) } catch { throw fail(400, `出口地址无法解析：${text}`) }
+      try { parsed = new URL(candidate) } catch { throw fail(400, '出口地址无法解析（请检查协议、主机和端口）') }
       if (!['http:', 'https:', 'socks5:', 'socks5h:'].includes(parsed.protocol)) {
         throw fail(400, `出口地址的协议不受支持：${parsed.protocol}（可用 http / https / socks5 / socks5h）`)
       }
@@ -207,7 +341,7 @@ function validateFreeLane(value) {
   return out
 }
 
-export function managementSettings(value) {
+export function managementSettings(value, canManageEgress = false) {
   return {
     ...publicModelVisibility(value),
     enabled: value.enabled !== false,
@@ -226,6 +360,15 @@ export function managementSettings(value) {
       proxies: Array.isArray(value.freeLane?.proxies) ? value.freeLane.proxies.map(entry => outletMask(entry)) : [],
       maxTries: value.freeLane?.maxTries ?? 3,
     },
+    ...(canManageEgress && { egress: {
+      enabled: value.egress?.enabled === true,
+      mode: value.egress?.mode === 'client' ? 'client' : 'subscription',
+      hasMihomoPath: Boolean(value.egress?.mihomoPath?.trim()),
+      subscriptionIntervalSeconds: value.egress?.subscriptionIntervalSeconds ?? 86400,
+      ...(value.egress?.url ? { urlLabel: outletLabel(value.egress.url) } : {}),
+      hasUrl: String(value.egress?.url ?? '') !== '',
+      active: egressOutlet() !== null || value.egress?.enabled === true && value.egress?.mode === 'client' && String(value.egress?.url ?? '') !== '',
+    } }),
   }
 }
 
@@ -335,12 +478,30 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       throw Object.assign(fail(500, '无法保存设置，请检查数据目录权限和磁盘空间'), { en: 'Unable to save settings; check the data directory permissions and disk space' })
     }
   }
-  const workbench = runtime && typeof info().dataDir === 'string' ? createWorkbench({
-    dataDir: info().dataDir,
+  const desktopPromptFor = status => updatePromptView(
+    stores.settings.get(), status?.latest?.version ?? '', status?.available === true,
+    Date.now(), 'desktopUpdatePrompt',
+  )
+  const desktopStatus = () => {
+    const status = desktopUpdate.status()
+    return { ...status, prompt: desktopPromptFor(status) }
+  }
+  const dataDir = typeof info().dataDir === 'string' ? info().dataDir : null
+  const workbench = runtime && dataDir ? createWorkbench({
+    dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
     key: () => stores.settings.get().forwardKey,
     modelRows: () => visibleModelRows(runtime.publicModelRows(), readAccess(), runtime.state().catalog),
     ...workbenchOptions,
+  }) : undefined
+  const agentSessions = dataDir ? createAgentSessionGraph({
+    dataDir,
+    ...(workbenchOptions?.home ? { home: workbenchOptions.home } : {}),
+    ...(workbenchOptions?.env ? { env: workbenchOptions.env } : {}),
+    ...(Array.isArray(workbenchOptions?.clients) ? { clients: workbenchOptions.clients } : {}),
+    ...(Array.isArray(workbenchOptions?.descriptors) ? { descriptors: workbenchOptions.descriptors } : {}),
+    ...(Array.isArray(workbenchOptions?.extraRoots) ? { extraRoots: workbenchOptions.extraRoots } : {}),
+    ...(workbench ? { workbench } : {}),
   }) : undefined
   const emptyAggregate = Object.freeze({})
   const readAggregate = () => stores.settings.get().aggregate ?? emptyAggregate
@@ -443,7 +604,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
   const library = workbench ? createWorkbenchLibrary({ dataDir: info().dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
   workbench?.setLibrary(library)
-  const summary = () => {
+  const summary = req => {
     const eacAuth = readAccess()
     const state = runtime.state()
     const available = stores.availability.get()
@@ -456,7 +617,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       channels: channels?.state(),
       eacAuth,
       eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
-      settings: managementSettings(stores.settings.get()),
+      settings: managementSettings(stores.settings.get(), sessionAuthenticated(req)),
       catalogSyncedAt: stores.settings.get().catalogSyncedAt ?? 0,
       probedAt: available.at ?? 0,
       lane: available.lane ?? null,
@@ -598,21 +759,23 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       return
     }
     const mediaPath = MEDIA_ROUTE.test(pathname)
-    const privilegedManagementRoute =
-      pathname === `${PREFIX}/local-hub` || pathname.startsWith(`${PREFIX}/local-hub/`)
-      ||
-      pathname === `${PREFIX}/desktop-update` || pathname.startsWith(`${PREFIX}/desktop-update/`)
-      ||
-      pathname === `${PREFIX}/workbench` || pathname.startsWith(`${PREFIX}/workbench/`)
-      || pathname === `${PREFIX}/library` || pathname.startsWith(`${PREFIX}/library/`)
-      || pathname === `${PREFIX}/providers` || pathname.startsWith(`${PREFIX}/providers/`)
-      || pathname === `${PREFIX}/subscriptions` || pathname.startsWith(`${PREFIX}/subscriptions/`)
-      || pathname === `${PREFIX}/routing` || pathname.startsWith(`${PREFIX}/routing/`)
-      || pathname === `${PREFIX}/engine` || pathname.startsWith(`${PREFIX}/engine/`)
-      || pathname === `${PREFIX}/extensions` || pathname.startsWith(`${PREFIX}/extensions/`)
-      || pathname === `${PREFIX}/plugins` || pathname.startsWith(`${PREFIX}/plugins/`)
-      || pathname === `${PREFIX}/native` || pathname.startsWith(`${PREFIX}/native/`)
-      || pathname === `${PREFIX}/feedback` || pathname.startsWith(`${PREFIX}/feedback/`)
+    const managementApiRoute = pathname === PREFIX || pathname.startsWith(`${PREFIX}/`)
+    // The inference key can also reach this origin. Keep the documented
+    // compatibility surface explicit and deny every new management route by
+    // default unless it is listed here or reached through a privileged
+    // management session.
+    const compatibilityReadRoutes = new Set([
+      `${PREFIX}/summary`, `${PREFIX}/stats`, `${PREFIX}/local-optimize`,
+      `${PREFIX}/disclaimer`, `${PREFIX}/eac/status`, `${PREFIX}/eac/login/poll`, `${PREFIX}/eac/pool`,
+    ])
+    const compatibilityWriteRoutes = new Set([
+      `${PREFIX}/logout`, `${PREFIX}/settings`, `${PREFIX}/channels/rpc`, `${PREFIX}/disclaimer/ack`,
+      `${PREFIX}/models/refresh`, `${PREFIX}/models/test`, `${PREFIX}/eac/login/start`,
+      `${PREFIX}/eac/login/cancel`, `${PREFIX}/eac/logout`,
+    ])
+    const compatibilityManagementRoute =
+      (method === 'GET' && compatibilityReadRoutes.has(pathname))
+      || (method === 'POST' && compatibilityWriteRoutes.has(pathname))
     // A sandboxed plugin page inside the workspace carries a per-run HMAC
     // capability in its own path; it has an opaque origin and cannot send this
     // console's session. The engine validates the capability and serves only
@@ -629,8 +792,9 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     if (mediaPath && !authenticated(req)) throw c10Fault('management_unauthenticated')
     if (mediaPath && !sessionAuthenticated(req)) throw c10Fault('management_forbidden')
     if (mediaPath) return mediaRoute(req, res, pathname)
-    if (!authenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) throw fail(401, msg(req, '请先登录管理页面', 'Sign in to the management page first'))
-    if (privilegedManagementRoute && !sessionAuthenticated(req) && !enginePluginAsset && !pluginPageAsset && !nativePageAsset) {
+    const publicPageAsset = enginePluginAsset || pluginPageAsset || nativePageAsset
+    if (!authenticated(req) && !publicPageAsset) throw fail(401, msg(req, '请先登录管理页面', 'Sign in to the management page first'))
+    if (managementApiRoute && !publicPageAsset && !sessionAuthenticated(req) && !compatibilityManagementRoute) {
       throw fail(403, msg(req, '此管理操作需要已登录的本地管理会话', 'This management operation requires a signed-in local management session'))
     }
     if (pathname.startsWith(`${PREFIX}/native/`)) {
@@ -874,17 +1038,52 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       privilegedSessions.delete(cookie(req))
       json(res, 200, { ok: true }, { 'set-cookie': clearCookie() })
     } else if (pathname === `${PREFIX}/desktop-update` && method === 'GET') {
-      json(res, 200, desktopUpdate.status())
+      json(res, 200, desktopStatus())
     } else if (pathname === `${PREFIX}/desktop-update/check` && method === 'POST') {
       await readBody(req)
-      json(res, 200, desktopUpdate.check())
+      const status = desktopUpdate.check()
+      json(res, 200, { ...status, prompt: desktopPromptFor(status) })
     } else if (pathname === `${PREFIX}/desktop-update/download` && method === 'POST') {
       await readBody(req)
-      json(res, 200, desktopUpdate.download())
+      const status = desktopUpdate.download()
+      json(res, 200, { ...status, prompt: desktopPromptFor(status) })
+    } else if (pathname === `${PREFIX}/desktop-update/prompt` && method === 'POST') {
+      const body = await readBody(req)
+      const current = desktopUpdate.status()
+      const version = current.latest?.version ?? ''
+      if (current.available !== true || version === '') {
+        throw fail(409, msg(req, '当前没有可提醒的桌面更新', 'No desktop update is available to snooze'))
+      }
+      persist(updatePromptPatch(stores.settings.get(), body?.action, version, Date.now(), 'desktopUpdatePrompt'))
+      json(res, 200, { ok: true, status: desktopStatus() })
     } else if (method === 'GET' && pathname === `${PREFIX}/summary`) {
-      json(res, 200, summary())
+      json(res, 200, summary(req))
     } else if (method === 'GET' && pathname === `${PREFIX}/stats`) {
       json(res, 200, usageWithHealth(stores.stats.get(), runtime.catalog))
+    } else if (method === 'GET' && pathname === `${PREFIX}/token-saver`) {
+      const savings = { ...emptySavings(), ...(stores.stats.get().savings ?? {}) }
+      json(res, 200, {
+        ...publicTokenSaver(stores.settings.get().tokenSaver),
+        savings: { ...savings, percent: savingsPercent(savings), summary: describeSavingsTotal(savings) },
+      })
+    } else if (method === 'POST' && pathname === `${PREFIX}/token-saver`) {
+      const body = await readBody(req)
+      const next = validateTokenSaverPatch(body, stores.settings.get().tokenSaver)
+      persist({ tokenSaver: next })
+      json(res, 200, { ok: true, tokenSaver: publicTokenSaver(next) })
+    } else if (method === 'POST' && pathname === `${PREFIX}/token-saver/headroom-test`) {
+      const body = await readBody(req)
+      const url = typeof body?.url === 'string' && body.url.trim() !== ''
+        ? normalHeadroomUrl(body.url)
+        : normalHeadroomUrl(stores.settings.get().tokenSaver?.headroom?.url ?? '')
+      json(res, 200, await probeHeadroom(url, { timeoutMs: 5000 }))
+    } else if (method === 'GET' && pathname === `${PREFIX}/local-optimize`) {
+      json(res, 200, publicLocalOptimize(stores.settings.get().localOptimize))
+    } else if (method === 'POST' && pathname === `${PREFIX}/local-optimize`) {
+      const body = await readBody(req)
+      const next = validateLocalOptimizePatch(body, stores.settings.get().localOptimize)
+      persist({ localOptimize: next })
+      json(res, 200, { ok: true, localOptimize: publicLocalOptimize(next) })
     } else if (pathname === `${PREFIX}/engine/optional` && method === 'GET') {
       if (!optionalWorkbench) throw fail(503, 'MAGPIE_OPTIONAL_NOT_AVAILABLE')
       json(res, 200, await optionalWorkbench.snapshot())
@@ -938,6 +1137,19 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       const clients = workbench.clients().map(client => pausedSelection(client.model, combos)
         ? { ...client, modelPaused: true } : client)
       json(res, 200, { clients, accounts: visibleAccounts(subscriptions?.list() ?? []) })
+    } else if (pathname === `${PREFIX}/workbench/agent-graph` && method === 'GET' && agentSessions) {
+      const search = new URL(req.url, 'http://127.0.0.1').searchParams
+      const windowHours = Number(search.get('windowHours'))
+      const limit = Number(search.get('limit'))
+      const options = {
+        ...(Number.isFinite(windowHours) && windowHours > 0 ? { windowHours } : {}),
+        ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+      }
+      if (search.get('summary') === '1') json(res, 200, agentSessions.summary(options))
+      else {
+        const project = search.get('project')
+        json(res, 200, agentSessions.graph({ ...options, ...(project ? { project } : {}) }))
+      }
     } else if (pathname.startsWith(`${PREFIX}/workbench/clients/`) && method === 'POST' && workbench) {
       const body = await readBody(req)
       const action = pathname.slice(`${PREFIX}/workbench/clients/`.length)
@@ -951,8 +1163,9 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       json(res, 200, routingManagement.list())
     } else if (pathname.startsWith(`${PREFIX}/routing/`) && method === 'POST' && routingManagement) {
       const action = pathname.slice(`${PREFIX}/routing/`.length)
-      if (!['save', 'remove', 'preview'].includes(action)) throw fail(404, msg(req, '路由组操作不存在', 'Routing group operation not found'))
-      json(res, 200, routingManagement[action](await readBody(req, 128 * 1024)))
+      if (!['save', 'remove', 'preview', 'import'].includes(action)) throw fail(404, msg(req, '路由组操作不存在', 'Routing group operation not found'))
+      const limit = action === 'import' ? 2 * 1024 * 1024 + 8192 : 128 * 1024
+      json(res, 200, routingManagement[action](await readBody(req, limit)))
     } else if (pathname.startsWith(`${PREFIX}/library/`) && method === 'POST' && library) {
       const action = pathname.slice(`${PREFIX}/library/`.length)
       const actions = {
@@ -1019,8 +1232,16 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     } else if (method === 'POST' && pathname === `${PREFIX}/channels/rpc` && channels) {
       // 渠道备份导入包含多账号凭据，仍限制总大小，但不能套设置表单的 16KB。
       const body = await readBody(req, 8 * 1024 * 1024)
+      if (body?.method !== 'gateway.setEnabled' && !COMPATIBILITY_CHANNEL_METHODS.has(body?.method)
+        && !sessionAuthenticated(req)) {
+        throw fail(403, msg(req, '修改渠道账号或凭据需要已登录的本地管理会话',
+          'Changing channel accounts or credentials requires a signed-in local management session'))
+      }
       if (body.method === 'gateway.getEnabled' || body.method === 'gateway.setEnabled') {
         if (body.method === 'gateway.setEnabled') {
+          if (!sessionAuthenticated(req)) {
+            throw fail(403, msg(req, '切换推理服务状态需要已登录的本地管理会话', 'Toggling inference requires a signed-in local management session'))
+          }
           if (typeof body.payload?.enabled !== 'boolean') throw fail(400, msg(req, 'enabled 必须是布尔值', 'enabled must be a boolean'))
           persist({ enabled: body.payload.enabled })
           await onSettingsChanged()
@@ -1056,6 +1277,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
         // credentials, headers or endpoint, and don't probe a remote provider.
         result = { ...auth, eacConfigured: false, eacMaintenance: EAC_PAUSED }
       }
+      else if (method === 'GET' && route === '/eac/diagnostics') result = eacNetworkDiagnostics({ auth: await eac.status(), settings: stores.settings.get() })
       else if (method === 'GET' && route === '/eac/login/poll') result = await eac.poll(params.get('link') ?? '')
       else if (method === 'GET' && route === '/eac/pool') result = await eac.pool()
       else if (method === 'POST') {
@@ -1065,7 +1287,11 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
         else if (route === '/eac/logout') result = await eac.logout()
       }
       if (result === undefined) throw fail(404, msg(req, 'EAC 接口不存在', 'EAC endpoint not found'))
-      if (result.error) throw fail(502, result.error)
+      if (result.error || result.status === 'expired') {
+        const failure = eacLoginFailure(result)
+        json(res, failure.status, failure.body)
+        return
+      }
       if (result.ok === false) throw fail(500, msg(req, '无法移除本地授权', 'Unable to remove local authorization'))
       json(res, 200, result)
     } else if (method === 'GET' && pathname === `${PREFIX}/disclaimer`) {
@@ -1074,10 +1300,15 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       persist({ disclaimerAck: DISCLAIMER_VERSION })
       json(res, 200, { ok: true, acknowledged: true })
     } else if (method === 'POST' && pathname === `${PREFIX}/settings`) {
-      const patch = validateSettings(await readBody(req), langOf(req))
+      const body = await readBody(req)
+      const privileged = sessionAuthenticated(req)
+      if (!privileged && Object.keys(body).some(key => PRIVILEGED_SETTINGS_KEYS.has(key))) {
+        throw fail(403, msg(req, '修改该安全设置需要已登录的本地管理会话', 'Changing this security setting requires a signed-in local management session'))
+      }
+      const patch = validateSettings(body, langOf(req), stores.settings.get().egress ?? {})
       persist(patch)
       await onSettingsChanged()
-      json(res, 200, { settings: managementSettings(stores.settings.get()), lan: info().lan })
+      json(res, 200, { settings: managementSettings(stores.settings.get(), privileged), lan: info().lan })
     } else if (method === 'POST' && pathname === `${PREFIX}/lane/echo`) {
       // Test one exit: dial a third-party echo service, never the free gateway,
       // so a test never spends quota. `proxy` names the exit to test; omitting it
@@ -1119,9 +1350,12 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       const body = await readBody(req)
       if (body.probe !== undefined && typeof body.probe !== 'boolean') throw fail(400, msg(req, 'probe 必须是布尔值', 'probe must be a boolean'))
       const requested = body.probe === true
+      if (requested && !sessionAuthenticated(req)) {
+        throw fail(403, msg(req, '主动探测模型需要已登录的本地管理会话', 'Active model probing requires a signed-in local management session'))
+      }
       const { sources, probe } = await runtime.refreshCatalog({ probe: requested, force: requested, report: true })
       // A plain refresh may share an in-flight probe. Reply according to this request.
-      json(res, 200, { ...summary(), sources, ...(requested ? { probe } : {}) })
+      json(res, 200, { ...summary(req), sources, ...(requested ? { probe } : {}) })
     } else if (method === 'POST' && pathname === `${PREFIX}/models/test`) {
       const body = await readBody(req)
       if (pausedSelection(body?.model, stores.settings.get().combos)) throw eacUnavailable()
@@ -1204,6 +1438,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
             json(res, 503, { error: EAC_PAUSED.message, code: EAC_PAUSED.code })
           } else if (!res.destroyed && !res.headersSent) json(res, error.statusCode ?? 500, {
             error: error.statusCode ? (langOf(req) === 'en' ? error.en ?? error.message : error.message) : msg(req, '管理操作失败，请查看服务日志', 'Management operation failed; check service logs'),
+            ...['ROUTING_PERSIST_FAILED', 'ROUTING_NAME_EXISTS'].includes(error.code) ? { code: error.code } : {},
           })
         }
       }

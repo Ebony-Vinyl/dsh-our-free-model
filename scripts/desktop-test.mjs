@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { stageDesktopService, repositoryRoot } from './prepare-desktop.mjs'
@@ -113,7 +113,7 @@ try {
     `)
     await expectFailure({ entry, directory }, 'START_FAILED')
   })
-  await check('主数据目录不可用时明确报错，仅工坊目录被占用时仍可登录管理页', async () => {
+  await check('主数据目录不可用仍拒绝启动，不误报为服务锁冲突', async () => {
     const directory = path.join(scratch, 'blocked')
     fs.writeFileSync(directory, '')
     // A regular file in place of a directory may also report EPERM on Windows.
@@ -123,25 +123,109 @@ try {
       assert.fail('expected a file to block the directory')
     }
     await expectFailure({ directory }, 'DATA_DIRECTORY_CREATE_FAILED', mkdirCode(directory))
-    fs.unlinkSync(directory)
-    fs.mkdirSync(directory)
-    const blocked = path.join(directory, 'local-hub')
-    fs.writeFileSync(blocked, 'PRIVATE_SENTINEL')
+  })
+  // Use the staged, copied service host, not just the source or a fake API.
+  const expectStudioPaused = async (directory, expectedCodes) => {
     const instance = launch({ directory })
-    const ready = await instance.ready()
-    assert.equal(ready.protocol, 'ofm-desktop-ready/v1')
-    const url = new URL(ready.managementUrl)
-    const login = await fetch(`${url.origin}/api/management/session`, { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ bootstrapToken: new URLSearchParams(url.hash.slice(1)).get('login') }) })
-    const headers = { cookie: login.headers.get('set-cookie').split(';')[0] }
-    assert.equal((await fetch(`${url.origin}/api/management/summary`, { headers })).status, 200)
-    const response = await fetch(`${url.origin}/api/management/local-hub/status`, { headers })
-    assert.equal(response.status, 503)
-    assert.equal((await response.json()).error.code, 'LH_STORAGE_FAILED')
+    const handshake = await instance.ready()
+    assert.equal(handshake.protocol, 'ofm-desktop-ready/v1', [handshake.code, handshake.cause].filter(Boolean).join(': '))
+    const url = new URL(handshake.managementUrl)
+    const statusUrl = url.origin + '/api/management/local-hub/status'
+    assert.equal((await fetch(statusUrl)).status, 401)
+    const key = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8')).forwardKey
+    assert.equal((await fetch(statusUrl, { headers: { authorization: 'Bearer ' + key } })).status, 403)
+    const session = await fetch(url.origin + '/api/management/session', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken: url.hash.slice('#login='.length) }) })
+    assert.equal(session.status, 200)
+    const headers = { cookie: session.headers.get('set-cookie').split(';', 1)[0] }
+    const deadline = Date.now() + 30000
+    for (;;) {
+      const status = await fetch(statusUrl, { headers })
+      assert.equal(status.status, 503)
+      const { code } = (await status.json()).error
+      if (code !== 'LH_STARTING') {
+        assert.ok(expectedCodes.includes(code), code)
+        break
+      }
+      assert.ok(Date.now() < deadline, '工坊应从准备中进入暂停状态')
+      await delay(100)
+    }
+    const summary = await fetch(url.origin + '/api/management/summary', { headers })
+    assert.equal(summary.status, 200)
+    assert.equal((await summary.json()).version, desktopVersion)
     await instance.stop()
     assert.ok(!instance.stderr().includes('PRIVATE_SENTINEL'))
-    assert.equal(fs.readFileSync(blocked, 'utf8'), 'PRIVATE_SENTINEL')
+    assert.equal(fs.existsSync(path.join(directory, 'service.lock')), false)
+  }
+  await check('工坊目录不可用时桌面管理仍可登录，工坊拒绝访问且用户文件保持不变', async () => {
+    const directory = fs.mkdtempSync(path.join(scratch, 'studio-blocked-'))
+    const file = path.join(directory, 'local-hub')
+    fs.writeFileSync(file, 'PRIVATE_SENTINEL')
+    await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE', 'LH_STORAGE_FAILED'])
+    assert.equal(fs.readFileSync(file, 'utf8'), 'PRIVATE_SENTINEL')
   })
+  await check('工坊锁被占用或无法确认归属时保留锁，只暂停工坊，管理页仍可登录', async () => {
+    for (const [name, content, code] of [
+      ['.manager.guard', '{', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', '{"pid":', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', 'null', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', JSON.stringify({ pid: process.pid, nonce: 'other-owner' }), 'LH_BUSY'],
+    ]) {
+      const directory = fs.mkdtempSync(path.join(scratch, 'studio-lock-'))
+      const studio = path.join(directory, 'local-hub')
+      fs.mkdirSync(studio, { mode: 0o700 })
+      fs.writeFileSync(path.join(studio, name), content, { mode: 0o600 })
+      await expectStudioPaused(directory, [code])
+      assert.deepEqual(fs.readdirSync(studio), [name])
+      assert.equal(fs.readFileSync(path.join(studio, name), 'utf8'), content)
+      if (code === 'LH_BUSY') {
+        // The fixture owns this lock. Releasing it must allow Studio to reopen.
+        fs.unlinkSync(path.join(studio, name))
+        const restarted = launch({ directory })
+        const ready = await restarted.ready()
+        assert.equal(ready.protocol, 'ofm-desktop-ready/v1')
+        const url = new URL(ready.managementUrl)
+        const login = await fetch(url.origin + '/api/management/session', { method: 'POST',
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken: url.hash.slice('#login='.length) }) })
+        assert.equal(login.status, 200)
+        const headers = { cookie: login.headers.get('set-cookie').split(';', 1)[0] }
+        const deadline = Date.now() + 60000
+        for (;;) {
+          const status = await fetch(url.origin + '/api/management/local-hub/capabilities', { headers })
+          if (status.status === 200) { await status.json(); break }
+          assert.equal(status.status, 503)
+          assert.equal((await status.json()).error.code, 'LH_STARTING')
+          assert.ok(Date.now() < deadline, '工坊锁释放后应恢复')
+          await delay(100)
+        }
+        assert.equal(JSON.parse(fs.readFileSync(path.join(studio, name), 'utf8')).pid, ready.pid)
+        await restarted.stop()
+        assert.equal(fs.existsSync(path.join(studio, name)), false)
+      }
+    }
+  })
+  if (process.platform === 'win32') {
+    await check('Windows 工坊有额外的显式权限时只禁用工坊，不接管目录', async () => {
+      const directory = fs.mkdtempSync(path.join(scratch, 'studio-acl-'))
+      const studio = path.join(directory, 'local-hub')
+      fs.mkdirSync(studio)
+      const sentinel = path.join(studio, 'kept.txt')
+      fs.writeFileSync(sentinel, 'keep')
+      const icacls = path.join(process.env.SystemRoot, 'System32', 'icacls.exe')
+      // Named built-in SID, independent of the runner language, in this private fixture only.
+      execFileSync(icacls, [studio, '/grant:r', '*S-1-5-32-544:(OI)(CI)F'], { windowsHide: true })
+      const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      const rules = `$a=[System.IO.Directory]::GetAccessControl($env:OFM_TEST_ACL_DIR); @($a.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]) | Where-Object {$_.IdentityReference.Value -eq 'S-1-5-32-544'}).Count`
+      const extraRules = () => Number(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+        Buffer.from(rules, 'utf16le').toString('base64')], { env: { ...process.env, OFM_TEST_ACL_DIR: studio }, encoding: 'utf8', windowsHide: true }).trim())
+      const before = extraRules()
+      assert.ok(before > 0)
+      await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE'])
+      assert.equal(extraRules(), before)
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep')
+      assert.equal(fs.existsSync(path.join(studio, 'state')), false)
+    })
+  }
   await check('管理端口监听失败给出阶段和系统码并释放锁', async () => {
     const setup = path.join(scratch, 'port-error.mjs')
     fs.writeFileSync(setup, fs.readFileSync(preload, 'utf8') + `

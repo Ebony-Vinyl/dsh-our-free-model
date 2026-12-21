@@ -7,7 +7,8 @@ import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { makeChannelCommit, stableFiles, verifyChannel } from './promote-stable.mjs'
-import { prepareRelease } from './prepare-release.mjs'
+import { prepareRelease, releaseTree } from './prepare-release.mjs'
+import { transitionFiles } from './lib/transition.mjs'
 import { MAX_FILES, parseManifest, verifyManifestSignature } from '../src/updater.js'
 import { publishedBytes } from './lib/published-bytes.mjs'
 
@@ -35,9 +36,14 @@ try {
   git('config', 'user.email', 'fixture@example.invalid')
   git('config', 'user.name', 'release fixture')
   git('config', 'core.autocrlf', 'false')
-  const pkg = { name: 'fixture', version: '1.4.4', files: ['index.js', 'README.md', 'src'] }
+  const pkg = {
+    name: 'fixture', version: '1.4.4', files: ['index.js', 'client.js', 'cordis.patch.yml', 'README.md', 'src'],
+    dsh: { bundle: { patch: './cordis.patch.yml' } }, exports: { './client': './client.js' },
+  }
   write('package.json', pkg)
   write('index.js', 'export const version = 1\n')
+  write('client.js', 'export {}\n')
+  write('cordis.patch.yml', '- insert: []\n')
   write('README.md', 'fixture\n')
   write('src/nested/module.js', 'export const value = 1\n')
   write('src/blob.bin', Buffer.from([0, 13, 10, 4]))
@@ -77,7 +83,7 @@ try {
   check('the actual updater verifier accepts the prepared signature', () =>
     assert.equal(verifyManifestSignature(parseManifest(manifest), verificationKey), true))
   check('all nested files and binary/LF byte digests describe the candidate', () => {
-    assert.equal(manifest.files.length, 8)
+    assert.equal(manifest.files.length, 10)
     for (const row of manifest.files) {
       const bytes = publishedBytes(fs.readFileSync(path.join(repo, row.path)))
       assert.equal(row.size, bytes.length)
@@ -94,6 +100,26 @@ try {
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(repo, 'catalog/integrity.json'))).files, manifest.files)
   })
   const metadata = git('rev-parse', 'HEAD')
+  check('transition carries the exact host files before the package declares them', () => {
+    const tree = releaseTree(repo, metadata)
+    const build = input => transitionFiles(input, manifest, privateKey, verificationKey)
+    const wire = build(tree)
+    const paths = JSON.parse(wire.get('feed/manifest.json')).files.map(file => file.path)
+    assert.equal(paths.at(-1), 'index.js')
+    for (const name of ['cordis.patch.yml', 'client.js']) {
+      assert.ok(paths.includes(name) && paths.indexOf(name) < paths.indexOf('package.json'), name)
+      assert.deepEqual(wire.get('feed/bootstrap/' + name), tree.readFile(name))
+      const files = manifest.files.filter(file => file.path !== name)
+      assert.throws(() => transitionFiles(tree, { ...manifest, files }, privateKey, verificationKey),
+        { message: 'missing transition requirement ' + name })
+    }
+    // Keep both original files, but change only the package declarations.
+    // A host follows those declarations before it can import the bootstrap.
+    for (const fields of [{ dsh: { bundle: { patch: './renamed.yml' } } }, { exports: { './client': './web.js' } }]) {
+      const changed = { ...tree.pkg, ...fields }
+      assert.throws(() => build({ ...tree, pkg: changed }), /transition host path/)
+    }
+  })
   const promote = (extra = {}) => stableFiles({
     repo, version: pkg.version, commit: metadata, signingKey: privateKey, verifyKey: verificationKey, sequence: 1, ...extra,
   })

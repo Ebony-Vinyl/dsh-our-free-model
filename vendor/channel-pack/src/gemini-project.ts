@@ -73,12 +73,19 @@ export function geminiCredentialIdentity(credential: GeminiCredential): string {
 export function parseGeminiProject(payload: unknown): string {
   if (typeof payload !== 'object' || payload === null) return ''
   const raw = payload as Record<string, unknown>
-  const top = raw.cloudaicompanionProject
-  if (typeof top === 'string' && top !== '') return top
+  // Magpie's companionProject accepts both an id string and { id, name }.
+  // See gemini-magpie-license.txt for source and attribution.
+  const projectId = (value: unknown): string => {
+    if (typeof value === 'string') return value
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return ''
+    const id = (value as Record<string, unknown>).id
+    return typeof id === 'string' ? id : ''
+  }
+  const top = projectId(raw.cloudaicompanionProject)
+  if (top !== '') return top
   const tier = raw.currentTier
   if (typeof tier === 'object' && tier !== null) {
-    const inner = (tier as Record<string, unknown>).cloudaicompanionProject
-    if (typeof inner === 'string' && inner !== '') return inner
+    return projectId((tier as Record<string, unknown>).cloudaicompanionProject)
   }
   return ''
 }
@@ -115,6 +122,7 @@ export interface ResolveGeminiProjectOptions {
 export async function resolveGeminiProject(
   options: ResolveGeminiProjectOptions,
 ): Promise<GeminiProjectProbe> {
+  options.signal?.throwIfAborted()
   const cache = options.cache
   const identity = geminiCredentialIdentity(options.credential)
 
@@ -142,6 +150,7 @@ export async function resolveGeminiProject(
 
   for (const endpoint of endpoints) {
     try {
+      options.signal?.throwIfAborted()
       const response = await fetcher(`${endpoint}${GEMINI_LOAD_CODE_ASSIST_PATH}`, {
         method: 'POST',
         headers: geminiHeaders(options.credential),
@@ -154,6 +163,7 @@ export async function resolveGeminiProject(
         continue
       }
       const text = await response.text().catch(() => '')
+      options.signal?.throwIfAborted()
       if (text === '') {
         lastError = 'loadCodeAssist 返回空响应'
         continue
@@ -167,6 +177,7 @@ export async function resolveGeminiProject(
       // 回落兜底串继续发推理（原版历次抓包都是这个值）。
       return { project: GEMINI_DEFAULT_PROJECT, probed: true }
     } catch (error) {
+      options.signal?.throwIfAborted()
       lastError = error instanceof Error ? error.message : String(error)
     }
   }

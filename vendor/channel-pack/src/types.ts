@@ -370,6 +370,37 @@ export interface RpcCreditsStatusResponse {
   accounts: RpcCreditsAccountStatus[]
 }
 
+/**
+ * 渠道卡片上的签到确认状态（三态 + 权威明确的未签到）。
+ *
+ * - `confirmed`：渠道下全部账号都被服务器状态明确确认今日已签到；
+ * - `partial`：部分账号已确认签到，其余账号未签到或状态未知；
+ * - `not-checked-in`：全部账号都被状态接口明确告知今日未签到；
+ * - `unknown`：没有可用状态、没有账号或查询失败 —— 绝不把「尝试领取」当成功。
+ */
+export type RpcCheckinState = 'confirmed' | 'partial' | 'not-checked-in' | 'unknown'
+
+/** RPC: 查询单渠道签到确认状态请求 */
+export interface RpcCheckinStatusRequest {
+  provider: string
+}
+
+/** RPC: 查询单渠道签到确认状态响应（只基于服务器状态接口，不基于领取尝试） */
+export interface RpcCheckinStatusResponse {
+  provider: string
+  state: RpcCheckinState
+  accounts: {
+    total: number
+    confirmed: number
+    notCheckedIn: number
+    unknown: number
+  }
+  /** 本次确认采用的状态查询时刻（ISO）；没有取得任何账号状态时可省略 */
+  checkedAt?: string
+  /** 未知时的原因分类（不展示原始错误） */
+  reason?: 'no-accounts' | 'unsupported' | 'status-unavailable'
+}
+
 /** RPC: 一键领取积分请求 */
 export interface RpcCreditsClaimAllRequest {
   provider: string
@@ -387,6 +418,8 @@ export interface RpcCreditsClaimSummary {
   alreadyClaimed: number
   inactive: number
   failed: number
+  /** 领取请求已发出但未能确认到账的账号数；不计入成功，也不写当天已完成。 */
+  unconfirmed?: number
   /**
    * 其中**能证明「今天这一轮已被处理」**的条数（`claimed` + `alreadyClaimed`
    * 里 `coversToday !== false` 的那些）。
@@ -787,6 +820,8 @@ export interface RpcModelListEntry {
 
 /** RPC: 列出某 provider 的模型响应 */
 export interface RpcModelListResponse {
+  /** Older hosts omit this. A dated fallback can still be retried manually. */
+  canRefresh?: boolean
   models: RpcModelListEntry[]
   /** 来源日期不是页面刷新日期；重读静态表不能称作远端目录刷新成功。 */
   catalog?:
@@ -802,7 +837,31 @@ export interface RpcModelListResponse {
       refreshedAt: string
       pricing: 'reference-only'
       refreshSupported: true
+      /**
+       * 本次列表复用了调用前内存中已有的目录，而不是重新拉取成功。
+       *
+       * 可能仍在适配器缓存有效期内，也可能后台刷新失败后沿用了上次成功的旧目录。
+       * 客户端据此把来源标成「缓存目录（上次成功拉取时间）」，避免把过期缓存
+       * 当成刚拉取的实时价格。缺失等价于本次确实取得/刷新了目录。
+       */
+      cached?: boolean
     }
+}
+
+/** RPC: 立即刷新单个渠道的模型目录请求 */
+export interface RpcModelRefreshRequest {
+  provider: string
+}
+
+/**
+ * RPC: 立即刷新单个渠道的模型目录响应。
+ *
+ * 成功时带 `refreshed: true` 与新目录；失败/不支持走现有 `ok: false` +
+ * `bad-request` 口径，前端保留旧目录并明确显示「沿用旧数据」及旧时间。
+ */
+export interface RpcModelRefreshResponse extends RpcModelListResponse {
+  provider: string
+  refreshed: true
 }
 
 /** RPC: 打开/关闭某个模型请求 */
@@ -887,6 +946,21 @@ export interface RpcModelSetDisabledManyRequest {
 
 /** RPC: 分组批量开关响应（回传写入后的完整黑名单，与其它两个开关端点同结构） */
 export type RpcModelSetDisabledManyResponse = RpcModelSetDisabledResponse
+
+/** RPC: 通过宿主 ConfigEditor 应用子代理模型白名单；不接受客户端配置参数。 */
+export interface RpcSubagentAllowlistSyncRequest {}
+
+/** RPC: ConfigEditor 持久化并完成 Loader 协调后的白名单回执。 */
+export interface RpcSubagentAllowlistSyncResponse {
+  applied: true
+  mode: 'config-editor'
+  enabled: boolean
+  discovered: number
+  existing: number
+  added: number
+  preserved: number
+  total: number
+}
 
 /**
  * 单个供应商的汇总状态（Channel Pack 左侧导航的分组与一键开关据此渲染）。
@@ -1463,4 +1537,30 @@ export interface RpcUsageAutoCheckinRequest {
 /** RPC: 自动签到开关响应（回显写入后的生效状态）。 */
 export interface RpcUsageAutoCheckinResponse {
   autoCheckin: RpcUsageAutoCheckinState
+}
+
+/**
+ * RPC: 读写「限流打散」的两个可选开关。
+ *
+ * ⚠️ 两个字段都**省略 = 只读**；给出时必须是布尔值 —— 非法值一律
+ * `bad-request`，不做静默回落（与 `usage.autoCheckin` / `usage.badgePreference`
+ * 同口径：回落会让「设置没生效」看起来像「保存成功」）。
+ * 磁盘脏数据的容错在 `sanitizeRateLimitSpread`。
+ */
+export interface RpcRateLimitSpreadRequest {
+  /** 请求前制造 50–100ms 随机延迟。 */
+  delay?: boolean
+  /** 多账号按序轮转分摊。 */
+  rotation?: boolean
+}
+
+/** RPC: 限流打散开关状态（回显读取/写入后的生效值）。 */
+export interface RpcRateLimitSpreadState {
+  delay: boolean
+  rotation: boolean
+}
+
+/** RPC: 限流打散开关响应。 */
+export interface RpcRateLimitSpreadResponse {
+  rateLimitSpread: RpcRateLimitSpreadState
 }

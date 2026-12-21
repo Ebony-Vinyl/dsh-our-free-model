@@ -113,7 +113,18 @@ interface FlowState {
 export async function startLoomyWechatLoginFlow(
   options: LoomyWechatLoginOptions,
 ): Promise<StartedLoomyWechatLoginFlow> {
-  const fetcher = options.fetcher ?? fetch
+  const upstreamFetch = options.fetcher ?? fetch
+  const flowAbort = new AbortController()
+  const fetcher: typeof fetch = async (input, init) => {
+    flowAbort.signal.throwIfAborted()
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+    const response = await upstreamFetch(input, { ...init, signal: signal ? AbortSignal.any([signal, flowAbort.signal]) : flowAbort.signal })
+    if (flowAbort.signal.aborted) {
+      void response.body?.cancel().catch(() => {})
+      throw flowAbort.signal.reason
+    }
+    return response
+  }
   const product = options.product
   const state: FlowState = {
     uuid: '',
@@ -166,12 +177,15 @@ export async function startLoomyWechatLoginFlow(
   const port = await listenOnRandomPort(server)
   const loginUrl = `http://127.0.0.1:${port}${LOOMY_WECHAT_QR_PATH}`
 
-  let closed = false
-  const close = async (): Promise<void> => {
-    if (closed) return
-    closed = true
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+  let closing: Promise<void> | undefined
+  const shutdown = (force: boolean): Promise<void> => {
+    if (force) settleErr(new Error('loomy: 登录流程已关闭'))
+    if (!flowAbort.signal.aborted) flowAbort.abort(new Error('loomy: 登录流程已关闭'))
+    if (closing === undefined) closing = new Promise<void>((resolve) => server.close(() => resolve()))
+    if (force) server.closeAllConnections()
+    return closing
   }
+  const close = (): Promise<void> => shutdown(true)
 
   const timeoutMs = options.timeoutMs ?? LOOMY_WECHAT_LOGIN_TIMEOUT_MS
   const timer = setTimeout(() => {
@@ -180,10 +194,10 @@ export async function startLoomyWechatLoginFlow(
   timer.unref?.()
 
   // 结果落定即关服务器（含超时与失败路径）。
-  result.catch(() => {}).finally(() => {
-    clearTimeout(timer)
-    void close()
-  })
+  void result.then(
+    () => { clearTimeout(timer); void shutdown(false) },
+    () => { clearTimeout(timer); void shutdown(true) },
+  )
 
   return { loginUrl, result, close }
 }

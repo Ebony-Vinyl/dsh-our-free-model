@@ -4,12 +4,15 @@ import assert from 'node:assert/strict'
 export async function verifyGeminiManualRpc(call) {
   const savedFetch = globalThis.fetch
   const pendingResponses = [], created = []
+  let exchangeStarted = () => {}
+  const exchangeReached = new Promise(resolve => { exchangeStarted = resolve })
   let exchanges = 0
   const claims = Buffer.from(JSON.stringify({ sub: 'manual-rpc-fixture', email: 'manual-rpc@example.invalid' })).toString('base64url')
   globalThis.fetch = async (input, init) => {
     if (!String(input).startsWith('https://oauth2.googleapis.com/token')) return savedFetch(input, init)
-    exchanges++
     assert.equal(new URLSearchParams(init.body).get('code'), 'fixture-code')
+    exchanges++
+    exchangeStarted()
     return new Promise(resolve => pendingResponses.push(() => resolve(Response.json({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', token_type: 'Bearer', expires_in: 3600, id_token: `e30.${claims}.fixture` }))))
   }
   const start = async () => {
@@ -34,7 +37,11 @@ export async function verifyGeminiManualRpc(call) {
     const url = `${login.redirect}?code=fixture-code&state=${login.state}`
     assert.equal((await call('account.completeLogin', { accountId: login.accountId, url })).ok, true)
     assert.equal((await call('account.completeLogin', { accountId: login.accountId, url })).ok, false, 'replay is rejected while token exchange is still pending')
-    for (let attempt = 0; attempt < 100 && pendingResponses.length === 0; attempt++) await new Promise(resolve => setTimeout(resolve, 10))
+    let exchangeTimer
+    await Promise.race([
+      exchangeReached,
+      new Promise((_, reject) => { exchangeTimer = setTimeout(() => reject(new Error('Gemini token exchange did not reach the injected fetch')), 5000) }),
+    ]).finally(() => clearTimeout(exchangeTimer))
     assert.equal(exchanges, before + 1)
     pendingResponses.shift()()
     let poll

@@ -13,13 +13,15 @@ export function readClientSource() {
   let startByte = 0
   let startLine = 1
   const parts = names.map(name => {
-    if (typeof name !== 'string' || !/^src\/(?:[\w-]+\/)*[\w-]+\.js$/.test(name)) {
+    const shared = name === '../src/model-guide.js'
+    if (typeof name !== 'string' || (!shared && !/^src\/(?:[\w-]+\/)*[\w-]+\.js$/.test(name))) {
       throw new Error(`Invalid client source fragment: ${name}`)
     }
-    const bytes = fs.readFileSync(new URL(name, directory))
+    let bytes = fs.readFileSync(new URL(name, directory))
     if (bytes.includes(13)) throw new Error(`client/${name} must use LF line endings`)
+    if (shared) bytes = Buffer.from(bytes.toString('utf8').replace(/^export (?=(?:const|function) )/gm, ''))
     const lines = bytes.toString('utf8').split('\n').length - 1
-    const part = { name: `client/${name}`, bytes, startByte, startLine }
+    const part = { name: shared ? 'src/model-guide.js' : `client/${name}`, bytes, startByte, startLine }
     startByte += bytes.length
     startLine += lines
     return part

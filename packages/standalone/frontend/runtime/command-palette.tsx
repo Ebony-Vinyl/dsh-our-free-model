@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Search, X } from 'lucide-react'
+import { Search, X } from '../system/icons'
 import { t, getLocale } from '../i18n.mjs'
 import { pageLabel } from '../components/shell'
 import { preloadPage } from './pages'

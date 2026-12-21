@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { BookOpen, Database, FilePlus2, FileSearch, MessageSquareQuote, Trash2 } from 'lucide-react'
+import { BookOpen, Database, FilePlus2, FileSearch, MessageSquareQuote, Trash2 } from '../../system/icons'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { Empty, Field, Heading, Notice, number, ResourceState, Time, Confirm } from '../components'

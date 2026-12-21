@@ -65,9 +65,23 @@ const SESSION_DEAD_MARKERS: readonly string[] = [
 const PLAN_LIMIT_MARKERS: readonly string[] = ['"code":1005', '1005']
 
 /**
- * 配额超限标记（ide_credits 耗尽）。
+ * 配额超限的**业务码**标记（ide_credits 耗尽）。
+ *
+ * 仍按基线做子串匹配：没有真实采集的响应体样本能证明上游会把 4008 写进
+ * trace id 一类的位置，故不做推测性收窄（#1328 复审 A-3）。
  */
-const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota', 'exceeded the quota']
+const QUOTA_CODE_MARKERS: readonly string[] = ['4008', '"code":4008']
+
+/**
+ * 配额超限的**文案**标记（大小写不敏感，`quota` 已覆盖
+ * `exceeded the quota` / `Quota exceeded` / `quota_exceeded` / `quota reached`）。
+ *
+ * ⚠️ **只在非 5xx 参与判定**：5xx 是上游故障，网关错误页里出现 `quota` 一词
+ * （如 `quota service temporarily unavailable`）不足以证明额度耗尽 —— 按额度
+ * 处理会把账号锁 1 小时，按 `server` 处理只换号重试、不写冷却，后者才符合
+ * 「账号仍可用却被错误处理」要避免的方向（#1328 复审 A-2）。
+ */
+const QUOTA_TEXT_MARKERS: readonly string[] = ['quota']
 
 /**
  * 按 HTTP 状态码 + 响应体判定错误类别。
@@ -75,7 +89,7 @@ const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota
  * 判定顺序（对齐 Go 端 `Classify` + `SOLOStreamError.Kind`）：
  *
  * 1. body 含 1005 → hard-plan
- * 2. body 含 4008 → quota-exceeded（**先于 4011**，见实现处说明）
+ * 2. body 含 4008，或（非 5xx 且）含额度耗尽文案 → quota-exceeded（**先于 4011**，见实现处说明）
  * 3. body 含 4011 → identity（设备/身份校验，沿用短冷却）
  * 4. HTTP 401 + body 含 session-dead 标记 → session-dead（或直接 401）
  * 5. HTTP 429 → soft-rate
@@ -104,8 +118,11 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
   // 错误码拼在 msg 中）。`quota-exceeded` 需长冷却，`soft-rate` 只需短冷却 ——
   // 让较轻的类别抢先命中，会让一个已耗尽额度的账号在 60 秒后被反复重试，
   // 用户看到的却是「稍后再试」。更严重的分类必须优先。
-  for (const marker of QUOTA_EXCEEDED_MARKERS) {
-    if (body.includes(marker)) return 'quota-exceeded'
+  //
+  // 文案判据只在非 5xx 生效：5xx 由第 7 步归 `server`（见 QUOTA_TEXT_MARKERS 注释）。
+  if (QUOTA_CODE_MARKERS.some((marker) => body.includes(marker))
+    || (status < 500 && QUOTA_TEXT_MARKERS.some((marker) => lower.includes(marker)))) {
+    return 'quota-exceeded'
   }
 
   // 3. 4011 可能与设备身份有关，不能据此判断余额不足。

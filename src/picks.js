@@ -12,7 +12,7 @@
  *
  * This rides the direct fetch, not the user's outlet: the outlet exists for the
  * model lanes, and a broken proxy must not take the recommendation page down
- * with it — the same reason the announcement feed bypasses it.
+ * with it — the same reason release introductions bypass it.
  *
  * @module src/picks.js
  */

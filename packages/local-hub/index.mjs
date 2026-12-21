@@ -12,8 +12,28 @@ import { createHubSecrets } from './shared/secrets.mjs'
 import { createAgentMcpMount } from './mcp/mount.mjs'
 import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host.mjs'
 
-export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, onStartupStage, startupSignal } = {}) {
+// Return a management-only diagnostic for known private-storage failures. This
+// object deliberately exposes no registry, model gateway, audio or agent route.
+export function pausedHubForStorageError(error) {
+  // The desktop already owns service.lock. An occupied or unverifiable
+  // Studio lock must keep Studio closed without blocking the management UI.
+  let code
+  if (error?.code === 'HELPER_MANAGER_LOCKED') {
+    code = 'LH_BUSY'
+  } else if (['HELPER_RECOVERY_REQUIRED', 'HELPER_STORAGE_UNSAFE', 'HELPER_FILE_BOUNDARY', 'LH_STORAGE_UNSAFE', 'SYMLINK_DENIED', 'DL_STATE_INVALID', 'EEXIST', 'ENOTDIR'].includes(error?.code)) {
+    code = 'LH_STORAGE_UNSAFE'
+  } else if (['HELPER_STORAGE_FAILED', 'LH_STORAGE_FAILED', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EBUSY'].includes(error?.code)) {
+    code = 'LH_STORAGE_FAILED'
+  } else {
+    return null
+  }
+  return Object.freeze({ code, handleRequest: createHubApi({ unavailable: code }) })
+}
+
+export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, startupSignal, onStartupStage } = {}) {
   const controller = new AbortController()
+  const cancelStartup = () => controller.abort()
+  startupSignal?.throwIfAborted()
   onStartupStage?.('LOCAL_HUB_STORAGE')
   const store = suppliedStore ?? await openHubStore({ dataDir, signal: startupSignal })
   const events = createEvents({ clock })
@@ -24,11 +44,12 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
   let jobs, registry, hostPorts, services, closing, voiceService, agentMcp, agentVoice, marketModels
   const safeLogger = Object.freeze({ warn: code => logger.warn?.(typeof code === 'string' && /^LH_[A-Z_]+$/.test(code) ? code : 'LH_OPERATION_FAILED') })
   try {
+    startupSignal?.addEventListener('abort', cancelStartup, { once: true })
     startupSignal?.throwIfAborted()
     onStartupStage?.('LOCAL_HUB_INIT')
     jobs = await createJobs({ store, events, clock })
     const catalogNetwork = createCatalogNetwork({ signal: controller.signal })
-    const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: startupSignal ? AbortSignal.any([controller.signal, startupSignal]) : controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })
+    const foundation = Object.freeze({ dataDir: store.dataDir, store, jobs, events: moduleEvents, clock, signal: controller.signal, logger: safeLogger, network: ports.network ?? catalogNetwork })
     // B1 supplies this factory before feature boot. No builder import/path
     // discovery occurs here, and its private ports never become public DTOs.
     const servicesFactory = createServices ?? (factories ? null : ctx => createHardwareCatalogDownloadsServices(ctx, serviceOptions))
@@ -52,6 +73,10 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     const agentVision = createAgentVisionPort({ modelId: ports.agentVisionModelId, catalog: () => admittedCatalog, client: () => registry?.module('llm')?.client })
     const ctx = Object.freeze({
       ...foundation,
+      // Host-only service locator for modules in the same Local Hub. Values
+      // never enter an HTTP DTO; modules use it to compose retrieval, memory,
+      // code review and workflows without importing each other's internals.
+      shared: new Map(),
       downloads: ports.downloads ?? services?.downloads ?? null, catalog: admittedCatalog, hardware: ports.hardware ?? services?.hardware ?? null,
       archive: ports.archive ?? createArchive({ dataDir: store.dataDir, signal: controller.signal }), network: ports.network ?? Object.freeze({ ...catalogNetwork, ...hostPorts.network }), process: ports.process ?? hostPorts.process,
       providers: ports.providers ?? null,
@@ -70,6 +95,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     })
     if (!ports.mcp && typeof ports.agentOrigin === 'function') agentMcp = createAgentMcpMount(ctx, { origin: ports.agentOrigin, resolvePolicy: ports.agentPolicy })
     registry = await createRegistry(ctx, { ...(factories ? { factories } : {}) })
+    startupSignal?.throwIfAborted()
     ports.gateway?.bindRegistry?.(registry)
     async function status() {
       const engines = []
@@ -118,5 +144,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
     events.close()
     await store.close().catch(() => {})
     throw error
+  } finally {
+    startupSignal?.removeEventListener('abort', cancelStartup)
   }
 }

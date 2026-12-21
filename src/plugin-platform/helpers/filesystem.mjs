@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fail, HelperError } from './errors.mjs'
 import { relativeFile } from './lock.mjs'
 import { cleanPowerShellEnv } from '../windows-powershell.mjs'
+import { createWindowsAdministratorCheck, isPrivateWindowsAcl, WINDOWS_ADMINISTRATORS_SID } from '../windows-private-acl.mjs'
 
 const execute = promisify(execFile)
 export const windowsSystem = name => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
@@ -29,6 +30,7 @@ async function aclCommand(file, args, signal, env) {
     }
   }
 }
+const isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => windowsSystem('whoami.exe'), options: processOptions })
 export async function protectDirectory(input, { signal } = {}) {
   signal?.throwIfAborted()
   if (typeof input !== 'string' || !path.isAbsolute(input)) fail('HELPER_INVALID_INPUT')
@@ -50,7 +52,8 @@ export async function protectDirectory(input, { signal } = {}) {
     const { stdout } = await aclCommand(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory })
     let acl
     try { acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim()) } catch { fail('HELPER_STORAGE_FAILED') }
-    if (acl?.owner !== owner || !Array.isArray(acl.rules) || !acl.rules.some(rule => rule?.sid === owner) || acl.rules.some(rule => rule?.type !== 'Allow' || ![owner, 'S-1-5-18'].includes(rule.sid))) fail('HELPER_STORAGE_UNSAFE')
+    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator() : false
+    if (!isPrivateWindowsAcl(acl, owner, administrator)) fail('HELPER_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('HELPER_STORAGE_UNSAFE')
   return directory
 }
@@ -121,7 +124,7 @@ export async function managerLock(root) {
     if (exists) {
       let prior
       try { prior = JSON.parse(await fs.readFile(lock, 'utf8')) } catch { fail('HELPER_RECOVERY_REQUIRED') }
-      if (!Number.isSafeInteger(prior.pid) || prior.pid <= 0 || typeof prior.nonce !== 'string') fail('HELPER_RECOVERY_REQUIRED')
+      if (!Number.isSafeInteger(prior?.pid) || prior.pid <= 0 || typeof prior.nonce !== 'string') fail('HELPER_RECOVERY_REQUIRED')
       if (alive(prior.pid)) fail('HELPER_MANAGER_LOCKED')
       await fs.unlink(lock)
     }

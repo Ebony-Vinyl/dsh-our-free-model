@@ -23,7 +23,7 @@ export async function readBinding(file) {
   if (input.schemaVersion !== 1 || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.instanceId ?? '') || !input.services || typeof input.services !== 'object') fail()
   const services = {}
   for (const [service, descriptor] of Object.entries(input.services)) {
-    if (!['mouth', 'eyes'].includes(service) || typeof descriptor !== 'object' || !/^[A-Za-z0-9_-]{43}$/.test(descriptor.capability ?? '')) fail()
+    if (!['mouth', 'eyes', 'workflows'].includes(service) || typeof descriptor !== 'object' || !/^[A-Za-z0-9_-]{43}$/.test(descriptor.capability ?? '')) fail()
     services[service] = { address: endpoint(descriptor.address), capability: descriptor.capability }
   }
   if (!/^[A-Za-z0-9_-]{43}$/.test(input.hook?.capability ?? '')) fail()

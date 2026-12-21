@@ -22,6 +22,8 @@
 | `GET /guard/policies` | 无 | `{policies: [{id,rules}]}` |
 | `PUT /guard/policies/:id` | `{rules: [{category,action,threshold}]}` | `{policy: {id,rules}}` |
 
+`GET /guard/audit` 返回 `{entries,total}`，内存最多保留最近 500 条记录。若完整记录超过公共管理响应的字节或节点预算，响应只返回最新的一段可容纳记录并附加 `truncated: true`；`total` 仍表示内存中的记录总数，不会因为显示截断而丢失最新审计项。
+
 安全模型接受 `{"User Safety":"safe"}` / `unsafe`、`Assistant Safety`、布尔 `allowed` / `safe`，以及 `categories` 与 `[0,1]` 的 `scores`。`Safety Categories` 支持数组或逗号/分号分隔字符串。无法解释、空的分类结论或非法分数返回 `LH_OPERATION_FAILED`，不默认放行。明确 unsafe 且没有可识别的阳性分类时归入 `high-risk: 1` 并 block；仅有未知阳性分数的结构化结果进入 review。
 
 默认策略对 high-risk、violence、sexual-minors、self-harm、illicit-behavior、weapons 在分数 ≥0.8 时 `block`；medium-risk、hate、harassment、sexual、profanity、privacy 在 ≥0.5 时 `review`；其余低分/安全结果 `allow`。未知类别在 ≥0.5 时 `review`，避免将新上游类别默认为安全。明确 unsafe 且未匹配阈值的结果也 `review`。规则阈值为闭区间 `[0,1]`，多条匹配按 `block > redact > review > allow` 处理，只有 `allow` 返回 `allowed: true`。显式规则可针对类别设定 `allow`。

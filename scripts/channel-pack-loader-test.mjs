@@ -109,7 +109,7 @@ async function boot(name, failures, state) {
     }, { what: `channel pack ${state}`, timeoutMs: 5000 })
     return { ctx, summary }
   } finally {
-    for (const dispose of ctx.__disposers.splice(0).reverse()) dispose()
+    for (const dispose of ctx.__disposers.splice(0).reverse()) await dispose()
   }
 }
 

@@ -38,6 +38,31 @@ await check('filter module paths without broadening the selected environment', a
   assert.deepEqual(cleanPowerShellEnv(base), { SystemRoot: base.SystemRoot, PATH: '', KEEP: 'yes' })
 })
 
+await check('Administrators can own a private directory but cannot receive an access grant', async () => {
+  const { allow, TEST_ADMINISTRATORS_SID: group, TEST_USER_SID: user, TEST_SYSTEM_SID: system, withWindowsAclStub } =
+    await import('../src/plugin-platform/tests/fixtures/windows-private-acl-fixture.mjs')
+  const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm-auth-owner-'))
+  const root = process.env.SystemRoot
+  try {
+    const acl = [{ owner: group, rules: [allow(user), allow(system)] }]
+    for (const member of [true, false]) {
+      await withWindowsAclStub({ member, acl }, async ({ importFresh, state }) => {
+        const { verifyPrivatePaths } = await importFresh(new URL('../src/plugin-platform/auth/security.mjs', import.meta.url))
+        const verify = () => verifyPrivatePaths([directory])
+        if (!member) return assert.rejects(verify, { code: 'AUTH_STORAGE_UNSAFE' })
+        await verify()
+        for (const rules of [[allow(group), allow(system)], [...acl[0].rules, allow(group)]]) {
+          state.acl = [{ owner: group, rules }]
+          await assert.rejects(verify, { code: 'AUTH_STORAGE_UNSAFE' })
+        }
+      })
+      assert.equal(process.env.SystemRoot, root)
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 // Exercise the real installation path with Windows process calls stubbed on all hosts.
 await check('installer isolates the ACL reader and rejects failed writes or unexpected permissions', async () => {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm-ps-install-'))

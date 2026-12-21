@@ -151,7 +151,7 @@ export interface MinimaxProduct {
   clientId: string
   /** OAuth audience（asar `contracts.js` 的 `MCODE_OAUTH_AUDIENCE`）。 */
   audience: string
-  /** OAuth scope（**凭据校验要求必须含它**，否则 `invalid_token_response`）。 */
+  /** OAuth scope；上游显式返回 scope 时会核对其包含该值。 */
   scope: string
   /** 默认凭据 ref（无账号池时的单凭据回退）。 */
   defaultCredentialRef: string
@@ -192,7 +192,7 @@ export const MINIMAX_INTL: MinimaxProduct = {
   displayName: 'MiniMax Code 国际版',
   accountHost: 'https://account.minimax.io',
   apiHost: 'https://agent.minimax.io',
-  region: 'intl',
+  region: 'en',
   buildEnv: 'prod',
   clientId: 'mcode-public',
   audience: 'agent-backend',
@@ -221,6 +221,8 @@ export const MINIMAX_TOKEN_PATH = '/oauth2/token'
 export const MINIMAX_REVOKE_PATH = '/oauth2/revoke'
 /** 远端模型目录（需 `?region=&buildEnv=`）。 */
 export const MINIMAX_MODELS_PATH = '/mavis/api/v1/models'
+/** 账号身份（`realUserID`）查询（与 `minimax-cloud` 同属账号 API）。 */
+export const MINIMAX_USER_INFO_PATH = '/v1/api/user/info'
 /**
  * 推理路径（Anthropic Messages）。
  *

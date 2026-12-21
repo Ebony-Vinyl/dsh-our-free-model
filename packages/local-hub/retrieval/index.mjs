@@ -56,9 +56,9 @@ export function createRetrievalModule(ctx, options = {}) {
     return operation
   }
   function guarded(action) {
-    return input => {
+    return (input, explicitSignal) => {
       const operation = (async () => {
-        const signal = AbortSignal.any([controller.signal, ...[ctx.signal, input?.signal].filter(Boolean)])
+        const signal = AbortSignal.any([controller.signal, ...[ctx.signal, input?.signal, explicitSignal].filter(Boolean)])
         try { available(); signal.throwIfAborted(); const value = await action(input ?? {}, signal); signal.throwIfAborted(); return value }
         catch (error) {
           if (closed || ctx.signal?.aborted) throw new LocalHubError('LH_CLOSED', 503)
@@ -116,6 +116,36 @@ export function createRetrievalModule(ctx, options = {}) {
         keywordScore: keywords.get(chunk.chunkId) ?? 0, vectorScore: vectorScores.get(chunk.chunkId) ?? null, citation: citationFor(chunk, document) }
     })
   }
+  async function answer(input, signal) {
+    const parsed = searchInput(input, { answer: true })
+    const chat = options.chat ?? (typeof ctx.providers?.chat === 'function' ? ctx.providers.chat.bind(ctx.providers) : null)
+    if (!chat) throw new LocalHubError('LH_NOT_READY', 503)
+    const results = await serial(() => search(parsed, signal))
+    if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0 }
+    let streamed = ''
+    const result = await chat({ ...(parsed.model === undefined ? {} : { model: parsed.model }), messages: answerMessages(parsed.query, results),
+      stream: false, max_tokens: 8192, signal }, frame => {
+      const content = frame?.choices?.[0]?.delta?.content
+      if (typeof content === 'string') streamed += content
+      if (streamed.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
+    }, { signal })
+    const text = completionText(result) ?? streamed
+    if (typeof text !== 'string' || !text.trim()) throw new LocalHubError('LH_INTERRUPTED', 502)
+    if (text.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
+    const cited = new Set([...text.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1])))
+    if ([...cited].some(number => number < 1 || number > results.length)) throw new LocalHubError('LH_INTERRUPTED', 502)
+    if (!cited.size) throw new LocalHubError('LH_INTERRUPTED', 502)
+    return { answer: text, citations: results.map(row => row.citation), usedChunks: results.length }
+  }
+  const hostSearch = guarded((input, signal) => {
+    const parsed = searchInput(input)
+    return serial(async () => boundedRows(await search(parsed, signal), (results, truncated) => ({
+      results, ...(truncated ? { truncated: true } : {}),
+    })))
+  })
+  const hostAnswer = guarded((input, signal) => answer(input, signal))
+  const host = Object.freeze({ search: hostSearch, answer: hostAnswer })
+  if (ctx.shared && typeof ctx.shared.set === 'function') ctx.shared.set('retrieval', host)
   return {
     id: 'retrieval', engines: [], capabilities,
     routes: [
@@ -165,25 +195,7 @@ export function createRetrievalModule(ctx, options = {}) {
         return serial(async () => boundedRows(await search(input, signal), (results, truncated) => ({ results, ...(truncated ? { truncated: true } : {}) })))
       }) },
       { method: 'POST', path: '/rag/answer', bodyKeys: ['query', 'topK', 'model'], handle: guarded(async ({ body }, signal) => {
-        const input = searchInput(body, { answer: true })
-        const chat = options.chat ?? (typeof ctx.providers?.chat === 'function' ? ctx.providers.chat.bind(ctx.providers) : null)
-        if (!chat) throw new LocalHubError('LH_NOT_READY', 503)
-        const results = await serial(() => search(input, signal))
-        if (!results.length) return { answer: 'No matching source excerpts were found.', citations: [], usedChunks: 0 }
-        let streamed = ''
-        const result = await chat({ ...(input.model === undefined ? {} : { model: input.model }), messages: answerMessages(input.query, results),
-          stream: false, max_tokens: 8192, signal }, frame => {
-          const content = frame?.choices?.[0]?.delta?.content
-          if (typeof content === 'string') streamed += content
-          if (streamed.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
-        }, { signal })
-        const answer = completionText(result) ?? streamed
-        if (typeof answer !== 'string' || !answer.trim()) throw new LocalHubError('LH_INTERRUPTED', 502)
-        if (answer.length > 16000) throw new LocalHubError('LH_BODY_TOO_LARGE', 413)
-        const cited = new Set([...answer.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1])))
-        if ([...cited].some(number => number < 1 || number > results.length)) throw new LocalHubError('LH_INTERRUPTED', 502)
-        if (!cited.size) throw new LocalHubError('LH_INTERRUPTED', 502)
-        return { answer, citations: results.map(result => result.citation), usedChunks: results.length }
+        return answer(body, signal)
       }) },
     ],
     async snapshot() {
@@ -197,6 +209,9 @@ export function createRetrievalModule(ctx, options = {}) {
     close() {
       if (closing) return closing
       closed = true
+      if (ctx.shared && typeof ctx.shared.delete === 'function') {
+        try { if (ctx.shared.get('retrieval') === host) ctx.shared.delete('retrieval') } catch { /* optional */ }
+      }
       controller.abort()
       closing = Promise.allSettled([...active, pending]).then(() => {})
       return closing

@@ -4,30 +4,19 @@
 不会被安装到用户机器上，也不出现在 [`README.md`](../README.md) 里——README 只讲使用者
 需要知道的事。
 
-对支持稳定渠道的客户端，合入 main 只产生候选。首次同步前，旧版仍从 main 升级，须保留[过渡桥](#旧客户端过渡)。推送公告只更新公告内容，正式升级需要受保护的手动签名和渠道提升。公告源的 `feedUrl` 设置不能改变应用内升级源。
+对支持稳定渠道的客户端，合入 main 只产生候选。首次同步前，旧版仍从 main 升级，须保留[过渡桥](#旧客户端过渡)。版本公告只使用该版本 GitHub 发布产物里的介绍，不再推送手工公告；正式升级仍需要受保护的手动签名和渠道提升。
 
-## 推送公告
+## 版本介绍即公告
 
-编辑 [`feed/announcements.json`](../feed/announcements.json)，往 `announcements`
-数组加一条：
+每个正式版只写一份 [`docs/releases/vX.Y.Z.md`](releases/)，发布工作流会通过
+`scripts/release-notes.mjs` 把它作为 GitHub Release 正文。用户更新到该版本后，插件
+从 GitHub 标签产物读取这份介绍并显示在公告中心；桌面端「应用更新」读取同一份发布
+介绍。全新安装不补发历史公告，运行期间也不再轮询手工公告。
 
-```json
-{
-  "id": "2026-10-01-something",        // 全局唯一，出现过的 id 不会重复提醒
-  "title": "一句话标题",
-  "level": "info",                     // info | update | warn | urgent
-  "pinned": false,                     // 可选，置顶
-  "createdAt": "2026-10-01T00:00:00Z",
-  "expiresAt": "2026-10-15T00:00:00Z", // 可选，过期自动消失
-  "link": { "url": "https://…", "label": "查看详情" },  // 可选
-  "holdSeconds": 3,                   // 可选：urgent 弹层的关闭锁，0-30 秒倒数后才允许关闭
-  "html": "<p>正文，<strong>支持受限白名单的 HTML</strong></p>"
-}
-```
-
-`urgent` 会触发全屏弹窗。正文 HTML 由客户端白名单渲染器解析——脚本、事件属性、
-`javascript:` URL、iframe 等一律被丢弃（测试见 `scripts/sanitize-test.mjs`），
-所以仓库被篡改也不会变成代码执行。
+发布介绍只讲产品改动，不得出现模型渠道或上游提供商名称（例如 NVIDIA、Dahl）。
+`scripts/release-notes.mjs` 与发布工作流会拦截这类文案。手工公告文件
+[`feed/announcements.json`](../feed/announcements.json) 保持空数组，让仍轮询旧源的
+客户端在下一次拉取时清掉历史手工公告。
 
 ## 稳定渠道与一次性配置
 
@@ -40,7 +29,7 @@
 
 ## 发布正式版
 
-Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择公告。以 v3.1.0 为例，优先使用 `docs/releases/v3.1.0.md`，也兼容 `docs/releases/3.1.0.md`。只有标题时继续找另一份。打标签前可运行 `node scripts/release-notes.mjs v3.1.0` 预览正文。
+Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择版本说明。对新版本 `X.Y.Z`，优先使用 `docs/releases/vX.Y.Z.md`，也兼容 `docs/releases/X.Y.Z.md`。只有标题时继续找另一份。打标签前可运行 `node scripts/release-notes.mjs vX.Y.Z` 预览正文；包含模型渠道或上游提供商名称会直接失败。历史发布说明保留原样，不用于新版本生成。
 
 以下操作仅供获准发布时执行。每个正式版使用新的严格递增 `X.Y.Z`，不得替换已发布版本。准备前查看 `origin/channels:stable.json` 的版本和序号。首次以主线旧清单的版本为下界，序号为 1。
 
@@ -90,8 +79,15 @@ git diff --cached --check
 2. **每次合并后检查桥的结果。** 旧客户端固定同一主线提交下载清单和文件。合入到重签推回之间可能暂存失败，确认最新 main 已重签后重试。若并发推送令旧作业过期，检查最新提交的作业，勿强推。3.0.5 可走这条路径，受 80 个文件等旧上限限制的客户端仍须等待冻结载荷，或手工安装已核验的正式包。过渡期装到新版升级器后，stable 尚未发布时检查会失败，绝不回退读取 main。
 3. **永久停用。** 首次同步 PR 将 `feed/bootstrap/` 合入 main 后即停止自动签名。只创建 channels 或发布 Release 不会停桥。完整主线第一父链保留该目录的出现记录，日后误删也不重启，浅克隆拒绝签名。在最新 main 运行 `node scripts/legacy-release-bridge.mjs` 确认为 `frozen`，检查作业已跳过签名和推送。立即删除仓库级 `RELEASE_MANIFEST_PRIVATE_KEY`、`OFM_RELEASE_PUSH_TOKEN`，撤销旧令牌的 main 推送权限，移除可能继承的同名组织级授权。保留受保护 `release-signing` 环境的正式版密钥及独立渠道令牌。
 
-- `node scripts/transition-upgrade-test.mjs` 运行标签固定提交中的实际 1.3.1、2.5.9、3.0.5 升级器。可加 `--archives DIR`，把官方归档分别存为 `1.3.1.tgz`（标签源码包）、`2.5.9.tgz` 和 `3.0.5.tgz`（正式发布包）。测试逐文件比对原标签清单，只用一次性密钥和模拟网络。另用 3.0.5 复现首次发布前连续两次修改主线，检查重签前暂存失败、重签后安装成功及同步后永久停桥。
+- `node scripts/transition-upgrade-test.mjs` 运行标签固定提交中的实际 1.3.1、2.5.9、3.0.5 升级器。另以 3.1.1 发布提交与链接目录重放 [#1304](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1304) 的 3.1.1 → 3.1.2 路径：在导入入口前经宿主路径读取 overlay 和客户端，必须与目标 Git 字节一致。两端的发布字节均取自主线固定提交，完整历史检出无需历史标签。可加 `--archives DIR`，把前三个版本的官方归档分别存为 `1.3.1.tgz`（标签源码包）、`2.5.9.tgz` 和 `3.0.5.tgz`（正式发布包）。测试逐文件比对原标签清单，只用一次性密钥和模拟网络。另用 3.0.5 复现首次发布前连续两次修改主线，检查重签前暂存失败、重签后安装成功及同步后永久停桥。
 - **1.3.1 没有验签逻辑且写死旧仓库名**。仓库更名后旧地址可能不可达。请备份数据，关闭宿主，核对[官方正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases)的版本和资产摘要，使用 DSH 插件管理器从已核验的新包重新安装，再重启并确认设置页版本。不要把新旧文件手工混拷。包管理器托管的版本沿用原安装渠道。过渡包无法追溯增强旧客户端的验签、崩溃恢复或网络能力。
+
+### 已冻结的四文件过渡包：恢复与发布边界（#1304）
+
+- **已卡在更新后的四文件目录：** 如果日志显示从 3.1.1 安装了四个文件，而 DSH 在加载入口之前就报缺少 `cordis.patch.yml`，重启或再次点击检查更新不能补出这些文件。先保留日志和用户数据备份，关闭宿主。通过原来的插件管理入口安装[正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases)提供的完整 TGZ，核对同版本校验和；包管理器托管的副本从原渠道完整重装，不向旧目录拼拷单个文件。重启后验证插件激活、设置页版本和模型列表。不要删除账号和配置目录。
+- **尚未升级：** 在维护者确认旧入口已经修复之前，不要把再次运行旧版内置更新当作修复；可改走以上完整包流程。Windows 独立应用和社区 macOS 安装包不是 DSH 过渡包。
+- **维护者验收：** 生成器修复仅影响新生成的过渡载荷。后续常规 `release-sign` 会保留首次同步的旧桥，发布更高版本也不会重建它。生成器不改动既有的已签字节、生产指针或账本，不能据此标记修复已分发。若要恢复旧客户端的原地更新，须另行审批针对冻结载荷的发布方案；不允许通过改已发布标签、降低序号、手编清单、重启旧签名桥或直接覆盖 main 来处理。审批前，可用完整包恢复；不要把旧桥标为已恢复。
+- **另行审批时要验证什么：** 锁定第一份过渡包所对应的原始标签和源提交，确认额外携带的两个声明文件与该签名版本完全一致；保留版本账本和每文件尺寸限制。用旧升级器应用载荷后、导入入口之前，先经 DSH 的安装路径读取 `dsh.bundle.patch` 与 `exports["./client"]` 声明的文件，再验证完整展开、后续稳定更新，以及 Windows 上真实 DSH 的激活。最终从旧客户端读取的实际 main 镜像回读清单和逐文件摘要，再通知用户，不以绿色 CI 或新 Release 代替。
 
 ## npm 渠道：scoped 产物必须由脚本改名（issue #725 / #835）
 
@@ -127,29 +123,20 @@ npm publish /临时目录/scoped --access public   # 或把该目录打成 tarba
 
 # Releasing and announcements (repository owner)
 
-Main contains candidates. Announcements remain independently editable. Only explicit stable promotion makes a release visible to the current in-app updater.
+Main contains candidates. Announcements are version-bound: they come only from the GitHub release artifact after a user updates. Only explicit stable promotion makes a release visible to the current in-app updater.
 
-## Push an announcement
+## Release introduction as the announcement
 
-Edit [`feed/announcements.json`](../feed/announcements.json) and add one entry:
+Write the version introduction in [`docs/releases/vX.Y.Z.md`](releases/). The
+release workflow uses `scripts/release-notes.mjs` to publish it as the GitHub Release
+body. After a user updates, the plugin reads that exact tag artifact for the
+announcement center; the desktop update page reads the same introduction. Fresh
+installs do not replay older announcements, and no manual announcement feed is polled.
 
-```json
-{
-  "id": "2026-10-01-something",        // unique; a seen id never re-alerts
-  "title": "One-line title",
-  "level": "info",                     // info | update | warn | urgent
-  "pinned": false,                     // optional
-  "createdAt": "2026-10-01T00:00:00Z",
-  "expiresAt": "2026-10-15T00:00:00Z", // optional
-  "link": { "url": "https://…", "label": "Read more" },
-  "html": "<p>Body with <strong>allowlisted HTML</strong></p>"
-}
-```
-
-`urgent` opens a full-screen modal. Bodies are rendered by a client-side allowlist
-parser — scripts, event handlers, `javascript:` URLs, iframes and friends are all
-dropped (see `scripts/sanitize-test.mjs`), so a compromised repository does not
-become code execution.
+Release copy describes product changes and must not name model channels or upstream
+providers (for example NVIDIA or Dahl). `scripts/release-notes.mjs` rejects such copy.
+[`feed/announcements.json`](../feed/announcements.json) stays empty so old clients
+clear previously cached manual notices on their next poll.
 
 ## Stable channel runbook
 

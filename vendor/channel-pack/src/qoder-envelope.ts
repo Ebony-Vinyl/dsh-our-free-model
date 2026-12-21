@@ -29,6 +29,7 @@
  * 现在改为保真转发 `{code, message, type}`。
  */
 import { LlmError } from '@deepseek-ai/dsh-llm'
+import { isBillingBusinessCode } from './model-queue.js'
 
 /** 信封里的单帧结构。 */
 interface QoderEnvelope {
@@ -129,92 +130,106 @@ export function unwrapQoderEnvelopeStream(response: Response, label: string): Re
   const encoder = new TextEncoder()
   let buffer = ''
 
+  const processLine = (line: string, controller: TransformStreamDefaultController<Uint8Array>): void => {
+    const emit = (value: unknown): void => {
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n`))
+    }
+    if (line === '') {
+      controller.enqueue(encoder.encode('\n'))
+      return
+    }
+    if (!line.startsWith('data:')) {
+      // 保留 event: 等行，便于诊断。
+      controller.enqueue(encoder.encode(`${line}\n`))
+      return
+    }
+
+    const payload = line.slice(5).trim()
+    if (payload === '[DONE]') {
+      controller.enqueue(encoder.encode('data: [DONE]\n'))
+      return
+    }
+
+    const inner = innerTextOf(payload)
+    if (inner === null) {
+      // 无 body 的失败帧也要按外层状态处理。保留业务码及其他字段，
+      // 以便下游识别排队、额度和购买提示；choices 不能掩盖失败状态。
+      try {
+        const frame: unknown = JSON.parse(payload)
+        if (typeof frame === 'object' && frame !== null && !Array.isArray(frame)) {
+          const record = frame as Record<string, unknown>
+          const status = record.statusCodeValue
+          if (typeof status === 'number' && status >= 400) {
+            const { choices: _choices, error, ...rest } = record
+            const errorObject = typeof error === 'object' && error !== null && !Array.isArray(error)
+              ? error as Record<string, unknown> : undefined
+            const errorText = typeof error === 'string' ? error
+              : error !== undefined && error !== null ? JSON.stringify(error) : undefined
+            const message = typeof record.message === 'string' ? record.message
+              : typeof errorObject?.message === 'string' ? errorObject.message
+                : errorText ?? `${label}: upstream status ${status}`
+            const normalizedError = errorObject === undefined ? undefined
+              : { ...errorObject, message: typeof errorObject.message === 'string' ? errorObject.message : message }
+            // 下游先处理 error 再检查业务码；额度码需优先走额度分支。
+            const errorFields = normalizedError === undefined ? {}
+              : isBillingBusinessCode(record.code) ? { qoderError: normalizedError } : { error: normalizedError }
+            emit({ ...rest, ...errorFields, message, type: 'model_error' })
+            return
+          }
+        }
+      } catch { /* 非 JSON 的普通帧原样透传。 */ }
+      controller.enqueue(encoder.encode(`data: ${payload}\n`))
+      return
+    }
+
+    const kind = classifyInner(inner)
+    // 社区插件也优先检查外层状态，避免失败被当作心跳或普通响应。
+    const envelope = JSON.parse(payload) as QoderEnvelope
+    if (kind !== 'error' && typeof envelope.statusCodeValue === 'number' && envelope.statusCodeValue >= 400) {
+      emit({
+        code: envelope.statusCodeValue,
+        message: `${label}: upstream status ${envelope.statusCodeValue}`,
+        type: 'model_error',
+      })
+      return
+    }
+    // 空信封是心跳，不传给下游作为错误或 null 帧。
+    if (kind === 'heartbeat') return
+
+    if (kind === 'error') {
+      let code: unknown
+      let message = inner
+      let fields: Record<string, unknown> = {}
+      try {
+        const parsed: unknown = JSON.parse(inner)
+        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+          fields = parsed as Record<string, unknown>
+          if (fields.code !== undefined) code = fields.code
+          if (typeof fields.message === 'string') message = fields.message
+        }
+      } catch { /* 保留非 JSON 错误原文。 */ }
+      // code 与 message 必须分别保留：排队码 10605 和其中的等待时间
+      // 需要下游解析，不能把业务码拼接进 message。
+      emit({ ...fields, ...(code === undefined ? {} : { code }), message, type: 'model_error' })
+      return
+    }
+
+    controller.enqueue(encoder.encode(`data: ${inner}\n`))
+  }
+
   const transform = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       buffer += decoder.decode(chunk, { stream: true })
-
       let newline: number
       while ((newline = buffer.indexOf('\n')) !== -1) {
         const line = buffer.slice(0, newline).replace(/\r$/, '')
         buffer = buffer.slice(newline + 1)
-
-        if (line === '' ) {
-          controller.enqueue(encoder.encode('\n'))
-          continue
-        }
-        if (!line.startsWith('data:')) {
-          // 保留 event: 等行（`event: error` 对诊断有价值）
-          controller.enqueue(encoder.encode(`${line}\n`))
-          continue
-        }
-
-        const payload = line.slice(5).trim()
-        if (payload === '[DONE]') {
-          controller.enqueue(encoder.encode('data: [DONE]\n'))
-          continue
-        }
-
-        const inner = innerTextOf(payload)
-        if (inner === null) {
-          // 不是信封 → 原样透传（容错：万一服务端某天直接回标准帧）
-          controller.enqueue(encoder.encode(`data: ${payload}\n`))
-          continue
-        }
-
-        // 心跳帧（`body: null` / 空串 / `{}`）→ **整帧跳过**（issue IKJOZ8）。
-        // 旧实现用「不含 `"choices"` 即业务错误」判它，会把上游的保活帧
-        // 打成 `{message:"null", type:"model_error"}` ⇒ 模型正常回完内容
-        // 却抛 `SERVER`（且 `SERVER` 可重试，白重发 5 次整轮对话）。
-        if (classifyInner(inner) === 'heartbeat') continue
-
-        // 业务错误：**按 JSON 结构**判定（不再嗅探 `"choices"` 子串）。
-        // `classifyInner` 已把 `choices: []` / `usage`-only / `null` / `{}` 判为
-        // 正常或心跳，绝不会落到这里；只有显式带 `code`/`message`/`error`/
-        // `statusCodeValue`/`type`（或压根不是 JSON）的帧才算业务错误。
-        if (classifyInner(inner) === 'error') {
-          let code: unknown
-          let message = inner
-          try {
-            const parsed = JSON.parse(inner) as { code?: unknown; message?: unknown }
-            if (parsed.code !== undefined) code = parsed.code
-            if (typeof parsed.message === 'string') message = parsed.message
-          } catch { /* 保持原文 */ }
-          // ⚠️ **`code` 必须保持为独立字段，且 `message` 不得被拼后缀**
-          //（真实缺陷，用户报障 2026-09-27）：旧实现产出
-          // `{error:{message:"… (10605)"}}` —— 既**丢掉 `code` 字段**，
-          // 又把后缀拼进 `message`。两个后果都很隐蔽：
-          //   ① `consumeOpenAiSse` 的排队识别依赖顶层 `code === '10605'`，
-          //      丢字段 → **永远不命中** → 排队被归为 `SERVER`，harness 以
-          //      500…8000ms 快退避重试 5 次（共约 15.5 秒），而服务端要求等
-          //      30 秒，**永远等不到**；
-          //   ② 后缀污染了 `message` 里那段**内层 JSON 字符串**，使下游
-          //      `parseQueueError` 无法二次解析 → 拿不到 `retryAfterSeconds`，
-          //      只能退回 1 秒兜底退避（写单测时实测到了这一点）。
-          // 故这里**保真转发**：`code` 独立、`message` 原样。
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({
-              ...(code === undefined ? {} : { code }),
-              message,
-              type: 'model_error',
-            })}\n`),
-          )
-          continue
-        }
-
-        controller.enqueue(encoder.encode(`data: ${inner}\n`))
+        processLine(line, controller)
       }
     },
     flush(controller) {
-      const rest = buffer.trim()
-      if (rest.length > 0) {
-        const inner = rest.startsWith('data:') ? innerTextOf(rest.slice(5).trim()) : null
-        // ⚠️ 心跳帧必须**丢弃**，不能原样透传（issue IKJOZ8 的 P6）：
-        // 透传后是 `data: null` → 消费器 `JSON.parse('null')` 得到 `null`
-        // → 读 `.error` 抛**未包装的 TypeError**，绕过全部错误归类。
-        if (inner !== null && classifyInner(inner) !== 'heartbeat') {
-          controller.enqueue(encoder.encode(`data: ${inner}\n`))
-        }
-      }
+      buffer += decoder.decode()
+      if (buffer.length > 0) processLine(buffer.replace(/\r$/, ''), controller)
     },
   })
 

@@ -186,7 +186,7 @@ const assertUnsupportedDataPreserved = () => {
   for (const [ref, value] of Object.entries(unsupportedCredentials)) assert.equal(credentials[ref], value)
 }
 
-let key
+let key, privilegedCookie
 const api = async (suffix, body, extra = {}) => {
   const response = await fetch(service.url + suffix, {
     method: body === undefined ? 'GET' : 'POST',
@@ -197,10 +197,20 @@ const api = async (suffix, body, extra = {}) => {
   return { response, value }
 }
 const rpc = async (method, payload = {}) => {
-  const { response, value } = await api('/api/management/channels/rpc', { method, payload })
+  const { response, value } = await api('/api/management/channels/rpc', { method, payload }, { authorization: '', cookie: privilegedCookie })
   assert.equal(response.status, 200)
   if (!value.ok) throw new Error(value.error.message)
   return value.value
+}
+const rpcRaw = (method, payload = {}) => api('/api/management/channels/rpc', { method, payload }, { authorization: '', cookie: privilegedCookie })
+const loginPrivileged = async () => {
+  const managementKey = JSON.parse(fs.readFileSync(service.keyFile)).managementKey
+  const response = await fetch(service.url + '/api/management/session', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: managementKey }),
+  })
+  assert.equal(response.status, 200)
+  privilegedCookie = response.headers.get('set-cookie').split(';')[0]
 }
 try {
   await check('独立版错误保留 status 与 Retry-After 结构', async () => {
@@ -233,6 +243,7 @@ try {
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn: message => warnings.push(message), info() {} } })
   await service.ready
   key = JSON.parse(fs.readFileSync(service.keyFile)).forwardKey
+  await loginPrivileged()
   await check('十一个真实渠道注册，独立目录、统一模型目录和机读能力可用', async () => {
     assert.equal(service.channels.providers.length, 11)
     assert.ok(service.channels.providers.includes('minimaxintl'))
@@ -502,7 +513,7 @@ try {
         ['login.poll', { accountId }], ['account.update', { accountId, patch: { nickname: '不得修改' } }],
         ['account.delete', { accountId }], ['account.test', { accountId }], ['account.reset', { accountId }],
       ]) {
-        const reply = await api('/api/management/channels/rpc', { method, payload })
+        const reply = await rpcRaw(method, payload)
         assert.equal(reply.response.status, 200)
         assert.equal(reply.value.ok, false, `${provider} ${method}: ${JSON.stringify(reply.value)}`)
         assert.equal(reply.value.error.code, 'provider-unsupported', `${provider} ${method}`)
@@ -523,6 +534,9 @@ try {
     }
     assert.equal((await api('/api/management/channels/rpc', { method: 'account.list', payload: { provider: 'cline' } }, { origin: 'http://evil.invalid' })).response.status, 403)
     assert.equal((await api('/api/management/channels/rpc', { method: 'gateway.getEnabled', payload: {} })).value.value.apiKey.value, key)
+    assert.equal((await api('/api/management/channels/rpc', { method: 'backup.export', payload: {} })).response.status, 403)
+    assert.equal((await api('/api/management/channels/rpc', { method: 'account.update', payload: { accountId: 'cline-fixture', patch: { nickname: 'denied' } } })).response.status, 403)
+    assert.equal((await api('/api/management/channels/rpc', { method: 'model.getMaxContext', payload: { provider: 'trae' } })).response.status, 200)
   })
   await check('真实 Cline / Loomy 适配器非流式、SSE、Responses、工具及用量链路', async () => {
     const before = (await api('/api/management/stats')).value
@@ -660,8 +674,8 @@ try {
     legacyEacWorker = true
     try {
       const old = await api('/api/management/eac/login/start', {})
-      assert.equal(old.response.status, 502)
-      assert.deepEqual(old.value, { error: 'binding-unavailable' })
+      assert.equal(old.response.status, 409)
+      assert.deepEqual(old.value, { error: 'binding-unavailable', code: 'EAC_BINDING_UNCONFIRMED' })
       assert.equal(eacBindings.size, 0)
       assert.equal(fs.existsSync(path.join(dataDir, 'eac-user.json')), false)
     } finally {
@@ -733,6 +747,7 @@ try {
     service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {}, info() {} } })
     await service.ready
     key = JSON.parse(fs.readFileSync(service.keyFile)).forwardKey
+    await loginPrivileged()
     assert.equal((await rpc('account.list', { provider: 'cline' })).accounts[0].nickname, '新昵称')
     assert.equal((await rpc('credits.permanentLock', { provider: 'loomy' })).locked, true)
     assertUnsupportedDataPreserved()

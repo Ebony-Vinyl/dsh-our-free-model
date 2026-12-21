@@ -117,7 +117,7 @@ test('real CLI starts with isolated profile, fixed loopback/auth and true F24-ow
   assert.equal(observed.pid, connection.pid); assert.ok(isAlive(observed.pid)); assert.equal(observed.cwd, directory)
   assert.equal(observed.home, path.join(directory, 'home')); assert.equal(observed.userprofile, observed.home)
   assert.equal(observed.appdata, path.join(directory, 'appdata')); assert.equal(observed.localappdata, path.join(directory, 'localappdata'))
-  assert.equal(observed.pathEmpty, true); assert.equal(observed.nodeOptionsAbsent, true); assert.equal(observed.secretAbsent, true)
+  assert.equal(observed.pathEmpty, true, JSON.stringify(observed)); assert.equal(observed.nodeOptionsAbsent, true); assert.equal(observed.secretAbsent, true)
   assert.equal(observed.discovery, '1'); assert.equal(observed.noInstall, '1')
   assert.match(connection.origin, /^http:\/\/127\.0\.0\.1:\d+$/); assert.notEqual(connection.origin, connection.gatewayOrigin)
   assert.equal((await fetch(connection.origin + '/api/settings')).status, 401)

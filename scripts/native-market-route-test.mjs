@@ -108,7 +108,7 @@ function fakeExtensions({ installed = [] } = {}) {
 }
 
 /** Serve one request through the real handler and read its JSON answer. */
-function request(handler, { method = 'GET', path, body }) {
+function request(handler, { method = 'GET', path, body, headers }) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => { void handler(req, res) })
     server.listen(0, '127.0.0.1', async () => {
@@ -116,7 +116,7 @@ function request(handler, { method = 'GET', path, body }) {
         const port = server.address().port
         const response = await fetch(`http://127.0.0.1:${port}${path}`, {
           method,
-          headers: body === undefined ? {} : { 'content-type': 'application/json' },
+          headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         })
         resolve({ status: response.status, body: await response.json() })
@@ -276,6 +276,61 @@ await check('when both stores have the same ID the visible legacy card acts on i
   assert.equal(uninstall.status, 200)
   assert.deepEqual(extensions.installs, [{ id: NATIVE_ID, enabled: false }, { id: NATIVE_ID, uninstall: true }])
   assert.deepEqual(candidate.installed, [{ id: NATIVE_ID, version: '1.0.0', enabled: true }])
+})
+
+await check('market stats use only signed registry IDs, preserve cache age and enforce host admission for votes', async () => {
+  const extensions = fakeExtensions({ installed: [{ id: 'local-only' }] })
+  const registry = extensions.registryView()
+  registry.plugins.push(...Array.from({ length: 99 }, (_, n) => ({ id: `extra-${n}` })), { id: LEGACY_ID })
+  const batches = [], votes = []
+  const client = {
+    async stats(ids) {
+      batches.push(ids)
+      if (ids.length === 1) throw new Error('unavailable')
+      return { freshness: 'stale', items: ids.map(itemId => ({ itemId, known: true, liked: false, likeCount: 0 })) }
+    },
+    async like(itemId, key) { votes.push(['like', itemId, key]); return { itemId, liked: true, known: true } },
+    async unlike(itemId, key) { votes.push(['unlike', itemId, key]); return { itemId, liked: false, known: true } },
+  }
+  const handler = createApiRoutes({ settings: { get: () => ({}) }, extensions, marketStatsClient: Promise.resolve(client) })
+  const path = '/api/our-free-model/extensions'
+  const answer = await request(handler, { path })
+  assert.equal(answer.status, 200)
+  assert.deepEqual(batches.map(batch => batch.length), [100, 1])
+  assert.equal(batches.flat().includes('local-only'), false)
+  assert.equal(answer.body.marketStats.items.length, 101)
+  assert.equal(answer.body.marketStats.items[0].likeCount, 0)
+  assert.equal(answer.body.marketStats.freshness, 'stale')
+  assert.equal(answer.body.marketStats.items.at(-1).likeCount, null)
+  const vote = (action, id, headers) => request(handler, {
+    path: `${path}/market-stats/${action}`, method: 'POST', body: { id, idempotencyKey: `test-${action}` }, headers,
+  })
+  assert.equal((await vote('like', LEGACY_ID, { origin: 'http://foreign.invalid' })).status, 403)
+  assert.equal((await vote('like', 'local-only')).status, 400)
+  assert.equal((await vote('like', LEGACY_ID)).body.liked, true)
+  assert.equal((await vote('unlike', LEGACY_ID)).body.liked, false)
+  assert.deepEqual(votes, [['like', LEGACY_ID, 'test-like'], ['unlike', LEGACY_ID, 'test-unlike']])
+})
+
+await check('stats are optional and a failed download signal cannot roll back an activated package', async () => {
+  const extensions = fakeExtensions()
+  const path = '/api/our-free-model/extensions'
+  const deps = { settings: { get: () => ({}) }, extensions }
+  const offline = await request(createApiRoutes(deps), { path })
+  assert.equal(offline.status, 200)
+  assert.ok(offline.body.marketStats.items.every(row => row.known === false && row.liked === null && row.reason === 'endpoint-unconfigured'))
+  const signals = []
+  const marketStatsClient = { async signal(...args) { signals.push(args); throw new Error('unavailable') } }
+  const install = (handler, id) => request(handler, { method: 'POST', path: `${path}/install`, body: { id } })
+  const handler = createApiRoutes({ ...deps, marketStatsClient })
+  assert.equal((await install(handler, NATIVE_ID)).status, 400)
+  assert.equal(signals.length, 0)
+  assert.equal((await install(handler, LEGACY_ID)).status, 200)
+  const native = createApiRoutes({ ...deps, marketStatsClient, nativeCandidate: Promise.resolve(fakeCandidate()) })
+  assert.equal((await install(native, NATIVE_ID)).status, 200)
+  assert.deepEqual(signals.map(([id, kind]) => [id, kind]), [[LEGACY_ID, 'download'], [NATIVE_ID, 'download']])
+  assert.ok(signals.every(([, , key]) => key.startsWith('install-')))
+  assert.notEqual(signals[0][2], signals[1][2])
 })
 
 if (failures.length > 0) {

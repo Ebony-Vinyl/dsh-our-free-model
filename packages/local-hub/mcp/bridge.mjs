@@ -6,17 +6,22 @@ import { readBinding, bindingRequest } from './binding-client.mjs'
 /** Fixed stdio-to-authenticated-HTTP adapter. Both protocol endpoints use the
  * repository MCP host/client; no wire dispatcher is implemented here. */
 export async function runBridge({ service, bindingPath, input = process.stdin, output = process.stdout } = {}) {
-  if (!['mouth', 'eyes'].includes(service)) throw toolError('INVALID_INPUT')
+  if (!['mouth', 'eyes', 'workflows'].includes(service)) throw toolError('INVALID_INPUT')
   const binding = await readBinding(bindingPath), config = binding.services[service]
   if (!config) throw toolError('NOT_READY')
-  const client = createMcpClient({ endpoint: config.address, headers: { authorization: `Bearer ${config.capability}` }, request: bindingRequest, timeoutMs: 5000, maxResponseBytes: 128 * 1024 })
+  const longRunning = service === 'workflows'
+  const client = createMcpClient({
+    endpoint: config.address, headers: { authorization: `Bearer ${config.capability}` }, request: bindingRequest,
+    timeoutMs: longRunning ? 250_000 : 5000, maxResponseBytes: longRunning ? 1024 * 1024 : 128 * 1024,
+  })
   let local
   try {
     await client.connect()
     const rows = await client.listTools(), id = `ofm-${service}`
     if (rows.length > 16 || rows.some(row => !row.name.startsWith(id + '/') || !/^[a-z_]{1,40}$/.test(row.name.slice(id.length + 1)))) throw toolError('NOT_READY')
+    const permission = service === 'mouth' ? 'voice.speak' : service === 'eyes' ? 'vision.image' : 'workflow.use'
     local = createService({ id, tools: rows.map(row => ({ id: row.name.slice(id.length + 1), description: row.description, inputSchema: row.inputSchema,
-      permission: service === 'mouth' ? 'voice.speak' : 'vision.image', idempotent: row.annotations?.idempotentHint,
+      permission, idempotent: row.annotations?.idempotentHint,
       call: async (input, { signal }) => {
         const response = await client.callTool({ name: row.name, input }, { signal })
         const text = response.content?.find(item => item.type === 'text')?.text
@@ -24,6 +29,8 @@ export async function runBridge({ service, bindingPath, input = process.stdin, o
         if (response.isError) throw toolError(value.code)
         return value
       } })),
+      timeoutMs: longRunning ? 245_000 : 5000,
+      maxBodyBytes: longRunning ? 1024 * 1024 : undefined,
       ...(service === 'mouth' ? { resources: async () => { const resource = await client.readResource({ uri: 'ofm-resource://ofm-mouth-voices' }); return JSON.parse(resource.bytes.toString('utf8')) } } : {}) })
     // Resource reads need the same trusted downstream scope as voice tools.
     if (service === 'mouth' && !local.scope.permissions.includes('voice.read')) local.scope.permissions.push('voice.read')

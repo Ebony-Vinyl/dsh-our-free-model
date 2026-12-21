@@ -1,25 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, Check, CircleAlert, ExternalLink, RefreshCw, RotateCw, ShieldCheck } from 'lucide-react'
+import { ArrowDownToLine, Check, CircleAlert, ExternalLink, RefreshCw, RotateCw, ShieldCheck } from './system/icons'
 import { Badge, Button, Card } from './components/ui'
+import { ReleaseNotesContent } from './components/release-notes'
 import { management } from './management'
 import { t, numLocale } from './i18n.mjs'
+import { hasDesktopBridge, bytes, type NativeWindow, type UpdateStatus } from './desktop-update-types'
 import './settings.css'
 import './desktop-update.css'
 
-interface UpdateStatus {
-  currentVersion: string
-  supported: boolean
-  phase: 'idle' | 'checking' | 'downloading' | 'ready' | 'error'
-  latest: { version: string; notes: string; publishedAt: string | null; releaseURL: string; size: number } | null
-  available: boolean
-  checkedAt: number | null
-  received: number
-  total: number
-  error: string
-}
-type NativeWindow = Window & { __TAURI__?: { core?: { invoke<T>(command: string): Promise<T> } } }
-export const hasDesktopBridge = () => typeof window !== 'undefined' && typeof (window as NativeWindow).__TAURI__?.core?.invoke === 'function'
-const bytes = (value: number) => `${(value / 1024 / 1024).toFixed(1)} MB`
+export { hasDesktopBridge } from './desktop-update-types'
 
 function ReleaseNotes({ release }: { release: NonNullable<UpdateStatus['latest']> }) {
   // Show plain text safely, including older notes without Markdown sections.
@@ -36,9 +25,7 @@ function ReleaseNotes({ release }: { release: NonNullable<UpdateStatus['latest']
         <span className="desktop-release-more">{t('upd.expand')}</span>
         <span className="desktop-release-less">{t('upd.less')}</span>
       </summary>
-      <div className="desktop-update-notes">{lines.map((line, i) =>
-        /^#{1,6} /.test(line) ? <h3 key={i}>{line.replace(/^#+ /, '')}</h3> :
-          <p key={i}>{line.replace(/^[-*] /, '• ')}</p>)}</div>
+      <div className="desktop-update-notes"><ReleaseNotesContent notes={release.notes} /></div>
     </details>}
     {release.releaseURL && <a className="desktop-release-link" href={release.releaseURL} target="_blank" rel="noopener noreferrer">
       {t('upd.releaseLink')} <ExternalLink size={13} aria-hidden="true" />
@@ -86,6 +73,7 @@ export function DesktopUpdate() {
   }
   const busy = requesting || installing || status?.phase === 'checking' || status?.phase === 'downloading'
   const percentage = status?.total ? Math.min(100, Math.round(status.received / status.total * 100)) : 0
+  const releasesURL = status?.latest?.releaseURL || status?.releasesURL
   return <div className="settings-browser desktop-update-browser" data-testid="desktop-update-ready">
     <header className="dashboard-heading"><div><div className="heading-eyebrow">MANAGEMENT / UPDATES</div>
       <h1>{t('nav.updates')}</h1><p>{t('upd.sub')}</p></div>
@@ -103,7 +91,10 @@ export function DesktopUpdate() {
       {status?.phase === 'downloading' && <div className="desktop-update-progress" role="status"><div><span>{t('upd.downloading')}</span><span>{percentage}% · {bytes(status.received)} / {bytes(status.total)}</span></div><progress aria-label={t('upd.progress')} max={100} value={percentage} /></div>}
       {status?.phase === 'ready' && <p className="settings-note" role="status"><ShieldCheck size={15} />{t('upd.ready')}</p>}
       {installing && <p className="settings-note" role="status"><RotateCw size={15} />{t('upd.preparing')}</p>}
-      {(error || loadError || status?.error) && <p className="settings-save-error" role="alert"><CircleAlert size={15} /><span>{error || loadError || status?.error}</span></p>}
+      {(error || loadError || status?.error) && <p className="settings-save-error" role="alert"><CircleAlert size={15} /><span>
+        {error || loadError || status?.error}{' '}
+        {releasesURL && <a className="desktop-update-release-link" href={releasesURL} target="_blank" rel="noopener noreferrer">GitHub Releases<ExternalLink size={14} /></a>}
+      </span></p>}
     </Card>
     {status?.latest && <ReleaseNotes key={status.latest.version} release={status.latest} />}
   </div>

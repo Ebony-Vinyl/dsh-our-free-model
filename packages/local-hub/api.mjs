@@ -1,11 +1,11 @@
 import { EAC_PAUSED } from '../../src/eac-compat.js'
-import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, publicJson, safeErrorDetails } from './contracts.mjs'
+import { ERROR_CODES, LocalHubError, memoryBudgetDiagnostics, assertKeys, fail, privateJson, publicJson, safeErrorDetails } from './contracts.mjs'
 
 export const API_PREFIX = '/api/management/local-hub'
 const security = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 const messages = {
-  en: { [EAC_PAUSED.code]: 'EAC model service is temporarily unavailable during an upgrade.', LH_UNAUTHORIZED: 'Sign in to the management page first', LH_FORBIDDEN: 'A privileged management session is required', LH_INVALID_INPUT: 'Invalid Local Studio request', LH_NOT_FOUND: 'Local Studio item not found', LH_CLOSED: 'Local Studio is stopping', LH_REPLAY_EXPIRED: 'Reload Local Studio before reconnecting', LH_BODY_TOO_LARGE: 'Local Studio request is too large' },
-  zh: { [EAC_PAUSED.code]: EAC_PAUSED.message, LH_UNAUTHORIZED: '请先登录管理页面', LH_FORBIDDEN: '此操作需要本地管理会话', LH_INVALID_INPUT: '本地工坊请求无效', LH_NOT_FOUND: '未找到本地工坊项目', LH_CLOSED: '本地工坊正在关闭', LH_REPLAY_EXPIRED: '请刷新本地工坊后重连', LH_BODY_TOO_LARGE: '本地工坊请求过大' },
+  en: { [EAC_PAUSED.code]: 'EAC model service is temporarily unavailable during an upgrade.', LH_UNAUTHORIZED: 'Sign in to the management page first', LH_FORBIDDEN: 'A privileged management session is required', LH_INVALID_INPUT: 'Invalid Local Studio request', LH_NOT_FOUND: 'Local Studio item not found', LH_CLOSED: 'Local Studio is stopping', LH_REPLAY_EXPIRED: 'Reload Local Studio before reconnecting', LH_BODY_TOO_LARGE: 'Local Studio request is too large', LH_STORAGE_UNSAFE: 'Local Studio storage failed its safety checks. Check the data directory and restart.', LH_STORAGE_FAILED: 'Local Studio storage is unavailable. Check free space and directory permissions, then restart.' },
+  zh: { [EAC_PAUSED.code]: EAC_PAUSED.message, LH_UNAUTHORIZED: '请先登录管理页面', LH_FORBIDDEN: '此操作需要本地管理会话', LH_INVALID_INPUT: '本地工坊请求无效', LH_NOT_FOUND: '未找到本地工坊项目', LH_CLOSED: '本地工坊正在关闭', LH_REPLAY_EXPIRED: '请刷新本地工坊后重连', LH_BODY_TOO_LARGE: '本地工坊请求过大', LH_STORAGE_UNSAFE: '本地工坊存储未通过安全检查，请检查数据目录后重启。', LH_STORAGE_FAILED: '本地工坊存储不可用，请检查可用空间和目录权限后重启。' },
 }
 function json(res, status, value, lang) {
   const body = JSON.stringify(value)
@@ -98,7 +98,8 @@ export function createHubApi({ ctx, registry, status, unavailable }) {
     try {
       if (!authenticated) fail('LH_UNAUTHORIZED', 401)
       if (!privileged) fail('LH_FORBIDDEN', 403)
-      if (unavailable) fail(unavailable(), 503)
+      // Never reveal a private storage failure to a caller without a management session.
+      if (unavailable) fail(unavailable, 503)
       if (ctx.signal.aborted) fail('LH_CLOSED', 503)
       const path = pathname.slice(API_PREFIX.length) || '/status'
       if (path === '/events' && req.method === 'GET') {
@@ -115,7 +116,12 @@ export function createHubApi({ ctx, registry, status, unavailable }) {
         const body = ['GET', 'HEAD'].includes(req.method) ? null : await readJson(req, route.bodyKeys ?? [], route.maxBodyBytes ?? 64 * 1024, controller.signal)
         controller.signal.throwIfAborted()
         const value = await route.handle({ ctx, params, query: target.searchParams, body, req, res, signal: controller.signal, lang })
-        if (!res.headersSent && !res.writableEnded) json(res, 200, publicJson(value ?? {}), lang)
+        if (!res.headersSent && !res.writableEnded) {
+          const body = route.privateResponse === true
+            ? privateJson(value ?? {}, { maxBytes: 16 * 1024 * 1024 })
+            : publicJson(value ?? {})
+          json(res, 200, body, lang)
+        }
         return true
       }
       fail(pathExists || path === '/events' ? 'LH_METHOD_NOT_ALLOWED' : 'LH_NOT_FOUND', pathExists || path === '/events' ? 405 : 404)

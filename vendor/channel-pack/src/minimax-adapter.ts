@@ -157,12 +157,14 @@ export function minimaxReasoningInfo(
 
 /** {@link MinimaxAdapter} 的构造选项。 */
 export interface MinimaxAdapterOptions {
+  /** Network outlet shared with channel authentication and model discovery. */
+  fetchImpl?: typeof fetch
   /** 单凭据回退 ref（无账号池时）。 */
   credentialRef: CredentialRef
   /** 解析当前可用凭据。 */
   resolveCredential: (modelId?: string) => Promise<MinimaxCredential | undefined>
   /** 凭据失效时的处理。 */
-  refresh: () => Promise<void>
+  refresh: (accountId?: string, reason?: 'auth') => Promise<void>
   /** 拉取远端模型目录；失败时适配器回退兜底表。 */
   fetchRemoteModels?: () => Promise<readonly MinimaxModelEntry[]>
   /** 账号池（目录门控与黑名单）。 */
@@ -213,18 +215,21 @@ export class MinimaxAdapter extends LlmAdapter {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   private async loadModels(): Promise<readonly MinimaxModelEntry[]> {
-    if (this.remoteModels !== undefined) return this.remoteModels
+    if (this.remoteModels === undefined) await this.fetchCatalog(false)
+    return this.remoteModels ?? minimaxFallbackEntries(this.product)
+  }
+
+  refreshCatalog(): Promise<boolean> { return this.fetchCatalog(true) }
+
+  private async fetchCatalog(force: boolean): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (fetchRemote !== undefined) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote()
-        if (fetched.length === 0) return false
-        this.remoteModels = fetched
-        return true
-      })
-      if (this.remoteModels !== undefined) return this.remoteModels
-    }
-    return minimaxFallbackEntries(this.product)
+    if (fetchRemote === undefined) return false
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote()
+      if (fetched.length === 0) return false
+      this.remoteModels = fetched
+      return true
+    }, force)
   }
 
   /**
@@ -344,7 +349,7 @@ export class MinimaxAdapter extends LlmAdapter {
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     let credential = await this.options.resolveCredential(options.model)
     if (credential === undefined || isMinimaxExpired(credential)) {
-      await this.options.refresh()
+      await this.options.refresh(this.options.currentAccountId?.())
       credential = await this.options.resolveCredential(options.model)
     }
     if (credential === undefined || credential.access_token === '') {
@@ -422,9 +427,13 @@ export class MinimaxAdapter extends LlmAdapter {
 
     const triedAccounts = new Set<string>()
     let activeAccountId = this.options.currentAccountId?.()
+    if (this.options.accountPool && typeof this.options.accountPool.findAccountIdByCredential === 'function') {
+      activeAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token) || activeAccountId
+    }
     if (typeof activeAccountId === 'string' && activeAccountId.length > 0) triedAccounts.add(activeAccountId)
+    const refreshedAccounts = new Set<string>()
     for (;;) {
-      const response = await dispatchAttempt(() => fetch(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
+      const response = await dispatchAttempt(() => (this.options.fetchImpl ?? fetch)(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
         method: 'POST',
         headers: minimaxInferHeaders(credential),
         body: JSON.stringify(payload),
@@ -432,6 +441,19 @@ export class MinimaxAdapter extends LlmAdapter {
       })).then(checkQueuedResponse)
       if (!response.ok) {
         const text = await response.text().catch(() => '')
+        const refreshKey = activeAccountId || 'default'
+        if (response.status === 401 && !refreshedAccounts.has(refreshKey)) {
+          refreshedAccounts.add(refreshKey)
+          const previousToken = credential.access_token
+          await this.options.refresh(activeAccountId, 'auth')
+          const refreshed = activeAccountId && this.options.accountPool
+            ? await this.options.accountPool.resolveCredentialForAccount(activeAccountId) as unknown as MinimaxCredential | undefined
+            : await this.options.resolveCredential(options.model)
+          if (refreshed?.access_token && refreshed.access_token !== previousToken) {
+            credential = refreshed
+            continue
+          }
+        }
         // ⚠️ 402 是**余额不足**：先标记本账号该模型并换下一个账号重试，
         // 全部账号都无余额时才把原始错误透出（详见 `switchAccountOnQuota`）。
         if (this.product.id === 'minimaxintl' && response.status === 402) {

@@ -62,6 +62,7 @@ import { lookup } from 'node:dns/promises'
 import { spawn } from 'node:child_process'
 import { bunFetch, findBunExecutable } from './bun-fetch.js'
 import { restrictPermissions } from './open-external.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 /** The loopback address the relay listens on. Never a routable one. */
 const RELAY_HOST = '127.0.0.1'
@@ -156,9 +157,12 @@ function parseExitEntry(raw) {
   let pool = false
   if (/^pool\+/i.test(text)) { text = text.slice(5).trim(); pool = true }
   if (/#pool$/i.test(text)) { text = text.replace(/#pool$/i, '').trim(); pool = true }
-  const parsed = new URL(text)
+  let parsed
+  try { parsed = new URL(text) } catch {
+    throw new Error('Invalid URL: proxy address could not be parsed')
+  }
   if (!CLIENT_SCHEMES.has(parsed.protocol)) {
-    throw new Error(`unsupported proxy scheme "${parsed.protocol}" in "${text}" — use http, https, socks5 or socks5h`)
+    throw new Error(`unsupported proxy scheme "${parsed.protocol}" — use http, https, socks5 or socks5h`)
   }
   return { url: parsed, pool, coolingUntil: 0, lastError: '' }
 }
@@ -311,15 +315,6 @@ function isAbuseRefusal(text) {
   return ABUSE_MARKERS.some(marker => lower.includes(marker))
 }
 
-/** Parse a `retry-after` header (seconds or HTTP date) into milliseconds. */
-function laneRetryAfterMs(value) {
-  if (value === null || value === undefined || value === '') return undefined
-  const seconds = Number(value)
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
-  const date = Date.parse(String(value))
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined
-}
-
 /** The session a request belongs to, read off its headers (no new parameter). */
 function sessionOf(init) {
   const headers = init?.headers
@@ -428,6 +423,50 @@ export async function laneProxyEcho({ signal, timeoutMs = 8000, proxy: requested
     return { ip: String(payload.ip ?? ''), proxied: proxy !== null, source }
   } finally {
     clearTimeout(timer)
+  }
+}
+
+// Empty keeps the existing transport. Never truncate a credential, log the
+// submitted URL, or accept a scheme-only value that has no proxy host.
+export function providerProxy(raw = '') {
+  try {
+    if (typeof raw !== 'string' || raw.length > 512 || /[\0\r\n]/.test(raw)) throw new Error()
+    const text = raw.trim()
+    if (!text) return null
+    if (!/^(?:https?|socks5h?):\/\//i.test(text)) throw new Error()
+    const { url } = parseExitEntry(text)
+    if (!url.hostname || url.port === '0' || url.search || url.hash || (url.pathname && url.pathname !== '/')) throw new Error()
+    // Match the authentication decoding in the CONNECT and SOCKS transports.
+    decodeURIComponent(url.username)
+    decodeURIComponent(url.password)
+    return url
+  } catch {
+    throw new Error('Invalid provider proxy URL')
+  }
+}
+
+/**
+ * Fetch through one explicit proxy, reusing the lane's tunnel.
+ *
+ * Kept as a thin named entry so the aggregate lane does not reach into the
+ * private `laneProxiedFetch`: proxy support for a channel is exactly "open one
+ * tunnel to the target through the proxy, then speak HTTP over it".
+ */
+export function proxiedFetch(url, init, proxy) {
+  return laneProxiedFetch(url, init, proxy)
+}
+
+/**
+ * The proxy address safe to show in the settings page / logs / errors:
+ * protocol + host + port only, never userinfo (#1162 review). The stored
+ * value keeps credentials (the tunnel needs them); only the echo is masked.
+ */
+export function maskProxyUrl(raw) {
+  try {
+    const url = providerProxy(raw)
+    return url ? `${url.protocol}//${url.host}` : ''
+  } catch {
+    return ''
   }
 }
 
@@ -552,7 +591,7 @@ export async function egressFetch(url, init) {
         noteLaneExitResult(exit, response.status)
         return response
       }
-      const retryAfterMs = laneRetryAfterMs(response.headers.get('retry-after'))
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
       if (response.status === 429) {
         noteLaneExitResult(exit, 429, retryAfterMs)
         if (index + 1 >= poolExits.length) return response
@@ -1095,7 +1134,9 @@ async function httpConnect(proxy, targetHost, targetPort, onSocket) {
       const head = buffer.subarray(0, end).toString('latin1')
       const match = /^HTTP\/1\.[01] (\d{3})/.exec(head)
       if (match === null) throw new Error(`the proxy answered "${head.split('\r\n')[0] ?? ''}" to CONNECT`)
-      if (Number(match[1]) < 200 || Number(match[1]) >= 300) throw new Error(`the proxy refused CONNECT with ${match[1]}`)
+      if (Number(match[1]) < 200 || Number(match[1]) >= 300) throw Object.assign(new Error(`the proxy refused CONNECT with ${match[1]}`), {
+        ...['401', '407'].includes(match[1]) ? { code: 'PROXY_AUTH_REQUIRED' } : {},
+      })
       return end + 4
     })
     if (rest.length > 0) socket.unshift(rest)
@@ -1126,13 +1167,13 @@ async function socks5Connect(proxy, targetHost, targetPort, resolveAtProxy, onSo
     if (greeting.head[0] !== 0x05) throw new Error(`the socks5 proxy answered version ${greeting.head[0] ?? 'nothing'}`)
     const selected = greeting.head[1]
     if (selected === 0x02) {
-      if (!withAuth) throw new Error('the socks5 proxy demands credentials this outlet does not have')
+      if (!withAuth) throw Object.assign(new Error('the socks5 proxy demands credentials this outlet does not have'), { code: 'PROXY_AUTH_REQUIRED' })
       const user = Buffer.from(decodeURIComponent(proxy.username), 'utf8')
       const pass = Buffer.from(decodeURIComponent(proxy.password), 'utf8')
       socket.write(Buffer.concat([Buffer.from([0x01, user.length]), user, Buffer.from([pass.length]), pass]))
       const auth = await readUntil(socket, DIAL_TIMEOUT_MS, 'socks5 auth', buffer => (buffer.length >= 2 ? 2 : null))
       if (auth.rest.length > 0) socket.unshift(auth.rest)
-      if (auth.head[0] !== 0x01 || auth.head[1] !== 0x00) throw new Error('the socks5 proxy rejected the credentials')
+      if (auth.head[0] !== 0x01 || auth.head[1] !== 0x00) throw Object.assign(new Error('the socks5 proxy rejected the credentials'), { code: 'PROXY_AUTH_REQUIRED' })
     } else if (selected !== 0x00) {
       throw new Error(`the socks5 proxy selected method ${selected}, expected 0 (none) or 2 (user/pass)`)
     }

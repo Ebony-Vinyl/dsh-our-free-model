@@ -75,8 +75,7 @@ try {
   const { startStandalone } = await import('../standalone/service.mjs')
   if (typeof startStandalone !== 'function') throw new TypeError()
   stage = 'SERVICE_CONFIG'
-  // The shell has a 30s handshake deadline. Local Studio may need several
-  // independent Windows permission checks, each with its own 30s budget.
+  // The shell has a 30s handshake deadline. Each Studio ACL check can take that long.
   service = await startStandalone({ ...options, backgroundLocalHub: true, onStartupStage: next => { stage = stages.has(next) ? next : 'START' } })
   if (parentGone) await stop()
   else process.stdout.write(JSON.stringify({

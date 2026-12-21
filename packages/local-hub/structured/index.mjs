@@ -1,6 +1,6 @@
 import { LocalHubError, fail, isRecord, publicJson } from '../contracts.mjs'
 import { BODY_KEYS, createStructuredEnvelope, validateStructuredEnvelope } from './envelope.mjs'
-import { MODEL_IDS, TASKS } from './schema.mjs'
+import { MAX_STRUCTURED_BYTES, MODEL_IDS, TASKS } from './schema.mjs'
 
 const reason = 'Hosted SDM requests and SDK materialization have not been verified against the real EAC service'
 const models = () => MODEL_IDS.map(id => ({ id, tasks: [...TASKS], verified: false }))
@@ -44,8 +44,8 @@ export function createStructuredModule(ctx, options = {}) {
       : { id: 'tabular.predict', state: 'hidden', evidence: { level: 'SOURCE' } }],
     routes: [
       { method: 'GET', path: '/structured/models', handle: () => { assertOpen(); if (options.paused) fail('eac_service_unavailable', 503); return { models: models() } } },
-      { method: 'POST', path: '/structured/validate', bodyKeys: [...BODY_KEYS], handle: ({ body }) => { assertOpen(); return validateStructuredEnvelope(body) } },
-      { method: 'POST', path: '/structured/predict', bodyKeys: [...BODY_KEYS], handle: async ({ body, signal }) => {
+      { method: 'POST', path: '/structured/validate', bodyKeys: [...BODY_KEYS], maxBodyBytes: MAX_STRUCTURED_BYTES, handle: ({ body }) => { assertOpen(); return validateStructuredEnvelope(body) } },
+      { method: 'POST', path: '/structured/predict', bodyKeys: [...BODY_KEYS], maxBodyBytes: MAX_STRUCTURED_BYTES, handle: async ({ body, signal }) => {
         assertOpen(signal)
         if (options.paused) fail('eac_service_unavailable', 503)
         const request = createStructuredEnvelope(body)
