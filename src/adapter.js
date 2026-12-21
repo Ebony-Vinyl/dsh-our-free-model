@@ -245,16 +245,18 @@ export function accountChannelCatalog(runtime) {
     const provider = row.id.slice(0, slash)
     const model = row.id.slice(slash + 1)
     if (slash < 1 || !model || !ACCOUNT_CHANNEL_PROVIDERS.includes(provider)) return []
-    const efforts = declaredChannelEfforts(row)
+    const efforts = declaredChannelEfforts(row).filter(id => row.reasoning !== false || id === 'none')
     const effortDefault = row.effortDefault ?? row.x_ofm_effort_default ?? row.reasoning?.default
     return [{
       id: `account:${row.id}`, name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
       channel: provider, accountChannel: true, accountProvider: provider, accountModel: model, accountModelId: row.id,
       needsReauth: row.needsReauth === true,
-      contextWindow: capacity(row.contextWindow ?? row.context_window, 131072),
-      maxOutput: capacity(row.maxOutput ?? row.max_tokens, 8192),
+      contextWindow: capacity(row.contextWindow ?? row.context_window, undefined),
+      ...(row.maxContextWindow ? { maxContextWindow: capacity(row.maxContextWindow) } : {}),
+      maxOutput: capacity(row.maxOutput ?? row.max_tokens, undefined),
       vision: row.vision === true || row.inputModalities?.includes('image') === true || row.input?.includes('image') === true,
-      reasoning: row.reasoning === true || (row.reasoning !== null && typeof row.reasoning === 'object') || efforts.length > 0,
+      ...(row.reasoning === false || (efforts.length === 1 && efforts[0] === 'none') ? { reasoningDisabled: true } : {}),
+      reasoning: row.reasoning === true || (row.reasoning !== null && typeof row.reasoning === 'object') || efforts.some(id => id !== 'none'),
       ...efforts.length > 0 ? { efforts } : {},
       ...efforts.includes(effortDefault) ? { effortDefault } : {},
     }]
@@ -286,10 +288,12 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, acc
               return {
                 id: `${provider}/${model.id}`, name: model.name ?? model.id,
                 inputModalities: info?.inputModalities ?? model.inputModalities,
-                contextWindow: info?.context?.contextWindow,
-                maxOutput: info?.defaultMaxTokens,
-                efforts: info?.reasoning?.efforts?.map(level => typeof level === 'string' ? level : level.id),
-                effortDefault: info?.reasoning?.defaultEffort,
+                contextWindow: info?.context?.contextWindow ?? model.contextWindow,
+                maxContextWindow: info?.context?.maxContextWindow ?? model.maxContextWindow,
+                reasoning: typeof model.reasoning === 'boolean' ? model.reasoning : undefined,
+                maxOutput: model.maxOutput ?? info?.defaultMaxTokens,
+                efforts: info?.reasoning?.efforts?.map(level => typeof level === 'string' ? level : level.id) ?? model.efforts,
+                effortDefault: info?.reasoning?.defaultEffort ?? model.effortDefault,
               }
             }))
           } catch { return [] } // A removed/unmounted provider contributes no rows.
@@ -419,7 +423,9 @@ export class FreeModelAdapter {
         id: entry.id,
         name: entry.name,
         description: describe(entry, state.settings),
-        inputModalities: entry.vision ? ['text', 'image'] : ['text'],
+        contextWindow: entry.contextWindow, maxContextWindow: entry.maxContextWindow, maxOutput: entry.maxOutput,
+        efforts: entry.efforts, effortDefault: entry.effortDefault, reasoning: entry.reasoning,
+        inputModalities: entry.inputModalities ?? (entry.vision ? ['text', 'image'] : ['text']),
       }))
   }
 
@@ -431,18 +437,17 @@ export class FreeModelAdapter {
         provider,
         id: baseModelId(model),
         name: baseModelId(model),
-        context: { contextWindow: 131072 },
-        defaultMaxTokens: 8192,
+        context: {},
       }
     }
-    const ceiling = Math.min(entry.maxOutput, state.settings.defaultMaxTokens ?? 32768)
+    const ceiling = entry.maxOutput
     const efforts = effortsFor(entry, undefined, state.settings.defaultMaxTokens)
     return {
       provider,
       id: entry.id,
       name: entry.name,
-      inputModalities: entry.vision ? ['text', 'image'] : ['text'],
-      context: { contextWindow: entry.contextWindow },
+      inputModalities: entry.inputModalities ?? (entry.vision ? ['text', 'image'] : ['text']),
+      context: { contextWindow: entry.contextWindow, ...(entry.maxContextWindow ? { maxContextWindow: entry.maxContextWindow } : {}) },
       defaultMaxTokens: ceiling,
       ...efforts === undefined ? {} : { reasoning: { efforts, defaultEffort: defaultEffortFor(entry) } },
     }
@@ -662,10 +667,10 @@ export class FreeModelAdapter {
       return { advance: false, verdict: null, ok: false }
     }
     if (isSubscriptionEntry(entry)) return yield * this.runSubscription({
-      ...options, maxTokens: Math.min(options.maxTokens ?? settings.defaultMaxTokens ?? entry.maxOutput, entry.maxOutput),
+      ...options, maxTokens: entry.maxOutput ? Math.min(options.maxTokens ?? settings.defaultMaxTokens ?? entry.maxOutput, entry.maxOutput) : options.maxTokens,
     }, entry, plan)
     if (isAccountChannelEntry(entry)) return yield * this.runAccountChannel({
-      ...options, maxTokens: Math.min(options.maxTokens ?? settings.defaultMaxTokens ?? entry.maxOutput, entry.maxOutput),
+      ...options, maxTokens: entry.maxOutput ? Math.min(options.maxTokens ?? settings.defaultMaxTokens ?? entry.maxOutput, entry.maxOutput) : options.maxTokens,
     }, entry, plan, recoveryPolicy(settings.streamRecovery))
 
     const guardedVision = assertC10Vision(entry, snapshot, options.messages, {
@@ -1047,7 +1052,7 @@ export class FreeModelAdapter {
           && (outcome.finish === undefined || ['stop', 'end_turn', 'stop_sequence'].includes(outcome.finish))
           && canRecoverSilentStop(outcome, policy, elapsed)
         if (!managedEac && !recovering && (interrupted || silentStop || maxTokensCut)) {
-          const remainingTokens = budget - (outcome.sawUsage ? outcome.usage.outputTokens ?? 0 : 0)
+          const remainingTokens = (budget ?? policy.maxOutputTokens) - (outcome.sawUsage ? outcome.usage.outputTokens ?? 0 : 0)
           const continuationBudget = Math.min(remainingTokens, policy.maxOutputTokens)
           const nextMessages = maxTokensCut
             ? continuationMessages(messages, outcome.answerText)
@@ -1166,7 +1171,7 @@ export class FreeModelAdapter {
   async * runAccountChannel(options, entry, plan, policy = recoveryPolicy(undefined)) {
     const started = Date.now()
     const messages = repairToolPairing(options.messages ?? [])
-    const budget = Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput)
+    const budget = entry.maxOutput ? Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput) : options.maxTokens
     const blocks = createBlockTracker()
     let attemptMessages = messages
     let attemptBudget = budget
@@ -1213,6 +1218,8 @@ export class FreeModelAdapter {
           const request = nativeAccountRequest({
             ...options, model: entry.accountModelId, provider: entry.accountProvider,
             messages: attemptMessages, maxTokens: attemptBudget,
+            ...(entry.reasoningDisabled ? { reasoningEffort: undefined }
+              : entry.efforts?.includes('none') && ['disabled', 'off'].includes(options.reasoningEffort) ? { reasoningEffort: 'none' } : {}),
             ...recovering ? {
               toolChoice: 'none',
               signal: options.signal ? AbortSignal.any([options.signal, recoveryDeadline]) : recoveryDeadline,
@@ -1261,7 +1268,7 @@ export class FreeModelAdapter {
           if (!recovering && reasoningOnly && policy.enabled && !checkpointTruncated
             && Number.isSafeInteger(usage?.outputTokens) && usage.outputTokens >= 0
             && Date.now() - started < policy.totalTimeoutMs) {
-            const continuationBudget = Math.min(budget - usage.outputTokens, policy.maxOutputTokens)
+            const continuationBudget = Math.min((budget ?? policy.maxOutputTokens) - usage.outputTokens, policy.maxOutputTokens)
             const nextMessages = recoveryMessages(messages, reasoning)
             // The provider builds its own wire body; estimate the text, not inline image bytes.
             if (continuationBudget >= MIN_BUDGET
@@ -1617,7 +1624,7 @@ function savingsFields(report) {
  */
 function describe(entry, settings) {
   if (isComboEntry(entry) && entry.available === false) return 'saved routing group · temporarily unavailable · members return automatically when their lane is available'
-  const parts = [entry.vision ? 'vision + text input' : 'text input', `${Math.round(entry.contextWindow / 1024)}K context`]
+  const parts = [entry.vision ? 'vision + text input' : 'text input', entry.contextWindow ? `${Math.round(entry.contextWindow / 1024)}K context` : 'context unknown']
   // A chain's own detail line: which models it will try, in order. Without it a
   // combo in the picker looks like one more model with no endpoint behind it.
   if (isComboEntry(entry)) {
@@ -1625,6 +1632,7 @@ function describe(entry, settings) {
     if (entry.strategy === 'round-robin') parts.push('rotating start')
     return parts.join(' · ')
   }
+  if (entry.declaredMetadata) return [...parts, ...(entry.efforts ?? [])].join(' · ')
   if (entry.reasoning === true) {
     // A declared menu is the model's own level list on the wire — naming the
     // levels is the honest detail line; "budget" would describe the free lane's

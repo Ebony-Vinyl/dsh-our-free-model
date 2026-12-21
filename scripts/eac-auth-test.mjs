@@ -234,7 +234,7 @@ relay.port = relay.server.address().port
     request.write = () => {}
     request.destroy = () => {}
     request.end = () => {
-      const response = new Readable({ read() { this.push(null) } })
+      const response = new Readable({ read() { this.push('{"data":[]}'); this.push(null) } })
       response.statusCode = 200
       response.headers = { 'content-type': 'application/json' }
       callback(response)

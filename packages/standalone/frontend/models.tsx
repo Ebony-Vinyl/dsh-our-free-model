@@ -637,8 +637,9 @@ export function Models({ summary: snapshot, host, active, onOpenStudio }: { summ
                 {rowErrors[rowId] && <small className="model-row-error" role="alert" title={rowErrors[rowId]}>{rowErrors[rowId]}</small>}</div>
               <div role="cell" className="model-source"><span>{channelName(model.channel)}</span><div className="model-capabilities">
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
-              <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
-                <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span></div>
+              <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)}{model.maxContextWindow && model.contextWindow !== model.maxContextWindow ? ' / ' + capacity(model.maxContextWindow) : ''} <small>{t('mdl.context')}</small></span>
+                <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span>
+                {!!model.efforts?.length && <small>{model.efforts.map(id => id === model.effortDefault ? id + ' ✓' : id).join(' · ')}</small>}</div>
               <div role="cell" className="model-state">
                 {eacModelsLocked && <div className="model-eac-lock" role="note">
                   <Badge tone="warning"><LockKeyhole size={12} aria-hidden="true" />{t('mdl.eacCatalogLocked')}</Badge>

@@ -28,6 +28,10 @@ export interface Model {
   visibleIds?: string[]
   vision?: boolean
   reasoning?: boolean
+  inputModalities?: string[]
+  maxContextWindow?: number
+  efforts?: string[]
+  effortDefault?: string
   contextWindow?: number
   maxOutput?: number
   availabilitySource?: 'listing' | 'probe' | 'manual'

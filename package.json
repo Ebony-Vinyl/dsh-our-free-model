@@ -56,6 +56,7 @@
     "src/agent-runtime/adapters/mcp-client.mjs",
     "src/agent-runtime/core/guards.mjs",
     "src/aggregate.js",
+    "src/model-metadata.js",
     "src/eac-compat.js",
     "src/audio-http.js",
     "src/accounts/core/errors.js",

@@ -1,3 +1,4 @@
+import { modelFeatures } from './src/model-metadata.js'
 import { recordAccountHealth } from './src/health-stats.js'
 /**
  * Our Free Model — plugin entry (Host half).
@@ -64,7 +65,7 @@ import { compareVersions } from './src/semver.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
+import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
 import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
@@ -832,7 +833,8 @@ export function apply(ctx, config) {
         name: entry.name,
         contextWindow: entry.contextWindow,
         maxTokens: entry.maxOutput,
-        inputModalities: entry.vision ? ['text', 'image'] : ['text'],
+        ...modelFeatures(entry), maxOutput: entry.maxOutput,
+        inputModalities: entry.inputModalities ?? (entry.vision ? ['text', 'image'] : ['text']),
       }))
   })
 
@@ -1558,7 +1560,13 @@ export function apply(ctx, config) {
           try { providerProxy(patch.proxy) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
           next.proxy = patch.proxy.trim()
         }
-        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
+        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
+          delete next.lastTest
+          if (next.modelMetadata) {
+            delete next.modelMetadata
+            delete next.discovered
+          }
+        }
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
@@ -1597,17 +1605,19 @@ export function apply(ctx, config) {
       discover: async id => {
         const providerId = manualProviderId(id)
         if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
-        const ids = await fetchProviderModels(settings.get().aggregate ?? {}, providerId)
+        const started = settings.get().aggregate ?? {}
+        const snapshot = await discoverModels(started, providerId, { force: true })
+        const ids = snapshot?.rows.map(row => row.id) ?? null
         if (ids === null) return { models: null, note: 'this provider declares no model listing' }
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        if (providers[providerId] !== undefined) {
-          providers[providerId] = { ...providers[providerId], discovered: ids.slice(0, 300) }
+        if (providers[providerId] !== undefined && providers[providerId] === started.providers?.[providerId]) {
+          providers[providerId] = { ...providers[providerId], discovered: ids, modelMetadata: snapshot }
           settings.update({ aggregate: { ...section, providers } })
           settings.flush()
           syncAggregateCatalog()
         }
-        return { models: ids }
+        return { models: ids, metadata: snapshot.rows }
       },
     },
     // ── fallback chains ─────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { listingRows } from './model-metadata.js'
 /**
  * Outbound wire for the co-paid lane.
  *
@@ -530,11 +531,17 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
   signal?.addEventListener('abort', onCallerAbort, { once: true })
   const listingUrl = `${credential.base}/models`
   try {
-    const response = await laneFetch(listingUrl, { headers: headersFor(credential, 'GET', listingUrl, ''), redirect: 'error', signal: controller.signal })
-    const text = await response.text()
-    let payload
-    try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
-    if (!response.ok) throw classifyFailure(response.status, payload)
+    let response, payload
+    for (const url of [listingUrl + '?format=codex', listingUrl]) {
+      response = await laneFetch(url, { headers: headersFor(credential, 'GET', url, ''), redirect: 'error', signal: controller.signal })
+      const text = await response.text()
+      try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
+      if (url !== listingUrl && ([400,404,405,406,422].includes(response.status) || (response.ok && !listingRows(payload)))) continue
+      if (!response.ok) throw classifyFailure(response.status, payload)
+      if (!listingRows(payload)) throw new UpstreamError('Invalid model listing', CODE.server)
+      if (!Array.isArray(payload.data)) payload = { data: listingRows(payload) }
+      break
+    }
     // Older gateways never advertise the optional protected directory.
     // Never let its temporary unavailability remove the shared lane.
     if (credential.mode === 'worker' && response.headers?.get?.('x-ofm-model-directory') === '1'

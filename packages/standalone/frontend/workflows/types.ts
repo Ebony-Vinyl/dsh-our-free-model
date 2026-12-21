@@ -117,7 +117,7 @@ export interface WorkflowRun {
   startedAt: string; completedAt?: string | null; durationMs?: number | null
   tokens?: Record<string, number>
 }
-export interface WorkflowModel { id: string; contextWindow: number | null; efforts: string[] }
+export interface WorkflowModel { reasoning?: boolean; maxOutput?: number | null; effortDefault?: string; id: string; contextWindow: number | null; efforts: string[] }
 export interface ToolInfo { name: string; description: string; inputSchema: Record<string, unknown> }
 export interface AiPlan {
   name: string; description: string; explanation: string; graph: WorkflowGraph; validation: ValidationResult

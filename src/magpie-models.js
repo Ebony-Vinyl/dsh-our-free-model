@@ -1,3 +1,4 @@
+import { listingRows, modelMetadata } from './model-metadata.js'
 import { discardResponseBody } from './response-body.js'
 import { createSubscriptionRuntime } from './subscription-completion.js'
 import { loopbackFetch } from './loopback-fetch.js'
@@ -83,7 +84,7 @@ export function createMagpieModels({ engine, stats, logger, onChanged = () => {}
       return { ...row, name: source?.name ?? source?.id ?? row.name,
         contextWindow: source?.context_window, maxOutput: source?.max_output_tokens,
         vision: source?.vision === true, reasoning: source?.reasoning === true,
-        efforts: source?.efforts }
+        efforts: source?.efforts, effortDefault: source?.effortDefault, maxContextWindow: source?.maxContextWindow }
     }),
     refresh() {
       if (closed) return Promise.resolve()
@@ -103,10 +104,13 @@ export function createMagpieModels({ engine, stats, logger, onChanged = () => {}
           throw new Error('Model catalog unavailable')
         }
         const payload = await response.json()
-        if (!Array.isArray(payload?.data)) throw new Error('Invalid model catalog')
+        if (!listingRows(payload)) throw new Error('Invalid model catalog')
         const next = []
         const seen = new Set()
-        for (const row of payload.data) {
+        for (const raw of listingRows(payload)) {
+          const meta = modelMetadata(raw)
+          if (!meta) continue
+          const row = { ...raw, id: meta.id }
           if (typeof row?.id !== 'string' || !row.id || /[\r\n\0]/.test(row.id) || seen.has(row.id)) continue
           // A model the engine serves through a channel this build does not
           // offer stays out, whether the plugin was installed before or after.
@@ -115,10 +119,10 @@ export function createMagpieModels({ engine, stats, logger, onChanged = () => {}
           next.push({
             id: row.id, name: typeof row.display_name === 'string' ? row.display_name
               : typeof row.name === 'string' ? row.name : row.id,
-            context_window: row.context_window, max_output_tokens: row.max_output_tokens,
-            vision: row.vision === true || row.modalities?.input?.includes('image') === true,
-            reasoning: row.reasoning === true,
-            efforts: (Array.isArray(row.reasoning_levels) ? row.reasoning_levels : [])
+            context_window: meta.contextWindow, max_output_tokens: meta.maxOutput, maxContextWindow: meta.maxContextWindow, effortDefault: meta.effortDefault,
+            vision: meta.inputModalities?.includes('image') || row.vision === true || row.modalities?.input?.includes('image') === true,
+            reasoning: meta.reasoning ?? meta.efforts?.some(id => id !== 'none') ?? false,
+            efforts: meta.efforts ?? (Array.isArray(row.reasoning_levels) ? row.reasoning_levels : [])
               .filter(level => typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level)),
           })
         }

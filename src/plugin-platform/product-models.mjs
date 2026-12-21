@@ -1,3 +1,4 @@
+import { modelFeatures } from '../model-metadata.js'
 import { healthForStats } from '../health-stats.js'
 import crypto from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -29,12 +30,12 @@ const effortListOf = value => {
 const effortsOf = model => {
   const ext = model?.extensions
   if (!ext || typeof ext !== 'object') return []
-  if (ext.reasoning === false || ext.thinking === false) return []
+  if (ext.reasoning === false || ext.thinking === false) return ext.efforts?.includes?.('none') ? ['none'] : []
   if (ext.reasoning && typeof ext.reasoning === 'object'
     && (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false)) return []
   if (ext.thinkingMode === 'off') return []
   for (const value of [
-    ext.efforts,
+    modelFeatures(ext).efforts,
     ext.reasoningLevels,
     ext.reasoningEfforts,
     ext.effortLevels,
@@ -55,7 +56,7 @@ const defaultEffortOf = (model, efforts = effortsOf(model)) => {
   if (!ext || typeof ext !== 'object') return undefined
   for (const value of [
     ext.defaultEffort,
-    ext.effortDefault,
+    modelFeatures(ext).effortDefault,
     ext.defaultReasoningLevel,
     ext.reasoning?.default_level,
     ext.reasoning?.defaultLevel,
@@ -73,7 +74,8 @@ const defaultEffortOf = (model, efforts = effortsOf(model)) => {
 const reasoningOf = model => {
   const ext = model?.extensions
   if (!ext || typeof ext !== 'object') return false
-  if (ext.reasoning === true || ext.thinking === true || ext.support_thinking === true) return true
+  if (ext.efforts?.length === 1 && ext.efforts[0] === 'none') return false
+  if (modelFeatures(ext).reasoning === true || ext.thinking === true || ext.support_thinking === true) return true
   if (ext.reasoning === false || ext.thinking === false) return false
   if (ext.reasoning && typeof ext.reasoning === 'object') {
     if (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false) return false
@@ -164,7 +166,7 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
       if (!closed) {
         const nextCatalog = [...models].map(([id, { scope, entries }]) => {
           const merged = mergeModel(entries)
-          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: 'ofm-native', nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: merged.contextWindow ?? undefined, maxOutput: merged.maxOutput ?? undefined, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...(merged.efforts ? { efforts: merged.efforts } : {}), ...(merged.effortDefault === undefined ? {} : { effortDefault: merged.effortDefault }) }
+          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: 'ofm-native', nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, maxContextWindow: modelFeatures(merged.extensions ?? {}).maxContextWindow, contextWindow: merged.contextWindow ?? undefined, maxOutput: merged.maxOutput ?? undefined, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...(merged.efforts ? { efforts: merged.efforts } : {}), ...(merged.effortDefault === undefined ? {} : { effortDefault: merged.effortDefault }) }
         })
         // Routing may change without changing any public picker row.
         const catalogChanged = !isDeepStrictEqual(nextCatalog, catalog)
@@ -196,7 +198,7 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
       const chatMessages = toChatMessages(request.messages ?? [], request.resolveImage)
       const criteriaFor = (messages, effort, maxTokens) => ({
         vision: Array.isArray(messages) && messages.some(message => Array.isArray(message?.content) && message.content.some(part => part?.type === 'image_url')),
-        ...(typeof effort === 'string' && effort !== '' ? { effort } : {}),
+        ...(typeof effort === 'string' && effort !== '' ? { effort: ['off', 'disabled'].includes(effort) && binding.entries?.some(entry => effortsOf(entry.model).includes('none')) ? 'none' : effort } : {}),
         ...(typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens } : {}),
       })
       const bindingFor = (selected, criteria = {}, label = 'Native') => {
@@ -266,6 +268,9 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         activeModel = selected.model
         input.model = activeModel.upstreamId ?? activeModel.id
       }
+      const features = modelFeatures(activeModel.extensions ?? {})
+      if (features.reasoning === false && criteria.effort !== 'none') delete input.reasoning_effort
+      if (criteria.effort === 'none') input.reasoning_effort = 'none'
       hookContext.model = input.model
       attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id))
       dispatched = true

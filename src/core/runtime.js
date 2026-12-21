@@ -3,14 +3,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, accountChannelCatalog } from '../adapter.js'
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from '../catalog.js'
-import { buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
+import { discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
 import { routingHealth } from '../health-stats.js'
 import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from '../combos.js'
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
 import { STATE, detectEgress, probeCatalog } from '../probe.js'
 import { CODE, UpstreamError, getJson } from '../http.js'
 import { runModelTest, modelAvailability } from '../model-test.js'
-import { DEFAULT_LEVEL, defaultEffortFor, hasDeclaredEffortMenu } from '../effort.js'
+import { DEFAULT_LEVEL, defaultEffortFor, hasDeclaredEffortMenu, resolveLevel } from '../effort.js'
 import { fetchSealedListing } from '../eac.js'
 import { fetchKiloListing } from '../kilo.js'
 import { sessionForConversation } from '../upstream.js'
@@ -386,6 +386,16 @@ export function createModelRuntime({
     if (disposed) return { catalog, sources }
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length }
     if (disposed) return { catalog, sources }
+    const section = settings.get().aggregate
+    if (section?.enabled) await Promise.all(Object.entries(section.providers ?? {}).map(async ([id, value]) => {
+      if (id === 'eac_models' || !value?.enabled || value.managedLocal || (!value.modelMetadata && !value.discovered?.length)) return
+      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force })
+      const latest = settings.get().aggregate
+      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || latest?.providers?.[id] !== value) return
+      const updated = { ...value, discovered: snapshot.rows.map(row => row.id), modelMetadata: snapshot }
+      settings.update({ aggregate: { ...latest, providers: { ...latest.providers, [id]: updated } } })
+      settings.flush?.()
+    }))
     if (typeof accountChannelRuntime?.refresh === 'function') {
       try { await accountChannelRuntime.refresh() }
       catch (error) { logger.warn?.(`our-free-model: account catalog refresh failed (${error?.message ?? error})`) }
@@ -593,7 +603,8 @@ export function createModelRuntime({
     // Account adapters validate the declared wire-level ids. Keep the
     // existing ladder default for entries without an account menu.
     const requested = effort === '' ? undefined : effort
-    const selectedEffort = entry.accountChannel === true && hasDeclaredEffortMenu(entry) && !entry.efforts.includes(requested)
+    const selectedEffort = entry.declaredMetadata ? resolveLevel(requested, entry)?.id
+      : entry.accountChannel === true && hasDeclaredEffortMenu(entry) && !entry.efforts.includes(requested)
       ? defaultEffortFor(entry)
       : requested === undefined ? DEFAULT_LEVEL : requested
     const linkedSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
