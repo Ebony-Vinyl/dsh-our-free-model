@@ -7,7 +7,7 @@ import { normalizeModels } from '../src/plugin-platform/adapters/models.mjs'
 import { modelFeatures, modelMetadata, listingRows } from '../src/model-metadata.js'
 import { buildAggregateCatalog, discoverModels, currentMetadata } from '../src/aggregate.js'
 import { buildEacCatalog, parseListing } from '../src/catalog.js'
-import { FreeModelAdapter } from '../src/adapter.js'
+import { FreeModelAdapter, ACCOUNT_CHANNEL_PROVIDERS, accountChannelCatalog } from '../src/adapter.js'
 import { effortPatchFor, budgetFor } from '../src/effort.js'
 
 const manifest = { models: menuVectors }
@@ -95,3 +95,45 @@ try {
   assert.equal(count, before)
   assert.deepEqual(currentMetadata('cerebras', provider).rows, snapshot.rows)
 } finally { server.closeAllConnections(); server.close() }
+
+// The picker reports capacity. DSH only applies the smaller request default
+// when the caller has not specified a limit. Unknown capacity stays unset.
+{
+  const catalog = [
+    { id: 'legacy', maxOutput: 65536 },
+    { id: 'aggregate/large', channel: 'aggregate', declaredMetadata: true, maxOutput: 65536 },
+    { id: 'aggregate/small', channel: 'aggregate', declaredMetadata: true, maxOutput: 1024 },
+    { id: 'aggregate/unknown', channel: 'aggregate', declaredMetadata: true },
+  ]
+  const state = { catalog, membership: { test: catalog.map(row => row.id) }, settings: { defaultMaxTokens: 4096 } }
+  const adapter = new FreeModelAdapter({ state: () => state })
+  assert.deepEqual((await adapter.listModels('test')).map(row => row.maxOutput), [65536, 65536, 1024, undefined])
+  const defaults = async () => Promise.all(catalog.map(async row => (await adapter.resolveModel('test', row.id)).defaultMaxTokens))
+  assert.deepEqual(await defaults(), [4096, 4096, 1024, undefined])
+  delete state.settings.defaultMaxTokens
+  assert.deepEqual(await defaults(), [32768, undefined, undefined, undefined])
+}
+
+// Neither the subscription nor the account bridge should manufacture a token
+// limit for an unknown model. Check before JSON serialization can hide NaN as null.
+{
+  const sent = []
+  const runtime = {
+    catalog: () => ACCOUNT_CHANNEL_PROVIDERS.map(provider => ({ id: provider + '/unknown' })),
+    async complete(request, emit) {
+      sent.push(request.maxTokens)
+      emit({ type: 'text-delta', text: 'ok' })
+      emit({ type: 'finish', reason: { kind: 'stop' } })
+    },
+  }
+  const adapter = new FreeModelAdapter({ accountChannelRuntime: runtime, subscriptionRuntime: runtime })
+  const entries = [...accountChannelCatalog(runtime), { id: 'subscription:fixture', channel: 'subscription' }]
+  assert.equal(entries.length, ACCOUNT_CHANNEL_PROVIDERS.length + 1)
+  for (const entry of entries) {
+    for (const maxTokens of [undefined, 1234]) {
+      const stream = adapter.runSingle({ messages: [], maxTokens }, entry, { settings: { defaultMaxTokens: 512 } })
+      for await (const chunk of stream) assert.notEqual(chunk.type, 'error')
+      assert.deepEqual(sent.splice(0), [maxTokens])
+    }
+  }
+}

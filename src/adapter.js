@@ -440,7 +440,12 @@ export class FreeModelAdapter {
         context: {},
       }
     }
-    const ceiling = entry.maxOutput
+    // DSH fills an omitted request limit from ModelInfo. Keep the published
+    // capacity on listModels and never turn an unknown limit into NaN.
+    const configured = state.settings.defaultMaxTokens ?? (entry.declaredMetadata ? undefined : 32768)
+    const ceiling = Number.isSafeInteger(entry.maxOutput) && entry.maxOutput > 0
+      && Number.isSafeInteger(configured) && configured > 0
+      ? Math.min(entry.maxOutput, configured) : undefined
     const efforts = effortsFor(entry, undefined, state.settings.defaultMaxTokens)
     return {
       provider,
@@ -448,7 +453,7 @@ export class FreeModelAdapter {
       name: entry.name,
       inputModalities: entry.inputModalities ?? (entry.vision ? ['text', 'image'] : ['text']),
       context: { contextWindow: entry.contextWindow, ...(entry.maxContextWindow ? { maxContextWindow: entry.maxContextWindow } : {}) },
-      defaultMaxTokens: ceiling,
+      ...(ceiling === undefined ? {} : { defaultMaxTokens: ceiling }),
       ...efforts === undefined ? {} : { reasoning: { efforts, defaultEffort: defaultEffortFor(entry) } },
     }
   }
