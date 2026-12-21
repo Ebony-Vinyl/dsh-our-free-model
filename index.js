@@ -629,7 +629,7 @@ export function apply(ctx, config) {
   }
 
   const magpieEngine = createMagpieEngine({ dataDir, logger })
-  const optionalWorkbench = createOptionalWorkbench({ dataDir, logger, managerOptions: { timeoutMs: 600000 } })
+  const optionalWorkbench = createOptionalWorkbench({ dataDir, logger, nodeRuntime: config?.magpieNodeRuntime, managerOptions: { timeoutMs: 600000 } })
   // The extension runtime is created a few lines below; the lazy reference
   // gives the magpie lane the enhancement-hook seam without reordering boot.
   let extensionHookRuntime = null

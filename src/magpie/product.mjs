@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { prepareWindowsLauncher } from './deployment.mjs'
 import { openWorkbenchDownload } from './index.mjs'
 import { WorkbenchError, safe } from './errors.mjs'
 import { createPosixWorkbenchLauncher, posixWorkbench } from './posix-launcher.mjs'
@@ -22,13 +23,12 @@ const fail = code => { throw new WorkbenchError(code) }
 /** Thin host-owned product seam over the existing optional download manager.
  * Construction has no filesystem, network or process side effects. Neither a
  * status read nor restoring a previously selected version starts a process. */
-export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) {
+export function createOptionalWorkbench({ dataDir, logger, managerOptions = {}, nodeRuntime } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== 'object' || Array.isArray(managerOptions)) throw new TypeError('optional workbench requires an absolute dataDir and host options')
   const directory = path.join(dataDir, 'optional-magpie')
-  let manager, opening, closed = false, closing
+  let manager, opening, ownedLauncher, closed = false, closing
   const assertOpen = () => { if (closed) fail('MAGPIE_CLOSED') }
-  const open = async () => {
-    assertOpen()
+  const initialize = async () => {
     // Default to the reviewed upstream anchor (#1168). Only an explicit []
     // opts out; a non-empty array adds anchors to the pin. Pass malformed
     // values through to the download manager's trust validator.
@@ -37,16 +37,23 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} }
     else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys]
     let launcher = managerOptions.launcher
     const platform = process.platform + '-' + process.arch
+    if (launcher === undefined && process.platform === 'win32' && nodeRuntime !== undefined && (managerOptions.platform ?? platform) === platform) {
+      ownedLauncher = await prepareWindowsLauncher(nodeRuntime, path.join(directory, 'windows-launcher'), logger)
+      launcher = ownedLauncher
+    }
     if (launcher === undefined && posixWorkbench && (managerOptions.platform ?? platform) === platform) {
       launcher = createPosixWorkbenchLauncher({ directory: path.join(directory, 'posix-profile') })
     }
-    opening ??= openWorkbenchDownload({
+    return openWorkbenchDownload({
       ...managerOptions,
       directory,
       trustedKeys,
       launcher,
     }).then(value => { manager = value; return value })
-    const value = await opening
+  }
+  const open = async () => {
+    assertOpen()
+    const value = await (opening ??= initialize())
     assertOpen()
     return value
   }
@@ -93,7 +100,7 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} }
     close() {
       if (closing) return closing
       closed = true
-      closing = (async () => { await opening?.catch(() => {}); await manager?.close() })()
+      closing = (async () => { await opening?.catch(() => {}); try { await manager?.close() } finally { await ownedLauncher?.close() } })()
       closing.catch(() => { closing = null })
       return closing
     },

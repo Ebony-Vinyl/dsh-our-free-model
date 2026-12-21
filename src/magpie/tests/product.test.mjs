@@ -169,3 +169,62 @@ test('only a well-formed array can explicitly configure workbench trust', async 
   }
   assert.deepEqual(fs.readdirSync(directory), [], 'trust is validated before opening storage')
 })
+
+test('Windows deployment: only a complete reviewed runtime reaches the private native launcher', async () => {
+  const { prepareWindowsLauncher } = await import('../deployment.mjs')
+  const manifest = { platform: 'win32-x64', executable: 'C:/runtime/node.exe', version: '22.24.0', sha256: 'a'.repeat(64), size: 512,
+    license: { spdx: 'MIT', kind: 'host-reviewed', source: 'https://nodejs.org/license', path: 'C:/runtime/LICENSE', sha256: 'b'.repeat(64), size: 55 } }
+  let options
+  const warnings = [], logger = { warn: value => warnings.push(value) }, launcher = { start() { assert.fail('construction cannot start Magpie') } }
+  const make = async value => { options = value; return launcher }
+  const call = (spec, platform = 'win32-x64', factory = make) => prepareWindowsLauncher(spec, 'C:/managed', logger, factory, platform)
+  assert.equal(await call(undefined), undefined)
+  assert.equal(await call(manifest, 'linux-x64'), undefined)
+  assert.deepEqual(warnings, [])
+  for (const bad of [null, { ...manifest, executable: 'node.exe' }, { ...manifest, platform: 'win32-arm64' },
+    { ...manifest, version: undefined }, { ...manifest, size: 0 }, { ...manifest, sha256: undefined },
+    { ...manifest, license: { ...manifest.license, sha256: 'invalid' } }, { ...manifest, license: { ...manifest.license, source: 'http://nodejs.org' } },
+    { ...manifest, license: { ...manifest.license, kind: 'fixture-notice' } }]) {
+    assert.equal(await call(bad), undefined)
+  }
+  assert.equal(options, undefined)
+  assert.equal(await call(manifest), launcher)
+  assert.equal(options.nodeRuntime.sha256, manifest.sha256)
+  assert.equal(options.nodeRuntime.license.sha256, manifest.license.sha256)
+  assert.equal(options.purpose, 'production')
+  const subject = { packageId: 'ofm-workbench' }
+  const request = { dependency: { id: 'ofm-workbench-launcher' }, hostOperations: [], permissions: { process: true, files: 'session', ports: 'loopback', network: [] } }
+  assert.equal(options.policy(subject, 'use'), true)
+  assert.equal(options.policy(subject, 'install'), false)
+  assert.equal(options.authorize(subject, request), true)
+  assert.equal(options.authorize({ packageId: 'other' }, request), false)
+  assert.equal(options.authorize(subject, { ...request, permissions: { ...request.permissions, network: ['outside.invalid'] } }), false)
+  assert.equal(options.authorize(subject, { ...request, hostOperations: ['other'] }), false)
+  assert.equal(options.authorize(subject, { operation: 'workbench.launch', loopback: true, platform: manifest.platform, nodeLicense: 'host-reviewed' }), true)
+  assert.equal(options.authorize(subject, { operation: 'workbench.launch', loopback: false, platform: manifest.platform, nodeLicense: 'host-reviewed' }), false)
+  assert.equal(await call(manifest, 'win32-x64', async () => { throw new Error('private-location-fixture') }), undefined)
+  assert.ok(warnings.every(warning => !warning.includes('private-location-fixture')))
+})
+
+test('optional Windows deployment: construction and disposal never prepare or start the workbench', async t => {
+  const env = workspace(t)
+  const host = env.open({ nodeRuntime: { get platform() { throw new Error('eager deployment read') } } })
+  assert.deepEqual(fs.readdirSync(env.directory), [])
+  await host.close()
+  assert.deepEqual(fs.readdirSync(env.directory), [])
+})
+
+test('Windows product: a broken deployment leaves local status usable and reports one warning on first access, not at startup', { skip: process.platform !== 'win32' }, async t => {
+  const env = workspace(t), warnings = [], platform = process.platform + '-' + process.arch
+  const absent = { platform, version: '22.24.0', executable: path.join(env.directory, 'unavailable-node.exe'), sha256: 'a'.repeat(64), size: 100,
+    license: { spdx: 'MIT', kind: 'host-reviewed', source: 'https://nodejs.org/license', path: path.join(env.directory, 'LICENSE'), size: 12, sha256: 'b'.repeat(64) } }
+  const host = env.open({ nodeRuntime: absent, logger: { warn: row => warnings.push(row) } })
+  assert.deepEqual(warnings, [])
+  assert.deepEqual(fs.readdirSync(env.directory), [])
+  const [one, two] = await Promise.all([host.snapshot(), host.snapshot()])
+  assert.equal(one.status.state, 'uninstalled')
+  assert.equal(two.readiness.reason, 'MAGPIE_NOT_INSTALLED')
+  assert.equal(warnings.length, 1)
+  assert.ok(!warnings[0].includes(env.directory))
+  await host.close()
+})
