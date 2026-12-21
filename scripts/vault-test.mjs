@@ -448,7 +448,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const htmlProxy = http.createServer((req, res) => {
     req.on('data', () => {})
     req.on('end', () => {
-      res.writeHead(req.url.endsWith('/models') ? 524 : 502, { 'content-type': 'text/html; charset=UTF-8' })
+      res.writeHead(req.url.split('?')[0].endsWith('/models') ? 524 : 502, { 'content-type': 'text/html; charset=UTF-8' })
       res.end('<!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->\n<html><head><title>error</title></head><body>error code</body></html>')
     })
   })
@@ -476,7 +476,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const wafProxy = http.createServer((req, res) => {
     req.on('data', () => {})
     req.on('end', () => {
-      res.writeHead(req.url.endsWith('/models') ? 403 : 200, { 'content-type': 'text/html; charset=UTF-8' })
+      res.writeHead(req.url.split('?')[0].endsWith('/models') ? 403 : 200, { 'content-type': 'text/html; charset=UTF-8' })
       res.end('<!DOCTYPE html><html><head><title>宝塔免费WAF</title></head><body>Nginx 缓冲区溢出</body></html>')
     })
   })
@@ -951,7 +951,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       return Response.json({ configured: true, required: true, authorized: signedIn, starred: signedIn })
     }
     if (credential !== null && text.startsWith(credential.base)) {
-      if (text.endsWith('/models')) {
+      if (new URL(text).pathname.endsWith('/models')) {
         return new Response(JSON.stringify({ data: rosterIds.map(id => ({ id })) }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       return new Response('{"error":{"message":"relay stood down for the suite"}}', { status: 503 })
