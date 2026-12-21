@@ -117,7 +117,7 @@ export async function createLocalHub({ dataDir, factories, ports = {}, createSer
       ctx, registry, status, handleRequest,
       createAudioAdapter: fallback => voiceService?.createAudioAdapter(fallback) ?? fallback,
       handleAgentRequest: (req, res) => ctx.mcp?.handle?.(req, res) ?? false,
-      restoreAgentBindings: () => ctx.mcp?.restorePrivateBindings?.(),
+      restoreAgentBindings: () => ctx.mcp?.restorePrivateBindings?.(startupSignal),
       close() {
         closing ??= (async () => {
           controller.abort()

@@ -18,7 +18,7 @@ import {
   safeError,
   waitFor,
   writeAtomic
-} from "./chunk-LIQ5CRAY.mjs";
+} from "./chunk-JKSXAL4B.mjs";
 import {
   exactObject,
   fault,
@@ -54,7 +54,7 @@ import {
   verifyArtifact,
   verifyIndex
 } from "./chunk-U7PWMURQ.mjs";
-import "./chunk-IEXV3KEC.mjs";
+import "./chunk-ZHK7IRP5.mjs";
 
 // src/plugin-platform/candidate-packages.mjs
 import path3 from "node:path";

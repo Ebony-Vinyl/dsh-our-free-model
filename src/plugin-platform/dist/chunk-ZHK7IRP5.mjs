@@ -44,8 +44,22 @@ function isPrivateWindowsAcl(acl, currentSid, administrator = false) {
 }
 function createWindowsAdministratorCheck({ execute, whoami, options }) {
   let pending;
-  return () => {
-    pending ??= Promise.resolve().then(() => execute(typeof whoami === "function" ? whoami() : whoami, ["/groups", "/fo", "csv", "/nh"], options)).then(({ stdout }) => hasWindowsAdministratorGroup(stdout)).catch(() => {
+  async function lookup(signal) {
+    signal?.throwIfAborted();
+    const { stdout } = await execute(
+      typeof whoami === "function" ? whoami() : whoami,
+      ["/groups", "/fo", "csv", "/nh"],
+      signal ? { ...options, signal } : options
+    );
+    signal?.throwIfAborted();
+    return hasWindowsAdministratorGroup(stdout);
+  }
+  return (signal) => {
+    if (signal) return lookup(signal).catch(() => {
+      signal.throwIfAborted();
+      return false;
+    });
+    pending ??= lookup().catch(() => {
       pending = void 0;
       return false;
     });

@@ -4,7 +4,7 @@ import {
   cleanPowerShellEnv,
   createWindowsAdministratorCheck,
   isPrivateWindowsAcl
-} from "./chunk-IEXV3KEC.mjs";
+} from "./chunk-ZHK7IRP5.mjs";
 
 // src/magpie/errors.mjs
 var WorkbenchError = class extends Error {
@@ -301,7 +301,7 @@ async function protectDirectory(input, { signal } = {}) {
     } catch {
       fail2("HELPER_STORAGE_FAILED");
     }
-    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator() : false;
+    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false;
     if (!isPrivateWindowsAcl(acl, owner, administrator)) fail2("HELPER_STORAGE_UNSAFE");
   } else if (stat.mode & 63 || stat.uid !== process.getuid()) fail2("HELPER_STORAGE_UNSAFE");
   return directory;

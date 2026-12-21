@@ -122,9 +122,18 @@ await check('helper retries transient contention only, honors cancellation and r
   const original = childProcess.execFile
   const owner = 'S-1-5-21-1234'
   let mode = 'busy', reads = 0
+  const groupLookup = Promise.withResolvers()
+  const controller = new AbortController()
   try {
     Object.defineProperty(process, 'platform', { value: 'win32' })
     childProcess.execFile = (file, args, options, callback) => {
+      if (file.endsWith('whoami.exe') && args[0] === '/groups') {
+        if (mode !== 'cancel-group') return callback(null, { stdout: '"Administrators","Alias","S-1-5-32-544","Enabled"' })
+        groupLookup.resolve(options.signal)
+        if (!options.signal) return callback(new Error('missing signal'))
+        options.signal.addEventListener('abort', () => callback(options.signal.reason), { once: true })
+        return
+      }
       if (file.endsWith('whoami.exe')) return callback(null, { stdout: owner })
       if (file.endsWith('icacls.exe')) return callback(null, {})
       assert.equal(options.env.OFM_HELPER_ACL_PATH, root)
@@ -134,7 +143,7 @@ await check('helper retries transient contention only, honors cancellation and r
       if (mode === 'invalid') return callback(null, { stdout: '{' })
       const rules = [{ sid: owner, type: 'Allow' }]
       if (mode === 'foreign') rules.push({ sid: 'S-1-1-0', type: 'Allow' })
-      callback(null, { stdout: JSON.stringify({ owner, rules }) })
+      callback(null, { stdout: JSON.stringify({ owner: mode.endsWith('-group') ? 'S-1-5-32-544' : owner, rules }) })
     }
     syncBuiltinESMExports()
     const { protectDirectory } = await import('../src/plugin-platform/helpers/filesystem.mjs?acl-fixture')
@@ -145,6 +154,14 @@ await check('helper retries transient contention only, honors cancellation and r
     await assert.rejects(protectDirectory(root), { code: 'HELPER_STORAGE_UNSAFE' })
     await assert.rejects(protectDirectory(root, { signal: AbortSignal.abort() }), { name: 'AbortError' })
     assert.equal(reads, 5)
+    mode = 'cancel-group'
+    const checking = protectDirectory(root, { signal: controller.signal })
+    const lookupSignal = await groupLookup.promise
+    controller.abort()
+    await assert.rejects(checking, { name: 'AbortError' })
+    assert.equal(lookupSignal?.aborted, true)
+    mode = 'retry-group'
+    assert.equal(await protectDirectory(root, { signal: new AbortController().signal }), root)
   } finally {
     childProcess.execFile = original
     syncBuiltinESMExports()

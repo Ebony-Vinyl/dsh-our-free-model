@@ -52,7 +52,7 @@ export async function protectDirectory(input, { signal } = {}) {
     const { stdout } = await aclCommand(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory })
     let acl
     try { acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim()) } catch { fail('HELPER_STORAGE_FAILED') }
-    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator() : false
+    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false
     if (!isPrivateWindowsAcl(acl, owner, administrator)) fail('HELPER_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('HELPER_STORAGE_UNSAFE')
   return directory

@@ -17,7 +17,7 @@ import {
   cleanPowerShellEnv,
   createWindowsAdministratorCheck,
   isPrivateWindowsAcl
-} from "./chunk-IEXV3KEC.mjs";
+} from "./chunk-ZHK7IRP5.mjs";
 
 // src/plugin-platform/install/errors.mjs
 var InstallError = class extends Error {
