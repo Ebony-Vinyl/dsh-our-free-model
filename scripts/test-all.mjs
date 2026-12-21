@@ -170,6 +170,7 @@ const suites = [
   ...['core', 'providers', 'runtime', 'stream', 'templates'].map(name => [`local-hub-voice-${name}`, `../packages/local-hub/voice/tests/${name}.test.mjs`, []]),
   ['local-hub-agents', '../packages/local-hub/agents/tests/run.mjs', []],
   ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
+  ['windows-job-bootstrap', '../src/plugin-platform/helpers/tests/windows-job-bootstrap.test.mjs', [], undefined, { noChildPreload: true }],
   ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', [], 420_000, { noChildPreload: true }],
   ['workbench', 'workbench-test.mjs', []],
   ['agent-sessions', 'agent-sessions-test.mjs', []],
