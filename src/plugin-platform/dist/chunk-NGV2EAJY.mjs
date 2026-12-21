@@ -401,7 +401,7 @@ async function managerLock(root) {
       } catch {
         fail2("HELPER_RECOVERY_REQUIRED");
       }
-      if (!Number.isSafeInteger(prior.pid) || prior.pid <= 0 || typeof prior.nonce !== "string") fail2("HELPER_RECOVERY_REQUIRED");
+      if (!Number.isSafeInteger(prior?.pid) || prior.pid <= 0 || typeof prior.nonce !== "string") fail2("HELPER_RECOVERY_REQUIRED");
       if (alive(prior.pid)) fail2("HELPER_MANAGER_LOCKED");
       await fs.unlink(lock);
     }

@@ -108,7 +108,7 @@ export async function managerLock(root) {
     if (exists) {
       let prior
       try { prior = JSON.parse(await fs.readFile(lock, 'utf8')) } catch { fail('HELPER_RECOVERY_REQUIRED') }
-      if (!Number.isSafeInteger(prior.pid) || prior.pid <= 0 || typeof prior.nonce !== 'string') fail('HELPER_RECOVERY_REQUIRED')
+      if (!Number.isSafeInteger(prior?.pid) || prior.pid <= 0 || typeof prior.nonce !== 'string') fail('HELPER_RECOVERY_REQUIRED')
       if (alive(prior.pid)) fail('HELPER_MANAGER_LOCKED')
       await fs.unlink(lock)
     }

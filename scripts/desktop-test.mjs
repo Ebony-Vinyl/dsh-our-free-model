@@ -154,6 +154,32 @@ try {
     await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE', 'LH_STORAGE_FAILED'])
     assert.equal(fs.readFileSync(file, 'utf8'), 'user data, not a studio directory')
   })
+  await check('工坊锁被占用或无法确认归属时保留锁，只暂停工坊，管理页仍可登录', async () => {
+    for (const [name, content, code] of [
+      ['.manager.guard', '{', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', '{"pid":', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', 'null', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', JSON.stringify({ pid: process.pid, nonce: 'other-owner' }), 'LH_BUSY'],
+    ]) {
+      const directory = fs.mkdtempSync(path.join(scratch, 'studio-lock-'))
+      const studio = path.join(directory, 'local-hub')
+      fs.mkdirSync(studio, { mode: 0o700 })
+      fs.writeFileSync(path.join(studio, name), content, { mode: 0o600 })
+      await expectStudioPaused(directory, [code])
+      assert.deepEqual(fs.readdirSync(studio), [name])
+      assert.equal(fs.readFileSync(path.join(studio, name), 'utf8'), content)
+      if (code === 'LH_BUSY') {
+        // The fixture owns this lock. Releasing it must allow Studio to reopen.
+        fs.unlinkSync(path.join(studio, name))
+        const restarted = launch({ directory })
+        const ready = await restarted.ready()
+        assert.equal(ready.protocol, 'ofm-desktop-ready/v1')
+        assert.equal(JSON.parse(fs.readFileSync(path.join(studio, name), 'utf8')).pid, ready.pid)
+        await restarted.stop()
+        assert.equal(fs.existsSync(path.join(studio, name)), false)
+      }
+    }
+  })
   if (process.platform === 'win32') {
     await check('Windows 工坊有额外的显式权限时只禁用工坊，不接管目录', async () => {
       const directory = fs.mkdtempSync(path.join(scratch, 'studio-acl-'))

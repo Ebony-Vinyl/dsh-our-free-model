@@ -15,11 +15,19 @@ import { createAgentVoicePort, createAgentVisionPort } from './shared/agent-host
 // Return a management-only diagnostic for known private-storage failures. This
 // object deliberately exposes no registry, model gateway, audio or agent route.
 export function pausedHubForStorageError(error) {
-  const code = ['HELPER_STORAGE_UNSAFE', 'HELPER_FILE_BOUNDARY', 'LH_STORAGE_UNSAFE', 'EEXIST', 'ENOTDIR'].includes(error?.code)
-    ? 'LH_STORAGE_UNSAFE'
-    : ['HELPER_STORAGE_FAILED', 'LH_STORAGE_FAILED', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC'].includes(error?.code)
-      ? 'LH_STORAGE_FAILED' : null
-  return code ? Object.freeze({ code, handleRequest: createHubApi({ unavailable: code }) }) : null
+  // The desktop already owns service.lock. An occupied or unverifiable
+  // Studio lock must keep Studio closed without blocking the management UI.
+  let code
+  if (error?.code === 'HELPER_MANAGER_LOCKED') {
+    code = 'LH_BUSY'
+  } else if (['HELPER_RECOVERY_REQUIRED', 'HELPER_STORAGE_UNSAFE', 'HELPER_FILE_BOUNDARY', 'LH_STORAGE_UNSAFE', 'EEXIST', 'ENOTDIR'].includes(error?.code)) {
+    code = 'LH_STORAGE_UNSAFE'
+  } else if (['HELPER_STORAGE_FAILED', 'LH_STORAGE_FAILED', 'EACCES', 'EPERM', 'EROFS', 'ENOSPC'].includes(error?.code)) {
+    code = 'LH_STORAGE_FAILED'
+  } else {
+    return null
+  }
+  return Object.freeze({ code, handleRequest: createHubApi({ unavailable: code }) })
 }
 
 export async function createLocalHub({ dataDir, factories, ports = {}, createServices, serviceOptions, logger = console, clock = Date.now, store: suppliedStore, startupSignal, onStartupStage } = {}) {
