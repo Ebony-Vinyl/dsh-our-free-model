@@ -242,7 +242,7 @@ relay.port = relay.server.address().port
     return request
   }
   try {
-    await fetchSealedListing({ mode: 'worker', base: 'https://202.189.51.40/eac/v1', signingSecret: SIGNING })
+    await fetchSealedListing({ mode: 'worker', base: 'https://64.178.100.105/eac/v1', signingSecret: SIGNING })
   } finally {
     https.request = original
     lane.proxy = undefined
