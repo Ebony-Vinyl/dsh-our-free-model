@@ -2708,5 +2708,12 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
   .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }
+/* Main-area page opened from the sidebar entry: a viewport-filling scroller
+   with the same 28px top inset and centred column as the shell's other
+   global pages (Plugins, Automation tasks). */
+.ofm_mainpanel{box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;overflow:auto;padding:28px clamp(24px,4vw,48px) 48px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base)}
+[data-platform='darwin'] .ofm_mainpanel{padding-top:calc(28px + var(--dsh-frame-top-clearance,0px))}
+.ofm_mainpanel>.ofm_root{max-width:1080px;margin-inline:auto;flex:none}
+@media(max-width:767px){.ofm_mainpanel{padding-inline:16px}}
 `
 

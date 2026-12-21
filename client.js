@@ -6935,6 +6935,13 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
   .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }
+/* Main-area page opened from the sidebar entry: a viewport-filling scroller
+   with the same 28px top inset and centred column as the shell's other
+   global pages (Plugins, Automation tasks). */
+.ofm_mainpanel{box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;overflow:auto;padding:28px clamp(24px,4vw,48px) 48px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base)}
+[data-platform='darwin'] .ofm_mainpanel{padding-top:calc(28px + var(--dsh-frame-top-clearance,0px))}
+.ofm_mainpanel>.ofm_root{max-width:1080px;margin-inline:auto;flex:none}
+@media(max-width:767px){.ofm_mainpanel{padding-inline:16px}}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -16760,12 +16767,41 @@ function selectGuideModels(catalog, filters) {
         locale: NS,
       }, props => h(SettingsPage, { ...props, locale: localeTag(ctx), ctx })))
 
+      // The left sidebar's entry and the main-area page it opens. The page is
+      // the same SettingsPage the Settings shell hosts, so both entrances share
+      // one implementation; selecting the entry never touches the current
+      // Session. The sidebar owns the row, its label and the selected state.
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: 'our-free-model',
+        locale: NS,
+      }, props => h('div', { className: 'ofm_mainpanel' }, h(SettingsPage, { ...props, locale: localeTag(ctx), ctx }))))
+
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist',
+        id: 'our-free-model',
+        order: 20,
+        label: () => t('nav'),
+        locale: NS,
+      }, OurFreeModelIcon))
+
       ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
         name: 'settings.onboarding',
         id: 'our-free-model-announcement',
         order: -50,
         locale: NS,
       }, props => h(AnnouncementGate, { ...props, t: Object.assign(x => t(x), { locale: localeTag(ctx) }) })))
+    }
+    /**
+     * The sidebar row's icon. The sidebar owns the button, its accessible
+     * label and the selected state; this only draws the 16px spark in the
+     * inherited text colour, as a direct inline glyph inside the row.
+     */
+    function OurFreeModelIcon(props) {
+      const size = props?.size ?? 16
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true', focusable: 'false' },
+        h('path', { d: 'M6.9 1.7 8 5l3.3 1.1L8 7.2 6.9 10.5 5.8 7.2 2.5 6.1 5.8 5 6.9 1.7Z', fill: 'currentColor' }),
+        h('path', { d: 'M11.8 8.9 12.5 11l2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z', fill: 'currentColor' }))
     }
     /**
      * Owns the announcement's readiness.

@@ -649,14 +649,30 @@ export function apply(ctx, config) {
     logger.warn?.('our-free-model: private subscription storage is unavailable')
   }
   let nativeModels
-  let nativeModelTraeMaxContext
   const readNativeTraeMaxContext = () => readTraeMaxContextPreference(resolveTraeMaxContextHome(ctx, home))
+  // The catalog starts against the current preference. Leaving this undefined
+  // makes the first `llm/adapters-updated` compare a boolean to undefined,
+  // refresh, and emit the same event again forever when no TRAE account runs.
+  let nativeModelTraeMaxContext = readNativeTraeMaxContext()
+  let nativeTraePreferenceRefresh
   const refreshNativeModelsForTraePreference = async () => {
     if (!nativeModels) return
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
-      await nativeModels.refresh()
-    }
+    if (nativeTraePreferenceRefresh !== undefined) return nativeTraePreferenceRefresh
+    if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+    nativeTraePreferenceRefresh = (async () => {
+      try {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
+          await nativeModels.refresh()
+        }
+        if (readNativeTraeMaxContext() !== nativeModelTraeMaxContext) {
+          nativeModelTraeMaxContext = readNativeTraeMaxContext()
+        }
+      } finally {
+        nativeTraePreferenceRefresh = undefined
+      }
+    })()
+    return nativeTraePreferenceRefresh
   }
   const nativeModelProxy = { catalog: () => nativeModels?.catalog() ?? [], handles: id => nativeModels?.handles(id) === true, complete: (...args) => nativeModels.complete(...args) }
   subscriptionRuntime = combineSubscriptionRuntimes(nativeModelProxy, magpieModels, subscriptionRuntime)
