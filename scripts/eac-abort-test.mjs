@@ -320,7 +320,7 @@ await test('an IP target through the EAC tunnel is verified with host, not SNI',
     connectSeen = true
     tunnels.add(socket)
     socket.on('close', () => tunnels.delete(socket))
-    assert.equal(req.url, '202.189.51.40:443')
+    assert.equal(req.url, '64.178.100.105:443')
     socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
   })
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
@@ -351,10 +351,10 @@ await test('an IP target through the EAC tunnel is verified with host, not SNI',
       return request
     }
 
-    const response = await directFetch('https://202.189.51.40/eac/v1/models')
+    const response = await directFetch('https://64.178.100.105/eac/v1/models')
     assert.equal(response.status, 200)
     assert.equal(connectSeen, true)
-    assert.equal(tlsOptions?.host, '202.189.51.40')
+    assert.equal(tlsOptions?.host, '64.178.100.105')
     assert.equal(Object.hasOwn(tlsOptions, 'servername'), false)
     assert.equal(tlsOptions?.ALPNProtocols?.includes('http/1.1'), true)
     const expected = new crypto.X509Certificate(loadEacRootCa()).fingerprint256

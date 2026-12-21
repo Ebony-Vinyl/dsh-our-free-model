@@ -816,7 +816,7 @@ try {
     const seen = []
     let opened = null
     const eac = createStandaloneEac({
-      dataDir: dir, credentialOf: () => ({ mode: 'worker', base: 'https://202.189.51.40/eac/v1', signingSecret: 's'.repeat(32) }),
+      dataDir: dir, credentialOf: () => ({ mode: 'worker', base: 'https://64.178.100.105/eac/v1', signingSecret: 's'.repeat(32) }),
       fetch: async (url, { headers, redirect }) => {
         assert.equal(redirect, 'manual')
         assert.match(headers['x-ofm-login-challenge'], /^[A-Za-z0-9_-]{43}$/)
