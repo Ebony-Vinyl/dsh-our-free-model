@@ -215,13 +215,29 @@ export async function startStandalone({
   let marketStatsClient
   let nativeCandidateReady
   let nativeModels
-  let nativeModelTraeMaxContext
+  let publishedTraeScan
+  let requestedTraeMaxContext
   const readNativeTraeMaxContext = () => readTraeMaxContextPreference(dataDir)
   const refreshNativeModelsForTraePreference = async () => {
-    if (!nativeModels) return
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
-      await nativeModels.refresh()
+    if (stopped || !nativeModels) return
+    const preference = readNativeTraeMaxContext()
+    if (requestedTraeMaxContext !== undefined) {
+      requestedTraeMaxContext = preference
+      return
+    }
+    if (preference === publishedTraeScan?.preference) return
+    requestedTraeMaxContext = preference
+    try {
+      // Retry once if a refresh reused an older scan or all TRAE listings failed.
+      let attempts = 0
+      while (!stopped && attempts < 2) {
+        if (publishedTraeScan?.preference === requestedTraeMaxContext && !publishedTraeScan.failed) return
+        const requested = requestedTraeMaxContext
+        await nativeModels.refresh()
+        attempts = requested === requestedTraeMaxContext ? attempts + 1 : 0
+      }
+    } finally {
+      requestedTraeMaxContext = undefined
     }
   }
   let magpieModels
@@ -547,8 +563,24 @@ export async function startStandalone({
         if (nativeCandidatePurpose !== 'product' || stopped) return
         // Scopes come from the live runtime: a store install or disable changes
         // the provider set while the service is up.
-        const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
-        nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+        let scan
+        const productCandidate = withTraeMaxContextPreference(candidate, method => {
+          if (method !== 'models.list') return readNativeTraeMaxContext()
+          scan.attempted = true
+          return scan.preference
+        }, () => { scan.listed = true })
+        nativeModels = createNativeProductModels({
+          candidate: productCandidate, stats: stores.stats, logger,
+          scopesOf: () => {
+            // Consume the preference once for this whole scan, even if no TRAE account is ready.
+            scan = { preference: readNativeTraeMaxContext(), attempted: false, listed: false }
+            return candidate.providerScopes()
+          },
+          onRefreshed: () => {
+            publishedTraeScan = { preference: scan.preference, failed: scan.attempted && !scan.listed }
+          },
+          onChanged: () => { if (!stopped) runtime?.syncAggregateCatalog() },
+        })
         await nativeModels.refresh()
       }).catch(error => logger.warn?.(`our-free-model standalone: native candidate unavailable (${error?.code ?? 'CANDIDATE_FAILED'})`))
     }

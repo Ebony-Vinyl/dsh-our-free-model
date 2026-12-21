@@ -64,7 +64,7 @@ function createRuntime(candidate, home, onModelPreference = () => {}) {
   })
 }
 
-async function pluginWithCandidate(candidate) {
+async function productWithCandidate(candidate, standalone = false) {
   // Keep the bundled product catalog and substitute just the provider host.
   const host = new URL('../src/plugin-platform/dist/host.mjs', import.meta.url)
   const fixture = `data:text/javascript,${encodeURIComponent(`
@@ -75,11 +75,15 @@ async function pluginWithCandidate(candidate) {
   Object.assign((await import(fixture)).provider, candidate)
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      if (specifier === './src/plugin-platform/dist/host.mjs') return { url: fixture, shortCircuit: true }
+      if (specifier === (standalone ? '../../src/plugin-platform/dist/host.mjs' : './src/plugin-platform/dist/host.mjs')) {
+        return { url: fixture, shortCircuit: true }
+      }
       return next(specifier, context)
     },
   })
-  try { return await import('../index.js?fixture') } finally { hooks.deregister() }
+  try {
+    return await (standalone ? import('../packages/standalone/service.mjs?fixture') : import('../index.js?fixture'))
+  } finally { hooks.deregister() }
 }
 
 async function mountProduct(t, candidate) {
@@ -100,7 +104,7 @@ async function mountProduct(t, candidate) {
     }
   })
   const { fakeContext, until } = await import('./lib/fake-kernel.mjs')
-  const { apply, inject } = await (candidate ? pluginWithCandidate(candidate) : import('../index.js'))
+  const { apply, inject } = await (candidate ? productWithCandidate(candidate) : import('../index.js'))
   ctx = fakeContext({ inject, mounted: ['llm'] })
   // Exercise the native mount without starting unrelated network refreshes.
   const effect = ctx.effect
@@ -153,6 +157,19 @@ test('an empty native catalog ignores its own updates and follows external TRAE 
   assert.equal(host.broadcasts, 3)
 })
 
+test('unchanged provider refresh keeps the mounted host silent', async t => {
+  const { candidate, modelRequests } = createCandidate()
+  let refresh
+  const host = await mountProduct(t, {
+    ...candidate, providerScopes: () => [scope], close() {},
+    onChanged(fn) { refresh = fn; return () => {} },
+  })
+  assert.equal(host.broadcasts, 1)
+  await refresh()
+  assert.deepEqual(modelRequests, [false, false], 'candidate event actually re-listed models')
+  assert.equal(host.broadcasts, 1)
+})
+
 test('a TRAE preference change retries a failed listing only once', async t => {
   const { candidate, modelRequests } = createCandidate()
   let failures = 0, attempts = 0
@@ -185,6 +202,72 @@ test('a TRAE preference change retries a failed listing only once', async t => {
   host.notify()
   await tick()
   assert.equal(attempts, 5)
+})
+
+test('standalone refresh records the last preference even with no native provider rows', async t => {
+  const home = fs.realpathSync(createTemporaryHome())
+  const { until } = await import('./lib/fake-kernel.mjs')
+  const previous = process.env.DSH_TRAE_MAX_MODE
+  delete process.env.DSH_TRAE_MAX_MODE
+  let service
+  t.after(async () => {
+    try { await service?.close() } finally {
+      if (previous !== undefined) process.env.DSH_TRAE_MAX_MODE = previous
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  const fixture = createCandidate()
+  let scans = 0
+  let scopes = []
+  let refreshNative
+  let failNextListing = false
+  const { startStandalone } = await productWithCandidate({
+    ...fixture.candidate,
+    providerScopes: () => { scans++; return scopes },
+    onChanged(listener) { refreshNative = listener; return () => {} },
+    async dispatch(input) {
+      if (input.method === 'models.list' && failNextListing) {
+        failNextListing = false
+        throw new Error('fixture unavailable')
+      }
+      return fixture.candidate.dispatch(input)
+    },
+    close() {},
+  }, true)
+  service = await startStandalone({
+    dataDir: home, port: 0, refresh: false, logger: { warn() {} },
+    nativeCandidate: { id: 'fixture-standalone', purpose: 'product', snapshot: { contract: 'ofm-native-mechanism/1', packages: [] } },
+  })
+  await service.ready
+  await until(() => scans >= 1, { what: 'standalone initial native catalog' })
+  const refreshChannels = async () => { await service.channels.refresh(); await tick() }
+  await refreshChannels()
+  assert.equal(scans, 1, 'unchanged preference must not rescan an empty native catalog')
+
+  savePreference(home, true)
+  await refreshChannels()
+  assert.equal(scans, 2, 'change scans exactly once even without accounts')
+  await refreshChannels()
+  assert.equal(scans, 2, 'the empty scan must retain the new preference')
+
+  // A real provider-topology update must still trigger an unconditional scan.
+  scopes = [scope]
+  refreshNative()
+  await until(() => service.runtime.state().catalog.some(row => row.nativeProvider && row.contextWindow === 1_000_000), { what: 'native provider appears with Max preference' })
+  savePreference(home, false)
+  await refreshChannels()
+  await until(() => service.runtime.state().catalog.some(row => row.nativeProvider && row.contextWindow === 200_000), { what: 'native provider drops to standard preference' })
+  assert.equal(scans, 4)
+  assert.deepEqual(fixture.modelRequests, [true, false])
+
+  // A failed listing for a new preference still gets one retry.
+  failNextListing = true
+  savePreference(home, true)
+  await refreshChannels()
+  await until(() => service.runtime.state().catalog.some(row => row.nativeProvider && row.contextWindow === 1_000_000), { what: 'native provider recovers on retry' })
+  assert.equal(scans, 6)
+  assert.deepEqual(fixture.modelRequests, [true, false, true])
 })
 
 test('TRAE preference home follows the channel-pack override and profile precedence', () => {
