@@ -181,7 +181,7 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | :--- | :--- | :--- |
 | Free lane | The OpenCode keyless gateway | Nothing |
 | Kilo free pool | Kilo AI's public gateway | Nothing |
-| EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
+| EAC | A gateway the project maintainers run | A [supported host](docs/features.md#账号渠道与-eac), GitHub sign-in, and a verified star on this repository |
 | Eleven account channels | Each channel's own official endpoints | An account on that platform |
 | Native channel packages | Official endpoints or account protocols from 59 packages | The matching account or key |
 | Aggregate lane | Third-party providers and local keyless endpoints | Your own API key (local keyless endpoints need none) |
@@ -198,7 +198,7 @@ Settings → Our Free Model, thirteen pages:
 | Free models | Free-lane roster; the tank level is the share of reachable models |
 | Routing | Fallback chain editor |
 | Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
-| EAC models | EAC authorisation and models; the level is pool load |
+| EAC models | On supported hosts, shows models and pool load after GitHub authorisation and star verification |
 | EAC router | Manage accounts, check daily sign-ins, verify MiniMax credit deposits and refresh supported model catalogs. In DSH, sync the subagent model allowlist. |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
 | Model workspace (magpie) | Subscription accounts and the local model workbench |
@@ -256,7 +256,7 @@ Release introductions and update manifests, the plugin market index, egress IP p
 - **This plugin is a client, not a model service.** Every model response is produced and transmitted by the third-party upstreams above (the OpenCode keyless gateway, Kilo AI's public gateway, and any EAC gateway you deploy). The plugin does not host, modify or filter model output, and models can produce wrong, outdated or biased content.
 - **Free does not mean unlimited, and does not mean private.** Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn at any time. Kilo's free pool states that prompts may be logged by the upstream provider and used to improve their services. **Do not send passwords, keys, personal identifiers, trade secrets or anything you would not hand to a third party** through the free lane; use your own paid API for production and sensitive work.
 - **Upstream terms are yours to follow.** Using a channel means you accept that upstream's terms of service and usage policy. Rate limits, bans or other consequences of violating them are the user's responsibility.
-- **The EAC channel is for GitHub-authorised users only.** The gateway is run by the project maintainers and unlocks with a GitHub login plus a star on this repository, at no cost.
+- **The EAC channel requires both a supported host and user authorisation.** On a [supported host](docs/features.md#账号渠道与-eac), sign in to GitHub and verify that you have starred this repository to use the channel at no cost. The independent HarmonyOS DSHM port is not currently a supported EAC host; GitHub authorisation does not replace host verification.
 - **This plugin is not affiliated with or endorsed by any upstream vendor.** Vendor names and trademarks belong to their owners and are referenced only to describe provenance.
 
 ## Development and contributing
