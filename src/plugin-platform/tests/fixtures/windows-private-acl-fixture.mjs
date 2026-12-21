@@ -33,7 +33,7 @@ export async function withWindowsAclStub({ member = true, acl }, callback) {
     }
     if (name.endsWith('powershell.exe')) {
       state.calls.powershell.push({ args, env: options?.env ?? {} })
-      const acl = typeof state.acl === 'function' ? state.acl(options?.env ?? {}) : state.acl
+      const acl = typeof state.acl === 'function' ? await state.acl(options?.env ?? {}) : state.acl
       return { stdout: JSON.stringify(acl), stderr: '' }
     }
     throw new Error(`Unexpected fixture command: ${file}`)

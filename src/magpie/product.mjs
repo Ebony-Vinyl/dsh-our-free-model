@@ -38,7 +38,9 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {}, 
     let launcher = managerOptions.launcher
     const platform = process.platform + '-' + process.arch
     if (launcher === undefined && process.platform === 'win32' && nodeRuntime !== undefined && (managerOptions.platform ?? platform) === platform) {
-      ownedLauncher = await prepareWindowsLauncher(nodeRuntime, path.join(directory, 'windows-launcher'), logger)
+      // A sibling prevents launcher preparation from precreating the user's
+      // download store with Windows' default ACL before the store can secure it.
+      ownedLauncher = await prepareWindowsLauncher(nodeRuntime, path.join(dataDir, 'optional-magpie-windows-launcher'), logger)
       launcher = ownedLauncher
     }
     if (launcher === undefined && posixWorkbench && (managerOptions.platform ?? platform) === platform) {

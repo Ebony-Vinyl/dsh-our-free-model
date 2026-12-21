@@ -34,7 +34,7 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-TVY4NSKN.mjs";
+} from "./chunk-SY7HPYQT.mjs";
 import {
   readIndex,
   writeAtomic
@@ -11084,7 +11084,7 @@ function createOptionalWorkbench({ dataDir, logger, managerOptions = {}, nodeRun
     let launcher = managerOptions.launcher;
     const platform2 = process.platform + "-" + process.arch;
     if (launcher === void 0 && process.platform === "win32" && nodeRuntime !== void 0 && (managerOptions.platform ?? platform2) === platform2) {
-      ownedLauncher = await prepareWindowsLauncher(nodeRuntime, path20.join(directory, "windows-launcher"), logger);
+      ownedLauncher = await prepareWindowsLauncher(nodeRuntime, path20.join(dataDir, "optional-magpie-windows-launcher"), logger);
       launcher = ownedLauncher;
     }
     if (launcher === void 0 && posixWorkbench && (managerOptions.platform ?? platform2) === platform2) {

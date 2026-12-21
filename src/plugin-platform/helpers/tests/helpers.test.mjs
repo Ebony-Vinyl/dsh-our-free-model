@@ -101,14 +101,50 @@ describe('Windows private directory ACL validation', () => {
   })
 
   test('real Windows protectDirectory keeps a private DACL and rejects an explicit third-party ACE', { skip: process.platform !== 'win32', timeout: 60_000 }, async t => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-helper-acl-'))
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-helper-acl-'))
+    const directory = path.join(root, 'private')
     t.after(async () => {
-      assert.equal(path.dirname(directory), os.tmpdir()); assert.ok(path.basename(directory).startsWith('ofm-helper-acl-'))
-      await fs.rm(directory, { recursive: true, force: true })
+      assert.equal(path.dirname(root), os.tmpdir()); assert.ok(path.basename(root).startsWith('ofm-helper-acl-'))
+      await fs.rm(root, { recursive: true, force: true })
     })
+    await assert.rejects(fs.lstat(directory), { code: 'ENOENT' })
     assert.equal(await protectDirectory(directory), await fs.realpath(directory))
     execFileSync(windowsSystem('icacls.exe'), [directory, '/grant', '*S-1-1-0:(OI)(CI)R'], { windowsHide: true })
     await assert.rejects(protectDirectory(directory), code('HELPER_STORAGE_UNSAFE'))
+  })
+
+  test('new private root gets a protected DACL at creation; existing rules are still verified', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-helper-create-acl-'))
+    const directory = path.join(root, 'fresh')
+    t.after(async () => {
+      assert.equal(path.dirname(root), os.tmpdir()); assert.ok(path.basename(root).startsWith('ofm-helper-create-acl-'))
+      await fs.rm(root, { recursive: true, force: true })
+    })
+    const accepted = { owner: userSid, rules: [allow(userSid), allow(systemSid)], protected: true }
+    const refused = { ...accepted, rules: [...accepted.rules, allow(TEST_STRANGER_SID)] }
+    const canonicalRoot = await fs.realpath(root)
+    const fixtureAcl = async env => {
+      if (env.OFM_HELPER_ACL_SID) {
+        assert.equal(env.OFM_HELPER_ACL_SID, userSid)
+        assert.equal(path.dirname(env.OFM_HELPER_ACL_PATH), canonicalRoot)
+        // Model the filesystem side effect only in the private test tree.
+        await fs.mkdir(env.OFM_HELPER_ACL_PATH, { mode: 0o700 })
+        return path.basename(env.OFM_HELPER_ACL_PATH) === 'unprotected' ? { ...accepted, protected: false } : accepted
+      }
+      return refused
+    }
+    await withWindowsAclStub({ acl: fixtureAcl }, async ({ state, importFresh }) => {
+      const { protectDirectory: subject } = await importFresh(new URL('../filesystem.mjs', import.meta.url))
+      assert.equal(await subject(directory), await fs.realpath(directory))
+      assert.equal(state.calls.icacls.length, 0, 'fresh directory must not be exposed with default ACLs first')
+      const createScript = Buffer.from(state.calls.powershell.at(-1).args.at(-1), 'base64').toString('utf16le')
+      assert.match(createScript, /SetAccessRuleProtection\(\$true,\$false\)/)
+      assert.match(createScript, /CreateDirectory\(\$env:OFM_HELPER_ACL_PATH,\$security\)/)
+      await assert.rejects(subject(path.join(root, 'unprotected')), code('HELPER_STORAGE_UNSAFE'))
+      await assert.rejects(subject(directory), code('HELPER_STORAGE_UNSAFE'))
+      const readScript = Buffer.from(state.calls.powershell.at(-1).args.at(-1), 'base64').toString('utf16le')
+      assert.doesNotMatch(readScript, /CreateDirectory|SetAccessRuleProtection/)
+    })
   })
 
   test('protectDirectory wires whoami /groups membership through the Administrators-owner path and rejects foreign or Deny ACEs', async t => {
