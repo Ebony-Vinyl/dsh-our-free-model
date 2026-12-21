@@ -12,9 +12,9 @@ function modelRows(runtime) {
   try {
     return runtime.publicModelRows().map(row => ({
       id: String(row.id), contextWindow: Number.isFinite(row.context_window) ? row.context_window : Number.isFinite(row.contextWindow) ? row.contextWindow : null,
-      maxOutput: row.max_output_tokens ?? row.maxOutput ?? null,
-      effortDefault: row.x_ofm_effort_default ?? row.effortDefault,
-      reasoning: row.reasoning,
+      ...(Number.isFinite(row.max_output_tokens ?? row.maxOutput) ? { maxOutput: row.max_output_tokens ?? row.maxOutput } : {}),
+      ...(typeof (row.x_ofm_effort_default ?? row.effortDefault) === 'string' ? { effortDefault: row.x_ofm_effort_default ?? row.effortDefault } : {}),
+      ...(typeof row.reasoning === 'boolean' ? { reasoning: row.reasoning } : {}),
       efforts: Array.isArray(row.x_ofm_efforts ?? row.efforts) ? (row.x_ofm_efforts ?? row.efforts).filter(value => typeof value === 'string').slice(0, 16) : [],
     })).filter(row => row.id)
   } catch { return [] }
