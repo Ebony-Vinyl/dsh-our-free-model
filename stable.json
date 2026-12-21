@@ -1,8 +1,8 @@
 {
-  "version": "3.2.1",
-  "sequence": 5,
-  "tag": "v3.2.1",
-  "commit": "2f110cb987469c86e43aa58afd2c82172be7d66a",
-  "manifestSha256": "89dd2c3ed19308e46ab165074274dfbe068909044cb451f1aeddfeda37b8a060",
-  "signature": "g4Gl8C8d7u9383KRCKD5UAPGSf+LY/yBgo/GaShcN1jnrSuRYjPZGDfhEQDZdu3Gjm+wZlP0ubEhdCnJWlMrCw=="
+  "version": "3.2.3",
+  "sequence": 6,
+  "tag": "v3.2.3",
+  "commit": "5505d91659ee0f66dc6be5def9d5f2f938f31933",
+  "manifestSha256": "422a0b3fb4c266aaa846c9e14c48278ade1cd200f7e7cbf51097939c184d9391",
+  "signature": "X77o6KDtUAZ7nk5loq8Al7K+QcPpoF4xrxy92F+UHI1ixGB5WWUkz+tEGJ5O3lGvWbC67e49ZIKFICGlwweNDw=="
 }
