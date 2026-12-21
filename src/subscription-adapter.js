@@ -25,6 +25,7 @@ export function subscriptionCatalog(runtime) {
       channel: 'subscription',
       subscriptionId: row.subscriptionId,
       subscriptionProvider: row.subscriptionProvider,
+      ...(row.maxContextWindow ? { maxContextWindow: capacity(row.maxContextWindow) } : {}),
       contextWindow: capacity(row.contextWindow, row.nativeProvider ? undefined : 131072),
       maxOutput: capacity(row.maxOutput, row.nativeProvider ? undefined : 8192),
       ...(row.nativeProvider ? { nativeProvider: true, packageId: row.packageId, providerId: row.providerId } : {}),

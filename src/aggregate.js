@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { listingRows, mergeMetadata, menuFields } from './model-metadata.js'
 ﻿/**
  * Outbound wire for the aggregate lane: the user's own keys at third-party
  * providers.
@@ -35,12 +37,7 @@
  * An anthropic-messages row is therefore served on the messages wire end to
  * end, and the poster pushes the provider's own frames through untouched.
  *
- * Reasoning effort: the registry declares no provider-native effort fields, so
- * a row here declares no thinking menu either. The harness's effort ids are the
- * plugin's own ladder (`light`/`balanced`/`deep`, src/effort.js), which the
- * shared budget logic turns into a `max_tokens` ceiling — the one control every
- * provider in this registry accepts.
- *
+ * Only the upstream menu controls reasoning. Output limits are independent.
  * Keys: every string that reaches a message — a classified failure, a body
  * snippet, a probe's answer — passes through `redact`, so a provider that
  * echoes the credential back (a 401 body usually does) still cannot put it in
@@ -184,8 +181,6 @@ const CHAT_SUFFIX = Object.freeze({
   'anthropic-messages': '/messages',
 })
 
-const DEFAULT_CONTEXT_WINDOW = 131072
-const DEFAULT_MAX_OUTPUT = 32768
 const SNIFF_BYTES = 4096
 const LISTING_TIMEOUT_MS = 15000
 const TURN_TIMEOUT_MS = 300000
@@ -290,7 +285,9 @@ function modelIdsFor(provider, setting, managed) {
   // `discovered` is the optional cache a listing round writes back (see
   // `fetchProviderModels`): rows built from it are the only ones marked
   // 'discovered', so a picker can tell a live roster from a configured one.
-  const discovered = stringList(setting?.discovered)
+  const snapshot = currentMetadata(provider.id, setting)
+  if (snapshot) return select(snapshot.rows.map(row => row.id), 'discovered')
+  const discovered = setting?.modelMetadata ? [] : stringList(setting?.discovered)
   if (discovered.length > 0) return select(discovered, 'discovered')
   return { ids: provider.models.map(model => model.id), source: 'static' }
 }
@@ -309,15 +306,10 @@ function stringList(value) {
   return ids
 }
 
-/**
- * One catalog row. Capacities come from the registry's model row where it has
- * them and fall back to the plugin's own defaults where it does not (most rows
- * carry no context window, and none carries an output ceiling — the registry
- * records ids and published capacities, not a serving contract).
- */
-function entryOf(provider, modelId, source, managed, evidence) {
+function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
   const row = provider.models.find(model => model.id === modelId) ?? null
-  const contextWindow = number(row?.contextWindow) ?? DEFAULT_CONTEXT_WINDOW
+  const { id, ...fields } = menuFields({ ...meta, reasoning: meta.reasoning ?? row?.reasoning })
+  const contextWindow = meta.contextWindow ?? number(row?.contextWindow)
   const label = text(evidence?.displayName) || text(row?.name) || displayModelName(modelId)
   const reportedVision = evidence?.capabilities?.vision
   const visionEvidence = typeof reportedVision === 'boolean' ? reportedVision :
@@ -329,19 +321,17 @@ function entryOf(provider, modelId, source, managed, evidence) {
     providerId: provider.id,
     modelId,
     format: provider.format,
-    vision: row?.vision === true || reportedVision === true,
     visionEvidence,
     c10Local: managed !== null && evidence?.scope !== 'remote',
     kind: text(row?.kind) || text(evidence?.kind) || 'chat',
-    reasoning: row?.reasoning !== false,
+    ...fields,
+    vision: meta.inputModalities?.includes('image') ?? (row?.vision === true || reportedVision === true),
+    reasoning: meta.reasoning ?? row?.reasoning,
     contextWindow,
-    maxOutput: Math.min(DEFAULT_MAX_OUTPUT, contextWindow),
+    maxOutput: meta.maxOutput ?? number(row?.maxOutput),
     wire: WIRE_BY_FORMAT[provider.format],
     source,
-    // No declared menu, so the free lane's token ladder is the control and the
-    // answer owns the whole window: nothing here doubles a ceiling for
-    // thinking the provider never promised to stream.
-    canDisableThinking: row?.canDisableThinking !== false,
+    canDisableThinking: fields.efforts.includes('none'),
     regionSensitive: false,
   }
 }
@@ -380,7 +370,8 @@ export function buildAggregateCatalog(config) {
     const managed = managedLocalAt(provider.id, setting, effectiveBaseUrl(provider, setting))
     const evidence = new Map(Array.isArray(managed?.catalog) ? managed.catalog.filter(isRecord).map(row => [row.modelId, row]) : [])
     const { ids, source } = modelIdsFor(provider, setting, managed)
-    for (const modelId of ids) entries.push(entryOf(provider, modelId, source, managed, evidence.get(modelId)))
+    const metadata = new Map(currentMetadata(key, setting)?.rows.map(row => [row.id, row]))
+    for (const modelId of ids) entries.push(entryOf(provider, modelId, source, managed, evidence.get(modelId), metadata.get(modelId)))
   }
   return entries
 }
@@ -714,46 +705,76 @@ function listingResponse(resolved, signal) {
   })
 }
 
-/**
- * Fetch a provider's live model list when it declares a models endpoint;
- * returns ids, or null when the provider is unknown/unconfigured, declares no
- * listing, or the listing cannot be read.
- *
- * An authoritative empty listing returns `[]`, not null: the caller can then
- * clear a persisted roster, while a failed round keeps it — the same discipline
- * the Kilo channel's roster already follows.
- */
-export async function fetchProviderModels(config, providerId, { signal, timeoutMs = LISTING_TIMEOUT_MS } = {}) {
+// Snapshot data persists with settings. Failed requests and in-flight work
+// stay process-local. Never use a raw credential or endpoint as a cache key.
+const pending = new Map()
+const failures = new Map()
+const scopeFor = (id, setting) => createHash('sha256').update(JSON.stringify([
+  id, effectiveBaseUrl(getProvider(id) ?? {}, setting), getProvider(id)?.modelsUrl,
+  setting?.apiKey, setting?.accountId, setting?.proxy,
+])).digest('hex')
+
+export function currentMetadata(id, setting) {
+  const snapshot = setting?.modelMetadata
+  return snapshot && snapshot.scope === scopeFor(id, setting) && Array.isArray(snapshot.rows) ? snapshot : undefined
+}
+
+export async function discoverModels(config, providerId, { signal, timeoutMs = LISTING_TIMEOUT_MS, force = false } = {}) {
   if (pausedProvider(text(providerId))) throw eacUnavailable()
   let resolved
   try { resolved = resolveProvider(config, providerId) } catch { return null }
-  if (resolved.modelsUrl === null) return null
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  timer.unref?.()
-  let callerAborted = false
-  const onCallerAbort = () => { callerAborted = true; controller.abort() }
-  signal?.addEventListener('abort', onCallerAbort, { once: true })
-  try {
-    const response = await listingResponse(resolved, controller.signal)
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {})
-      return null
+  if (!resolved.modelsUrl || signal?.aborted) return null
+  const setting = config.providers?.[providerId]
+  const scope = scopeFor(providerId, setting)
+  const prior = currentMetadata(providerId, setting)
+  if (!force && prior && Date.now() - prior.fetchedAt < 300000) return prior
+  const failure = failures.get(scope)
+  if (failure?.until > Date.now()) return null
+  if (pending.has(scope)) return pending.get(scope)
+  const run = async () => {
+    const deadline = AbortSignal.timeout(timeoutMs)
+    const cancel = signal ? AbortSignal.any([signal, deadline]) : deadline
+    for (const source of ['codex', 'plain']) {
+      const url = new URL(resolved.modelsUrl)
+      if (source === 'codex') url.searchParams.set('format', 'codex')
+      const headers = { ...resolved.headers, accept: 'application/json' }
+      if (prior?.source === source && typeof prior.etag === 'string' && prior.etag) headers['if-none-match'] = prior.etag
+      const response = await providerFetch(resolved)(url.href, { headers, signal: cancel, redirect: 'error' })
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {})
+        if (response.status === 304 && headers['if-none-match']) return { ...prior, fetchedAt: Date.now() }
+        if (source === 'codex' && [400,404,405,406,422,501].includes(response.status)) continue
+        return null
+      }
+      const safe = redactJsonText(await readAggregateJson(response), resolved.apiKey)
+      if (safe === null) return null
+      let rows
+      try { rows = listingRows(JSON.parse(safe)) } catch {}
+      const parsed = rows && mergeMetadata(rows.slice(0, 300), prior?.rows)
+      if (!parsed) continue
+      const tag = response.headers.get('etag')
+      const etag = tag && tag.length <= 512 && (!resolved.apiKey || !tag.includes(resolved.apiKey)) ? tag : undefined
+      return { scope, source, etag, fetchedAt: Date.now(), rows: parsed }
     }
-    const body = await readAggregateJson(response)
-    const safe = redactJsonText(body, resolved.apiKey)
-    if (safe === null) return null
-    let payload
-    try { payload = JSON.parse(safe) } catch { return null }
-    return modelIdsFrom(payload)
-  } catch {
     return null
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener?.('abort', onCallerAbort)
   }
+  const task = run().catch(() => null).then(result => {
+    if (result) failures.delete(scope)
+    else if (!signal?.aborted) {
+      const delay = Math.min(900000, (failure?.delay ?? 30000) * 2)
+      if (failures.size >= 256) failures.delete(failures.keys().next().value)
+      failures.set(scope, { delay, until: Date.now() + delay })
+    }
+    return result
+  }).finally(() => pending.delete(scope))
+  pending.set(scope, task)
+  return task
 }
 
+export async function fetchProviderModels(config, providerId, options) {
+  const snapshot = await discoverModels(config, providerId, { ...options, force: true })
+  return snapshot?.rows.map(row => row.id) ?? null
+}
 /**
  * Verify a key with a cheap non-generating call: the provider's model listing.
  * Never throws — the settings page shows the answer, and a probe that throws is
@@ -821,27 +842,8 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
  * first of those fields it actually carries.
  */
 function modelIdsFrom(payload) {
-  const rows = Array.isArray(payload) ? payload
-    : Array.isArray(payload?.data) ? payload.data
-      : Array.isArray(payload?.models) ? payload.models
-        : null
-  if (rows === null) return null
-  const seen = new Set()
-  const ids = []
-  for (const row of rows) {
-    let id = ''
-    if (typeof row === 'string') id = text(row)
-    else if (isRecord(row)) {
-      for (const field of ['id', 'name', 'model', 'model_name']) {
-        id = text(row[field])
-        if (id !== '') break
-      }
-    }
-    if (id === '' || seen.has(id)) continue
-    seen.add(id)
-    ids.push(id)
-  }
-  return ids
+  const rows = listingRows(payload)
+  return rows ? mergeMetadata(rows)?.map(row => row.id) ?? null : null
 }
 
 /**

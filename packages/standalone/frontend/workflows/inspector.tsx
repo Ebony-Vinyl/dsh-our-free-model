@@ -173,13 +173,13 @@ function NodeInspector({ workflow, node, models, tools, workspaces, onChange, on
           <Field label={L('用户提示词', 'Prompt')}><TemplateArea value={String(config.prompt ?? '')} onChange={prompt => setConfig({ prompt })} variables={variables} nodes={promptNodes} rows={7} /></Field>
           <div className="wf-field-row">
             <Field label={L('温度', 'Temperature')}><NumberField value={config.temperature} min={0} max={2} step={0.1} onChange={temperature => setConfig({ temperature })} /></Field>
-            <Field label={L('最大输出', 'Max tokens')}><NumberField value={config.maxTokens} min={1} max={32768} step={128} onChange={maxTokens => setConfig({ maxTokens })} /></Field>
+            <Field label={L('最大输出', 'Max tokens')}><NumberField value={config.maxTokens} min={1} step={128} onChange={maxTokens => setConfig({ maxTokens })} /></Field>
           </div>
           {node.type === 'llm' && <>
             <Field label={L('思考档位', 'Reasoning effort')}>
-              <select className={selectClass} value={String(config.reasoningEffort ?? '')} onChange={event => setConfig({ reasoningEffort: event.target.value || undefined })}>
-                <option value="">{L('模型默认', 'Model default')}</option>
-                {(selectedModel?.efforts?.length ? selectedModel.efforts : ['low', 'medium', 'high']).map(effort => <option value={effort} key={effort}>{effort}</option>)}
+              <select disabled={!selectedModel?.efforts?.length || selectedModel.reasoning === false} className={selectClass} value={String(config.reasoningEffort ?? '')} onChange={event => setConfig({ reasoningEffort: event.target.value || undefined })}>
+                <option value="">{selectedModel?.efforts?.length ? L('模型默认', 'Model default') : L('未声明', 'Not declared')}</option>
+                {(selectedModel?.efforts ?? []).map(effort => <option value={effort} key={effort}>{effort}</option>)}
               </select>
             </Field>
             <p className="wf-help">{L('暂不支持强制 JSON 输出；请在提示词中说明所需 JSON 结构。', 'Forced JSON output is not supported; describe the required JSON structure in the prompt instead.')}</p>

@@ -5835,6 +5835,7 @@ async function openMarketStats({ dataDir, endpoint, fetchImpl, timeoutMs, now } 
 }
 
 // src/plugin-platform/product-models.mjs
+import { modelFeatures } from "../../model-metadata.js";
 import { healthForStats } from "../../health-stats.js";
 import crypto3 from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -5844,7 +5845,7 @@ import { recordUsage, recordTurn } from "../../store.js";
 import { assertContract as assertContract13 } from "../../../packages/plugin-sdk/src/index.mjs";
 var prefix = "subscription:native:";
 var keyOf3 = (ref2) => JSON.stringify([ref2.packageId, ref2.providerId, ref2.accountId]);
-var publicId = (scope, modelId2) => prefix + [scope.packageId, scope.providerId, modelId2].map(encodeURIComponent).join(":");
+var publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(":");
 var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
 var contextWindowOf = (model) => Number.isSafeInteger(model?.contextWindow) && model.contextWindow > 0 ? model.contextWindow : null;
 var maxOutputOf = (model) => Number.isSafeInteger(model?.maxOutput) && model.maxOutput > 0 ? model.maxOutput : null;
@@ -5874,11 +5875,11 @@ var effortListOf = (value) => {
 var effortsOf = (model) => {
   const ext = model?.extensions;
   if (!ext || typeof ext !== "object") return [];
-  if (ext.reasoning === false || ext.thinking === false) return [];
+  if (ext.reasoning === false || ext.thinking === false) return ext.efforts?.includes?.("none") ? ["none"] : [];
   if (ext.reasoning && typeof ext.reasoning === "object" && (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false)) return [];
   if (ext.thinkingMode === "off") return [];
   for (const value of [
-    ext.efforts,
+    modelFeatures(ext).efforts,
     ext.reasoningLevels,
     ext.reasoningEfforts,
     ext.effortLevels,
@@ -5899,7 +5900,7 @@ var defaultEffortOf = (model, efforts = effortsOf(model)) => {
   if (!ext || typeof ext !== "object") return void 0;
   for (const value of [
     ext.defaultEffort,
-    ext.effortDefault,
+    modelFeatures(ext).effortDefault,
     ext.defaultReasoningLevel,
     ext.reasoning?.default_level,
     ext.reasoning?.defaultLevel,
@@ -5917,7 +5918,8 @@ var defaultEffortOf = (model, efforts = effortsOf(model)) => {
 var reasoningOf = (model) => {
   const ext = model?.extensions;
   if (!ext || typeof ext !== "object") return false;
-  if (ext.reasoning === true || ext.thinking === true || ext.support_thinking === true) return true;
+  if (ext.efforts?.length === 1 && ext.efforts[0] === "none") return false;
+  if (modelFeatures(ext).reasoning === true || ext.thinking === true || ext.support_thinking === true) return true;
   if (ext.reasoning === false || ext.thinking === false) return false;
   if (ext.reasoning && typeof ext.reasoning === "object") {
     if (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false) return false;
@@ -5995,7 +5997,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       if (!closed) {
         const nextCatalog = [...models].map(([id, { scope, entries }]) => {
           const merged = mergeModel(entries);
-          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: "ofm-native", nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: merged.contextWindow ?? void 0, maxOutput: merged.maxOutput ?? void 0, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...merged.efforts ? { efforts: merged.efforts } : {}, ...merged.effortDefault === void 0 ? {} : { effortDefault: merged.effortDefault } };
+          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: "ofm-native", nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, maxContextWindow: modelFeatures(merged.extensions ?? {}).maxContextWindow, contextWindow: merged.contextWindow ?? void 0, maxOutput: merged.maxOutput ?? void 0, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...merged.efforts ? { efforts: merged.efforts } : {}, ...merged.effortDefault === void 0 ? {} : { effortDefault: merged.effortDefault } };
         });
         const catalogChanged = !isDeepStrictEqual(nextCatalog, catalog);
         bindings = models;
@@ -6027,7 +6029,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       const chatMessages = toChatMessages(request.messages ?? [], request.resolveImage);
       const criteriaFor = (messages2, effort, maxTokens) => ({
         vision: Array.isArray(messages2) && messages2.some((message) => Array.isArray(message?.content) && message.content.some((part) => part?.type === "image_url")),
-        ...typeof effort === "string" && effort !== "" ? { effort } : {},
+        ...typeof effort === "string" && effort !== "" ? { effort: ["off", "disabled"].includes(effort) && binding.entries?.some((entry) => effortsOf(entry.model).includes("none")) ? "none" : effort } : {},
         ...typeof maxTokens === "number" && Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens } : {}
       });
       const bindingFor = (selected2, criteria2 = {}, label = "Native") => {
@@ -6092,6 +6094,9 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           activeModel = selected.model;
           input.model = activeModel.upstreamId ?? activeModel.id;
         }
+        const features = modelFeatures(activeModel.extensions ?? {});
+        if (features.reasoning === false && criteria.effort !== "none") delete input.reasoning_effort;
+        if (criteria.effort === "none") input.reasoning_effort = "none";
         hookContext.model = input.model;
         attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id));
         dispatched = true;
@@ -7778,30 +7783,9 @@ function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [], now = 
 }
 
 // src/plugin-platform/adapters/models.mjs
+import { modelMetadata, listingRows, modelFeatures as modelFeatures2 } from "../../model-metadata.js";
 var OPERATION_KINDS3 = /* @__PURE__ */ new Set(["chat", "responses", "messages", "embedding", "rerank", "decision", "image", "video", "audio", "action", "tool"]);
 var ownRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function listOf(input) {
-  if (Array.isArray(input)) return input;
-  if (Array.isArray(input?.data)) return input.data;
-  if (Array.isArray(input?.models)) return input.models;
-  if (Array.isArray(input?.data?.models)) return input.data.models;
-  throw mapAdapterError(new Error("invalid model list"), { code: "invalid_response" });
-}
-function positiveInteger(...values) {
-  return values.find((value) => Number.isSafeInteger(value) && value > 0) ?? null;
-}
-function modelId(row) {
-  if (typeof row === "string") return row;
-  for (const key of ["id", "model", "modelId", "model_id", "name"]) {
-    if (typeof row?.[key] === "string" && row[key].trim()) return row[key];
-  }
-  return null;
-}
-function operationKindsOf(value, fallback) {
-  const values = Array.isArray(value) ? value.filter((kind) => OPERATION_KINDS3.has(kind)) : fallback;
-  const unique = [...new Set(values)];
-  return unique.length ? unique : ["chat"];
-}
 function normalizeModels(input, {
   providerId,
   accountRef,
@@ -7810,15 +7794,17 @@ function normalizeModels(input, {
   idFor
 } = {}) {
   if (typeof idFor !== "undefined" && typeof idFor !== "function") throw new TypeError("idFor must be a function");
-  const rows = listOf(input);
+  const rows = listingRows(input);
+  if (!rows) throw mapAdapterError(new Error("invalid model list"), { code: "invalid_response" });
   const defaultProvider = typeof providerId === "string" && providerId ? providerId : void 0;
   const defaultKinds = operationKindsOf(operationKinds, ["chat"]);
   const defaultSource = ownRecord(source) ? structuredClone(source) : { version: "1.0.0", source: "provider-catalog" };
   const output = [], seen = /* @__PURE__ */ new Set();
   for (const row of rows) {
     if (!ownRecord(row) && typeof row !== "string") throw mapAdapterError(new Error("invalid model row"), { code: "invalid_response" });
-    const vendorId = modelId(row);
-    if (vendorId === null || !vendorId.trim() || vendorId.length > 4096) throw mapAdapterError(new Error("model ID missing"), { code: "invalid_response" });
+    const meta = modelMetadata(row);
+    const vendorId = typeof row === "string" ? row : row.id?.trim?.() ? row.id : meta?.id ?? null;
+    if (!meta || vendorId === null || !vendorId.trim() || vendorId.length > 4096) throw mapAdapterError(new Error("model ID missing"), { code: "invalid_response" });
     const id = idFor ? idFor(row, vendorId) : typeof row === "string" ? vendorId : typeof row.id === "string" && row.id.trim() ? row.id : vendorId;
     const normalizedId = typeof id === "string" ? id.trim() : "";
     if (!normalizedId || normalizedId.length > 256) throw mapAdapterError(new Error("normalized model ID invalid"), { code: "invalid_response" });
@@ -7834,8 +7820,8 @@ function normalizeModels(input, {
       name: name.slice(0, 200),
       providerId: rowProvider,
       operationKinds: kinds,
-      contextWindow: typeof row === "object" ? positiveInteger(row.contextWindow, row.context_length, row.context_window) : null,
-      maxOutput: typeof row === "object" ? positiveInteger(row.maxOutput, row.max_output_tokens, row.max_completion_tokens) : null,
+      contextWindow: meta.contextWindow ?? null,
+      maxOutput: meta.maxOutput ?? null,
       source: typeof row === "object" && ownRecord(row.source) ? structuredClone(row.source) : structuredClone(defaultSource),
       upstreamId: originalId
     };
@@ -7847,9 +7833,17 @@ function normalizeModels(input, {
     if (typeof row === "object" && (typeof row.region === "string" || row.region === null)) descriptor.region = row.region;
     if (typeof row === "object" && (typeof row.wire === "string" || row.wire === null)) descriptor.wire = row.wire;
     if (typeof row === "object" && ownRecord(row.extensions)) descriptor.extensions = structuredClone(row.extensions);
+    if (meta.inputModalities) descriptor.inputModalities = meta.inputModalities;
+    const features = modelFeatures2(meta);
+    if (Object.keys(features).length) descriptor.extensions = { ...descriptor.extensions, ...features };
     output.push(descriptor);
   }
   return output;
+}
+function operationKindsOf(value, fallback) {
+  const values = Array.isArray(value) ? value.filter((kind) => OPERATION_KINDS3.has(kind)) : fallback;
+  const unique = [...new Set(values)];
+  return unique.length ? unique : ["chat"];
 }
 
 // src/plugin-platform/adapters/stream.mjs
@@ -8645,16 +8639,16 @@ function add(target, row, factor = 1) {
   }
   return target;
 }
-function identity(modelId2, catalog) {
-  const native = /^subscription:native:([^:]+):([^:]+):(.+)$/.exec(modelId2);
+function identity(modelId, catalog) {
+  const native = /^subscription:native:([^:]+):([^:]+):(.+)$/.exec(modelId);
   if (native) {
     try {
-      return { providerId: decodeURIComponent(native[2]), modelId: decodeURIComponent(native[3]), name: catalog.get(modelId2)?.name ?? decodeURIComponent(native[3]) };
+      return { providerId: decodeURIComponent(native[2]), modelId: decodeURIComponent(native[3]), name: catalog.get(modelId)?.name ?? decodeURIComponent(native[3]) };
     } catch {
     }
   }
-  const row = catalog.get(modelId2), provider = row?.providerId ?? row?.subscriptionProvider ?? row?.channel;
-  return { providerId: typeof provider === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(provider) ? provider : "unknown", modelId: modelId2, name: row?.name ?? modelId2 };
+  const row = catalog.get(modelId), provider = row?.providerId ?? row?.subscriptionProvider ?? row?.channel;
+  return { providerId: typeof provider === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(provider) ? provider : "unknown", modelId, name: row?.name ?? modelId };
 }
 function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = {}) {
   return { async query(input, { signal } = {}) {
@@ -8693,9 +8687,9 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
       if (day < firstDay || day > lastDay) continue;
       if (signal?.aborted) fail11("CANCELLED");
       const remaining = /* @__PURE__ */ new Map();
-      for (const [modelId2, row] of Object.entries(bucket.models ?? {})) {
-        const id = identity(modelId2, names), value = totalsOf(row);
-        remaining.set(modelId2, structuredClone(value));
+      for (const [modelId, row] of Object.entries(bucket.models ?? {})) {
+        const id = identity(modelId, names), value = totalsOf(row);
+        remaining.set(modelId, structuredClone(value));
         add(totals, value);
         let model = models.get(id.modelId);
         if (!model) {
@@ -8707,14 +8701,14 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
       for (const entry of Object.values(bucket.accountModels ?? {})) {
         const ref2 = refOf2(entry.accountRef);
         if (!ref2) continue;
-        for (const [modelId2, row] of Object.entries(entry.models ?? {})) {
-          const rest = remaining.get(modelId2), value = totalsOf(row);
+        for (const [modelId, row] of Object.entries(entry.models ?? {})) {
+          const rest = remaining.get(modelId), value = totalsOf(row);
           if (!rest || value.calls > rest.calls) continue;
-          append(identity(modelId2, names), ref2, value);
+          append(identity(modelId, names), ref2, value);
           add(rest, value, -1);
         }
       }
-      for (const [modelId2, value] of remaining) if (value.calls) append(identity(modelId2, names), null, value);
+      for (const [modelId, value] of remaining) if (value.calls) append(identity(modelId, names), null, value);
     }
     const serialize = (row) => ({ ...row, ...row.accounts ? { accounts: [...row.accounts.values()].map(serialize) } : {}, ...row.models instanceof Map ? { models: [...row.models.values()] } : {} });
     return { asOf, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, range: { from: from.getTime(), to: asOf }, totals, models: [...models.values()], providers: [...providers.values()].map(serialize) };

@@ -22,6 +22,9 @@ function publicModelRows(snapshot) {
       object: "model",
       created: Math.floor(Date.now() / 1e3),
       owned_by: "our-free-model",
+      ...entry.maxOutput ? { max_output_tokens: entry.maxOutput } : {},
+      ...entry.maxContextWindow ? { max_context_window: entry.maxContextWindow } : {},
+      ...typeof entry.reasoning === "boolean" ? { reasoning: entry.reasoning } : {},
       ...entry.contextWindow === void 0 ? {} : { context_window: entry.contextWindow },
       ...efforts === void 0 ? {} : {
         x_ofm_efforts: efforts.map((effort) => effort.id),
@@ -235,14 +238,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { FreeModelAdapter, ROUTE_MAIN as ROUTE_MAIN2, ROUTE_REGION as ROUTE_REGION2, accountChannelCatalog } from "./adapter.js";
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from "./catalog.js";
-import { buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
+import { discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from "./aggregate.js";
 import { routingHealth } from "./health-stats.js";
 import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from "./combos.js";
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden as isModelHidden2 } from "./store.js";
 import { STATE, detectEgress, probeCatalog } from "./probe.js";
 import { CODE, UpstreamError, getJson } from "./http.js";
 import { runModelTest, modelAvailability } from "./model-test.js";
-import { DEFAULT_LEVEL, defaultEffortFor as defaultEffortFor2, hasDeclaredEffortMenu } from "./effort.js";
+import { DEFAULT_LEVEL, defaultEffortFor as defaultEffortFor2, hasDeclaredEffortMenu, resolveLevel } from "./effort.js";
 import { fetchSealedListing } from "./eac.js";
 import { fetchKiloListing } from "./kilo.js";
 import { sessionForConversation } from "./upstream.js";
@@ -542,6 +545,16 @@ function createModelRuntime({
     if (disposed) return { catalog, sources };
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length };
     if (disposed) return { catalog, sources };
+    const section = settings.get().aggregate;
+    if (section?.enabled) await Promise.all(Object.entries(section.providers ?? {}).map(async ([id, value]) => {
+      if (id === "eac_models" || !value?.enabled || value.managedLocal || !value.modelMetadata && !value.discovered?.length) return;
+      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force });
+      const latest = settings.get().aggregate;
+      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || latest?.providers?.[id] !== value) return;
+      const updated = { ...value, discovered: snapshot.rows.map((row) => row.id), modelMetadata: snapshot };
+      settings.update({ aggregate: { ...latest, providers: { ...latest.providers, [id]: updated } } });
+      settings.flush?.();
+    }));
     if (typeof accountChannelRuntime?.refresh === "function") {
       try {
         await accountChannelRuntime.refresh();
@@ -710,7 +723,7 @@ function createModelRuntime({
     latestTests.set(key, token);
     const generation = egressGeneration;
     const requested = effort === "" ? void 0 : effort;
-    const selectedEffort = entry.accountChannel === true && hasDeclaredEffortMenu(entry) && !entry.efforts.includes(requested) ? defaultEffortFor2(entry) : requested === void 0 ? DEFAULT_LEVEL : requested;
+    const selectedEffort = entry.declaredMetadata ? resolveLevel(requested, entry)?.id : entry.accountChannel === true && hasDeclaredEffortMenu(entry) && !entry.efforts.includes(requested) ? defaultEffortFor2(entry) : requested === void 0 ? DEFAULT_LEVEL : requested;
     const linkedSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
     const persist = (row) => {
       if (disposed || linkedSignal.aborted || latestTests.get(key) !== token || generation !== egressGeneration) return false;

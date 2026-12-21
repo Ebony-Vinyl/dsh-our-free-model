@@ -146,3 +146,12 @@ test('runtime host ports degrade when the tool candidate is absent or rejects', 
   const cancelled = createRuntimeHostPorts({ candidate: { dispatch: async () => { throw new Error('closed') } } })
   await assert.rejects(cancelled.tools.call({ name: 'tools-search/web_search', signal: controller.signal }), { code: 'LH_CANCELLED' })
 })
+
+test('workflow model metadata accepts both catalog and public listing rows', async () => {
+  const model = { id: 'fixture', contextWindow: 200000, maxOutput: 4096, reasoning: true, efforts: ['none', 'high'], effortDefault: 'high' }
+  const runtime = { publicModelRows: () => [model, {
+    id: 'other', context_window: model.contextWindow, max_output_tokens: model.maxOutput, reasoning: true,
+    x_ofm_efforts: model.efforts, x_ofm_effort_default: model.effortDefault,
+  }] }
+  assert.deepEqual(await createRuntimeHostPorts({ runtime }).runtime.models(), [model, { ...model, id: 'other' }])
+})

@@ -78,7 +78,7 @@ process.env.OUR_FREE_MODEL_BASE = freeLane.base
 const refusingRequests = []
 const refusingServer = http.createServer((req, res) => {
   const url = String(req.url ?? '')
-  if (req.method === 'GET' && url.endsWith('/models')) {
+  if (req.method === 'GET' && url.split('?')[0].endsWith('/models')) {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ data: [{ id: 'alpha-model' }, { id: 'beta-model' }] }))
     return
@@ -553,8 +553,10 @@ let boundPort = 0
   check('with the stored chain', combos.json.combos[0].id, 'combo:never-fails')
   checkThat('and a model list to pick from', combos.json.models.length >= 3, String(combos.json.models.length))
   check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace'])
-  checkThat('model picker projection preserves context and output limits',
-    combos.json.models.every(row => Number.isFinite(row.contextWindow) && Number.isFinite(row.maxOutput)), 'missing capacity metadata')
+  const unknownRow = combos.json.models.find(row => row.id === 'open_router/alpha-model')
+  checkThat('model picker keeps unknown aggregate limits unknown', unknownRow && unknownRow.contextWindow == null && unknownRow.maxOutput == null, 'invented aggregate limits')
+  checkThat('model picker preserves published context and output limits',
+    combos.json.models.filter(row => row.id.endsWith('-free')).every(row => Number.isFinite(row.contextWindow) && Number.isFinite(row.maxOutput)), 'missing published capacity metadata')
   const preview = await post('/combos/preview', { models: ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'] })
   const picked = combos.json.models.filter(row => ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'].includes(row.id))
   check('chain preview uses the runtime context intersection', preview.json.capacity.contextWindow, Math.min(...picked.map(row => row.contextWindow)))
