@@ -3,24 +3,25 @@
  *
  * ## 数据来源
  *
- * 本模块重构自 trae-mate 的 `checkin.rs` + `credits.rs`。
- * trae-mate 是实际能成功签到的参考实现，其核心差异：
+ * 本模块重构自 trae-mate 的 `checkin.rs` + `credits.rs`，并已按官方
+ * TRAE CN 1.107.1 客户端的签到路径校正请求形态（issue #1342）：
  *
- * - **请求头齐全**：约 20 个客户端头，而非简单的 Ug 头
- * - **设备身份稳定**：每个账号的 device_id 基于 user_id 确定性派生
- *   （15 位数字 + UUID v4 market_user_id + 64 hex session_id）
- * - **领取 body 为 `{}`**，而非 `{"req_source":2}`
+ * - **请求头**：`Content-Type` + `Authorization` + 5 个设备头
+ *   （`x-device-id` / `x-device-brand` / `x-device-type` / `x-os-version` /
+ *   `x-app-version`），见 {@link traeCheckinHeaders}
+ * - **设备身份稳定**：每个账号的 `X-Device-Id` 基于 user_id 确定性派生 15 位数字
+ * - **body 含 `req_source`**（SOLO = 2），status 与 claim 都是 POST
  * - **积分余额 body 含 `require_usage: true`**
  * - **错误分类与冷却**：PlanLimit/SoftRate/SessionDead 等有冷却时间
  *
  * ## 签到
  *
  * 状态查询：
- *   POST /trae/api/v2/ug/checkin_credits/status → body {}
+ *   POST /trae/api/v2/ug/checkin_credits/status → body {"req_source": 2}
  *   响应: { checked_in: bool, credits: int64, enable: bool }
  *
  * 领取：
- *   POST /trae/api/v2/ug/checkin_credits/claim → body {}
+ *   POST /trae/api/v2/ug/checkin_credits/claim → body {"req_source": 2}
  *   响应: { code: 0, message: "success" }
  *
  * ## 积分余额
@@ -41,6 +42,7 @@ import {
   TRAE_CHECKIN_CLAIM_PATH,
   TRAE_CHECKIN_STATUS_PATH,
   TRAE_ENT_USAGE_PATH,
+  TRAE_REQ_SOURCE,
   TRAE_REQUEST_TIMEOUT_MS,
   traeCheckinHeaders,
   type TraeCredential,
@@ -149,14 +151,16 @@ function checkinFields(body: Record<string, unknown>): { code: number; message: 
 // ── HTTP 请求 ──
 
 /**
- * 发起一次 POST 请求（签到专用，使用完整客户端头）。
+ * 发起一次 POST 请求（签到/积分共用）。
  *
- * 用 `credential.uid` 作为 user_id 来派生稳定的设备身份。
- * 每次请求生成独立的 `X-Request-Id`。
+ * 请求头由 {@link traeCheckinHeaders} 按官方客户端的签到路径构造；
+ * `product` 提供设备与服务身份取值。用 `credential.uid` 作为 user_id
+ * 来派生稳定的 15 位设备号。
  */
 async function postJson(
   path: string,
   credential: TraeCredential,
+  product: TraeProduct,
   body: string,
   fetcher: typeof fetch,
   userId: string | undefined,
@@ -169,7 +173,7 @@ async function postJson(
   try {
     const response = await fetcher(`https://api.trae.cn${path}`, {
       method: 'POST',
-      headers: traeCheckinHeaders(credential, {} as never, uid) as Record<string, string>,
+      headers: traeCheckinHeaders(credential, product, uid),
       body,
       signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
     })
@@ -226,10 +230,10 @@ function checkinFailure(httpStatus: number, code: number | undefined, message: s
 /** null 表示缺少可靠状态。明确的拒绝单独返回，禁止再发领取请求。 */
 export async function precheckTraeCheckin(
   credential: TraeCredential,
-  _product: TraeProduct,
+  product: TraeProduct,
   fetcher: typeof fetch,
 ): Promise<CheckinStatus | TraeCheckinFailure | null> {
-  const result = await postJson(TRAE_CHECKIN_STATUS_PATH, credential, '{}', fetcher, credential.uid)
+  const result = await postJson(TRAE_CHECKIN_STATUS_PATH, credential, product, JSON.stringify({ req_source: TRAE_REQ_SOURCE }), fetcher, credential.uid)
   const { code, message } = result.ok ? checkinFields(result.body) : result
   if (!result.ok && result.httpStatus === 0) return null
   if (!result.ok || result.httpStatus !== 200 || code || classifyTraeCheckinError(result.httpStatus, code, message).type === 'Identity') {
@@ -260,11 +264,12 @@ export async function precheckTraeCheckin(
 /**
  * 执行签到领取。
  *
- * 对齐 trae-mate `checkin_engine` 流程，关键差异：
+ * 对齐官方客户端 `_requestCheckinCredits` 的请求形态（issue #1342），
+ * 相对 trae-mate 的差异：
  *
- * 1. **请求头**：使用完整客户端头（含 `X-Market-User-ID` / `X-Lscbd-Aid` 等）
+ * 1. **请求头**：只发 `Content-Type` + `Authorization` + 5 个设备头
  * 2. **设备身份**：基于 `credential.uid` 确定性派生，每个账号独立稳定
- * 3. **Body**：`{}` 而非 `{"req_source":2}`
+ * 3. **Body**：`{"req_source":2}`
  * 4. 领取只发送一次，成功须回读当日签到状态确认。中断不能证明领取没有生效。
  * 5. **错误分类**：返回分类信息供调用方做冷却
  *
@@ -280,7 +285,7 @@ export async function claimTraeDailyCheckin(
   _retryCount = 0,
 ): Promise<ClaimOutcome & { errorType?: string; cooldownSecs?: number }> {
   const uid = userId ?? credential.uid
-  const response = await postJson(TRAE_CHECKIN_CLAIM_PATH, credential, '{}', fetcher, uid)
+  const response = await postJson(TRAE_CHECKIN_CLAIM_PATH, credential, product, JSON.stringify({ req_source: TRAE_REQ_SOURCE }), fetcher, uid)
   const pending = { kind: 'unconfirmed' as const, coversToday: false, message: '未确认今日签到到账，请稍后刷新状态' }
   if (!response.ok) {
     // 服务端可能已受理。空 204、非 JSON 或读取中断均不能证明领取失败。
@@ -305,18 +310,19 @@ export async function claimTraeDailyCheckin(
 /**
  * 查询积分余额（对齐 trae-mate `calc_remaining_credits`）。
  *
- * 关键差异与签到相同：使用完整客户端头 + 基于 user_id 的设备身份。
+ * 请求形态与签到相同：客户端的设备头 + 基于 user_id 的设备身份。
  * body 使用 `{"require_usage": true, "req_source": 2}`。
  */
 export async function fetchTraeCreditBalance(
   credential: TraeCredential,
-  _product: TraeProduct,
+  product: TraeProduct,
   fetcher: typeof fetch = fetch,
 ): Promise<CreditBalance | null> {
   const result = await postJson(
     TRAE_ENT_USAGE_PATH,
     credential,
-    JSON.stringify({ require_usage: true, req_source: 2 }),
+    product,
+    JSON.stringify({ require_usage: true, req_source: TRAE_REQ_SOURCE }),
     fetcher,
     credential.uid,
   )
@@ -377,14 +383,14 @@ export async function fetchTraeCreditBalance(
 
 // ── 处理器工厂（与 `channel-pack-rpc.ts` 协作）──
 
-export function makeTraeCheckinStatusHandler(_product: TraeProduct) {
-  return async (credential: TraeCredential) => fetchTraeCheckinStatus(credential, {} as TraeProduct)
+export function makeTraeCheckinStatusHandler(product: TraeProduct) {
+  return async (credential: TraeCredential) => fetchTraeCheckinStatus(credential, product)
 }
 
-export function makeTraeClaimHandler(_product: TraeProduct) {
-  return async (credential: TraeCredential) => claimTraeDailyCheckin(credential, {} as TraeProduct)
+export function makeTraeClaimHandler(product: TraeProduct) {
+  return async (credential: TraeCredential) => claimTraeDailyCheckin(credential, product)
 }
 
-export function makeTraeBalanceHandler(_product: TraeProduct) {
-  return async (credential: TraeCredential) => fetchTraeCreditBalance(credential, {} as TraeProduct)
+export function makeTraeBalanceHandler(product: TraeProduct) {
+  return async (credential: TraeCredential) => fetchTraeCreditBalance(credential, product)
 }
