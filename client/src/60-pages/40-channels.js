@@ -142,6 +142,13 @@
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
         if (method.startsWith('model.')) optional(value, 'canRefresh', boolean)
+        if ((method === 'model.list' || method === 'model.refresh') && value.traeAccounts != null) {
+          array(value.traeAccounts, row => {
+            if (!identifier(row.accountId)) fail()
+            optional(row, 'count', n => Number.isSafeInteger(n) && n >= 0 && n <= value.models.length)
+            optional(row, 'retained', boolean)
+          })
+        }
         if (method === 'model.refresh') {
           if (value.refreshed !== true || value.catalog?.source !== 'live') fail()
           if (typeof value.provider !== 'string' || value.provider !== value.provider.trim() || value.provider === '') fail()
@@ -324,6 +331,7 @@
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const traeAccounts = channel.id === 'trae' && modelCatalog?.provider === channel.id ? modelCatalog.traeAccounts : undefined
       const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
       const cachedCatalog = liveCatalog?.cached === true
@@ -392,7 +400,7 @@
           const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh })
+          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh, traeAccounts: value.traeAccounts })
           setReadErrors(previous => ({ ...previous, models: '' }))
         } catch (error) {
           if (current()) {
@@ -821,7 +829,7 @@
           if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
           ++owner.generation
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true })
+          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true, traeAccounts: value.traeAccounts })
           setReadErrors(previous => ({ ...previous, models: '' }))
           const newTime = value.catalog.refreshedAt === undefined ? '' : new Date(value.catalog.refreshedAt).toLocaleString()
           setCatalogNotice({ ok: true, text: t('chan.model.refreshed').replace('{time}', newTime) })
@@ -1087,6 +1095,12 @@
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
+                traeAccounts === null ? h('p', { className: 'ofm_note' }, t('chan.model.traeFallback'))
+                  : traeAccounts?.length ? h('p', { className: 'ofm_note' },
+                    t('chan.model.traeUnion'), ' ', traeAccounts.map((row, index) => {
+                      const name = accounts?.find(item => item.id === row.accountId)?.nickname || '#' + (index + 1)
+                      return name + ' · ' + (row.count ?? '—') + (row.retained ? ' ' + t('chan.model.traeCached') : '')
+                    }).join(' / ')) : null,
                 models.length === 0 ? h('p', { className: 'ofm_note' }, '—') : renderModels(models),
                 history.length ? h('details', { className: 'ofm_note' },
                   h('summary', null, t('chan.model.history').replace('{count}', String(history.length))),

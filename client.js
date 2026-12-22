@@ -887,6 +887,9 @@ window.__ModuleLoader__.load({
         'chan.model.enabledCount': '已开启 {enabled}/{total}',
         'chan.model.history': '历史记录（{count}）',
         'chan.model.historyHint': '这些模型不在当前目录中。可以清除旧的隐藏或下架记录，模型是否可用取决于渠道。',
+        'chan.model.traeUnion': '目录按模型 ID 合并去重。各账号的模型数按启用顺序列出，— 表示未读取到。',
+        'chan.model.traeCached': '（缓存）',
+        'chan.model.traeFallback': '未取得账号的实时目录，当前显示备用列表。可稍后刷新模型目录。',
         'chan.model.unhideHistory': '清除隐藏记录',
         'chan.model.maxContext': '更大上下文（Max）',
         'chan.model.maxContextHint': '仅远端标记支持 Max 的模型可使用最多 100 万 token。开启后会大幅推迟上下文压缩，长对话每轮会发送更多 token，积分消耗也会明显增加。',
@@ -2288,6 +2291,9 @@ window.__ModuleLoader__.load({
         'chan.model.enabledCount': 'Shown {enabled}/{total}',
         'chan.model.history': 'History ({count})',
         'chan.model.historyHint': 'These models are absent from the current catalog. Clearing a hidden or retired record does not guarantee availability.',
+        'chan.model.traeUnion': 'The catalog merges models by ID. Counts follow the enabled account order. A dash means unavailable.',
+        'chan.model.traeCached': '(cached)',
+        'chan.model.traeFallback': 'Showing the fallback list because the live catalog was unavailable. Try refreshing later.',
         'chan.model.unhideHistory': 'Clear hidden record',
         'chan.model.maxContext': 'Larger context (Max)',
         'chan.model.maxContextHint': 'Only models marked as Max-capable by TRAE can use up to 1 million tokens. Max delays context compression and substantially increases token and credit use per turn in long conversations.',
@@ -3689,6 +3695,9 @@ window.__ModuleLoader__.load({
         'chan.model.enabledCount': 'Показано {enabled}/{total}',
         'chan.model.history': 'История ({count})',
         'chan.model.historyHint': 'Этих моделей нет в текущем каталоге. Удаление отметки о скрытии или снятии модели не гарантирует её доступность.',
+        'chan.model.traeUnion': 'Модели объединены по ID. Количество указано в порядке включённых аккаунтов. Прочерк означает, что данных нет.',
+        'chan.model.traeCached': '(из кэша)',
+        'chan.model.traeFallback': 'Показан резервный список. Обновите каталог моделей позже.',
         'chan.model.unhideHistory': 'Снять отметку о скрытии',
         'chan.model.maxContext': 'Увеличенный контекст (Max)',
         'chan.model.maxContextHint': 'До 1 млн токенов доступно только для моделей, у которых TRAE указал поддержку Max. Режим откладывает сжатие контекста и заметно увеличивает расход токенов и кредитов за ход в длинных диалогах.',
@@ -11125,6 +11134,13 @@ function selectGuideModels(catalog, filters) {
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
         if (method.startsWith('model.')) optional(value, 'canRefresh', boolean)
+        if ((method === 'model.list' || method === 'model.refresh') && value.traeAccounts != null) {
+          array(value.traeAccounts, row => {
+            if (!identifier(row.accountId)) fail()
+            optional(row, 'count', n => Number.isSafeInteger(n) && n >= 0 && n <= value.models.length)
+            optional(row, 'retained', boolean)
+          })
+        }
         if (method === 'model.refresh') {
           if (value.refreshed !== true || value.catalog?.source !== 'live') fail()
           if (typeof value.provider !== 'string' || value.provider !== value.provider.trim() || value.provider === '') fail()
@@ -11307,6 +11323,7 @@ function selectGuideModels(catalog, filters) {
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const traeAccounts = channel.id === 'trae' && modelCatalog?.provider === channel.id ? modelCatalog.traeAccounts : undefined
       const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
       const cachedCatalog = liveCatalog?.cached === true
@@ -11375,7 +11392,7 @@ function selectGuideModels(catalog, filters) {
           const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh })
+          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh, traeAccounts: value.traeAccounts })
           setReadErrors(previous => ({ ...previous, models: '' }))
         } catch (error) {
           if (current()) {
@@ -11804,7 +11821,7 @@ function selectGuideModels(catalog, filters) {
           if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
           ++owner.generation
           setModels(value.models)
-          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true })
+          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true, traeAccounts: value.traeAccounts })
           setReadErrors(previous => ({ ...previous, models: '' }))
           const newTime = value.catalog.refreshedAt === undefined ? '' : new Date(value.catalog.refreshedAt).toLocaleString()
           setCatalogNotice({ ok: true, text: t('chan.model.refreshed').replace('{time}', newTime) })
@@ -12070,6 +12087,12 @@ function selectGuideModels(catalog, filters) {
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
+                traeAccounts === null ? h('p', { className: 'ofm_note' }, t('chan.model.traeFallback'))
+                  : traeAccounts?.length ? h('p', { className: 'ofm_note' },
+                    t('chan.model.traeUnion'), ' ', traeAccounts.map((row, index) => {
+                      const name = accounts?.find(item => item.id === row.accountId)?.nickname || '#' + (index + 1)
+                      return name + ' · ' + (row.count ?? '—') + (row.retained ? ' ' + t('chan.model.traeCached') : '')
+                    }).join(' / ')) : null,
                 models.length === 0 ? h('p', { className: 'ofm_note' }, '—') : renderModels(models),
                 history.length ? h('details', { className: 'ofm_note' },
                   h('summary', null, t('chan.model.history').replace('{count}', String(history.length))),

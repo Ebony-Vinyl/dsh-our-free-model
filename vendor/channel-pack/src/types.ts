@@ -822,6 +822,8 @@ export interface RpcModelListEntry {
 
 /** RPC: 列出某 provider 的模型响应 */
 export interface RpcModelListResponse {
+  /** TRAE 按启用账号顺序统计去重前的目录。null 为备用表，未取得快照时不填 count。 */
+  traeAccounts?: Array<{ accountId: string; count?: number; retained?: boolean }> | null
   /** Older hosts omit this. A dated fallback can still be retried manually. */
   canRefresh?: boolean
   models: RpcModelListEntry[]

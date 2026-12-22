@@ -203,6 +203,7 @@ export function accountChannelAuthState(accounts = []) {
   return { accounts: publicAccounts, needsReauth }
 }
 const ACCOUNT_BRIDGE_REQUEST = Symbol('ofm.account.bridge')
+const TRAE_USAGE_SNAPSHOT = Symbol.for('ofm.trae.usage-snapshot')
 const TRAE_1214 = 'deepseek-v4.1-flash-1214'
 const isAccountChannelEntry = entry => entry?.accountChannel === true
   && ACCOUNT_CHANNEL_PROVIDERS.includes(entry.accountProvider)
@@ -1181,14 +1182,17 @@ export class FreeModelAdapter {
   /** DSH can select TRAE directly. Share the account policy without calling back into the registered route. */
   withTraeRecovery(target, channelOf) {
     const stream = (input, info, open) => {
-      if (input?.model !== TRAE_1214 || input[ACCOUNT_BRIDGE_REQUEST] || input.purpose !== undefined
+      const requested = input?.model
+      if (typeof requested !== 'string' || (target.canonicalModelId?.(requested) ?? requested) !== TRAE_1214
+        || input[ACCOUNT_BRIDGE_REQUEST] || input.purpose !== undefined
         || channelOf(input) !== 'direct') return open(input)
       const policy = recoveryPolicy(this.deps.state().settings?.streamRecovery)
       if (!policy.enabled) return open(input)
       const entry = { id: 'account:trae/' + TRAE_1214, accountModelId: 'trae/' + TRAE_1214, accountProvider: 'trae',
         maxOutput: info?.defaultMaxTokens, contextWindow: info?.context?.contextWindow }
       const runtime = { async complete(request, emit) {
-        for await (const chunk of open({ ...request, model: TRAE_1214 })) emit(chunk)
+        // Keep the session qualifier so the adapter still checks the route and disabled models.
+        for await (const chunk of open({ ...request, model: requested })) emit(chunk)
       } }
       return this.runAccountChannel(input, entry, { directRuntime: runtime }, policy)
     }
@@ -1233,6 +1237,7 @@ export class FreeModelAdapter {
         let usage
         let usageRow
         let ending
+        let observedUsage
         let dispatched = false
         let scheduled = false
         let stream
@@ -1260,6 +1265,7 @@ export class FreeModelAdapter {
           }
           const request = nativeAccountRequest({
             ...options, model: entry.accountModelId, provider: entry.accountProvider,
+            ...entry.accountProvider === 'trae' ? { [TRAE_USAGE_SNAPSHOT]: current => { observedUsage = current } } : {},
             messages: attemptMessages, maxTokens: attemptBudget,
             ...(entry.reasoningDisabled ? { reasoningEffort: undefined }
               : entry.efforts?.includes('none') && ['disabled', 'off'].includes(options.reasoningEffort) ? { reasoningEffort: 'none' } : {}),
@@ -1384,7 +1390,11 @@ export class FreeModelAdapter {
             failure = { ...failure, code: 'STREAM_CUT' }
           }
           const verdict = aborted ? null : classifyFailure(failure)
-          for (const chunk of blocks.close()) yield chunk
+          for (const chunk of blocks.close()) {
+            // A cancelled TRAE tool must not be completed from buffered argument fragments.
+            if (entry.accountProvider === 'trae' && isToolChunk(chunk) && (aborted || options.signal?.aborted)) continue
+            yield chunk
+          }
           yield * settledUsage()
           yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
           return { ok: false, advance: plan.allowAdvance === true && !aborted && !answered && failure.code !== 'STREAM_CUT' && shouldAdvance(verdict), verdict }
@@ -1392,6 +1402,9 @@ export class FreeModelAdapter {
           await stream?.return()
           const succeeded = ok && !scheduled
           if (!succeeded && failure === undefined) failure = { code: CODE.aborted }
+          // Cancellation can close the subscription before its final usage event arrives.
+          // Preserve the last observed counts on the same physical sample, without replay.
+          if (failure?.code === CODE.aborted && usage === undefined) usage = observedUsage
           if (dispatched) this.deps.recordUsage?.({
             at: attemptStarted, model: entry.id, ok: succeeded,
             input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0,
