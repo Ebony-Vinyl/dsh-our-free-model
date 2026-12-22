@@ -13,7 +13,7 @@ const serviceFor = options => createMarketStatsService({ secret: SECRET, knownIt
 
 async function temporary(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-market-stats-'))
-  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  t.after(() => fs.rm(directory, { recursive: true, force: true, maxRetries: 3 }))
   return directory
 }
 
@@ -188,19 +188,73 @@ test('client persists its anonymous identity and retries with stable idempotency
   await client.close()
 })
 
-test('bulk stats include the calling installation like state', async t => {
+test('browsing public stats and their offline cache never registers an installation', async t => {
+  const identityPath = path.join(await temporary(t), 'client', 'identity.json')
+  const service = await serviceFor({ directory: await temporary(t) })
+  t.after(() => service.close())
+  const calls = []
+  const client = await createMarketStatsClient({
+    endpoint: 'http://127.0.0.1', identityPath,
+    fetchImpl: async (url, options) => {
+      calls.push({ method: options.method ?? 'GET', path: url.pathname, authenticated: 'authorization' in options.headers })
+      return Response.json(await service.list({ itemIds: url.searchParams.get('ids').split(',') }))
+    },
+  })
+  const fresh = await client.stats(['raccoon', 'not-in-catalog'])
+  assert.deepEqual(calls, [{ method: 'GET', path: '/v1/stats', authenticated: false }])
+  assert.equal(fresh.freshness, 'fresh')
+  assert.equal(fresh.items[0].liked, false, 'both market pages require a boolean to enable the first Like')
+  assert.equal(fresh.items[1].liked, null)
+  const offline = await createMarketStatsClient({ endpoint: 'http://127.0.0.1', identityPath, fetchImpl: null })
+  const stale = await offline.stats(['raccoon'])
+  assert.equal(stale.freshness, 'stale')
+  assert.equal(stale.items[0].liked, false)
+  assert.deepEqual(await fs.readdir(path.dirname(identityPath)), ['identity.json.stats-cache.json'])
+})
+
+test('an anonymous stats request rejected by the service stays anonymous', async t => {
+  const identityPath = path.join(await temporary(t), 'identity.json')
+  const requests = []
+  const client = await createMarketStatsClient({
+    endpoint: 'http://127.0.0.1', identityPath,
+    fetchImpl: async url => {
+      requests.push(url.pathname)
+      return Response.json({}, { status: 401 })
+    },
+  })
+  assert.equal((await client.stats(['raccoon'])).known, false)
+  assert.deepEqual(requests, ['/v1/stats'])
+  assert.deepEqual(await fs.readdir(path.dirname(identityPath)), [])
+})
+
+test('bulk stats include first votes from another window and renew the same expired identity', async t => {
   const directory = await temporary(t)
-  const service = await serviceFor({ directory: path.join(directory, 'server') })
+  let time = Date.parse('2026-11-28T00:00:00.000Z')
+  const now = () => new Date(time).toISOString()
+  const service = await serviceFor({ directory: path.join(directory, 'server'), now })
   const handler = createMarketStatsHttpHandler({ service })
   const server = createServer((req, res) => { void handler(req, res) })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await service.close() })
-  const client = await createMarketStatsClient({ endpoint: `http://127.0.0.1:${server.address().port}`, identityPath: path.join(directory, 'client', 'identity.json') })
+  const identityPath = path.join(directory, 'client', 'identity.json')
+  const options = { endpoint: `http://127.0.0.1:${server.address().port}`, identityPath, now }
+  const client = await createMarketStatsClient(options)
+  const reader = await createMarketStatsClient(options)
+  assert.equal((await reader.stats(['raccoon'])).items[0].liked, false)
+  await assert.rejects(fs.access(identityPath), { code: 'ENOENT' })
   await client.like('raccoon', 'bulk-like-state')
-  const result = await client.stats(['raccoon', 'autoclaw'])
+  const original = JSON.parse(await fs.readFile(identityPath, 'utf8'))
+  const result = await reader.stats(['raccoon', 'autoclaw'])
   assert.equal(result.known, true)
   assert.equal(result.items.find(item => item.itemId === 'raccoon').liked, true)
   assert.equal(result.items.find(item => item.itemId === 'autoclaw').liked, false)
+  time += 91 * 24 * 60 * 60 * 1000
+  const renewed = await reader.stats(['raccoon'])
+  assert.equal(renewed.items[0].liked, true)
+  const current = JSON.parse(await fs.readFile(identityPath, 'utf8'))
+  assert.equal(current.actorId, original.actorId)
+  assert.notEqual(current.credential, original.credential)
+  await reader.close()
   await client.close()
 })
 
@@ -226,8 +280,12 @@ test('expired server credentials renew for the same actor and replay a lost-writ
   server = createServer((req, res) => { void handler(req, res) })
   await new Promise(resolve => server.listen(port, '127.0.0.1', resolve))
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await service.close(); await client.close() })
+  const reader = await createMarketStatsClient({ endpoint, identityPath })
   const renewed = await client.like('zcode', 'secret-rotation-event')
   assert.equal(renewed.likeCount, 1)
+  const result = await reader.stats(['zcode'])
+  assert.equal(result.items[0].liked, true)
+  await reader.close()
   assert.equal(JSON.parse(await fs.readFile(identityPath, 'utf8')).actorId, actorId)
 })
 

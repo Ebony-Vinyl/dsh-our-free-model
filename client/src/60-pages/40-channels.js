@@ -121,7 +121,7 @@
         array(value[key], entry => {
           if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
           optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
-          for (const flag of ['enabled', 'refreshable', 'disabled', 'dead', 'isFree']) optional(entry, flag, boolean)
+          for (const flag of ['enabled', 'refreshable', 'disabled', 'dead', 'isFree', 'historical']) optional(entry, flag, boolean)
           if (method === 'credits.status' && entry.status != null) {
             record(entry.status)
             optional(entry.status, 'todayCheckedIn', boolean); optional(entry.status, 'todayCredit', number)
@@ -136,6 +136,8 @@
         if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
           record(value.catalog)
           optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
+          optional(value.catalog, 'cached', boolean)
+          if (value.catalog.cached !== undefined && value.catalog.source !== 'live') fail()
           const { source, refreshedAt } = value.catalog
           if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
         }
@@ -297,7 +299,9 @@
       const display = channelDisplay(channel, t)
       const [open, setOpen] = useState(null)
       const [accounts, setAccounts] = useState(undefined)
-      const [models, setModels] = useState(undefined)
+      const [modelRows, setModels] = useState(undefined)
+      const models = modelRows?.filter(model => model.historical !== true)
+      const history = modelRows?.filter(model => model.historical === true) ?? []
       const [credits, setCredits] = useState(undefined)
       // 实时积分：每个账号的剩余余额（credits.balances），卡片汇总 + 账号行
       // 逐条展示；随账号列表与领积分动作刷新，另有一个慢轮询兜底。
@@ -305,6 +309,9 @@
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState('')
       const [login, setLogin] = useState(null)
+      const [cancelState, setCancelState] = useState('')
+      const cancelling = useRef(null)
+      const [pollUnreadable, setPollUnreadable] = useState(false)
       const [manualUrl, setManualUrl] = useState('')
       const [manualBusy, setManualBusy] = useState(false)
       const [manualError, setManualError] = useState('')
@@ -319,6 +326,7 @@
       const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
       const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
       const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
+      const cachedCatalog = liveCatalog?.cached === true
       const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
       const snapshotDate = catalogValue?.source === 'static-snapshot'
         ? catalogValue.snapshotDate
@@ -346,8 +354,10 @@
 
       const accountsCount = status?.accounts?.total ?? 0
       const enabledCount = status?.accounts?.enabled ?? 0
-      const modelsTotal = status?.models?.total ?? 0
-      const modelsOff = status?.models?.disabled ?? 0
+      // Opening the fold can refresh the catalog after provider.status was read.
+      const showingList = open === 'models' && models !== undefined && !readErrors.models
+      const modelsTotal = showingList ? models.length : status?.models?.total ?? 0
+      const modelsOff = showingList ? models.filter(model => model.disabled === true).length : status?.models?.disabled ?? 0
       const connected = status?.closed !== true && enabledCount > 0
       const chanState = status?.closed === true ? 'off' : connected ? 'on' : 'idle'
       const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed') : connected ? t('chan.state.on') : t('chan.state.off')
@@ -546,6 +556,7 @@
               try { window.open(url, '_blank', 'noopener') } catch { /* the modal offers the link too */ }
             }
           } else { closeLoginPopup(attempt.popup); attempt.popup = null }
+          setPollUnreadable(false)
           setLogin({ accountId, url: typeof url === 'string' ? url : '', startedAt: Date.now() })
           setOpen('accounts')
         } catch (error) {
@@ -578,29 +589,50 @@
       useEffect(() => {
         manualOwner.current = {}
         manualPending.current = null
+        cancelling.current = null; setCancelState('')
         setManualUrl(''); setManualError(''); setManualBusy(false)
-        return () => { manualOwner.current = null; manualPending.current = null }
+        return () => { manualOwner.current = null; manualPending.current = null; cancelling.current = null }
       }, [login?.accountId, rpc])
-      const cancelLogin = () => {
+      const cancelLogin = async (expired = false) => {
         const accountId = login?.accountId
+        if (accountId && ['minimax', 'minimaxintl', 'trae'].includes(channel.id)) {
+          if (cancelling.current?.busy) return
+          const request = { accountId, busy: true }
+          cancelling.current = request
+          setCancelState('pending')
+          try {
+            await rpc('login.cancel', { accountId, provider: channel.id })
+          } catch {
+            if (cancelling.current === request) { request.busy = false; setCancelState('failed') }
+            return
+          }
+          if (cancelling.current !== request) return
+          void loadAccounts()
+          onChanged?.()
+        }
         manualOwner.current = null; manualPending.current = null
         setManualUrl(''); setLogin(null)
-        if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
+        if (expired) setNotice(t('chan.login.expired'))
+        else if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
       }
 
       // Poll the placeholder until its credential lands. Ten minutes matches the
       // window the pack keeps a pending login link alive for.
       useEffect(() => {
         if (login === null) return undefined
-        let alive = true
+        let alive = true, polling = false
         const timer = setInterval(async () => {
+          if (cancelling.current?.accountId === login.accountId) return
           if (Date.now() - login.startedAt > 10 * 60_000) {
-            if (alive) { setLogin(null); setNotice(t('chan.login.expired')) }
+            if (alive) await cancelLogin(true)
             return
           }
+          if (polling) return
+          polling = true
           try {
             const value = await rpc('login.poll', { accountId: login.accountId, provider: channel.id })
-            if (!alive) return
+            if (!alive || cancelling.current?.accountId === login.accountId) return
+            setPollUnreadable(false)
             if (value?.done === true) {
               setLogin(null)
               if (value.success === false) {
@@ -617,7 +649,10 @@
               setLogin(null)
               setNotice(t('chan.login.failed').replace('{reason}', value.error))
             }
-          } catch { /* the link may still complete; keep polling */ }
+          } catch {
+            // A local status read failed. It does not mean the browser grant failed.
+            if (alive && !cancelling.current) setPollUnreadable(true)
+          } finally { polling = false }
         }, 3000)
         return () => { alive = false; clearInterval(timer) }
       }, [login, rpc, channel.id, t, onChanged, loadAccounts, loadCredits, loadBalances])
@@ -794,6 +829,9 @@
         } catch (error) {
           if (!current()) return
           const reason = error?.code === 'INVALID_CHANNEL_RESPONSE' ? t('chan.invalidResponse') : String(error?.message ?? error)
+          setModelCatalog(previous => previous?.provider === channel.id && previous.value?.source === 'live'
+            && previous.value.cached !== true
+            ? { ...previous, value: { ...previous.value, cached: true } } : previous)
           setCatalogNotice({ ok: false, text: oldTime
             ? t('chan.model.refreshKept').replace('{time}', oldTime).replace('{reason}', reason)
             : t('chan.model.refreshKeptNoTime').replace('{reason}', reason) })
@@ -842,8 +880,9 @@
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
-        liveCatalog ? h('p', { className: 'ofm_note', 'data-model-catalog': 'live' },
-          t('chan.model.live').replace('{time}', liveCatalogTime)) : null,
+        liveCatalog ? h('p', { className: 'ofm_note', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
+          cachedCatalog ? t('chan.model.cached').replace('{time}', liveCatalogTime)
+            : t('chan.model.live').replace('{time}', liveCatalogTime)) : null,
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
@@ -923,7 +962,7 @@
             t('chan.fold.accounts'), accounts === undefined ? null : ` (${accounts.length})`),
           h('button', { type: 'button', className: 'ofm_foldtoggle', disabled: !rpc, 'data-open': open === 'models' ? 'true' : 'false', onClick: () => void toggle('models') },
             h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
-            t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
+            t('chan.fold.models'), models === undefined || readErrors.models ? null : ` (${modelsTotal})`)),
         notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null,
         ...Object.entries(readErrors).filter(([, reason]) => reason).map(([key, reason]) => h('div', { key, className: 'ofm_callout ofm_error', role: 'alert' },
           h('span', null, t('chan.error').replace('{reason}', reason)),
@@ -1017,15 +1056,17 @@
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
           snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
-            : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': 'live' }, t('chan.model.liveNote'))
+            : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
+              cachedCatalog ? t('chan.model.cachedNote') : t('chan.model.liveNote'))
               : null,
           catalogNotice ? h('p', { className: 'ofm_note', role: catalogNotice.ok ? 'status' : 'alert', 'data-model-refresh': catalogNotice.ok ? 'ok' : 'kept' }, catalogNotice.text) : null,
+          canRefresh ? h('p', { className: 'ofm_note', 'data-model-refresh-guide': 'true' }, t('chan.model.refreshGuide')) : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
             : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
                   models.length > 0 ? h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
-                    .replace('{enabled}', String(models.filter(model => model.disabled !== true).length))
-                    .replace('{total}', String(models.length))) : null,
+                    .replace('{enabled}', String(modelsTotal - modelsOff))
+                    .replace('{total}', String(modelsTotal))) : null,
                   canRefresh ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.refreshHint'), 'aria-busy': busy === 'models:refresh' ? 'true' : undefined,
@@ -1046,14 +1087,24 @@
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
-                models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
-                  : h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
+                models.length === 0 ? h('p', { className: 'ofm_note' }, '—') : renderModels(models),
+                history.length ? h('details', { className: 'ofm_note' },
+                  h('summary', null, t('chan.model.history').replace('{count}', String(history.length))),
+                  h('p', null, t('chan.model.historyHint')), renderModels(history)) : null
+              )) : null) : null)
+
+      function renderModels(rows) {
+        return h('div', { className: 'ofm_modellist' }, rows.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
               },
-                h('span', { className: 'ofm_id', title: model.id }, snapshotDate
+                h('span', { className: 'ofm_id', title: model.id }, model.historical ? model.id : snapshotDate
                   ? t('chan.model.snapshotPrice').replace('{name}', model.name ?? model.id)
-                  : model.name ?? model.id),
+                  : liveCatalog
+                    ? (cachedCatalog
+                      ? t('chan.model.cachedPrice').replace('{name}', model.name ?? model.id)
+                      : t('chan.model.livePrice').replace('{name}', model.name ?? model.id))
+                    : model.name ?? model.id),
                 model.isFree === true && !snapshotDate ? h('span', { className: 'ofm_tagpill free' }, t('chan.model.free')) : null,
                 model.dead === true ? h('span', { className: 'ofm_tagpill dead' }, t('chan.model.dead')) : null,
                 model.disabled === true ? h('span', { className: 'ofm_tagpill' }, t('chan.model.hidden')) : null,
@@ -1064,8 +1115,9 @@
                     else await rpc('model.setDisabled', { provider: channel.id, modelId: model.id, disabled: model.disabled !== true })
                     await loadModels(); onChanged()
                   }),
-                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
-              )) : null) : null)
+                }, model.dead === true ? t('chan.model.restore') : model.historical ? t('chan.model.unhideHistory')
+                  : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
+      }
 
       const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
         h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },
@@ -1093,10 +1145,14 @@
               manualError === '' ? null : h('p', { className: 'ofm_note', role: 'alert' }, manualError),
             ) : null,
             login.url === '' ? null : h('code', { className: 'ofm_mono', style: { wordBreak: 'break-all', whiteSpace: 'pre-wrap' } }, login.url),
-            h('p', { className: 'ofm_note ofm_scanline' }, t('chan.login.waiting'))),
+            cancelState === 'failed'
+              ? h('p', { role: 'alert' }, t('chan.login.cancelFailed'))
+              : h('p', { role: 'status', className: pollUnreadable && !cancelState ? undefined : 'ofm_note ofm_scanline' },
+                cancelState === 'pending' ? t('chan.login.cancelling')
+                  : pollUnreadable ? t('chan.login.statusUnavailable') : t('chan.login.waiting'))),
           h('div', { className: 'ofm_modalfoot' },
-            login.url === '' ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
-            h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))))
+            login.url === '' || cancelState ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
+            h('button', { type: 'button', className: 'ofm_btn ghost', disabled: cancelState === 'pending', onClick: () => cancelLogin() }, t('chan.login.cancel')))))
 
       return h(Fragment, null, card, modal)
     }

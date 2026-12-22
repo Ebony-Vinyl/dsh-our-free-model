@@ -4,12 +4,165 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { startStandalone } from '../../../standalone/service.mjs'
 import { localHubSourceFiles, standaloneSourceFiles, repositoryRoot } from '../../../../scripts/pack-standalone.mjs'
 import { fileURLToPath } from 'node:url'
 import { createMcpClient } from '../../../../src/agent-runtime/adapters/mcp-client.mjs'
 import { bindingRequest } from '../../mcp/binding-client.mjs'
+
+test('a slow desktop hub cannot delay login or expose models before it is ready', { timeout: 30000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-start-'))
+  const { promise, resolve } = Promise.withResolvers()
+  const started = Promise.withResolvers()
+  let service, closed = 0
+  const store = { dataDir: root, read: async (_, __, fallback) => fallback, close: async () => { closed++ } }
+  const options = { dataDir: root, port: 0, refresh: false, nativeCandidate: false, backgroundLocalHub: true,
+    logger: { warn() {}, log() {} }, localHubOptions: { store, factories: [async ctx => {
+      ctx.gateway.register({ engineId: 'fixture', models: [{ id: 'test', displayName: 'Test' }] })
+      started.resolve()
+      await promise
+      return { id: 'fixture', routes: [], engines: [], capabilities: [], snapshot: () => ({}), close() {} }
+    }] } }
+  try {
+    service = await startStandalone(options)
+    await started.promise
+    assert.equal(service.localHub, undefined)
+    const api = service.url + '/api/management'
+    const endpoint = api + '/local-hub/status'
+    const auth = { authorization: 'Bearer ' + service.runtime.state().settings.forwardKey }
+    const models = async () => (await (await fetch(service.url + '/v1/models', { headers: auth })).json()).data
+    assert.equal((await fetch(endpoint)).status, 401)
+    assert.equal((await fetch(endpoint, { headers: auth })).status, 403)
+    const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
+    const login = await fetch(api + '/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken }) })
+    const headers = { cookie: login.headers.get('set-cookie').split(';', 1)[0] }
+    assert.equal((await fetch(api + '/summary', { headers })).status, 200)
+    const pending = await fetch(endpoint, { headers })
+    assert.equal(pending.status, 503)
+    assert.equal((await pending.json()).error.code, 'LH_STARTING')
+    assert.ok(!(await models()).some(row => row.id === 'ofm_local/test'))
+    resolve()
+    await service.ready
+    assert.equal((await fetch(endpoint, { headers })).status, 200)
+    assert.ok((await models()).some(row => row.id === 'ofm_local/test'))
+    await service.close()
+    assert.equal(closed, 1)
+    const opening = Promise.withResolvers()
+    service = await startStandalone({ ...options, localHubOptions: { store, factories: [], createServices: async ctx => {
+      opening.resolve()
+      await new Promise(resolve => ctx.signal.addEventListener('abort', resolve, { once: true }))
+    } } })
+    await opening.promise
+    await service.close()
+    assert.equal(closed, 2)
+    assert.equal(service.localHub, undefined)
+    await assert.rejects(fs.access(path.join(root, 'service.lock')), { code: 'ENOENT' })
+  } finally {
+    resolve()
+    await service?.close()
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
+
+test('unsafe model directory isolates only Local Studio, then recovers on restart', { timeout: 120000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-permissions-'))
+  const models = path.join(root, 'local-hub', 'models')
+  const warnings = []
+  const options = { dataDir: root, port: 0, refresh: false, nativeCandidate: false, backgroundLocalHub: true,
+    logger: { warn: message => warnings.push(message), log() {} } }
+  const permissions = unsafe => {
+    if (process.platform !== 'win32') return fs.chmod(models, unsafe ? 0o755 : 0o700)
+    // Explicit grants survive /inheritance:r. Only change this private test fixture.
+    execFileSync(path.join(process.env.SystemRoot, 'System32', 'icacls.exe'),
+      [models, ...(unsafe ? ['/grant', '*S-1-5-32-544:(OI)(CI)F'] : ['/remove:g', '*S-1-5-32-544'])],
+      { windowsHide: true, stdio: 'ignore' })
+  }
+  let service
+  try {
+    await fs.mkdir(models, { recursive: true, mode: 0o700 })
+    await permissions(true)
+    service = await startStandalone(options)
+    await service.localHubReady
+    assert.equal(service.localHub.code, 'LH_STORAGE_UNSAFE')
+    assert.ok(warnings.some(message => message.includes('LH_STORAGE_UNSAFE') && !message.includes(root)))
+    assert.deepEqual(await fs.readdir(models), [])
+    const api = service.url + '/api/management'
+    const endpoint = api + '/local-hub/status'
+    assert.equal((await fetch(service.url + '/health')).status, 200)
+    assert.equal((await fetch(endpoint)).status, 401)
+    const key = service.runtime.state().settings.forwardKey
+    assert.equal((await fetch(endpoint, { headers: { authorization: 'Bearer ' + key } })).status, 403)
+    const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
+    const login = await fetch(api + '/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken }) })
+    const headers = { cookie: login.headers.get('set-cookie').split(';', 1)[0] }
+    assert.equal((await fetch(api + '/summary', { headers })).status, 200)
+    for (const route of ['/status', '/events', '/catalog']) {
+      const result = await fetch(api + '/local-hub' + route, { headers, signal: AbortSignal.timeout(5000) })
+      assert.equal(result.status, 503)
+      assert.equal((await result.json()).error.code, 'LH_STORAGE_UNSAFE')
+    }
+    await service.close()
+    await permissions(false)
+    const binding = path.join(root, 'local-hub', 'agent-journal', 'bindings', 'stale', 'binding.json')
+    await fs.mkdir(path.dirname(binding), { recursive: true, mode: 0o700 })
+    await fs.writeFile(binding, '{broken')
+    service = await startStandalone(options)
+    await service.localHubReady
+    assert.equal((await service.localHub.status()).state, 'ready')
+    assert.ok(warnings.includes('LH_AGENT_BINDING_SKIPPED'))
+    assert.equal(await fs.readFile(binding, 'utf8'), '{broken')
+    assert.equal(service.runtime.state().settings.forwardKey, key)
+    await service.close()
+    // Programmatic callers receive initialization errors through localHubReady.
+    const failure = new Error('unexpected module failure')
+    service = await startStandalone({ ...options, backgroundLocalHub: false, localHubOptions: { factories: [async () => { throw failure }] } })
+    await assert.rejects(service.localHubReady, failure)
+    await assert.rejects(service.ready, failure)
+  } finally {
+    await service?.close()
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
+
+test('linked or damaged Local Studio records never stop management or get overwritten', { timeout: 120000 }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-hub-records-'))
+  const hub = path.join(root, 'local-hub')
+  const outside = path.join(root, 'sentinel')
+  const options = { dataDir: root, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {}, log() {} } }
+  try {
+    await fs.writeFile(outside, 'keep')
+    for (const [name, content] of [
+      ['jobs/history.json', null], ['state/catalog/accepted.json', null],
+      ['state/catalog/accepted.json', '{'], ['downloads/installed.json', '{'],
+    ]) {
+      const file = path.join(hub, name)
+      await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+      if (content === null) await fs.link(outside, file)
+      else await fs.writeFile(file, content)
+      const service = await startStandalone({ ...options, backgroundLocalHub: true })
+      try {
+        await service.localHubReady
+        assert.equal(service.localHub.code, 'LH_STORAGE_UNSAFE')
+        assert.equal((await fetch(service.url + '/health')).status, 200)
+        assert.equal(await fs.readFile(file, 'utf8'), content ?? 'keep')
+      } finally { await service.close() }
+      await fs.unlink(file)
+    }
+    assert.equal(await fs.readFile(outside, 'utf8'), 'keep')
+    // A live owner's lock is not a storage validation failure.
+    const lock = path.join(hub, '.manager.lock')
+    const owner = JSON.stringify({ pid: process.pid, nonce: 'live' })
+    await fs.writeFile(lock, owner, { flag: 'wx' })
+    const service = await startStandalone(options)
+    try { await assert.rejects(service.localHubReady, { code: 'HELPER_MANAGER_LOCKED' }) }
+    finally { await service.close() }
+    assert.equal(await fs.readFile(lock, 'utf8'), owner)
+  } finally {
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+})
 
 test('actual standalone requires privileged cookie and reaches OFM Local through existing /v1', { timeout: 60000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-local-hub-integrated-'))
@@ -49,6 +202,7 @@ test('actual standalone requires privileged cookie and reaches OFM Local through
         return { id: 'fixture-module', engines: [engine], routes: [], capabilities: [], snapshot: () => ({ experimental: true }), close: () => engine.close() }
       }],
     } })
+    await service.localHubReady
     const call = (route, { cookie, key, body, headers = {}, signal = AbortSignal.timeout(10000) } = {}) => fetch(service.url + route, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal })
     const key = service.runtime.state().settings.forwardKey // Synthetic generated test key only; never logged.
     const endpoint = '/api/management/local-hub/status'
@@ -158,6 +312,7 @@ test('default standalone composes audited catalog and connectors with untrusted 
       store: memory, serviceOptions: { hardware: { probe: async () => ({ ok: false, reason: 'PROBE_UNAVAILABLE' }) } },
     } })
     t.diagnostic('standalone started')
+    await service.localHubReady
     const bootstrapToken = new URL(service.managementUrl).hash.slice('#login='.length)
     const login = await fetch(service.url + '/api/management/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken }) })
     assert.equal(login.status, 200)

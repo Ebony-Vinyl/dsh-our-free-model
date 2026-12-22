@@ -1,5 +1,5 @@
 import { listProviders, getProvider, isUserProvider } from '../../src/providers/index.js'
-import { fetchProviderModels, testProvider } from '../../src/aggregate.js'
+import { currentMetadata, discoverModels, testProvider } from '../../src/aggregate.js'
 import { canAutoRouteLocal, createLocalModels, localDefaultAfter, managedLocalAt, normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { maskProxyUrl, providerProxy } from '../../src/egress.js'
 import { isDeniedChannel } from '../../src/magpie-policy.js'
@@ -37,7 +37,7 @@ export function publicProviders(section) {
     baseUrl: value.baseUrl ?? '',
     hasProxy: typeof value.proxy === 'string' && value.proxy !== '',
     proxyHint: maskProxyUrl(value.proxy),
-    models: value.models ?? [], discovered: value.discovered ?? [],
+    metadata: currentMetadata(id, value)?.rows, models: value.models ?? [], discovered: value.discovered ?? [],
     lastTest: value.lastTest ? { ...value.lastTest, message: String(value.lastTest.message ?? '').replaceAll(value.apiKey || '\0', '[redacted]') } : undefined,
   }]))
 }
@@ -84,7 +84,15 @@ export function createProviderManagement({ stores, runtime, persist, localModels
         registry: listProviders().filter(isUserProvider).map(provider => ({
           id: provider.id, name: provider.name, category: provider.category, format: provider.format,
           authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
-          models: provider.models.map(model => model.id), website: provider.website ?? '',
+          models: provider.models.map(model => model.id),
+          modelCatalog: provider.models.map(model => ({
+            id: model.id,
+            name: model.name ?? model.id,
+            contextWindow: model.contextWindow ?? null,
+            vision: model.vision === true,
+            reasoning: model.reasoning === true,
+          })),
+          website: provider.website ?? '',
           notes: provider.notes ?? '', credentialUrl: provider.auth.url ?? '', local: provider.local === true,
         })),
         configured: publicProviders(stores.settings.get().aggregate),
@@ -132,7 +140,13 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       }
       if (patch.models !== undefined) next.models = modelsOf(patch.models)
       // A changed endpoint or credential invalidates the old connectivity verdict.
-      if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
+      if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
+        delete next.lastTest
+        if (next.modelMetadata) {
+          delete next.modelMetadata
+          delete next.discovered
+        }
+      }
       return write(provider.id, next)
     },
     remove({ providerId }) { get(providerId); return write(providerId, null) },
@@ -160,11 +174,12 @@ export function createProviderManagement({ stores, runtime, persist, localModels
         }
         return { models: null, note: '供应商没有可用的模型列表接口' }
       }
-      const ids = await fetchProviderModels(readAggregate(), id, { signal })
+      const snapshot = await discoverModels(readAggregate(), id, { signal, force: true })
+      const ids = snapshot?.rows.map(row => row.id) ?? null
       if (ids === null) return { models: null, note: '供应商没有可用的模型列表接口' }
       const current = readAggregate().providers?.[id]
-      if (current && current === started && !signal?.aborted) write(id, { ...current, discovered: ids.slice(0, 300) })
-      return { models: ids }
+      if (current && current === started && !signal?.aborted) write(id, { ...current, discovered: ids, modelMetadata: snapshot })
+      return { models: ids, metadata: snapshot.rows }
     },
   }
 }

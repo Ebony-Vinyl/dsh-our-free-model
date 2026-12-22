@@ -1,0 +1,541 @@
+/* Unified OFM icon language.
+   Phosphor supplies the geometry and weights; this layer adds the same
+   restrained, physical feedback used across the console. Motion is driven by
+   the hovered control, composes with flipped icons, and is disabled by the
+   existing reduced-motion / data-motion gates. */
+
+.ofm-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  color: currentColor;
+  overflow: visible;
+  transform-origin: center;
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    color var(--dur-fast) var(--ease-snap),
+    opacity var(--dur-fast) var(--ease-snap),
+    filter var(--dur-base) var(--ease-out-expo);
+}
+
+.ofm-icon-flipped {
+  scale: -1 1;
+}
+
+.ofm-icon path[opacity] {
+  transition: opacity var(--dur-base) var(--ease-out-expo);
+}
+
+/* The secondary duotone plate grows when its control is engaged. */
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button,
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-icon path[opacity],
+:is(
+  button,
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button
+):focus-visible .ofm-icon path[opacity] {
+  opacity: .34;
+}
+
+.console-nav-item.selected .ofm-icon path[opacity],
+.lh-navigation button.is-active .ofm-icon path[opacity] {
+  opacity: .44;
+}
+
+/* Hover host: every control gets a short, interruptible response. */
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-icon {
+  will-change: transform;
+}
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover :is(
+  .ofm-m-nudge-right,
+  .ofm-m-exit
+) { transform: translate3d(1.75px, 0, 0); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-nudge-left { transform: translate3d(-1.75px, 0, 0); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover :is(
+  .ofm-m-nudge-up,
+  .ofm-m-save
+) { transform: translate3d(0, -1.75px, 0); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-nudge-down { transform: translate3d(0, 1.75px, 0); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover :is(
+  .ofm-m-nudge-ur,
+  .ofm-m-launch
+) { transform: translate3d(1.5px, -1.5px, 0); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-tilt { transform: rotate(-7deg) scale(1.07); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-flip { transform: rotate(9deg) scale(1.06); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-rotate { transform: rotate(18deg); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-rotate-reverse { transform: rotate(-18deg); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-gear { transform: rotate(38deg); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-branch { transform: translate3d(1px, -1px, 0) rotate(-5deg); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-merge { transform: rotate(-8deg) scale(1.06); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-connect { transform: rotate(-10deg) scale(1.06); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-search { transform: rotate(-10deg) scale(1.08); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-send { transform: translate3d(2px, -1px, 0) rotate(8deg); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-close { transform: rotate(90deg); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-expand { transform: scale(1.1); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-nodes { transform: rotate(7deg) scale(1.05); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-flow { transform: translate3d(2px, 0, 0); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-stack { transform: translate3d(0, -1.5px, 0) scale(1.04); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-shield { transform: scale(1.07); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-panel { transform: translate3d(1.5px, 0, 0); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-press { transform: scale(.93); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-globe { transform: rotate(12deg) scale(1.05); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-play { transform: translate3d(1.5px, 0, 0) scale(1.06); }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-lock { transform: rotate(-6deg) scale(1.05); }
+
+/* One-shot, spring-like phrasing for icons whose meaning is an event. */
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-pop { animation: ofm-icon-pop 320ms var(--ease-spring) both; }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-pulse { animation: ofm-icon-pulse 360ms var(--ease-out-expo) both; }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-bob { animation: ofm-icon-bob 420ms var(--ease-spring) both; }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-wave { animation: ofm-icon-wave 460ms var(--ease-spring) both; }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-sparkle { animation: ofm-icon-sparkle 420ms var(--ease-out-expo) both; }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-blink { animation: ofm-icon-blink 320ms ease both; }
+
+:is(
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"],
+  .ofm-icon-host,
+  .console-nav-item,
+  .lh-navigation button:not(:disabled),
+  .lh-voice-choice,
+  .wf-node
+):hover .ofm-m-check { animation: ofm-icon-check 360ms var(--ease-spring) both; }
+
+@keyframes ofm-icon-pop {
+  0% { transform: scale(1); }
+  46% { transform: scale(1.14); }
+  100% { transform: scale(1.03); }
+}
+@keyframes ofm-icon-pulse {
+  0%, 100% { transform: scale(1); }
+  46% { transform: scale(1.12); }
+}
+@keyframes ofm-icon-bob {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  38% { transform: translate3d(0, -2px, 0); }
+  72% { transform: translate3d(0, .5px, 0); }
+}
+@keyframes ofm-icon-wave {
+  0%, 100% { transform: rotate(0deg) scale(1.03); }
+  28% { transform: rotate(-9deg) scale(1.06); }
+  58% { transform: rotate(8deg) scale(1.04); }
+  82% { transform: rotate(-3deg) scale(1.02); }
+}
+@keyframes ofm-icon-sparkle {
+  0% { transform: scale(1) rotate(0deg); }
+  36% { transform: scale(1.17) rotate(13deg); }
+  69% { transform: scale(1.02) rotate(-5deg); }
+  100% { transform: scale(1.04) rotate(0deg); }
+}
+@keyframes ofm-icon-blink {
+  0%, 100% { transform: scaleY(1); }
+  42% { transform: scaleY(.7); }
+}
+@keyframes ofm-icon-check {
+  0% { transform: scale(.86) rotate(-7deg); }
+  48% { transform: scale(1.12) rotate(3deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* Selection raises the icon slightly without ever bouncing continuously. */
+.console-nav-item.selected .ofm-icon,
+.lh-navigation button.is-active .ofm-icon {
+  color: var(--fg-0);
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 12%));
+}
+
+[data-theme="dark"] .console-nav-item.selected .ofm-icon,
+[data-theme="dark"] .lh-navigation button.is-active .ofm-icon {
+  filter: drop-shadow(0 1px 4px rgb(255 255 255 / 12%));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ofm-icon,
+  .ofm-icon path[opacity] {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+[data-motion="off"] .ofm-icon,
+[data-motion="off"] .ofm-icon path[opacity] {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}

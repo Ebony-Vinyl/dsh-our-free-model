@@ -24,8 +24,8 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     || segmentBytes > 16 * 1024 ** 2 || !Number.isSafeInteger(largeFileBytes) || largeFileBytes < 1 || !Number.isFinite(bytesPerSecond) || bytesPerSecond < 0
     || !Number.isInteger(maxConnections) || maxConnections < 1 || maxConnections > 4) reject('DL_INVALID_INPUT')
   const transport = createTransport({ ...transportOptions, network, connections: maxConnections, bytesPerSecond, clock })
-  const root = await secureDirectory(safeAbsolute(path.join(dataDir, 'downloads')))
-  const models = await secureDirectory(safeAbsolute(modelRoot))
+  const root = await secureDirectory(safeAbsolute(path.join(dataDir, 'downloads')), { signal })
+  const models = await secureDirectory(safeAbsolute(modelRoot), { signal })
   const content = path.join(models, 'sha256')
   await fs.mkdir(content, { recursive: true, mode: 0o700 }); await plain(content, { directory: true })
   const layouts = path.join(models, 'market-layouts')
@@ -41,13 +41,19 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
   const diskFile = async (name, missing = true) => { const file = await boundary(content, name); await plain(file, { missing }); return file }
   try {
     const parsed = JSON.parse(await fs.readFile(await boundary(root, 'installed.json'), 'utf8'))
-    if (parsed.schemaVersion !== 1 || !parsed.files || Array.isArray(parsed.files)) reject('DL_STATE_INVALID')
+    if (parsed?.schemaVersion !== 1 || !parsed.files || typeof parsed.files !== 'object' || Array.isArray(parsed.files)) reject('DL_STATE_INVALID')
     for (const [key, row] of Object.entries(parsed.files)) {
       validateDigest(key)
-      if (!Number.isSafeInteger(row.size) || row.size <= 0 || !Array.isArray(row.entries) || !row.entries.every(isId) || !Number.isFinite(Date.parse(row.verifiedAt))) reject('DL_STATE_INVALID')
+      if (!Number.isSafeInteger(row?.size) || row.size <= 0 || !Array.isArray(row.entries) || !row.entries.every(isId) || !Number.isFinite(Date.parse(row.verifiedAt))) reject('DL_STATE_INVALID')
     }
     installed = parsed
-  } catch (error) { if (error.code !== 'ENOENT') { await unlock(); throw error } }
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      await unlock()
+      if (error instanceof SyntaxError || error.code === 'DL_INVALID_INPUT') reject('DL_STATE_INVALID')
+      throw error
+    }
+  }
 
   const publicRecord = row => ({ id: row.sha256, entryId: row.entryId, name: row.name, sha256: row.computedSha256 ?? row.sha256, size: row.size,
     ...(row.external ? { source: 'market', upstreamSha256: row.upstreamSha256, warnings: row.upstreamSha256 === null ? ['UPSTREAM_SHA256_UNAVAILABLE'] : [] } : {}),

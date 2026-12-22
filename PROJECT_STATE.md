@@ -1,5 +1,27 @@
 # OFM 项目状态记忆
 
+## 2026-12-20 工作流统一画布、实时子智能体图谱与合并 main（本地集成分支，合并进行中）
+
+当前工作树正在把本地快照 `18c26eb4` 合并到最新 `origin/main` `094f66ae`；冲突尚未全部收口，以下为本地增量源码与验证边界，不把合并前结果写成合并后的最终交付。
+
+| 位置 | 内容 | 验证状态 |
+| --- | --- | --- |
+| `packages/local-hub/workflows/*`、`packages/standalone/frontend/workflows/*` | 计划与工作流合并为一张统一画布：任务与流程节点同图，任务依赖与流程边可从两端拖动/重连，文档/看板按需展开；任务与节点卡片统一大圆角，展示职责、状态、模型、耗时、token、当前活动与最近工具 | 合并前本地快照：工作流全套 41/41；`activity.test.mjs` 3/3、`engine.test.mjs` 7/7。合并后待复验 |
+| `packages/local-hub/workflows/{engine,executors}.mjs` | 运行节点实时遥测：`node.activity` SSE 覆盖 model/thinking/responding/tool_start/tool_end/usage；运行记录持久化 `model`/`activity`/`tools`（≤8）/`steps`/`usage`，工具提示只保留 ≤80 字符的安全摘要 | 同上（`activity.test.mjs`） |
+| `packages/standalone/agent-sessions/**`、`agent-sessions.mjs`、`management.mjs` | 多 Agent 实时图谱后端：适配 Codex、Claude、DSH、ZCode、Qoder、Gemini/Qwen、OpenCode、Cline/Roo/Kilo、VS Code 系（Cursor/Trae/Qoder/Windsurf/Kiro）与通用 JSONL；按项目聚合父子层级、消息依赖、模型、状态、耗时、token 与最近工具；不可读格式保留运行态节点，不读取凭据 | 源码已落盘；合并后运行 `scripts/agent-sessions-test.mjs` 与接口验证 |
+| `packages/standalone/frontend/agent-graph.*`、`agents.tsx`、`shell.tsx` | Agents 页子智能体图谱：卡片图/树形切换、运行中/全部过滤、单个智能体聚焦与同项目全量大图、折叠完成、跟随与详情面板；顶栏显示运行中/失败徽标；卡片集中呈现职责、状态、模型、耗时、token、当前动作与最近工具 | 源码已落盘；合并后跑 typecheck、静态回归与浏览器验收 |
+| `packages/standalone/frontend/{code-review,memory-panel,local-hub/pages/*,local-hub/capability.css}` | Code Review、记忆与 Local Hub 页面（router/review/guard/research/vision）视觉与交互打磨：收敛装饰性小字与解释性文案、放大卡片圆角、减少嵌套卡片、统一反馈与减弱动效 | 源码已落盘；合并后验收 |
+| `scripts/pack-standalone.mjs`、`scripts/registry-test.mjs`、`scripts/standalone-frontend-test.mjs` | 按 main + 本地合并目标合并打包与静态回归：纳入 `agent-sessions`、`studio.html`、NVIDIA/EAC capability；registry 测试改校验结构/能力证据/禁止项，不再硬编码失效数量；前端测试保留 Phosphor/动效/图谱与 main 首屏分包契约 | 合并收口时统一复验 |
+
+本轮合并已确认 provider 注册表目标为 main 78 + 本地 44 = 122 家、839 个模型条目：保留 main 的 `eac_models` 与运行期使用的 `src/providers/eac-capabilities.json`，已退役的 `nvidia_nim` 不恢复；本地 `src/providers/nvidia-capabilities.json` 仅作历史证据保留。`scripts/registry-test.mjs` 已按 `eac_models` ↔ `eac-capabilities.json` 做去 `eac/` 前缀归一化校验并通过（122/839）。
+
+## 合并前本地增量摘要（2026-12-19 至 2026-12-20 早前）
+
+- 新增 Workflow、Memory、Code Review、Retrieval、Guard、Router、Review、Research、Vision、Structured 模块与页面，以及 Agent CLI 生成计划、Markdown 文档/任务 DAG、`ofm-workflows` MCP（`plan` / `list` / `get` / `save` / `set_task_status`）和资源库「记忆」页签。
+- 全站图标迁移至 MIT Phosphor Icons（移除 Lucide），保留 `prefers-reduced-motion` 与 `data-motion="off"` 双门控；侧栏使用滑行高亮；原生 `<dialog>` 恢复公共层居中。
+- 上述模块在合并前本地快照有各自验证记录；合并 `origin/main` 后只补受影响入口与组合验证，不把旧结果扩展到合并后的制品。真实 CodeRabbit CLI/GitLab、真实上游账号与外部服务验收仍为 `NOT_RUN`。
+- 历史 NVIDIA 号池探测记录以 [EAC 维护说明](docs/local-hub/eac-capabilities.md) 与下方 main 的 EAC 章节为准，2026-12-12 的旧号池细节不再作为当前状态。
+
 ## EAC 模型维护
 
 旧配置仅在本机保留。直连、预览和依赖这些模型的远程操作已停用，返回 503。以下记录反映历史版本，当前接口以 [维护说明](docs/local-hub/eac-capabilities.md) 为准。
@@ -141,13 +163,13 @@ AGY/Grok CLI的helper仍明确NOT_READY：缺reviewed许可、平台可执行文
 
 | 字段 | 本轮记录 |
 |---|---|
-| 当前用户任务 | 完成 TRAE 请求头对齐（#1342）的 PR 对齐、A/B 实证与高频压测；并处理 PR #1332 的维护者评论 |
-| 本轮最后落盘 | PR **#1355**（TRAE 头对齐，head `918e5651`，`mergeable=True`，CI 运行中）；PR **#1332** 已按评论 rebase 重建并合并进 main（`7a818e5a`） |
-| 后续首个实现动作 | 等 #1355 CI 结果；若维护者回复再按意见调整。续期（ExchangeToken）对齐需有效 refresh token 的正向验证，否则不做 |
-| 真实外部依赖 | 可复现 `code=4008` 的账号（当前该号稳定 1001）；TRAE 有效 refresh token（验证续期端点） |
-| 本轮业务命令 | `channel-pack-test.mjs --source --trae-only`；`--only channel-pack / channel-pack-gate / channel-credits-rpc / channel-source / auto-checkin-tick / trae-billing`；三个 `--check` + `npm run typecheck`；A/B 与压测探针在 `.ofm-task-data/probe-trae-*.mjs` |
-| 最近通知 | 已说明 #1332 评论处理完毕（4/4 CI 绿）；已说明 #1355 已开、A/B 与压测结论、#1342/#1328 评论已补 |
-| Git保护 | 分支 `fix/trae-header-alignment`；工作树仅未跟踪 `vendor/magpie/bin/.magpie-update-2059910006`；无 add/commit 之外的破坏性操作 |
+| 当前用户任务 | 用户要求完成全部交付目标到计划终态。并发上限 **8**（用户硬要求） |
+| 本轮最后落盘 | **137 个 schema-3 包全部完成**（registry `IMPLEMENT` 全覆盖）：测试 + 产物 + 真实宿主加载 + 生产工厂解析。清单见 `.ofm-task-data/wave2/FINAL-137.md` |
+| 后续首个实现动作 | 真实上游验收（需专用授权账号，当前全部 `NOT_RUN`）；生产接线（普遍 `NOT_CONNECTED`） |
+| 真实外部依赖 | 专用授权账号及同条件参考、Zen可用配额、正式统计服务、reviewed Magpie信任key/launcher/runtime、CLI许可/平台SHA与跨平台环境；不读取私人凭据 |
+| 本轮业务命令 | 每包四步：`check-packages --fixtures` → `build-packages --out artifacts` → `--check` → 真实宿主加载探针。全仓：入口图 **137/137 零违规**，**379** 个 worker 可达模块禁用模式零命中，真实加载 **137/137 OK**，生产工厂端到端解析 **136/136** |
+| 最近通知 | 已说明 137 包完成；已说明生产工厂登记、探针缺陷、Windows `-e` 传参缺陷、`middleware-reserve` 贡献类型错配、`page-agent-console` 的 VM 测试缺口 |
+| Git保护 | 主仓fix/visibility-policy、扩展仓main；现有大量未提交修改保留，不add/commit/push/reset/clean |
 
 ### 最终状态（2026-11-29）
 

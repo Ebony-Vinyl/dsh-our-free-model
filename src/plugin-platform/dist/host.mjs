@@ -34,11 +34,11 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-YXHULT6I.mjs";
+} from "./chunk-6ZSHINAO.mjs";
 import {
   readIndex,
   writeAtomic
-} from "./chunk-5UCVNDAI.mjs";
+} from "./chunk-JKSXAL4B.mjs";
 import {
   bounded,
   canonical,
@@ -77,13 +77,13 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-GZCN76IJ.mjs";
+} from "./chunk-U7PWMURQ.mjs";
 import {
   WINDOWS_ADMINISTRATORS_SID,
   cleanPowerShellEnv,
   createWindowsAdministratorCheck,
   isPrivateWindowsAcl
-} from "./chunk-VU6WVWFD.mjs";
+} from "./chunk-ZHK7IRP5.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -4337,7 +4337,7 @@ async function openCandidateOperations({ directory, runtime, transport, tools, r
   try {
     for (const registration of registrations) {
       const { packageId, providerId, artifactDigest, kinds, adapter, async: asynchronous = false } = registration;
-      const provider = checkProvider(packageId, providerId), key = JSON.stringify([packageId, providerId]);
+      const provider = checkProvider(packageId, providerId, "use", true), key = JSON.stringify([packageId, providerId]);
       requireThat(!bindings.has(key) && provider.installed.artifactDigest === artifactDigest && artifactDigest && Array.isArray(kinds) && kinds.every((kind) => provider.descriptor.operationKinds.includes(kind)), "CANDIDATE_ADAPTER_IDENTITY_MISMATCH");
       bindings.set(key, artifactDigest);
       const wrapped = {};
@@ -4743,7 +4743,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-ONN7H7OT.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-QSN67THC.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -4754,6 +4754,12 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
           await authority?.reconcilePackagePurges(snapshot.credentialEpochs ?? {});
           await providerState?.reconcilePackagePurges(snapshot.credentialEpochs ?? {});
           transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter((item) => item.enabled).flatMap((item) => item.manifest.permissions.network))].filter((origin2) => /^https?:/.test(origin2)));
+        },
+        initializePackage: async (packageId, artifactDigest) => {
+          const result = await options.initialize?.({ packageIds: [packageId], artifactDigest, isPackageEnabled: (id) => id === packageId && runtime.describe(id).enabled });
+          if (result && Array.isArray(result.matchedPackageIds) && !result.matchedPackageIds.includes(packageId)) {
+            throw Object.assign(new Error("NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE"), { code: "NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE" });
+          }
         }
       });
       const pending = pendingBindings.get(options.installation);
@@ -4860,14 +4866,14 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
       failures.push({ code, occurredAt: Date.now() });
       if (failures.length > 64) failures.shift();
     };
-    const check = (packageId, providerId, action = "use") => {
+    const check = (packageId, providerId, action = "use", registering = false) => {
       if (closed) throw platformError("CANDIDATE_CLOSED");
       packageServices?.assertUsable();
       assertContract12("AccountRef", { packageId, providerId, accountId: "scope" });
       assertIdentityAllowed({ packageId, providerId }, action, identityPolicy);
       const installed = runtime.describe(packageId);
       const matches = ["providers", "channels"].flatMap((kind) => (installed.manifest.contributes[kind] ?? []).filter((row) => row.id === providerId).map((descriptor) => ({ kind, descriptor })));
-      if (matches.length !== 1 || !installed.enabled) throw platformError("CANDIDATE_PROVIDER_UNAVAILABLE");
+      if (matches.length !== 1 || !installed.enabled && !registering) throw platformError("CANDIDATE_PROVIDER_UNAVAILABLE");
       requireAdmission(installed.manifest, action, identityPolicy);
       return { ...matches[0], installed };
     };
@@ -5603,13 +5609,6 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
   const cacheFile = stateFile === null ? null : `${stateFile}.stats-cache.json`;
   const cacheTtlMs = 24 * 60 * 60 * 1e3;
   let identity2 = null;
-  if (stateFile) {
-    try {
-      const parsed = JSON.parse(await fs8.readFile(stateFile, "utf8"));
-      if (ACTOR.test(parsed.actorId) && typeof parsed.credential === "string") identity2 = parsed;
-    } catch {
-    }
-  }
   const unknown = (reason) => unknownStats(reason, now());
   const request = async (route, options = {}) => {
     if (normalizedEndpoint === null) return { ok: false, value: unknown("endpoint-unconfigured") };
@@ -5627,7 +5626,17 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
       clearTimeout(timer);
     }
   };
-  const ensureIdentity = async ({ force = false } = {}) => {
+  const ensureIdentity = async ({ force = false, create = true } = {}) => {
+    if (!identity2 && stateFile) {
+      try {
+        const stored = JSON.parse(await fs8.readFile(stateFile, "utf8"));
+        if (ACTOR.test(stored.actorId) && typeof stored.credential === "string" && stored.credential.length > 0) {
+          identity2 ??= stored;
+        }
+      } catch {
+      }
+    }
+    if (!identity2 && !create) return null;
     const expired = (value) => {
       try {
         const payload = JSON.parse(Buffer.from(value.credential.split(".")[0], "base64url").toString("utf8"));
@@ -5765,27 +5774,27 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
       if (!Array.isArray(itemIds) || itemIds.length > 100) throw new TypeError("MARKET_STATS_INVALID_ITEM_LIST");
       itemIds.forEach(validateItemId);
       if (normalizedEndpoint === null) return unknown("endpoint-unconfigured");
-      let actor;
-      try {
-        actor = await ensureIdentity();
-      } catch (error) {
-        return unknown(error.message);
-      }
       const route = `/v1/stats?ids=${encodeURIComponent(itemIds.join(","))}`;
-      const send = () => request(route, { headers: { authorization: `Bearer ${actor.credential}` } });
-      let result = await send();
-      if (result.status === 401) {
-        try {
+      let actor, result;
+      try {
+        actor = await ensureIdentity({ create: false });
+        const readForActor = () => request(route, { headers: { authorization: `Bearer ${actor.credential}` } });
+        result = actor ? await readForActor() : await request(route);
+        if (actor && result.status === 401) {
           actor = await ensureIdentity({ force: true });
-          result = await send();
-        } catch (error) {
-          return unknown(error.message);
+          result = await readForActor();
         }
+      } catch (error) {
+        result = { ok: false, value: unknown(error.message) };
       }
+      const localVotes = (items) => {
+        if (actor !== null) return items;
+        return items.map((row) => row?.known === true ? { ...row, liked: false } : row);
+      };
       if (result.ok && result.value?.known === true && Array.isArray(result.value.items)) {
         if (cacheFile) await atomicJson(cacheFile, { savedAt: now(), value: result.value }).catch(() => {
         });
-        return { ...result.value, freshness: "fresh" };
+        return { ...result.value, items: localVotes(result.value.items), freshness: "fresh" };
       }
       if (cacheFile) {
         try {
@@ -5793,7 +5802,7 @@ async function createMarketStatsClient({ endpoint = process.env.OFM_MARKET_STATS
           if (Date.parse(now()) - Date.parse(cached.savedAt) <= cacheTtlMs && Array.isArray(cached.value?.items)) {
             const allowed = new Set(itemIds);
             const items = cached.value.items.filter((row) => allowed.has(row.itemId));
-            if (items.length === itemIds.length) return { ...cached.value, items, freshness: "stale", staleReason: result.value.reason ?? "unavailable", lastUpdatedAt: cached.value.sampledAt };
+            if (items.length === itemIds.length) return { ...cached.value, items: localVotes(items), freshness: "stale", staleReason: result.value.reason ?? "unavailable", lastUpdatedAt: cached.value.sampledAt };
           }
         } catch {
         }
@@ -5826,15 +5835,17 @@ async function openMarketStats({ dataDir, endpoint, fetchImpl, timeoutMs, now } 
 }
 
 // src/plugin-platform/product-models.mjs
+import { modelFeatures } from "../../model-metadata.js";
 import { healthForStats } from "../../health-stats.js";
 import crypto3 from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { toChatMessages, toToolDefs } from "../../messages.js";
 import { foldForwardOutcome } from "../../core.js";
 import { recordUsage, recordTurn } from "../../store.js";
 import { assertContract as assertContract13 } from "../../../packages/plugin-sdk/src/index.mjs";
 var prefix = "subscription:native:";
 var keyOf3 = (ref2) => JSON.stringify([ref2.packageId, ref2.providerId, ref2.accountId]);
-var publicId = (scope, modelId2) => prefix + [scope.packageId, scope.providerId, modelId2].map(encodeURIComponent).join(":");
+var publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(":");
 var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
 var contextWindowOf = (model) => Number.isSafeInteger(model?.contextWindow) && model.contextWindow > 0 ? model.contextWindow : null;
 var maxOutputOf = (model) => Number.isSafeInteger(model?.maxOutput) && model.maxOutput > 0 ? model.maxOutput : null;
@@ -5864,11 +5875,11 @@ var effortListOf = (value) => {
 var effortsOf = (model) => {
   const ext = model?.extensions;
   if (!ext || typeof ext !== "object") return [];
-  if (ext.reasoning === false || ext.thinking === false) return [];
+  if (ext.reasoning === false || ext.thinking === false) return ext.efforts?.includes?.("none") ? ["none"] : [];
   if (ext.reasoning && typeof ext.reasoning === "object" && (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false)) return [];
   if (ext.thinkingMode === "off") return [];
   for (const value of [
-    ext.efforts,
+    modelFeatures(ext).efforts,
     ext.reasoningLevels,
     ext.reasoningEfforts,
     ext.effortLevels,
@@ -5889,7 +5900,7 @@ var defaultEffortOf = (model, efforts = effortsOf(model)) => {
   if (!ext || typeof ext !== "object") return void 0;
   for (const value of [
     ext.defaultEffort,
-    ext.effortDefault,
+    modelFeatures(ext).effortDefault,
     ext.defaultReasoningLevel,
     ext.reasoning?.default_level,
     ext.reasoning?.defaultLevel,
@@ -5907,7 +5918,8 @@ var defaultEffortOf = (model, efforts = effortsOf(model)) => {
 var reasoningOf = (model) => {
   const ext = model?.extensions;
   if (!ext || typeof ext !== "object") return false;
-  if (ext.reasoning === true || ext.thinking === true || ext.support_thinking === true) return true;
+  if (ext.efforts?.length === 1 && ext.efforts[0] === "none") return false;
+  if (modelFeatures(ext).reasoning === true || ext.thinking === true || ext.support_thinking === true) return true;
   if (ext.reasoning === false || ext.thinking === false) return false;
   if (ext.reasoning && typeof ext.reasoning === "object") {
     if (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false) return false;
@@ -5936,14 +5948,14 @@ function preferredBinding(entries) {
 }
 function mergeModel(entries) {
   const model = preferredBinding(entries)?.model ?? entries[0].model;
-  const contexts = entries.map((entry) => contextWindowOf(entry.model)).filter((value) => value !== null);
-  const outputs = entries.map((entry) => maxOutputOf(entry.model)).filter((value) => value !== null);
   const efforts = [...new Set(entries.flatMap((entry) => effortsOf(entry.model)))];
   const effortDefault = defaultEffortOf(model, efforts) ?? entries.map((entry) => defaultEffortOf(entry.model, efforts)).find((value) => value !== void 0);
   return {
     ...model,
-    contextWindow: contexts.length ? Math.max(...contexts) : model.contextWindow,
-    maxOutput: outputs.length ? Math.max(...outputs) : model.maxOutput,
+    // Context and output must come from the same account; independently taking
+    // maxima advertises a capacity pair no account can actually serve.
+    contextWindow: contextWindowOf(model) ?? model.contextWindow,
+    maxOutput: maxOutputOf(model) ?? model.maxOutput,
     vision: entries.some((entry) => visionOf(entry.model)),
     reasoning: entries.some((entry) => reasoningOf(entry.model)),
     ...efforts.length ? { efforts } : {},
@@ -5951,7 +5963,7 @@ function mergeModel(entries) {
   };
 }
 function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {
-}, logger = console } = {}) {
+}, onRefreshed, logger = console } = {}) {
   const health = healthForStats(stats);
   const fixed = (snapshot?.packages ?? []).flatMap((item) => (item.manifest.contributes.providers ?? []).map((provider) => ({ packageId: item.manifest.id, providerId: provider.id })));
   const currentScopes = () => typeof scopesOf === "function" ? scopesOf() : fixed;
@@ -5983,12 +5995,15 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         }
       }
       if (!closed) {
-        bindings = models;
-        catalog = [...models].map(([id, { model, scope, entries }]) => {
+        const nextCatalog = [...models].map(([id, { scope, entries }]) => {
           const merged = mergeModel(entries);
-          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: "ofm-native", nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: merged.contextWindow ?? void 0, maxOutput: merged.maxOutput ?? void 0, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...merged.efforts ? { efforts: merged.efforts } : {}, ...merged.effortDefault === void 0 ? {} : { effortDefault: merged.effortDefault } };
+          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: "ofm-native", nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, maxContextWindow: modelFeatures(merged.extensions ?? {}).maxContextWindow, contextWindow: merged.contextWindow ?? void 0, maxOutput: merged.maxOutput ?? void 0, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...merged.efforts ? { efforts: merged.efforts } : {}, ...merged.effortDefault === void 0 ? {} : { effortDefault: merged.effortDefault } };
         });
-        onChanged();
+        const catalogChanged = !isDeepStrictEqual(nextCatalog, catalog);
+        bindings = models;
+        if (catalogChanged) catalog = nextCatalog;
+        onRefreshed?.({ catalogChanged });
+        if (catalogChanged) onChanged();
       }
       return catalog;
     })().finally(() => {
@@ -6006,27 +6021,45 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       let binding = bindings.get(request.model);
       if (!binding) throw Object.assign(new Error("Native model not found"), { code: "NOT_FOUND", statusCode: 404 });
       const current = await call(binding.scope, "accounts.list");
-      const availableFor = (selected2) => new Set(current.filter((row) => canPrepareAccount(row) && (!row.modelAllowlist?.length || row.modelAllowlist.includes(selected2.model.id) || row.modelAllowlist.includes(selected2.model.upstreamId))).map((row) => keyOf3(row.accountRef)));
+      const accountsByKey = new Map(current.map((row) => [keyOf3(row.accountRef), row]));
+      const entryAvailable = (entry) => {
+        const row = accountsByKey.get(keyOf3(entry.accountRef));
+        return row !== void 0 && canPrepareAccount(row) && (!row.modelAllowlist?.length || row.modelAllowlist.includes(entry.model.id) || row.modelAllowlist.includes(entry.model.upstreamId));
+      };
       const chatMessages = toChatMessages(request.messages ?? [], request.resolveImage);
-      const needsImage = chatMessages.some((message) => Array.isArray(message.content) && message.content.some((part) => part?.type === "image_url"));
-      const wantedEffort = typeof request.reasoningEffort === "string" && request.reasoningEffort !== "" ? request.reasoningEffort : void 0;
-      const bindingFor = (selected2, criteria2 = {}) => {
-        const available = availableFor(selected2);
-        let eligible = selected2.entries.filter((entry) => available.has(keyOf3(entry.accountRef)));
+      const criteriaFor = (messages2, effort, maxTokens) => ({
+        vision: Array.isArray(messages2) && messages2.some((message) => Array.isArray(message?.content) && message.content.some((part) => part?.type === "image_url")),
+        ...typeof effort === "string" && effort !== "" ? { effort: ["off", "disabled"].includes(effort) && binding.entries?.some((entry) => effortsOf(entry.model).includes("none")) ? "none" : effort } : {},
+        ...typeof maxTokens === "number" && Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens } : {}
+      });
+      const bindingFor = (selected2, criteria2 = {}, label = "Native") => {
+        const unavailable = () => Object.assign(new Error(`${label} account unavailable`), { code: "AUTH_REQUIRED", statusCode: 401 });
+        let eligible = selected2.entries.filter(entryAvailable);
+        if (!eligible.length) throw unavailable();
         if (criteria2.vision === true) {
-          const capable = eligible.filter((entry) => visionOf(entry.model));
-          if (capable.length) eligible = capable;
+          eligible = eligible.filter((entry) => visionOf(entry.model));
+          if (!eligible.length) throw Object.assign(new Error(`${label} model does not accept image input`), { code: "UNSUPPORTED_CONTENT", statusCode: 400 });
         }
         if (criteria2.effort !== void 0) {
-          const capable = eligible.filter((entry) => effortsOf(entry.model).includes(criteria2.effort));
-          if (capable.length) eligible = capable;
+          if (eligible.some((entry) => effortsOf(entry.model).length > 0)) {
+            eligible = eligible.filter((entry) => effortsOf(entry.model).includes(criteria2.effort));
+            if (!eligible.length) throw Object.assign(new Error(`${label} model does not support reasoning effort "${criteria2.effort}"`), { code: "INVALID_INPUT", statusCode: 400 });
+          }
+        }
+        if (criteria2.maxTokens !== void 0) {
+          const capable = eligible.filter((entry) => {
+            const limit = maxOutputOf(entry.model);
+            return limit === null || limit >= criteria2.maxTokens;
+          });
+          if (!capable.length) throw Object.assign(new Error(`${label} model cannot generate ${criteria2.maxTokens} output tokens`), { code: "INVALID_INPUT", statusCode: 400 });
+          eligible = capable;
         }
         const chosen = preferredBinding(eligible);
-        return chosen ? { entry: chosen, accountRef: chosen.accountRef, model: chosen.model } : void 0;
+        if (!chosen) throw unavailable();
+        return { entry: chosen, accountRef: chosen.accountRef, model: chosen.model };
       };
-      const criteria = { vision: needsImage, ...wantedEffort === void 0 ? {} : { effort: wantedEffort } };
+      let criteria = criteriaFor(chatMessages, request.reasoningEffort, request.maxTokens);
       let selected = bindingFor(binding, criteria);
-      if (!selected) throw Object.assign(new Error("Native account unavailable"), { code: "AUTH_REQUIRED", statusCode: 401 });
       let { accountRef, model: activeModel } = selected;
       let input = { model: activeModel.upstreamId ?? activeModel.id, messages: chatMessages, stream: true };
       const tools = toToolDefs(request.tools ?? [], "chat");
@@ -6046,16 +6079,24 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           input = result.event.payload;
         }
         if (!input || typeof input !== "object" || Array.isArray(input) || typeof input.model !== "string") throw Object.assign(new Error("Invalid native request after hooks"), { code: "INVALID_INPUT", statusCode: 400 });
+        criteria = criteriaFor(input.messages, input.reasoning_effort, input.max_tokens);
         if (input.model !== hookContext.originalModel) {
           const mapped = [...bindings.values()].find((value) => value.scope.packageId === binding.scope.packageId && value.scope.providerId === binding.scope.providerId && [value.model.id, value.model.upstreamId].includes(input.model));
           if (!mapped) throw Object.assign(new Error("Mapped native model is unavailable"), { code: "NOT_FOUND", statusCode: 404 });
           binding = mapped;
+          selected = bindingFor(binding, criteria, "Mapped native");
+          accountRef = selected.accountRef;
+          activeModel = selected.model;
+          input.model = activeModel.upstreamId ?? activeModel.id;
+        } else {
           selected = bindingFor(binding, criteria);
-          if (!selected) throw Object.assign(new Error("Mapped native account unavailable"), { code: "AUTH_REQUIRED", statusCode: 401 });
           accountRef = selected.accountRef;
           activeModel = selected.model;
           input.model = activeModel.upstreamId ?? activeModel.id;
         }
+        const features = modelFeatures(activeModel.extensions ?? {});
+        if (features.reasoning === false && criteria.effort !== "none") delete input.reasoning_effort;
+        if (criteria.effort === "none") input.reasoning_effort = "none";
         hookContext.model = input.model;
         attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id));
         dispatched = true;
@@ -6140,8 +6181,15 @@ import { openExternal } from "../../open-external.js";
 import fs9 from "node:fs/promises";
 import path10 from "node:path";
 import os from "node:os";
-import { spawn } from "node:child_process";
+import { execFile as execFile2, spawn } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+import { removeSync } from "../../safe-remove.mjs";
 var failure = (code) => Object.assign(new Error(code), { code });
+var runFile = promisify2(execFile2);
+var MAX_TOKEN_LENGTH = 65536;
+var CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+var DEFAULT_TIMEOUT_MS = 3e5;
+var MAX_TIMEOUT_MS = 6e5;
 var pause3 = (ms, signal) => new Promise((resolve, reject2) => {
   const abort = () => {
     clearTimeout(timer);
@@ -6155,6 +6203,65 @@ var pause3 = (ms, signal) => new Promise((resolve, reject2) => {
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
 });
+async function settledWithin(promise, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise).then(() => true, () => true),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+async function cleanupProfile(directory, removeImpl) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await removeImpl(directory, { recursive: true, force: true });
+      return true;
+    } catch {
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  return false;
+}
+function browserTokenValid(token) {
+  return typeof token === "string" && token.trim().length > 0 && token.length <= MAX_TOKEN_LENGTH && !CONTROL_CHARS.test(token);
+}
+function loopbackDebuggerAllowed(url, expectedPort) {
+  if (!Number.isInteger(expectedPort) || expectedPort < 1 || expectedPort > 65535) return false;
+  try {
+    const parsed = new URL(url);
+    const port = parsed.port || (parsed.protocol === "ws:" ? "80" : "");
+    return parsed.protocol === "ws:" && parsed.hostname === "127.0.0.1" && port === String(expectedPort) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+async function terminateBrowserProcess(child, exit) {
+  if (process.platform === "win32" && typeof child.spawnfile === "string" && Number.isInteger(child.pid)) {
+    const taskkill = path10.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+    try {
+      await runFile(taskkill, ["/PID", String(child.pid), "/T", "/F"], { timeout: 5e3, windowsHide: true });
+    } catch {
+    }
+    if (await settledWithin(exit, 1500)) return true;
+  }
+  try {
+    child.kill();
+  } catch {
+  }
+  if (await settledWithin(exit, 1e3)) return true;
+  if (process.platform === "win32") return settledWithin(exit, 500);
+  try {
+    child.kill("SIGKILL");
+  } catch {
+  }
+  return settledWithin(exit, 1e3);
+}
 async function browserExecutable(selected) {
   const paths = selected ? [selected] : process.platform === "win32" ? [path10.join(process.env.PROGRAMFILES ?? "C:/Program Files", "Google/Chrome/Application/chrome.exe"), path10.join(process.env["PROGRAMFILES(X86)"] ?? "C:/Program Files (x86)", "Microsoft/Edge/Application/msedge.exe"), path10.join(process.env.LOCALAPPDATA ?? os.homedir(), "Google/Chrome/Application/chrome.exe")] : process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"] : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
   for (const file of paths) {
@@ -6165,14 +6272,17 @@ async function browserExecutable(selected) {
   }
   throw failure("NATIVE_AUTH_BROWSER_NOT_INSTALLED");
 }
-async function connect(url, signal) {
+async function connect(url, signal, port) {
   if (typeof WebSocket !== "function") throw failure("NATIVE_AUTH_BROWSER_RUNTIME_UNSUPPORTED");
-  const parsed = new URL(url);
-  if (parsed.protocol !== "ws:" || parsed.hostname !== "127.0.0.1") throw failure("NATIVE_AUTH_BROWSER_DEBUGGER_DENIED");
+  if (!loopbackDebuggerAllowed(url, port)) throw failure("NATIVE_AUTH_BROWSER_DEBUGGER_DENIED");
   const socket = new WebSocket(url), pending = /* @__PURE__ */ new Map();
   let nextId = 0;
   const stop = () => {
-    socket.close();
+    signal?.removeEventListener("abort", stop);
+    try {
+      socket.close();
+    } catch {
+    }
     for (const item of pending.values()) item.reject(failure(signal?.aborted ? "CANCELLED" : "NATIVE_AUTH_BROWSER_CLOSED"));
     pending.clear();
   };
@@ -6205,37 +6315,50 @@ async function connect(url, signal) {
       return new Promise((resolve, reject2) => {
         const id = ++nextId;
         pending.set(id, { resolve, reject: reject2 });
-        socket.send(JSON.stringify({ id, method, params }));
+        try {
+          socket.send(JSON.stringify({ id, method, params }));
+        } catch {
+          pending.delete(id);
+          reject2(failure("NATIVE_AUTH_BROWSER_CLOSED"));
+        }
       });
     },
     close() {
-      signal?.removeEventListener("abort", stop);
       stop();
     }
   };
 }
-async function authorizeBrowserSession(input, { executable, signal = input.signal } = {}) {
+async function authorizeBrowserSession(input, {
+  executable,
+  signal = input.signal,
+  spawnImpl = spawn,
+  fetchImpl = fetch,
+  connectImpl = connect,
+  removeImpl = removeSync
+} = {}) {
   const controller = new AbortController(), abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
-  const timeout2 = setTimeout(abort, Math.min(input.timeoutMs ?? 3e5, 6e5));
-  let directory, child, page, browser, exit, exited = false;
+  const budget = Number.isFinite(input.timeoutMs) ? Math.min(Math.max(1, Math.trunc(input.timeoutMs)), MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+  const timeout2 = setTimeout(abort, budget);
+  let directory, child, page, browser, exit, exited = false, launched = false, captured = false;
   try {
     const command = await browserExecutable(executable);
     if (controller.signal.aborted) throw failure("CANCELLED");
     directory = await fs9.mkdtemp(path10.join(os.tmpdir(), "ofm-auth-browser-"));
     await fs9.chmod(directory, 448);
-    child = spawn(command, ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--user-data-dir=${directory}`, "--no-first-run", "--no-default-browser-check", "--new-window", input.url], { stdio: "ignore", windowsHide: false });
+    child = spawnImpl(command, ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--user-data-dir=${directory}`, "--no-first-run", "--no-default-browser-check", "--new-window", input.url], { stdio: "ignore", windowsHide: false });
     let spawnError;
     child.once("error", (error) => {
       spawnError = error;
     });
     exit = new Promise((resolve) => {
-      child.once("exit", () => {
+      const done = () => {
         exited = true;
         resolve();
-      });
-      child.once("error", resolve);
+      };
+      child.once("exit", done);
+      child.once("error", done);
     });
     let port;
     while (!port) {
@@ -6249,12 +6372,14 @@ async function authorizeBrowserSession(input, { executable, signal = input.signa
       if (!port) await pause3(100, controller.signal);
     }
     const origin2 = `http://127.0.0.1:${port}`;
-    const version = await fetch(`${origin2}/json/version`, { signal: controller.signal, redirect: "error" }).then((response) => response.json());
-    browser = await connect(version.webSocketDebuggerUrl, controller.signal);
+    launched = true;
+    const version = await fetchImpl(`${origin2}/json/version`, { signal: controller.signal, redirect: "error" }).then((response) => response.json());
+    if (!loopbackDebuggerAllowed(version?.webSocketDebuggerUrl, port)) throw failure("NATIVE_AUTH_BROWSER_DEBUGGER_DENIED");
+    browser = await connectImpl(version.webSocketDebuggerUrl, controller.signal, port);
     const expression = `(() => { if (!${JSON.stringify(input.allowedOrigins)}.includes(location.origin)) return null; try { return localStorage.getItem(${JSON.stringify(input.token.key)}); } catch { return null; } })()`;
     while (true) {
       if (exited) throw failure("NATIVE_AUTH_BROWSER_CLOSED");
-      const targets = await fetch(`${origin2}/json/list`, { signal: controller.signal, redirect: "error" }).then((response) => response.json());
+      const targets = await fetchImpl(`${origin2}/json/list`, { signal: controller.signal, redirect: "error" }).then((response) => response.json());
       const target = targets.find((row) => {
         try {
           return row.type === "page" && input.allowedOrigins.includes(new URL(row.url).origin);
@@ -6263,13 +6388,20 @@ async function authorizeBrowserSession(input, { executable, signal = input.signa
         }
       });
       if (target) {
-        page = await connect(target.webSocketDebuggerUrl, controller.signal);
+        if (!loopbackDebuggerAllowed(target.webSocketDebuggerUrl, port)) throw failure("NATIVE_AUTH_BROWSER_DEBUGGER_DENIED");
+        page = await connectImpl(target.webSocketDebuggerUrl, controller.signal, port);
         try {
           const result = await page.send("Runtime.evaluate", { expression, returnByValue: true });
           const token = result?.result?.value;
-          if (typeof token === "string" && token.trim() && token.length <= 65536 && !/[\u0000-\u001f\u007f]/.test(token)) return { token };
+          if (browserTokenValid(token)) {
+            captured = true;
+            return { token };
+          }
         } finally {
-          page.close();
+          try {
+            page.close();
+          } catch {
+          }
           page = void 0;
         }
       }
@@ -6277,24 +6409,38 @@ async function authorizeBrowserSession(input, { executable, signal = input.signa
     }
   } catch (error) {
     if (controller.signal.aborted) throw failure(signal?.aborted ? "CANCELLED" : "NATIVE_AUTH_BROWSER_TIMEOUT");
+    if (launched && exited) throw failure("NATIVE_AUTH_BROWSER_CLOSED");
     if (/^NATIVE_AUTH_|^CANCELLED$/.test(error.code ?? "")) throw error;
     throw failure("NATIVE_AUTH_BROWSER_FAILED");
   } finally {
     clearTimeout(timeout2);
     signal?.removeEventListener("abort", abort);
-    page?.close();
     try {
-      if (browser) await Promise.race([browser.send("Browser.close"), new Promise((resolve) => setTimeout(resolve, 1e3))]);
+      page?.close();
     } catch {
     }
-    browser?.close();
+    if (browser) {
+      let closing;
+      try {
+        closing = browser.send("Browser.close");
+      } catch {
+        closing = Promise.resolve();
+      }
+      await settledWithin(closing, 1e3);
+    }
+    try {
+      browser?.close();
+    } catch {
+    }
     controller.abort();
     if (child && !exited) {
-      child.kill();
-      await Promise.race([exit, new Promise((resolve) => setTimeout(resolve, 2e3))]);
+      if (!browser || !await settledWithin(exit, 1e3)) await terminateBrowserProcess(child, exit);
     }
-    if (directory) await fs9.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }).catch(() => {
-    });
+    if (directory) {
+      const removed = await cleanupProfile(directory, removeImpl);
+      if (!removed && (captured || launched)) throw failure("NATIVE_AUTH_BROWSER_CLEANUP_FAILED");
+      if (captured && child && !exited) throw failure("NATIVE_AUTH_BROWSER_CLEANUP_FAILED");
+    }
   }
 }
 
@@ -6639,7 +6785,7 @@ function createProductionAuthPorts({ packageId, manifest, host, environment = pr
       browserJobs.add(task);
       const result = await task;
       open5(controller.signal);
-      if (!record2(result) || typeof result.token !== "string" || !result.token.trim() || result.token.length > 65536 || /[\u0000-\u001f\u007f]/.test(result.token)) fail8("NATIVE_AUTH_BROWSER_INVALID_RESULT");
+      if (!record2(result) || !browserTokenValid(result.token)) fail8("NATIVE_AUTH_BROWSER_INVALID_RESULT");
       return { token: result.token };
     } finally {
       browserJobs.delete(task);
@@ -6687,7 +6833,9 @@ import { Worker } from "node:worker_threads";
 var cancelled2 = () => Object.assign(new Error("NATIVE_BUILTIN_PREPARATION_CANCELLED"), { code: "NATIVE_BUILTIN_PREPARATION_CANCELLED" });
 async function removeInterruptedArchives(cacheDirectory) {
   for (const entry of await fs10.readdir(cacheDirectory, { withFileTypes: true })) {
-    if (/^ofm-native-archive-[A-Za-z0-9]{6}$/.test(entry.name)) await removeOwned(cacheDirectory, path11.join(cacheDirectory, entry.name));
+    if (/^(?:ofm-native-archive-[A-Za-z0-9]{6}|[a-f0-9]{64}\.invalid-[0-9a-f-]+)$/.test(entry.name)) {
+      await removeOwned(cacheDirectory, path11.join(cacheDirectory, entry.name));
+    }
   }
 }
 async function prepareBuiltinCatalog(options, { onPhase, signal } = {}) {
@@ -7254,9 +7402,9 @@ function mapAdapterError(error, context = {}) {
 
 // src/plugin-platform/adapters/http.mjs
 var encoder = new TextEncoder();
-var DEFAULT_TIMEOUT_MS = 3e4;
+var DEFAULT_TIMEOUT_MS2 = 3e4;
 var DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
-var MAX_TIMEOUT_MS = 12e4;
+var MAX_TIMEOUT_MS2 = 12e4;
 var MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 function failure3(code) {
   return Object.assign(new Error(code), { code });
@@ -7410,10 +7558,10 @@ function errorCodeOf(body) {
   return body.code ?? body.type ?? body.error?.code ?? body.error?.type;
 }
 function validateOptions(options) {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS2;
   const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   const responseType = options.responseType ?? "json";
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) throw failure3("HTTP_TIMEOUT_INVALID");
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS2) throw failure3("HTTP_TIMEOUT_INVALID");
   if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > MAX_RESPONSE_BYTES) throw failure3("HTTP_RESPONSE_LIMIT_INVALID");
   if (!["json", "text", "bytes", "stream"].includes(responseType)) throw failure3("HTTP_RESPONSE_TYPE_INVALID");
   if (options.signal !== void 0 && (options.signal === null || typeof options.signal.addEventListener !== "function")) throw failure3("HTTP_SIGNAL_INVALID");
@@ -7635,30 +7783,9 @@ function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [], now = 
 }
 
 // src/plugin-platform/adapters/models.mjs
+import { modelMetadata, listingRows, modelFeatures as modelFeatures2 } from "../../model-metadata.js";
 var OPERATION_KINDS3 = /* @__PURE__ */ new Set(["chat", "responses", "messages", "embedding", "rerank", "decision", "image", "video", "audio", "action", "tool"]);
 var ownRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function listOf(input) {
-  if (Array.isArray(input)) return input;
-  if (Array.isArray(input?.data)) return input.data;
-  if (Array.isArray(input?.models)) return input.models;
-  if (Array.isArray(input?.data?.models)) return input.data.models;
-  throw mapAdapterError(new Error("invalid model list"), { code: "invalid_response" });
-}
-function positiveInteger(...values) {
-  return values.find((value) => Number.isSafeInteger(value) && value > 0) ?? null;
-}
-function modelId(row) {
-  if (typeof row === "string") return row;
-  for (const key of ["id", "model", "modelId", "model_id", "name"]) {
-    if (typeof row?.[key] === "string" && row[key].trim()) return row[key];
-  }
-  return null;
-}
-function operationKindsOf(value, fallback) {
-  const values = Array.isArray(value) ? value.filter((kind) => OPERATION_KINDS3.has(kind)) : fallback;
-  const unique = [...new Set(values)];
-  return unique.length ? unique : ["chat"];
-}
 function normalizeModels(input, {
   providerId,
   accountRef,
@@ -7667,15 +7794,17 @@ function normalizeModels(input, {
   idFor
 } = {}) {
   if (typeof idFor !== "undefined" && typeof idFor !== "function") throw new TypeError("idFor must be a function");
-  const rows = listOf(input);
+  const rows = listingRows(input);
+  if (!rows) throw mapAdapterError(new Error("invalid model list"), { code: "invalid_response" });
   const defaultProvider = typeof providerId === "string" && providerId ? providerId : void 0;
   const defaultKinds = operationKindsOf(operationKinds, ["chat"]);
   const defaultSource = ownRecord(source) ? structuredClone(source) : { version: "1.0.0", source: "provider-catalog" };
   const output = [], seen = /* @__PURE__ */ new Set();
   for (const row of rows) {
     if (!ownRecord(row) && typeof row !== "string") throw mapAdapterError(new Error("invalid model row"), { code: "invalid_response" });
-    const vendorId = modelId(row);
-    if (vendorId === null || !vendorId.trim() || vendorId.length > 4096) throw mapAdapterError(new Error("model ID missing"), { code: "invalid_response" });
+    const meta = modelMetadata(row);
+    const vendorId = typeof row === "string" ? row : row.id?.trim?.() ? row.id : meta?.id ?? null;
+    if (!meta || vendorId === null || !vendorId.trim() || vendorId.length > 4096) throw mapAdapterError(new Error("model ID missing"), { code: "invalid_response" });
     const id = idFor ? idFor(row, vendorId) : typeof row === "string" ? vendorId : typeof row.id === "string" && row.id.trim() ? row.id : vendorId;
     const normalizedId = typeof id === "string" ? id.trim() : "";
     if (!normalizedId || normalizedId.length > 256) throw mapAdapterError(new Error("normalized model ID invalid"), { code: "invalid_response" });
@@ -7691,8 +7820,8 @@ function normalizeModels(input, {
       name: name.slice(0, 200),
       providerId: rowProvider,
       operationKinds: kinds,
-      contextWindow: typeof row === "object" ? positiveInteger(row.contextWindow, row.context_length, row.context_window) : null,
-      maxOutput: typeof row === "object" ? positiveInteger(row.maxOutput, row.max_output_tokens, row.max_completion_tokens) : null,
+      contextWindow: meta.contextWindow ?? null,
+      maxOutput: meta.maxOutput ?? null,
       source: typeof row === "object" && ownRecord(row.source) ? structuredClone(row.source) : structuredClone(defaultSource),
       upstreamId: originalId
     };
@@ -7704,9 +7833,17 @@ function normalizeModels(input, {
     if (typeof row === "object" && (typeof row.region === "string" || row.region === null)) descriptor.region = row.region;
     if (typeof row === "object" && (typeof row.wire === "string" || row.wire === null)) descriptor.wire = row.wire;
     if (typeof row === "object" && ownRecord(row.extensions)) descriptor.extensions = structuredClone(row.extensions);
+    if (meta.inputModalities) descriptor.inputModalities = meta.inputModalities;
+    const features = modelFeatures2(meta);
+    if (Object.keys(features).length) descriptor.extensions = { ...descriptor.extensions, ...features };
     output.push(descriptor);
   }
   return output;
+}
+function operationKindsOf(value, fallback) {
+  const values = Array.isArray(value) ? value.filter((kind) => OPERATION_KINDS3.has(kind)) : fallback;
+  const unique = [...new Set(values)];
+  return unique.length ? unique : ["chat"];
 }
 
 // src/plugin-platform/adapters/stream.mjs
@@ -8239,6 +8376,30 @@ function hash(value, { algorithm = "sha256" } = {}) {
   if (!["sha256", "md5"].includes(algorithm)) throw new TypeError("unsupported native digest algorithm");
   return crypto6.createHash(algorithm).update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
 }
+function createProductionInitializer(entries) {
+  const completed = /* @__PURE__ */ new WeakSet(), pending = /* @__PURE__ */ new WeakMap();
+  return async function initialize({ isPackageEnabled = () => true, packageIds, artifactDigest } = {}) {
+    const wanted = packageIds === void 0 ? void 0 : new Set(packageIds);
+    const matchedPackageIds = [];
+    for (const entry of [...entries]) {
+      if (wanted && !wanted.has(entry.packageId)) continue;
+      if (artifactDigest !== void 0 && entry.artifactDigest !== artifactDigest) continue;
+      matchedPackageIds.push(entry.packageId);
+      if (completed.has(entry) || !isPackageEnabled(entry.packageId)) continue;
+      let running = pending.get(entry);
+      if (!running) {
+        running = Promise.resolve().then(() => entry.initialize()).then(() => {
+          completed.add(entry);
+        }).finally(() => {
+          pending.delete(entry);
+        });
+        pending.set(entry, running);
+      }
+      await running;
+    }
+    return { matchedPackageIds: [...new Set(matchedPackageIds)] };
+  };
+}
 async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = "unknown", usageReadModel, logger = console, onPhase, signal } = {}) {
   await yieldThread();
   signal?.throwIfAborted();
@@ -8339,7 +8500,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
       integrations: hostPorts,
       helpers
     }));
-    initializers.push({ packageId, initialize: async () => {
+    initializers.push({ packageId, artifactDigest: checked2.descriptor.digest, initialize: async () => {
       await host.initialize?.();
       if ((host.requiredNetworkOrigins ?? []).some((origin2) => !manifest.permissions.network.includes(origin2))) throw new Error("NATIVE_NETWORK_GRANT_REQUIRED");
     } });
@@ -8375,6 +8536,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     onPhase: (row) => onPhase?.({ phase: `installation-${row.phase}`, total: builtinSource.initialRequests.length }),
     onStartup: onPhase
   }, builtinSource, path13.resolve(dataDir));
+  const initialize = createProductionInitializer(initializers);
   return {
     id: `production-${process.platform}-${process.arch}`,
     purpose: "product",
@@ -8401,11 +8563,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
       if (typeof port?.query !== "function") throw new TypeError("usage read model required");
       usageReadModel = port;
     },
-    async initialize({ isPackageEnabled = () => true } = {}) {
-      for (const { packageId, initialize } of initializers) {
-        if (isPackageEnabled(packageId)) await initialize();
-      }
-    },
+    initialize,
     async reconcileBuiltins(installed) {
       const active = new Map(installed.map((row) => [row.manifest.id, row]));
       for (const binding of [...trustedPackages]) {
@@ -8481,16 +8639,16 @@ function add(target, row, factor = 1) {
   }
   return target;
 }
-function identity(modelId2, catalog) {
-  const native = /^subscription:native:([^:]+):([^:]+):(.+)$/.exec(modelId2);
+function identity(modelId, catalog) {
+  const native = /^subscription:native:([^:]+):([^:]+):(.+)$/.exec(modelId);
   if (native) {
     try {
-      return { providerId: decodeURIComponent(native[2]), modelId: decodeURIComponent(native[3]), name: catalog.get(modelId2)?.name ?? decodeURIComponent(native[3]) };
+      return { providerId: decodeURIComponent(native[2]), modelId: decodeURIComponent(native[3]), name: catalog.get(modelId)?.name ?? decodeURIComponent(native[3]) };
     } catch {
     }
   }
-  const row = catalog.get(modelId2), provider = row?.providerId ?? row?.subscriptionProvider ?? row?.channel;
-  return { providerId: typeof provider === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(provider) ? provider : "unknown", modelId: modelId2, name: row?.name ?? modelId2 };
+  const row = catalog.get(modelId), provider = row?.providerId ?? row?.subscriptionProvider ?? row?.channel;
+  return { providerId: typeof provider === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(provider) ? provider : "unknown", modelId, name: row?.name ?? modelId };
 }
 function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = {}) {
   return { async query(input, { signal } = {}) {
@@ -8529,9 +8687,9 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
       if (day < firstDay || day > lastDay) continue;
       if (signal?.aborted) fail11("CANCELLED");
       const remaining = /* @__PURE__ */ new Map();
-      for (const [modelId2, row] of Object.entries(bucket.models ?? {})) {
-        const id = identity(modelId2, names), value = totalsOf(row);
-        remaining.set(modelId2, structuredClone(value));
+      for (const [modelId, row] of Object.entries(bucket.models ?? {})) {
+        const id = identity(modelId, names), value = totalsOf(row);
+        remaining.set(modelId, structuredClone(value));
         add(totals, value);
         let model = models.get(id.modelId);
         if (!model) {
@@ -8543,14 +8701,14 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
       for (const entry of Object.values(bucket.accountModels ?? {})) {
         const ref2 = refOf2(entry.accountRef);
         if (!ref2) continue;
-        for (const [modelId2, row] of Object.entries(entry.models ?? {})) {
-          const rest = remaining.get(modelId2), value = totalsOf(row);
+        for (const [modelId, row] of Object.entries(entry.models ?? {})) {
+          const rest = remaining.get(modelId), value = totalsOf(row);
           if (!rest || value.calls > rest.calls) continue;
-          append(identity(modelId2, names), ref2, value);
+          append(identity(modelId, names), ref2, value);
           add(rest, value, -1);
         }
       }
-      for (const [modelId2, value] of remaining) if (value.calls) append(identity(modelId2, names), null, value);
+      for (const [modelId, value] of remaining) if (value.calls) append(identity(modelId, names), null, value);
     }
     const serialize = (row) => ({ ...row, ...row.accounts ? { accounts: [...row.accounts.values()].map(serialize) } : {}, ...row.models instanceof Map ? { models: [...row.models.values()] } : {} });
     return { asOf, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, range: { from: from.getTime(), to: asOf }, totals, models: [...models.values()], providers: [...providers.values()].map(serialize) };
@@ -8562,8 +8720,8 @@ import fs16 from "node:fs/promises";
 import path17 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { randomUUID as randomUUID13 } from "node:crypto";
-import { execFile as execFile3 } from "node:child_process";
-import { promisify as promisify3, inspect as inspect6 } from "node:util";
+import { execFile as execFile4 } from "node:child_process";
+import { promisify as promisify4, inspect as inspect6 } from "node:util";
 
 // src/plugin-platform/helpers/index.mjs
 import * as fs14 from "node:fs/promises";
@@ -8577,12 +8735,12 @@ import { assertContract as assertContract16 } from "../../../packages/plugin-sdk
 import * as fs13 from "node:fs/promises";
 import path14 from "node:path";
 import net from "node:net";
-import { spawn as spawn2, execFile as execFile2 } from "node:child_process";
-import { promisify as promisify2, inspect as inspect2 } from "node:util";
+import { spawn as spawn2, execFile as execFile3 } from "node:child_process";
+import { promisify as promisify3, inspect as inspect2 } from "node:util";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { randomUUID as randomUUID11, randomBytes as randomBytes7 } from "node:crypto";
 import { assertContract as assertContract15 } from "../../../packages/plugin-sdk/src/index.mjs";
-var execute2 = promisify2(execFile2);
+var execute2 = promisify3(execFile3);
 var jobScript = fileURLToPath2(new URL("./windows-job.ps1", new URL("../helpers/process.mjs", import.meta.url).href));
 var posixScript = fileURLToPath2(new URL("./posix-supervisor.mjs", new URL("../helpers/process.mjs", import.meta.url).href));
 var deferred2 = () => {
@@ -9709,7 +9867,7 @@ function createPosixWorkbenchLauncher({ directory, readyTimeoutMs } = {}) {
 }
 
 // src/magpie/launcher.mjs
-var execute3 = promisify3(execFile3);
+var execute3 = promisify4(execFile4);
 var SHA = /^[a-f0-9]{64}$/;
 var workerPath = fileURLToPath4(new URL("./launcher-worker.mjs", new URL("../../magpie/launcher.mjs", import.meta.url).href));
 var fail12 = (code) => {

@@ -78,7 +78,7 @@ process.env.OUR_FREE_MODEL_BASE = freeLane.base
 const refusingRequests = []
 const refusingServer = http.createServer((req, res) => {
   const url = String(req.url ?? '')
-  if (req.method === 'GET' && url.endsWith('/models')) {
+  if (req.method === 'GET' && url.split('?')[0].endsWith('/models')) {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ data: [{ id: 'alpha-model' }, { id: 'beta-model' }] }))
     return
@@ -260,16 +260,31 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   checkThat('the panel gets a rendered summary', typeof stats.savings?.summary === 'string' && stats.savings.summary.includes('token saver'), stats.savings?.summary)
   check('the percentage is a number', typeof stats.savings?.percent, 'number')
 
+  // Chat transcripts carrying tools are intentionally skipped by Headroom
+  // (the compressor must never rebuild tool-call structure). Exercise the
+  // external compressor with a separate plain-text turn instead.
+  checkThat('a tool-bearing chat transcript is skipped by Headroom', headroomSeen.length === 0, `${headroomSeen.length} calls`)
+  const beforeHeadroom = freeLane.requests.length
+  for await (const _chunk of adapter.stream({
+    provider: 'our-free-model',
+    model: 'deepseek-v4-flash-free',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'Please summarize this plain transcript for the user.' }] }],
+    sessionId: 'wiring:headroom-plain',
+  }, null, ctx.__captured ? undefined : undefined)) { /* drain */ }
+  await until(() => freeLane.requests.length > beforeHeadroom, { what: 'the plain upstream request', timeoutMs: 5000 })
+  const plainSent = freeLane.requests.slice(beforeHeadroom).at(-1)
+  const statsWithHeadroom = (await get('/stats')).json
+
   // Headroom runs after RTK on the same dispatch build, so one turn exercises
   // both: the diff was compacted in-process and the whole transcript then went
   // through the external service, whose answer was installed into the payload
   // that actually reached the lane.
   checkThat('the external compressor was called for the turn', headroomSeen.length > 0, `${headroomSeen.length} calls`)
-  checkThat('and it received the whole transcript', headroomSeen[0]?.messages >= 3, JSON.stringify(headroomSeen[0]))
-  checkThat('the proxy answer rode the payload to the lane', String(sent.body.messages[0]?.content ?? '').includes('[headroom]'), String(sent.body.messages[0]?.content ?? '').slice(0, 120))
-  checkThat('its token estimate is accounted in its own unit', stats.savings?.headroomSaved > 0, JSON.stringify(stats.savings))
-  checkThat('and its call was counted separately', stats.savings?.headroomCalls > 0, JSON.stringify(stats.savings))
-  checkThat('the byte counters stayed byte-only', stats.savings.saved > 0 && stats.savings.saved !== stats.savings.headroomSaved, JSON.stringify(stats.savings))
+  checkThat('and it received the projected messages', headroomSeen[0]?.messages >= 1, JSON.stringify(headroomSeen[0]))
+  checkThat('the proxy answer rode the payload to the lane', String(plainSent?.body.messages[0]?.content ?? '').includes('[headroom]'), String(plainSent?.body.messages[0]?.content ?? '').slice(0, 120))
+  checkThat('its token estimate is accounted in its own unit', statsWithHeadroom.savings?.headroomSaved > 0, JSON.stringify(statsWithHeadroom.savings))
+  checkThat('and its call was counted separately', statsWithHeadroom.savings?.headroomCalls > 0, JSON.stringify(statsWithHeadroom.savings))
+  checkThat('the byte counters stayed byte-only', statsWithHeadroom.savings.saved > 0 && statsWithHeadroom.savings.saved !== statsWithHeadroom.savings.headroomSaved, JSON.stringify(statsWithHeadroom.savings))
 }
 
 // ── 3. a chain walks past a refusing link ────────────────────────────────────
@@ -473,6 +488,11 @@ let boundPort = 0
   check('with its registry row', one.json.provider.id, 'open_router')
   const unknown = await get('/providers?id=not_a_provider')
   check('an unknown provider is a 404', unknown.status, 404)
+  check('Local Studio manages its own registry entry', providers.json.registry.some(row => row.id === 'ofm_local'), false)
+  check('a managed provider has no manual configuration view', (await get('/providers?id=ofm_local')).status, 404)
+  for (const endpoint of ['/providers', '/providers/remove', '/providers/test', '/providers/discover']) {
+    check(`managed provider refused by ${endpoint}`, (await post(endpoint, { providerId: ' ofm_local ' })).status, 403)
+  }
 
   // `groq`'s listing sits under its base URL, so the override reaches it — the
   // registry deliberately does NOT rewrite a listing URL that lives elsewhere
@@ -533,8 +553,10 @@ let boundPort = 0
   check('with the stored chain', combos.json.combos[0].id, 'combo:never-fails')
   checkThat('and a model list to pick from', combos.json.models.length >= 3, String(combos.json.models.length))
   check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace'])
-  checkThat('model picker projection preserves context and output limits',
-    combos.json.models.every(row => Number.isFinite(row.contextWindow) && Number.isFinite(row.maxOutput)), 'missing capacity metadata')
+  const unknownRow = combos.json.models.find(row => row.id === 'open_router/alpha-model')
+  checkThat('model picker keeps unknown aggregate limits unknown', unknownRow && unknownRow.contextWindow == null && unknownRow.maxOutput == null, 'invented aggregate limits')
+  checkThat('model picker preserves published context and output limits',
+    combos.json.models.filter(row => row.id.endsWith('-free')).every(row => Number.isFinite(row.contextWindow) && Number.isFinite(row.maxOutput)), 'missing published capacity metadata')
   const preview = await post('/combos/preview', { models: ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'] })
   const picked = combos.json.models.filter(row => ['deepseek-v4-flash-free', 'mimo-v2.6-flash-free'].includes(row.id))
   check('chain preview uses the runtime context intersection', preview.json.capacity.contextWindow, Math.min(...picked.map(row => row.contextWindow)))
@@ -563,6 +585,11 @@ let boundPort = 0
   check('and a dead one is a clean no', badProbe.json.ok, false)
   const badHeadroomUrl = await post('/token-saver', { headroom: { url: 'ftp://nope' } })
   check('a non-http headroom URL is refused', badHeadroomUrl.status, 400)
+  const credentialHeadroomUrl = await post('/token-saver', { headroom: { url: 'http://user:pass@127.0.0.1:1' } })
+  check('a credential-bearing headroom URL is refused', credentialHeadroomUrl.status, 400)
+  const credentialProbe = await post('/token-saver/headroom-test', { url: 'http://user:pass@127.0.0.1:1' })
+  check('credential-bearing probe URL is rejected without echo', credentialProbe.json.ok, false)
+  checkThat('and its response contains no credentials', !JSON.stringify(credentialProbe.json).includes('user:'), JSON.stringify(credentialProbe.json))
   const badHeadroomTimeout = await post('/token-saver', { headroom: { timeoutMs: 0 } })
   check('a zero timeout is refused', badHeadroomTimeout.status, 400)
   const headroomToggled = await post('/token-saver', { headroom: { compressUserMessages: true } })
@@ -598,7 +625,7 @@ let boundPort = 0
 
 // ── teardown ────────────────────────────────────────────────────────────────
 for (const disposer of ctx.__disposers.reverse()) {
-  try { disposer() } catch { /* a suite tearing down must not fail on teardown */ }
+  try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }
 }
 await freeLane.close()
 await refusing.close()

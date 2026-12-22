@@ -1,0 +1,282 @@
+[
+  {
+    "id": "minimaxai/minimax-m2.7",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Not included in the 2026-12-12 probe"
+  },
+  {
+    "id": "minimaxai/minimax-m3",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Not included in the 2026-12-12 probe"
+  },
+  {
+    "id": "minimaxai/minimax-m3.1-flash",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "z-ai/glm-5.2",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Not included in the 2026-12-12 probe"
+  },
+  {
+    "id": "deepseek-ai/deepseek-v4-pro",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Not included in the 2026-12-12 probe"
+  },
+  {
+    "id": "deepseek-ai/deepseek-v4-flash",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Not included in the 2026-12-12 probe"
+  },
+  {
+    "id": "moonshotai/kimi-k2.6",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Not included in the 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/nemotron-3-ultra-550b-a55b",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/nemotron-3-super-120b-a12b",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Not included in the 2026-12-12 probe"
+  },
+  {
+    "id": "mistralai/mistral-large-4-1t-a52b",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-bolt-e4b",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12",
+    "note": "Supports audio input"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "kind": "vision",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-content-safety",
+    "kind": "safety",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/llama-3.1-nemotron-safety-guard-8b-v3",
+    "kind": "safety",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "poolside/laguna-xs-2.1",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "stepfun-ai/step-5-preview",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "thinkingmachines/inkling-2-mini",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "thinkingmachines/inkling-2-small",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "z-ai/glm-5.3-flash",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/riva-translate-4b-instruct-v2",
+    "kind": "chat",
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-embed-1b",
+    "kind": "embedding",
+    "dimensions": 2048,
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-embed-8b",
+    "kind": "embedding",
+    "dimensions": 4096,
+    "verified": true,
+    "evidence": "live-probe-2026-12-12"
+  },
+  {
+    "id": "bigcode/starcoder2-15b",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "google/gemma-3-12b-it",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "google/gemma-3-4b-it",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/cosmos-reason2-8b",
+    "kind": "vision",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/embed-qa-4",
+    "kind": "embedding",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1",
+    "kind": "embedding",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/llama-3.2-nv-embedqa-1b-v1",
+    "kind": "embedding",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/nv-embedqa-mistral-7b-v2",
+    "kind": "embedding",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/nvclip",
+    "kind": "embedding",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "snowflake/arctic-embed-l",
+    "kind": "embedding",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "perplexity-ai/pplx-decider-v1.3",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-rerank-1b",
+    "kind": "rerank",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/nemotron-3.5-rerank-8b",
+    "kind": "rerank",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/ai-video-detector",
+    "kind": "vision",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/ising-calibration-1.5-31b",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "nvidia/llama-3.1-nemoguard-8b-topic-control",
+    "kind": "safety",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "fastino/gliner2-pii",
+    "kind": "safety",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "404 on 2026-12-12 probe"
+  },
+  {
+    "id": "moonshotai/kimi-k3.1-pro",
+    "kind": "chat",
+    "verified": false,
+    "evidence": "live-probe-2026-12-12",
+    "note": "503 Overloaded on 2026-12-12 probe; temporarily unavailable"
+  }
+]

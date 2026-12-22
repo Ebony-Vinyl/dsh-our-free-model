@@ -692,10 +692,14 @@ export class AccountPool {
   }
 
   /** 删除账号（同时清理凭据） */
-  async removeAccount(id: string): Promise<void> {
+  async removeAccount(id: string, options: { persistMissing?: boolean } = {}): Promise<void> {
     this.assertWritable()
     const entry = this.readAccounts().find(a => a.id === id)
-    if (!entry) return
+    if (!entry) {
+      // 上次清理可能在内存删除后、状态落盘时失败。重试只需保存最新快照。
+      if (options.persistMissing) await this.queueStoreSave()
+      return
+    }
     this.activeRemovals++
     try {
       await withCredentialWriteLock(this.ctx.credentials, entry.credentialRef, async () => {

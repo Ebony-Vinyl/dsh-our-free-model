@@ -41,11 +41,18 @@ export function isPrivateWindowsAcl(acl, currentSid, administrator = false) {
 
 export function createWindowsAdministratorCheck({ execute, whoami, options }) {
   let pending
-  return () => {
-    pending ??= Promise.resolve()
-      .then(() => execute(typeof whoami === 'function' ? whoami() : whoami, ['/groups', '/fo', 'csv', '/nh'], options))
-      .then(({ stdout }) => hasWindowsAdministratorGroup(stdout))
-      .catch(() => false)
+  async function lookup(signal) {
+    signal?.throwIfAborted()
+    const { stdout } = await execute(typeof whoami === 'function' ? whoami() : whoami,
+      ['/groups', '/fo', 'csv', '/nh'], signal ? { ...options, signal } : options)
+    signal?.throwIfAborted()
+    return hasWindowsAdministratorGroup(stdout)
+  }
+  return signal => {
+    // A cancellable caller owns its process. Never cancel a shared check or
+    // let an aborted lookup determine membership for another caller.
+    if (signal) return lookup(signal).catch(() => { signal.throwIfAborted(); return false })
+    pending ??= lookup().catch(() => { pending = undefined; return false })
     return pending
   }
 }

@@ -43,97 +43,81 @@ export type TraeErrorKind =
 
 export function traeEmbeddedClientStatus(message: string): number | undefined {
   if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413
-  const match = /\b(?:http(?:\s+error)?|(?:error|status)\s*(?:code)?)\s*[:=]?\s*(4\d\d)\b/i.exec(message)
-  const status = Number(match?.[1])
-  return status >= 400 && status < 500 && status !== 408 && status !== 425 ? status : undefined
+  let first: number | undefined
+  for (const match of message.matchAll(/\b(?:http(?:\s+error)?|(?:error|status)\s*(?:code)?)\s*[:=]?\s*(4\d\d)\b/gi)) {
+    const status = Number(match[1])
+    if (status === 413) return status
+    if (status !== 408 && status !== 425) first ??= status
+  }
+  return first
 }
 
-/**
- * 会话死亡标记。
- *
- * 对齐 Go 端 `sessionDeadMarkers`（`client.go:61`）。
- */
-const SESSION_DEAD_MARKERS: readonly string[] = [
-  'login', 'token 失效', 'token invalid', 'session', 'unauthorized', '401',
-]
+export interface TraeErrorFields {
+  code?: number
+  message?: string
+}
 
-/**
- * Plan 权益不足标记。
- *
- * 1005 本身表示套餐拒绝，不依赖可为空的错误文案。
- */
-const PLAN_LIMIT_MARKERS: readonly string[] = ['"code":1005', '1005']
+function numericCode(value: unknown): number | undefined {
+  const parsed = typeof value === 'string' && /^-?\d+$/.test(value.trim()) ? Number(value) : value
+  return typeof parsed === 'number' && Number.isSafeInteger(parsed) ? parsed : undefined
+}
 
-/**
- * 配额超限标记（ide_credits 耗尽）。
- */
-const QUOTA_EXCEEDED_MARKERS: readonly string[] = ['4008', '"code":4008', 'quota', 'exceeded the quota']
+const TRAE_REFUSALS = [1005, 4008, 4011]
 
-/**
- * 按 HTTP 状态码 + 响应体判定错误类别。
- *
- * 判定顺序（对齐 Go 端 `Classify` + `SOLOStreamError.Kind`）：
- *
- * 1. body 含 1005 → hard-plan
- * 2. body 含 4008 → quota-exceeded（**先于 4011**，见实现处说明）
- * 3. body 含 4011 → identity（设备/身份校验，沿用短冷却）
- * 4. HTTP 401 + body 含 session-dead 标记 → session-dead（或直接 401）
- * 5. HTTP 429 → soft-rate
- * 6. HTTP 404 → not-found
- * 7. >= 500 → server
- * 8. >= 400 → client
- * 9. 否则 none
- *
- * @param status HTTP 状态码
- * @param body 响应体原文（JSON 或纯文本均可，只做子串匹配）
- */
-export function classifyTraeError(status: number, body: string): TraeErrorKind {
-  const lower = body.toLowerCase()
-  if (status < 500 && (status === 413 || traeEmbeddedClientStatus(body) === 413)) return 'body-too-large'
+function errorRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
 
-  // 1. Plan 权益不足
-  for (const marker of PLAN_LIMIT_MARKERS) {
-    if (body.includes(marker)) {
-      return 'hard-plan'
-    }
-  }
+/** 只展开 TRAE 的错误信封，不搜索请求编号、跟踪信息或调试对象。 */
+export function traeErrorFields(row: Record<string, unknown>): TraeErrorFields {
+  const metadata = errorRecord(row.ResponseMetadata)
+  const sources = [errorRecord(metadata?.Error), errorRecord(row.error), row]
+    .filter((source): source is Record<string, unknown> => source !== undefined)
+  const rawCodes = sources.flatMap(source => [source.code, source.Code])
+  const codes = rawCodes.map(numericCode).filter((code): code is number => code !== undefined && code !== 0)
+  // 服务端的 HTTP 包装码 (如 403) 不应遮住真正的业务拒绝。
+  const code = TRAE_REFUSALS.find(value => codes.includes(value)) ?? codes[0]
+  const symbolic = rawCodes.filter(value => typeof value === 'string' && /^(?:insufficient_quota|quota_exceeded)$/i.test(value.trim()))
+  const messages = [...sources.flatMap(source => [source.message, source.msg, source.Message, source.error]), ...symbolic]
+    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+  return { code, message: [...new Set(messages)].join(', ') || undefined }
+}
 
-  // 2. 配额超限（4008，ide_credits 耗尽）
-  //
-  // ⚠️ **必须排在 4011 之前**：两者可能同时出现在一个响应体里（网关把多个
-  // 错误码拼在 msg 中）。`quota-exceeded` 需长冷却，`soft-rate` 只需短冷却 ——
-  // 让较轻的类别抢先命中，会让一个已耗尽额度的账号在 60 秒后被反复重试，
-  // 用户看到的却是「稍后再试」。更严重的分类必须优先。
-  for (const marker of QUOTA_EXCEEDED_MARKERS) {
-    if (body.includes(marker)) return 'quota-exceeded'
-  }
+export function parseTraeErrorBody(body: string): TraeErrorFields {
+  let parsed: unknown
+  try { parsed = JSON.parse(body) } catch { return { message: body } }
+  if (parsed !== null && typeof parsed === 'object') return traeErrorFields(parsed as Record<string, unknown>)
+  if (typeof parsed === 'number') return { code: numericCode(parsed) }
+  return typeof parsed === 'string' ? { message: parsed } : {}
+}
 
-  // 3. 4011 可能与设备身份有关，不能据此判断余额不足。
-  if (body.includes('4011') || body.includes('"code":4011')) {
-    return 'identity'
-  }
+/** 纯文本只认独立的业务码或明确的 code=…，不截取编号、小数或带后缀的值。 */
+function textBusinessCode(text: string): number | undefined {
+  const codes = new Set<number>()
+  const pattern = /(?:^|\b(?:error\s+)?code["']?\s*[:=]\s*["']?|\b(?:and|or)\s+|[,，/、]\s*)(1005|4008|4011)(?![\w.-])/gi
+  for (const match of text.trim().matchAll(pattern)) codes.add(Number(match[1]))
+  return TRAE_REFUSALS.find(code => codes.has(code))
+}
 
-  // 4. Session 失效
-  if (status === 401) {
-    for (const marker of SESSION_DEAD_MARKERS) {
-      if (lower.includes(marker.toLowerCase())) return 'session-dead'
-    }
-    return 'session-dead'
-  }
-
-  // 5. 429 软限流
-  if (status === 429) return 'soft-rate'
-
-  // 6. 404
+export function classifyTraeFields(status: number, { code, message = '' }: TraeErrorFields): TraeErrorKind {
+  const embedded = traeEmbeddedClientStatus(message)
+  if (status === 413 || (status < 500 && (embedded === 413 || code === 413))) return 'body-too-large'
+  const businessCode = code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
+  if (businessCode === 1005) return 'hard-plan'
+  if (businessCode === 4008) return 'quota-exceeded'
+  if (businessCode === 4011) return 'identity'
+  // 5xx 的网关错误页可能只是在提及额度服务，不能由此锁定账号一小时。
+  if (status < 500 && /quota/i.test(message)) return 'quota-exceeded'
+  if (status === 401) return 'session-dead'
+  if (status === 429 || (status < 400 && embedded === 429)) return 'soft-rate'
   if (status === 404) return 'not-found'
-
-  // 7. 5xx 上游故障
   if (status >= 500) return 'server'
-
-  // 8. 其他 4xx
   if (status >= 400) return 'client'
-
   return 'none'
+}
+
+export function classifyTraeError(status: number, body: string): TraeErrorKind {
+  return classifyTraeFields(status, parseTraeErrorBody(body))
 }
 
 /**

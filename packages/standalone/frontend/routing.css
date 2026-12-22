@@ -7,7 +7,17 @@
 
 .rt-page { min-width: 0; }
 .rt-toolbar { margin: 14px 0 12px; }
-.rt-create { margin-left: auto; }
+.rt-file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
+.rt-import-list { margin: 0; padding: 0; max-height: 45dvh; overflow-y: auto; list-style: none; }
+.rt-import-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line-1);
+}
+.rt-import-list .rt-group-name { flex: 1 1 150px; }
 
 /* ── 路由组行 ─────────────────────────────────────────────────────────────── */
 .rt-group-row {
@@ -254,6 +264,10 @@
 }
 
 @media (max-width: 600px) {
+  .rt-toolbar > .wb-search { flex: 1 1 145px; min-width: 0; }
+  .rt-file-actions { flex: 1 0 100%; }
+  .rt-file-actions .ui-button { flex: 1 0 auto; }
+  .rt-import-list .rt-group-name { flex-basis: 100%; }
   .rt-members-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .rt-picker { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--line-1); }
   .rt-selected { max-height: 250px; }

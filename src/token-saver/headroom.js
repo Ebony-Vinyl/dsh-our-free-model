@@ -19,7 +19,9 @@
  * The wire adaptation is the part this port owns. `/v1/compress` only
  * understands OpenAI chat messages, and this plugin builds three shapes:
  *
- * - `chat` — already OpenAI messages; sent and replaced directly.
+ * - `chat` — already OpenAI messages; only plain role/content messages are sent
+ *   and replaced. Tool-bearing or structured messages skip the whole pass rather
+ *   than risk rebuilding a shape this module does not own.
  * - `responses` — skipped when any input item is not a plain message (tool and
  *   reasoning items do not survive a round trip); otherwise each item's text is
  *   projected, compressed and written back per item, with the item count and
@@ -42,6 +44,7 @@ import { discardResponseBody } from '../response-body.js'
 const DEFAULT_TIMEOUT_MS = 3000
 /** Below this share of shrink, a reported token delta is treated as phantom. */
 const MIN_SHRINK_RATIO = 0.05
+const MAX_PROXY_RESPONSE_BYTES = 8 * 1024 * 1024
 
 export const HEADROOM_DEFAULT_TIMEOUT_MS = DEFAULT_TIMEOUT_MS
 
@@ -79,7 +82,8 @@ function describeFetchError(error) {
   const cause = error?.cause
   const code = cause?.code || error?.code
   const message = String(cause?.message || error?.message || error)
-  return code ? `${code}: ${message}` : message
+  const safe = message.replace(/https?:\/\/[^\s"'<>]+/gi, '[endpoint]')
+  return code ? `${code}: ${safe}` : safe
 }
 
 /** `http://host:8787` -> `http://host:8787/v1/compress`, preserving any query. */
@@ -88,14 +92,13 @@ export function buildCompressEndpoint(url) {
   if (raw === '') return ''
   try {
     const parsed = new URL(raw)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
+    if (parsed.username || parsed.password) return ''
     parsed.pathname = `${parsed.pathname.replace(/\/$/, '')}/v1/compress`
     parsed.hash = ''
     return parsed.toString()
   } catch {
-    const withoutHash = raw.replace(/#.*$/, '')
-    const [base, query = ''] = withoutHash.split('?', 2)
-    const endpoint = `${base.replace(/\/$/, '')}/v1/compress`
-    return query ? `${endpoint}?${query}` : endpoint
+    return ''
   }
 }
 
@@ -127,6 +130,7 @@ async function callCompress(url, messages, model, timeoutMs, compressUserMessage
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
+      redirect: 'error',
       // The caller's abort rides along, but the timeout is this feature's own:
       // a slow compressor must cost the turn its budget, not the whole window.
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
@@ -142,9 +146,11 @@ async function callCompress(url, messages, model, timeoutMs, compressUserMessage
   }
   let data
   try {
-    data = await response.json()
+    data = await readJsonBounded(response)
   } catch (error) {
-    setDiagnostic(diagnostics, `proxy response was not JSON (${error?.message ?? error})`)
+    setDiagnostic(diagnostics, error instanceof SyntaxError
+      ? `proxy response was not JSON (${error?.message ?? error})`
+      : `proxy response rejected (${error?.message ?? error})`)
     return null
   }
   if (!Array.isArray(data?.messages)) {
@@ -154,13 +160,58 @@ async function callCompress(url, messages, model, timeoutMs, compressUserMessage
   return data
 }
 
+async function readJsonBounded(response, maxBytes = MAX_PROXY_RESPONSE_BYTES) {
+  const declared = Number(response.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    discardResponseBody(response)
+    throw new Error('response exceeds the size limit')
+  }
+  if (!response.body) {
+    const text = await response.text()
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error('response exceeds the size limit')
+    return JSON.parse(text)
+  }
+  const reader = response.body.getReader()
+  const chunks = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new Error('response exceeds the size limit')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    try { reader.releaseLock() } catch { /* already released after cancel */ }
+  }
+  return JSON.parse(Buffer.concat(chunks.map(chunk => Buffer.from(chunk))).toString('utf8'))
+}
+
 // ── wire projections ─────────────────────────────────────────────────────────
 
 /** Responses items that are not plain messages do not survive a round trip. */
+const PURE_RESPONSES_PART_TYPES = new Set(['input_text', 'output_text', 'text'])
+
 function hasUnsafeResponsesInput(body) {
   if (!Array.isArray(body?.input)) return false
-  return body.input.some(item => item !== null && typeof item === 'object' && !Array.isArray(item)
-    && typeof item.type === 'string' && item.type !== 'message')
+  return body.input.some(item => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return false
+    if (typeof item.type === 'string' && item.type !== 'message') return true
+    const content = item.content
+    if (typeof content === 'string') return false
+    if (!Array.isArray(content)) return content !== undefined
+    return content.some(part => {
+      if (typeof part === 'string') return false
+      if (!part || typeof part !== 'object' || Array.isArray(part)) return true
+      if (!PURE_RESPONSES_PART_TYPES.has(part.type) || typeof part.text !== 'string') return true
+      return Object.keys(part).some(key => key !== 'type' && key !== 'text')
+    })
+  })
 }
 
 function textOfOpenAiContent(content) {
@@ -207,27 +258,26 @@ function applyClaudeMessages(body, projection, compressed, diagnostics) {
     setDiagnostic(diagnostics, 'proxy response did not match the message count')
     return false
   }
-  let index = 0
-  if (slots[0]?.kind === 'system') {
-    const text = typeof compressed[0]?.content === 'string' ? compressed[0].content : null
-    if (text === null || text === '') {
-      setDiagnostic(diagnostics, 'proxy response dropped the system prompt text')
-      return false
-    }
-    body.system = text
-    index = 1
-  }
-  for (; index < slots.length; index += 1) {
-    const slot = slots[index]
-    // Order and roles are checked against what was *sent*, not re-derived: a
-    // proxy that reorders or renames a role is a proxy about to corrupt a
-    // transcript, and the whole pass is abandoned before anything is written.
-    if (compressed[index]?.role !== sent[index].role) {
+  const updates = []
+  for (let index = 0; index < slots.length; index += 1) {
+    const returned = compressed[index]
+    // Validate the whole answer before mutating any slot: a bad later message
+    // must leave the original payload byte-identical, not half-compressed.
+    if (!returned || typeof returned !== 'object' || Array.isArray(returned) || returned.role !== sent[index].role) {
       setDiagnostic(diagnostics, 'proxy response did not preserve message order')
       return false
     }
+    const slot = slots[index]
+    if (slot.kind === 'system') {
+      if (typeof returned.content !== 'string' || returned.content === '') {
+        setDiagnostic(diagnostics, 'proxy response dropped the system prompt text')
+        return false
+      }
+      updates.push({ kind: 'system', text: returned.content })
+      continue
+    }
     if (slot.kind !== 'message') continue
-    const text = textOfOpenAiContent(compressed[index]?.content)
+    const text = textOfOpenAiContent(returned.content)
     // `null` is no text at all; an empty string is the proxy handing back a
     // message it emptied. Both abandon the pass — the payload is worth more
     // uncompressed than half-erased.
@@ -235,11 +285,18 @@ function applyClaudeMessages(body, projection, compressed, diagnostics) {
       setDiagnostic(diagnostics, 'proxy response missing text content for a message')
       return false
     }
+    updates.push({ kind: 'message', slot, text })
+  }
+  for (const update of updates) {
+    if (update.kind === 'system') {
+      body.system = update.text
+      continue
+    }
     // One text block per message, exactly as it was read out — the block array
     // itself is never rebuilt, so any structural property the payload had
     // (ordering, adjacent block types) survives untouched.
-    slot.blocks.length = 0
-    slot.blocks.push({ type: 'text', text })
+    update.slot.blocks.length = 0
+    update.slot.blocks.push({ type: 'text', text: update.text })
   }
   return true
 }
@@ -264,6 +321,7 @@ function applyResponsesInput(slots, compressed, diagnostics) {
     setDiagnostic(diagnostics, 'proxy response did not match the input count')
     return false
   }
+  const updates = []
   for (let index = 0; index < slots.length; index += 1) {
     const returned = compressed[index]
     if (returned?.role !== slots[index].item.role) {
@@ -276,8 +334,65 @@ function applyResponsesInput(slots, compressed, diagnostics) {
       return false
     }
     const item = slots[index].item
-    item.content = [{ type: typeof item.content?.[0]?.type === 'string' && item.content[0].type === 'output_text' ? 'output_text' : 'input_text', text }]
+    updates.push({
+      item,
+      partType: typeof item.content?.[0]?.type === 'string' && item.content[0].type === 'output_text' ? 'output_text' : 'input_text',
+      text,
+    })
   }
+  for (const update of updates) update.item.content = [{ type: update.partType, text: update.text }]
+  return true
+}
+
+/**
+ * Chat can only be rewritten one-to-one. A message carrying tools, multimodal
+ * parts or extra protocol fields is not sent at all: the compressor is
+ * fail-open, so skipping the pass is safer than rebuilding a structure it was
+ * never shown.
+ */
+function projectChatMessages(body, diagnostics) {
+  const messages = []
+  for (const message of body.messages) {
+    if (!message || typeof message !== 'object' || Array.isArray(message)
+      || !['system', 'user', 'assistant'].includes(message.role)
+      || typeof message.content !== 'string'
+      || Object.keys(message).some(key => key !== 'role' && key !== 'content')) {
+      setDiagnostic(diagnostics, 'skipped: chat message with tools or structured content is not safe to compress')
+      return null
+    }
+    messages.push({ role: message.role, content: message.content })
+  }
+  return messages
+}
+
+function applyChatMessages(body, sent, compressed, diagnostics) {
+  if (!Array.isArray(compressed) || compressed.length !== sent.length) {
+    setDiagnostic(diagnostics, 'proxy response did not match the message count')
+    return false
+  }
+  const next = []
+  for (let index = 0; index < sent.length; index += 1) {
+    const returned = compressed[index]
+    if (!returned || typeof returned !== 'object' || Array.isArray(returned) || returned.role !== sent[index].role) {
+      setDiagnostic(diagnostics, 'proxy response did not preserve message order')
+      return false
+    }
+    if (Object.keys(returned).some(key => key !== 'role' && key !== 'content')) {
+      setDiagnostic(diagnostics, 'proxy response added unsupported message fields')
+      return false
+    }
+    if (typeof returned.content !== 'string') {
+      setDiagnostic(diagnostics, 'proxy response missing text content for a message')
+      return false
+    }
+    if ((sent[index].content.length > 0 && returned.content.length === 0)
+      || (sent[index].content.length === 0 && returned.content.length > 0)) {
+      setDiagnostic(diagnostics, 'proxy response emptied or invented message content')
+      return false
+    }
+    next.push({ role: returned.role, content: returned.content })
+  }
+  body.messages = next
   return true
 }
 
@@ -305,6 +420,10 @@ export async function compressWithHeadroom(payload, options = {}) {
     setDiagnostic(diagnostics, 'missing proxy URL')
     return null
   }
+  if (buildCompressEndpoint(url) === '') {
+    setDiagnostic(diagnostics, 'invalid proxy URL')
+    return null
+  }
   if (payload === null || typeof payload !== 'object') {
     setDiagnostic(diagnostics, 'missing request body')
     return null
@@ -318,9 +437,11 @@ export async function compressWithHeadroom(payload, options = {}) {
         setDiagnostic(diagnostics, 'the chat payload carries no messages')
         return null
       }
-      const data = await callCompress(url, payload.messages, model, budget, compressUserMessages, diagnostics, signal)
+      const projection = projectChatMessages(payload, diagnostics)
+      if (projection === null) return null
+      const data = await callCompress(url, projection, model, budget, compressUserMessages, diagnostics, signal)
       if (data === null) return null
-      payload.messages = data.messages
+      if (applyChatMessages(payload, projection, data.messages, diagnostics) !== true) return null
       diagnostics.after = captureSizeSnapshot(payload)
       return data
     }
@@ -422,6 +543,7 @@ export async function probeHeadroom(url, { timeoutMs = DEFAULT_TIMEOUT_MS, signa
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ messages: [{ role: 'user', content: 'ping' }], model: 'probe' }),
+      redirect: 'error',
       signal: controller.signal,
     })
     if (!response.ok) {
@@ -430,7 +552,7 @@ export async function probeHeadroom(url, { timeoutMs = DEFAULT_TIMEOUT_MS, signa
     }
     let data
     try {
-      data = await response.json()
+      data = await readJsonBounded(response)
     } catch {
       return { ok: false, status: response.status, message: 'answered, but not with JSON', endpoint: maskEndpoint(endpoint) }
     }

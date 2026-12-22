@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Download, Heart, KeyRound, RefreshCw, Search, TrendingUp } from 'lucide-react'
+import { ArrowUpRight, Download, Heart, KeyRound, RefreshCw, Search, TrendingUp } from '../../system/icons'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { Empty, Field, Notice, number, Time } from '../components'

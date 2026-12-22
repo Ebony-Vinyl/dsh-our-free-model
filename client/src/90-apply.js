@@ -19,6 +19,36 @@
       // whichever panel is mounted can refresh itself. EventSource reconnects
       // by itself; the hot reload closes every stream server-side, so a swap
       // simply shows up as a fresh `hello` a second later.
+      let updatePromptSeen = ''
+      let updatePromptRetryTimer
+      function clearUpdatePromptRetry() {
+        if (updatePromptRetryTimer !== undefined) {
+          clearTimeout(updatePromptRetryTimer)
+          updatePromptRetryTimer = undefined
+        }
+      }
+      function scheduleUpdatePromptRetry(status) {
+        clearUpdatePromptRetry()
+        if (status === null || typeof status !== 'object' || status.managed === true || status.available !== true) return
+        const until = Number(status.prompt?.snoozedUntil ?? 0)
+        if (!Number.isFinite(until) || until <= Date.now()) return
+        updatePromptRetryTimer = setTimeout(() => {
+          updatePromptRetryTimer = undefined
+          void retryUpdatePrompt()
+        }, Math.min(until - Date.now() + 250, 0x7fffffff))
+        updatePromptRetryTimer.unref?.()
+      }
+      async function retryUpdatePrompt() {
+        try {
+          const status = await api('/update/status')
+          if (!updatePromptDue(status)) { scheduleUpdatePromptRetry(status); return }
+          updatePromptSeen = status.latest
+          showUpdateToast(status, t)
+          showUpdatePrompt(status, t, {
+            onResolved: (_action, next) => { scheduleUpdatePromptRetry(next ?? status) },
+          })
+        } catch { /* backend absent; the next page load tries again */ }
+      }
       ctx.effect(() => {
         if (typeof EventSource !== 'function') return
         let osEnabled = false
@@ -83,13 +113,26 @@
           source.addEventListener('update', event => {
             let data
             try { data = JSON.parse(event.data) } catch { return }
-            osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
-            showUpdateToast(data, t)
+            if (updatePromptDue(data)) {
+              osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
+              showUpdateToast(data, t)
+              if (updatePromptSeen !== data.latest) {
+                updatePromptSeen = data.latest
+                showUpdatePrompt(data, t, {
+                  onResolved: (_action, next) => { scheduleUpdatePromptRetry(next ?? data) },
+                })
+              }
+            } else {
+              scheduleUpdatePromptRetry(data)
+            }
             window.dispatchEvent(new CustomEvent('ofm:update', { detail: data }))
           })
           source.addEventListener('upgraded', event => {
             let data
             try { data = JSON.parse(event.data) } catch { data = {} }
+            updatePromptSeen = ''
+            clearUpdatePromptRetry()
+            dismissUpdateToasts()
             window.dispatchEvent(new CustomEvent('ofm:upgraded', { detail: data }))
           })
           source.addEventListener('hello', event => {
@@ -126,8 +169,41 @@
           if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
           try { source?.close() } catch { /* already closed */ }
           clearUrgentModal?.()
+          clearUpdatePromptRetry()
+          dismissUpdatePrompt()
         }
       }, 'our-free-model: push subscription')
+
+      // An old install should hear about a newer release while it is in use,
+      // even before the host's first delayed automatic check fires. When the
+      // server has no check snapshot yet, ask once now (unless auto checks are
+      // disabled) and reuse the returned status for the prompt.
+      ctx.effect(() => {
+        let alive = true
+        void (async () => {
+          try {
+            let status = await api('/update/status')
+            if (!alive || status?.managed === true) return
+            if ((typeof status?.latest !== 'string' || status.latest === '') && status?.autoCheck === true) {
+              try {
+                const checked = await post('/update/check', undefined, 60_000)
+                status = checked?.status ?? await api('/update/status')
+              } catch { return }
+            }
+            if (!alive) return
+            if (!updatePromptDue(status)) { scheduleUpdatePromptRetry(status); return }
+            if (updatePromptSeen === status.latest) return
+            updatePromptSeen = status.latest
+            let resolved = false
+            showUpdatePrompt(status, t, {
+              onResolved: (_action, next) => { resolved = true; scheduleUpdatePromptRetry(next ?? status) },
+              onUpgraded: () => { resolved = true },
+              onClose: () => { if (alive && !resolved) showUpdateToast(status, t) },
+            })
+          } catch { /* backend absent; the SSE stream owns later attempts */ }
+        })()
+        return () => { alive = false; clearUpdatePromptRetry(); dismissUpdatePrompt() }
+      }, 'our-free-model: update prompt')
 
       // A hot reload or in-app upgrade swaps this bundle while the page stays
       // open. The server records the acknowledgement, so the successor

@@ -37,7 +37,7 @@ EAC 渠道由项目维护者提供，在兼容宿主中通过 GitHub 登录和�
 
 DSHEAC AIO（Tauri 壳）：内核路径、内嵌 node、web-desktop profile 三重信号同时命中才解锁；
 
-DeepSeek Harness 桌面端（Electron 壳）与 DSH Tauri：使用内核提供的 `desktop` 或 `tauri` profile 上下文；仅有命令行参数不作为通过依据。
+DeepSeek Harness 桌面端（Electron 壳）、DSH Tauri 与 DSHM（HarmonyOS 端侧 Host）：使用内核提供的 `desktop`、`tauri` 或 `ondevice` profile 上下文；仅有命令行参数不作为通过依据。
 
 内核声明的 `web` / `web-desktop` profile 同样支持该渠道。未通过宿主识别时，不展示渠道、不发请求；通过识别后仍需满足独立的 GitHub 授权要求。
 
@@ -77,13 +77,13 @@ TRAE 签到遇到明确的身份验证拒绝时会保留原始提示，不计领
 
 ## 聚合渠道
 
-- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：可手动配置 76 家提供商（OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp），写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
+- **聚合渠道，自带 Key**——设置页新增一页，把第三方端点接进同一条模型清单：注册表覆盖 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及无需账号的 Ollama、LM Studio、llama.cpp 等；经过探测的 NVIDIA/EAC 目录条目按验证状态区分，未验证模型不进入选择器。写入 Key（本机免账号的提供商不需要）后其模型即以 `provider/model` 出现在选择器里，也可经本地网关调用。Key 只写入本机 0600 的 settings.json，API 只回显 `hasKey` 与 `…abcd` 指纹；每家可单独启停、测试（列表探测，不花一次生成）、发现模型、覆盖 Base URL 与模型清单。OAuth 与 ADC 认证的提供商照常列出，但标注为不可驱动。
 
 使用 MiniMax 国内 API Key 时，在聚合渠道启用 `minimax-cn`，再从清单选择 `minimax-cn/MiniMax-M4`。该模型通过 Messages 接收文本或图片，支持 100 万 token 上下文，推理始终开启。
 
 DeepSeek Bridge 连接本机的 OpenAI 兼容端点，使用桥接服务自己的 API Key。
 
-设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。可手动配置的提供商有 76 家（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`），包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
+设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。提供商注册表（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`）覆盖国内外主流与本地提供商，包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp；EAC 模型目录沿用独立的 GitHub 授权与 Star 门禁，未通过探测的条目只保留为记录。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
 
 写入 Key（本机免账号的提供商不需要）后，该提供商的每个模型以 `provider/model` 成为清单行：在选择器里可选，也可经本地网关调用。三种线协议按提供商各自声明：OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages（后两者用于只提供这两种协议的上游）。
 
@@ -157,8 +157,9 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 
 - **Windows x64 桌面更新**。在「应用更新」中检查新版。若 GitHub API 超时或限流，客户端会尝试从本项目的 GitHub 正式发布页确认最新版。仍须通过安装包大小和 SHA-256 校验。若两条路径都无法访问，请稍后重试。
 - **从旧版升级**。部分 Windows 环境下，3.1.0 下载完成后可能提示「安装交接未就绪」。首次升级到包含修复的版本时，可从[项目正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)下载对应的 x64 安装包和 `SHA256SUMS`，核对校验值，退出 OFM 后覆盖安装。若本机无法直连，可用另一台能访问 GitHub 的设备下载后转移。无需删除原配置目录。详见[校验与覆盖安装](install.md#windows-桌面版覆盖安装)。
-- 桌面版在「应用更新」里展开版本说明。若发布页正文为空，客户端会尝试读取对应版本标签里的说明文件。加载失败仍可打开该版本的 GitHub 发布页，下载不受影响。自管 DSH 插件优先展示更新清单里的说明。如果说明为空，插件会查找指向同一版本的更新公告。两者都没有时，可通过链接查看 GitHub 发布页。
-- **公告中心 + 实时推送**——仓库维护者在仓库中编辑 JSON 并推送后，所有已安装实例最迟在一个轮询周期内收到；正文为白名单约束下的 HTML，支持图文排版；`urgent` 级别触发全屏弹窗；可选系统级通知。
+- 桌面版在「应用更新」里展开版本说明。若发布页正文为空，客户端会尝试读取对应版本标签里的说明文件。加载失败仍可打开该版本的 GitHub 发布页，下载不受影响。自管 DSH 插件优先展示更新清单里的说明；说明为空时，从对应版本标签的 `docs/releases/vX.Y.Z.md` 或 GitHub Release 正文读取同一份发布产物介绍。
+- **公告中心（仅版本更新后）**——手工公告流已停用。插件检测到已安装版本发生变化后，才从 GitHub 发布产物读取该精确版本的介绍并显示在公告中心；不轮询手工公告 JSON，不展示模型渠道或上游提供商名称（如 NVIDIA、Dahl）。正文由客户端白名单渲染，支持未读计数、标记已读和系统通知；获取失败时保留待重试状态。
+- **更新提示弹窗**——自管插件与桌面端发现新版本且当前仍是旧版本时，会自动弹出更新提示；新版本提示（插件端 Toast、桌面端「应用更新」徽标）也可点击查看该版本的 GitHub 更新说明并下载或立即升级。弹窗支持「稍后提醒」（24 小时后再次提示）与「永不提醒」；两项设置都只作用于当时那一个版本，上游发布下一版本时仍会正常弹出。提醒偏好保存在本机设置中，不写入模型请求。
 - **应用内升级**——共用安装目录或数据目录时只允许一个升级或恢复进程。验签、下载、校验和备份之后，热重载会等新版全部实例启动，无法安全热重载时等重启后的首次 `apply()` 成功，再提交正式入口。首次导入或启动失败自动恢复已校验的上一版。冷启动回滚后请重启宿主，避免复用已加载的新版模块。若文件被占用、备份损坏或不能确认锁归属，会保留恢复现场并拒绝继续升级。
 - **自动检查更新**——自管安装启动约 40 秒后首次检查，之后按设置的间隔独立检查（默认 6 小时）。将间隔设为 0 可关闭自动检查，仍可手动检查。托管安装由发行包负责更新。
 - **热重载**——支持安全热重载的宿主可在设置页手动触发，或启用文件监视自动重载。
@@ -192,7 +193,7 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 
 - **模型清单**——各模型的可用性、是否支持视觉、上下文窗口、最长输出、各思考档位实际下发的输出上限、实测首字延迟，以及单次调用基准测试按钮。
 - **EAC 渠道授权**——一键发起 GitHub 登录（自动打开浏览器，无需复制粘贴）、显示登录名与 star 校验状态、重新检查、退出登录；未授权时模型卡带锁标记。免费车道的模型不受影响。 EAC 设置页每分钟核验一次授权，也可手动复查。核验失败会保留上次确认的授权结果和账号，并区分“网关不可达”和“暂时无法核验”。连续两次确认连接失败后，EAC 模型卡和独立端模型列表显示“此网络连不上 EAC 网关”。连接失败可能由地区限制或网关故障引起。收到网关响应后清除此标记，下次核验成功时更新授权判定。
-- **公告中心**——仓库维护者推送的公告流：未读计数、紧急徽章、单条/全部标记已读、检查新公告按钮、系统通知开关。公告正文按白名单渲染 HTML。
+- **公告中心**——只展示更新版本后从 GitHub 发布产物拉取的版本介绍：未读计数、单条/全部标记已读、重新获取更新说明与系统通知开关。正文按白名单渲染 HTML。
 - **用量看板**——总览计数、17 周 Token 热力图、总量曲线（Token / 请求数切换，总计与单模型切换）、速度迷你图、按模型汇总表。
 - **本地转发**——开关、监听地址与端口、复制 base URL、显示 / 复制 / 轮换 API Key，并提供可直接执行的 curl 示例。
 - **插件设置**——总开关、是否展示地区受限模型、探测间隔、默认输出上限，以及当前探测到的出口 IP 与国家。
@@ -249,10 +250,10 @@ reasoning、reasoning_content、reasoning_text 三个字段识别——同一段
 
 ### 接收公告
 
-全自动。仓库维护者推送新公告后，运行中的插件在一个轮询周期内（默认
-30 分钟，也可在公告中心点击"检查新公告"立即拉取）收到通知：普通公告弹出 toast，
-`urgent` 级别直接触发全屏弹窗，两者均会进入公告中心并保留未读标记。如需同时接收
-系统级通知，在公告中心点击"开启系统通知"。
+公告只在版本更新后产生。插件检测到已安装版本变化后，从该版本对应的 GitHub 标签
+产物（`docs/releases/vX.Y.Z.md`，必要时回退到 GitHub Release 正文）拉取介绍并放入
+公告中心；全新安装不会补发历史公告。没有手工公告轮询；拉取失败时可在公告中心重试。
+如需同时接收系统级通知，在公告中心点击"开启系统通知"。
 
 ### 升级插件
 
@@ -314,7 +315,7 @@ DSHEAC AIO 的 WebView2 权限策略可能拒绝通知授权（本机实测 deni
 | --- | --- | --- |
 | 推理请求 | POST …/inference/v1/chat/completions、…/inference/v1/responses、…/inference/v1/messages（按模型分流，见 endpointFor） | Authorization: Bearer public——该车道本身即为公开免密额度，插件中不含任何属于你的密钥 |
 | 模型清单 | GET …/inference/v1/models | 同上 |
-| 公告与升级清单 | 本仓库的 feed/\*.json：raw.githubusercontent.com 优先，cdn.jsdelivr.net、gcore.jsdelivr.net（升级）与 gh-proxy.com 按各自来源列表兜底 | 无 |
+| 版本介绍与升级清单 | GitHub 发布标签里的 `docs/releases/vX.Y.Z.md`、GitHub Release 正文及升级清单；raw.githubusercontent.com 优先，cdn.jsdelivr.net、gcore.jsdelivr.net 与 gh-proxy.com 兜底 | 无 |
 | 出口地区判定 | api.ipify.org / ipinfo.io / ipapi.co，仅用于读取本机公网 IP 与国家码 | 无 |
 
 **Kilo 渠道：Kilo AI 的公共网关，https://api.kilo.ai/api/gateway**（2026-10-06 接入）。
@@ -335,4 +336,4 @@ DSHEAC AIO 的 WebView2 权限策略可能拒绝通知授权（本机实测 deni
 
 免密不等于无人管理：免费车道通过 x-opencode-\* 指纹识别客户端、按会话统计免费额度，会因地区返回 403、因超量返回 429。**Kilo 免费池在其模型卡中明确声明：prompt 可能被上游提供方记录，并用于改进其服务**（原文见 kilo-auto/free 模型卡："Prompts may be logged by the upstream provider and used to improve their services. Not suitable for production or sensitive data workloads."）。模型集合与额度政策由上游决定，随时可能变更；插件仅能如实将不可用的模型从选择器中移除。
 
-本节属于仓库文档。应用内的选择器、设置页与报错文案中仍不出现上游厂名（该约定见[历史验收记录](./verification-history.md)），但 Kilo 渠道的模型卡徽章悬停提示会告知"prompt 可能被上游记录"——这是选择模型时需要知道的信息。
+本节属于仓库文档。应用内的公告与版本说明中不出现模型渠道或上游提供商名称（如 NVIDIA、Dahl）；选择器、设置页与报错文案也不显示上游厂名（该约定见[历史验收记录](./verification-history.md)）。Kilo 渠道的模型卡徽章悬停提示只说明"prompt 可能被上游记录"这一数据处理事实。

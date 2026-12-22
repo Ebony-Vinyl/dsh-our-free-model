@@ -216,6 +216,12 @@ export async function openCandidateHost({ directory, options, extensions, ready,
         await providerState?.reconcilePackagePurges(snapshot.credentialEpochs ?? {})
         transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter(item => item.enabled).flatMap(item => item.manifest.permissions.network))].filter(origin => /^https?:/.test(origin)))
       },
+      initializePackage: async (packageId, artifactDigest) => {
+        const result = await options.initialize?.({ packageIds: [packageId], artifactDigest, isPackageEnabled: id => id === packageId && runtime.describe(id).enabled })
+        if (result && Array.isArray(result.matchedPackageIds) && !result.matchedPackageIds.includes(packageId)) {
+          throw Object.assign(new Error('NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE'), { code: 'NATIVE_PACKAGE_INITIALIZER_UNAVAILABLE' })
+        }
+      },
     })
     const pending = pendingBindings.get(options.installation)
     if (pending) {
@@ -312,14 +318,14 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       failures.push({ code, occurredAt: Date.now() })
       if (failures.length > 64) failures.shift()
     }
-    const check = (packageId, providerId, action = 'use') => {
+    const check = (packageId, providerId, action = 'use', registering = false) => {
       if (closed) throw platformError('CANDIDATE_CLOSED')
       packageServices?.assertUsable()
       assertContract('AccountRef', { packageId, providerId, accountId: 'scope' })
       assertIdentityAllowed({ packageId, providerId }, action, identityPolicy)
       const installed = runtime.describe(packageId)
       const matches = ['providers', 'channels'].flatMap(kind => (installed.manifest.contributes[kind] ?? []).filter(row => row.id === providerId).map(descriptor => ({ kind, descriptor })))
-      if (matches.length !== 1 || !installed.enabled) throw platformError('CANDIDATE_PROVIDER_UNAVAILABLE')
+      if (matches.length !== 1 || !installed.enabled && !registering) throw platformError('CANDIDATE_PROVIDER_UNAVAILABLE')
       requireAdmission(installed.manifest, action, identityPolicy)
       return { ...matches[0], installed }
     }

@@ -29,7 +29,7 @@ export function useHubResource<T>(path: string | null) {
   return { data, error, loading, reload, setData }
 }
 type HubContextValue = { status?: HubStatus; capabilities: Capability[]; jobs: Job[]; loading: boolean; error: string;
-  connection: 'connecting' | 'live' | 'offline' | 'denied'; revision: number; pending: string; toast: string;
+  connection: 'connecting' | 'live' | 'offline' | 'denied' | 'starting' | 'unsafe' | 'busy' | 'storage' | 'failed'; revision: number; pending: string; toast: string;
   refresh(): Promise<void>; addJob(job: Job): void; run<T>(name: string, action: (signal: AbortSignal) => Promise<T>, apply?: (value: T) => void): Promise<void>;
   module(id: string): boolean; capability(id: string, modelId?: string): Capability | undefined; dismiss(): void }
 const HubContext = createContext<HubContextValue | null>(null)
@@ -40,6 +40,7 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [connection, setConnection] = useState<HubContextValue['connection']>('connecting')
   const [revision, setRevision] = useState(0), [pending, setPending] = useState(''), [toast, setToast] = useState('')
   const lifecycle = useRef<AbortController | null>(null), operation = useRef<AbortController | null>(null), refreshId = useRef(0)
+  const incomplete = useRef(false)
   const addJob = useCallback((job: Job) => { setJobs(rows => mergeJob(rows, job)) }, [])
   const refresh = useCallback(async () => {
     const signal = lifecycle.current?.signal
@@ -54,6 +55,7 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
     ])
     if (!latest()) return
     const failed = values.find(value => value.status === 'rejected')
+    incomplete.current = !!failed
     setError(failed?.status === 'rejected' ? hubFailure(failed.reason) : '')
     setLoading(false); setRevision(value => value + 1)
   }, [])
@@ -80,12 +82,37 @@ export function HubProvider({ host, children }: { host: Host; children: ReactNod
       const timer = setTimeout(done, ms); controller.signal.addEventListener('abort', done, { once: true })
     })
     void (async () => {
+      // Probe only the lightweight capability list during startup. A slow
+      // Windows ACL check must not trigger hardware probes or an SSE retry loop.
+      while (!controller.signal.aborted) {
+        try { await hubApi.capabilities(controller.signal); break }
+        catch (reason) {
+          if (controller.signal.aborted) return
+          const failure = reason as { code?: string; status?: number }
+          // The embedded Studio uses LH_NOT_READY during its own startup and
+          // relies on the existing event-stream reconnect path to recover.
+          if (failure.status !== 503 || failure.code === 'LH_NOT_READY') break
+          if (failure.code !== 'LH_STARTING') {
+            setConnection(failure.code === 'LH_STORAGE_UNSAFE' ? 'unsafe' : failure.code === 'LH_BUSY' ? 'busy' :
+              failure.code === 'LH_STORAGE_FAILED' ? 'storage' : 'failed')
+            return
+          }
+          setConnection('starting')
+          await delay(Math.min(4000, 500 * 2 ** Math.min(attempt++, 3)))
+        }
+      }
+      if (controller.signal.aborted) return
+      attempt = 0
+      setConnection('connecting')
       await refresh()
       while (!controller.signal.aborted) {
         try {
           const response = await hubStream(`/events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`, controller.signal)
           if (controller.signal.aborted) break
           setConnection('live'); attempt = 0
+          // Cold start may return 503 before the hub is ready. An idle stream
+          // sends no events to repair that partial initial snapshot.
+          if (incomplete.current) void refresh()
           await readEventStream(response, controller.signal, frame => {
             let value: unknown
             try { value = JSON.parse(frame.data) } catch { return }

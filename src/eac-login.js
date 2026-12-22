@@ -34,13 +34,48 @@ export function eacLoginStartUrl(credential, link, { browser = false } = {}) {
  * opaque "unreachable" three layers up.
  */
 function describeError(error) {
+  if (error?.code === 'EAC_EGRESS_UNRESPONSIVE') return error.code
   const code = error?.cause?.code ?? error?.code ?? error?.name
   return typeof code === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(code) ? code : 'unknown'
+}
+
+export function eacLoginFailure(result) {
+  if (result?.status === 'expired') result = { error: 'expired' }
+  if (result?.error === undefined) return { status: 200, body: result }
+  const known = {
+    'no-lane': [409, 'EAC_LANE_UNAVAILABLE'],
+    'bad-link': [400, 'EAC_BAD_LINK'],
+    'binding-unavailable': [409, 'EAC_BINDING_UNCONFIRMED'],
+    'egress-disabled': [409, 'EAC_EGRESS_DISABLED'],
+    'egress-unresponsive': [503, 'EAC_EGRESS_UNRESPONSIVE'],
+    'egress-auth-required': [502, 'EAC_EGRESS_AUTH_REQUIRED'],
+    'egress-inactive': [409, 'EAC_EGRESS_INACTIVE'],
+    'egress-invalid': [422, 'EAC_EGRESS_INVALID'],
+    'not-writable': [500, 'EAC_AUTH_PERSIST_FAILED'],
+    expired: [401, 'EAC_AUTH_EXPIRED'],
+    cancelled: [409, 'EAC_LOGIN_CANCELLED'],
+    malformed: [502, 'EAC_GATEWAY_INVALID_RESPONSE'],
+    unreachable: [503, 'EAC_GATEWAY_UNREACHABLE'],
+    timeout: [503, 'EAC_GATEWAY_TIMEOUT'],
+  }
+  const identified = Object.hasOwn(known, result.error)
+  const gatewayStatus = /^gateway-http-([1-5]\d{2})$/.exec(result.error)?.[1]
+  const [status, code] = gatewayStatus
+    ? [gatewayStatus === '401' ? 401 : gatewayStatus === '403' ? 403 : ['429', '503'].includes(gatewayStatus) ? 503 : 502,
+      gatewayStatus === '401' ? 'EAC_AUTH_REQUIRED' : gatewayStatus === '403' ? 'EAC_GATEWAY_FORBIDDEN' : 'EAC_GATEWAY_HTTP']
+    : identified ? known[result.error] : [502, 'EAC_GATEWAY_FAILED']
+  const error = gatewayStatus || identified ? result.error : 'gateway-failed'
+  const detail = typeof result.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(result.detail) ? result.detail : undefined
+  return { status, body: { error, code, ...(detail ? { detail } : {}), ...(gatewayStatus ? { gatewayStatus: Number(gatewayStatus) } : {}) } }
 }
 const RECEIPT_TTL = 15 * 60_000
 const digest = token => crypto.createHash('sha256').update(token).digest('hex')
 /** RFC 7636 S256: the gateway stores only this hash of the local verifier. */
 const challengeOf = verifier => crypto.createHash('sha256').update(verifier).digest('base64url')
+const egressFailure = error => ({
+  EAC_EGRESS_UNRESPONSIVE: 'egress-unresponsive', EAC_EGRESS_AUTH_REQUIRED: 'egress-auth-required',
+  EAC_EGRESS_INACTIVE: 'egress-inactive', EAC_EGRESS_INVALID: 'egress-invalid',
+})[error?.code]
 
 export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser, onSaved, now = Date.now }) {
   const inflight = new Map()
@@ -100,13 +135,14 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
     const verifier = verifierOf(link)
     if (bound && verifier === undefined) return { status: 'expired' }
     const proof = verifier === undefined ? {} : { 'x-ofm-login-verifier': verifier }
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
     try {
       response = await fetch(`${root}/auth/poll?link=${query}&retain=1`, {
-        headers: { accept: 'application/json', ...proof }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+        headers: { accept: 'application/json', ...proof }, signal,
       })
       if (response.ok) data = await response.json().catch(() => null)
       else discardResponseBody(response)
-    } catch (error) { return { error: cancelled() ? 'cancelled' : 'unreachable', detail: describeError(error) } }
+    } catch (error) { return { error: cancelled() ? 'cancelled' : egressFailure(error) ?? (signal.aborted ? 'timeout' : 'unreachable'), detail: describeError(error) } }
     if (cancelled()) return { error: 'cancelled' }
     if (data?.status === 'expired' || (bound && (response.status === 400
       || (response.ok && response.headers.get(BINDING_HEADER) !== BINDING_SCHEME)))) {
@@ -145,6 +181,7 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
       // The gateway keeps the first challenge it sees, so reuse ours.
       const verifier = verifierOf(link) ?? crypto.randomBytes(32).toString('base64url')
       verifiers.set(link, { value: verifier, exp: now() + RECEIPT_TTL })
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
       let registered = false
       try {
         // The existing start endpoint registers a waiting link and answers 302
@@ -155,14 +192,14 @@ export function createEacLoginPoller({ credentialOf, fetch, readUser, writeUser,
         // Pinned HTTPS, unlike the browser's hop: it carries the challenge.
         const response = await fetch(eacLoginStartUrl(credential, link), {
           redirect: 'manual', headers: { 'x-ofm-login-challenge': challengeOf(verifier) },
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+          signal,
         })
         await response.text().catch(() => {})
         if (startedGeneration !== generation || sessionFor(link).cancelled) return { error: 'cancelled' }
         if (response.status !== 302 && response.status !== 400) return { error: `gateway-http-${response.status}` }
         registered = response.status === 302 && response.headers.get(BINDING_HEADER) === BINDING_SCHEME
         return registered ? { ok: true } : { error: 'binding-unavailable' }
-      } catch (error) { return { error: controller.signal.aborted ? 'cancelled' : 'unreachable', detail: describeError(error) } }
+      } catch (error) { return { error: controller.signal.aborted ? 'cancelled' : egressFailure(error) ?? (signal.aborted ? 'timeout' : 'unreachable'), detail: describeError(error) } }
       finally {
         if (controllers.get(link) === controller) controllers.delete(link)
         // A failed start abandons the link; its secret must not linger.

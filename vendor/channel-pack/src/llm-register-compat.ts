@@ -383,6 +383,7 @@ export function registerAdapterIdempotent(
   providers: readonly string[],
   adapter: unknown,
   warn?: (message: string) => void,
+  wrapRegistered?: (target: object, channelOf: typeof channelOfOptions) => object,
 ): unknown {
   // ⚠️ 顺序语义（见函数 doc）：**记账在内、剔除在外**。
   //    剔除 Proxy 调用 prepareCall 时 this 绑到它包着的记账 Proxy，
@@ -396,7 +397,8 @@ export function registerAdapterIdempotent(
     }
   }
   try {
-    return llm.registerAdapter(providers, target)
+    // 每次物理调用都经过下架检测和用量记账，再由宿主合并为一个逻辑回合。
+    return llm.registerAdapter(providers, wrapRegistered ? wrapRegistered(target, channelOfOptions) : target)
   } catch (error) {
     if (!isDuplicateRegistrationError(error)) throw error
     warn?.(

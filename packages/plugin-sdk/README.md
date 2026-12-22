@@ -41,3 +41,17 @@ Contracts cover authentication steps, stable structured account references, revi
 The pure helpers check nonce/callback correlation, legal auth/job transitions, account-bound revisions, single-flight promises, execute event ordering and stable hook priorities. They do not persist login/job state; restart tests serialize and restore fixtures to verify stable references and transitions. Actual persistence, concurrent credential CAS, cancellation transport, backpressure, runtime isolation, account revocation, real side effects and MCP protocol execution remain F02–F05/F24/F26 and provider work. `cancelled` does not imply that upstream charges were refunded.
 
 `generated/contracts.schema.json` uses JSON Schema 2020-12. `generated/manifest-v3.schema.json` is a standalone manifest entry with all definitions. `validateSchema` implements the emitted vocabulary, with a JSON-only preflight budget of 64 levels/20,000 nodes, not arbitrary JSON Schema or validation of a tool's own input schema. Consumers may use a standard 2020-12 validator against the same generated documents. `tests/check-schema.py` independently checks schema validity and every emitted vector with the optional test-only Python `jsonschema` package. The generated TypeScript interfaces distinguish PackageContext, ProviderContext and AccountContext, so describing providers and beginning authentication never require a fabricated account. Interfaces and test vectors are contract artifacts, not proof of working business features.
+
+### 模型目录的可选能力
+
+`ModelDescriptor` 保留严格的顶层结构。当前窗口、输出上限和输入模态分别使用
+`contextWindow`、`maxOutput`、`inputModalities`。未知上限用 null。
+以下信息只放在 `extensions`，缺失表示上游未声明。
+
+- `maxContextWindow` 为最大上下文窗口，可能高于当前窗口。
+- `reasoning` 是布尔值。明确为 false 时不发送开启思考的档位。
+- `efforts` 按上游顺序列出可用档位，关闭档统一为 `none`。
+- `effortDefault` 只在上游指定且属于菜单时提供。
+
+示例见 `tests/model-menu-vectors.mjs`。运行 `node scripts/dynamic-model-metadata-test.mjs`
+可从仓库根目录验证这些字段和严格顶层约束。

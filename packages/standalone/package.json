@@ -1,6 +1,6 @@
 {
   "name": "our-free-model-standalone",
-  "version": "3.1.5",
+  "version": "3.2.3",
   "private": true,
   "type": "module",
   "description": "Our Free Model 独立本地服务，无需安装 DSH",
@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
+    "@phosphor-icons/react": "2.1.10",
     "@radix-ui/react-slot": "1.4.0",
     "@tailwindcss/vite": "4.3.3",
     "@tanstack/react-virtual": "3.14.13",
@@ -21,7 +22,6 @@
     "@types/react-dom": "19.3.0",
     "clsx": "2.1.1",
     "esbuild": "0.25.9",
-    "lucide-react": "1.53.0",
     "react": "19.1.1",
     "react-dom": "19.1.1",
     "tailwind-merge": "3.3.1",

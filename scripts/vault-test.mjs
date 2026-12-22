@@ -166,6 +166,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const bareHarness = detectSealedHost({ env: {}, profileName: 'desktop' })
   check('the gate admits the desktop profile name alone (kernel-authoritative, Electron scrubs the env marker)', bareHarness, 'harness')
   check('the kernel-provided DSH Tauri profile is a desktop host (#267)', detectSealedHost({ env: {}, profileName: 'tauri' }), 'harness')
+  check('the kernel-provided DSHM on-device profile is a desktop host (#1340)', detectSealedHost({ env: {}, profileName: 'ondevice' }), 'harness')
   check('a Tauri command line without kernel profile context is still refused', detectSealedHost({
     env: { DSH_HOME: 'D:/dsh' }, execPath: 'D:/node.exe', argv: ['node.exe', '--profile', 'tauri'],
   }), null)
@@ -448,7 +449,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const htmlProxy = http.createServer((req, res) => {
     req.on('data', () => {})
     req.on('end', () => {
-      res.writeHead(req.url.endsWith('/models') ? 524 : 502, { 'content-type': 'text/html; charset=UTF-8' })
+      res.writeHead(req.url.split('?')[0].endsWith('/models') ? 524 : 502, { 'content-type': 'text/html; charset=UTF-8' })
       res.end('<!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->\n<html><head><title>error</title></head><body>error code</body></html>')
     })
   })
@@ -476,7 +477,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const wafProxy = http.createServer((req, res) => {
     req.on('data', () => {})
     req.on('end', () => {
-      res.writeHead(req.url.endsWith('/models') ? 403 : 200, { 'content-type': 'text/html; charset=UTF-8' })
+      res.writeHead(req.url.split('?')[0].endsWith('/models') ? 403 : 200, { 'content-type': 'text/html; charset=UTF-8' })
       res.end('<!DOCTYPE html><html><head><title>宝塔免费WAF</title></head><body>Nginx 缓冲区溢出</body></html>')
     })
   })
@@ -951,7 +952,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       return Response.json({ configured: true, required: true, authorized: signedIn, starred: signedIn })
     }
     if (credential !== null && text.startsWith(credential.base)) {
-      if (text.endsWith('/models')) {
+      if (new URL(text).pathname.endsWith('/models')) {
         return new Response(JSON.stringify({ data: rosterIds.map(id => ({ id })) }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       return new Response('{"error":{"message":"relay stood down for the suite"}}', { status: 503 })
@@ -1004,14 +1005,14 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
           (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), true)
         check('the real status route grants a verified fixture', (await callRoute(api(), 'GET', '/api/our-free-model/eac/status')).json.starred, true)
       }
-      return { ctx, api, home, restore: () => {
+      return { ctx, api, home, restore: async () => {
         process.argv = previousArgv
         process.execPath = previousExecPath
         process.env.DSH_HOME = previousHome
         globalThis.fetch = realFetch
         lane.fetch = null
         for (const disposer of ctx.__disposers.reverse()) {
-          try { disposer() } catch { /* teardown best effort */ }
+          try { await disposer() } catch { /* teardown best effort */ }
         }
         fs.rmSync(home, { recursive: true, force: true })
       } }
@@ -1022,7 +1023,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       globalThis.fetch = realFetch
       lane.fetch = null
       for (const disposer of ctx.__disposers.reverse()) {
-        try { disposer() } catch { /* teardown best effort */ }
+        try { await disposer() } catch { /* teardown best effort */ }
       }
       fs.rmSync(home, { recursive: true, force: true })
       throw error
@@ -1053,7 +1054,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route proxies the gateway snapshot for approved hosts', poolRow.json, { ok: true, stars: 4, pool: 6, poolSource: 'formula', active24h: 2, inflight: 1, concurrencyPerIp: 5, ts: 0 })
     } finally {
-      restore()
+      await restore()
     }
   }
 
@@ -1072,7 +1073,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route answers on a web-desktop host too', poolRow.json?.ok, true)
     } finally {
-      restore()
+      await restore()
     }
   }
 
@@ -1089,7 +1090,23 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       ], [true, true])
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route answers on a DSH Tauri host', poolRow.json?.ok, true)
-    } finally { restore() }
+    } finally { await restore() }
+  }
+
+  {
+    const { ctx, api, restore } = await bootWith({ profileName: 'ondevice' })
+    try {
+      const adapter = ctx.__captured.adapters[0]?.adapter
+      await until(async () => (await adapter.listModels(ROUTE_MAIN)).some(model => model.id === 'deepseek-ai/deepseek-v4.1-flash'), {
+        what: 'the sealed roster on a DSHM on-device host', timeoutMs: 10000,
+      })
+      const summary = await callRoute(api(), 'GET', '/api/our-free-model/summary')
+      check('a DSHM ondevice boot lists the sealed models and opens the lane (#1340)', [
+        (summary.json.catalog ?? []).some(entry => entry.id === 'moonshotai/kimi-k3'), summary.json.laneAvailable,
+      ], [true, true])
+      const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
+      check('the pool route answers on a DSHM ondevice host', poolRow.json?.ok, true)
+    } finally { await restore() }
   }
 
   {
@@ -1105,7 +1122,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const refusedPool = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('an unapproved host gets no pool snapshot either', refusedPool.status, 404)
     } finally {
-      restore()
+      await restore()
     }
   }
 }

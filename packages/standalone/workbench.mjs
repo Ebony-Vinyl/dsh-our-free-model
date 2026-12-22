@@ -6,6 +6,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { launchClientTerminal } from './client-terminal.mjs'
 import { restrictPermissions } from '../../src/open-external.js'
+import { removeSync } from '../../src/safe-remove.mjs'
 import { WORKBENCH_CLIENTS as CLIENTS } from '../../src/plugins.js'
 
 const EN = {
@@ -39,6 +40,95 @@ const regular = file => { try { return fs.statSync(file).isFile() } catch { retu
 const directory = file => { try { return fs.statSync(file).isDirectory() } catch { return false } }
 const runFile = promisify(execFile)
 let packagedCodex = { at: 0, executable: '' }
+const CLI_PLAN_OUTPUT_LIMIT = 2 * 1024 * 1024
+const CLI_PLAN_TIMEOUT_MS = 240000
+const CLI_PLAN_STOP_GRACE_MS = 700
+const CLI_PLAN_KILL_GRACE_MS = 3000
+const PLAN_DIRECTORY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+function sweepPlanProfiles(root) {
+  let entries
+  try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { return }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !PLAN_DIRECTORY_RE.test(entry.name)) continue
+    try { removeSync(path.join(root, entry.name), { recursive: true, force: true }) } catch {}
+  }
+}
+
+function trackChildExit(child) {
+  let exited = child?.exitCode != null || child?.signalCode != null
+  const waiters = new Set()
+  const done = () => {
+    if (exited) return
+    exited = true
+    for (const notify of waiters) notify(true)
+    waiters.clear()
+  }
+  if (!exited && typeof child?.once === 'function') {
+    child.once('close', done)
+    child.once('exit', done)
+    child.once('error', done)
+  }
+  return {
+    get exited() { return exited },
+    done,
+    wait(ms) {
+      if (exited) return Promise.resolve(true)
+      return new Promise(resolve => {
+        let timer
+        const notify = value => {
+          waiters.delete(notify)
+          if (timer) clearTimeout(timer)
+          resolve(value)
+        }
+        waiters.add(notify)
+        timer = setTimeout(() => notify(false), ms)
+        timer.unref?.()
+      })
+    },
+  }
+}
+
+function readPlanOutput(file, profileDir) {
+  if (!file) return ''
+  try {
+    const candidate = path.resolve(file)
+    const root = fs.realpathSync(profileDir)
+    const entry = fs.lstatSync(candidate)
+    if (!entry.isFile() || entry.isSymbolicLink() || entry.size > CLI_PLAN_OUTPUT_LIMIT) return ''
+    const resolved = fs.realpathSync(candidate)
+    const relative = path.relative(root, resolved)
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return ''
+    return fs.readFileSync(resolved, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+function cliPlanInvocation(id, prompt, profileDir) {
+  if (id === 'codex') {
+    return {
+      args: ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--color', 'never',
+        '--output-last-message', path.join(profileDir, 'last-message.txt'), '-'],
+      stdin: prompt,
+      outputFile: path.join(profileDir, 'last-message.txt'),
+    }
+  }
+  if (id === 'claude') {
+    return {
+      args: ['-p', '--bare', '--no-session-persistence', '--tools', ''],
+      stdin: prompt,
+    }
+  }
+  if (id === 'gemini') {
+    if (prompt.length <= 28000) return { args: ['-p', prompt], stdin: null }
+    return {
+      args: ['-p', 'Read the complete planning request from stdin and return only the requested JSON plan.'],
+      stdin: prompt,
+    }
+  }
+  return null
+}
 
 function packagedCodexExecutable(env) {
   if (Date.now() - packagedCodex.at < 60_000) return packagedCodex.executable
@@ -208,18 +298,22 @@ export function resolveClientExecutable(plan, id, { platform = process.platform,
   throw error('无法解析 npm 启动器，请选择对应客户端的可执行文件', 409)
 }
 
-export function createWorkbench({ dataDir, info, modelRows, key, home = os.homedir(), env = process.env, platform = process.platform, spawnImpl = spawn, terminalLaunch = launchClientTerminal }) {
+export function createWorkbench({ dataDir, info, modelRows, key, home = os.homedir(), env = process.env, platform = process.platform, spawnImpl = spawn, terminalLaunch = launchClientTerminal, killProcess = null }) {
   const file = path.join(dataDir, 'workbench.json')
+  const plansRoot = path.join(dataDir, 'plans')
   let settings = {}
   if (fs.existsSync(file)) {
     settings = JSON.parse(fs.readFileSync(file, 'utf8'))
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('客户端配置文件无效')
   }
+  sweepPlanProfiles(plansRoot)
   const owned = new Map()
   const launching = new Set()
   const history = new Map()
   const terminalChecks = new Map()
   const launchControllers = new Map()
+  const launchTasks = new Set()
+  const planTasks = new Set()
   let disposed = false
   let library
   const definition = id => CLIENTS.find(client => client.id === id)
@@ -232,7 +326,7 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
       ...source, executable, installed: Boolean(executable && regular(executable)),
       cwd: configured.cwd ?? home, model: configured.model ?? '',
       mode: source.nativeOnly ? 'native' : configured.mode ?? 'gateway',
-      running: owned.has(id), ...history.get(id),
+      running: owned.has(id), launching: launching.has(id), ...history.get(id),
     }
   }
   function clients() { return CLIENTS.map(row => clientFor(row.id)) }
@@ -282,9 +376,12 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
       if (info().enabled === false) throw error('本地推理服务已暂停', 409)
       if (!modelRows().some(row => row.id === client.model)) throw error('所选模型当前不可用，请重新选择', 409)
     }
-    launching.add(id)
     const launchController = new AbortController()
+    const task = { controller: launchController, finished: null, resolveFinished: null }
+    task.finished = new Promise(resolve => { task.resolveFinished = resolve })
+    launching.add(id)
     launchControllers.set(id, launchController)
+    launchTasks.add(task)
     try {
       const plan = prepareClientLaunch({
         client, profileDir: path.join(dataDir, 'clients', id), baseUrl: info().baseUrl, key: key(), env,
@@ -322,6 +419,10 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
       }
       const child = spawnImpl(plan.executable, plan.args, { cwd: plan.cwd, env: plan.env, windowsHide: true, shell: false, stdio: 'ignore' })
       await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject) })
+      if (disposed) {
+        await terminateSpawnedClient(child)
+        throw error('工作台正在停止', 503)
+      }
       owned.set(id, child)
       history.set(id, { lastLaunchedAt: Date.now() })
       const release = () => { if (owned.get(id) === child) owned.delete(id) }
@@ -332,7 +433,12 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
     } catch (failure) {
       history.set(id, { error: '启动失败，请检查客户端路径与安装状态' })
       throw failure.statusCode ? failure : error('启动失败，请检查客户端路径与安装状态', 500)
-    } finally { launching.delete(id); launchControllers.delete(id) }
+    } finally {
+      launching.delete(id)
+      if (launchControllers.get(id) === launchController) launchControllers.delete(id)
+      launchTasks.delete(task)
+      task.resolveFinished()
+    }
   }
   async function stop({ id }) {
     clientFor(id)
@@ -352,14 +458,166 @@ export function createWorkbench({ dataDir, info, modelRows, key, home = os.homed
     } else child.kill()
     return { ok: true }
   }
-  return { clients, save, saveBatch, launch, stop, setLibrary(value) { library = value }, async dispose() {
+  async function terminateSpawnedClient(child) {
+    if (!child) return true
+    const tracker = trackChildExit(child)
+    if (tracker.exited) return true
+    if (platform === 'win32' && spawnImpl === spawn && Number.isInteger(child.pid)) {
+      const taskkill = path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe')
+      try { await runFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { timeout: 10000, windowsHide: true }) } catch {}
+    }
+    if (!tracker.exited) {
+      try { child.kill?.() } catch {}
+    }
+    if (await tracker.wait(2000)) return true
+    try { child.kill?.('SIGKILL') } catch {}
+    return tracker.wait(500)
+  }
+  async function terminatePlanChild(child, tracker) {
+    if (!child || tracker.exited) return true
+    if (child.exitCode != null || child.signalCode != null) {
+      tracker.done()
+      return true
+    }
+    const signalTree = signal => {
+      if (platform !== 'win32' && Number.isInteger(child.pid) && (spawnImpl === spawn || typeof killProcess === 'function')) {
+        try { (killProcess ?? process.kill)(-child.pid, signal); return } catch {}
+      }
+      try { child.kill?.(signal) } catch {}
+    }
+    if (platform === 'win32' && spawnImpl === spawn && Number.isInteger(child.pid)) {
+      const taskkill = path.win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe')
+      try { await runFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { timeout: 10000, windowsHide: true }) } catch {}
+    } else {
+      signalTree('SIGTERM')
+    }
+    if (await tracker.wait(CLI_PLAN_STOP_GRACE_MS)) return true
+    signalTree('SIGKILL')
+    return tracker.wait(CLI_PLAN_KILL_GRACE_MS)
+  }
+  async function plan({ id, prompt, model, signal, timeoutMs } = {}) {
+    if (disposed) throw error('工作台正在停止', 503)
+    if (typeof id !== 'string' || !id) throw error('未知客户端')
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 384 * 1024 || prompt.includes('\0')) throw error('计划请求无效')
+    const client = clientFor(id)
+    if (client.kind !== 'cli' || !['codex', 'claude', 'gemini'].includes(client.id)) throw error('此客户端不支持 CLI 计划生成', 400)
+    if (!client.installed) throw error('尚未找到客户端，请先安装或设置可执行文件路径', 409)
+    if (!directory(client.cwd)) throw error('工作目录不存在', 409)
+    if (info().enabled === false) throw error('本地推理服务已暂停', 409)
+    const rows = modelRows()
+    const planModel = typeof model === 'string' && model.trim() ? model.trim() : client.model || rows[0]?.id || ''
+    if (!planModel || !rows.some(row => row.id === planModel)) throw error('所选模型当前不可用，请重新选择', 409)
+    const budget = Number.isFinite(timeoutMs)
+      ? Math.min(CLI_PLAN_TIMEOUT_MS, Math.max(10_000, Math.trunc(timeoutMs)))
+      : CLI_PLAN_TIMEOUT_MS
+    const apiKey = typeof key === 'function' ? key() : ''
+    if (!apiKey) throw error('本地网关密钥不可用', 503)
+    if (signal?.aborted) throw error('计划生成已取消', 499)
+    const profileDir = path.join(plansRoot, crypto.randomUUID())
+    const task = {
+      profileDir, child: null, tracker: null, timer: null, cancel: null,
+      finished: null, resolveFinished: null,
+    }
+    task.finished = new Promise(resolve => { task.resolveFinished = resolve })
+    planTasks.add(task)
+    let onAbort
+    try {
+      const prepared = prepareClientLaunch({
+        client: { ...client, mode: 'gateway', model: planModel },
+        profileDir, baseUrl: info().baseUrl, key: apiKey, env,
+      })
+      const invocation = cliPlanInvocation(client.id, prompt, profileDir)
+      if (!invocation) throw error('此客户端不支持 CLI 计划生成', 400)
+      const resolved = resolveClientExecutable({ ...prepared, args: [...prepared.args, ...invocation.args] }, client.id, { platform })
+      const pending = new Promise((resolve, reject) => {
+        let settled = false, stdout = '', stderr = '', cancelPromise = null
+        const finish = (fn, value) => {
+          if (settled) return
+          settled = true
+          if (task.timer) clearTimeout(task.timer)
+          task.timer = null
+          fn(value)
+        }
+        const cancel = reason => {
+          if (cancelPromise) return cancelPromise
+          if (settled) return Promise.resolve(true)
+          if (task.timer) clearTimeout(task.timer)
+          task.timer = null
+          cancelPromise = (async () => {
+            if (task.tracker) await terminatePlanChild(task.child, task.tracker)
+            finish(reject, reason)
+            return true
+          })()
+          return cancelPromise
+        }
+        task.cancel = cancel
+        task.timer = setTimeout(() => { void cancel(error('CLI 生成计划超时', 504)) }, budget)
+        task.timer.unref?.()
+        let child
+        try {
+          child = spawnImpl(resolved.executable, resolved.args, {
+            cwd: client.cwd, env: resolved.env, windowsHide: true, shell: false, detached: platform !== 'win32',
+            stdio: ['pipe', 'pipe', 'pipe'],
+          })
+        } catch { finish(reject, error('启动失败，请检查客户端路径与安装状态', 500)); return }
+        task.child = child
+        task.tracker = trackChildExit(child)
+        child.stdout?.setEncoding?.('utf8')
+        child.stderr?.setEncoding?.('utf8')
+        child.stdout?.on('data', chunk => { if (stdout.length < CLI_PLAN_OUTPUT_LIMIT) stdout += String(chunk).slice(0, CLI_PLAN_OUTPUT_LIMIT - stdout.length) })
+        child.stderr?.on('data', chunk => { if (stderr.length < 8192) stderr += String(chunk).slice(0, 8192 - stderr.length) })
+        child.once?.('error', () => {
+          task.tracker.done()
+          if (!cancelPromise) finish(reject, error('启动失败，请检查客户端路径与安装状态', 500))
+        })
+        child.once?.('close', code => {
+          task.tracker.done()
+          if (settled || cancelPromise) return
+          if (code !== 0) return finish(reject, error('CLI 生成计划失败', 502))
+          let output = readPlanOutput(invocation.outputFile, profileDir)
+          if (!output.trim()) output = stdout
+          if (!output.trim()) return finish(reject, error('CLI 未返回计划', 502))
+          if (output.length > CLI_PLAN_OUTPUT_LIMIT) output = output.slice(0, CLI_PLAN_OUTPUT_LIMIT)
+          finish(resolve, { output, cli: client.name, model: planModel })
+        })
+        try {
+          if (invocation.stdin !== null && invocation.stdin !== undefined) child.stdin?.write?.(invocation.stdin)
+          child.stdin?.end?.()
+        } catch { /* A CLI that exits before reading stdin is handled by close/error. */ }
+      })
+      onAbort = () => { void task.cancel?.(error('计划生成已取消', 499)) }
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true })
+        if (signal.aborted) onAbort()
+      }
+      return await pending
+    } finally {
+      if (onAbort) signal?.removeEventListener('abort', onAbort)
+      if (task.timer) clearTimeout(task.timer)
+      try {
+        const resolved = path.resolve(profileDir)
+        const root = path.resolve(plansRoot)
+        if (resolved.startsWith(root + path.sep)) removeSync(resolved, { recursive: true, force: true })
+      } catch { /* Temporary planning profiles are best-effort cleanup. */ }
+      planTasks.delete(task)
+      task.resolveFinished()
+    }
+  }
+  return { clients, save, saveBatch, launch, stop, plan, setLibrary(value) { library = value }, async dispose() {
     disposed = true
+    const launches = [...launchTasks]
+    const plans = [...planTasks]
+    for (const task of plans) Promise.resolve(task.cancel?.(error('工作台正在停止', 503))).catch(() => {})
     for (const controller of launchControllers.values()) controller.abort()
     launchControllers.clear()
     for (const timer of terminalChecks.values()) clearInterval(timer)
     terminalChecks.clear()
     const terminals = [...owned.values()].filter(child => child.terminal)
     owned.clear()
-    await Promise.all(terminals.map(child => child.terminal.dispose()))
+    await Promise.all([
+      ...terminals.map(child => child.terminal.dispose()),
+      ...plans.map(task => task.finished),
+      ...launches.map(task => task.finished),
+    ])
   } }
 }

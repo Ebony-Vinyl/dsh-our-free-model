@@ -18,7 +18,7 @@ async function fixture(t, options = {}) {
   const directory = await fs.mkdtemp(path.join(root, 'ofm-retrieval-'))
   const store = await openHubStore({ dataDir: directory })
   const controller = new AbortController()
-  const ctx = { dataDir: directory, store, signal: controller.signal, clock: () => Date.now() }
+  const ctx = { dataDir: directory, store, signal: controller.signal, clock: () => Date.now(), shared: new Map() }
   const module = createRetrievalModule(ctx, options)
   t.after(async () => {
     await module.close(); await store.close(); await removeOwned(root, directory)
@@ -58,6 +58,18 @@ test('module advertises experimental capabilities and exact route contracts', as
   assert.deepEqual(f.module.routes.find(row => row.path === '/rag/documents' && row.method === 'POST').bodyKeys, ['id', 'title', 'sourceUri', 'text', 'metadata'])
   assert.deepEqual(f.module.routes.find(row => row.method === 'DELETE').bodyKeys, [])
   assert.equal((await f.module.snapshot()).chunks, 0)
+})
+
+test('registers the retrieval host port used by workflow knowledge nodes and removes it on close', async t => {
+  const f = await fixture(t)
+  const host = f.ctx.shared.get('retrieval')
+  assert.equal(typeof host?.search, 'function')
+  assert.equal(typeof host?.answer, 'function')
+  await f.call('POST', '/rag/documents', { id: 'host-doc', title: 'Host manual', text: 'Workflow knowledge searches this document.' })
+  const result = await host.search({ query: 'knowledge', topK: 3 }, new AbortController().signal)
+  assert.equal(result.results[0].documentId, 'host-doc')
+  await f.module.close()
+  assert.equal(f.ctx.shared.has('retrieval'), false)
 })
 
 test('documents can be added, replaced, searched, restarted and deleted with complete citations', async t => {
