@@ -794,6 +794,8 @@ export interface RpcModelListRequest {
 export interface RpcModelListEntry {
   id: string
   name: string
+  /** Saved visibility or retirement record absent from the current full catalog. */
+  historical?: boolean
   /** true = 已关闭（不出现在对话框的模型选择里）。 */
   disabled: boolean
   /**

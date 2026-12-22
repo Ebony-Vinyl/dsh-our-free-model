@@ -6,7 +6,7 @@
  * 通道名 channel-pack → 路径 /api/channel-pack
  * 端点方法：account.list / account.create / account.update / account.delete /
  *           account.reorder / account.refresh / account.retest / account.retestAll /
- *           account.test / account.reset / account.resetAll / login.poll /
+ *           account.test / account.reset / account.resetAll / login.poll / login.cancel /
  *           credits.status / credits.claimAll / credits.balances /
  *           checkin.status / model.refresh / model.list / model.setDisabled / model.getMaxContext / model.setMaxContext /
  *           subagent.allowlist.sync /
@@ -114,6 +114,7 @@ import {
   claimTraeDailyCheckin,
   fetchTraeCheckinStatus,
   fetchTraeCreditBalance,
+  precheckTraeCheckin,
 } from './trae-credits.js'
 import {
   pickTestModel,
@@ -474,6 +475,8 @@ export interface CreditsEndpointDeps<
   resolve(ref: CredentialRef): Promise<{ value: string } | undefined>
   /** 查询对应渠道的签到状态。 */
   fetchStatus?: (credential: TCredential, product: TProduct) => Promise<CheckinStatus | null>
+  /** 领取时可区分状态未知和明确拒绝。只读查询仍返回状态或 null。 */
+  checkBeforeClaim?: (credential: TCredential, product: TProduct) => Promise<CheckinStatus | Extract<ClaimOutcome, { kind: 'failed' }> | null>
   /** 执行对应渠道的签到领取。 */
   claim?: (credential: TCredential, product: TProduct, entry: ProviderAccountEntry) => Promise<ClaimOutcome>
   /** 查询对应渠道的积分余额。 */
@@ -550,7 +553,7 @@ export async function collectClaimResults<TCredential = unknown, TProduct = unkn
   product: TProduct,
   deps: CreditsEndpointDeps<TCredential, TProduct>,
 ): Promise<RpcCreditsClaimAllResponse> {
-  const fetchStatus = deps.fetchStatus ?? (async () => { throw new Error('该渠道未提供签到状态查询') })
+  const fetchStatus = deps.checkBeforeClaim ?? deps.fetchStatus ?? (async () => { throw new Error('该渠道未提供签到状态查询') })
   const claim = deps.claim ?? (async () => { throw new Error('该渠道未提供签到领取') })
   const precheck = deps.precheckStatus !== false
   const results: RpcCreditsClaimAllResponse['results'] = []
@@ -569,7 +572,9 @@ export async function collectClaimResults<TCredential = unknown, TProduct = unkn
         } else {
           // 先查状态：活动未开启或今日已领则跳过领取请求，减少无效调用
           const status = await fetchStatus(credential, product)
-          if (status !== null && !status.active) {
+          if (status !== null && 'kind' in status) {
+            outcome = status
+          } else if (status !== null && !status.active) {
             outcome = { kind: 'inactive', message: '签到活动未开启' }
           } else if (status !== null && status.todayCheckedIn) {
             outcome = { kind: 'already-claimed', message: '今天已签到' }
@@ -1025,7 +1030,15 @@ function registerChannelPackEndpoints(
    * 判断失败）。短暂保留失败原因，让前端下一次 login.poll 能收到可读反馈，
    * 而不是继续等待十分钟直到超时。
    */
-  const pendingLoginFailures = new Map<string, string>()
+  const pendingLoginFailures = new Map<string, { message: string; until: number; repeat: boolean }>()
+  function rememberLoginFailure(id: string, message: string, repeat = false): void {
+    const now = Date.now()
+    // A closed dialog may never poll again. Match the client's login window.
+    for (const [key, row] of pendingLoginFailures) {
+      if (row.until <= now) pendingLoginFailures.delete(key)
+    }
+    pendingLoginFailures.set(id, { message, until: now + 10 * 60_000, repeat })
+  }
   const pendingGeminiLogins = new Map<string, StartedGeminiLoginFlow>()
   const pendingGeminiWrites = new Map<string, Promise<unknown>>()
   const pendingQoderLogins = new Map<string, { close: () => Promise<void> }>()
@@ -1033,6 +1046,7 @@ function registerChannelPackEndpoints(
   const pendingLobsterLogins = new Map<string, { close: () => Promise<void> }>()
   const pendingZcodeLogins = new Map<string, { close: () => Promise<void> }>()
   const pendingOtherLogins = new Map<string, { close: () => void | Promise<void> }>()
+  const preparingMinimax = new Set<string>()
   const pendingOtherWrites = new Map<string, Promise<unknown>>()
   async function trackOtherWrite<T>(id: string, write: Promise<T>): Promise<T> {
     pendingOtherWrites.set(id, write)
@@ -1040,7 +1054,49 @@ function registerChannelPackEndpoints(
       if (pendingOtherWrites.get(id) === write) pendingOtherWrites.delete(id)
     }
   }
+  // 取消可能与凭据或账号资料写入交错。先占住该登录，再排空写入、清除凭据和占位。
+  // 清理失败仍保留归属，允许同一账号重试，但不能再接受迟到授权。
+  type LoginCleanup = { provider: string; flow?: { close: () => void | Promise<void> }; running?: Promise<void> }
+  const loginCleanups = new Map<string, LoginCleanup>()
+  function removePendingLogin(id: string, provider: string): Promise<void> | undefined {
+    let state = loginCleanups.get(id)
+    if (!state) {
+      const flow = pendingOtherLogins.get(id)
+      if (!flow && !preparingMinimax.has(id)) return undefined
+      state = { provider, flow }
+      loginCleanups.set(id, state)
+      preparingMinimax.delete(id)
+      pendingOtherLogins.delete(id)
+    }
+    if (state.provider !== provider) return undefined
+    if (state.running) return state.running
+    const cleanup = state
+    cleanup.running = Promise.resolve().then(async () => {
+      await cleanup.flow?.close()
+      cleanup.flow = undefined
+      await pendingOtherWrites.get(id)?.catch(() => {})
+      await pool.removeAccount(id, { persistMissing: true })
+      loginCleanups.delete(id)
+    }).catch(() => {
+      cleanup.running = undefined
+      throw new Error('取消登录失败，请重新取消或在账号列表中删除未完成的账号。')
+    })
+    return cleanup.running
+  }
+
+  async function cancelOtherLogin(id: string): Promise<void> {
+    const pending = pendingOtherLogins.get(id)
+    pendingOtherLogins.delete(id)
+    try { await pending?.close() } catch (error) {
+      if (pending) pendingOtherLogins.set(id, pending)
+      throw error
+    }
+    await pendingOtherWrites.get(id)?.catch(() => {})
+  }
   ctx.effect(() => () => {
+    pendingLoginFailures.clear()
+    preparingMinimax.clear()
+    loginCleanups.clear()
     for (const flow of pendingGeminiLogins.values()) void flow.close()
     pendingGeminiLogins.clear()
     for (const flow of pendingQoderLogins.values()) void flow.close()
@@ -1366,7 +1422,9 @@ function registerChannelPackEndpoints(
   // A provisional MiniMax status can flip back shortly after an unverified
   // claim. Do not cache that provisional success as a confirmed sign-in.
   const pendingDeposits = new Map<string, { at: number; ids: Set<string> }>()
-  const minimaxClaims = new Map<string, Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>>>()
+  const activeClaims = new Map<string, Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>>>()
+  const submittedTraeClaims = new Set<string>()
+  let traeClaimDate = ''
   function pendingMinimaxAccounts(provider: string) {
     const pending = pendingDeposits.get(provider)
     if (!pending) return undefined
@@ -1410,6 +1468,31 @@ function registerChannelPackEndpoints(
     return { ok: true, value: { results, summary: computeClaimSummary(results.map(row => row.outcome)) } }
   }
 
+  async function claimTraeAccounts(): Promise<BadgeRpcResult<RpcCreditsClaimAllResponse>> {
+    const accounts = await pool.listAccounts(TRAE.id)
+    const fetcher = config.fetcher ?? fetch
+    const value = await collectClaimResults<TraeCredential, typeof TRAE>(accounts, TRAE, {
+      resolve: ref => ctx.credentials.resolve(ref),
+      checkBeforeClaim: (credential, product) => precheckTraeCheckin(credential, product, fetcher),
+      claim: async (credential, product, entry) => {
+        // 状态可能晚于领取生效。允许再次查询，不能因暂未确认就重新提交同一天的领取。
+        const day = checkinDate(TRAE.id, Date.now())
+        if (traeClaimDate !== day) {
+          submittedTraeClaims.clear()
+          traeClaimDate = day
+        }
+        if (submittedTraeClaims.has(entry.id)) {
+          return { kind: 'unconfirmed', coversToday: false, message: '上一笔签到尚未确认到账，请稍后刷新状态' }
+        }
+        const result = await claimTraeDailyCheckin(credential, product, fetcher)
+        if (result.kind === 'unconfirmed' || result.kind === 'claimed') submittedTraeClaims.add(entry.id)
+        return result
+      },
+      warn: msg => ctx.logger?.warn?.(msg),
+    })
+    return { ok: true, value }
+  }
+
   async function buildModelListValue(provider: string, justRefreshed = false): Promise<BadgeRpcResult<RpcModelListResponse>> {
     const llm = justRefreshed ? undefined : llmServiceOf(ctx)
     if (!llm && !justRefreshed) {
@@ -1434,14 +1517,16 @@ function registerChannelPackEndpoints(
     // The picker omits disabled routes. Keep their names and multipliers here
     // so users can re-enable them. Dead routes must remain recoverable too.
     const all = catalogSource?.listAllModels()
-    let catalog: Array<{ id: string; name: string; isFree?: boolean }>
+    let catalog: Array<{ id: string; name: string; isFree?: boolean; historical?: boolean }>
     if (all !== undefined) {
       catalog = [...all]
       const known = new Set(catalog.map((model) => model.id))
       for (const id of Object.keys(disabledMap)) {
-        if (disabledMap[id] === true && !known.has(id)) catalog.push({ id, name: id })
+        if (disabledMap[id] === true && !known.has(id)) catalog.push({ id, name: id, historical: true })
       }
     } else {
+      // A picker-only adapter hides disabled entries. Absence here does not
+      // establish that the provider has removed them from its catalog.
       const listedIds = new Set(models.map((model) => model.id))
       const filteredOut = Object.keys(disabledMap)
         .filter((id) => disabledMap[id] === true && !listedIds.has(id))
@@ -1454,7 +1539,7 @@ function registerChannelPackEndpoints(
     if (dead.size > 0) {
       const known = new Set(catalog.map((model) => model.id))
       for (const id of dead) {
-        if (!known.has(id)) catalog.push({ id, name: id })
+        if (!known.has(id)) catalog.push({ id, name: id, historical: true })
       }
     }
     let provenance: RpcModelListResponse['catalog']
@@ -1480,6 +1565,7 @@ function registerChannelPackEndpoints(
         name: model.name,
         disabled: disabledMap[model.id] === true,
         dead: dead.has(model.id),
+        ...model.historical ? { historical: true } : {},
         ...model.isFree === undefined ? {} : { isFree: model.isFree },
       })),
     }
@@ -1789,19 +1875,21 @@ if (provider === LOBSTERAI.id) {
           started.result.then(async (loginResult) => {
             if (pendingOtherLogins.get(id) !== started) return
             const credential = parseTraeCredential(loginResult.access)
-            await pool.updateAccount(id, {
+            await trackOtherWrite(id, pool.updateAccount(id, {
               // ⚠️ 用 `traeDisplayNickname`（手机号优先）而非直接取 `nickname`：
               // 服务端 ScreenName 是**按 uid 自动生成的默认名**，多账号无法区分
               // （用户报障 2026-09-27）。见该函数的说明。
               nickname: traeDisplayNickname(credential, id),
               expiresAt: credential !== undefined ? traeCredentialExpiresAtMs(credential) : undefined,
               refreshable: credential !== undefined && isTraeRefreshable(credential),
-            })
-          }).catch((error: unknown) => {
+            }))
+          }).catch(() => {
             if (pendingOtherLogins.get(id) !== started) return
-            ctx.logger.warn(`[channel-pack] background ${TRAE.id} login failed for ${id}: ${String(error)}`)
+            const reason = 'TRAE 登录未完成，请检查网络和本机账号保存权限后重新登录。'
+            rememberLoginFailure(id, reason, true)
+            ctx.logger.warn(`[channel-pack] background ${TRAE.id} login failed for ${id}: ${reason}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
-            void pool.removeAccount(id).catch(() => {})
+            void removePendingLogin(id, TRAE.id)?.catch(() => {})
           }).finally(() => { if (pendingOtherLogins.get(id) === started) pendingOtherLogins.delete(id) })
           return { ok: true, value: { accountId: id, loginUrl: started.loginUrl } }
         } else if (provider === CLINE.id) {
@@ -1979,32 +2067,39 @@ if (provider === LOBSTERAI.id) {
           const member = requireMinimaxFamily(provider)
           const minimaxProduct = member.product
           const minimaxAuth = member.auth
-          await pool.addAccount({
-            id,
-            provider: minimaxProduct.id,
-            nickname: id,
-            enabled: true,
-            credentialRef: refName,
-            refreshable: false,
-            createdAt: Date.now(),
-          })
-
+          preparingMinimax.add(id)
           let minimaxStarted: StartedMinimaxLoginFlow
           try {
-            minimaxStarted = await minimaxAuth.startLogin()
-          } catch (error) {
-            // 设备码申请失败：删掉占位条目，不留幽灵账号。
-            void pool.removeAccount(id).catch(() => {})
-            const reason = error instanceof Error ? error.message : String(error)
-            throw new Error(`无法启动 ${minimaxProduct.displayName} 登录（设备码申请失败）：${reason}`)
-          }
-
-          pendingOtherLogins.set(id, minimaxStarted)
+            try {
+              await pool.addAccount({
+                id, provider: minimaxProduct.id, nickname: id, enabled: true,
+                credentialRef: refName, refreshable: false, createdAt: Date.now(),
+              })
+            } catch {
+              await removePendingLogin(id, minimaxProduct.id)?.catch(() => {})
+              throw new Error('本机无法保存登录信息，请检查数据目录后重试。')
+            }
+            if (!preparingMinimax.has(id)) throw new Error('登录已取消。')
+            try {
+              minimaxStarted = await minimaxAuth.startLogin()
+            } catch {
+              await removePendingLogin(id, minimaxProduct.id)?.catch(() => {})
+              throw new Error(`无法启动 ${minimaxProduct.displayName} 登录（设备码申请失败），请检查网络和所选站点。`)
+            }
+            if (!preparingMinimax.has(id)) {
+              minimaxStarted.result.catch(() => {})
+              await minimaxStarted.close()
+              throw new Error('登录已取消。')
+            }
+            pendingOtherLogins.set(id, minimaxStarted)
+          } finally { preparingMinimax.delete(id) }
+          let saving = false
           minimaxStarted.result.then(async (credential) => {
             if (pendingOtherLogins.get(id) !== minimaxStarted) return
+            saving = true
             const result = await trackOtherWrite(id, minimaxAuth.persistLogin(credential, { refName }))
             if (pendingOtherLogins.get(id) !== minimaxStarted) return
-            await pool.updateAccount(id, {
+            await trackOtherWrite(id, pool.updateAccount(id, {
               // ⚠️ `persistLogin` 的 `accountId` 对真实凭据**恒为 `undefined`** ——
               // MiniMax 的 `access_token` **不是 JWT**（`mmoat_` 前缀、60 字符、
               // 0 个点），故 `decodeJwtSub` 恒不命中、`account_id` 不会被写入。
@@ -2019,12 +2114,20 @@ if (provider === LOBSTERAI.id) {
               expiresAt: minimaxCredentialExpiresAtMs(credential),
               // ⚠️ MiniMax **有** refresh 端点（与 Loomy 恒 false 不同）。
               refreshable: isMinimaxRefreshable(credential),
-            })
+            }))
           }).catch((error: unknown) => {
             if (pendingOtherLogins.get(id) !== minimaxStarted) return
-            ctx.logger.warn(`[channel-pack] background ${minimaxProduct.id} login failed for ${id}: ${String(error)}`)
+            // The browser confirms consent before the exchange and account
+            // write have settled. Keep a safe terminal result for login.poll.
+            const name = error instanceof Error ? error.name : ''
+            const reason = saving ? '本机保存账号失败，请检查数据目录是否可写后重新登录。'
+              : name === 'MinimaxLoginExpiredError' ? '授权码已过期，请重新登录。'
+              : name === 'MinimaxLoginCancelledError' ? '授权已取消，请重新登录。'
+              : '未能完成授权，请检查网络和所选站点后重新登录。'
+            rememberLoginFailure(id, minimaxProduct.displayName + ' ' + reason, true)
+            ctx.logger.warn(`[channel-pack] background ${minimaxProduct.id} login failed for ${id}: ${reason}`)
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
-            void pool.removeAccount(id).catch(() => {})
+            void removePendingLogin(id, minimaxProduct.id)?.catch(() => {})
           }).finally(() => { if (pendingOtherLogins.get(id) === minimaxStarted) pendingOtherLogins.delete(id) })
 
           return { ok: true, value: { accountId: id, loginUrl: minimaxStarted.loginUrl } }
@@ -2195,7 +2298,7 @@ if (provider === LOBSTERAI.id) {
             if (pendingGeminiLogins.get(id) !== geminiStarted) return
             const reason = error instanceof Error ? error.message : String(error)
             ctx.logger.warn(`[channel-pack] background ${GEMINI.id} login failed for ${id}: ${reason}`)
-            pendingLoginFailures.set(id, reason.slice(0, 500))
+            rememberLoginFailure(id, reason.slice(0, 500))
             // 登录失败：移除占位条目，避免留下无凭据的幽灵账号
             void pool.removeAccount(id).catch(() => {})
           }).finally(() => {
@@ -2214,8 +2317,27 @@ if (provider === LOBSTERAI.id) {
         return { ok: true, value: undefined }
       }
 
+      case 'login.cancel': {
+        // 只取消仍处于登录中的占位账号。过期的 UI 操作不能删除已完成的账号。
+        const req = payload as RpcPollLoginRequest
+        if ((isMinimaxFamily(req.provider) || req.provider === TRAE.id)
+          && (account?.provider === req.provider || loginCleanups.get(req.accountId)?.provider === req.provider)) {
+          await removePendingLogin(req.accountId, req.provider)
+        }
+        return { ok: true, value: undefined }
+      }
+
       case 'account.delete': {
         const req = payload as RpcDeleteAccountRequest
+        const provider = loginCleanups.get(req.accountId)?.provider ?? account?.provider
+        if (provider && (isMinimaxFamily(provider) || provider === TRAE.id)) {
+          const cleanup = removePendingLogin(req.accountId, provider)
+          if (cleanup) {
+            await cleanup
+            pendingLoginFailures.delete(req.accountId)
+            return { ok: true, value: undefined }
+          }
+        }
         const pending = pendingGeminiLogins.get(req.accountId)
         pendingGeminiLogins.delete(req.accountId)
         try { await pending?.close() } catch (error) {
@@ -2244,13 +2366,7 @@ if (provider === LOBSTERAI.id) {
           if (zcodePending) pendingZcodeLogins.set(req.accountId, zcodePending)
           throw error
         }
-        const otherPending = pendingOtherLogins.get(req.accountId)
-        pendingOtherLogins.delete(req.accountId)
-        try { await otherPending?.close() } catch (error) {
-          if (otherPending) pendingOtherLogins.set(req.accountId, otherPending)
-          throw error
-        }
-        await pendingOtherWrites.get(req.accountId)?.catch(() => {})
+        await cancelOtherLogin(req.accountId)
         await pool.removeAccount(req.accountId)
         pendingLoginFailures.delete(req.accountId)
         return { ok: true, value: undefined }
@@ -2445,8 +2561,15 @@ if (provider === LOBSTERAI.id) {
         const req = payload as RpcPollLoginRequest
         const failure = pendingLoginFailures.get(req.accountId)
         if (failure !== undefined) {
-          pendingLoginFailures.delete(req.accountId)
-          return { ok: true, value: { done: true, success: false, error: failure } }
+          // A lost local response must not make a failed login pending again.
+          const expired = failure.until <= Date.now()
+          if (!failure.repeat || expired) pendingLoginFailures.delete(req.accountId)
+          if (!expired) return { ok: true, value: { done: true, success: false, error: failure.message } }
+        }
+        const provider = account?.provider ?? req.provider
+        if (loginCleanups.has(req.accountId) || preparingMinimax.has(req.accountId)
+          || (pendingOtherLogins.has(req.accountId) && (isMinimaxFamily(provider) || provider === TRAE.id))) {
+          return { ok: true, value: { done: false } }
         }
         const accounts = await pool.listAllAccounts()
         const entry = accounts.find((a) => a.id === req.accountId)
@@ -2897,12 +3020,12 @@ if (provider === LOBSTERAI.id) {
       // 一键领取：逐账号顺序执行（并发易触发风控），单个账号失败不中断整体。
       case 'credits.claimAll': {
         const req = payload as RpcCreditsClaimAllRequest
-        if (isMinimaxFamily(req.provider)) {
-          const active = minimaxClaims.get(req.provider)
+        if (isMinimaxFamily(req.provider) || req.provider === TRAE.id) {
+          const active = activeClaims.get(req.provider)
           if (active) return active
-          const task = claimMinimaxAccounts(req.provider)
-          minimaxClaims.set(req.provider, task)
-          try { return await task } finally { minimaxClaims.delete(req.provider) }
+          const task = req.provider === TRAE.id ? claimTraeAccounts() : claimMinimaxAccounts(req.provider)
+          activeClaims.set(req.provider, task)
+          try { return await task } finally { activeClaims.delete(req.provider) }
         }
         const accounts = await pool.listAccounts(req.provider)
         if (isQoderFamily(req.provider)) {
@@ -2935,31 +3058,7 @@ if (provider === LOBSTERAI.id) {
           })
           return { ok: true, value: value satisfies RpcCreditsClaimAllResponse }
         }
-        if (req.provider === TRAE.id) {
-          const value = await collectClaimResults<TraeCredential, undefined>(accounts, undefined, {
-            resolve: (ref) => ctx.credentials.resolve(ref),
-            // ⚠️ **必须开启状态预检**（`precheckStatus` 默认为 true，不要传 false）。
-            //
-            // TRAE 的 claim 对「今天已签到」是**幂等**的：实测重复领取同样返回
-            // `{code:0, message:"success"}`，与真正领取成功**无法区分**。
-            // 早期照抄 LobsterAI 传了 `precheckStatus: false`（那是「领取流程内部
-            // 已做 slot/context 预检」的理由，TRAE 没有这回事），于是已签到的账号
-            // 被报成「领取成功」（用户报障：显示成功但 +0 积分）。
-            // 判据只能是 status 端点的 `checked_in`。
-            fetchStatus: (credential) =>
-              fetchTraeCheckinStatus(credential as TraeCredential, TRAE, fetch),
-            claim: (credential, _product, entry) =>
-              claimTraeDailyCheckin(
-                credential as TraeCredential,
-                TRAE,
-                fetch,
-                pool.traeCheckinDeviceGenerationFor(entry.id),
-                (next) => pool.updateTraeCheckinDeviceGeneration(entry.id, next),
-              ),
-            warn: (msg) => ctx.logger?.warn?.(msg),
-          })
-          return { ok: true, value: value satisfies RpcCreditsClaimAllResponse }
-        }
+
         if (req.provider === LOOMY.id) {
           // Loomy 的「签到」= `POST /points/first-login`（触发每日赠送额度）。
           // ⚠️ 语义**不是**「+5000 积分」：`dailyBalance = dailyQuota - dailyConsumed`，
@@ -3804,8 +3903,7 @@ if (provider === LOBSTERAI.id) {
        *   在冷缓存时会**后台**补拉，但不阻塞本次返回）；
        * - 账号用 `pool.listAccountsByProvider()`（同步读内存）。
        *
-       * Gemini reserves an account before OAuth finishes. Check credentials only
-       * for Gemini so an authorization placeholder cannot count as connected.
+       * Gemini 通过凭据判断是否已就绪。MiniMax 和 TRAE 还要等待后台保存完毕。
        *
        * 适配器缺失（外部/旧适配器）时 `total = 0`、`closed = false`：
        * 保守判为「未关闭」，让用户可以尝试操作，而不是误报成已关闭。
@@ -3833,16 +3931,20 @@ if (provider === LOBSTERAI.id) {
           }
           const entries = pool.listAccountsByProvider(provider)
           const enabledEntries = entries.filter(entry => entry.enabled !== false)
-          const geminiReady = provider === GEMINI.id
+          const ready = provider === GEMINI.id
             ? (await Promise.all(enabledEntries.map(entry => pool.resolveCredentialForAccount(entry.id))))
                 .filter(credential => typeof credential?.access_token === 'string' && credential.access_token.length > 0).length
-            : undefined
+            : isMinimaxFamily(provider) || provider === TRAE.id
+              ? enabledEntries.filter(entry => !preparingMinimax.has(entry.id) && !pendingOtherLogins.has(entry.id)
+                && !loginCleanups.has(entry.id) && !pendingLoginFailures.has(entry.id)).length
+              : undefined
           statuses[provider] = {
             models: { total, disabled },
             accounts: {
               total: entries.length,
-              enabled: geminiReady ?? enabledEntries.length,
-              ...(geminiReady === undefined ? {} : { pending: enabledEntries.length - geminiReady }),
+              enabled: ready ?? enabledEntries.length,
+              ...(ready === undefined || (provider !== GEMINI.id && ready === enabledEntries.length)
+                ? {} : { pending: enabledEntries.length - ready }),
             },
             closed: total > 0 && disabled === total,
           }
@@ -4450,7 +4552,7 @@ if (provider === LOBSTERAI.id) {
 
   /** 会改变签到相关事实的写操作：成功后清空签到状态缓存，避免页面继续用旧状态。 */
   const CHECKIN_INVALIDATING_METHODS = new Set([
-    'credits.claimAll', 'login.poll', 'account.create', 'account.update', 'account.delete',
+    'credits.claimAll', 'login.poll', 'login.cancel', 'account.create', 'account.update', 'account.delete',
     'backup.import', 'provider.setEnabled',
   ])
   async function handleMethod(method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {

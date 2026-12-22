@@ -858,6 +858,8 @@ window.__ModuleLoader__.load({
         'chan.login.step2': '登录成功后本页会自动完成，无需复制任何东西。',
         'chan.login.open': '打开登录页',
         'chan.login.cancel': '取消',
+        'chan.login.cancelling': '正在取消登录…',
+        'chan.login.cancelFailed': '取消失败，账号可能尚未清理。请再次点击取消。',
         'chan.login.waiting': '已打开登录页，等待授权…（最长等待 10 分钟）',
         'chan.login.statusUnavailable': '暂时无法读取本机登录状态，正在重试。无需重复网页授权。',
         'chan.login.expired': '等待超时，请重新发起登录。',
@@ -883,6 +885,9 @@ window.__ModuleLoader__.load({
         'chan.model.freeOnly': '开启免费，关闭收费',
         'chan.model.freeOnlyHint': '在对话模型选择中开启标有免费额度的模型，关闭已知收费模型，保留计费未知模型的原有设置',
         'chan.model.enabledCount': '已开启 {enabled}/{total}',
+        'chan.model.history': '历史记录（{count}）',
+        'chan.model.historyHint': '这些模型不在当前目录中。可以清除旧的隐藏或下架记录，模型是否可用取决于渠道。',
+        'chan.model.unhideHistory': '清除隐藏记录',
         'chan.model.maxContext': '更大上下文（Max）',
         'chan.model.maxContextHint': '仅远端标记支持 Max 的模型可使用最多 100 万 token。开启后会大幅推迟上下文压缩，长对话每轮会发送更多 token，积分消耗也会明显增加。',
         'chan.model.maxContextEnv': '当前设置由环境变量 DSH_TRAE_MAX_MODE 控制。',
@@ -2254,6 +2259,8 @@ window.__ModuleLoader__.load({
         'chan.login.step2': 'This page completes by itself once the browser flow does — nothing to copy.',
         'chan.login.open': 'Open sign-in page',
         'chan.login.cancel': 'Cancel',
+        'chan.login.cancelling': 'Cancelling sign-in…',
+        'chan.login.cancelFailed': 'Could not cancel sign-in. The account may still be present. Select Cancel again.',
         'chan.login.waiting': 'Sign-in page opened; waiting for authorization… (up to 10 minutes)',
         'chan.login.statusUnavailable': 'Unable to read the local sign-in status. Retrying; no need to authorize again in the browser.',
         'chan.login.expired': 'Timed out — please start the sign-in again.',
@@ -2279,6 +2286,9 @@ window.__ModuleLoader__.load({
         'chan.model.freeOnly': 'Show free, hide paid',
         'chan.model.freeOnlyHint': 'Show models marked as having a free quota in the chat model picker. Hide confirmed paid models and preserve the settings for models with unknown pricing.',
         'chan.model.enabledCount': 'Shown {enabled}/{total}',
+        'chan.model.history': 'History ({count})',
+        'chan.model.historyHint': 'These models are absent from the current catalog. Clearing a hidden or retired record does not guarantee availability.',
+        'chan.model.unhideHistory': 'Clear hidden record',
         'chan.model.maxContext': 'Larger context (Max)',
         'chan.model.maxContextHint': 'Only models marked as Max-capable by TRAE can use up to 1 million tokens. Max delays context compression and substantially increases token and credit use per turn in long conversations.',
         'chan.model.maxContextEnv': 'The DSH_TRAE_MAX_MODE environment variable controls this setting.',
@@ -3650,6 +3660,8 @@ window.__ModuleLoader__.load({
         'chan.login.step2': 'Эта страница завершится сама, как только закончится вход в браузере, — копировать ничего не нужно.',
         'chan.login.open': 'Открыть страницу входа',
         'chan.login.cancel': 'Отмена',
+        'chan.login.cancelling': 'Отмена входа…',
+        'chan.login.cancelFailed': 'Не удалось отменить вход. Учётная запись могла сохраниться. Нажмите «Отмена» ещё раз.',
         'chan.login.waiting': 'Страница входа открыта; ждём авторизацию… (до 10 минут)',
         'chan.login.statusUnavailable': 'Не удалось прочитать локальный статус входа. Повторяем попытку; снова подтверждать вход в браузере не нужно.',
         'chan.login.expired': 'Время ожидания истекло — запустить вход заново.',
@@ -3675,6 +3687,9 @@ window.__ModuleLoader__.load({
         'chan.model.freeOnly': 'Показать бесплатные, скрыть платные',
         'chan.model.freeOnlyHint': 'Показать в списке моделей чата модели с бесплатной квотой, скрыть модели с подтверждённой платной тарификацией и сохранить настройки моделей с неизвестной стоимостью.',
         'chan.model.enabledCount': 'Показано {enabled}/{total}',
+        'chan.model.history': 'История ({count})',
+        'chan.model.historyHint': 'Этих моделей нет в текущем каталоге. Удаление отметки о скрытии или снятии модели не гарантирует её доступность.',
+        'chan.model.unhideHistory': 'Снять отметку о скрытии',
         'chan.model.maxContext': 'Увеличенный контекст (Max)',
         'chan.model.maxContextHint': 'До 1 млн токенов доступно только для моделей, у которых TRAE указал поддержку Max. Режим откладывает сжатие контекста и заметно увеличивает расход токенов и кредитов за ход в длинных диалогах.',
         'chan.model.maxContextEnv': 'Эта настройка управляется переменной среды DSH_TRAE_MAX_MODE.',
@@ -11089,7 +11104,7 @@ function selectGuideModels(catalog, filters) {
         array(value[key], entry => {
           if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
           optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
-          for (const flag of ['enabled', 'refreshable', 'disabled', 'dead', 'isFree']) optional(entry, flag, boolean)
+          for (const flag of ['enabled', 'refreshable', 'disabled', 'dead', 'isFree', 'historical']) optional(entry, flag, boolean)
           if (method === 'credits.status' && entry.status != null) {
             record(entry.status)
             optional(entry.status, 'todayCheckedIn', boolean); optional(entry.status, 'todayCredit', number)
@@ -11267,7 +11282,9 @@ function selectGuideModels(catalog, filters) {
       const display = channelDisplay(channel, t)
       const [open, setOpen] = useState(null)
       const [accounts, setAccounts] = useState(undefined)
-      const [models, setModels] = useState(undefined)
+      const [modelRows, setModels] = useState(undefined)
+      const models = modelRows?.filter(model => model.historical !== true)
+      const history = modelRows?.filter(model => model.historical === true) ?? []
       const [credits, setCredits] = useState(undefined)
       // 实时积分：每个账号的剩余余额（credits.balances），卡片汇总 + 账号行
       // 逐条展示；随账号列表与领积分动作刷新，另有一个慢轮询兜底。
@@ -11275,6 +11292,8 @@ function selectGuideModels(catalog, filters) {
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState('')
       const [login, setLogin] = useState(null)
+      const [cancelState, setCancelState] = useState('')
+      const cancelling = useRef(null)
       const [pollUnreadable, setPollUnreadable] = useState(false)
       const [manualUrl, setManualUrl] = useState('')
       const [manualBusy, setManualBusy] = useState(false)
@@ -11318,8 +11337,10 @@ function selectGuideModels(catalog, filters) {
 
       const accountsCount = status?.accounts?.total ?? 0
       const enabledCount = status?.accounts?.enabled ?? 0
-      const modelsTotal = status?.models?.total ?? 0
-      const modelsOff = status?.models?.disabled ?? 0
+      // Opening the fold can refresh the catalog after provider.status was read.
+      const showingList = open === 'models' && models !== undefined && !readErrors.models
+      const modelsTotal = showingList ? models.length : status?.models?.total ?? 0
+      const modelsOff = showingList ? models.filter(model => model.disabled === true).length : status?.models?.disabled ?? 0
       const connected = status?.closed !== true && enabledCount > 0
       const chanState = status?.closed === true ? 'off' : connected ? 'on' : 'idle'
       const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed') : connected ? t('chan.state.on') : t('chan.state.off')
@@ -11551,14 +11572,31 @@ function selectGuideModels(catalog, filters) {
       useEffect(() => {
         manualOwner.current = {}
         manualPending.current = null
+        cancelling.current = null; setCancelState('')
         setManualUrl(''); setManualError(''); setManualBusy(false)
-        return () => { manualOwner.current = null; manualPending.current = null }
+        return () => { manualOwner.current = null; manualPending.current = null; cancelling.current = null }
       }, [login?.accountId, rpc])
-      const cancelLogin = () => {
+      const cancelLogin = async (expired = false) => {
         const accountId = login?.accountId
+        if (accountId && ['minimax', 'minimaxintl', 'trae'].includes(channel.id)) {
+          if (cancelling.current?.busy) return
+          const request = { accountId, busy: true }
+          cancelling.current = request
+          setCancelState('pending')
+          try {
+            await rpc('login.cancel', { accountId, provider: channel.id })
+          } catch {
+            if (cancelling.current === request) { request.busy = false; setCancelState('failed') }
+            return
+          }
+          if (cancelling.current !== request) return
+          void loadAccounts()
+          onChanged?.()
+        }
         manualOwner.current = null; manualPending.current = null
         setManualUrl(''); setLogin(null)
-        if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
+        if (expired) setNotice(t('chan.login.expired'))
+        else if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
       }
 
       // Poll the placeholder until its credential lands. Ten minutes matches the
@@ -11567,15 +11605,16 @@ function selectGuideModels(catalog, filters) {
         if (login === null) return undefined
         let alive = true, polling = false
         const timer = setInterval(async () => {
+          if (cancelling.current?.accountId === login.accountId) return
           if (Date.now() - login.startedAt > 10 * 60_000) {
-            if (alive) { setLogin(null); setNotice(t('chan.login.expired')) }
+            if (alive) await cancelLogin(true)
             return
           }
           if (polling) return
           polling = true
           try {
             const value = await rpc('login.poll', { accountId: login.accountId, provider: channel.id })
-            if (!alive) return
+            if (!alive || cancelling.current?.accountId === login.accountId) return
             setPollUnreadable(false)
             if (value?.done === true) {
               setLogin(null)
@@ -11595,7 +11634,7 @@ function selectGuideModels(catalog, filters) {
             }
           } catch {
             // A local status read failed. It does not mean the browser grant failed.
-            if (alive) setPollUnreadable(true)
+            if (alive && !cancelling.current) setPollUnreadable(true)
           } finally { polling = false }
         }, 3000)
         return () => { alive = false; clearInterval(timer) }
@@ -11906,7 +11945,7 @@ function selectGuideModels(catalog, filters) {
             t('chan.fold.accounts'), accounts === undefined ? null : ` (${accounts.length})`),
           h('button', { type: 'button', className: 'ofm_foldtoggle', disabled: !rpc, 'data-open': open === 'models' ? 'true' : 'false', onClick: () => void toggle('models') },
             h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
-            t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
+            t('chan.fold.models'), models === undefined || readErrors.models ? null : ` (${modelsTotal})`)),
         notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null,
         ...Object.entries(readErrors).filter(([, reason]) => reason).map(([key, reason]) => h('div', { key, className: 'ofm_callout ofm_error', role: 'alert' },
           h('span', null, t('chan.error').replace('{reason}', reason)),
@@ -12009,8 +12048,8 @@ function selectGuideModels(catalog, filters) {
             : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
                   models.length > 0 ? h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
-                    .replace('{enabled}', String(models.filter(model => model.disabled !== true).length))
-                    .replace('{total}', String(models.length))) : null,
+                    .replace('{enabled}', String(modelsTotal - modelsOff))
+                    .replace('{total}', String(modelsTotal))) : null,
                   canRefresh ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.refreshHint'), 'aria-busy': busy === 'models:refresh' ? 'true' : undefined,
@@ -12031,12 +12070,18 @@ function selectGuideModels(catalog, filters) {
                     title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
                     onClick: () => void showFreeOnly(),
                   }, t('chan.model.freeOnly')) : null),
-                models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
-                  : h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
+                models.length === 0 ? h('p', { className: 'ofm_note' }, '—') : renderModels(models),
+                history.length ? h('details', { className: 'ofm_note' },
+                  h('summary', null, t('chan.model.history').replace('{count}', String(history.length))),
+                  h('p', null, t('chan.model.historyHint')), renderModels(history)) : null
+              )) : null) : null)
+
+      function renderModels(rows) {
+        return h('div', { className: 'ofm_modellist' }, rows.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
               },
-                h('span', { className: 'ofm_id', title: model.id }, snapshotDate
+                h('span', { className: 'ofm_id', title: model.id }, model.historical ? model.id : snapshotDate
                   ? t('chan.model.snapshotPrice').replace('{name}', model.name ?? model.id)
                   : liveCatalog
                     ? (cachedCatalog
@@ -12053,8 +12098,9 @@ function selectGuideModels(catalog, filters) {
                     else await rpc('model.setDisabled', { provider: channel.id, modelId: model.id, disabled: model.disabled !== true })
                     await loadModels(); onChanged()
                   }),
-                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
-              )) : null) : null)
+                }, model.dead === true ? t('chan.model.restore') : model.historical ? t('chan.model.unhideHistory')
+                  : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
+      }
 
       const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
         h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },
@@ -12082,10 +12128,14 @@ function selectGuideModels(catalog, filters) {
               manualError === '' ? null : h('p', { className: 'ofm_note', role: 'alert' }, manualError),
             ) : null,
             login.url === '' ? null : h('code', { className: 'ofm_mono', style: { wordBreak: 'break-all', whiteSpace: 'pre-wrap' } }, login.url),
-            h('p', { className: 'ofm_note ofm_scanline', role: 'status' }, pollUnreadable ? t('chan.login.statusUnavailable') : t('chan.login.waiting'))),
+            cancelState === 'failed'
+              ? h('p', { role: 'alert' }, t('chan.login.cancelFailed'))
+              : h('p', { role: 'status', className: pollUnreadable && !cancelState ? undefined : 'ofm_note ofm_scanline' },
+                cancelState === 'pending' ? t('chan.login.cancelling')
+                  : pollUnreadable ? t('chan.login.statusUnavailable') : t('chan.login.waiting'))),
           h('div', { className: 'ofm_modalfoot' },
-            login.url === '' ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
-            h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))))
+            login.url === '' || cancelState ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
+            h('button', { type: 'button', className: 'ofm_btn ghost', disabled: cancelState === 'pending', onClick: () => cancelLogin() }, t('chan.login.cancel')))))
 
       return h(Fragment, null, card, modal)
     }

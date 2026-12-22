@@ -112,6 +112,15 @@ try {
   assert.deepEqual(await defaults(), [4096, 4096, 1024, undefined])
   delete state.settings.defaultMaxTokens
   assert.deepEqual(await defaults(), [32768, undefined, undefined, undefined])
+  // #1390: DSH rejects even image-capable models if context is present without a positive window.
+  for (const contextWindow of [undefined, null, 0, -1, 1.5, NaN]) {
+    catalog.push({ id: 'vision', name: 'Vision', declaredMetadata: true, vision: true, contextWindow })
+    const resolved = await adapter.resolveModel('test', 'vision')
+    assert.equal(resolved.context, undefined)
+    assert.deepEqual(resolved.inputModalities, ['text', 'image'])
+    catalog.pop()
+  }
+  assert.equal((await adapter.resolveModel('test', 'missing')).context, undefined)
 }
 
 // Neither the subscription nor the account bridge should manufacture a token
