@@ -292,9 +292,26 @@ async function protectDirectory(input, { signal } = {}) {
       if (!cachedSid) fail2("HELPER_STORAGE_UNSAFE");
     }
     const owner = cachedSid;
-    await aclCommand(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${owner}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], signal);
-    const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`;
-    const { stdout } = await aclCommand(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory });
+    const script = [
+      `$ErrorActionPreference='Stop'`,
+      `$path=$env:OFM_HELPER_ACL_PATH`,
+      `$owner=New-Object System.Security.Principal.SecurityIdentifier($env:OFM_HELPER_ACL_SID)`,
+      `$system=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')`,
+      `$acl=[System.IO.Directory]::GetAccessControl($path)`,
+      // Never take ownership of another user's existing directory.
+      `$prior=$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value`,
+      `if($prior -ne $owner.Value -and ($prior -ne 'S-1-5-32-544' -or -not ([System.Security.Principal.WindowsIdentity]::GetCurrent().Groups.Value -contains $prior))){throw 'Unexpected directory owner'}`,
+      `$acl.SetAccessRuleProtection($true,$false)`,
+      `foreach($rule in @($acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]))){$null=$acl.RemoveAccessRuleAll($rule)}`,
+      `foreach($sid in @($owner,$system)){$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}`,
+      `[System.IO.Directory]::SetAccessControl($path,$acl)`,
+      // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
+      // Read the same ACL through .NET without autoloading its Security module.
+      `$read=[System.IO.Directory]::GetAccessControl($path)`,
+      `$rules=@($read.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString();inherited=$_.IsInherited} })`,
+      `[pscustomobject]@{owner=$read.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$rules}|ConvertTo-Json -Depth 5 -Compress`
+    ].join(";");
+    const { stdout } = await aclCommand(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, OFM_HELPER_ACL_SID: owner });
     let acl;
     try {
       acl = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
@@ -303,6 +320,8 @@ async function protectDirectory(input, { signal } = {}) {
     }
     const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false;
     if (!isPrivateWindowsAcl(acl, owner, administrator)) fail2("HELPER_STORAGE_UNSAFE");
+    const expected = [owner, "S-1-5-18"], rules = Array.isArray(acl.rules) ? acl.rules : [];
+    if (rules.length !== expected.length || new Set(rules.map((rule) => rule.sid)).size !== expected.length || rules.some((rule) => rule.type !== "Allow" || rule.inherited !== false || !expected.includes(rule.sid))) fail2("HELPER_STORAGE_UNSAFE");
   } else if (stat.mode & 63 || stat.uid !== process.getuid()) fail2("HELPER_STORAGE_UNSAFE");
   return directory;
 }
