@@ -141,7 +141,7 @@ await check('helper retries transient contention only, honors cancellation and r
       if (mode === 'busy' && reads === 1) return callback(Object.assign(new Error(), { code: 'EBUSY' }))
       if (mode === 'denied') return callback(Object.assign(new Error('private'), { code: 'EACCES' }))
       if (mode === 'invalid') return callback(null, { stdout: '{' })
-      const rules = [{ sid: owner, type: 'Allow' }]
+      const rules = [owner, 'S-1-5-18'].map(sid => ({ sid, type: 'Allow', inherited: false }))
       if (mode === 'foreign') rules.push({ sid: 'S-1-1-0', type: 'Allow' })
       callback(null, { stdout: JSON.stringify({ owner: mode.endsWith('-group') ? 'S-1-5-32-544' : owner, rules }) })
     }
