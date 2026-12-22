@@ -7,9 +7,11 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { createApiRoutes } from '../index.js'
+import { createOptionalWorkbench } from '../src/plugin-platform/dist/host.mjs'
 import { createManagement } from '../packages/standalone/management.mjs'
 import { createMagpieEngine } from '../src/magpie-engine.js'
 import { WorkbenchError } from '../src/magpie/errors.mjs'
+import { workbenchConnection } from '../src/magpie/launcher-connection.mjs'
 
 const quiet = { warn() {}, info() {} }
 const forwardKey = 'synthetic-optional-forward-key', managementKey = 'synthetic-optional-management-key'
@@ -94,7 +96,8 @@ test('DSH optional JSON parse errors never echo submitted JSON fragments', async
 })
 
 test('standalone optional expected failures retain fixed public workbench codes', async t => {
-  const space = workspace(t), manager = managerFixture(), endpoint = await host(space, 'standalone', manager)
+  const space = workspace(t), manager = createOptionalWorkbench({ dataDir: space.root }), endpoint = await host(space, 'standalone', manager)
+  t.after(() => manager.close())
   const response = await request(endpoint, '/engine/optional/check', { body: {} })
   assert.equal(response.status, 400)
   assert.equal((await response.json()).error, 'MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED')
@@ -191,6 +194,56 @@ test('already-ready optional HTML proxy keeps its private cookie and legacy engi
   client.on('error', () => {})
   const incoming = await within(new Promise(resolve => client.once('response', response => response.once('data', () => resolve(response)))))
   incoming.destroy(); client.destroy(); await within(streamClosed.promise)
+})
+
+test('official privacy settings save through the real optional connection on both hosts', async t => {
+  const space = workspace(t), received = [], secret = 'e'.repeat(64)
+  const fixed = { noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: true, autoRestart: false, lan: false, port: 41001 }
+  let settings = { ...fixed, redact: false, redactPersonal: false }
+  const upstream = await listen(space, async (req, res) => {
+    assert.equal(req.headers.cookie, `magpie_web_${upstream.server.address().port}=${secret}`)
+    if (req.method === 'POST') {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const body = Buffer.concat(chunks).toString('utf8')
+      received.push({ body, length: req.headers['content-length'] })
+      settings = { ...settings, ...JSON.parse(body) }
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(settings))
+  })
+  const fail = code => { throw Object.assign(new Error(code), { code }) }
+  const connection = workbenchConnection({ webPort: upstream.server.address().port, gatewayPort: fixed.port, token: secret, pid: 1 }, () => true, fail)
+  for (const kind of ['dsh', 'standalone']) {
+    const engine = createMagpieEngine({ dataDir: space.root, logger: quiet, binary: path.join(space.root, 'never-execute-missing-engine') })
+    space.cleanup(() => engine.close())
+    const manager = managerFixture(connection); manager.ready = true
+    const endpoint = await host(space, kind, manager, engine)
+    // Official prefsKeep sends these update switches with every privacy change;
+    // the discovery, gateway and LAN values belong to separate upstream routes.
+    const body = { noAutoUpdate: true, noAutoDownload: true, autoRestart: false, redact: true, redactPersonal: true, redactWords: ['隐私测试'], redactImagesOff: false, redactImagesStrict: true }
+    const response = await request(endpoint, '/engine/ui/api/settings', { body })
+    assert.equal(response.status, 200, kind + ': official settings POST must reach the engine')
+    const saved = await response.json()
+    assert.equal(saved.redact, true); assert.equal(saved.redactPersonal, true)
+    assert.deepEqual(saved.redactWords, body.redactWords)
+    assert.deepEqual(JSON.parse(received.at(-1).body), body)
+    assert.equal(Number(received.at(-1).length), Buffer.byteLength(received.at(-1).body))
+    const read = await (await request(endpoint, '/engine/ui/api/settings')).json()
+    for (const [key, value] of Object.entries(fixed)) assert.equal(read[key], value)
+    const accepted = received.length
+    for (const change of [{ noAutoUpdate: false }, { noAutoDownload: false }, { autoRestart: true }, { noAccountDiscovery: false }, { port: 41002 }, { lan: true }, { NoAutoUpdate: false }, { PORT: 41002 }, { Lan: true }]) {
+      const refused = await request(endpoint, '/engine/ui/api/settings', { body: { ...body, ...change } })
+      assert.equal(refused.status, 409)
+      assert.match(await refused.text(), /MAGPIE_LAUNCHER_REQUEST_DENIED/)
+    }
+    for (const raw of ['null', '[]', '"private-invalid-body"', '{"redact":', JSON.stringify({ redact: true }), JSON.stringify({ noAutoUpdate: true, noAutoDownload: true, nested: 'x'.repeat(65536) })]) {
+      const refused = await request(endpoint, '/engine/ui/api/settings', { raw })
+      assert.ok([409, 413].includes(refused.status))
+      assert.ok(!(await refused.text()).includes('private-invalid-body'))
+    }
+    assert.equal(received.length, accepted, kind + ': refused settings never reach the engine')
+    assert.equal(engine.status().state, 'stopped')
+  }
 })
 
 for (const kind of ['dsh', 'standalone']) test(`optional sandbox ${kind} capability assets work with opaque origin while ordinary APIs remain owner-only`, async t => {
