@@ -39584,6 +39584,8 @@ var TRAE = {
   ideVersionCode: "20260811",
   deviceBrand: "Apple",
   osVersion: "macOS 15.7.4",
+  deviceCpu: "Apple",
+  deviceType: "macos",
   function: "solo_work_lite",
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32e3,
@@ -39615,6 +39617,7 @@ var TRAE_CHECKIN_CLAIM_PATH = "/trae/api/v2/ug/checkin_credits/claim";
 var TRAE_ENT_USAGE_PATH = "/trae/api/v2/pay/ide_user_ent_usage";
 var TRAE_REQUEST_TIMEOUT_MS = 3e4;
 var TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1e3;
+var TRAE_REQ_SOURCE = 2;
 function traeCredentialExpiresAtMs(credential) {
   const raw = credential.expires_at;
   if (typeof raw === "string" && raw.length > 0) {
@@ -39640,19 +39643,21 @@ function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0) {
     Accept: stream ? "text/event-stream" : "application/json",
     "User-Agent": product.userAgent,
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    "X-Cloudide-Token": credential.access_token,
     "X-Ide-Token": credential.access_token,
-    "X-Uid": credential.uid,
     "X-App-Id": product.appId,
     "X-App-Version": "default",
     "X-Ide-Version": product.ideVersion,
     "X-Ide-Version-Code": product.ideVersionCode,
     "X-App-Version-Code": product.ideVersionCode,
     "X-Ide-Version-Type": "stable",
-    "X-Device-Type": "macos",
+    "X-Device-Cpu": product.deviceCpu,
+    "X-Device-Type": product.deviceType,
     "X-OS-Version": product.osVersion,
     "X-Device-Brand": product.deviceBrand,
-    "Request-Traffic-Type": "prod"
+    "Request-Traffic-Type": "prod",
+    "X-Plugin-Channel": "icube-ai",
+    "X-User-Region": "CN",
+    "X-Request-ID": uuidV4()
   };
   headers["X-Machine-Id"] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration);
   headers["X-Device-Id"] = traeChatDeviceId(credential);
@@ -39693,48 +39698,18 @@ function traeChatIdentitySeed(credential) {
   return JSON.stringify([machineId, deviceId]);
 }
 function traeCheckinHeaders(credential, product, userId) {
-  const deviceId = deriveDeviceId15(userId);
-  const marketUserId = deriveMarketUserId(userId);
-  const sessionId = deriveSessionId2(userId);
-  const traceId = `00-${randomHex(16)}-01`;
-  const requestId = uuidV4();
   return {
     "Content-Type": "application/json",
-    Accept: "*/*",
-    "Accept-Encoding": "gzip, deflate",
-    "Accept-Language": "zh-CN",
-    "User-Agent": "VSCode 1.107.1 (TRAE SOLO CN)",
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    "X-Market-Client-Id": "VSCode 1.107.1",
-    "X-Market-User-Id": marketUserId,
-    "X-User-Region": "CN",
-    "X-Device-Id": deviceId,
-    "X-Lgw-Req-Sdk-Type": "3",
-    "Package-Type": "stable_cn",
-    "X-Lscbd-Aid": "787976",
-    "X-Lscbd-Platform": "windows",
-    "App-Version": product.ideVersion,
-    "X-Tt-Trace-Id": traceId,
-    "Vscode-Sessionid": sessionId,
-    "X-Request-Id": requestId,
-    "Sec-Fetch-Dest": "empty",
-    "Sec-Fetch-Mode": "no-cors",
-    "Sec-Fetch-Site": "none"
+    "X-Device-Id": deriveDeviceId15(userId),
+    "X-App-Version": product.ideVersion,
+    "X-Device-Brand": product.deviceBrand,
+    "X-Device-Type": product.deviceType,
+    "X-OS-Version": product.osVersion
   };
 }
 function deriveDeviceId15(userId) {
   return seededDigits(15, userId, "devid");
-}
-function deriveMarketUserId(userId) {
-  const bs = seededStream(userId, "market", 16);
-  bs[6] = bs[6] & 15 | 64;
-  bs[8] = bs[8] & 63 | 128;
-  const hex = bs.map((b) => b.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-}
-function deriveSessionId2(userId) {
-  const bytes = seededStream(userId, "sess", 32);
-  return bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function seededStream(seed, salt, nbytes) {
   const prefix = `${salt}:${seed}`;
@@ -39766,11 +39741,6 @@ function uuidV4() {
     const r = Math.random() * 16 | 0;
     return (c === "x" ? r : r & 3 | 8).toString(16);
   });
-}
-function randomHex(n) {
-  const buf = new Uint8Array(Math.ceil(n / 2));
-  crypto.getRandomValues(buf);
-  return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, n);
 }
 function traeOAuthHeaders(product) {
   return {
@@ -58940,7 +58910,7 @@ function checkinFields(body) {
   const valid = raw === void 0 || raw === 0 || typeof raw === "string" && raw.trim() === "0";
   return { code: explicitError || !valid ? -1 : 0, message };
 }
-async function postJson2(path2, credential, body, fetcher, userId) {
+async function postJson2(path2, credential, product, body, fetcher, userId) {
   const uid = userId ?? credential.uid;
   if (uid.length === 0) {
     return { ok: false, message: "\u7F3A\u5C11 user_id\uFF0C\u65E0\u6CD5\u6784\u9020\u8BBE\u5907\u8EAB\u4EFD", httpStatus: 0 };
@@ -58949,7 +58919,7 @@ async function postJson2(path2, credential, body, fetcher, userId) {
   try {
     const response = await fetcher(`https://api.trae.cn${path2}`, {
       method: "POST",
-      headers: traeCheckinHeaders(credential, {}, uid),
+      headers: traeCheckinHeaders(credential, product, uid),
       body,
       signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)
     });
@@ -58983,8 +58953,8 @@ function checkinFailure(httpStatus, code, message) {
   const details = [httpStatus ? "HTTP " + httpStatus : "", code ? "code=" + code : ""].filter(Boolean).join("\uFF0C");
   return { kind: "failed", code: code || -1, message: details ? reason + "\uFF08" + details + "\uFF09" : reason, errorType: type, cooldownSecs };
 }
-async function precheckTraeCheckin(credential, _product, fetcher) {
-  const result = await postJson2(TRAE_CHECKIN_STATUS_PATH, credential, "{}", fetcher, credential.uid);
+async function precheckTraeCheckin(credential, product, fetcher) {
+  const result = await postJson2(TRAE_CHECKIN_STATUS_PATH, credential, product, JSON.stringify({ req_source: TRAE_REQ_SOURCE }), fetcher, credential.uid);
   const { code, message } = result.ok ? checkinFields(result.body) : result;
   if (!result.ok && result.httpStatus === 0) return null;
   if (!result.ok || result.httpStatus !== 200 || code || classifyTraeCheckinError(result.httpStatus, code, message).type === "Identity") {
@@ -59011,7 +58981,7 @@ async function precheckTraeCheckin(credential, _product, fetcher) {
 }
 async function claimTraeDailyCheckin(credential, product, fetcher = fetch, generation = 0, onRotate, userId, _retryCount = 0) {
   const uid = userId ?? credential.uid;
-  const response = await postJson2(TRAE_CHECKIN_CLAIM_PATH, credential, "{}", fetcher, uid);
+  const response = await postJson2(TRAE_CHECKIN_CLAIM_PATH, credential, product, JSON.stringify({ req_source: TRAE_REQ_SOURCE }), fetcher, uid);
   const pending = { kind: "unconfirmed", coversToday: false, message: "\u672A\u786E\u8BA4\u4ECA\u65E5\u7B7E\u5230\u5230\u8D26\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u72B6\u6001" };
   if (!response.ok) {
     if (response.httpStatus === 0 || response.httpStatus >= 200 && response.httpStatus < 300) return pending;
@@ -59028,11 +58998,12 @@ async function claimTraeDailyCheckin(credential, product, fetcher = fetch, gener
   const credit = [readNumber8(body, "credits"), readNumber8(body, "extra_credits"), status.dailyCredit].find((value) => value > 0) ?? 0;
   return { kind: "claimed", credit, streakDays: status.streakDays, isStreakDay: false };
 }
-async function fetchTraeCreditBalance(credential, _product, fetcher = fetch) {
+async function fetchTraeCreditBalance(credential, product, fetcher = fetch) {
   const result = await postJson2(
     TRAE_ENT_USAGE_PATH,
     credential,
-    JSON.stringify({ require_usage: true, req_source: 2 }),
+    product,
+    JSON.stringify({ require_usage: true, req_source: TRAE_REQ_SOURCE }),
     fetcher,
     credential.uid
   );
