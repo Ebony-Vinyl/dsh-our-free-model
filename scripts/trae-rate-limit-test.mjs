@@ -105,7 +105,7 @@ async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outlet
     let devOnly = false
     outletState.respond = (input, init) => {
       const headers = new Headers(init.headers)
-      const uid = headers.get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)/, '').replace('-token-', '-')
+      const uid = headers.get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
       const path = new URL(input.url ?? input).pathname
       if (path.endsWith('/batch_get_detail_param')) {
         return Response.json({ function_configs: [{ function: uid === 'a' ? 'chat_v3' : 'solo_agent', config_info_list: [{
@@ -234,7 +234,7 @@ async function verifyTraeMixedFailureRotation(TraeAdapter) {
         updateModelRateLimit: async (...args) => { marks.push(args) },
       },
       fetchImpl: async (_url, init) => {
-        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)/, '').replace('-token-', '-')
+        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
         calls.push(uid)
         return answerFor(uid)
       },
@@ -305,7 +305,7 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
       fetcher: async (_url, init) => {
         active += 1
         peak = Math.max(peak, active)
-        const index = Number(new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)/, '').replace('-token-', '-').split('-').at(-1))
+        const index = Number(new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-').split('-').at(-1))
         await new Promise(resolve => setTimeout(resolve, 5))
         active -= 1
         return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [
@@ -348,7 +348,7 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
       catalogConcurrency: 2,
       catalogTimeoutMs: 200,
       fetcher: async (_url, init) => {
-        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)/, '').replace('-token-', '-')
+        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
         signals.set(uid, init.signal)
         if (uid === 'deadline-0' || uid === 'deadline-1') {
           return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [{
@@ -393,7 +393,7 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
     }, {
       catalogConcurrency: 2,
       fetcher: async (_url, init) => {
-        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)/, '').replace('-token-', '-')
+        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
         if (uid === 'partial-0' && partial) return new Response('upstream down', { status: 503 })
         const ids = partial && uid === 'partial-1' ? ['fresh-partial-1'] : [`model-${uid}-a`, `model-${uid}-b`]
         return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: ids.map(id => ({
