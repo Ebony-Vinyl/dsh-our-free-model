@@ -335,6 +335,70 @@ try {
       assert.equal(await status(), 'confirmed', 'rollback of the wall clock cannot extend stale state')
     } finally { Date.now = original; api.dispose() }
   }
+  // #1328: a known expired sign-in may be renewed once before claiming. The
+  // renewal and the second status read must concern the very same account.
+  for (const [mode, expected, renewals, claims] of [
+    ['expired', 'claimed', 1, 1], ['http401', 'claimed', 1, 1], ['already', 'already-claimed', 1, 0],
+    ['again', 'failed', 1, 0], ['unreadable', 'failed', 1, 0], ['rotated', 'claimed', 0, 1],
+    ['removed', 'failed', 0, 0], ['swapped', 'failed', 0, 0], ['failed-renewal', 'failed', 1, 0],
+    ['disabled', 'failed', 0, 0], ['not-refreshable', 'failed', 0, 0], ['only-message', 'failed', 0, 0],
+    ['quota', 'failed', 0, 0], ['limited', 'failed', 0, 0], ['service', 'failed', 0, 0],
+    ['late-refusal', 'failed', 0, 1],
+    ['removed-on-recheck', 'failed', 1, 0], ['switched-on-recheck', 'failed', 1, 0],
+    ['disabled-on-recheck', 'failed', 1, 0],
+  ]) {
+    const { TraeAuth } = await import('../vendor/channel-pack/src/trae-auth.ts')
+    const accounts = { trae: [{ id: 'slot', enabled: mode !== 'disabled', refreshable: mode !== 'not-refreshable',
+      provider: 'trae', credentialRef: 'SLOT' }] }
+    const credentials = { SLOT: { access_token: 'old', refresh_token: 'fixture-refresh', uid: 'u1', device_id: 'fixture', machine_id: 'fixture' } }
+    let renewed = 0, submitted = 0, statuses = 0
+    const auth = new TraeAuth({
+      provide() {}, logger: { warn() {}, info() {} },
+      credentials: {
+        resolve: async ref => ({ value: JSON.stringify(credentials[ref]) }),
+        set: async (ref, value) => { credentials[ref] = JSON.parse(value) },
+      },
+    }, { fetcher: async url => {
+      assert.ok(url.endsWith('/ExchangeToken'))
+      renewed++
+      if (mode === 'failed-renewal') return Response.json({ message: 'secret fixture detail' }, { status: 503 })
+      return Response.json({ Result: { Token: 'new', RefreshToken: 'new-refresh', TokenExpireAt: Math.floor(Date.now()/1000) + 3600 } })
+    } })
+    const refusal = { code: 1001, enable: false, checked_in: false, message: 'We are not able to authenticate you.' }
+    const api = rpcFixture({ accounts, credentials, traeAuth: auth, fetcher: async (url, init) => {
+      const fresh = init.headers.Authorization.endsWith('new')
+      if (url.endsWith('/claim')) {
+        submitted++
+        if (mode === 'late-refusal') return Response.json(refusal)
+        assert.equal(fresh, true, mode)
+        return Response.json({ code: 0, credits: 17 })
+      }
+      statuses++
+      if (mode === 'unreadable' && fresh) throw new Error('secret fixture detail')
+      if (mode === 'again') return Response.json(refusal)
+      if (fresh && mode === 'removed-on-recheck') accounts.trae = []
+      if (fresh && mode === 'disabled-on-recheck') accounts.trae[0] = { ...accounts.trae[0], enabled: false }
+      if (fresh && mode === 'switched-on-recheck') credentials.SLOT = { ...credentials.SLOT, uid: 'u2', access_token: 'other' }
+      if (fresh || mode === 'late-refusal') return Response.json({ enable: true, checked_in: submitted > 0 || mode === 'already' })
+      if (mode === 'swapped') credentials.SLOT = { ...credentials.SLOT, uid: 'u2', access_token: 'new' }
+      if (mode === 'removed') accounts.trae = []
+      if (mode === 'rotated') credentials.SLOT = { ...credentials.SLOT, access_token: 'new' }
+      if (mode === 'http401') return new Response('denied', { status: 401 })
+      if (mode === 'service') return Response.json(refusal, { status: 503 })
+      if (mode === 'only-message') return Response.json({ ...refusal, code: 0 })
+      if (mode === 'quota' || mode === 'limited') return Response.json({ ...refusal, code: mode === 'quota' ? 4008 : 4011 })
+      return Response.json(refusal)
+    } })
+    try {
+      const get = () => api.call('credits.claimAll', { provider: 'trae' })
+      const [a,b] = await Promise.all([get(),get()])
+      assert.equal(a.value.results[0].outcome.kind, expected, mode)
+      assert.deepEqual(a,b)
+      assert.deepEqual([renewed, submitted], [renewals, claims], mode)
+      assert.ok(statuses <= 3)
+      assert.doesNotMatch(JSON.stringify(a), /fixture-refresh|secret fixture|new-refresh/)
+    } finally { api.dispose(); auth.stop() }
+  }
   // #1328: a refused status must not fall through to claim or block the next account.
   for (const [status, code, mode] of [
     [403, '1001'], [403, 1001], [200, 1001], [200, '1005'], [200, 9074], [200, '9095'], [200, 4321],
@@ -686,6 +750,36 @@ try {
     return { accounts: [] }
   }
   // #1389: keep inactive history recoverable without inflating the live catalog.
+  {
+    const accounts = { trae: [{ id: 'a', nickname: '工作账号', provider: 'trae', enabled: true, credentialRef: 'A' },
+      { id: 'b', nickname: '个人账号', provider: 'trae', enabled: true, credentialRef: 'B' }] }
+    const byAccount = [{ accountId: 'a', count: 23 }, { accountId: 'b', count: 21, retained: true }]
+    const rows = Array.from({ length: 41 }, (_, i) => ({ id: 'chat-' + i, name: 'Chat ' + i }))
+    let offline = false
+    const api = rpcFixture({ accounts, adapters: { trae: { listAllModels: () => rows, refreshCatalog: async () => true } },
+      traeAuth: { catalogAccounts: visible => {
+        assert.equal(visible.size, 41)
+        return offline ? null : byAccount
+      } } })
+    const rpc = async (method, payload) => {
+      if (method.startsWith('credits.')) return { accounts: [] }
+      return (await api.call(method, payload)).value
+    }
+    const app = mount('trae', rpc)
+    try {
+      for (const method of ['model.list', 'model.refresh']) {
+        const result = await rpc(method, { provider: 'trae' })
+        assert.deepEqual(result.traeAccounts, byAccount)
+      }
+      app.button('模型').props.onClick()
+      await settle()
+      assert.match(app.text(), /合并去重/)
+      assert.match(app.text(), /23/)
+      assert.match(app.text(), /21.*缓存/)
+      offline = true
+      assert.equal((await rpc('model.list', { provider: 'trae' })).traeAccounts, null)
+    } finally { app.dispose(); api.dispose() }
+  }
   {
     const { recordDeadModel, clearDeadModels, withDeadModelPruning } = await import('../vendor/channel-pack/src/dead-model-store.ts')
     const live = [{ id: 'current', name: 'Live' }, { id: 'hidden', name: 'Still listed' }, { id: 'retired', name: 'Retired' }]

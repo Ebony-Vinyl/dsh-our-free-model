@@ -189,7 +189,12 @@ parentPort.on('message', async message => {
   } catch (error) {
     const statusCode = error.failure?.status ?? error.statusCode ?? error.status
     const code = error.failure?.code ?? (statusCode === 400 || statusCode === 422 ? 'CLIENT_ERROR' : error.code)
-    send({ type: 'error', id, message: error.message, statusCode, code })
+    // 只传递渠道已解析的等待时间，不转发上游响应头或整份错误对象。
+    const delay = error.failure?.providerRetryAfterMs
+    send({ type: 'error', id, message: error.message, statusCode, code,
+      ...(code === 'RATE_LIMIT' || statusCode === 429) && Number.isFinite(delay) && delay > 0
+        ? { providerRetryAfterMs: delay } : {},
+    })
   } finally { controllers.delete(id) }
 })
 

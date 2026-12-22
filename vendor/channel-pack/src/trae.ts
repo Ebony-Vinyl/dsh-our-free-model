@@ -884,7 +884,7 @@ export interface TraeReasoningConfig {
  * - `isCustomModel`：需用户在 IDE 内自行配置 → 本插件必然调不通（流内 `4001`）
  * - `isEnabled === false`：上游已停用
  *
- * 未声明（`undefined`）一律**放行**：宁可多留一个模型，也不要因缺字段误删整批。
+ * 普通条目缺标志时放行。IDE 的 custom_model_* 预留槽需有上游明确的内置声明。
  *
  * ⚠️ **`isHidden`（官方的 `is_invisible_to_user`）不在这里判定** —— 它表示
  * 「官方客户端的选择器不展示」，与「能不能调用」是**两个独立维度**。
@@ -894,7 +894,8 @@ export interface TraeReasoningConfig {
  * （见 {@link isTraeModelUsable} 的 `hideInternal`）。
  */
 export function isTraeModelCallable(model: TraeRemoteModel): boolean {
-  return model.isCustomModel !== true && model.isEnabled !== false
+  const unbound = model.isCustomModel === undefined && /^custom_model(?:_|$)/i.test(model.id)
+  return !unbound && model.isCustomModel !== true && model.isEnabled !== false
 }
 
 /**
@@ -1112,8 +1113,8 @@ export const TRAE_FREE_IDENTITY = 0
 
 export function readAccessIdentities(entry: Record<string, unknown>): readonly number[] | undefined {
   const raw = entry.display_contact_config ?? entry.DisplayContactConfig
-  if (typeof raw !== 'string' || raw.length === 0) return undefined
-  const config = parseJsonObject(raw)
+  const config = typeof raw === 'string' ? parseJsonObject(raw)
+    : raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined
   const access = config?.access ?? config?.Access
   if (typeof access !== 'object' || access === null) return undefined
   const accessRecord = access as Record<string, unknown>
@@ -1123,7 +1124,8 @@ export function readAccessIdentities(entry: Record<string, unknown>): readonly n
   const identities = (data as Record<string, unknown>).identity_list
     ?? (data as Record<string, unknown>).IdentityList
   if (!Array.isArray(identities)) return undefined
-  const values = identities.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value))
+  const values = identities.map(value => typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value)
+    .filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
   return values.length > 0 ? values : undefined
 }
 
@@ -1152,12 +1154,19 @@ export function traeMaxWindow(model: TraeRemoteModel | undefined): number | unde
   return size !== undefined && Number.isSafeInteger(size) && size > 0 ? Math.min(size, TRAE_MAX_CONTEXT_TOKENS) : undefined
 }
 
+/** 同窗口时优先保留可直接发送的档位，不能拼接其他通道的模型名和预算。 */
+export function traeRouteDetail(model: TraeRemoteModel, max = false): number {
+  const name = max ? model.maxModeRawModelName : model.rawModelName
+  const tokens = max ? model.maxModeOutputTokens : model.maxOutputTokens
+  return !name ? 0 : tokens === undefined ? 1 : 2
+}
+
 /** 解析单条 `config_info_list` 条目（两个端点的条目形状一致）。 */
 function parseTraeConfigEntry(
   entry: Record<string, unknown>,
   channel: string | undefined,
 ): TraeRemoteModel | undefined {
-  const id = readStringField(entry, 'config_name') || readStringField(entry, 'ConfigName')
+  const id = (readStringField(entry, 'config_name') || readStringField(entry, 'ConfigName')).trim()
   if (id.length === 0) return undefined
   const display = entry.display_config ?? entry.DisplayConfig
   const displayRecord = typeof display === 'object' && display !== null
@@ -1167,14 +1176,13 @@ function parseTraeConfigEntry(
     ? readStringField(displayRecord, 'display_name') || id
     : id
   // 所有标志「上游没说」都保持 undefined（不填 false）：过滤方只挡明确命中者。
-  const isCustomModel = displayRecord === undefined
-    ? undefined
-    : readBooleanField(displayRecord, 'is_custom_model')
-      ?? readBooleanField(displayRecord, 'IsCustomModel')
+  const custom = [entry, displayRecord].flatMap(row => row
+    ? [readBooleanField(row, 'is_custom_model'), readBooleanField(row, 'IsCustomModel')] : [])
+  const isCustomModel = custom.includes(true) ? true : custom.includes(false) ? false : undefined
   const isHidden = readBooleanField(entry, 'is_invisible_to_user')
     ?? readBooleanField(entry, 'IsInvisibleToUser')
-  const isEnabled = readBooleanField(entry, 'config_switch')
-    ?? readBooleanField(entry, 'ConfigSwitch')
+  const isEnabled = entry.status === false || entry.Status === false
+    ? false : readBooleanField(entry, 'config_switch') ?? readBooleanField(entry, 'ConfigSwitch')
   const usage = readStringField(entry, 'usage') || readStringField(entry, 'Usage')
   const contextWindow = readContextWindowField(entry)
   const { rawModelName, maxOutputTokens, maxModeRawModelName, maxModeOutputTokens } = readModelDetails(entry)
@@ -1264,13 +1272,10 @@ export function parseTraeModelList(body: unknown): TraeRemoteModel[] {
  * 合并规则（**修正后**，见 issue IKI7WT/IKILR7「模型缺少思考强度」）：同一个
  * `config_name` 出现在多个 function 中时，按下列优先级取**一条**条目——
  *
- * 1. **空档位不得覆盖有档位**：候选与已选条目各自「能否声明出思考档位」由
- *    {@link declaresReasoningOptions} 判定（与 `TraeAdapter.reasoningFor` 同一判据）。
- *    已选条目有档位而候选没有时**保留已选条目**。
- * 2. **两侧都声明档位时按 `channelPriority` 取更靠前者**（默认
- *    {@link TRAE_CHANNELS}，「顺序即优先级」）。
- * 3. **其余情形保持既有「后覆盖前」语义**（含两侧都无档位），以免造成与本
- *    缺陷无关的通道迁移。
+ * 1. 优先没有套餐限制的通道，在同等条件下比较可用窗口。
+ * 2. Dev 窗口相同时优先保留思考档位，再比较本档的模型名与输出预算。
+ *    相同档位按 `channelPriority` 选取，没有档位的平手条目仍由后者覆盖。
+ * 3. Max 单独比较显式支持该档位的可用通道，保留同一通道的完整参数。
  *
  * ⚠️ 原实现是**无条件「后面的覆盖前面的」**，其注释假设「后面的条目带着更完整的
  * 配置」——**该假设与真实数据相反**：上游把空档位的 `solo_work_lite` /
@@ -1285,11 +1290,11 @@ export function parseTraeModelList(body: unknown): TraeRemoteModel[] {
  * 候选始终只来自**列出了该模型的通道**，因此无论选中哪条，都不会路由到
  * 「未列出该模型」的通道（上游对那种请求回流内 4001）。
  *
- * 同时四条硬性过滤在合并时执行：
+ * 合并前按以下规则过滤候选。
  *
  * - **`function` 不在 `channelPriority`（可调用通道白名单）内**的整组跳过
  * - `usage` 非 `chat_completion` 的排除
- * - `config_switch === false`（上游已停用）排除
+ * - 已停用的配置、标为自定义的模型与未转为内置的占位符排除
  * - `is_invisible_to_user === true`（官方隐藏）排除
  *
  * ⚠️ **第一条是 Issue IKJOZ7 的修复点**：`channelPriority` 此前**只用于排序**
@@ -1312,13 +1317,29 @@ export function parseTraeBatchModelList(
   body: unknown,
   channelPriority: readonly string[] = TRAE_CHANNELS,
 ): TraeRemoteModel[] {
-  if (typeof body !== 'object' || body === null) return []
+  return readTraeBatchCatalog(body, channelPriority) ?? []
+}
+
+/** 空的有效分组代表下架。错误信封、缺失分组和损坏的列表不能擦除上一次成功快照。 */
+export function readTraeBatchCatalog(
+  body: unknown, channelPriority: readonly string[] = TRAE_CHANNELS,
+): TraeRemoteModel[] | undefined {
+  if (typeof body !== 'object' || body === null) return undefined
   const record = body as Record<string, unknown>
   // The community Trae plugin accepts both the bare batch and data envelope.
   const data = typeof record.data === 'object' && record.data !== null && !Array.isArray(record.data)
     ? record.data as Record<string, unknown> : undefined
   const groups = record.function_configs ?? record.FunctionConfigs ?? data?.function_configs ?? data?.FunctionConfigs
-  if (!Array.isArray(groups)) return []
+  const rejected = (row: Record<string, unknown>) => {
+    const code = row.code ?? row.Code
+    const metadata = row.ResponseMetadata as Record<string, unknown> | undefined
+    return readBooleanField(row, 'success') === false || readBooleanField(row, 'Success') === false
+      || !!row.error || !!row.Error || !!metadata?.Error || !!traeErrorFields(row).code
+      || (typeof code === 'string' && code.trim() !== '' && code.trim() !== '0')
+  }
+  if (!Array.isArray(groups) || rejected(record) || (data && rejected(data))) return undefined
+  let validGroup = false
+  let malformed = false
 
   /** 通道优先级下标（同样即白名单成员资格；非成员返回 -1 由调用处丢弃）。 */
   const rankOf = (channel: string): number => channelPriority.indexOf(channel)
@@ -1339,11 +1360,13 @@ export function parseTraeBatchModelList(
     const rank = rankOf(channel)
     if (channel.length === 0 || rank < 0) continue
     const list = g.config_info_list ?? g.ConfigInfoList
-    if (!Array.isArray(list)) continue
+    if (!Array.isArray(list)) { malformed = true; continue }
+    if (list.length === 0) validGroup = true
     for (const item of list) {
-      if (typeof item !== 'object' || item === null) continue
+      if (typeof item !== 'object' || item === null) { malformed = true; continue }
       const model = parseTraeConfigEntry(item as Record<string, unknown>, channel)
-      if (model === undefined) continue
+      if (model === undefined) { malformed = true; continue }
+      validGroup = true
       // ⚠️ 硬性过滤：三条独立条件，缺一不可，不设外部开关。只在此处（batch 端点
       // 解析时）执行，单通道的 `get_detail_param` 已按场景筛选过，不需要。
       //
@@ -1354,12 +1377,13 @@ export function parseTraeBatchModelList(
       // 3. is_invisible_to_user 不得为 true：截图 Auto Mode 的模型列表只展示
       //    用户可见的条目（内部子代理、标题生成等不应出现在对话面板中）。
       if (model.usage !== undefined && model.usage !== 'chat_completion') continue
-      if (model.isEnabled === false) continue
-      if (model.isHidden === true) continue
+      // 必须先过滤再按 ID 合并。不可调用的自定义条目不能覆盖另一条可用路由。
+      if (!isTraeModelUsable(model, { hideInternal: true })) continue
       const size = traeMaxWindow(model)
       if (size !== undefined && size > 0) {
         const best = maxById.get(model.id)
-        if (!best || size > best.size || (size === best.size && rank < best.rank)) {
+        const detail = best ? traeRouteDetail(model, true) - traeRouteDetail(best.model, true) : 0
+        if (!best || size > best.size || (size === best.size && (detail > 0 || (detail === 0 && rank < best.rank)))) {
           maxById.set(model.id, { model, size, rank })
         }
       }
@@ -1369,36 +1393,20 @@ export function parseTraeBatchModelList(
         chosenRank.set(model.id, rank)
         continue
       }
-      // 同一模型在多个通道的 Dev 窗口可能不同（实测有 116K 与 200K 并存）。
-      // 先按声明窗口取更大者，避免账号/目录顺序变化导致上下文在 116K/200K 之间
-      // 来回波动；窗口相同时才沿用下面的档位与通道优先级规则。
-      const incumbentDev = incumbent.contextWindow ?? -1
-      const candidateDev = model.contextWindow ?? -1
-      if (candidateDev !== incumbentDev) {
-        if (candidateDev > incumbentDev) {
-          byId.set(model.id, model)
-          chosenRank.set(model.id, rank)
-        }
-        continue
-      }
-      // ⚠️ 规则 1 与 2，详见函数注释（issue IKI7WT/IKILR7）。
+      // 可用套餐优先，然后比较窗口、思考档位和当前档位的明细。
+      // 同级时仍按通道优先级选有思考档位的条目，否则沿用后覆盖前。
       const incumbentHasEffort = declaresReasoningOptions(incumbent)
       const candidateHasEffort = declaresReasoningOptions(model)
-      // 规则 1：空档位不得覆盖有档位。
-      if (incumbentHasEffort && !candidateHasEffort) continue
-      // 规则 2：两侧都有档位时按通道优先级取更靠前者（档位与 function 同源）。
-      if (incumbentHasEffort && candidateHasEffort) {
-        // ⚠️ 这里不再需要「已选条目不在优先级表内」的兜底分支（Issue IKJOZ7）：
-        // 白名单准入已在上面跳过非白名单通道，故 `chosenRank` 与 `rankOf` 恒为
-        // 0..n-1 的合法下标，不存在 `MAX_SAFE_INTEGER`。旧代码那套兜底是
-        // 「优先级表只用于排序」时代的产物，现在是**不可达**的。
-        if (rank >= (chosenRank.get(model.id) ?? 0)) continue
-      }
-      // 规则 3：其余情形沿用既有的「后覆盖前」。
+      const preference = Number(isTraePlanRestricted(incumbent)) - Number(isTraePlanRestricted(model))
+        || (model.contextWindow ?? -1) - (incumbent.contextWindow ?? -1)
+        || Number(candidateHasEffort) - Number(incumbentHasEffort)
+        || traeRouteDetail(model) - traeRouteDetail(incumbent)
+      if (preference < 0 || (preference === 0 && candidateHasEffort && rank >= (chosenRank.get(model.id) ?? 0))) continue
       byId.set(model.id, model)
       chosenRank.set(model.id, rank)
     }
   }
+  if (!validGroup || (!byId.size && malformed)) return undefined
   return Array.from(byId.values(), model => {
     const route = maxById.get(model.id)?.model
     return route && route !== model && (traeMaxWindow(route) ?? 0) > (model.contextWindow ?? 0)
@@ -1588,6 +1596,16 @@ export const TRAE_DEFAULT_MODEL = 'glm-5.2'
  */
 export const TRAE_FUNCTION = 'solo_work_lite'
 
+/** 旧会话的「通道_序号__模型」和模型本身的 __dev / __max 后缀是两种格式。 */
+export function traeSessionModel(id: string, channels: readonly string[] = TRAE_CHANNELS) {
+  const variant = id.replace(/__(?:dev|max)$/, '')
+  if (variant && variant !== id && !variant.includes('__')) return { channel: undefined, model: variant }
+  const parts = /^([a-z][a-z0-9_]*)_\d+__([a-zA-Z0-9][a-zA-Z0-9._-]*)$/.exec(id)
+  if (!parts || !channels.includes(parts[1]!)) return undefined
+  const model = parts[2]!.replace(/__(?:dev|max)$/, '')
+  return model.includes('__') ? undefined : { channel: parts[1]!, model }
+}
+
 // ── Max 路由预算 ──
 
 /** 普通模式（Dev）维持原有的总窗口上限。 */
@@ -1681,8 +1699,9 @@ export function transformToSOLOBody(
 
   // ── model → config_name + model ──
   const model = typeof body.model === 'string' ? body.model : ''
-  // 支持 __dev 后缀消除
-  const baseModel = model.includes('__') ? model.split('__')[0]! : model
+  const legacy = traeSessionModel(model)
+  if (legacy?.channel && !channel) body.function = legacy.channel
+  const baseModel = legacy?.model ?? model.replace(/__(?:dev|max)$/, '')
   const configName = (modelMapping && modelMapping.length > 0) ? modelMapping : (baseModel || TRAE_DEFAULT_MODEL)
   body.config_name = configName
   body.model = configName
@@ -1923,6 +1942,7 @@ function traeEventUsage(raw: Record<string, unknown>, tokenEvent: boolean) {
     for (const name of ['prompt_tokens', 'input_tokens', 'promptTokens', 'inputTokens']) accept('prompt_tokens', row[name])
     for (const name of ['completion_tokens', 'output_tokens', 'completionTokens', 'outputTokens']) accept('completion_tokens', row[name])
     for (const name of ['reasoning_tokens', 'reasoningTokens']) accept('reasoning_tokens', row[name])
+    for (const name of ['total_tokens', 'totalTokens']) accept('total_tokens', row[name])
     for (const name of ['cache_read_input_tokens', 'cacheReadInputTokens', 'prompt_cache_hit_tokens', 'cached_tokens']) {
       accept('cache_read_input_tokens', row[name])
     }
@@ -1941,8 +1961,34 @@ function traeEventUsage(raw: Record<string, unknown>, tokenEvent: boolean) {
   // 非流式聚合还会透传上游的其他用量字段。错误和结束事件只取其用量部分。
   const original = tokenEvent ? raw : nested
   const usage = { ...original, ...nested }
-  for (const name of ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens']) delete usage[name]
+  for (const name of ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens', 'total_tokens']) delete usage[name]
   return { usage: { ...usage, ...counts }, cacheReads }
+}
+
+/** 先核对拒绝信封内的模型产出与消耗。只看协议字段，不遍历用户内容或跟踪信息。 */
+export function observeTraePayload(
+  raw: Record<string, unknown>,
+  tokenEvent: boolean,
+  onUsage?: (usage: Record<string, unknown>, cacheReads: readonly number[]) => void,
+  onOutput?: () => void,
+) {
+  let usage: Record<string, unknown> | undefined
+  const metadata = raw.ResponseMetadata as Record<string, unknown> | undefined
+  for (const value of [raw, raw.data, raw.error, metadata?.Error]) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const row = value as Record<string, unknown>
+    if ((typeof row.response === 'string' && row.response.length > 0)
+      || (typeof row.reasoning_content === 'string' && row.reasoning_content.length > 0)
+      || (Array.isArray(row.tool_calls) && row.tool_calls.some(call => call && typeof call === 'object'))) onOutput?.()
+    // 流中的每个字片都会到这里。纯输出不需要展开用量别名。
+    if (row.usage === undefined && !tokenEvent && !Object.keys(row).some(key => /(?:tokens|Tokens)(?:_details)?$/.test(key))) continue
+    const parsed = traeEventUsage(row, tokenEvent && row === raw)
+    if (parsed) {
+      usage ??= parsed.usage
+      onUsage?.(parsed.usage, parsed.cacheReads)
+    }
+  }
+  return usage
 }
 
 /**
@@ -1957,8 +2003,10 @@ export function parseTraeSSELine(
   eventName: string,
   dataLine: string,
   onUsage?: (usage: Record<string, unknown>, cacheReads: readonly number[]) => void,
+  headers?: Response['headers'],
+  onOutput?: () => void,
 ): TraeSSEEvent | undefined {
-  const event = eventName.trim()
+  let event = eventName.trim()
   if (dataLine.length === 0) return { event }
 
   let raw: Record<string, unknown> | null
@@ -1973,16 +2021,21 @@ export function parseTraeSSELine(
   // treat it like an unparseable payload and expose only the event name.
   if (raw === null) return { event }
 
-  const ev: TraeSSEEvent = { event }
-  // 排队指示和用量可能在同一事件中，必须先交付用量，再决定能否重试。
-  if (event === 'token_usage' || event === 'done' || event === 'error') {
-    const parsed = traeEventUsage(raw, event === 'token_usage')
-    if (parsed) {
-      ev.usage = parsed.usage
-      onUsage?.(parsed.usage, parsed.cacheReads)
+  // 有些拒绝只发 data 行，或直接返回 HTTP 200 的 JSON 错误信封。
+  if (event === 'message' || event === 'output') {
+    const { code } = traeErrorFields(raw)
+    const symbolic = [raw.code, raw.Code].some(value => typeof value === 'string' && /^(?:insufficient_quota|quota_exceeded)$/i.test(value.trim()))
+    if ((code !== undefined && code !== 200) || symbolic || raw.error
+      || (raw.ResponseMetadata as Record<string, unknown> | undefined)?.Error) {
+      event = 'error'
+    } else if (raw.response || raw.reasoning_content || raw.tool_calls) {
+      event = 'output'
     }
   }
-  throwIfModelQueued(raw)
+  const ev: TraeSSEEvent = { event }
+  const usage = observeTraePayload(raw, event === 'token_usage', onUsage, onOutput)
+  if (usage) ev.usage = usage
+  throwIfModelQueued(raw, headers)
   switch (event) {
     case 'metadata':
       // 上游在这一帧给出真实 session_id；账单按它聚合（见 Go 端
@@ -2025,6 +2078,7 @@ function normalizeTraeToolCalls(calls: unknown[]): unknown[] {
   for (const call of calls) {
     if (typeof call !== 'object' || call === null) continue
     const c = { ...(call as Record<string, unknown>) }
+    if (!c.id && typeof c.tool_call_id === 'string') c.id = c.tool_call_id
     // function_call → function
     if (typeof c.function_call === 'object' && c.function_call !== null) {
       c.function = { ...(c.function_call as Record<string, unknown>) }
@@ -2033,6 +2087,9 @@ function normalizeTraeToolCalls(calls: unknown[]): unknown[] {
     // 清理 SOLO 专属字段
     if (typeof c.function === 'object' && c.function !== null) {
       const fn = c.function as Record<string, unknown>
+      if (fn.arguments && typeof fn.arguments === 'object' && !Array.isArray(fn.arguments)) {
+        fn.arguments = JSON.stringify(fn.arguments)
+      }
       delete fn.namespace
       delete fn.partial_arguments
     }
