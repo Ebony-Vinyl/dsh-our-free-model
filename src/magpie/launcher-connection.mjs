@@ -22,7 +22,7 @@ function requestPath(method, target, fail, body, info) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || value.noAutoUpdate !== true || value.noAutoDownload !== true) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
     const fixed = new Map([['noautoupdate', true], ['noautodownload', true], ['noaccountdiscovery', true], ['autorestart', false], ['lan', false], ['port', info.gatewayPort]])
     for (const [key, item] of Object.entries(value)) if (fixed.has(key.toLowerCase()) && item !== fixed.get(key.toLowerCase())) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
-  } else if (!read && protectedSettings) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
+  } else if (!read && (protectedSettings || route.startsWith("/api/settings/"))) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
   if (/^\/api\/(update|restart|quit)(\/|$)/.test(route)) fail('MAGPIE_LAUNCHER_REQUEST_DENIED')
 }
 
