@@ -523,7 +523,6 @@ export function Models({ summary: snapshot, host, active, onOpenStudio }: { summ
       <span>{t('mdl.probeNote')}</span>
     </div>
     <ProviderDirectory summary={summary} host={host} active={active} activeModels={catalog} onOpenStudio={onOpenStudio} eac={eac} />
-    <p className="model-eac-preview" role="status">{t('lh.eacModels.maintenance')}</p>
     {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span>
       <Button variant="ghost" aria-label={t('mdl.closeError')} title={t('mdl.closeError')} onClick={() => setError('')}><X size={15} /></Button></div>}
     {message && <p className="model-feedback" role="status"><Check size={15} />{message}</p>}
