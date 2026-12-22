@@ -199,6 +199,8 @@ const suites = [
   ['channel-cline-community-catalog', 'cline-community-catalog-test.mjs', []],
   ['channel-trae-community-exchange', 'trae-community-exchange-test.mjs', []],
   ['channel-trae-cline-renewal', 'trae-cline-renewal-isolated-test.mjs', []],
+  // TRAE 「测试」/「重测」探针必须带自己的目录，否则回退 SOLO 端点吃 4011。
+  ['channel-trae-probe-catalog', 'trae-probe-catalog-test.mjs', []],
   ['channel-trae-cline-sessions', 'trae-cline-session-race-test.mjs', []],
   ['channel-loomy-raccoon', 'loomy-raccoon-connectivity-test.mjs', []],
   ['channel-gemini', 'gemini-connectivity-isolated-test.mjs', ['--commit-race']],

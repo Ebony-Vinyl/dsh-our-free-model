@@ -1,6 +1,6 @@
 import { cooldownMs } from '../../../src/account-health.js'
 import { dispatchAttempt, noteKind } from './account-health.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { throwIfModelQueued } from './model-queue.js'
 import { deadModelIdsFor } from './dead-model-store.js'
@@ -956,6 +956,29 @@ function parseCompleteJsonObject(raw: string): Record<string, unknown> | undefin
 }
 
 /**
+ * 把宿主给的会话 ID 按「账号 uid + 会话 ID」派生成标准 RFC-4122 UUID（v5 形状）。
+ *
+ * TRAE 上游不接受 DSH 的 `session-<uuid>` 形状作为 conversation_id / session_id
+ * （流内 code=4011），且一个 conversation_id 会绑定创建它的账号：换号复用同一
+ * 个 ID 仍会 4011，导致轮换时全池冷却。按账号派生后，同一账号同一会话稳定得
+ * 到同一个值以保持多轮上下文，换账号自然得到新的 ID。
+ */
+export function traeConversationId(
+  credential: Pick<TraeCredential, 'uid'>,
+  sessionId: string | undefined,
+): string | undefined {
+  const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+  if (sid.length === 0) return undefined
+  const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
+  const seed = uid.length > 0 ? `${uid}:${sid}` : sid
+  const hex = createHash('sha256').update(`trae-conversation:${seed}`, 'utf8').digest('hex').slice(0, 32).split('')
+  hex[12] = '5'
+  hex[16] = ((Number.parseInt(hex[16]!, 16) & 3) | 8).toString(16)
+  const s = hex.join('')
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`
+}
+
+/**
  * 组装模型选择器里展示的名字：`模型名 · 倍率`。
  *
  * ## 为什么倍率必须拼进 `name`
@@ -1498,7 +1521,14 @@ export class TraeAdapter extends LlmAdapter {
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
     const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
       if (!billing || !active.uid || !active.access_token) return undefined
-      return { ...billing, base: this.product.agentHost, uid: active.uid, accessToken: active.access_token }
+      const upstreamSessionId = traeConversationId(active, billing.sessionId)
+      return {
+        ...billing,
+        ...upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId },
+        base: this.product.agentHost,
+        uid: active.uid,
+        accessToken: active.access_token,
+      }
     }
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
@@ -1756,12 +1786,13 @@ export class TraeAdapter extends LlmAdapter {
 
     // 旧缓存或缺档时在首次发送前选择兼容端点，不能猜模型名或失败后重放。
     const rawChannel = rawModel ? channel : undefined
+    const upstreamSessionId = sessionId ? traeConversationId(credential, sessionId) : undefined
     if (rawModel) {
       bodyObj.model_name = rawModel
       bodyObj.config_source = 1
-      if (sessionId) bodyObj.conversation_id = sessionId
+      if (upstreamSessionId) bodyObj.conversation_id = upstreamSessionId
     }
-    if (sessionId) bodyObj.session_id = sessionId
+    if (upstreamSessionId) bodyObj.session_id = upstreamSessionId
     // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
     if (!options.signal?.aborted) this.sendCount += 1
