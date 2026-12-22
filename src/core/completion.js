@@ -26,6 +26,9 @@ export function publicModelRows(snapshot) {
       return {
         id: entry.id, object: 'model',
         created: Math.floor(Date.now() / 1000), owned_by: 'our-free-model',
+        ...(entry.maxOutput ? { max_output_tokens: entry.maxOutput } : {}),
+        ...(entry.maxContextWindow ? { max_context_window: entry.maxContextWindow } : {}),
+        ...(typeof entry.reasoning === 'boolean' ? { reasoning: entry.reasoning } : {}),
         ...entry.contextWindow === undefined ? {} : { context_window: entry.contextWindow },
         ...efforts === undefined ? {} : {
           x_ofm_efforts: efforts.map(effort => effort.id),

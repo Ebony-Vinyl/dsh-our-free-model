@@ -4,13 +4,16 @@ import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import net from 'node:net'
-import { fork } from 'node:child_process'
+import { execFileSync, fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { openHelperManager } from '../index.mjs'
+import { protectDirectory, windowsSystem } from '../filesystem.mjs'
 import { compileLock, computeDependencyDigest } from '../lock.mjs'
 import { fixtureLock, assetLock, finalize } from './fixture-lock.mjs'
 import { openAuthAuthority } from '../../auth/index.mjs'
+import { createWindowsAdministratorCheck, hasWindowsAdministratorGroup, isPrivateWindowsAcl } from '../../windows-private-acl.mjs'
+import { allow, TEST_ADMINISTRATORS_SID, TEST_STRANGER_SID, TEST_SYSTEM_SID, TEST_USER_SID, withWindowsAclStub } from '../../tests/fixtures/windows-private-acl-fixture.mjs'
 
 const defer = () => { let resolve; const promise = new Promise(a => { resolve = a }); return { promise, resolve } }
 const code = expected => error => { assert.equal(error.code, expected); return true }
@@ -34,6 +37,110 @@ async function gone(pids, maxMs = 6000) {
   while (pids.some(alive) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 40))
   assert.ok(pids.every(pid => !alive(pid)), 'owned fixture processes must exit')
 }
+
+describe('Windows private directory ACL validation', () => {
+  const userSid = TEST_USER_SID
+  const administratorsSid = TEST_ADMINISTRATORS_SID
+  const systemSid = TEST_SYSTEM_SID
+
+  test('parses only an exact Administrators SID from whoami /groups CSV', () => {
+    assert.equal(hasWindowsAdministratorGroup('"管理员,本机","别名","S-1-5-32-544","已启用的组"'), true)
+    assert.equal(hasWindowsAdministratorGroup('"incomplete","Alias","S-1-5-32-544"'), false)
+    assert.equal(hasWindowsAdministratorGroup('"broken","Alias","S-1-5-32-544","unterminated'), false)
+    assert.equal(hasWindowsAdministratorGroup('"BUILTIN\\Administrators","Alias","S-1-5-32-544","Enabled group"\n'), true)
+    assert.equal(hasWindowsAdministratorGroup('"BUILTIN\\Users","Alias","S-1-5-32-545","Enabled group"\n'), false)
+    assert.equal(hasWindowsAdministratorGroup('"S-1-5-32-544","Alias","S-1-5-32-545","Enabled group"\n'), false)
+  })
+
+  test('administrator membership retries after a transient whoami failure', async () => {
+    let calls = 0
+    const check = createWindowsAdministratorCheck({
+      whoami: 'whoami.exe',
+      options: {},
+      async execute() {
+        calls += 1
+        if (calls === 1) throw Object.assign(new Error('transient timeout'), { code: 'ETIMEDOUT' })
+        return { stdout: '"BUILTIN\\Administrators","Alias","S-1-5-32-544","Enabled group"\n' }
+      },
+    })
+    assert.equal(await check(), false)
+    assert.equal(await check(), true)
+    assert.equal(calls, 2)
+  })
+
+  test('accepts Administrators ownership without permitting access by the group', () => {
+    assert.equal(isPrivateWindowsAcl({ owner: administratorsSid, rules: [allow(administratorsSid), allow(systemSid)] }, userSid, true), false)
+    assert.equal(isPrivateWindowsAcl({ owner: administratorsSid, rules: [allow(userSid), allow(administratorsSid), allow(systemSid)] }, userSid, true), false)
+    assert.equal(isPrivateWindowsAcl({ owner: administratorsSid, rules: [allow(userSid), allow(systemSid)] }, userSid, true), true)
+  })
+
+  test('accepts a current-user-owned directory with only current user and SYSTEM Allows', () => {
+    assert.equal(isPrivateWindowsAcl({ owner: userSid, rules: [allow(userSid), allow(systemSid)] }, userSid, false), true)
+  })
+
+  test('rejects an Administrators-owned directory when the current user is not in the group', () => {
+    assert.equal(isPrivateWindowsAcl({ owner: administratorsSid, rules: [allow(administratorsSid), allow(systemSid)] }, userSid, false), false)
+    assert.equal(isPrivateWindowsAcl({ owner: administratorsSid, rules: [allow(userSid), allow(systemSid)] }, userSid, false), false)
+  })
+
+  test('rejects third-party ACEs on an Administrators-owned private directory', () => {
+    for (const foreign of ['S-1-1-0', 'S-1-5-32-545', 'S-1-5-21-444444444-555555555-666666666-1002']) {
+      assert.equal(isPrivateWindowsAcl({ owner: administratorsSid, rules: [allow(userSid), allow(systemSid), allow(foreign)] }, userSid, true), false)
+    }
+  })
+
+  test('rejects unfamiliar owners, owner-mismatched group ACEs, Deny and malformed rules', () => {
+    const stranger = TEST_STRANGER_SID
+    assert.equal(isPrivateWindowsAcl({ owner: stranger, rules: [allow(stranger), allow(systemSid)] }, userSid, true), false)
+    assert.equal(isPrivateWindowsAcl({ owner: userSid, rules: [allow(userSid), allow(systemSid), allow(administratorsSid)] }, userSid, true), false)
+    assert.equal(isPrivateWindowsAcl({ owner: userSid, rules: [allow(administratorsSid), allow(systemSid)] }, userSid, true), false)
+    assert.equal(isPrivateWindowsAcl({ owner: userSid, rules: [allow(userSid), allow(systemSid), { sid: 'S-1-1-0', type: 'Deny' }] }, userSid, false), false)
+    assert.equal(isPrivateWindowsAcl({ owner: userSid, rules: [allow(systemSid)] }, userSid, false), false)
+    assert.equal(isPrivateWindowsAcl({ owner: userSid, rules: [] }, userSid, false), false)
+    assert.equal(isPrivateWindowsAcl({ owner: userSid, rules: null }, userSid, false), false)
+  })
+
+  test('real Windows protectDirectory keeps a private DACL and rejects an explicit third-party ACE', { skip: process.platform !== 'win32', timeout: 60_000 }, async t => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-helper-acl-'))
+    t.after(async () => {
+      assert.equal(path.dirname(directory), os.tmpdir()); assert.ok(path.basename(directory).startsWith('ofm-helper-acl-'))
+      await fs.rm(directory, { recursive: true, force: true })
+    })
+    assert.equal(await protectDirectory(directory), await fs.realpath(directory))
+    execFileSync(windowsSystem('icacls.exe'), [directory, '/grant', '*S-1-1-0:(OI)(CI)R'], { windowsHide: true })
+    await assert.rejects(protectDirectory(directory), code('HELPER_STORAGE_UNSAFE'))
+  })
+
+  test('protectDirectory wires whoami /groups membership through the Administrators-owner path and rejects foreign or Deny ACEs', async t => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-helper-admin-acl-'))
+    t.after(async () => {
+      assert.equal(path.dirname(directory), os.tmpdir()); assert.ok(path.basename(directory).startsWith('ofm-helper-admin-acl-'))
+      await fs.rm(directory, { recursive: true, force: true })
+    })
+    const privateAcl = { owner: administratorsSid, rules: [allow(userSid), allow(systemSid)] }
+    await withWindowsAclStub({ member: true, acl: privateAcl }, async ({ state, importFresh }) => {
+      const { protectDirectory: subject } = await importFresh(new URL('../filesystem.mjs', import.meta.url))
+      assert.equal(await subject(directory), await fs.realpath(directory))
+      assert.ok(state.calls.whoami.some(args => args.includes('/groups')))
+      assert.ok(state.calls.icacls.at(-1).includes(`*${userSid}:(OI)(CI)F`))
+      assert.ok(state.calls.icacls.at(-1).includes('*S-1-5-18:(OI)(CI)F'))
+      state.acl = { owner: administratorsSid, rules: [allow(administratorsSid), allow(systemSid)] }
+      await assert.rejects(subject(directory), code('HELPER_STORAGE_UNSAFE'))
+      state.acl = { owner: administratorsSid, rules: [allow(userSid), allow(administratorsSid), allow(systemSid)] }
+      await assert.rejects(subject(directory), code('HELPER_STORAGE_UNSAFE'))
+      state.acl = { owner: administratorsSid, rules: [allow(userSid), allow(systemSid), allow('S-1-1-0')] }
+      await assert.rejects(subject(directory), code('HELPER_STORAGE_UNSAFE'))
+      state.acl = { owner: administratorsSid, rules: [allow(userSid), allow(systemSid), { sid: 'S-1-5-32-545', type: 'Deny' }] }
+      await assert.rejects(subject(directory), code('HELPER_STORAGE_UNSAFE'))
+      state.acl = { owner: TEST_STRANGER_SID, rules: [allow(TEST_STRANGER_SID), allow(systemSid)] }
+      await assert.rejects(subject(directory), code('HELPER_STORAGE_UNSAFE'))
+    })
+    await withWindowsAclStub({ member: false, acl: privateAcl }, async ({ importFresh }) => {
+      const { protectDirectory: subject } = await importFresh(new URL('../filesystem.mjs', import.meta.url))
+      await assert.rejects(subject(directory), code('HELPER_STORAGE_UNSAFE'))
+    })
+  })
+})
 
 describe('F24 trusted helpers: locked fixture bytes, actual filesystem and Windows Job Objects', { concurrency: 2, timeout: 400_000 }, () => {
   test('registration is inert; plan discloses locked transitive versions, bytes, purpose and permissions', { timeout: 45_000 }, async t => {

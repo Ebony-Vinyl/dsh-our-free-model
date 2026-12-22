@@ -4,6 +4,9 @@ All routes use the existing standalone origin, prefix `/api/management/local-hub
 They require the existing privileged management session cookie and same-origin
 checks. A forwardKey or basic session alone is denied. Use the existing frontend
 `management()` helper, including `x-ofm-lang: en|zh`; never put tokens in URLs.
+The workflow (including task/planning, CLI plan and `ofm-workflows` MCP/one-click
+agent MCP configuration), memory and code-review modules added on 2026-12-19 are
+documented in [workflows-memory-code-review.md](workflows-memory-code-review.md).
 
 | Method | Suffix | Success DTO |
 | --- | --- | --- |

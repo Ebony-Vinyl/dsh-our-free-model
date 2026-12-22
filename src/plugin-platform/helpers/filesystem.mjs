@@ -3,31 +3,48 @@ import path from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fail, HelperError } from './errors.mjs'
 import { relativeFile } from './lock.mjs'
 import { cleanPowerShellEnv } from '../windows-powershell.mjs'
+import { createWindowsAdministratorCheck, isPrivateWindowsAcl, WINDOWS_ADMINISTRATORS_SID } from '../windows-private-acl.mjs'
 
 const execute = promisify(execFile)
 export const windowsSystem = name => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', name)
 export const powershell = () => windowsSystem('WindowsPowerShell/v1.0/powershell.exe')
 export const processOptions = { timeout: 30_000, windowsHide: true, maxBuffer: 64 * 1024 }
-let sidPromise
-async function sid() {
-  sidPromise ??= execute(windowsSystem('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], processOptions).then(({ stdout }) => {
-    const value = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0]
-    if (!value) fail('HELPER_STORAGE_UNSAFE')
-    return value
-  })
-  return sidPromise
+// Cache only a successful identity lookup. A failed or cancelled first call
+// must not poison later checks in the same host.
+let cachedSid
+async function aclCommand(file, args, signal, env) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      return await execute(file, args, { ...processOptions, signal, env })
+    } catch (error) {
+      signal?.throwIfAborted()
+      // Short-lived filesystem contention is common at first launch. Never
+      // retry a rejected ACL, change the grantee or bypass verification.
+      if (attempt >= 2 || !['EBUSY', 'EAGAIN', 'ETXTBSY'].includes(error.code)) fail('HELPER_STORAGE_FAILED')
+      await delay(150 * (attempt + 1), undefined, { signal })
+    }
+  }
 }
-export async function protectDirectory(input) {
+const isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => windowsSystem('whoami.exe'), options: processOptions })
+export async function protectDirectory(input, { signal } = {}) {
+  signal?.throwIfAborted()
   if (typeof input !== 'string' || !path.isAbsolute(input)) fail('HELPER_INVALID_INPUT')
   await fs.mkdir(input, { recursive: true, mode: 0o700 })
   const stat = await fs.lstat(input)
   if (!stat.isDirectory() || stat.isSymbolicLink()) fail('HELPER_STORAGE_UNSAFE')
   const directory = await fs.realpath(input)
   if (process.platform === 'win32') {
-    const owner = await sid()
+    if (!cachedSid) {
+      const { stdout } = await aclCommand(windowsSystem('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], signal)
+      cachedSid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0]
+      if (!cachedSid) fail('HELPER_STORAGE_UNSAFE')
+    }
+    const owner = cachedSid
     // Rebuild the DACL instead of editing it: `icacls /grant:r` replaces only
     // the grants it names, so an explicit ACE left by an installer or an
     // earlier elevated run (Administrators, a Deny entry, anything else)
@@ -44,7 +61,9 @@ export async function protectDirectory(input) {
       `$owner=New-Object System.Security.Principal.SecurityIdentifier($env:OFM_HELPER_ACL_SID)`,
       `$system=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')`,
       `$acl=[System.IO.Directory]::GetAccessControl($path)`,
-      `$acl.SetOwner($owner)`,
+      // Never take ownership of another user's existing directory.
+      `$prior=$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value`,
+      `if($prior -ne $owner.Value -and ($prior -ne 'S-1-5-32-544' -or -not ([System.Security.Principal.WindowsIdentity]::GetCurrent().Groups.Value -contains $prior))){throw 'Unexpected directory owner'}`,
       `$acl.SetAccessRuleProtection($true,$false)`,
       `foreach($rule in @($acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]))){$null=$acl.RemoveAccessRuleAll($rule)}`,
       `foreach($sid in @($owner,$system)){$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}`,
@@ -55,12 +74,15 @@ export async function protectDirectory(input) {
       `$rules=@($read.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString();inherited=$_.IsInherited} })`,
       `[pscustomobject]@{owner=$read.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$rules}|ConvertTo-Json -Depth 5 -Compress`,
     ].join(';')
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, OFM_HELPER_ACL_SID: owner } })
-    const acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
+    const { stdout } = await aclCommand(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, OFM_HELPER_ACL_SID: owner })
+    let acl
+    try { acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim()) } catch { fail('HELPER_STORAGE_FAILED') }
+    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false
+    if (!isPrivateWindowsAcl(acl, owner, administrator)) fail('HELPER_STORAGE_UNSAFE')
     // The rebuild is only trustworthy if the read-back shows exactly the two
     // explicit Allow rules it installed: one per principal, none inherited.
     const expected = [owner, 'S-1-5-18'], rules = Array.isArray(acl.rules) ? acl.rules : []
-    if (acl.owner !== owner || rules.length !== expected.length || new Set(rules.map(rule => rule.sid)).size !== expected.length
+    if (rules.length !== expected.length || new Set(rules.map(rule => rule.sid)).size !== expected.length
       || rules.some(rule => rule.type !== 'Allow' || rule.inherited !== false || !expected.includes(rule.sid))) fail('HELPER_STORAGE_UNSAFE')
   } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('HELPER_STORAGE_UNSAFE')
   return directory
@@ -132,7 +154,7 @@ export async function managerLock(root) {
     if (exists) {
       let prior
       try { prior = JSON.parse(await fs.readFile(lock, 'utf8')) } catch { fail('HELPER_RECOVERY_REQUIRED') }
-      if (!Number.isSafeInteger(prior.pid) || prior.pid <= 0 || typeof prior.nonce !== 'string') fail('HELPER_RECOVERY_REQUIRED')
+      if (!Number.isSafeInteger(prior?.pid) || prior.pid <= 0 || typeof prior.nonce !== 'string') fail('HELPER_RECOVERY_REQUIRED')
       if (alive(prior.pid)) fail('HELPER_MANAGER_LOCKED')
       await fs.unlink(lock)
     }

@@ -203,3 +203,25 @@ test('aggregate JSON classifies a held HTTP response as a timeout', async contex
   await assert.rejects(postAggregateJson({ config, providerId: 'cerebras', modelId, path: '/embeddings',
     body: { input: 'test input' }, timeoutMs: 30 }), error => error instanceof UpstreamError && error.code === CODE.timeout)
 })
+
+test('retired NVIDIA embedding ids normalize to EAC and are refused before callback dispatch', async context => {
+  let called = 0
+  const listener = await startForwardServer({
+    config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: forwardKey }),
+    complete: async () => assert.fail('embeddings must not call the chat lane'),
+    modelRows: () => [{ id: 'nvidia_nim/nvidia/nv-embedqa-e5-v5', object: 'model', created: 0, owned_by: 'nvidia_nim' }],
+    embeddings: async () => { called += 1; return { status: 200, headers: { 'content-type': 'application/json' }, text: '{}' } },
+  })
+  context.after(() => listener.close())
+  for (const path of ['/v1/embeddings', '/embeddings']) {
+    const response = await fetch(`http://127.0.0.1:${listener.port}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${forwardKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'nvidia_nim/nvidia/nv-embedqa-e5-v5', input: ['test input'] }),
+    })
+    assert.equal(response.status, 503)
+    const payload = await response.json()
+    assert.equal(payload.error.code, 'eac_service_unavailable')
+  }
+  assert.equal(called, 0)
+})

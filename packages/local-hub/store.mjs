@@ -1,17 +1,26 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { protectDirectory, boundary, writeAtomic, managerLock, plain } from '../../src/plugin-platform/helpers/filesystem.mjs'
-import { fail, publicJson } from './contracts.mjs'
+import { fail, privateJson, publicJson } from './contracts.mjs'
 
-export async function openHubStore({ dataDir, protect = protectDirectory } = {}) {
+export async function openHubStore({ dataDir, protect = protectDirectory, signal } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) fail('LH_INVALID_INPUT')
-  const root = await protect(path.join(dataDir, 'local-hub'))
+  const root = await protect(path.join(dataDir, 'local-hub'), { signal })
+  signal?.throwIfAborted()
   const release = await managerLock(root)
   let closed = false, pending = Promise.resolve()
-  const areas = ['state', 'engines', 'downloads', 'jobs', 'logs', 'gallery', 'voices', 'agent-journal', 'connector-state', 'retrieval']
+  const areas = ['state', 'engines', 'downloads', 'jobs', 'logs', 'gallery', 'voices', 'agent-journal', 'connector-state', 'retrieval', 'workflows', 'memory', 'code-review']
   // Retrieval keeps document text and chunk rows, so it needs its own budget;
-  // every other area stays at the small projection used for status records.
-  const budget = area => area === 'retrieval' ? 16 * 1024 * 1024 : 1024 * 1024
+  // memory and workflows are private content stores rather than public DTO
+  // projections, so they get their own budgets too.
+  const budget = area => area === 'retrieval' ? 16 * 1024 * 1024
+    : area === 'memory' ? 16 * 1024 * 1024
+      : area === 'workflows' || area === 'code-review' ? 8 * 1024 * 1024
+        : 1024 * 1024
+  const privateArea = area => area === 'workflows' || area === 'memory' || area === 'code-review'
+  // The private content areas store user documents, prompts, diffs and code
+  // that may legitimately mention local paths or URLs. They share the bounded
+  // privateJson contract used by privileged module responses.
   try {
     for (const area of areas) {
       const directory = path.join(root, area)
@@ -33,13 +42,49 @@ export async function openHubStore({ dataDir, protect = protectDirectory } = {})
         const stat = await plain(file, { missing: true })
         if (!stat) return structuredClone(fallback)
         if (stat.size > budget(area)) fail('LH_STORAGE_UNSAFE', 500)
-        return publicJson(JSON.parse(await fs.readFile(file, 'utf8')), { maxBytes: budget(area) })
-      } catch (error) { if (error?.code?.startsWith('LH_')) throw error; fail('LH_STORAGE_FAILED', 500) }
+        const parsed = JSON.parse(await fs.readFile(file, 'utf8'))
+        return privateArea(area) ? privateJson(parsed, { maxBytes: budget(area) }) : publicJson(parsed, { maxBytes: budget(area) })
+      } catch (error) {
+        if (error?.code?.startsWith('LH_')) throw error
+        if (error instanceof SyntaxError || ['HELPER_FILE_BOUNDARY', 'HELPER_STORAGE_UNSAFE'].includes(error?.code)) fail('LH_STORAGE_UNSAFE', 500)
+        fail('LH_STORAGE_FAILED', 500)
+      }
     },
     write(area, name, value) {
       const directory = record(area, name)
-      const dto = publicJson(value, { maxBytes: budget(area) })
+      const dto = privateArea(area) ? privateJson(value, { maxBytes: budget(area) }) : publicJson(value, { maxBytes: budget(area) })
       const operation = pending.then(() => writeAtomic(directory, name, dto)).catch(() => fail('LH_STORAGE_FAILED', 500))
+      pending = operation.catch(() => {})
+      return operation
+    },
+    async list(area) {
+      if (closed) fail('LH_CLOSED', 503)
+      if (!areas.includes(area)) fail('LH_INVALID_INPUT')
+      await pending
+      const directory = path.join(root, area)
+      await plain(directory, { directory: true })
+      return (await fs.readdir(directory))
+        .filter(name => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}\.json$/.test(name) && !name.includes('..'))
+        .sort()
+    },
+    remove(area, name) {
+      const directory = record(area, name)
+      const operation = pending.then(async () => {
+        if (closed) fail('LH_CLOSED', 503)
+        const file = await boundary(path.join(root, area), name)
+        const stat = await plain(file, { missing: true })
+        if (!stat) return false
+        try {
+          await fs.unlink(file)
+          return true
+        } catch (error) {
+          if (error?.code === 'ENOENT') return false
+          throw error
+        }
+      }).catch(error => {
+        if (error instanceof LocalHubError) throw error
+        fail('LH_STORAGE_FAILED', 500)
+      })
       pending = operation.catch(() => {})
       return operation
     },

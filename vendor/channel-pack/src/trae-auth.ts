@@ -150,7 +150,13 @@ export interface TraeAuthOptions {
   product?: TraeProduct
   /** 服务名覆盖（默认由产品 id 派生为 `traeAuth`）。 */
   serviceName?: string
+  /** 多账号目录刷新的总截止时间（毫秒）；默认等于单请求超时。 */
+  catalogTimeoutMs?: number
+  /** 多账号目录刷新的并发上限；默认 4。 */
+  catalogConcurrency?: number
 }
+
+const TRAE_CATALOG_CONCURRENCY = 4
 
 /**
  * TRAE 认证服务：回调登录 + ExchangeToken 续期。
@@ -252,7 +258,21 @@ export class TraeAuth extends Service {
    * 不需要用户重启宿主）。缓存的是「这次拉取的结果」，与是否有凭据无关 ——
    * 无凭据时直接返回空并缓存，避免重复走一遍凭据解析。
    */
-  private modelsCache: { models: TraeRemoteModel[]; at: number } | undefined
+  private modelsCache: {
+    models: TraeRemoteModel[]
+    byUid: Map<string, Map<string, TraeRemoteModel>>
+    at: number
+  } | undefined
+
+  /** 登录或登出使账号目录失效时，适配器也要重新拉取。 */
+  isCatalogCurrent(models: readonly TraeRemoteModel[]): boolean {
+    return this.modelsCache?.models === models
+  }
+
+  /** 合并目录用于展示。发请求只查实际账号的内存快照，不缓存令牌或另发请求。 */
+  modelForAccount(uid: string, model: string): TraeRemoteModel | undefined {
+    return this.modelsCache?.byUid.get(uid)?.get(model)
+  }
 
   /** 模型目录缓存有效期（毫秒）。短 TTL：新登录的账号最多 30s 后可见。 */
   private static readonly MODELS_CACHE_TTL_MS = 30_000
@@ -733,33 +753,109 @@ export class TraeAuth extends Service {
    * resolved from store」）。真正需要关注的失败（HTTP 非 2xx、网络异常）
    * 才记录。
    */
-  async fetchModels(pool?: AccountPool): Promise<TraeRemoteModel[]> {
+  async fetchModels(pool?: AccountPool, force = false): Promise<TraeRemoteModel[]> {
     // 命中缓存直接返回（**含空结果**）—— 见 `modelsCache` 的字段注释：
     // 适配器不缓存空结果，没有这一层就会在未登录时反复发真实请求。
     const cached = this.modelsCache
-    if (cached !== undefined && Date.now() - cached.at < TraeAuth.MODELS_CACHE_TTL_MS) {
+    if (!force && cached !== undefined && Date.now() - cached.at < TraeAuth.MODELS_CACHE_TTL_MS) {
       return cached.models
     }
-    const models = await this.fetchModelsUncached(pool)
-    this.modelsCache = { models, at: Date.now() }
-    return models
+    const catalog = await this.fetchModelsUncached(pool)
+    if (!force || catalog.models.length > 0) this.modelsCache = { ...catalog, at: Date.now() }
+    return catalog.models
   }
 
   /** 真正发起一次拉取；日志与错误处理见 `fetchModels` 的注释。 */
-  private async fetchModelsUncached(pool?: AccountPool): Promise<TraeRemoteModel[]> {
-    let credential: TraeCredential | undefined
+  private async fetchModelsUncached(pool?: AccountPool) {
+    const byUid = new Map<string, Map<string, TraeRemoteModel>>()
+    // 多账号目录必须合并：不同账号对同一模型声明的窗口可能不同（实测有
+    // 116K / 200K / 500K 并存）。只取「第一个可用账号」会让目录随账号
+    // 顺序或限流切换而波动。这里按账号顺序各拉一次，再按能力合并取最优。
+    const credentials: TraeCredential[] = []
     if (pool) {
-      const available = await pool.getAvailableAccount(this.product.id, '').catch(() => undefined)
-      if (available) credential = available.credential as TraeCredential
+      const accounts = pool.listAccountsByProvider(this.product.id).filter((entry) => entry.enabled)
+      for (const entry of accounts) {
+        try {
+          const resolved = await this.ctx.credentials.resolve(credentialRef(entry.credentialRef))
+          if (!resolved) continue
+          const credential = parseCredential(resolved.value)
+          if (credential !== undefined && credential.access_token.length > 0) credentials.push(credential)
+        } catch { /* 单个账号不可读不影响其余账号 */ }
+      }
     }
-    if (credential === undefined) {
+    if (credentials.length === 0) {
       const resolved = await this.ctx.credentials.resolve(credentialRef(this.credentialRefName))
-      if (!resolved) return []
-      credential = parseCredential(resolved.value)
-      if (credential === undefined) return []
+      const credential = resolved && parseCredential(resolved.value)
+      if (credential?.access_token) credentials.push(credential)
     }
-    if (credential.access_token.length === 0) return []
 
+    const results = await this.fetchAccountModels(credentials)
+    let merged: TraeRemoteModel[] = []
+    for (let index = 0; index < credentials.length; index += 1) {
+      const credential = credentials[index]
+      const fresh = results[index]
+      const previous = credential.uid ? this.modelsCache?.byUid.get(credential.uid) : undefined
+      if (credential.uid) {
+        const snapshot = fresh !== undefined ? new Map(fresh.map((model) => [model.id, model])) : previous
+        if (snapshot !== undefined) byUid.set(credential.uid, snapshot)
+      }
+      // 单账号失败沿用其上一次成功快照，避免一次部分失败把该账号独有的
+      // 模型连同路由元数据一起清空；成功返回空数组仍表示上游明确移除。
+      const models = fresh ?? (previous === undefined ? undefined : [...previous.values()])
+      if (models !== undefined) merged = mergeTraeAccountModels(merged, models)
+    }
+    return { models: merged, byUid }
+  }
+
+  /**
+   * 并发拉取所有账号的模型目录（有界并发 + 总截止），结果保持输入顺序。
+   *
+   * 单个账号请求仍受 `TRAE_REQUEST_TIMEOUT_MS` 约束；总截止确保一个挂起的
+   * 上游不能把多账号刷新拖成串行的 N × 30s。失败位置返回 `undefined`，
+   * 由调用方决定是否沿用旧快照。
+   */
+  private async fetchAccountModels(credentials: readonly TraeCredential[]): Promise<Array<TraeRemoteModel[] | undefined>> {
+    const results: Array<TraeRemoteModel[] | undefined> = new Array(credentials.length).fill(undefined)
+    if (credentials.length === 0) return results
+    const configuredTimeout = this.options.catalogTimeoutMs
+    const timeoutMs = typeof configuredTimeout === 'number' && Number.isFinite(configuredTimeout) && configuredTimeout > 0
+      ? Math.trunc(configuredTimeout)
+      : TRAE_REQUEST_TIMEOUT_MS
+    const configuredConcurrency = this.options.catalogConcurrency
+    const concurrency = typeof configuredConcurrency === 'number' && Number.isFinite(configuredConcurrency) && configuredConcurrency > 0
+      ? Math.trunc(configuredConcurrency)
+      : TRAE_CATALOG_CONCURRENCY
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), timeoutMs)
+    const aborted = new Promise<undefined>((resolve) => {
+      if (deadline.signal.aborted) {
+        resolve(undefined)
+        return
+      }
+      deadline.signal.addEventListener('abort', () => resolve(undefined), { once: true })
+    })
+    let next = 0
+    const worker = async (): Promise<void> => {
+      while (!deadline.signal.aborted) {
+        const index = next
+        next += 1
+        if (index >= credentials.length) return
+        results[index] = await Promise.race([
+          this.fetchModelsWithCredential(credentials[index], deadline.signal),
+          aborted,
+        ])
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: Math.min(concurrency, credentials.length) }, () => worker()))
+    } finally {
+      clearTimeout(timer)
+    }
+    return results
+  }
+
+  /** 用单个凭据拉取目录；失败返回 undefined，空目录返回 []。 */
+  private async fetchModelsWithCredential(credential: TraeCredential, signal?: AbortSignal): Promise<TraeRemoteModel[] | undefined> {
     try {
       // ⚠️ 与 `get_detail_param`（单通道）不同，`batch_get_detail_param`
       // 的真实用途是**一次拉取全部 function 各自一套模型目录**。
@@ -786,22 +882,23 @@ export class TraeAuth extends Service {
         show_custom_model: true,
       }
       const url = `${this.product.agentHost}${TRAE_BATCH_MODELS_PATH}`
+      const timeout = AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)
       const response = await this.fetchImpl(url, {
         method: 'POST',
         headers: traeSOLOHeaders(credential, this.product, false),
         body: JSON.stringify(bodyObj),
-        signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
+        signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
       })
       if (!response.ok) {
         discardResponseBody(response)
         // 非 2xx 是真实故障（凭据失效 / 上游异常），如实记录一次。
         this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`)
-        return []
+        return undefined
       }
       return parseTraeBatchModelList(await response.json() as unknown)
     } catch (e) {
       this.warn(`fetchModels: ${e instanceof Error ? e.message : String(e)}`)
-      return []
+      return undefined
     }
   }
 
@@ -809,4 +906,45 @@ export class TraeAuth extends Service {
   private warn(message: string): void {
     this.ctx.logger?.warn?.(`[trae-auth] ${message}`)
   }
+}
+
+/**
+ * 合并多个账号返回的目录：同一模型 id 取能力最强的一条（窗口 → Max 窗口 →
+ * 输出上限 → 推理档位），并保留能突破 Dev 上限的 Max 路由。
+ */
+function mergeTraeAccountModels(
+  current: readonly TraeRemoteModel[],
+  incoming: readonly TraeRemoteModel[],
+): TraeRemoteModel[] {
+  const byId = new Map(current.map((model) => [model.id, model]))
+  for (const candidate of incoming) {
+    const incumbent = byId.get(candidate.id)
+    if (incumbent === undefined) {
+      byId.set(candidate.id, candidate)
+      continue
+    }
+    const best = strongerTraeModel(incumbent, candidate) ? incumbent : candidate
+    const routes = [incumbent, candidate, incumbent.maxModeRoute, candidate.maxModeRoute]
+      .filter((route): route is TraeRemoteModel => route !== undefined)
+      .filter((route) => route.maxMode === true && (route.maxContextWindow ?? 0) > 0)
+    const maxRoute = routes.sort((left, right) => (right.maxContextWindow ?? 0) - (left.maxContextWindow ?? 0))[0]
+    byId.set(candidate.id, maxRoute !== undefined && maxRoute !== best ? { ...best, maxModeRoute: maxRoute } : best)
+  }
+  return [...byId.values()]
+}
+
+/** 能力比较：窗口越大越强；同窗口再看 Max 窗口、输出上限与推理档位。 */
+function strongerTraeModel(left: TraeRemoteModel, right: TraeRemoteModel): boolean {
+  const score = (model: TraeRemoteModel): number[] => [
+    model.contextWindow ?? 0,
+    model.maxContextWindow ?? 0,
+    model.maxOutputTokens ?? 0,
+    model.reasoningConfig?.options?.length ?? 0,
+  ]
+  const l = score(left)
+  const r = score(right)
+  for (let index = 0; index < l.length; index += 1) {
+    if (l[index] !== r[index]) return l[index] > r[index]
+  }
+  return true
 }

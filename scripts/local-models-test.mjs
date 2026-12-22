@@ -499,6 +499,7 @@ test('unload 429 forwards valid Retry-After headers and performs one write per a
     ['Fri, 11 Dec 2026 08:00:00 GMT', 'Fri, 11 Dec 2026 08:00:00 GMT'],
     ['Friday, 11-Dec-26 08:00:00 GMT', 'Friday, 11-Dec-26 08:00:00 GMT'],
     ['Fri Dec 11 08:00:00 2026', 'Fri Dec 11 08:00:00 2026'],
+    ['Fri Dec  4 08:00:00 2026', 'Fri Dec  4 08:00:00 2026'],
     ['-1', undefined],
     ['0x10', undefined],
     ['2026-12-11', undefined],

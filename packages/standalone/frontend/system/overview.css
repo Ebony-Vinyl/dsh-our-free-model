@@ -70,11 +70,13 @@
   flex: none;
   border: 1px solid var(--line-1);
   border-radius: var(--r-sm);
-  background: var(--bg-2);
+  background: linear-gradient(145deg, var(--bg-2), var(--bg-3));
   color: var(--fg-1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 42%);
   transition: border-color var(--dur-base) ease, transform var(--dur-base) var(--ease-spring);
 }
-.ov-metric:hover .ov-metric-icon { border-color: var(--line-2); transform: translateY(-1px); }
+.ov-metric:hover .ov-metric-icon { border-color: var(--line-2); transform: translateY(-1px) rotate(-2deg); }
+.ov-metric:hover .ov-metric-icon .ofm-icon { transform: rotate(4deg) scale(1.07); }
 
 /* 数字用等宽 + 表格数字，滚动时不抖动 */
 .ov-metric strong {
@@ -255,9 +257,12 @@
   height: 34px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-md);
-  background: var(--bg-2);
+  background: linear-gradient(145deg, var(--bg-2), var(--bg-3));
   color: var(--fg-0);
+  box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 40%);
+  transition: transform var(--dur-slow) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out-expo);
 }
+.ov-quick:hover .ov-quick-icon { transform: translateY(-1px) rotate(-2deg); box-shadow: var(--shadow-sm), inset 0 1px 0 rgb(255 255 255 / 48%); }
 .ov-quick h2 { font-size: 14px; }
 .ov-quick > p { font-size: 11.5px; color: var(--fg-2); }
 .ov-quick > label {
@@ -379,9 +384,13 @@
   flex: none;
   border: 1px solid var(--line-1);
   border-radius: var(--r-sm);
-  background: var(--bg-1);
+  background: linear-gradient(145deg, var(--bg-1), var(--bg-3));
   color: var(--fg-1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 40%);
+  transition: transform var(--dur-base) var(--ease-spring), border-color var(--dur-fast) ease;
 }
+.ov-source-row:hover .ov-source-icon { transform: translateY(-1px) rotate(-2deg); border-color: var(--line-2); }
+[data-theme="dark"] :is(.ov-metric-icon, .ov-quick-icon, .ov-source-icon) { box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%); }
 
 /* 运行检查 */
 .runtime-check {

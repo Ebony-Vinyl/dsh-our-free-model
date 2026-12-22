@@ -12,22 +12,30 @@ export function subscriptionCatalog(runtime) {
     'openai-chat': 'chat', 'openai-responses': 'responses', 'anthropic-messages': 'messages',
     'gemini-code-assist': 'chat',
   }
-  return runtime.catalog().filter(row => typeof row?.id === 'string' && row.id.startsWith('subscription:')).map(row => ({
-    id: row.id,
-    name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
-    channel: 'subscription',
-    subscriptionId: row.subscriptionId,
-    subscriptionProvider: row.subscriptionProvider,
-    contextWindow: capacity(row.contextWindow, row.nativeProvider ? undefined : 131072),
-    maxOutput: capacity(row.maxOutput, row.nativeProvider ? undefined : 8192),
-    ...(row.nativeProvider ? { nativeProvider: true, packageId: row.packageId, providerId: row.providerId } : {}),
-    wire: wires[row.wire] ?? ({ codex: 'responses', claude: 'messages' })[row.subscriptionProvider] ?? 'chat',
-    vision: row.vision === true,
-    reasoning: row.reasoning === true,
-    ...(Array.isArray(row.efforts) && row.efforts.length ? {
-      efforts: [...new Set(row.efforts.filter(level => typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level)))],
-    } : {}),
-  }))
+  return runtime.catalog().filter(row => typeof row?.id === 'string' && row.id.startsWith('subscription:')).map(row => {
+    const efforts = Array.isArray(row.efforts)
+      ? [...new Set(row.efforts.filter(level => typeof level === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(level)))]
+      : []
+    const reasoningObject = row.reasoning !== null && typeof row.reasoning === 'object' && !Array.isArray(row.reasoning)
+    const reasoning = row.reasoning === true
+      || (reasoningObject && row.reasoning.support_thinking !== false && row.reasoning.supportThinking !== false)
+    return {
+      id: row.id,
+      name: typeof row.name === 'string' && row.name !== '' ? row.name : row.id,
+      channel: 'subscription',
+      subscriptionId: row.subscriptionId,
+      subscriptionProvider: row.subscriptionProvider,
+      ...(row.maxContextWindow ? { maxContextWindow: capacity(row.maxContextWindow) } : {}),
+      contextWindow: capacity(row.contextWindow, row.nativeProvider ? undefined : 131072),
+      maxOutput: capacity(row.maxOutput, row.nativeProvider ? undefined : 8192),
+      ...(row.nativeProvider ? { nativeProvider: true, packageId: row.packageId, providerId: row.providerId } : {}),
+      wire: wires[row.wire] ?? ({ codex: 'responses', claude: 'messages' })[row.subscriptionProvider] ?? 'chat',
+      vision: row.vision === true,
+      reasoning,
+      ...(efforts.length ? { efforts } : {}),
+      ...(efforts.includes(row.effortDefault) ? { effortDefault: row.effortDefault } : {}),
+    }
+  })
 }
 
 /**

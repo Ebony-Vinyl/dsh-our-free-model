@@ -10,7 +10,7 @@ import { createDownloadService } from '../downloads/index.mjs'
 export async function createHardwareCatalogDownloadsServices(ctx, options = {}) {
   const modelRoot = options.modelRoot ?? path.join(ctx.dataDir, 'models')
   const hardware = createHardwareService({ modelRoot, clock: ctx.clock, ...options.hardware })
-  const catalog = await createCatalogService({ dataDir: ctx.dataDir, clock: ctx.clock, network: ctx.network, ...options.catalog })
+  const catalog = await createCatalogService({ dataDir: ctx.dataDir, clock: ctx.clock, network: ctx.network, startupSignal: ctx.signal, ...options.catalog })
   let downloads
   try {
     downloads = await createDownloadService({ dataDir: ctx.dataDir, modelRoot, catalog, network: ctx.network, events: ctx.events,

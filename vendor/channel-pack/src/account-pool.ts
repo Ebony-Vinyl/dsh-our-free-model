@@ -9,6 +9,8 @@ import { createChannelPackStore, mergeLegacyLoomyLock, sanitizeAccounts, sanitiz
 import type { ChannelPackStore, ChannelPackState, ModelDisableMap, PermanentLockMap } from './channel-pack-store.js'
 import { createPermanentLockStore } from './permanent-lock-store.js'
 import type { PermanentLockStore } from './permanent-lock-store.js'
+import { RateLimitSpread, createRateLimitSpreadStore, sanitizeRateLimitSpread } from './rate-limit-spread.js'
+import type { RateLimitSpreadStore } from './rate-limit-spread.js'
 import type {
   ProviderAccountEntry,
   ProviderAccountStatus,
@@ -153,6 +155,16 @@ export class AccountPool {
   private activeRemovals = 0
   /** 锁定表的独立后端（权威落盘点）。 */
   private readonly lockStore: PermanentLockStore
+  /** 「限流打散」两个可选开关的独立文档后端。 */
+  private readonly spreadStore: RateLimitSpreadStore
+  private spreadWrite: Promise<void> = Promise.resolve()
+  /**
+   * 「限流打散」运行期控制器（配置 + 轮转游标 + 延迟窗口）。
+   *
+   * ⚠️ 请求路径（适配器经 `options.accountPool`）与 RPC 读的是**同一个实例**，
+   * 否则会出现「RPC 回显开着、真实请求仍按旧的延迟/选号跑」。
+   */
+  readonly spread: RateLimitSpread
 
   readonly health: ReturnType<typeof createAccountHealth>
 
@@ -160,6 +172,8 @@ export class AccountPool {
     this.health = createAccountHealth({ emit: onHealth })
     this.store = createChannelPackStore(ctx)
     this.lockStore = createPermanentLockStore(ctx)
+    this.spreadStore = createRateLimitSpreadStore(ctx)
+    this.spread = new RateLimitSpread({ config: this.spreadStore.load() })
     if (this.store.kind === 'memory') {
       this.ctx.logger?.warn?.('[channel-pack] 无可用持久化后端，账号列表与模型黑名单仅存在于内存中')
     }
@@ -678,10 +692,14 @@ export class AccountPool {
   }
 
   /** 删除账号（同时清理凭据） */
-  async removeAccount(id: string): Promise<void> {
+  async removeAccount(id: string, options: { persistMissing?: boolean } = {}): Promise<void> {
     this.assertWritable()
     const entry = this.readAccounts().find(a => a.id === id)
-    if (!entry) return
+    if (!entry) {
+      // 上次清理可能在内存删除后、状态落盘时失败。重试只需保存最新快照。
+      if (options.persistMissing) await this.queueStoreSave()
+      return
+    }
     this.activeRemovals++
     try {
       await withCredentialWriteLock(this.ctx.credentials, entry.credentialRef, async () => {
@@ -967,9 +985,17 @@ export class AccountPool {
     // 注意 candidates 来自 readAccounts() 的 filter，而 filter 保持原数组
     // 顺序，故这里天然就是手动顺序，无需任何排序。
     //
+    // 「限流打散 · 多账号轮转」是**可选**开关（默认关）：打开后从轮转游标处
+    // 起步，把负载分摊到多个账号上；关闭时严格保持上面的「手动顺序优先」。
+    // 游标只决定**从谁开始**，失败仍沿候选顺序继续往后试 —— 与该开关关闭时
+    // 的失败回退语义一致，不会因为游标指向一个坏凭据就整单失败。
+    const turn = this.spread.rotationEnabled && candidates.length > 1
+      ? this.spread.reserveTurn(candidates.map(entry => entry.id), provider, modelId)
+      : undefined
+    const ordered = turn?.start ? [...candidates.slice(turn.start), ...candidates.slice(0, turn.start)] : candidates
     // 逐个尝试解析凭据，跳过占位/损坏条目（并记录原因，避免静默失败）
     const failures: string[] = []
-    for (const entry of candidates) {
+    for (const entry of ordered) {
       let resolved
       try {
         resolved = await this.ctx.credentials.resolve(credentialRef(entry.credentialRef))
@@ -988,6 +1014,7 @@ export class AccountPool {
             `[channel-pack] ${failures.length} 个 ${provider} 账号不可用，已跳过：${failures.join('; ')}`,
           )
         }
+        turn?.selected(entry.id)
         return { entry, credential }
       } catch (error) {
         failures.push(`${entry.id}: 凭据 JSON 损坏 (${String(error)})`)
@@ -1000,6 +1027,35 @@ export class AccountPool {
       )
     }
     return null
+  }
+
+  /**
+   * 读取「限流打散」两个可选开关的当前值。
+   *
+   * 默认两者都关（`false`）—— 这是新增行为，未显式打开时不能改变现有延迟
+   * 与选号顺序。文档缺键 / 损坏时已由 `sanitizeRateLimitSpread` 回落。
+   */
+  rateLimitSpread(): { delay: boolean; rotation: boolean } {
+    return this.spread.state()
+  }
+
+  /**
+   * 打开/关闭「限流打散」的任一开关并落盘。
+   *
+   * ⚠️ 只更新给出（`undefined` 以外）的字段：调用方可以只切一个开关而不
+   * 影响另一个。落盘失败照常抛出（与其它开关一致），不会静默假成功。
+   */
+  async setRateLimitSpread(next: { delay?: boolean; rotation?: boolean }): Promise<{ delay: boolean; rotation: boolean }> {
+    // Serialize partial updates. Only publish settings once their write has
+    // succeeded; a rejected write must not poison subsequent edits.
+    const write = this.spreadWrite.then(async () => {
+      this.assertWritable()
+      const updated = sanitizeRateLimitSpread({ ...this.spread.state(), ...next })
+      await this.spreadStore.save(updated)
+      return this.spread.setConfig(updated)
+    })
+    this.spreadWrite = write.then(() => {}, () => {})
+    return write
   }
 
   /**

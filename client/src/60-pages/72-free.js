@@ -59,7 +59,8 @@
     }
 
     function FreePage(props) {
-      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects } = props
+      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go, goStudio } = props
+      const [showAll, setShowAll] = useState(false)
       const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
       const ok = counts.available ?? 0
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * selectable / total))) : null
@@ -107,7 +108,12 @@
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free', onApply: apply, busy })),
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') },
+          h('div', { className: 'ofm_row' },
+            h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('section.models') },
+              h('button', { type: 'button', 'aria-pressed': !showAll, onClick: () => setShowAll(false) }, `${t('free.title')} · ${total}`),
+              h('button', { type: 'button', 'aria-pressed': showAll, onClick: () => setShowAll(true) }, `${t('roster.all')} · ${data.catalog.length}`))),
+          h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: showAll ? undefined : 'free', onApply: apply, busy, go, goStudio, reloadSummary: summary.reload })),
         h(Section, { title: t('section.dash'), hint: t('section.dashHint') },
           stats.status === 'ready' && stats.data !== undefined ? h(Dashboard, { stats: stats.data, summary: data, t })
             : h('p', { className: 'ofm_note' }, t('loading'))),

@@ -1,8 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import http from 'node:http'
+import path from 'node:path'
+import { EventEmitter } from 'node:events'
 import { createProductionAuthPorts } from '../production-auth.mjs'
+import { authorizeBrowserSession, browserTokenValid, loopbackDebuggerAllowed } from '../production-browser.mjs'
 import { contractError, safeError } from '../auth/errors.mjs'
+import { removeSync } from '../../safe-remove.mjs'
 
 test('manual bootstrap redirects expose only private cookies and location without following the target', async t => {
   let requests = 0
@@ -77,6 +82,9 @@ test('POST callbacks accept only declared JSON or form bodies with trusted origi
     } })
     t.after(() => ports.close())
     const flow = { transactionId: bodyEncoding, flowId: 'post-flow', callbackPath: '/callback', callbackMethod: 'POST', bodyEncoding, allowedOrigins: [origin], responseMode: 'json', responseFields: ['state', 'apiKey', 'error'], requiredFields: ['state'], correlation: { field: 'state', value: state } }
+    for (const allowedOrigins of [[], ['http://studio.example'], [`${origin}/path`], ['https://unlisted.example']]) {
+      await assert.rejects(ports.prepareLoopback({ ...flow, allowedOrigins }), { code: 'NATIVE_AUTH_CALLBACK_INVALID' })
+    }
     ;({ navigateUri } = await ports.prepareLoopback(flow))
     assert.equal((await post(encode({ state, apiKey: 'premature' }))).status, 400)
     const result = await ports.authorizeLoopback({ ...flow, navigateUri, authorizationUrl: origin + '/authorize', expectedState: state })
@@ -140,6 +148,76 @@ async function fixture(t) {
   return { ports, seen, origin, host, manifest }
 }
 
+function browserFixture({ origin = 'https://login.example', token = 'private-browser-token', port = 45123, versionPort = port, targetPort = port, exitBeforeList = false, failRemove = false } = {}) {
+  const events = []
+  let directory = ''
+  let child
+  let exitEmitted = false
+  let removeAttempts = 0
+  const finishExit = () => {
+    if (exitEmitted) return
+    exitEmitted = true
+    events.push('exit')
+    child?.emit('exit', 0)
+  }
+  const spawnImpl = (_command, args) => {
+    directory = args.find(value => value.startsWith('--user-data-dir=')).slice('--user-data-dir='.length)
+    fs.writeFileSync(path.join(directory, 'DevToolsActivePort'), `${port}\n/devtools/browser/probe\n`)
+    child = new EventEmitter()
+    child.pid = 4242
+    child.kill = () => { events.push('kill'); queueMicrotask(finishExit); return true }
+    events.push('spawn')
+    return child
+  }
+  const fetchImpl = async url => {
+    const pathname = new URL(url).pathname
+    events.push(`fetch:${pathname}`)
+    if (pathname === '/json/version') {
+      return { json: async () => ({ webSocketDebuggerUrl: `ws://127.0.0.1:${versionPort}/devtools/browser/probe` }) }
+    }
+    if (pathname === '/json/list') {
+      if (exitBeforeList) {
+        finishExit()
+        throw new Error('private transport detail')
+      }
+      return { json: async () => [{ type: 'page', url: `${origin}/login`, webSocketDebuggerUrl: `ws://127.0.0.1:${targetPort}/devtools/page/1` }] }
+    }
+    throw new Error('unexpected debugger path')
+  }
+  const connectImpl = async (url, _signal, expectedPort) => {
+    assert.equal(expectedPort, port)
+    assert.equal(loopbackDebuggerAllowed(url, port), true)
+    events.push(`connect:${url.includes('/browser/') ? 'browser' : 'page'}`)
+    return {
+      async send(method) {
+        if (method === 'Browser.close') {
+          events.push('browser-close')
+          queueMicrotask(finishExit)
+          return {}
+        }
+        assert.equal(method, 'Runtime.evaluate')
+        events.push('evaluate')
+        return { result: { value: token } }
+      },
+      close() { events.push('connection-close') },
+    }
+  }
+  const removeImpl = async (target, options) => {
+    removeAttempts += 1
+    events.push('remove')
+    if (failRemove) throw new Error(`private cleanup path ${target}`)
+    removeSync(target, options)
+  }
+  return {
+    input: { url: `${origin}/login`, allowedOrigins: [origin], token: { storage: 'localStorage', key: 'token' }, timeoutMs: 5000 },
+    options: { executable: process.execPath, spawnImpl, fetchImpl, connectImpl, removeImpl },
+    events,
+    get directory() { return directory },
+    get child() { return child },
+    get removeAttempts() { return removeAttempts },
+  }
+}
+
 test('private bootstrap uses declared endpoint and credential binding without redacting auth response', async t => {
   const { ports, seen } = await fixture(t)
   const value = await ports.bootstrapJson({ endpointId: 'login', query: { provider: 'test' }, body: { code: 'one-use' } }, { credential: { secrets: { accessToken: 'private-old-token' } } })
@@ -172,6 +250,7 @@ test('loopback listener validates state and closes after a valid callback', asyn
   t.after(() => ports.close())
   const flow = { flowId: 'flow', transactionId: 'txn', callbackPorts: [0], callbackPath: '/auth/callback' }
   ;({ navigateUri } = await ports.prepareLoopback(flow))
+  assert.equal(new URL(navigateUri).hostname, '127.0.0.1')
   const result = await ports.authorizeLoopback({ ...flow, navigateUri, authorizationUrl: `https://login.example/authorize?state=${state}`, expectedState: state })
   assert.deepEqual(result, { code: 'accepted', state })
   await assert.rejects(fetch(navigateUri))
@@ -199,7 +278,19 @@ test('isolated browser authorization is scoped, private and cancelled with the h
   } })
   t.after(() => ports.close())
   const input = { packageId: 'sample', transactionId: 'txn', nonce: 'n'.repeat(32), url: `${origin}/login`, allowedOrigins: [origin], isolatedProfile: true, token: { storage: 'localStorage', key: 'token' }, timeoutMs: 10000 }
-  for (const patch of [{ packageId: 'other' }, { url: 'https://denied.example/login' }, { allowedOrigins: ['https://denied.example'] }, { isolatedProfile: false }, { token: { storage: 'cookies', key: 'token' } }, { url: `${origin}/login`, allowedOrigins: [origin + '/path'] }, { timeoutMs: -1 }]) {
+  for (const patch of [
+    { packageId: 'other' },
+    { url: 'https://denied.example/login' },
+    { url: 'http://login.example/login' },
+    { allowedOrigins: ['https://denied.example'] },
+    { allowedOrigins: [origin, origin] },
+    { allowedOrigins: ['http://login.example'] },
+    { isolatedProfile: false },
+    { token: { storage: 'cookies', key: 'token' } },
+    { token: { storage: 'localStorage', key: 'bad\nkey' } },
+    { url: `${origin}/login`, allowedOrigins: [origin + '/path'] },
+    { timeoutMs: -1 },
+  ]) {
     await assert.rejects(ports.authorizeBrowser({ ...input, ...patch }), { code: 'NATIVE_AUTH_BROWSER_SCOPE_DENIED' })
   }
   assert.equal(calls.length, 0)
@@ -210,6 +301,85 @@ test('isolated browser authorization is scoped, private and cancelled with the h
   await assert.rejects(waiting, { code: 'CANCELLED' })
   assert.equal(calls[1].options.signal.aborted, true)
   await assert.rejects(ports.authorizeBrowser(input), { code: 'NATIVE_AUTH_CLOSED' })
+})
+
+test('authorizeBrowser rejects invalid browser tokens without echoing their values', async () => {
+  const origin = 'https://login.example'
+  const manifest = { permissions: { network: [origin] }, contributes: { providers: [{ id: 'sample' }] } }
+  const input = { packageId: 'sample', transactionId: 'txn', nonce: 'n'.repeat(32), url: `${origin}/login`, allowedOrigins: [origin], isolatedProfile: true, token: { storage: 'localStorage', key: 'token' }, timeoutMs: 10000 }
+  for (const token of ['x'.repeat(65537), 'private\nsecret', '   ', 42, null]) {
+    const ports = createProductionAuthPorts({ packageId: 'sample', manifest, host: () => ({}), browserSession: async () => ({ token }) })
+    await assert.rejects(ports.authorizeBrowser(input), error => {
+      assert.equal(error.code, 'NATIVE_AUTH_BROWSER_INVALID_RESULT')
+      assert.doesNotMatch(String(error.message), /private|x{20}/)
+      return true
+    })
+    await ports.close()
+  }
+})
+
+test('browser token and loopback debugger constraints reject unsafe values', () => {
+  assert.equal(browserTokenValid('private-token'), true)
+  assert.equal(browserTokenValid('x'.repeat(65536)), true)
+  assert.equal(browserTokenValid('x'.repeat(65537)), false)
+  assert.equal(browserTokenValid('private\nsecret'), false)
+  assert.equal(browserTokenValid('   '), false)
+  assert.equal(browserTokenValid(42), false)
+  assert.equal(loopbackDebuggerAllowed('ws://127.0.0.1:45123/devtools/browser/probe', 45123), true)
+  assert.equal(loopbackDebuggerAllowed('ws://127.0.0.1:45124/devtools/browser/probe', 45123), false)
+  assert.equal(loopbackDebuggerAllowed('ws://localhost:45123/devtools/browser/probe', 45123), false)
+  assert.equal(loopbackDebuggerAllowed('ws://[::1]:45123/devtools/browser/probe', 45123), false)
+  assert.equal(loopbackDebuggerAllowed('http://127.0.0.1:45123/devtools/browser/probe', 45123), false)
+  assert.equal(loopbackDebuggerAllowed('ws://user:secret@127.0.0.1:45123/devtools/browser/probe', 45123), false)
+})
+
+test('isolated browser authorization waits for browser exit before removing the captured-token profile', async t => {
+  const fx = browserFixture()
+  t.after(() => { if (fx.directory && fs.existsSync(fx.directory)) removeSync(fx.directory, { recursive: true, force: true }) })
+  assert.deepEqual(await authorizeBrowserSession(fx.input, fx.options), { token: 'private-browser-token' })
+  assert.equal(fs.existsSync(fx.directory), false)
+  assert.equal(fx.events.includes('kill'), false)
+  assert.ok(fx.events.indexOf('exit') >= 0 && fx.events.indexOf('exit') < fx.events.indexOf('remove'))
+})
+
+test('browser authorization rejects a debugger URL on another loopback port and cleans up', async t => {
+  const fx = browserFixture({ versionPort: 45124 })
+  t.after(() => { if (fx.directory && fs.existsSync(fx.directory)) removeSync(fx.directory, { recursive: true, force: true }) })
+  await assert.rejects(authorizeBrowserSession(fx.input, fx.options), { code: 'NATIVE_AUTH_BROWSER_DEBUGGER_DENIED' })
+  assert.equal(fx.events.some(event => event.startsWith('connect:')), false)
+  assert.equal(fs.existsSync(fx.directory), false)
+  assert.ok(fx.events.indexOf('kill') >= 0 && fx.events.indexOf('kill') < fx.events.indexOf('remove'))
+})
+
+test('browser authorization maps an exit during target discovery to CLOSED and cleans up', async t => {
+  const fx = browserFixture({ exitBeforeList: true })
+  t.after(() => { if (fx.directory && fs.existsSync(fx.directory)) removeSync(fx.directory, { recursive: true, force: true }) })
+  await assert.rejects(authorizeBrowserSession(fx.input, fx.options), error => {
+    assert.equal(error.code, 'NATIVE_AUTH_BROWSER_CLOSED')
+    assert.doesNotMatch(String(error.message), /private transport detail/)
+    return true
+  })
+  assert.equal(fs.existsSync(fx.directory), false)
+})
+
+test('browser authorization fails closed when captured-token profile cleanup keeps failing', async t => {
+  const fx = browserFixture({ failRemove: true })
+  t.after(() => { if (fx.directory && fs.existsSync(fx.directory)) removeSync(fx.directory, { recursive: true, force: true }) })
+  await assert.rejects(authorizeBrowserSession(fx.input, fx.options), error => {
+    assert.equal(error.code, 'NATIVE_AUTH_BROWSER_CLEANUP_FAILED')
+    assert.equal(error.message, 'NATIVE_AUTH_BROWSER_CLEANUP_FAILED')
+    assert.doesNotMatch(String(error.message), /private-browser-token|private cleanup path/)
+    return true
+  })
+  assert.equal(fx.removeAttempts, 3)
+  assert.equal(fs.existsSync(fx.directory), true)
+})
+
+test('browser profile cleanup stays on the Windows-safe removal path', () => {
+  const source = fs.readFileSync(new URL('../production-browser.mjs', import.meta.url), 'utf8')
+  assert.match(source, /import \{ removeSync \} from '\.\.\/safe-remove\.mjs'/)
+  assert.doesNotMatch(source, /\bfs\.rm(?:Sync)?\s*\(/)
+  assert.match(source, /NATIVE_AUTH_BROWSER_CLEANUP_FAILED/)
 })
 
 test('private account refresh delegates only the owning package and provider', async () => {

@@ -221,6 +221,8 @@ export const MINIMAX_TOKEN_PATH = '/oauth2/token'
 export const MINIMAX_REVOKE_PATH = '/oauth2/revoke'
 /** 远端模型目录（需 `?region=&buildEnv=`）。 */
 export const MINIMAX_MODELS_PATH = '/mavis/api/v1/models'
+/** 账号身份（`realUserID`）查询（与 `minimax-cloud` 同属账号 API）。 */
+export const MINIMAX_USER_INFO_PATH = '/v1/api/user/info'
 /**
  * 推理路径（Anthropic Messages）。
  *

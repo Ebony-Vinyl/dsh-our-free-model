@@ -67,6 +67,16 @@ const initial = verifyConsumerState()
 const api = await import(pathToFileURL(path.join(initial.consumerRoot, 'scripts/artifact-lib/index.mjs')).href)
 export function verifyArtifact(directory, { expectedDigest } = {}) {
   verifyConsumer()
-  return api.verifyArtifact(directory, { expectedDigest, expectedSdk: api.sdkBinding() })
+  try {
+    return api.verifyArtifact(directory, { expectedDigest, expectedSdk: api.sdkBinding() })
+  } catch (error) {
+    if (error && typeof error === 'object' && !error.code) {
+      const code = /^([A-Z][A-Z0-9_]{2,})(?::|$)/.exec(String(error.message ?? ''))?.[1]
+      if (code) {
+        try { Object.defineProperty(error, 'code', { value: code, configurable: true, writable: true }) } catch { /* best effort */ }
+      }
+    }
+    throw error
+  }
 }
 export const artifactVerifierBinding = () => ({ ...verifyConsumer(), sdk: api.sdkBinding() })

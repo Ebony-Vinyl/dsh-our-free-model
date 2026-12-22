@@ -16,6 +16,9 @@ import { createRouterModule } from './router/index.mjs'
 import { createReviewModule } from './review/index.mjs'
 import { createResearchModule } from './research/index.mjs'
 import { createVisionManagement } from './vision/management.mjs'
+import { createWorkflowsModule } from './workflows/index.mjs'
+import { createMemoryModule } from './memory/index.mjs'
+import { createCodeReviewModule } from './code-review/index.mjs'
 
 // Integration owner adds reviewed static imports here as feature branches merge.
 export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsModule, createMarketModule, createHubLlmModule, createMediaModule,
@@ -23,7 +26,8 @@ export const MODULE_FACTORIES = Object.freeze([createHardwareCatalogDownloadsMod
   ctx => createRetrievalModule(ctx, {}), ctx => createGuardModule(ctx, {}),
   ctx => createStructuredModule(ctx, structuredHost()),
   ctx => createRouterModule(ctx, {}), ctx => createReviewModule(ctx, {}),
-  ctx => createResearchModule(ctx, { model: null }), ctx => createVisionManagement(ctx, {}), createBunRuntimeModule])
+  ctx => createResearchModule(ctx, { model: null }), ctx => createVisionManagement(ctx, {}),
+  createMemoryModule, createCodeReviewModule, createWorkflowsModule, createBunRuntimeModule])
 
 /** Research reaches arbitrary public sites found by the search port; every
  * request still passes the private-address, credential and DNS-pinning checks. */

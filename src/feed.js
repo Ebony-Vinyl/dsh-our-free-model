@@ -1,6 +1,13 @@
 /**
  * The remote announcement feed, plus the feedback form that reports against it.
  *
+ * Legacy note: the plugin runtime no longer polls this editable feed. Version
+ * announcements now come exclusively from the version-bound store below, which
+ * reads the GitHub release artifact after an installed-version change. The
+ * parser/poller exports below remain for migration compatibility and existing
+ * transport tests; the shipped `feed/announcements.json` is empty so old
+ * clients also drop previously cached manual notices on their next poll.
+ *
  * The repository owner publishes announcements by editing one JSON document in
  * the plugin's own GitHub repository — no server, no deploy step. Every running
  * installation re-reads it on boot, on a fixed poll, and on demand, so pushing
@@ -32,6 +39,7 @@ import net from 'node:net'
 import path from 'node:path'
 import tls from 'node:tls'
 import { loadEacRootCa } from './eac.js'
+import { RELEASE_REPOSITORY, fetchReleaseNotes } from '../packages/standalone/release-notes.mjs'
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 
@@ -372,6 +380,221 @@ export class AnnouncementFeed {  /**
       error: this.error,
       lastError: this.error,
     }
+  }
+}
+
+// ── version-bound release announcements ─────────────────────────────────────
+//
+// The plugin no longer polls an owner-editable announcement feed. After an
+// installed version changes, this store fetches that exact release's
+// introduction from the GitHub tag artifact (or the Release body as a
+// fallback) and exposes it through the existing announcement center. A fresh
+// install records its baseline silently; only a real version change creates a
+// new announcement.
+
+const RELEASE_MAX_ANNOUNCEMENTS = 20
+const RELEASE_MAX_HTML_CHARS = 96 * 1024
+const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/
+
+function releaseVersionOf(value) {
+  const version = String(value ?? '').trim().replace(/^v/, '')
+  return RELEASE_VERSION.test(version) ? version : ''
+}
+
+function releaseLink(version, repo = RELEASE_REPOSITORY) {
+  return {
+    url: `https://github.com/${repo}/releases/tag/v${version}`,
+    label: '查看 GitHub 发布说明',
+  }
+}
+
+/** Turn one fetched release introduction into the announcement-center shape. */
+export function releaseAnnouncementItem(intro, now = Date.now()) {
+  const version = releaseVersionOf(intro?.version)
+  if (version === '' || typeof intro?.html !== 'string' || intro.html.trim() === '') return null
+  return {
+    id: `release-v${version}`,
+    title: `v${version} 更新说明`,
+    level: 'update',
+    version,
+    html: intro.html.slice(0, RELEASE_MAX_HTML_CHARS),
+    createdAt: Number.isFinite(intro.publishedAt) && intro.publishedAt > 0 ? intro.publishedAt : now,
+    link: releaseLink(version, intro.repo ?? RELEASE_REPOSITORY),
+  }
+}
+
+/** Fetch the GitHub artifact introduction for one exact version. */
+export async function fetchReleaseIntro(version, {
+  fetchImpl = fetch, timeoutMs = 8000, signal, repo = RELEASE_REPOSITORY,
+} = {}) {
+  const normalized = releaseVersionOf(version)
+  if (normalized === '') return null
+  const notes = await fetchReleaseNotes(`v${normalized}`, { fetchImpl, timeoutMs, signal, repo })
+  if (notes === null) return null
+  const item = releaseAnnouncementItem({ ...notes, repo })
+  if (item === null) return null
+  return { ...notes, ...item, repo }
+}
+
+function normalizeStoredReleaseItem(row) {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) return null
+  const version = releaseVersionOf(row.version)
+  if (version === '' || row.id !== `release-v${version}` || row.level !== 'update') return null
+  if (typeof row.title !== 'string' || row.title.trim() === '' || row.title.length > 200) return null
+  if (typeof row.html !== 'string' || row.html.length > RELEASE_MAX_HTML_CHARS) return null
+  const createdAt = Number(row.createdAt)
+  if (!Number.isFinite(createdAt) || createdAt < 0) return null
+  if (row.link === null || typeof row.link !== 'object' || typeof row.link.url !== 'string'
+    || !/^https:\/\/github\.com\//i.test(row.link.url)) return null
+  return {
+    id: row.id,
+    title: row.title.trim(),
+    level: 'update',
+    version,
+    html: row.html,
+    createdAt,
+    link: {
+      url: row.link.url,
+      label: typeof row.link.label === 'string' ? row.link.label.slice(0, 100) : '',
+    },
+  }
+}
+
+/** Persistent list of release introductions announced after version updates. */
+export class ReleaseAnnouncementStore {
+  constructor({ cacheFile, fetchIntro, onArrival, log = () => {} }) {
+    this.deps = { cacheFile, fetchIntro, onArrival, log }
+    this.state = { fetchedAt: 0, source: '', pendingVersion: '', announcements: [] }
+    this.error = ''
+    this.polling = null
+    this.closed = false
+    this.abort = new AbortController()
+  }
+
+  load(disk = this.readDisk()) {
+    try {
+      const parsed = JSON.parse(disk ?? '')
+      const rows = Array.isArray(parsed?.announcements) ? parsed.announcements : []
+      const seen = new Set()
+      const announcements = []
+      for (const row of rows.slice(0, RELEASE_MAX_ANNOUNCEMENTS)) {
+        const item = normalizeStoredReleaseItem(row)
+        if (item === null || seen.has(item.id)) continue
+        seen.add(item.id)
+        announcements.push(item)
+      }
+      this.state = {
+        fetchedAt: Number(parsed?.fetchedAt) || 0,
+        source: typeof parsed?.source === 'string' ? parsed.source.slice(0, 500) : '',
+        pendingVersion: releaseVersionOf(parsed?.pendingVersion),
+        announcements,
+      }
+    } catch {
+      this.state = { fetchedAt: 0, source: '', pendingVersion: '', announcements: [] }
+    }
+    return this.state
+  }
+
+  readDisk() {
+    try { return fs.readFileSync(this.deps.cacheFile, 'utf8') } catch { return '' }
+  }
+
+  persist() {
+    try {
+      fs.mkdirSync(path.dirname(this.deps.cacheFile), { recursive: true })
+      const temp = `${this.deps.cacheFile}.${process.pid}.tmp`
+      fs.writeFileSync(temp, JSON.stringify(this.state))
+      fs.renameSync(temp, this.deps.cacheFile)
+    } catch (error) {
+      this.deps.log?.(`our-free-model: could not persist release announcements (${error?.message ?? error})`)
+    }
+  }
+
+  /** Queue the release introduction for a version the user just installed. */
+  noteUpdate(version) {
+    const normalized = releaseVersionOf(version)
+    if (normalized === '' || this.closed) return ''
+    if (!this.state.announcements.some(item => item.version === normalized)) {
+      this.state.pendingVersion = normalized
+      this.persist()
+    }
+    return this.state.pendingVersion
+  }
+
+  get pendingVersion() { return this.state.pendingVersion }
+
+  /** Fetch the queued release introduction. Concurrent callers share the request. */
+  refresh() {
+    if (this.polling !== null) return this.polling
+    const pending = this.state.pendingVersion
+    if (pending === '' || this.closed) {
+      return Promise.resolve({ arrived: [], total: this.state.announcements.length, source: this.state.source })
+    }
+    this.polling = (async () => {
+      try {
+        const fetchIntro = this.deps.fetchIntro ?? ((version, options) => fetchReleaseIntro(version, {
+          fetchImpl: fetch, signal: this.abort.signal,
+        }))
+        const intro = await fetchIntro(pending, { signal: this.abort.signal })
+        if (this.closed) return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+        if (intro === null || intro === undefined) {
+          this.error = `release introduction unavailable for v${pending}`
+          this.deps.log?.(`our-free-model: ${this.error}`)
+          return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+        }
+        const item = releaseAnnouncementItem({ ...intro, version: intro.version ?? pending })
+        if (item === null) {
+          this.error = `release introduction invalid for v${pending}`
+          this.deps.log?.(`our-free-model: ${this.error}`)
+          return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+        }
+        const existed = this.state.announcements.some(row => row.id === item.id)
+        if (!existed) {
+          this.state.announcements = [item, ...this.state.announcements].slice(0, RELEASE_MAX_ANNOUNCEMENTS)
+        }
+        this.state.fetchedAt = Date.now()
+        this.state.source = typeof intro.source === 'string' ? intro.source.slice(0, 500) : ''
+        this.state.pendingVersion = ''
+        this.error = ''
+        this.persist()
+        if (!existed) this.deps.onArrival?.([item])
+        return {
+          arrived: existed ? [] : [item],
+          total: this.state.announcements.length,
+          source: this.state.source,
+        }
+      } catch (error) {
+        if (!this.closed) {
+          this.error = String(error?.message ?? error)
+          this.deps.log?.(`our-free-model: release introduction failed (${this.error})`)
+        }
+        return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+      } finally {
+        this.polling = null
+      }
+    })()
+    return this.polling
+  }
+
+  /** Snapshot for the settings page and push payload. */
+  view({ ackedIds = [] } = {}) {
+    const acked = ackedIds instanceof Set ? ackedIds : new Set(ackedIds)
+    const items = this.state.announcements
+      .map(item => ({ ...item, acked: acked.has(item.id) }))
+      .sort((left, right) => right.createdAt - left.createdAt || right.version.localeCompare(left.version, 'en'))
+    return {
+      items,
+      unread: items.filter(item => item.acked !== true).length,
+      fetchedAt: this.state.fetchedAt,
+      source: this.state.source,
+      error: this.error,
+      lastError: this.error,
+    }
+  }
+
+  dispose() {
+    this.closed = true
+    this.abort.abort()
   }
 }
 

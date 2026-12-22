@@ -480,10 +480,10 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
   }
   function planAgentResources({ clientId, resources }) {
     selectedClient(clientId)
-    if (!Array.isArray(resources) || !resources.length || resources.length > 3) throw error('Invalid agent resources')
+    if (!Array.isArray(resources) || resources.length > 6) throw error('Invalid agent resources')
     const rows = resources.map(row => {
       fields(row, ['kind', 'name', 'content'])
-      if (!['ofm-mouth', 'ofm-eyes', 'ofm-mouth-eyes-instructions'].includes(row.name) || !['mcp', 'prompt'].includes(row.kind)) throw error('Invalid agent resource')
+      if (!['ofm-mouth', 'ofm-eyes', 'ofm-mouth-eyes-instructions', 'ofm-workflows', 'ofm-workflows-instructions'].includes(row.name) || !['mcp', 'prompt'].includes(row.kind)) throw error('Invalid agent resource')
       const previous = state.resources.find(item => item.clientId === clientId && item.name === row.name && item.kind === row.kind && item.content === row.content)
       return validateResource({ ...clone(row), id: previous?.id ?? crypto.randomUUID(), enabled: true, clientId })
     })
@@ -504,7 +504,7 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
   }
   function rollbackAgentResources({ clientId, resourceIds }) {
     selectedClient(clientId)
-    if (!Array.isArray(resourceIds) || !resourceIds.length || resourceIds.length > 3 || new Set(resourceIds).size !== resourceIds.length) throw error('Invalid agent resource receipt')
+    if (!Array.isArray(resourceIds) || !resourceIds.length || resourceIds.length > 6 || new Set(resourceIds).size !== resourceIds.length) throw error('Invalid agent resource receipt')
     resourceIds.forEach(identifier)
     for (const id of resourceIds) {
       const row = state.resources.find(row => row.id === id)

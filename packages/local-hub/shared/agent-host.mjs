@@ -9,8 +9,9 @@ import { fail } from '../contracts.mjs'
 export function createManagedAgentPorts({ dataDir, workbench, library, nativeSelection } = {}) {
   const current = () => workbench?.()?.clients?.() ?? []
   async function detect() {
+    const clients = current()
     const managed = workbenchDescriptors(dataDir).map(row => {
-      const client = current().find(client => client.id === row.clientId)
+      const client = clients.find(client => client.id === row.clientId)
       return { ...row, detected: client?.installed === true && client.mode === 'gateway' && !client.nativeOnly,
         allowedRoots: [row.profileRoot] }
     })
@@ -28,8 +29,15 @@ export function createManagedAgentPorts({ dataDir, workbench, library, nativeSel
       if (!row || row.mode !== 'AUTO' || row.detected !== true) fail('LH_NOT_READY', 503)
       return { ...row, allowedRoots: row.allowedRoots ?? [nativeSelection.home] }
     },
-    workbench: Object.freeze({ clients: current }),
-    library: Object.freeze(Object.fromEntries(['planAgentResources', 'applyAgentResources', 'rollbackAgentResources'].map(method => [method, input => {
+    workbench: Object.freeze({
+      clients: current,
+      plan: input => {
+        const owner = workbench?.()
+        if (typeof owner?.plan !== 'function') fail('LH_NOT_READY', 503)
+        return owner.plan(input)
+      },
+    }),
+    library: Object.freeze(Object.fromEntries(['list', 'planAgentResources', 'applyAgentResources', 'rollbackAgentResources'].map(method => [method, input => {
       const owner = library?.()
       if (typeof owner?.[method] !== 'function') fail('LH_NOT_READY', 503)
       return owner[method](input)

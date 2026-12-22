@@ -181,13 +181,21 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       fs.renameSync(path.join(base, id), path.join(directory, 'missing'))
       builtinCatalog({ directory })
       assert.deepEqual(readJson(index).packages.map(row => row.id), original.map(row => row.id))
+      assert.deepEqual(fs.readdirSync(path.join(directory, 'artifacts')).filter(name => name.endsWith('.previous')), [],
+        'rebuilt built-in cache removes its superseded copy')
 
       const file = path.join(base, id, version, 'artifact.json')
       const expected = fs.readFileSync(file)
       fs.writeFileSync(file, 'broken')
-      const rename = child.mock.method(fs, 'renameSync')
-      rename.mock.mockImplementationOnce(() => { throw new Error('swap failed') }, 1)
+      const originalRename = fs.renameSync
+      let renames = 0
+      const rename = child.mock.method(fs, 'renameSync', (from, to) => {
+        renames += 1
+        if (renames === 2) throw new Error('swap failed')
+        return originalRename(from, to)
+      })
       assert.throws(() => builtinCatalog({ directory }), /swap failed/)
+      assert.equal(renames, 3, 'the failed exchange restores the previous tree')
       assert.equal(fs.readFileSync(file, 'utf8'), 'broken', 'failed swap restored the previous tree')
       rename.mock.restore()
       builtinCatalog({ directory })

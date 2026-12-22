@@ -40,6 +40,7 @@ function checkHttpTarget(args) {
 
 function childArguments(args, optionsIndex) {
   const parameters = [...args]
+  if (process.env.OFM_OFFLINE_PRELOAD_NO_CHILD === '1') return parameters
   const options = typeof parameters[optionsIndex] === 'object' && parameters[optionsIndex] !== null ? parameters[optionsIndex] : {}
   const environment = { ...(options.env ?? process.env) }
   const existing = environment.NODE_OPTIONS ?? ''

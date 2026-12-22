@@ -51,7 +51,7 @@ class InstallStore {
     packageId(id); exactVersion(row.version); dataId(row.dataId); assertContract('ManifestV3', row.manifest)
     if (metadata(row.manifest).dataVersion !== row.dataVersion || stable(row.provenance) !== stable(row.resolution.provenance)) fail('INSTALL_RECOVERY_REQUIRED')
   }
-  async restore() {
+  async restore(signal) {
     for (const name of ['artifacts', 'staging', 'data']) { const dir = path.join(this.#root, name); await fs.mkdir(dir, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error }); await plain(dir, { directory: true }) }
     if (await plain(path.join(this.#root, 'state.json'), { missing: true })) {
       const state = await readJson(path.join(this.#root, 'state.json'))
@@ -74,6 +74,7 @@ class InstallStore {
     const records = [...Object.values(this.#state.active), ...Object.values(this.#state.builtins), ...Object.values(this.#state.retained), ...Object.values(this.#state.history).flat()]
     if (records.length > 1024) fail('INSTALL_RECOVERY_REQUIRED')
     for (const row of records) {
+      checkAbort(signal)
       if (this.#identities.versions[`${row.id}@${row.version}`] !== row.artifactDigest) fail('INSTALL_RECOVERY_REQUIRED')
       await plain(this.#data(row.id, row.dataId), { directory: true })
     }
@@ -89,9 +90,17 @@ class InstallStore {
     // hooks on restart; reverify immutable bytes and mount metadata only.
     if (this.#runtime.listInstalled().length) fail('INSTALL_RUNTIME_NOT_EMPTY')
     try {
-      const verified = new Set()
-      for (const row of records) if (!verified.has(row.artifactDigest)) { await this.#verified(row); verified.add(row.artifactDigest) }
-      for (const row of Object.values(this.#state.active)) await this.#mount(row)
+      const verified = new Set(), activeInputs = new Map()
+      for (const row of records) {
+        if (verified.has(row.artifactDigest)) continue
+        const { input } = await this.#verified(row, undefined, signal)
+        verified.add(row.artifactDigest)
+        if (this.#state.active[row.id] === row) activeInputs.set(row.id, input)
+      }
+      for (const row of Object.values(this.#state.active)) {
+        checkAbort(signal)
+        await this.#runtime.install(activeInputs.get(row.id), { enabled: row.enabled })
+      }
     }
     catch (error) { for (const row of Object.values(this.#state.active)) await this.#runtime.uninstall(row.id).catch(() => {}); throw safeError(error, 'INSTALL_RECOVERY_REQUIRED') }
     await writeAtomic(this.#root, 'state.json', this.#state); await writeAtomic(this.#root, 'identities.json', this.#identities)
@@ -406,6 +415,7 @@ export async function openInstallStore(options) {
   let release, claimedRuntime
   try {
     if (!options || typeof options.verifyArtifact !== 'function' || !options.sources || ['versions', 'resolve', 'fetchArtifact'].some(key => typeof options.sources[key] !== 'function') || !options.runtime || ['install', 'uninstall', 'enable', 'disable', 'listInstalled'].some(key => typeof options.runtime[key] !== 'function') || typeof options.directory !== 'string' || !path.isAbsolute(options.directory)) fail('INSTALL_TRUSTED_PORT_REQUIRED')
+    checkAbort(options.signal)
     if (options.runtime.listInstalled().length) fail('INSTALL_RUNTIME_NOT_EMPTY')
     if (runtimeOwners.has(options.runtime)) fail('INSTALL_RUNTIME_OWNED')
     runtimeOwners.add(options.runtime); claimedRuntime = options.runtime
@@ -426,7 +436,9 @@ export async function openInstallStore(options) {
     if (!initialized) await writeAtomic(directory, 'store.json', { format: 'ofm-install-root/1', initialized: false })
     const unlock = release
     release = async () => { await unlock(); runtimeOwners.delete(options.runtime) }
-    const store = new InstallStore(directory, release, options); await store.restore()
+    // Finish creating both files and the root marker before honoring a late
+    // cancellation. An interrupted first initialization cannot be reopened.
+    const store = new InstallStore(directory, release, options); await store.restore(initialized ? options.signal : undefined)
     await writeAtomic(directory, 'store.json', { format: 'ofm-install-root/1', initialized: true }); return store
   } catch (error) { await release?.().catch(() => {}); if (claimedRuntime) runtimeOwners.delete(claimedRuntime); throw safeError(error, 'INSTALL_STORAGE_FAILED') }
 }

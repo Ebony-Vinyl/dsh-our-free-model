@@ -18,7 +18,7 @@ const nodes = (tree, result = []) => {
   return result
 }
 
-function mount(rpcImpl, page = false) {
+function mount(rpcImpl, page = false, channelId = 'minimax') {
   let bundle, cursor = 0, pending = [], disposed = false, lateWrites = 0
   const cells = [], cleanups = new Map(), events = new Map()
   const same = (left, right) => left && right && left.length === right.length && left.every((value, index) => Object.is(value, right[index]))
@@ -48,10 +48,13 @@ function mount(rpcImpl, page = false) {
     removeEventListener: name => events.delete(name),
     dispatchEvent() {},
   }
-  new Function('window', 'setInterval', 'clearInterval', source)(window, () => 1, () => {})
+  const timers = new Set()
+  new Function('window', 'setInterval', 'clearInterval', source)(window, (fn, delay) => {
+    const timer = { fn, delay }; timers.add(timer); return timer
+  }, timer => timers.delete(timer))
   const api = bundle.factory(() => react).__test
   const props = {
-    channel: { id: 'minimax', name: 'MiniMax' },
+    channel: { id: channelId, name: 'MiniMax' },
     status: { accounts: { total: 1, enabled: 1 } },
     t: key => api.DICT.zh[key] ?? key,
     onChanged() {}, onError() {}, rpc: rpcImpl,
@@ -67,7 +70,7 @@ function mount(rpcImpl, page = false) {
   const button = label => nodes(render()).find(node => node.type === 'button' && node.children.includes(label))
   render()
   return {
-    api, props, events, render, button,
+    api, props, events, render, button, timers,
     text: () => JSON.stringify(render()),
     unmount() { disposed = true; for (const cleanup of cleanups.values()) cleanup?.() },
     get lateWrites() { return lateWrites },
@@ -102,6 +105,91 @@ for (const [method, key, fold] of [
 }
 console.log('ok channel RPC arrays reject objects, null and invalid records; retries recover actual cards')
 
+// Exercise the actual account button and status dialog with an isolated local RPC.
+{
+  let started = 0, polls = 0, changed = 0
+  const initialRead = deferred()
+  const app = mount(async (method, payload) => {
+    if (method === 'account.create') {
+      started++
+      assert.equal(payload.provider, 'minimaxintl')
+      return { accountId: 'fixture' }
+    }
+    if (method !== 'login.poll') return good[method]
+    assert.equal(payload.accountId, 'fixture')
+    if (++polls === 1) { await initialRead.promise; throw Error('sensitive-internal-error') }
+    return polls === 2 ? { done: false } : { done: true, success: true, login: 'fixture user' }
+  }, false, 'minimaxintl')
+  app.props.onChanged = () => { changed++ }
+  await app.button('添加账号').props.onClick()
+  const text = () => app.text()
+  assert.match(text(), /等待授权/)
+  const tick = Array.from(app.timers).find(timer => timer.delay === 3000).fn
+  const first = tick()
+  await tick()
+  assert.equal(polls, 1, 'one pending read must not overlap another')
+  initialRead.resolve(); await first
+  assert.match(text(), /暂时无法读取本机登录状态/)
+  const unreadable = nodes(app.render()).find(node => node.props.role === 'status' && /暂时无法读取/.test(node.children.join('')))
+  assert.ok(unreadable && !unreadable.props.className?.includes('ofm_scanline'))
+  assert.doesNotMatch(text(), /sensitive-internal-error/)
+  await tick()
+  assert.match(text(), /等待授权/)
+  assert.doesNotMatch(text(), /暂时无法读取本机登录状态/)
+  await tick()
+  assert.match(text(), /已接入：fixture user/)
+  assert.equal(started, 1)
+  assert.equal(changed, 1)
+  app.unmount()
+}
+console.log('ok account channel recovers a single authorized login after unreadable and pending local status')
+
+for (const provider of ['minimaxintl', 'minimax', 'trae']) {
+  const requests = []
+  const app = mount(async (method, payload) => {
+    if (method === 'account.create') return { accountId: 'fixture' }
+    if (method === 'login.poll') return { done: true, success: false, error: '授权码已过期' }
+    if (method === 'account.delete' || method === 'login.cancel') requests.push([method, { ...payload }])
+    return good[method]
+  }, false, provider)
+  await app.button('添加账号').props.onClick()
+  await app.button('取消').props.onClick()
+  assert.deepEqual(requests, [['login.cancel', { provider, accountId: 'fixture' }]])
+  assert.doesNotMatch(app.text(), /等待授权/)
+  await app.button('添加账号').props.onClick()
+  assert.match(app.text(), /等待授权/)
+  await Array.from(app.timers).find(timer => timer.delay === 3000).fn()
+  assert.match(app.text(), /登录未完成：授权码已过期/)
+  assert.doesNotMatch(app.text(), /等待授权/)
+  app.unmount()
+}
+
+{
+  let cancellations = 0
+  const pending = deferred()
+  const app = mount(async method => {
+    if (method === 'account.create') return { accountId: 'fixture' }
+    if (method === 'login.poll') return pending.promise
+    if (method === 'login.cancel' && ++cancellations === 1) throw new Error('private fixture detail')
+    return good[method]
+  }, false, 'minimaxintl')
+  await app.button('添加账号').props.onClick()
+  assert.match(app.text(), /等待授权/)
+  const poll = Array.from(app.timers).find(timer => timer.delay === 3000).fn()
+  await app.button('取消').props.onClick()
+  pending.resolve({ done: true, success: true })
+  await poll
+  assert.doesNotMatch(app.text(), /private fixture detail|已接入：/)
+  assert.match(app.text(), /取消失败/)
+  const alert = nodes(app.render()).find(node => node.props.role === 'alert' && /取消失败/.test(node.children.join('')))
+  assert.ok(alert, 'failed cancellation must be announced')
+  assert.doesNotMatch(alert.props.className ?? '', /ofm_scanline/, 'actionable errors must not fade like pending status')
+  await app.button('取消').props.onClick()
+  assert.equal(cancellations, 2)
+  assert.doesNotMatch(app.text(), /取消失败|等待授权/)
+  app.unmount()
+}
+
 const validation = mount(async method => good[method])
 await settle()
 const { validateChannelResult } = validation.api
@@ -124,6 +212,13 @@ const fetched = '2026-12-03T04:50:00.000Z'
 for (const refreshedAt of [fetched, Date.parse(fetched), '2024-02-29T23:30:00Z', '2024-03-01T00:30:00+01:00']) {
   validateChannelResult('model.list', liveModels(refreshedAt))
 }
+for (const cached of [true, false]) {
+  validateChannelResult('model.list', { ...liveModels(fetched), catalog: { ...liveModels(fetched).catalog, cached } })
+}
+assert.throws(() => validateChannelResult('model.list', { models: [], catalog: { source: 'static-snapshot', snapshotDate: '2026-09-27', cached: true } }),
+  { code: 'INVALID_CHANNEL_RESPONSE' }, 'only a live catalog may carry the cached flag')
+assert.throws(() => validateChannelResult('model.list', { ...liveModels(fetched), catalog: { ...liveModels(fetched).catalog, cached: 'yes' } }),
+  { code: 'INVALID_CHANNEL_RESPONSE' }, 'cached must be a boolean')
 // A remote browser can be behind the host. Freeze its clock for the exact cutoff.
 const realNow = Date.now
 try {

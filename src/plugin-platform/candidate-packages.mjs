@@ -1,37 +1,58 @@
 // Host-private F07 -> shipped F06 verifier -> F08 -> actual F02 integration.
 // No install source, trust anchor, permission grant or migration comes from RPC.
 import path from 'node:path'
-import { exactObject, requireThat } from '../agent-runtime/core/guards.mjs'
+import { exactObject, requireThat, fault } from '../agent-runtime/core/guards.mjs'
 import { openSources } from './sources/index.mjs'
 import { openInstallStore } from './install/index.mjs'
+import { checkAbort } from './install/errors.mjs'
 import { verifyArtifact, artifactVerifierBinding } from './artifacts/index.mjs'
+import { BUILTIN_AUTHORITY, BUILTIN_SOURCE_ID, builtinUpgrade, builtinUpgradeCandidates } from './builtin-catalog.mjs'
 
 const request = value => {
   exactObject(value, ['id', 'version', 'sourceId', 'artifactDigest'])
   return value
 }
 const optionsOf = (params, signal) => ({ signal, ...(params.timeoutMs === undefined ? {} : { timeoutMs: params.timeoutMs }) })
-export async function openCandidatePackages({ directory, runtime, configuration, identityPolicy, lifecycle, onChanged = () => {} }) {
+export async function openCandidatePackages({ directory, runtime, configuration, identityPolicy, lifecycle, onChanged = () => {}, initializePackage = async () => {} }) {
   requireThat(configuration && typeof configuration.authorize === 'function' && configuration.catalog && typeof configuration.catalog === 'object', 'CANDIDATE_INSTALL_AUTHORITY_REQUIRED')
   exactObject(configuration.catalog, ['sources', 'trust', 'grants', 'network', 'environment', 'limits'])
+  const { signal } = configuration
+  checkAbort(signal)
   const sources = await openSources({ ...configuration.catalog, directory: path.join(directory, 'native-sources'), identityPolicy })
   const plans = new Map()
   let store, closed = false, cleanupRequired = false
   try {
+    configuration.onStartup?.({ phase: 'installation-restore' })
     store = await openInstallStore({ directory: path.join(directory, 'native-installation'), sources, runtime, verifyArtifact,
-      authorize: configuration.authorize, preflight: configuration.preflight, migrations: configuration.migrations, onPhase: configuration.onPhase,
+      authorize: configuration.authorize, preflight: configuration.preflight, migrations: configuration.migrations, onPhase: configuration.onPhase, signal,
     })
-    if (store.snapshot().revision === 0 && configuration.initialRequests?.length) {
-      // First-run bootstrap installs the whole built-in bundle (22 packages,
-      // digest + SDK verification each). The public RPC keeps the 60s default;
+    const snapshot = store.snapshot()
+    let requests = snapshot.revision === 0 ? configuration.initialRequests : []
+    const upgrade = builtinUpgrade(configuration)
+    if (snapshot.revision > 0 && upgrade?.directory === path.resolve(directory)) {
+      const installed = snapshot.active.trae
+      const pin = snapshot.settings.trae?.pin
+      const candidate = builtinUpgradeCandidates(upgrade).find(row => row.artifactDigest === installed?.artifactDigest)
+      // Never replace an overlay, reinstall an uninstalled package or undo a
+      // rollback. The builtin slot advances only when the transaction commits.
+      if (candidate && installed?.origin === 'builtin' &&
+          installed.provenance.sourceId === BUILTIN_SOURCE_ID && installed.provenance.authority === BUILTIN_AUTHORITY &&
+          snapshot.builtins.trae?.artifactDigest === candidate.artifactDigest && (!pin || pin === upgrade.request.version)) {
+        requests = [upgrade.request]
+      }
+    }
+    if (requests?.length) {
+      configuration.onStartup?.({ phase: 'installation-plan', total: requests.length })
+      // First-run bootstrap installs the whole built-in bundle (digest + SDK
+      // verification each). The public RPC keeps the 60s default;
       // this trusted, one-time bootstrap gets the store's full 300s ceiling so
       // a slow disk or antivirus scan cannot turn a valid install into
       // INSTALL_CANCELLED before the product can boot.
-      await store.apply(
-        await store.plan(configuration.initialRequests, { timeoutMs: 300_000 }),
-        { timeoutMs: 300_000 },
-      )
+      const bootstrap = { timeoutMs: 300_000, signal }
+      await store.apply(await store.plan(requests, bootstrap), bootstrap)
     }
+    checkAbort(signal)
+    configuration.onStartup?.({ phase: 'credentials' })
     const view = row => ({ id: row.id, version: row.version, enabled: row.enabled, origin: row.origin, artifactDigest: row.artifactDigest, runtimeContentSha256: row.runtimeContentSha256,
       dataVersion: row.dataVersion, sourceId: row.provenance.sourceId, authority: row.provenance.authority, trust: row.provenance.trust })
     const status = () => {
@@ -84,9 +105,30 @@ export async function openCandidatePackages({ directory, runtime, configuration,
         exactObject(params, ['id', 'artifactDigest', 'timeoutMs'])
         return mutation(async () => { await store.rollback(params.id, { ...optionsOf(params, signal), artifactDigest: params.artifactDigest }); return status() }, signal)
       }
-      if (method === 'packages.disable' || method === 'packages.enable') {
+      if (method === 'packages.disable') {
         exactObject(params, ['id'])
-        return mutation(async () => { await store[method.split('.')[1]](params.id); return status() }, signal)
+        return mutation(async () => { await store.disable(params.id); return status() }, signal)
+      }
+      if (method === 'packages.enable') {
+        exactObject(params, ['id'])
+        return mutation(async () => {
+          const wasEnabled = store.snapshot().active[params.id]?.enabled === true
+          const after = await store.enable(params.id)
+          if (!wasEnabled) {
+            // An enabled package must never serve requests half-initialized:
+            // restore its host state now, or roll the enable back.
+            try { await initializePackage(params.id, after.active[params.id].artifactDigest) }
+            catch (error) {
+              try { await store.disable(params.id) }
+              catch (rollbackError) {
+                cleanupRequired = true
+                throw Object.assign(fault('CANDIDATE_INSTALL_RECOVERY_NOT_READY'), { cause: rollbackError, initializeError: error })
+              }
+              throw error
+            }
+          }
+          return status()
+        }, signal)
       }
       if (method === 'packages.uninstall') {
         exactObject(params, ['id', 'data'])

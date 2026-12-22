@@ -43,6 +43,7 @@ import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { removeSync } from './safe-remove.mjs'
 import { Worker } from 'node:worker_threads'
 import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
@@ -117,7 +118,7 @@ export const PINNED_EXTENSIONS_PUBLIC_KEY = process.env.OFM_EXTENSIONS_PUBLIC_KE
 
 /**
  * Registry sources, first alive wins: raw, then the two jsDelivr edges, then
- * the same plain-read proxy the announcement feed uses (the feed's comment on
+ * the same plain-read proxy the release-introduction reader uses (its comment on
  * mirrors applies verbatim here).
  */
 export function registrySources() {
@@ -706,6 +707,21 @@ export function createExtensionRuntime({
   let channelRows = []
   let channelManifests = new Map()
   let disposed = false
+  let disposing
+  const lifecycle = new AbortController()
+  const activeRequests = new Set()
+  function assertRunning() {
+    if (disposed) throw new Error('the extension runtime is stopped')
+  }
+  function runtimeSignal(timeoutMs) {
+    return AbortSignal.any([lifecycle.signal, AbortSignal.timeout(timeoutMs)])
+  }
+  function trackRequest(promise) {
+    activeRequests.add(promise)
+    const release = () => { activeRequests.delete(promise) }
+    promise.then(release, release)
+    return promise
+  }
 
   const readJson = (file, fallback) => {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return structuredClone(fallback) }
@@ -744,6 +760,7 @@ export function createExtensionRuntime({
    * two worlds.
    */
   function registerBuiltin(descriptor) {
+    assertRunning()
     if (descriptor === null || typeof descriptor !== 'object') throw new Error('builtin descriptor must be an object')
     const manifest = parsePluginManifest({
       schemaVersion: 2,
@@ -886,6 +903,11 @@ export function createExtensionRuntime({
   }
 
   async function startExtension(record, source) {
+    assertRunning()
+    return trackRequest(startExtensionImpl(record, source))
+  }
+
+  async function startExtensionImpl(record, source) {
     const { manifest } = record
     requireAdmission(record.admissionManifest ?? manifest, 'enable', admissionOptions)
     const config = readConfigStore().values[manifest.id] ?? {}
@@ -900,13 +922,19 @@ export function createExtensionRuntime({
       processes.delete(manifest.id)
       await retired.kill()
     }
+    assertRunning()
     const process_ = new ExtensionProcess({ manifest, source, config, secrets, hostVersion, logger })
     process_.paths = paths
     processes.set(manifest.id, process_)
     try {
       await process_.start()
+      if (disposed) {
+        if (processes.get(manifest.id) === process_) processes.delete(manifest.id)
+        await process_.kill()
+        throw new Error('the extension runtime is stopped')
+      }
     } catch (error) {
-      processes.delete(manifest.id)
+      if (processes.get(manifest.id) === process_) processes.delete(manifest.id)
       throw error
     }
     return process_
@@ -921,6 +949,11 @@ export function createExtensionRuntime({
 
   /** Stop and start one extension so it re-reads config/secrets from disk. */
   async function restartExtension(id) {
+    assertRunning()
+    return trackRequest(restartExtensionImpl(id))
+  }
+
+  async function restartExtensionImpl(id) {
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined || record.enabled !== true) return
@@ -929,18 +962,23 @@ export function createExtensionRuntime({
     try {
       const { source } = verifyInstalled(id)
       await stopExtension(id)
-      await startExtension(record, source)
+      assertRunning()
+      const process_ = await startExtension(record, source)
+      if (disposed) return
       if (manifestHasChannel(record.manifest)) {
-        channelManifests.set(id, record.manifest)
-        const rows = await listChannelModels(processes.get(id), record.manifest)
-        channelRows = [
+        const rows = await listChannelModels(process_, record.manifest)
+        if (disposed) return
+        const nextRows = await applyModelHooks([
           ...channelRows.filter(row => row.extensionId !== id),
           ...buildExtensionCatalog(record.manifest, rows),
-        ]
-        channelRows = await applyModelHooks(channelRows)
+        ])
+        if (disposed) return
+        channelManifests.set(id, record.manifest)
+        channelRows = nextRows
         onCatalogChanged()
       }
     } catch (error) {
+      if (disposed) return
       logger?.warn?.(`our-free-model: extension "${id}" restart failed (${String(error?.message ?? error).slice(0, 200)})`)
     }
   }
@@ -948,30 +986,34 @@ export function createExtensionRuntime({
   // ── install / uninstall ──────────────────────────────────────────────────
 
   async function fetchSignedFile(file) {
-    const response = await fetch(file.url, { redirect: 'error', signal: AbortSignal.timeout(20_000) })
-    if (!response.ok) {
-      discardResponseBody(response)
-      throw new Error(`${file.path} answered HTTP ${response.status}`)
-    }
-    const raw = Buffer.from(await response.arrayBuffer())
-    // The registry's builder signs the decoded source: `size` counts UTF-8
-    // code units and the digest runs over the re-encoded text. Accept that
-    // convention first, then the raw-byte convention for binary assets — the
-    // digest decides which one applies, and the stored bytes are the ones the
-    // signature actually covers.
-    const text = new TextDecoder().decode(raw)
-    const textBytes = Buffer.from(text, 'utf8')
-    const textDigest = crypto.createHash('sha256').update(textBytes).digest('hex')
-    if (textDigest === file.sha256) {
-      if (text.length !== file.size) throw new Error(`${file.path} is ${text.length} characters, the registry signed ${file.size}`)
-      return { bytes: textBytes, text }
-    }
-    const byteDigest = crypto.createHash('sha256').update(raw).digest('hex')
-    if (byteDigest === file.sha256) {
-      if (raw.length !== file.size) throw new Error(`${file.path} is ${raw.length} bytes, the registry signed ${file.size}`)
-      return { bytes: raw, text }
-    }
-    throw new Error(`${file.path} does not match its signed digest (the registry signed ${file.size})`)
+    assertRunning()
+    return trackRequest((async () => {
+      const response = await fetch(file.url, { redirect: 'error', signal: runtimeSignal(20_000) })
+      if (!response.ok) {
+        discardResponseBody(response)
+        throw new Error(`${file.path} answered HTTP ${response.status}`)
+      }
+      const raw = Buffer.from(await response.arrayBuffer())
+      assertRunning()
+      // The registry's builder signs the decoded source: `size` counts UTF-8
+      // code units and the digest runs over the re-encoded text. Accept that
+      // convention first, then the raw-byte convention for binary assets — the
+      // digest decides which one applies, and the stored bytes are the ones the
+      // signature actually covers.
+      const text = new TextDecoder().decode(raw)
+      const textBytes = Buffer.from(text, 'utf8')
+      const textDigest = crypto.createHash('sha256').update(textBytes).digest('hex')
+      if (textDigest === file.sha256) {
+        if (text.length !== file.size) throw new Error(`${file.path} is ${text.length} characters, the registry signed ${file.size}`)
+        return { bytes: textBytes, text }
+      }
+      const byteDigest = crypto.createHash('sha256').update(raw).digest('hex')
+      if (byteDigest === file.sha256) {
+        if (raw.length !== file.size) throw new Error(`${file.path} is ${raw.length} bytes, the registry signed ${file.size}`)
+        return { bytes: raw, text }
+      }
+      throw new Error(`${file.path} does not match its signed digest (the registry signed ${file.size})`)
+    })())
   }
 
   function scanInstalledFile(manifest, file, bytes) {
@@ -997,7 +1039,7 @@ export function createExtensionRuntime({
   // Only the explicit rollback API may replace a pin. Ordinary install callers
   // (including stale UI batches and the automatic updater) cannot bypass it.
   async function installSignedVersion(id, version, { rollingBack = false, observation } = {}) {
-    if (disposed) throw new Error('the extension runtime is stopped')
+    assertRunning()
     assertIdentityAllowed(id, 'install', admissionOptions)
     const registry = await refreshRegistry()
     const entry = registry.plugins.find(plugin => plugin.manifest.id === id)
@@ -1055,6 +1097,7 @@ export function createExtensionRuntime({
       if (previous?.pinnedVersion !== initial?.pinnedVersion) throw new Error('version pin changed during rollback; refresh and retry')
     } else assertPinnedVersion(previous, selectedManifest.version)
     if (Object.keys(lock.extensions).length >= MAX_INSTALLED && previous === undefined) throw new Error(`at most ${MAX_INSTALLED} extensions may be installed at once`)
+    assertRunning()
     const dir = path.join(installDir(id), selectedManifest.version)
     fs.mkdirSync(dir, { recursive: true })
     for (const { file, bytes } of downloaded) {
@@ -1093,7 +1136,7 @@ export function createExtensionRuntime({
    * outside that list is read or copied.
    */
   async function installLocal({ path: sourceDir, acknowledgeUnsigned = false } = {}) {
-    if (disposed) throw new Error('the extension runtime is stopped')
+    assertRunning()
     if (acknowledgeUnsigned !== true) throw new Error('local plugins require an explicit unsigned-package acknowledgement')
     if (typeof sourceDir !== 'string' || sourceDir.trim() === '') throw new Error('local plugin path is required')
     // Use the same native canonical spelling for the root and its files.
@@ -1179,6 +1222,7 @@ export function createExtensionRuntime({
   }
 
   async function uninstall(id) {
+    assertRunning()
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be uninstalled`)
     const lock = readLock()
     if (lock.extensions[id] === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1187,7 +1231,7 @@ export function createExtensionRuntime({
     removeStoredValues(configPath, id)
     removeStoredValues(secretsPath, id)
     fs.rmSync(storagePathFor(id), { force: true })
-    fs.rmSync(installDir(id), { recursive: true, force: true })
+    removeSync(installDir(id), { recursive: true, force: true })
     delete lock.extensions[id]
     writeLock(lock)
     audit('uninstall', id)
@@ -1196,6 +1240,7 @@ export function createExtensionRuntime({
   }
 
   async function setEnabled(id, enabled) {
+    assertRunning()
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" is always enabled`)
     const lock = readLock()
     const record = lock.extensions[id]
@@ -1250,6 +1295,7 @@ export function createExtensionRuntime({
   }
 
   function setPinnedVersion(id, version) {
+    assertRunning()
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be pinned`)
     const lock = readLock(), record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1263,6 +1309,7 @@ export function createExtensionRuntime({
   }
 
   async function rollback(id, version) {
+    assertRunning()
     if (typeof version !== 'string' || version === '') throw new Error('rollback version is required')
     const result = await installSignedVersion(id, version, { rollingBack: true })
     audit('rollback', id, { version })
@@ -1270,6 +1317,7 @@ export function createExtensionRuntime({
   }
 
   async function saveConfig(id, values) {
+    assertRunning()
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1290,6 +1338,7 @@ export function createExtensionRuntime({
   }
 
   async function saveSecret(id, key, value) {
+    assertRunning()
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1328,6 +1377,7 @@ export function createExtensionRuntime({
    *  a thrown hook is the failure. Disabled extensions have no process to
    *  ask — that is a verdict, not an error. */
   async function runSelfTest(id) {
+    assertRunning()
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1393,6 +1443,7 @@ export function createExtensionRuntime({
   }
 
   async function refreshRegistry({ force = false } = {}) {
+    assertRunning()
     const cached = readJson(registryCachePath, null)
     // Version 1 caches hold the legacy-only shelf. Reuse them for a first paint
     // only after a refresh attempt, never as a fresh answer: otherwise an
@@ -1402,7 +1453,7 @@ export function createExtensionRuntime({
       return cached.view
     }
     if (refreshing !== null) return refreshing
-    const run = readRegistry(cached)
+    const run = trackRequest(readRegistry(cached))
     refreshing = run
     try {
       return await run
@@ -1423,8 +1474,8 @@ export function createExtensionRuntime({
       let signatureResponse
       try {
         const [registryResult, signatureResult] = await Promise.allSettled([
-          fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-          fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+          fetch(source, { redirect: 'error', signal: runtimeSignal(10_000) }),
+          fetch(signatureUrlFor(source), { redirect: 'error', signal: runtimeSignal(10_000) }),
         ])
         if (registryResult.status === 'fulfilled') registryResponse = registryResult.value
         if (signatureResult.status === 'fulfilled') signatureResponse = signatureResult.value
@@ -1452,6 +1503,7 @@ export function createExtensionRuntime({
       result => result,
       error => { errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`); throw error },
     )))
+    assertRunning()
     const wins = settled.filter(result => result.status === 'fulfilled').map(result => result.value)
     if (wins.length > 0) {
       const view = mergeRegistryViews(wins.map(win => win.view))
@@ -1511,7 +1563,12 @@ export function createExtensionRuntime({
    * Digest-checked against the signed registry before the first write, then
    * served from the data dir by digest (immutable per sha256).
    */
-  async function coverImage(id) {
+  function coverImage(id) {
+    if (disposed) return Promise.resolve(null)
+    return trackRequest(loadCoverImage(id))
+  }
+
+  async function loadCoverImage(id) {
     const entry = registryCache?.view?.plugins?.find(plugin => plugin.manifest.id === id)
     const cover = entry?.cover
     if (cover === undefined) return null
@@ -1524,12 +1581,13 @@ export function createExtensionRuntime({
       }
     } catch { /* not cached yet — fetch below */ }
     try {
-      const response = await fetch(cover.url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
+      const response = await fetch(cover.url, { redirect: 'error', signal: runtimeSignal(15_000) })
       if (!response.ok) {
         discardResponseBody(response)
         return null
       }
       const bytes = Buffer.from(await response.arrayBuffer())
+      if (disposed) return null
       if (bytes.length !== cover.size) return null
       if (crypto.createHash('sha256').update(bytes).digest('hex') !== cover.sha256) return null
       // A unique staged name: two parallel requests for the same cover must
@@ -1552,6 +1610,10 @@ export function createExtensionRuntime({
   /** (Re)start every enabled extension and rebuild the channel lane's rows. */
   async function remount() {
     if (disposed) return
+    return trackRequest(remountImpl())
+  }
+
+  async function remountImpl() {
     const lock = readLock()
     pending.clear()
     // Retire only the processes nobody wants any more: one whose extension was
@@ -1570,6 +1632,7 @@ export function createExtensionRuntime({
     channelRows = []
     channelManifests = new Map()
     for (const [id, record] of Object.entries(lock.extensions)) {
+      if (disposed) return
       if (record.enabled !== true) continue
       const policyError = policyProblem(record)
       if (policyError) { pending.set(id, policyError); continue }
@@ -1586,12 +1649,15 @@ export function createExtensionRuntime({
         const { source } = verifyInstalled(id)
         const existing = processes.get(id)
         const process_ = existing !== undefined ? existing : await startExtension(record, source)
+        if (disposed) return
         if (manifestHasChannel(record.manifest)) {
-          channelManifests.set(id, record.manifest)
           const rows = await listChannelModels(process_, record.manifest)
+          if (disposed) return
+          channelManifests.set(id, record.manifest)
           channelRows = channelRows.concat(buildExtensionCatalog(record.manifest, rows))
         }
       } catch (error) {
+        if (disposed) return
         // A row whose bytes no longer hash to the signed digest is not served:
         // stop it, and let the warning say why.
         const stale = processes.get(id)
@@ -1602,7 +1668,10 @@ export function createExtensionRuntime({
         logger?.warn?.(`our-free-model: extension "${id}" did not start (${String(error?.message ?? error).slice(0, 200)})`)
       }
     }
-    channelRows = await applyModelHooks(channelRows)
+    if (disposed) return
+    const hooked = await applyModelHooks(channelRows)
+    if (disposed) return
+    channelRows = hooked
   }
 
   async function listChannelModels(process_, manifest) {
@@ -1610,6 +1679,7 @@ export function createExtensionRuntime({
     try {
       return await process_.call('listModels', [], { manifest }, 'listModels')
     } catch (error) {
+      if (disposed) return []
       logger?.warn?.(`our-free-model: extension "${manifest.id}" model list failed (${String(error?.message ?? error).slice(0, 200)})`)
       return []
     }
@@ -1625,15 +1695,18 @@ export function createExtensionRuntime({
   async function applyModelHooks(rows) {
     let current = Array.isArray(rows) ? rows : []
     for (const [id, process_] of processes) {
+      if (disposed) break
       if (!manifestHasEnhancement(process_.manifest)) continue
       if (!Array.isArray(process_.manifest.hooks) || !process_.manifest.hooks.includes('onModels')) continue
       try {
         const result = await process_.call('onModels', [current], { manifest: process_.manifest }, 'onModels')
+        if (disposed) break
         if (Array.isArray(result)) {
           current = result.filter(row => row !== null && typeof row === 'object'
             && typeof row.id === 'string' && row.channel === 'extension')
         }
       } catch (error) {
+        if (disposed) break
         logger?.warn?.(`our-free-model: enhancement "${id}" onModels failed (${String(error?.message ?? error).slice(0, 160)}); the catalog ships unchanged`)
       }
     }
@@ -1709,12 +1782,15 @@ export function createExtensionRuntime({
   async function applyRequestHooks(payload, meta) {
     let body = payload
     for (const [id, process_] of processes) {
+      if (disposed) break
       if (!manifestHasEnhancement(process_.manifest)) continue
       if (!Array.isArray(process_.manifest.hooks) || !process_.manifest.hooks.includes('onRequest')) continue
       try {
         const result = await process_.call('onRequest', [body, meta], { manifest: process_.manifest }, 'onRequest')
+        if (disposed) break
         if (result !== null && typeof result === 'object' && !Array.isArray(result)) body = result
       } catch (error) {
+        if (disposed) break
         logger?.warn?.(`our-free-model: enhancement "${id}" onRequest failed (${String(error?.message ?? error).slice(0, 160)}); the body ships unchanged`)
       }
     }
@@ -1772,6 +1848,7 @@ export function createExtensionRuntime({
 
   /** Every page contribution the console may render, one per enabled plugin. */
   function pages() {
+    assertRunning()
     const out = []
     for (const [id, entry] of builtins) {
       for (const page of Array.isArray(entry.contributions?.pages) ? entry.contributions.pages : []) {
@@ -1862,6 +1939,11 @@ export function createExtensionRuntime({
    * a secret value or a management session.
    */
   async function pageRpc(pluginId, pageId, method, params = {}) {
+    assertRunning()
+    return trackRequest(executePageRpc(pluginId, pageId, method, params))
+  }
+
+  async function executePageRpc(pluginId, pageId, method, params = {}) {
     const found = recordFor(String(pluginId ?? ''))
     if (found === undefined) throw new Error('plugin is not installed')
     const manifest = found.builtin ? found.entry.manifest : found.record.manifest
@@ -1917,7 +1999,7 @@ export function createExtensionRuntime({
           : JSON.stringify(params.body).slice(0, 64 * 1024)
       const response = await fetch(url, {
         method: requestMethod, headers, body,
-        redirect: 'error', signal: AbortSignal.timeout(20_000),
+        redirect: 'error', signal: runtimeSignal(20_000),
       })
       const text = (await response.text()).slice(0, 1024 * 1024)
       return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers.entries()), text }
@@ -1956,7 +2038,7 @@ export function createExtensionRuntime({
 
   /** Optional 2s reconciler for config/lock edits made outside the API. */
   function startWatching({ intervalMs = 2000 } = {}) {
-    if (watchTimer !== null) return
+    if (disposed || watchTimer !== null) return
     const stamps = new Map()
     const stamp = file => { try { const stat = fs.statSync(file); return `${stat.mtimeMs}:${stat.size}` } catch { return '' } }
     const files = [lockPath, configPath, secretsPath]
@@ -2102,6 +2184,7 @@ export function createExtensionRuntime({
    * treated as unseen: a delayed soak is recoverable, a skipped one is not.
    */
   function updatesAvailable() {
+    assertRunning()
     const view = registryCache?.view ?? null
     if (view === null) return []
     const lock = readLock()
@@ -2156,12 +2239,15 @@ export function createExtensionRuntime({
    * are never auto-enabled — a update the user parked stays parked.
    */
   async function autoUpdate() {
+    assertRunning()
     // Both hosts start the registry refresh and auto-update on the same tick.
     if (refreshing !== null) await refreshing
+    assertRunning()
     const updates = updatesAvailable().filter(update => update.ready === true && update.enabled === true)
     const installedRows = []
     const failed = []
     for (const update of updates) {
+      if (disposed) break
       try {
         const record = await installSignedVersion(update.id, update.to, { observation: update })
         installedRows.push({ id: update.id, from: update.from, to: record.version })
@@ -2186,6 +2272,7 @@ export function createExtensionRuntime({
   }
 
   async function initialize() {
+    assertRunning()
     if (native && !nativeInitialization) {
       // Snapshot bytes and durable install transactions belong to the host's
       // verified store (F08). Restoring here rechecks every declared file and
@@ -2193,6 +2280,7 @@ export function createExtensionRuntime({
       nativeInitialization = nativeSnapshot === undefined ? Promise.resolve() : native.restore(nativeSnapshot)
     }
     await nativeInitialization
+    assertRunning()
     await remount()
   }
 
@@ -2202,17 +2290,35 @@ export function createExtensionRuntime({
     // and does not bypass registry authenticity/installation checks in F08.
     native,
     dispose() {
+      if (disposing !== undefined) return disposing
       disposed = true
+      lifecycle.abort()
       if (watchTimer !== null) { clearInterval(watchTimer); watchTimer = null }
       pageTokens.clear()
       pageTokenKeys.clear()
+      pending.clear()
+      channelRows = []
+      channelManifests = new Map()
       const terminations = []
       if (native) terminations.push(native.shutdown())
       for (const [, process_] of processes) terminations.push(process_.kill())
       processes.clear()
+      for (const request of [...activeRequests]) terminations.push(request)
       // Worker termination is async; the host's dispose effect may return this
       // so a hot reload does not race a dying worker against a fresh mount.
-      return Promise.allSettled(terminations)
+      disposing = (async () => {
+        const settled = await Promise.allSettled(terminations)
+        // A lifecycle task that was mid-await may have created a worker while
+        // dispose was settling; terminate anything that appeared.
+        const late = []
+        for (const [id, process_] of [...processes]) {
+          processes.delete(id)
+          late.push(process_.kill())
+        }
+        if (late.length === 0) return settled
+        return [...settled, ...await Promise.allSettled(late)]
+      })()
+      return disposing
     },
     install, installLocal, uninstall, setEnabled, installedHistory, setPinnedVersion, rollback, saveConfig, saveSecret, runSelfTest,
     refreshRegistry, registryStatusSoon, coverImage, updatesAvailable, autoUpdate, registryMeta,

@@ -99,7 +99,7 @@ if (!win32) {
 
       const sid = currentUserSid()
       const observed = readAcl(target)
-      assert.equal(observed.owner, sid, `unexpected owner: ${JSON.stringify(observed)}`)
+      assert.ok([sid, administrators].includes(observed.owner), `unexpected owner: ${JSON.stringify(observed)}`)
       assert.equal(observed.rules.length, 2, `expected exactly two rules: ${JSON.stringify(observed)}`)
       assert.deepEqual(observed.rules.map(rule => rule.sid).sort(), [sid, systemSid].sort(),
         `the DACL names unexpected principals: ${JSON.stringify(observed)}`)

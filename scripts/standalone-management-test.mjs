@@ -226,6 +226,8 @@ try {
   await check('macOS 与 Windows 固定启动器安全引用路径，令牌只经 stdin 复制', verifyLoginLaunchers)
   await check('本机取令牌入口限制来源与参数，拒绝并发且不泄露密钥或创建会话', verifyLoginTerminal)
   await check('真实核心运行时与管理直接组合时摘要仍可读取', verifyCoreManagementSummary)
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [] }))
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {} } })
   key = getKey()
   await check('页面资源本地提供且不包含密钥，健康接口仍兼容', async () => {
@@ -364,6 +366,58 @@ try {
     assert.equal((await request('/api/management/settings', { body: {}, headers: { 'content-type': 'text/plain' } })).status, 415)
     assert.equal((await request('/api/management/settings', { body: { huge: 'x'.repeat(17000) } })).status, 413)
   })
+  await check('invalid proxy errors never echo credentials', async () => {
+    const username = 'proxy-user-91c7'
+    const credentialTail = ['fixture', '91c7a2'].join('-')
+    const proxies = [
+      `ftp://${username}:${credentialTail}@example.invalid:21`,
+      `http://${username}:${credentialTail}@[broken`,
+    ]
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    for (const proxy of proxies) {
+      const settings = await request('/api/management/settings', { body: { freeLane: { proxies: [proxy] } } })
+      assert.equal(settings.status, 400)
+      const settingsText = await settings.text()
+      assert.ok(!settingsText.includes(username) && !settingsText.includes(credentialTail),
+        'settings validation error must not echo proxy credentials')
+
+      const echo = await request('/api/management/lane/echo', { body: { proxy } })
+      assert.equal(echo.status, 502)
+      const echoText = await echo.text()
+      assert.ok(!echoText.includes(username) && !echoText.includes(credentialTail),
+        'lane echo error must not echo proxy credentials')
+    }
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected proxy values must not persist')
+
+    const { setFreeLaneProxies } = await import('../src/egress.js')
+    for (const proxy of proxies) {
+      assert.throws(() => setFreeLaneProxies([proxy]), error => {
+        const message = String(error?.message ?? error)
+        assert.ok(!message.includes(username) && !message.includes(credentialTail),
+          'egress validation error must not echo proxy credentials')
+        return true
+      })
+    }
+  })
+  await check('Headroom rejects embedded credentials without echoing them', async () => {
+    const username = 'headroom-user-72f1'
+    const credentialTail = ['fixture', '44b8d9'].join('-')
+    const marker = `http://${username}:${credentialTail}@127.0.0.1:8787`
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    const save = await request('/api/management/token-saver', {
+      body: { headroom: { enabled: true, url: marker } },
+    })
+    assert.equal(save.status, 400)
+    const saveText = await save.text()
+    assert.ok(!saveText.includes(username) && !saveText.includes(credentialTail),
+      'saving a credential-bearing Headroom URL must not echo it')
+    const probe = await request('/api/management/token-saver/headroom-test', { body: { url: marker } })
+    assert.equal(probe.status, 400)
+    const probeText = await probe.text()
+    assert.ok(!probeText.includes(username) && !probeText.includes(credentialTail),
+      'Headroom probe must not echo a credential-bearing URL')
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected Headroom URL must not persist')
+  })
   await check('设置保存后立即落盘，推理暂停时管理页面可恢复服务', async () => {
     const patch = { enabled: false, exposeRegionModels: false, streamRecovery: false, standaloneProbe: true, defaultMaxTokens: 8192, probeIntervalMinutes: 12 }
     assert.equal((await request('/api/management/settings', { body: patch })).status, 200)
@@ -377,6 +431,48 @@ try {
     assert.equal(calls, before)
     assert.equal((await request('/api/management/settings', { body: { enabled: true } })).status, 200)
     assert.equal((await request('/v1/models', { headers: { authorization: `Bearer ${key}` } })).status, 200)
+  })
+  await check('Token Saver 与本地优化设置可通过独立端管理接口读写', async () => {
+    const saver = await request('/api/management/token-saver')
+    assert.equal(saver.status, 200)
+    const initial = await saver.json()
+    assert.equal(initial.enabled, true)
+    assert.equal(initial.rtk, true)
+    assert.ok(Array.isArray(initial.cavemanLevels) && initial.cavemanLevels.includes('ultra'))
+    assert.equal(typeof initial.headroom?.url, 'string')
+
+    const badUrl = await request('/api/management/token-saver', { body: { headroom: { url: 'ftp://nope' } } })
+    assert.equal(badUrl.status, 400)
+    const badTimeout = await request('/api/management/token-saver', { body: { headroom: { timeoutMs: 0 } } })
+    assert.equal(badTimeout.status, 400)
+    const badLevel = await request('/api/management/token-saver', { body: { prompts: { caveman: 'unknown' } } })
+    assert.equal(badLevel.status, 400)
+
+    const saved = await request('/api/management/token-saver', {
+      body: { rtk: false, prompts: { caveman: 'ultra' }, headroom: { enabled: true, url: 'http://127.0.0.1:8787', timeoutMs: 4500 } },
+    })
+    assert.equal(saved.status, 200)
+    const savedBody = await saved.json()
+    assert.equal(savedBody.tokenSaver.rtk, false)
+    assert.equal(savedBody.tokenSaver.prompts.caveman, 'ultra')
+    assert.equal(savedBody.tokenSaver.headroom.enabled, true)
+    assert.equal(savedBody.tokenSaver.headroom.timeoutMs, 4500)
+    assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).tokenSaver.prompts.caveman, 'ultra')
+
+    const optimize = await request('/api/management/local-optimize')
+    assert.equal(optimize.status, 200)
+    const local = await optimize.json()
+    assert.equal(local.enabled, true)
+    assert.equal(local.title, true)
+    const updated = await request('/api/management/local-optimize', { body: { title: false } })
+    assert.equal(updated.status, 200)
+    const updatedBody = await updated.json()
+    assert.equal(updatedBody.localOptimize.title, false)
+    assert.equal(updatedBody.localOptimize.quota, true)
+    assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).localOptimize.title, false)
+
+    assert.equal((await request('/api/management/token-saver', { body: { rtk: true, prompts: { caveman: 'off' }, headroom: { enabled: false, url: '', timeoutMs: 3000 } } })).status, 200)
+    assert.equal((await request('/api/management/local-optimize', { body: { title: true } })).status, 200)
   })
   await check('持久化失败不谎报成功且保留原配置与密钥', async () => {
     const nativeRename = fs.renameSync
@@ -400,7 +496,7 @@ try {
     assert.equal(Object.hasOwn(await listed.json(), 'probe'), false, '不探测时不带 probe 字段')
     assert.equal(calls, before)
     const models = (await (await request('/api/management/summary')).json()).catalog
-    assert.deepEqual(models.map(row => row.id), [model, kilo])
+    assert.deepEqual(models.filter(row => row.channel !== 'combo').map(row => row.id), [model, kilo])
     const probed = await request('/api/management/models/refresh', { body: { probe: true } })
     assert.equal(probed.status, 200)
     assert.equal(calls, before + 1)
@@ -468,7 +564,7 @@ try {
       const response = await request('/api/management/models/refresh', { body: {} })
       assert.equal(response.status, 200)
       const result = await response.json()
-      assert.deepEqual(result.catalog.map(row => row.id), [model, kilo])
+      assert.deepEqual(result.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [model, kilo])
       assert.equal(result.dataDir, dataDir)
       assert.ok(!JSON.stringify(result).includes(key))
       return result.sources
@@ -508,14 +604,14 @@ try {
       kiloListing = beamKilo
       failedListing = ''
       assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [] } })).status, 200)
-      assert.deepEqual((await refresh()).catalog.map(row => row.id), [beamFree, beamKilo])
+      assert.deepEqual((await refresh()).catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree, beamKilo])
       assert.deepEqual(await listing(), [beamFree, beamKilo])
 
       assert.equal((await request('/api/management/settings', {
         body: { hiddenModelIds: [beamKilo] },
       })).status, 200)
       const linked = await summary()
-      assert.deepEqual(linked.catalog.map(row => [row.id, row.hiddenByUser, row.hiddenIds]), [
+      assert.deepEqual(linked.catalog.filter(row => row.channel !== 'combo').map(row => [row.id, row.hiddenByUser, row.hiddenIds]), [
         [beamFree, true, [beamKilo]], [beamKilo, true, [beamKilo]],
       ])
       assert.deepEqual(await listing(), [])
@@ -524,13 +620,13 @@ try {
       failedListing = 'kilo'
       const failed = await refresh()
       assert.deepEqual(failed.sources.kilo, { ok: false, count: 1 })
-      assert.deepEqual(failed.catalog.map(row => row.id), [beamFree, beamKilo])
+      assert.deepEqual(failed.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree, beamKilo])
       assert.deepEqual(await listing(), [], 'a failed refresh keeps the cached family rows and their visibility')
 
       failedListing = ''
       const shrunk = await refresh()
       assert.deepEqual(shrunk.sources.kilo, { ok: true, count: 0 })
-      assert.deepEqual(shrunk.catalog.map(row => row.id), [beamFree])
+      assert.deepEqual(shrunk.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree])
       assert.deepEqual((await summary()).settings.hiddenModelIds, [beamKilo])
       assert.deepEqual(await listing(), [beamFree], 'the departed Kilo record pauses family impact')
       const afterShrink = await summary()
@@ -665,7 +761,7 @@ try {
     assert.equal((await request('/api/management/settings', {
       body: { hiddenModelIds: [model, model, 'unrelated-hidden-probe'] },
     })).status, 200)
-    assert.deepEqual((await listing()).map(row => row.id), [kilo])
+    assert.deepEqual((await listing()).map(row => row.id).filter(id => !id.startsWith('combo:')), [kilo])
     const summary = await (await request('/api/management/summary')).json()
     assert.deepEqual(summary.settings.hiddenModelIds, [model, 'unrelated-hidden-probe'])
     assert.equal(summary.catalog.find(row => row.id === model).hiddenByUser, true)
@@ -706,7 +802,7 @@ try {
       'hidden history ids remain callable')
     assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [], hideFreeModels: true, hideEacModels: true } })).status, 200)
     assert.deepEqual(await listing(), [])
-    assert.equal((await (await request('/api/management/summary')).json()).catalog.length, 2)
+    assert.equal((await (await request('/api/management/summary')).json()).catalog.filter(row => row.channel !== 'combo').length, 2)
     const hiddenSettings = { hiddenModelIds: [model], hideFreeModels: false, hideEacModels: true }
     assert.equal((await request('/api/management/settings', { body: hiddenSettings })).status, 200)
     const stored = JSON.parse(fs.readFileSync(service.keyFile, 'utf8'))
@@ -762,7 +858,7 @@ try {
       Date.now = () => started + 10 * 60_000 + 1000
       assert.equal((await request('/api/management/session', { cookie: '', body: { bootstrapToken: token } })).status, 401)
     } finally { Date.now = nativeNow }
-    cookie = await login({ key })
+    cookie = await login({ bootstrapToken: token })
     const visible = await (await request('/v1/models', { headers: { authorization: `Bearer ${key}` } })).json()
     assert.equal(visible.data.some(row => row.id === model), false)
     assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [], hideEacModels: false } })).status, 200)
@@ -784,7 +880,8 @@ try {
       await service.close()
       service = await startStandalone({ dataDir, refresh: true, logger: { warn() {} } })
       await service.ready
-      cookie = await login({ key })
+      const currentToken = new URLSearchParams(new URL(service.managementUrl).hash.slice(1)).get('login')
+      cookie = await login({ bootstrapToken: currentToken })
       assert.equal(scheduled.delay, 5 * 60_000)
       const oldHandle = scheduled.handle
       assert.equal((await request('/api/management/settings', { body: { probeIntervalMinutes: 12, standaloneProbe: false } })).status, 200)

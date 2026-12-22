@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Download, KeyRound, X } from 'lucide-react'
+import { Download, KeyRound, X } from '../../system/icons'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { bytes, Empty, Field, Notice, number } from '../components'
