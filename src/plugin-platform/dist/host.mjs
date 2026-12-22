@@ -34,7 +34,7 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-6ZSHINAO.mjs";
+} from "./chunk-B625P2OS.mjs";
 import {
   readIndex,
   writeAtomic
@@ -181,10 +181,10 @@ async function currentSid() {
   return sidPromise;
 }
 var isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => systemCommand("whoami.exe"), options: processOptions2 });
-async function assertPlainFile(file, { directory = false, missing = false } = {}) {
+async function assertPlainFile(file2, { directory = false, missing = false } = {}) {
   let stat2;
   try {
-    stat2 = await fs.lstat(file);
+    stat2 = await fs.lstat(file2);
   } catch (error) {
     if (missing && error.code === "ENOENT") return null;
     fail4("AUTH_STORAGE_UNSAFE");
@@ -210,9 +210,9 @@ async function preparePrivateDirectory(input) {
 }
 async function verifyPrivatePaths(paths) {
   if (process.platform !== "win32") {
-    for (const file of paths) {
-      const stat2 = await fs.lstat(file);
-      await assertPlainFile(file, { directory: stat2.isDirectory() });
+    for (const file2 of paths) {
+      const stat2 = await fs.lstat(file2);
+      await assertPlainFile(file2, { directory: stat2.isDirectory() });
     }
     return;
   }
@@ -233,13 +233,13 @@ async function verifyPrivatePaths(paths) {
   } catch {
     fail4("AUTH_STORAGE_UNSAFE");
   }
-  for (const file of paths) {
-    const stat2 = await fs.lstat(file);
+  for (const file2 of paths) {
+    const stat2 = await fs.lstat(file2);
     if (stat2.isSymbolicLink() || !stat2.isDirectory() && (!stat2.isFile() || stat2.nlink !== 1)) fail4("AUTH_STORAGE_UNSAFE");
   }
 }
-async function writeExclusive(file, value) {
-  const handle = await fs.open(file, "wx", 384);
+async function writeExclusive(file2, value) {
+  const handle = await fs.open(file2, "wx", 384);
   try {
     await handle.writeFile(JSON.stringify(value));
     await handle.sync();
@@ -247,11 +247,11 @@ async function writeExclusive(file, value) {
     await handle.close();
   }
 }
-async function readLock(file) {
-  await assertPlainFile(file);
+async function readLock(file2) {
+  await assertPlainFile(file2);
   let value;
   try {
-    value = JSON.parse(await fs.readFile(file, "utf8"));
+    value = JSON.parse(await fs.readFile(file2, "utf8"));
   } catch {
     fail4("AUTH_LOCK_RECOVERY_REQUIRED");
   }
@@ -267,7 +267,7 @@ function isAlive(pid) {
   }
 }
 async function acquireAuthorityLock(directory) {
-  const file = path.join(directory, ".authority.lock");
+  const file2 = path.join(directory, ".authority.lock");
   const guard = path.join(directory, ".authority.guard");
   const owner = { format: "ofm-auth-lock/1", pid: process.pid, nonce: randomUUID() };
   try {
@@ -279,15 +279,15 @@ async function acquireAuthorityLock(directory) {
   try {
     let prior;
     try {
-      prior = await readLock(file);
+      prior = await readLock(file2);
     } catch (error) {
-      if (await fs.lstat(file).catch((e) => e.code === "ENOENT" ? null : Promise.reject(e))) throw error;
+      if (await fs.lstat(file2).catch((e) => e.code === "ENOENT" ? null : Promise.reject(e))) throw error;
     }
     if (prior) {
       if (isAlive(prior.pid)) fail4("AUTH_LOCKED");
-      await fs.unlink(file);
+      await fs.unlink(file2);
     }
-    await writeExclusive(file, owner);
+    await writeExclusive(file2, owner);
   } catch (error) {
     throw error instanceof AuthError ? error : new AuthError("AUTH_STORAGE_WRITE_FAILED");
   } finally {
@@ -296,9 +296,9 @@ async function acquireAuthorityLock(directory) {
   let released = false;
   return async () => {
     if (released) return;
-    const actual = await readLock(file);
+    const actual = await readLock(file2);
     if (actual.nonce !== owner.nonce || actual.pid !== owner.pid) fail4("AUTH_LOCK_RECOVERY_REQUIRED");
-    await fs.unlink(file);
+    await fs.unlink(file2);
     released = true;
   };
 }
@@ -370,7 +370,7 @@ async function openVault(options) {
     directory = await preparePrivateDirectory(options.directory);
     release = await acquireAuthorityLock(directory);
     const keyFile = path2.join(directory, "master.key");
-    const file = path2.join(directory, "vault.json");
+    const file2 = path2.join(directory, "vault.json");
     const next = path2.join(directory, ".vault.next");
     const exists = async (target) => {
       try {
@@ -380,7 +380,7 @@ async function openVault(options) {
         throw error;
       }
     };
-    const vaultExists = await exists(file);
+    const vaultExists = await exists(file2);
     if (!await exists(keyFile)) {
       if (vaultExists) fail4("AUTH_STORAGE_CORRUPT");
       const handle = await fs2.open(keyFile, "wx", 384);
@@ -394,7 +394,7 @@ async function openVault(options) {
       }
     }
     await assertPlainFile(keyFile);
-    await verifyPrivatePaths([directory, keyFile, ...vaultExists ? [file] : []]);
+    await verifyPrivatePaths([directory, keyFile, ...vaultExists ? [file2] : []]);
     key = await fs2.readFile(keyFile);
     if (key.length !== 32) fail4("AUTH_STORAGE_CORRUPT");
     let state = { version: 1, revision: 0, accounts: [], sessions: [] };
@@ -402,7 +402,7 @@ async function openVault(options) {
       if (vaultExists.size > MAX_BYTES) fail4("AUTH_STORAGE_CORRUPT");
       let envelope;
       try {
-        envelope = JSON.parse(await fs2.readFile(file, "utf8"));
+        envelope = JSON.parse(await fs2.readFile(file2, "utf8"));
       } catch {
         fail4("AUTH_STORAGE_CORRUPT");
       }
@@ -454,7 +454,7 @@ async function openVault(options) {
         await handle.sync();
         await handle.close();
         handle = null;
-        await fs2.rename(next, file);
+        await fs2.rename(next, file2);
         renamed = true;
         if (process.platform !== "win32") {
           const parent = await fs2.open(directory, "r");
@@ -2165,15 +2165,15 @@ async function openProviderState({ directory }) {
     root = await preparePrivateDirectory(directory);
     if (root !== path3.resolve(directory)) fail5("HOST_STATE_UNSAFE");
     release = await acquireAuthorityLock(root);
-    const file = path3.join(root, "state.json"), stage = path3.join(root, ".state.next");
+    const file2 = path3.join(root, "state.json"), stage = path3.join(root, ".state.next");
     const exists = (target) => fs3.lstat(target).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error));
-    const original = await exists(file);
+    const original = await exists(file2);
     if (original) {
-      await assertPlainFile(file);
-      await verifyPrivatePaths([root, file]);
+      await assertPlainFile(file2);
+      await verifyPrivatePaths([root, file2]);
       if (original.size > MAX_BYTES2) fail5("HOST_STATE_CORRUPT");
       try {
-        document = validate2(JSON.parse(await fs3.readFile(file, "utf8")));
+        document = validate2(JSON.parse(await fs3.readFile(file2, "utf8")));
       } catch {
         fail5("HOST_STATE_CORRUPT");
       }
@@ -2203,7 +2203,7 @@ async function openProviderState({ directory }) {
       await absolute(root);
       await assertPlainFile(root, { directory: true });
       await verifyPrivatePaths([root]);
-      if (await exists(file)) await assertPlainFile(file);
+      if (await exists(file2)) await assertPlainFile(file2);
       let handle, created = false, renamed = false;
       try {
         handle = await fs3.open(stage, "wx", 384);
@@ -2212,7 +2212,7 @@ async function openProviderState({ directory }) {
         await handle.sync();
         await handle.close();
         handle = null;
-        await fs3.rename(stage, file);
+        await fs3.rename(stage, file2);
         renamed = true;
         if (process.platform !== "win32") {
           const parent = await fs3.open(root, "r");
@@ -2493,7 +2493,7 @@ import { randomBytes as randomBytes3, randomUUID as randomUUID4, createHash as c
 var PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-scripts";
 var headers2 = () => ({ "Content-Security-Policy": PAGE_CSP, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });
 var digest = (value) => createHash2("sha256").update(value).digest();
-var mime = (file) => ({ ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" })[path4.extname(file).toLowerCase()] ?? "application/octet-stream";
+var mime = (file2) => ({ ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2" })[path4.extname(file2).toLowerCase()] ?? "application/octet-stream";
 function resolvePackageRoot(root) {
   requireThat(typeof root === "string" && path4.isAbsolute(root), "PAGE_RESOURCE_DENIED");
   const stat2 = fs4.lstatSync(root);
@@ -2502,9 +2502,9 @@ function resolvePackageRoot(root) {
 }
 function checkedPackage(installed) {
   const realRoot = resolvePackageRoot(installed.root);
-  for (const file of Object.keys(installed.files)) {
+  for (const file2 of Object.keys(installed.files)) {
     let cursor = realRoot;
-    for (const part of file.split("/")) {
+    for (const part of file2.split("/")) {
       cursor = path4.join(cursor, part);
       requireThat(!fs4.lstatSync(cursor).isSymbolicLink(), "PAGE_RESOURCE_DENIED");
     }
@@ -2540,9 +2540,9 @@ var PageHost = class {
     const accountRef = permit(scope, packageId, [kind]), { installed, row } = currentContribution(this.runtime, packageId, kind, id);
     checkedPackage(installed);
     for (const [key, expected] of [["connectSrc", "'none'"], ["scriptSrc", "'self'"]]) if (row.descriptor.csp?.[key]) requireThat(row.descriptor.csp[key].every((value) => value === expected), "UNSAFE_PAGE_CSP");
-    requireThat(Array.isArray(assetPaths) && assetPaths.every((file) => typeof file === "string" && Object.hasOwn(installed.files, file)), "UNDECLARED_PAGE_ASSET");
+    requireThat(Array.isArray(assetPaths) && assetPaths.every((file2) => typeof file2 === "string" && Object.hasOwn(installed.files, file2)), "UNDECLARED_PAGE_ASSET");
     const parent = path4.posix.dirname(row.descriptor.entry);
-    const allowed = Object.keys(installed.files).filter((file) => file === row.descriptor.entry || parent !== "." && file.startsWith(`${parent}/`) || assetPaths.includes(file));
+    const allowed = Object.keys(installed.files).filter((file2) => file2 === row.descriptor.entry || parent !== "." && file2.startsWith(`${parent}/`) || assetPaths.includes(file2));
     requireThat(allowed.includes(row.descriptor.entry), "UNDECLARED_PAGE_ASSET");
     for (const [key, value] of this.#views) if (value.expiresAt <= this.clock()) this.#views.delete(key);
     requireThat(this.#views.size < this.maxViews, "PAGE_VIEW_LIMIT");
@@ -3160,10 +3160,10 @@ var DiskStore = class {
     }
   }
   async read(group, id) {
-    const file = this.file(group, id), info = await fs5.lstat(file);
+    const file2 = this.file(group, id), info = await fs5.lstat(file2);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 4 * 1024 * 1024) fail6("CORRUPT_STORE");
     try {
-      return JSON.parse(await fs5.readFile(file, "utf8"));
+      return JSON.parse(await fs5.readFile(file2, "utf8"));
     } catch {
       fail6("CORRUPT_STORE");
     }
@@ -3284,9 +3284,9 @@ var ResourceStore = class {
   async open() {
     for (const name of await fs6.readdir(path6.join(this.store.directory, "blobs"))) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\.(?:part|blob)$/.test(name)) fail6("CORRUPT_STORE");
-      const [id, suffix] = [name.slice(0, name.lastIndexOf(".")), name.slice(name.lastIndexOf("."))], file = this.store.file("blobs", id, suffix), info = await fs6.lstat(file);
+      const [id, suffix] = [name.slice(0, name.lastIndexOf(".")), name.slice(name.lastIndexOf("."))], file2 = this.store.file("blobs", id, suffix), info = await fs6.lstat(file2);
       if (!info.isFile() || info.isSymbolicLink()) fail6("UNSAFE_STORE");
-      if (suffix === ".part") await fs6.unlink(file);
+      if (suffix === ".part") await fs6.unlink(file2);
       else this.usedBytes += info.size;
     }
     this.count = (await this.store.ids("resources")).length;
@@ -3388,10 +3388,10 @@ var ResourceStore = class {
     return resources;
   }
   async read(id, options = {}) {
-    const resource = await this.metadata(id, options), file = this.store.file("blobs", id, ".blob"), info = await fs6.lstat(file);
+    const resource = await this.metadata(id, options), file2 = this.store.file("blobs", id, ".blob"), info = await fs6.lstat(file2);
     if (!info.isFile() || info.isSymbolicLink() || info.size !== resource.byteLength) fail6("RESOURCE_CORRUPTED");
     const scope = deadline(options.signal, options.timeoutMs ?? this.timeoutMs), store = this;
-    const stream = createReadStream(file, { highWaterMark: 64 * 1024 });
+    const stream = createReadStream(file2, { highWaterMark: 64 * 1024 });
     const abort = () => stream.destroy(safe2(null, scope.signal));
     scope.signal.addEventListener("abort", abort, { once: true });
     stream.on("error", () => {
@@ -3439,10 +3439,10 @@ var ResourceStore = class {
   async remove(id, { scope } = {}) {
     const resource = await this.metadata(id, { scope, allowExpired: true, action: "resource.remove" });
     for (const [cancel2, activeId] of this.active) if (activeId === id) await cancel2();
-    const file = this.store.file("blobs", id, ".blob"), info = await fs6.lstat(file);
+    const file2 = this.store.file("blobs", id, ".blob"), info = await fs6.lstat(file2);
     if (!info.isFile() || info.isSymbolicLink()) fail6("UNSAFE_STORE");
     await fs6.unlink(this.store.file("resources", id));
-    await fs6.unlink(file);
+    await fs6.unlink(file2);
     this.usedBytes -= info.size;
     this.count--;
     return resource;
@@ -5587,9 +5587,9 @@ function endpointUrl(endpoint) {
   if (!["https:", "http:"].includes(url.protocol) || url.protocol === "http:" && !loopback || url.username || url.password || url.search || url.hash) throw new TypeError("MARKET_STATS_ENDPOINT_INVALID");
   return url.toString().replace(/\/$/, "/");
 }
-async function atomicJson(file, value) {
-  await fs8.mkdir(path8.dirname(file), { recursive: true, mode: 448 });
-  const stage = `${file}.${process.pid}.${crypto2.randomUUID()}.next`;
+async function atomicJson(file2, value) {
+  await fs8.mkdir(path8.dirname(file2), { recursive: true, mode: 448 });
+  const stage = `${file2}.${process.pid}.${crypto2.randomUUID()}.next`;
   const handle = await fs8.open(stage, "wx", 384);
   try {
     await handle.writeFile(JSON.stringify(value));
@@ -5598,7 +5598,7 @@ async function atomicJson(file, value) {
     await handle.close();
   }
   try {
-    await fs8.rename(stage, file);
+    await fs8.rename(stage, file2);
   } finally {
     await fs8.rm(stage, { force: true });
   }
@@ -6264,9 +6264,9 @@ async function terminateBrowserProcess(child, exit) {
 }
 async function browserExecutable(selected) {
   const paths = selected ? [selected] : process.platform === "win32" ? [path10.join(process.env.PROGRAMFILES ?? "C:/Program Files", "Google/Chrome/Application/chrome.exe"), path10.join(process.env["PROGRAMFILES(X86)"] ?? "C:/Program Files (x86)", "Microsoft/Edge/Application/msedge.exe"), path10.join(process.env.LOCALAPPDATA ?? os.homedir(), "Google/Chrome/Application/chrome.exe")] : process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"] : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
-  for (const file of paths) {
+  for (const file2 of paths) {
     try {
-      if ((await fs9.stat(file)).isFile()) return file;
+      if ((await fs9.stat(file2)).isFile()) return file2;
     } catch {
     }
   }
@@ -8078,17 +8078,17 @@ function productionFactoryOptions({ packageId, manifest, common, transportOption
   if (packageId === "aws-bedrock-sso") return { clock, awsSso: { authorize: delegate("awsSso", "authorize"), credentialsFor: delegate("awsSso", "credentialsFor") }, ...configured };
   if (packageId === "aws-quick") return { authPorts, clock, webSocket: { open: delegate("webSocket", "open") }, ...configured };
   if (packageId === "deepaicode") {
-    const file = path12.join(directory, "device.json");
+    const file2 = path12.join(directory, "device.json");
     fs11.mkdirSync(directory, { recursive: true, mode: 448 });
     let id;
     try {
-      const stat2 = fs11.lstatSync(file);
+      const stat2 = fs11.lstatSync(file2);
       if (!stat2.isFile() || stat2.isSymbolicLink()) fail10("NATIVE_DEVICE_FILE_UNSAFE");
-      id = JSON.parse(fs11.readFileSync(file)).id;
+      id = JSON.parse(fs11.readFileSync(file2)).id;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       id = crypto5.randomUUID();
-      fs11.writeFileSync(file, JSON.stringify({ id }), { flag: "wx", mode: 384 });
+      fs11.writeFileSync(file2, JSON.stringify({ id }), { flag: "wx", mode: 384 });
     }
     if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) fail10("NATIVE_DEVICE_FILE_INVALID");
     return { configuration: common.configuration, clock, deviceIdentity: () => id, randomId: () => crypto5.randomBytes(16).toString("hex"), ...configured };
@@ -8307,10 +8307,10 @@ var clone5 = (value) => structuredClone(value);
 function defaultExtensionsRoot() {
   return path13.resolve(path13.dirname(fileURLToPath(new URL("../production.mjs", import.meta.url).href)), "..", "..", "..", "ofm-extensions");
 }
-function statePort(file) {
+function statePort(file2) {
   let values = /* @__PURE__ */ new Map();
   try {
-    const raw = JSON.parse(fs12.readFileSync(file, "utf8"));
+    const raw = JSON.parse(fs12.readFileSync(file2, "utf8"));
     if (!record5(raw) || raw.version !== 1 || !record5(raw.values)) throw new Error("invalid production state document");
     for (const [key, row] of Object.entries(raw.values)) {
       if (!record5(row) || !Number.isSafeInteger(row.revision) || row.revision < 1 || !Object.hasOwn(row, "value")) throw new Error("invalid production state row");
@@ -8320,12 +8320,12 @@ function statePort(file) {
     if (cause.code !== "ENOENT") throw Object.assign(new Error("HOST_STATE_CORRUPT", { cause }), { code: "HOST_STATE_CORRUPT" });
   }
   const persist = (draft) => {
-    fs12.mkdirSync(path13.dirname(file), { recursive: true });
+    fs12.mkdirSync(path13.dirname(file2), { recursive: true });
     const next = { version: 1, values: Object.fromEntries(draft) };
-    const temp = `${file}.tmp`;
+    const temp = `${file2}.tmp`;
     try {
       fs12.writeFileSync(temp, JSON.stringify(next), { mode: 384 });
-      fs12.renameSync(temp, file);
+      fs12.renameSync(temp, file2);
     } finally {
       try {
         fs12.unlinkSync(temp);
@@ -9067,9 +9067,9 @@ var HelperSession = class {
   async readFile(relative, { maxBytes = 1024 * 1024 } = {}) {
     this.#checkPolicy();
     if (this.#state !== "ready" || !Number.isInteger(maxBytes) || maxBytes < 0 || maxBytes > 4 * 1024 * 1024) fail2("HELPER_FILE_BOUNDARY");
-    const file = await boundary(this.#directory, relative), stat2 = await fs13.stat(file);
+    const file2 = await boundary(this.#directory, relative), stat2 = await fs13.stat(file2);
     if (stat2.size > maxBytes) fail2("HELPER_FILE_BOUNDARY");
-    return fs13.readFile(file);
+    return fs13.readFile(file2);
   }
   async writeFile(relative, bytes) {
     this.#checkPolicy();
@@ -9238,9 +9238,9 @@ async function launchByteProcess({ entry, directory, home, executable, args, env
         await validate3();
         throwIfAborted(signal);
         if (stopPromise || !["home", "workspace"].includes(root)) fail2("HELPER_FILE_BOUNDARY");
-        const file = await boundary(root === "home" ? home : directory, relative), stat2 = await fs13.stat(file);
+        const file2 = await boundary(root === "home" ? home : directory, relative), stat2 = await fs13.stat(file2);
         if (stat2.size > 4 * 1024 * 1024) fail2("HELPER_FILE_BOUNDARY");
-        return fs13.readFile(file, "utf8");
+        return fs13.readFile(file2, "utf8");
       }
     };
   } catch (error) {
@@ -9303,11 +9303,11 @@ var HelperManager = class {
     for (const name of ["installed", "staging", "sessions", "homes"]) await fs14.mkdir(path15.join(this.#root, name), { mode: 448 }).catch((error) => {
       if (error.code !== "EEXIST") throw error;
     });
-    const file = path15.join(this.#root, "state.json");
-    if (await plain(file, { missing: true })) {
+    const file2 = path15.join(this.#root, "state.json");
+    if (await plain(file2, { missing: true })) {
       let state;
       try {
-        state = JSON.parse(await fs14.readFile(file, "utf8"));
+        state = JSON.parse(await fs14.readFile(file2, "utf8"));
       } catch {
         fail2("HELPER_STORAGE_UNSAFE");
       }
@@ -9325,7 +9325,7 @@ var HelperManager = class {
     const directory = this.#directory(entry);
     try {
       await plain(directory, { directory: true });
-      const expected = /* @__PURE__ */ new Set([".install.json", ...entry.files.map((file) => file.path)]);
+      const expected = /* @__PURE__ */ new Set([".install.json", ...entry.files.map((file2) => file2.path)]);
       const found = [];
       const visit = async (current, prefix2 = "") => {
         for (const name of await fs14.readdir(current)) {
@@ -9339,7 +9339,7 @@ var HelperManager = class {
         }
       };
       await visit(directory);
-      if (found.length !== expected.size || found.some((file) => !expected.has(file))) return false;
+      if (found.length !== expected.size || found.some((file2) => !expected.has(file2))) return false;
       const marker = JSON.parse(await fs14.readFile(path15.join(directory, ".install.json"), "utf8"));
       if (marker.format !== "ofm-helper-install/1" || marker.dependency?.sha256 !== entry.descriptor.sha256) return false;
       for (const artifact of entry.files) {
@@ -9454,7 +9454,7 @@ var HelperManager = class {
             hash2.update(chunk.value);
             await handle.writeFile(chunk.value);
             written += chunk.value.byteLength;
-            progress({ ...refOf(entry), state: "preparing", bytes: written, totalBytes: entry.files.reduce((sum, file) => sum + file.size, 0) });
+            progress({ ...refOf(entry), state: "preparing", bytes: written, totalBytes: entry.files.reduce((sum, file2) => sum + file2.size, 0) });
           }
           if (size !== artifact.size) fail2("HELPER_SIZE_MISMATCH");
           if (hash2.digest("hex") !== artifact.sha256) fail2("HELPER_DIGEST_MISMATCH");
@@ -9526,7 +9526,7 @@ var HelperManager = class {
         throwIfAborted(controller.signal);
         await fs14.mkdir(record6.directory, { mode: 448 });
         const runtime = entry.launch.runtime ? this.#lock.resolve(entry.launch.runtime) : entry;
-        const executableArtifact = runtime.files.find((file) => file.path === entry.launch.executable);
+        const executableArtifact = runtime.files.find((file2) => file2.path === entry.launch.executable);
         if (!executableArtifact?.executable) fail2("HELPER_NOT_READY");
         const executable = await boundary(this.#directory(runtime), entry.launch.executable);
         const args = await Promise.all(entry.launch.args.map((arg) => typeof arg === "string" ? arg : boundary(this.#directory(entry), arg.file)));
@@ -9555,7 +9555,7 @@ var HelperManager = class {
     const entry = this.#lock.resolve(dependency), closure = this.#lock.closure(dependency);
     this.#checkScope(scope, entry);
     if (!entry.launch || !/^[a-f0-9]{64}$/.test(artifactDigest ?? "") || !/^[A-Za-z0-9_-]{1,128}$/.test(homeId ?? "") || !scope.accountRef) fail2("HELPER_INVALID_INPUT");
-    if (!Array.isArray(privateFiles) || privateFiles.length > 32 || privateFiles.some((file) => !file || !["home", "workspace"].includes(file.root) || typeof file.text !== "string" || Buffer.byteLength(file.text) > 1024 * 1024) || privateFiles.reduce((n, file) => n + Buffer.byteLength(file.text), 0) > 4 * 1024 * 1024) fail2("HELPER_INVALID_INPUT");
+    if (!Array.isArray(privateFiles) || privateFiles.length > 32 || privateFiles.some((file2) => !file2 || !["home", "workspace"].includes(file2.root) || typeof file2.text !== "string" || Buffer.byteLength(file2.text) > 1024 * 1024) || privateFiles.reduce((n, file2) => n + Buffer.byteLength(file2.text), 0) > 4 * 1024 * 1024) fail2("HELPER_INVALID_INPUT");
     if (this.#sessions.size >= this.#maxSessions || [...this.#sessions.values()].filter((record7) => record7.scope.packageId === scope.packageId).length >= this.#perPackage) fail2("HELPER_BUSY");
     const handleId = randomUUID12(), controller = new AbortController(), abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
@@ -9585,13 +9585,13 @@ var HelperManager = class {
         });
         await plain(home, { directory: true });
         await fs14.mkdir(record6.directory, { mode: 448 });
-        for (const file of privateFiles) {
-          const target = await boundary(file.root === "home" ? home : record6.directory, file.path, { createParents: true });
+        for (const file2 of privateFiles) {
+          const target = await boundary(file2.root === "home" ? home : record6.directory, file2.path, { createParents: true });
           if (await plain(target, { missing: true })) continue;
-          await fs14.writeFile(target, file.text, { flag: "wx", mode: 384 });
+          await fs14.writeFile(target, file2.text, { flag: "wx", mode: 384 });
         }
         const runtime = entry.launch.runtime ? this.#lock.resolve(entry.launch.runtime) : entry;
-        if (!runtime.files.some((file) => file.path === entry.launch.executable && file.executable)) fail2("HELPER_NOT_READY");
+        if (!runtime.files.some((file2) => file2.path === entry.launch.executable && file2.executable)) fail2("HELPER_NOT_READY");
         const executable = await boundary(this.#directory(runtime), entry.launch.executable);
         const args = await Promise.all(entry.launch.args.map((arg) => typeof arg === "string" ? arg : boundary(this.#directory(entry), arg.file)));
         record6.startPromise = startByteProcess({ entry, directory: record6.directory, home, executable, args, environment, homeEnvironment, validate: live, signal: controller.signal, lifetimeMs, onClose: cleanup });
@@ -9685,9 +9685,9 @@ function workbenchConnection(info, owned, fail14) {
     origin: "http://127.0.0.1:" + info.webPort,
     gatewayOrigin: "http://127.0.0.1:" + info.gatewayPort,
     pid: info.pid,
-    headersFor({ method, path: path20 } = {}) {
+    headersFor({ method, path: path21 } = {}) {
       if (!owned()) fail14("MAGPIE_LAUNCHER_NOT_READY");
-      requestPath(method, path20, fail14);
+      requestPath(method, path21, fail14);
       return new PrivateHeaders(`magpie_web_${info.webPort}=${info.token}`);
     },
     toJSON: () => ({ connected: owned() }),
@@ -9845,7 +9845,7 @@ function createPosixWorkbenchLauncher({ directory, readyTimeoutMs } = {}) {
       aborted(input.signal);
       if (closed) fail3("MAGPIE_LAUNCHER_CLOSED");
       if (current) fail3("MAGPIE_BUSY");
-      if (input.platform !== platform || !/^v\d+\.\d+\.\d+$/.test(input.version) || !/^[a-f0-9]{64}$/.test(input.sha256) || JSON.stringify(input.args) !== '["web"]' || ![input.executable, input.dataDir].every((file) => typeof file === "string" && path16.isAbsolute(file))) fail3("MAGPIE_LAUNCHER_INVALID");
+      if (input.platform !== platform || !/^v\d+\.\d+\.\d+$/.test(input.version) || !/^[a-f0-9]{64}$/.test(input.sha256) || JSON.stringify(input.args) !== '["web"]' || ![input.executable, input.dataDir].every((file2) => typeof file2 === "string" && path16.isAbsolute(file2))) fail3("MAGPIE_LAUNCHER_INVALID");
       const privateDir = await protectDirectory(directory).catch(() => fail3("MAGPIE_POSIX_PROFILE_UNSAFE"));
       await fs15.access(supervisorPath).catch(() => fail3("MAGPIE_LAUNCHER_NOT_READY"));
       if (current) fail3("MAGPIE_BUSY");
@@ -9900,10 +9900,10 @@ async function canonical3(directory) {
   if (!equalPath(await fs16.realpath(directory), directory)) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
   return path17.resolve(directory);
 }
-async function checked(file, expected) {
-  if (typeof file !== "string" || !path17.isAbsolute(file) || !SHA.test(expected.sha256) || !Number.isSafeInteger(expected.size) || expected.size < 1) fail12("MAGPIE_LAUNCHER_INVALID");
-  if (!equalPath(await fs16.realpath(file), file)) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
-  const actual = await hashFile(file);
+async function checked(file2, expected) {
+  if (typeof file2 !== "string" || !path17.isAbsolute(file2) || !SHA.test(expected.sha256) || !Number.isSafeInteger(expected.size) || expected.size < 1) fail12("MAGPIE_LAUNCHER_INVALID");
+  if (!equalPath(await fs16.realpath(file2), file2)) fail12("MAGPIE_LAUNCHER_UNSAFE_PATH");
+  const actual = await hashFile(file2);
   if (actual.sha256 !== expected.sha256 || actual.size !== expected.size) fail12("MAGPIE_LAUNCHER_DIGEST_MISMATCH");
   return actual;
 }
@@ -10108,14 +10108,61 @@ async function initializeLauncher(options) {
 }
 
 // src/magpie/product.mjs
-import path19 from "node:path";
+import path20 from "node:path";
+
+// src/magpie/deployment.mjs
+import path18 from "node:path";
+var file = (name, item) => typeof name === "string" && /^[A-Za-z]:[\\/]/.test(name) && !name.includes("\0") && typeof item?.sha256 === "string" && /^[a-f0-9]{64}$/.test(item.sha256) && Number.isSafeInteger(item.size) && item.size > 0;
+var approvedSource = (value) => {
+  if (typeof value !== "string" || value.length > 500) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+};
+var packageScope = (subject) => subject?.packageId === "ofm-workbench" && !subject.accountId && !subject.providerId;
+var empty2 = (items) => Array.isArray(items) && items.length === 0;
+async function prepareWindowsLauncher(spec, directory, logger, make = createWorkbenchLauncher, platform2 = process.platform + "-" + process.arch) {
+  if (!["win32-x64", "win32-arm64"].includes(platform2) || spec === void 0) return void 0;
+  const license = spec?.license;
+  if (spec?.platform !== platform2 || typeof spec.version !== "string" || !/^\d+\.\d+\.\d+$/.test(spec?.version) || !file(spec?.executable, spec) || license?.spdx !== "MIT" || license.kind !== "host-reviewed" || !file(license.path, license) || !approvedSource(license.source)) {
+    logger?.warn?.("our-free-model: invalid magpieNodeRuntime deployment manifest; Windows workbench launcher unavailable");
+    return void 0;
+  }
+  const nodeRuntime = {
+    platform: platform2,
+    version: spec.version,
+    executable: path18.win32.normalize(spec.executable),
+    size: spec.size,
+    sha256: spec.sha256,
+    license: { spdx: "MIT", kind: "host-reviewed", source: license.source, path: path18.win32.normalize(license.path), size: license.size, sha256: license.sha256 }
+  };
+  try {
+    return await make({
+      directory,
+      nodeRuntime,
+      purpose: "production",
+      policy: (subject, operation) => packageScope(subject) && operation === "use",
+      authorize: (subject, request) => {
+        if (!packageScope(subject) || !request) return false;
+        if (request.operation === "workbench.launch") return request.platform === platform2 && request.loopback === true && request.nodeLicense === "host-reviewed";
+        return !request.operation && request.dependency?.id === "ofm-workbench-launcher" && request.permissions?.process === true && request.permissions.files === "session" && request.permissions.ports === "loopback" && empty2(request.permissions.network) && empty2(request.hostOperations);
+      }
+    });
+  } catch {
+    logger?.warn?.("our-free-model: could not prepare reviewed Magpie runtime; Windows workbench launcher unavailable");
+    return void 0;
+  }
+}
 
 // src/magpie/index.mjs
 import { inspect as inspect7 } from "node:util";
 
 // src/magpie/store.mjs
 import * as fs17 from "node:fs/promises";
-import path18 from "node:path";
+import path19 from "node:path";
 import { randomUUID as randomUUID14, createHash as createHash7 } from "node:crypto";
 
 // src/magpie/source.mjs
@@ -10235,12 +10282,12 @@ function verifyReleaseSignature(plan, sums, signature, trustedKeys) {
 // src/magpie/store.mjs
 var ID = /^[a-f0-9]{64}$/;
 var STAGE = /^[a-f0-9-]{36}$/;
-var empty2 = () => ({ format: "ofm-magpie-store/1", active: null, previous: null, records: [], journal: null, lastError: null });
-async function json2(file, maximum = 1024 * 1024) {
-  const info = await plain(file);
+var empty3 = () => ({ format: "ofm-magpie-store/1", active: null, previous: null, records: [], journal: null, lastError: null });
+async function json2(file2, maximum = 1024 * 1024) {
+  const info = await plain(file2);
   if (info.size > maximum) fail3("MAGPIE_STORE_CORRUPT");
   try {
-    return JSON.parse(await fs17.readFile(file, "utf8"));
+    return JSON.parse(await fs17.readFile(file2, "utf8"));
   } catch {
     fail3("MAGPIE_STORE_CORRUPT");
   }
@@ -10265,7 +10312,7 @@ var EngineStore = class {
   #root;
   #release;
   #closed = false;
-  #state = empty2();
+  #state = empty3();
   #limits;
   constructor(root, release, limits) {
     this.#root = root;
@@ -10277,7 +10324,7 @@ var EngineStore = class {
   }
   #under(group, id) {
     if (!["versions", "staging", "data"].includes(group) || !(group === "staging" ? STAGE : ID).test(id ?? "")) fail3("MAGPIE_STORE_CORRUPT");
-    return contained(this.#root, path18.join(this.#root, group, id));
+    return contained(this.#root, path19.join(this.#root, group, id));
   }
   async #save() {
     await writeAtomic2(this.#root, "state.json", this.#state);
@@ -10288,14 +10335,14 @@ var EngineStore = class {
   }
   async restore() {
     for (const group of ["versions", "staging", "data"]) {
-      const directory = path18.join(this.#root, group);
+      const directory = path19.join(this.#root, group);
       await fs17.mkdir(directory, { mode: 448 }).catch((error) => {
         if (error.code !== "EEXIST") throw error;
       });
       await plain(directory, { directory: true });
     }
-    const file = path18.join(this.#root, "state.json");
-    if (await plain(file, { missing: true })) this.#state = await json2(file);
+    const file2 = path19.join(this.#root, "state.json");
+    if (await plain(file2, { missing: true })) this.#state = await json2(file2);
     const state = this.#state;
     if (state.format !== "ofm-magpie-store/1" || !Array.isArray(state.records) || state.records.length > this.#limits.maxVersions || state.active !== null && !ID.test(state.active) || state.previous !== null && !ID.test(state.previous)) fail3("MAGPIE_STORE_CORRUPT");
     if (state.lastError !== null && (typeof state.lastError !== "string" || !/^MAGPIE_[A-Z_]{1,80}$/.test(state.lastError))) fail3("MAGPIE_STORE_CORRUPT");
@@ -10318,8 +10365,8 @@ var EngineStore = class {
       state.journal = null;
       state.lastError = "MAGPIE_RECOVERY_INTERRUPTED";
     }
-    for (const id of await fs17.readdir(path18.join(this.#root, "staging"))) await removeOwned(this.#root, this.#under("staging", id));
-    for (const id of await fs17.readdir(path18.join(this.#root, "versions"))) {
+    for (const id of await fs17.readdir(path19.join(this.#root, "staging"))) await removeOwned(this.#root, this.#under("staging", id));
+    for (const id of await fs17.readdir(path19.join(this.#root, "versions"))) {
       const directory = this.#under("versions", id);
       await plain(directory, { directory: true });
       if (!seen.has(id)) await removeOwned(this.#root, directory);
@@ -10367,7 +10414,7 @@ var EngineStore = class {
   async writeBytes(stage, name, bytes) {
     this.#assert();
     if (!["SHA256SUMS", "SHA256SUMS.sig"].includes(name) || !Buffer.isBuffer(bytes) || bytes.length > 1024 * 1024) fail3("MAGPIE_INVALID_INPUT");
-    const directory = this.#stage(stage), handle = await fs17.open(path18.join(directory, name), "wx", 384);
+    const directory = this.#stage(stage), handle = await fs17.open(path19.join(directory, name), "wx", 384);
     try {
       await handle.writeFile(bytes);
       await handle.sync();
@@ -10385,7 +10432,7 @@ var EngineStore = class {
     const directory = this.#stage(stage);
     if (stage.slot !== plan.planId) fail3("MAGPIE_TRANSACTION_INVALID");
     await plain(directory, { directory: true });
-    const handle = await fs17.open(path18.join(directory, "engine"), "wx", 448), hash2 = createHash7("sha256");
+    const handle = await fs17.open(path19.join(directory, "engine"), "wx", 448), hash2 = createHash7("sha256");
     let size = 0;
     try {
       for await (const piece of iterable) {
@@ -10412,7 +10459,7 @@ var EngineStore = class {
   async commitInstall(stage, plan) {
     this.#assert();
     const directory = this.#stage(stage), name = plan.platform.startsWith("win32-") ? "magpie.exe" : "magpie";
-    await fs17.rename(path18.join(directory, "engine"), path18.join(directory, name));
+    await fs17.rename(path19.join(directory, "engine"), path19.join(directory, name));
     const record6 = { id: plan.planId, plan: structuredClone(plan), installedAt: (/* @__PURE__ */ new Date()).toISOString() };
     await writeAtomic2(directory, "install.json", record6);
     await fs17.rename(directory, this.#under("versions", plan.planId));
@@ -10445,15 +10492,15 @@ var EngineStore = class {
     await plain(directory, { directory: true });
     const expected = ["install.json", name, ...record6.plan.checksum ? ["SHA256SUMS"] : [], ...record6.plan.signature ? ["SHA256SUMS.sig"] : []].sort();
     if (JSON.stringify((await fs17.readdir(directory)).sort()) !== JSON.stringify(expected)) fail3("MAGPIE_STORE_CORRUPT");
-    const marker = await json2(path18.join(directory, "install.json"));
+    const marker = await json2(path19.join(directory, "install.json"));
     if (JSON.stringify(marker) !== JSON.stringify(record6)) fail3("MAGPIE_STORE_CORRUPT");
-    const executable = path18.join(directory, name), actual = await hashFile(executable, { executable: true });
+    const executable = path19.join(directory, name), actual = await hashFile(executable, { executable: true });
     if (actual.size !== record6.plan.asset.size || actual.sha256 !== record6.plan.asset.sha256) fail3("MAGPIE_CHECKSUM_MISMATCH");
     const readArtifact = async (entry, name2) => {
       if (!entry) return null;
-      const file = path18.join(directory, name2), stat2 = await plain(file);
+      const file2 = path19.join(directory, name2), stat2 = await plain(file2);
       if (stat2.size !== entry.size || stat2.size > 1024 * 1024) fail3("MAGPIE_SIZE_MISMATCH");
-      return fs17.readFile(file);
+      return fs17.readFile(file2);
     };
     const sums = await readArtifact(record6.plan.checksum, "SHA256SUMS"), signature = await readArtifact(record6.plan.signature, "SHA256SUMS.sig");
     const verification = verifyReleaseSignature(record6.plan, sums, signature, trustedKeys);
@@ -11017,33 +11064,39 @@ var fields = Object.freeze({
 var fail13 = (code) => {
   throw new WorkbenchError(code);
 };
-function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) {
-  if (typeof dataDir !== "string" || !path19.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== "object" || Array.isArray(managerOptions)) throw new TypeError("optional workbench requires an absolute dataDir and host options");
-  const directory = path19.join(dataDir, "optional-magpie");
-  let manager, opening, closed = false, closing;
+function createOptionalWorkbench({ dataDir, logger, managerOptions = {}, nodeRuntime } = {}) {
+  if (typeof dataDir !== "string" || !path20.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== "object" || Array.isArray(managerOptions)) throw new TypeError("optional workbench requires an absolute dataDir and host options");
+  const directory = path20.join(dataDir, "optional-magpie");
+  let manager, opening, ownedLauncher, closed = false, closing;
   const assertOpen = () => {
     if (closed) fail13("MAGPIE_CLOSED");
   };
-  const open5 = async () => {
-    assertOpen();
+  const initialize = async () => {
     let trustedKeys = managerOptions.trustedKeys;
     if (trustedKeys === void 0) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS;
     else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys];
     let launcher = managerOptions.launcher;
     const platform2 = process.platform + "-" + process.arch;
-    if (launcher === void 0 && posixWorkbench && (managerOptions.platform ?? platform2) === platform2) {
-      launcher = createPosixWorkbenchLauncher({ directory: path19.join(directory, "posix-profile") });
+    if (launcher === void 0 && process.platform === "win32" && nodeRuntime !== void 0 && (managerOptions.platform ?? platform2) === platform2) {
+      ownedLauncher = await prepareWindowsLauncher(nodeRuntime, path20.join(dataDir, "optional-magpie-windows-launcher"), logger);
+      launcher = ownedLauncher;
     }
-    opening ??= openWorkbenchDownload({
+    if (launcher === void 0 && posixWorkbench && (managerOptions.platform ?? platform2) === platform2) {
+      launcher = createPosixWorkbenchLauncher({ directory: path20.join(directory, "posix-profile") });
+    }
+    return openWorkbenchDownload({
       ...managerOptions,
       directory,
       trustedKeys,
       launcher
-    }).then((value2) => {
-      manager = value2;
-      return value2;
+    }).then((value) => {
+      manager = value;
+      return value;
     });
-    const value = await opening;
+  };
+  const open5 = async () => {
+    assertOpen();
+    const value = await (opening ??= initialize());
     assertOpen();
     return value;
   };
@@ -11089,7 +11142,11 @@ function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) 
       closing = (async () => {
         await opening?.catch(() => {
         });
-        await manager?.close();
+        try {
+          await manager?.close();
+        } finally {
+          await ownedLauncher?.close();
+        }
       })();
       closing.catch(() => {
         closing = null;

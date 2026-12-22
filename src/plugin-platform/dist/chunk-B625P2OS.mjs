@@ -281,29 +281,70 @@ var isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => w
 async function protectDirectory(input, { signal } = {}) {
   signal?.throwIfAborted();
   if (typeof input !== "string" || !path2.isAbsolute(input)) fail2("HELPER_INVALID_INPUT");
-  await fs.mkdir(input, { recursive: true, mode: 448 });
-  const stat = await fs.lstat(input);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) fail2("HELPER_STORAGE_UNSAFE");
-  const directory = await fs.realpath(input);
-  if (process.platform === "win32") {
-    if (!cachedSid) {
-      const { stdout: stdout2 } = await aclCommand(windowsSystem("whoami.exe"), ["/user", "/fo", "csv", "/nh"], signal);
-      cachedSid = stdout2.match(/S-1-\d+(?:-\d+)+/)?.[0];
-      if (!cachedSid) fail2("HELPER_STORAGE_UNSAFE");
-    }
-    const owner = cachedSid;
-    await aclCommand(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${owner}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], signal);
-    const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`;
-    const { stdout } = await aclCommand(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory });
-    let acl;
-    try {
-      acl = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
-    } catch {
-      fail2("HELPER_STORAGE_FAILED");
-    }
-    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false;
-    if (!isPrivateWindowsAcl(acl, owner, administrator)) fail2("HELPER_STORAGE_UNSAFE");
-  } else if (stat.mode & 63 || stat.uid !== process.getuid()) fail2("HELPER_STORAGE_UNSAFE");
+  if (process.platform !== "win32") {
+    await fs.mkdir(input, { recursive: true, mode: 448 });
+    const stat2 = await fs.lstat(input);
+    if (!stat2.isDirectory() || stat2.isSymbolicLink() || stat2.mode & 63 || stat2.uid !== process.getuid()) fail2("HELPER_STORAGE_UNSAFE");
+    const directory2 = await fs.realpath(input);
+    signal?.throwIfAborted();
+    return directory2;
+  }
+  const existing = await fs.lstat(input).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error));
+  signal?.throwIfAborted();
+  if (existing && (!existing.isDirectory() || existing.isSymbolicLink())) fail2("HELPER_STORAGE_UNSAFE");
+  if (!existing) await fs.mkdir(path2.dirname(input), { recursive: true, mode: 448 });
+  const directory = existing ? await fs.realpath(input) : path2.join(await fs.realpath(path2.dirname(input)), path2.basename(input));
+  if (!cachedSid) {
+    const { stdout: stdout2 } = await aclCommand(windowsSystem("whoami.exe"), ["/user", "/fo", "csv", "/nh"], signal);
+    signal?.throwIfAborted();
+    cachedSid = stdout2.match(/S-1-\d+(?:-\d+)+/)?.[0];
+    if (!cachedSid) fail2("HELPER_STORAGE_UNSAFE");
+  }
+  const currentSid = cachedSid;
+  if (existing) {
+    await aclCommand(windowsSystem("icacls.exe"), [directory, "/inheritance:r", "/grant:r", `*${currentSid}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F"], signal);
+  }
+  const create = existing ? "" : `
+    $security=[System.Security.AccessControl.DirectorySecurity]::new();
+    $security.SetAccessRuleProtection($true,$false);
+    foreach($principal in (@($env:OFM_HELPER_ACL_SID,'S-1-5-18') | Select-Object -Unique)) {
+      $id=[System.Security.Principal.SecurityIdentifier]::new($principal);
+      $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($id,[System.Security.AccessControl.FileSystemRights]::FullControl,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow);
+      $security.AddAccessRule($rule);
+    };
+    [void][System.IO.Directory]::CreateDirectory($env:OFM_HELPER_ACL_PATH,$security);
+  `;
+  const script = `$ErrorActionPreference='Stop';
+    ${create}
+    $a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);
+    $r=[System.Collections.ArrayList]::new();
+    $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object {
+      $rule=[System.Collections.Generic.Dictionary[string,object]]::new();
+      $rule.Add('sid',$_.IdentityReference.Value);
+      $rule.Add('type',$_.AccessControlType.ToString());
+      [void]$r.Add($rule);
+    };
+    $row=[System.Collections.Generic.Dictionary[string,object]]::new();
+    $row.Add('owner',$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value);
+    $row.Add('rules',$r);
+    $row.Add('protected',$a.AreAccessRulesProtected);
+    [void][System.Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35');
+    $serializer=[System.Web.Script.Serialization.JavaScriptSerializer]::new();
+    $serializer.MaxJsonLength=65536;
+    [Console]::WriteLine($serializer.Serialize($row));
+  `;
+  const { stdout } = await aclCommand(powershell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, ...existing ? {} : { OFM_HELPER_ACL_SID: currentSid } });
+  let acl;
+  try {
+    acl = JSON.parse(stdout.replace(/^\uFEFF/, "").trim());
+  } catch {
+    fail2("HELPER_STORAGE_FAILED");
+  }
+  const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false;
+  if (!existing && acl?.protected !== true || !isPrivateWindowsAcl(acl, currentSid, administrator)) fail2("HELPER_STORAGE_UNSAFE");
+  const stat = await fs.lstat(directory);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || (await fs.realpath(directory)).toLowerCase() !== directory.toLowerCase()) fail2("HELPER_STORAGE_UNSAFE");
+  signal?.throwIfAborted();
   return directory;
 }
 async function plain(file, { directory = false, missing = false } = {}) {

@@ -193,3 +193,11 @@ shasum -a 256 ~/Downloads/Our.Free.Model_<version>_aarch64.dmg
 - 当前社区包为 **Apple Silicon（arm64）**；Intel 机型的 Mac 需自行从源码构建。
 - 包内自带 Node 运行时与独立服务，安装后即可使用，无需登录、无需 API Key。
 - 该包未经 Apple 签名与公证，是否信任请以上方可审计的源码改动与可复现的 CI 构建记录为准。
+
+### DSH 插件：Windows 可选 Magpie 工作台
+
+官方工作台的发行签名已经由 OFM 内置公钥验证；不需要添加公钥。Linux/macOS 沿用内建启动器。Windows 没有经部署方审阅的 Node 运行时仍可下载、校验工作台，但不能运行。下面是 **DSH 插件的部署配置**，不是工作台设置页或独立版的选项。
+
+如需启用 Windows 启动器，在插件配置中提供 `magpieNodeRuntime`，包括当前机器的 `platform`（`win32-x64` 或 `win32-arm64`）、Node 的精确 `version`、可执行文件的本地磁盘绝对路径 `executable`、预先审阅的 `sha256` 和字节数 `size`。另提供 `license` 对象：`spdx: "MIT"`、`kind: "host-reviewed"`、本地许可文件绝对路径 `path`、该文件的 `sha256` / `size`，以及审阅许可所用的 HTTPS 来源 `source`。请独立核对运行时和许可证材料；不要直接把未知文件的现算摘要当作可信来源。
+
+普通插件启动不读取这些文件。进入工作台后才准备运行时；文件缺失或与审阅记录不符时不会启动。配置生效后也仍需手动点击“启动”；重启插件不会自动运行 Magpie。

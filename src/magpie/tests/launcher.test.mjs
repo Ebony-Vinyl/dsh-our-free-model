@@ -9,7 +9,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import { createWorkbenchLauncher } from '../launcher.mjs'
 import { openWorkbenchDownload, assetName, LATEST_URL } from '../index.mjs'
 import { digest } from '../source.mjs'
-import { hashFile } from '../../plugin-platform/helpers/filesystem.mjs'
+import { hashFile, protectDirectory } from '../../plugin-platform/helpers/filesystem.mjs'
 
 test.describe('real Windows ownership and workbench launcher', { skip: process.platform !== 'win32' }, () => {
 // This is an OFM-owned CLI fixture interpreted by a verified copy of local Node.
@@ -43,7 +43,7 @@ gateway.listen(gatewayPort,'127.0.0.1');server.listen(webPort,'127.0.0.1');
 process.stdout.write('CLI diagnostic secret is never an F24 frame: '+key+'\\n');
 process.on('SIGTERM',()=>{});
 `
-let root, engine, node, launcher
+let root, tempFixture, realTemp, engine, node, launcher
 const created = new Set(), evidence = []
 const elapsed = ms => new Promise(resolve => setTimeout(resolve, ms))
 const code = expected => error => { assert.equal(error.code, expected); assert.equal(error.message, expected); return true }
@@ -64,7 +64,9 @@ const isAlive = pid => { try { process.kill(pid, 0); return true } catch (error)
 
 test.before(async () => {
   assert.equal(process.platform, 'win32', 'This suite requires the actual Windows ownership oracle')
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-f14-launcher-'))
+  realTemp = await fs.realpath(os.tmpdir())
+  tempFixture = await fs.mkdtemp(path.join(realTemp, 'ofm-f14-launcher-'))
+  root = await protectDirectory(path.join(tempFixture, 'private'))
   const bin = path.join(root, 'bin'); await fs.mkdir(bin); engine = path.join(bin, 'fixture-cli.exe'); await fs.copyFile(process.execPath, engine)
   node = { executable: process.execPath, ...await hashFile(process.execPath), version: process.versions.node, platform: `${process.platform}-${process.arch}` }
   const notice = path.join(root, 'FIXTURE-NOTICE.node')
@@ -78,7 +80,7 @@ test.after(async () => {
   const report = { at: new Date().toISOString(), actualMagpieWeb: 'NOT_RUN', actualNodeLicenseInventory: 'NOT_VERIFIED', fixtureNotice: 'Explicit fixture-only declaration, rejected by production purpose', cases: evidence }
   const destination = path.resolve('.verify/F14-launcher-agent')
   await fs.mkdir(destination, { recursive: true }); await fs.writeFile(path.join(destination, 'observed-fixtures.json'), JSON.stringify(report, null, 2))
-  if (root) { assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('ofm-f14-launcher-')); await fs.rm(root, { recursive: true, force: true }) }
+  if (tempFixture) { assert.equal(path.dirname(path.resolve(tempFixture)), path.resolve(realTemp)); assert.ok(path.basename(tempFixture).startsWith('ofm-f14-launcher-')); await fs.rm(tempFixture, { recursive: true, force: true }) }
 })
 
 test('production refuses missing and fixture-only Node license provenance and verifies exact runtime bytes', { timeout: 15000 }, async () => {

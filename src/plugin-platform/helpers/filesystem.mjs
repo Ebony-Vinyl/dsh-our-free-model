@@ -34,27 +34,79 @@ const isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () =>
 export async function protectDirectory(input, { signal } = {}) {
   signal?.throwIfAborted()
   if (typeof input !== 'string' || !path.isAbsolute(input)) fail('HELPER_INVALID_INPUT')
-  await fs.mkdir(input, { recursive: true, mode: 0o700 })
-  const stat = await fs.lstat(input)
-  if (!stat.isDirectory() || stat.isSymbolicLink()) fail('HELPER_STORAGE_UNSAFE')
-  const directory = await fs.realpath(input)
-  if (process.platform === 'win32') {
-    if (!cachedSid) {
-      const { stdout } = await aclCommand(windowsSystem('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], signal)
-      cachedSid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0]
-      if (!cachedSid) fail('HELPER_STORAGE_UNSAFE')
-    }
-    const owner = cachedSid
-    await aclCommand(windowsSystem('icacls.exe'), [directory, '/inheritance:r', '/grant:r', `*${owner}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F'], signal)
-    // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
-    // Read the same ACL through .NET without autoloading its Security module.
-    const script = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString()} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r}|ConvertTo-Json -Depth 5 -Compress`
-    const { stdout } = await aclCommand(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory })
-    let acl
-    try { acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim()) } catch { fail('HELPER_STORAGE_FAILED') }
-    const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false
-    if (!isPrivateWindowsAcl(acl, owner, administrator)) fail('HELPER_STORAGE_UNSAFE')
-  } else if ((stat.mode & 0o077) || stat.uid !== process.getuid()) fail('HELPER_STORAGE_UNSAFE')
+  if (process.platform !== 'win32') {
+    await fs.mkdir(input, { recursive: true, mode: 0o700 })
+    const stat = await fs.lstat(input)
+    if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077) || stat.uid !== process.getuid()) fail('HELPER_STORAGE_UNSAFE')
+    const directory = await fs.realpath(input)
+    signal?.throwIfAborted()
+    return directory
+  }
+
+  const existing = await fs.lstat(input).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error))
+  signal?.throwIfAborted()
+  if (existing && (!existing.isDirectory() || existing.isSymbolicLink())) fail('HELPER_STORAGE_UNSAFE')
+  // Prepare only parent folders without privileges; no sensitive files go there.
+  if (!existing) await fs.mkdir(path.dirname(input), { recursive: true, mode: 0o700 })
+  const directory = existing ? await fs.realpath(input) : path.join(await fs.realpath(path.dirname(input)), path.basename(input))
+  if (!cachedSid) {
+    const { stdout } = await aclCommand(windowsSystem('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], signal)
+    signal?.throwIfAborted()
+    cachedSid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0]
+    if (!cachedSid) fail('HELPER_STORAGE_UNSAFE')
+  }
+  const currentSid = cachedSid
+  if (existing) {
+    // Existing stores keep their explicit rules. In particular an unexpected
+    // Allow or Deny must never be silently cleared and accepted.
+    await aclCommand(windowsSystem('icacls.exe'), [directory, '/inheritance:r', '/grant:r', `*${currentSid}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F'], signal)
+  }
+  // Create a new private root with its exact protected DACL in the same call.
+  // A default Windows DACL can contain extra *explicit* rules, not just inherited
+  // ones, so mkdir followed by icacls /inheritance:r does not always suffice.
+  // CreateDirectory(path, security) never resets the ACL of an existing path.
+  const create = existing ? '' : `
+    $security=[System.Security.AccessControl.DirectorySecurity]::new();
+    $security.SetAccessRuleProtection($true,$false);
+    foreach($principal in (@($env:OFM_HELPER_ACL_SID,'S-1-5-18') | Select-Object -Unique)) {
+      $id=[System.Security.Principal.SecurityIdentifier]::new($principal);
+      $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($id,[System.Security.AccessControl.FileSystemRights]::FullControl,([System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit),[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow);
+      $security.AddAccessRule($rule);
+    };
+    [void][System.IO.Directory]::CreateDirectory($env:OFM_HELPER_ACL_PATH,$security);
+  `
+  // PowerShell 7 may leave a PSModulePath incompatible with WindowsPowerShell.
+  // Read the same ACL through .NET without autoloading its Security module.
+  // Serialize plain framework collections inside this same PowerShell process.
+  // ConvertTo-Json can spend the entire launcher deadline formatting the result
+  // even when Windows has already returned the full DACL.
+  const script = `$ErrorActionPreference='Stop';
+    ${create}
+    $a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);
+    $r=[System.Collections.ArrayList]::new();
+    $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object {
+      $rule=[System.Collections.Generic.Dictionary[string,object]]::new();
+      $rule.Add('sid',$_.IdentityReference.Value);
+      $rule.Add('type',$_.AccessControlType.ToString());
+      [void]$r.Add($rule);
+    };
+    $row=[System.Collections.Generic.Dictionary[string,object]]::new();
+    $row.Add('owner',$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value);
+    $row.Add('rules',$r);
+    $row.Add('protected',$a.AreAccessRulesProtected);
+    [void][System.Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35');
+    $serializer=[System.Web.Script.Serialization.JavaScriptSerializer]::new();
+    $serializer.MaxJsonLength=65536;
+    [Console]::WriteLine($serializer.Serialize($row));
+  `
+  const { stdout } = await aclCommand(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], signal, { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory, ...(existing ? {} : { OFM_HELPER_ACL_SID: currentSid }) })
+  let acl
+  try { acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim()) } catch { fail('HELPER_STORAGE_FAILED') }
+  const administrator = acl?.owner === WINDOWS_ADMINISTRATORS_SID ? await isAdministrator(signal) : false
+  if ((!existing && acl?.protected !== true) || !isPrivateWindowsAcl(acl, currentSid, administrator)) fail('HELPER_STORAGE_UNSAFE')
+  const stat = await fs.lstat(directory)
+  if (!stat.isDirectory() || stat.isSymbolicLink() || (await fs.realpath(directory)).toLowerCase() !== directory.toLowerCase()) fail('HELPER_STORAGE_UNSAFE')
+  signal?.throwIfAborted()
   return directory
 }
 export async function plain(file, { directory = false, missing = false } = {}) {

@@ -19,6 +19,10 @@ import { protectDirectory as helperProtectDirectory } from '../src/plugin-platfo
 import { preparePrivateDirectory as authPreparePrivateDirectory } from '../src/plugin-platform/auth/security.mjs'
 import { launchClientTerminal } from '../packages/standalone/client-terminal.mjs'
 
+// Windows' JS realpathSync can preserve an 8.3 spelling, unlike the
+// native realpath used by the production fs/promises implementation.
+const fixtureDirectory = prefix => fs.realpathSync.native(fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), prefix)))
+
 let failures = 0
 async function check(name, fn) {
   try {
@@ -65,7 +69,7 @@ await check('Administrators can own a private directory but cannot receive an ac
 
 // Exercise the real installation path with Windows process calls stubbed on all hosts.
 await check('installer isolates the ACL reader and rejects failed writes or unexpected permissions', async () => {
-  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm-ps-install-'))
+  const root = fixtureDirectory('ofm-ps-install-')
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')
   const previous = process.env.PSModulePath
   const original = childProcess.execFile
@@ -117,7 +121,7 @@ await check('installer isolates the ACL reader and rejects failed writes or unex
 })
 
 await check('helper retries transient contention only, honors cancellation and rejects unverifiable ACLs', async () => {
-  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm-ps-helper-'))
+  const root = fixtureDirectory('ofm-ps-helper-')
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')
   const original = childProcess.execFile
   const owner = 'S-1-5-21-1234'
@@ -244,7 +248,7 @@ await check('client-terminal: Windows ACL setup strips PSModulePath and uses .NE
 
 if (process.platform === 'win32') {
   await check('win32 real-powershell: poisoned Core-only PSModulePath does not break install/helper/auth ACL verification', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-ps-poison-'))
+    const root = fixtureDirectory('ofm-ps-poison-')
     const poisonModules = path.join(root, 'WindowsApps', 'Microsoft.PowerShell_7.7.0.0_x64__8wekyb3d8bbwe', 'Modules')
     const secMod = path.join(poisonModules, 'Microsoft.PowerShell.Security', '7.0.0.0')
     fs.mkdirSync(secMod, { recursive: true })
@@ -277,14 +281,46 @@ if (process.platform === 'win32') {
         delete process.env[key]
       }
     }
-    process.env.PSModulePath = `${poisonModules};C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules`
     try {
-      const installDir = path.join(root, 'install-store')
-      const helperDir = path.join(root, 'helper-store')
-      const authDir = path.join(root, 'auth-store')
-      assert.equal(await installProtectDirectory(installDir), fs.realpathSync(installDir))
-      assert.equal(await helperProtectDirectory(helperDir), fs.realpathSync(helperDir))
-      assert.equal(await authPreparePrivateDirectory(authDir), fs.realpathSync(authDir))
+      // Test ACL readback with invalid module inheritance, not inherited
+      // permissions of the runner's TEMP. Use known private NTFS fixtures
+      // with equivalent ACL-negative directions. No production rule changes.
+      const prepareFixtures = `
+        $ErrorActionPreference='Stop';
+        $owner=[System.Security.Principal.WindowsIdentity]::GetCurrent().User;
+        $system=[System.Security.Principal.SecurityIdentifier]::new('S-1-5-18');
+        $extra=[System.Security.Principal.SecurityIdentifier]::new('S-1-1-0');
+        $inherit=[System.Security.AccessControl.InheritanceFlags]::ObjectInherit -bor [System.Security.AccessControl.InheritanceFlags]::ContainerInherit;
+        foreach ($name in @('install-store','helper-store','auth-store','install-denied','helper-denied','auth-denied')) {
+          $security=[System.Security.AccessControl.DirectorySecurity]::new();
+          $security.SetOwner($owner);
+          $security.SetAccessRuleProtection($true,$false);
+          foreach($sid in @($owner,$system)){
+            $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl',$inherit,'None','Allow');
+            $security.AddAccessRule($rule);
+          };
+          if ($name.EndsWith('-denied')) {
+            $security.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($extra,'ReadAndExecute','Allow'));
+          };
+          [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::Combine($env:OFM_TEST_ACL_ROOT,$name),$security);
+        };
+        [Console]::WriteLine('ACL_FIXTURES_READY');
+      `
+      const windowsPowerShell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      const prepared = childProcess.execFileSync(windowsPowerShell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(prepareFixtures, 'utf16le').toString('base64')], {
+        env: { ...cleanPowerShellEnv(), OFM_TEST_ACL_ROOT: root }, windowsHide: true, timeout: 30000, encoding: 'utf8',
+      })
+      assert.equal(prepared.trim(), 'ACL_FIXTURES_READY')
+      process.env.PSModulePath = [poisonModules, path.join(path.dirname(windowsPowerShell), 'Modules')].join(path.delimiter)
+      for (const [kind, protect, code] of [
+        ['install', installProtectDirectory, 'INSTALL_STORAGE_UNSAFE'],
+        ['helper', helperProtectDirectory, 'HELPER_STORAGE_UNSAFE'],
+        ['auth', authPreparePrivateDirectory, 'AUTH_STORAGE_UNSAFE'],
+      ]) {
+        const directory = path.join(root, kind + '-store')
+        assert.equal(await protect(directory), fs.realpathSync.native(directory))
+        await assert.rejects(protect(path.join(root, kind + '-denied')), { code })
+      }
     } finally {
       for (const key of Object.keys(process.env)) {
         if (key.toLowerCase() === 'psmodulepath') delete process.env[key]
