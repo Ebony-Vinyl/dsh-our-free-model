@@ -202,6 +202,8 @@ export function accountChannelAuthState(accounts = []) {
   }
   return { accounts: publicAccounts, needsReauth }
 }
+const ACCOUNT_BRIDGE_REQUEST = Symbol('ofm.account.bridge')
+const TRAE_1214 = 'deepseek-v4.1-flash-1214'
 const isAccountChannelEntry = entry => entry?.accountChannel === true
   && ACCOUNT_CHANNEL_PROVIDERS.includes(entry.accountProvider)
 
@@ -316,7 +318,7 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, acc
       const slash = request.model.indexOf('/')
       const provider = request.model.slice(0, slash)
       const model = request.model.slice(slash + 1)
-      for await (const chunk of llm.stream(nativeAccountRequest({ ...request, provider, model }))) onChunk(chunk)
+      for await (const chunk of llm.stream(nativeAccountRequest({ ...request, provider, model, [ACCOUNT_BRIDGE_REQUEST]: true }))) onChunk(chunk)
     },
     dispose() { stopped = true; rows = [] },
   }
@@ -437,7 +439,6 @@ export class FreeModelAdapter {
         provider,
         id: baseModelId(model),
         name: baseModelId(model),
-        context: {},
       }
     }
     // DSH fills an omitted request limit from ModelInfo. Keep the published
@@ -452,7 +453,10 @@ export class FreeModelAdapter {
       id: entry.id,
       name: entry.name,
       inputModalities: entry.inputModalities ?? (entry.vision ? ['text', 'image'] : ['text']),
-      context: { contextWindow: entry.contextWindow, ...(entry.maxContextWindow ? { maxContextWindow: entry.maxContextWindow } : {}) },
+      // DSH validates an optional context before it checks image capabilities.
+      ...Number.isSafeInteger(entry.contextWindow) && entry.contextWindow > 0 ? {
+        context: { contextWindow: entry.contextWindow, ...(entry.maxContextWindow ? { maxContextWindow: entry.maxContextWindow } : {}) },
+      } : {},
       ...(ceiling === undefined ? {} : { defaultMaxTokens: ceiling }),
       ...efforts === undefined ? {} : { reasoning: { efforts, defaultEffort: defaultEffortFor(entry) } },
     }
@@ -572,6 +576,8 @@ export class FreeModelAdapter {
       return
     }
     const tried = []
+    let allLimited = true
+    let earliestRetryAt = Infinity
     for (let index = 0; index < candidates.length; index += 1) {
       const candidate = candidates[index]
       const candidateController = new AbortController()
@@ -623,14 +629,21 @@ export class FreeModelAdapter {
         for (const chunk of held) yield chunk
         return
       }
-      const reason = result.verdict === null || result.verdict === undefined ? 'failed' : describeVerdict(result.verdict)
+      // Preserve a shared rate limit across failover. Otherwise SERVER makes
+      // the host retry an entire chain that is still cooling down (#1381).
+      const failure = ending?.reason?.failure
+      if (failure?.code !== CODE.quota) allLimited = false
+      const delay = failure?.providerRetryAfterMs
+      if (Number.isFinite(delay) && delay > 0) earliestRetryAt = Math.min(earliestRetryAt, Date.now() + delay)
+      const reason = result.verdict == null ? (failure?.code === CODE.quota ? 'rate_limit' : 'failed') : describeVerdict(result.verdict)
       tried.push(`${candidate.id} (${reason})`)
       this.deps.warn?.(`our-free-model: chain "${entry.name}" advanced past ${candidate.id} — ${reason}`)
     }
     rejectedTurn(candidates.length)
     yield { type: 'finish', reason: { kind: 'error', failure: {
       message: `the chain "${entry.name}" exhausted every candidate: ${tried.join('; ')}`,
-      code: CODE.server,
+      code: allLimited ? CODE.quota : CODE.server,
+      ...allLimited && Number.isFinite(earliestRetryAt) ? { providerRetryAfterMs: Math.max(1, earliestRetryAt - Date.now()) } : {},
     } } }
   }
 
@@ -1165,6 +1178,31 @@ export class FreeModelAdapter {
     }
   }
 
+  /** DSH can select TRAE directly. Share the account policy without calling back into the registered route. */
+  withTraeRecovery(target, channelOf) {
+    const stream = (input, info, open) => {
+      if (input?.model !== TRAE_1214 || input[ACCOUNT_BRIDGE_REQUEST] || input.purpose !== undefined
+        || channelOf(input) !== 'direct') return open(input)
+      const policy = recoveryPolicy(this.deps.state().settings?.streamRecovery)
+      if (!policy.enabled) return open(input)
+      const entry = { id: 'account:trae/' + TRAE_1214, accountModelId: 'trae/' + TRAE_1214, accountProvider: 'trae',
+        maxOutput: info?.defaultMaxTokens, contextWindow: info?.context?.contextWindow }
+      const runtime = { async complete(request, emit) {
+        for await (const chunk of open({ ...request, model: TRAE_1214 })) emit(chunk)
+      } }
+      return this.runAccountChannel(input, entry, { directRuntime: runtime }, policy)
+    }
+    return new Proxy(target, { get(adapter, key) {
+      if (key === 'prepareCall') return async (...args) => {
+        const call = await adapter.prepareCall(...args)
+        return { ...call, stream: input => stream(input, call.model, request => call.stream(request)) }
+      }
+      if (key === 'stream') return input => stream(input, undefined, request => adapter.stream(request))
+      const value = Reflect.get(adapter, key, adapter)
+      return typeof value === 'function' ? value.bind(adapter) : value
+    } })
+  }
+
   /**
    * Dispatch to the native channel; its own account rotation stays intact.
    *
@@ -1175,7 +1213,7 @@ export class FreeModelAdapter {
    */
   async * runAccountChannel(options, entry, plan, policy = recoveryPolicy(undefined)) {
     const started = Date.now()
-    const messages = repairToolPairing(options.messages ?? [])
+    const messages = plan.directRuntime ? options.messages : repairToolPairing(options.messages ?? [])
     const budget = entry.maxOutput ? Math.min(options.maxTokens ?? entry.maxOutput, entry.maxOutput) : options.maxTokens
     const blocks = createBlockTracker()
     let attemptMessages = messages
@@ -1213,7 +1251,7 @@ export class FreeModelAdapter {
           return [carried === undefined ? usageRow : { ...usageRow, usage: addUsage(carried, usageRow.usage, true) }]
         }
         try {
-          const runtime = this.deps.accountChannelRuntime
+          const runtime = plan.directRuntime ?? this.deps.accountChannelRuntime
           if (typeof runtime?.complete !== 'function') throw new UpstreamError('Account channel runtime is unavailable', CODE.server)
           if (recovering) {
             const left = Math.min(policy.maxContinuationMs, policy.totalTimeoutMs - (Date.now() - started))
@@ -1244,6 +1282,10 @@ export class FreeModelAdapter {
             }
             let chunk = row.value
             if (chunk.type === 'finish') { ending = chunk; continue }
+            // A tool in a TRAE continuation must never reach the host. Keep
+            // reading this bounded response for its final usage, in either order.
+            if (chunk.type === 'usage') { usage = chunk.usage; usageRow = chunk; continue }
+            if (recovering && entry.accountProvider === 'trae' && (toolCall || isToolChunk(chunk))) { toolCall = true; continue }
             if (isToolChunk(chunk)) {
               if (recovering) throw new UpstreamError('Account channel continuation unexpectedly requested a tool', 'STREAM_CUT')
               toolCall = true
@@ -1252,7 +1294,6 @@ export class FreeModelAdapter {
               maxIndex = Math.max(maxIndex, chunk.index)
               if (indexBase > 0) chunk = { ...chunk, index: chunk.index + indexBase }
             }
-            if (chunk.type === 'usage') { usage = chunk.usage; usageRow = chunk; continue }
             if (chunk.type === 'reasoning-delta' && typeof chunk.text === 'string') {
               if (!sawReasoning && chunk.text.trim() !== '') sawReasoning = true
               if (!recovering && policy.enabled && !checkpointTruncated) {
@@ -1264,23 +1305,35 @@ export class FreeModelAdapter {
             blocks.accept(chunk)
             yield chunk
           }
+          if (recovering && toolCall) throw new UpstreamError('Account channel continuation unexpectedly requested a tool', 'STREAM_CUT')
           if (!ending) throw new UpstreamError('Account channel ended without a finish event', CODE.transport)
           const kind = ending.reason?.kind
           const code = ending.reason?.failure?.code
-          const reasoningOnly = !answered && !toolCall && sawReasoning
-            && (kind === 'stop' || (kind === 'error' && REASONING_ONLY_CODES.has(code)))
+          const trae1214 = entry.accountModelId === 'trae/' + TRAE_1214
+          const onlyThinking = !answered && !toolCall && sawReasoning
+          const reasoningOnly = onlyThinking && (kind === 'stop'
+            || (kind === 'error' && REASONING_ONLY_CODES.has(code)))
+          // The selected account can have a lower limit than the catalog.
+          // EOF, tool fragments and loop guards never carry this budget.
+          const sentBudget = trae1214 && Number.isSafeInteger(ending.traeRequestBudget) && ending.traeRequestBudget > 0
+            ? ending.traeRequestBudget : undefined
+          const thinkingLimit = kind === 'max-tokens' && sentBudget !== undefined && onlyThinking
+            && usage?.outputTokens > 0 && usage.reasoningTokens === usage.outputTokens
           if (options.signal?.aborted) throw new UpstreamError('Account channel request aborted', CODE.aborted)
-          if (!recovering && reasoningOnly && policy.enabled && !checkpointTruncated
+          if (!recovering && (reasoningOnly || thinkingLimit) && policy.enabled && !checkpointTruncated
+            && (!trae1214 || (kind !== 'stop' && usage?.outputTokens > 0 && options.purpose === undefined))
             && Number.isSafeInteger(usage?.outputTokens) && usage.outputTokens >= 0
             && Date.now() - started < policy.totalTimeoutMs) {
-            const continuationBudget = Math.min((budget ?? policy.maxOutputTokens) - usage.outputTokens, policy.maxOutputTokens)
+            const available = budget ?? sentBudget ?? policy.maxOutputTokens
+            const limit = Math.min(available, sentBudget ?? available)
+            const continuationBudget = Math.min(limit - usage.outputTokens, policy.maxOutputTokens)
             const nextMessages = recoveryMessages(messages, reasoning)
             // The provider builds its own wire body; estimate the text, not inline image bytes.
             if (continuationBudget >= MIN_BUDGET
               && checkpointFits({ messages: withoutImageBytes(nextMessages) }, entry, reasoning, continuationBudget)) {
               scheduled = true
               recoveryId = mintRequestId()
-              failure = { code: kind === 'stop' ? CODE.empty : code }
+              failure = { code: thinkingLimit ? 'OUTPUT_LIMIT' : kind === 'stop' ? CODE.empty : code }
               carried = usage
               indexBase = maxIndex + 1
               attemptMessages = nextMessages
@@ -1313,7 +1366,16 @@ export class FreeModelAdapter {
           const expired = recoveryDeadline?.aborted === true && options.signal?.aborted !== true
           if (expired) error = new UpstreamError('Account channel continuation time budget expired', 'STREAM_CUT')
           const aborted = options.signal?.aborted === true || (!expired && error?.code === CODE.aborted)
-          failure = toFailure({ ...error, message: error?.message, code: aborted ? CODE.aborted : error?.code, status: error?.status ?? error?.statusCode })
+          const facts = error?.failure
+          failure = toFailure({ message: error?.message, code: aborted ? CODE.aborted : error?.code ?? facts?.code,
+            status: error?.status ?? error?.statusCode ?? facts?.status,
+            providerRetryAfterMs: error?.providerRetryAfterMs ?? facts?.providerRetryAfterMs })
+          // Only the OFM account bridge may discard held reasoning and advance
+          // to a different candidate. Direct DSH requests must never auto-replay.
+          if (!aborted && !recovering && !plan.directRuntime && entry.accountProvider === 'trae'
+            && sawReasoning && !answered && !toolCall && failure.code === 'STREAM_CUT' && failure.status === 429) {
+            failure = { ...failure, code: CODE.quota }
+          }
           // A host retry must not replay already delivered output, nor a
           // continuation that already spent the turn's reasoning.
           if (!aborted && failure.code !== 'STREAM_CUT'

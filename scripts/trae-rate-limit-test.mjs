@@ -158,6 +158,7 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
     { label: 'HTTP 429 with zero', status: 429, retryAfter: '0', delay: 0, code: 'RATE_LIMIT' },
     { label: 'HTTP 429 with invalid header', status: 429, retryAfter: 'invalid', delay: 60_000, code: 'RATE_LIMIT' },
     { label: 'HTTP identity', status: 429, body: '{"code":4011}', delay: 60_000, code: 'RATE_LIMIT' },
+    { label: '#1372 HTTP 403 with explicit 4011', status: 403, body: '{"code":4011,"message":"slow down"}', retryAfter: '45', delay: 45_000, code: 'RATE_LIMIT' },
     { label: 'HTTP quota', status: 429, body: '{"code":4008}', retryAfter: '45', delay: 3_600_000, code: 'QUOTA_EXCEEDED' },
     { label: 'SSE soft limit', status: 200, body: 'event: error\ndata: {"code":4011,"message":"slow down"}\n\n',
       retryAfter: '45', delay: 45_000, code: 'RATE_LIMIT' },
@@ -192,6 +193,7 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
       Date.now = dateNow
     }
   }
+  await verifyTraeHostTerminals()
   await verifyTraeCredentialRefreshPath(TraeAdapter)
   await verifyTraeRawChat(TraeAdapter)
   await verifyTraeReasoningOnlyOutcome(TraeAdapter)
@@ -473,10 +475,70 @@ async function collectTraeBody(TraeAdapter, body, modelId = model) {
 
 async function verifyTraeCredentialRefreshPath(TraeAdapter) {
   const { classifyTraeError } = await import('../vendor/channel-pack/src/trae-errors.ts')
+  // The outer HTTP envelope may carry its own status. The inner refusal is what
+  // determines whether asking the same account to authenticate again is useful.
+  for (const [detail, kind, expected, seconds] of [
+    [{ code: 403, error: { code: 4008 } }, 'quota-exceeded', 'QUOTA_EXCEEDED', 3600],
+    [{ code: '403', error: { code: '4008' } }, 'quota-exceeded', 'QUOTA_EXCEEDED', 3600],
+    [{ code: 403, msg: 'code=4008' }, 'quota-exceeded', 'QUOTA_EXCEEDED', 3600],
+    [{ code: 'insufficient_quota' }, 'quota-exceeded', 'QUOTA_EXCEEDED', 3600],
+    [{ error: { code: 'insufficient_quota' } }, 'quota-exceeded', 'QUOTA_EXCEEDED', 3600],
+    [{ code: 403, error: { code: '4011' } }, 'identity', 'RATE_LIMIT', 60],
+    [{ code: 403, error: { code: 1005 } }, 'hard-plan', 'PERMISSION_DENIED'],
+    [{ code: 403, ResponseMetadata: { Error: { Code: '4008', Message: 'Request failed' } } }, 'quota-exceeded', 'QUOTA_EXCEEDED', 3600],
+    [{ code: 403, error: { Code: '4011' } }, 'identity', 'RATE_LIMIT', 60],
+    [{ code: 403, error: { code: '4008', msg: 'HTTP 413 Payload Too Large' } }, 'body-too-large', 'INVALID_REQUEST'],
+    [{ code: 403, message: 'HTTP 403', msg: 'HTTP 413' }, 'body-too-large', 'INVALID_REQUEST'],
+  ]) {
+    const refusal = { message: 'Request failed', ...detail }
+    let sends = 0, refreshes = 0
+    const holds = []
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE', resolveCredential: async () => credential,
+      refresh: async () => { refreshes++ },
+      fetchImpl: async () => { sends++; return Response.json(refusal, { status: 403 }) },
+      accountPool: {
+        findAccountIdByCredential: async () => 'a', getAvailableAccount: async () => null,
+        updateModelRateLimit: async (_id, _model, at) => holds.push(Math.round((at - Date.now()) / 1000)),
+      },
+    })
+    assert.equal(classifyTraeError(403, JSON.stringify(refusal)), kind, JSON.stringify(detail))
+    await assert.rejects(collect(adapter), { code: expected })
+    assert.deepEqual([sends, refreshes, holds], [1, 0, seconds ? [seconds] : []])
+    await assert.rejects(collectTraeBody(TraeAdapter, traeSse('error', refusal)), { code: expected })
+  }
+  for (const detail of [{ error: 'insufficient_quota' }, { error: { message: 'quota exceeded' } }, { msg: 'code=4008' }]) {
+    const response = { message: 'Request failed', ...detail }
+    let sends = 0
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE', resolveCredential: async () => credential,
+      refresh: async () => assert.fail('an additional summary must not turn a quota rejection into an auth refresh'),
+      fetchImpl: async () => { sends++; return Response.json(response, { status: 403 }) },
+    })
+    assert.equal(classifyTraeError(403, JSON.stringify(response)), 'quota-exceeded')
+    await assert.rejects(collect(adapter), { code: 'QUOTA_EXCEEDED' })
+    assert.equal(sends, 1)
+    await assert.rejects(collectTraeBody(TraeAdapter, traeSse('error', response)), { code: 'QUOTA_EXCEEDED' })
+  }
   const { classifyTraeCheckinError, claimTraeDailyCheckin } = await import('../vendor/channel-pack/src/trae-credits.ts')
   const authRefusal = "We're sorry, but we are not able to authenticate you. If you continue to experience issues, please contact our support team for assistance."
   assert.equal(classifyTraeError(403, '{"message":"access token expired"}'), 'client',
     '403 expired token keeps the existing refreshable client classification')
+  assert.equal(classifyTraeError(403, '{"request_id":"trace-4011-99","message":"access token expired"}'), 'client',
+    'a request ID must not be treated as an explicit business code')
+  assert.equal(classifyTraeError(403, 'access token expired; request_id=trace-4011-99'), 'client',
+    'a hyphenated request ID must not be treated as an explicit business code')
+  assert.equal(classifyTraeError(403, '{"code":"4011-abc","message":"access token expired"}'), 'client',
+    'a non-integer code string must not be truncated into a business code')
+  assert.equal(classifyTraeError(429, '{"code":4011,"message":"rate limit","trace":"id4008"}'), 'identity')
+  assert.equal(classifyTraeError(429, '{"code":4011,"message":"rate limit for quota service"}'), 'identity')
+  assert.equal(classifyTraeError(429, '{"code":4008,"message":"4011"}'), 'quota-exceeded')
+  assert.equal(classifyTraeError(429, '{"code":4011,"meta":{"code":4008}}'), 'identity',
+    'debug metadata must not override the top-level business code')
+  assert.equal(classifyTraeError(400, '{"message":"code=4008"}'), 'quota-exceeded',
+    'an explicit code in a supported error message remains a quota error')
+  assert.equal(classifyTraeError(400, '4008 and 4011'), 'quota-exceeded',
+    'plain text business codes keep the established quota precedence')
   assert.equal(classifyTraeError(403, '{"message":"invalid access token"}'), 'client',
     '403 invalid token keeps the existing refreshable client classification')
   assert.equal(classifyTraeError(500, 'authentication failed'), 'server',
@@ -511,6 +573,29 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     'hard-plan',
     'an explicit 1005 business code still means the plan rejects the model',
   )
+  for (const extra of [
+    { request_id: 4011 }, { request_id: '4011' }, { trace: '4008' }, { meta: { code: 1005 } },
+    { meta: { quota: 42 } }, { meta: { code: 4008 } }, { meta: { message: 'HTTP 413 Payload Too Large' } },
+    { code: 4011.5 }, { code: '4011-abc' }, { code: '4.011e3' }, { code: '1005.0' },
+  ]) {
+    const body = JSON.stringify({ message: 'access token expired', ...extra })
+    assert.equal(classifyTraeError(403, body), 'client', body)
+    let sent = 0, refreshed = 0
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE', resolveCredential: async () => credential, refresh: async () => { refreshed++ },
+      accountPool: { findAccountIdByCredential: async () => 'a', getAvailableAccount: async () => null,
+        updateModelRateLimit: async () => assert.fail('metadata must never cool a model') },
+      fetchImpl: async () => { sent++; return new Response(body, { status: 403 }) },
+    })
+    await assert.rejects(collect(adapter), { code: 'AUTH' })
+    assert.deepEqual([sent, refreshed], [2, 1])
+  }
+  for (const text of ['request_id=4011', 'trace-4011-99', 'request_id: 4011', '4011-abc', '4011.5', 'x4008']) {
+    assert.equal(classifyTraeError(403, 'access token expired; ' + text), 'client', text)
+  }
+  assert.equal(classifyTraeError(403, JSON.stringify({ error: { code: '4011', msg: 'HTTP 429' } })), 'identity')
+  assert.equal(classifyTraeError(403, JSON.stringify({ error: { message: 'code=4008' } })), 'quota-exceeded')
+  assert.equal(classifyTraeError(413, JSON.stringify({ code: 4011 })), 'body-too-large')
   const authCheckin = classifyTraeCheckinError(200, undefined, authRefusal)
   assert.equal(authCheckin.type, 'Identity', '#1328 check-in auth refusal must not fall back to Unknown')
   assert.equal(authCheckin.cooldownSecs, 60, '#1328 check-in auth refusal must not take the 1-hour quota hold')
@@ -530,6 +615,9 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     [503, { message: authRefusal }, 'Server', 600],
     [200, { code: '1005', message: authRefusal }, 'PlanLimit', 43200],
     [200, { code: '9074', message: 'busy' }, 'BusinessError', 300],
+    [403, { code: '1001' }, 'Identity', 60],
+    [200, { code: 1001 }, 'Identity', 60],
+    [200, { code: 9095 }, 'BusinessError', 300],
   ]) {
     let calls = 0
     const outcome = await claimTraeDailyCheckin(credential, {}, async () => {
@@ -538,6 +626,18 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     }, 0, undefined, undefined, 0)
     assert.deepEqual([outcome.kind, outcome.errorType, outcome.cooldownSecs, calls],
       ['failed', errorType, cooldown, 1], 'no claim credit or follow-up request on failure')
+    if (body.code) assert.equal(outcome.code, Number(body.code))
+  }
+  for (const status of [401, 429]) {
+    let calls = 0
+    const outcome = await claimTraeDailyCheckin(credential, {}, async () => {
+      calls++
+      return new Response(new ReadableStream({ start(controller) { controller.error(new Error('private fixture detail')) } }), { status })
+    })
+    assert.equal(calls, 1)
+    assert.equal(outcome.kind, 'failed')
+    assert.equal(outcome.errorType, status === 401 ? 'SessionDead' : 'SoftRate')
+    assert.doesNotMatch(outcome.message, /private fixture detail/)
   }
   for (const failure of [
     { label: '403 expired token', status: 403, body: '{"message":"access token expired"}' },
@@ -665,6 +765,25 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
   const identityError = await inBandError(4011, 'slow down')
   assert.equal(identityError.code, 'RATE_LIMIT')
   assert.doesNotMatch(identityError.message, /官方客户端/)
+  for (const [code, message, expected] of [
+    ['4011', 'HTTP 429 Too Many Requests', 'RATE_LIMIT'], [4011, undefined, 'RATE_LIMIT'],
+    ['4008', 'HTTP 429', 'QUOTA_EXCEEDED'], [4008, undefined, 'QUOTA_EXCEEDED'],
+    ['1005', 'HTTP 429', 'PERMISSION_DENIED'], [4011, 'HTTP 413 Payload Too Large', 'INVALID_REQUEST'],
+    [undefined, 'HTTP 413 Payload Too Large', 'INVALID_REQUEST'], [undefined, 'HTTP 429 Too Many Requests', 'RATE_LIMIT'],
+  ]) {
+    const failure = await inBandError(code, message)
+    assert.equal(failure.code, expected, 'preserve explicit stream error ' + code)
+    if (code) assert.ok(failure.message.includes('code=' + code))
+    else assert.doesNotMatch(failure.message, /code=-1/)
+    assert.doesNotMatch(failure.message, /undefined/)
+  }
+  for (const [payload, expected] of [
+    [{ code: 4008, msg: 'HTTP 429' }, 'QUOTA_EXCEEDED'], [{ code: '1005', msg: 'HTTP 429' }, 'PERMISSION_DENIED'],
+    [{ error: { code: '4011', message: 'HTTP 429' } }, 'STREAM_CUT'], [{ msg: 'HTTP 413' }, 'INVALID_REQUEST'],
+  ]) {
+    await assert.rejects(collectTraeBody(TraeAdapter, traeSse('output', { reasoning_content: 'checkpoint' })
+      + traeSse('error', payload)), { code: expected })
+  }
   const planError = await inBandError(1005, 'permission denied')
   assert.equal(planError.code, 'PERMISSION_DENIED')
   assert.doesNotMatch(planError.message, /官方客户端/)
@@ -672,6 +791,336 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
   assert.match(paramError.message, /自定义模型/)
   assert.doesNotMatch(paramError.message, /官方客户端/)
   console.log('ok  #1328-guard: 401/403 credential failures still refresh, 5xx auth failures stay server errors, and check-in auth refusal is a short Identity error')
+}
+
+// Real TRAE stream -> account bridge -> host, with only the network and fallback model stubbed.
+async function verifyTraeHostTerminals() {
+  const { FreeModelAdapter, createAccountChannelBridge, accountChannelCatalog } = await import('../src/adapter.js')
+  const { registerTraeLlm } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+  const { markGatewayChannel } = await import('../vendor/channel-pack/src/openai-gateway/channel.ts')
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const { parseTraeBatchModelList } = await import('../vendor/channel-pack/src/trae.ts')
+  const id = 'deepseek-v4.1-flash-1214'
+  const models = parseTraeBatchModelList({ function_configs: [{ function: 'chat_v3', config_info_list: [{
+    config_name: id, config_switch: true, usage: 'chat_completion',
+    context_window_tokens: { dev: 200_000, max: 1_000_000 },
+    display_config: { display_name: id, is_custom_model: false, max_mode: true },
+    ModelDetailList: [{ model_name: id + '__dev', max_tokens: 16_000 }, { model_name: id + '__max', max_tokens: 64_000 }],
+  }] }] })
+  const thought = traeSse('output', { reasoning_content: 'checkpoint' })
+  const text = traeSse('output', { response: 'partial' })
+  const tool = traeSse('output', { tool_calls: [{ index: 0, id: 'fixture', function: { name: 'read', arguments: '{}' } }] })
+  const usage = traeSse('token_usage', { prompt_tokens: 60, completion_tokens: 16000, reasoning_tokens: 16000 })
+  const length = traeSse('done', { finish_reason: 'length' })
+  const answer = traeSse('output', { response: 'final' }) + traeSse('done', { finish_reason: 'stop' })
+  async function run(first, { combo = false, maxMode = true, maxTokens = 32_000, second = answer, disabled = false,
+    direct = false, gateway = false, purpose, otherModel = false, backupAccount = false } = {}) {
+    const calls = [], providers = [], samples = []
+    const directHost = new FreeModelAdapter({ state: () => ({ settings: { streamRecovery: !disabled } }), recordUsage: row => samples.push(row) })
+    let registered
+    registerTraeLlm({ llm: { registerAdapter(_ids, target) { registered = target } } }, {
+      wrapRegistered: (target, channelOf) => directHost.withTraeRecovery(target, channelOf),
+      ...backupAccount ? { accountPool: {
+        findAccountIdByCredential: async () => 'a', findAccountIdByIdentityField: async () => 'a',
+        listAccountsByProvider: () => [{ id: 'a', enabled: true }, { id: 'b', enabled: true }],
+        getAvailableAccount: async () => ({ entry: { id: 'b' }, credential: { ...credential, uid: 'b', access_token: 'other' } }),
+        updateModelRateLimit: async () => {},
+      } } : {},
+      credentialRef: 'FIXTURE', product: { ...TRAE, maxMode, maxModeModels: ['*'] },
+      resolveCredential: async () => credential, refresh: async () => assert.fail('unexpected refresh'),
+      fetchRemoteModels: async () => models,
+      fetchImpl: async (_url, init) => {
+        calls.push(JSON.parse(init.body))
+        return new Response(calls.length === 1 ? first : second, { headers: { 'content-type': 'text/event-stream' } })
+      },
+    })
+    const requestedModel = otherModel ? 'glm-5' : id
+    const prepared = await registered.prepareCall('trae', requestedModel)
+    const bridge = createAccountChannelBridge({
+      listModels: async provider => provider === 'trae' ? [{ id, contextWindow: 1_000_000, maxOutput: 64_000 }]
+        : provider === 'qoder' ? [{ id: 'backup' }] : [],
+      async *stream(request) {
+        providers.push(request.provider)
+        if (request.provider === 'trae') yield* prepared.stream(request)
+        else {
+          yield { type: 'text-delta', index: 0, text: 'backup' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        }
+      },
+    })
+    await bridge.refresh()
+    const single = 'account:trae/' + id
+    const chain = { id: 'combo:trae-fixture', name: 'fixture', channel: 'combo', combo: [single, 'account:qoder/backup'] }
+    const snapshot = { catalog: [...accountChannelCatalog(bridge), chain], settings: { streamRecovery: !disabled } }
+    const host = new FreeModelAdapter({ accountChannelRuntime: bridge, state: () => snapshot, recordUsage: row => samples.push(row) })
+    const chunks = []
+    try {
+      const input = { ...options, model: requestedModel, maxTokens, purpose }
+      const stream = direct ? prepared.stream(gateway ? markGatewayChannel(input) : input)
+        : host.stream({ ...options, provider: 'our-free-model', model: combo ? chain.id : single, maxTokens })
+      try {
+        for await (const chunk of stream) chunks.push(chunk)
+      } catch (error) {
+        // The DSH adapter boundary converts an LlmError to this terminal chunk.
+        if (!direct || !error.failure) throw error
+        chunks.push({ type: 'finish', reason: { kind: 'error', failure: error.failure } })
+      }
+    } finally { bridge.dispose() }
+    assert.equal(chunks.filter(row => row.type === 'finish').length, 1)
+    return { calls, providers, samples, end: chunks.at(-1).reason, chunks }
+  }
+  // #1392: DSH also exposes the registered TRAE provider directly, without the account bridge.
+  const stopped = thought + usage + traeSse('done', { finish_reason: 'stop' })
+  const limit = traeSse('error', { msg: 'HTTP 429 Too Many Requests' })
+  const inputOnly = [
+    { prompt_tokens: 20, completion_tokens: 0 }, { prompt_tokens: 20 },
+    { prompt_tokens: 20, completion_tokens: 0, cache_read_input_tokens: 10 },
+  ]
+  const refused = [limit, traeSse('error', { code: '4011', msg: 'slow down' }),
+    traeSse('error', { code: '4008', message: 'quota exceeded' })]
+  for (const settings of [{ direct: true }, { direct: false }, { direct: true, otherModel: true }, { direct: true, disabled: true }]) {
+    for (const usage of inputOnly) for (const tail of refused) {
+      const result = await run(traeSse('token_usage', usage) + tail, { ...settings, backupAccount: true })
+      assert.equal(result.calls.length, 1, 'the first account already reported input usage')
+      assert.equal(result.end.failure?.code, 'STREAM_CUT')
+      const cached = usage.cache_read_input_tokens ?? 0
+      assert.deepEqual(result.chunks.filter(row => row.type === 'usage').map(({ usage: u }) =>
+        [u.inputTokens, u.cacheReadTokens ?? 0, u.outputTokens, u.totalTokens]), [[20 - cached, cached, 0, 20]])
+    }
+  }
+  const initial = { prompt_tokens: 20, cache_read_input_tokens: 10, completion_tokens: 234, reasoning_tokens: 234 }
+  // Top-level counters and nested usage can coexist. A second spelling is
+  // neither a new bill nor proof that omitted counters were zero.
+  for (const [frame, expected] of [
+    [{ prompt_tokens: 20, usage: {} }, [20, 0, 0, 0]],
+    [{ ...initial, usage: {} }, [10, 10, 234, 234]],
+    [{ ...initial, usage: { input_tokens: 0, completion_tokens: 0 } }, [10, 10, 234, 234]],
+    [{ prompt_tokens: 20, usage: { completion_tokens: 5 } }, [20, 0, 5, 0]],
+    [{ completion_tokens: 5, usage: { prompt_tokens: 20 } }, [20, 0, 5, 0]],
+    [{ prompt_tokens: 20, cache_read_input_tokens: 10, usage: { completion_tokens: 0 } }, [10, 10, 0, 0]],
+    [{ input_tokens: 20, usage: { cache_read_input_tokens: 10, outputTokens: 5 } }, [10, 10, 5, 0]],
+    [{ ...initial, usage: { ...initial } }, [10, 10, 234, 234]],
+    [{ prompt_tokens: 0, usage: { input_tokens: 20, completion_tokens: 5 } }, [20, 0, 5, 0]],
+    [{ cache_read_input_tokens: 10, usage: { prompt_tokens: 20, completion_tokens: 5 } }, [10, 10, 5, 0]],
+  ]) {
+    for (const settings of [{ direct: true }, { direct: false }, { direct: true, otherModel: true }]) {
+      for (const tail of refused) {
+        const result = await run(traeSse('token_usage', frame) + tail, { ...settings, backupAccount: true })
+        assert.equal(result.calls.length, 1, 'mixed usage must not replay ' + JSON.stringify(frame))
+        assert.equal(result.end.failure?.code, 'STREAM_CUT')
+        const rows = result.chunks.filter(row => row.type === 'usage')
+        assert.deepEqual(rows.map(({ usage: u }) => [u.inputTokens, u.cacheReadTokens ?? 0, u.outputTokens, u.reasoningTokens ?? 0]), [expected])
+        assert.equal(rows[0].usage.totalTokens, expected[0] + expected[1] + expected[2])
+      }
+    }
+  }
+  // TRAE includes cache hits in prompt_tokens. Reject impossible readings before
+  // choosing among aliases. A cache-only update is a lower bound, not a prompt cap.
+  const prompt = { prompt_tokens: 20, completion_tokens: 5 }
+  const hits = n => ({ cache_read_input_tokens: n })
+  const valid = { ...prompt, ...hits(10) }
+  const cacheCases = [
+    [[{ ...valid, prompt_tokens_details: { cached_tokens: 30 }, usage: valid }], [10, 10, 5]],
+    [[{ ...valid, cacheReadInputTokens: 30 }], [10, 10, 5]],
+    [[{ ...valid, usage: hits(30) }], [10, 10, 5]],
+    [[{ ...prompt, ...hits(30), usage: { input_tokens_details: { cached_tokens: '10' } } }], [10, 10, 5]],
+    [[{ ...prompt, ...hits(30) }], [20, 0, 5]],
+    [[{ ...prompt, ...hits(20), cached_tokens: 30 }], [0, 20, 5]],
+    [[{ ...valid, cacheReadInputTokens: Number.MAX_SAFE_INTEGER + 1, usage: { cached_tokens: '15.5' } }], [10, 10, 5]],
+    [[{ ...valid, usage: { prompt_cache_hit_tokens: 15 } }], [5, 15, 5]],
+    [[{ ...hits(10), cached_tokens: 30 }, prompt], [10, 10, 5]],
+    [[prompt, { ...hits(10), cached_tokens: 30 }], [10, 10, 5]],
+    [[hits(10), hits(15), prompt], [5, 15, 5]],
+    [[prompt, hits(10), hits(15)], [5, 15, 5]],
+    [[hits(10), hits(30), prompt], [10, 10, 5]],
+    [[hits(30), valid], [10, 10, 5]],
+    [[{ prompt_tokens: 10 }, hits(15), prompt], [5, 15, 5]],
+    [[{ ...valid, cacheReadInputTokens: 30 }, { prompt_tokens: 40 }], [30, 10, 5]],
+    [[hits(10), hits(15)], [0, 15, 0]],
+    [[{ ...hits(15), prompt_tokens: 0 }, hits(10), {}], [0, 15, 0]],
+    [[{ ...valid, prompt_tokens_details: { cached_tokens: -1 } }, { ...hits(30), prompt_tokens: 0 }], [10, 10, 5]],
+  ]
+  for (const [frames, expected] of cacheCases) {
+    const prefix = frames.slice(0, -1).map(row => traeSse('token_usage', row)).join('')
+    const last = frames.at(-1)
+    const body = prefix + traeSse('token_usage', last)
+    for (const direct of [true, false]) for (const [stream, ok] of [
+      [text + body + traeSse('done', { finish_reason: 'stop' }), true],
+      [text + prefix + traeSse('done', { ...last, finish_reason: 'stop' }), true],
+      [prefix + traeSse('token_usage', { ...last, isQueued: true, retryAfterSeconds: 0 }), false],
+      [prefix + traeSse('error', { ...last, code: '4008', message: 'quota' }), false],
+      [body + limit, false],
+    ]) {
+      const context = JSON.stringify({ frames, direct, ok })
+      const result = await run(stream, { direct, backupAccount: true })
+      assert.equal(result.calls.length, 1, context)
+      if (ok) assert.equal(result.end.kind, 'stop', context)
+      else assert.equal(result.end.failure?.code, 'STREAM_CUT', context)
+      const rows = result.chunks.filter(row => row.type === 'usage')
+      assert.deepEqual(rows.map(({ usage: u }) => [u.inputTokens, u.cacheReadTokens ?? 0, u.outputTokens]), [expected], context)
+      assert.equal(rows[0].usage.totalTokens, expected[0] + expected[1] + expected[2], context)
+      assert.deepEqual(result.samples.map(row => [row.input, row.cacheRead, row.output]), [expected], context)
+    }
+  }
+  for (const single of [
+    traeSse('error', { ...initial, isQueued: true, retryAfterSeconds: 0, usage: {} }),
+    traeSse('done', { ...initial, finish_reason: 'stop', usage: {} }),
+    traeSse('error', { isQueued: true, retryAfterSeconds: 0, usage: initial }),
+    traeSse('token_usage', { ...initial, isQueued: true, retryAfterSeconds: 0 }),
+    traeSse('error', { error: { code: '4008' }, usage: initial }),
+    traeSse('done', { finish_reason: 'stop', usage: initial }),
+  ]) {
+    const result = await run(single, { direct: true, backupAccount: true })
+    assert.equal(result.calls.length, 1, 'an error or queue may carry the only usage frame')
+    assert.equal(result.end.failure?.code, 'STREAM_CUT')
+    assert.deepEqual(result.chunks.filter(row => row.type === 'usage').map(row => row.usage.totalTokens), [254])
+  }
+  for (const [frames, output, reasoning] of [
+    [[initial, { completion_tokens: 234 }], 234, 234],
+    [[initial, { completion_tokens: 240 }, { completion_tokens: 5, prompt_tokens: 0 }], 240, 234],
+    [[initial, {}, { completion_tokens: -1, prompt_tokens: -1, reasoning_tokens: -5 }], 234, 234],
+    [[{ usage: { input_tokens: 20, input_tokens_details: { cached_tokens: 10 }, output_tokens: 234, reasoning_tokens: 234 } }], 234, 234],
+    [[{ promptTokens: 20, cacheReadInputTokens: 10, completionTokens: 234, reasoningTokens: 234 }], 234, 234],
+    [[{ prompt_tokens: 20, cache_read_input_tokens: 10, reasoning_tokens: 234 }, {}], 0, 234],
+  ]) {
+    const body = frames.map(row => traeSse('token_usage', row)).join('')
+    const result = await run(body + limit, { direct: true, backupAccount: true })
+    assert.equal(result.calls.length, 1)
+    assert.deepEqual(result.chunks.filter(row => row.type === 'usage').map(({ usage: u }) =>
+      [u.inputTokens, u.cacheReadTokens, u.outputTokens, u.reasoningTokens]), [[10, 10, output, reasoning]])
+  }
+  for (const ending of ['', traeSse('done', { finish_reason: 'stop' }), traeSse('error', { isQueued: true, retryAfterSeconds: 0 })]) {
+    const result = await run(traeSse('token_usage', inputOnly[1]) + ending, { direct: true, backupAccount: true })
+    assert.equal(result.calls.length, 1)
+    assert.equal(result.end.failure?.code, 'STREAM_CUT')
+    assert.deepEqual(result.chunks.filter(row => row.type === 'usage').map(row => row.usage.inputTokens), [20])
+  }
+  for (const empty of [{}, { prompt_tokens: 0, completion_tokens: 0 }]) {
+    const result = await run(traeSse('token_usage', empty) + limit, { direct: true, backupAccount: true })
+    assert.equal(result.calls.length, 2, 'an empty usage frame alone does not establish a charge')
+    assert.equal(result.end.kind, 'stop')
+  }
+  const accounted = await run(thought + traeSse('token_usage', initial) + traeSse('token_usage', { completion_tokens: 234 }) + length, { direct: true })
+  assert.equal(accounted.calls.length, 2, 'an incomplete repetition must not erase a known reasoning count')
+  assert.equal(accounted.end.kind, 'stop')
+  for (const settings of [{ otherModel: true }, { disabled: true }, { gateway: true }]) {
+    for (const prefix of [text, tool]) {
+      const partial = await run(prefix + limit, { direct: true, ...settings })
+      assert.equal(partial.calls.length, 1)
+      assert.equal(partial.end.failure.code, 'STREAM_CUT', 'already delivered output must stop DSH retry: ' + JSON.stringify(settings))
+    }
+  }
+  for (const direct of [true, false]) {
+    for (const tail of [limit, traeSse('error', { code: '4011', msg: 'slow down' }), traeSse('error', { code: '4008', message: 'quota' })]) {
+      const charged = traeSse('token_usage', { prompt_tokens: 20, completion_tokens: 234, reasoning_tokens: 234 })
+      const result = await run(charged + tail, { direct, backupAccount: true })
+      assert.equal(result.calls.length, 1, 'reported output usage prevents another account from repeating the request')
+      assert.equal(result.end.kind, 'error')
+      assert.deepEqual(result.samples.map(row => [row.ok, row.output]), [[false, 234]])
+      assert.deepEqual(result.chunks.filter(row => row.type === 'usage').map(row => row.usage.outputTokens), [234])
+    }
+    const used = traeSse('token_usage', { prompt_tokens: 60, completion_tokens: 47 })
+    for (const tail of [traeSse('error', { isQueued: true, retryAfterSeconds: 0 }), traeSse('done', { finish_reason: 'stop' }),
+      traeSse('token_usage', {}) + limit]) {
+      const billed = await run(used + tail, { direct })
+      assert.equal(billed.calls.length, 1, 'no replay after an output-usage report, even without a content chunk')
+      assert.equal(billed.end.failure.code, 'STREAM_CUT')
+      assert.deepEqual(billed.samples.map(row => [row.ok, row.output]), [[false, 47]])
+    }
+    for (const first of [stopped, thought + usage + length]) {
+      for (const next of [tool + used, used + tool]) {
+        const second = next + traeSse('done', { finish_reason: 'tool_calls' })
+        const result = await run(first, { direct, second })
+        assert.equal(result.calls.length, 2)
+        assert.equal(result.end.failure.code, 'STREAM_CUT')
+        assert.ok(!result.chunks.some(row => row.type === 'tool-call-delta' || row.blockType === 'tool-call' || row.block?.type === 'tool-call'))
+        assert.deepEqual(result.samples.map(row => row.output), [16_000, 47])
+        assert.deepEqual(result.chunks.filter(row => row.type === 'usage').map(row => row.usage.outputTokens), [16_047])
+      }
+    }
+  }
+  for (const terminal of [stopped, thought + usage + length]) {
+    const result = await run(terminal, { direct: true })
+    assert.deepEqual(result.calls.map(body => body.max_tokens), [32_000, 8192], 'prepared direct TRAE also recovers once')
+    assert.equal(result.end.kind, 'stop')
+    assert.deepEqual(result.samples.map(row => row.ok), [false, true])
+    assert.equal(result.chunks.filter(chunk => chunk.type === 'usage').length, 1)
+    assert.equal(result.chunks.find(chunk => chunk.type === 'text-delta').text, 'final')
+  }
+  for (const settings of [{ disabled: true }, { gateway: true }, { maxMode: false }, { maxTokens: 16_000 }, { purpose: 'compaction' }]) {
+    const direct = await run(stopped, { direct: true, ...settings })
+    assert.equal(direct.calls.length, 1, JSON.stringify(settings))
+  }
+  const unmeasured = await run(thought + traeSse('done', { finish_reason: 'stop' }), { direct: true })
+  assert.equal(unmeasured.calls.length, 1)
+  const interrupted = await run(thought + usage + traeSse('error', { code: '4011', msg: 'HTTP 429' }), { direct: true })
+  assert.equal(interrupted.end.failure.code, 'STREAM_CUT')
+  assert.equal(interrupted.calls.length, 1)
+  for (const direct of [false, true]) {
+    const malformed = await run(thought + usage + traeSse('done', { finish_reason: 'unknown' }), { direct })
+    assert.equal(malformed.calls.length, 1)
+    assert.equal(malformed.end.failure?.code, 'STREAM_CUT', 'ambiguous reasoning-only stops must not count as answers')
+  }
+  const nested = await run(stopped, { second: stopped })
+  assert.equal(nested.calls.length, 2, 'bridge and direct recovery cannot stack')
+  assert.equal(nested.end.failure.code, 'STREAM_CUT')
+  const toolCut = await run(tool + traeSse('error', { msg: 'HTTP 429 Too Many Requests' }), { direct: true })
+  assert.equal(toolCut.calls.length, 1)
+  assert.equal(toolCut.end.failure.code, 'STREAM_CUT', 'the DSH retry policy must never replay a tool call')
+  const directText = await run(text + traeSse('error', { msg: 'HTTP 429 Too Many Requests' }), { direct: true })
+  assert.equal(directText.end.failure.code, 'STREAM_CUT', 'the DSH retry policy must never replay partial text')
+  const phrase = 'upstream returned no events'
+  for (const prefix of [text, thought, tool]) {
+    for (const payload of [{ code: 4011, message: phrase }, { message: phrase },
+      { code: '4011', msg: phrase }, { msg: 'HTTP 429: ' + phrase }]) {
+      const result = await run(prefix + traeSse('error', payload))
+      assert.deepEqual(result.calls.map(body => body.max_tokens), [32_000], 'an error message is never proof of an empty stream')
+      assert.equal(result.samples.length, 1)
+      assert.equal(result.samples[0].ok, false)
+      assert.equal(result.end.kind, 'error')
+      if (payload.code) assert.equal(result.end.failure.code, 'STREAM_CUT')
+    }
+  }
+  const empty = await run('')
+  assert.deepEqual(empty.calls.map(body => body.max_tokens), [32_000, 32_000], 'only a truly empty stream retries once')
+  assert.equal(empty.end.kind, 'stop')
+  const firstLimit = await run(limit, { backupAccount: true })
+  assert.equal(firstLimit.calls.length, 2, 'a genuine first-frame limit can still use another account')
+  assert.equal(firstLimit.end.kind, 'stop')
+  const spent = thought + usage
+  for (const combo of [false, true]) {
+    for (const [tail, code] of [[traeSse('error', { code: '4011', msg: 'HTTP 429' }), 'STREAM_CUT'],
+      [traeSse('error', { msg: 'HTTP 429 Too Many Requests' }), 'RATE_LIMIT'],
+      [traeSse('error', { message: 'quota exceeded' }), 'QUOTA_EXCEEDED']]) {
+      const result = await run(spent + tail, { combo })
+      const fallback = combo && code !== 'STREAM_CUT'
+      assert.deepEqual(result.providers, fallback ? ['trae', 'qoder'] : ['trae'])
+      assert.equal(result.calls.length, 1)
+      assert.equal(result.samples[0].failure.code, code)
+      assert.equal(result.samples[0].output, 16_000, 'usage received before the error is still accounted for')
+      assert.equal(result.end.kind, fallback ? 'stop' : 'error')
+    }
+    const cut = await run(spent, { combo })
+    assert.deepEqual(cut.providers, ['trae'], 'EOF is not proof of a length stop')
+    assert.equal(cut.end.kind, 'max-tokens')
+    const recovered = await run(spent + length, { combo })
+    assert.deepEqual(recovered.calls.map(body => body.max_tokens), [32_000, 8192])
+    assert.deepEqual(recovered.providers, ['trae', 'trae'])
+    assert.notDeepEqual(recovered.calls[1].messages, recovered.calls[0].messages)
+    assert.equal(recovered.end.kind, 'stop')
+    assert.deepEqual(recovered.samples.map(row => row.ok), [false, true])
+    assert.equal(recovered.samples[0].failure.code, 'OUTPUT_LIMIT')
+  }
+  for (const [body, settings] of [[spent + length, { maxTokens: 16_000 }], [spent + length, { maxMode: false }],
+    [spent + length, { disabled: true }], [thought + length], [spent + text + length], [spent + tool + length],
+    [spent + 'event: done\ndata: {'], [spent + traeSse('error', null)]]) {
+    const result = await run(body, settings)
+    assert.equal(result.calls.length, 1, 'no checkpoint replay for unsafe or exhausted turns')
+  }
+  const twice = await run(spent + length, { second: thought + length })
+  assert.equal(twice.calls.length, 2)
+  assert.equal(twice.end.failure.code, 'STREAM_CUT')
+  console.log('ok TRAE 1214: real bridge distinguishes error frames, missing done, length and zero events')
 }
 
 async function verifyTraeRawChat(TraeAdapter) {

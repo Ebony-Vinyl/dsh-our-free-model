@@ -1484,6 +1484,7 @@ export function apply(ctx, config) {
       if (stopped) return
       pack.apply(scoped, {
         disableOpencode: true,
+        wrapTrae: (target, channelOf) => adapter.withTraeRecovery(target, channelOf),
         onHealth: sample => { if (!stopped) recordAccountHealth(stats, sample) },
         outlet: { active: egressActive, fetch: egressFetch },
       })

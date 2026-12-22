@@ -57,6 +57,9 @@ export interface MinimaxDeviceAuthorization {
   intervalSec: number
 }
 
+// 和登录窗口共用十分钟上限。只在服务端未返回任何时限时使用。
+const DEFAULT_DEVICE_LIFETIME_SEC = 10 * 60
+
 /** 读非空字符串。 */
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined
@@ -122,12 +125,14 @@ export function parseMinimaxDeviceAuthorization(
   const byUserCode = deviceCode === undefined && userCode !== undefined && expiredIn !== undefined
   const alternativeExpiry = expiredIn === undefined ? undefined
     : expiredIn < 1e12 ? expiredIn : Math.ceil((expiredIn - Date.now()) / 1000)
-  const expiresInSec = positiveNumber(record.expires_in) ?? (alternativeExpiry !== undefined && alternativeExpiry > 0 ? alternativeExpiry : undefined)
+  const expiresInSec = record.expires_in === undefined && record.expired_in === undefined
+    ? DEFAULT_DEVICE_LIFETIME_SEC
+    : positiveNumber(record.expires_in) ?? positiveNumber(alternativeExpiry)
   if ((!deviceCode && !byUserCode) || userCode === undefined
     || verificationUri === undefined || expiresInSec === undefined) {
     return undefined
   }
-  // ⚠️ interval 单位是**秒**；缺省 5 秒（照 asar 的默认值）
+  // 以 user_code 轮询的变体使用毫秒。标准 device_code 使用秒。
   const interval = positiveNumber(record.interval)
   const intervalSec = byUserCode && interval !== undefined ? interval / 1000 : interval ?? 5
   return {
@@ -284,73 +289,68 @@ export async function pollMinimaxDeviceToken(
   while (now() < deadline) {
     options.signal?.throwIfAborted()
     const timeout = AbortSignal.timeout(Math.max(1, Math.min(MINIMAX_OAUTH_TIMEOUT_MS, deadline - now())))
-    let response: Response
+    let response: Response | undefined
+    let body: unknown
     try {
       response = await fetcher(`${product.accountHost}${MINIMAX_TOKEN_PATH}`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: buildMinimaxPollBody(auth, product),
-      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: buildMinimaxPollBody(auth, product),
+        signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
       })
+      // 收到响应头后仍可能断线，读取正文也属于本次网络请求。
+      body = await response.json()
     } catch (error) {
       options.signal?.throwIfAborted()
+      if (now() >= deadline) throw new MinimaxLoginExpiredError()
       const candidate = error as { name?: unknown; code?: unknown; cause?: { code?: unknown } }
       const code = candidate?.code ?? candidate?.cause?.code
       const transient = error instanceof TypeError || candidate?.name === 'TimeoutError'
+        || (candidate?.name === 'ChannelNetworkError' && (code === 'TRANSPORT' || code === 'TIMEOUT'))
         || ['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNREFUSED', 'EAI_AGAIN'].includes(String(code))
-      if (!transient || ++failures > 3) throw error
+      const status = response?.status
+      const retryable = status === 400 || status === 408 || status === 429 || (status !== undefined && status >= 500)
+      if (!retryable && response && !response.ok) throw new Error(`MiniMax 授权失败（HTTP ${status}）`)
+      if (!transient && !(retryable && error instanceof SyntaxError)) throw error
+      if (++failures > 3) {
+        if (status !== undefined) throw new Error(`MiniMax 授权服务暂时不可用（HTTP ${status}）`)
+        throw error
+      }
       await retryPause()
       continue
     }
     options.signal?.throwIfAborted()
-    const body: unknown = await response.json().catch(() => undefined)
-    options.signal?.throwIfAborted()
+    if (now() >= deadline) throw new MinimaxLoginExpiredError()
     const record = typeof body === 'object' && body !== null && !Array.isArray(body)
       ? body as Record<string, unknown>
       : {}
     const status = nonEmptyString(record.status)
     const error = nonEmptyString(record.error)
-
-    if (!response.ok && (response.status === 408 || response.status === 429 || response.status >= 500)
-      && error !== 'authorization_pending' && error !== 'slow_down'
-      && !['invalid_grant', 'access_denied', 'expired_token', 'invalid_client', 'unauthorized_client'].includes(error ?? '')) {
+    // 供应商 status 和标准 OAuth error 都可能携带终态，优先于 HTTP 状态与令牌。
+    if (error === 'access_denied' || error === 'denied' || status === 'denied' || status === 'access_denied') {
+      throw new MinimaxLoginCancelledError()
+    }
+    if (error === 'expired_token' || error === 'expired' || status === 'expired' || status === 'expired_token') {
+      throw new MinimaxLoginExpiredError()
+    }
+    if (error === 'authorization_pending' || error === 'slow_down'
+      || (!error && response.ok && (status === 'pending' || status === 'slow_down'))) {
+      failures = 0
+      if ((error ?? status) === 'slow_down') intervalMs += 5000
+      await pause(intervalMs)
+      continue
+    }
+    const refused = error === 'invalid_grant' || error === 'invalid_client' || error === 'unauthorized_client'
+    if (!refused && (response.status === 408 || response.status === 429 || response.status >= 500)) {
       if (++failures > 3) throw new Error(`MiniMax 授权服务暂时不可用（HTTP ${response.status}）`)
       await retryPause()
       continue
     }
-    failures = 0
-
-    // ⚠️ 形态一：HTTP 200 + status
-    if (response.ok && status === 'pending') {
-      await pause(intervalMs)
-      continue
-    }
-    if (response.ok && status === 'slow_down') {
-      intervalMs += 5000
-      await pause(intervalMs)
-      continue
-    }
-    if (response.ok && (status === 'denied' || status === 'access_denied')) {
-      throw new MinimaxLoginCancelledError()
-    }
-    if (response.ok && (status === 'expired' || status === 'expired_token')) {
-      throw new MinimaxLoginExpiredError()
-    }
-    // ⚠️ 形态二：非 200 + error（OAuth 标准形态）
-    if (error === 'authorization_pending') {
-      await pause(intervalMs)
-      continue
-    }
-    if (error === 'slow_down') {
-      intervalMs += 5000
-      await pause(intervalMs)
-      continue
-    }
-    if (response.ok) return parseMinimaxTokenGrant(body, undefined, product)
-    throw new Error(`MiniMax 授权失败：${error ?? `HTTP ${response.status}`}`)
+    if (error || !response.ok) throw new Error(`MiniMax 授权失败（HTTP ${response.status}）`)
+    return parseMinimaxTokenGrant(body, undefined, product)
   }
   throw new MinimaxLoginExpiredError()
 }

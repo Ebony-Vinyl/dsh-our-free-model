@@ -130,6 +130,8 @@ console.log('ok channel RPC arrays reject objects, null and invalid records; ret
   assert.equal(polls, 1, 'one pending read must not overlap another')
   initialRead.resolve(); await first
   assert.match(text(), /暂时无法读取本机登录状态/)
+  const unreadable = nodes(app.render()).find(node => node.props.role === 'status' && /暂时无法读取/.test(node.children.join('')))
+  assert.ok(unreadable && !unreadable.props.className?.includes('ofm_scanline'))
   assert.doesNotMatch(text(), /sensitive-internal-error/)
   await tick()
   assert.match(text(), /等待授权/)
@@ -141,6 +143,52 @@ console.log('ok channel RPC arrays reject objects, null and invalid records; ret
   app.unmount()
 }
 console.log('ok account channel recovers a single authorized login after unreadable and pending local status')
+
+for (const provider of ['minimaxintl', 'minimax', 'trae']) {
+  const requests = []
+  const app = mount(async (method, payload) => {
+    if (method === 'account.create') return { accountId: 'fixture' }
+    if (method === 'login.poll') return { done: true, success: false, error: '授权码已过期' }
+    if (method === 'account.delete' || method === 'login.cancel') requests.push([method, { ...payload }])
+    return good[method]
+  }, false, provider)
+  await app.button('添加账号').props.onClick()
+  await app.button('取消').props.onClick()
+  assert.deepEqual(requests, [['login.cancel', { provider, accountId: 'fixture' }]])
+  assert.doesNotMatch(app.text(), /等待授权/)
+  await app.button('添加账号').props.onClick()
+  assert.match(app.text(), /等待授权/)
+  await Array.from(app.timers).find(timer => timer.delay === 3000).fn()
+  assert.match(app.text(), /登录未完成：授权码已过期/)
+  assert.doesNotMatch(app.text(), /等待授权/)
+  app.unmount()
+}
+
+{
+  let cancellations = 0
+  const pending = deferred()
+  const app = mount(async method => {
+    if (method === 'account.create') return { accountId: 'fixture' }
+    if (method === 'login.poll') return pending.promise
+    if (method === 'login.cancel' && ++cancellations === 1) throw new Error('private fixture detail')
+    return good[method]
+  }, false, 'minimaxintl')
+  await app.button('添加账号').props.onClick()
+  assert.match(app.text(), /等待授权/)
+  const poll = Array.from(app.timers).find(timer => timer.delay === 3000).fn()
+  await app.button('取消').props.onClick()
+  pending.resolve({ done: true, success: true })
+  await poll
+  assert.doesNotMatch(app.text(), /private fixture detail|已接入：/)
+  assert.match(app.text(), /取消失败/)
+  const alert = nodes(app.render()).find(node => node.props.role === 'alert' && /取消失败/.test(node.children.join('')))
+  assert.ok(alert, 'failed cancellation must be announced')
+  assert.doesNotMatch(alert.props.className ?? '', /ofm_scanline/, 'actionable errors must not fade like pending status')
+  await app.button('取消').props.onClick()
+  assert.equal(cancellations, 2)
+  assert.doesNotMatch(app.text(), /取消失败|等待授权/)
+  app.unmount()
+}
 
 const validation = mount(async method => good[method])
 await settle()

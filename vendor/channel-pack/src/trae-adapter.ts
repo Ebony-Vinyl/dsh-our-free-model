@@ -2,7 +2,6 @@ import { cooldownMs } from '../../../src/account-health.js'
 import { dispatchAttempt, noteKind } from './account-health.js'
 import { randomUUID } from 'node:crypto'
 import { withQueueAccountRotation } from './queue-rotation.js'
-import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse } from './model-queue.js'
 /**
  * TRAE（字节跳动 TRAE IDE）LLM 适配器。
@@ -50,7 +49,7 @@ import {
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
 import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
-import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { classifyTraeError, classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
 import { retryAfterMsFromResponse } from './retry-after.js'
@@ -177,27 +176,21 @@ function traeRateLimitResetAtMs(kind: TraeErrorKind, headers: Response['headers'
   return now + cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retryAfterMsFromResponse(headers, now))
 }
 
+function rateLimitAdvice(kind: TraeErrorKind, headers: Response['headers']): { providerRetryAfterMs?: number } {
+  if (kind !== 'identity' && kind !== 'soft-rate') return {}
+  const delay = retryAfterMsFromResponse(headers)
+  return delay !== undefined && delay > 0 ? { providerRetryAfterMs: delay } : {}
+}
+
 /** 标记首个输出前的 SSE 额度/限流错误，供外层判断能否换号重发。 */
 class TraeRotatableStreamError extends LlmError {
-  constructor(message: string, readonly kind: 'quota-exceeded' | 'identity') {
-    super(message, kind === 'identity' ? 'RATE_LIMIT' : 'QUOTA_EXCEEDED')
+  constructor(message: string, readonly kind: 'quota-exceeded' | 'identity' | 'soft-rate', headers: Response['headers']) {
+    super(message, kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : 'RATE_LIMIT', rateLimitAdvice(kind, headers))
   }
 }
 
-/**
- * 流内错误是否**值得换号**。
- *
- * 与 HTTP 层共用同一张判据表（{@link classifyTraeError}），避免两处各写一套
- * 而逐渐分叉 —— 这正是本次缺陷的成因（流内分支当年自己写了一套「一律
- * 不可重试」的判据）。
- *
- * `identity`(4011) / `soft-rate`(429) / `quota-exceeded`(4008) 换号；
- * `1005`（套餐不含）和 `4001`（模型不可调用）换号无意义
- * —— 换账号也是同一个模型被拒，故**不换号**，直接如实报错。
- */
-function isRotatableStreamError(code: number): boolean {
-  return code === 4008 || code === 4011
-}
+/** 只有读取器确认零事件时才允许重试。远端错误文案不能触发重发。 */
+class TraeEmptyStreamError extends LlmError {}
 
 /**
  * 机器指纹轮换间隔（每 N 次请求换一代，仅在显式启用时生效）。
@@ -212,6 +205,7 @@ const TRAE_MACHINE_ID_ROTATE_EVERY = 4
  */
 export interface TraeAdapterOptions {
   credentialRef: CredentialRef
+  wrapRegistered?: Parameters<typeof registerAdapterIdempotent>[4]
   /**
    * 从凭据存储解析凭据。
    *
@@ -574,16 +568,8 @@ function serializeTraeMessages(
 
 /** 从错误体提取可读 detail 文本。 */
 function errorDetail(body: string): string {
-  try {
-    const data = JSON.parse(body) as Record<string, unknown>
-    const parts = [
-      typeof data.code === 'number' || typeof data.code === 'string' ? `code=${String(data.code)}` : undefined,
-      typeof data.message === 'string' ? data.message : undefined,
-      typeof data.msg === 'string' ? data.msg : undefined,
-    ].filter((value): value is string => value !== undefined)
-    if (parts.length > 0) return parts.join(' ')
-  } catch { /* 非 JSON 错误体 */ }
-  return body
+  const { code, message } = parseTraeErrorBody(body)
+  return [code === undefined ? '' : 'code=' + code, message].filter(Boolean).join(' ') || 'upstream error'
 }
 
 /** HTTP 状态码映射。 */
@@ -625,7 +611,8 @@ const TRAE_QUOTA_ADVICE = '—— 若同一账号在 TRAE 官方客户端仍能�
  * `event:error` 走这里生成，只改 HTTP 路径的文案覆盖不到实际报障。
  * 其余错误码保持原样，不做无依据的解释。
  */
-function traeStreamErrorMessage(code: number, message: string, model: string): string {
+function traeStreamErrorMessage(code: number | undefined, message: string, model: string): string {
+  if (code === undefined) return 'trae: ' + message
   const base = `trae: ${message} (code=${code})`
   if (code === 4008) return `${base}${TRAE_QUOTA_ADVICE}`
   if (code !== 4001) return base
@@ -644,38 +631,40 @@ function isTransportError(error: unknown): boolean {
   return false
 }
 
-/**
- * Trae 用量帧里的缓存命中量（#213）。
- *
- * 上游实测（见 issue 的原始报文）发的是 Anthropic 口径的
- * `cache_read_input_tokens`（写入量在 `cache_creation_input_tokens`），
- * 不是 openai-compat.ts 读的 OpenAI 口径。三处来源按优先级取首个有值的：
- * 兼容其它 Trae 端点沿用 OpenAI 拼写的可能。
- */
-function traeCacheReadTokens(usage: Record<string, unknown>): number {
-  const anthropic = usage.cache_read_input_tokens
-  if (typeof anthropic === 'number' && anthropic > 0) return anthropic
-  const details = usage.prompt_tokens_details
-  if (details != null && typeof details === 'object') {
-    const cached = (details as { cached_tokens?: unknown }).cached_tokens
-    if (typeof cached === 'number' && cached > 0) return cached
-  }
-  const openai = usage.prompt_cache_hit_tokens
-  if (typeof openai === 'number' && openai > 0) return openai
-  return 0
-}
-
-/**
- * 一次流里 `token_usage` 帧给出的原始事实（**未做缓存修正**）。
- *
- * 只在完整输出内容后结算一次，重复的用量帧使用最后一份。
- */
-interface TraeUsageFact {
-  inputTokens: number
-  outputTokens: number
+/** 同一轮的用量事件是累计快照。缺项、回退和零值不能清掉已报告的消耗。 */
+class TraeUsageFact {
+  private promptTokens = 0
+  private confirmedHits = 0
+  private readonly pendingHits = new Set<number>()
+  outputTokens = 0
   reasoningTokens?: number
+
+  add(row: Record<string, unknown>, cacheReads: readonly number[]): void {
+    this.promptTokens = Math.max(this.promptTokens, Number(row.prompt_tokens ?? 0))
+    this.outputTokens = Math.max(this.outputTokens, Number(row.completion_tokens ?? 0))
+    this.reasoningTokens = Math.max(this.reasoningTokens ?? 0, Number(row.reasoning_tokens ?? 0)) || undefined
+    for (const n of cacheReads) {
+      if (n <= this.promptTokens) this.confirmedHits = Math.max(this.confirmedHits, n)
+      else this.pendingHits.add(n)
+    }
+  }
+
+  // 缓存先到时只知道输入下界，不能拿它限制下一帧。结算时用最终总量
+  // 验证这些读数。例如命中 10、30 后才报总量 20，仍应保留命中 10。
+  get cacheReadTokens(): number {
+    let hits = this.confirmedHits
+    for (const n of this.pendingHits) {
+      if (!this.promptTokens || n <= this.promptTokens) hits = Math.max(hits, n)
+    }
+    return hits
+  }
+
+  get inputTokens(): number { return this.promptTokens || this.cacheReadTokens }
 }
 
+function hasTraeUsage(usage: TraeUsageFact | undefined): boolean {
+  return !!usage && (usage.inputTokens > 0 || usage.outputTokens > 0 || (usage.reasoningTokens ?? 0) > 0)
+}
 interface TraeBillingContext {
   base: string
   accessToken: string
@@ -1179,9 +1168,13 @@ export class TraeAdapter extends LlmAdapter {
     const wireMessages = serializeTraeMessages(options.messages, imageUrls)
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
-    const sendFor = (active: TraeCredential) => this.send(
-      active, options, wireMessages, active.uid === firstUid ? firstRoute : routeForAccount(active), billing?.sessionId,
-    )
+    let sentBudget = 0
+    const sendFor = async (active: TraeCredential) => {
+      const route = active.uid === firstUid ? firstRoute : routeForAccount(active)
+      const sent = await this.send(active, options, wireMessages, route, billing?.sessionId)
+      sentBudget = sent.maxTokens
+      return sent.response
+    }
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
     const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
       if (!billing || !active.uid || !active.access_token) return undefined
@@ -1193,11 +1186,9 @@ export class TraeAdapter extends LlmAdapter {
     if (currentAccountId.length > 0) triedAccounts.add(currentAccountId)
     let response = await sendFor(credential)
     let firstErrorText: string | undefined
-    if (!response.ok && response.status === 403) firstErrorText = await response.text().catch(() => '')
+    if (response.status === 401 || response.status === 403) firstErrorText = await response.text().catch(() => '')
     const firstKind = firstErrorText === undefined ? undefined : classifyTraeError(response.status, firstErrorText)
-    if (!response.ok && (response.status === 401 || (response.status === 403
-      && firstKind !== 'hard-plan' && firstKind !== 'quota-exceeded' && firstKind !== 'identity'))) {
-      if (firstErrorText === undefined) discardResponseBody(response)
+    if (firstKind === 'session-dead' || (response.status === 403 && firstKind === 'client')) {
       firstErrorText = undefined
       await this.options.refresh(currentAccountId || undefined, 'auth')
       // 与主路径一致：按本模型选号（跳过正在限流的账号）。
@@ -1259,8 +1250,8 @@ export class TraeAdapter extends LlmAdapter {
           throw new LlmError(
             `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(text)}）`
               + (kind === 'quota-exceeded' ? TRAE_QUOTA_ADVICE : ''),
-            kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : httpErrorCode(status),
-            { status },
+            kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : kind === 'identity' ? 'RATE_LIMIT' : httpErrorCode(status),
+            { status, ...rateLimitAdvice(kind, response.headers) },
           )
         }
 
@@ -1274,11 +1265,14 @@ export class TraeAdapter extends LlmAdapter {
         if (kind === 'hard-plan') {
           throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(text)}）`, 'PERMISSION_DENIED', { status })
         }
-        throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(status), { status })
+        const code = kind === 'identity' ? 'RATE_LIMIT' : kind === 'body-too-large' ? 'INVALID_REQUEST' : httpErrorCode(status)
+        throw new LlmError(`trae: ${errorDetail(text)}`, code, {
+          status: kind === 'body-too-large' ? 413 : status, ...rateLimitAdvice(kind, response.headers),
+        })
       }
 
       try {
-        yield* this.consumeSse(response, options, billingContextFor(credential))
+        yield* this.consumeSse(response, options, billingContextFor(credential), sentBudget)
         return
       } catch (error) {
         if (error instanceof TraeRotatableStreamError) {
@@ -1305,9 +1299,7 @@ export class TraeAdapter extends LlmAdapter {
           continue
         }
 
-        const empty = error instanceof LlmError
-          && error.message.includes('upstream returned no events')
-        if (!empty || emptyRetried || options.signal?.aborted) throw error
+        if (!(error instanceof TraeEmptyStreamError) || emptyRetried || options.signal?.aborted) throw error
         emptyRetried = true
         noteKind('server')
         response = await sendFor(credential)
@@ -1322,7 +1314,7 @@ export class TraeAdapter extends LlmAdapter {
     wireMessages: ReturnType<typeof serializeTraeMessages>,
     route: ReturnType<TraeAdapter['routeFor']>,
     sessionId?: string,
-  ): Promise<Response> {
+  ): Promise<{ response: Response; maxTokens: number }> {
     const openaiBody: Record<string, unknown> = {
       model: options.model,
       messages: wireMessages,
@@ -1394,12 +1386,13 @@ export class TraeAdapter extends LlmAdapter {
       ? traeRawChatHeaders(credential, this.product, rawChannel, this.machineIdGeneration())
       : traeSOLOHeaders(credential, this.product, true, this.machineIdGeneration()))
     try {
-      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}${path}`, {
+      const response = await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}${path}`, {
         method: 'POST',
         headers,
         body,
         signal: options.signal,
       })).then(checkQueuedResponse)
+      return { response, maxTokens }
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -1446,6 +1439,7 @@ export class TraeAdapter extends LlmAdapter {
     response: Response,
     options: GenerateOptions,
     billingContext: TraeBillingContext | undefined,
+    sentBudget = 0,
   ): AsyncIterable<StreamChunk> {
     if (!response.body) throw new LlmError('trae: empty model response body', 'EMPTY_RESPONSE')
 
@@ -1507,7 +1501,10 @@ export class TraeAdapter extends LlmAdapter {
     let eofReached = false
     let finishReason: 'stop' | 'tool_calls' | 'length' | undefined
     let usageFact: TraeUsageFact | undefined
-    let streamCacheRead = 0
+    const collectUsage = (row: Record<string, unknown>, cacheReads: readonly number[]) => {
+      usageFact ??= new TraeUsageFact()
+      usageFact.add(row, cacheReads)
+    }
     let sessionMismatch = false
     // SSE 事件累积状态（跨行累积 event + data）
     let currentEvent = ''
@@ -1543,6 +1540,10 @@ export class TraeAdapter extends LlmAdapter {
           if (!result.done) firstTokenReceived = true
         } catch (error) {
           if (options.signal?.aborted) throw error
+          if (gotAnyContent || hasTraeUsage(usageFact)) {
+            if (usageFact) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
+            throw new LlmError('trae: 上游连接在输出后中断，请检查已收到的内容。', 'STREAM_CUT', { cause: error as Error })
+          }
           if (error instanceof LlmError) throw error
           if (isTransportError(error)) {
             throw new LlmError(`trae: sse transport error: ${errorMessage(error)}`, 'TRANSPORT', { cause: error as Error })
@@ -1594,7 +1595,13 @@ export class TraeAdapter extends LlmAdapter {
                 sawAnyUpstreamEvent = true
                 continue
               }
-              const ev = parseTraeSSELine(rawEvent, rawData)
+              let ev: TraeSSEEvent | undefined
+              try { ev = parseTraeSSELine(rawEvent, rawData, collectUsage) } catch (error) {
+                // 排队指示由解析器直接抛出。已有输出或用量时不能再交给外层换号。
+                if (!gotAnyContent && !hasTraeUsage(usageFact)) throw error
+                if (usageFact) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
+                throw new LlmError('trae: 输出后收到异常事件，已停止重试。', 'STREAM_CUT', { cause: error as Error })
+              }
               if (ev === undefined) continue
               // 任何**可解析**的上游事件（含 metadata / timing_cost）都算
               // 「上游确实开工了」——此后绝不重放请求（见 sawAnyUpstreamEvent）。
@@ -1722,25 +1729,7 @@ export class TraeAdapter extends LlmAdapter {
                   }
                   break
                 }
-                case 'token_usage': {
-                  if (ev.usage !== undefined) {
-                    const promptTokens = typeof ev.usage.prompt_tokens === 'number' ? ev.usage.prompt_tokens : 0
-                    const completionTokens = typeof ev.usage.completion_tokens === 'number' ? ev.usage.completion_tokens : 0
-                    const reasoningTokens = typeof ev.usage.reasoning_tokens === 'number' ? ev.usage.reasoning_tokens : undefined
-                    // prompt_tokens 是**含缓存**的总量（#213 实测：prompt_tokens 4233
-                    // 里已含 cache_read_input_tokens 4224），所以 inputTokens 只计
-                    // 未命中部分，命中量单列 cacheReadTokens —— 与 openai-compat.ts
-                    // 的 DSH 口径一致，否则缓存命中率恒为 0、账本全按 cacheMiss 计价。
-                    const cachedTokens = traeCacheReadTokens(ev.usage)
-                    streamCacheRead = Number.isSafeInteger(cachedTokens) && cachedTokens <= promptTokens ? cachedTokens : 0
-                    usageFact = {
-                      inputTokens: promptTokens,
-                      outputTokens: completionTokens,
-                      ...reasoningTokens !== undefined ? { reasoningTokens } : {},
-                    }
-                  }
-                  break
-                }
+
                 case 'metadata':
                   if (ev.sessionId !== undefined && ev.sessionId !== billingContext?.sessionId) sessionMismatch = true
                   break
@@ -1758,35 +1747,25 @@ export class TraeAdapter extends LlmAdapter {
                   streamEnded = true
                   break
                 case 'error': {
-                  // 上游 `event:error` → 作为业务错误抛出。
-                  //
-                  // ⚠️ **这里曾经的注释是错的**（本次修复）：
-                  // > 如果是配额/plan 限流等可换号的错误，**不应该**走到这里
-                  // >（错误响应走 HTTP 400+ 路径）
-                  //
-                  // 该假设与同文件的实测记录矛盾 —— 上游**确实**用流内
-                  // `event:error` 下发错误（4001「param is invalid」已实测，
-                  // 见 `traeStreamErrorMessage` 与 README 的 4001 条目）。
-                  // 后果：额度类错误在此直接抛 QUOTA_EXCEEDED，**换号代码一行
-                  // 都不执行**（它只写在 `if (!response.ok)` 里），而该码不在
-                  // DSH 的可重试集合 → 用户报障「不会切换账号」。
-                  //
-                  // 现在：**未产出任何内容**时给错误标记可换号，让外层换号重发；
-                  // 已有输出则如实抛真实错误码（绝不重放，防重复计费）。
-                  if (ev.errorCode !== undefined && ev.errorMessage !== undefined) {
-                    const message = traeStreamErrorMessage(ev.errorCode, ev.errorMessage, options.model)
-                    const embeddedStatus = traeEmbeddedClientStatus(ev.errorMessage)
-                    if (embeddedStatus === undefined && isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
-                      throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? 'quota-exceeded' : 'identity')
-                    }
-                    // 4001（模型不可调用）不换号：换账号也是同一模型被拒。
-                    throw new LlmError(
-                      message,
-                      embeddedStatus !== undefined ? 'INVALID_REQUEST' : ev.errorCode === 1005 ? 'PERMISSION_DENIED' : ev.errorCode === 4008 ? 'QUOTA_EXCEEDED' : 'SERVER',
-                      embeddedStatus === undefined ? undefined : { status: embeddedStatus },
-                    )
+                  // 空事件保持原来的 EMPTY_RESPONSE 语义，不据此构造虚假业务码。
+                  if (ev.errorCode === undefined && ev.errorMessage === undefined) break
+                  const detail = ev.errorMessage ?? '上游拒绝了请求'
+                  const message = traeStreamErrorMessage(ev.errorCode, detail, options.model)
+                  const kind = classifyTraeFields(200, { code: ev.errorCode, message: detail })
+                  if (!gotAnyContent && !hasTraeUsage(usageFact) && (kind === 'quota-exceeded' || kind === 'identity' || kind === 'soft-rate')) {
+                    throw new TraeRotatableStreamError(message, kind, response.headers)
                   }
-                  break
+                  // 已有输出时不再换号，保留出错前已经收到的用量。
+                  if (usageFact) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
+                  const status = traeEmbeddedClientStatus(detail)
+                  if (kind === 'body-too-large') throw new LlmError(message, 'INVALID_REQUEST', { status: 413 })
+                  if (hasTraeUsage(usageFact) && !gotAnyContent) throw new LlmError(message, 'STREAM_CUT')
+                  if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
+                  if (kind === 'hard-plan') throw new LlmError(message, 'PERMISSION_DENIED')
+                  if (kind === 'identity') throw new LlmError(message, 'STREAM_CUT')
+                  if (kind === 'soft-rate') throw new LlmError(message, 'STREAM_CUT', { status: 429 })
+                  if (status !== undefined) throw new LlmError(message, 'INVALID_REQUEST', { status })
+                  throw new LlmError(message, gotAnyContent ? 'STREAM_CUT' : 'SERVER')
                 }
               }
             }
@@ -1835,7 +1814,7 @@ export class TraeAdapter extends LlmAdapter {
     // 注意：这里**不能**改成返回一个空的正常 finish —— 那会让用户看到
     // 「模型回复为空」这种毫无线索的结果，且不会触发任何重试。
     if (!sawAnyUpstreamEvent) {
-      throw new LlmError(
+      throw new TraeEmptyStreamError(
         'trae: upstream returned no events (empty response before first model event)',
         'TRANSPORT',
       )
@@ -2024,7 +2003,7 @@ export class TraeAdapter extends LlmAdapter {
     // 正文和工具块都已交付，再结算一次用量。已有命中、无完整结束帧、回显
     // 不一致或主动取消时均不额外请求；任何账单故障都保留流内原值。
     if (usageFact) {
-      let cacheRead = streamCacheRead
+      let cacheRead = usageFact.cacheReadTokens
       if (billingContext && !sessionMismatch && streamEnded && !cacheRead && !options.signal?.aborted) {
         const delta = await this.billing.fetchDelta({
           ...billingContext, promptTokens: usageFact.inputTokens, signal: options.signal,
@@ -2032,6 +2011,9 @@ export class TraeAdapter extends LlmAdapter {
         cacheRead = delta?.cacheReadTokens ?? 0
       }
       yield usageWithCacheRead(usageFact, cacheRead)
+    }
+    if (hasTraeUsage(usageFact) && blockCount === 0) {
+      throw new LlmError('trae: 上游已报告用量但没有返回可用内容，已停止自动重试。', 'STREAM_CUT')
     }
     // 零内容块响应（例如本次只收到过那个被压制的空白 reasoning）否则会以
     // `stop` 收场 —— 那是 DSH `EMPTY_RESPONSE` 契约明令禁止的静默结束。
@@ -2044,13 +2026,19 @@ export class TraeAdapter extends LlmAdapter {
       && (finishReason === 'stop' || (finishReason === undefined && explicitlyEndedWithoutReason))
       && reason.kind === 'stop' && blockCount > 0 && !emittedProse && toolOrder.length === 0) {
       options.signal?.throwIfAborted()
-      yield { type: 'finish', reason: { kind: 'error', failure: {
+      yield { type: 'finish', ...sentBudget > 0 ? { traeRequestBudget: sentBudget } : {}, reason: { kind: 'error', failure: {
         code: 'TRAE_REASONING_ONLY',
         message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用（可能是上游截断或思考预算已用完；可降低思考档位后重试，或换用其他模型）。',
       } } }
       return
     }
-    yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount) }
+    // 只有供应商明确返回 length 才能交给宿主评估剩余预算。断流、工具残片和
+    // 循环保护也使用 max-tokens，但都不能证明可以续写。
+    const thinkingLimit = options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'length'
+      && !loopDetected && !droppedUnnamedCalls && blockCount > 0 && !emittedProse && toolOrder.length === 0
+    yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount),
+      ...thinkingLimit && sentBudget > 0 ? { traeRequestBudget: sentBudget } : {},
+    }
   }
 }
 
@@ -2143,7 +2131,7 @@ export class TraeAdapter extends LlmAdapter {
 export function registerTraeLlm(ctx: Context, options: TraeAdapterOptions): TraeAdapter {
   const product = options.product ?? TRAE
   const adapter = withQueueAccountRotation(product.id, options, scoped => new TraeAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, options.wrapRegistered)
   // 返回实例：Channel Pack 的「显示列表」需要它的 `listAllModels()`（不受用户黑名单
   // 影响的全量目录，带最终展示名/倍率）。DSH 的 `ctx.llm` 不透传自定义方法，
   // 故必须由调用方持有引用。

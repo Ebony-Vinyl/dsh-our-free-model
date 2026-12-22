@@ -798,6 +798,8 @@ const FAILURE_DETAILS = Object.freeze({
   LANE_LOCKED: 'The provider rejected access to this lane.',
   PERMISSION_DENIED: 'The provider denied permission.',
   QUOTA_EXHAUSTED: 'The provider quota was exhausted.',
+  QUOTA_EXCEEDED: 'The account channel reported a quota limit.',
+  AUTH: 'The account channel rejected authentication.',
   TRANSPORT: 'The request could not complete over the network.',
   TIMEOUT: 'The request timed out.',
   SERVER: 'The upstream service failed.',

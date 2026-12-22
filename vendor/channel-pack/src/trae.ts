@@ -1,4 +1,5 @@
 import { throwIfModelQueued } from './model-queue.js'
+import { traeErrorFields } from './trae-errors.js'
 /**
  * TRAE（字节跳动 TRAE IDE）协议常量、凭据结构与请求转换。
  *
@@ -1909,6 +1910,45 @@ export interface TraeSSEEvent {
   sessionId?: string
 }
 
+/** 同一事件的两层用量是同一笔累计值。逐项读出已知计数，不能整层覆盖或相加。 */
+function traeEventUsage(raw: Record<string, unknown>, tokenEvent: boolean) {
+  const nested = raw.usage !== null && typeof raw.usage === 'object' && !Array.isArray(raw.usage)
+    ? raw.usage as Record<string, unknown> : undefined
+  const rows = nested ? [raw, nested] : [raw]
+  const counts: Record<string, number> = {}
+  const readings: number[] = []
+  function accept(name: string, value: unknown): void {
+    const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return
+    if (name === 'cache_read_input_tokens') readings.push(n)
+    else counts[name] = Math.max(counts[name] ?? 0, n)
+  }
+  for (const row of rows) {
+    for (const name of ['prompt_tokens', 'input_tokens', 'promptTokens', 'inputTokens']) accept('prompt_tokens', row[name])
+    for (const name of ['completion_tokens', 'output_tokens', 'completionTokens', 'outputTokens']) accept('completion_tokens', row[name])
+    for (const name of ['reasoning_tokens', 'reasoningTokens']) accept('reasoning_tokens', row[name])
+    for (const name of ['cache_read_input_tokens', 'cacheReadInputTokens', 'prompt_cache_hit_tokens', 'cached_tokens']) {
+      accept('cache_read_input_tokens', row[name])
+    }
+    for (const name of ['prompt_tokens_details', 'input_tokens_details']) {
+      accept('cache_read_input_tokens', (row[name] as Record<string, unknown> | undefined)?.cached_tokens)
+    }
+    for (const name of ['completion_tokens_details', 'output_tokens_details']) {
+      accept('reasoning_tokens', (row[name] as Record<string, unknown> | undefined)?.reasoning_tokens)
+    }
+  }
+  // 命中量包含在输入中。先按同帧的输入总量过滤，再选最大值；
+  // 尚未收到总量时保留各个读数，交给流的结算逻辑核对。
+  const cacheReads = counts.prompt_tokens ? readings.filter(n => n <= counts.prompt_tokens) : readings
+  if (cacheReads.length) counts.cache_read_input_tokens = Math.max(...cacheReads)
+  if (Object.keys(counts).length === 0) return undefined
+  // 非流式聚合还会透传上游的其他用量字段。错误和结束事件只取其用量部分。
+  const original = tokenEvent ? raw : nested
+  const usage = { ...original, ...nested }
+  for (const name of ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens']) delete usage[name]
+  return { usage: { ...usage, ...counts }, cacheReads }
+}
+
 /**
  * 解析一条 SOLO 事件（event 行 + data 行的 JSON）。
  *
@@ -1917,7 +1957,11 @@ export interface TraeSSEEvent {
  * @param eventName event 行的值（如 "output" / "token_usage" / "done"）
  * @param dataLine data 行的 JSON 文本
  */
-export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEvent | undefined {
+export function parseTraeSSELine(
+  eventName: string,
+  dataLine: string,
+  onUsage?: (usage: Record<string, unknown>, cacheReads: readonly number[]) => void,
+): TraeSSEEvent | undefined {
   const event = eventName.trim()
   if (dataLine.length === 0) return { event }
 
@@ -1933,8 +1977,16 @@ export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEv
   // treat it like an unparseable payload and expose only the event name.
   if (raw === null) return { event }
 
-  throwIfModelQueued(raw)
   const ev: TraeSSEEvent = { event }
+  // 排队指示和用量可能在同一事件中，必须先交付用量，再决定能否重试。
+  if (event === 'token_usage' || event === 'done' || event === 'error') {
+    const parsed = traeEventUsage(raw, event === 'token_usage')
+    if (parsed) {
+      ev.usage = parsed.usage
+      onUsage?.(parsed.usage, parsed.cacheReads)
+    }
+  }
+  throwIfModelQueued(raw)
   switch (event) {
     case 'metadata':
       // 上游在这一帧给出真实 session_id；账单按它聚合（见 Go 端
@@ -1950,16 +2002,15 @@ export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEv
         }
       }
       break
-    case 'token_usage':
-      ev.usage = raw
-      break
     case 'done':
       if (typeof raw.finish_reason === 'string') ev.finishReason = raw.finish_reason
       break
-    case 'error':
-      if (typeof raw.code === 'number') ev.errorCode = raw.code
-      if (typeof raw.message === 'string') ev.errorMessage = raw.message
+    case 'error': {
+      const { code, message } = traeErrorFields(raw)
+      if (code !== undefined) ev.errorCode = code
+      if (message !== undefined) ev.errorMessage = message
       break
+    }
   }
   return ev
 }

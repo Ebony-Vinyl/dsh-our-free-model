@@ -154,6 +154,19 @@ try {
   assert.deepEqual(['code', 'status', 'detail'].filter(key => Object.hasOwn(answeredSample, key)), [])
   console.log('ok #747: an account-channel failure persists its classified code and fixed detail in the stats sample')
 
+  // #821: Qoder uses different codes than the anonymous lane. Persist the
+  // classification, never the raw provider message or credentials.
+  for (const [code, status] of [['QUOTA_EXCEEDED', 429], ['AUTH', 401]]) {
+    const rejected = setup(async (_request, emit) => emit({ type: 'finish', reason: { kind: 'error',
+      failure: { code, status, message: 'private provider detail' } } }))
+    await collect(rejected.runtime.adapter.stream(input('account:qoder/model-a')))
+    const [sample] = rejected.stats.get().samples
+    assert.equal(sample.code, code)
+    assert.equal(sample.status, status)
+    assert.ok(sample.detail)
+    assert.doesNotMatch(JSON.stringify(sample), /private provider detail/)
+  }
+
   const before = fixture.stats.get().requests
   server = await startForwardServer({ config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: 'fixture-key' }), modelRows: fixture.runtime.publicModelRows, complete: fixture.runtime.complete })
   const response = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {

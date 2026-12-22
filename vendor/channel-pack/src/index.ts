@@ -5,7 +5,7 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import Schema from '@deepseek-ai/schemastery'
 import { registerLobsteraiLlm } from './lobsterai-adapter.js'
 import { registerQoderLlm } from './qoder-adapter.js'
-import { registerTraeLlm } from './trae-adapter.js'
+import { registerTraeLlm, type TraeAdapterOptions } from './trae-adapter.js'
 import { registerClineLlm } from './cline-adapter.js'
 import { registerLoomyLlm, parseLoomyRemoteModels } from './loomy-adapter.js'
 import { registerRaccoonLlm } from './raccoon-adapter.js'
@@ -249,7 +249,12 @@ export function makeReadImageRequest(ctx: Context) {
   }
 }
 
-export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?: ChannelOutlet; onHealth?: (sample: object) => void } = {}): void {
+export function apply(ctx: Context, config: {
+  disableOpencode?: boolean
+  outlet?: ChannelOutlet
+  onHealth?: (sample: object) => void
+  wrapTrae?: TraeAdapterOptions['wrapRegistered']
+} = {}): void {
   const network = createChannelFetch({ outlet: config.outlet })
   ctx.effect(() => () => { void network.close() })
   // 本插件自带 Channel Pack 设置页，关闭 0.1.7 起由 Config schema 反渲染的自动表单
@@ -580,6 +585,7 @@ export function apply(ctx: Context, config: { disableOpencode?: boolean; outlet?
   // 不注册斜杠命令：入口在 Channel Pack 的 TRAE 面板。
   const trae = new TraeAuth(ctx, { fetcher: network.fetch })
   const traeAdapter = registerTraeLlm(ctx, {
+    wrapRegistered: config.wrapTrae,
     fetchImpl: network.fetch,
     ...ctx.logger === undefined ? {} : { logger: ctx.logger },
     credentialRef: credentialRef(TRAE.defaultCredentialRef),
