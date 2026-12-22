@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, RefreshCw } from 'lucide-react'
+import { Activity, RefreshCw } from '../../system/icons'
 import { Badge, Button, Card } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { bytes, Empty, Heading, JobQueue, Notice, number, ResourceState, Time } from '../components'

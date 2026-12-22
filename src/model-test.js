@@ -130,6 +130,7 @@ export function modelAvailability(id, snapshot, listed = false, { bunAvailable }
     availability: measured?.state ?? 'unknown',
     detail: transportReady ? '' : measured?.detail ?? '', probedAt: measured?.at ?? 0,
     ttftMs: measured?.ttftMs, latencyMs: measured?.latencyMs,
+    ...(typeof measured?.sample === 'string' ? { sample: measured.sample } : {}),
   }
 }
 

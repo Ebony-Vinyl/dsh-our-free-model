@@ -70,6 +70,7 @@
 | 内置扩展首次装载与更新 | `src/plugin-platform/production-bundle.mjs`、`src/plugin-platform/builtin-catalog.mjs` | 先校验随包归档，再按摘要暂存扩展目录。桌面版、独立服务和插件共用。 |
 | F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
+| 任务选模事实筛选与排序 | `src/model-guide.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一纯函数，只使用目录事实与本机测量，不计算模型质量分 |
 | 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/host-launcher.mjs` / `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口；Windows 延迟到显式启用时，使用宿主审阅的 Node 运行时并通过现有 Job 路径确认进程树。 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |
@@ -94,7 +95,7 @@
 - **删除优先**：每引入标准实现，必须迁移全部调用方并删除被替代实现，或记录保留原因。
 - **Deletion Test**：删除一层抽象后，如果复杂度扩散到调用方，说明抽象有价值；否则删除。
 - **生成物纪律**：生成物文件头必须标注 `GENERATED`，并存在对应的 `--check` 门。
-- **UI 边界**：UI 不得直接持久化业务状态；独立端前端的 `localStorage` 只允许 `ofm-lang`、`ofm-theme`、`ofm-motion` 三个 UI 偏好键，新增键必须显式更新治理门白名单与 ADR/README。前端禁止导入 Node 的 `fs`、`child_process`、`net`、`http`、`https`、`tls`、`path` 运行时模块（含 `node:` 前缀与子路径）；用户命令文案中的模块名不算依赖。
+- **UI 边界**：UI 不得直接持久化业务状态；独立端前端的 `localStorage` 只允许 `ofm-lang`、`ofm-theme`、`ofm-motion`、`ofm-workflow-plan-model`、`ofm-code-review-workspace`、`ofm-agent-graph-view`、`ofm-agent-graph-fold`、`ofm-agent-graph-follow` 这些已登记 UI 偏好键（见 ADR-0005），新增键必须显式更新治理门白名单与 ADR/README。前端禁止导入 Node 的 `fs`、`child_process`、`net`、`http`、`https`、`tls`、`path` 运行时模块（含 `node:` 前缀与子路径）；用户命令文案中的模块名不算依赖。
 - **测试先行**：热点模块没有行为基线时，先补测试再重构。
 - **禁止无价值搬迁**：不合并语义不同的概念，不为形式统一搬目录。
 - **离线测试出网**：`scripts/test-all.mjs` 默认注入 `scripts/lib/offline-preload.mjs`，拦截 `fetch` 与 `http(s).request/get` 的非 loopback 目标，并向 Node 后代进程强制注入；原始 `net`/`dns` 调用不在进程内拦截范围，涉及 LAN/代理的套件必须保持 loopback/RFC1918 目标。

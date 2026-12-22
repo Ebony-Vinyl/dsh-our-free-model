@@ -4,6 +4,7 @@ import { addAbortListener } from 'node:events'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { CODE } from './http.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 const defaults = {
   ollama: 'http://127.0.0.1:11434/v1',
@@ -174,21 +175,8 @@ const errorStatus = {
   upstream_invalid_response: 'invalid_response',
 }
 
-const fullWeekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-
 function safeRetryAfter(value) {
-  if (value === null) return undefined
-  if (/^[0-9]+$/.test(value)) return Number.isFinite(Number(value) * 1000) ? value : undefined
-
-  // HTTP dates are GMT, including the asctime form that omits the zone.
-  // Round-trip the date to reject values that Date silently corrects.
-  const date = new Date(value.endsWith(' GMT') ? value : value + ' GMT')
-  if (Number.isNaN(date.getTime())) return undefined
-  const canonical = date.toUTCString()
-  const [weekday, day, month, year, time] = canonical.split(/[ ,]+/)
-  const rfc850 = fullWeekdays[date.getUTCDay()] + ', ' + day + '-' + month + '-' + year.slice(-2) + ' ' + time + ' GMT'
-  const asctime = weekday + ' ' + month + ' ' + String(Number(day)).padStart(2) + ' ' + time + ' ' + year
-  return /^[0-9]{4}$/.test(year) && [canonical, rfc850, asctime].includes(value) ? value : undefined
+  return value !== null && parseRetryAfterMs(value) !== undefined ? value : undefined
 }
 
 function cancelIfAborted(signal) {

@@ -47,16 +47,14 @@ export async function check() {
   for (const dir of safeDirs) await plain(dir, true)
   if ((await plain(configFile)).size > 256 * 1024) invalid()
   const saved = JSON.parse(await fs.readFile(configFile, 'utf8'))
-  for (const name of ['noAutoUpdate', 'noAutoDownload']) if (saved[name] !== true) invalid()
-  if (saved.noAccountDiscovery !== undefined && typeof saved.noAccountDiscovery !== 'boolean') invalid()
-  if (![undefined, false].includes(saved.autoRestart) || ![undefined, false].includes(saved.lan) || saved.port !== info.gatewayPort) invalid()
+  for (const name of ['noAutoUpdate', 'noAutoDownload', 'noAccountDiscovery']) if (saved[name] !== true) invalid()
+  if (saved.autoRestart !== false || saved.lan !== false || saved.port !== info.gatewayPort) invalid()
   if ((await request(false)).status !== 401) invalid()
   const response = await request(true)
   if (response.status !== 200) invalid()
   let body; try { body = JSON.parse(response.bytes.toString('utf8')) } catch { invalid() }
   if (!body || Array.isArray(body) || String(body.version).replace(/^v/, '') !== info.version.replace(/^v/, '') || !samePath(body.dir, path.dirname(configFile))) invalid()
-  for (const name of ['noAutoUpdate', 'noAutoDownload']) if (body[name] !== true) invalid()
-  if (body.noAccountDiscovery !== undefined && typeof body.noAccountDiscovery !== 'boolean') invalid()
+  for (const name of ['noAutoUpdate', 'noAutoDownload', 'noAccountDiscovery']) if (body[name] !== true) invalid()
   if (![undefined, false].includes(body.autoRestart) || ![undefined, false].includes(body.lan) || body.port !== info.gatewayPort) invalid()
   if (child.exitCode !== null || child.signalCode !== null) throw Error()
   return { ready: true }
@@ -77,7 +75,7 @@ export async function launch(input, supervisor) {
   try {
     gateway = await lease()
     info = { wrapperPid: process.pid, pid: null, webPort: web.address().port, gatewayPort: gateway.address().port, token: randomBytes(32).toString('hex'), version: input.version }
-    const next = { ...settings, port: info.gatewayPort, lan: false, noAutoUpdate: true, noAutoDownload: true, autoRestart: false, ...(present ? {} : { noAccountDiscovery: true }) }
+    const next = { ...settings, port: info.gatewayPort, lan: false, noAutoUpdate: true, noAutoDownload: true, autoRestart: false, noAccountDiscovery: true }
     const temporary = path.join(config, `.${randomBytes(12).toString('hex')}.next`)
     const file = await fs.open(temporary, 'wx', 0o600)
     try { await file.writeFile(JSON.stringify(next)); await file.sync() } finally { await file.close() }
@@ -88,7 +86,7 @@ export async function launch(input, supervisor) {
   }
   const env = { SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, PATH: posix ? '/usr/bin:/bin' : '', HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata,
     XDG_CONFIG_HOME: dirs.config, XDG_CACHE_HOME: dirs.cache, XDG_DATA_HOME: dirs.data, XDG_STATE_HOME: dirs.state, XDG_RUNTIME_DIR: dirs.runtime, TEMP: dirs.tmp, TMP: dirs.tmp, TMPDIR: dirs.tmp,
-    MAGPIE_ADDR: `127.0.0.1:${info.gatewayPort}`, MAGPIE_WEB_KEY: info.token, MAGPIE_NO_INSTALL: '1', MAGPIE_NO_HANDOVER: '1', MAGPIE_NO_SHORTCUT: '1', MAGPIE_NO_STATS: '1', DO_NOT_TRACK: '1' }
+    MAGPIE_ADDR: `127.0.0.1:${info.gatewayPort}`, MAGPIE_WEB_KEY: info.token, MAGPIE_NO_ACCOUNTS: '1', MAGPIE_NO_INSTALL: '1', MAGPIE_NO_HANDOVER: '1', MAGPIE_NO_SHORTCUT: '1', MAGPIE_NO_STATS: '1', DO_NOT_TRACK: '1' }
   const args = ['web', '--addr', `127.0.0.1:${info.webPort}`, '--no-open']
   const options = { cwd: profile, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
   if (supervisor) {

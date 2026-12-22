@@ -21,7 +21,7 @@ export const Button = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttrib
   variant?: ButtonVariant; size?: ButtonSize; busy?: boolean; asChild?: boolean
 }>(function Button({ className, variant = 'default', size, busy = false, asChild = false, children, disabled, onClick, ...props }, ref) {
   const Component = asChild ? Slot : 'button'
-  return <Component type="button" ref={ref} className={cn('ui-button', `ui-button-${variant}`, size && `ui-button-${size}`, busy && 'is-busy', className)}
+  return <Component type="button" ref={ref} className={cn('ui-button', 'ofm-icon-host', `ui-button-${variant}`, size && `ui-button-${size}`, busy && 'is-busy', className)}
     disabled={disabled || busy} data-busy={busy || undefined} {...props} onClick={event => {
       onClick?.(event)
       if (!event.defaultPrevented && !disabled && !busy) hapticFeedback()
@@ -32,7 +32,7 @@ export const Button = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttrib
 
 export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { interactive?: boolean }>(
   function Card({ className, interactive = false, ...props }, ref) {
-    return <div ref={ref} className={cn('ui-card', interactive && 'ui-card-interactive', className)} {...props} />
+    return <div ref={ref} className={cn('ui-card', interactive && 'ui-card-interactive ofm-icon-host', className)} {...props} />
   })
 
 export function Badge({ className, tone = 'neutral', dot = false, children, ...props }:

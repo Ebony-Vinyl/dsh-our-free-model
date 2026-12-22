@@ -16,7 +16,8 @@ export async function verifySubscriptionDiscovery() {
   const slots = [], effects = [], calls = [], logs = []
   let index = 0, active = false, discoveryFails = false, importFails = false
   const context = {
-    t, AbortController, Promise,
+    t, getLocale: () => 'zh', AbortController, Promise,
+    AgentGraph: 'AgentGraph', Network: 'Network', useAgentGraphSummary: () => ({ counts: {}, refresh() {} }),
     h: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
     useState(initial) {
       const slot = index++

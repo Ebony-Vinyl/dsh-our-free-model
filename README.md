@@ -96,7 +96,7 @@ OFM 可以在本机管理模型和账号、查看用量，并通过兼容 OpenAI
 | :--- | :--- |
 | 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
 | 用已有账号的额度 | 十一个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、MiniMax Code 国际版、ZCode、Gemini |
-| 用自己买的 Key | 聚合渠道内置 76 家提供商，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
+| 用自己买的 Key | 聚合渠道覆盖 OpenRouter、Groq、Cerebras、SiliconFlow、Cloudflare、Kimi、MiniMax 等提供商与本地免密端点，写入 Key 后以 `provider/model` 进入同一份清单，例如 `minimax-cn/MiniMax-M4` |
 | 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
 | 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
 | 省工具输出的 token | 请求发出前就地重写 `tool_result`，40 KB 的 `git diff` 可去掉约九成字节 |
@@ -154,7 +154,7 @@ npm 上那个裸名的 `dsh-our-free-model` 由第三方打包，与本仓库不
 宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.3.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.3.tgz"
 ```
 
 文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
@@ -181,9 +181,10 @@ npm run start:standalone
 | :--- | :--- | :--- |
 | 免费车道 | OpenCode 免密网关 | 无 |
 | Kilo 免费池 | Kilo AI 公共网关 | 无 |
-| EAC | 项目维护者部署的网关 | GitHub 登录并给本仓库点 Star |
+| EAC | 项目维护者部署的网关 | [受支持的宿主](docs/features.md#账号渠道与-eac)，并通过 GitHub 登录与本仓库的 Star 核验 |
 | 十一个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
-| 聚合渠道 | 76 家提供商的官方端点 | 你自己的 Key |
+| 原生渠道扩展包 | 59 个渠道包的官方端点或账号协议 | 对应平台账号或 Key |
+| 聚合渠道 | 第三方提供商与本地免密端点 | 你自己的 Key（本机免密端点不需要） |
 | 路由链 | 以上任意车道的组合 | 无额外要求 |
 
 免费额度由上游单方面提供，可能限流、收费或下线。Kilo 免费池在其模型卡中声明 prompt 可能被上游记录并用于改进服务，请勿发送敏感内容。完整目的地清单、触发条件与本机凭据发现路径见[网络与隐私边界](docs/privacy-and-network.md)。
@@ -197,8 +198,8 @@ npm run start:standalone
 | 免费模型 | 免费车道清单，鱼缸水位是可用模型占比 |
 | 路由 | 降级链编辑器 |
 | 省 Token | 压缩开关（含 Headroom）、两族提示词档位、五个本地应答（建议模式只检查最后一条用户消息）、节省统计 |
-| EAC 模型 | GitHub 授权与 Star 核验通过后显示模型清单和资源池负载 |
-| EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
+| EAC 模型 | 在受支持的宿主中，通过 GitHub 授权与 Star 核验后显示模型清单和资源池负载 |
+| EAC router | 管理账号、查看签到状态、核对 MiniMax 到账、刷新支持的渠道模型目录。DSH 可同步子代理模型白名单 |
 | 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
 | 模型工作台（magpie） | 订阅账号与本地模型工作台，macOS / Linux 可启动通过签名校验的已安装版本 |
 | OFM 渠道扩展 | 渠道插件管理 |
@@ -218,13 +219,13 @@ npm run start:standalone
 每一项的完整说明、实测数字与已知限制都在[功能详解](docs/features.md)：
 
 - [免费车道](docs/features.md#免费车道)
-- [账号渠道与 EAC](docs/features.md#账号渠道与-eac)
+- [账号渠道与 EAC](docs/features.md#账号渠道与-eac)：含两个可选的「限流打散」开关（请求前延迟 50–100ms、多账号轮转分摊），默认关闭，在「渠道」页顶部打开。
 - [聚合渠道](docs/features.md#聚合渠道)
 - [省 Token](docs/features.md#省-token)
 - [路由](docs/features.md#路由)
 - [本地网关](docs/features.md#本地网关) · 渠道网关断流时，中继会关闭连接，让调用方收到传输错误。
 - [插件中心](docs/features.md#插件中心)
-- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次，公告单独轮询。新版首次启动失败会自动恢复经校验的备份，冷启动回滚后请重启宿主。
+- [公告与升级](docs/features.md#公告与升级)：自管安装默认每 6 小时检查更新一次；公告只在版本更新后展示对应 GitHub 发布产物的介绍。发现新版本时插件端和桌面端会自动弹出更新窗口，可查看该版本说明后直接升级或下载；「稍后提醒 / 永不提醒」仅作用于当前版本，下一版本仍会提示。新版首次启动失败会自动恢复经校验的备份，冷启动回滚后请重启宿主。
 - [看板与界面](docs/features.md#看板与界面)
 
 ## 已知边界
@@ -253,14 +254,14 @@ EAC 协付渠道会把整形后的完整请求体（提示词、上下文、工�
 
 本地转发只绑回环地址，默认 `127.0.0.1:18899`，无 Key 请求一律拒绝。改绑可路由地址会被直接拒绝。跨机器使用需要显式开启局域网中继，它绑定可路由地址，每个请求都要带独立的局域网 Key，且只放行五条模型接口路径。
 
-公告与升级清单、插件市场索引、出口 IP 探测、账号渠道登录与推理、聚合提供商请求，各有自己的触发条件。完整边界见[网络与隐私边界](docs/privacy-and-network.md)。
+版本介绍与升级清单、插件市场索引、出口 IP 探测、账号渠道登录与推理、聚合提供商请求，各有自己的触发条件。完整边界见[网络与隐私边界](docs/privacy-and-network.md)。
 
 ## 免责声明
 
 - **本插件是一个客户端，不是模型服务方。** 所有模型响应均由上述第三方上游（OpenCode 免密网关、Kilo AI 公共网关、以及你自己部署的 EAC 网关）生成并传输。插件不托管、不修改、不过滤任何模型输出，模型可能产出错误、过时或有偏颇的内容。
 - **免费不等于无限，也不等于私有。** 免费额度由上游单方面提供，随时可能限流、收费或下线。Kilo 免费池明确声明 prompt 可能被上游记录并用于改进服务。**请勿通过免费车道发送密码、密钥、个人身份信息、商业机密或任何你不愿第三方处理的内容**；生产与敏感场景请使用你自己的付费 API。
 - **上游条款由你遵守。** 使用各渠道即表示你同意对应上游的服务条款与用量政策；因违反上游政策导致的限流、封禁或其它后果由使用者自行承担。
-- **EAC 渠道仅限通过 GitHub 授权的用户使用。** 网关由项目维护者部署，登录 GitHub 并给本仓库点 Star 即可解锁，无需付费。中国大陆以外可能无法访问维护者部署的 EAC 网关。设置页会区分网关不可达与暂时无法核验，并保留上次确认的授权结果。
+- **EAC 渠道同时要求宿主受支持、用户授权通过。** 在[支持的宿主](docs/features.md#账号渠道与-eac)中，登录 GitHub 并通过本仓库的 Star 核验即可使用，无需付费。独立的 HarmonyOS DSHM 移植目前不在 EAC 的宿主支持范围内；GitHub 授权不能替代宿主识别。中国大陆以外可能无法访问维护者部署的 EAC 网关。设置页会区分网关不可达与暂时无法核验，并保留上次确认的授权结果。
 - **本插件与上述任何上游厂商无隶属或背书关系。** 各厂商名称与商标归其各自所有者所有，仅在说明来源时引用。
 
 ## 开发与贡献

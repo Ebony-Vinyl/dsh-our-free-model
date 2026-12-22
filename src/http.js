@@ -24,6 +24,7 @@
 
 import { CLIENT_UA, UPSTREAM_BASE, gatewayHeaders, truncateSession } from './upstream.js'
 import { egressFetch } from './egress.js'
+import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 /** Harness-neutral failure codes (packages/llm/llm/src/error.ts vocabulary; CLIENT_ERROR extends it like CONFIG_DISABLED does). */
 export const CODE = {
@@ -194,10 +195,10 @@ export function classifyFailure(status, payload, retryAfterMs) {
   return new UpstreamError(message, CODE.server, { status, type })
 }
 
-/** Parse `Retry-After` into milliseconds, when the header carries a number. */
+/** Parse `Retry-After` (seconds or HTTP-date) into a positive delay, if any. */
 function retryAfter(header) {
-  const seconds = Number(header)
-  return Number.isFinite(seconds) && seconds > 0 ? Math.trunc(seconds * 1000) : undefined
+  const delay = parseRetryAfterMs(header)
+  return delay !== undefined && delay > 0 ? Math.trunc(delay) : undefined
 }
 
 /**

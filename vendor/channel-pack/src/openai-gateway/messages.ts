@@ -65,6 +65,14 @@ export interface OpenAiChatRequest {
   reasoning_effort?: unknown
   tools?: unknown
   tool_choice?: unknown
+  /**
+   * 账单归因键（TRAE 缓存命中回查用）。
+   *
+   * ⚠️ 这里声明它只是因为**网关自己会把这个字段补进 body**（见 `server.ts` 的
+   * `withSessionHeader`：DSH 经 pi-ai 走 OpenAI 兼容协议时把它放在 HTTP 头里
+   * 而不是请求体）。它不是 OpenAI 规范字段，客户端传不传都不影响其他行为。
+   */
+  session_id?: unknown
 }
 
 export function normalizeMaxTokens(value: number | undefined, provider: string, model: string): number | undefined {
@@ -481,7 +489,7 @@ export async function toGenerateOptions(
     messages.push(await convertMessage(message, provider, model, images.bridge, limits))
   }
   // 只转交 TRAE 的显式会话号。user 和首条消息常常被多段对话共用。
-  const session = (body as { session_id?: unknown }).session_id
+  const session = body.session_id
   const sessionId = provider === 'trae' && typeof session === 'string' ? session.trim() : ''
   return {
     provider,

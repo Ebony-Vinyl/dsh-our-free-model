@@ -129,9 +129,7 @@ const trustedLauncher = {
     // Host verifies platform/process ownership and configures real `magpie web`.
     // executable is absolute verified slot bytes; args is ['web'] as intent.
     // Host supplies private HOME/XDG dirs, fixed loopback binds/authentication,
-    // disables self-update/download, starts fresh profiles with subscription
-    // account discovery off while preserving the user's explicit choice, and
-    // owns the process tree.
+    // disables self-update/download/account discovery, and owns the process tree.
     return {
       async ready({ signal }) { return { ready: true, owned: true } },
       status() { return { state: 'ready', owned: true } },
@@ -149,26 +147,6 @@ for that operation; after success the returned handle owns lifecycle until
 disable/remove/close. `stop` must confirm actual process-tree termination. A late
 start result after cancellation is stopped too. Fixed public errors never carry
 launcher stderr, URLs with tokens, config contents or source exceptions.
-
-An unavailable or mismatched reviewed runtime leaves the optional workbench not
-ready; the launcher does not download Node or fall back to PATH.
-
-Fresh profiles keep subscription-account discovery disabled via settings, not a
-process environment override; users can enable it through the official
-`/api/settings/account-discovery` route, and the launcher preserves that choice
-across restarts. Self-update and automatic download remain prohibited.
-
-The shared `createOptionalWorkbench()` host factory supplies the POSIX supervisor
-on POSIX and a host-owned lazy adapter on Windows. The Windows adapter resolves
-`DSH_PRIMARY_RUNTIME/runtime.json`, then inventories only that runtime's
-`dependencies/node/bin/node.exe` and adjacent Node MIT `LICENSE`; it verifies the
-runtime manifest, executable and license before helper preparation. A standalone
-Node host may use its own `process.execPath` only when it is `node.exe` and an
-adjacent or parent MIT license is present. Electron executables and PATH search
-are never used. Runtime hashing and helper preparation happen only after the user
-explicitly enables a verified Magpie version; status reads and downloads stay
-process-free. The product closes launchers it creates, while an explicitly
-injected launcher remains caller-owned.
 
 `readiness()` returns `READY` only for a currently enabled owned ready handle.
 Verified bytes alone return `READY_BYTES_ONLY`; unavailable/corrupt bytes return

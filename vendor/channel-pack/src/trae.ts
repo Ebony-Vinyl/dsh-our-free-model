@@ -1,4 +1,5 @@
 import { throwIfModelQueued } from './model-queue.js'
+import { traeErrorFields } from './trae-errors.js'
 /**
  * TRAE（字节跳动 TRAE IDE）协议常量、凭据结构与请求转换。
  *
@@ -6,7 +7,8 @@ import { throwIfModelQueued } from './model-queue.js'
  *
  * | 用途 | 方法 | 路径 | Host | 认证 |
  * |------|------|------|------|------|
- * | 对话 | POST | `/api/agent/v3/llm_utils_chat` | trae-api-cn.mchost.guru | Cloud-IDE-JWT |
+ * | 对话（有对应档位明细） | POST | `/api/ide/v2/llm_raw_chat` | trae-api-cn.mchost.guru | Cloud-IDE-JWT |
+ * | 对话（旧目录兜底） | POST | `/api/agent/v3/llm_utils_chat` | trae-api-cn.mchost.guru | Cloud-IDE-JWT |
  * | 模型列表 | POST | `/api/ide/v1/get_detail_param` | (同上) | Cloud-IDE-JWT |
  * | 换 token | POST | `/cloudide/api/v3/trae/oauth/ExchangeToken` | api.trae.com.cn | 无（用 refreshToken） |
  * | 用户信息 | POST | `/cloudide/api/v3/trae/GetUserInfo` | (同上) | Cloud-IDE-JWT |
@@ -28,14 +30,20 @@ import { throwIfModelQueued } from './model-queue.js'
  *   大小写不敏感匹配等逻辑。
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { jwtExpiresAtMs } from './credential-expiry.js'
 import { TRAE_CHANNELS, type TraeProduct } from './trae-product.js'
 
 // ── 端点路径 ──
 
-/** 对话端点（SOLO 自定义 SSE）。 */
+/** 缺少当前档位明细时沿用的 SOLO 对话端点。 */
 export const TRAE_CHAT_PATH = '/api/agent/v3/llm_utils_chat'
+/** raw_chat v2 按明细模型名选择档位。 */
+export const TRAE_RAW_CHAT_PATH = '/api/ide/v2/llm_raw_chat'
+/** raw_chat v2 已验证的 IDE 协议版本。 */
+export const TRAE_RAW_IDE_VERSION = '3.4.28'
+/** raw_chat v2 对应的 IDE 版本代码。 */
+export const TRAE_RAW_IDE_VERSION_CODE = '20261130'
 /** 模型列表（单通道）。 */
 export const TRAE_MODELS_PATH = '/api/ide/v1/get_detail_param'
 /**
@@ -221,6 +229,38 @@ export function traeSOLOHeaders(
   headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
   headers['X-Device-Id'] = traeChatDeviceId(credential)
   return headers
+}
+
+/**
+ * 构造 raw_chat v2 对话请求头。
+ *
+ * #1309 旧端点曾在思考占满 16K 时提前结束。沿用产品的设备与认证头，
+ * 只补充新版协议的版本、通道和请求跟踪字段。
+ *
+ * @param channel 对话通道（`X-App-Function` / `X-Ide-Function`），必须与模型
+ *   在同源目录里声明的 `function` 一致。
+ * @param machineIdGeneration 机器指纹轮换代次（默认 0 = 不轮换）。
+ */
+export function traeRawChatHeaders(
+  credential: TraeCredential,
+  product: TraeProduct,
+  channel: string,
+  machineIdGeneration = 0,
+): Record<string, string> {
+  const base = traeSOLOHeaders(credential, product, true, machineIdGeneration)
+  const trace = randomBytes(16).toString('hex')
+  return {
+    ...base,
+    'X-Ide-Version': TRAE_RAW_IDE_VERSION,
+    'X-Ide-Version-Code': TRAE_RAW_IDE_VERSION_CODE,
+    'X-App-Version-Code': TRAE_RAW_IDE_VERSION_CODE,
+    'X-Plugin-Channel': 'desktop',
+    'X-App-Function': channel,
+    'X-Ide-Function': channel,
+    'X-Request-Id': randomUUID(),
+    'X-Custom-Trace-Id': trace,
+    'X-Flow-Traceparent': `04-${trace}-${randomBytes(8).toString('hex')}-01`,
+  }
 }
 
 /** TRAE 对话端点使用的设备号形态：15 位纯数字。 */
@@ -819,6 +859,14 @@ export interface TraeRemoteModel {
    * （Max 模式的输出上限，通常大于 `__dev` 那条）。
    */
   maxModeOutputTokens?: number
+  /**
+   * raw_chat v2 请求体里的 `model_name`（`__dev` 明细的 `model_name`）。
+   * raw_chat 不像旧 `llm_utils_chat` 那样按 `config_name` + 模式字段推断档位，
+   * 必须显式发送带档位后缀的明细模型名才能命中 dev / max 配置。
+   */
+  rawModelName?: string
+  /** raw_chat v2 请求体里的 Max 档 `model_name`（`__max` 明细的 `model_name`）。 */
+  maxModeRawModelName?: string
 }
 
 /**
@@ -897,29 +945,28 @@ function readMaxContextWindowField(entry: Record<string, unknown>): number | und
   return value !== undefined && value > 0 ? Math.trunc(value) : undefined
 }
 
-/**
- * 读取 `model_detail_list[].max_tokens`。
- *
- * 多条明细时优先取 `model_name` 以 `preferredSuffix` 结尾的那条（对齐 upstream 的
- * `config_name__dev` / `config_name__max` 约定），否则取第一条。
- *
- * @param preferredSuffix 优先匹配的后缀，默认 `__dev`（常规模式）；传 `__max`
- *   即取 Max 模式那条明细的输出上限。
- */
-function readDetailMaxTokens(
-  entry: Record<string, unknown>,
-  preferredSuffix = '__dev',
-): number | undefined {
-  const raw = entry.model_detail_list ?? entry.ModelDetailList
-  if (!Array.isArray(raw) || raw.length === 0) return undefined
-  const details = raw.filter(
-    (item): item is Record<string, unknown> => typeof item === 'object' && item !== null,
-  )
-  const preferred = details.find((item) => readStringField(item, 'model_name').endsWith(preferredSuffix))
-  const chosen = preferred ?? details[0]
-  if (chosen === undefined) return undefined
-  const value = readNumberField(chosen, 'max_tokens') ?? readNumberField(chosen, 'MaxTokens')
-  return value !== undefined && value > 0 ? Math.trunc(value) : undefined
+/** 名称与预算必须来自同一条明细。旧目录无档位时只保留常规输出上限。 */
+function readModelDetails(entry: Record<string, unknown>) {
+  const list = entry.model_detail_list ?? entry.ModelDetailList
+  const details = (Array.isArray(list) ? list : [])
+    .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
+    .map(row => {
+      const name = row.model_name ?? row.ModelName
+      const value = readNumberField(row, 'max_tokens') ?? readNumberField(row, 'MaxTokens')
+      return {
+        name: typeof name === 'string' ? name.trim() : '',
+        tokens: value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : undefined,
+      }
+    })
+  const dev = details.find(row => row.name.endsWith('__dev'))
+  const max = details.find(row => row.name.endsWith('__max'))
+  const legacy = details.find(row => !row.name.includes('__') && row.tokens !== undefined)
+  return {
+    rawModelName: dev?.name,
+    maxOutputTokens: (dev ?? legacy)?.tokens,
+    maxModeRawModelName: max?.name,
+    maxModeOutputTokens: max?.tokens,
+  }
 }
 
 /**
@@ -1134,14 +1181,13 @@ function parseTraeConfigEntry(
     ?? readBooleanField(entry, 'ConfigSwitch')
   const usage = readStringField(entry, 'usage') || readStringField(entry, 'Usage')
   const contextWindow = readContextWindowField(entry)
-  const maxOutputTokens = readDetailMaxTokens(entry)
+  const { rawModelName, maxOutputTokens, maxModeRawModelName, maxModeOutputTokens } = readModelDetails(entry)
   // Max 模式三件套：开关 / 1M 窗口 / Max 那条明细的输出上限。
   const maxMode = displayRecord === undefined
     ? undefined
     : readBooleanField(displayRecord, 'max_mode')
       ?? readBooleanField(displayRecord, 'MaxMode')
   const maxContextWindow = readMaxContextWindowField(entry)
-  const maxModeOutputTokens = readDetailMaxTokens(entry, '__max')
   // 图片能力（逐模型，见 `TraeRemoteModel.multimodal` 的说明）。
   // `multimodal` 与 `tool_response_multimodal` 是**两个独立字段**，不可合并。
   const multimodal = displayRecord === undefined
@@ -1173,6 +1219,8 @@ function parseTraeConfigEntry(
     ...toolResponseMultimodal === undefined ? {} : { toolResponseMultimodal },
     ...maxContextWindow === undefined ? {} : { maxContextWindow },
     ...maxModeOutputTokens === undefined ? {} : { maxModeOutputTokens },
+    ...rawModelName === undefined ? {} : { rawModelName },
+    ...maxModeRawModelName === undefined ? {} : { maxModeRawModelName },
     ...contextWindow === undefined ? {} : { contextWindow },
     ...maxOutputTokens === undefined ? {} : { maxOutputTokens },
     ...creditsRate === undefined ? {} : { creditsRate },
@@ -1469,40 +1517,31 @@ export function deriveRotatingMachineId(baseMachineId: string, generation: numbe
     .digest('hex')
 }
 
-/**
- * 单次请求输出额度的**安全上限**（对齐 `Trae2api-cn/src/model_limits.py:9-23`）。
- *
- * 该项目实测结论：Trae SOLO CN 的 agent-remote 模型单次响应上限为
- * **64000 tokens**（`solo_agent_remote max_tokens=64000`），并明确写道：
- *
- * > Keep the local clamp below that ceiling so a client asking for 131072
- * > cannot push an upstream 4xx.
- *
- * 即：客户端索要 131072 会把上游直接打成 4xx。这里默认按同一口径收敛，
- * 但**保留环境变量覆盖**（`DSH_TRAE_MAX_COMPLETION_TOKENS`）—— 因为本 provider
- * 走的是 `solo_work_lite` 通道，与 CN 项目实测的 `solo_agent_remote` 未必同限，
- * 环境变量可以进一步缩小预算；保守输出上限固定为 32000。
- */
+/** 常规请求和没有明确档位声明的旧目录保持 32K。 */
 export const TRAE_DEFAULT_MAX_COMPLETION_TOKENS = 32_000
+const TRAE_RAW_MAX_COMPLETION_TOKENS = 64_000
 
-/** 解析输出额度偏好；最终请求仍遵守保守的 32000 上限。 */
-export function resolveTraeMaxCompletionTokens(): number {
+/** 环境变量只可缩小当前路由的上限。0 表示不再额外限制。 */
+export function resolveTraeMaxCompletionTokens(fallback = TRAE_DEFAULT_MAX_COMPLETION_TOKENS): number {
   const raw = Number.parseInt(process.env.DSH_TRAE_MAX_COMPLETION_TOKENS ?? '', 10)
   if (Number.isFinite(raw) && raw >= 0) return raw
-  return TRAE_DEFAULT_MAX_COMPLETION_TOKENS
+  return fallback
 }
 
 /**
- * 把请求的输出额度收敛到安全上限。
- *
- * 只收敛**正整数**；`undefined` / 非法值原样返回（不编造数值）。
+ * 只有当前 raw_chat Max 明细明确声明支持的预算才能超过 32K。
+ * 更大的未验证声明（如 384K）仍按旧上限处理，避免客户端请求被上游拒绝。
  */
 export function clampTraeMaxTokens(
   value: number | undefined,
-  limit: number = resolveTraeMaxCompletionTokens(),
+  limit?: number,
+  rawMax = false,
 ): number | undefined {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return value
-  return Math.min(value, limit > 0 ? limit : TRAE_DEFAULT_MAX_COMPLETION_TOKENS, TRAE_DEFAULT_MAX_COMPLETION_TOKENS)
+  const ceiling = rawMax && value <= TRAE_RAW_MAX_COMPLETION_TOKENS
+    ? TRAE_RAW_MAX_COMPLETION_TOKENS : TRAE_DEFAULT_MAX_COMPLETION_TOKENS
+  const preferred = limit ?? resolveTraeMaxCompletionTokens(ceiling)
+  return Math.min(value, preferred > 0 ? preferred : ceiling, ceiling)
 }
 
 // ── JSON 安全读取 ──
@@ -1564,7 +1603,7 @@ export const TRAE_MAX_CONTEXT_TOKENS = 1_000_000
  */
 export const TRAE_MAX_PROMPT_TOKENS = 168_000
 /** 保守输出上限（32K）。 */
-export const TRAE_MAX_OUTPUT_TOKENS = 32_000
+export const TRAE_MAX_OUTPUT_TOKENS = TRAE_DEFAULT_MAX_COMPLETION_TOKENS
 /** Max 模式的 `mode_type` 取值（同上文件的 `DEFAULT_MAX_MODE_TYPE`）。 */
 export const TRAE_MAX_MODE_TYPE = 1
 
@@ -1583,14 +1622,17 @@ export const TRAE_MAX_MODE_TYPE = 1
  *   给未标记的模型硬套 Max 参数会被上游拒绝（见 `_max_mode_requested`）。
  *
  * @param maxContext 该模型声明的 Max 窗口（远端 `context_window_tokens.max`）
- * @param outputMax Max 模式下的输出上限；缺省用 {@link TRAE_MAX_OUTPUT_TOKENS}
+ * @param outputMax 本次请求的输出预算
+ * @param outputLimit 路由已核实的模型输出上限，缺省沿用 32K
  */
 export function traeMaxModeFields(
   maxContext: number,
   outputMax?: number,
+  outputLimit = TRAE_MAX_OUTPUT_TOKENS,
 ): Record<string, unknown> {
   const context = Math.min(Number.isFinite(maxContext) && maxContext > 0 ? maxContext : TRAE_DEV_CONTEXT_TOKENS, TRAE_MAX_CONTEXT_TOKENS)
-  const output = Math.min(outputMax !== undefined && Number.isFinite(outputMax) && outputMax > 0 ? outputMax : TRAE_MAX_OUTPUT_TOKENS, TRAE_MAX_OUTPUT_TOKENS, context)
+  const requested = outputMax !== undefined && Number.isFinite(outputMax) && outputMax > 0 ? outputMax : outputLimit
+  const output = Math.min(requested, outputLimit, TRAE_RAW_MAX_COMPLETION_TOKENS, context)
   return {
     model_auto_selection: {
       strategy: 'max',
@@ -1868,6 +1910,45 @@ export interface TraeSSEEvent {
   sessionId?: string
 }
 
+/** 同一事件的两层用量是同一笔累计值。逐项读出已知计数，不能整层覆盖或相加。 */
+function traeEventUsage(raw: Record<string, unknown>, tokenEvent: boolean) {
+  const nested = raw.usage !== null && typeof raw.usage === 'object' && !Array.isArray(raw.usage)
+    ? raw.usage as Record<string, unknown> : undefined
+  const rows = nested ? [raw, nested] : [raw]
+  const counts: Record<string, number> = {}
+  const readings: number[] = []
+  function accept(name: string, value: unknown): void {
+    const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return
+    if (name === 'cache_read_input_tokens') readings.push(n)
+    else counts[name] = Math.max(counts[name] ?? 0, n)
+  }
+  for (const row of rows) {
+    for (const name of ['prompt_tokens', 'input_tokens', 'promptTokens', 'inputTokens']) accept('prompt_tokens', row[name])
+    for (const name of ['completion_tokens', 'output_tokens', 'completionTokens', 'outputTokens']) accept('completion_tokens', row[name])
+    for (const name of ['reasoning_tokens', 'reasoningTokens']) accept('reasoning_tokens', row[name])
+    for (const name of ['cache_read_input_tokens', 'cacheReadInputTokens', 'prompt_cache_hit_tokens', 'cached_tokens']) {
+      accept('cache_read_input_tokens', row[name])
+    }
+    for (const name of ['prompt_tokens_details', 'input_tokens_details']) {
+      accept('cache_read_input_tokens', (row[name] as Record<string, unknown> | undefined)?.cached_tokens)
+    }
+    for (const name of ['completion_tokens_details', 'output_tokens_details']) {
+      accept('reasoning_tokens', (row[name] as Record<string, unknown> | undefined)?.reasoning_tokens)
+    }
+  }
+  // 命中量包含在输入中。先按同帧的输入总量过滤，再选最大值；
+  // 尚未收到总量时保留各个读数，交给流的结算逻辑核对。
+  const cacheReads = counts.prompt_tokens ? readings.filter(n => n <= counts.prompt_tokens) : readings
+  if (cacheReads.length) counts.cache_read_input_tokens = Math.max(...cacheReads)
+  if (Object.keys(counts).length === 0) return undefined
+  // 非流式聚合还会透传上游的其他用量字段。错误和结束事件只取其用量部分。
+  const original = tokenEvent ? raw : nested
+  const usage = { ...original, ...nested }
+  for (const name of ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens']) delete usage[name]
+  return { usage: { ...usage, ...counts }, cacheReads }
+}
+
 /**
  * 解析一条 SOLO 事件（event 行 + data 行的 JSON）。
  *
@@ -1876,7 +1957,11 @@ export interface TraeSSEEvent {
  * @param eventName event 行的值（如 "output" / "token_usage" / "done"）
  * @param dataLine data 行的 JSON 文本
  */
-export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEvent | undefined {
+export function parseTraeSSELine(
+  eventName: string,
+  dataLine: string,
+  onUsage?: (usage: Record<string, unknown>, cacheReads: readonly number[]) => void,
+): TraeSSEEvent | undefined {
   const event = eventName.trim()
   if (dataLine.length === 0) return { event }
 
@@ -1892,8 +1977,16 @@ export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEv
   // treat it like an unparseable payload and expose only the event name.
   if (raw === null) return { event }
 
-  throwIfModelQueued(raw)
   const ev: TraeSSEEvent = { event }
+  // 排队指示和用量可能在同一事件中，必须先交付用量，再决定能否重试。
+  if (event === 'token_usage' || event === 'done' || event === 'error') {
+    const parsed = traeEventUsage(raw, event === 'token_usage')
+    if (parsed) {
+      ev.usage = parsed.usage
+      onUsage?.(parsed.usage, parsed.cacheReads)
+    }
+  }
+  throwIfModelQueued(raw)
   switch (event) {
     case 'metadata':
       // 上游在这一帧给出真实 session_id；账单按它聚合（见 Go 端
@@ -1909,16 +2002,15 @@ export function parseTraeSSELine(eventName: string, dataLine: string): TraeSSEEv
         }
       }
       break
-    case 'token_usage':
-      ev.usage = raw
-      break
     case 'done':
       if (typeof raw.finish_reason === 'string') ev.finishReason = raw.finish_reason
       break
-    case 'error':
-      if (typeof raw.code === 'number') ev.errorCode = raw.code
-      if (typeof raw.message === 'string') ev.errorMessage = raw.message
+    case 'error': {
+      const { code, message } = traeErrorFields(raw)
+      if (code !== undefined) ev.errorCode = code
+      if (message !== undefined) ev.errorMessage = message
       break
+    }
   }
   return ev
 }

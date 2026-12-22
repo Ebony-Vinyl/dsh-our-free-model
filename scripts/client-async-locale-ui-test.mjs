@@ -29,7 +29,7 @@ if (!chromium || !esbuild) {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="root"></div>
 <script src="/react.js"></script><script>
 const React = window.fixtureReact, h = React.createElement;
-window.fixture = { mounted: true, writesAfterUnmount: 0, pending: [], intervals: new Map(), channelReads: [],
+window.fixture = { mounted: true, writesAfterUnmount: 0, pending: [], intervals: new Map(), channelReads: [], checkinReads: [], emptyReads: [],
   listeners: new Set(), comboWrites: [], comboMode: 'ok', policyWrites: [] };
 const setIntervalOriginal = window.setInterval, clearIntervalOriginal = window.clearInterval;
 window.setInterval = (callback, delay, ...args) => {
@@ -91,7 +91,12 @@ function BulkVisibility({ t }) {
   });
 }
 const readChannel = async (method, { provider }) => {
-  fixture.channelReads.push({ method, provider });
+  if (method === 'checkin.status') {
+    fixture.checkinReads.push(provider);
+    return { provider, state: 'confirmed', accounts: { total: 1, confirmed: 1, notCheckedIn: 0, unknown: 0 } };
+  }
+  if (provider === 'gemini') fixture.emptyReads.push(method);
+  else fixture.channelReads.push({ method, provider });
   return { accounts: [] };
 };
 function App() {
@@ -108,7 +113,9 @@ function App() {
       : mode === 'bulk' ? h(BulkVisibility, { t })
       : h(React.Fragment, null,
         showChannels ? h('section', { id: 'channels' }, CHANNEL_PROVIDERS.map(channel => h(ChannelCard, {
-          key: channel.id, channel, t, compact: true, rpc: channelConnected && channel.id === 'qoder' ? readChannel : null,
+          key: channel.id, channel, t, compact: true,
+          rpc: channelConnected && ['qoder', 'gemini', 'cline'].includes(channel.id) ? readChannel : null,
+          status: channel.id === 'gemini' ? { accounts: { total: 0 } } : channel.id === 'cline' ? { closed: true } : undefined,
         }))) : null,
         h('section', { id: 'draft' }, h(ChainEditor, { t, chain, models, onSave() {}, onCancel() {} }))));
 }
@@ -249,6 +256,9 @@ root.render(h(App));
       assert.deepEqual(await polling(), { timers: 0, reads: 0 }, 'disconnected cards never start a balance poll')
       await page.evaluate(() => fixture.channelConnected(true)); await settle()
       assert.deepEqual(await polling(), { timers: 1, reads: 1 }, 'the connected card starts one poll and one initial read')
+      assert.deepEqual(await page.evaluate(() => fixture.checkinReads), ['qoder'])
+      assert.deepEqual(await page.evaluate(() => fixture.emptyReads), ['credits.balances'], 'recheck a stale zero on connect')
+      await page.locator('[data-channel=qoder] [data-checkin-state=confirmed]').waitFor()
       // The compact card leaves its translated source and provenance in the
       // disclosure. Keep it open through the locale changes.
       for (const summary of await page.locator('#channels .ofm_channelinfo > summary').all()) {
@@ -262,7 +272,9 @@ root.render(h(App));
         const channels = await page.locator('#channels').innerText()
         for (const label of language === 'en' ? ['Youdao', 'Alibaba', 'ByteDance', 'iFlytek', 'SenseTime', 'Zhipu', 'Qoder China']
           : ['有道', '阿里系', '字节', '讯飞', '商汤', '智谱', 'Qoder 中国版']) assert.ok(channels.includes(label), label)
-        assert.equal(await cards.count(), 10)
+        assert.deepEqual(await cards.evaluateAll(rows => rows.map(row => row.dataset.channel)), [
+          'lobsterai', 'qoder', 'qodercn', 'trae', 'cline', 'loomy', 'raccoon', 'minimax', 'minimaxintl', 'zcode', 'gemini',
+        ])
       }
       assert.equal(await page.evaluate(() => JSON.stringify(plugin.__test.CHANNEL_PROVIDERS)), await page.evaluate(() => fixture.recordsBefore))
       assert.deepEqual(await polling(), { timers: 1, reads: 1 }, 'locale changes neither duplicate the timer nor refetch')
@@ -282,6 +294,8 @@ root.render(h(App));
       await page.evaluate(() => fixture.unmount()); await settle()
       await tick(); await settle()
       assert.deepEqual(await polling(), { timers: 0, reads: 3 }, 'unmount clears polling and stops requests')
+      assert.deepEqual(await page.evaluate(() => fixture.checkinReads), ['qoder', 'qoder'])
+      assert.deepEqual(await page.evaluate(() => fixture.emptyReads), ['credits.balances', 'credits.balances'], 'no empty-channel polling')
       assert.deepEqual(await page.evaluate(() => fixture.channelReads), Array.from({ length: 3 }, () => ({
         method: 'credits.balances', provider: 'qoder',
       })))

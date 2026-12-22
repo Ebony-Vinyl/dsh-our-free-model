@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, useEffect } from 'react'
-import { ArrowRight, Check, CircleAlert, FlaskConical, ListRestart, RefreshCw, Save, Search, Settings2, Trash2 } from 'lucide-react'
+import { ArrowRight, Check, CircleAlert, FlaskConical, ListRestart, RefreshCw, Save, Search, Settings2, Trash2 } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management, useManagementResource } from './management'
 import { t } from './i18n.mjs'
 import { useReveal } from './motion/hooks'
-import type { Host } from './types'
+import type { Host, Model } from './types'
 
 interface Provider {
   id: string; name: string; category: string; format: string; authKind: string
@@ -14,6 +14,7 @@ interface Provider {
 }
 interface Configuration {
   enabled: boolean; hasKey: boolean; keyHint?: string; baseUrl: string; models: string[]
+  metadata?: Model[]; hasProxy?: boolean; proxyHint?: string
   lastTest?: { ok?: boolean; at?: number } | number
 }
 interface Directory { registry: Provider[]; configured: Record<string, Configuration> }
@@ -28,7 +29,11 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
 }) {
   const [key, setKey] = useState('')
   const [baseUrl, setBaseUrl] = useState(configuration?.baseUrl || provider.baseUrl)
+  const [metadata, setMetadata] = useState<Model[]>(configuration?.metadata ?? [])
   const [models, setModels] = useState((configuration?.models ?? provider.models ?? []).join('\n'))
+  // Optional edits never send the masked URL back as credentials.
+  const [proxy, setProxy] = useState('')
+  const [removeProxy, setRemoveProxy] = useState(false)
   const [enabled, setEnabled] = useState(configuration?.enabled ?? true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -53,19 +58,22 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
         await management('/providers/save', {
           providerId: provider.id, ...(key.trim() ? { apiKey: key.trim() } : {}),
           baseUrl: url.toString(), models: modelList(models), enabled,
+          ...(removeProxy || proxy.trim() ? { proxy: proxy.trim() } : {}),
         })
         if (!live.current) return
+        setProxy(''); setRemoveProxy(false)
         setHasKey(hasKey || !!key.trim()); setKey(''); setSaved(true); setDirty(false); setStatus(t('pd.saved'))
       } else if (action === 'test') {
         const result = await management<{ ok?: boolean; success?: boolean; lastTest?: { ok?: boolean } }>('/providers/test', { providerId: provider.id })
-        if (result.success === false || result.lastTest?.ok === false) throw new Error(t('pd.testFailed'))
+        if (result.ok === false || result.success === false || result.lastTest?.ok === false) throw new Error(t('pd.testFailed'))
         if (!live.current) return
         setStatus(result.ok === true || result.success === true || result.lastTest?.ok === true ? t('pd.testPassed') : t('pd.testIndeterminate'))
       } else if (action === 'discover') {
-        const result = await management<{ models?: (string | { id: string })[]; configured?: Configuration; provider?: Configuration }>('/providers/discover', { providerId: provider.id })
+        const result = await management<{ metadata?: Model[]; models?: (string | { id: string })[]; configured?: Configuration; provider?: Configuration }>('/providers/discover', { providerId: provider.id })
         if (!live.current) return
         const discovered = result.models ?? result.configured?.models ?? result.provider?.models
         if (discovered) {
+          setMetadata(result.metadata ?? [])
           setModels(discovered.map(row => typeof row === 'string' ? row : row.id).join('\n'))
           setDirty(true)
           setStatus(t.format('pd.discovered', { n: discovered.length }))
@@ -84,10 +92,23 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
       <div className="wb-form-meta"><Badge tone="blue">{provider.format}</Badge><Badge>{provider.category}</Badge><span>{provider.authKind}</span></div>
       {provider.notes && <p className="wb-form-notes">{provider.notes}</p>}
       <label>{t('pd.apiUrl')}<Input required type="url" value={baseUrl} disabled={!!busy} onChange={event => change(() => setBaseUrl(event.target.value))} /></label>
+      <label>{t('pd.proxyUrl')}<Input type="password" autoComplete="new-password" spellCheck={false} value={proxy}
+        placeholder={configuration?.hasProxy && !removeProxy ? t('pd.proxySaved') : t('pd.proxyPlaceholder')} disabled={!!busy}
+        onChange={event => change(() => { setProxy(event.target.value); setRemoveProxy(false) })} /></label>
+      {configuration?.hasProxy && <div className="wb-form-switch">
+        <span>{removeProxy ? t('pd.proxyRemoving') : configuration.proxyHint || t('pd.proxySaved')}</span>
+        <Button type="button" variant="ghost" disabled={!!busy} onClick={() => change(() => { setProxy(''); setRemoveProxy(!removeProxy) })}>
+          {removeProxy ? t('pd.proxyUndo') : t('pd.proxyClear')}
+        </Button>
+      </div>}
+      <p className="wb-form-notes">{t('pd.proxyRisk')}</p>
       <label>API Key<Input type="password" autoComplete="new-password" spellCheck={false} value={key}
         placeholder={hasKey ? t('pd.apiKeySaved') : t('pd.apiKeyPlaceholder')} disabled={!!busy}
         onChange={event => change(() => setKey(event.target.value))} /></label>
       <label>{t('pd.modelList')}<textarea rows={5} spellCheck={false} value={models} placeholder={t('pd.modelPlaceholder')} disabled={!!busy} onChange={event => change(() => setModels(event.target.value))} /></label>
+      {metadata.length > 0 && <details><summary>{t('pd.modelList')}</summary>{metadata.map(row => <p className="wb-form-notes" key={row.id}>
+        {row.id} · {t('mdl.context')} {row.contextWindow ?? t('mdl.unknown')}{row.maxContextWindow ? ' / ' + row.maxContextWindow : ''} · {t('mdl.output')} {row.maxOutput ?? t('mdl.unknown')} · {row.efforts?.map(id => id === row.effortDefault ? id + ' ✓' : id).join(' / ')}
+      </p>)}</details>}
       <div className="wb-form-switch"><span>{t('pd.enable')}</span><Switch checked={enabled} disabled={!!busy} aria-label={t('pd.enable')} onCheckedChange={value => change(() => setEnabled(value))} /></div>
       {error && <p className="wb-error" role="alert"><CircleAlert size={15} />{error}</p>}
       {status && <p className="wb-status" role="status"><Check size={15} />{status}</p>}
@@ -123,7 +144,7 @@ export function Providers({ active, host }: { active: boolean; host: Host }) {
   // 列表入场：容器进视口后逐项错峰升起（只播一次）
   const reveal = useReveal<HTMLDivElement>(rows.length)
   return <div className="pd-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">PROVIDERS</span><h1>{t('nav.providers')}</h1><p>{t('pd.sub')}</p></div>
+    <header className="wb-heading"><div><h1>{t('nav.providers')}</h1><p>{t('pd.sub')}</p></div>
       <Button variant="outline" title={t('pd.refresh')} aria-label={t('pd.refresh')} disabled={loading || !!selected} busy={loading} onClick={() => void reload()}><RefreshCw size={15} /><span>{t('action.refresh')}</span></Button></header>
     <div className="wb-summary"><span><strong>{data ? registry.length : '—'}</strong> {t('pd.all')}</span><span><i className="wb-dot" /><strong>{data ? totalConnected : '—'}</strong> {t('pd.connected')}</span><span><strong>{data ? registry.length - totalConnected : '—'}</strong> {t('pd.disconnected')}</span></div>
     <div className="wb-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('pd.search')} value={search} placeholder={t('pd.searchPlaceholder')} onChange={event => setSearch(event.target.value)} /></label>

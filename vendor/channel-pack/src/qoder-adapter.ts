@@ -43,6 +43,7 @@ import {
   type QoderModelPromotion,
   type QoderProduct,
 } from './qoder-product.js'
+import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import { fetchQoderLiveCatalog } from './qoder-catalog.js'
 import { reasoningRankOf } from './reasoning-ladder.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
@@ -544,9 +545,8 @@ export class QoderAdapter extends LlmAdapter {
   private readonly fallbackIndex: ReadonlyMap<string, QoderFallbackModel>
   private liveCatalog: { models: readonly QoderFallbackModel[]; refreshedAt: number } | undefined
   private liveIndex: ReadonlyMap<string, QoderFallbackModel> | undefined
-  private catalogRefresh: Promise<void> | undefined
-  private catalogAttemptedAt = 0
-  private catalogRecoverable = true
+  private readonly catalogGate = new RemoteCatalogGate({ cooldownMs: QODER_CATALOG_RETRY_MS, now: () => this.now() })
+  private missingCatalogCredential = false
 
   constructor(private readonly options: QoderAdapterOptions) {
     super()
@@ -578,37 +578,34 @@ export class QoderAdapter extends LlmAdapter {
   }
 
   private async ensureLiveCatalog(): Promise<void> {
-    const now = this.now()
-    if (this.liveCatalog !== undefined && now - this.liveCatalog.refreshedAt < this.catalogTtlMs()) return
-    const inflight = this.catalogRefresh
-    if (inflight !== undefined) {
-      await inflight
-      return
-    }
-    if (!this.catalogRecoverable && now - this.catalogAttemptedAt < QODER_CATALOG_RETRY_MS) return
-    this.catalogAttemptedAt = now
-    const task = (async (): Promise<void> => {
-      try {
-        let credential = await this.options.resolveCredential(undefined)
-        if (credential !== undefined && credential.uid === undefined && this.options.resolveUid !== undefined) {
-          credential = await this.options.resolveUid(credential) ?? credential
-        }
-        const live = await fetchQoderLiveCatalog(credential, this.product, this.fetchImpl, () => this.now())
-        if (live === undefined) {
-          this.catalogRecoverable = false
-          return
-        }
-        this.liveCatalog = live
-        this.liveIndex = undefined
-        this.catalogRecoverable = true
-      } catch {
-        this.catalogRecoverable = false
-      } finally {
-        this.catalogRefresh = undefined
+    const age = this.liveCatalog && this.now() - this.liveCatalog.refreshedAt
+    if (age !== undefined && age >= 0 && age < this.catalogTtlMs()) return
+    await this.fetchCatalog(false)
+  }
+
+  private fetchCatalog(force: boolean): Promise<boolean> {
+    return this.catalogGate.run(async () => {
+      this.missingCatalogCredential = true
+      let credential = await this.options.resolveCredential(undefined)
+      if (!credential) return false
+      this.missingCatalogCredential = false
+      if (credential.uid === undefined && this.options.resolveUid !== undefined) {
+        credential = await this.options.resolveUid(credential) ?? credential
       }
-    })()
-    this.catalogRefresh = task
-    await task
+      const live = await fetchQoderLiveCatalog(credential, this.product, this.fetchImpl, () => this.now())
+      if (!live) return false
+      this.liveCatalog = live
+      this.liveIndex = undefined
+      return true
+    }, force)
+  }
+
+  async refreshCatalog(): Promise<boolean> {
+    // Do not repeatedly probe an empty account pool. A new account or a
+    // transient UID lookup failure must still allow an immediate retry.
+    if (this.missingCatalogCredential && !this.liveCatalog && this.catalogGate.cooling()
+      && this.options.accountPool?.listAccountsByProvider?.(this.product.id).length === 0) return false
+    return this.fetchCatalog(true)
   }
 
   catalogInfo(): QoderCatalogInfo {
@@ -771,7 +768,7 @@ export class QoderAdapter extends LlmAdapter {
   }
 
   stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    return observeStream(this.options.accountPool?.health, this.product.id, options.model, options.signal, () => this.streamTurn(options))
+    return observeStream(this.options.accountPool?.health, this.product.id, options.model, options.signal, () => this.streamTurn(options), this.options.accountPool?.spread)
   }
 
   private async *streamTurn(options: GenerateOptions): AsyncIterable<StreamChunk> {

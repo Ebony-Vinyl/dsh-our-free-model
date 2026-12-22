@@ -1,10 +1,10 @@
 /** Model listing and benchmark UI regressions, using real client callbacks. */
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import vm from 'node:vm'
+import { readClientSource } from './build-client.mjs'
 
-const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  .replace('exports.__test = {', 'exports.__test = { SettingsPage, ModelCard, Roster, Tank, useCountUp, Preferences,')
+const source = readClientSource().bytes.toString('utf8')
+  .replace('exports.__test = {', 'exports.__test = { SettingsPage, FreePage, ModelCard, Roster, Tank, useCountUp, Preferences,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 let checks = 0
 async function check(name, run) { await run(); checks++; console.log('  ok  ' + name) }
@@ -154,6 +154,72 @@ await check('a failed benchmark releases its busy state, keeps the error and ref
   const result = draw().props.benches.fixture
   assert.equal(result.running, false); assert.equal(result.result, 'No visible text')
   assert.ok(app.calls.filter(call => call.endpoint === '/summary').length >= 2); app.dispose()
+})
+
+await check('all models shows connected channels, searches and toggles a hidden aggregate model', () => {
+  const app = boot(), { FreePage, Roster, ModelCard } = app.api
+  const catalog = ['anonymous', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'trae'].map(channel => ({
+    channel, name: channel, id: channel + '/chat', route: 'our-free-model', hiddenByUser: channel === 'aggregate',
+  }))
+  const writes = []
+  const props = { t: app.t, data: { catalog, settings: { hiddenModelIds: ['aggregate/chat'] } }, counts: {}, summary: {}, stats: {}, apply: patch => writes.push(patch) }
+  const page = () => flatten(app.draw(FreePage, props))
+  const roster = boot()
+  const draw = () => flatten(roster.draw(Roster, page().find(node => node?.type === Roster).props))
+  const cards = () => draw().filter(node => node?.type === ModelCard)
+  assert.equal(cards().length, 2)
+  page().find(node => node?.children?.includes('全部模型 · 7')).props.onClick()
+  assert.equal(cards().length, 7)
+  draw().find(node => node?.props?.type === 'search').props.onChange({ target: { value: 'AGGREGATE' } })
+  assert.equal(cards().length, 1)
+  const card = flatten(ModelCard(cards()[0].props))
+  card.find(node => node?.props?.label === app.t('visibility.showModel')).props.onChange()
+  assert.equal(JSON.stringify(writes), '[{"hiddenModelIds":[]}]')
+  roster.dispose(); app.dispose()
+})
+await check('cancelling a model test aborts its request and an old response cannot overwrite a retry', async () => {
+  const pending = []
+  const app = boot({ fetchImpl: endpoint => endpoint === '/summary' ? { catalog: [], settings: {} }
+    : endpoint === '/bench' ? new Promise(resolve => pending.push(resolve)) : {} })
+  const draw = () => app.draw(app.api.SettingsPage, { t: app.t }).props
+  draw(); await tick()
+  const model = { id: 'one', testModelId: 'specific' }
+  const first = draw().bench(model)
+  await draw().bench(model)
+  const tests = () => app.calls.filter(call => call.endpoint === '/bench')
+  assert.equal(tests().length, 1)
+  assert.equal(JSON.parse(tests()[0].options.body).model, 'specific')
+  const card = boot()
+  const render = () => flatten(card.draw(card.api.ModelCard, { model, t: app.t, onBench: draw().bench, bench: draw().benches.specific }))
+  render().find(node => node?.children?.includes('取消测试')).props.onClick()
+  assert.equal(tests()[0].options.signal.aborted, true)
+  assert.ok(render().includes('测试已取消'))
+  const retry = draw().bench(model)
+  pending[0]({ ttftMs: 999 }); await first
+  assert.equal(draw().benches.specific.running, true)
+  render(); card.dispose()
+  assert.equal(tests()[1].options.signal.aborted, true)
+  pending[1]({ ttftMs: 100 }); await retry
+  assert.equal(draw().benches.specific.result, '测试已取消')
+  const last = draw().bench(model)
+  app.dispose()
+  assert.equal(tests()[2].options.signal.aborted, true)
+  pending[2]({}); await last
+})
+await check('EAC and NVIDIA tests respect authorization, freshness and direct EAC mode', async () => {
+  const app = boot(), { ModelCard, Roster } = app.api
+  const eac = { id: 'eac/chat', channel: 'eac' }
+  const nim = { id: 'nvidia_nim/chat', channel: 'aggregate' }
+  const summary = { catalog: [eac, nim], settings: {} }
+  const fresh = { available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }
+  const disabled = auth => flatten(app.draw(Roster, { summary, t: app.t, onBench() {}, auth }))
+    .filter(node => node?.type === ModelCard).map(node => node.props.benchBlocked)
+  assert.deepEqual(disabled({ ...fresh, authorized: false }), [true, true])
+  assert.deepEqual(disabled({ ...fresh, unverified: true }), [true, true])
+  assert.deepEqual(disabled({ ...fresh, checkedAt: Date.now() - 31000 }), [false, true])
+  assert.deepEqual(disabled({ available: false, mode: 'direct' }), [false, true])
+  assert.deepEqual(disabled(fresh), [false, false])
+  app.dispose()
 })
 
 const shellProps = app => ({ t: app.t, data: { catalog: [], settings: {} }, counts: {}, summary: {}, stats: {} })

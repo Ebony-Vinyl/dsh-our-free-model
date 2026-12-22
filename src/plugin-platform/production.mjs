@@ -209,6 +209,30 @@ function hash(value, { algorithm = 'sha256' } = {}) {
   return crypto.createHash(algorithm).update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex')
 }
 
+/** Idempotent per-package host initialization for the lifetime of this process. */
+export function createProductionInitializer(entries) {
+  const completed = new WeakSet(), pending = new WeakMap()
+  return async function initialize({ isPackageEnabled = () => true, packageIds, artifactDigest } = {}) {
+    const wanted = packageIds === undefined ? undefined : new Set(packageIds)
+    const matchedPackageIds = []
+    for (const entry of [...entries]) {
+      if (wanted && !wanted.has(entry.packageId)) continue
+      if (artifactDigest !== undefined && entry.artifactDigest !== artifactDigest) continue
+      matchedPackageIds.push(entry.packageId)
+      if (completed.has(entry) || !isPackageEnabled(entry.packageId)) continue
+      let running = pending.get(entry)
+      if (!running) {
+        running = Promise.resolve().then(() => entry.initialize())
+          .then(() => { completed.add(entry) })
+          .finally(() => { pending.delete(entry) })
+        pending.set(entry, running)
+      }
+      await running
+    }
+    return { matchedPackageIds: [...new Set(matchedPackageIds)] }
+  }
+}
+
 /** Build a product candidate and bind each package to constrained host ports. */
 export async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dataDir, packageIds, configuration = {}, networkGrants = {}, auth = {}, helpers = {}, hostPorts = {}, requestOrigin = 'unknown', usageReadModel, logger = console, onPhase, signal } = {}) {
   await yieldThread()
@@ -292,7 +316,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     host = await factory(hostless ? commonPorts : productionFactoryOptions({ packageId, manifest, common: commonPorts,
       transportOptions: { network: auth.network, environment: auth.environment, resolveNetwork: auth.resolveNetwork },
       directory: path.join(path.dirname(dataDir), `${path.basename(dataDir)}-ports`, packageId), integrations: hostPorts, helpers }))
-    initializers.push({ packageId, initialize: async () => {
+    initializers.push({ packageId, artifactDigest: checked.descriptor.digest, initialize: async () => {
       await host.initialize?.()
       if ((host.requiredNetworkOrigins ?? []).some(origin => !manifest.permissions.network.includes(origin))) throw new Error('NATIVE_NETWORK_GRANT_REQUIRED')
     } })
@@ -324,6 +348,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     onPhase: row => onPhase?.({ phase: `installation-${row.phase}`, total: builtinSource.initialRequests.length }),
     onStartup: onPhase,
   }, builtinSource, path.resolve(dataDir))
+  const initialize = createProductionInitializer(initializers)
   return {
     id: `production-${process.platform}-${process.arch}`,
     purpose: 'product',
@@ -346,11 +371,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     } }, ...(auth.presentation ? { presentation: auth.presentation } : {}) },
     bindAuthAuthority(authority) { credentialAuthority = authority },
     bindUsageReadModel(port) { if (typeof port?.query !== 'function') throw new TypeError('usage read model required'); usageReadModel = port },
-    async initialize({ isPackageEnabled = () => true } = {}) {
-      for (const { packageId, initialize } of initializers) {
-        if (isPackageEnabled(packageId)) await initialize()
-      }
-    },
+    initialize,
     async reconcileBuiltins(installed) {
       const active = new Map(installed.map(row => [row.manifest.id, row]))
       for (const binding of [...trustedPackages]) {

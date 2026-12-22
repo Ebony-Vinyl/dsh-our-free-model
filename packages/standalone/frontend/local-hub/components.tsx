@@ -1,11 +1,12 @@
 import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { AlertCircle, ArrowUpRight, Check, Circle, HardDrive, Info, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { AlertCircle, ArrowUpRight, Check, Circle, HardDrive, Info, RefreshCw, ShieldCheck, X } from '../system/icons'
 import { Badge, Button, Card, Spinner, Tooltip } from '../components/ui'
 import { WorkbenchDialog } from '../components/workbench-dialog'
 import { t, numLocale } from '../i18n.mjs'
 import { hubApi, hubFailure } from './api'
+import { StudioIcon } from './icon-map'
 import { capabilityState, progressFraction, realEvidence, terminal } from './policy'
 import { useHub } from './state'
 import type { Capability, Evidence, HardwareView, Job, ModelEntry } from './types'
@@ -17,13 +18,13 @@ export function Time({ at }: { at?: string | null }) {
   return <time dateTime={at} title={new Date(at).toISOString()}>{new Intl.DateTimeFormat(numLocale(), { dateStyle: 'short', timeStyle: 'short' }).format(new Date(at))}</time>
 }
 export function Heading({ page, title, description, action }: { page: string; title?: string; description?: string; action?: ReactNode }) {
-  return <header className="lh-heading"><div><span className="lh-overline">LOCAL STUDIO / {page.toUpperCase()}</span><h1>{title ?? t(`lh.${page}.title`)}</h1><p>{description ?? t(`lh.${page}.description`)}</p></div>{action && <div className="lh-actions">{action}</div>}</header>
+  return <header className="lh-heading"><div className="lh-heading-main"><span className="lh-heading-mark" aria-hidden="true"><StudioIcon page={page} size={25} weight="duotone" /></span><div><h1>{title ?? t(`lh.${page}.title`)}</h1><p>{description ?? t(`lh.${page}.description`)}</p></div></div>{action && <div className="lh-actions">{action}</div>}</header>
 }
 export function Notice({ children, warning = false, error = false }: { children: ReactNode; warning?: boolean; error?: boolean }) {
   return <div className={`lh-notice${warning ? ' lh-warning' : ''}${error ? ' lh-error' : ''}`} role={error ? 'alert' : undefined}><AlertCircle size={16} aria-hidden="true" /><div>{children}</div></div>
 }
 export function Empty({ children, action }: { children?: ReactNode; action?: ReactNode }) {
-  return <div className="lh-empty"><span className="lh-empty-icon"><Circle size={24} aria-hidden="true" /></span><p>{children ?? t('lh.state.empty')}</p>{action}</div>
+  return <div className="lh-empty"><span className="lh-empty-icon"><Circle size={24} weight="duotone" aria-hidden="true" /></span><p>{children ?? t('lh.state.empty')}</p>{action}</div>
 }
 export function ResourceState({ resource, missing }: { resource: { loading: boolean; error: string; reload(): void }; missing?: boolean }) {
   if (resource.loading) return <div className="lh-loading" role="status" aria-busy="true"><Spinner />{t('lh.state.loading')}</div>
@@ -88,7 +89,7 @@ export function LicenseFacts({ license }: { license: ModelEntry['license'] }) {
 }
 export function HardwareCard({ hardware }: { hardware?: HardwareView | null }) {
   const location = hardware?.locations.find(row => !row.isSystem) ?? hardware?.locations[0]
-  return <Card className="lh-card lh-hardware"><div className="lh-section-title"><div className="lh-title-icon"><HardDrive size={20} /><div><h2>{t('lh.overview.computer')}</h2><span className="lh-help">{t('lh.overview.snapshot')}</span></div></div>{hardware && <Time at={hardware.collectedAt} />}</div>
+  return <Card className="lh-card lh-hardware"><div className="lh-section-title"><div className="lh-title-icon"><HardDrive size={20} weight="duotone" /><div><h2>{t('lh.overview.computer')}</h2><span className="lh-help">{t('lh.overview.snapshot')}</span></div></div>{hardware && <Time at={hardware.collectedAt} />}</div>
     <h3>{hardware?.cpu.label ?? '—'}</h3>{hardware && <p>{t.format('lh.overview.threads', { cores: number(hardware.cpu.cores, 0), threads: number(hardware.cpu.threads, 0) })}</p>}
     {!hardware && <p>{t('lh.overview.noHardware')}</p>}
     {hardware?.gpus.map(gpu => <p key={gpu.id}>{t(gpu.memoryMode === 'dedicated' ? 'lh.overview.discreteGpu' : 'lh.overview.gpu')}{gpu.memoryMode === 'shared' && <span className="lh-help"> · {t('lh.overview.gpuShared')}</span>}</p>)}

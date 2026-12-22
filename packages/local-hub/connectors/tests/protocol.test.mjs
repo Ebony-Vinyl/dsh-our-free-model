@@ -76,7 +76,8 @@ test('encrypted state restart uses an injected key and never stores message cont
   await assert.rejects(locked.read(), { code: 'STORAGE_LOCKED' }); await locked.close()
   t.after(async () => {
     const resolved = path.resolve(directory), tempRoot = path.resolve(os.tmpdir())
-    assert.ok(resolved.startsWith(tempRoot + path.sep)); await fs.rm(resolved, { recursive: true, force: true })
+    assert.ok(resolved.startsWith(tempRoot + path.sep))
+    await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
 })
 

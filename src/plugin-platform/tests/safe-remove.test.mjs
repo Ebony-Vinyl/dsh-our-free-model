@@ -32,6 +32,12 @@ test('removeSync deletes trees, ignores missing forced targets and leaves links 
     assert.equal(fs.existsSync(link), false)
     assert.equal(fs.readFileSync(path.join(target, 'keep.txt'), 'utf8'), 'keep')
 
+    const localized = path.join(root, '中文目录', '浏览器缓存')
+    fs.mkdirSync(localized, { recursive: true })
+    fs.writeFileSync(path.join(localized, '令牌.txt'), 'private')
+    removeSync(localized, { recursive: true, force: true })
+    assert.equal(fs.existsSync(localized), false)
+
     assert.throws(() => removeSync(path.join(root, 'missing'), { recursive: true }), { code: 'ENOENT' })
   } finally {
     fs.rmSync(root, { recursive: true, force: true })

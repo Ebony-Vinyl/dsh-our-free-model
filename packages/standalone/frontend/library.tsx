@@ -1,23 +1,27 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { defaultRangeExtractor, useWindowVirtualizer } from '@tanstack/react-virtual'
-import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, FileText, Layers3, Pencil, Play, Plus, RefreshCw, Save, Search, Terminal, Trash2, Users, WandSparkles } from 'lucide-react'
+import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, FileText, Layers3, Pencil, Play, Plus, RefreshCw, Save, Search, Terminal, Trash2, Users, WandSparkles } from './system/icons'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, management } from './management'
-import { t, numLocale } from './i18n.mjs'
+import { t, numLocale, getLocale } from './i18n.mjs'
+import { isScopedResource } from './library-resource-state.mjs'
+import { MemoryPanel } from './memory-panel'
 
 type ResourceKind = 'mcp' | 'prompt' | 'skill' | 'agent'
-interface Resource { id: string; kind: ResourceKind; name: string; content: string; enabled: boolean }
+interface Resource { id: string; kind: ResourceKind; name: string; content: string; enabled: boolean; clientId?: string }
 interface ProfileClient { id: string; mode: 'gateway' | 'native'; model: string; cwd: string; executable: string }
 interface Profile { id: string; name: string; clients: ProfileClient[] }
 interface LibraryData { profiles: Profile[]; resources: Resource[] }
 const libraryScroll = new Map<string, number>()
-type LibraryFilters = { tab: 'resources' | 'profiles'; search: string; kind: string }
+const L = (zh: string, en: string) => getLocale() === 'en' ? en : zh
+type LibraryFilters = { tab: 'resources' | 'profiles' | 'memory'; search: string; kind: string }
 const readLibraryFilters = (): LibraryFilters => {
   const params = new URL(window.location.href).searchParams
+  const tab = params.get('library-tab')
   return {
-    tab: params.get('library-tab') === 'profiles' ? 'profiles' : 'resources',
+    tab: tab === 'profiles' || tab === 'memory' ? tab : 'resources',
     search: params.get('library-search') ?? '',
     kind: ['mcp', 'prompt', 'skill', 'agent'].find(value => value === params.get('library-kind')) ?? 'all',
   }
@@ -304,6 +308,7 @@ export function Library({ active }: { active: boolean }) {
   }
   const blocked = !!busy || !data || !!editor || profileEditor
   const openEditor = (resource?: Resource) => {
+    if (resource && isScopedResource(resource)) return
     editorTrigger.current = document.activeElement as HTMLElement
     setError(''); setStatus('')
     if (resource) setEditor(resource)
@@ -363,17 +368,21 @@ export function Library({ active }: { active: boolean }) {
   </>
   const renderResource = (resource: Resource, index: number) => {
         const type = kinds.find(row => row.id === resource.kind)!
+        const scoped = isScopedResource(resource)
         return <div className="lib-resource" key={resource.id} data-resource-id={resource.id} tabIndex={0} style={{ '--i': String(index) } as CSSProperties}>
           <div className="lib-resource-row">
             <span className={`wb-app-icon ${resource.kind === 'skill' || resource.kind === 'agent' ? 'is-green' : ''}`}><type.icon size={20} /></span>
-            <div className="lib-name"><strong>{resource.name}</strong><small>{t.format('lib.bytes', { n: resourceBytes(resource) })}</small></div>
-            <Badge>{type.name}</Badge><Switch checked={resource.enabled} disabled={blocked} aria-label={t.format('lib.enableResource', { name: resource.name })}
-              onCheckedChange={enabled => void run('/library/resources/save', { ...resource, enabled }, resource.id, enabled ? t('lib.resourceEnabled') : t('lib.resourceDisabled'))} />
-            <div className="lib-actions"><Button variant="ghost" aria-label={t.format('lib.editResourceAria', { name: resource.name })} title={t('lib.editResource')} disabled={blocked} onClick={() => openEditor(resource)}><Pencil size={15} /></Button>
-              <Button variant="ghost" className="wb-danger" aria-label={t.format('lib.deleteResourceAria', { name: resource.name })} title={t('lib.deleteResource')} disabled={blocked} onClick={() => setRemoving(resource.id)}><Trash2 size={15} /></Button></div>
+            <div className="lib-name"><strong>{resource.name}</strong><small>{t.format('lib.bytes', { n: resourceBytes(resource) })}{scoped && ` · ${L('来源绑定', 'Source-bound')}: ${resource.clientId} · ${L('只读', 'Read-only')}`}</small></div>
+            <Badge>{type.name}</Badge><Switch checked={resource.enabled} disabled={blocked || scoped}
+              aria-label={scoped ? L(`来源绑定 ${resource.clientId}，只读`, `Source-bound ${resource.clientId}, read-only`) : t.format('lib.enableResource', { name: resource.name })}
+              onCheckedChange={enabled => { if (!scoped) void run('/library/resources/save', { id: resource.id, kind: resource.kind, name: resource.name, content: resource.content, enabled }, resource.id, enabled ? t('lib.resourceEnabled') : t('lib.resourceDisabled')) }} />
+            {scoped
+              ? <div className="lib-actions"><Badge title={L('由 Agent 绑定管理；请通过绑定的回滚或重新配置操作修改。', 'Managed by an agent binding; modify it through the binding rollback or reconfigure flow.')}>{L('只读', 'Read-only')}</Badge></div>
+              : <div className="lib-actions"><Button variant="ghost" aria-label={t.format('lib.editResourceAria', { name: resource.name })} title={t('lib.editResource')} disabled={blocked} onClick={() => openEditor(resource)}><Pencil size={15} /></Button>
+                <Button variant="ghost" className="wb-danger" aria-label={t.format('lib.deleteResourceAria', { name: resource.name })} title={t('lib.deleteResource')} disabled={blocked} onClick={() => setRemoving(resource.id)}><Trash2 size={15} /></Button></div>}
           </div>
           {rowErrors[resource.id] && <p className="wb-error lib-row-error" role="alert">{rowErrors[resource.id]}</p>}
-          {removing === resource.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteResource', { name: resource.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
+          {!scoped && removing === resource.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteResource', { name: resource.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
             <Button variant="outline" className="wb-danger" busy={busy === resource.id} disabled={!!busy} onClick={() => void run('/library/resources/remove', { id: resource.id }, resource.id, t('lib.resourceDeleted'))}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
         </div>
   }
@@ -390,37 +399,48 @@ export function Library({ active }: { active: boolean }) {
         {removing === profile.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteProfile', { name: profile.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
           <Button variant="outline" className="wb-danger" busy={busy === profile.id} disabled={!!busy} onClick={() => void run('/library/profiles/remove', { id: profile.id }, profile.id, t('lib.profileDeleted'))}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
       </div>
-  const list = useMemo(() => tab === 'resources'
-    ? <LibraryList items={visibleResources} render={renderResource} context={`${tab}:${needle}:${kind}`} active={active} pinned={[removing, editor && editor !== 'new' ? editor.id : '']}>
+  const list = useMemo(() => {
+    if (tab === 'resources') return <LibraryList items={visibleResources} render={renderResource} context={`${tab}:${needle}:${kind}`} active={active} pinned={[removing, editor && editor !== 'new' ? editor.id : '']}>
       {renderEmpty()}
     </LibraryList>
-    : <LibraryList items={visibleProfiles} render={renderProfile} context={`${tab}:${needle}`} active={active} pinned={[expanded, removing]}>
+    if (tab === 'profiles') return <LibraryList items={visibleProfiles} render={renderProfile} context={`${tab}:${needle}`} active={active} pinned={[expanded, removing]}>
       {renderEmpty()}
-    </LibraryList>,
-  [data, tab, needle, kind, active, visibleResources, visibleProfiles, removing, editor, profileEditor, expanded, busy, rowErrors, showLoading])
+    </LibraryList>
+    return null
+  }, [data, tab, needle, kind, active, visibleResources, visibleProfiles, removing, editor, profileEditor, expanded, busy, rowErrors, showLoading])
+  const tabs = [
+    ['resources', t('lib.resources'), resources.length],
+    ['profiles', t('lib.profiles'), profiles.length],
+    ['memory', getLocale() === 'en' ? 'Memory' : '记忆', null],
+  ] as const
   return <div className="wb-page lib-page" aria-busy={loading}>
-    <header className="wb-heading"><div><span className="wb-eyebrow">LIBRARY</span><h1>{t('nav.library')}</h1></div>
+    <header className="wb-heading"><div><h1>{t('nav.library')}</h1></div>
       <Button variant="outline" aria-label={t('lib.refresh')} title={t('lib.refresh')} busy={showLoading} disabled={!!busy || loading || !!editor || profileEditor} onClick={() => void reload()}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
     <div className="lib-tabs" role="tablist" aria-label={t('lib.tabsAria')}>
-      {([['resources', t('lib.resources'), resources.length], ['profiles', t('lib.profiles'), profiles.length]] as const).map(([id, name, count]) =>
+      {tabs.map(([id, name, count]) =>
         <button key={id} type="button" role="tab" id={`lib-tab-${id}`} aria-controls={`lib-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
           onClick={() => selectTab(id)} onKeyDown={event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
             event.preventDefault()
-            const next = event.key === 'Home' ? 'resources' : event.key === 'End' ? 'profiles' : tab === 'resources' ? 'profiles' : 'resources'
+            const index = tabs.findIndex(row => row[0] === tab)
+            const next = event.key === 'Home' ? tabs[0][0] : event.key === 'End' ? tabs[tabs.length - 1][0] : tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length][0]
             selectTab(next); document.getElementById(`lib-tab-${next}`)?.focus()
-          }}>{name}<span>{data ? needle || id === 'resources' && kind !== 'all' ? `${id === 'resources' ? visibleResources.length : visibleProfiles.length} / ${count}` : count : '—'}</span></button>)}
+          }}>{name}{count !== null && <span>{data ? needle || id === 'resources' && kind !== 'all' ? `${id === 'resources' ? visibleResources.length : visibleProfiles.length} / ${count}` : count : '—'}</span>}</button>)}
     </div>
-    <div className="wb-toolbar lib-toolbar" data-search-pending={search !== deferredSearch || undefined}>
-      <label className="wb-search"><Search size={16} /><Input aria-label={tab === 'resources' ? t('lib.searchResources') : t('lib.searchProfiles')} placeholder={tab === 'resources' ? t('lib.searchResourcesPlaceholder') : t('lib.searchProfilesPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>
-      {tab === 'resources' && <select aria-label={t('lib.resourceType')} value={kind} onChange={event => setKind(event.target.value)}><option value="all">{t('lib.allTypes')}</option>{kinds.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select>}
-      <Button className="lib-create" disabled={blocked || !data} onClick={() => openEditor()}>
-        {tab === 'resources' ? <Plus size={15} /> : <Save size={15} />}{tab === 'resources' ? t('lib.newResource') : t('lib.saveCurrent')}</Button>
-    </div>
-    {(error || loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={!!busy || loading} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
-    {data && stale && <div className="plugin-stale" role="status" data-state="stale">{t('plugins.stats.cached')}{showLoading && <> · {t('action.refresh')}</>}</div>}
-    {status && <div className="wb-feedback wb-status" role="status"><Check size={16} /><span>{status}</span></div>}
-    {list}
+    {tab === 'memory'
+      ? <div id="lib-panel-memory" role="tabpanel" aria-labelledby="lib-tab-memory"><MemoryPanel active={active} /></div>
+      : <>
+        <div className="wb-toolbar lib-toolbar" data-search-pending={search !== deferredSearch || undefined}>
+          <label className="wb-search"><Search size={16} /><Input aria-label={tab === 'resources' ? t('lib.searchResources') : t('lib.searchProfiles')} placeholder={tab === 'resources' ? t('lib.searchResourcesPlaceholder') : t('lib.searchProfilesPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>
+          {tab === 'resources' && <select aria-label={t('lib.resourceType')} value={kind} onChange={event => setKind(event.target.value)}><option value="all">{t('lib.allTypes')}</option>{kinds.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select>}
+          <Button className="lib-create" disabled={blocked || !data} onClick={() => openEditor()}>
+            {tab === 'resources' ? <Plus size={15} /> : <Save size={15} />}{tab === 'resources' ? t('lib.newResource') : t('lib.saveCurrent')}</Button>
+        </div>
+        {(error || loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={!!busy || loading} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
+        {data && stale && <div className="plugin-stale" role="status" data-state="stale">{t('plugins.stats.cached')}{showLoading && <> · {t('action.refresh')}</>}</div>}
+        {status && <div className="wb-feedback wb-status" role="status"><Check size={16} /><span>{status}</span></div>}
+        {list}
+      </>}
     {editor && active && <ResourceEditor resource={editor === 'new' ? undefined : editor} onClose={() => setEditor(undefined)} onSaved={() => saved(t('lib.resourceSaved'))} />}
     {profileEditor && active && <ProfileEditor onClose={() => setProfileEditor(false)} onSaved={() => saved(t('lib.profileSaved'))} />}
   </div>

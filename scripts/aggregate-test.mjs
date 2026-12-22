@@ -23,7 +23,7 @@
  */
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
+import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateJson, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
 import { UpstreamError } from '../src/http.js'
 import { toClaudeMessages } from '../src/messages.js'
 import { parseProviderModelId } from '../src/providers/index.js'
@@ -123,13 +123,13 @@ check('every id round-trips through parseProviderModelId', rows.every(entry => {
   return parsed !== null && parsed.providerId === entry.providerId && parsed.modelId === entry.modelId
 }), true)
 check('published capacities ride the row',
-  [row('baidu/deepseek-v4-pro').contextWindow, row('baidu/deepseek-v4-pro').maxOutput], [1048576, 32768])
-check('a row with no published capacity falls back to the plugin defaults',
+  [row('baidu/deepseek-v4-pro').contextWindow, row('baidu/deepseek-v4-pro').maxOutput], [1048576, undefined])
+check('a row with no published capacity keeps unknown limits',
   [row('cerebras/gpt-oss-120b').contextWindow, row('cerebras/gpt-oss-120b').maxOutput,
     row('cerebras/gpt-oss-120b').vision, row('cerebras/gpt-oss-120b').reasoning],
-  [131072, 32768, false, true])
-check('a row declares no provider-native menu, so the shared ladder is the control',
-  [row('cerebras/gpt-oss-120b').efforts, row('cerebras/gpt-oss-120b').canDisableThinking], [undefined, true])
+  [undefined, undefined, false, undefined])
+check('a row declares no provider-native menu, so no effort is fabricated',
+  [row('cerebras/gpt-oss-120b').efforts, row('cerebras/gpt-oss-120b').canDisableThinking], [[], false])
 check('the name is provider-first, the other lanes\' tag-first shape',
   row('baidu/deepseek-v4-pro').name, 'Baidu Qianfan DeepSeek V4 Pro')
 check('the section switch off means no rows at all',
@@ -670,6 +670,21 @@ await checkAsync('a 429 is a rate-limit failure with the retry hint', async () =
   assert.equal(failure?.providerRetryAfterMs, 2000)
 })
 
+await checkAsync('aggregate 429 retains an HTTP-date retry hint', async () => {
+  const until = Math.floor(Date.now() / 1000) * 1000 + 90_000
+  script = (req, res) => {
+    res.writeHead(429, { 'content-type': 'application/json', 'retry-after': new Date(until).toUTCString() })
+    res.end(JSON.stringify({ error: { message: 'Rate limit reached', type: 'rate_limit_error' } }))
+  }
+  const start = Date.now()
+  await assert.rejects(postAggregateStreamed({
+    config: liveConfig, providerId: 'cerebras', modelId: 'gpt-oss-120b',
+    body: { model: 'gpt-oss-120b', messages: [{ role: 'user', content: 'hi' }] },
+    onData() {},
+  }), error => error.status === 429 && error.providerRetryAfterMs >= until - Date.now()
+    && error.providerRetryAfterMs <= until - start)
+})
+
 await checkAsync('a 200 JSON refusal is classified by its error type, not retried as SERVER', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -754,6 +769,49 @@ await checkAsync('an aborted signal ends the turn as ABORTED', async () => {
 // ── 4. the key probes ────────────────────────────────────────────────────────
 const LISTING = { data: [{ id: 'live-a' }, { id: 'live-b' }] }
 
+await checkAsync('per-provider proxy covers listing, probe, streaming and embeddings without fallback', async () => {
+  const proxy = http.createServer()
+  const targets = []
+  let reject = false
+  proxy.on('connect', (req, socket, head) => {
+    targets.push(req.url)
+    if (reject) { socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); return }
+    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+    if (head.length) socket.unshift(head)
+    server.emit('connection', socket)
+  })
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const via = 'http://fixture:private-proxy@127.0.0.1:' + proxy.address().port
+    const config = { enabled: true, providers: { ...liveConfig.providers,
+      cerebras: { ...liveConfig.providers.cerebras, proxy: via } } }
+    const args = { config, providerId: 'cerebras', modelId: 'gpt-oss-120b' }
+    const json = () => postAggregateJson({ ...args, path: '/embeddings', body: { input: ['test'] } })
+    script = (req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(LISTING))
+    }
+    assert.deepEqual(await fetchProviderModels(config, 'cerebras'), ['live-a', 'live-b'])
+    assert.equal((await testProvider(config, 'cerebras')).ok, true)
+    assert.equal((await json()).status, 200)
+    script = (req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      for (const frame of CHAT_FRAMES) res.write('data: ' + frame + '\n\n')
+      res.end('data: [DONE]\n\n')
+    }
+    await postAggregateStreamed({ ...args, body: { model: args.modelId, messages: [] }, onData() {} })
+    assert.deepEqual(targets, Array(4).fill(new URL(base).host))
+    assert.equal(resolveProvider(config, 'anthropic').proxy, null)
+    reject = true
+    const calls = seen.length
+    await assert.rejects(json(), error => !String(error.message).includes('private-proxy'))
+    assert.equal(targets.length, 5)
+    assert.equal(seen.length, calls, 'a refused proxy must not replay directly')
+  } finally {
+    proxy.close()
+  }
+})
+
 await checkAsync('testProvider accepts a 200 listing and counts it', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -803,7 +861,7 @@ await checkAsync('fetchProviderModels returns the ids a listing names', async ()
     res.end(JSON.stringify(LISTING))
   }
   assert.deepEqual(await fetchProviderModels(liveConfig, 'cerebras'), ['live-a', 'live-b'])
-  const request = lastGet('/cerebras/models')
+  const request = lastGet('/cerebras/models?format=codex')
   assert.equal(request.headers.authorization, `Bearer ${CEREBRAS_KEY}`)
 })
 

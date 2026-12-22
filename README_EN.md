@@ -96,7 +96,7 @@ Anonymous free channels require no account or API key. Availability depends on y
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
 | Use quota you already have | Eleven account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
-| Use a key you already bought | The aggregate lane ships a registry of 76 providers; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
+| Use a key you already bought | The aggregate lane covers OpenRouter, Groq, Cerebras, SiliconFlow, Cloudflare, Kimi, MiniMax and other providers plus local keyless endpoints; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
 | Spend fewer tokens on tool output | `tool_result` is rewritten in place before the request leaves; a 40 KB `git diff` can shed about nine tenths of its bytes |
@@ -150,7 +150,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.1.3.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.3.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -181,9 +181,10 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 | :--- | :--- | :--- |
 | Free lane | The OpenCode keyless gateway | Nothing |
 | Kilo free pool | Kilo AI's public gateway | Nothing |
-| EAC | A gateway the project maintainers run | A GitHub login and a star on this repository |
+| EAC | A gateway the project maintainers run | A [supported host](docs/features.md#账号渠道与-eac), GitHub sign-in, and a verified star on this repository |
 | Eleven account channels | Each channel's own official endpoints | An account on that platform |
-| Aggregate lane | The official endpoints of 76 providers | Your own API key |
+| Native channel packages | Official endpoints or account protocols from 59 packages | The matching account or key |
+| Aggregate lane | Third-party providers and local keyless endpoints | Your own API key (local keyless endpoints need none) |
 | Fallback chains | Any combination of the lanes above | Nothing extra |
 
 Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn. Kilo's free pool states on its model cards that prompts may be logged by the upstream provider and used to improve their services, so do not send sensitive content. The full destination list, triggers and local credential discovery paths are in [network and privacy boundaries](docs/privacy-and-network.md).
@@ -197,8 +198,8 @@ Settings → Our Free Model, thirteen pages:
 | Free models | Free-lane roster; the tank level is the share of reachable models |
 | Routing | Fallback chain editor |
 | Token savers | Compaction switches (including Headroom), two prompt families, five local answers (suggestion mode checks only the last user message), savings stats |
-| EAC models | EAC authorisation and models; the level is pool load |
-| EAC router | Ten channel cards: login, accounts, model switches, one-click credit claims |
+| EAC models | On supported hosts, shows models and pool load after GitHub authorisation and star verification |
+| EAC router | Manage accounts, check daily sign-ins, verify MiniMax credit deposits and refresh supported model catalogs. In DSH, sync the subagent model allowlist. |
 | Aggregate | Provider registry, keys, tests, model discovery, base URL overrides |
 | Model workspace (magpie) | Subscription accounts and the local model workbench |
 | OFM channel extensions | Channel plugin management |
@@ -221,7 +222,7 @@ Full descriptions, measured numbers and known limits for every lane are in the [
 - [Routing](docs/features.md#路由)
 - [Local gateway](docs/features.md#本地网关)
 - [Plugin centre](docs/features.md#插件中心)
-- [Announcements and upgrades](docs/features.md#公告与升级)
+- [Announcements and upgrades](docs/features.md#公告与升级): the plugin and desktop client automatically prompt when a new version is found, showing that release's notes with direct upgrade/download actions; "remind me later" and "never remind" apply only to the version you answered for, and the next release prompts again.
 - [Dashboard and interface](docs/features.md#看板与界面)
 
 Past verification rounds, moved out of this README as of v2.9.1, are archived in [verification history](docs/verification-history-en.md).
@@ -248,14 +249,14 @@ The desktop app and standalone service default to `~/.our-free-model`. The DSH p
 
 The local forward listener binds to loopback only, `127.0.0.1:18899` by default, and rejects requests without a key. Rebinding it to a routable address is refused. Cross-machine use requires explicitly enabling the LAN relay, which binds a routable address, requires a separate LAN key on every request, and carries only five model API paths.
 
-Announcement and update manifests, the plugin market index, egress IP probes, account-channel login and inference, and aggregate provider requests each have their own trigger. The full boundary is in [network and privacy boundaries](docs/privacy-and-network.md).
+Release introductions and update manifests, the plugin market index, egress IP probes, account-channel login and inference, and aggregate provider requests each have their own trigger. The full boundary is in [network and privacy boundaries](docs/privacy-and-network.md).
 
 ## Disclaimer
 
 - **This plugin is a client, not a model service.** Every model response is produced and transmitted by the third-party upstreams above (the OpenCode keyless gateway, Kilo AI's public gateway, and any EAC gateway you deploy). The plugin does not host, modify or filter model output, and models can produce wrong, outdated or biased content.
 - **Free does not mean unlimited, and does not mean private.** Free quota is granted unilaterally by upstream and can be rate-limited, priced or withdrawn at any time. Kilo's free pool states that prompts may be logged by the upstream provider and used to improve their services. **Do not send passwords, keys, personal identifiers, trade secrets or anything you would not hand to a third party** through the free lane; use your own paid API for production and sensitive work.
 - **Upstream terms are yours to follow.** Using a channel means you accept that upstream's terms of service and usage policy. Rate limits, bans or other consequences of violating them are the user's responsibility.
-- **The EAC channel is for GitHub-authorised users only.** The gateway is run by the project maintainers and unlocks with a GitHub login plus a star on this repository, at no cost.
+- **The EAC channel requires both a supported host and user authorisation.** On a [supported host](docs/features.md#账号渠道与-eac), sign in to GitHub and verify that you have starred this repository to use the channel at no cost. The independent HarmonyOS DSHM port is not currently a supported EAC host; GitHub authorisation does not replace host verification.
 - **This plugin is not affiliated with or endorsed by any upstream vendor.** Vendor names and trademarks belong to their owners and are referenced only to describe provenance.
 
 ## Development and contributing

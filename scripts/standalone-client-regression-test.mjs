@@ -8,7 +8,7 @@ import { buildCatalog, buildEacCatalog, buildExtensionCatalog, buildKiloCatalog,
 import { buildAggregateCatalog } from '../src/aggregate.js'
 import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { subscriptionCatalog } from '../src/subscription-adapter.js'
-import { filterModels, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
+import { discoveryAccessStatus, filterModels, filterProviderDirectory, providerDirectoryState, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
 import { DICT as consoleDict, t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
 import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
@@ -689,7 +689,9 @@ const recalculateVisibility = () => {
 }
 recalculateVisibility()
 const context = {
-  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, discoveryAccessStatus, filterProviderDirectory, providerDirectoryState, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  useEacStatus: () => ({ checking: false, error: undefined, manual: false, status: undefined, refresh: async () => {} }),
+  useManagementResource: () => ({ data: undefined, error: undefined, loading: false, reload: async () => {} }),
   URL,
   document: { documentElement: { lang: 'en' } },
   window: { confirm: () => true, location: { href: 'http://localhost/' } },
@@ -697,7 +699,7 @@ const context = {
   useVirtualizer: ({ count }) => ({ getTotalSize: () => count * 112,
     getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ index, key: index, start: index * 112 })), measureElement() {} }),
   ...Object.fromEntries(['Badge', 'Button', 'Input', 'Boxes', 'Check', 'CircleAlert', 'CircleCheck', 'Copy', 'Eye', 'EyeOff',
-    'LoaderCircle', 'Play', 'RefreshCw', 'Search', 'SlidersHorizontal', 'Square', 'X'].map(name => [name, name])),
+    'LoaderCircle', 'LockKeyhole', 'LogIn', 'Play', 'RefreshCw', 'Search', 'SlidersHorizontal', 'Square', 'Star', 'X'].map(name => [name, name])),
 }
 vm.createContext(context)
 vm.runInContext(transformSync(modelsBody + '\nglobalThis.Page = Models', { loader: 'tsx', jsxFactory: 'h', jsxFragment: 'Fragment' }).code, context)

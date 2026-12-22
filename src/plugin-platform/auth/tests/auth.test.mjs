@@ -10,6 +10,7 @@ import { inspect, promisify } from 'node:util'
 import { openAuthAuthority } from '../index.mjs'
 import { assertContract } from '../../../../packages/plugin-sdk/src/index.mjs'
 import { preparePrivateDirectory, verifyPrivatePaths } from '../security.mjs'
+import { allow, TEST_ADMINISTRATORS_SID, TEST_STRANGER_SID, TEST_SYSTEM_SID, TEST_USER_SID, withWindowsAclStub } from '../../tests/fixtures/windows-private-acl-fixture.mjs'
 
 const execute = promisify(execFile)
 const childScript = fileURLToPath(new URL('./fixtures/authority-child.mjs', import.meta.url))
@@ -101,6 +102,36 @@ test('waiting adapter sessions release private resources on cancel, expiry and a
   assert.equal(cancelled.filter(row => row.id === expired.transactionId).length, 1)
   const last = await begin(); await f.a.close()
   assert.equal(cancelled.find(row => row.id === last.transactionId).reason, 'closed')
+})
+
+test('auth private paths accept Administrators ownership only for members and reject foreign or Deny ACEs', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-auth-admin-acl-'))
+  t.after(async () => {
+    assert.ok(directory.startsWith(path.join(os.tmpdir(), 'ofm-auth-admin-acl-')) && path.dirname(directory) === os.tmpdir())
+    await fs.rm(directory, { recursive: true, force: true })
+  })
+  const privateAcl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_SYSTEM_SID)] }]
+  await withWindowsAclStub({ member: true, acl: privateAcl }, async ({ state, importFresh }) => {
+    const { preparePrivateDirectory: prepare, verifyPrivatePaths: verify } = await importFresh(new URL('../security.mjs', import.meta.url))
+    assert.equal(await prepare(directory), await fs.realpath(directory))
+    assert.ok(state.calls.whoami.some(args => args.includes('/groups')))
+    assert.ok(state.calls.icacls.at(-1).includes(`*${TEST_USER_SID}:(OI)(CI)F`))
+    assert.ok(state.calls.icacls.at(-1).includes('*S-1-5-18:(OI)(CI)F'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_ADMINISTRATORS_SID), allow(TEST_SYSTEM_SID)] }]
+    await assert.rejects(prepare(directory), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_ADMINISTRATORS_SID), allow(TEST_SYSTEM_SID)] }]
+    await assert.rejects(prepare(directory), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_SYSTEM_SID), allow('S-1-1-0')] }]
+    await assert.rejects(verify([directory]), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_SYSTEM_SID), { sid: 'S-1-5-32-545', type: 'Deny' }] }]
+    await assert.rejects(verify([directory]), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_STRANGER_SID, rules: [allow(TEST_STRANGER_SID), allow(TEST_SYSTEM_SID)] }]
+    await assert.rejects(verify([directory]), errorCode('AUTH_STORAGE_UNSAFE'))
+  })
+  await withWindowsAclStub({ member: false, acl: privateAcl }, async ({ importFresh }) => {
+    const { preparePrivateDirectory: prepare } = await importFresh(new URL('../security.mjs', import.meta.url))
+    await assert.rejects(prepare(directory), errorCode('AUTH_STORAGE_UNSAFE'))
+  })
 })
 async function child(t, mode, directory) {
   const proc = fork(childScript, [mode, directory], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, timeout: 20_000 })

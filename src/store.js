@@ -305,10 +305,10 @@ export const SETTINGS_INITIAL = {
   disclaimerAck: 0,
   /** Last full catalog refresh timestamp. */
   catalogSyncedAt: 0,
-  /** Owner override for the announcement/update feed location. `{repo}` expands
-   *  to the plugin repository slug; empty means the shipped GitHub sources. */
+  /** Legacy owner override for the retired manual announcement feed. Kept in
+   *  the settings schema for upgrade compatibility; runtime ignores it. */
   feedUrl: '',
-  /** Minutes between announcement-feed polls; floored at 5. */
+  /** Legacy manual-feed poll interval; kept for settings compatibility only. */
   feedPollMinutes: 30,
   /** Where the in-plugin feedback form submits. Empty keeps the built-in
    *  project server; an override lets a self-hosting operator point at their
@@ -327,6 +327,17 @@ export const SETTINGS_INITIAL = {
   updateCheckHours: 6,
   /** Version whose update availability has already been pushed. */
   updateNotifiedFor: '',
+  /** Per-version update prompt preferences: "later" snoozes only the named
+   *  version, and "never" silences only that version; a newer release prompts
+   *  again. */
+  updatePromptSnoozedVersion: '',
+  updatePromptSnoozedUntil: 0,
+  updatePromptNeverVersion: '',
+  /** The desktop client shares the same per-version prompt semantics on its
+   *  own release line. */
+  desktopUpdatePromptSnoozedVersion: '',
+  desktopUpdatePromptSnoozedUntil: 0,
+  desktopUpdatePromptNeverVersion: '',
   /** Watch the installed package and hot-reload on change (development aid). */
   autoReloadWatch: false,
   /** Who owns the installed bytes: `self` updates in-app from the repository;
@@ -344,6 +355,59 @@ export const SETTINGS_INITIAL = {
   reloadNoticeSeen: 0,
   /** Version installed by the in-app upgrader, for the settings page. */
   installedVersion: '',
+}
+
+export const UPDATE_PROMPT_SNOOZE_MS = 24 * 60 * 60 * 1000
+
+const promptVersion = value => typeof value === 'string' ? value.trim().slice(0, 64) : ''
+
+/**
+ * Viewer-safe update prompt state for one exact release version.
+ *
+ * A snooze or "never" only applies while the latest version still matches the
+ * version the user answered for. When a newer release appears, both markers are
+ * for an older version and the prompt becomes due again without clearing the
+ * old preference.
+ */
+export function updatePromptView(settings, latest, available = true, now = Date.now(), prefix = 'updatePrompt') {
+  const version = promptVersion(latest)
+  const snoozedVersion = promptVersion(settings?.[`${prefix}SnoozedVersion`])
+  const neverVersion = promptVersion(settings?.[`${prefix}NeverVersion`])
+  const snoozedUntil = version !== '' && snoozedVersion === version
+    ? Math.max(0, Number(settings?.[`${prefix}SnoozedUntil`]) || 0)
+    : 0
+  const never = version !== '' && neverVersion === version
+  return {
+    version,
+    snoozedUntil,
+    never,
+    shouldPrompt: available === true && version !== '' && !never && snoozedUntil <= now,
+  }
+}
+
+/**
+ * Build the persisted patch for "later" or "never" on the current version.
+ * Later expires after 24 hours; never remains scoped to this exact version.
+ */
+export function updatePromptPatch(settings, action, latest, now = Date.now(), prefix = 'updatePrompt') {
+  if (action !== 'later' && action !== 'never') {
+    throw Object.assign(new TypeError('update prompt action must be "later" or "never"'), { statusCode: 400 })
+  }
+  const version = promptVersion(latest)
+  if (version === '') throw Object.assign(new Error('no update is available to prompt'), { statusCode: 409 })
+  if (action === 'never') {
+    return {
+      [`${prefix}NeverVersion`]: version,
+      [`${prefix}SnoozedVersion`]: '',
+      [`${prefix}SnoozedUntil`]: 0,
+    }
+  }
+  const patch = {
+    [`${prefix}SnoozedVersion`]: version,
+    [`${prefix}SnoozedUntil`]: now + UPDATE_PROMPT_SNOOZE_MS,
+  }
+  if (promptVersion(settings?.[`${prefix}NeverVersion`]) === version) patch[`${prefix}NeverVersion`] = ''
+  return patch
 }
 
 const validHiddenModelId = value => typeof value === 'string' && value.length > 0
@@ -734,6 +798,8 @@ const FAILURE_DETAILS = Object.freeze({
   LANE_LOCKED: 'The provider rejected access to this lane.',
   PERMISSION_DENIED: 'The provider denied permission.',
   QUOTA_EXHAUSTED: 'The provider quota was exhausted.',
+  QUOTA_EXCEEDED: 'The account channel reported a quota limit.',
+  AUTH: 'The account channel rejected authentication.',
   TRANSPORT: 'The request could not complete over the network.',
   TIMEOUT: 'The request timed out.',
   SERVER: 'The upstream service failed.',

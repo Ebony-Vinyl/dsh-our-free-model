@@ -816,7 +816,8 @@ try {
       await fn({ scenario, headers, base: `http://127.0.0.1:${port}`, savedStats })
     } finally {
       if (api) await callRoute(api, 'POST', '/api/our-free-model/settings', { forward: { enabled: false } })
-      for (const dispose of ctx.__disposers.reverse()) dispose()
+      // The Studio disposer flushes its store asynchronously under this home.
+      for (const dispose of ctx.__disposers.reverse()) await dispose()
       for (const timer of scenario.timers) clearTimeout(timer)
       for (const response of scenario.responses) response.destroy()
       forwardScenario = undefined

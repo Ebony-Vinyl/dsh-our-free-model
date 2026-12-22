@@ -4,8 +4,6 @@ import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
-import os from 'node:os'
-import path from 'node:path'
 import tls from 'node:tls'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
@@ -101,7 +99,7 @@ await test('the EAC transport preserves signed bytes through a selected HTTP pro
 // stands in for the outlet, and signed bytes must arrive unchanged.
 await test('explicit EAC proxy choice, configured outlet and environment keep their priority', async () => {
   const saved = { fetch: lane.fetch, proxy: lane.proxy, envProxy: process.env.HTTP_PROXY, noProxy: process.env.NO_PROXY }
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eac-outlet-'))
+  const dataDir = fs.mkdtempSync((process.env.TMPDIR || '/tmp') + '/eac-outlet-')
   const seen = []
   const proxy = http.createServer((req, res) => {
     seen.push({ url: req.url, signature: req.headers['x-synthetic-signature'] })
@@ -187,7 +185,7 @@ await test('cancelling EAC closes a stalled proxy CONNECT handshake', { timeout:
 for (const phase of ['CONNECT', 'stream']) {
   await test('closing the outlet cancels an EAC turn during ' + phase, { timeout: 5000 }, async () => {
     const savedProxy = lane.proxy
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eac-outlet-close-'))
+    const dataDir = fs.mkdtempSync((process.env.TMPDIR || '/tmp') + '/eac-outlet-close-')
     const entered = Promise.withResolvers()
     const closed = Promise.withResolvers()
     let socket
@@ -244,7 +242,7 @@ for (const phase of ['CONNECT', 'stream']) {
 
 await test('the configured EAC outlet hands the pinned root CA to target TLS', { timeout: 5000 }, async () => {
   const saved = { connect: tls.connect, request: http.request, proxy: lane.proxy, fetch: lane.fetch }
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eac-outlet-tls-'))
+  const dataDir = fs.mkdtempSync((process.env.TMPDIR || '/tmp') + '/eac-outlet-tls-')
   const proxy = http.createServer()
   const tunnels = new Set()
   let connectSeen = false
@@ -322,7 +320,7 @@ await test('an IP target through the EAC tunnel is verified with host, not SNI',
     connectSeen = true
     tunnels.add(socket)
     socket.on('close', () => tunnels.delete(socket))
-    assert.equal(req.url, '202.189.51.40:443')
+    assert.equal(req.url, '64.178.100.105:443')
     socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
   })
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
@@ -353,10 +351,10 @@ await test('an IP target through the EAC tunnel is verified with host, not SNI',
       return request
     }
 
-    const response = await directFetch('https://202.189.51.40/eac/v1/models')
+    const response = await directFetch('https://64.178.100.105/eac/v1/models')
     assert.equal(response.status, 200)
     assert.equal(connectSeen, true)
-    assert.equal(tlsOptions?.host, '202.189.51.40')
+    assert.equal(tlsOptions?.host, '64.178.100.105')
     assert.equal(Object.hasOwn(tlsOptions, 'servername'), false)
     assert.equal(tlsOptions?.ALPNProtocols?.includes('http/1.1'), true)
     const expected = new crypto.X509Certificate(loadEacRootCa()).fingerprint256
@@ -472,5 +470,26 @@ await test('an IP HTTPS proxy is verified with host, not SNI', { timeout: 5000 }
   } finally {
     net.connect = saved.net
     tls.connect = saved.tls
+  }
+})
+
+await test('an EAC 429 honours Retry-After in HTTP-date form', async () => {
+  const saved = lane.fetch
+  const retryAt = new Date(Date.now() + 90_000).toUTCString()
+  try {
+    lane.fetch = async () => new Response(JSON.stringify({ error: { message: 'slow down' } }), {
+      status: 429,
+      headers: { 'content-type': 'application/json', 'retry-after': retryAt },
+    })
+    await assert.rejects(postSealedStreamed({
+      credential: { mode: 'direct', base: 'https://fixture.invalid/eac/v1', apiKey: 'fixture' },
+      body: { messages: [] },
+      signal: new AbortController().signal,
+      onData: () => {},
+    }), error => error instanceof UpstreamError && error.code === CODE.quota
+      && Number.isFinite(error.providerRetryAfterMs)
+      && error.providerRetryAfterMs > 80_000 && error.providerRetryAfterMs <= 91_000)
+  } finally {
+    lane.fetch = saved
   }
 })

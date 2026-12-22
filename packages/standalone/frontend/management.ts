@@ -5,6 +5,21 @@ import { PageActivity, useDocumentActive } from './runtime/activity'
 import { Resource, useResource } from './runtime/resource'
 import { deduplicate } from './runtime/requests'
 
+const MANAGEMENT_API = '/api/management'
+export function managementBase() {
+  if (typeof window === 'undefined') return MANAGEMENT_API
+  // Keep the host's reverse-proxy prefix when the plugin is mounted under a subdirectory.
+  const path = window.location.pathname
+  if (path === '/studio/' || path.endsWith('/api/our-free-model/studio/')) {
+    return new URL('api', window.location.href).pathname.replace(/^\/+/, '/')
+  }
+  return MANAGEMENT_API
+}
+
+export function managementUrl(path: string) {
+  return `${managementBase()}${path}`
+}
+
 /**
  * 请求管理接口。
  *
@@ -13,7 +28,7 @@ import { deduplicate } from './runtime/requests'
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
  */
 export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; signOutOn401?: boolean; timeoutMs?: number; responseType?: 'json' | 'blob' | 'stream'; sessionOnly401?: boolean; headers?: { Accept?: string; 'Last-Event-ID'?: string } }): Promise<T> {
-  const request = (requestSignal?: AbortSignal) => managementTransport<T>(`/api/management${path}`, {
+  const request = (requestSignal?: AbortSignal) => managementTransport<T>(managementUrl(path), {
     ...options, body, signal: requestSignal, locale: getLocale(), t,
     onUnauthorized: () => window.dispatchEvent(new CustomEvent('ofm:unauthorized')),
   })

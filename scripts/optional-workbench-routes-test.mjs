@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { createApiRoutes } from '../index.js'
+import { createOptionalWorkbench } from '../src/plugin-platform/dist/host.mjs'
 import { createManagement } from '../packages/standalone/management.mjs'
 import { createMagpieEngine } from '../src/magpie-engine.js'
 import { WorkbenchError } from '../src/magpie/errors.mjs'
@@ -95,7 +96,8 @@ test('DSH optional JSON parse errors never echo submitted JSON fragments', async
 })
 
 test('standalone optional expected failures retain fixed public workbench codes', async t => {
-  const space = workspace(t), manager = managerFixture(), endpoint = await host(space, 'standalone', manager)
+  const space = workspace(t), manager = createOptionalWorkbench({ dataDir: space.root }), endpoint = await host(space, 'standalone', manager)
+  t.after(() => manager.close())
   const response = await request(endpoint, '/engine/optional/check', { body: {} })
   assert.equal(response.status, 400)
   assert.equal((await response.json()).error, 'MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED')

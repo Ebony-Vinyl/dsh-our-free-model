@@ -82,7 +82,23 @@ const request = async (base, route, { body, key, headers = {}, method } = {}) =>
   try { value = JSON.parse(text) } catch { value = text }
   return { status: response.status, value, headers: response.headers, text }
 }
-const management = (route, options = {}) => request(service.url, `/api/management${route}`, { key: localKey, ...options })
+const management = (route, options = {}) => {
+  const explicit = Object.prototype.hasOwnProperty.call(options, 'key')
+    || Object.prototype.hasOwnProperty.call(options.headers ?? {}, 'cookie')
+  return request(service.url, `/api/management${route}`, explicit ? options : {
+    ...options,
+    headers: { ...(options.headers ?? {}), cookie },
+  })
+}
+const loginPrivileged = async () => {
+  const response = await fetch(service.url + '/api/management/session', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: readSettings().managementKey }),
+    signal: AbortSignal.timeout(10000),
+  })
+  assert.equal(response.status, 200)
+  cookie = response.headers.get('set-cookie').split(';')[0]
+}
 const settings = async patch => {
   const response = await management('/settings', { body: patch })
   assert.equal(response.status, 200, response.text)
@@ -122,6 +138,7 @@ try {
   service = await startStandalone(options)
   await service.ready
   localKey = readSettings().forwardKey
+  await loginPrivileged()
   await service.runtime.refreshCatalog({ probe: false })
   await check('fresh service keeps LAN off and management on IPv4 loopback', async () => {
     assert.equal(service.lan.enabled, false)
@@ -134,7 +151,7 @@ try {
     assert.equal(summary.value.settings.standaloneLanPort, 0)
     assert.equal(summary.value.capabilities.lan, true)
     assert.equal((await management('/lan/key')).value.key, '')
-    const login = await management('/session', { key: '', body: { key: localKey } })
+    const login = await management('/session', { key: '', body: { key: readSettings().managementKey } })
     assert.equal(login.status, 200)
     cookie = login.headers.get('set-cookie').split(';')[0]
   })
@@ -392,6 +409,7 @@ try {
     assert.equal(readSettings().standaloneLanKey, lanKey)
     assert.equal(readSettings().forwardKey, localKey)
     assert.equal((await management('/summary', { key: '', headers: { cookie: oldCookie } })).status, 401)
+    await loginPrivileged()
     assert.equal((await lanRequest('/v1/models')).status, 200)
   })
   await check('concurrent LAN changes serialize and the final disable leaves no listener', async () => {
@@ -499,8 +517,14 @@ try {
       })
       await isolated.ready
       const saved = JSON.parse(fs.readFileSync(isolated.keyFile, 'utf8'))
+      const session = await fetch(isolated.url + '/api/management/session', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: saved.managementKey }),
+      })
+      assert.equal(session.status, 200)
+      const sessionCookie = session.headers.get('set-cookie').split(';')[0]
       pending = request(isolated.url, '/api/management/settings', {
-        key: saved.forwardKey, body: { standaloneLanEnabled: true },
+        key: '', headers: { cookie: sessionCookie }, body: { standaloneLanEnabled: true },
       }).catch(() => undefined)
       await starting
       const closed = isolated.close()
@@ -533,7 +557,7 @@ try {
         process: { argv: ['node', 'cli.mjs', ...flags], once() {}, stdout: { write: text => { output += text } }, stderr: { write: text => { output += text } } },
       })
       await new Promise(resolve => setImmediate(resolve))
-      assert.deepEqual(JSON.parse(JSON.stringify(received)), expected)
+      assert.deepEqual(JSON.parse(JSON.stringify(received)), { ...expected, backgroundLocalHub: true })
       assert.ok(!output.includes(localKey) && !output.includes(lanKey))
     }
     for (const value of ['-1', '65536', '1.5', 'abc']) {

@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, Check, CircleAlert, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CircleAlert, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from './system/icons'
 import { Badge, Button, Card, Input } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
-import { management, failureMessage, useManagementResource } from './management'
+import { management, managementBase, failureMessage, useManagementResource } from './management'
 import { bindT, getLocale } from './i18n.mjs'
 import { accountKey, authPending, channelKey, formInput, importKindFor, inputFields, nativeRpc, parseImportSnapshot, presentationUrl, publicModelId, sessionParams } from './native-data.mjs'
 import type { Host, ModelTestResult } from './types'
@@ -99,7 +99,7 @@ const NativePages = lazy(() => import('ofm-shared-client').then(({ shared }) => 
     observer.observe(panel, { attributes: true, subtree: true, attributeFilter: ['disabled'] })
     return () => { active = false; observer.disconnect() }
   }, [refreshLabel, refreshRevision])
-  return <div className="ofm_root" ref={root}><shared.NativeExtensionPagesPanel t={t} request={request} uiBase="/api/management" /></div>
+  return <div className="ofm_root" ref={root}><shared.NativeExtensionPagesPanel t={t} request={request} uiBase={managementBase()} /></div>
 } })))
 
 const middlewarePackages = [

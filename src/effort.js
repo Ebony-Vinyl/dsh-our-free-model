@@ -77,6 +77,10 @@ export function resolveLevel(level, model) {
   // A menu model's recorded effort is the level the wire actually carries —
   // resolving 'high' onto the free ladder's nearest rung logged 均衡 next to a
   // generation the model delivered at High.
+  if (model?.declaredMetadata) {
+    const id = ['off', 'disabled'].includes(level) ? 'none' : level ?? model.effortDefault
+    return model.efforts?.includes(id) && (id === 'none' || model.reasoning !== false) ? { id } : undefined
+  }
   if (hasDeclaredEffortMenu(model)) {
     const chosen = model.efforts.includes(level) ? level : eacDefaultLevel(model)
     return { id: chosen }
@@ -107,6 +111,7 @@ function ceilingOf(entry, model) {
  * @returns {number} tokens
  */
 export function budgetFor(level, model, requested, fallback) {
+  if (model?.declaredMetadata) return Number.isFinite(usableTokens(requested)) ? Math.min(requested, model.maxOutput ?? Infinity) : undefined
   // A ceiling that is not a positive number is *no* ceiling. Without this, the
   // settings page's own cleared input — `Number('') || 0` — reached the wire as
   // `min(model capacity, 0)`, and every turn of every model silently came back
@@ -217,6 +222,12 @@ export function eacDefaultLevel(model) {
  */
 export function effortPatchFor(level, model) {
   if (!Array.isArray(model?.efforts) || model.efforts.length === 0) return null
+  if (model.declaredMetadata) {
+    const id = resolveLevel(level, model)?.id
+    if (!id) return null
+    if (model.wire === 'messages') return null
+    return model.wire === 'responses' ? { reasoning: { effort: id } } : { reasoning_effort: id }
+  }
   const chosen = model.efforts.includes(level) ? level : eacDefaultLevel(model)
   if (chosen === 'disabled' && model.effortOffPatch !== undefined) {
     return instantiatePatch(model.effortOffPatch, chosen)
@@ -260,11 +271,13 @@ export function hasDeclaredEffortMenu(model) {
  * ("adapter returned an unknown default reasoning effort").
  */
 export function defaultEffortFor(model) {
+  if (model?.declaredMetadata) return model.effortDefault
   if (hasDeclaredEffortMenu(model)) return eacDefaultLevel(model) ?? DEFAULT_LEVEL
   return DEFAULT_LEVEL
 }
 
 export function effortsFor(model, requested, fallback) {
+  if (model?.declaredMetadata) return declaredEffortsFor(model)
   if (hasDeclaredEffortMenu(model)) return declaredEffortsFor(model)
   if (!supportsEffort(model)) return undefined
   return budgetLadder(model, requested, fallback).map(row => ({

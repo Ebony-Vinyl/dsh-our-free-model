@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Image as ImageIcon, Film } from 'lucide-react'
+import { Image as ImageIcon, Film } from '../../system/icons'
 import { Badge, Button, Card, Input } from '../../components/ui'
 import { WorkbenchDialog } from '../../components/workbench-dialog'
 import { t } from '../../i18n.mjs'
 import { bytes, CapabilityBadge, Confirm, Empty, Field, Heading, JobQueue, Notice, ResourceState, Time, VirtualList } from '../components'
 import { hubApi } from '../api'
+import { managementUrl } from '../../management'
 import { useHub, useHubResource } from '../state'
 import { capabilityUsable } from '../policy'
 import type { CatalogDto, InstalledDto } from '../wire'
@@ -46,7 +47,7 @@ export default function MediaStudio({ kind, navigate }: StudioProps & { kind: 'i
 }
 function Asset({ asset, thumbnail = false }: { asset: MediaAsset; thumbnail?: boolean }) {
   // Same-origin authenticated asset IDs only; no remote URLs or data URLs in DTOs.
-  const source = `/api/management/local-hub/media/gallery/${encodeURIComponent(asset.id)}/file`
+  const source = managementUrl(`/local-hub/media/gallery/${encodeURIComponent(asset.id)}/file`)
   if (asset.kind === 'video') return thumbnail ? <div className="lh-video-placeholder"><Film size={25} /></div> : <video src={source} controls preload="metadata" aria-label={t('lh.media.details')} />
   return <img src={source} alt={t('lh.media.details')} loading="lazy" decoding="async" />
 }

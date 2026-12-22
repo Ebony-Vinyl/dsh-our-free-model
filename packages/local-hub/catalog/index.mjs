@@ -33,7 +33,7 @@ async function limitedBody(response, max, signal) {
   }
   return Buffer.concat(chunks)
 }
-export async function createCatalogService({ dataDir, trustKeys = [], network = null, refreshSource = null,
+export async function createCatalogService({ dataDir, trustKeys = [], network = null, refreshSource = null, startupSignal,
   builtin = BUILTIN_CATALOG, builtinTrusted = false, clock = Date.now } = {}) {
   let document = validateDocument(builtin), currentDigest = digest(Buffer.from(JSON.stringify(document))), closed = false, refreshing = false
   let documentTrusted = builtinTrusted === true
@@ -41,15 +41,22 @@ export async function createCatalogService({ dataDir, trustKeys = [], network = 
   const registered = new Map()
   let storage = null, unlock = null
   if (dataDir) {
-    storage = await protectDirectory(safeAbsolute(path.join(dataDir, 'state', 'catalog')))
+    storage = await protectDirectory(safeAbsolute(path.join(dataDir, 'state', 'catalog')), { signal: startupSignal })
     unlock = await managerLock(storage)
     try {
       const file = await boundary(storage, 'accepted.json')
       const saved = JSON.parse(await fs.readFile(file, 'utf8'))
+      if (typeof saved?.payload !== 'string') fail('LH_STORAGE_UNSAFE', 500)
       const next = verifySignedCatalog(Buffer.from(saved.payload, 'utf8'), saved.signature, trustKeys)
       if (Date.parse(next.document.generatedAt) < Date.parse(document.generatedAt)) fail('LH_INVALID_INPUT')
       document = next.document; currentDigest = next.sha256; documentTrusted = true
-    } catch (error) { if (error.code !== 'ENOENT') { await unlock(); throw error } }
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        await unlock()
+        if (error instanceof SyntaxError || ['LH_INVALID_INPUT', 'LH_FORBIDDEN'].includes(error.code)) fail('LH_STORAGE_UNSAFE', 500)
+        throw error
+      }
+    }
   }
   const assertOpen = () => { if (closed) fail('LH_CLOSED', 503) }
   function entries() { return [...document.models, ...document.engines, ...registered.values()] }

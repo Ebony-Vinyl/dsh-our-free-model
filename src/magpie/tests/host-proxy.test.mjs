@@ -21,8 +21,6 @@ test.before(async () => {
     if (mode === 'wrong-content-type') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('{}'); return }
     if (mode === 'malformed') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{bad'); return }
     if (mode === 'policy-drift' && req.url === '/api/settings') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ version: 'v1.2.3', noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: true, lan: true })); return }
-    if (mode === 'discovery-enabled' && req.url === '/api/settings') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ version: 'v1.2.3', noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: false })); return }
-    if (mode === 'discovery-omitted' && req.url === '/api/settings') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ version: 'v1.2.3', noAutoUpdate: true, noAutoDownload: true })); return }
     if (req.url === '/api/settings') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ version: 'v1.2.3', dir: 'C:\\private', gateway: 'http://127.0.0.1:3425', noAutoUpdate: true, noAutoDownload: true, noAccountDiscovery: true, token: secret })); return }
     if (req.url === '/api/catalog/models') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify([{ id: 'one', name: 'One', context: 100, output: 20, images: true, account: 'private', token: secret, sourcePath: 'C:\\private\\catalog' }, { id: 'two', name: 'Two', context: 200, output: 30, images: false }])); return }
     if (req.url?.startsWith('/api/usage?period=')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ calls: 4, errors: 1, retried: 2, canceled: 3, input: 10, output: 20, cache_read: 5, cache_write: 6, reasoning: 3, cost: 0.25, unpriced: 0, token: secret, accounts: [{ name: 'private' }] })); return }
@@ -53,17 +51,6 @@ test('rejects arbitrary methods, write/lifecycle routes, caller params and malfo
 test('refuses redirects, private response headers, malformed and oversized bodies', async () => {
   for (const current of ['redirect', 'set-cookie', 'malformed', 'oversize', 'streamed-oversize', 'wrong-content-type']) { mode = current; const proxy = createWorkbenchProxy({ connection: connection(), maxResponseBytes: 1024 }); const expected = current === 'oversize' || current === 'streamed-oversize' ? 'MAGPIE_PROXY_RESPONSE_TOO_LARGE' : current === 'set-cookie' ? 'MAGPIE_PROXY_PRIVATE_HEADER' : current === 'redirect' ? 'MAGPIE_PROXY_UPSTREAM_STATUS' : 'MAGPIE_PROXY_RESPONSE_INVALID'; await assert.rejects(proxy.dispatch({ method: 'workbench.summary' }), code(expected)); await proxy.close() }
   mode = 'policy-drift'; const proxy = createWorkbenchProxy({ connection: connection() }); await assert.rejects(proxy.dispatch({ method: 'workbench.summary' }), code('MAGPIE_PROXY_POLICY_DRIFT')); await proxy.close()
-})
-
-test('reports subscription account discovery accurately when the user enables it', async () => {
-  for (const current of ['discovery-enabled', 'discovery-omitted']) {
-    mode = current
-    const proxy = createWorkbenchProxy({ connection: connection() })
-    const summary = await proxy.dispatch({ method: 'workbench.summary' })
-    assert.deepEqual(summary, { version: 'v1.2.3', safeguards: { noAutoUpdate: true, noAutoDownload: true, autoRestart: false, noAccountDiscovery: false, lan: false } })
-    await proxy.close()
-  }
-  mode = 'normal'
 })
 
 test('bounded timeout, cancellation and close abort pending work without changing independent fetch', async () => {

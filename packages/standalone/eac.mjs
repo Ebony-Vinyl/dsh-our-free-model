@@ -3,7 +3,7 @@ import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
 import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from '../../src/eac-login.js'
-import { directFetch, eacStatusFailure } from '../../src/eac.js'
+import { directFetch, eacProxyStatus, eacStatusFailure } from '../../src/eac.js'
 import { openExternal as openSystemBrowser } from './open-external.mjs'
 
 /** 独立产品自己的 EAC 入口；插件仍走 unlockSealedLane 的宿主判定。 */
@@ -43,38 +43,43 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
     },
     cached: () => cached,
     async status() {
+      const started = generation
       const lane = credential()
       if (lane === null || lane.mode !== 'worker') return { available: lane !== null, mode: lane?.mode ?? null, authorized: lane?.mode === 'direct', login: '' }
       const user = readUser()
-      const started = generation
       const base = { available: true, mode: 'worker', local: user !== null, login: user?.login ?? '', avatar: user?.avatar ?? '', savedAt: user?.savedAt ?? 0 }
       const previous = cached
       const signal = AbortSignal.timeout(15_000)
       let receivedResponse = false
+      let egress
+      const request = hop(`${eacGatewayRoot(lane)}/auth/status`, {
+        headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
+        signal,
+      })
+      const proxy = eacProxyStatus(`${eacGatewayRoot(lane)}/auth/status`)
       try {
-        const response = await hop(`${eacGatewayRoot(lane)}/auth/status`, {
-          headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
-          signal,
-        })
+        let response
+        ;[response, egress] = await Promise.all([request, proxy])
         receivedResponse = true
         const data = await response.json()
         if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
         if (closed || started !== generation) return cached
         cached = {
           ...base, configured: data.configured === true, required: data.required === true,
-          authorized: data.authorized === true, starred: user !== null && data.starred === true,
+          authorized: data.authorized === true, starred: user !== null ? (typeof data.starred === 'boolean' ? data.starred : null) : false,
           ...(data.unverified || data.lastCheckError ? { unverified: true } : {}),
           login: typeof data.login === 'string' && data.login !== '' ? data.login : base.login,
           avatar: typeof data.avatar === 'string' && data.avatar !== '' ? data.avatar : base.avatar,
           lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
           reason: typeof data.reason === 'string' ? data.reason : null,
-          repo: typeof data.repo === 'string' ? data.repo : '', checkedAt: Date.now(),
+          repo: typeof data.repo === 'string' ? data.repo : '', network: { gateway: 'reachable', egress }, checkedAt: Date.now(),
         }
       } catch (error) {
+        egress ??= await proxy.catch(() => undefined)
         if (closed || started !== generation) return cached
         cached = {
           ...base, authorized: user !== null, checkedAt: Date.now(),
-          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, previous }),
+          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress, previous }),
         }
       }
       return cached

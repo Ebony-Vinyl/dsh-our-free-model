@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Braces, ClipboardCheck, Table2 } from 'lucide-react'
+import { Braces, ClipboardCheck, Table2 } from '../../system/icons'
 import { Badge, Button, Card } from '../../components/ui'
 import { t } from '../../i18n.mjs'
 import { Empty, Field, Heading, Notice, ResourceState } from '../components'

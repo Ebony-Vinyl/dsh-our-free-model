@@ -6,6 +6,9 @@ import { CONFIDENCE_KIND, validateDecisionOptions, validateDecisionResponse } fr
 
 export const DEFAULT_SAFETY_MODEL = 'eac/nemotron-3.5-content-safety'
 export const OUTPUT_ENFORCEMENT = 'post-output-only'
+const MAX_AUDIT_ENTRIES = 500
+const MAX_AUDIT_RESPONSE_BYTES = 240 * 1024
+const MAX_AUDIT_RESPONSE_NODES = 10_000
 
 export function createGuardModule(ctx, options = {}) {
   if (!isRecord(options)) throw new LocalHubError('LH_INVALID_INPUT')
@@ -21,6 +24,38 @@ export function createGuardModule(ctx, options = {}) {
 
   function assertOpen() {
     if (closed || ctx?.signal?.aborted) throw new LocalHubError('LH_CLOSED', 503)
+  }
+
+  function nodeCount(value) {
+    let count = 0
+    const visit = item => {
+      count++
+      if (Array.isArray(item)) for (const child of item) visit(child)
+      else if (item && typeof item === 'object') for (const child of Object.values(item)) visit(child)
+    }
+    visit(value)
+    return count
+  }
+
+  function boundedAudit() {
+    const entries = []
+    let bytes = Buffer.byteLength(JSON.stringify({ entries: [], total: audit.length, truncated: true }), 'utf8')
+    let nodes = 4
+    for (let index = audit.length - 1; index >= 0; index--) {
+      const entry = audit[index]
+      const size = Buffer.byteLength(JSON.stringify(entry), 'utf8') + (entries.length ? 1 : 0)
+      const count = nodeCount(entry)
+      if (bytes + size > MAX_AUDIT_RESPONSE_BYTES || nodes + count > MAX_AUDIT_RESPONSE_NODES) break
+      entries.push(entry)
+      bytes += size
+      nodes += count
+    }
+    entries.reverse()
+    return {
+      entries: structuredClone(entries),
+      total: audit.length,
+      ...(entries.length < audit.length ? { truncated: true } : {}),
+    }
   }
 
   async function callPort(port, input, signal, portModel) {
@@ -128,10 +163,10 @@ export function createGuardModule(ctx, options = {}) {
       }
       audit.push({ at: result.audit.at, requestId, stage, action: result.audit.decision, categories: auditCategories,
         policyId, model: fastScreen && !result.escalated ? 'fast-screen' : model })
-      if (audit.length > 500) audit.splice(0, audit.length - 500)
+      if (audit.length > MAX_AUDIT_ENTRIES) audit.splice(0, audit.length - MAX_AUDIT_ENTRIES)
       return result
     } },
-    { method: 'GET', path: '/guard/audit', handle: () => { assertOpen(); return { entries: structuredClone(audit), total: audit.length } } },
+    { method: 'GET', path: '/guard/audit', handle: () => { assertOpen(); return boundedAudit() } },
   ]
   return { id: 'guard', routes, engines: [], capabilities,
     snapshot: () => ({ closed, safety: { ready: typeof options.classify === 'function', model }, routing: { ready: typeof options.decide === 'function', model: decisionModel, confidenceKind: CONFIDENCE_KIND },
