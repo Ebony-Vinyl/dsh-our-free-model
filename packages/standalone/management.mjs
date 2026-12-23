@@ -637,6 +637,8 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
         const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        ...(entry.channel === 'eac' ? { pinned: entry.pinned, popular: entry.popular, sortWeight: entry.sortWeight,
+          hot: entry.hot, fast: entry.fast, isNew: entry.isNew } : {}),
         ...(testModelId === undefined ? {} : { testModelId }),
         needsReauth: entry.needsReauth === true,
         vision: entry.vision === true, reasoning: entry.reasoning === undefined ? undefined : entry.reasoning === true || (entry.reasoning !== null && typeof entry.reasoning === 'object'),

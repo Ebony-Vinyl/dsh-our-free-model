@@ -22,6 +22,12 @@ function publicModelRows(snapshot) {
       object: "model",
       created: Math.floor(Date.now() / 1e3),
       owned_by: "our-free-model",
+      ...entry.channel === "eac" ? {
+        ...entry.pinned ? { x_ofm_recommended: true } : {},
+        ...entry.popular ? { x_ofm_popular: true } : {},
+        ...entry.isNew || entry.hot || entry.fast ? { x_ofm_badge: entry.isNew ? "new" : entry.hot ? "hot" : "fast" } : {},
+        ...Number.isFinite(entry.sortWeight) ? { x_ofm_sort_weight: entry.sortWeight } : {}
+      } : {},
       ...entry.maxOutput ? { max_output_tokens: entry.maxOutput } : {},
       ...entry.maxContextWindow ? { max_context_window: entry.maxContextWindow } : {},
       ...typeof entry.reasoning === "boolean" ? { reasoning: entry.reasoning } : {},
