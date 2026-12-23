@@ -7,7 +7,7 @@
  * 以及上游项目 `Sliverkiss/traework2api` 的实测结果。
  *
  * - API 端点：`trae2api/internal/upstream/constants.go`（实测可用的 SOLO 免费通道）；
- * - 客户端常量：同一文件，版本号 `0.1.52` / `20260811` 为实测可获取 glm-5.3 的最低版本；
+ * - 客户端常量：版本号 `0.1.52` / `20261124`（上游按版本码选名册；`20260811` 只返回旧名册，缺 8 个新 config）；
  * - 兜底模型表：`trae2api/internal/server/handler.go:247-280` 的 staticModels；
  * - 登录 URL 格式：`trae2api/internal/server/login.go` 的 `BuildLoginURL`。
  *
