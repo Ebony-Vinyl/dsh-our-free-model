@@ -89,8 +89,11 @@
 
     function PageBody(props) {
       const { t, summary } = props
-      if (props.page === 0) return h('div', { className: 'ofm_perfshots' },
-        performanceImages.map((src, i) => h('img', { key: src.slice(-20), src, alt: t('ann.shot' + i) })))
+      if (props.page === 0) return h(Fragment, null,
+        h('h3', null, t('ann.performance')),
+        h('div', { className: 'ofm_perfshots' },
+          h('img', { src: performanceImages[0], alt: t('ann.shot0') }),
+          h('img', { src: performanceImages[1], alt: t('ann.shot1') })))
       const page = props.page - 1
       if (page === 0) return h(Fragment, null,
         h('h3', null, t('ann.preamble')),
