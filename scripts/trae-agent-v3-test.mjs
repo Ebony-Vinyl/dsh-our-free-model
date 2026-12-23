@@ -203,6 +203,83 @@ const imageId = await mod.uploadAgentV3Image(uploadFetch, 'https://trae.example'
 assert.equal(imageId, 'bucket/img.png')
 assert.equal(uploadStep, 3, 'image upload is URL → PUT → commit')
 
+// ── tool-result images are uploaded and committed with the result ──────────
+const imageRequests = []
+const imageFetch = async (input, init) => {
+  const url = new URL(String(input instanceof Request ? input.url : input))
+  if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+  imageRequests.push({ path: url.pathname, host: url.hostname, body })
+  if (url.pathname === '/api/agent/v3/create_agent_task') {
+    return new Response([
+      'event: task_created',
+      `data: ${JSON.stringify({ task_id: 'task-image', agent_run_id: 'run-image' })}`,
+      '',
+      'event: tool_call',
+      `data: ${JSON.stringify({ toolcall_id: 'call_img', tool_name: 'run_mcp', arguments: JSON.stringify({ args: { file_path: 'x.png' }, server_name: 'client', tool_name: 'view_image' }) })}`,
+      '',
+      'event: turn_completion',
+      'data: {"task_completion":false}',
+      '',
+    ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  if (url.pathname.endsWith('/get_resource_upload_url')) {
+    return Response.json({ store_infos: [{ store_uri: 'bucket/tool.png', auth: 'upload-auth' }], session_key: 'session-key', upload_hosts: ['upload.example'] })
+  }
+  if (url.hostname === 'upload.example') return Response.json({ success: 0 })
+  if (url.pathname.endsWith('/commit_resource_upload_result')) return Response.json({})
+  if (url.pathname === '/api/agent/v3/commit_toolcall_result') {
+    return new Response([
+      'event: thought',
+      `data: ${JSON.stringify({ thought: 'It is a green square.', reasoning_content: '' })}`,
+      '',
+      'event: turn_completion',
+      'data: {"task_completion":true}',
+      '',
+    ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  throw new Error(`unexpected image probe request: ${url.pathname}`)
+}
+const imageAdapter = new TraeAdapter({
+  credentialRef: 'FIXTURE',
+  resolveCredential: async () => credential,
+  refresh: async () => { throw new Error('unexpected refresh') },
+  fetchImpl: imageFetch,
+  fetchRemoteModels: async () => [{ id: model, name: model, multimodal: true, function: 'solo_agent', contextWindow: 200_000 }],
+  readImage: async () => ({ mediaType: 'image/png', data: Buffer.from('fake-png') }),
+})
+const imgUser = { role: 'user', content: [{ type: 'text', text: 'what is in the image?' }] }
+const imgCall = { role: 'assistant', content: [{ type: 'tool-call', id: 'call_img', name: 'view_image', arguments: '{"file_path":"x.png"}' }] }
+const imgResult = {
+  role: 'user',
+  content: [{
+    type: 'tool-result', toolCallId: 'call_img',
+    content: [
+      { type: 'text', text: '<path>x.png</path>' },
+      { type: 'image', attachment: { attachmentId: 'sha256:tool-image', mediaType: 'image/png' } },
+    ],
+  }],
+}
+const viewImageTool = { name: 'view_image', description: 'View an image', parameters: { type: 'object', properties: {} } }
+for await (const _ of imageAdapter.stream({
+  provider: 'trae', model, sessionId: 'session-image', messages: [imgUser], tools: [viewImageTool],
+})) { /* turn 1: create the task */ }
+const imgChunks = []
+for await (const chunk of imageAdapter.stream({
+  provider: 'trae', model, sessionId: 'session-image',
+  messages: [imgUser, imgCall, imgResult],
+  tools: [viewImageTool],
+})) imgChunks.push(chunk)
+const commitReq = imageRequests.find(req => req.path === '/api/agent/v3/commit_toolcall_result')
+assert.ok(commitReq, 'the tool result turn commits')
+assert.deepEqual(
+  commitReq.body.toolcall_results[0].images,
+  [{ url: 'bucket/tool.png', media_type: 'image/png' }],
+  'tool-result images are uploaded and sent with the commit result',
+)
+assert.ok(imageRequests.some(req => req.path.endsWith('/get_resource_upload_url')), 'the tool-result image goes through the resource upload API')
+assert.equal(imgChunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'It is a green square.')
+
 // ── env off keeps the legacy route ────────────────────────────────────────
 process.env.DSH_TRAE_AGENT_V3 = '0'
 let legacyPath = ''

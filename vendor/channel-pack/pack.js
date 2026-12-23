@@ -41763,6 +41763,37 @@ function collectImages3(content, refs) {
     if (block.type === "tool-result" && Array.isArray(block.content)) collectImages3(block.content, refs);
   }
 }
+function collectTraeToolResultImageUrls(messages, imageUrls) {
+  const result = /* @__PURE__ */ new Map();
+  if (imageUrls === void 0) return result;
+  const normalized = normalizeHarnessMessages(messages);
+  const walk = (toolCallId, blocks) => {
+    for (const raw of blocks) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const block = raw;
+      if (block.type === "image" && typeof block.attachment?.attachmentId === "string") {
+        const url = imageUrls.get(block.attachment.attachmentId);
+        if (url === void 0) continue;
+        const list = result.get(toolCallId) ?? [];
+        list.push(url);
+        result.set(toolCallId, list);
+      } else if (block.type === "tool-result" && Array.isArray(block.content)) {
+        walk(toolCallId, block.content);
+      }
+    }
+  };
+  for (const message of normalized) {
+    if (!Array.isArray(message.content)) continue;
+    for (const raw of message.content) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const block = raw;
+      if (block.type === "tool-result" && Array.isArray(block.content)) {
+        walk(String(block.toolCallId ?? ""), block.content);
+      }
+    }
+  }
+  return result;
+}
 function serializeTraeMessages(messages, imageUrls) {
   const wire = [];
   const normalized = normalizeHarnessMessages(messages);
@@ -42492,7 +42523,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     const sendFor = async (active2, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted();
       const route = routeForAccount(active2);
-      const sent = await this.send(active2, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel);
+      const sent = await this.send(active2, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel, imageUrls);
       sentBudget = sent.maxTokens;
       return sent.response;
     };
@@ -42668,7 +42699,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
-  async send(credential, options, wireMessages, route, accountId, sessionId, legacyChannel) {
+  async send(credential, options, wireMessages, route, accountId, sessionId, legacyChannel, imageUrls) {
     const openaiBody = {
       model: options.model,
       messages: wireMessages,
@@ -42688,7 +42719,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     const { maxMode, rawModel, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route;
     const modelMaxTokens = this.maxOutputTokensFor(options.model, route) ?? Math.min(clampTraeMaxTokens(TRAE_DEFAULT_MAX_COMPLETION_TOKENS) ?? TRAE_DEFAULT_MAX_COMPLETION_TOKENS, contextWindow);
     const maxTokens = options.maxTokens !== void 0 && Number.isFinite(options.maxTokens) && options.maxTokens > 0 ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens;
-    const agentV3 = await this.sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens);
+    const agentV3 = await this.sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens, imageUrls);
     if (agentV3 !== void 0) return agentV3;
     openaiBody.max_tokens = maxTokens;
     openaiBody.context_window_size = contextWindow;
@@ -42743,7 +42774,7 @@ var TraeAdapter = class extends LlmAdapter3 {
    * the `solo_agent` roster, or an image the resource API refused) so the
    * caller falls back to the existing `llm_utils_chat` route unchanged.
    */
-  async sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens) {
+  async sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens, imageUrls) {
     if (!isTraeAgentV3Enabled()) return void 0;
     const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
     if (uid === "" || credential.access_token.length === 0) return void 0;
@@ -42782,17 +42813,44 @@ var TraeAdapter = class extends LlmAdapter3 {
         const pending = new Set(context.pendingToolCallIds);
         const chosen = toolResults.filter((result) => pending.has(result.toolCallId));
         if (chosen.length > 0) {
-          const response2 = await commitAgentV3ToolCallResult(trackedFetch, this.product.agentHost, identity, hints, {
-            conversationId: context.conversationId || conversationId,
-            taskId: context.taskId,
-            ...context.agentRunId === void 0 ? {} : { agentRunId: context.agentRunId },
-            results: chosen.map((result) => ({
+          const toolResultImages = collectTraeToolResultImageUrls(options.messages, imageUrls);
+          const results = [];
+          for (const result of chosen) {
+            const images = [];
+            for (const url of toolResultImages.get(result.toolCallId) ?? []) {
+              const match = /^data:([^;,]+);base64,(.*)$/s.exec(url);
+              if (match === null) continue;
+              const mime = match[1].toLowerCase();
+              if (!mime.startsWith("image/")) continue;
+              try {
+                const imageId = await uploadAgentV3Image(
+                  trackedFetch,
+                  this.product.agentHost,
+                  identity,
+                  hints,
+                  Buffer.from(match[2], "base64"),
+                  mime
+                );
+                images.push({ url: imageId, media_type: mime });
+              } catch (error) {
+                this.options.logger?.warn?.(`trae: agent-v3 tool-result image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`);
+                return void 0;
+              }
+            }
+            results.push({
               toolcall_id: result.toolCallId,
               toolcall_name: context.toolNames[result.toolCallId] ?? (result.name !== "" ? result.name : "tool"),
               toolcall_resp: result.content,
               toolcall_status: result.isError ? "error" : "success",
-              is_truncated: false
-            }))
+              is_truncated: false,
+              ...images.length > 0 ? { images } : {}
+            });
+          }
+          const response2 = await commitAgentV3ToolCallResult(trackedFetch, this.product.agentHost, identity, hints, {
+            conversationId: context.conversationId || conversationId,
+            taskId: context.taskId,
+            ...context.agentRunId === void 0 ? {} : { agentRunId: context.agentRunId },
+            results
           });
           return {
             response: response2.ok ? translateAgentV3Response(response2, { conversationId, knownTools, taskContext: context }) : response2,
