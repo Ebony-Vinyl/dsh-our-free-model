@@ -164,7 +164,7 @@ export async function loadChannelPack({
 export const inject = ['llm']
 
 /** Where the plugin's own announcement copy lives; bump it to re-announce. */
-export const ANNOUNCEMENT_VERSION = '2026-10-17.3'
+export const ANNOUNCEMENT_VERSION = '2026-12-23.1'
 
 /**
  * Who owns the plugin's bytes — the distribution mode:
