@@ -140,6 +140,47 @@ del "%DSH_HOME%\profiles\web\pnpm-lock.yaml"
 
 同时出现的 Ignoring broken lockfile 警告会随重建一同消失。
 
+### `ERR_PNPM_UNEXPECTED_STORE`
+
+该问题源于目标 profile 的 pnpm store 记录，与插件包内容无关。`node_modules/.modules.yaml` 里的
+`storeDir` 与当前 pnpm 要使用的 store 不一致时，插件管理器的安装、升级和移除都会在改依赖之前失败。
+常见起因是先前安装用了 `--store-dir` 指向 `/tmp` 一类临时目录，重启或清理后该 store 已不存在；
+也可能是 pnpm 大版本或默认 store 路径发生了变化。
+
+先完全退出 DSH。打开该 profile 的 `node_modules/.modules.yaml`，核对 `storeDir`：
+
+- 记录的 store 目录还在，且你仍想继续用它：在该 profile 目录用同一套 pnpm 加上
+  `--store-dir <记录的路径>` 重试原来的 `add` / `remove` / `update`。
+- 记录的 store 已不存在，或你要改回当前默认 store：只删除该 profile 的 `node_modules`，保留
+  `package.json`、`pnpm-lock.yaml` 以及账号与配置目录，再在 profile 目录执行 `pnpm install`，
+  让 `.modules.yaml` 重新指向当前 store。然后重新打开 DSH，再试插件管理器。
+
+桌面端 `desktop` profile 由桌面应用独占，命令行 `dsh plugin add` 写不进去。请使用 DSH 内置 pnpm，
+在 profile 目录里重建。macOS 上内置入口通常是：
+
+```
+/Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs
+```
+
+示例（把 profile 换成实际名称）：
+
+```
+rm -rf ~/.dsh/profiles/desktop/node_modules
+cd ~/.dsh/profiles/desktop
+node "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs" install
+```
+
+Windows 可先删 `node_modules` 再重建：
+
+```
+rd /s /q "%USERPROFILE%\.dsh\profiles\desktop\node_modules"
+cd /d "%USERPROFILE%\.dsh\profiles\desktop"
+pnpm install
+```
+
+不要向真实用户 profile 安装插件时把 `--store-dir` 指到 `/tmp` 或其它会被清理的临时目录，否则临时
+store 消失后，整个 profile 的插件管理都会被锁住。账号、设置和 `~/.our-free-model` 不必删除。
+
 ### `git ls-remote` 失败（插件市场自动安装）
 
 插件市场（dsh-plugin-hub）对 git 源的自动安装会把 GitHub 地址交给 pnpm 解析，pnpm 再调用本机
@@ -155,7 +196,8 @@ git 执行 `git ls-remote`。若本机 git 配置了 `insteadOf` 重写（常见
 
 这是宿主自身的保护，不是插件问题：桌面端（Electron）的 profile 只允许桌面应用自己管理，
 命令行 `dsh plugin add` 无法写入。请在桌面端的插件管理器（设置 → 插件）里完成安装或升级；
-命令行安装仅适用于纯 web profile（`dsh web`）。
+命令行安装仅适用于纯 web profile（`dsh web`）。若插件管理器报 `ERR_PNPM_UNEXPECTED_STORE`，
+按上文恢复该 profile 的 pnpm store 后再试。
 
 ---
 
