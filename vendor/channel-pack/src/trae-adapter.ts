@@ -45,7 +45,9 @@ import {
   traeRawChatHeaders,
   traeSessionModel,
   traeSOLOHeaders,
+  traeChatDeviceId,
   traeChatIdentitySeed,
+  traeChatMachineId,
   transformToSOLOBody,
   type TraeCredential,
   type TraeSSEEvent,
@@ -64,6 +66,23 @@ import {
   TRAE_DISPATCH_ACCOUNT,
 } from './llm-register-compat.js'
 import { reportLedgerAccount } from './token-ledger.js'
+import {
+  agentV3ConversationId,
+  buildAgentV3Body,
+  buildAgentV3Headers,
+  buildAgentV3ToolSpecs,
+  collectAgentV3CurrentImages,
+  collectAgentV3ToolResults,
+  commitAgentV3ToolCallResult,
+  inlineAgentV3LocalFiles,
+  isTraeAgentV3Enabled,
+  takeAgentV3TaskContext,
+  TRAE_AGENT_V3_COMMIT_PATH,
+  TRAE_AGENT_V3_CREATE_PATH,
+  translateAgentV3Response,
+  uploadAgentV3Image,
+  type AgentV3Identity,
+} from './trae-agent-v3.js'
 
 /** 本适配器注册的 provider 路由名。 */
 export const PROVIDER = 'trae'
@@ -1750,6 +1769,8 @@ export class TraeAdapter extends LlmAdapter {
       ?? Math.min(clampTraeMaxTokens(TRAE_DEFAULT_MAX_COMPLETION_TOKENS) ?? TRAE_DEFAULT_MAX_COMPLETION_TOKENS, contextWindow)
     const maxTokens = options.maxTokens !== undefined && Number.isFinite(options.maxTokens) && options.maxTokens > 0
       ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens
+    const agentV3 = await this.sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens)
+    if (agentV3 !== undefined) return agentV3
     openaiBody.max_tokens = maxTokens
     openaiBody.context_window_size = contextWindow
     openaiBody.prompt_max_tokens = contextWindow - maxTokens
@@ -1808,6 +1829,122 @@ export class TraeAdapter extends LlmAdapter {
         return this.fetchImpl(`${this.product.agentHost}${path}`, { method: 'POST', headers, body, signal: options.signal })
       }, accountId)
       return { response, maxTokens }
+    } catch (error) {
+      if (options.signal?.aborted) throw error
+      if (isTransportError(error)) {
+        throw new LlmError(`trae: transport error: ${errorMessage(error)}`, 'TRANSPORT', { cause: error as Error })
+      }
+      throw error
+    }
+  }
+
+  /**
+   * agent-v3 task transport (`DSH_TRAE_AGENT_V3=1`).
+   *
+   * Returns `undefined` when the path does not apply (env off, a model outside
+   * the `solo_agent` roster, or an image the resource API refused) so the
+   * caller falls back to the existing `llm_utils_chat` route unchanged.
+   */
+  private async sendAgentV3(
+    credential: TraeCredential,
+    options: GenerateOptions,
+    wireMessages: ReturnType<typeof serializeTraeMessages>,
+    route: ReturnType<TraeAdapter['routeFor']>,
+    accountId: string,
+    sessionId: string | undefined,
+    maxTokens: number,
+  ): Promise<{ response: Response; maxTokens: number } | undefined> {
+    if (!isTraeAgentV3Enabled()) return undefined
+    const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
+    if (uid === '' || credential.access_token.length === 0) return undefined
+    const channel = route.meta?.function
+    if (channel !== undefined && channel !== 'solo_agent') return undefined
+
+    const identity: AgentV3Identity = {
+      userId: uid,
+      deviceId: traeChatDeviceId(credential),
+      machineId: traeChatMachineId(credential),
+      accessToken: credential.access_token,
+    }
+    const hints = {
+      deviceCpu: this.product.deviceCpu,
+      deviceBrand: this.product.deviceBrand,
+      deviceType: this.product.deviceType,
+      osVersion: this.product.osVersion,
+    }
+    const conversationId = agentV3ConversationId(traeConversationId(credential, sessionId))
+    const knownTools = new Set<string>()
+    for (const tool of options.tools ?? []) {
+      const raw = tool as unknown as Record<string, any>
+      const name = typeof raw?.name === 'string' ? raw.name
+        : typeof raw?.function?.name === 'string' ? raw.function.name : ''
+      if (name !== '') knownTools.add(name)
+    }
+    const trackedFetch: typeof fetch = (input, init) => dispatchAttempt(() => {
+      const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
+      if (dispatched || accountId) options.signal?.throwIfAborted()
+      if (dispatched) dispatched.id = accountId
+      if (accountId) reportLedgerAccount(this.product.id, accountId)
+      return this.fetchImpl(input, init)
+    }, accountId)
+
+    try {
+      // Phase 2: a conversation carrying tool results commits them against the
+      // task the previous turn created.
+      const toolResults = collectAgentV3ToolResults(wireMessages)
+      const context = takeAgentV3TaskContext(conversationId)
+      if (toolResults.length > 0 && context !== undefined) {
+        const pending = new Set(context.pendingToolCallIds)
+        const chosen = toolResults.filter(result => pending.has(result.toolCallId))
+        if (chosen.length > 0) {
+          const response = await commitAgentV3ToolCallResult(trackedFetch, this.product.agentHost, identity, hints, {
+            conversationId: context.conversationId || conversationId,
+            taskId: context.taskId,
+            ...(context.agentRunId === undefined ? {} : { agentRunId: context.agentRunId }),
+            results: chosen.map(result => ({
+              toolcall_id: result.toolCallId,
+              toolcall_name: context.toolNames[result.toolCallId] ?? (result.name !== '' ? result.name : 'tool'),
+              toolcall_resp: result.content,
+              toolcall_status: result.isError ? 'error' : 'success',
+              is_truncated: false,
+            })),
+          })
+          return {
+            response: response.ok
+              ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
+              : response,
+            maxTokens,
+          }
+        }
+      }
+
+      const imageIds: string[] = []
+      try {
+        for (const image of collectAgentV3CurrentImages(wireMessages)) {
+          imageIds.push(await uploadAgentV3Image(trackedFetch, this.product.agentHost, identity, hints, image.data, image.mime))
+        }
+      } catch (error) {
+        this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
+        return undefined
+      }
+      const body = buildAgentV3Body(inlineAgentV3LocalFiles(wireMessages), options.model, {
+        identity,
+        conversationId,
+        imageIds,
+        toolSpecs: buildAgentV3ToolSpecs(options.tools),
+        ...(options.system === undefined ? {} : { system: options.system }),
+        ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
+      })
+      const response = await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
+        method: 'POST',
+        headers: buildAgentV3Headers(identity, hints),
+        body: JSON.stringify(body),
+        signal: options.signal,
+      })
+      return {
+        response: response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response,
+        maxTokens,
+      }
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {

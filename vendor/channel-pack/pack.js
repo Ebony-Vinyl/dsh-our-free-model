@@ -39407,7 +39407,7 @@ function registerQoderLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-import { createHash as createHash6, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID4 } from "node:crypto";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError8, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
@@ -40812,6 +40812,766 @@ function usageWithCacheRead(base, cacheReadTokens) {
   };
 }
 
+// vendor/channel-pack/src/trae-agent-v3.ts
+import { createHash as createHash6, randomBytes as randomBytes5 } from "node:crypto";
+import { statSync, readFileSync as readFileSync6 } from "node:fs";
+var TRAE_AGENT_V3_CREATE_PATH = "/api/agent/v3/create_agent_task";
+var TRAE_AGENT_V3_COMMIT_PATH = "/api/agent/v3/commit_toolcall_result";
+var TRAE_AGENT_V3_UPLOAD_URL_PATH = "/api/ide/v1/get_resource_upload_url";
+var TRAE_AGENT_V3_UPLOAD_COMMIT_PATH = "/api/ide/v1/commit_resource_upload_result";
+var TRAE_AGENT_V3_IDE_VERSION = "3.4.38";
+var TRAE_AGENT_V3_VERSION_CODE = "20261124";
+var TRAE_AGENT_V3_APP_ID = "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8";
+var taskContexts = /* @__PURE__ */ new Map();
+function isTraeAgentV3Enabled() {
+  const raw = process.env.DSH_TRAE_AGENT_V3;
+  if (raw === void 0) return false;
+  const value = raw.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+function rememberAgentV3TaskContext(key, context) {
+  if (key !== "") taskContexts.set(key, context);
+}
+function takeAgentV3TaskContext(key) {
+  return key === "" ? void 0 : taskContexts.get(key);
+}
+function forgetAgentV3TaskContext(key) {
+  if (key !== "") taskContexts.delete(key);
+}
+function agentV3ConversationId(upstreamSessionId) {
+  const compact = typeof upstreamSessionId === "string" ? upstreamSessionId.replace(/-/g, "") : "";
+  const hex = /^[0-9a-f]{24,}$/i.test(compact) ? compact : createHash6("sha256").update(`trae-agent-v3:${upstreamSessionId ?? randomBytes5(12).toString("hex")}`).digest("hex");
+  return hex.slice(0, 24);
+}
+function buildAgentV3Headers(identity, hints = {}, accept = "text/event-stream") {
+  return {
+    "Content-Type": "application/json",
+    Accept: accept,
+    Authorization: `Cloud-IDE-JWT ${identity.accessToken}`,
+    "X-Ide-Token": identity.accessToken,
+    "X-Cloudide-Token": identity.accessToken,
+    "x-plugin-channel": "icube-ai",
+    "User-Agent": `Trae/${TRAE_AGENT_V3_IDE_VERSION}`,
+    "x-app-id": TRAE_AGENT_V3_APP_ID,
+    "x-app-version-code": TRAE_AGENT_V3_VERSION_CODE,
+    "x-ide-version-code": TRAE_AGENT_V3_VERSION_CODE,
+    "X-Device-Cpu": hints.deviceCpu ?? "Intel",
+    "X-Device-Id": identity.deviceId,
+    "X-Machine-Id": identity.machineId,
+    "X-Device-Brand": hints.deviceBrand ?? "83DG",
+    "X-Device-Type": hints.deviceType ?? "windows",
+    "X-Os-Version": hints.osVersion ?? "Windows%2011%20Pro",
+    "X-Uid": identity.userId
+  };
+}
+function collectAgentV3ToolResults(messages) {
+  const results = [];
+  if (!Array.isArray(messages)) return results;
+  for (const raw of messages) {
+    const message = raw;
+    if (message?.role !== "tool") continue;
+    const content = message.content;
+    results.push({
+      toolCallId: typeof message.tool_call_id === "string" ? message.tool_call_id : "",
+      name: typeof message.name === "string" ? message.name : "",
+      content: typeof content === "string" ? content : Array.isArray(content) ? content.filter((part) => part?.type === "text").map((part) => String(part.text ?? "")).join("\n") : "",
+      isError: message.isError === true
+    });
+  }
+  return results;
+}
+function buildAgentV3ToolSpecs(tools) {
+  const specs = [];
+  const names = [];
+  const seen = /* @__PURE__ */ new Set();
+  if (!Array.isArray(tools)) return { servers: [], names: {}, available: [] };
+  for (const rawTool of tools) {
+    const tool = rawTool !== null && typeof rawTool === "object" ? rawTool : void 0;
+    if (tool === void 0) continue;
+    const fn = tool.function !== null && typeof tool.function === "object" ? tool.function : tool;
+    const name2 = typeof fn.name === "string" ? fn.name.trim() : "";
+    if (name2 === "" || seen.has(name2)) continue;
+    const description = typeof fn.description === "string" ? fn.description : "";
+    let schema = JSON.stringify({ type: "object", properties: {} });
+    const rawParameters = fn.parameters;
+    if (typeof rawParameters === "string") {
+      try {
+        JSON.parse(rawParameters);
+        schema = rawParameters;
+      } catch {
+      }
+    } else if (rawParameters !== null && typeof rawParameters === "object" && !Array.isArray(rawParameters)) {
+      schema = JSON.stringify(rawParameters);
+    }
+    specs.push({ name: name2, label: name2, full_label: `client_${name2}`, description, input_schema: schema });
+    names.push(name2);
+    seen.add(name2);
+  }
+  if (specs.length === 0) return { servers: [], names: {}, available: [] };
+  return {
+    servers: [{
+      server_name: "client",
+      server_label: "client",
+      defer_loading: false,
+      defer_loading_server_name: "client",
+      tools: specs
+    }],
+    names: { client: names },
+    available: names.map((name2) => `client_${name2}`)
+  };
+}
+function mergeAgentV3ToolArguments(fragments) {
+  const slots = /* @__PURE__ */ new Map();
+  const order = [];
+  for (const fragment of fragments) {
+    let object = fragment;
+    if (typeof fragment === "string") {
+      try {
+        object = JSON.parse(fragment);
+      } catch {
+        continue;
+      }
+    }
+    if (object === null || typeof object !== "object" || Array.isArray(object)) continue;
+    for (const [key, value] of Object.entries(object)) {
+      if (!slots.has(key)) {
+        slots.set(key, { string: "", raw: null, isString: false });
+        order.push(key);
+      }
+      const slot2 = slots.get(key);
+      if (typeof value === "string") {
+        if (value === "") continue;
+        slot2.isString = true;
+        if (slot2.string !== "" && value.startsWith(slot2.string)) slot2.string = value;
+        else slot2.string += value;
+      } else {
+        slot2.raw = value;
+      }
+    }
+  }
+  if (order.length === 0) {
+    for (let index = fragments.length - 1; index >= 0; index -= 1) {
+      try {
+        const fragment = fragments[index];
+        const object = typeof fragment === "string" ? JSON.parse(fragment) : fragment;
+        if (object !== null && typeof object === "object" && !Array.isArray(object)) return object;
+      } catch {
+      }
+    }
+    return {};
+  }
+  const result = {};
+  for (const key of order) {
+    const slot2 = slots.get(key);
+    result[key] = slot2.isString ? slot2.string : slot2.raw;
+  }
+  return result;
+}
+function unwrapAgentV3ToolCall(toolName, args, allowedNames) {
+  let name2 = toolName.trim();
+  const strip = (value) => {
+    if (!allowedNames.has(value) && value.startsWith("client_") && allowedNames.has(value.slice(7))) return value.slice(7);
+    return value;
+  };
+  name2 = strip(name2);
+  if (name2 === "run_mcp") {
+    const innerRaw = args.tool_name ?? args.name;
+    if (typeof innerRaw === "string" && innerRaw.trim() !== "") {
+      const innerName = strip(innerRaw.trim());
+      let innerArgs = args.args ?? args.arguments;
+      if (typeof innerArgs === "string") {
+        try {
+          innerArgs = JSON.parse(innerArgs);
+        } catch {
+          innerArgs = { arguments: innerArgs };
+        }
+      }
+      return {
+        name: innerName,
+        args: innerArgs !== null && typeof innerArgs === "object" && !Array.isArray(innerArgs) ? innerArgs : {}
+      };
+    }
+  }
+  return { name: name2, args };
+}
+function collectAgentV3CurrentImages(messages) {
+  const images = [];
+  if (!Array.isArray(messages)) return images;
+  let lastUser;
+  for (const message of messages) {
+    if (message !== null && typeof message === "object" && message.role === "user") lastUser = message;
+  }
+  const content = lastUser?.content;
+  if (!Array.isArray(content)) return images;
+  for (const part of content) {
+    const url = part?.type === "image_url" ? typeof part.image_url === "string" ? part.image_url : part.image_url?.url : void 0;
+    if (typeof url !== "string" || !url.startsWith("data:")) continue;
+    const match = /^data:([^;,]+);base64,(.*)$/s.exec(url);
+    if (match === null) continue;
+    const mime = match[1].toLowerCase();
+    if (!mime.startsWith("image/")) continue;
+    images.push({ mime, data: Buffer.from(match[2], "base64") });
+  }
+  return images;
+}
+function crc32(buffer) {
+  let crc = 4294967295;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = crc >>> 1 ^ 3988292384 & -(crc & 1);
+    }
+  }
+  return (crc ^ 4294967295) >>> 0;
+}
+var IMAGE_MIME_EXT = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif"
+};
+async function uploadAgentV3Image(fetchImpl, origin, identity, hints, data, mime) {
+  const extension = IMAGE_MIME_EXT[mime];
+  if (extension === void 0) throw new Error(`unsupported image MIME type: ${mime}`);
+  const headers = buildAgentV3Headers(identity, hints, "application/json");
+  const filename = `${randomBytes5(12).toString("hex")}.${extension}`;
+  const metaResponse = await fetchImpl(`${origin}${TRAE_AGENT_V3_UPLOAD_URL_PATH}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ targets: [filename], biz_type: "image" })
+  });
+  if (!metaResponse.ok) {
+    void metaResponse.body?.cancel().catch(() => {
+    });
+    throw new Error(`image upload URL request failed: HTTP ${metaResponse.status}`);
+  }
+  const meta = await metaResponse.json();
+  const info = meta?.Result ?? meta?.result ?? meta;
+  const stores2 = Array.isArray(info?.store_infos) ? info.store_infos : [];
+  const store2 = stores2[0] ?? {};
+  const storeUri = String(store2.store_uri ?? store2.storeUri ?? "").trim();
+  const auth = String(store2.auth ?? store2.Authorization ?? "").trim();
+  const sessionKey = String(info?.session_key ?? info?.sessionKey ?? "").trim();
+  const hosts = info?.upload_hosts ?? info?.uploadHosts ?? [];
+  const host = Array.isArray(hosts) ? String(hosts[0] ?? "") : String(hosts ?? "");
+  if (storeUri === "") throw new Error("image upload URL response has no store_uri");
+  const putUrl = storeUri.startsWith("http") ? storeUri : `https://${host.replace(/\/$/, "")}/${storeUri.replace(/^\//, "")}`;
+  const putResponse = await fetchImpl(putUrl, {
+    method: "PUT",
+    headers: {
+      Authorization: auth,
+      "Content-CRC32": crc32(data).toString(16).padStart(8, "0"),
+      "Content-Type": mime
+    },
+    body: data
+  });
+  if (!putResponse.ok) {
+    void putResponse.body?.cancel().catch(() => {
+    });
+    throw new Error(`image upload failed: HTTP ${putResponse.status}`);
+  }
+  void putResponse.body?.cancel().catch(() => {
+  });
+  let override = "";
+  try {
+    const commitResponse = await fetchImpl(`${origin}${TRAE_AGENT_V3_UPLOAD_COMMIT_PATH}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ oids: [storeUri], success_oids: [storeUri], session_key: sessionKey, biz_type: "image" })
+    });
+    if (commitResponse.ok) {
+      const committed = await commitResponse.json();
+      override = findOverrideResourceId(committed);
+    } else {
+      void commitResponse.body?.cancel().catch(() => {
+      });
+    }
+  } catch {
+  }
+  return override !== "" ? override : storeUri;
+}
+function findOverrideResourceId(value) {
+  if (value === null || typeof value !== "object") return "";
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findOverrideResourceId(item);
+      if (found !== "") return found;
+    }
+    return "";
+  }
+  for (const [key, item] of Object.entries(value)) {
+    if (/override_resource_id|overrideResourceId/i.test(key) && typeof item === "string" && item !== "") return item;
+  }
+  for (const item of Object.values(value)) {
+    const found = findOverrideResourceId(item);
+    if (found !== "") return found;
+  }
+  return "";
+}
+async function commitAgentV3ToolCallResult(fetchImpl, origin, identity, hints, options) {
+  const headers = buildAgentV3Headers(identity, hints);
+  const body = {
+    conversation_id: options.conversationId,
+    task_id: options.taskId,
+    // Every result carries the run it belongs to; the gateway resolves the
+    // agent context by `agent_run_id` and answers `4000100 failed to get agent
+    // context` when it is missing.
+    toolcall_results: options.results.map((result) => ({
+      ...result,
+      ...options.agentRunId === void 0 ? {} : { agent_run_id: options.agentRunId }
+    })),
+    user_id: identity.userId,
+    device_id: identity.deviceId,
+    access_type: 0,
+    permission_profile_id: "auto_approval",
+    request_seq: 1,
+    biz_context: { window_type: "Agent" }
+  };
+  return fetchImpl(`${origin}${TRAE_AGENT_V3_COMMIT_PATH}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body)
+  });
+}
+function contentText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n");
+}
+function formatTranscript(messages) {
+  const formatted = [];
+  for (const message of messages) {
+    const role = String(message?.role ?? "").trim().toLowerCase();
+    const text = contentText(message?.content);
+    if (role === "system" || role === "developer") continue;
+    if (role === "assistant") {
+      const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+      const parts = [];
+      if (text !== "") parts.push(`Assistant: ${text}`);
+      for (const call of calls) {
+        const fn = call?.function ?? {};
+        const name2 = String(fn?.name ?? call?.name ?? "tool");
+        const args = fn?.arguments ?? call?.arguments;
+        const rendered = args === null || args === void 0 ? "{}" : typeof args === "object" ? JSON.stringify(args) : String(args);
+        parts.push(`Assistant [tool_call ${name2}(${String(call?.id ?? "")})]: ${rendered}`);
+      }
+      if (parts.length === 0) parts.push("Assistant:");
+      formatted.push(parts.join("\n\n"));
+    } else if (role === "tool" || role === "function") {
+      formatted.push(`Tool(${String(message?.tool_call_id ?? message?.call_id ?? "")}): ${text}`);
+    } else if (role === "user") {
+      formatted.push(`User: ${text}`);
+    } else {
+      formatted.push(`${role || "user"}: ${text}`);
+    }
+  }
+  return formatted.filter((part) => part.length > 0).join("\n\n");
+}
+function buildAgentV3Body(messages, model, options) {
+  const list = Array.isArray(messages) ? messages : [];
+  const systemParts = [];
+  if (typeof options.system === "string" && options.system.length > 0) systemParts.push(options.system);
+  for (const message of list) {
+    const role = String(message?.role ?? "").trim().toLowerCase();
+    if (role === "system" || role === "developer") {
+      const text = contentText(message?.content);
+      if (text.length > 0) systemParts.push(text);
+    }
+  }
+  const systemPrompt = systemParts.join("\n\n");
+  const transcript = formatTranscript(list);
+  const prompt = `## Conversation Transcript
+
+${transcript}`;
+  const imageIds = Array.isArray(options.imageIds) ? options.imageIds : [];
+  const userMessages = [{ type: "text", text_content: prompt }];
+  const queryItems = [{ type: "text", data: { content: prompt } }];
+  for (const imageId of imageIds) {
+    userMessages.push({ type: "image", image_id: imageId });
+    queryItems.push({ type: "image", data: { image_id: imageId } });
+  }
+  const query = JSON.stringify(queryItems);
+  const now = /* @__PURE__ */ new Date();
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", weekday: "long" }).format(now);
+  const variables = {
+    agent_name: "Agent",
+    agent_type: "solo_agent",
+    is_solo_mode: true,
+    is_in_chat_mode: false,
+    is_in_plan_v2: true,
+    finish_tool_name: "finish",
+    response_can_be_text: true,
+    native_function_call: true,
+    is_auto_mode: false,
+    powered_by: model,
+    date,
+    current_time: date.replace(/-/g, "") + " 00:00:00, " + weekday,
+    user_timezone: "Asia/Shanghai",
+    workspace_folder: "",
+    workspace_folders: "",
+    workspace_rule: "",
+    global_rule: "",
+    left_turns: null,
+    enable_multi_agent_reader: false,
+    sub_agents: null,
+    parent_agent_instruction: null,
+    raw_input: prompt,
+    input: prompt,
+    user_input: prompt,
+    doc_type: "",
+    sandbox_mode_enabled: "true"
+  };
+  const specs = options.toolSpecs ?? { servers: [], names: {}, available: [] };
+  const body = {
+    agent_id: null,
+    tunnel_id: null,
+    is_custom_model: false,
+    provider: "",
+    conversation_id: options.conversationId,
+    session_id: options.sessionId ?? randomBytes5(12).toString("hex"),
+    user_id: options.identity.userId,
+    device_id: options.identity.deviceId,
+    ide_version: TRAE_AGENT_V3_IDE_VERSION,
+    plugin_channel: "stable_cn",
+    agent_type: "solo_agent",
+    function: "solo_agent",
+    config_name: model,
+    model_name: model,
+    config_source: 1,
+    agent_version: "v3",
+    mode_type: 2,
+    is_solo_mode: true,
+    session_type: "side_chat",
+    permission_profile_id: "auto_approval",
+    extra: { auth_token: options.identity.accessToken, user_scope: "marscode" },
+    query,
+    user_input: {
+      id: randomBytes5(12).toString("hex"),
+      messages: userMessages,
+      query
+    },
+    history_id_list: [],
+    missing_history: null,
+    available_tool_list: specs.available,
+    mcp_tool_list: specs.servers,
+    mcp_tool_name: specs.names,
+    render_context: {
+      variables: JSON.stringify(variables),
+      references: {}
+    },
+    request_seq: 1,
+    queue_id: null,
+    custom_agent_list: [],
+    custom_subagent_info: {},
+    extra_config: {
+      disable_parallel_agent: true,
+      enable_todo_list: true,
+      enable_core_memory: false,
+      enable_ask_user_question_tool_user_config: true,
+      enable_init_command_user_config: false,
+      enable_chat_memory_user_config: false,
+      enable_cloud_memory_client_config: false,
+      disable_exit_plan_mode_tool: true,
+      visible_session_ids: null,
+      hooks_configured: false
+    },
+    skill_list: [],
+    skill_list_changed: false,
+    access_type: 0,
+    is_remote_req: false,
+    mcp_folder_base_path: "",
+    enable_decouple_model_extra_config: true,
+    history_message_limit: 600,
+    raw_rules: systemPrompt === "" ? [] : [{ file_path: "SYSTEM_INSTRUCTIONS.md", content: systemPrompt, rule_type: "always_apply" }]
+  };
+  if (typeof options.reasoningEffort === "string" && options.reasoningEffort.length > 0) {
+    body.reasoning_effort_level = options.reasoningEffort;
+  }
+  return body;
+}
+var BINARY_EXTENSIONS = /* @__PURE__ */ new Set([
+  "pdf",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "ppt",
+  "pptx",
+  "odt",
+  "ods",
+  "odp",
+  "zip",
+  "rar",
+  "7z",
+  "tar",
+  "gz",
+  "bz2",
+  "xz",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "bmp",
+  "webp",
+  "svg",
+  "ico",
+  "tiff",
+  "mp3",
+  "mp4",
+  "wav",
+  "avi",
+  "mov",
+  "mkv",
+  "flac",
+  "ogg",
+  "webm",
+  "exe",
+  "dll",
+  "so",
+  "dylib",
+  "bin",
+  "iso",
+  "wasm"
+]);
+function readTraeFileAsText(path2, maxBytes = 512 * 1024) {
+  let stats2;
+  try {
+    stats2 = statSync(path2);
+  } catch (error) {
+    return { ok: false, reason: `cannot read ${path2}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (!stats2.isFile()) return { ok: false, reason: `${path2} is not a regular file` };
+  const name2 = path2.split(/[\\/]/).pop() ?? path2;
+  const dot = name2.lastIndexOf(".");
+  if (dot >= 0 && BINARY_EXTENSIONS.has(name2.slice(dot + 1).toLowerCase())) {
+    return {
+      ok: false,
+      binary: true,
+      name: name2,
+      reason: `${name2} is a binary file (${stats2.size} bytes); its content must be extracted by a document reader`
+    };
+  }
+  let content;
+  try {
+    content = readFileSync6(path2, "utf8");
+  } catch (error) {
+    return { ok: false, reason: `cannot read ${name2}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if (content.includes("\0")) {
+    return { ok: false, binary: true, name: name2, reason: `${name2} looks binary (${stats2.size} bytes)` };
+  }
+  if (content.length > maxBytes) return { ok: true, name: name2, truncated: true, content: content.slice(0, maxBytes) };
+  return { ok: true, name: name2, content };
+}
+function inlineAgentV3LocalFiles(messages) {
+  if (!Array.isArray(messages)) return messages;
+  const notes = [];
+  for (const raw of messages) {
+    const message = raw;
+    if (message === null || typeof message !== "object") continue;
+    const text = contentText(message.content);
+    if (text === "") continue;
+    for (const match of text.matchAll(/@((?:[A-Za-z]:\\|\/)[^\s"'<>|]+)/g)) {
+      const file = readTraeFileAsText(match[1]);
+      if (file.ok) {
+        notes.push(`
+
+--- \u6587\u4EF6\u5185\u5BB9: ${file.name}${file.truncated === true ? " (\u5DF2\u622A\u65AD)" : ""} ---
+${file.content}`);
+      } else if (file.binary === true) {
+        notes.push(`
+
+--- \u9644\u4EF6: ${file.name ?? match[1]} ---
+${file.reason}`);
+      }
+    }
+  }
+  if (notes.length === 0) return messages;
+  const copy = messages.map((row) => ({ ...row }));
+  let index = copy.length - 1;
+  while (index >= 0 && copy[index].role !== "user") index -= 1;
+  if (index < 0) return messages;
+  const target = copy[index];
+  const addition = notes.join("");
+  if (typeof target.content === "string") target.content = `${target.content}${addition}`;
+  else if (Array.isArray(target.content)) target.content = [...target.content, { type: "text", text: addition }];
+  else target.content = addition;
+  return copy;
+}
+function translateAgentV3Response(response, options) {
+  if (response.body === null) return response;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let taskId = options.taskContext?.taskId;
+  let agentRunId = options.taskContext?.agentRunId;
+  const slots = /* @__PURE__ */ new Map();
+  let order = 0;
+  let closed = false;
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event, data) => {
+        controller.enqueue(encoder.encode(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`));
+      };
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        const calls = [];
+        const toolNames = {};
+        for (const slot2 of [...slots.values()].sort((a, b) => a.order - b.order)) {
+          if (slot2.rawName === "") continue;
+          const merged = mergeAgentV3ToolArguments(slot2.fragments);
+          const allowed = options.knownTools ?? /* @__PURE__ */ new Set();
+          const unwrapped = unwrapAgentV3ToolCall(slot2.rawName, merged, allowed);
+          if (unwrapped.name === "") continue;
+          const id = slot2.id !== "" ? slot2.id : `call_${calls.length}`;
+          toolNames[id] = slot2.rawName;
+          calls.push({
+            index: calls.length,
+            id,
+            type: "function",
+            function: { name: unwrapped.name, arguments: JSON.stringify(unwrapped.args) }
+          });
+        }
+        if (calls.length > 0) send("output", { tool_calls: calls });
+        if (calls.length > 0 && taskId !== void 0) {
+          rememberAgentV3TaskContext(options.conversationId, {
+            taskId,
+            ...agentRunId === void 0 ? {} : { agentRunId },
+            conversationId: options.conversationId,
+            pendingToolCallIds: calls.map((call) => String(call.id)),
+            toolNames
+          });
+        } else if (calls.length === 0) {
+          forgetAgentV3TaskContext(options.conversationId);
+        }
+        send("done", { finish_reason: calls.length > 0 ? "tool_calls" : "stop" });
+        controller.close();
+      };
+      const dispatch = (event, raw) => {
+        if (event === "task_created") {
+          if (typeof raw.task_id === "string") taskId = raw.task_id;
+          if (typeof raw.agent_run_id === "string") agentRunId = raw.agent_run_id;
+          return;
+        }
+        if (event === "thought") {
+          const response2 = typeof raw.thought === "string" ? raw.thought : "";
+          const reasoning = typeof raw.reasoning_content === "string" ? raw.reasoning_content : "";
+          if (response2 !== "" || reasoning !== "") {
+            send("output", {
+              ...response2 === "" ? {} : { response: response2 },
+              ...reasoning === "" ? {} : { reasoning_content: reasoning }
+            });
+          }
+          return;
+        }
+        if (event === "output" || event === "message") {
+          const response2 = typeof raw.response === "string" ? raw.response : typeof raw.content === "string" ? raw.content : typeof raw.message === "string" ? raw.message : "";
+          const reasoning = typeof raw.reasoning_content === "string" ? raw.reasoning_content : typeof raw.reasoning === "string" ? raw.reasoning : "";
+          if (response2 !== "" || reasoning !== "") {
+            send("output", {
+              ...response2 === "" ? {} : { response: response2 },
+              ...reasoning === "" ? {} : { reasoning_content: reasoning }
+            });
+          }
+          return;
+        }
+        if (event === "tool_call") {
+          const id = typeof raw.toolcall_id === "string" && raw.toolcall_id !== "" ? raw.toolcall_id : typeof raw.tool_call_id === "string" && raw.tool_call_id !== "" ? raw.tool_call_id : typeof raw.toolCallId === "string" ? raw.toolCallId : "";
+          const name2 = typeof raw.tool_name === "string" ? raw.tool_name : typeof raw.name === "string" ? raw.name : "";
+          if (id === "" && name2 === "") return;
+          const key = id !== "" ? id : `name:${name2}`;
+          let slot2 = slots.get(key);
+          if (slot2 === void 0) {
+            slot2 = { id, rawName: name2, fragments: [], order: order++ };
+            slots.set(key, slot2);
+          }
+          if (name2 !== "") slot2.rawName = name2;
+          const args = raw.arguments ?? raw.args;
+          if (args !== void 0 && args !== null && args !== "") slot2.fragments.push(args);
+          return;
+        }
+        if (event === "token_usage") {
+          send("token_usage", raw);
+          return;
+        }
+        if (event === "error") {
+          send("error", raw);
+          return;
+        }
+        if (event === "turn_completion") {
+          finish();
+        }
+      };
+      try {
+        let buffer = "";
+        let currentEvent = "";
+        let currentData = "";
+        let eof = false;
+        for (; ; ) {
+          if (closed) break;
+          const read = await reader.read();
+          if (read.done) {
+            buffer += decoder.decode();
+            buffer += "\n\n";
+            eof = true;
+          } else {
+            buffer += decoder.decode(read.value, { stream: true });
+          }
+          let newline;
+          while ((newline = buffer.indexOf("\n")) !== -1) {
+            const line2 = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            if (line2.trim().length === 0) {
+              if (currentEvent !== "" || currentData.trim() !== "") {
+                let raw;
+                try {
+                  const parsed = JSON.parse(currentData);
+                  if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) raw = parsed;
+                } catch {
+                  raw = void 0;
+                }
+                const name2 = currentEvent;
+                currentEvent = "";
+                currentData = "";
+                if (name2 !== "" && raw !== void 0) dispatch(name2, raw);
+              }
+              continue;
+            }
+            const trimmed = line2.trim();
+            if (trimmed.startsWith("event:")) currentEvent = trimmed.slice(6).trim();
+            else if (trimmed.startsWith("data:")) currentData += trimmed.slice(5);
+          }
+          if (eof) {
+            if (!closed) finish();
+            break;
+          }
+        }
+        if (!closed) finish();
+      } catch (error) {
+        if (!closed) {
+          closed = true;
+          controller.error(error);
+        }
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {
+        }
+      }
+    },
+    cancel() {
+      void reader.cancel().catch(() => {
+      });
+    }
+  });
+  return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
 // vendor/channel-pack/src/trae-adapter.ts
 var TRAE_EFFORT_NAMES = {
   light: "Light",
@@ -41346,7 +42106,7 @@ function traeConversationId(credential, sessionId) {
   if (sid.length === 0) return void 0;
   const identity = traeChatIdentitySeed(credential);
   const seed = credential.uid?.trim() ? `${identity}:${sid}` : JSON.stringify([identity, sid]);
-  const hex = createHash6("sha256").update(`trae-conversation:${seed}`, "utf8").digest("hex").slice(0, 32).split("");
+  const hex = createHash7("sha256").update(`trae-conversation:${seed}`, "utf8").digest("hex").slice(0, 32).split("");
   hex[12] = "5";
   hex[16] = (Number.parseInt(hex[16], 16) & 3 | 8).toString(16);
   const s = hex.join("");
@@ -41928,6 +42688,8 @@ var TraeAdapter = class extends LlmAdapter3 {
     const { maxMode, rawModel, contextWindow = TRAE_DEV_CONTEXT_TOKENS } = route;
     const modelMaxTokens = this.maxOutputTokensFor(options.model, route) ?? Math.min(clampTraeMaxTokens(TRAE_DEFAULT_MAX_COMPLETION_TOKENS) ?? TRAE_DEFAULT_MAX_COMPLETION_TOKENS, contextWindow);
     const maxTokens = options.maxTokens !== void 0 && Number.isFinite(options.maxTokens) && options.maxTokens > 0 ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens;
+    const agentV3 = await this.sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens);
+    if (agentV3 !== void 0) return agentV3;
     openaiBody.max_tokens = maxTokens;
     openaiBody.context_window_size = contextWindow;
     openaiBody.prompt_max_tokens = contextWindow - maxTokens;
@@ -41966,6 +42728,105 @@ var TraeAdapter = class extends LlmAdapter3 {
         return this.fetchImpl(`${this.product.agentHost}${path2}`, { method: "POST", headers, body, signal: options.signal });
       }, accountId);
       return { response, maxTokens };
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      if (isTransportError3(error)) {
+        throw new LlmError8(`trae: transport error: ${errorMessage3(error)}`, "TRANSPORT", { cause: error });
+      }
+      throw error;
+    }
+  }
+  /**
+   * agent-v3 task transport (`DSH_TRAE_AGENT_V3=1`).
+   *
+   * Returns `undefined` when the path does not apply (env off, a model outside
+   * the `solo_agent` roster, or an image the resource API refused) so the
+   * caller falls back to the existing `llm_utils_chat` route unchanged.
+   */
+  async sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens) {
+    if (!isTraeAgentV3Enabled()) return void 0;
+    const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
+    if (uid === "" || credential.access_token.length === 0) return void 0;
+    const channel = route.meta?.function;
+    if (channel !== void 0 && channel !== "solo_agent") return void 0;
+    const identity = {
+      userId: uid,
+      deviceId: traeChatDeviceId(credential),
+      machineId: traeChatMachineId(credential),
+      accessToken: credential.access_token
+    };
+    const hints = {
+      deviceCpu: this.product.deviceCpu,
+      deviceBrand: this.product.deviceBrand,
+      deviceType: this.product.deviceType,
+      osVersion: this.product.osVersion
+    };
+    const conversationId = agentV3ConversationId(traeConversationId(credential, sessionId));
+    const knownTools = /* @__PURE__ */ new Set();
+    for (const tool of options.tools ?? []) {
+      const raw = tool;
+      const name2 = typeof raw?.name === "string" ? raw.name : typeof raw?.function?.name === "string" ? raw.function.name : "";
+      if (name2 !== "") knownTools.add(name2);
+    }
+    const trackedFetch = (input, init) => dispatchAttempt(() => {
+      const dispatched = options[TRAE_DISPATCH_ACCOUNT];
+      if (dispatched || accountId) options.signal?.throwIfAborted();
+      if (dispatched) dispatched.id = accountId;
+      if (accountId) reportLedgerAccount(this.product.id, accountId);
+      return this.fetchImpl(input, init);
+    }, accountId);
+    try {
+      const toolResults = collectAgentV3ToolResults(wireMessages);
+      const context = takeAgentV3TaskContext(conversationId);
+      if (toolResults.length > 0 && context !== void 0) {
+        const pending = new Set(context.pendingToolCallIds);
+        const chosen = toolResults.filter((result) => pending.has(result.toolCallId));
+        if (chosen.length > 0) {
+          const response2 = await commitAgentV3ToolCallResult(trackedFetch, this.product.agentHost, identity, hints, {
+            conversationId: context.conversationId || conversationId,
+            taskId: context.taskId,
+            ...context.agentRunId === void 0 ? {} : { agentRunId: context.agentRunId },
+            results: chosen.map((result) => ({
+              toolcall_id: result.toolCallId,
+              toolcall_name: context.toolNames[result.toolCallId] ?? (result.name !== "" ? result.name : "tool"),
+              toolcall_resp: result.content,
+              toolcall_status: result.isError ? "error" : "success",
+              is_truncated: false
+            }))
+          });
+          return {
+            response: response2.ok ? translateAgentV3Response(response2, { conversationId, knownTools, taskContext: context }) : response2,
+            maxTokens
+          };
+        }
+      }
+      const imageIds = [];
+      try {
+        for (const image of collectAgentV3CurrentImages(wireMessages)) {
+          imageIds.push(await uploadAgentV3Image(trackedFetch, this.product.agentHost, identity, hints, image.data, image.mime));
+        }
+      } catch (error) {
+        this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`);
+        return void 0;
+      }
+      const body = buildAgentV3Body(inlineAgentV3LocalFiles(wireMessages), options.model, {
+        identity,
+        conversationId,
+        imageIds,
+        toolSpecs: buildAgentV3ToolSpecs(options.tools),
+        ...options.system === void 0 ? {} : { system: options.system },
+        ...options.reasoningEffort === void 0 ? {} : { reasoningEffort: String(options.reasoningEffort) }
+      });
+      const response = await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
+        method: "POST",
+        headers: buildAgentV3Headers(identity, hints),
+        body: JSON.stringify(body),
+        signal: options.signal
+      });
+      return {
+        response: response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response,
+        maxTokens
+      };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
@@ -43778,10 +44639,10 @@ import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 import { randomUUID as randomUUID6 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash7, createHmac, randomUUID as randomUUID5 } from "node:crypto";
+import { createHash as createHash8, createHmac, randomUUID as randomUUID5 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
-  return createHash7("md5").update(body, "utf8").digest("base64");
+  return createHash8("md5").update(body, "utf8").digest("base64");
 }
 function escapeRfc3986(value) {
   return encodeURIComponent(value).replace(/!/g, "%21").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\*/g, "%2A");
@@ -45735,7 +46596,7 @@ function registerLoomyLlm(ctx, options) {
 import { LlmAdapter as LlmAdapter6, LlmError as LlmError12, ReasoningEffortId as ReasoningEffortId6 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/raccoon.ts
-import { createCipheriv, randomBytes as randomBytes5 } from "node:crypto";
+import { createCipheriv, randomBytes as randomBytes6 } from "node:crypto";
 var RACCOON_API_BASE = "https://xiaohuanxiong.com";
 var RACCOON_POINTS_PREFIX = "/api/web/points/v1";
 var RACCOON_DESKTOP_PREFIX = "/api/web/desktop/v1";
@@ -45779,7 +46640,7 @@ function isRaccoonRefreshable(credential) {
 }
 function encryptRaccoonPhone(phone, iv) {
   const key = Buffer.from(RACCOON_PHONE_CIPHER_SECRET, "utf8");
-  const nonce = iv ?? randomBytes5(16);
+  const nonce = iv ?? randomBytes6(16);
   const cipher = createCipheriv("aes-128-cfb", key, nonce);
   cipher.setAutoPadding(false);
   const ciphertext = Buffer.concat([cipher.update(Buffer.from(phone, "utf8")), cipher.final()]);
@@ -49434,7 +50295,7 @@ async function fetchRaccoonOnboardingStatus(product, credential, fetcher = fetch
 }
 
 // vendor/channel-pack/src/raccoon-oauth.ts
-import { randomBytes as randomBytes6 } from "node:crypto";
+import { randomBytes as randomBytes7 } from "node:crypto";
 function parseEnvelope2(payload, status) {
   const record = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? payload : {};
   const code = typeof record.code === "number" ? record.code : status >= 400 ? status : 0;
@@ -49474,7 +50335,7 @@ async function postJson(url, body, fetcher, headers = {}) {
   return { envelope: parseEnvelope2(parsed, response.status), status: response.status };
 }
 function generateQrCode() {
-  return randomBytes6(16).toString("hex");
+  return randomBytes7(16).toString("hex");
 }
 function buildQrImageUrl(product, code) {
   const params = new URLSearchParams({ code, appname: "\u5546\u6C64\u5C0F\u6D63\u718A\u5B98\u7F51" });
@@ -53032,7 +53893,7 @@ var SerialQueue = class {
 };
 
 // vendor/channel-pack/src/zcode-login.ts
-import { randomBytes as randomBytes7, randomUUID as randomUUID9 } from "node:crypto";
+import { randomBytes as randomBytes8, randomUUID as randomUUID9 } from "node:crypto";
 var ZCODE_ORIGIN = "https://zcode.z.ai";
 var ZCODE_OAUTH_CLI_INIT_URL = `${ZCODE_ORIGIN}/api/v1/oauth/cli/init`;
 var zcodeOauthCliPollUrl = (flowId) => `${ZCODE_ORIGIN}/api/v1/oauth/cli/poll/${encodeURIComponent(flowId)}`;
@@ -53045,7 +53906,7 @@ var ZcodeLoginError = class extends Error {
   }
 };
 function generateFlowSecret() {
-  return randomBytes7(32).toString("hex");
+  return randomBytes8(32).toString("hex");
 }
 function generateDeviceMid() {
   return randomUUID9();
@@ -53234,7 +54095,7 @@ async function runZcodeLogin(options = {}) {
 }
 
 // vendor/channel-pack/src/zcode-transport.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 
 // vendor/channel-pack/src/zcode-upstream.ts
 import { release as osRelease } from "node:os";
@@ -53869,7 +54730,7 @@ function waitForCaller(work, signal) {
   });
 }
 function cacheId(credential) {
-  return createHash8("sha256").update(JSON.stringify([
+  return createHash9("sha256").update(JSON.stringify([
     credential.zcode_jwt,
     credential.user_id,
     credential.bigmodel_access_token,
@@ -57278,7 +58139,7 @@ var MINIMAX_REQUEST_TIMEOUT_MS = 3e4;
 var MINIMAX_OAUTH_TIMEOUT_MS = 2e4;
 
 // vendor/channel-pack/src/minimax.ts
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 function decodeJwtExpMs2(token) {
   const segments = token.split(".");
   if (segments.length !== 3 || segments[1] === void 0) return void 0;
@@ -57330,7 +58191,7 @@ var MINIMAX_CHECKIN_QUERY = Object.freeze({
   desktop_version: "0.6.12"
 });
 function md5Hex(value) {
-  return createHash9("md5").update(value, "utf8").digest("hex");
+  return createHash10("md5").update(value, "utf8").digest("hex");
 }
 function buildMinimaxSignedRequest(options) {
   const nowMs = options.nowMs ?? Date.now();
@@ -57448,7 +58309,7 @@ function minimaxFallbackEntries(product = MINIMAX) {
 }
 
 // vendor/channel-pack/src/minimax-credits.ts
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 
 // vendor/channel-pack/src/credits.ts
 function roundCredits(value) {
@@ -57686,7 +58547,7 @@ async function resolveMinimaxUserId(credential, fetcher, product) {
   const known = trimmedString(credential.account_id);
   if (!trimmedString(credential.access_token)) return known ?? "0";
   const now = Date.now();
-  const cacheKey = createHash10("sha256").update(product.apiHost).update("\n").update(credential.access_token).digest("hex");
+  const cacheKey = createHash11("sha256").update(product.apiHost).update("\n").update(credential.access_token).digest("hex");
   const cached2 = minimaxUserIdCache.get(cacheKey);
   if (cached2 !== void 0 && cached2.expiresAt > now) return cached2.id ?? "0";
   const request = buildMinimaxSignedRequest({
@@ -57889,7 +58750,7 @@ function minimaxSiteFetch(fetcher) {
 }
 
 // vendor/channel-pack/src/gemini.ts
-import { randomBytes as randomBytes8 } from "node:crypto";
+import { randomBytes as randomBytes9 } from "node:crypto";
 import { LlmError as LlmError16, ReasoningEffortId as ReasoningEffortId8 } from "@deepseek-ai/dsh-llm";
 var GEMINI_ENDPOINT_DAILY = "https://daily-cloudcode-pa.googleapis.com";
 var GEMINI_ENDPOINT_SANDBOX = "https://daily-cloudcode-pa.sandbox.googleapis.com";
@@ -58000,7 +58861,7 @@ function marshalAlphabetical(value) {
   return sortedStringify(value);
 }
 function newGeminiRequestId(nowMs = Date.now()) {
-  return `agent/${nowMs}/${randomBytes8(4).toString("hex")}`;
+  return `agent/${nowMs}/${randomBytes9(4).toString("hex")}`;
 }
 var GEMINI_UPSTREAM_FLASH = "gemini-3.8-flash";
 var GEMINI_WIRE_TIER = "tiered";
@@ -58360,7 +59221,7 @@ function quotaRejectionHint(text) {
 
 // vendor/channel-pack/src/trae-max-context.ts
 import { randomUUID as randomUUID10 } from "node:crypto";
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync7, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname2, join as join6 } from "node:path";
 function maxContextFile(ctx) {
   const home = resolveChannelPackHome(ctx);
@@ -58371,7 +59232,7 @@ function readTraeMaxContext(ctx) {
   const env = process.env.DSH_TRAE_MAX_MODE;
   if (env !== void 0) return { on: isTruthyFlag(env), overriddenByEnv: true };
   try {
-    const value = JSON.parse(readFileSync6(maxContextFile(ctx), "utf8"));
+    const value = JSON.parse(readFileSync7(maxContextFile(ctx), "utf8"));
     return { on: value?.on === true, overriddenByEnv: false };
   } catch {
     return { on: false, overriddenByEnv: false };
@@ -58395,7 +59256,7 @@ function writeTraeMaxContext(ctx, on) {
 
 // vendor/channel-pack/src/qoder-machine.ts
 import { execFileSync, spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, existsSync as existsSync6, lstatSync as lstatSync2, readFileSync as readFileSync7, readdirSync as readdirSync2 } from "node:fs";
+import { accessSync, constants, existsSync as existsSync6, lstatSync as lstatSync2, readFileSync as readFileSync8, readdirSync as readdirSync2 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname3, isAbsolute as isAbsolute2, join as join7 } from "node:path";
 var RUNTIME_INFO_TIMEOUT_MS = 2e4;
@@ -58417,7 +59278,7 @@ function parseUmidCacheFile(path2) {
   let raw;
   try {
     if (!lstatSync2(dirname3(path2)).isDirectory() || !lstatSync2(path2).isFile()) return void 0;
-    raw = readFileSync7(path2, "utf8");
+    raw = readFileSync8(path2, "utf8");
   } catch {
     return void 0;
   }
@@ -58461,7 +59322,7 @@ function candidatePaths() {
 function parseFile(path2) {
   let raw;
   try {
-    raw = readFileSync7(path2, "utf8");
+    raw = readFileSync8(path2, "utf8");
   } catch {
     return void 0;
   }
@@ -61548,7 +62409,7 @@ async function resetAllAccounts(pool, provider) {
 
 // vendor/channel-pack/src/opencode-rpc.ts
 import { credentialRef as credentialRef10 } from "@deepseek-ai/dsh-credentials";
-import { randomBytes as randomBytes9 } from "node:crypto";
+import { randomBytes as randomBytes10 } from "node:crypto";
 
 // vendor/channel-pack/src/opencode-proxy.ts
 var import_undici = __toESM(require_undici(), 1);
@@ -61760,8 +62621,8 @@ async function handleOpencodeRpc(ctx, pool, method, payload) {
       }
       case "opencode.addAnonymous": {
         const req = call.payload;
-        const id = `${OPENCODE.id}-anon-${randomBytes9(3).toString("hex")}`;
-        const refName = `OPENCODE_ANON_${randomBytes9(4).toString("hex").toUpperCase()}`;
+        const id = `${OPENCODE.id}-anon-${randomBytes10(3).toString("hex")}`;
+        const refName = `OPENCODE_ANON_${randomBytes10(4).toString("hex").toUpperCase()}`;
         const count2 = pool.listAccountsByProvider(OPENCODE.id).filter((a) => a.id.startsWith(`${OPENCODE.id}-anon-`)).length;
         const nickname = typeof req?.nickname === "string" && req.nickname.trim().length > 0 ? req.nickname.trim() : `\u533F\u540D\u901A\u9053 ${count2 + 1}`;
         await ctx.credentials.set(credentialRef10(refName), JSON.stringify({
@@ -62092,7 +62953,7 @@ async function applySubagentAllowlist(configEditor, discoveredRoutes) {
 }
 
 // vendor/channel-pack/src/badge-preferences.ts
-import { existsSync as existsSync7, mkdirSync as mkdirSync6, readFileSync as readFileSync8, renameSync as renameSync6, writeFileSync as writeFileSync7 } from "node:fs";
+import { existsSync as existsSync7, mkdirSync as mkdirSync6, readFileSync as readFileSync9, renameSync as renameSync6, writeFileSync as writeFileSync7 } from "node:fs";
 import { join as join8 } from "node:path";
 var BADGE_PREFERENCES_FILE = "ui-preferences.json";
 var BADGE_PREFERENCES = ["auto", "subscription", "credits"];
@@ -62119,7 +62980,7 @@ var FilePreferenceStore = class {
   load() {
     try {
       if (!existsSync7(this.path)) return DEFAULT_BADGE_PREFERENCE;
-      const parsed = JSON.parse(readFileSync8(this.path, "utf-8"));
+      const parsed = JSON.parse(readFileSync9(this.path, "utf-8"));
       return sanitizeBadgePreference(preferenceFieldOf(parsed));
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u7528\u91CF\u5FBD\u6807\u504F\u597D\u6309\u9ED8\u8BA4\u503C\u5904\u7406: ${String(error)}`);
@@ -62319,7 +63180,7 @@ function isAllFailed(snapshot) {
 }
 
 // vendor/channel-pack/src/auto-checkin.ts
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync9, renameSync as renameSync7, writeFileSync as writeFileSync8 } from "node:fs";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync10, renameSync as renameSync7, writeFileSync as writeFileSync8 } from "node:fs";
 import { join as join9 } from "node:path";
 var AUTO_CHECKIN_FILE = "auto-checkin.json";
 var SCHEMA5 = "channel-pack/auto-checkin/v1";
@@ -62405,7 +63266,7 @@ var FileAutoCheckinStore = class {
   kind = "file";
   load() {
     try {
-      const raw = JSON.parse(readFileSync9(this.path, "utf-8"));
+      const raw = JSON.parse(readFileSync10(this.path, "utf-8"));
       if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
         throw new Error("\u81EA\u52A8\u7B7E\u5230\u914D\u7F6E\u5FC5\u987B\u662F\u5BF9\u8C61");
       }
@@ -65843,8 +66704,8 @@ import { homedir as homedir4 } from "node:os";
 import { join as join11 } from "node:path";
 
 // vendor/channel-pack/src/openai-gateway/auth.ts
-import { mkdirSync as mkdirSync8, readFileSync as readFileSync10, renameSync as renameSync8, writeFileSync as writeFileSync9, existsSync as existsSync8 } from "node:fs";
-import { randomBytes as randomBytes10 } from "node:crypto";
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync11, renameSync as renameSync8, writeFileSync as writeFileSync9, existsSync as existsSync8 } from "node:fs";
+import { randomBytes as randomBytes11 } from "node:crypto";
 import { join as join10 } from "node:path";
 var KEY_FILE = "api-key";
 var KEY_PATTERN2 = /^[A-Za-z0-9_-]{43}$/;
@@ -65855,7 +66716,7 @@ function loadOrCreateApiKey(home, env = process.env) {
   const path2 = join10(directory, KEY_FILE);
   let stored;
   try {
-    stored = readFileSync10(path2, "utf8").trim();
+    stored = readFileSync11(path2, "utf8").trim();
   } catch {
   }
   if (stored) {
@@ -65864,7 +66725,7 @@ function loadOrCreateApiKey(home, env = process.env) {
       `\u7F51\u5173\u5BC6\u94A5\u6587\u4EF6\u5185\u5BB9\u5F02\u5E38\uFF08\u4E0D\u662F\u672C\u63D2\u4EF6\u751F\u6210\u7684\u5F62\u6001\uFF09\uFF1A${path2}\u3002\u53EF\u80FD\u662F\u88AB\u624B\u5DE5\u7F16\u8F91\u6216\u88AB\u5176\u5B83\u7A0B\u5E8F\u6539\u5199\uFF1B\u672C\u63D2\u4EF6\u4E0D\u4F1A\u9759\u9ED8\u66F4\u6362\u5B83\uFF0C\u5426\u5219\u5DF2\u914D\u7F6E\u7684\u5BA2\u6237\u7AEF\u4F1A\u5168\u90E8\u5931\u6548\u3002\u5982\u9700\u66F4\u6362\uFF1A\u5220\u9664\u8BE5\u6587\u4EF6\u540E\u91CD\u542F DSH\uFF08\u4F1A\u91CD\u65B0\u751F\u6210\uFF09\uFF0C\u6216\u6539\u7528 DSH_OPENAI_GATEWAY_API_KEY \u73AF\u5883\u53D8\u91CF\u3002`
     );
   }
-  const key = randomBytes10(32).toString("base64url");
+  const key = randomBytes11(32).toString("base64url");
   mkdirSync8(directory, { recursive: true });
   const temporary = `${path2}.${process.pid}.${Date.now()}.tmp`;
   writeFileSync9(temporary, key, { encoding: "utf8", mode: 384 });
@@ -65872,7 +66733,7 @@ function loadOrCreateApiKey(home, env = process.env) {
     renameSync8(temporary, path2);
   } catch (error) {
     if (existsSync8(path2)) {
-      const existing = readFileSync10(path2, "utf8").trim();
+      const existing = readFileSync11(path2, "utf8").trim();
       if (KEY_PATTERN2.test(existing)) return { value: existing, fromEnv: false, path: path2 };
     }
     throw error;
@@ -66247,7 +67108,7 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash11, randomUUID as randomUUID14 } from "node:crypto";
+import { createHash as createHash12, randomUUID as randomUUID14 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
@@ -66574,7 +67435,7 @@ function chatPartsFromResponses(content) {
 function flatNamespaceToolName(namespace, name2) {
   const flat = `${namespace}__${name2}`;
   if (flat.length <= 64) return flat;
-  const digest = createHash11("sha256").update(flat).digest("hex").slice(0, 8);
+  const digest = createHash12("sha256").update(flat).digest("hex").slice(0, 8);
   return `${flat.slice(0, 55)}_${digest}`;
 }
 function responsesNamespaceToolMap(body) {
@@ -67808,7 +68669,7 @@ function installLoopResume(ctx) {
 }
 
 // vendor/channel-pack/src/token-ledger-store.ts
-import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync11, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
+import { existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync12, renameSync as renameSync9, writeFileSync as writeFileSync10 } from "node:fs";
 import { join as join12 } from "node:path";
 var TOKEN_LEDGER_FILE = "token-ledger.json";
 var TOKEN_LEDGER_DAYS = 90;
@@ -67859,7 +68720,7 @@ var FileLedgerStore = class {
     const out = /* @__PURE__ */ new Map();
     try {
       if (!existsSync9(this.path)) return out;
-      const parsed = JSON.parse(readFileSync11(this.path, "utf-8"));
+      const parsed = JSON.parse(readFileSync12(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       const record = parsed;
       if (typeof record.days !== "object" || record.days === null || Array.isArray(record.days)) return out;
@@ -68047,7 +68908,7 @@ import { Service as Service8 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef12 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash12, randomBytes as randomBytes11 } from "node:crypto";
+import { createHash as createHash13, randomBytes as randomBytes12 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message);
@@ -68152,8 +69013,8 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
   };
 }
 function createMinimaxPkce() {
-  const codeVerifier = randomBytes11(32).toString("base64url");
-  const codeChallenge = createHash12("sha256").update(codeVerifier, "ascii").digest("base64url");
+  const codeVerifier = randomBytes12(32).toString("base64url");
+  const codeChallenge = createHash13("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
 async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMAX) {
@@ -68883,7 +69744,7 @@ function createChannelFetch(options = {}) {
 
 // vendor/channel-pack/src/gemini-oauth.ts
 import { createServer as createServer7 } from "node:http";
-import { randomBytes as randomBytes12 } from "node:crypto";
+import { randomBytes as randomBytes13 } from "node:crypto";
 var GEMINI_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 var GEMINI_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 var GEMINI_USERINFO_ENDPOINT = "https://www.googleapis.com/oauth2/v2/userinfo";
@@ -69137,7 +69998,7 @@ async function listenCallback(handler, preferredPort) {
   return attempt(preferredPort);
 }
 async function startGeminiOAuthFlow(options = {}) {
-  const state = randomBytes12(16).toString("hex");
+  const state = randomBytes13(16).toString("hex");
   let resolveCode = () => {
   };
   let rejectCode = () => {
@@ -69591,15 +70452,15 @@ var GeminiAuth = class extends Service9 {
 };
 
 // vendor/channel-pack/src/gemini-sigstore.ts
-import { createHash as createHash13 } from "node:crypto";
-import { existsSync as existsSync10, mkdirSync as mkdirSync10, readFileSync as readFileSync12, renameSync as renameSync10, writeFileSync as writeFileSync11 } from "node:fs";
+import { createHash as createHash14 } from "node:crypto";
+import { existsSync as existsSync10, mkdirSync as mkdirSync10, readFileSync as readFileSync13, renameSync as renameSync10, writeFileSync as writeFileSync11 } from "node:fs";
 import { dirname as dirname4, join as join13 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
 var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
 function geminiSigKey(role, text) {
   const body = text.length > SIG_KEY_BODY_LIMIT ? text.slice(0, SIG_KEY_BODY_LIMIT) : text;
-  return createHash13("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
+  return createHash14("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
 }
 function geminiToolSigKey(name2, argsJson) {
   return geminiSigKey(`tool:${name2}`, argsJson);
@@ -69716,7 +70577,7 @@ var GeminiSigStore = class {
     if (this.path === void 0) return out;
     try {
       if (!existsSync10(this.path)) return out;
-      const parsed = JSON.parse(readFileSync12(this.path, "utf-8"));
+      const parsed = JSON.parse(readFileSync13(this.path, "utf-8"));
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
       for (const [key, value] of Object.entries(parsed)) {
         if (typeof value !== "object" || value === null) continue;
@@ -69968,7 +70829,7 @@ function buildOpencodePayloadWithToolMap(input) {
 
 // vendor/channel-pack/src/opencode-capability.ts
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { readFileSync as readFileSync13 } from "node:fs";
+import { readFileSync as readFileSync14 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { join as join14 } from "node:path";
 var MEASURED_IMAGE_OVERRIDES = {
@@ -70054,7 +70915,7 @@ function loadDiskCacheSync() {
   if (diskLoaded) return;
   diskLoaded = true;
   try {
-    const raw = readFileSync13(cacheFilePath(), "utf8");
+    const raw = readFileSync14(cacheFilePath(), "utf8");
     const parsed = JSON.parse(raw);
     if (parsed?.version === 3 && Array.isArray(parsed.entries) && parsed.entries.length > 0) {
       memory = parsed.entries;

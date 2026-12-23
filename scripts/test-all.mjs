@@ -201,6 +201,8 @@ const suites = [
   ['channel-trae-cline-renewal', 'trae-cline-renewal-isolated-test.mjs', []],
   // TRAE 「测试」/「重测」探针必须带自己的目录，否则回退 SOLO 端点吃 4011。
   ['channel-trae-probe-catalog', 'trae-probe-catalog-test.mjs', []],
+  // agent-v3 任务传输（DSH_TRAE_AGENT_V3=1）：可选通道，默认关闭。
+  ['channel-trae-agent-v3', 'trae-agent-v3-test.mjs', []],
   ['channel-trae-cline-sessions', 'trae-cline-session-race-test.mjs', []],
   ['channel-loomy-raccoon', 'loomy-raccoon-connectivity-test.mjs', []],
   ['channel-gemini', 'gemini-connectivity-isolated-test.mjs', ['--commit-race']],
