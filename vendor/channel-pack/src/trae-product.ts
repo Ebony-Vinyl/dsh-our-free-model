@@ -7,7 +7,7 @@
  * 以及上游项目 `Sliverkiss/traework2api` 的实测结果。
  *
  * - API 端点：`trae2api/internal/upstream/constants.go`（实测可用的 SOLO 免费通道）；
- * - 客户端常量：同一文件，版本号 `0.1.52` / `20260811` 为实测可获取 glm-5.3 的最低版本；
+ * - 客户端常量：同一文件，版本号 `0.1.52` / `20261124`（实测该版本码可获取含 deepseek-v4.1-flash-1214 的全量名册；`20260811` 只返回旧名册）；
  * - 兜底模型表：`trae2api/internal/server/handler.go:247-280` 的 staticModels；
  * - 登录 URL 格式：`trae2api/internal/server/login.go` 的 `BuildLoginURL`。
  *
@@ -202,15 +202,14 @@ const TRAE_FALLBACK_MODELS: readonly TraeFallbackModel[] = [
   { id: 'glm-5.3', name: 'GLM-5.3' },
   { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash' },
   { id: 'kimi-k3.1-pro', name: 'Kimi-K3.1-Pro' },
-  { id: 'kimi-k3.1-highspeed', name: 'Kimi-K3.1-Highspeed' },
+  { id: 'kimi-k3.1-pro-highspeed', name: 'Kimi-K3.1-Highspeed' },
   { id: 'kimi-k2.8-preview', name: 'Kimi-K2.8-Preview' },
   { id: 'mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
   { id: 'mimo-v2.6-flash', name: 'MiMo-V2.6-Flash' },
   { id: 'minimax-m3.1-flash', name: 'MiniMax-M3.1-Flash' },
-  { id: 'step-5', name: 'Step-5' },
   { id: 'step-5-preview', name: 'Step-5-Preview' },
-  { id: 'DeepSeek-V4.1-Flash-1017', name: 'DeepSeek-V4.1-Flash-1017' },
-  { id: 'DeepSeek-V4.1-Flash', name: 'DeepSeek-V4.1-Flash' },
+  { id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek-V4.1-Flash-1214' },
+  { id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' },
   { id: 'DeepSeek-V4-Flash-Official', name: 'DeepSeek V4 Flash Official', contextWindow: 200_000 },
   { id: 'Doubao-Seed-2.1-Pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 200_000 },
   { id: 'seed-code-pro-0430', name: 'Seed Code Pro 0430', contextWindow: 200_000 },
@@ -326,7 +325,7 @@ export const TRAE: TraeProduct = {
   clientId: 'en1oxy7wnw8j9n',
   appId: '6eefa01c-1036-4c7e-9ca5-d891f63bfcd8',
   ideVersion: '0.1.52',
-  ideVersionCode: '20260811',
+  ideVersionCode: '20261124',
   deviceBrand: 'Apple',
   osVersion: 'macOS 15.7.4',
   deviceCpu: 'Apple',

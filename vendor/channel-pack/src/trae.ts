@@ -216,10 +216,10 @@ export function isTraeRefreshable(credential: TraeCredential): boolean {
  *   chat 与模型列表均正常（2 轮 × 2 账号）。`Authorization: Cloud-IDE-JWT`
  *   与 `x-ide-token` 已各带一次 access token，无需第三份拷贝。
  * - **不再发送 `X-Uid`**：官方头表中不存在；同上实测无影响。
- * - `x-ide-version-code` 与 `x-ide-version` 必须**成对**。实测只把
- *   `x-ide-version-code` 改成客户端的 `20260212`（版本仍为 0.1.52）会稳定
- *   返回 `4001 param is invalid`（2/2 轮），所以版本字段保持本产品的取值，
- *   不要单方面对齐。
+ * - 早期实测把 `x-ide-version-code` 改成 `20260212`（版本仍为 0.1.52）会稳定
+ *   返回 `4001 param is invalid`，但那是该组取值的结论而非通用规则；
+ *   `20261124` / `20261217` 与 `0.1.52` 搭配时目录与 chat 均正常，且能拿到
+ *   含 `deepseek-v4.1-flash-1214` 的全量名册，故版本码跟随 `product.ideVersionCode`。
  *
  * @param machineIdGeneration 机器指纹轮换代次（**默认 0 = 不轮换**）。
  *   仅当显式启用 `DSH_TRAE_ROTATE_MACHINE_ID=1` 时应为非 0，见
