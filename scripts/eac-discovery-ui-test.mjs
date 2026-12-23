@@ -27,7 +27,7 @@ for (const eacAuth of [undefined, status({ authorized: false }), status(), statu
   status({ starred: true, checkedAt: Date.now() - 60_000 }), status({ starred: true })]) {
   const html = renderToStaticMarkup(React.createElement(EacPage, { t: key => DICT.zh[key] ?? key, data, summary: { data, status: 'ready' },
     eacLogin: { pending: null, notice: '' }, eacAuth }))
-  assert.ok(html.includes(maintenance))
+  assert.ok(!html.includes(maintenance))
   assert.doesNotMatch(html, /能力清单|paused-fixture|eac_models\//)
 }
 console.log('DSH EAC page: paused rows stay hidden for every grant state')
@@ -79,13 +79,12 @@ try {
   await page.getByTestId('overview-ready').waitFor()
   await page.locator('.ofm-sponsor-close').click()
   await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).click()
-  const panel = page.locator('.model-eac-preview')
   for (const state of [auth, { starred: true }, { starred: true, unverified: true }, { starred: true, checkedAt: Date.now() - 60_000 }]) {
     auth = state
     await page.reload()
     await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).click()
-    await panel.waitFor()
-    assert.equal(await panel.innerText(), maintenance)
+    await page.getByTestId('models-ready').waitFor()
+    assert.ok(!(await page.locator('body').innerText()).includes(maintenance))
     assert.equal(await page.locator('.console-nav-item').filter({ hasText: '模型清单' }).locator('.count-badge').innerText(), '0')
     assert.equal(await page.locator('[data-model-id^="eac_models/"]').count(), 0)
     assert.doesNotMatch(await page.locator('body').innerText(), /paused-fixture/)

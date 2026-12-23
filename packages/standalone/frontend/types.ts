@@ -13,6 +13,12 @@ export interface VisibilityPolicy {
 }
 
 export interface Model {
+  pinned?: boolean
+  popular?: boolean
+  sortWeight?: number
+  hot?: boolean
+  fast?: boolean
+  isNew?: boolean
   id: string
   providerId?: string
   testModelId?: string

@@ -1932,6 +1932,7 @@ async function verifyTraeHostTerminals() {
 }
 
 async function verifyTraeRawChat(TraeAdapter) {
+  const { traeConversationId } = await import('../vendor/channel-pack/src/trae-adapter.ts')
   const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
   const { parseTraeBatchModelList } = await import('../vendor/channel-pack/src/trae.ts')
   const id = 'deepseek-v4.1-flash-1214'
@@ -1965,11 +1966,12 @@ async function verifyTraeRawChat(TraeAdapter) {
     assert.equal(body.config_name, id)
     assert.equal(body.max_tokens + body.prompt_max_tokens, body.context_window_size)
     assert.equal(body.context_window_size, maxMode ? 1_000_000 : 200_000)
-    assert.equal(body.session_id, sessionId)
+    const expectedSessionId = sessionId ? traeConversationId(credential, sessionId) : undefined
+    assert.equal(body.session_id, expectedSessionId)
     if (body.model_name) {
       assert.equal(path, '/api/ide/v2/llm_raw_chat')
       assert.equal(body.config_source, 1)
-      assert.equal(body.conversation_id, sessionId)
+      assert.equal(body.conversation_id, expectedSessionId)
       assert.equal(body.function, 'chat_v3')
       assert.equal(headers.get('x-app-function'), body.function)
       assert.equal(headers.get('x-ide-function'), body.function)
@@ -2000,6 +2002,11 @@ async function verifyTraeRawChat(TraeAdapter) {
     const alternate = await run({ details: pascal, sessionId: 'fixture-chat' })
     assert.equal(alternate.body.model_name, max.model_name)
     assert.equal(alternate.body.max_tokens, 64_000)
+    // #1400：DSH 的 session-<uuid> 必须派生成账号绑定的标准 UUID。
+    assert.equal(alternate.body.session_id, traeConversationId(credential, 'fixture-chat'))
+    assert.match(alternate.body.session_id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    assert.notEqual(traeConversationId({ uid: 'other-fixture' }, 'fixture-chat'), alternate.body.session_id)
+    assert.equal(traeConversationId(credential, 'fixture-chat'), alternate.body.conversation_id)
     const normal = await run({ details: [max, dev], maxMode: false, maxTokens: 64_000 })
     assert.equal(normal.body.model_name, dev.model_name)
     assert.equal(normal.body.max_tokens, 16_000)

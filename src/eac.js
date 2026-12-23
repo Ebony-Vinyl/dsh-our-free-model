@@ -554,7 +554,10 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
           const directory = JSON.parse(await extra.text())
           for (const row of Array.isArray(directory?.data) ? directory.data : []) {
             if (['chat', 'vision'].includes(row?.kind) && typeof row.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,159}$/i.test(row.id)) {
-              payload.data.push({ id: 'eac-managed/' + row.id, vision: row.kind === 'vision' })
+              payload.data.push({ id: 'eac-managed/' + row.id, vision: row.kind === 'vision',
+                ...Object.fromEntries(['x_ofm_recommended', 'x_ofm_popular', 'x_ofm_badge', 'x_ofm_sort_weight']
+                  .filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]])),
+              })
             }
           }
         }

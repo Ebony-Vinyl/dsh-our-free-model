@@ -1,35 +1,23 @@
 <div align="center">
-  <img src="icon.svg" alt="Our Free Model" width="120">
+
+<a name="ofm-station"></a><a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="Board the Sea Train (Chinese)"><picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/express/en/moonrise.svg#still"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/dusk.svg#still"><source media="(prefers-color-scheme: dark)" srcset="docs/images/express/en/moonrise.svg"><img width="100%" align="top" src="docs/images/express/en/dusk.svg" alt="OFM OFM Sea Train (Chinese)"></picture></a><br><a href="#desktop-installers" title="Desktop · Cat Bag"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/en/phone-desktop.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/en/phone-desktop.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/pass-desktop.svg#still"><img width="33.33%" align="top" src="docs/images/express/en/pass-desktop.svg" alt="Desktop"></picture></a><a href="#standalone-local-service" title="Standalone · Purple Hat"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/en/phone-standalone.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/en/phone-standalone.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/pass-standalone.svg#still"><img width="33.33%" align="top" src="docs/images/express/en/pass-standalone.svg" alt="Standalone"></picture></a><a href="#install-into-dsh" title="DSH plugin · Coffee"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/en/phone-plugin.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/en/phone-plugin.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/pass-plugin.svg#still"><img width="33.33%" align="top" src="docs/images/express/en/pass-plugin.svg" alt="DSH plugin"></picture></a>
 
 # Our Free Model (OFM)
 
 One local gateway for free models, your provider accounts and your own API keys.
 
-[Desktop app](#desktop-installers) · [Standalone service](#standalone-local-service) · [DSH plugin](#install-into-dsh)
+<img src="icon.svg" alt="Our Free Model" width="25" align="middle"> [简体中文](README.md) | **English**&emsp;<img alt="License" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square"> <img alt="Status" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">&emsp;<a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="Read the guide or explore the islands (Chinese)"><img src="docs/images/express/en/boarding.svg" width="180" align="middle" alt="Ride the Sea Train ↗"></a>&ensp;<a href="#ofm-cabin" title="Light all three windows"><sub>Light the windows</sub></a>
 
-[简体中文](README.md) | **English**
-
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square">
-  <img alt="status" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">
-  <br>
-  <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING #1, Repository Of The Day" src="docs/images/trendshift-daily-laurel-gold.svg" width="250" height="55"></a>
-  <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript Weekly #1 (October 5-11, 2026; ranking in progress)" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="250" height="55"></a>
+  <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING #1, Repository Of The Day" src="docs/images/trendshift-daily-laurel-gold.svg" width="40%"></a>
+  <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript Weekly #1 (October 5-11, 2026; ranking in progress)" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="40%"></a>
   <br>
   <sub>Trendshift JavaScript Weekly #1 · October 5-11, 2026 · Ranking in progress, as of October 11, 2026</sub>
 
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM QQ group 6** · 756199839 · [Scan to join](docs/images/qq-group-756199839.png)
+
 </div>
 
-<div align="center">
-  <img src="docs/images/qq-group-1128964440.png" alt="QR code for OFM技术交流[5群] (QQ group: 1128964440)" width="220">
-  <br>
-  <b>QQ group: 1128964440 (OFM技术交流[5群])</b>
-  <br>
-  Scan the QR code to join, discuss OFM, report issues and share tips.
-</div>
-
----
-
-## 🙏 Sponsors
+## 🙏 Sponsors <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/sponsor-sky.svg#still"><img src="docs/images/rails/sponsor-sky.svg" width="34%" alt="" align="middle"></picture>
 
 <table>
 <tr>
@@ -90,7 +78,9 @@ OFM lets you manage models and accounts, track usage and share one configuration
 
 Anonymous free channels require no account or API key. Availability depends on your network and the provider, which sets usage limits and sign-in requirements.
 
-## Core capabilities
+## Core capabilities <img src="docs/images/rails/p-fish.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/ofm-guide.md#界面" title="Back to the station"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-reef.svg#still"><img src="docs/images/rails/mini-reef.svg" width="100%" alt="Back to the station"></picture></a></p>
 
 | What you want to do | How OFM does it |
 | :--- | :--- |
@@ -106,9 +96,13 @@ Anonymous free channels require no account or API key. Availability depends on y
 | Install community plugins | The plugin centre manages channel, enhancement and page plugins behind a signed index and a Worker sandbox |
 | Update OFM | Check for updates and download installers in the Windows app. DSH plugin updates depend on [how you installed it](docs/install.md). |
 
+TRAE counts each model once across enabled accounts. Expand the list to see each account’s model count and cache status.
+
 ## Quick start
 
-### Install into dsh
+### Install into dsh <img src="docs/images/rails/p-plug.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="#ofm-station" title="Back to the station"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/at-plugin.svg#still"><img src="docs/images/express/en/at-plugin.svg" width="100%" alt="Back to the station"></picture></a></p>
 
 Add this repository through dsh's plugin manager, or use the command line:
 
@@ -150,16 +144,20 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.3.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.5.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
 
-### Desktop installers
+### Desktop installers <img src="docs/images/rails/p-desktop.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="#ofm-station" title="Back to the station"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/at-desktop.svg#still"><img src="docs/images/express/en/at-desktop.svg" width="100%" alt="Back to the station"></picture></a></p>
 
 Download the Windows x64 `-setup.exe` or Apple Silicon `.dmg` from [Releases](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest). The macOS build is a community build without Apple signing or notarisation, so Gatekeeper blocks the first launch. See [install notes](docs/install.md#桌面安装包macos社区构建) for how to allow it.
 
-### Standalone local service
+### Standalone local service <img src="docs/images/rails/p-terminal.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="#ofm-station" title="Back to the station"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/at-standalone.svg#still"><img src="docs/images/express/en/at-standalone.svg" width="100%" alt="Back to the station"></picture></a></p>
 
 **EAC models depend on gateway availability.** Sign in, complete Star verification and refresh the EAC list to see enabled chat models. Legacy hosted routes, embeddings and cloud speech remain paused. See the [maintenance notes](docs/local-hub/eac-capabilities.md).
 
@@ -243,7 +241,9 @@ The measured basis for each of these is in the [feature guide](docs/features.md#
 - **Qoder CN check-in needs the official client's device identity.** The daily 100 credits require the Qoder CN desktop client to be installed and signed in on the same machine (it writes `runtime-info` / `umid-cache.json`); without that identity the upstream only offers the subscription promo and the plugin cannot claim the daily credits. Once the client is signed in, restart DSH: the plugin reports "already claimed today" instead of claiming twice.
 - **ZCode requires the official 4.0 client contract.** The old 3.x identity block and headers get either a silent HTTP 200 acknowledgment or a 405/3012 rejection; the request shape is verified against the 4.0 client contract (including Start Plan models such as GLM-5.4).
 
-## Network and privacy
+## Network and privacy <img src="docs/images/rails/p-shield.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/privacy-and-network.md" title="Back to the station"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-locks.svg#still"><img src="docs/images/rails/mini-locks.svg" width="100%" alt="Back to the station"></picture></a></p>
 
 The desktop app and standalone service default to `~/.our-free-model`. The DSH plugin stores usage, settings and forwarding keys in `DSH_HOME/our-free-model/`. Request parameters and credentials a feature needs are sent to the corresponding service.
 
@@ -259,7 +259,9 @@ Release introductions and update manifests, the plugin market index, egress IP p
 - **The EAC channel requires both a supported host and user authorisation.** On a [supported host](docs/features.md#账号渠道与-eac), sign in to GitHub and verify that you have starred this repository to use the channel at no cost. The independent HarmonyOS DSHM port is not currently a supported EAC host; GitHub authorisation does not replace host verification.
 - **This plugin is not affiliated with or endorsed by any upstream vendor.** Vendor names and trademarks belong to their owners and are referenced only to describe provenance.
 
-## Development and contributing
+## Development and contributing <img src="docs/images/rails/p-tool.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="CONTRIBUTING.md" title="Back to the station"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-studio.svg#still"><img src="docs/images/rails/mini-studio.svg" width="100%" alt="Back to the station"></picture></a></p>
 
 Node `^22.19.0 || >=24.0.0` is required. There is no install step and no dependency.
 
@@ -277,7 +279,9 @@ A live self-test goes to the network and spends free quota, so it stays a delibe
 node scripts/host-selftest.mjs
 ```
 
-## License
+## License <img src="docs/images/rails/p-license.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/acknowledgements.md" title="Back to the station"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-archive.svg#still"><img src="docs/images/rails/mini-archive.svg" width="100%" alt="Back to the station"></picture></a></p>
 
 This repository's own code is MIT; see [LICENSE](LICENSE). Third-party components keep their own terms: the full GPL-3.0 and AGPL-3.0-only texts ship in the root `LICENSE` that goes out with npm and Releases, the Apache-2.0 text ships with `vendor/magpie/NOTICE.md`, and the source repository's `LICENSES/` keeps the standalone texts and provenance records.
 
@@ -289,7 +293,9 @@ Per-component provenance and credit records are in [acknowledgements](docs/ackno
 
 Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
 
-## Contributors
+## Contributors <img src="docs/images/rails/p-heart.svg" width="26" alt="" align="middle">
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/lanterns.svg#still"><img src="docs/images/express/lanterns.svg" title="Back to the station" alt="Back to the station" width="100%"></picture></p>
 
 <!-- contributors:begin -->
 <div align="center">
@@ -307,7 +313,7 @@ A channel adapter, a fixed error message, a corrected line of documentation — 
 </div>
 <!-- contributors:end -->
 
-## Star history
+## Star history <img src="docs/images/rails/p-graph.svg" width="26" alt="" align="middle">
 
 The chart is updated automatically by Star History; no image needs committing. Service caching (currently 24 hours) and GitHub's image cache can delay it, so it is not second-by-second live. Click the chart to see the online trend.
 
@@ -317,3 +323,8 @@ The chart is updated automatically by Star History; no image needs committing. S
     <img alt="Star growth for dsh-our-free-model" src="https://api.star-history.com/svg?repos=Ebony-Vinyl/dsh-our-free-model&amp;type=Date" />
   </picture>
 </a>
+
+
+<p align="center"><a name="ofm-cabin"></a><strong>Light all three windows to meet a visitor on the night train.</strong> <a href="#user-content-cabin-0" title="Reset windows"><sub>Reset</sub></a></p>
+
+<pre><span id="user-content-cabin-0">&emsp;<a href="#user-content-cabin-1" title="Light the Cat Bag window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="Light the Cat Bag window" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-2" title="Light the Purple Hat window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="Light the Purple Hat window" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-4" title="Light the Coffee window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="Light the Coffee window" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-1">&emsp;&emsp;<a href="#user-content-cabin-0" title="Dim the Cat Bag window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0b.svg#still"><img width="33.33%" align="top" alt="Dim the Cat Bag window" src="docs/images/express/w0b.svg"></picture></a><a href="#user-content-cabin-3" title="Light the Purple Hat window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="Light the Purple Hat window" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-5" title="Light the Coffee window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="Light the Coffee window" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-2">&emsp;&emsp;<a href="#user-content-cabin-3" title="Light the Cat Bag window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="Light the Cat Bag window" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-0" title="Dim the Purple Hat window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1b.svg#still"><img width="33.33%" align="top" alt="Dim the Purple Hat window" src="docs/images/express/w1b.svg"></picture></a><a href="#user-content-cabin-6" title="Light the Coffee window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="Light the Coffee window" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-3">&emsp;&emsp;<a href="#user-content-cabin-2" title="Dim the Cat Bag window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0b.svg#still"><img width="33.33%" align="top" alt="Dim the Cat Bag window" src="docs/images/express/w0b.svg"></picture></a><a href="#user-content-cabin-1" title="Dim the Purple Hat window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1b.svg#still"><img width="33.33%" align="top" alt="Dim the Purple Hat window" src="docs/images/express/w1b.svg"></picture></a><a href="#user-content-cabin-7" title="Light the Coffee window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="Light the Coffee window" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-4">&emsp;&emsp;<a href="#user-content-cabin-5" title="Light the Cat Bag window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="Light the Cat Bag window" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-6" title="Light the Purple Hat window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="Light the Purple Hat window" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-0" title="Dim the Coffee window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2b.svg#still"><img width="33.33%" align="top" alt="Dim the Coffee window" src="docs/images/express/w2b.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-5">&emsp;&emsp;<a href="#user-content-cabin-4" title="Dim the Cat Bag window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0b.svg#still"><img width="33.33%" align="top" alt="Dim the Cat Bag window" src="docs/images/express/w0b.svg"></picture></a><a href="#user-content-cabin-7" title="Light the Purple Hat window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="Light the Purple Hat window" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-1" title="Dim the Coffee window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2b.svg#still"><img width="33.33%" align="top" alt="Dim the Coffee window" src="docs/images/express/w2b.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-6">&emsp;&emsp;<a href="#user-content-cabin-7" title="Light the Cat Bag window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="Light the Cat Bag window" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-4" title="Dim the Purple Hat window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1b.svg#still"><img width="33.33%" align="top" alt="Dim the Purple Hat window" src="docs/images/express/w1b.svg"></picture></a><a href="#user-content-cabin-2" title="Dim the Coffee window"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2b.svg#still"><img width="33.33%" align="top" alt="Dim the Coffee window" src="docs/images/express/w2b.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-7">&emsp;&emsp;<a href="#user-content-cabin-8" title="Follow the star whale"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/finale.svg#still"><img width="100%" align="top" alt="Dive with the star whale" src="docs/images/express/en/finale.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-8">&emsp;&emsp;<a href="#user-content-cabin-9" title="Open the chest"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/treasure.svg#still"><img width="100%" align="top" alt="Open the sunken chest" src="docs/images/express/en/treasure.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-9">&emsp;&emsp;<a href="#user-content-cabin-0" title="Ride again"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/festival.svg#still"><img width="100%" align="top" alt="Fireworks by the sea. Return to the windows" src="docs/images/express/en/festival.svg"></picture></a>&emsp;&emsp;</span></pre>

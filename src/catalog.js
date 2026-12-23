@@ -868,15 +868,6 @@ const EAC_CAPABILITIES = [
 ]
 
 /**
- * Ids the EAC page leads with. The two OpenCode free models are pinned to the
- * top of their group and carry the NEW / 爆 badges and the 高速 tag.
- */
-const EAC_FEATURED = new Set([
-  'opencode/deepseek-v4.1-flash-free',
-  'opencode/glm-5.3-flash-free',
-])
-
-/**
  * Display-only ids for the card's small line.
  *
  * The lane serves its ids under its own routing names, with a `-free` suffix
@@ -988,7 +979,10 @@ export function buildEacCatalog(ids) {
       regionSensitive: false,
       // Featured rows sort to the top of the EAC page and carry the marks the
       // client renders; the fields are additive, so every other row is untouched.
-      ...EAC_FEATURED.has(id) ? { pinned: true, isNew: true, hot: true, fast: true } : {},
+      ...(raw.x_ofm_recommended === true ? { pinned: true } : {}),
+      ...(raw.x_ofm_popular === true ? { popular: true } : {}),
+      ...(Number.isFinite(raw.x_ofm_sort_weight) ? { sortWeight: raw.x_ofm_sort_weight } : {}),
+      ...(raw.x_ofm_badge === 'new' ? { isNew: true } : raw.x_ofm_badge === 'hot' ? { hot: true } : raw.x_ofm_badge === 'fast' ? { fast: true } : {}),
       // The model's declared thinking menu, copied from ZCode's built-in config.
       ...Array.isArray(caps.efforts) ? { efforts: [...caps.efforts], effortDefault: caps.effortDefault } : {},
       ...caps.effortPatch === undefined ? {} : { effortPatch: caps.effortPatch },
@@ -997,7 +991,8 @@ export function buildEacCatalog(ids) {
     })
   }
   for (const entry of entries) entry.tags = capabilityTagsOf(entry)
-  return entries
+  return entries.sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true)
+    || (b.sortWeight ?? 0) - (a.sortWeight ?? 0))
 }
 
 /** Is this catalog row from the co-paid lane? */
