@@ -181,6 +181,7 @@ try {
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
     await verifyTraeChatDeviceId()
     await verifyTraeHeaderAlignment()
+    await verifyTraeModelConfigNames()
     await verifyTraeRateLimitCooldowns(TraeAdapter)
     await verifyTraeBillingAdapter(TraeAdapter)
     await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
