@@ -30,7 +30,7 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
     stores = createRuntimeStores({ dataDir, logger })
     stores.settings.update({ enabled: true, exposeRegionModels: true, combos: [], forwardKey: key })
     // 额外清单使窗口确实发生虚拟化；所有上游推理都由本机异步生成器提供。
-    stores.catalogStore.update({ sealIds: Array.from({ length: 140 }, (_, i) => 'fixture/listed-' + i) })
+    stores.catalogStore.update({ sealIds: Array.from({ length: 140 }, (_, i) => i ? 'fixture/listed-' + i : { id: 'fixture/listed-0', x_ofm_recommended: true, x_ofm_badge: 'hot', x_ofm_popular: true, x_ofm_sort_weight: 7 }) })
     runtime = createModelRuntime({ ...stores, logger, sealedCredential: () => ({}) })
     const [failedId, successId, untouchedId, probedId] = runtime.catalog.map(row => row.id)
     const listedId = runtime.catalog.find(row => row.channel === 'eac').id
@@ -81,9 +81,10 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
     })
     const script = bundle.outputFiles.find(file => file.path.endsWith('.js')).contents
     const modelCss = bundle.outputFiles.find(file => file.path.endsWith('.css')).text
-    const baseCss = fs.readFileSync(path.join(frontend, 'app.css'), 'utf8').replace(/^@import[^\n]*\n/, '')
+    const baseCss = fs.readFileSync(path.join(frontend, 'app.css'), 'utf8').replace(/^@import "tailwindcss".*$/m, '')
+      .replace(/^@import "(.+?)";$/gm, (_, file) => fs.readFileSync(path.join(frontend, file), 'utf8'))
     const css = baseCss + '\n' + modelCss
-    management = createManagement({ stores, runtime, info: () => ({ version: 'row-test', dataDir, networkMode: 'fixture' }) })
+    management = createManagement({ stores, runtime, readAccess: () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }), info: () => ({ version: 'row-test', dataDir, networkMode: 'fixture' }) })
     let summaryReads = 0
     server = http.createServer((req, res) => {
       if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/row-test.css"></head><body><div id="root"></div><script src="/row-test.js"></script></body></html>') }
@@ -132,6 +133,8 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
           await page.goto(origin)
           await failedRow(page)
           const summary = await page.evaluate(() => window.rowSummary)
+          const marked = summary.catalog.find(row => row.id === listedId)
+          assert.ok(marked.pinned && marked.hot && marked.popular && marked.sortWeight === 7)
           const measured = summary.catalog.find(row => row.id === failedId)
           assert.equal(measured.availabilitySource, 'manual')
           assert.equal(measured.availability, 'unknown')
@@ -155,11 +158,13 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
           await page.getByRole('button', { name: '可接入', exact: true }).click()
           await failedRow(page)
           await page.getByRole('button', { name: '未公开', exact: true }).click()
+          await rowFor(page, failedId).waitFor({ state: 'detached' })
           assert.equal(await rowFor(page, failedId).count(), 0)
           await page.getByRole('button', { name: '全部模型', exact: true }).click()
           await failedRow(page)
           await page.getByRole('combobox', { name: '筛选渠道' }).selectOption('eac')
           const listed = await findRow(page, listedId)
+          assert.match(await listed.innerText(), /热门/)
           assert.equal(await listed.locator('.model-state .ui-badge').textContent(), '清单已收录')
           await page.getByRole('combobox', { name: '筛选渠道' }).selectOption('all')
           await page.getByRole('searchbox', { name: '搜索模型' }).fill('')

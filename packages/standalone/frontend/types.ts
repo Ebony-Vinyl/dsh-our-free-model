@@ -13,6 +13,12 @@ export interface VisibilityPolicy {
 }
 
 export interface Model {
+  pinned?: boolean
+  popular?: boolean
+  sortWeight?: number
+  hot?: boolean
+  fast?: boolean
+  isNew?: boolean
   id: string
   providerId?: string
   testModelId?: string
@@ -28,6 +34,10 @@ export interface Model {
   visibleIds?: string[]
   vision?: boolean
   reasoning?: boolean
+  inputModalities?: string[]
+  maxContextWindow?: number
+  efforts?: string[]
+  effortDefault?: string
   contextWindow?: number
   maxOutput?: number
   availabilitySource?: 'listing' | 'probe' | 'manual'

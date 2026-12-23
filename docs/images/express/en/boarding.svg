@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 202 36" width="202" height="36" role="img" aria-label="Ride the Sea Train">
+  <title>Ride the Sea Train</title>
+  <style>
+    @media (prefers-reduced-motion:no-preference) {
+      .rail{animation:roll 2.8s steps(1,end) infinite}
+      .star{animation:glow 2.8s steps(3,end) infinite}
+      @keyframes roll{0%,36%,51%,100%{transform:translateY(0)}30%,46%{transform:translateY(-1.5px)}}
+      @keyframes glow{0%,100%{opacity:.37}50%{opacity:1}}
+    }
+  </style>
+  <g shape-rendering="crispEdges">
+    <path fill="#28203c" d="M4 0H198V3H202V13H199V16H196V20H199V23H202V33H198V36H4V33H0V23H3V20H6V16H3V13H0V3H4Z"/>
+    <path fill="#fbc473" d="M5 2H197V5H200V11H197V14H194V22H197V25H200V31H197V34H5V31H2V25H5V22H8V14H5V11H2V5H5Z"/>
+    <path fill="#fff1bb" d="M5 3H197V5H5ZM10 6H41V7H10Z"/>
+    <path fill="#de8a58" d="M5 31H197V33H5Z"/>
+    <path fill="#273255" d="M46 5H169V31H46Z"/>
+    <path stroke="#8e4952" stroke-width="2" stroke-dasharray="3 3" d="M42 4V32M173 4V32"/>
+    <g transform="translate(10 4)"><g class="rail">
+    <path fill="#171b35" d="M6 3h16v1H6ZM5 4h1v1H5ZM22 4h1v1H22ZM4 5h1v1H4ZM23 5h1v1H23ZM4 6h1v1H4ZM23 6h1v1H23ZM4 7h1v1H4ZM23 7h1v1H23ZM4 8h1v1H4ZM23 8h1v1H23ZM4 9h1v1H4ZM23 9h1v1H23ZM4 10h1v1H4ZM23 10h1v1H23ZM4 11h1v1H4ZM23 11h1v1H23ZM4 12h1v1H4ZM23 12h1v1H23ZM4 13h1v1H4ZM23 13h1v1H23ZM4 14h1v1H4ZM23 14h1v1H23ZM4 15h1v1H4ZM23 15h1v1H23ZM4 16h1v1H4ZM23 16h1v1H23ZM4 17h1v1H4ZM23 17h1v1H23ZM4 18h1v1H4ZM23 18h1v1H23ZM4 19h1v1H4ZM23 19h1v1H23ZM5 20h1v1H5ZM22 20h1v1H22ZM5 21h3v1H5ZM11 21h6v1H11ZM20 21h3v1H20ZM6 22h2v1H6ZM11 22h6v1H11ZM20 22h2v1H20ZM7 23h1v1H7ZM11 23h1v1H11ZM16 23h1v1H16ZM20 23h1v1H20ZM8 24h3v1H8ZM17 24h3v1H17ZM8 25h3v1H8ZM17 25h3v1H17Z"/>
+    <path fill="#e95f4e" d="M6 4h16v1H6ZM5 5h18v1H5ZM5 6h3v1H5ZM20 6h3v1H20ZM5 7h2v1H5ZM21 7h2v1H21ZM5 8h2v1H5ZM21 8h2v1H21ZM5 9h2v1H5ZM21 9h2v1H21ZM5 10h2v1H5ZM21 10h2v1H21ZM5 11h2v1H5ZM21 11h2v1H21ZM5 12h3v1H5ZM20 12h3v1H20ZM5 13h18v1H5ZM5 14h1v1H5ZM22 14h1v1H22ZM5 15h1v1H5ZM22 15h1v1H22ZM5 16h18v1H5ZM5 17h3v1H5ZM11 17h6v1H11ZM20 17h3v1H20ZM5 18h3v1H5ZM11 18h6v1H11ZM20 18h3v1H20ZM5 19h18v1H5ZM6 20h16v1H6Z"/>
+    <path fill="#83d6e6" d="M8 6h5v1H8ZM15 6h5v1H15ZM7 7h6v1H7ZM15 7h6v1H15ZM7 8h6v1H7ZM15 8h6v1H15ZM7 9h6v1H7ZM15 9h6v1H15ZM7 10h6v1H7ZM15 10h6v1H15ZM7 11h6v1H7ZM15 11h6v1H15ZM8 12h5v1H8ZM15 12h5v1H15Z"/>
+    <path fill="#342947" d="M13 6h2v1H13ZM13 7h2v1H13ZM13 8h2v1H13ZM13 9h2v1H13ZM13 10h2v1H13ZM13 11h2v1H13ZM13 12h2v1H13ZM8 21h3v1H8ZM17 21h3v1H17ZM8 22h3v1H8ZM17 22h3v1H17ZM8 23h3v1H8ZM17 23h3v1H17Z"/>
+    <path fill="#fff2c2" d="M6 14h16v1H6ZM6 15h16v1H6Z"/>
+    <path fill="#fff7cc" d="M8 17h3v1H8ZM17 17h3v1H17ZM8 18h3v1H8ZM17 18h3v1H17Z"/>
+    </g></g>
+    <path class="star" fill="#fff9df" d="M34 5H36V8H39V10H36V13H34V10H31V8H34Z"/>
+    <path fill="#342342" d="M180 11H190V21H187V16L180 23L178 21L185 14H180Z"/>
+  </g>
+  <text x="107.5" y="23.4" text-anchor="middle" fill="#ffedbd" font-family="PingFang SC,Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="14.5" font-weight="bold">Ride the Sea Train</text>
+</svg>

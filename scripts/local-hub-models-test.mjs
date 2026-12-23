@@ -27,7 +27,8 @@ test('Studio repairs an incomplete cold-start snapshot on an idle SSE connection
   const mount = stripTypeScriptTypes(source.slice(start, end) + '\n}\nHubProvider')
   for (const initialFailure of [true, false]) {
     const calls = { status: 0, capabilities: 0, jobs: 0 }
-    let connected = false, cleanup, streamSignal
+    const connected = Promise.withResolvers()
+    let cleanup, streamSignal, timer
     const provider = runInNewContext(mount, {
       AbortController, setTimeout, clearTimeout,
       useState: initial => [initial, () => {}], useRef: current => ({ current }),
@@ -37,7 +38,9 @@ test('Studio repairs an incomplete cold-start snapshot on an idle SSE connection
         async status() { calls.status++; return { modules: [] } },
         async capabilities() {
           calls.capabilities++
-          if (initialFailure && calls.capabilities === 1) throw Object.assign(new Error('cold start'), { status: 503 })
+          // The first call is the readiness probe. Fail the first snapshot,
+          // not the probe (a generic 503 there intentionally stops startup).
+          if (initialFailure && calls.capabilities === 2) throw Object.assign(new Error('cold start'), { status: 503 })
           return { capabilities: [{ id: 'vision' }] }
         },
         async jobs() { calls.jobs++; return { jobs: [] } },
@@ -45,16 +48,24 @@ test('Studio repairs an incomplete cold-start snapshot on an idle SSE connection
       hubStream: async () => ({}),
       readEventStream: (_, signal) => new Promise(resolve => {
         streamSignal = signal
-        connected = true
+        connected.resolve()
         signal.addEventListener('abort', resolve, { once: true })
       }),
     })
     provider({ host: {} })
-    await new Promise(resolve => setImmediate(resolve))
-    assert.ok(connected)
-    const expected = initialFailure ? 2 : 1
-    assert.deepEqual(calls, { status: expected, capabilities: expected, jobs: expected })
-    cleanup()
+    try {
+      await Promise.race([
+        connected.promise,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Studio did not connect to the idle stream')), 2000)
+        }),
+      ])
+      const expected = initialFailure ? 2 : 1
+      assert.deepEqual(calls, { status: expected, capabilities: 1 + expected, jobs: expected })
+    } finally {
+      clearTimeout(timer)
+      cleanup()
+    }
     assert.ok(streamSignal.aborted)
   }
 })

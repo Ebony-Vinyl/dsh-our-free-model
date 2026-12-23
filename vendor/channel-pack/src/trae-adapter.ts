@@ -1,9 +1,9 @@
 import { cooldownMs } from '../../../src/account-health.js'
 import { dispatchAttempt, noteKind } from './account-health.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { withQueueAccountRotation } from './queue-rotation.js'
-import { discardResponseBody } from '../../../src/response-body.js'
-import { checkQueuedResponse } from './model-queue.js'
+import { throwIfModelQueued } from './model-queue.js'
+import { deadModelIdsFor } from './dead-model-store.js'
 /**
  * TRAE（字节跳动 TRAE IDE）LLM 适配器。
  *
@@ -31,7 +31,9 @@ import {
   TRAE_DEFAULT_MAX_COMPLETION_TOKENS,
   clampTraeMaxTokens,
   isTraeExpired,
+  isTraeRefreshable,
   parseTraeSSELine,
+  observeTraePayload,
   buildOpenAIChunk,
   OPENAI_DONE,
   readStringField,
@@ -41,7 +43,9 @@ import {
   traeMaxModeFields,
   traeMaxWindow,
   traeRawChatHeaders,
+  traeSessionModel,
   traeSOLOHeaders,
+  traeChatIdentitySeed,
   transformToSOLOBody,
   type TraeCredential,
   type TraeSSEEvent,
@@ -50,13 +54,14 @@ import {
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
 import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
-import { classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { classifyTraeError, classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
 import { retryAfterMsFromResponse } from './retry-after.js'
 import { createBlankReasoningSuppressor, createReasoningLoopDetector, hasUsableToolName, isProseTruncatedByStopString, isReasoningLoopGuardEnabled, isTruncatedArguments, normalizeToolArguments, readWithIdleTimeout, reasoningLoopFailure, resolveEmptyResponseReason, resolveToolPairing, splitThinkTaggedContent, stripBareThinkCloseTagIfEnabled, stripCourseLeakFromHistoryContent, stripCourseLeakIfEnabled } from './sse.js'
 import {
   registerAdapterIdempotent,
+  TRAE_DISPATCH_ACCOUNT,
 } from './llm-register-compat.js'
 import { reportLedgerAccount } from './token-ledger.js'
 
@@ -170,33 +175,81 @@ function resolveChunkTimeoutMs(): number {
 /** 单次请求最多换几个账号（含首次），防雪崩。 */
 const TRAE_MAX_ROTATE = 3
 
-function traeRateLimitResetAtMs(kind: TraeErrorKind, headers: Response['headers']): number {
-  const now = Date.now()
-  // Keep the long quota/removed-model hold and short 4011 rotation policy.
-  if (kind !== 'soft-rate' && kind !== 'identity') return now + cooldownMs('trae', 'quota')
-  return now + cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retryAfterMsFromResponse(headers, now))
+const TRAE_REFUSAL_WINDOW = 30 * 60_000
+
+type TraeHold = {
+  kind: TraeErrorKind
+  since: number
+  observed: number
+  until: number
+  sustained: boolean
 }
 
-/** 标记首个输出前的 SSE 额度/限流错误，供外层判断能否换号重发。 */
-class TraeRotatableStreamError extends LlmError {
-  constructor(message: string, readonly kind: 'quota-exceeded' | 'identity') {
-    super(message, kind === 'identity' ? 'RATE_LIMIT' : 'QUOTA_EXCEEDED')
+/** 仅保留近期拒绝的原因和时间。账号池的解禁时间仍是选号的唯一依据。 */
+export class TraeLimitTracker {
+  private readonly recent = new Map<string, TraeHold>()
+
+  private key(account: string, model: string): string { return JSON.stringify([account, model]) }
+
+  refused(account: string, model: string, kind: TraeErrorKind, headers: Response['headers']): TraeHold {
+    const now = Date.now()
+    const key = this.key(account, model)
+    const prior = this.recent.get(key)
+    const continuing = kind === 'identity' && prior?.kind === 'identity'
+      && now >= prior.observed && now - prior.observed <= 2 * TRAE_REFUSAL_WINDOW
+    const since = continuing ? prior.since : now
+    const sustained = continuing && now - since >= TRAE_REFUSAL_WINDOW
+    const retry = retryAfterMsFromResponse(headers, now)
+    // 4011 并不能证明账号已耗尽积分或凭据已失效。上游指定的等待时间优先。
+    const delay = kind === 'soft-rate' || kind === 'identity'
+      ? cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retry ?? (sustained ? TRAE_REFUSAL_WINDOW : undefined))
+      : cooldownMs('trae', 'quota')
+    const hold = { kind, since, observed: now, until: now + delay, sustained }
+    if (account) {
+      this.recent.delete(key)
+      this.recent.set(key, hold)
+      if (this.recent.size > 512) this.recent.delete(this.recent.keys().next().value!)
+    }
+    return hold
+  }
+
+  answered(account: string, model: string): void { this.recent.delete(this.key(account, model)) }
+
+  /** 清除、覆盖或重启后不把旧记录套在新的限流标记上。 */
+  lookup(account: string, model: string, until: number): TraeHold | undefined {
+    const hold = this.recent.get(this.key(account, model))
+    return hold?.until === until ? hold : undefined
   }
 }
 
-/**
- * 流内错误是否**值得换号**。
- *
- * 与 HTTP 层共用同一张判据表（{@link classifyTraeError}），避免两处各写一套
- * 而逐渐分叉 —— 这正是本次缺陷的成因（流内分支当年自己写了一套「一律
- * 不可重试」的判据）。
- *
- * `identity`(4011) / `soft-rate`(429) / `quota-exceeded`(4008) 换号；
- * `1005`（套餐不含）和 `4001`（模型不可调用）换号无意义
- * —— 换账号也是同一个模型被拒，故**不换号**，直接如实报错。
- */
-function isRotatableStreamError(code: number): boolean {
-  return code === 4008 || code === 4011
+function rateLimitAdvice(hold: TraeHold | undefined): { providerRetryAfterMs?: number } {
+  if (!hold || (hold.kind !== 'identity' && hold.kind !== 'soft-rate')) return {}
+  const delay = hold.until - hold.observed
+  return delay > 0 ? { providerRetryAfterMs: delay } : {}
+}
+
+function limitMessage(reason: string, hold?: TraeHold): string {
+  if (hold?.kind !== 'identity' && hold?.kind !== 'soft-rate') return reason
+  const delay = Math.ceil((hold.until - hold.observed) / 1000)
+  const when = delay > 0 ? `，${delay} 秒后可重试` : ''
+  return hold.sustained
+    ? `trae: 该账号使用此模型持续收到 4011${when}。请先检查 TRAE 服务状态或改用其他模型。`
+    : `${reason}${when}`
+}
+
+/** 上游明确拒绝且未产生输出或用量。交给外层统一记录本次拒绝。 */
+class TraeRotatableStreamError extends Error {
+  constructor(message: string, readonly kind: 'quota-exceeded' | 'identity' | 'soft-rate') { super(message) }
+}
+
+/** 只有读取器确认零事件时才允许重试。远端错误文案不能触发重发。 */
+class TraeEmptyStreamError extends LlmError {}
+
+/** 登录在开流时已失效。只允许同一账号在没有输出和用量时续期一次。 */
+class TraeSignInExpired extends LlmError {
+  constructor() {
+    super('trae: 登录已失效，请在渠道页续期或重新登录（code=1001）', 'AUTH', { status: 401 })
+  }
 }
 
 /**
@@ -211,7 +264,9 @@ const TRAE_MACHINE_ID_ROTATE_EVERY = 4
  * TRAE 适配器选项。
  */
 export interface TraeAdapterOptions {
+  limitTracker?: TraeLimitTracker
   credentialRef: CredentialRef
+  wrapRegistered?: Parameters<typeof registerAdapterIdempotent>[4]
   /**
    * 从凭据存储解析凭据。
    *
@@ -225,15 +280,20 @@ export interface TraeAdapterOptions {
    * 与 `LoomyAdapterOptions.resolveCredential` 同款（那里是既有正确实现）。
    */
   resolveCredential: (modelId?: string) => Promise<TraeCredential | undefined>
+  /** 老版本的单账号登录没有池条目，只能回查同一份默认登录。 */
+  resolveDefaultCredential?: () => Promise<TraeCredential | undefined>
   /** 既有解析和续期未找到可用凭据时，检查是否是该模型的池账号全部在冷却。 */
   throwIfAllAccountsRateLimited?: (modelId: string) => void
   /** 静默续期凭据。 */
-  refresh: (accountId?: string, reason?: 'auth') => Promise<void>
+  refresh: (accountId?: string, reason?: 'auth', rejected?: TraeCredential, signal?: AbortSignal) => Promise<void>
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
   fetchRemoteModels?: (force?: boolean) => Promise<TraeRemoteModel[]>
   /** 真实选号后按 UID 查询同一批目录，缺失时不可借用其他账号的档位。 */
-  modelForAccount?: (uid: string, model: string) => TraeRemoteModel | undefined
+  modelForAccount?: (uid: string, model: string, accountId?: string) => TraeRemoteModel | undefined
   isCatalogCurrent?: (models: readonly TraeRemoteModel[]) => boolean
+  freshCatalog?: (models: readonly TraeRemoteModel[]) => boolean
+  hasCatalogSnapshot?: (models: readonly TraeRemoteModel[]) => boolean
+  unavailableAccounts?: (model: string) => ReadonlySet<string>
   fetchImpl?: typeof fetch
   logger?: { warn(message: string): void }
   /** 多账号池（用于限流时切换账号）。 */
@@ -574,16 +634,8 @@ function serializeTraeMessages(
 
 /** 从错误体提取可读 detail 文本。 */
 function errorDetail(body: string): string {
-  try {
-    const data = JSON.parse(body) as Record<string, unknown>
-    const parts = [
-      typeof data.code === 'number' || typeof data.code === 'string' ? `code=${String(data.code)}` : undefined,
-      typeof data.message === 'string' ? data.message : undefined,
-      typeof data.msg === 'string' ? data.msg : undefined,
-    ].filter((value): value is string => value !== undefined)
-    if (parts.length > 0) return parts.join(' ')
-  } catch { /* 非 JSON 错误体 */ }
-  return body
+  const { code, message } = parseTraeErrorBody(body)
+  return [code === undefined ? '' : 'code=' + code, message].filter(Boolean).join(' ') || 'upstream error'
 }
 
 /** HTTP 状态码映射。 */
@@ -625,7 +677,8 @@ const TRAE_QUOTA_ADVICE = '—— 若同一账号在 TRAE 官方客户端仍能�
  * `event:error` 走这里生成，只改 HTTP 路径的文案覆盖不到实际报障。
  * 其余错误码保持原样，不做无依据的解释。
  */
-function traeStreamErrorMessage(code: number, message: string, model: string): string {
+function traeStreamErrorMessage(code: number | undefined, message: string, model: string): string {
+  if (code === undefined) return 'trae: ' + message
   const base = `trae: ${message} (code=${code})`
   if (code === 4008) return `${base}${TRAE_QUOTA_ADVICE}`
   if (code !== 4001) return base
@@ -644,36 +697,239 @@ function isTransportError(error: unknown): boolean {
   return false
 }
 
-/**
- * Trae 用量帧里的缓存命中量（#213）。
- *
- * 上游实测（见 issue 的原始报文）发的是 Anthropic 口径的
- * `cache_read_input_tokens`（写入量在 `cache_creation_input_tokens`），
- * 不是 openai-compat.ts 读的 OpenAI 口径。三处来源按优先级取首个有值的：
- * 兼容其它 Trae 端点沿用 OpenAI 拼写的可能。
- */
-function traeCacheReadTokens(usage: Record<string, unknown>): number {
-  const anthropic = usage.cache_read_input_tokens
-  if (typeof anthropic === 'number' && anthropic > 0) return anthropic
-  const details = usage.prompt_tokens_details
-  if (details != null && typeof details === 'object') {
-    const cached = (details as { cached_tokens?: unknown }).cached_tokens
-    if (typeof cached === 'number' && cached > 0) return cached
-  }
-  const openai = usage.prompt_cache_hit_tokens
-  if (typeof openai === 'number' && openai > 0) return openai
-  return 0
+interface TraeToolBlock {
+  index: number
+  callId?: string
+  wireIndex?: number
+  name?: string
+  text: string
+  announced: boolean
+  pending?: { raw: string; cumulative: string }
 }
 
 /**
- * 一次流里 `token_usage` 帧给出的原始事实（**未做缓存修正**）。
- *
- * 只在完整输出内容后结算一次，重复的用量帧使用最后一份。
+ * 有些事件给出增量，有些再次给出同一次调用从头到当前的全部参数。
+ * 普通增量立即发送。只有两种解释都可能时，暂存尚未发出的后缀。
+ * 若原样拼接是完整对象，优先保留它（包括首键相同的嵌套对象）。
  */
-interface TraeUsageFact {
-  inputTokens: number
-  outputTokens: number
+function appendTraeArguments(block: TraeToolBlock, piece: string): string {
+  if (!piece) return ''
+  const prev = block.pending?.cumulative ?? block.text
+  const snapshot = prev !== '' && piece.length >= prev.length && piece.startsWith(prev)
+    && prev.trimStart().startsWith('{')
+  if (!snapshot && !block.pending) {
+    block.text += piece
+    return piece
+  }
+  block.pending = {
+    raw: (block.pending?.raw ?? block.text) + piece,
+    cumulative: snapshot ? piece : prev + piece,
+  }
+  return ''
+}
+
+/** ID 标识一次调用，序号可用于随后省略 ID 的分片。冲突时不能猜测参数归属。 */
+class TraeToolStream {
+  readonly blocks: TraeToolBlock[] = []
+  readonly announced: TraeToolBlock[] = []
+  private readonly byId = new Map<string, TraeToolBlock>()
+  private readonly byIndex = new Map<number, TraeToolBlock>()
+  ambiguous = false
+
+  private identify(call: Record<string, unknown>, nextIndex: () => number): TraeToolBlock | undefined {
+    const id = typeof call.id === 'string' && call.id.length > 0 ? call.id : undefined
+    if (id && call.tool_call_id && call.tool_call_id !== id) return undefined
+    const n = typeof call.index === 'number' && Number.isSafeInteger(call.index) && call.index >= 0 ? call.index : undefined
+    if (call.index != null && n === undefined) return undefined
+    const named = id ? this.byId.get(id) : undefined
+    const indexed = n === undefined ? undefined : this.byIndex.get(n)
+    let block = named ?? indexed
+    if (!block && this.blocks.length) {
+      // 序号和 ID 可能分两帧才给齐。没有直接匹配时，只能补全唯一相容的块。
+      // 已经给出不同 ID 或序号的块必须保持独立，哪怕名称和参数完全相同。
+      for (const candidate of this.blocks) {
+        if ((id && candidate.callId) || (n !== undefined && candidate.wireIndex !== undefined)) continue
+        if (block) return undefined
+        block = candidate
+      }
+    }
+    if (block && ((id && block.callId && block.callId !== id)
+      || (n !== undefined && block.wireIndex !== undefined && block.wireIndex !== n)
+      || (named && indexed && named !== indexed))) return undefined
+    if (!block) {
+      block = { index: nextIndex(), text: '', announced: false }
+      this.blocks.push(block)
+    }
+    if (id) { block.callId = id; this.byId.set(id, block) }
+    if (n !== undefined) { block.wireIndex = n; this.byIndex.set(n, block) }
+    return block
+  }
+
+  private *start(block: TraeToolBlock): Generator<StreamChunk> {
+    block.announced = true
+    this.announced.push(block)
+    yield { type: 'block-start', index: block.index, blockType: 'tool-call' }
+    yield { type: 'tool-call-delta', index: block.index, id: ToolCallId(block.callId!), name: block.name!, argumentsDelta: block.text }
+  }
+
+  *push(call: Record<string, unknown>, nextIndex: () => number): Generator<StreamChunk> {
+    if (this.ambiguous) return
+    const block = this.identify(call, nextIndex)
+    const fn = call.function as Record<string, unknown> | undefined
+    const name = typeof fn?.name === 'string' && hasUsableToolName(fn.name) ? fn.name : undefined
+    if (!block || (name && block.name && name !== block.name)
+      || (fn?.arguments != null && typeof fn.arguments !== 'string')) {
+      this.ambiguous = true
+      return
+    }
+    if (name) block.name = name
+    const piece = typeof fn?.arguments === 'string' ? fn.arguments : ''
+    const previous = block.pending?.cumulative ?? block.text
+    if (piece !== previous && piece.trimStart().startsWith('{') && parseCompleteJsonObject(piece)
+      && parseCompleteJsonObject(previous)) {
+      // 同一调用带有两份不相同的完整实参，不能拼成两个调用或挑选其中一个执行。
+      this.ambiguous = true
+      return
+    }
+    const delta = appendTraeArguments(block, piece)
+    if (!block.callId || !block.name) return
+    if (!block.announced) yield* this.start(block)
+    else if (delta) yield {
+      type: 'tool-call-delta', index: block.index, id: ToolCallId(block.callId), name: block.name, argumentsDelta: delta,
+    }
+  }
+
+  *flush(complete: boolean): Generator<StreamChunk> {
+    for (const block of this.blocks) {
+      if (!block.name) continue
+      if (!block.callId) {
+        const generated = 'call_' + (block.wireIndex ?? block.index)
+        if (this.byId.has(generated)) { this.ambiguous = true; return }
+        this.byId.set(generated, block)
+        block.callId = generated
+      }
+      if (complete && !block.text && !block.pending) {
+        block.text = '{}'
+        if (block.announced) yield {
+          type: 'tool-call-delta', index: block.index, id: ToolCallId(block.callId), name: block.name, argumentsDelta: block.text,
+        }
+      }
+      if (block.pending) {
+        const { raw, cumulative } = block.pending
+        const final = complete && !parseCompleteJsonObject(raw) && parseCompleteJsonObject(cumulative) ? cumulative : raw
+        const delta = final.slice(block.text.length)
+        block.text = final
+        if (block.announced && delta) yield {
+          type: 'tool-call-delta', index: block.index, id: ToolCallId(block.callId), name: block.name, argumentsDelta: delta,
+        }
+      }
+      if (!block.announced) yield* this.start(block)
+    }
+  }
+}
+
+/** 同一轮的用量事件是累计快照。缺项、回退和零值不能清掉已报告的消耗。 */
+class TraeUsageFact {
+  private promptTokens = 0
+  private confirmedHits = 0
+  private readonly pendingHits = new Set<number>()
+  outputTokens = 0
   reasoningTokens?: number
+
+  add(row: Record<string, unknown>, cacheReads: readonly number[]): void {
+    this.promptTokens = Math.max(this.promptTokens, Number(row.prompt_tokens ?? 0))
+    this.outputTokens = Math.max(this.outputTokens, Number(row.completion_tokens ?? 0))
+    this.reasoningTokens = Math.max(this.reasoningTokens ?? 0, Number(row.reasoning_tokens ?? 0)) || undefined
+    for (const n of cacheReads) {
+      if (n <= this.promptTokens) this.confirmedHits = Math.max(this.confirmedHits, n)
+      else this.pendingHits.add(n)
+    }
+  }
+
+  // 缓存先到时只知道输入下界，不能拿它限制下一帧。结算时用最终总量
+  // 验证这些读数。例如命中 10、30 后才报总量 20，仍应保留命中 10。
+  get cacheReadTokens(): number {
+    let hits = this.confirmedHits
+    for (const n of this.pendingHits) {
+      if (!this.promptTokens || n <= this.promptTokens) hits = Math.max(hits, n)
+    }
+    return hits
+  }
+
+  get inputTokens(): number { return this.promptTokens || this.cacheReadTokens }
+}
+
+function hasTraeUsage(usage: TraeUsageFact | undefined): boolean {
+  return !!usage && (usage.inputTokens > 0 || usage.outputTokens > 0 || (usage.reasoningTokens ?? 0) > 0)
+}
+
+// 单次物理调用的临时快照。取消信号可能先关闭宿主的输出通道，
+// 此时宿主仍可在原有的结算点读取已经核实的计数。快照本身不入账。
+const TRAE_USAGE_SNAPSHOT = Symbol.for('ofm.trae.usage-snapshot')
+function updateUsageSnapshot(options: GenerateOptions, fact: TraeUsageFact): void {
+  const sink = (options as GenerateOptions & { [TRAE_USAGE_SNAPSHOT]?: (usage: unknown) => void })[TRAE_USAGE_SNAPSHOT]
+  if (!sink || !hasTraeUsage(fact)) return
+  const chunk = usageWithCacheRead(fact, fact.cacheReadTokens)
+  if (chunk.type === 'usage') sink(chunk.usage)
+}
+
+// 取消时保留标准 AbortError 名称，也让宿主准确识别终止原因。
+function checkTraeCancellation(signal?: AbortSignal): void {
+  if (!signal?.aborted) return
+  const reason = signal.reason
+  const error = new LlmError('trae: 请求已取消', 'ABORTED', reason instanceof Error ? { cause: reason } : {})
+  error.name = 'AbortError'
+  throw error
+}
+
+/** 非 2xx 响应也可能是事件流。逐帧核对用量，读断时不能丢掉已经收到的字节。 */
+async function readTraeRefusal(response: Response, options: GenerateOptions) {
+  const usage = new TraeUsageFact()
+  let committed = false
+  let interrupted = false
+  let text = ''
+  const observe = (raw: Record<string, unknown>) => observeTraePayload(raw, false, (row, hits) => {
+    if (Number(row.total_tokens) > 0) committed = true
+    usage.add(row, hits)
+    updateUsageSnapshot(options, usage)
+  }, () => { committed = true })
+  const reader = response.body?.getReader()
+  if (reader) {
+    const decoder = new TextDecoder()
+    let tail = ''
+    const frame = (part: string) => {
+      const data = part.split(/\r?\n/).map(line => line.trim()).filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5)).join('')
+      const row = parseCompleteJsonObject(data)
+      if (row) observe(row)
+    }
+    try {
+      for (;;) {
+        const result = await readWithIdleTimeout(reader, resolveChunkTimeoutMs(), 'trae', options.signal)
+        const chunk = result.done ? decoder.decode() : decoder.decode(result.value, { stream: true })
+        text += chunk
+        if (text.trimStart().startsWith('{')) {
+          if (chunk.trimEnd().endsWith('}')) {
+            const raw = parseCompleteJsonObject(text)
+            if (raw) observe(raw)
+          }
+        } else {
+          const parts = (tail + chunk).split(/\r?\n[ \t]*\r?\n/)
+          tail = parts.pop() ?? ''
+          for (const part of parts) frame(part)
+        }
+        if (result.done) break
+        if (text.length > 1_048_576) { interrupted = true; break }
+      }
+    } catch {
+      interrupted = true
+    } finally {
+      if (tail) frame(tail)
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+  }
+  return { text, usage, committed, interrupted }
 }
 
 interface TraeBillingContext {
@@ -698,6 +954,27 @@ function parseCompleteJsonObject(raw: string): Record<string, unknown> | undefin
   } catch {
     return undefined
   }
+}
+
+/**
+ * 把宿主给的会话 ID 按「账号 uid + 会话 ID」派生成标准 RFC-4122 UUID（v5 形状）。
+ *
+ * 将宿主会话映射为账号内稳定的 UUID，避免换号时沿用上一个账号的会话。
+ * 4011 可能还有其他原因，不能根据会话格式直接判定。
+ */
+export function traeConversationId(
+  credential: Partial<Pick<TraeCredential, 'uid' | 'machine_id' | 'device_id'>>,
+  sessionId: string | undefined,
+): string | undefined {
+  const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+  if (sid.length === 0) return undefined
+  const identity = traeChatIdentitySeed(credential)
+  const seed = credential.uid?.trim() ? `${identity}:${sid}` : JSON.stringify([identity, sid])
+  const hex = createHash('sha256').update(`trae-conversation:${seed}`, 'utf8').digest('hex').slice(0, 32).split('')
+  hex[12] = '5'
+  hex[16] = ((Number.parseInt(hex[16]!, 16) & 3) | 8).toString(16)
+  const s = hex.join('')
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`
 }
 
 /**
@@ -740,6 +1017,7 @@ export class TraeAdapter extends LlmAdapter {
   private readonly fetchImpl: typeof fetch
   /** 动态模型缓存。 */
   private remoteModels: TraeRemoteModel[] | undefined
+  private usingFallback = true
   /**
    * 目录加载闸门：并发去重 + 失败/空结果冷却。
    * 依据见 `src/remote-catalog-gate.ts`（首屏「加载模型巨长」的实测归因）。
@@ -755,11 +1033,13 @@ export class TraeAdapter extends LlmAdapter {
    */
   private sendCount = 0
   private readonly billing: TraeBillingClient
+  private readonly limits: TraeLimitTracker
   private readonly activeBillingSessions = new Set<string>()
 
   constructor(private readonly options: TraeAdapterOptions) {
     super()
     this.product = options.product ?? TRAE
+    this.limits = options.limitTracker ?? new TraeLimitTracker()
     this.fetchImpl = options.fetchImpl ?? fetch
     this.fallbackIndex = new Map(
       (this.product.fallbackModels ?? []).map((model) => [model.id, model]),
@@ -783,16 +1063,29 @@ export class TraeAdapter extends LlmAdapter {
   private async ensureRemoteModels(force = false): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
     if (fetchRemote === undefined) return false
-    if (!force && this.remoteModels !== undefined && this.options.isCatalogCurrent?.(this.remoteModels) !== false) return true
+    if (!force && this.remoteModels !== undefined) {
+      if (this.options.isCatalogCurrent?.(this.remoteModels) !== false) return !this.usingFallback
+      // 上一组账号的失败冷却不能阻止新启用账号加载自己的目录。
+      this.catalogGate.reset()
+    }
     // 闸门：并发去重 + 失败/空结果冷却（依据见 src/remote-catalog-gate.ts）。
     // Trae 的目录超时上限 30s（src/trae.ts:68），失败不冷却会被 buildModelCatalog
     // 放大成「每模型一次」。
     return this.catalogGate.run(async () => {
       const models = await fetchRemote(force)
-      if (models.length === 0) return false
+      if (this.options.isCatalogCurrent?.(models) === false) {
+        // 请求期间可能更换账号。迟到的目录既不能覆盖新登录，也不能恢复备用模型。
+        this.remoteModels = []
+        this.remoteMeta = new Map()
+        this.usingFallback = false
+        return false
+      }
+      const fresh = this.options.freshCatalog?.(models) ?? models.length > 0
+      if (models.length === 0 && !this.options.freshCatalog) return false
+      this.usingFallback = !fresh && models.length === 0 && !this.options.hasCatalogSnapshot?.(models)
       this.remoteMeta = new Map(models.map((model) => [model.id, model]))
       this.remoteModels = models
-      return true
+      return fresh
     }, force)
   }
 
@@ -842,12 +1135,13 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /** 每次选择只读一次偏好。缺少有效 Max 数值或无法扩大窗口时，完整沿用 Dev 路由。 */
-  private routeFor(model: string, enabled = this.product.maxMode, uid?: string) {
-    // 账号级快照决定该账号实际可走的通道与 Max 路由；目录刷新部分失败
-    // 或旧凭据缺 uid 时没有快照，退回合并目录的元数据，避免跌回静态兜底
-    // 表与旧聊天端点。
-    const accountMeta = uid !== undefined && uid.length > 0 && this.options.modelForAccount
-      ? this.options.modelForAccount(uid, model) : undefined
+  private routeFor(model: string, enabled = this.product.maxMode, uid?: string, accountId?: string) {
+    const accountMeta = (uid || accountId) ? this.options.modelForAccount?.(uid ?? '', model, accountId) : undefined
+    // 展示可比较所有账号。实际发送时，只要有可信的目录，就必须命中当前账号的条目。
+    if ((uid || accountId) && this.options.hasCatalogSnapshot && !this.usingFallback
+      && (!accountMeta || isTraePlanRestricted(accountMeta))) {
+      throw new LlmError('trae: 当前账号的目录中没有可用的该模型，请刷新模型列表或更换模型。', 'INVALID_REQUEST')
+    }
     const dev = accountMeta ?? this.remoteMeta.get(model)
     const declared = dev?.contextWindow ?? this.fallbackIndex.get(model)?.contextWindow
     const contextWindow = declared === undefined ? undefined : Math.min(declared, TRAE_DEV_CONTEXT_TOKENS)
@@ -928,7 +1222,7 @@ export class TraeAdapter extends LlmAdapter {
    */
   private staticFallbackModels(): readonly { id: string; name: string }[] {
     return this.product.fallbackModels
-      .filter((model) => model.isHidden !== true)
+      .filter((model) => model.isHidden !== true && isTraeModelCallable(model))
       .map((model) => ({ id: model.id, name: model.name }))
   }
 
@@ -951,7 +1245,7 @@ export class TraeAdapter extends LlmAdapter {
     // 过滤逻辑与 `listModels` 的第一、二层一致（usage / config_switch /
     // is_invisible_to_user 已在解析器里剔除；这里再挡 isHidden 与 is_custom_model），
     // **唯一区别是不套用户黑名单**。
-    const source = this.remoteModels === undefined
+    const source = this.usingFallback || this.remoteModels === undefined
       ? this.staticFallbackModels()
       : this.remoteModels.filter((model) => isTraeModelCallable(model) && model.isHidden !== true)
     return source.map((model) => ({ id: model.id, name: traeDisplayName(model) }))
@@ -964,7 +1258,14 @@ export class TraeAdapter extends LlmAdapter {
     // 把整个 provider 分组隐藏，减少模型选择列表的臃肿（见 providerCatalogVisible）。
     // ⚠️ 这里必须返回 `[]` 而**不能抛错**：抛错会被归入 catalog 的 `failures`，
     // 界面上反而多出一条 provider 报错。
-    if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return []
+    if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) {
+      // RPC 还会查询 listAllModels，最后一个账号移除后不能再读出旧目录。
+      this.remoteMeta = new Map()
+      this.remoteModels = undefined
+      this.usingFallback = true
+      this.catalogGate.reset()
+      return []
+    }
     await this.ensureRemoteModels()
     // 过滤逻辑分两层：
     //
@@ -1000,19 +1301,24 @@ export class TraeAdapter extends LlmAdapter {
     }))
   }
 
+  canonicalModelId(model: string): string {
+    return traeSessionModel(model, this.product.channels)?.model ?? model
+  }
+
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     await this.ensureRemoteModels()
-    const route = this.routeFor(model)
-    const remoteName = this.remoteMeta.get(model)?.name
+    const canonical = this.canonicalModelId(model)
+    const route = this.routeFor(canonical)
+    const remoteName = this.remoteMeta.get(canonical)?.name
     const resolved: LlmResolvedModelInfo = {
       provider,
       id: model,
-      name: remoteName ?? this.fallbackIndex.get(model)?.name ?? model,
+      name: remoteName ?? this.fallbackIndex.get(canonical)?.name ?? canonical,
       // ⚠️ 与 listModels 同源：必须逐模型判定，否则准入闸门仍会拦下图。
       inputModalities: this.inputModalitiesFor(route.meta),
     }
     if (route.contextWindow !== undefined) resolved.context = { contextWindow: route.contextWindow }
-    const maxTokens = this.maxOutputTokensFor(model, route)
+    const maxTokens = this.maxOutputTokensFor(canonical, route)
     if (maxTokens !== undefined) resolved.defaultMaxTokens = maxTokens
     // 推理强度档位：远端 `reasoning_effort_config` 权威（见 reasoningFor）。
     const reasoning = this.reasoningFor(route.meta)
@@ -1057,7 +1363,25 @@ export class TraeAdapter extends LlmAdapter {
     // 0. 确保远端目录已加载 —— 发送时要用它决定该模型走哪个通道
     //    （`channelFor`）。`prepareCall` 通常已通过 `resolveModel` 触发过，
     //    这里只作兜底（已加载时是空操作）。
-    await this.ensureRemoteModels()
+    const { signal } = options
+    // 直连适配器无需取目录或选号，已有有效登录时由 fetch 接收原始取消信号。
+    // 账号池和远端目录则必须在第一次异步操作前停止。
+    const cancelledAtEntry = signal?.aborted
+    if (this.options.accountPool || this.options.fetchRemoteModels) {
+      signal?.throwIfAborted()
+      await this.ensureRemoteModels()
+      signal?.throwIfAborted()
+    }
+    const legacy = traeSessionModel(options.model, this.product.channels)
+    if (legacy) {
+      const meta = this.remoteMeta.get(legacy.model) ?? this.fallbackIndex.get(legacy.model)
+      if (this.options.accountPool?.disabledModelsFor?.(this.product.id)?.has(legacy.model)
+        || deadModelIdsFor(this.product.id).has(legacy.model) || isTraePlanRestricted(meta)
+        || (meta && (!isTraeModelCallable(meta) || meta.isHidden))) {
+        throw new LlmError('trae: 会话中的模型已停用或不可用，请重新选择', 'INVALID_REQUEST')
+      }
+      options = { ...options, model: legacy.model }
+    }
 
     // 1. 获取凭据（过期则先静默续期）
     //
@@ -1065,7 +1389,9 @@ export class TraeAdapter extends LlmAdapter {
     // 它透传给 `getAvailableAccount` 的 `modelId` 过滤限流账号。传空串等于
     // 不按模型过滤，限流标记被忽略（用户报障「没有切换」的根因之一）。
     let credential = await this.options.resolveCredential(options.model)
+    if (!cancelledAtEntry) signal?.throwIfAborted()
     if (credential === undefined || isTraeExpired(credential)) {
+      signal?.throwIfAborted()
       if (credential === undefined) {
         // All enabled accounts may simply be cooling down for this model. Check
         // that before refreshing: refreshing cannot produce a usable credential
@@ -1076,8 +1402,10 @@ export class TraeAdapter extends LlmAdapter {
         const expiredAccountId = credential && this.options.accountPool
           ? await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
           : ''
-        await this.options.refresh(expiredAccountId || undefined)
+        signal?.throwIfAborted()
+        await this.options.refresh(expiredAccountId || undefined, undefined, undefined, signal)
       } catch (error) {
+        signal?.throwIfAborted()
         if (credential === undefined && !options.signal?.aborted) {
           this.options.throwIfAllAccountsRateLimited?.(options.model)
         }
@@ -1085,7 +1413,9 @@ export class TraeAdapter extends LlmAdapter {
       }
       // ⚠️ 传 `options.model`：选号必须按**本轮的模型**过滤限流账号，
       // 否则刚标记的限流账号会被再次选中（见 options 类型处的说明）。
+      signal?.throwIfAborted()
       credential = await this.options.resolveCredential(options.model)
+      signal?.throwIfAborted()
     }
     if (credential === undefined || credential.access_token.length === 0) {
       this.options.throwIfAllAccountsRateLimited?.(options.model)
@@ -1100,8 +1430,6 @@ export class TraeAdapter extends LlmAdapter {
           this.product.id,
           credential.access_token,
         )
-        // Token 账本（第 2 期）：回报「本笔请求解析出的账号」（空串不回报）。
-        if (currentAccountId !== '') reportLedgerAccount(this.product.id, currentAccountId)
       } catch {
         // 账号不匹配不影响请求
       }
@@ -1131,7 +1459,7 @@ export class TraeAdapter extends LlmAdapter {
     // undefined —— 那会让「图片存在但字节读取失败」的占位符也被跳过。
     let imageUrls: Map<string, string> | undefined
     const routeForAccount = (active: TraeCredential) => {
-      const route = this.routeFor(options.model, maxEnabled, active.uid ?? '')
+      const route = this.routeFor(options.model, maxEnabled, active.uid ?? '', currentAccountId)
       if (imageRefs.size > 0 && !this.inputModalitiesFor(route.meta).includes('image')) {
         throw new LlmError(
           `trae: model "${options.model}" does not accept image input.`,
@@ -1140,9 +1468,9 @@ export class TraeAdapter extends LlmAdapter {
       }
       return route
     }
-    const firstUid = credential.uid
-    const firstRoute = routeForAccount(credential)
     if (imageRefs.size > 0) {
+      signal?.throwIfAborted()
+      routeForAccount(credential)
       if (this.options.readImage === undefined) {
         throw new LlmError(
           'trae: image input requires the attachment service; '
@@ -1153,12 +1481,14 @@ export class TraeAdapter extends LlmAdapter {
       imageUrls = new Map()
       const readImage = this.options.readImage
       for (const [id, ref] of imageRefs) {
+        signal?.throwIfAborted()
         // 先发缩放版本，拿不到再发原图（#1055）。
         const projected = await projectRequestImage(ref, {
           readImageRequest: this.options.readImageRequest,
           pixelBudget: this.product.imagePixelBudget,
           maxBytes: this.product.imageMaxBytes,
         })
+        signal?.throwIfAborted()
         const image = projected ?? await readImage(ref)
         if (image === undefined) continue
         imageUrls.set(id, `data:${image.mediaType};base64,${Buffer.from(image.data).toString('base64')}`)
@@ -1179,38 +1509,69 @@ export class TraeAdapter extends LlmAdapter {
     const wireMessages = serializeTraeMessages(options.messages, imageUrls)
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
-    const sendFor = (active: TraeCredential) => this.send(
-      active, options, wireMessages, active.uid === firstUid ? firstRoute : routeForAccount(active), billing?.sessionId,
-    )
+    let sentBudget = 0
+    const sendFor = async (active: TraeCredential, first = false) => {
+      if (!first || !cancelledAtEntry) signal?.throwIfAborted()
+      const route = routeForAccount(active)
+      const sent = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel)
+      sentBudget = sent.maxTokens
+      return sent.response
+    }
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
     const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
       if (!billing || !active.uid || !active.access_token) return undefined
-      return { ...billing, base: this.product.agentHost, uid: active.uid, accessToken: active.access_token }
+      const upstreamSessionId = traeConversationId(active, billing.sessionId)
+      return {
+        ...billing,
+        ...upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId },
+        base: this.product.agentHost,
+        uid: active.uid,
+        accessToken: active.access_token,
+      }
     }
 
     // 4. 发送请求（401/403 时刷新一次凭据后重试）
     const triedAccounts = new Set<string>()
     if (currentAccountId.length > 0) triedAccounts.add(currentAccountId)
-    let response = await sendFor(credential)
-    let firstErrorText: string | undefined
-    if (!response.ok && response.status === 403) firstErrorText = await response.text().catch(() => '')
-    const firstKind = firstErrorText === undefined ? undefined : classifyTraeError(response.status, firstErrorText)
-    if (!response.ok && (response.status === 401 || (response.status === 403
-      && firstKind !== 'hard-plan' && firstKind !== 'quota-exceeded' && firstKind !== 'identity'))) {
-      if (firstErrorText === undefined) discardResponseBody(response)
-      firstErrorText = undefined
-      await this.options.refresh(currentAccountId || undefined, 'auth')
-      // 与主路径一致：按本模型选号（跳过正在限流的账号）。
-      const refreshed = await this.options.resolveCredential(options.model)
-      if (refreshed === undefined || refreshed.access_token.length === 0) {
-        throw new LlmError('trae: credential expired and refresh failed', 'AUTH', { status: response.status })
+    const firstResponse = await sendFor(credential, true)
+    let response = firstResponse
+    let authRetried = false
+    const renewRejected = async (rejected: TraeCredential, error: TraeSignInExpired) => {
+      options.signal?.throwIfAborted()
+      if (authRetried || !rejected.uid || !isTraeRefreshable(rejected)) throw error
+      authRetried = true
+      // 预检和续期都固定在收到拒绝的账号上，不能再次轮询选到其他账号。
+      const pool = this.options.accountPool
+      const activeRef = () => {
+        const row = currentAccountId ? pool?.findAccount?.(currentAccountId) : undefined
+        return row?.provider === this.product.id && row.enabled && row.refreshable !== false
+          && (row.suspendedUntil ?? 0) <= Date.now() && (row.modelRateLimits?.[options.model] ?? 0) <= Date.now()
+          ? row.credentialRef : undefined
       }
-      credential = refreshed
-      if (this.options.accountPool !== undefined) {
-        currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
-        if (currentAccountId.length > 0) triedAccounts.add(currentAccountId)
+      const ref = activeRef()
+      const legacyLogin = pool && !currentAccountId ? this.options.resolveDefaultCredential : undefined
+      if (pool && !ref && !legacyLogin) throw error
+      let renewed: TraeCredential | undefined
+      try {
+        if (legacyLogin) {
+          const current = await legacyLogin()
+          if (current?.uid !== rejected.uid || current.access_token !== rejected.access_token
+            || current.refresh_token !== rejected.refresh_token) throw error
+        }
+        options.signal?.throwIfAborted()
+        await this.options.refresh(currentAccountId || undefined, 'auth', rejected, signal)
+        signal?.throwIfAborted()
+        renewed = legacyLogin ? await legacyLogin()
+          : pool ? await pool.resolveCredentialForAccount(currentAccountId) as TraeCredential | undefined
+          : await this.options.resolveCredential(options.model)
+      } catch {
+        options.signal?.throwIfAborted()
+        throw error
       }
-      response = await sendFor(credential)
+      options.signal?.throwIfAborted()
+      if (activeRef() !== ref || !renewed?.access_token || renewed.access_token === rejected.access_token
+        || renewed.uid !== rejected.uid || isTraeExpired(renewed)) throw error
+      return renewed
     }
 
     // 5. 单账号尝试状态机
@@ -1224,25 +1585,57 @@ export class TraeAdapter extends LlmAdapter {
     // !gotAnyContent 把关，已吐出的内容永远不会被重放。
     let rotateBudget = TRAE_MAX_ROTATE - 1
     let emptyRetried = false
-    let responseErrorText: string | undefined = firstErrorText
+    const limitKey = () => currentAccountId || (credential?.uid ? 'legacy:' + credential.uid : '')
+    const recordRefusal = async (kind: TraeErrorKind): Promise<TraeHold | undefined> => {
+      options.signal?.throwIfAborted()
+      noteKind(kind)
+      if (!recordsTraeRateLimit(kind)) return undefined
+      const hold = this.limits.refused(limitKey(), options.model, kind, response.headers)
+      if (this.options.accountPool && currentAccountId) {
+        await this.options.accountPool.updateModelRateLimit(currentAccountId, options.model, hold.until)
+        options.signal?.throwIfAborted()
+      }
+      return hold
+    }
 
     for (;;) {
       if (!response.ok) {
         const status = response.status
-        const text = responseErrorText ?? await response.text().catch(() => '')
-        responseErrorText = undefined
-        const kind = classifyTraeError(status, text)
-        noteKind(kind)
-
-        // Do not drop the last failed account: record it before deciding whether
-        // another candidate can be tried.
-        if (this.options.accountPool && currentAccountId && recordsTraeRateLimit(kind)) {
-          await this.options.accountPool.updateModelRateLimit(
-            currentAccountId,
-            options.model,
-            traeRateLimitResetAtMs(kind, response.headers),
-          )
+        const { text, usage, committed, interrupted } = await readTraeRefusal(response, options)
+        const measured = hasTraeUsage(usage)
+        if (measured) yield usageWithCacheRead(usage, usage.cacheReadTokens)
+        checkTraeCancellation(options.signal)
+        if (interrupted) throw new LlmError('trae: 上游错误响应中途断开，无法确认是否消耗，已停止自动重试。', 'STREAM_CUT')
+        if (measured || committed) {
+          throw new LlmError('trae: 上游拒绝时已产生输出或用量，已停止自动重试。', 'STREAM_CUT')
         }
+        throwIfModelQueued(text, response.headers)
+        const kind = classifyTraeError(status, text)
+        if (kind === 'session-dead' || (status === 403 && kind === 'client')) {
+          if (parseTraeErrorBody(text).code === 1001) {
+            credential = await renewRejected(credential, new TraeSignInExpired())
+            response = await sendFor(credential)
+            continue
+          }
+          if (response === firstResponse && !authRetried) {
+            authRetried = true
+            await this.options.refresh(currentAccountId || undefined, 'auth', undefined, signal)
+            options.signal?.throwIfAborted()
+            // 与主路径一致：按本模型选号（跳过正在限流的账号）。
+            const refreshed = await this.options.resolveCredential(options.model)
+            if (refreshed === undefined || refreshed.access_token.length === 0) {
+              throw new LlmError('trae: credential expired and refresh failed', 'AUTH', { status: response.status })
+            }
+            credential = refreshed
+            if (this.options.accountPool !== undefined) {
+              currentAccountId = await this.options.accountPool.findAccountIdByCredential(this.product.id, credential.access_token).catch(() => '')
+              if (currentAccountId.length > 0) triedAccounts.add(currentAccountId)
+            }
+            response = await sendFor(credential)
+            continue
+          }
+        }
+        const hold = await recordRefusal(kind)
 
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
           const next = rotateBudget > 0
@@ -1257,10 +1650,10 @@ export class TraeAdapter extends LlmAdapter {
             continue
           }
           throw new LlmError(
-            `trae: 模型 ${options.model} 所有账号均不可用（${errorDetail(text)}）`
+            limitMessage(`trae: 模型 ${options.model} 暂不可用（${errorDetail(text)}）`, hold)
               + (kind === 'quota-exceeded' ? TRAE_QUOTA_ADVICE : ''),
-            kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : httpErrorCode(status),
-            { status },
+            kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : kind === 'identity' ? 'RATE_LIMIT' : httpErrorCode(status),
+            { status, ...rateLimitAdvice(hold) },
           )
         }
 
@@ -1274,29 +1667,41 @@ export class TraeAdapter extends LlmAdapter {
         if (kind === 'hard-plan') {
           throw new LlmError(`trae: 当前套餐不含该模型（${errorDetail(text)}）`, 'PERMISSION_DENIED', { status })
         }
-        throw new LlmError(`trae: ${errorDetail(text)}`, httpErrorCode(status), { status })
+        const code = kind === 'identity' ? 'RATE_LIMIT' : kind === 'body-too-large' ? 'INVALID_REQUEST' : httpErrorCode(status)
+        throw new LlmError(limitMessage(`trae: ${errorDetail(text)}`, hold), code, {
+          status: kind === 'body-too-large' ? 413 : status, ...rateLimitAdvice(hold),
+        })
       }
 
       try {
-        yield* this.consumeSse(response, options, billingContextFor(credential))
+        for await (const chunk of this.consumeSse(response, options, billingContextFor(credential), sentBudget)) {
+          // 消费者也可能在两个分片之间取消。只允许结算已知用量，不再交付工具或成功结束。
+          if (signal?.aborted && chunk.type !== 'usage') continue
+          if (chunk.type === 'finish' && (chunk.reason.kind === 'stop' || chunk.reason.kind === 'tool-calls')) {
+            this.limits.answered(limitKey(), options.model)
+          }
+          yield chunk
+          // 调用方处理完终止事件后再来读时，不能用迟到的取消改写已交付的结果。
+          if (chunk.type === 'finish') return
+        }
+        checkTraeCancellation(signal)
         return
       } catch (error) {
+        if (error instanceof TraeSignInExpired) {
+          credential = await renewRejected(credential, error)
+          response = await sendFor(credential)
+          continue
+        }
         if (error instanceof TraeRotatableStreamError) {
-          noteKind(error.kind)
           if (options.signal?.aborted) throw error
-          if (this.options.accountPool && currentAccountId && recordsTraeRateLimit(error.kind)) {
-            await this.options.accountPool.updateModelRateLimit(
-              currentAccountId,
-              options.model,
-              traeRateLimitResetAtMs(error.kind, response.headers),
-            )
+          const hold = await recordRefusal(error.kind)
+          const next = rotateBudget > 0
+            ? await this.options.accountPool?.getAvailableAccount(this.product.id, options.model, triedAccounts)
+            : undefined
+          if (!next || triedAccounts.has(next.entry.id)) {
+            throw new LlmError(limitMessage(error.message, hold),
+              error.kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : 'RATE_LIMIT', rateLimitAdvice(hold))
           }
-          if (this.options.accountPool === undefined || rotateBudget <= 0) throw error
-
-          const next = await this.options.accountPool.getAvailableAccount(
-            this.product.id, options.model, triedAccounts,
-          )
-          if (next === null || next === undefined || triedAccounts.has(next.entry.id)) throw error
           rotateBudget -= 1
           triedAccounts.add(next.entry.id)
           credential = next.credential as TraeCredential
@@ -1305,9 +1710,7 @@ export class TraeAdapter extends LlmAdapter {
           continue
         }
 
-        const empty = error instanceof LlmError
-          && error.message.includes('upstream returned no events')
-        if (!empty || emptyRetried || options.signal?.aborted) throw error
+        if (!(error instanceof TraeEmptyStreamError) || emptyRetried || options.signal?.aborted) throw error
         emptyRetried = true
         noteKind('server')
         response = await sendFor(credential)
@@ -1321,8 +1724,10 @@ export class TraeAdapter extends LlmAdapter {
     options: GenerateOptions,
     wireMessages: ReturnType<typeof serializeTraeMessages>,
     route: ReturnType<TraeAdapter['routeFor']>,
+    accountId: string,
     sessionId?: string,
-  ): Promise<Response> {
+    legacyChannel?: string,
+  ): Promise<{ response: Response; maxTokens: number }> {
     const openaiBody: Record<string, unknown> = {
       model: options.model,
       messages: wireMessages,
@@ -1375,31 +1780,34 @@ export class TraeAdapter extends LlmAdapter {
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const channel = this.channelFor(route.meta)
+    const channel = route.meta?.function || legacyChannel || this.channelFor(route.meta)
     const bodyObj = transformToSOLOBody(openaiBody, undefined, channel)
 
     // 旧缓存或缺档时在首次发送前选择兼容端点，不能猜模型名或失败后重放。
     const rawChannel = rawModel ? channel : undefined
+    const upstreamSessionId = sessionId ? traeConversationId(credential, sessionId) : undefined
     if (rawModel) {
       bodyObj.model_name = rawModel
       bodyObj.config_source = 1
-      if (sessionId) bodyObj.conversation_id = sessionId
+      if (upstreamSessionId) bodyObj.conversation_id = upstreamSessionId
     }
-    if (sessionId) bodyObj.session_id = sessionId
+    if (upstreamSessionId) bodyObj.session_id = upstreamSessionId
     // #1055 用实际 SOLO JSON 的字节限额。文本历史仍由宿主压缩，出站这里只卸载图片。
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger)
-    this.sendCount += 1
+    if (!options.signal?.aborted) this.sendCount += 1
     const path = rawChannel ? TRAE_RAW_CHAT_PATH : TRAE_CHAT_PATH
     const headers = new Headers(rawChannel
       ? traeRawChatHeaders(credential, this.product, rawChannel, this.machineIdGeneration())
       : traeSOLOHeaders(credential, this.product, true, this.machineIdGeneration()))
     try {
-      return await dispatchAttempt(() => this.fetchImpl(`${this.product.agentHost}${path}`, {
-        method: 'POST',
-        headers,
-        body,
-        signal: options.signal,
-      })).then(checkQueuedResponse)
+      const response = await dispatchAttempt(() => {
+        const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
+        if (dispatched || accountId) options.signal?.throwIfAborted()
+        if (dispatched) dispatched.id = accountId
+        if (accountId) reportLedgerAccount(this.product.id, accountId)
+        return this.fetchImpl(`${this.product.agentHost}${path}`, { method: 'POST', headers, body, signal: options.signal })
+      }, accountId)
+      return { response, maxTokens }
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -1446,6 +1854,7 @@ export class TraeAdapter extends LlmAdapter {
     response: Response,
     options: GenerateOptions,
     billingContext: TraeBillingContext | undefined,
+    sentBudget = 0,
   ): AsyncIterable<StreamChunk> {
     if (!response.body) throw new LlmError('trae: empty model response body', 'EMPTY_RESPONSE')
 
@@ -1484,16 +1893,9 @@ export class TraeAdapter extends LlmAdapter {
      */
     const suppressor = createBlankReasoningSuppressor()
     const proseSuppressor = createBlankReasoningSuppressor()
-    const toolCalls = new Map<number, {
-      index: number
-      text: string
-      callId?: string
-      name?: string
-      /** 是否已发过 `block-start`（名字可用的那一刻才发，见下方 tool_calls 分支）。 */
-      announced: boolean
-    }>()
-    const toolOrder: number[] = []
-    const toolIds = new Map<number, string>()
+    const tools = new TraeToolStream()
+    const toolCalls = tools.blocks
+    const toolOrder = tools.announced
     let buffer = ''
     let streamEnded = false
     let explicitlyEndedWithoutReason = false
@@ -1507,7 +1909,17 @@ export class TraeAdapter extends LlmAdapter {
     let eofReached = false
     let finishReason: 'stop' | 'tool_calls' | 'length' | undefined
     let usageFact: TraeUsageFact | undefined
-    let streamCacheRead = 0
+    let totalReported = false
+    const hasConsumption = () => totalReported || hasTraeUsage(usageFact)
+    const collectUsage = (row: Record<string, unknown>, cacheReads: readonly number[]) => {
+      // 单独的总数能证明请求已消耗，不能据此猜测输入和输出的比例。
+      if (Number(row.total_tokens) > 0) totalReported = true
+      if (row.prompt_tokens === undefined && row.completion_tokens === undefined
+        && row.reasoning_tokens === undefined && cacheReads.length === 0) return
+      usageFact ??= new TraeUsageFact()
+      usageFact.add(row, cacheReads)
+      updateUsageSnapshot(options, usageFact)
+    }
     let sessionMismatch = false
     // SSE 事件累积状态（跨行累积 event + data）
     let currentEvent = ''
@@ -1527,6 +1939,11 @@ export class TraeAdapter extends LlmAdapter {
      * 因此本标记只在「一个事件都没收到」时才让调用方重试。
      */
     let sawAnyUpstreamEvent = false
+    let pending: { refusal: TraeSSEEvent } | { error: unknown } | undefined
+    let mixedOutput = false
+    let jsonResponse = false
+    let refusalTimer: ReturnType<typeof setTimeout> | undefined
+    let cancelling: Promise<void> | undefined
 
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
@@ -1542,6 +1959,11 @@ export class TraeAdapter extends LlmAdapter {
           result = await readWithIdleTimeout(reader, timeoutMs, 'trae', options.signal, phase)
           if (!result.done) firstTokenReceived = true
         } catch (error) {
+          if (pending || gotAnyContent || hasConsumption()) {
+            if (usageFact && hasTraeUsage(usageFact)) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
+            checkTraeCancellation(options.signal)
+            throw new LlmError('trae: 上游连接在输出后中断，请检查已收到的内容。', 'STREAM_CUT', { cause: error as Error })
+          }
           if (options.signal?.aborted) throw error
           if (error instanceof LlmError) throw error
           if (isTransportError(error)) {
@@ -1562,6 +1984,20 @@ export class TraeAdapter extends LlmAdapter {
         } else {
           buffer += decoder.decode(result.value, { stream: true })
         }
+        // 上游有时直接给出 JSON 拒绝，甚至把 Content-Type 标成事件流。
+        // 只识别流开头的对象，完整后走同一套用量、排队和错误处理。
+        if (!sawAnyUpstreamEvent && !currentEvent && !currentData && buffer.trimStart().startsWith('{')) {
+          const raw = buffer.trim()
+          if (raw.length > 65_536) throw new LlmError('trae: 上游返回了过大的非流式响应', 'STREAM_CUT')
+          if (!raw.endsWith('}') || !parseCompleteJsonObject(raw)) {
+            if (!eofReached) continue
+            throw new LlmError('trae: 未收到完整的上游响应', 'STREAM_CUT')
+          }
+          currentEvent = 'message'
+          currentData = raw
+          jsonResponse = true
+          buffer = '\n'
+        }
         let newline: number
         while ((newline = buffer.indexOf('\n')) !== -1) {
           const line = buffer.slice(0, newline)
@@ -1569,7 +2005,7 @@ export class TraeAdapter extends LlmAdapter {
 
           // 空行 = 事件分隔符 → 解析累积的事件
           if (line.trim().length === 0) {
-            if (currentEvent.length > 0) {
+            if (currentEvent.length > 0 || currentData.trim().length > 0) {
               /**
                * `eofReached` 为真时，缓冲区里只可能剩下没有真实空行分隔的尾帧
                * （正常空行在前面的块循环里已经消费）。只有这种尾帧的 `done`
@@ -1577,7 +2013,7 @@ export class TraeAdapter extends LlmAdapter {
                * 原规则接受。
                */
               const isEofTail = eofReached
-              const rawEvent = currentEvent
+              const rawEvent = currentEvent || 'message'
               const rawData = currentData
               currentEvent = ''
               currentData = ''
@@ -1594,8 +2030,24 @@ export class TraeAdapter extends LlmAdapter {
                 sawAnyUpstreamEvent = true
                 continue
               }
-              const ev = parseTraeSSELine(rawEvent, rawData)
+              let ev: TraeSSEEvent | undefined
+              let frameOutput = false
+              try {
+                ev = parseTraeSSELine(rawEvent, rawData, collectUsage, response.headers, () => {
+                  gotAnyContent = frameOutput = true
+                })
+              } catch (error) {
+                // 排队与错误帧后仍可能有用量。收完本轮再决定能否换号或续期。
+                pending ??= { error }
+                sawAnyUpstreamEvent = true
+                continue
+              }
               if (ev === undefined) continue
+              if (frameOutput && (pending || ev.event === 'error')) mixedOutput = true
+              if (pending) {
+                if (ev.event === 'done') streamEnded = true
+                continue
+              }
               // 任何**可解析**的上游事件（含 metadata / timing_cost）都算
               // 「上游确实开工了」——此后绝不重放请求（见 sawAnyUpstreamEvent）。
               sawAnyUpstreamEvent = true
@@ -1675,72 +2127,12 @@ export class TraeAdapter extends LlmAdapter {
                     }
                     if (delta.tool_calls !== undefined) {
                       const calls = delta.tool_calls as Array<Record<string, unknown>>
-                      for (const call of calls) {
-                        const wireIndex = typeof call.index === 'number' ? call.index : 0
-                        if (typeof call.id === 'string' && call.id.length > 0) toolIds.set(wireIndex, call.id)
-                        const callId = toolIds.get(wireIndex) ?? `call_${wireIndex}`
-                        let block = toolCalls.get(wireIndex)
-                        if (block === undefined) {
-                          block = { index: nextIndex++, text: '', callId, announced: false }
-                          toolCalls.set(wireIndex, block)
-                        }
-                        block.callId = callId
-                        const callFn = call.function
-                        const fn = typeof callFn === 'object' && callFn !== null ? callFn as Record<string, unknown> : undefined
-                        if (fn !== undefined && typeof fn.name === 'string' && fn.name.length > 0) {
-                          block.name = fn.name
-                        }
-                        const fragment = fn !== undefined && typeof fn.arguments === 'string' ? fn.arguments : ''
-                        block.text += fragment
-                        // ⚠️ **名称为空前不发射任何 chunk**（与 `openai-compat.ts` /
+                      for (const call of calls) yield* tools.push(call, () => nextIndex++)
+                    }
+                  }
+                  break
+                }
 
-                        // 不够 —— `BlockAssembler` 会把没有 block-end 的 partial
-                        // 也组装成 `name:''`，污染会话后让下游端点以 400 拒绝请求。
-                        if (!block.announced) {
-                          if (!hasUsableToolName(block.name)) continue
-                          block.announced = true
-                          toolOrder.push(block.index)
-                          yield { type: 'block-start', index: block.index, blockType: 'tool-call' }
-                          yield {
-                            type: 'tool-call-delta',
-                            index: block.index,
-                            id: ToolCallId(callId),
-                            name: block.name!,
-                            argumentsDelta: block.text,
-                          }
-                          continue
-                        }
-                        yield {
-                          type: 'tool-call-delta',
-                          index: block.index,
-                          id: ToolCallId(callId),
-                          ...block.name !== undefined ? { name: block.name } : {},
-                          argumentsDelta: fragment,
-                        }
-                      }
-                    }
-                  }
-                  break
-                }
-                case 'token_usage': {
-                  if (ev.usage !== undefined) {
-                    const promptTokens = typeof ev.usage.prompt_tokens === 'number' ? ev.usage.prompt_tokens : 0
-                    const completionTokens = typeof ev.usage.completion_tokens === 'number' ? ev.usage.completion_tokens : 0
-                    const reasoningTokens = typeof ev.usage.reasoning_tokens === 'number' ? ev.usage.reasoning_tokens : undefined
-                    // prompt_tokens 是**含缓存**的总量（#213 实测：prompt_tokens 4233
-                    // 里已含 cache_read_input_tokens 4224），所以 inputTokens 只计
-                    // 未命中部分，命中量单列 cacheReadTokens —— 与 openai-compat.ts
-                    // 的 DSH 口径一致，否则缓存命中率恒为 0、账本全按 cacheMiss 计价。
-                    const cachedTokens = traeCacheReadTokens(ev.usage)
-                    streamCacheRead = Number.isSafeInteger(cachedTokens) && cachedTokens <= promptTokens ? cachedTokens : 0
-                    usageFact = {
-                      inputTokens: promptTokens,
-                      outputTokens: completionTokens,
-                      ...reasoningTokens !== undefined ? { reasoningTokens } : {},
-                    }
-                  }
-                  break
-                }
                 case 'metadata':
                   if (ev.sessionId !== undefined && ev.sessionId !== billingContext?.sessionId) sessionMismatch = true
                   break
@@ -1757,37 +2149,9 @@ export class TraeAdapter extends LlmAdapter {
                     || (doneData !== undefined && !Object.hasOwn(doneData, 'finish_reason'))
                   streamEnded = true
                   break
-                case 'error': {
-                  // 上游 `event:error` → 作为业务错误抛出。
-                  //
-                  // ⚠️ **这里曾经的注释是错的**（本次修复）：
-                  // > 如果是配额/plan 限流等可换号的错误，**不应该**走到这里
-                  // >（错误响应走 HTTP 400+ 路径）
-                  //
-                  // 该假设与同文件的实测记录矛盾 —— 上游**确实**用流内
-                  // `event:error` 下发错误（4001「param is invalid」已实测，
-                  // 见 `traeStreamErrorMessage` 与 README 的 4001 条目）。
-                  // 后果：额度类错误在此直接抛 QUOTA_EXCEEDED，**换号代码一行
-                  // 都不执行**（它只写在 `if (!response.ok)` 里），而该码不在
-                  // DSH 的可重试集合 → 用户报障「不会切换账号」。
-                  //
-                  // 现在：**未产出任何内容**时给错误标记可换号，让外层换号重发；
-                  // 已有输出则如实抛真实错误码（绝不重放，防重复计费）。
-                  if (ev.errorCode !== undefined && ev.errorMessage !== undefined) {
-                    const message = traeStreamErrorMessage(ev.errorCode, ev.errorMessage, options.model)
-                    const embeddedStatus = traeEmbeddedClientStatus(ev.errorMessage)
-                    if (embeddedStatus === undefined && isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
-                      throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? 'quota-exceeded' : 'identity')
-                    }
-                    // 4001（模型不可调用）不换号：换账号也是同一模型被拒。
-                    throw new LlmError(
-                      message,
-                      embeddedStatus !== undefined ? 'INVALID_REQUEST' : ev.errorCode === 1005 ? 'PERMISSION_DENIED' : ev.errorCode === 4008 ? 'QUOTA_EXCEEDED' : 'SERVER',
-                      embeddedStatus === undefined ? undefined : { status: embeddedStatus },
-                    )
-                  }
+                case 'error':
+                  if (ev.errorCode !== undefined || ev.errorMessage !== undefined) pending = { refusal: ev }
                   break
-                }
               }
             }
             continue
@@ -1820,10 +2184,52 @@ export class TraeAdapter extends LlmAdapter {
           break
         }
         if (eofReached) break
+        if (pending && !streamEnded && refusalTimer === undefined) {
+          // 完整 JSON 已经收齐。事件流的拒绝后可能跟随用量，也可能保持长连接。
+          // 限定收尾时间，且必须等待异步取消完成才能开始下一次排队尝试。
+          if (jsonResponse) break
+          refusalTimer = setTimeout(() => {
+            if (currentData.trim() || buffer.trim()) mixedOutput = true
+            cancelling = reader.cancel().catch(() => {})
+          }, Math.min(1000, Math.max(1, resolveChunkTimeoutMs() - 1)))
+        }
       }
     } finally {
-      await reader.cancel().catch(() => {})
+      if (refusalTimer !== undefined) clearTimeout(refusalTimer)
+      await (cancelling ?? reader.cancel().catch(() => {}))
       reader.releaseLock()
+    }
+
+    if (pending || options.signal?.aborted) {
+      // 拒绝/排队时的全零占位不是交付。提前发出会阻止排队，也会把下次用量锁到前一个账号。
+      if (usageFact && hasTraeUsage(usageFact)) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
+      checkTraeCancellation(options.signal)
+    }
+    if (pending) {
+      if (mixedOutput) throw new LlmError('trae: 上游同时返回内容与拒绝，已停止重试。', 'STREAM_CUT')
+      if ('error' in pending) {
+        if (!gotAnyContent && !hasConsumption()) throw pending.error
+        throw new LlmError('trae: 输出后收到异常事件，已停止重试。', 'STREAM_CUT', { cause: pending.error as Error })
+      }
+      const ev = pending.refusal
+      const detail = ev.errorMessage ?? '上游拒绝了请求'
+      const message = traeStreamErrorMessage(ev.errorCode, detail, options.model)
+      const kind = classifyTraeFields(200, { code: ev.errorCode, message: detail })
+      if (!gotAnyContent && !hasConsumption() && (kind === 'quota-exceeded' || kind === 'identity' || kind === 'soft-rate')) {
+        throw new TraeRotatableStreamError(message, kind)
+      }
+      const status = traeEmbeddedClientStatus(detail)
+      if (kind === 'body-too-large') throw new LlmError(message, 'INVALID_REQUEST', { status: 413 })
+      if (ev.errorCode === 1001 && !gotAnyContent && !hasConsumption()) {
+        throw new TraeSignInExpired()
+      }
+      if (hasConsumption() && !gotAnyContent) throw new LlmError(message, 'STREAM_CUT')
+      if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
+      if (kind === 'hard-plan') throw new LlmError(message, 'PERMISSION_DENIED')
+      if (kind === 'identity') throw new LlmError(message, 'STREAM_CUT')
+      if (kind === 'soft-rate') throw new LlmError(message, 'STREAM_CUT', { status: 429 })
+      if (status !== undefined) throw new LlmError(message, 'INVALID_REQUEST', { status })
+      throw new LlmError(message, gotAnyContent ? 'STREAM_CUT' : 'SERVER')
     }
 
     // ── 空响应判定（可重试信号）──
@@ -1835,7 +2241,7 @@ export class TraeAdapter extends LlmAdapter {
     // 注意：这里**不能**改成返回一个空的正常 finish —— 那会让用户看到
     // 「模型回复为空」这种毫无线索的结果，且不会触发任何重试。
     if (!sawAnyUpstreamEvent) {
-      throw new LlmError(
+      throw new TraeEmptyStreamError(
         'trae: upstream returned no events (empty response before first model event)',
         'TRANSPORT',
       )
@@ -1860,8 +2266,13 @@ export class TraeAdapter extends LlmAdapter {
     let emittedProse = ''
     // 按创建顺序关闭每个块
     const textBlock = blocks.find(block => block.kind === 'text')
-    for (const index of toolOrder) {
-      const block = [...toolCalls.values()].find(candidate => candidate.index === index)!
+    if (!tools.ambiguous) yield* tools.flush(streamEnded && finishReason !== 'length')
+    if (tools.ambiguous) {
+      if (usageFact) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
+      throw new LlmError('trae: 无法确认分片所属的工具调用，已停止处理。', 'STREAM_CUT')
+    }
+    for (const block of toolOrder) {
+      const index = block.index
       // `toolOrder` 只收「名字已可用」的块，故此处名字必然可用；不回退成
       // `?? ''` —— 那会把空名字块写进会话，正是本次修复要根除的污染路径。
       if (!hasUsableToolName(block.name)) continue
@@ -2024,7 +2435,7 @@ export class TraeAdapter extends LlmAdapter {
     // 正文和工具块都已交付，再结算一次用量。已有命中、无完整结束帧、回显
     // 不一致或主动取消时均不额外请求；任何账单故障都保留流内原值。
     if (usageFact) {
-      let cacheRead = streamCacheRead
+      let cacheRead = usageFact.cacheReadTokens
       if (billingContext && !sessionMismatch && streamEnded && !cacheRead && !options.signal?.aborted) {
         const delta = await this.billing.fetchDelta({
           ...billingContext, promptTokens: usageFact.inputTokens, signal: options.signal,
@@ -2032,6 +2443,10 @@ export class TraeAdapter extends LlmAdapter {
         cacheRead = delta?.cacheReadTokens ?? 0
       }
       yield usageWithCacheRead(usageFact, cacheRead)
+    }
+    checkTraeCancellation(options.signal)
+    if (hasConsumption() && blockCount === 0) {
+      throw new LlmError('trae: 上游已报告用量但没有返回可用内容，已停止自动重试。', 'STREAM_CUT')
     }
     // 零内容块响应（例如本次只收到过那个被压制的空白 reasoning）否则会以
     // `stop` 收场 —— 那是 DSH `EMPTY_RESPONSE` 契约明令禁止的静默结束。
@@ -2044,13 +2459,19 @@ export class TraeAdapter extends LlmAdapter {
       && (finishReason === 'stop' || (finishReason === undefined && explicitlyEndedWithoutReason))
       && reason.kind === 'stop' && blockCount > 0 && !emittedProse && toolOrder.length === 0) {
       options.signal?.throwIfAborted()
-      yield { type: 'finish', reason: { kind: 'error', failure: {
+      yield { type: 'finish', ...sentBudget > 0 ? { traeRequestBudget: sentBudget } : {}, reason: { kind: 'error', failure: {
         code: 'TRAE_REASONING_ONLY',
         message: 'TRAE 已结束回复，但只返回了思考内容，没有正文或工具调用（可能是上游截断或思考预算已用完；可降低思考档位后重试，或换用其他模型）。',
       } } }
       return
     }
-    yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount) }
+    // 只有供应商明确返回 length 才能交给宿主评估剩余预算。断流、工具残片和
+    // 循环保护也使用 max-tokens，但都不能证明可以续写。
+    const thinkingLimit = options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'length'
+      && !loopDetected && !droppedUnnamedCalls && blockCount > 0 && !emittedProse && toolOrder.length === 0
+    yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount),
+      ...thinkingLimit && sentBudget > 0 ? { traeRequestBudget: sentBudget } : {},
+    }
   }
 }
 
@@ -2142,8 +2563,9 @@ export class TraeAdapter extends LlmAdapter {
  */
 export function registerTraeLlm(ctx: Context, options: TraeAdapterOptions): TraeAdapter {
   const product = options.product ?? TRAE
-  const adapter = withQueueAccountRotation(product.id, options, scoped => new TraeAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  const queueModelKey = (model: string) => traeSessionModel(model, product.channels)?.model ?? model
+  const adapter = withQueueAccountRotation(product.id, { ...options, queueModelKey }, scoped => new TraeAdapter(scoped))
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, options.wrapRegistered)
   // 返回实例：Channel Pack 的「显示列表」需要它的 `listAllModels()`（不受用户黑名单
   // 影响的全量目录，带最终展示名/倍率）。DSH 的 `ctx.llm` 不透传自定义方法，
   // 故必须由调用方持有引用。

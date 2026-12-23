@@ -1,3 +1,4 @@
+import { modelFeatures } from '../../src/model-metadata.js'
 import { modelAvailability } from '../../src/model-test.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -636,9 +637,12 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
         const measured = modelAvailability(testModelId ?? entry.id, available, Boolean(entry.channel))
         return ({
         id: entry.id, name: entry.name, channel: entry.channel ?? 'anonymous',
+        ...(entry.channel === 'eac' ? { pinned: entry.pinned, popular: entry.popular, sortWeight: entry.sortWeight,
+          hot: entry.hot, fast: entry.fast, isNew: entry.isNew } : {}),
         ...(testModelId === undefined ? {} : { testModelId }),
         needsReauth: entry.needsReauth === true,
-        vision: entry.vision === true, reasoning: entry.reasoning === true || (entry.reasoning !== null && typeof entry.reasoning === 'object'),
+        vision: entry.vision === true, reasoning: entry.reasoning === undefined ? undefined : entry.reasoning === true || (entry.reasoning !== null && typeof entry.reasoning === 'object'),
+        ...modelFeatures(entry), inputModalities: entry.inputModalities,
         contextWindow: entry.contextWindow ?? entry.context_window, maxOutput: entry.maxOutput ?? entry.max_tokens,
         routable: routableRows === undefined ? routableIds.has(entry.id) : routableRows.has(entry),
         hiddenByUser: hiddenIdsFor(entry, state.visibility).length > 0,

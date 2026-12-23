@@ -38,7 +38,7 @@ import { createLocalHub, pausedHubForStorageError } from '../local-hub/index.mjs
 import { createGateway as createLocalGateway } from '../local-hub/gateway.mjs'
 import { createEacAudioPort } from '../local-hub/shared/providers.mjs'
 import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
-import { sendHubError } from '../local-hub/api.mjs'
+import { createHubApi, sendHubError } from '../local-hub/api.mjs'
 import { LocalHubError } from '../local-hub/contracts.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
@@ -167,7 +167,7 @@ export async function startStandalone({
   // through here rather than re-derived: a test runner is never a Windows x64
   // host, and the update flow has to be exercisable where CI actually runs.
   desktopPlatform = process.platform, desktopArch = process.arch,
-  nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions, isolateHubStorageFailure = false,
+  nativeCandidate, optionalWorkbenchOptions, c10, localHubOptions, isolateHubStorageFailure = false, backgroundLocalHub = false,
   eacAccess: eacAccessOverride, onStartupStage,
 } = {}) {
   if (!isLoopbackHost(host)) throw new TypeError('the standalone service binds a loopback address only')
@@ -215,13 +215,29 @@ export async function startStandalone({
   let marketStatsClient
   let nativeCandidateReady
   let nativeModels
-  let nativeModelTraeMaxContext
+  let publishedTraeScan
+  let requestedTraeMaxContext
   const readNativeTraeMaxContext = () => readTraeMaxContextPreference(dataDir)
   const refreshNativeModelsForTraePreference = async () => {
-    if (!nativeModels) return
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
-      await nativeModels.refresh()
+    if (stopped || !nativeModels) return
+    const preference = readNativeTraeMaxContext()
+    if (requestedTraeMaxContext !== undefined) {
+      requestedTraeMaxContext = preference
+      return
+    }
+    if (preference === publishedTraeScan?.preference) return
+    requestedTraeMaxContext = preference
+    try {
+      // Retry once if a refresh reused an older scan or all TRAE listings failed.
+      let attempts = 0
+      while (!stopped && attempts < 2) {
+        if (publishedTraeScan?.preference === requestedTraeMaxContext && !publishedTraeScan.failed) return
+        const requested = requestedTraeMaxContext
+        await nativeModels.refresh()
+        attempts = requested === requestedTraeMaxContext ? attempts + 1 : 0
+      }
+    } finally {
+      requestedTraeMaxContext = undefined
     }
   }
   let magpieModels
@@ -439,7 +455,7 @@ export async function startStandalone({
         if (active) return active.handleRequest(req, res, admission)
         if (!admission.authenticated) sendHubError(req, res, new LocalHubError('LH_UNAUTHORIZED', 401))
         else if (!admission.privileged) sendHubError(req, res, new LocalHubError('LH_FORBIDDEN', 403))
-        else sendHubError(req, res, new LocalHubError(closing ? 'LH_CLOSED' : 'LH_NOT_READY', 503))
+        else sendHubError(req, res, new LocalHubError(closing ? 'LH_CLOSED' : backgroundLocalHub ? 'LH_STARTING' : 'LH_NOT_READY', 503))
         return true
       },
       handleAgentRequest(req, res) {
@@ -547,8 +563,24 @@ export async function startStandalone({
         if (nativeCandidatePurpose !== 'product' || stopped) return
         // Scopes come from the live runtime: a store install or disable changes
         // the provider set while the service is up.
-        const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
-        nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => runtime?.syncAggregateCatalog?.() })
+        let scan
+        const productCandidate = withTraeMaxContextPreference(candidate, method => {
+          if (method !== 'models.list') return readNativeTraeMaxContext()
+          scan.attempted = true
+          return scan.preference
+        }, () => { scan.listed = true })
+        nativeModels = createNativeProductModels({
+          candidate: productCandidate, stats: stores.stats, logger,
+          scopesOf: () => {
+            // Consume the preference once for this whole scan, even if no TRAE account is ready.
+            scan = { preference: readNativeTraeMaxContext(), attempted: false, listed: false }
+            return candidate.providerScopes()
+          },
+          onRefreshed: () => {
+            publishedTraeScan = { preference: scan.preference, failed: scan.attempted && !scan.listed }
+          },
+          onChanged: () => { if (!stopped) runtime?.syncAggregateCatalog() },
+        })
         await nativeModels.refresh()
       }).catch(error => logger.warn?.(`our-free-model standalone: native candidate unavailable (${error?.code ?? 'CANDIDATE_FAILED'})`))
     }
@@ -679,7 +711,7 @@ export async function startStandalone({
       workbench: () => management?.workbench, library: () => management?.library,
       agentOrigin: () => listener ? `http://${host === '::1' ? '[::1]' : host}:${listener.port}` : null,
       onReady: hub => { media.audio = createAudioHttp({ service: hub.createAudioAdapter(eacModels) }) },
-      onStartupStage,
+      onStartupStage: backgroundLocalHub ? undefined : onStartupStage,
     })
     onStartupStage?.('MANAGEMENT_INIT')
     const managementCandidate = nativeCandidateReady?.then(candidate => withTraeMaxContextPreference(candidate, readNativeTraeMaxContext))
@@ -689,7 +721,7 @@ export async function startStandalone({
       magpieEngine, magpieModels, optionalWorkbench, media,
       localHub: {
         async handleRequest(req, res, admission) {
-          if (isolateHubStorageFailure && !localHub.current && !unavailableHub) {
+          if (isolateHubStorageFailure && !backgroundLocalHub && !localHub.current && !unavailableHub) {
             await localHubReady?.catch?.(() => {})
           }
           const hub = localHub.current ?? unavailableHub
@@ -732,8 +764,13 @@ export async function startStandalone({
     onStartupStage?.('SERVICE_FINALIZE')
     management.setPort(listener.port)
     localHubReady = localHub.start().catch(error => {
-      if (!isolateHubStorageFailure) throw error
+      if (stopped || (!isolateHubStorageFailure && !backgroundLocalHub)) throw error
       unavailableHub = pausedHubForStorageError(error)
+      if (!unavailableHub && backgroundLocalHub) {
+        // Do not forward module messages, paths or arbitrary error codes.
+        const code = 'LH_OPERATION_FAILED'
+        unavailableHub = Object.freeze({ code, handleRequest: createHubApi({ unavailable: code }) })
+      }
       if (!unavailableHub) throw error
       localGateway.close()
       logger.warn?.(`our-free-model standalone: Local Studio paused (${unavailableHub.code})`)
@@ -741,7 +778,7 @@ export async function startStandalone({
     })
     void localHubReady.catch(() => {})
     void localHub.restoreAgentBindings().catch(() => {})
-    if (isolateHubStorageFailure) await localHubReady
+    if (isolateHubStorageFailure && !backgroundLocalHub) await localHubReady
     settings.update({ standalonePort: listener.port })
     settings.flush()
     // Resume the workspace only when it was running at the last shutdown: the

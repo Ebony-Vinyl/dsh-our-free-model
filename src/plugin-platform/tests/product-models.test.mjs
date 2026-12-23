@@ -1,11 +1,13 @@
 import test from 'node:test'
+import { menuVectors } from '../../../packages/plugin-sdk/tests/model-menu-vectors.mjs'
+import { normalizeModels } from '../adapters/models.mjs'
 import assert from 'node:assert/strict'
 import { createNativeProductModels } from '../product-models.mjs'
 import { subscriptionCatalog } from '../../subscription-adapter.js'
 import { STATS_INITIAL } from '../../store.js'
 import { createUsageReadModel } from '../usage-read-model.mjs'
 
-function setup({ state = 'ready', enabled = true } = {}) {
+function setup({ state = 'ready', enabled = true, models } = {}) {
   const scope = { packageId: 'sample', providerId: 'sample' }, accountRef = { ...scope, accountId: 'account' }
   let changed
   const requests = [], modelRequests = []
@@ -15,7 +17,7 @@ function setup({ state = 'ready', enabled = true } = {}) {
       if (input.method === 'accounts.list') return [{ accountRef, enabled, state, order: 0, modelAllowlist: [] }]
       if (input.method === 'models.list') {
         modelRequests.push(input.params.accountRef)
-        return [{ id: 'test/model', providerId: 'sample', contextWindow: null, maxOutput: null, operationKinds: ['chat'] }]
+        return models ?? [{ id: 'test/model', providerId: 'sample', contextWindow: null, maxOutput: null, operationKinds: ['chat'] }]
       }
       if (input.method === 'request.execute') {
         requests.push({ ...input.params.request, signal: context.signal })
@@ -47,6 +49,48 @@ test('native catalog enters existing picker without guessed model capacities', a
   assert.equal(row.contextWindow, undefined)
   assert.equal(row.maxOutput, undefined)
   runtime.close()
+})
+
+test('catalog notifications track picker rows, not refreshes or account identity', async t => {
+  const scope = { packageId: 'sample', providerId: 'sample' }
+  let scopes = [], accountId = 'first', contextWindow = 2048
+  const notices = [], scans = [], dispatched = []
+  const candidate = {
+    async dispatch({ method, params }) {
+      if (method === 'accounts.list') return [{ accountRef: { ...scope, accountId }, enabled: true, state: 'ready', order: 0 }]
+      if (method === 'models.list') return [{ id: 'same', name: 'Same', contextWindow, operationKinds: ['chat'] }]
+      if (method === 'request.execute') {
+        dispatched.push(params.request.accountRef.accountId)
+        return (async function* () { yield { type: 'finish', reason: 'stop' } })()
+      }
+      throw new Error(method)
+    },
+  }
+  const runtime = createNativeProductModels({
+    candidate, scopesOf: () => scopes,
+    onRefreshed: ({ catalogChanged }) => scans.push(catalogChanged),
+    onChanged: () => notices.push(runtime.catalog().map(row => row.contextWindow)),
+  })
+  t.after(() => runtime.close())
+  await runtime.refresh()
+  await runtime.refresh()
+  assert.deepEqual(notices, [], 'empty initial and repeated scans do not change the picker')
+  scopes = [scope]
+  await runtime.refresh()
+  await runtime.refresh()
+  accountId = 'replacement'
+  await runtime.refresh()
+  assert.deepEqual(notices, [[2048]])
+  await runtime.complete({ model: runtime.catalog()[0].id, messages: [] })
+  assert.deepEqual(dispatched, ['replacement'], 'unchanged picker still gets current routing bindings')
+  contextWindow = 8192
+  await runtime.refresh()
+  assert.deepEqual(notices, [[2048], [8192]], 'same model id, different advertised capacity')
+  scopes = []
+  await runtime.refresh()
+  await runtime.refresh()
+  assert.deepEqual(notices, [[2048], [8192], []], 'announce removal once')
+  assert.deepEqual(scans, [false, false, true, false, false, true, true, false])
 })
 
 test('multi-account catalog keeps stable capacities and routes to the capable account', async () => {
@@ -590,4 +634,23 @@ test('native completions populate the existing usage ledger with exact account a
   assert.deepEqual(result.providers[0].accounts[0].accountRef, { packageId: 'sample', providerId: 'sample', accountId: 'account' })
   assert.equal(value.logical.turns, 1)
   runtime.close()
+})
+
+test('Codex menu survives native binding, off maps to none and unsupported efforts stay local', async () => {
+  const models = normalizeModels([...menuVectors, { slug: 'plain', reasoning: false }], { providerId: 'sample' })
+  const { runtime, requests } = setup({ models })
+  try {
+    await runtime.refresh()
+    const rows = subscriptionCatalog(runtime)
+    const pick = name => rows.find(row => row.id.endsWith(':' + name))
+    assert.equal(pick('fixture').maxContextWindow, 1048576)
+    assert.equal(pick('fixture').effortDefault, 'low')
+    assert.equal(pick('simple').reasoning, false)
+    await runtime.complete({ model: pick('optional').id, messages: [], reasoningEffort: 'off' })
+    assert.equal(requests.at(-1).input.reasoning_effort, 'none')
+    await runtime.complete({ model: pick('plain').id, messages: [], reasoningEffort: 'high' })
+    assert.ok(!Object.hasOwn(requests.at(-1).input, 'reasoning_effort'))
+    await assert.rejects(runtime.complete({ model: pick('simple').id, messages: [], reasoningEffort: 'max' }), /does not support/)
+    assert.equal(requests.length, 2)
+  } finally { runtime.close() }
 })

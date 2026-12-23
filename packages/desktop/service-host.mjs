@@ -75,7 +75,8 @@ try {
   const { startStandalone } = await import('../standalone/service.mjs')
   if (typeof startStandalone !== 'function') throw new TypeError()
   stage = 'SERVICE_CONFIG'
-  service = await startStandalone({ ...options, isolateHubStorageFailure: true, onStartupStage: next => { stage = stages.has(next) ? next : 'START' } })
+  // The shell has a 30s handshake deadline. Each Studio ACL check can take that long.
+  service = await startStandalone({ ...options, backgroundLocalHub: true, onStartupStage: next => { stage = stages.has(next) ? next : 'START' } })
   if (parentGone) await stop()
   else process.stdout.write(JSON.stringify({
     protocol: 'ofm-desktop-ready/v1', product: service.product, pid: process.pid,

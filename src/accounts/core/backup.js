@@ -159,6 +159,24 @@ export function locksFromPayload(payload) {
 }
 
 /**
+ * The account rows a payload actually carries.
+ *
+ * `assertBackupPayload` can only prove the field is an array. A hand-edited or
+ * truncated file can still hold a `null` or a bare string in it, and the index's
+ * own normaliser drops such rows when it replaces the document — so they are not
+ * restored either way. What must not happen is this module reading fields off
+ * one *after* the destructive replace: the resulting `TypeError` reaches the
+ * caller as an unclassified failure for a restore that in fact succeeded, and
+ * the obvious reaction is to run it again.
+ *
+ * @param {unknown[]} accounts
+ * @returns {Array<Record<string, any>>}
+ */
+function accountRows(accounts) {
+  return accounts.filter(entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry))
+}
+
+/**
  * Import a backup: validate, write credentials, then replace the index.
  *
  * Credentials first, index second. If the index were replaced first and a credential
@@ -169,6 +187,9 @@ export function locksFromPayload(payload) {
  * A credential ref that the store rejects is skipped and reported, never fatal: the
  * store validates ref names, and one bad name in a hand-edited backup must not abort the
  * restore of everything else.
+ *
+ * The counters below are computed from {@link accountRows}, and nothing that can throw
+ * runs after `replaceAll`: a report is worth less than an honest outcome.
  *
  * @param {object} spec
  * @param {{ set: (ref: string, value: string) => Promise<void> }} spec.credentials
@@ -197,16 +218,20 @@ export async function importBackup({ credentials, index, credentialRef, payload,
   await index.replaceAll(payload.accounts, payload.disabledModels, locksFromPayload(payload))
 
   const at = now()
-  const expiredAccounts = payload.accounts.filter(entry => typeof entry.expiresAt === 'number'
+  const rows = accountRows(payload.accounts)
+  const expiredAccounts = rows.filter(entry => typeof entry.expiresAt === 'number'
     && Number.isFinite(entry.expiresAt)
     && entry.expiresAt <= at).length
   // A ref that was present but skipped counts as missing: it genuinely is not in the store.
   const skippedSet = new Set(skipped)
-  const missingCredentials = payload.accounts.filter(entry => !Object.prototype.hasOwnProperty.call(payload.credentials, entry.credentialRef)
+  const missingCredentials = rows.filter(entry => !Object.prototype.hasOwnProperty.call(payload.credentials, entry.credentialRef)
     || skippedSet.has(entry.credentialRef)).length
 
   return {
     credentialsImported,
+    // What the file claimed. Which of those rows the index keeps is the
+    // normaliser's decision, and re-deriving it here would be a second copy of
+    // that rule drifting out of step with the real one.
     accountsImported: payload.accounts.length,
     skipped,
     expiredAccounts,

@@ -166,6 +166,15 @@ function* bunPaths({ platform = process.platform, env = process.env, home = home
       env.APPDATA && join(env.APPDATA, 'npm', 'node_modules', 'bun', 'bin', name),
       join(home, 'scoop', 'apps', 'bun', 'current', name),
       env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', name),
+      // A GUI host can start the process without APPDATA/LOCALAPPDATA in its
+      // environment. The per-user npm and WinGet roots still live under the
+      // account home, so derive them from `home` instead of losing the
+      // installed Bun (issue: the free lane reported "Bun not found" while
+      // `npm i -g bun` had put it exactly there).
+      ...(home ? [
+        join(home, 'AppData', 'Roaming', 'npm', 'node_modules', 'bun', 'bin', name),
+        join(home, 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links', name),
+      ] : []),
     ] : []),
   ].filter(Boolean);
 }

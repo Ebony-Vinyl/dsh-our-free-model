@@ -523,7 +523,6 @@ export function Models({ summary: snapshot, host, active, onOpenStudio }: { summ
       <span>{t('mdl.probeNote')}</span>
     </div>
     <ProviderDirectory summary={summary} host={host} active={active} activeModels={catalog} onOpenStudio={onOpenStudio} eac={eac} />
-    <p className="model-eac-preview" role="status">{t('lh.eacModels.maintenance')}</p>
     {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span>
       <Button variant="ghost" aria-label={t('mdl.closeError')} title={t('mdl.closeError')} onClick={() => setError('')}><X size={15} /></Button></div>}
     {message && <p className="model-feedback" role="status"><Check size={15} />{message}</p>}
@@ -636,9 +635,14 @@ export function Models({ summary: snapshot, host, active, onOpenStudio }: { summ
               <div role="cell" className="model-identity"><strong>{displayModelName(model.name)}</strong><code>{displayModelName(model.id, model.channel === 'eac')}</code>
                 {rowErrors[rowId] && <small className="model-row-error" role="alert" title={rowErrors[rowId]}>{rowErrors[rowId]}</small>}</div>
               <div role="cell" className="model-source"><span>{channelName(model.channel)}</span><div className="model-capabilities">
+                 {model.pinned && <Badge tone="blue">{t('mdl.recommended')}</Badge>}
+                {model.isNew && <Badge>{t('mdl.new')}</Badge>}
+                {model.hot && <Badge tone="warning">{t('mdl.hot')}</Badge>}
+                {model.fast && <Badge tone="success">{t('mdl.fast')}</Badge>}
                 <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
-              <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
-                <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span></div>
+              <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)}{model.maxContextWindow && model.contextWindow !== model.maxContextWindow ? ' / ' + capacity(model.maxContextWindow) : ''} <small>{t('mdl.context')}</small></span>
+                <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span>
+                {!!model.efforts?.length && <small>{model.efforts.map(id => id === model.effortDefault ? id + ' ✓' : id).join(' · ')}</small>}</div>
               <div role="cell" className="model-state">
                 {eacModelsLocked && <div className="model-eac-lock" role="note">
                   <Badge tone="warning"><LockKeyhole size={12} aria-hidden="true" />{t('mdl.eacCatalogLocked')}</Badge>

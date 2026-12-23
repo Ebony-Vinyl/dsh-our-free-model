@@ -180,6 +180,7 @@ try {
   } else if (process.argv.includes('--trae-only')) {
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
     await verifyTraeChatDeviceId()
+    await verifyTraeHeaderAlignment()
     await verifyTraeRateLimitCooldowns(TraeAdapter)
     await verifyTraeBillingAdapter(TraeAdapter)
     await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
@@ -385,6 +386,86 @@ try {
       auth[persistMethod] = oldPersist
     }
   }
+  for (const provider of ['minimax', 'minimaxintl']) {
+    const pool = ctx.accountPool, auth = ctx['our-free-model:' + provider + 'Auth']
+    const oldStart = auth.startLogin, oldSave = pool.store.save, oldUnset = ctx.credentials.unset
+    const tick = () => new Promise(resolve => setImmediate(resolve))
+    const enabled = async () => (await call('provider.status', { providers: [provider] })).value.statuses[provider].accounts.enabled
+    const before = await enabled()
+    for (const failure of ['unset', 'remove', 'none']) {
+      const grant = Promise.withResolvers(), entered = Promise.withResolvers(), release = Promise.withResolvers()
+      let unsets = 0, saves = 0
+      try {
+        auth.startLogin = async () => ({ result: grant.promise, loginUrl: 'https://example.invalid/', close() {} })
+        pool.store.save = async function (row) {
+          if (++saves === 2) { entered.resolve(); await release.promise }
+          if (failure === 'remove' && saves === 3) throw new Error('fixture state unavailable')
+          return oldSave.call(this, row)
+        }
+        ctx.credentials.unset = async ref => {
+          if (++unsets === 1 && failure === 'unset') throw new Error('private fixture detail')
+          return oldUnset(ref)
+        }
+        const { accountId } = (await call('account.create', { provider })).value
+        const ref = pool.findAccount(accountId).credentialRef
+        const payload = { provider, accountId }
+        grant.resolve({ access_token: 'fixture', expires_at: String(Date.now() + 60_000) })
+        await entered.promise
+        assert.ok(creds.has(ref))
+        const cancelling = call('login.cancel', payload)
+        await tick()
+        assert.equal(await enabled(), before, 'an in-progress cancellation cannot count as connected')
+        assert.deepEqual((await call('login.poll', payload)).value, { done: false })
+        release.resolve()
+        const result = await cancelling
+        assert.equal(result.ok, failure === 'none')
+        if (!result.ok) {
+          assert.doesNotMatch(JSON.stringify(result), /private fixture detail/)
+          assert.equal(await enabled(), before)
+          assert.notEqual((await call('login.poll', payload)).value.success, true)
+          assert.equal((await call('login.cancel', payload)).ok, true, 'cleanup can be retried')
+        }
+        assert.equal(unsets, failure === 'unset' ? 2 : 1)
+        assert.equal(saves, failure === 'remove' ? 4 : 3, 'the removal must be persisted')
+        assert.equal(creds.has(ref), false)
+        assert.equal(pool.findAccount(accountId), undefined)
+      } finally {
+        release.resolve(); auth.startLogin = oldStart; pool.store.save = oldSave; ctx.credentials.unset = oldUnset
+      }
+    }
+    // A placeholder is visible before the device grant URL is ready.
+    const creating = Promise.withResolvers(), grant = Promise.withResolvers(), pause = Promise.withResolvers()
+    let closed = 0
+    try {
+      auth.startLogin = async () => {
+        creating.resolve(); await pause.promise
+        return { result: grant.promise, loginUrl: 'https://example.invalid/', close() { closed++ } }
+      }
+      const request = call('account.create', { provider })
+      await creating.promise
+      const entry = pool.listAccountsByProvider(provider).at(-1)
+      assert.equal((await call('account.delete', { accountId: entry.id })).ok, true)
+      pause.resolve()
+      grant.resolve({ access_token: 'late fixture', expires_at: String(Date.now() + 60_000) })
+      assert.equal((await request).ok, false)
+      await tick()
+      assert.equal(closed, 1)
+      assert.equal(creds.has(entry.credentialRef), false)
+      assert.equal(pool.findAccount(entry.id), undefined)
+    } finally { pause.resolve(); auth.startLogin = oldStart }
+    try {
+      const original = pool.listAccountsByProvider(provider).map(row => row.id)
+      let attempts = 0
+      pool.store.save = async function (row) {
+        if (++attempts === 1) throw new Error('fixture save failed')
+        return oldSave.call(this, row)
+      }
+      assert.equal((await call('account.create', { provider })).ok, false)
+      assert.equal(await enabled(), before)
+      assert.deepEqual(pool.listAccountsByProvider(provider).map(row => row.id), original)
+    } finally { pool.store.save = oldSave }
+  }
+  console.log('ok MiniMax: both sites fence cancellation, retry cleanup and discard a late device grant')
   console.log('ok  deleting five providers waits for in-progress login credential writes')
   for (const provider of ['qoder', 'qodercn', 'trae', 'cline', 'raccoon', 'gemini', 'lobsterai', 'minimax', 'minimaxintl']) {
     const auth = ctx[`our-free-model:${provider}Auth`]
@@ -971,6 +1052,81 @@ async function verifyTraeRequestShape() {
   console.log('ok  #1296 trae: parameters 标量也序列化、数组 schema 丢工具、非数组 tools 删除、content 恒为块数组')
 }
 
+/**
+ * #1342：TRAE 请求头对照官方 TRAE CN 1.107.1 客户端。
+ *
+ * 签到路径（`_requestCheckinCredits`）客户端只发 `Content-Type` + `Authorization`
+ * 与 5 个设备头；早期实现照抄 trae-mate 发了 21 个头。A/B 实测（真实账号、
+ * 交错多轮）表明这些头对结果没有影响，但它们不是官方形态，会干扰后续排查，
+ * 且让「请求像官方客户端」这一目标失真。
+ *
+ * 这些断言在「把实现改回旧头集 / 去掉 req_source」时立刻失败。
+ */
+async function verifyTraeHeaderAlignment() {
+  const trae = await import('../vendor/channel-pack/src/trae.ts')
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const credential = {
+    access_token: 'fixture-token', refresh_token: 'fixture-refresh', uid: '7300000000000000001',
+    machine_id: 'a'.repeat(64), device_id: '0'.repeat(32),
+  }
+
+  // ── 签到：只发客户端的 7 个头 ─────────────────────────────────────────
+  const expectedCheckinKeys = [
+    'Authorization', 'Content-Type', 'X-App-Version',
+    'X-Device-Brand', 'X-Device-Id', 'X-Device-Type', 'X-OS-Version',
+  ].sort()
+  for (const uid of [credential.uid, '', '7300000000000000002']) {
+    const headers = trae.traeCheckinHeaders(credential, TRAE, uid)
+    assert.deepEqual(Object.keys(headers).sort(), expectedCheckinKeys, '签到头必须是客户端的那 7 个（少了/多了都会红）')
+  }
+  const checkinHeaders = trae.traeCheckinHeaders(credential, TRAE, credential.uid)
+  assert.equal(checkinHeaders.Authorization, 'Cloud-IDE-JWT fixture-token', 'Authorization 仍是 Cloud-IDE-JWT 形式')
+  assert.match(checkinHeaders['X-Device-Id'], /^\d{15}$/, 'X-Device-Id 仍是 15 位派生数字')
+  assert.equal(checkinHeaders['X-App-Version'], TRAE.ideVersion, 'x-app-version 发本产品的 IDE 版本')
+  assert.equal(checkinHeaders['X-Device-Brand'], TRAE.deviceBrand, 'x-device-brand 取产品设备品牌')
+  assert.equal(checkinHeaders['X-Device-Type'], TRAE.deviceType, 'x-device-type 取产品设备类型')
+  assert.equal(checkinHeaders['X-OS-Version'], TRAE.osVersion, 'x-os-version 取产品系统版本')
+  // 客户端签到路径不发的头（改回旧实现会在这里炸）
+  for (const stale of [
+    'X-Market-Client-Id', 'X-Market-User-Id', 'X-Lscbd-Aid', 'X-Lscbd-Platform',
+    'X-Lgw-Req-Sdk-Type', 'Package-Type', 'X-Tt-Trace-Id', 'Vscode-Sessionid',
+    'X-Request-Id', 'Sec-Fetch-Dest', 'Sec-Fetch-Mode', 'Sec-Fetch-Site',
+    'Accept-Encoding', 'Accept-Language', 'User-Agent', 'X-User-Region',
+  ]) {
+    assert.equal(checkinHeaders[stale], undefined, `签到不应再发客户端没有的 ${stale}`)
+  }
+
+  // ── chat：去掉不在 harness 头表里的头，补上缺的 ───────────────────────
+  for (const stream of [true, false]) {
+    const headers = trae.traeSOLOHeaders(credential, TRAE, stream)
+    assert.equal(headers['X-Cloudide-Token'], undefined, 'chat 不再发客户端没有的 X-Cloudide-Token')
+    assert.equal(headers['X-Uid'], undefined, 'chat 不再发客户端没有的 X-Uid')
+    assert.equal(headers['X-Device-Cpu'], TRAE.deviceCpu, 'chat 补上客户端的 X-Device-Cpu')
+    assert.equal(headers['X-Plugin-Channel'], 'icube-ai', 'chat 补上客户端的 X-Plugin-Channel')
+    assert.equal(headers['X-User-Region'], 'CN', 'chat 补上客户端的 X-User-Region')
+    assert.match(headers['X-Request-ID'], /^[0-9a-f-]{36}$/, 'chat 带客户端同形态的 X-Request-ID')
+    assert.equal(headers['X-Device-Type'], TRAE.deviceType, 'chat 设备类型取产品字段，不再硬编码 macos')
+    // 版本三件套必须自洽：单改其中一个会被上游 4001（A/B：2/2 轮）
+    assert.equal(headers['X-Ide-Version-Code'], TRAE.ideVersionCode, 'X-Ide-Version-Code 与产品版本码一致')
+    assert.equal(headers['X-App-Version-Code'], TRAE.ideVersionCode, 'X-App-Version-Code 与产品版本码一致')
+    assert.equal(headers['X-Ide-Version'], TRAE.ideVersion, 'X-Ide-Version 与产品 IDE 版本一致')
+  }
+
+  // ── req_source：SOLO 身份取 2，status/claim 都带 ──────────────────────
+  assert.equal(trae.TRAE_REQ_SOURCE, 2, '插件是 SOLO 身份，req_source 取 2')
+  const { fetchTraeCheckinStatus } = await import('../vendor/channel-pack/src/trae-credits.ts')
+  const seen = []
+  const fetcher = async (url, init) => {
+    seen.push({ url: String(url), body: init?.body, headers: init?.headers })
+    return new Response(JSON.stringify({ code: 0, checked_in: false, credits: 0, enable: true }), { status: 200 })
+  }
+  await fetchTraeCheckinStatus(credential, TRAE, fetcher)
+  assert.equal(seen.length, 1, 'status 只发一次请求')
+  assert.equal(seen[0].body, JSON.stringify({ req_source: 2 }), 'status body 带 req_source')
+  assert.equal(seen[0].headers['X-Device-Id'], checkinHeaders['X-Device-Id'], 'status 实际发出的设备号与头构造函数一致')
+  console.log('ok  #1342 trae: 签到头对齐客户端 7 头、chat 去 X-Cloudide-Token/X-Uid 并补设备头、status body 带 req_source')
+}
+
 async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   const { verifyLegacyQueueAdmission } = await import('./channel-queue-admission-test.mjs')
   await verifyLegacyQueueAdmission()
@@ -985,6 +1141,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyLobsteraiSuspendedAccount()
   await verifyLobsteraiClaimFailureDetail()
   await verifyTraeChatDeviceId()
+  await verifyTraeHeaderAlignment()
   await verifyTraeRequestShape()
 
   // ── #681：探测分派表、候选链与耗时回传 ─────────────────────────────────

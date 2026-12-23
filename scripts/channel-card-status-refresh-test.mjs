@@ -36,19 +36,20 @@ const hooks = registerHooks({
 const settle = () => new Promise(resolve => setImmediate(resolve))
 try {
   const { registerChannelPackRpc } = await import('../vendor/channel-pack/src/channel-pack-rpc.ts')
-  function rpcFixture({ accounts = {}, credentials = {}, adapters = {}, fetcher } = {}) {
+  function rpcFixture({ accounts = {}, credentials = {}, adapters = {}, fetcher, disabled = {}, minimaxAuth, traeAuth, accountOps } = {}) {
     const routes = [], cleanups = [], changes = []
     const pool = {
       listAccountsByProvider: provider => accounts[provider] ?? [],
       listAccounts: async provider => accounts[provider] ?? [],
       listAllAccounts: async () => Object.values(accounts).flat(),
-      listDisabledModels: () => ({}),
-      findAccount: () => undefined,
+      listDisabledModels: provider => disabled[provider] ?? {},
+      findAccount: id => Object.values(accounts).flat().find(entry => entry.id === id),
       updateAccount: async () => {},
       addAccount: async () => {},
       removeAccount: async () => {},
       traeCheckinDeviceGenerationFor: () => 0,
       updateTraeCheckinDeviceGeneration: async () => {},
+      ...accountOps,
     }
     const ctx = {
       logger: { info() {}, warn() {}, error() {} },
@@ -62,7 +63,7 @@ try {
       effect(callback) { const cleanup = callback(); if (typeof cleanup === 'function') cleanups.push(cleanup) },
     }
     const auth = {}
-    registerChannelPackRpc(ctx, pool, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth, adapters,
+    registerChannelPackRpc(ctx, pool, auth, auth, auth, traeAuth ?? auth, auth, auth, auth, minimaxAuth ?? auth, auth, auth, minimaxAuth ?? auth, adapters,
       { disableOpencode: true, ...fetcher === undefined ? {} : { fetcher } })
     const route = routes.find(item => item.path === '/api/channel-pack')
     assert.ok(route)
@@ -76,6 +77,125 @@ try {
         return (await response.json()).result
       },
       dispose() { for (const cleanup of cleanups.reverse()) cleanup() },
+    }
+  }
+
+  // #1371: browser confirmation precedes token exchange and local persistence.
+  for (const outcome of ['success', 'denied', 'cancel', 'writing']) {
+    const { MinimaxAuth } = await import('../vendor/channel-pack/src/minimax-auth.ts')
+    const { MINIMAX_INTL } = await import('../vendor/channel-pack/src/minimax-product.ts')
+    const accounts = { minimaxintl: [] }, credentials = {}, calls = [], writes = []
+    const block = Promise.withResolvers(), waiting = Promise.withResolvers()
+    const auth = new MinimaxAuth({ provide() {}, logger: { warn() {} }, credentials: {
+      set: async (ref, value) => {
+        if (outcome === 'writing') { waiting.resolve(); await block.promise }
+        writes.push(ref); credentials[ref] = JSON.parse(value)
+      },
+    } }, { product: MINIMAX_INTL, sleep: async () => {}, fetchImpl: async (url, init) => {
+      const target = new URL(url)
+      assert.equal(target.origin, 'https://account.minimax.io')
+      calls.push(target.pathname)
+      if (url.endsWith('/device/code')) return Response.json({ user_code: 'fixture-user',
+        verification_url: 'https://example.invalid/', expired_in: Date.now() + 60_000, interval: 10 })
+      assert.equal(new URLSearchParams(init.body).get('user_code'), 'fixture-user')
+      if (calls.length === 2) return new Response('temporary', { status: 400 })
+      if (outcome === 'cancel') { waiting.resolve(init.signal); await block.promise }
+      if (outcome === 'denied') return Response.json({ error: 'access_denied' }, { status: 400 })
+      return Response.json({ access_token: 'fixture', expires_in: 3600 })
+    } })
+    const api = rpcFixture({ accounts, credentials, minimaxAuth: auth, accountOps: {
+      addAccount: async entry => accounts.minimaxintl.push(entry),
+      updateAccount: async (id, patch) => Object.assign(accounts.minimaxintl.find(a => a.id === id), patch),
+      removeAccount: async id => {
+        const [entry] = accounts.minimaxintl.filter(a => a.id === id)
+        if (entry) delete credentials[entry.credentialRef]
+        accounts.minimaxintl = accounts.minimaxintl.filter(a => a.id !== id)
+      },
+    } })
+    try {
+      const provider = 'minimaxintl'
+      const { accountId } = (await api.call('account.create', { provider })).value
+      const payload = { provider, accountId }
+      await settle()
+      assert.equal(calls.length, 3, 'one device request, a temporary error and a second poll')
+      if (outcome === 'cancel' || outcome === 'writing') {
+        const signal = await waiting.promise
+        const cancelling = api.call('login.cancel', payload)
+        await settle()
+        if (signal) assert.equal(signal.aborted, true)
+        block.resolve()
+        assert.equal((await cancelling).ok, true)
+        await settle()
+        assert.equal(writes.length, outcome === 'writing' ? 1 : 0)
+        assert.equal(Object.keys(credentials).length, 0)
+        assert.equal(accounts.minimaxintl.length, 0)
+      } else {
+        const result = (await api.call('login.poll', payload)).value
+        assert.equal(result.done, true)
+        assert.equal(result.success, outcome === 'success')
+        if (!result.success) assert.match(result.error, /取消/)
+        assert.equal((await api.call('login.cancel', payload)).ok, true)
+        assert.equal(accounts.minimaxintl.length, result.success ? 1 : 0, 'late cancel must preserve a completed account')
+        assert.equal(Object.keys(credentials).length, accounts.minimaxintl.length)
+      }
+    } finally { block.resolve(); api.dispose() }
+  }
+  {
+    const grant = Promise.withResolvers()
+    const api = rpcFixture({ traeAuth: { startLogin: async () => ({ result: grant.promise, loginUrl: 'https://example.invalid/', close() {} }) } })
+    try {
+      const provider = 'trae'
+      const { accountId } = (await api.call('account.create', { provider })).value
+      grant.reject(new Error('private fixture text'))
+      await settle()
+      const result = (await api.call('login.poll', { accountId, provider })).value
+      assert.equal(result.done, true)
+      assert.equal(result.success, false)
+      assert.doesNotMatch(result.error, /private fixture text/)
+    } finally { api.dispose() }
+  }
+  for (const provider of ['minimaxintl', 'minimax']) {
+    for (const failure of ['exchange', 'expired', 'cancelled', 'write', 'update', null]) {
+      const accounts = { [provider]: [] }, credentials = {}
+      const grant = Promise.withResolvers(), update = Promise.withResolvers()
+      const privateError = new Error('private fixture text')
+      const api = rpcFixture({ accounts, credentials, minimaxAuth: {
+        startLogin: async () => ({ result: grant.promise, loginUrl: 'https://example.invalid/', close() {} }),
+        persistLogin: async (credential, { refName }) => {
+          if (failure === 'write') throw privateError
+          credentials[refName] = credential
+          return {}
+        },
+      }, accountOps: {
+        addAccount: async entry => accounts[provider].push(entry),
+        removeAccount: async id => { accounts[provider] = accounts[provider].filter(entry => entry.id !== id) },
+        updateAccount: async () => { await update.promise; if (failure === 'update') throw privateError },
+      } })
+      try {
+        const { accountId } = (await api.call('account.create', { provider })).value
+        const poll = async () => (await api.call('login.poll', { accountId, provider })).value
+        assert.deepEqual(await poll(), { done: false })
+        const count = async () => (await api.call('provider.status', { providers: [provider] })).value.statuses[provider].accounts.enabled
+        assert.equal(await count(), 0, 'a pending login must not count as connected')
+        if (failure === 'expired') grant.reject(Object.assign(privateError, { name: 'MinimaxLoginExpiredError' }))
+        else if (failure === 'cancelled') grant.reject(Object.assign(privateError, { name: 'MinimaxLoginCancelledError' }))
+        else if (failure === 'exchange') grant.reject(privateError)
+        else grant.resolve({ access_token: 'fixture', expires_at: String(Date.now() + 60000) })
+        await settle()
+        if (failure === 'update' || !failure) assert.deepEqual(await poll(), { done: false }, 'wait for the account update')
+        update.resolve()
+        await settle()
+        const result = await poll()
+        assert.equal(result.done, true, provider + ' ' + failure + ' must settle')
+        assert.equal(result.success, !failure)
+        assert.equal(await count(), failure ? 0 : 1)
+        if (failure) {
+          assert.match(result.error, { exchange: /授权/, expired: /过期/, cancelled: /取消/, write: /保存/, update: /保存/ }[failure])
+          assert.doesNotMatch(result.error, /private fixture text/)
+          assert.deepEqual(await poll(), result, 'a lost poll response must not send the dialog back to waiting')
+          assert.equal(accounts[provider].length, 0)
+        }
+      } finally { update.resolve(); api.dispose() }
     }
   }
 
@@ -214,6 +334,165 @@ try {
       states.first = true
       assert.equal(await status(), 'confirmed', 'rollback of the wall clock cannot extend stale state')
     } finally { Date.now = original; api.dispose() }
+  }
+  // #1328: a known expired sign-in may be renewed once before claiming. The
+  // renewal and the second status read must concern the very same account.
+  for (const [mode, expected, renewals, claims] of [
+    ['expired', 'claimed', 1, 1], ['http401', 'claimed', 1, 1], ['already', 'already-claimed', 1, 0],
+    ['again', 'failed', 1, 0], ['unreadable', 'failed', 1, 0], ['rotated', 'claimed', 0, 1],
+    ['removed', 'failed', 0, 0], ['swapped', 'failed', 0, 0], ['failed-renewal', 'failed', 1, 0],
+    ['disabled', 'failed', 0, 0], ['not-refreshable', 'failed', 0, 0], ['only-message', 'failed', 0, 0],
+    ['quota', 'failed', 0, 0], ['limited', 'failed', 0, 0], ['service', 'failed', 0, 0],
+    ['late-refusal', 'failed', 0, 1],
+    ['removed-on-recheck', 'failed', 1, 0], ['switched-on-recheck', 'failed', 1, 0],
+    ['disabled-on-recheck', 'failed', 1, 0],
+  ]) {
+    const { TraeAuth } = await import('../vendor/channel-pack/src/trae-auth.ts')
+    const accounts = { trae: [{ id: 'slot', enabled: mode !== 'disabled', refreshable: mode !== 'not-refreshable',
+      provider: 'trae', credentialRef: 'SLOT' }] }
+    const credentials = { SLOT: { access_token: 'old', refresh_token: 'fixture-refresh', uid: 'u1', device_id: 'fixture', machine_id: 'fixture' } }
+    let renewed = 0, submitted = 0, statuses = 0
+    const auth = new TraeAuth({
+      provide() {}, logger: { warn() {}, info() {} },
+      credentials: {
+        resolve: async ref => ({ value: JSON.stringify(credentials[ref]) }),
+        set: async (ref, value) => { credentials[ref] = JSON.parse(value) },
+      },
+    }, { fetcher: async url => {
+      assert.ok(url.endsWith('/ExchangeToken'))
+      renewed++
+      if (mode === 'failed-renewal') return Response.json({ message: 'secret fixture detail' }, { status: 503 })
+      return Response.json({ Result: { Token: 'new', RefreshToken: 'new-refresh', TokenExpireAt: Math.floor(Date.now()/1000) + 3600 } })
+    } })
+    const refusal = { code: 1001, enable: false, checked_in: false, message: 'We are not able to authenticate you.' }
+    const api = rpcFixture({ accounts, credentials, traeAuth: auth, fetcher: async (url, init) => {
+      const fresh = init.headers.Authorization.endsWith('new')
+      if (url.endsWith('/claim')) {
+        submitted++
+        if (mode === 'late-refusal') return Response.json(refusal)
+        assert.equal(fresh, true, mode)
+        return Response.json({ code: 0, credits: 17 })
+      }
+      statuses++
+      if (mode === 'unreadable' && fresh) throw new Error('secret fixture detail')
+      if (mode === 'again') return Response.json(refusal)
+      if (fresh && mode === 'removed-on-recheck') accounts.trae = []
+      if (fresh && mode === 'disabled-on-recheck') accounts.trae[0] = { ...accounts.trae[0], enabled: false }
+      if (fresh && mode === 'switched-on-recheck') credentials.SLOT = { ...credentials.SLOT, uid: 'u2', access_token: 'other' }
+      if (fresh || mode === 'late-refusal') return Response.json({ enable: true, checked_in: submitted > 0 || mode === 'already' })
+      if (mode === 'swapped') credentials.SLOT = { ...credentials.SLOT, uid: 'u2', access_token: 'new' }
+      if (mode === 'removed') accounts.trae = []
+      if (mode === 'rotated') credentials.SLOT = { ...credentials.SLOT, access_token: 'new' }
+      if (mode === 'http401') return new Response('denied', { status: 401 })
+      if (mode === 'service') return Response.json(refusal, { status: 503 })
+      if (mode === 'only-message') return Response.json({ ...refusal, code: 0 })
+      if (mode === 'quota' || mode === 'limited') return Response.json({ ...refusal, code: mode === 'quota' ? 4008 : 4011 })
+      return Response.json(refusal)
+    } })
+    try {
+      const get = () => api.call('credits.claimAll', { provider: 'trae' })
+      const [a,b] = await Promise.all([get(),get()])
+      assert.equal(a.value.results[0].outcome.kind, expected, mode)
+      assert.deepEqual(a,b)
+      assert.deepEqual([renewed, submitted], [renewals, claims], mode)
+      assert.ok(statuses <= 3)
+      assert.doesNotMatch(JSON.stringify(a), /fixture-refresh|secret fixture|new-refresh/)
+    } finally { api.dispose(); auth.stop() }
+  }
+  // #1328: a refused status must not fall through to claim or block the next account.
+  for (const [status, code, mode] of [
+    [403, '1001'], [403, 1001], [200, 1001], [200, '1005'], [200, 9074], [200, '9095'], [200, 4321],
+    [401, undefined, 'cut'], [429, undefined, 'cut'], [403, undefined, 'cut'], [429], [200, 0, 'message'],
+    [0, undefined, 'offline'],
+  ]) {
+    const calls = []
+    const fetcher = async (url, init) => {
+      const operation = new URL(url).pathname.split('/').at(-1)
+      const who = init.headers.Authorization.endsWith('fixture-A') ? 'A' : 'B'
+      calls.push(who + '-' + operation)
+      if (operation === 'claim') return Response.json({ code: 0, message: 'success' })
+      if (who === 'B' || calls.includes('A-claim')) return Response.json({ enable: true, checked_in: calls.includes(who + '-claim'), credits: 17 })
+      if (mode === 'offline') throw new TypeError('network unavailable')
+      if (mode === 'cut') return new Response(new ReadableStream({
+        start(controller) { controller.error(new TypeError('private fixture detail')) },
+      }), { status })
+      const message = mode === 'message' ? 'We are not able to authenticate you. private fixture detail' : undefined
+      return Response.json({ code, message, enable: true, checked_in: false }, { status })
+    }
+    const accounts = { trae: ['A', 'B'].map(id => ({ id, provider: 'trae', enabled: true, credentialRef: id })) }
+    const credentials = { A: { uid: '1', access_token: 'fixture-A' }, B: { uid: '2', access_token: 'fixture-B' } }
+    const api = rpcFixture({ accounts, credentials, fetcher })
+    const savedFetch = globalThis.fetch
+    try {
+      globalThis.fetch = fetcher
+      const provider = { provider: 'trae' }
+      assert.equal((await api.call('checkin.status', provider)).value.state, 'unknown')
+      calls.length = 0
+      const [a, b] = (await api.call('credits.claimAll', provider)).value.results.map(row => row.outcome)
+      assert.deepEqual(calls, ['A-status', ...mode === 'offline' ? ['A-claim', 'A-status'] : [], 'B-status', 'B-claim', 'B-status'],
+        'preclaim ' + JSON.stringify({ status, code, mode }))
+      assert.equal(b.kind, 'claimed')
+      assert.equal(b.credit, 17)
+      if (mode === 'offline') assert.equal(a.kind, 'claimed', 'no HTTP response retains the existing fallback')
+      else {
+        assert.equal(a.kind, 'failed')
+        assert.doesNotMatch(a.message, /private fixture detail/)
+        if (code) assert.equal(a.code, Number(code))
+        assert.match(a.message, mode === 'message' ? /认证/ : new RegExp(code ? 'code=' + code : 'HTTP ' + status))
+      }
+    } finally { globalThis.fetch = savedFetch; api.dispose() }
+  }
+  // A failure hidden behind a generic envelope is still a refusal. A successful
+  // claim response alone is insufficient proof that the day's reward arrived.
+  const pendingModes = ['pending', 'claim-cut', 'readback-cut', 'accepted', 'accepted-empty', 'no-content', 'accepted-unreadable']
+  for (const mode of ['summary', 'metadata', 'nested', 'not-json', 'missing', 'claim-refused', 'accepted-refused', ...pendingModes]) {
+    const claims = []
+    let confirmed = false
+    const refusal = { code: 0, message: 'Request failed', msg: 'We are not able to authenticate you. private fixture detail' }
+    const api = rpcFixture({
+      accounts: { trae: ['A', 'B'].map(id => ({ id, provider: 'trae', enabled: true, credentialRef: id })) },
+      credentials: { A: { uid: '1', access_token: 'fixture-A' }, B: { uid: '2', access_token: 'fixture-B' } },
+      fetcher: async (url, init) => {
+        const who = init.headers.Authorization.endsWith('fixture-A') ? 'A' : 'B'
+        if (String(url).endsWith('/claim')) {
+          claims.push(who)
+          if (who === 'A' && mode === 'claim-refused') return Response.json(refusal)
+          if (who === 'A' && mode === 'accepted-refused') return Response.json(refusal, { status: 202 })
+          if (who === 'A' && mode === 'accepted') return Response.json({ code: 0 }, { status: 202 })
+          if (who === 'A' && mode === 'accepted-empty') return new Response(null, { status: 202 })
+          if (who === 'A' && mode === 'no-content') return new Response(null, { status: 204 })
+          if (who === 'A' && mode === 'accepted-unreadable') return new Response('private fixture detail', { status: 202 })
+          if (who === 'A' && mode === 'claim-cut') throw new TypeError('private fixture detail')
+          return Response.json({ code: 0, message: 'success' })
+        }
+        if (who === 'B') return Response.json({ enable: true, checked_in: claims.includes(who), credits: 17, extra_credits: 17 })
+        if (mode === 'not-json') return new Response('private fixture detail')
+        if (mode === 'missing') return Response.json({ enable: true, credits: 17 })
+        if (mode === 'readback-cut' && claims.includes('A') && !confirmed) throw new TypeError('private fixture detail')
+        const error = mode === 'summary' ? refusal : mode === 'metadata' ? { ResponseMetadata: { Error: { Code: '1001' } } }
+          : mode === 'nested' ? { code: 0, error: { code: '1001' } } : {}
+        return Response.json({ enable: true, checked_in: confirmed, credits: 17, ...error })
+      },
+    })
+    try {
+      const get = () => api.call('credits.claimAll', { provider: 'trae' }).then(row => row.value)
+      const [batch, concurrent] = await Promise.all([get(), get()])
+      const pending = pendingModes.includes(mode)
+      assert.deepEqual(batch.results.map(row => row.outcome.kind), [pending ? 'unconfirmed' : 'failed', 'claimed'], mode)
+      assert.equal(batch.summary.totalCredit, 17)
+      assert.deepEqual(concurrent, batch)
+      assert.doesNotMatch(JSON.stringify(batch), /private fixture detail/)
+      if (['summary', 'metadata', 'nested', 'claim-refused', 'accepted-refused'].includes(mode)) assert.match(batch.results[0].outcome.message, /认证/)
+      assert.deepEqual(claims, pending || mode.endsWith('-refused') ? ['A', 'B'] : ['B'])
+      if (pending) {
+        const retry = await get()
+        assert.equal(retry.summary.unconfirmed, 1)
+        assert.equal(retry.summary.totalCredit, 0)
+        confirmed = true
+        assert.equal((await get()).summary.alreadyClaimed, 2)
+        assert.deepEqual(claims, ['A', 'B'], 'an uncertain claim may be checked but not sent again')
+      }
+    } finally { api.dispose() }
   }
   for (const body of [{ enable: true }, { enable: false, checked_in: true }]) {
     const api = rpcFixture({
@@ -469,6 +748,76 @@ try {
     if (method === 'credits.status') return { accounts: [] }
     if (extra[method] !== undefined) return typeof extra[method] === 'function' ? extra[method]() : extra[method]
     return { accounts: [] }
+  }
+  // #1389: keep inactive history recoverable without inflating the live catalog.
+  {
+    const accounts = { trae: [{ id: 'a', nickname: '工作账号', provider: 'trae', enabled: true, credentialRef: 'A' },
+      { id: 'b', nickname: '个人账号', provider: 'trae', enabled: true, credentialRef: 'B' }] }
+    const byAccount = [{ accountId: 'a', count: 23 }, { accountId: 'b', count: 21, retained: true }]
+    const rows = Array.from({ length: 41 }, (_, i) => ({ id: 'chat-' + i, name: 'Chat ' + i }))
+    let offline = false
+    const api = rpcFixture({ accounts, adapters: { trae: { listAllModels: () => rows, refreshCatalog: async () => true } },
+      traeAuth: { catalogAccounts: visible => {
+        assert.equal(visible.size, 41)
+        return offline ? null : byAccount
+      } } })
+    const rpc = async (method, payload) => {
+      if (method.startsWith('credits.')) return { accounts: [] }
+      return (await api.call(method, payload)).value
+    }
+    const app = mount('trae', rpc)
+    try {
+      for (const method of ['model.list', 'model.refresh']) {
+        const result = await rpc(method, { provider: 'trae' })
+        assert.deepEqual(result.traeAccounts, byAccount)
+      }
+      app.button('模型').props.onClick()
+      await settle()
+      assert.match(app.text(), /合并去重/)
+      assert.match(app.text(), /23/)
+      assert.match(app.text(), /21.*缓存/)
+      offline = true
+      assert.equal((await rpc('model.list', { provider: 'trae' })).traeAccounts, null)
+    } finally { app.dispose(); api.dispose() }
+  }
+  {
+    const { recordDeadModel, clearDeadModels, withDeadModelPruning } = await import('../vendor/channel-pack/src/dead-model-store.ts')
+    const live = [{ id: 'current', name: 'Live' }, { id: 'hidden', name: 'Still listed' }, { id: 'retired', name: 'Retired' }]
+    const trae = withDeadModelPruning(['trae'], { listAllModels: () => live, refreshCatalog: async () => true })
+    recordDeadModel('trae', 'retired')
+    recordDeadModel('trae', 'both')
+    const { call, dispose } = rpcFixture({ adapters: { trae }, disabled: { trae: { hidden: true, old: true, both: true } } })
+    const provider = { provider: 'trae' }
+    const rpc = async (method, payload) => {
+      if (method.startsWith('credits.')) return { accounts: [] }
+      const result = await call(method, payload)
+      assert.equal(result.ok, true, method)
+      return result.value
+    }
+    const app = mount('trae', rpc)
+    try {
+      const summary = (await rpc('provider.status', { providers: ['trae'] })).statuses.trae
+      assert.deepEqual(summary.models, { total: 2, disabled: 1 })
+      for (const method of ['model.list', 'model.refresh']) {
+        const { models } = await rpc(method, provider)
+        assert.deepEqual(models.filter(row => !row.historical).map(row => row.id), ['current', 'hidden'])
+        assert.deepEqual(models.filter(row => row.historical).map(row => row.id).sort(), ['both', 'old', 'retired'])
+        assert.equal(models.find(row => row.id === 'both').dead, true)
+      }
+      app.button('模型').props.onClick()
+      await settle()
+      assert.ok(app.text().includes('已开启 1/2'))
+      assert.ok(app.text().includes('"1/2"'), 'expanded summary uses the same snapshot even if the parent status is older')
+      assert.ok(app.button('模型').children.includes(' (2)'))
+      assert.ok(app.text().includes('历史记录（3）'))
+      assert.ok(app.text().includes('Still listed'))
+      assert.ok(app.button('恢复显示'))
+      await rpc('model.clearDead', { ...provider, modelId: 'retired' })
+      app.button('刷新模型目录').props.onClick()
+      await settle()
+      assert.ok(app.text().includes('已开启 2/3'))
+      assert.ok(app.text().includes('历史记录（2）'))
+    } finally { app.dispose(); dispose(); clearDeadModels('trae') }
   }
   for (const [state, label] of [['confirmed', '已签到'], ['partial', '部分确认'], ['not-checked-in', '未签到'], ['unknown', '未知']]) {
     const app = mount('trae', baseRpc({

@@ -34,11 +34,11 @@ import {
   windowsSystem,
   workbenchHttpFailure,
   writeAtomic as writeAtomic2
-} from "./chunk-TVY4NSKN.mjs";
+} from "./chunk-SLL35PGZ.mjs";
 import {
   readIndex,
   writeAtomic
-} from "./chunk-LIQ5CRAY.mjs";
+} from "./chunk-JKSXAL4B.mjs";
 import {
   bounded,
   canonical,
@@ -83,7 +83,7 @@ import {
   cleanPowerShellEnv,
   createWindowsAdministratorCheck,
   isPrivateWindowsAcl
-} from "./chunk-IEXV3KEC.mjs";
+} from "./chunk-ZHK7IRP5.mjs";
 
 // src/plugin-platform/candidate.mjs
 import fs7 from "node:fs";
@@ -4743,7 +4743,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-5KT7AGYZ.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-QSN67THC.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -5835,15 +5835,17 @@ async function openMarketStats({ dataDir, endpoint, fetchImpl, timeoutMs, now } 
 }
 
 // src/plugin-platform/product-models.mjs
+import { modelFeatures } from "../../model-metadata.js";
 import { healthForStats } from "../../health-stats.js";
 import crypto3 from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { toChatMessages, toToolDefs } from "../../messages.js";
 import { foldForwardOutcome } from "../../core.js";
 import { recordUsage, recordTurn } from "../../store.js";
 import { assertContract as assertContract13 } from "../../../packages/plugin-sdk/src/index.mjs";
 var prefix = "subscription:native:";
 var keyOf3 = (ref2) => JSON.stringify([ref2.packageId, ref2.providerId, ref2.accountId]);
-var publicId = (scope, modelId2) => prefix + [scope.packageId, scope.providerId, modelId2].map(encodeURIComponent).join(":");
+var publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(":");
 var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
 var contextWindowOf = (model) => Number.isSafeInteger(model?.contextWindow) && model.contextWindow > 0 ? model.contextWindow : null;
 var maxOutputOf = (model) => Number.isSafeInteger(model?.maxOutput) && model.maxOutput > 0 ? model.maxOutput : null;
@@ -5873,11 +5875,11 @@ var effortListOf = (value) => {
 var effortsOf = (model) => {
   const ext = model?.extensions;
   if (!ext || typeof ext !== "object") return [];
-  if (ext.reasoning === false || ext.thinking === false) return [];
+  if (ext.reasoning === false || ext.thinking === false) return ext.efforts?.includes?.("none") ? ["none"] : [];
   if (ext.reasoning && typeof ext.reasoning === "object" && (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false)) return [];
   if (ext.thinkingMode === "off") return [];
   for (const value of [
-    ext.efforts,
+    modelFeatures(ext).efforts,
     ext.reasoningLevels,
     ext.reasoningEfforts,
     ext.effortLevels,
@@ -5898,7 +5900,7 @@ var defaultEffortOf = (model, efforts = effortsOf(model)) => {
   if (!ext || typeof ext !== "object") return void 0;
   for (const value of [
     ext.defaultEffort,
-    ext.effortDefault,
+    modelFeatures(ext).effortDefault,
     ext.defaultReasoningLevel,
     ext.reasoning?.default_level,
     ext.reasoning?.defaultLevel,
@@ -5916,7 +5918,8 @@ var defaultEffortOf = (model, efforts = effortsOf(model)) => {
 var reasoningOf = (model) => {
   const ext = model?.extensions;
   if (!ext || typeof ext !== "object") return false;
-  if (ext.reasoning === true || ext.thinking === true || ext.support_thinking === true) return true;
+  if (ext.efforts?.length === 1 && ext.efforts[0] === "none") return false;
+  if (modelFeatures(ext).reasoning === true || ext.thinking === true || ext.support_thinking === true) return true;
   if (ext.reasoning === false || ext.thinking === false) return false;
   if (ext.reasoning && typeof ext.reasoning === "object") {
     if (ext.reasoning.support_thinking === false || ext.reasoning.supportThinking === false) return false;
@@ -5960,7 +5963,7 @@ function mergeModel(entries) {
   };
 }
 function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onChanged = () => {
-}, logger = console } = {}) {
+}, onRefreshed, logger = console } = {}) {
   const health = healthForStats(stats);
   const fixed = (snapshot?.packages ?? []).flatMap((item) => (item.manifest.contributes.providers ?? []).map((provider) => ({ packageId: item.manifest.id, providerId: provider.id })));
   const currentScopes = () => typeof scopesOf === "function" ? scopesOf() : fixed;
@@ -5992,12 +5995,15 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         }
       }
       if (!closed) {
-        bindings = models;
-        catalog = [...models].map(([id, { model, scope, entries }]) => {
+        const nextCatalog = [...models].map(([id, { scope, entries }]) => {
           const merged = mergeModel(entries);
-          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: "ofm-native", nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, contextWindow: merged.contextWindow ?? void 0, maxOutput: merged.maxOutput ?? void 0, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...merged.efforts ? { efforts: merged.efforts } : {}, ...merged.effortDefault === void 0 ? {} : { effortDefault: merged.effortDefault } };
+          return { id, name: merged.name ?? merged.id, subscriptionId: `native:${scope.packageId}`, subscriptionProvider: "ofm-native", nativeProvider: true, providerId: scope.providerId, packageId: scope.packageId, maxContextWindow: modelFeatures(merged.extensions ?? {}).maxContextWindow, contextWindow: merged.contextWindow ?? void 0, maxOutput: merged.maxOutput ?? void 0, wire: merged.wire, vision: merged.vision, reasoning: merged.reasoning, ...merged.efforts ? { efforts: merged.efforts } : {}, ...merged.effortDefault === void 0 ? {} : { effortDefault: merged.effortDefault } };
         });
-        onChanged();
+        const catalogChanged = !isDeepStrictEqual(nextCatalog, catalog);
+        bindings = models;
+        if (catalogChanged) catalog = nextCatalog;
+        onRefreshed?.({ catalogChanged });
+        if (catalogChanged) onChanged();
       }
       return catalog;
     })().finally(() => {
@@ -6023,7 +6029,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
       const chatMessages = toChatMessages(request.messages ?? [], request.resolveImage);
       const criteriaFor = (messages2, effort, maxTokens) => ({
         vision: Array.isArray(messages2) && messages2.some((message) => Array.isArray(message?.content) && message.content.some((part) => part?.type === "image_url")),
-        ...typeof effort === "string" && effort !== "" ? { effort } : {},
+        ...typeof effort === "string" && effort !== "" ? { effort: ["off", "disabled"].includes(effort) && binding.entries?.some((entry) => effortsOf(entry.model).includes("none")) ? "none" : effort } : {},
         ...typeof maxTokens === "number" && Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens } : {}
       });
       const bindingFor = (selected2, criteria2 = {}, label = "Native") => {
@@ -6088,6 +6094,9 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           activeModel = selected.model;
           input.model = activeModel.upstreamId ?? activeModel.id;
         }
+        const features = modelFeatures(activeModel.extensions ?? {});
+        if (features.reasoning === false && criteria.effort !== "none") delete input.reasoning_effort;
+        if (criteria.effort === "none") input.reasoning_effort = "none";
         hookContext.model = input.model;
         attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id));
         dispatched = true;
@@ -7774,30 +7783,9 @@ function createHttpAdapter({ fetch: authorizedFetch, allowedOrigins = [], now = 
 }
 
 // src/plugin-platform/adapters/models.mjs
+import { modelMetadata, listingRows, modelFeatures as modelFeatures2 } from "../../model-metadata.js";
 var OPERATION_KINDS3 = /* @__PURE__ */ new Set(["chat", "responses", "messages", "embedding", "rerank", "decision", "image", "video", "audio", "action", "tool"]);
 var ownRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function listOf(input) {
-  if (Array.isArray(input)) return input;
-  if (Array.isArray(input?.data)) return input.data;
-  if (Array.isArray(input?.models)) return input.models;
-  if (Array.isArray(input?.data?.models)) return input.data.models;
-  throw mapAdapterError(new Error("invalid model list"), { code: "invalid_response" });
-}
-function positiveInteger(...values) {
-  return values.find((value) => Number.isSafeInteger(value) && value > 0) ?? null;
-}
-function modelId(row) {
-  if (typeof row === "string") return row;
-  for (const key of ["id", "model", "modelId", "model_id", "name"]) {
-    if (typeof row?.[key] === "string" && row[key].trim()) return row[key];
-  }
-  return null;
-}
-function operationKindsOf(value, fallback) {
-  const values = Array.isArray(value) ? value.filter((kind) => OPERATION_KINDS3.has(kind)) : fallback;
-  const unique = [...new Set(values)];
-  return unique.length ? unique : ["chat"];
-}
 function normalizeModels(input, {
   providerId,
   accountRef,
@@ -7806,15 +7794,17 @@ function normalizeModels(input, {
   idFor
 } = {}) {
   if (typeof idFor !== "undefined" && typeof idFor !== "function") throw new TypeError("idFor must be a function");
-  const rows = listOf(input);
+  const rows = listingRows(input);
+  if (!rows) throw mapAdapterError(new Error("invalid model list"), { code: "invalid_response" });
   const defaultProvider = typeof providerId === "string" && providerId ? providerId : void 0;
   const defaultKinds = operationKindsOf(operationKinds, ["chat"]);
   const defaultSource = ownRecord(source) ? structuredClone(source) : { version: "1.0.0", source: "provider-catalog" };
   const output = [], seen = /* @__PURE__ */ new Set();
   for (const row of rows) {
     if (!ownRecord(row) && typeof row !== "string") throw mapAdapterError(new Error("invalid model row"), { code: "invalid_response" });
-    const vendorId = modelId(row);
-    if (vendorId === null || !vendorId.trim() || vendorId.length > 4096) throw mapAdapterError(new Error("model ID missing"), { code: "invalid_response" });
+    const meta = modelMetadata(row);
+    const vendorId = typeof row === "string" ? row : row.id?.trim?.() ? row.id : meta?.id ?? null;
+    if (!meta || vendorId === null || !vendorId.trim() || vendorId.length > 4096) throw mapAdapterError(new Error("model ID missing"), { code: "invalid_response" });
     const id = idFor ? idFor(row, vendorId) : typeof row === "string" ? vendorId : typeof row.id === "string" && row.id.trim() ? row.id : vendorId;
     const normalizedId = typeof id === "string" ? id.trim() : "";
     if (!normalizedId || normalizedId.length > 256) throw mapAdapterError(new Error("normalized model ID invalid"), { code: "invalid_response" });
@@ -7830,8 +7820,8 @@ function normalizeModels(input, {
       name: name.slice(0, 200),
       providerId: rowProvider,
       operationKinds: kinds,
-      contextWindow: typeof row === "object" ? positiveInteger(row.contextWindow, row.context_length, row.context_window) : null,
-      maxOutput: typeof row === "object" ? positiveInteger(row.maxOutput, row.max_output_tokens, row.max_completion_tokens) : null,
+      contextWindow: meta.contextWindow ?? null,
+      maxOutput: meta.maxOutput ?? null,
       source: typeof row === "object" && ownRecord(row.source) ? structuredClone(row.source) : structuredClone(defaultSource),
       upstreamId: originalId
     };
@@ -7843,9 +7833,17 @@ function normalizeModels(input, {
     if (typeof row === "object" && (typeof row.region === "string" || row.region === null)) descriptor.region = row.region;
     if (typeof row === "object" && (typeof row.wire === "string" || row.wire === null)) descriptor.wire = row.wire;
     if (typeof row === "object" && ownRecord(row.extensions)) descriptor.extensions = structuredClone(row.extensions);
+    if (meta.inputModalities) descriptor.inputModalities = meta.inputModalities;
+    const features = modelFeatures2(meta);
+    if (Object.keys(features).length) descriptor.extensions = { ...descriptor.extensions, ...features };
     output.push(descriptor);
   }
   return output;
+}
+function operationKindsOf(value, fallback) {
+  const values = Array.isArray(value) ? value.filter((kind) => OPERATION_KINDS3.has(kind)) : fallback;
+  const unique = [...new Set(values)];
+  return unique.length ? unique : ["chat"];
 }
 
 // src/plugin-platform/adapters/stream.mjs
@@ -8641,16 +8639,16 @@ function add(target, row, factor = 1) {
   }
   return target;
 }
-function identity(modelId2, catalog) {
-  const native = /^subscription:native:([^:]+):([^:]+):(.+)$/.exec(modelId2);
+function identity(modelId, catalog) {
+  const native = /^subscription:native:([^:]+):([^:]+):(.+)$/.exec(modelId);
   if (native) {
     try {
-      return { providerId: decodeURIComponent(native[2]), modelId: decodeURIComponent(native[3]), name: catalog.get(modelId2)?.name ?? decodeURIComponent(native[3]) };
+      return { providerId: decodeURIComponent(native[2]), modelId: decodeURIComponent(native[3]), name: catalog.get(modelId)?.name ?? decodeURIComponent(native[3]) };
     } catch {
     }
   }
-  const row = catalog.get(modelId2), provider = row?.providerId ?? row?.subscriptionProvider ?? row?.channel;
-  return { providerId: typeof provider === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(provider) ? provider : "unknown", modelId: modelId2, name: row?.name ?? modelId2 };
+  const row = catalog.get(modelId), provider = row?.providerId ?? row?.subscriptionProvider ?? row?.channel;
+  return { providerId: typeof provider === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(provider) ? provider : "unknown", modelId, name: row?.name ?? modelId };
 }
 function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = {}) {
   return { async query(input, { signal } = {}) {
@@ -8689,9 +8687,9 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
       if (day < firstDay || day > lastDay) continue;
       if (signal?.aborted) fail11("CANCELLED");
       const remaining = /* @__PURE__ */ new Map();
-      for (const [modelId2, row] of Object.entries(bucket.models ?? {})) {
-        const id = identity(modelId2, names), value = totalsOf(row);
-        remaining.set(modelId2, structuredClone(value));
+      for (const [modelId, row] of Object.entries(bucket.models ?? {})) {
+        const id = identity(modelId, names), value = totalsOf(row);
+        remaining.set(modelId, structuredClone(value));
         add(totals, value);
         let model = models.get(id.modelId);
         if (!model) {
@@ -8703,14 +8701,14 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
       for (const entry of Object.values(bucket.accountModels ?? {})) {
         const ref2 = refOf2(entry.accountRef);
         if (!ref2) continue;
-        for (const [modelId2, row] of Object.entries(entry.models ?? {})) {
-          const rest = remaining.get(modelId2), value = totalsOf(row);
+        for (const [modelId, row] of Object.entries(entry.models ?? {})) {
+          const rest = remaining.get(modelId), value = totalsOf(row);
           if (!rest || value.calls > rest.calls) continue;
-          append(identity(modelId2, names), ref2, value);
+          append(identity(modelId, names), ref2, value);
           add(rest, value, -1);
         }
       }
-      for (const [modelId2, value] of remaining) if (value.calls) append(identity(modelId2, names), null, value);
+      for (const [modelId, value] of remaining) if (value.calls) append(identity(modelId, names), null, value);
     }
     const serialize = (row) => ({ ...row, ...row.accounts ? { accounts: [...row.accounts.values()].map(serialize) } : {}, ...row.models instanceof Map ? { models: [...row.models.values()] } : {} });
     return { asOf, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, range: { from: from.getTime(), to: asOf }, totals, models: [...models.values()], providers: [...providers.values()].map(serialize) };
@@ -9675,21 +9673,35 @@ var PrivateHeaders = class {
     return { authenticated: true };
   }
 };
-function requestPath(method, target, fail14) {
-  if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(method) || typeof target !== "string" || target.length > 8192 || !target.startsWith("/") || target.startsWith("//") || /[\\\u0000-\u0020\u007f#]/.test(target)) fail14("MAGPIE_LAUNCHER_REQUEST_DENIED");
+function requestPath(method, target, fail15, body, info) {
+  if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].includes(method) || typeof target !== "string" || target.length > 8192 || !target.startsWith("/") || target.startsWith("//") || /[\\\u0000-\u0020\u007f#]/.test(target)) fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
   const pathname = target.split("?")[0];
-  if (pathname.includes("%") || pathname.includes("//") || new URL(target, "http://127.0.0.1").pathname !== pathname) fail14("MAGPIE_LAUNCHER_REQUEST_DENIED");
+  if (pathname.includes("%") || pathname.includes("//") || new URL(target, "http://127.0.0.1").pathname !== pathname) fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
   const route = pathname.toLowerCase().replace(/\/+$/, "");
-  if (/^\/api\/(update|restart|quit)(\/|$)/.test(route) || /^\/api\/settings(\/|$)/.test(route) && !["GET", "HEAD"].includes(method)) fail14("MAGPIE_LAUNCHER_REQUEST_DENIED");
+  const read = ["GET", "HEAD"].includes(method);
+  const protectedSettings = /^\/api\/settings(?:\/(?:accounts|lan|port|join|https|mtls|cors|allowips)(?:\/|$)|$)/.test(route);
+  if (route === "/api/settings" && method === "POST") {
+    if (!Buffer.isBuffer(body) || body.length > 64 * 1024) fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
+    let value;
+    try {
+      value = JSON.parse(body.toString("utf8"));
+    } catch {
+      fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value) || value.noAutoUpdate !== true || value.noAutoDownload !== true) fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
+    const fixed = /* @__PURE__ */ new Map([["noautoupdate", true], ["noautodownload", true], ["noaccountdiscovery", true], ["autorestart", false], ["lan", false], ["port", info.gatewayPort]]);
+    for (const [key, item] of Object.entries(value)) if (fixed.has(key.toLowerCase()) && item !== fixed.get(key.toLowerCase())) fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
+  } else if (!read && (protectedSettings || route.startsWith("/api/settings/"))) fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
+  if (/^\/api\/(update|restart|quit)(\/|$)/.test(route)) fail15("MAGPIE_LAUNCHER_REQUEST_DENIED");
 }
-function workbenchConnection(info, owned, fail14) {
+function workbenchConnection(info, owned, fail15) {
   return Object.freeze({
     origin: "http://127.0.0.1:" + info.webPort,
     gatewayOrigin: "http://127.0.0.1:" + info.gatewayPort,
     pid: info.pid,
-    headersFor({ method, path: path20 } = {}) {
-      if (!owned()) fail14("MAGPIE_LAUNCHER_NOT_READY");
-      requestPath(method, path20, fail14);
+    headersFor({ method, path: path21, body } = {}) {
+      if (!owned()) fail15("MAGPIE_LAUNCHER_NOT_READY");
+      requestPath(method, path21, fail15, body, info);
       return new PrivateHeaders(`magpie_web_${info.webPort}=${info.token}`);
     },
     toJSON: () => ({ connected: owned() }),
@@ -9936,6 +9948,35 @@ var finalize = (entry) => {
   entry.descriptor.sha256 = computeDependencyDigest(entry);
   return entry;
 };
+function nodeDependency(node, license) {
+  const permissions = { process: true, files: "session", ports: "none", network: [] };
+  return finalize({
+    descriptor: { id: "ofm-workbench-node", version: node.version, platforms: [PLATFORM], sha256: "0".repeat(64), runtime: "node", optional: false, size: node.size + license.size },
+    platform: PLATFORM,
+    files: [{ path: "node.exe", sha256: node.sha256, size: node.size, executable: true, source: { kind: "local", path: node.executable } }, { path: "LICENSE.node", sha256: license.sha256, size: license.size, source: { kind: "local", path: license.path } }],
+    requires: [],
+    permissions,
+    purpose: `Explicit host Node ${node.version}; license ${license.kind}: ${license.source}. Fixture notice is not an actual Node license inventory.`
+  });
+}
+async function workbenchDependencies(node) {
+  const runtime = nodeDependency(node, node.license), worker = await hashFile(workerPath);
+  const wrapper = finalize({
+    descriptor: { id: "ofm-workbench-launcher", version: "1.0.0", platforms: [PLATFORM], sha256: "0".repeat(64), runtime: "cli", optional: false, size: worker.size },
+    platform: PLATFORM,
+    files: [{ path: "launcher-worker.mjs", ...worker, source: { kind: "local", path: workerPath } }],
+    requires: [ref(runtime)],
+    launch: { runtime: ref(runtime), executable: "node.exe", args: [{ file: "launcher-worker.mjs" }], maxProcesses: 16, maxMemoryBytes: 1024 * 1024 * 1024 },
+    permissions: { ...runtime.permissions, ports: "loopback" },
+    rpc: { methods: ["launch", "check"], hostOperations: [], maxFrameBytes: 65536, maxPending: 2 },
+    purpose: "OFM wrapper owns an explicitly selected Magpie CLI child, private profile and authenticated loopback health. External executable/profile access is host-reviewed by the launcher authorization disclosure."
+  });
+  return { runtime, wrapper };
+}
+async function workbenchDependencyRefs(node) {
+  const { runtime, wrapper } = await workbenchDependencies(node);
+  return { runtime: ref(runtime), wrapper: ref(wrapper) };
+}
 async function createWorkbenchLauncher(options = {}) {
   if (posixWorkbench) return createPosixWorkbenchLauncher(options);
   try {
@@ -9952,27 +9993,8 @@ async function initializeLauncher(options) {
   if (!license || license.spdx !== "MIT" || typeof license.source !== "string" || license.source.length > 500 || !(license.kind === "host-reviewed" && /^https:\/\//.test(license.source) || purpose === "mechanism-fixture" && license.kind === "fixture-notice" && license.source.startsWith("fixture:"))) fail12("MAGPIE_LAUNCHER_LICENSE_NOT_READY");
   await checked(node.executable, node);
   await checked(license.path, license);
-  const worker = await hashFile(workerPath);
   const readyTimeoutMs = bounded4(options.readyTimeoutMs, 2e4, 3e4), lifetimeMs = bounded4(options.lifetimeMs, 864e5, 864e5);
-  const permissions = { process: true, files: "session", ports: "none", network: [] };
-  const runtime = finalize({
-    descriptor: { id: "ofm-workbench-node", version: node.version, platforms: [PLATFORM], sha256: "0".repeat(64), runtime: "node", optional: false, size: node.size + license.size },
-    platform: PLATFORM,
-    files: [{ path: "node.exe", sha256: node.sha256, size: node.size, executable: true, source: { kind: "local", path: node.executable } }, { path: "LICENSE.node", sha256: license.sha256, size: license.size, source: { kind: "local", path: license.path } }],
-    requires: [],
-    permissions,
-    purpose: `Explicit host Node ${node.version}; license ${license.kind}: ${license.source}. Fixture notice is not an actual Node license inventory.`
-  });
-  const wrapper = finalize({
-    descriptor: { id: "ofm-workbench-launcher", version: "1.0.0", platforms: [PLATFORM], sha256: "0".repeat(64), runtime: "cli", optional: false, size: worker.size },
-    platform: PLATFORM,
-    files: [{ path: "launcher-worker.mjs", ...worker, source: { kind: "local", path: workerPath } }],
-    requires: [ref(runtime)],
-    launch: { runtime: ref(runtime), executable: "node.exe", args: [{ file: "launcher-worker.mjs" }], maxProcesses: 16, maxMemoryBytes: 1024 * 1024 * 1024 },
-    permissions: { ...permissions, ports: "loopback" },
-    rpc: { methods: ["launch", "check"], hostOperations: [], maxFrameBytes: 65536, maxPending: 2 },
-    purpose: "OFM wrapper owns an explicitly selected Magpie CLI child, private profile and authenticated loopback health. External executable/profile access is host-reviewed by the launcher authorization disclosure."
-  });
+  const { runtime, wrapper } = await workbenchDependencies(node);
   const manager = await openHelperManager({ directory: options.directory, lock: { format: "ofm-helper-lock/1", dependencies: [runtime, wrapper] }, policy, authorize });
   try {
     await manager.prepare(ref(wrapper), { timeoutMs: 3e4 });
@@ -10110,7 +10132,7 @@ async function initializeLauncher(options) {
 }
 
 // src/magpie/product.mjs
-import path19 from "node:path";
+import path20 from "node:path";
 
 // src/magpie/index.mjs
 import { inspect as inspect7 } from "node:util";
@@ -10135,8 +10157,8 @@ var osName = { win32: "windows", linux: "linux", darwin: "darwin" };
 var archName = { x64: "amd64", arm64: "arm64" };
 var digest3 = (value) => createHash6("sha256").update(value).digest("hex");
 var slotId = (plan) => digest3(JSON.stringify([plan.releaseId, plan.tag, plan.platform, plan.asset.id, plan.asset.sha256, plan.asset.size]));
-function assetName(platform2) {
-  const [os2, arch, extra] = String(platform2).split("-");
+function assetName(platform3) {
+  const [os2, arch, extra] = String(platform3).split("-");
   if (!osName[os2] || !archName[arch] || extra) fail3("MAGPIE_PLATFORM_UNAVAILABLE");
   return `magpie-cli-${osName[os2]}-${archName[arch]}${os2 === "win32" ? ".exe" : ""}`;
 }
@@ -10168,7 +10190,7 @@ function asset(row, tag, name, maxBytes) {
   if (row.browser_download_url !== url) fail3("MAGPIE_SOURCE_DENIED");
   return { id: row.id, name, size: row.size, sha256: row.digest.slice(7), url };
 }
-function lockRelease(metadata, { platform: platform2 = `${process.platform}-${process.arch}`, maxBytes = 256 * 1024 * 1024, capturedAt = (/* @__PURE__ */ new Date()).toISOString(), metadataSha256 } = {}) {
+function lockRelease(metadata, { platform: platform3 = `${process.platform}-${process.arch}`, maxBytes = 256 * 1024 * 1024, capturedAt = (/* @__PURE__ */ new Date()).toISOString(), metadataSha256 } = {}) {
   if (!metadata || !TAG.test(metadata.tag_name ?? "") || metadata.draft !== false || metadata.prerelease !== false || !Number.isSafeInteger(metadata.id) || metadata.id < 1 || !Array.isArray(metadata.assets) || metadata.assets.length > 128) fail3("MAGPIE_RELEASE_INVALID");
   const names = /* @__PURE__ */ new Set(), ids = /* @__PURE__ */ new Set();
   for (const row of metadata.assets) {
@@ -10178,9 +10200,9 @@ function lockRelease(metadata, { platform: platform2 = `${process.platform}-${pr
     ids.add(row.id);
   }
   const select = (name2) => metadata.assets.find((row) => row.name === name2);
-  const name = assetName(platform2), selected = select(name);
+  const name = assetName(platform3), selected = select(name);
   if (!selected) fail3("MAGPIE_PLATFORM_UNAVAILABLE");
-  const plan = { format: "ofm-magpie-plan/1", repository: OFFICIAL_REPOSITORY, selectedBy: LATEST_URL, releaseId: metadata.id, tag: metadata.tag_name, platform: platform2, capturedAt, metadataSha256: metadataSha256 ?? digest3(JSON.stringify(metadata)), asset: asset(selected, metadata.tag_name, name, maxBytes), checksum: select("SHA256SUMS") ? asset(select("SHA256SUMS"), metadata.tag_name, "SHA256SUMS", 1024 * 1024) : null, signature: select("SHA256SUMS.sig") ? asset(select("SHA256SUMS.sig"), metadata.tag_name, "SHA256SUMS.sig", 4096) : null, source: { ...SOURCE_NOTICE } };
+  const plan = { format: "ofm-magpie-plan/1", repository: OFFICIAL_REPOSITORY, selectedBy: LATEST_URL, releaseId: metadata.id, tag: metadata.tag_name, platform: platform3, capturedAt, metadataSha256: metadataSha256 ?? digest3(JSON.stringify(metadata)), asset: asset(selected, metadata.tag_name, name, maxBytes), checksum: select("SHA256SUMS") ? asset(select("SHA256SUMS"), metadata.tag_name, "SHA256SUMS", 1024 * 1024) : null, signature: select("SHA256SUMS.sig") ? asset(select("SHA256SUMS.sig"), metadata.tag_name, "SHA256SUMS.sig", 4096) : null, source: { ...SOURCE_NOTICE } };
   plan.planId = slotId(plan);
   return plan;
 }
@@ -10636,7 +10658,7 @@ async function readSmall(request, url, { signal, kind, maxBytes = 1024 * 1024, e
 var stopUnconfirmed = "MAGPIE_STOP_UNCONFIRMED";
 async function openWorkbenchDownload(options = {}) {
   const trustedKeys = compileTrustedKeys(options.trustedKeys);
-  const platform2 = options.platform ?? `${process.platform}-${process.arch}`;
+  const platform3 = options.platform ?? `${process.platform}-${process.arch}`;
   const maxBytes = bounded2(options.maxBytes, 256 * 1024 * 1024, 256 * 1024 * 1024);
   const timeoutMs = bounded2(options.timeoutMs, 12e4);
   const readyTimeoutMs = bounded2(options.readyTimeoutMs, 2e4, 12e4);
@@ -10644,7 +10666,7 @@ async function openWorkbenchDownload(options = {}) {
   if (options.request !== void 0 && typeof options.request !== "function") fail3("MAGPIE_INVALID_INPUT");
   if (options.launcher !== void 0 && typeof options.launcher?.start !== "function") fail3("MAGPIE_INVALID_INPUT");
   const store = await openEngineStore(options);
-  return new WorkbenchDownload(store, { ...options, platform: platform2, trustedKeys, maxBytes, timeoutMs, readyTimeoutMs, stopTimeoutMs });
+  return new WorkbenchDownload(store, { ...options, platform: platform3, trustedKeys, maxBytes, timeoutMs, readyTimeoutMs, stopTimeoutMs });
 }
 var WorkbenchDownload = class {
   #store;
@@ -10995,6 +11017,166 @@ var WorkbenchDownload = class {
   }
 };
 
+// src/magpie/host-launcher.mjs
+import fs18 from "node:fs/promises";
+import path19 from "node:path";
+var platform2 = `${process.platform}-${process.arch}`;
+var SHA3 = /^[a-f0-9]{64}$/;
+var VERSION = /^\d+\.\d+\.\d+$/;
+var fail13 = (code) => {
+  throw new WorkbenchLauncherError(code);
+};
+var samePath = (a, b) => typeof a === "string" && typeof b === "string" && path19.resolve(a).toLowerCase() === path19.resolve(b).toLowerCase();
+async function canonical4(file, directory = false) {
+  await plain(file, { directory });
+  if (!samePath(await fs18.realpath(file), file)) fail13("MAGPIE_LAUNCHER_UNSAFE_PATH");
+  return file;
+}
+async function resolveHostNodeRuntime({ runtimeRoot = process.env.DSH_PRIMARY_RUNTIME, executable = process.execPath, version = process.versions.node, electron = process.versions.electron } = {}) {
+  try {
+    if (process.platform !== "win32") fail13("MAGPIE_LAUNCHER_PLATFORM_NOT_READY");
+    let licensePath;
+    if (runtimeRoot) {
+      if (typeof runtimeRoot !== "string" || !path19.isAbsolute(runtimeRoot)) fail13("MAGPIE_LAUNCHER_INVALID");
+      await canonical4(runtimeRoot, true);
+      const manifestPath = path19.join(runtimeRoot, "runtime.json");
+      if ((await plain(manifestPath)).size > 65536) fail13("MAGPIE_LAUNCHER_INVALID");
+      const manifest = JSON.parse(await fs18.readFile(await canonical4(manifestPath), "utf8"));
+      if (manifest.platform !== process.platform || manifest.arch !== process.arch || !VERSION.test(manifest.node)) fail13("MAGPIE_LAUNCHER_PLATFORM_NOT_READY");
+      version = manifest.node;
+      executable = path19.join(runtimeRoot, "dependencies", "node", "bin", "node.exe");
+      licensePath = path19.join(runtimeRoot, "dependencies", "node", "LICENSE");
+    } else {
+      if (electron || typeof executable !== "string" || !path19.isAbsolute(executable) || path19.basename(executable).toLowerCase() !== "node.exe" || !VERSION.test(version)) fail13("MAGPIE_LAUNCHER_INVALID");
+      const bin = path19.dirname(executable);
+      licensePath = path19.join(bin, "LICENSE");
+      if (!await fs18.lstat(licensePath).catch((error) => error.code === "ENOENT" ? null : Promise.reject(error))) licensePath = path19.join(bin, "..", "LICENSE");
+    }
+    await canonical4(executable);
+    await canonical4(licensePath);
+    const handle = await fs18.open(executable, "r");
+    try {
+      const header2 = Buffer.alloc(2);
+      if ((await handle.read(header2, 0, 2, 0)).bytesRead !== 2 || header2.toString("ascii") !== "MZ") fail13("MAGPIE_LAUNCHER_INVALID");
+    } finally {
+      await handle.close();
+    }
+    if ((await plain(licensePath)).size > 1024 * 1024) fail13("MAGPIE_LAUNCHER_LICENSE_NOT_READY");
+    const notice = await fs18.readFile(licensePath, "utf8");
+    if (!notice.includes("Node.js is licensed for use as follows:") || !notice.includes("Permission is hereby granted, free of charge")) fail13("MAGPIE_LAUNCHER_LICENSE_NOT_READY");
+    return {
+      executable,
+      ...await hashFile(executable),
+      version,
+      platform: platform2,
+      license: { path: licensePath, ...await hashFile(licensePath), spdx: "MIT", kind: "host-reviewed", source: `https://raw.githubusercontent.com/nodejs/node/v${version}/LICENSE` }
+    };
+  } catch (error) {
+    if (error instanceof WorkbenchLauncherError) throw error;
+    fail13("MAGPIE_LAUNCHER_FAILED");
+  }
+}
+var subjectAllowed = (subject) => subject?.packageId === "ofm-workbench" && Object.keys(subject).length === 1;
+var exactKeys = (value, keys) => value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+var permissionsAllowed = (value, ports) => exactKeys(value, ["process", "files", "ports", "network"]) && value.process === true && value.files === "session" && value.ports === ports && Array.isArray(value.network) && value.network.length === 0;
+function waitForSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new WorkbenchLauncherError("MAGPIE_LAUNCHER_CANCELLED"));
+  let cancel2;
+  const aborted4 = new Promise((_, reject2) => {
+    cancel2 = () => reject2(new WorkbenchLauncherError("MAGPIE_LAUNCHER_CANCELLED"));
+    signal.addEventListener("abort", cancel2, { once: true });
+  });
+  return Promise.race([promise, aborted4]).finally(() => signal.removeEventListener("abort", cancel2));
+}
+function createHostWorkbenchLauncher({ directory, resolveRuntime = resolveHostNodeRuntime, createLauncher = createWorkbenchLauncher, purpose = "production" } = {}) {
+  if (typeof directory !== "string" || !path19.isAbsolute(directory) || typeof resolveRuntime !== "function" || typeof createLauncher !== "function" || !["production", "mechanism-fixture"].includes(purpose) || purpose === "mechanism-fixture" && (resolveRuntime === resolveHostNodeRuntime || createLauncher === createWorkbenchLauncher)) fail13("MAGPIE_LAUNCHER_INVALID");
+  const root = path19.dirname(directory), active = /* @__PURE__ */ new Set();
+  let launcher, opening, node, refs, closed = false, closing;
+  const policy = (subject, action) => !closed && active.size > 0 && subjectAllowed(subject) && action === "use";
+  const authorize = (subject, details) => {
+    if (!policy(subject, "use") || !details || !node) return false;
+    if (details.operation === "workbench.launch") {
+      const license = node.license;
+      const licenseAllowed = purpose === "production" ? license?.kind === "host-reviewed" && license.spdx === "MIT" && /^https:\/\//.test(license.source) : license?.kind === "fixture-notice" && license.spdx === "MIT" && license.source.startsWith("fixture:");
+      return Object.keys(details).length === 8 && details.loopback === true && licenseAllowed && details.nodeLicense === license.kind && [...active].some((input) => samePath(details.executable, input.executable) && samePath(details.dataDir, input.dataDir) && details.version === input.version && details.sha256 === input.sha256 && details.platform === input.platform);
+    }
+    const dependencies = details.dependencies;
+    if (!exactKeys(details, ["dependency", "permissions", "dependencies", "hostOperations"]) || !exactKeys(details.dependency, ["id", "version", "sha256"]) || details.dependency.id !== "ofm-workbench-launcher" || details.dependency.version !== refs?.wrapper.version || details.dependency.sha256 !== refs?.wrapper.sha256 || !permissionsAllowed(details.permissions, "loopback") || !Array.isArray(details.hostOperations) || details.hostOperations.length !== 0 || !Array.isArray(dependencies) || dependencies.length !== 2 || new Set(dependencies.map((row) => row.dependency?.id)).size !== 2) return false;
+    return dependencies.every((row) => {
+      if (!exactKeys(row, ["dependency", "permissions", "purpose"]) || !exactKeys(row.dependency, ["id", "version", "sha256"]) || typeof row.purpose !== "string") return false;
+      const ref2 = row.dependency, runtime = ref2.id === "ofm-workbench-node", expected = runtime ? refs?.runtime : ref2.id === "ofm-workbench-launcher" ? refs?.wrapper : null;
+      return !!expected && ref2.version === expected.version && ref2.sha256 === expected.sha256 && permissionsAllowed(row.permissions, runtime ? "none" : "loopback");
+    });
+  };
+  const open5 = () => opening ??= (async () => {
+    node = await resolveRuntime();
+    if (closed) fail13("MAGPIE_LAUNCHER_CLOSED");
+    if (active.size === 0) fail13("MAGPIE_LAUNCHER_CANCELLED");
+    refs = await workbenchDependencyRefs(node);
+    if (closed) fail13("MAGPIE_LAUNCHER_CLOSED");
+    if (active.size === 0) fail13("MAGPIE_LAUNCHER_CANCELLED");
+    const current = await createLauncher({ directory, nodeRuntime: node, policy, authorize, purpose });
+    if (closed || active.size === 0) {
+      await current.close();
+      if (closed) fail13("MAGPIE_LAUNCHER_CLOSED");
+      fail13("MAGPIE_LAUNCHER_CANCELLED");
+    }
+    launcher = current;
+    return current;
+  })().catch((error) => {
+    opening = null;
+    throw error;
+  });
+  return {
+    async start(input = {}) {
+      if (closed) fail13("MAGPIE_LAUNCHER_CLOSED");
+      if (input.signal?.aborted) fail13("MAGPIE_LAUNCHER_CANCELLED");
+      const slot = typeof input.executable === "string" ? path19.basename(path19.dirname(input.executable)) : "";
+      if (!SHA3.test(slot) || !samePath(input.executable, path19.join(root, "versions", slot, "magpie.exe")) || !samePath(input.dataDir, path19.join(root, "data", slot)) || input.platform !== platform2 || !/^v\d+\.\d+\.\d+$/.test(input.version) || !SHA3.test(input.sha256) || JSON.stringify(input.args) !== '["web"]') fail13("MAGPIE_LAUNCHER_INVALID");
+      const selected = { ...input, args: ["web"] };
+      active.add(selected);
+      let retained = false;
+      try {
+        const current = await waitForSignal(open5(), input.signal);
+        if (closed) fail13("MAGPIE_LAUNCHER_CLOSED");
+        if (input.signal?.aborted) fail13("MAGPIE_LAUNCHER_CANCELLED");
+        const handle = await current.start(selected);
+        if (!handle || typeof handle.stop !== "function") fail13("MAGPIE_LAUNCHER_NOT_READY");
+        retained = true;
+        let stopping;
+        return { ...handle, stop() {
+          if (stopping) return stopping;
+          stopping = Promise.resolve().then(() => handle.stop()).then((result) => {
+            if (result?.stopped === true) active.delete(selected);
+            stopping = null;
+            return result;
+          }, (error) => {
+            stopping = null;
+            throw error;
+          });
+          return stopping;
+        } };
+      } finally {
+        if (!retained) active.delete(selected);
+      }
+    },
+    close() {
+      if (closing) return closing;
+      closed = true;
+      closing = (async () => {
+        await opening?.catch(() => {
+        });
+        await launcher?.close();
+      })().catch((error) => {
+        closing = null;
+        throw error;
+      });
+      return closing;
+    }
+  };
+}
+
 // src/magpie/product.mjs
 var spkiToPem = (derBase64) => {
   const lines2 = derBase64.match(/.{1,64}/g) ?? [];
@@ -11016,35 +11198,34 @@ var fields = Object.freeze({
   remove: ["version", "purgeData"],
   cancel: []
 });
-var fail13 = (code) => {
+var fail14 = (code) => {
   throw new WorkbenchError(code);
 };
 function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) {
-  if (typeof dataDir !== "string" || !path19.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== "object" || Array.isArray(managerOptions)) throw new TypeError("optional workbench requires an absolute dataDir and host options");
-  const directory = path19.join(dataDir, "optional-magpie");
-  let manager, opening, closed = false, closing;
+  if (typeof dataDir !== "string" || !path20.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== "object" || Array.isArray(managerOptions)) throw new TypeError("optional workbench requires an absolute dataDir and host options");
+  const directory = path20.join(dataDir, "optional-magpie");
+  let manager, opening, closed = false, closing, ownedLauncher;
   const assertOpen = () => {
-    if (closed) fail13("MAGPIE_CLOSED");
+    if (closed) fail14("MAGPIE_CLOSED");
   };
   const open5 = async () => {
     assertOpen();
-    let trustedKeys = managerOptions.trustedKeys;
-    if (trustedKeys === void 0) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS;
-    else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys];
-    let launcher = managerOptions.launcher;
-    const platform2 = process.platform + "-" + process.arch;
-    if (launcher === void 0 && posixWorkbench && (managerOptions.platform ?? platform2) === platform2) {
-      launcher = createPosixWorkbenchLauncher({ directory: path19.join(directory, "posix-profile") });
+    if (!opening) {
+      let trustedKeys = managerOptions.trustedKeys;
+      if (trustedKeys === void 0) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS;
+      else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys];
+      let launcher = managerOptions.launcher;
+      const platform3 = process.platform + "-" + process.arch;
+      if (launcher === void 0 && (managerOptions.platform ?? platform3) === platform3) {
+        if (posixWorkbench) ownedLauncher = createPosixWorkbenchLauncher({ directory: path20.join(directory, "posix-profile") });
+        else if (process.platform === "win32") ownedLauncher = createHostWorkbenchLauncher({ directory: path20.join(directory, "windows-launcher") });
+        launcher = ownedLauncher;
+      }
+      opening = openWorkbenchDownload({ ...managerOptions, directory, trustedKeys, launcher }).then((value2) => {
+        manager = value2;
+        return value2;
+      });
     }
-    opening ??= openWorkbenchDownload({
-      ...managerOptions,
-      directory,
-      trustedKeys,
-      launcher
-    }).then((value2) => {
-      manager = value2;
-      return value2;
-    });
     const value = await opening;
     assertOpen();
     return value;
@@ -11059,18 +11240,18 @@ function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) 
     snapshot,
     async withConnection(operation) {
       assertOpen();
-      if (typeof operation !== "function") fail13("MAGPIE_INVALID_INPUT");
+      if (typeof operation !== "function") fail14("MAGPIE_INVALID_INPUT");
       return (await open5()).withConnection(operation);
     },
     async dispatch(action, input = {}, { signal } = {}) {
       assertOpen();
       const allowed = typeof action === "string" && Object.hasOwn(fields, action) ? fields[action] : null;
-      if (!allowed || !input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !allowed.includes(key))) fail13("MAGPIE_INVALID_INPUT");
-      if (["check", "download", "retry"].includes(action) && input.action !== "download") fail13("MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED");
-      if (["download", "retry"].includes(action) && (typeof input.planId !== "string" || !/^[a-f0-9]{64}$/.test(input.planId))) fail13("MAGPIE_PLAN_INVALID");
-      if (input.version !== void 0 && (typeof input.version !== "string" || !/^(?:v\d+\.\d+\.\d+|[a-f0-9]{64})$/.test(input.version))) fail13("MAGPIE_INVALID_INPUT");
-      if (input.purgeData !== void 0 && typeof input.purgeData !== "boolean") fail13("MAGPIE_INVALID_INPUT");
-      if (signal?.aborted) fail13("MAGPIE_CANCELLED");
+      if (!allowed || !input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !allowed.includes(key))) fail14("MAGPIE_INVALID_INPUT");
+      if (["check", "download", "retry"].includes(action) && input.action !== "download") fail14("MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED");
+      if (["download", "retry"].includes(action) && (typeof input.planId !== "string" || !/^[a-f0-9]{64}$/.test(input.planId))) fail14("MAGPIE_PLAN_INVALID");
+      if (input.version !== void 0 && (typeof input.version !== "string" || !/^(?:v\d+\.\d+\.\d+|[a-f0-9]{64})$/.test(input.version))) fail14("MAGPIE_INVALID_INPUT");
+      if (input.purgeData !== void 0 && typeof input.purgeData !== "boolean") fail14("MAGPIE_INVALID_INPUT");
+      if (signal?.aborted) fail14("MAGPIE_CANCELLED");
       const current = await open5();
       try {
         const result = action === "cancel" ? { cancelled: current.cancel() } : action === "check" ? await current.check({ action: "download", signal }) : ["download", "retry"].includes(action) ? await current[action]({ action: "download", planId: input.planId, signal }) : ["enable", "rollback"].includes(action) ? await current[action]({ version: input.version, signal }) : action === "remove" ? await current.remove({ version: input.version, purgeData: input.purgeData ?? false }) : await current.disable();
@@ -11091,7 +11272,11 @@ function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) 
       closing = (async () => {
         await opening?.catch(() => {
         });
-        await manager?.close();
+        try {
+          await manager?.close();
+        } finally {
+          await ownedLauncher?.close();
+        }
       })();
       closing.catch(() => {
         closing = null;

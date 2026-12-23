@@ -3,9 +3,10 @@ import path from 'node:path'
 import { protectDirectory, boundary, writeAtomic, managerLock, plain } from '../../src/plugin-platform/helpers/filesystem.mjs'
 import { fail, privateJson, publicJson } from './contracts.mjs'
 
-export async function openHubStore({ dataDir, protect = protectDirectory } = {}) {
+export async function openHubStore({ dataDir, protect = protectDirectory, signal } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) fail('LH_INVALID_INPUT')
-  const root = await protect(path.join(dataDir, 'local-hub'))
+  const root = await protect(path.join(dataDir, 'local-hub'), { signal })
+  signal?.throwIfAborted()
   const release = await managerLock(root)
   let closed = false, pending = Promise.resolve()
   const areas = ['state', 'engines', 'downloads', 'jobs', 'logs', 'gallery', 'voices', 'agent-journal', 'connector-state', 'retrieval', 'workflows', 'memory', 'code-review']
@@ -43,7 +44,11 @@ export async function openHubStore({ dataDir, protect = protectDirectory } = {})
         if (stat.size > budget(area)) fail('LH_STORAGE_UNSAFE', 500)
         const parsed = JSON.parse(await fs.readFile(file, 'utf8'))
         return privateArea(area) ? privateJson(parsed, { maxBytes: budget(area) }) : publicJson(parsed, { maxBytes: budget(area) })
-      } catch (error) { if (error?.code?.startsWith('LH_')) throw error; fail('LH_STORAGE_FAILED', 500) }
+      } catch (error) {
+        if (error?.code?.startsWith('LH_')) throw error
+        if (error instanceof SyntaxError || ['HELPER_FILE_BOUNDARY', 'HELPER_STORAGE_UNSAFE'].includes(error?.code)) fail('LH_STORAGE_UNSAFE', 500)
+        fail('LH_STORAGE_FAILED', 500)
+      }
     },
     write(area, name, value) {
       const directory = record(area, name)

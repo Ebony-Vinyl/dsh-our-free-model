@@ -51,7 +51,7 @@ const server = http.createServer((req, res) => {
     scenario.requests.push({ body, path: req.url })
     const answer = scenario.answers[ordinal] ?? { status: 500, body: '{"error":{"message":"unexpected extra request"}}' }
     if (answer.status !== undefined) {
-      res.writeHead(answer.status, { 'content-type': 'application/json' })
+      res.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers })
       res.end(answer.body ?? '')
       return
     }
@@ -324,6 +324,20 @@ await check('visible text commits the chain: a later refusal ends the turn', asy
   assert.equal(run.turns.length, 1)
   assert.equal(run.turns[0].ok, false)
   assert.equal(run.turns[0].attempts, 1)
+})
+
+await check('an exhausted chain only reports a rate limit when all candidates were limited', async () => {
+  const limit = { status: 429, body: '{"error":{"message":"rate limit exceeded"}}' }
+  const unavailable = { status: 503, body: '{"error":{"message":"unavailable"}}' }
+  const limited = await drive([45, 120].map(seconds => ({ ...limit, headers: { 'retry-after': String(seconds) } })))
+  assert.ok(limited.finish.failure.providerRetryAfterMs > 0 && limited.finish.failure.providerRetryAfterMs <= 45_000)
+  for (const [replies, expected] of [[[limit, limit], 'RATE_LIMIT'], [[limit, unavailable], 'SERVER'], [[unavailable, limit], 'SERVER']]) {
+    const run = await drive(replies)
+    assert.equal(run.finish.failure.code, expected)
+    if (expected === 'SERVER') assert.equal(run.finish.failure.providerRetryAfterMs, undefined)
+    assert.equal(run.turns.length, 1)
+    assert.equal(run.scenario.requests.length, 2)
+  }
 })
 
 await check('a refusal before any output still advances (the plain case)', async () => {

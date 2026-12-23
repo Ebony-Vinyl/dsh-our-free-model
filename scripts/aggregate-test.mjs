@@ -123,13 +123,13 @@ check('every id round-trips through parseProviderModelId', rows.every(entry => {
   return parsed !== null && parsed.providerId === entry.providerId && parsed.modelId === entry.modelId
 }), true)
 check('published capacities ride the row',
-  [row('baidu/deepseek-v4-pro').contextWindow, row('baidu/deepseek-v4-pro').maxOutput], [1048576, 32768])
-check('a row with no published capacity falls back to the plugin defaults',
+  [row('baidu/deepseek-v4-pro').contextWindow, row('baidu/deepseek-v4-pro').maxOutput], [1048576, undefined])
+check('a row with no published capacity keeps unknown limits',
   [row('cerebras/gpt-oss-120b').contextWindow, row('cerebras/gpt-oss-120b').maxOutput,
     row('cerebras/gpt-oss-120b').vision, row('cerebras/gpt-oss-120b').reasoning],
-  [131072, 32768, false, true])
-check('a row declares no provider-native menu, so the shared ladder is the control',
-  [row('cerebras/gpt-oss-120b').efforts, row('cerebras/gpt-oss-120b').canDisableThinking], [undefined, true])
+  [undefined, undefined, false, undefined])
+check('a row declares no provider-native menu, so no effort is fabricated',
+  [row('cerebras/gpt-oss-120b').efforts, row('cerebras/gpt-oss-120b').canDisableThinking], [[], false])
 check('the name is provider-first, the other lanes\' tag-first shape',
   row('baidu/deepseek-v4-pro').name, 'Baidu Qianfan DeepSeek V4 Pro')
 check('the section switch off means no rows at all',
@@ -861,7 +861,7 @@ await checkAsync('fetchProviderModels returns the ids a listing names', async ()
     res.end(JSON.stringify(LISTING))
   }
   assert.deepEqual(await fetchProviderModels(liveConfig, 'cerebras'), ['live-a', 'live-b'])
-  const request = lastGet('/cerebras/models')
+  const request = lastGet('/cerebras/models?format=codex')
   assert.equal(request.headers.authorization, `Bearer ${CEREBRAS_KEY}`)
 })
 

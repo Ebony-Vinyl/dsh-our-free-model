@@ -173,11 +173,12 @@ const chatBody = JSON.stringify({ model: MODEL, messages: [{ role: 'user', conte
   const requests = []
   lane.fetch = async (url, init) => {
     requests.push([url, init.method, init.body && JSON.parse(init.body).model])
-    if (url.endsWith('/eac/models')) return Response.json({ data: [{ id: 'sample', kind: 'chat' }] })
+    if (url.endsWith('/eac/models')) return Response.json({ data: [{ id: 'sample', kind: 'chat', x_ofm_recommended: true, x_ofm_sort_weight: 7, x_ofm_popular: true, x_ofm_badge: 'fast', privateField: 1 }] })
     if (url.endsWith('/models')) return Response.json({ data: [] }, { headers: { 'x-ofm-model-directory': '1' } })
     return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
   }
   const listing = await fetchSealedListing(credential)
+  check('managed marks only', listing.data[0], { id: 'eac-managed/sample', vision: false, x_ofm_recommended: true, x_ofm_popular: true, x_ofm_badge: 'fast', x_ofm_sort_weight: 7 })
   check('managed model directory is scoped', listing.data[0].id, 'eac-managed/sample')
   await postSealedStreamed({ credential, body: { model: listing.data[0].id, stream: true }, onData() {} })
   check('managed chat only uses the authenticated gateway', requests.at(-1), [credential.base + '/eac/chat/completions', 'POST', 'sample'])
@@ -234,7 +235,7 @@ relay.port = relay.server.address().port
     request.write = () => {}
     request.destroy = () => {}
     request.end = () => {
-      const response = new Readable({ read() { this.push(null) } })
+      const response = new Readable({ read() { this.push('{"data":[]}'); this.push(null) } })
       response.statusCode = 200
       response.headers = { 'content-type': 'application/json' }
       callback(response)
@@ -242,7 +243,7 @@ relay.port = relay.server.address().port
     return request
   }
   try {
-    await fetchSealedListing({ mode: 'worker', base: 'https://202.189.51.40/eac/v1', signingSecret: SIGNING })
+    await fetchSealedListing({ mode: 'worker', base: 'https://64.178.100.105/eac/v1', signingSecret: SIGNING })
   } finally {
     https.request = original
     lane.proxy = undefined

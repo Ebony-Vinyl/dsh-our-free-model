@@ -1,3 +1,4 @@
+import { modelFeatures } from './src/model-metadata.js'
 import { recordAccountHealth } from './src/health-stats.js'
 /**
  * Our Free Model — plugin entry (Host half).
@@ -64,7 +65,7 @@ import { compareVersions } from './src/semver.js'
 import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, fetchProviderModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
+import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
 import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
@@ -163,7 +164,7 @@ export async function loadChannelPack({
 export const inject = ['llm']
 
 /** Where the plugin's own announcement copy lives; bump it to re-announce. */
-export const ANNOUNCEMENT_VERSION = '2026-10-17.3'
+export const ANNOUNCEMENT_VERSION = '2026-12-23.1'
 
 /**
  * Who owns the plugin's bytes — the distribution mode:
@@ -649,30 +650,32 @@ export function apply(ctx, config) {
     logger.warn?.('our-free-model: private subscription storage is unavailable')
   }
   let nativeModels
+  let publishedTraeScan
+  let requestedTraeMaxContext
   const readNativeTraeMaxContext = () => readTraeMaxContextPreference(resolveTraeMaxContextHome(ctx, home))
-  // The catalog starts against the current preference. Leaving this undefined
-  // makes the first `llm/adapters-updated` compare a boolean to undefined,
-  // refresh, and emit the same event again forever when no TRAE account runs.
-  let nativeModelTraeMaxContext = readNativeTraeMaxContext()
-  let nativeTraePreferenceRefresh
   const refreshNativeModelsForTraePreference = async () => {
-    if (!nativeModels) return
-    if (nativeTraePreferenceRefresh !== undefined) return nativeTraePreferenceRefresh
-    if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
-    nativeTraePreferenceRefresh = (async () => {
-      try {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          if (readNativeTraeMaxContext() === nativeModelTraeMaxContext) return
-          await nativeModels.refresh()
-        }
-        if (readNativeTraeMaxContext() !== nativeModelTraeMaxContext) {
-          nativeModelTraeMaxContext = readNativeTraeMaxContext()
-        }
-      } finally {
-        nativeTraePreferenceRefresh = undefined
+    if (disposed || !nativeModels) return
+    const preference = readNativeTraeMaxContext()
+    if (requestedTraeMaxContext !== undefined) {
+      // Keep the latest value even if it changes back while a scan is running.
+      requestedTraeMaxContext = preference
+      return
+    }
+    if (preference === publishedTraeScan?.preference) return
+    requestedTraeMaxContext = preference
+    try {
+      // One retry if we joined an older scan or all TRAE listings failed.
+      // Only a new preference can start another pass after that.
+      let attempts = 0
+      while (!disposed && attempts < 2) {
+        if (requestedTraeMaxContext === publishedTraeScan?.preference && !publishedTraeScan.failed) return
+        const requested = requestedTraeMaxContext
+        await nativeModels.refresh()
+        attempts = requested === requestedTraeMaxContext ? attempts + 1 : 0
       }
-    })()
-    return nativeTraePreferenceRefresh
+    } finally {
+      requestedTraeMaxContext = undefined
+    }
   }
   const nativeModelProxy = { catalog: () => nativeModels?.catalog() ?? [], handles: id => nativeModels?.handles(id) === true, complete: (...args) => nativeModels.complete(...args) }
   subscriptionRuntime = combineSubscriptionRuntimes(nativeModelProxy, magpieModels, subscriptionRuntime)
@@ -715,11 +718,31 @@ export function apply(ctx, config) {
   managementCandidate?.catch(() => {})
   nativeCandidateReady?.then(async candidate => {
     if (candidatePurpose !== 'product' || disposed) return
-    const productCandidate = withTraeMaxContextPreference(candidate, readNativeTraeMaxContext, value => { nativeModelTraeMaxContext = value })
+    let scan
+    const productCandidate = withTraeMaxContextPreference(candidate, method => {
+      if (method !== 'models.list') return readNativeTraeMaxContext()
+      scan.attempted = true
+      return scan.preference
+    }, () => { scan.listed = true })
     // Scopes come from the live runtime, not a boot-time snapshot: installing or
     // disabling a package through the store changes the provider set while the
     // process is up, and the catalog has to follow.
-    nativeModels = createNativeProductModels({ candidate: productCandidate, scopesOf: () => candidate.providerScopes(), stats: stores.stats, logger, onChanged: () => { if (!disposed) modelRuntime.syncAggregateCatalog() } })
+    nativeModels = createNativeProductModels({
+      candidate: productCandidate, stats: stores.stats, logger,
+      scopesOf: () => {
+        // Use one preference across all accounts, including an empty catalog.
+        scan = { preference: readNativeTraeMaxContext(), attempted: false, listed: false }
+        return candidate.providerScopes()
+      },
+      onRefreshed: ({ catalogChanged }) => {
+        if (disposed) return
+        // Announce the first mount and explicit preference transitions even when
+        // no model rows changed. Record the scan before a synchronous host echo.
+        const announce = catalogChanged || publishedTraeScan?.preference !== scan.preference
+        publishedTraeScan = { preference: scan.preference, failed: scan.attempted && !scan.listed }
+        if (announce) modelRuntime.syncAggregateCatalog()
+      },
+    })
     await nativeModels.refresh()
   }).catch(error => logger.warn?.(`our-free-model: isolated native candidate unavailable (${error.code ?? 'CANDIDATE_FAILED'})`))
   extensionHookRuntime = extensions
@@ -810,7 +833,8 @@ export function apply(ctx, config) {
         name: entry.name,
         contextWindow: entry.contextWindow,
         maxTokens: entry.maxOutput,
-        inputModalities: entry.vision ? ['text', 'image'] : ['text'],
+        ...modelFeatures(entry), maxOutput: entry.maxOutput,
+        inputModalities: entry.inputModalities ?? (entry.vision ? ['text', 'image'] : ['text']),
       }))
   })
 
@@ -1460,6 +1484,7 @@ export function apply(ctx, config) {
       if (stopped) return
       pack.apply(scoped, {
         disableOpencode: true,
+        wrapTrae: (target, channelOf) => adapter.withTraeRecovery(target, channelOf),
         onHealth: sample => { if (!stopped) recordAccountHealth(stats, sample) },
         outlet: { active: egressActive, fetch: egressFetch },
       })
@@ -1536,7 +1561,13 @@ export function apply(ctx, config) {
           try { providerProxy(patch.proxy) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
           next.proxy = patch.proxy.trim()
         }
-        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) delete next.lastTest
+        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
+          delete next.lastTest
+          if (next.modelMetadata) {
+            delete next.modelMetadata
+            delete next.discovered
+          }
+        }
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })
@@ -1575,17 +1606,19 @@ export function apply(ctx, config) {
       discover: async id => {
         const providerId = manualProviderId(id)
         if (!isUserProvider(getProvider(providerId))) throw httpError(400, `unknown provider "${providerId}"`)
-        const ids = await fetchProviderModels(settings.get().aggregate ?? {}, providerId)
+        const started = settings.get().aggregate ?? {}
+        const snapshot = await discoverModels(started, providerId, { force: true })
+        const ids = snapshot?.rows.map(row => row.id) ?? null
         if (ids === null) return { models: null, note: 'this provider declares no model listing' }
         const section = settings.get().aggregate ?? {}
         const providers = { ...(section.providers ?? {}) }
-        if (providers[providerId] !== undefined) {
-          providers[providerId] = { ...providers[providerId], discovered: ids.slice(0, 300) }
+        if (providers[providerId] !== undefined && providers[providerId] === started.providers?.[providerId]) {
+          providers[providerId] = { ...providers[providerId], discovered: ids, modelMetadata: snapshot }
           settings.update({ aggregate: { ...section, providers } })
           settings.flush()
           syncAggregateCatalog()
         }
-        return { models: ids }
+        return { models: ids, metadata: snapshot.rows }
       },
     },
     // ── fallback chains ─────────────────────────────────────────────────────

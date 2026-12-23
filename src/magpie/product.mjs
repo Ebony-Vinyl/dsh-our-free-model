@@ -2,6 +2,7 @@ import path from 'node:path'
 import { openWorkbenchDownload } from './index.mjs'
 import { WorkbenchError, safe } from './errors.mjs'
 import { createPosixWorkbenchLauncher, posixWorkbench } from './posix-launcher.mjs'
+import { createHostWorkbenchLauncher } from './host-launcher.mjs'
 import { MAGPIE_RELEASE_KEY_ID, MAGPIE_RELEASE_KEY_SOURCE, PINNED_MAGPIE_RELEASE_PUBLIC_KEY_SPKI } from './source.mjs'
 
 /** The reviewed upstream release-signing anchor (see source.mjs). */
@@ -25,27 +26,27 @@ const fail = code => { throw new WorkbenchError(code) }
 export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir) || !managerOptions || typeof managerOptions !== 'object' || Array.isArray(managerOptions)) throw new TypeError('optional workbench requires an absolute dataDir and host options')
   const directory = path.join(dataDir, 'optional-magpie')
-  let manager, opening, closed = false, closing
+  let manager, opening, closed = false, closing, ownedLauncher
   const assertOpen = () => { if (closed) fail('MAGPIE_CLOSED') }
   const open = async () => {
     assertOpen()
-    // Default to the reviewed upstream anchor (#1168). Only an explicit []
-    // opts out; a non-empty array adds anchors to the pin. Pass malformed
-    // values through to the download manager's trust validator.
-    let trustedKeys = managerOptions.trustedKeys
-    if (trustedKeys === undefined) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS
-    else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys]
-    let launcher = managerOptions.launcher
-    const platform = process.platform + '-' + process.arch
-    if (launcher === undefined && posixWorkbench && (managerOptions.platform ?? platform) === platform) {
-      launcher = createPosixWorkbenchLauncher({ directory: path.join(directory, 'posix-profile') })
+    if (!opening) {
+      // Default to the reviewed upstream anchor (#1168). Only an explicit []
+      // opts out; a non-empty array adds anchors to the pin. Pass malformed
+      // values through to the download manager's trust validator.
+      let trustedKeys = managerOptions.trustedKeys
+      if (trustedKeys === undefined) trustedKeys = PINNED_MAGPIE_TRUSTED_KEYS
+      else if (Array.isArray(trustedKeys) && trustedKeys.length > 0) trustedKeys = [...PINNED_MAGPIE_TRUSTED_KEYS, ...trustedKeys]
+      let launcher = managerOptions.launcher
+      const platform = process.platform + '-' + process.arch
+      if (launcher === undefined && (managerOptions.platform ?? platform) === platform) {
+        if (posixWorkbench) ownedLauncher = createPosixWorkbenchLauncher({ directory: path.join(directory, 'posix-profile') })
+        else if (process.platform === 'win32') ownedLauncher = createHostWorkbenchLauncher({ directory: path.join(directory, 'windows-launcher') })
+        launcher = ownedLauncher
+      }
+      opening = openWorkbenchDownload({ ...managerOptions, directory, trustedKeys, launcher })
+        .then(value => { manager = value; return value })
     }
-    opening ??= openWorkbenchDownload({
-      ...managerOptions,
-      directory,
-      trustedKeys,
-      launcher,
-    }).then(value => { manager = value; return value })
     const value = await opening
     assertOpen()
     return value
@@ -93,7 +94,10 @@ export function createOptionalWorkbench({ dataDir, logger, managerOptions = {} }
     close() {
       if (closing) return closing
       closed = true
-      closing = (async () => { await opening?.catch(() => {}); await manager?.close() })()
+      closing = (async () => {
+        await opening?.catch(() => {})
+        try { await manager?.close() } finally { await ownedLauncher?.close() }
+      })()
       closing.catch(() => { closing = null })
       return closing
     },
