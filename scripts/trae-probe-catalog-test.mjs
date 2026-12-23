@@ -130,5 +130,46 @@ assert.match(failed.message ?? '', /目录拉取失败/, 'the catalog failure is
 assert.deepEqual(paths, ['/api/ide/v1/batch_get_detail_param'],
   'no chat request is sent when the catalog cannot be read')
 
-fs.rmSync(scratch, { recursive: true, force: true })
 console.log('ok  trae probe: uses its own catalog → /api/ide/v2/llm_raw_chat, and reports catalog failures as themselves')
+
+const { traeConversationId } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+const anonymous = { ...credential, uid: '' }
+const sid = 'session-fixture'
+const failures = []
+async function regression(name, run) {
+  try { await run() } catch (error) { failures.push(name); console.error(name, error.message) }
+}
+await regression('missing uid', async () => {
+  const id = traeConversationId(anonymous, sid)
+  assert.equal(id, traeConversationId({ ...anonymous }, sid))
+  assert.notEqual(id, traeConversationId({ ...anonymous, machine_id: 'another' }, sid))
+})
+await regression('candidate catalog', async () => {
+  paths.length = 0
+  catalogMode = 'ok'
+  const result = await probe.testAccountCandidates(pool, entry.id, ['absent', modelId])
+  assert.ok(result.ok)
+  assert.match(result.tried[0].message, /目录中没有模型/)
+  assert.equal(paths.length, 2)
+})
+await regression('retest marks', async () => {
+  paths.length = 0
+  catalogMode = 'fail'
+  const result = await probe.retestAccount({ ...pool,
+    findAccount: () => ({ ...entry, modelRateLimits: { first: 1, second: 2 } }),
+    clearModelRateLimits: assert.fail, updateModelRateLimit: assert.fail,
+  }, entry.id)
+  assert.equal(result.stillLimited.length, 2)
+  assert.equal(paths.length, 1)
+})
+await regression('deadline', async () => {
+  const result = await probe.testAccount(pool, entry.id, modelId, { timeoutMs: 30,
+    fetchImpl: async (_, { signal }) => new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error('missed deadline')), 500)
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
+    }),
+  })
+  assert.match(result.message, /超时/)
+})
+fs.rmSync(scratch, { recursive: true, force: true })
+assert.deepEqual(failures, [])

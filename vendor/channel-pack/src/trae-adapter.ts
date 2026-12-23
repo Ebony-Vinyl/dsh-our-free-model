@@ -45,6 +45,7 @@ import {
   traeRawChatHeaders,
   traeSessionModel,
   traeSOLOHeaders,
+  traeChatIdentitySeed,
   transformToSOLOBody,
   type TraeCredential,
   type TraeSSEEvent,
@@ -958,19 +959,17 @@ function parseCompleteJsonObject(raw: string): Record<string, unknown> | undefin
 /**
  * 把宿主给的会话 ID 按「账号 uid + 会话 ID」派生成标准 RFC-4122 UUID（v5 形状）。
  *
- * TRAE 上游不接受 DSH 的 `session-<uuid>` 形状作为 conversation_id / session_id
- * （流内 code=4011），且一个 conversation_id 会绑定创建它的账号：换号复用同一
- * 个 ID 仍会 4011，导致轮换时全池冷却。按账号派生后，同一账号同一会话稳定得
- * 到同一个值以保持多轮上下文，换账号自然得到新的 ID。
+ * 将宿主会话映射为账号内稳定的 UUID，避免换号时沿用上一个账号的会话。
+ * 4011 可能还有其他原因，不能根据会话格式直接判定。
  */
 export function traeConversationId(
-  credential: Pick<TraeCredential, 'uid'>,
+  credential: Partial<Pick<TraeCredential, 'uid' | 'machine_id' | 'device_id'>>,
   sessionId: string | undefined,
 ): string | undefined {
   const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
   if (sid.length === 0) return undefined
-  const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
-  const seed = uid.length > 0 ? `${uid}:${sid}` : sid
+  const identity = traeChatIdentitySeed(credential)
+  const seed = credential.uid?.trim() ? `${identity}:${sid}` : JSON.stringify([identity, sid])
   const hex = createHash('sha256').update(`trae-conversation:${seed}`, 'utf8').digest('hex').slice(0, 32).split('')
   hex[12] = '5'
   hex[16] = ((Number.parseInt(hex[16]!, 16) & 3) | 8).toString(16)

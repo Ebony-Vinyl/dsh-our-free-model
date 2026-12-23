@@ -42,7 +42,7 @@ import { MinimaxAdapter } from './minimax-adapter.js'
 import { RaccoonAdapter } from './raccoon-adapter.js'
 import { LoomyAdapter } from './loomy-adapter.js'
 import { TRAE } from './trae-product.js'
-import { TRAE_BATCH_MODELS_PATH, parseTraeBatchModelList, traeSOLOHeaders } from './trae.js'
+import { traeChatIdentitySeed, TRAE_CATALOG_FUNCTIONS, isTraePlanRestricted, TRAE_BATCH_MODELS_PATH, parseTraeBatchModelList, traeSOLOHeaders } from './trae.js'
 import { GEMINI, GEMINI_DEFAULT_PROJECT, GEMINI_SESSION_LANE_SMOKE } from './gemini.js'
 import { LOOMY } from './loomy-product.js'
 import { MINIMAX } from './minimax-product.js'
@@ -180,29 +180,13 @@ function isRateLimitFailure(error: unknown): boolean {
 const PROBE_TRAE_CATALOG_TIMEOUT_MS = 15_000
 
 /**
- * TRAE 模型目录请求体：**必须传全部 22 个 function**，与真实 IDE 一致。
- *
- * 只传聊天通道会让 `batch_get_detail_param` 的响应里非聊天通道条目位置错乱，
- * 甚至被解析器跳过（同因见 `trae-auth.ts` 的 `fetchModelsWithCredential`）。
- */
-const PROBE_TRAE_CATALOG_FUNCTIONS = [
-  'ui_builder_v2', 'solo_coder', 'chat_v3', 'solo_builder',
-  'builder_v3', 'builder', 'chat', 'inline_chat', 'git_ai',
-  'custom_agent_generation', 'utils', 'code_reviewer',
-  'code_review_summary', 'solo_agent', 'solo_agent_remote',
-  'solo_work_remote', 'solo_agent_lite', 'solo_work_lite',
-  'solo_design_lite', 'solo_design_remote', 'multimodal',
-  'system_diagnosis',
-]
-
-/**
  * 用**探针自己的凭据**拉一次 TRAE 模型目录（探针专用：不读也不写全局目录缓存，
  * 不触碰任何别的账号）。
  *
  * 为什么探测必须带目录：TRAE 的模型路由（Dev / Max / 直连 raw chat）来自目录里
  * 每个模型的 `rawModelName` / `maxModeRoute`。没有目录时适配器只能拿
  * `fallbackModels` 兜底，此时 `rawModelName` 缺失 → 请求落到 SOLO 端点
- * `/api/agent/v3/llm_utils_chat` 并带 `config_name`，上游对这类请求恒定回
+ * `/api/agent/v3/llm_utils_chat` 并带 `config_name`，上游可能返回
  * `4011`（"requests have exceeded the rate limit"），于是「测试」把一个好好
  * 的账号报成被限流，且重测永远清不掉标记。
  *
@@ -211,14 +195,14 @@ const PROBE_TRAE_CATALOG_FUNCTIONS = [
  */
 async function probeTraeCatalog(
   credential: TraeCredential,
-  modelId: string,
+  signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
 ): Promise<TraeRemoteModel[]> {
   const response = await fetchImpl(`${TRAE.agentHost}${TRAE_BATCH_MODELS_PATH}`, {
     method: 'POST',
     headers: traeSOLOHeaders(credential, TRAE, false),
     body: JSON.stringify({
-      functions: PROBE_TRAE_CATALOG_FUNCTIONS,
+      functions: TRAE_CATALOG_FUNCTIONS,
       agent_type: '',
       current_config_info: { config_name: '', is_custom_model: false },
       mode_type: 0,
@@ -227,17 +211,14 @@ async function probeTraeCatalog(
       ab_autotest_advanced_mode: 0,
       show_custom_model: true,
     }),
-    signal: AbortSignal.timeout(PROBE_TRAE_CATALOG_TIMEOUT_MS),
+    signal,
   })
   if (!response.ok) {
-    const detail = (await response.text().catch(() => '')).trim().slice(0, 200)
-    throw new Error(`TRAE 目录拉取失败：HTTP ${response.status}${detail === '' ? '' : ` ${detail}`}`)
+    await response.body?.cancel().catch(() => {})
+    throw new Error(`TRAE 目录拉取失败：HTTP ${response.status}`)
   }
   const models = parseTraeBatchModelList(await response.json() as unknown, TRAE.channels)
   if (models.length === 0) throw new Error('TRAE 目录拉取失败：响应中没有可用模型')
-  if (!models.some(model => model.id === modelId)) {
-    throw new Error(`TRAE 目录中没有模型 ${modelId}（可能已下架或该账号无权限）`)
-  }
   return models
 }
 
@@ -247,13 +228,14 @@ async function probeWithAdapter(
   credential: ProbeCredential,
   modelId: string,
   timeoutMs: number,
+  scope: ProbeScope,
   fetchImpl?: typeof fetch,
 ): Promise<ProbeModelResult> {
   if (!isSupportedProvider(entry.provider)) throw new Error('provider-unsupported: 不支持此渠道')
   // 客户端要显示耗时，而它此前一直读 `value.ms` —— 服务端从没返回过这个字段，
   // 于是界面永远显示「连接正常（— ms）」（#681）。
   const startedAt = Date.now()
-  const signal = AbortSignal.timeout(timeoutMs)
+  let signal = AbortSignal.timeout(timeoutMs)
   const ref = credentialRef(entry.credentialRef)
 
   // 刻意不传 accountPool / fetchRemoteModels：
@@ -391,11 +373,25 @@ async function probeWithAdapter(
     // 同一个凭据现拉（`probeTraeCatalog`），不碰全局目录缓存，也不涉及别的账号。
     let catalog: TraeRemoteModel[]
     try {
-      catalog = await probeTraeCatalog(credential as TraeCredential, modelId, fetchImpl)
+      scope.total.throwIfAborted()
+      const identity = traeChatIdentitySeed(credential as TraeCredential)
+      if (scope.identity !== identity) {
+        scope.identity = identity
+        scope.catalog = undefined
+      }
+      scope.catalog ??= probeTraeCatalog(credential as TraeCredential,
+        AbortSignal.any([scope.total, AbortSignal.timeout(PROBE_TRAE_CATALOG_TIMEOUT_MS)]), fetchImpl)
+      catalog = await scope.catalog
+      const selected = catalog.find(model => model.id === modelId)
+      if (!selected) throw new Error(`TRAE 目录中没有模型 ${modelId}（可能已下架或该账号无权限）`)
+      if (isTraePlanRestricted(selected)) throw new Error('当前套餐不可用该模型')
+      // 目录只占整轮预算，对话另计单次预算。
+      signal = AbortSignal.any([scope.total, AbortSignal.timeout(timeoutMs)])
     } catch (error) {
       // 目录拿不到时**不要**把适配器放进流式循环：它会静默回退到兜底目录与
       // SOLO 端点，再拿回那条与账号状态无关的 4011。这里如实回报为「无法确认」。
-      const message = error instanceof Error ? error.message : String(error)
+      const message = error instanceof Error && error.name === 'TimeoutError' ? 'TRAE 目录拉取超时'
+        : error instanceof Error && /^(TRAE 目录|当前套餐)/.test(error.message) ? error.message : 'TRAE 目录拉取失败'
       return { modelId, ok: false, message: `无法确认：${message}`, ms: Date.now() - startedAt }
     }
     adapter = new TraeAdapter({
@@ -495,14 +491,21 @@ async function probeWithAdapter(
   }
 }
 
-/** 默认探测实现：解析该账号凭据后用真实适配器发请求。 */
-function makeDefaultProbe(pool: ProbePool, timeoutMs: number, fetchImpl?: typeof fetch) {
+/** 每次测试或重测独享，包括失败结果，绝不跨 RPC 缓存。 */
+interface ProbeScope {
+  total: AbortSignal
+  identity?: string
+  catalog?: Promise<TraeRemoteModel[]>
+}
+
+function makeDefaultProbe(pool: ProbePool, timeoutMs: number, fetchImpl?: typeof fetch,
+  scope: ProbeScope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) }) {
   return async (entry: ProviderAccountEntry, modelId: string): Promise<ProbeModelResult> => {
     const credential = await pool.resolveCredentialForAccount(entry.id)
     if (credential === undefined) {
       return { modelId, ok: false, message: '无法确认：凭据不可用' }
     }
-    return probeWithAdapter(entry, credential, modelId, timeoutMs, fetchImpl)
+    return probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl)
   }
 }
 
@@ -649,13 +652,15 @@ export async function testAccountCandidates(
 ): Promise<RpcTestAccountResponse> {
   const startedAt = Date.now()
   const tried: { modelId: string; ok: boolean; message?: string }[] = []
+  const scope: ProbeScope = { total: AbortSignal.timeout(PROBE_TOTAL_BUDGET_MS) }
   let value: RpcTestAccountResponse | undefined
   for (const [index, modelId] of modelIds.entries()) {
     const remaining = PROBE_TOTAL_BUDGET_MS - (Date.now() - startedAt)
     if (remaining <= 0) break
     // 最后一个候选拿走剩余预算：只有一个候选时不该被 20s 截断。
     const timeoutMs = index === modelIds.length - 1 ? remaining : Math.min(remaining, PROBE_ATTEMPT_TIMEOUT_MS)
-    const outcome = await testAccount(pool, accountId, modelId, { ...deps, timeoutMs })
+    const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope)
+    const outcome = await testAccount(pool, accountId, modelId, { ...deps, probe })
     tried.push({ modelId: outcome.modelId, ok: outcome.ok, ...outcome.message === undefined ? {} : { message: outcome.message } })
     value ??= outcome
     if (outcome.ok) {
