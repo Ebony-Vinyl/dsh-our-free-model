@@ -53,6 +53,24 @@ export const TRAE_MODELS_PATH = '/api/ide/v1/get_detail_param'
  * 模型目录 —— 用它替代逐个通道调用 `get_detail_param`。
  */
 export const TRAE_BATCH_MODELS_PATH = '/api/ide/v1/batch_get_detail_param'
+
+/**
+ * TRAE 模型目录请求体：**必须传全部 22 个 function**，与真实 IDE 一致。
+ *
+ * 只传聊天通道会让 `batch_get_detail_param` 的响应里非聊天通道条目位置错乱，
+ * 甚至被解析器跳过（同因见 `trae-auth.ts` 的 `fetchModelsWithCredential`）。
+ */
+export const TRAE_CATALOG_FUNCTIONS = [
+  'ui_builder_v2', 'solo_coder', 'chat_v3', 'solo_builder',
+  'builder_v3', 'builder', 'chat', 'inline_chat', 'git_ai',
+  'custom_agent_generation', 'utils', 'code_reviewer',
+  'code_review_summary', 'solo_agent', 'solo_agent_remote',
+  'solo_work_remote', 'solo_agent_lite', 'solo_work_lite',
+  'solo_design_lite', 'solo_design_remote', 'multimodal',
+  'system_diagnosis',
+]
+
+
 /** ExchangeToken（refreshToken 换 accessToken）。 */
 export const TRAE_EXCHANGE_PATH = '/cloudide/api/v3/trae/oauth/ExchangeToken'
 /** 用户信息。 */
@@ -313,7 +331,7 @@ export function traeChatMachineId(credential: TraeCredential): string {
   return createHash('sha256').update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, 'utf8').digest('hex')
 }
 
-function traeChatIdentitySeed(credential: TraeCredential): string {
+export function traeChatIdentitySeed(credential: Partial<Pick<TraeCredential, 'uid' | 'machine_id' | 'device_id'>>): string {
   const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
   if (uid.length > 0) return uid
   const machineId = typeof credential.machine_id === 'string' ? credential.machine_id.trim() : ''

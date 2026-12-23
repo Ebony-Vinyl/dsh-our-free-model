@@ -40,6 +40,7 @@ import { withCredentialWriteLock } from './credential-write-lock.js'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import {
   TRAE_BATCH_MODELS_PATH,
+  TRAE_CATALOG_FUNCTIONS,
   TRAE_EXCHANGE_PATH,
   TRAE_REQUEST_TIMEOUT_MS,
   TRAE_USER_INFO_PATH,
@@ -953,15 +954,7 @@ export class TraeAuth extends Service {
       // 在响应里出现位置错乱，甚至被解析器跳过。
       // 对齐真实 IDE 的做法：全部传，解析时只消费我们关心的那几条通道。
       const bodyObj = {
-        functions: [
-          'ui_builder_v2', 'solo_coder', 'chat_v3', 'solo_builder',
-          'builder_v3', 'builder', 'chat', 'inline_chat', 'git_ai',
-          'custom_agent_generation', 'utils', 'code_reviewer',
-          'code_review_summary', 'solo_agent', 'solo_agent_remote',
-          'solo_work_remote', 'solo_agent_lite', 'solo_work_lite',
-          'solo_design_lite', 'solo_design_remote', 'multimodal',
-          'system_diagnosis',
-        ],
+        functions: TRAE_CATALOG_FUNCTIONS,
         agent_type: '',
         current_config_info: { config_name: '', is_custom_model: false },
         mode_type: 0,
