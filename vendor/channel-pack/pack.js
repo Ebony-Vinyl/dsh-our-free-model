@@ -62818,6 +62818,19 @@ function llmServiceOf(ctx) {
   if (direct !== void 0 && direct !== null) return direct;
   return ctx.get("llm");
 }
+function rootContextOf(ctx) {
+  try {
+    const root = ctx.root;
+    if (root !== void 0 && root !== null) return root;
+  } catch {
+  }
+  try {
+    const root = ctx[Symbol.for("cordis.root")];
+    if (root !== void 0 && root !== null) return root;
+  } catch {
+  }
+  return void 0;
+}
 async function collectGatewayCatalog(llm, providers, onError) {
   const source = {
     listProviders: () => providers,
@@ -62895,7 +62908,7 @@ function llmEmitAdaptersUpdated(ctx) {
       return void 0;
     }
   };
-  const root = ctx.root;
+  const root = rootContextOf(ctx);
   const llm = read(ctx) ?? (root != null && root !== ctx ? read(root) : void 0);
   llm?.emitAdaptersUpdated?.();
 }
@@ -65541,7 +65554,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             return void 0;
           }
         };
-        const root = ctx.root;
+        const root = rootContextOf(ctx);
         const llm = readLlm(ctx) ?? (root !== void 0 && root !== ctx ? readLlm(root) : void 0);
         if (llm === void 0) {
           return { ok: false, error: { code: "llm-unavailable", message: "llm \u670D\u52A1\u4E0D\u53EF\u7528" } };

@@ -711,6 +711,27 @@ function llmServiceOf(ctx: Context): LlmServiceLike | undefined {
 }
 
 /**
+ * 取 Cordis 根上下文，兼容新旧内核。
+ *
+ * Cordis 4.0.x 在根上下文上放了普通属性 `ctx.root`，子上下文沿原型链继承；
+ * 4.2 起改为符号 `Context.root`（`Symbol.for('cordis.root')`），直接读
+ * `ctx.root` 会被代理拦截并抛 `cannot get property "root" without inject`
+ * （issue #1406：`subagent.allowlist.sync` 整条失败、模型开关也发不出
+ * `llm/adapters-updated`）。两路都试，读不到返回 `undefined`。
+ */
+function rootContextOf(ctx: Context): Context | undefined {
+  try {
+    const root = (ctx as Context & { root?: Context }).root
+    if (root !== undefined && root !== null) return root
+  } catch { /* Cordis >= 4.2: `root` 只能经 Context.root 符号读取 */ }
+  try {
+    const root = (ctx as unknown as { [key: symbol]: Context | undefined })[Symbol.for('cordis.root')]
+    if (root !== undefined && root !== null) return root
+  } catch { /* 非 Cordis 上下文（测试替身等）：没有根上下文可用 */ }
+  return undefined
+}
+
+/**
  * 采集网关目录（**含思考档位视图**）。
  *
  * ⚠️ 两个 RPC 分支（`gateway.getEnabled` / `gateway.setEnabled`）必须共用本函数：
@@ -893,7 +914,7 @@ function llmEmitAdaptersUpdated(ctx: Context): void {
     if (target == null) return undefined
     try { return llmServiceOf(target) } catch { return undefined }
   }
-  const root = (ctx as Context & { root?: Context }).root
+  const root = rootContextOf(ctx)
   const llm = read(ctx) ?? (root != null && root !== ctx ? read(root) : undefined)
   llm?.emitAdaptersUpdated?.()
 }
@@ -4375,7 +4396,7 @@ if (provider === LOBSTERAI.id) {
           if (target === undefined) return undefined
           try { return llmServiceOf(target) } catch { return undefined }
         }
-        const root = (ctx as Context & { root?: Context }).root
+        const root = rootContextOf(ctx)
         const llm = readLlm(ctx) ?? (root !== undefined && root !== ctx ? readLlm(root) : undefined)
         if (llm === undefined) {
           return { ok: false, error: { code: 'llm-unavailable', message: 'llm 服务不可用' } }
