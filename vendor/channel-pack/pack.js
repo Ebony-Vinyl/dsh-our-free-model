@@ -39619,6 +39619,30 @@ var TRAE_RAW_CHAT_PATH = "/api/ide/v2/llm_raw_chat";
 var TRAE_RAW_IDE_VERSION = "3.4.28";
 var TRAE_RAW_IDE_VERSION_CODE = "20261130";
 var TRAE_BATCH_MODELS_PATH = "/api/ide/v1/batch_get_detail_param";
+var TRAE_CATALOG_FUNCTIONS = [
+  "ui_builder_v2",
+  "solo_coder",
+  "chat_v3",
+  "solo_builder",
+  "builder_v3",
+  "builder",
+  "chat",
+  "inline_chat",
+  "git_ai",
+  "custom_agent_generation",
+  "utils",
+  "code_reviewer",
+  "code_review_summary",
+  "solo_agent",
+  "solo_agent_remote",
+  "solo_work_remote",
+  "solo_agent_lite",
+  "solo_work_lite",
+  "solo_design_lite",
+  "solo_design_remote",
+  "multimodal",
+  "system_diagnosis"
+];
 var TRAE_EXCHANGE_PATH = "/cloudide/api/v3/trae/oauth/ExchangeToken";
 var TRAE_USER_INFO_PATH = "/cloudide/api/v3/trae/GetUserInfo";
 var TRAE_CHECKIN_STATUS_PATH = "/trae/api/v2/ug/checkin_credits/status";
@@ -41320,8 +41344,8 @@ function parseCompleteJsonObject(raw) {
 function traeConversationId(credential, sessionId) {
   const sid = typeof sessionId === "string" ? sessionId.trim() : "";
   if (sid.length === 0) return void 0;
-  const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
-  const seed = uid.length > 0 ? `${uid}:${sid}` : sid;
+  const identity = traeChatIdentitySeed(credential);
+  const seed = credential.uid?.trim() ? `${identity}:${sid}` : JSON.stringify([identity, sid]);
   const hex = createHash6("sha256").update(`trae-conversation:${seed}`, "utf8").digest("hex").slice(0, 32).split("");
   hex[12] = "5";
   hex[16] = (Number.parseInt(hex[16], 16) & 3 | 8).toString(16);
@@ -48572,30 +48596,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
   async fetchModelsWithCredential(credential, signal) {
     try {
       const bodyObj = {
-        functions: [
-          "ui_builder_v2",
-          "solo_coder",
-          "chat_v3",
-          "solo_builder",
-          "builder_v3",
-          "builder",
-          "chat",
-          "inline_chat",
-          "git_ai",
-          "custom_agent_generation",
-          "utils",
-          "code_reviewer",
-          "code_review_summary",
-          "solo_agent",
-          "solo_agent_remote",
-          "solo_work_remote",
-          "solo_agent_lite",
-          "solo_work_lite",
-          "solo_design_lite",
-          "solo_design_remote",
-          "multimodal",
-          "system_diagnosis"
-        ],
+        functions: TRAE_CATALOG_FUNCTIONS,
         agent_type: "",
         current_config_info: { config_name: "", is_custom_model: false },
         mode_type: 0,
@@ -61257,36 +61258,12 @@ function isRateLimitFailure(error) {
   return isRateLimited(message);
 }
 var PROBE_TRAE_CATALOG_TIMEOUT_MS = 15e3;
-var PROBE_TRAE_CATALOG_FUNCTIONS = [
-  "ui_builder_v2",
-  "solo_coder",
-  "chat_v3",
-  "solo_builder",
-  "builder_v3",
-  "builder",
-  "chat",
-  "inline_chat",
-  "git_ai",
-  "custom_agent_generation",
-  "utils",
-  "code_reviewer",
-  "code_review_summary",
-  "solo_agent",
-  "solo_agent_remote",
-  "solo_work_remote",
-  "solo_agent_lite",
-  "solo_work_lite",
-  "solo_design_lite",
-  "solo_design_remote",
-  "multimodal",
-  "system_diagnosis"
-];
-async function probeTraeCatalog(credential, modelId, fetchImpl = fetch) {
+async function probeTraeCatalog(credential, signal, fetchImpl = fetch) {
   const response = await fetchImpl(`${TRAE.agentHost}${TRAE_BATCH_MODELS_PATH}`, {
     method: "POST",
     headers: traeSOLOHeaders(credential, TRAE, false),
     body: JSON.stringify({
-      functions: PROBE_TRAE_CATALOG_FUNCTIONS,
+      functions: TRAE_CATALOG_FUNCTIONS,
       agent_type: "",
       current_config_info: { config_name: "", is_custom_model: false },
       mode_type: 0,
@@ -61295,23 +61272,21 @@ async function probeTraeCatalog(credential, modelId, fetchImpl = fetch) {
       ab_autotest_advanced_mode: 0,
       show_custom_model: true
     }),
-    signal: AbortSignal.timeout(PROBE_TRAE_CATALOG_TIMEOUT_MS)
+    signal
   });
   if (!response.ok) {
-    const detail = (await response.text().catch(() => "")).trim().slice(0, 200);
-    throw new Error(`TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1AHTTP ${response.status}${detail === "" ? "" : ` ${detail}`}`);
+    await response.body?.cancel().catch(() => {
+    });
+    throw new Error(`TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1AHTTP ${response.status}`);
   }
   const models = parseTraeBatchModelList(await response.json(), TRAE.channels);
   if (models.length === 0) throw new Error("TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1A\u54CD\u5E94\u4E2D\u6CA1\u6709\u53EF\u7528\u6A21\u578B");
-  if (!models.some((model) => model.id === modelId)) {
-    throw new Error(`TRAE \u76EE\u5F55\u4E2D\u6CA1\u6709\u6A21\u578B ${modelId}\uFF08\u53EF\u80FD\u5DF2\u4E0B\u67B6\u6216\u8BE5\u8D26\u53F7\u65E0\u6743\u9650\uFF09`);
-  }
   return models;
 }
-async function probeWithAdapter(entry, credential, modelId, timeoutMs, fetchImpl) {
+async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl) {
   if (!isSupportedProvider(entry.provider)) throw new Error("provider-unsupported: \u4E0D\u652F\u6301\u6B64\u6E20\u9053");
   const startedAt = Date.now();
-  const signal = AbortSignal.timeout(timeoutMs);
+  let signal = AbortSignal.timeout(timeoutMs);
   const ref = credentialRef9(entry.credentialRef);
   const lobsteraiProduct = lobsteraiProductById(entry.provider);
   const qoderProduct = qoderProductById(entry.provider);
@@ -61361,9 +61336,24 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs, fetchImpl
   } else if (entry.provider === TRAE_PROVIDER_ID) {
     let catalog;
     try {
-      catalog = await probeTraeCatalog(credential, modelId, fetchImpl);
+      scope.total.throwIfAborted();
+      const identity = traeChatIdentitySeed(credential);
+      if (scope.identity !== identity) {
+        scope.identity = identity;
+        scope.catalog = void 0;
+      }
+      scope.catalog ??= probeTraeCatalog(
+        credential,
+        AbortSignal.any([scope.total, AbortSignal.timeout(PROBE_TRAE_CATALOG_TIMEOUT_MS)]),
+        fetchImpl
+      );
+      catalog = await scope.catalog;
+      const selected = catalog.find((model) => model.id === modelId);
+      if (!selected) throw new Error(`TRAE \u76EE\u5F55\u4E2D\u6CA1\u6709\u6A21\u578B ${modelId}\uFF08\u53EF\u80FD\u5DF2\u4E0B\u67B6\u6216\u8BE5\u8D26\u53F7\u65E0\u6743\u9650\uFF09`);
+      if (isTraePlanRestricted(selected)) throw new Error("\u5F53\u524D\u5957\u9910\u4E0D\u53EF\u7528\u8BE5\u6A21\u578B");
+      signal = AbortSignal.any([scope.total, AbortSignal.timeout(timeoutMs)]);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error && error.name === "TimeoutError" ? "TRAE \u76EE\u5F55\u62C9\u53D6\u8D85\u65F6" : error instanceof Error && /^(TRAE 目录|当前套餐)/.test(error.message) ? error.message : "TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25";
       return { modelId, ok: false, message: `\u65E0\u6CD5\u786E\u8BA4\uFF1A${message}`, ms: Date.now() - startedAt };
     }
     adapter = new TraeAdapter({
@@ -61431,13 +61421,13 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs, fetchImpl
     return { modelId, ok: false, message: `\u65E0\u6CD5\u786E\u8BA4\uFF1A${message}`, ms: Date.now() - startedAt };
   }
 }
-function makeDefaultProbe(pool, timeoutMs, fetchImpl) {
+function makeDefaultProbe(pool, timeoutMs, fetchImpl, scope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) }) {
   return async (entry, modelId) => {
     const credential = await pool.resolveCredentialForAccount(entry.id);
     if (credential === void 0) {
       return { modelId, ok: false, message: "\u65E0\u6CD5\u786E\u8BA4\uFF1A\u51ED\u636E\u4E0D\u53EF\u7528" };
     }
-    return probeWithAdapter(entry, credential, modelId, timeoutMs, fetchImpl);
+    return probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl);
   };
 }
 async function retestAccount(pool, accountId, deps = {}) {
@@ -61495,12 +61485,14 @@ function pickTestModels(entry, catalogIds, requested, max = PROBE_CANDIDATES_MAX
 async function testAccountCandidates(pool, accountId, modelIds, deps = {}) {
   const startedAt = Date.now();
   const tried = [];
+  const scope = { total: AbortSignal.timeout(PROBE_TOTAL_BUDGET_MS) };
   let value;
   for (const [index, modelId] of modelIds.entries()) {
     const remaining = PROBE_TOTAL_BUDGET_MS - (Date.now() - startedAt);
     if (remaining <= 0) break;
     const timeoutMs = index === modelIds.length - 1 ? remaining : Math.min(remaining, PROBE_ATTEMPT_TIMEOUT_MS);
-    const outcome = await testAccount(pool, accountId, modelId, { ...deps, timeoutMs });
+    const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope);
+    const outcome = await testAccount(pool, accountId, modelId, { ...deps, probe });
     tried.push({ modelId: outcome.modelId, ok: outcome.ok, ...outcome.message === void 0 ? {} : { message: outcome.message } });
     value ??= outcome;
     if (outcome.ok) {
