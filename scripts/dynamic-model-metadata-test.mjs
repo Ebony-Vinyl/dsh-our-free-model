@@ -7,7 +7,8 @@ import { normalizeModels } from '../src/plugin-platform/adapters/models.mjs'
 import { modelFeatures, modelMetadata, listingRows } from '../src/model-metadata.js'
 import { buildAggregateCatalog, discoverModels, currentMetadata } from '../src/aggregate.js'
 import { buildEacCatalog, parseListing } from '../src/catalog.js'
-import { FreeModelAdapter, ACCOUNT_CHANNEL_PROVIDERS, accountChannelCatalog } from '../src/adapter.js'
+import { FreeModelAdapter, ACCOUNT_CHANNEL_PROVIDERS, accountChannelCatalog, ROUTE_MAIN } from '../src/adapter.js'
+import { openAiMediaRows, publicModelRows } from '../src/core.js'
 import { effortPatchFor, budgetFor } from '../src/effort.js'
 
 const manifest = { models: menuVectors }
@@ -95,6 +96,45 @@ try {
   assert.equal(count, before)
   assert.deepEqual(currentMetadata('cerebras', provider).rows, snapshot.rows)
 } finally { server.closeAllConnections(); server.close() }
+
+// A user-supplied API key's listing can declare vision in nested public
+// fields. Keep the discovered capability consistent in DSH and /v1/models,
+// without turning unknown models into confirmed vision models (#1405).
+{
+  const rows = [
+    { id: 'modalities-model', modalities: { input: ['text', 'image/png'] }, context_length: 65536 },
+    { id: 'architecture-model', architecture: { input_modalities: ['text', 'image'] }, context_length: 123456 },
+    { id: 'explicit-text', input_modalities: ['text'], architecture: { input_modalities: ['text', 'image'] } },
+    { id: 'unknown' },
+    { id: 'malformed', modalities: { input: ['image/', 'image/  ', 'imagery'] } },
+  ]
+  const fixture = http.createServer((req, res) => res.end(JSON.stringify({ data: rows })))
+  fixture.listen(0, '127.0.0.1')
+  await once(fixture, 'listening')
+  try {
+    const setting = { enabled: true, apiKey: 'fixture-vision-key', baseUrl: 'http://127.0.0.1:' + fixture.address().port }
+    const config = { enabled: true, providers: { cerebras: setting } }
+    setting.modelMetadata = await discoverModels(config, 'cerebras', { force: true })
+    assert.ok(setting.modelMetadata)
+    const catalog = buildAggregateCatalog(config)
+    assert.deepEqual(catalog.map(row => [row.modelId, row.vision, row.visionEvidence, row.contextWindow]), [
+      ['modalities-model', true, true, 65536],
+      ['architecture-model', true, true, 123456],
+      ['explicit-text', false, false, undefined],
+      ['unknown', false, null, undefined],
+      ['malformed', false, null, undefined],
+    ])
+    const state = { catalog, membership: { [ROUTE_MAIN]: catalog.map(row => row.id) }, settings: { aggregate: config } }
+    const adapter = new FreeModelAdapter({ state: () => state })
+    assert.deepEqual((await adapter.listModels(ROUTE_MAIN)).map(row => row.inputModalities), [
+      ['text', 'image'], ['text', 'image'], ['text'], ['text'], ['text'],
+    ])
+    const media = openAiMediaRows(publicModelRows(state), state, { describe: () => ({ speechModels: [], asrModels: [] }) })
+    assert.deepEqual(media.map(row => row.x_ofm_capabilities), [
+      ['chat', 'vision'], ['chat', 'vision'], ['chat'], ['chat'], ['chat'],
+    ])
+  } finally { fixture.closeAllConnections(); fixture.close() }
+}
 
 // The picker reports capacity. DSH only applies the smaller request default
 // when the caller has not specified a limit. Unknown capacity stays unset.

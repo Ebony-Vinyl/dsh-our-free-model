@@ -312,8 +312,14 @@ function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
   const contextWindow = meta.contextWindow ?? number(row?.contextWindow)
   const label = text(evidence?.displayName) || text(row?.name) || displayModelName(modelId)
   const reportedVision = evidence?.capabilities?.vision
-  const visionEvidence = typeof reportedVision === 'boolean' ? reportedVision :
-    typeof row?.vision === 'boolean' ? row.vision : null
+  const listedVision = Array.isArray(meta.inputModalities) ? meta.inputModalities.includes('image') : undefined
+  // A scope-bound listing from an ordinary user-key provider is capability
+  // evidence for that exact model. Keep C10/managed-local and EAC checks on
+  // their existing trusted evidence path; a remote listing must not elevate
+  // those protected routes.
+  const userKeyVision = provider.auth.kind === 'apiKey' && provider.id !== 'eac_models' && managed === null ? listedVision : undefined
+  const visionEvidence = userKeyVision ?? (typeof reportedVision === 'boolean' ? reportedVision :
+    typeof row?.vision === 'boolean' ? row.vision : null)
   return {
     id: providerModelId(provider.id, modelId),
     name: provider.id === 'eac_models' ? label.replace(/^eac\//, '') : `${provider.name} ${label}`,
