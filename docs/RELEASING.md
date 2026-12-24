@@ -4,73 +4,90 @@
 不会被安装到用户机器上，也不出现在 [`README.md`](../README.md) 里——README 只讲使用者
 需要知道的事。
 
-一切通过插件仓库根目录下的 `feed/` 目录完成，**推送即发布**。
+对支持稳定渠道的客户端，合入 main 只产生候选。首次同步前，旧版仍从 main 升级，须保留[过渡桥](#旧客户端过渡)。版本公告只使用该版本 GitHub 发布产物里的介绍，不再推送手工公告；正式升级仍需要受保护的手动签名和渠道提升。
 
-普通贡献者与维护者的检查分工、受保护的签名补丁准备流程见
-[`contributor-ci-signing.md`](contributor-ci-signing.md)。贡献者运行
-`npm run test:contributor`；main 合并前必须通过 `release-readiness`，
-默认 `npm test` 仍包含完整发布校验。不要让贡献者持有发布私钥。
+## 版本介绍即公告
 
-## 推送公告
+每个正式版只写一份 [`docs/releases/vX.Y.Z.md`](releases/)，发布工作流会通过
+`scripts/release-notes.mjs` 把它作为 GitHub Release 正文。用户更新到该版本后，插件
+从 GitHub 标签产物读取这份介绍并显示在公告中心；桌面端「应用更新」读取同一份发布
+介绍。全新安装不补发历史公告，运行期间也不再轮询手工公告。
 
-编辑 [`feed/announcements.json`](../feed/announcements.json)，往 `announcements`
-数组加一条：
+发布介绍只讲产品改动，不得出现模型渠道或上游提供商名称（例如 NVIDIA、Dahl）。
+`scripts/release-notes.mjs` 与发布工作流会拦截这类文案。手工公告文件
+[`feed/announcements.json`](../feed/announcements.json) 保持空数组，让仍轮询旧源的
+客户端在下一次拉取时清掉历史手工公告。
 
-```json
-{
-  "id": "2026-10-01-something",        // 全局唯一，出现过的 id 不会重复提醒
-  "title": "一句话标题",
-  "level": "info",                     // info | update | warn | urgent
-  "pinned": false,                     // 可选，置顶
-  "createdAt": "2026-10-01T00:00:00Z",
-  "expiresAt": "2026-10-15T00:00:00Z", // 可选，过期自动消失
-  "link": { "url": "https://…", "label": "查看详情" },  // 可选
-  "holdSeconds": 3,                   // 可选：urgent 弹层的关闭锁，0-30 秒倒数后才允许关闭
-  "html": "<p>正文，<strong>支持受限白名单的 HTML</strong></p>"
-}
-```
+## 稳定渠道与一次性配置
 
-`urgent` 会触发全屏弹窗。正文 HTML 由客户端白名单渲染器解析——脚本、事件属性、
-`javascript:` URL、iframe 等一律被丢弃（测试见 `scripts/sanitize-test.mjs`），
-所以仓库被篡改也不会变成代码执行。
+`main` 收集候选代码。应用内升级器安装的正式版由 `channels` 分支的 `stable.json` 决定。维护者须在第一次正式发布前手动完成以下配置，合并代码不会自动修改仓库设置。
 
-## 发布新版本
+1. 保护 `main` 及正式版本标签。Actions 的 `release-signing` 环境仅允许来自 `main` 的部署，要求维护者复核并禁止发起者自批。审查两个手动工作流及它们从 main 导入的所有签名脚本。
+2. 在这个环境中配置现有的 `RELEASE_MANIFEST_PRIVATE_KEY` 和仅供渠道写入的 `OFM_RELEASE_PUSH_TOKEN`。环境级密钥与过渡桥的仓库级密钥分开配置。桥停用后立即移除仓库级密钥，具体时点见[旧客户端过渡](#旧客户端过渡)。私钥只提供给签名步骤，推送令牌只提供给最终写入步骤。不要把密钥放在工作区、命令参数、产物或 PR 里。
+3. 为 `refs/heads/channels` 建规则集。仅放行发布专用推送令牌对应的身份创建分支和快进追加，禁止强推及删除。将防删除和防强推单独设为无旁路规则。保护 `v*` 标签免于移动和删除。首次由正式发布作业创建 channels，勿预建空分支。
+4. `test / offline` 在主线和 PR 上运行 contributor。`release-readiness` 始终检查候选 Git 字节和发布记录来源。合并结果还没有 `feed/bootstrap/` 时继续完整跑 `node scripts/test-all.mjs --mode release`，只因主线待重签出现的记录漂移仍按旧规则处理，其他失败须修复。首次同步及之后的候选校验 channels 同步来源和客户端确定性。发布提交必须另过 `node scripts/test-all.mjs --mode all`，包括原有的八项发布检查。保留分支保护中的代码检查。
 
-改完代码后——
+## 发布正式版
+
+Windows 和 macOS 共用 `scripts/release-notes.mjs` 选择版本说明。对新版本 `X.Y.Z`，优先使用 `docs/releases/vX.Y.Z.md`，也兼容 `docs/releases/X.Y.Z.md`。只有标题时继续找另一份。打标签前可运行 `node scripts/release-notes.mjs vX.Y.Z` 预览正文；包含模型渠道或上游提供商名称会直接失败。历史发布说明保留原样，不用于新版本生成。
+
+以下操作仅供获准发布时执行。每个正式版使用新的严格递增 `X.Y.Z`，不得替换已发布版本。准备前查看 `origin/channels:stable.json` 的版本和序号。首次以主线旧清单的版本为下界，序号为 1。
+
+1. 从最新 main 建独立发布分支。按 `scripts/build-manifest.mjs` 的版本清单同步桌面、独立端、根包及两份 README 安装示例，提交版本和代码变动。用对应生成器校验产物。运行 contributor、两个类型检查、`git diff --check`，审查打包范围。记录候选完整 SHA。发布分支的签名提交留在发布分支，勿将它直接合回主线。
+2. 在 GitHub Actions 选 **prepare-release → Run workflow → main**，填写 `candidate_sha`。批准人核对候选以当前 main 为祖先。作业使用受信 main 的脚本，只读取候选 Git 对象。文件必须是普通 blob，若规范化会改变 Git 字节，先在源码分支修正再重做。作业产出 `receipt.json` 和 `release.patch`，不会推进分支。
+3. 下载并解包到工作区外。在发布分支核对回执中的 base、candidate、版本、contentRevision 和补丁 SHA-256。下列命令假定 `PATCH` 指向已核对的补丁。变动限于完整清单及三份目录记录，保留独立的元数据提交。若候选变过，重新审批和生成。
 
 ```bash
-# 1. 修改 package.json 的 version、两份 README 的本地 tarball 安装版本号
-#    （catalog 套件校验文件名版本）与 feed/announcements.json（版本说明）
-# 2. 重新生成清单（把每个发布文件的字节数与 SHA-256 写进 feed/manifest.json；
-#    同一份文件清单也会写进 catalog/integrity.json，供生态目录审计用）
-node scripts/build-manifest.mjs --key /安全目录/既有发布私钥.pem
-# 3. 确认清单与实物一致（不一致就非零退出；已接进 npm test）
-node scripts/build-manifest.mjs --check
-# 4. 提交并推送（目录记录 revision 的两步提交见下一节），再打 tag 并创建 Release
-git tag -a v1.2.3 -m "…" && git push origin v1.2.3
-gh release create v1.2.3 --title "…" --notes-file …
-# 5. purge CDN 缓存——整棵 @main，不只是 feed 那两个文件（原因见下一节）
-curl "https://purge.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main"
-# 6. 以「已安装用户」的身份复核发布产物：下载清单、逐文件校验字节数与 SHA-256、再回读
-node scripts/live-audit.mjs          # 打印 OK 才算发出去；FAIL 就按它给的提示处置
+git rev-parse HEAD
+git apply --check "$PATCH"
+git apply --index "$PATCH"
+git diff --cached --stat
+git diff --cached --check
+git commit -m "发布: 固定已审核版本的清单和目录记录"
+node scripts/test-all.mjs --mode all
 ```
 
-第 2 步不是可选项：清单是发布者对每个文件的**字节数与 SHA-256 的承诺**，改了发布文
-件却没重跑，客户端就会下到新文件、拿旧哈希去校验，校验机制会（正确地）拒绝安装——于
-是这一版的一键升级对所有旧版本用户都失败。`--check` 就是让这种事在提交前失败。
+4. 复核结果后推送发布分支，由获授权的维护者为该签名记录提交创建受保护的 `vX.Y.Z` 标签和公开的正式 GitHub Release。记录标签指向的完整提交。仅准备补丁、创建草稿或发布预览版都不会把更新送给客户端。
+5. 在 Actions 选 **release-sign → Run workflow → main**，输入 `version`（不带 v）、`release_sha`（标签指向的提交）、`sequence`（前值加一）。无签名材料的 runner 先跑发布提交的完整套件。复核审批后，另一台 runner 使用受信的 main，要求公开正式 Release、标签、完整提交和版本相符。再次展开 Git 中的包清单，核对签名、逐文件原始字节和目录 revision。签署指针后只快进 channels，回读远端提交，核对对象 ID、版本账本、清单及过渡文件。任何失败都停止，勿强推。
+6. 刷新远端跟踪分支，核对 `git show origin/channels:stable.json` 和 `versions/X.Y.Z.json`。从新 main 开一个同步 PR，带回**已审核的版本变动**及必要的说明，再从 channels 原样复制下列文件。每次先拉取最新 channels，检查差异，不要手工编辑、合成签名或把发布分支的完整清单覆盖在旧端入口上。
 
-`--key` 与 `OFM_MANIFEST_KEY` 都接收私钥**文件路径**；没有既有私钥时拒绝写入，
-不得提交占位签名或替换公钥。受保护工作流的 `RELEASE_MANIFEST_PRIVATE_KEY`
-则是 PEM **内容**，由可信 main 的 `prepare-release.mjs` 使用，两者不要混用。
+```bash
+git fetch origin channels:refs/remotes/origin/channels
+git restore --source=origin/channels --staged --worktree -- feed/manifest.json feed/bootstrap feed/released.json catalog/integrity.json catalog/dsh-plugin.json catalog/provenance.json
+git diff --cached --stat
+git diff --cached --check
+```
 
-摘要按 **LF 归一化后的字节**计算，不是工作区字节：`.gitattributes` 是
-`* text=auto eol=lf`，用户下载到的是 blob，而编辑器可以把工作区改成 CRLF 且
-`git status` 依然干净。`scripts/release-e2e.mjs` 会把全部发布文件改写成 CRLF 再跑一次
-`--check`，旧算法在这一步直接失败。
+7. 同步 PR 中比对清单、版本、目录与已发布提交。首次合入同步 PR 才启用旧端过渡。确认 `legacy-release-bridge` 已停用并移除仓库级密钥。之后 `feed/manifest.json` 和 `feed/bootstrap/` 的字节必须保持不变。`feed/released.json` 跟踪完整的正式版清单，目录指向该正式版。若发布后主线另有新提交，保留它们。正式发布分支的 `feed/manifest.json` 始终是完整清单。
+8. 执行 `node scripts/live-audit.mjs`，分别核对每个镜像显示的版本和 40 位提交。另用旧版测试安装验证首次升级。记录拿到的版本、缺失文件及失败镜像。发现错误时先确认渠道推送是否已成功。已推送的序号或版本不能重用，修复需发更高版本并增加序号。暂停升级可暂停手动提升流程，已发布的错误版本不能依赖回退渠道来撤销。
 
-已安装的插件会按 `updateCheckHours`（默认 6 小时）自动发现新版本并推送通知；
-用户确认后下载、校验、备份、替换、热重载全部在应用内完成。清单会校验每个文件的
-SHA-256，并在安装前重新拉取一次，避免用陈旧清单校验新文件。
+## 发现、缓存和重放边界
+
+客户端顺序为 GitHub raw、jsDelivr、gcore、gh-proxy。优先 raw 降低分支缓存造成的延迟，在国内部分网络可经其余传输路径访问。raw 和代理也可能缓存或超时，没有即时生效承诺。jsDelivr [列出的分支缓存期为 12 小时](https://github.com/jsdelivr/jsdelivr/blob/master/README.md#caching)，两个 CDN 入口的节点刷新时间可能不同，还要加上客户端检查间隔（默认 6 小时，可手动检查）。[GitHub REST API 的匿名限额](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)按来源 IP 计算，通常每小时 60 次。多人共用出口容易用尽额度，且网络可达性不一。仅发布 runner 用 Release API 核实正式发布。客户端不需要用户 GitHub 令牌。
+
+有权限的维护者可通过 [jsDelivr 的 purge 服务](https://www.jsdelivr.com/tools/purge)提交 `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@channels/stable.json`。首次接入旧端时也核对 `@main/feed/manifest.json` 和相关的 `@main/feed/bootstrap/` 文件。遵守[服务的权限和限流约束](https://github.com/jsdelivr/jsdelivr/blob/master/README.md#purge-cache)，若不接受分支 URL，等待过期并复测。核对每个节点实际返回的签名序号。不要尝试清除或覆盖固定提交的文件。客户端的查询参数也不能保证刷新分支缓存。
+
+指针签名以 `OFM stable release v1` 加换行作域隔离，覆盖版本、标签、提交、清单原始字节摘要与安全整数序号。验证通过就把记录追加到数据目录 `stable-releases/`，每个已观察到的版本最多一份。需要支持同目录硬链接的文件系统，记录损坏或无法持久化时拒绝升级。禁止删除或从旧备份覆盖此目录。客户端拒绝已见序号倒退、同序号内容冲突以及同版替换。清单仍独立验签，载荷只按完整提交下载。
+
+**未解决冻结攻击。** 持续重发一个有效、客户端从未超越的旧指针会延迟新版本发现。首次安装、用户清空本地状态或整机快照回退后也无法知道此前最高序号。协议没有有效期或可信时钟。签名和序号独立于可变分支，仓库保护负责限制分支写入，不能代替客户端验签。
+
+## 旧客户端过渡
+
+原有 `legacy-upgrade` 用当前升级器安装旧树，不能证明旧升级器能接受超过 80 个文件的清单。首次提升会生成冻结的过渡载荷，兼容历史文件数和每文件 4 MiB 限制。旧客户端仍取 main 的旧 URL。过渡入口在本地按固定表核验并展开全部字节，最后替换入口。安装后切到 stable。首次同步前按以下步骤维持旧端升级。
+
+1. **首次同步前保留旧签名桥。** 仓库级 `RELEASE_MANIFEST_PRIVATE_KEY` 和仅用于快进 main 的原 `OFM_RELEASE_PUSH_TOKEN` 继续供 `legacy-release-bridge` 使用。仅由 main 推送触发，不接收 PR 或手动输入。每次检查最新 main，清单漂移时只签该提交的 Git 字节。作业在无密钥步骤中应用补丁并跑完整 release 套件，通过后仅推送清单和三份目录记录。自身推送再次检查时不重签。该桥不能写入 channels。正式签名和提升仍需审批。
+2. **每次合并后检查桥的结果。** 旧客户端固定同一主线提交下载清单和文件。合入到重签推回之间可能暂存失败，确认最新 main 已重签后重试。若并发推送令旧作业过期，检查最新提交的作业，勿强推。3.0.5 可走这条路径，受 80 个文件等旧上限限制的客户端仍须等待冻结载荷，或手工安装已核验的正式包。过渡期装到新版升级器后，stable 尚未发布时检查会失败，绝不回退读取 main。
+3. **永久停用。** 首次同步 PR 将 `feed/bootstrap/` 合入 main 后即停止自动签名。只创建 channels 或发布 Release 不会停桥。完整主线第一父链保留该目录的出现记录，日后误删也不重启，浅克隆拒绝签名。在最新 main 运行 `node scripts/legacy-release-bridge.mjs` 确认为 `frozen`，检查作业已跳过签名和推送。立即删除仓库级 `RELEASE_MANIFEST_PRIVATE_KEY`、`OFM_RELEASE_PUSH_TOKEN`，撤销旧令牌的 main 推送权限，移除可能继承的同名组织级授权。保留受保护 `release-signing` 环境的正式版密钥及独立渠道令牌。
+
+- `node scripts/transition-upgrade-test.mjs` 运行标签固定提交中的实际 1.3.1、2.5.9、3.0.5 升级器。另以 3.1.1 发布提交与链接目录重放 [#1304](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1304) 的 3.1.1 → 3.1.2 路径：在导入入口前经宿主路径读取 overlay 和客户端，必须与目标 Git 字节一致。两端的发布字节均取自主线固定提交，完整历史检出无需历史标签。可加 `--archives DIR`，把前三个版本的官方归档分别存为 `1.3.1.tgz`（标签源码包）、`2.5.9.tgz` 和 `3.0.5.tgz`（正式发布包）。测试逐文件比对原标签清单，只用一次性密钥和模拟网络。另用 3.0.5 复现首次发布前连续两次修改主线，检查重签前暂存失败、重签后安装成功及同步后永久停桥。
+- **1.3.1 没有验签逻辑且写死旧仓库名**。仓库更名后旧地址可能不可达。请备份数据，关闭宿主，核对[官方正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases)的版本和资产摘要，使用 DSH 插件管理器从已核验的新包重新安装，再重启并确认设置页版本。不要把新旧文件手工混拷。包管理器托管的版本沿用原安装渠道。过渡包无法追溯增强旧客户端的验签、崩溃恢复或网络能力。
+
+### 已冻结的四文件过渡包：恢复与发布边界（#1304）
+
+- **已卡在更新后的四文件目录：** 如果日志显示从 3.1.1 安装了四个文件，而 DSH 在加载入口之前就报缺少 `cordis.patch.yml`，重启或再次点击检查更新不能补出这些文件。先保留日志和用户数据备份，关闭宿主。通过原来的插件管理入口安装[正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases)提供的完整 TGZ，核对同版本校验和；包管理器托管的副本从原渠道完整重装，不向旧目录拼拷单个文件。重启后验证插件激活、设置页版本和模型列表。不要删除账号和配置目录。
+- **尚未升级：** 在维护者确认旧入口已经修复之前，不要把再次运行旧版内置更新当作修复；可改走以上完整包流程。Windows 独立应用和社区 macOS 安装包不是 DSH 过渡包。
+- **维护者验收：** 生成器修复仅影响新生成的过渡载荷。后续常规 `release-sign` 会保留首次同步的旧桥，发布更高版本也不会重建它。生成器不改动既有的已签字节、生产指针或账本，不能据此标记修复已分发。若要恢复旧客户端的原地更新，须另行审批针对冻结载荷的发布方案；不允许通过改已发布标签、降低序号、手编清单、重启旧签名桥或直接覆盖 main 来处理。审批前，可用完整包恢复；不要把旧桥标为已恢复。
+- **另行审批时要验证什么：** 锁定第一份过渡包所对应的原始标签和源提交，确认额外携带的两个声明文件与该签名版本完全一致；保留版本账本和每文件尺寸限制。用旧升级器应用载荷后、导入入口之前，先经 DSH 的安装路径读取 `dsh.bundle.patch` 与 `exports["./client"]` 声明的文件，再验证完整展开、后续稳定更新，以及 Windows 上真实 DSH 的激活。最终从旧客户端读取的实际 main 镜像回读清单和逐文件摘要，再通知用户，不以绿色 CI 或新 Release 代替。
 
 ## npm 渠道：scoped 产物必须由脚本改名（issue #725 / #835）
 
@@ -102,203 +119,37 @@ node scripts/publish-scoped.mjs --out /临时目录/scoped
 npm publish /临时目录/scoped --access public   # 或把该目录打成 tarball 附进 Release
 ```
 
-## main 上的发布一致性是强制的（ruleset）
-
-**推送即发布**意味着「改了发布文件却没重签清单」不是普通的 CI 红灯，而是让所有旧
-版本用户的一键升级当场失败（1.4.5 事故、2026-10-06 main 上 1.4.6 的漂移都是这一类）。
-仓库因此给 main 配了 ruleset：`offline` 与 `release-readiness` 两个检查是必需的，且
-改动必须走 PR——清单与实物不一致的树在 merge 前就会被挡下，而不是发布后让用户撞墙。
-
-这带来两条纪律：
-
-- 改了 `package.json` 的 `files` 清单里的任何文件，同一 PR 里必须带上重签后的
-  `feed/manifest.json` 与 `catalog/integrity.json`（`node scripts/build-manifest.mjs`
-  用发布私钥跑一遍即可），否则 `release-readiness` 会红、merge 被拒。
-- ruleset 本身在仓库 Settings → Rules → Rulesets 调整。紧急情况可以临时改成
-  inactive，但事后必须恢复；绕过它的每一次 merge 都要让全量校验立刻补跑。
-
-## 目录记录与 revision 约定
-
-`catalog/dsh-plugin.json`（`source.revision`）与 `catalog/provenance.json`
-（`subject.sourceRevision`）记录**最近一次触及发布内容的 commit**——`package.json`
-加上 `files` 清单，正是 `catalog/integrity.json` 逐字节描述的那份文件集合。
-`scripts/catalog-test.mjs` 按此校验，比较对象刻意不是 HEAD：记录无法内含引入它自己
-的那个 commit 的哈希，拿 HEAD 比对会让目录套件在记录真正提交的那一刻变红，事后单改
-revision 再提交，HEAD 又前移——逻辑上无解。改比"最近一次触及发布内容的 commit"既
-真实（单独提交目录记录不改变任何发布字节）又可满足（刷新 revision 的 commit 只碰
-`catalog/`，它要匹配的指针不会因此移动）。
-
-所以内容改动按两步提交：
-
-1. **内容 commit**：代码、清单、目录记录一起进；
-2. **刷新 commit**：紧接着单独一个 commit，只把上述两处 revision 改成第 1 步的
-   哈希——不得顺带改动任何发布文件，否则校验会继续红。
-
-只有触及发布内容的 commit 才移动这个指针：改 `docs/`、`scripts/`、`catalog/`
-本身都不需要刷新。发布 tag 打在第 2 步之后（发布物不含 `catalog/`，两步的制品字节
-相同，但 HEAD 处于全绿状态）。
-
-## 固定提交取件与旧客户端过渡（issue #120）
-
-新版升级器将默认更新 URL 用于发现版本；实际下载前依次通过 GitHub 官方
-commits API、git upload-pack refs 和 commits Atom feed 解析完整 40 位 commit SHA，
-再从 `raw.githubusercontent.com/<repo>/<sha>/feed/manifest.json` 或
-`cdn.jsdelivr.net/gh/<repo>@<sha>/feed/manifest.json` 下载签名清单。
-清单的相对 `base` 从这个固定 URL 解析，全部文件因此来自同一提交。
-raw 取件失败转 CDN 时复用本次已解析的 SHA；点击升级会重新解析，防止使用数小时前的结果。
-
-现有公钥、清单字段和签名格式保持兼容；解析接口仅提供下载位置，不授权代码。
-清单验签、文件大小与 SHA-256、暂存回读及回滚照常执行。解析失败、限流或超时会报错，
-不退回可变分支取件。每个镜像的一次解析及清单读取共用 15 秒预算；单个解析端点最多
-占用 3 秒，API 限流时仍可尝试 refs 和 Atom。固定 SHA 的 `--source` 和本地测试源无需解析。
-
-固定 SHA 的主 jsDelivr 文件取件遇到连接失败、重定向、404、429 或 5xx 时，
-可切换至 `gcore.jsdelivr.net` 的同一 SHA 和路径，两次取件共用单次超时预算。
-不跟随响应给出的任意 `Location`，不对 401/403 做镜像回退，也不对大小或摘要错误回退。
-每份下载字节仍须符合签名清单；固定提交以外的源不启用此文件回退。
-
-已安装 1.x/旧 2.0 客户端仍使用 `@main` 取件，不能靠新客户端代码修复它们的当前升级。
-发布时仍需整树 purge，并针对失败路径逐个 purge；用旧升级器跑完整取件校验，
-确认过渡升级可用后，用户才能获得新的固定提交流程。`live-audit.mjs` 默认核验新版路径，
-现在会显示实际 snapshot URL；旧路径应使用旧安装或旧提交中的该脚本单独核验。
-
-签名清单仍须与其所在发布提交的全部文件一致。固定 SHA 解决 CDN 分支缓存和下载过程中
-分支移动的问题，不能修复未重签的代码变更；持钥维护者仍须按上述发布步骤生成签名及目录记录。
-不得放宽 vendor 文件校验；当前 2.0.0 清单只包含四个 vendor 发布文件，并非其全部开发源码。
-
-## 关于源顺序与网络现实
-
-发现源的顺序是 `raw.githubusercontent(main) → jsDelivr(@main) → gcore jsDelivr(@main) → gh-proxy(main)`。
-新版升级器先固定提交再取件，全部失败时报错并保留现有安装；公告仍使用原有缓存回退。
-以 `src/feed.js` 与 `src/updater.js` 的 `DEFAULT_*_SOURCES` 数组及下载实现为准。
-
-raw 排在前面是因为它**权威、不缓存**：推上去立刻能读到。但它在部分网络（实测本机 CN
-出口 + Watt Toolkit 类加速工具）根本走不通——`git push` 正常，而 raw 对新文件返回假
-404，或干脆 TLS 失败（`UNABLE_TO_VERIFY_LEAF_SIGNATURE`）。这些网络上 jsDelivr 是唯一
-的源，所以下一条很要紧。
-
-**jsDelivr 的新鲜度没有 cache-buster 那么可靠**（2026-09-26 实测）。请求确实自动带上
-分钟级 `?ofm=` 参数，但 jsDelivr 把 `@main` 这类**分支引用**的"分支 → commit"解析放在
-单独一层缓存里，查询串不进这一层。实测：推送 v1.2.2 之后，jsDelivr 仍返回 v1.2.1 的清单
-（连 `README.md` 的字节数都是上一版的）和 v1.2.1 的公告；显式 purge 之后两者立刻变成
-v1.2.2。
-
-后果要具体说：在 raw 走不通、只能靠 jsDelivr 的网络上，旧版本用户拿到的是**过期清单**，
-于是「检查更新」回答"已是最新"，一键升级根本不会出现，新公告也收不到。这与 issue #1 是
-同一类失败，只是往下一层。新仓库的首次收录也有延迟（创建 Release 会触发它）。
-
-所以发布流程的最后一步是 purge；不做就要等 CDN 自己重解析，通常数小时：
-
-```bash
-curl "https://purge.jsdelivr.net/gh/<仓库>@main"
-```
-
-**要 purge 的是整棵 `@main`，不能只 purge `feed/*.json`。** v1.3.1（2026-09-27）就是反面
-教材：只 purged 那两个 feed 文件之后，`…@main/feed/manifest.json` 立刻变成 1.3.1，而同一
-CDN 上 `…@main/index.js` 仍返回 v1.3.0 的 56 999 字节——清单声明的却是 60 224。这比完全
-不 purge 更糟：完全不 purge 时用户拿到旧清单配旧文件，自洽，只是「检查更新」答「已是最
-新」；而新清单配旧文件会让 `stageRelease` 在按清单校验时失败（安全失败——拒绝安装、保留
-旧版本，但这一版对该网络的用户就是发不上去）。同一次实测里 `…@v1.3.1/index.js` 与
-`…@<commit sha>/index.js` 都返回正确的 60 224，可见 jsDelivr 缓存的是 `@main` 这个**分支
-名到 commit 的解析**，文件层跟着它一起旧；而且 purge 返回 `"status":"finished"` 之后文件
-层仍滞后了数分钟。
-
-2026-10-05 的 1.4.5 重签复核又量到一个更坏的分裂态：整树 purge 之后（`finished`，CF/FY
-两个 provider 均报 true），`…@main/feed/manifest.json` 与 `client.js`、`package.json`、
-`src/feed.js`、`src/updater.js` 四个文件仍是旧提交的字节，其余文件却是新的——正是「新清单
-配旧文件」会拦下升级的那半边；随后**按文件路径逐个 purge**（`…@main/<path>`），清单与四
-个文件立刻转新，升级路当场全绿。所以整树 purge 是第一步而不是保证：purge 完必须跑
-`live-audit.mjs`，它失败时会指名道姓列出坏在哪些文件上，对每个路径再 purge 一次再复跑。
-`live-audit.mjs` 现在把「可达源全部通过、其余源不可达」报成成功（raw 在 CN 网络本来就不
-通），只有真的坏发布才返回非零。
-
-所以第 6 步是：以已安装用户的身份把整条升级路跑一遍，而不是 curl 一下清单看版本号。
-`scripts/live-audit.mjs` 调的就是插件自己的 `downloadManifest` → `stageRelease` →
-`verifyStaged`，它打印 OK 等价于旧版本用户点「一键升级」会成功。清单的 `base` 是 `"../"`、
-相对清单自身 URL 解析，因此对不可变 ref 跑它（`--source …/@v1.3.1/feed/manifest.json`）
-验的是发布物本身，而默认三个源验的是用户实际会走的那条路。
-
-`feedUrl` 仅覆写公告源（含 `{repo}` 占位符），不改变升级源或签名信任根。
-本地升级测试由测试程序注入 `defaultSources`；发布复核使用 `live-audit.mjs --source`。
-
 ---
 
 # Releasing and announcements (repository owner)
 
-This document is for maintainers and is not part of the release: `package.json`'s
-`files` does not include `docs/`, so it never reaches an installed copy and never
-appears in [`README_EN.md`](../README_EN.md). Everything lives in the repository's
-`feed/` directory — **pushing is publishing**.
+Main contains candidates. Announcements are version-bound: they come only from the GitHub release artifact after a user updates. Only explicit stable promotion makes a release visible to the current in-app updater.
 
-See [`contributor-ci-signing.md`](contributor-ci-signing.md) for contributor
-checks and protected signature preparation. Contributors run
-`npm run test:contributor`; maintainers must pass `release-readiness` before
-merging into main. The default `npm test` still checks the complete release.
+## Release introduction as the announcement
 
-## Push an announcement
+Write the version introduction in [`docs/releases/vX.Y.Z.md`](releases/). The
+release workflow uses `scripts/release-notes.mjs` to publish it as the GitHub Release
+body. After a user updates, the plugin reads that exact tag artifact for the
+announcement center; the desktop update page reads the same introduction. Fresh
+installs do not replay older announcements, and no manual announcement feed is polled.
 
-Edit [`feed/announcements.json`](../feed/announcements.json) and add one entry:
+Release copy describes product changes and must not name model channels or upstream
+providers (for example NVIDIA or Dahl). `scripts/release-notes.mjs` rejects such copy.
+[`feed/announcements.json`](../feed/announcements.json) stays empty so old clients
+clear previously cached manual notices on their next poll.
 
-```json
-{
-  "id": "2026-10-01-something",        // unique; a seen id never re-alerts
-  "title": "One-line title",
-  "level": "info",                     // info | update | warn | urgent
-  "pinned": false,                     // optional
-  "createdAt": "2026-10-01T00:00:00Z",
-  "expiresAt": "2026-10-15T00:00:00Z", // optional
-  "link": { "url": "https://…", "label": "Read more" },
-  "html": "<p>Body with <strong>allowlisted HTML</strong></p>"
-}
-```
+## Stable channel runbook
 
-`urgent` opens a full-screen modal. Bodies are rendered by a client-side allowlist
-parser — scripts, event handlers, `javascript:` URLs, iframes and friends are all
-dropped (see `scripts/sanitize-test.mjs`), so a compromised repository does not
-become code execution.
+The [Chinese runbook above](#稳定渠道与一次性配置) includes the commands. Keep the signed release branch separate from main. Complete the following setup manually before the first promotion.
 
-## Release a new version
-
-```bash
-# 1. bump `version` in package.json, and the release note in feed/announcements.json
-# 2. regenerate the manifest (size + SHA-256 of every published file; the same
-#    list is written to catalog/integrity.json for ecosystem catalog audits)
-node scripts/build-manifest.mjs --key /secure/path/to/existing-release-key.pem
-# 3. confirm the manifest matches the tree (non-zero exit otherwise; part of npm test)
-node scripts/build-manifest.mjs --check
-# 4. commit and push (see the two-step catalog revision convention below), then
-#    tag and create the release
-git tag -a v1.2.3 -m "…" && git push origin v1.2.3
-gh release create v1.2.3 --title "…" --notes-file …
-# 5. purge the CDN — the whole @main tree, not only the two feed files (see below)
-curl "https://purge.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main"
-# 6. re-verify as an installed user would: download the manifest, check every file's
-#    byte count and SHA-256, then read the staged copy back
-node scripts/live-audit.mjs          # publishing is done when this prints OK
-```
-
-Step 2 is not optional. The manifest is the publisher's promise about every file's
-byte count and SHA-256: edit a published file and skip the rebuild, and a client
-downloads the *new* file while verifying it against the *old* hash — verification
-then correctly refuses to install, and the one-click upgrade is broken for every
-user on an older version. `--check` is what makes that fail before a commit
-instead of in the field.
-
-`--key` and `OFM_MANIFEST_KEY` accept a private-key **file path**. No key means
-no manifest write; do not add a placeholder signature or replace the public
-key. The protected workflow's `RELEASE_MANIFEST_PRIVATE_KEY` instead contains
-the existing key's **PEM text**, used only by the trusted main signer.
-
-Digests are computed over **LF-normalised** bytes, not working-tree bytes:
-`.gitattributes` says `* text=auto eol=lf`, so users download the blob while an
-editor can leave the tree CRLF with `git status` clean. `scripts/release-e2e.mjs`
-rewrites every published file to CRLF and re-runs `--check`; the old builder fails
-there.
-
-Installed plugins discover the new release automatically (every
-`updateCheckHours`, 6 by default) and notify the user; the upgrade itself runs
-in-app, and the manifest is re-fetched right before installing so a document
-fetched hours earlier cannot be used to vouch for bytes that changed since.
+1. Protect main, release tags and `channels`. Restrict creation and fast-forward updates of channels to the identity behind the dedicated push token. Enforce no force pushes and no deletions with separate rules that have no bypass. Restrict the `release-signing` environment to main, require independent review, block self-approval and configure `RELEASE_MANIFEST_PRIVATE_KEY` and a dedicated channels-only `OFM_RELEASE_PUSH_TOKEN` in that environment. Until the first bootstrap sync, keep the existing repository secrets for the main-only `legacy-release-bridge`. It re-signs drifted main files, runs the full release suite before updating just the four legacy records, and never promotes a release. Check its result after each merge. PRs without the bootstrap still run the full release suite. Review the workflow and imported main scripts before each approval.
+2. Create a release branch that includes current main. Use a strictly newer stable X.Y.Z. Keep the root, desktop and standalone versions and README pins aligned. Review the package scope and generated bytes, run contributor and both type checks. Record the full candidate SHA.
+3. Dispatch **prepare-release** on main with `candidate_sha`. Match the receipt to the exact commit and verify the patch hash. On that candidate apply the patch with `git apply --check` followed by `git apply --index`. Inspect the four metadata files, check the staged diff, commit metadata separately and run `node scripts/test-all.mjs --mode all`. Restart preparation after any code change. Only the trusted main job reads the signing key. It hashes Git blobs and rejects text that would require normalization.
+4. After approval, publish the reviewed commit as a protected vX.Y.Z tag and a public stable GitHub Release. Dispatch **release-sign** on main with `version` (no v), `release_sha` (the tagged commit) and `sequence` (1 initially, then the previous sequence plus one). An isolated runner runs the full suite. The protected job checks the public Release, tag, Git bytes, manifest, catalog and sequence, signs the pointer, fast-forwards channels and reads back the uploaded commit. It never creates tags or Releases.
+5. Check the new `stable.json` and `versions/X.Y.Z.json`. Open a separate synchronization PR on current main. Bring over the reviewed version changes and the exact channel files listed in step 6 above. The first merge of `feed/bootstrap/` into main permanently disables the bridge, even if the directory is later removed. Confirm `node scripts/legacy-release-bridge.mjs` prints `frozen` on main with full history and the signing and push steps were skipped. Immediately remove both repository secrets and any organization grants exposing them, revoke the old token's main access, and keep only the protected environment secrets. Keep `feed/manifest.json` and `feed/bootstrap/` frozen from that sync onward. Only `feed/released.json` and the matching catalog track the latest released tree. Run `node scripts/live-audit.mjs` and check the reported version and full SHA for each mirror. Stop on drift. Recover from a bad release by publishing a higher version and sequence.
+6. Raw comes first. jsDelivr [documents a 12 hour cache for branches](https://github.com/jsdelivr/jsdelivr/blob/master/README.md#caching). Edge and proxy delays vary, plus the polling interval (six hours by default). Authorized operators can try the [purge service](https://www.jsdelivr.com/tools/purge) for the mutable stable pointer and, once, the main bootstrap. Observe purge limits and verify actual results. Pinned commit bytes must never change. The public [REST API limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and connectivity on shared networks are why only the publication runner queries the Release API.
+7. Keep the signed high-water records in `stable-releases/` on a filesystem supporting hard links. They reject rollback and conflicting observations. **Freeze attacks remain possible** when mirrors keep serving the same valid pointer. New installations and reset state cannot infer previously unseen releases. There is no expiry policy.
+8. The original legacy test used the current updater on an old installation. The new transition test runs actual historical clients with simulated transport and disposable keys. Before the first sync, 3.0.5 can retry once the re-signed records reach main. Older clients with an 80-file limit may need to wait for the bootstrap or reinstall manually. Clients that already require stable will not fall back to main while the first pointer is pending. Version 1.3.1 lacks signature checks and uses an old repository name. Back up the profile, stop the host, verify an [official release package](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases), reinstall through the DSH plugin manager and check the version after restart. Keep managed installations on their package manager.
 
 ## The npm channel: the scoped artifact must be renamed by the script (#725 / #835)
 
@@ -336,151 +187,3 @@ both trees stay self-consistent without writing, and runs in the test suite as
 node scripts/publish-scoped.mjs --out /tmp/scoped
 npm publish /tmp/scoped --access public   # or attach that directory as a tarball to a Release
 ```
-
-## Release consistency on main is enforced (ruleset)
-
-**Pushing is publishing**, so "edited a released file but skipped the manifest
-rebuild" is not an ordinary red CI run — it breaks the one-click upgrade for
-every user on an older version at once (the 1.4.5 incident, and the 1.4.6 drift
-on main measured 2026-10-06, were exactly this). A ruleset therefore guards
-main: `offline` and `release-readiness` are required checks and changes must
-arrive as pull requests, so a tree whose manifest does not describe its files
-is stopped at merge time instead of failing in the field.
-
-Two disciplines follow:
-
-- Any change to a file in `package.json`'s `files` list must carry the re-signed
-  `feed/manifest.json` and `catalog/integrity.json` in the same PR (run
-  `node scripts/build-manifest.mjs` with the release key); otherwise
-  `release-readiness` goes red and the merge is refused.
-- The ruleset lives in Settings → Rules → Rulesets. In an emergency it can be
-  flipped to inactive, but it must be restored afterwards, and every merge that
-  bypassed it owes an immediate full verification run.
-
-## Catalog records and the revision convention
-
-`catalog/dsh-plugin.json` (`source.revision`) and `catalog/provenance.json`
-(`subject.sourceRevision`) record the **most recent commit that touched the
-release content** — `package.json` plus the `files` list, exactly the set
-`catalog/integrity.json` describes byte by byte. `scripts/catalog-test.mjs`
-checks it against that, deliberately not against HEAD: a record cannot contain
-the hash of the commit that introduces it, so a revision compared against HEAD
-turns red the moment the records are actually committed, and re-pointing it in
-a follow-up commit moves HEAD again — logically unsatisfiable. "Last commit
-that touched the release content" is both truthful (committing the records
-alone changes no published byte) and satisfiable (the refresh commit touches
-only `catalog/`, so the pointer it must match does not move under it).
-
-Content changes therefore go in as two commits:
-
-1. **The content commit**: code, manifest and catalog records together;
-2. **The refresh commit**: immediately after, a commit that only rewrites the
-   two revision fields to the first commit's hash — it must not touch any
-   published file, or the check stays red.
-
-Only commits that touch the release content move the pointer: `docs/`,
-`scripts/` and `catalog/` changes need no refresh. Tag the release after step 2
-(the published artifact excludes `catalog/`, so both commits produce identical
-artifact bytes — but HEAD sits at all-green there).
-
-## Immutable downloads and migration from old clients (issue #120)
-
-The updater resolves each official discovery ref through GitHub's commits API,
-git upload-pack refs, then the commits Atom feed
-before downloading its signed manifest. It returns the SHA-based manifest URL;
-all file URLs resolve relative to that snapshot. A raw-to-CDN fallback reuses
-the same SHA within a check. Apply performs a fresh check. The resolver only
-selects a location: the existing Ed25519 signature and every file's size/hash
-remain mandatory. The manifest format and pinned public key do not change.
-
-Resolution and manifest reading share a 15-second budget per source. Each resolver
-has at most three seconds, so an API rate limit or timeout can fall back to refs
-and Atom. If all resolvers fail, the update fails without using mutable refs.
-Explicit full-SHA URLs and custom/local test sources need no resolver.
-
-Installed old clients still fetch mutable refs. Purge the current publication
-and verify all files with an old updater before relying on that migration.
-The new live audit reports and uses the resolved URL; it does not prove the
-old path works. Immutable downloads do not fix unsigned source changes:
-maintainers must still re-sign and align the catalog before publishing. Vendor
-runtime files retain full integrity checks.
-
-Fixed-SHA CDN files may use the gcore edge at the same SHA/path after transport,
-redirect, 404, 429 or 5xx failures. Both requests share the attempt's deadline;
-arbitrary redirects, authorization refusals, size errors and hash errors do
-not trigger this fallback. Mutable and custom file sources are not remapped.
-
-## Source order and network reality
-
-Discovery order is `raw.githubusercontent(main) → jsDelivr(@main) → gcore jsDelivr(@main) → gh-proxy(main)`.
-The new updater pins a commit before downloading; on failure it reports the
-error and retains the installation. Announcements retain their existing cache
-fallback. Consult the source arrays and download implementation in `src/feed.js`
-and `src/updater.js`.
-
-raw leads because it is authoritative and uncached — push, and it is immediately
-readable. But on some networks (measured: a CN egress with a Watt Toolkit-style
-accelerator) raw does not work at all: `git push` succeeds while raw answers a
-false 404 for a new file, or fails TLS outright
-(`UNABLE_TO_VERIFY_LEAF_SIGNATURE`). On those networks jsDelivr is the only
-source, which makes the next part matter.
-
-**jsDelivr's freshness is not as reliable as the cache-buster suggests** (measured
-2026-09-26). Requests do carry a minute-resolution `?ofm=`, but jsDelivr caches
-the *branch → commit* resolution for a branch ref like `@main` in a separate
-layer that the query string does not reach. Measured: after pushing v1.2.2,
-jsDelivr still served the v1.2.1 manifest (down to the previous `README.md` byte
-count) and the v1.2.1 announcement; an explicit purge changed both to v1.2.2
-immediately.
-
-What that costs, concretely: on a network where raw is unreachable and jsDelivr is
-all there is, an older user fetches the **stale manifest**, so "check for updates"
-answers "already latest" — the one-click upgrade never even appears, and a new
-announcement never arrives. That is the same class of failure issue #1 was about,
-one layer down. A new repository's first index lags too (creating a Release
-triggers it).
-
-So the last step of a release is a purge; skip it and the CDN re-resolves on its
-own in a matter of hours:
-
-```bash
-curl "https://purge.jsdelivr.net/gh/<repo>@main"
-```
-
-**Purge the whole `@main` tree — the two `feed/*.json` files are not enough.** The
-counter-example is v1.3.1 itself (2026-09-27): after purging only those two,
-`…@main/feed/manifest.json` turned into 1.3.1 at once while `…@main/index.js` on the
-same CDN still answered v1.3.0's 56 999 bytes against a manifest declaring 60 224.
-That is worse than not purging: unpurged, a user gets an old manifest with old files —
-self-consistent, and *Check for updates* just says "already up to date" — while a new
-manifest over old files makes `stageRelease` fail its digest check (it fails safe: the
-install is refused and the previous version stays, but this release never reaches that
-network). In the same measurement `…@v1.3.1/index.js` and the commit-sha ref both
-returned the correct 60 224, so what jsDelivr caches is the `@main` branch-name →
-commit resolution, and the file layer ages with it; a purge reporting
-`"status":"finished"` still lagged by minutes.
-
-The 1.4.5 re-sign audit on 2026-10-05 measured a worse split state: after the
-whole-tree purge (`finished`, both CF and FY reported true),
-`…@main/feed/manifest.json` and four files — `client.js`, `package.json`,
-`src/feed.js`, `src/updater.js` — still served the previous commit's bytes while
-the rest were fresh: exactly the new-manifest-over-old-files half that blocks an
-upgrade. Purging **each named path** (`…@main/<path>`) turned the manifest and the
-four files fresh at once, and the upgrade path went green on the spot. So the
-tree purge is the first move, not the guarantee: run `live-audit.mjs` after it —
-on failure it names the stale files, purge each of those paths, and re-run.
-`live-audit.mjs` now reports success when every reachable source verifies and the
-rest are unreachable (raw is simply down on CN networks); only a genuinely bad
-publication returns non-zero.
-
-Which is why step 6 walks the whole upgrade path as an installed user rather than
-curling a manifest for its version string. `scripts/live-audit.mjs` calls the
-plugin's own `downloadManifest` → `stageRelease` → `verifyStaged`, so its `OK` is
-equivalent to an older install clicking *Upgrade* and succeeding. The manifest's
-`base` is `"../"`, resolved against its own URL, so running the script against an
-immutable ref (`--source …/@v1.3.1/feed/manifest.json`) verifies the release itself,
-while the default sources verify the route a user actually takes.
-
-`feedUrl` overrides only announcements (with a `{repo}` placeholder), never the
-update source or signing trust root. Local updater tests inject `defaultSources`;
-release audits use `live-audit.mjs --source`.

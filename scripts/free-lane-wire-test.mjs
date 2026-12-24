@@ -249,6 +249,37 @@ console.log('\n=== 7. an empty 5xx body names the hop instead of saying "HTTP 50
     check(`…and ${type} keeps the retryable class`, image?.code, 'SERVER')
   }
 
+  // The Responses wire carries its turns in `input`, not `messages`
+  // (`toResponseInput`), and `endpointFor` sends whole models to
+  // `/inference/openai/v1/responses` — so a check that only ever built a
+  // `messages` body could not see the wire whose requests carry the hint's own
+  // part spelling. A tool's returned image travels as `output` parts there.
+  const failureOnResponsesWire = async input => {
+    try {
+      await postStreamed({
+        path: up.endpointFor('muse-spark-1.3-contributor-free'),
+        body: { model: 'muse-spark-1.3-contributor-free', input },
+        session: up.sessionForConversation('wire:empty-5xx-responses'),
+        onData: () => {},
+        timeoutMs: 5000,
+      })
+      return null
+    } catch (error) {
+      return error
+    }
+  }
+  const responseImage = { type: 'input_image', image_url: 'data:image/png;base64,AAAA' }
+  scriptedReply = { status: 502, body: '' }
+  const wireImage = await failureOnResponsesWire([{ type: 'message', role: 'user', content: [textPart, responseImage] }])
+  check('an empty 502 on the Responses wire names the image content', /carried image content/.test(wireImage?.message ?? ''), true)
+  check('…and keeps the retryable class', wireImage?.code, 'SERVER')
+  scriptedReply = { status: 502, body: '' }
+  const wireToolImage = await failureOnResponsesWire([{ type: 'function_call_output', call_id: 'call_1', output: [responseImage] }])
+  check('…and an image returned by a tool counts too', /carried image content/.test(wireToolImage?.message ?? ''), true)
+  scriptedReply = { status: 502, body: '' }
+  const wireText = await failureOnResponsesWire([{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'ping' }] }])
+  check('…and a text-only Responses body does not blame images', /image content/.test(wireText?.message ?? ''), false)
+
   scriptedReply = { status: 503, body: '  \n ' }
   const unavailable = await failureOf({ messages: [{ role: 'user', content: 'ping' }] })
   check('a whitespace-only 503 body counts as empty', unavailable?.emptyBody, true)

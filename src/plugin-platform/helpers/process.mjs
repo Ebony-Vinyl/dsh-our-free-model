@@ -6,6 +6,7 @@ import { promisify, inspect } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { assertContract } from '../../../packages/plugin-sdk/src/index.mjs'
+import { cleanPowerShellEnv } from '../windows-powershell.mjs'
 import { powershell, windowsSystem, processOptions, boundary, writeAtomic } from './filesystem.mjs'
 import { fail, HelperError, safeError, waitFor, timeout, throwIfAborted, requireDecision } from './errors.mjs'
 
@@ -36,7 +37,7 @@ async function verifyRootPid(pid, supervisorPid, executable) {
   // to the actual live supervisor child and locked executable through Windows.
   const script = `$ErrorActionPreference='Stop';Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | Select-Object ParentProcessId,ExecutablePath | ConvertTo-Json -Compress`
   try {
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], processOptions)
+    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: cleanPowerShellEnv() })
     const actual = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
     if (actual.ParentProcessId !== supervisorPid || typeof actual.ExecutablePath !== 'string' || path.resolve(actual.ExecutablePath).toLowerCase() !== path.resolve(executable).toLowerCase()) fail('HELPER_PROTOCOL_ERROR')
   } catch { fail('HELPER_PROTOCOL_ERROR') }
@@ -66,7 +67,7 @@ async function verifyPort(port, pid, nonce, sessionId, signal) {
   const script = `$ErrorActionPreference='Stop'; @(Get-NetTCPConnection -State Listen -LocalPort ${port} | Where-Object {$_.LocalAddress -eq '127.0.0.1'} | Select-Object -ExpandProperty OwningProcess) | ConvertTo-Json -Compress`
   let owner
   try {
-    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], processOptions)
+    const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: cleanPowerShellEnv() })
     owner = JSON.parse(stdout.trim())
   } catch { fail('HELPER_PORT_BOUNDARY') }
   if ((Array.isArray(owner) ? owner : [owner]).some(value => value !== pid) || !(Array.isArray(owner) ? owner : [owner]).includes(pid)) fail('HELPER_PORT_BOUNDARY')
@@ -261,7 +262,23 @@ export async function startProcess(options) { return new HelperSession(options).
 
 /** Private byte protocol for reviewed CLIs. Uses the same owned process tree as
  * RPC helpers, but never asks a third-party executable to speak OFM's RPC. */
-export async function startByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate, onClose, lifetimeMs }) {
+export function startByteProcess(options) {
+  return launchByteProcess(options, '')
+}
+
+// Host-only Local Hub port. Only the system tar can use the POSIX search path
+// for gzip/bzip2/xz. Neither the executable nor the environment is caller input.
+export async function startSystemArchiveProcess({ directory, args, signal, validate, onClose, lifetimeMs }) {
+  const windows = process.platform === 'win32'
+  const executable = await fs.realpath(windows ? windowsSystem('tar.exe') : '/usr/bin/tar')
+  return launchByteProcess({
+    entry: { launch: { maxProcesses: 4, maxMemoryBytes: 2 * 1024 ** 3 } },
+    directory, home: directory, executable, args, environment: { LANG: 'C', LC_ALL: 'C' },
+    signal, validate: () => validate(executable), onClose, lifetimeMs,
+  }, windows ? '' : '/usr/bin:/bin')
+}
+
+async function launchByteProcess({ entry, directory, home, executable, args, environment = {}, homeEnvironment = [], signal, validate, onClose, lifetimeMs }, searchPath) {
   throwIfAborted(signal)
   await validate()
   const launch = { executable, args, cwd: directory, hostPid: process.pid, ownerFile: path.join(directory, '.process-owner'), maxProcesses: entry.launch.maxProcesses, maxMemoryBytes: entry.launch.maxMemoryBytes }
@@ -269,7 +286,7 @@ export async function startByteProcess({ entry, directory, home, executable, arg
   const env = {
     ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', WINDIR: process.env.SystemRoot ?? 'C:\\Windows', COMSPEC: windowsSystem('cmd.exe') } : {}),
     ...environment, ...Object.fromEntries(homeEnvironment.map(name => [name, home])),
-    PATH: '', HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+    PATH: searchPath, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
     XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, XDG_CACHE_HOME: home,
     TMP: directory, TEMP: directory, TMPDIR: directory,
   }
@@ -296,7 +313,7 @@ export async function startByteProcess({ entry, directory, home, executable, arg
   const check = async () => { throwIfAborted(signal); await validate(); if (stopPromise) fail('HELPER_PROCESS_EXITED') }
   try {
     await check()
-    child = spawn(command, parameters, { cwd: directory, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
+    child = spawn(command, parameters, { cwd: directory, env: process.platform === 'win32' ? cleanPowerShellEnv(env) : env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
     // Consumers own the bounded parsing of these private streams. Pause by
     // default so unread stderr cannot grow an unbounded in-memory queue.
     child.stdin.on('error', abort)

@@ -3,11 +3,27 @@
    里有 `import './desktop-update.css'` 的契约，而且桌面端独有的一点点
    差异放这里最清楚。 */
 
-/* 更新说明里的版本号/命令走等宽，正文仍是正文字体 */
-.desktop-update-notes code {
-  font-family: var(--mono-font);
-  font-size: 0.95em;
+.desktop-update-release-link {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--fg-2);
+}
+
+.desktop-update-release-link:hover,
+.desktop-update-release-link:focus-visible {
+  color: var(--fg-0);
 }
 
 /* 进度条在深色下需要自己的一层底：原生 <progress> 的默认轨道不跟主题 */
 .desktop-update-progress progress { color-scheme: light dark; }
+
+.desktop-release { overflow-wrap: anywhere; }
+.desktop-release summary { cursor: pointer; font-size: 13px; font-weight: 550; color: var(--fg-0); }
+.desktop-release-intro { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--fg-1); font-weight: 400; line-height: 1.7; margin-bottom: 10px; }
+.desktop-release details[open] :is(.desktop-release-intro, .desktop-release-more),
+.desktop-release details:not([open]) .desktop-release-less { display: none; }
+.desktop-release summary { list-style: none; }
+.desktop-release-more::after { content: " ⌄"; }
+.desktop-release-less::after { content: " ⌃"; }
+.desktop-release-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 12px; font-size: 12px; color: var(--fg-1); }

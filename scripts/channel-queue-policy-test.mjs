@@ -54,7 +54,10 @@ export async function verifyChannelQueuePolicies({ makePool, collect, success, s
       expiry: new Date(expired ? 1 : Date.now() + 3_600_000).toISOString(),
       uid: row.entry.id, userid: row.entry.id, user_id: row.entry.id, phone: '13800000000', machine_id: 'fixture', device_id: 'fixture' }
   }
-  for (const provider of ['lobsterai', 'trae', 'cline', 'loomy', 'raccoon', 'gemini']) {
+  // Loomy treats a bare 401 as an intermediary refusal rather than a refresh
+  // signal. Its explicit business-code and account tests live in
+  // loomy-raccoon-connectivity-test.mjs.
+  for (const provider of ['lobsterai', 'trae', 'cline', 'raccoon', 'gemini']) {
     const module = await import(`../vendor/channel-pack/src/${provider}-adapter.ts`)
     const register = Object.entries(module).find(([name]) => /^register.*Llm$/.test(name))[1]
     const scenarios = ['auth-queue-auth', 'queue-auth-queue-auth', 'expiry-queue-auth', 'auth-queue-rotate-auth',

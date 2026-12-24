@@ -126,6 +126,9 @@ export interface AdapterRegisterTarget {
 import { recordTokenUsage, peekLedgerAccount } from './token-ledger.js'
 import { channelOfOptions } from './openai-gateway/channel.js'
 
+/** 记录本次 TRAE 调用实际发出的账号。并行请求与排队候选不能互相覆盖。 */
+export const TRAE_DISPATCH_ACCOUNT = Symbol('ofm.trae.dispatch-account')
+
 /**
  * dsh-llm 对 adapter 的最小形状契约；流式记账和缺失视觉计价在注册边界补齐。
  */
@@ -176,10 +179,12 @@ export function wrapAdapterWithTokenLedger<T extends object>(providers: readonly
    * 把一次流式调用包上记账（顶层 `stream` 与 `prepareCall` 返回的 `call.stream`
    * 共用同一实现，口径才不会分叉）。
    */
-  const accountingStream = (options: unknown, open: () => AsyncIterable<unknown>): AsyncIterable<unknown> => {
+  const accountingStream = (options: unknown, open: (request: unknown) => AsyncIterable<unknown>): AsyncIterable<unknown> => {
     const channel = channelOfOptions(options)
     const model = String((options as { model?: unknown })?.model ?? '').slice(0, 160)
-    return recordThroughStream(open, { channel, provider, model, startedAt: Date.now() })
+    const dispatched = provider === 'trae' ? { id: '' } : undefined
+    const request = dispatched ? { ...options as object, [TRAE_DISPATCH_ACCOUNT]: dispatched } : options
+    return recordThroughStream(() => open(request), { channel, provider, model, startedAt: Date.now(), dispatched })
   }
 
   return new Proxy(adapter, {
@@ -197,7 +202,7 @@ export function wrapAdapterWithTokenLedger<T extends object>(providers: readonly
         // 私有字段（`#field`）对 proxy 的 this 不可见，绑 proxy 会抛 TypeError。
         return (options: never) => accountingStream(
           options,
-          () => (target as unknown as StreamCapableAdapter).stream.call(target, options) as AsyncIterable<unknown>,
+          request => (target as unknown as StreamCapableAdapter).stream.call(target, request as never) as AsyncIterable<unknown>,
         )
       }
       /**
@@ -232,7 +237,7 @@ export function wrapAdapterWithTokenLedger<T extends object>(providers: readonly
             // ⚠️ 只包 `stream` 这一个字段，其余（modelInfo 等）原样透传。
             stream: (options: unknown) => accountingStream(
               options,
-              () => (inner as (o: unknown) => AsyncIterable<unknown>).call(target, options),
+              request => (inner as (o: unknown) => AsyncIterable<unknown>).call(target, request),
             ),
           }
         }
@@ -255,7 +260,7 @@ export function wrapAdapterWithTokenLedger<T extends object>(providers: readonly
  */
 export async function* recordThroughStream(
   openStream: () => AsyncIterable<unknown>,
-  meta: { channel: 'direct' | 'gateway'; provider: string; model: string; startedAt: number },
+  meta: { channel: 'direct' | 'gateway'; provider: string; model: string; startedAt: number; dispatched?: { id: string } | undefined },
 ): AsyncIterable<unknown> {
   let usageReported = false
   let inputTokens = 0
@@ -297,7 +302,7 @@ export async function* recordThroughStream(
           if (Number(usage.cacheReadTokens) > 0) cacheReadTokens = Number(usage.cacheReadTokens)
           if (Number(usage.cacheWriteTokens) > 0) cacheWriteTokens = Number(usage.cacheWriteTokens)
           if (Number(usage.reasoningTokens) > 0) reasoningTokens = Number(usage.reasoningTokens)
-          if (accountId === '') accountId = peekLedgerAccount(meta.provider)
+          if (accountId === '') accountId = meta.dispatched?.id ?? peekLedgerAccount(meta.provider)
         }
       }
       yield chunk
@@ -308,9 +313,8 @@ export async function* recordThroughStream(
   } finally {
     // ⚠️ finally 里记账（而不是成功分支）：cancel / 提前 return / 抛错都必须落账。
     // durationMs 用「现在 − 发起」：成功与失败同口径，就是请求全程耗时。
-    // 账号兜底：失败请求可能没等到 usage 帧（彼时才读账号）——失败行的
-    // 归属退回「最后一次解析出的账号」，比留空有用（排查「哪个号挂了」）。
-    if (accountId === '') accountId = peekLedgerAccount(meta.provider)
+    // TRAE 从本请求的实际发送记录取值，未发送就留空。其余渠道沿用原有回报表。
+    if (accountId === '') accountId = meta.dispatched?.id ?? peekLedgerAccount(meta.provider)
     recordTokenUsage({
       channel: meta.channel,
       provider: meta.provider,
@@ -383,6 +387,7 @@ export function registerAdapterIdempotent(
   providers: readonly string[],
   adapter: unknown,
   warn?: (message: string) => void,
+  wrapRegistered?: (target: object, channelOf: typeof channelOfOptions) => object,
 ): unknown {
   // ⚠️ 顺序语义（见函数 doc）：**记账在内、剔除在外**。
   //    剔除 Proxy 调用 prepareCall 时 this 绑到它包着的记账 Proxy，
@@ -396,7 +401,8 @@ export function registerAdapterIdempotent(
     }
   }
   try {
-    return llm.registerAdapter(providers, target)
+    // 每次物理调用都经过下架检测和用量记账，再由宿主合并为一个逻辑回合。
+    return llm.registerAdapter(providers, wrapRegistered ? wrapRegistered(target, channelOfOptions) : target)
   } catch (error) {
     if (!isDuplicateRegistrationError(error)) throw error
     warn?.(

@@ -19,7 +19,7 @@ export function authorize(value, mirror, source) {
   need(mirror.allowedUrls.some(prefix => url.origin === prefix.origin && url.protocol === prefix.protocol && url.host === prefix.host && (url.pathname === prefix.pathname || prefix.pathname.endsWith('/') && url.pathname.startsWith(prefix.pathname))), 'SOURCE_URL_DENIED')
   return url
 }
-export async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, network, environment, maxRedirects = 4 }) {
+export async function readBytes(value, { source, mirror, signal, timeoutMs, maximum, network, environment, maxRedirects = 4, acceptEncoding = 'identity' }) {
   need(Number.isSafeInteger(maximum) && maximum >= 0, 'INVALID_BYTE_LIMIT')
   const controller = new AbortController(), abort = () => controller.abort()
   if (signal?.aborted) fail('CANCELLED')
@@ -39,7 +39,7 @@ export async function readBytes(value, { source, mirror, signal, timeoutMs, maxi
         for await (const chunk of fs.createReadStream(file, { signal: active, highWaterMark: 65536 })) { size += chunk.length; need(size <= maximum, 'SOURCE_SIZE_LIMIT'); chunks.push(chunk) }
         return { bytes: Buffer.concat(chunks), redirects, finalUrl: url.href }
       }
-      response = await openResponse(url, { method: 'GET', headers: { accept: '*/*' }, body: undefined, network: validateNetwork(structuredClone(network)), environment, signal: active })
+      response = await openResponse(url, { method: 'GET', headers: { accept: '*/*', ...(acceptEncoding === 'identity' ? {} : { 'accept-encoding': acceptEncoding }) }, body: undefined, network: validateNetwork(structuredClone(network)), environment, signal: active })
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         need(redirects < maxRedirects, 'SOURCE_REDIRECT_LIMIT')
         need(typeof response.headers.location === 'string', 'INVALID_SOURCE_REDIRECT')

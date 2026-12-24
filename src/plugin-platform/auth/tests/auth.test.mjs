@@ -9,12 +9,13 @@ import { execFile, fork } from 'node:child_process'
 import { inspect, promisify } from 'node:util'
 import { openAuthAuthority } from '../index.mjs'
 import { assertContract } from '../../../../packages/plugin-sdk/src/index.mjs'
-import { verifyPrivatePaths } from '../security.mjs'
+import { preparePrivateDirectory, verifyPrivatePaths } from '../security.mjs'
+import { allow, TEST_ADMINISTRATORS_SID, TEST_STRANGER_SID, TEST_SYSTEM_SID, TEST_USER_SID, withWindowsAclStub } from '../../tests/fixtures/windows-private-acl-fixture.mjs'
 
 const execute = promisify(execFile)
 const childScript = fileURLToPath(new URL('./fixtures/authority-child.mjs', import.meta.url))
 const scope = { packageId: 'fixture-package', providerId: 'fixture-provider' }
-const method = (kind = 'api-key', extra = {}) => ({ id: kind, label: `Fixture ${kind}`, kind, inputSchema: { type: 'object', properties: { arbitraryName: { type: 'string' } }, required: ['arbitraryName'] }, resumable: true, ...extra })
+const method = (kind = 'api-key', extra = {}) => ({ id: kind, label: `Fixture ${kind}`, kind, inputSchema: { type: 'object', properties: { arbitraryName: { type: 'string' } } }, resumable: true, ...extra })
 const credential = (tag = randomUUID(), extra = {}) => ({ secrets: { unusualName: `fixture-private-${tag}`, secondUnusualName: `fixture-private-second-${tag}` }, ...extra })
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const defer = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
@@ -77,6 +78,19 @@ test('shared authentication adapters receive the registered package and provider
   assert.equal(seen[0].accountRef, undefined)
 })
 
+test('auth.begin rejects a missing required input field before the adapter runs', async t => {
+  const f = await fixture(t), seen = []
+  const methods = [method('form', { inputSchema: { type: 'object', properties: { userId: { type: 'string' } }, required: ['userId'] } })]
+  register(f.a, { begin: async ({ input }) => { seen.push(input); return { state: 'waiting', privateState: null } } }, { methods })
+  await assert.rejects(f.a.auth.begin({ ...scope, methodId: 'form', input: {} }), errorCode('AUTH_INVALID_INPUT'))
+  await assert.rejects(f.a.auth.begin({ ...scope, methodId: 'form' }), errorCode('AUTH_INVALID_INPUT'))
+  await assert.rejects(f.a.auth.begin({ ...scope, methodId: 'form', input: { userId: 7 } }), errorCode('AUTH_INVALID_INPUT'))
+  assert.deepEqual(seen, [])
+  const session = await f.a.auth.begin({ ...scope, methodId: 'form', input: { userId: 'fixture-user' } })
+  assert.equal(session.state, 'waiting')
+  assert.deepEqual(seen, [{ userId: 'fixture-user' }])
+})
+
 test('waiting adapter sessions release private resources on cancel, expiry and authority close', async t => {
   const clock = fakeClock(), f = await fixture(t, { clock }), cancelled = []
   register(f.a, { cancel: async input => { cancelled.push({ id: input.transactionId, state: input.privateState, reason: input.reason }) }, begin: async () => ({ state: 'waiting', privateState: { resource: 'private-session' } }) })
@@ -88,6 +102,36 @@ test('waiting adapter sessions release private resources on cancel, expiry and a
   assert.equal(cancelled.filter(row => row.id === expired.transactionId).length, 1)
   const last = await begin(); await f.a.close()
   assert.equal(cancelled.find(row => row.id === last.transactionId).reason, 'closed')
+})
+
+test('auth private paths accept Administrators ownership only for members and reject foreign or Deny ACEs', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-auth-admin-acl-'))
+  t.after(async () => {
+    assert.ok(directory.startsWith(path.join(os.tmpdir(), 'ofm-auth-admin-acl-')) && path.dirname(directory) === os.tmpdir())
+    await fs.rm(directory, { recursive: true, force: true })
+  })
+  const privateAcl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_SYSTEM_SID)] }]
+  await withWindowsAclStub({ member: true, acl: privateAcl }, async ({ state, importFresh }) => {
+    const { preparePrivateDirectory: prepare, verifyPrivatePaths: verify } = await importFresh(new URL('../security.mjs', import.meta.url))
+    assert.equal(await prepare(directory), await fs.realpath(directory))
+    assert.ok(state.calls.whoami.some(args => args.includes('/groups')))
+    assert.ok(state.calls.icacls.at(-1).includes(`*${TEST_USER_SID}:(OI)(CI)F`))
+    assert.ok(state.calls.icacls.at(-1).includes('*S-1-5-18:(OI)(CI)F'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_ADMINISTRATORS_SID), allow(TEST_SYSTEM_SID)] }]
+    await assert.rejects(prepare(directory), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_ADMINISTRATORS_SID), allow(TEST_SYSTEM_SID)] }]
+    await assert.rejects(prepare(directory), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_SYSTEM_SID), allow('S-1-1-0')] }]
+    await assert.rejects(verify([directory]), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_ADMINISTRATORS_SID, rules: [allow(TEST_USER_SID), allow(TEST_SYSTEM_SID), { sid: 'S-1-5-32-545', type: 'Deny' }] }]
+    await assert.rejects(verify([directory]), errorCode('AUTH_STORAGE_UNSAFE'))
+    state.acl = [{ owner: TEST_STRANGER_SID, rules: [allow(TEST_STRANGER_SID), allow(TEST_SYSTEM_SID)] }]
+    await assert.rejects(verify([directory]), errorCode('AUTH_STORAGE_UNSAFE'))
+  })
+  await withWindowsAclStub({ member: false, acl: privateAcl }, async ({ importFresh }) => {
+    const { preparePrivateDirectory: prepare } = await importFresh(new URL('../security.mjs', import.meta.url))
+    await assert.rejects(prepare(directory), errorCode('AUTH_STORAGE_UNSAFE'))
+  })
 })
 async function child(t, mode, directory) {
   const proc = fork(childScript, [mode, directory], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, timeout: 20_000 })
@@ -415,6 +459,28 @@ describe('F03 authentication authority: fixture protocols, actual private filesy
     if (process.platform === 'win32') await execute('icacls.exe', [file, '/grant', '*S-1-1-0:R'], { timeout: 10_000, windowsHide: true })
     else await fs.chmod(file, 0o644)
     await assert.rejects(f.reopen(), errorCode('AUTH_STORAGE_UNSAFE'))
+  })
+
+  test('ACL revalidation rejects changed file permissions with unchanged directory identity and mtime', { timeout: 45_000 }, async t => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-auth-acl-fixture-'))
+    t.after(async () => {
+      assert.ok(directory.startsWith(path.join(os.tmpdir(), 'ofm-auth-acl-fixture-')) && path.dirname(directory) === os.tmpdir())
+      await fs.rm(directory, { recursive: true, force: true })
+    })
+    await preparePrivateDirectory(directory)
+    const file = path.join(directory, 'public-fixture.txt')
+    await fs.writeFile(file, 'non-credential fixture', { mode: 0o600 })
+    await verifyPrivatePaths([directory, file])
+    const canonical = await fs.realpath(directory), before = await fs.stat(directory), fileBefore = await fs.stat(file)
+    if (process.platform === 'win32') await execute('icacls.exe', [file, '/grant', '*S-1-1-0:R'], { timeout: 10_000, windowsHide: true })
+    else await fs.chmod(file, 0o644)
+    const after = await fs.stat(directory)
+    assert.equal(await fs.realpath(directory), canonical)
+    assert.equal(after.dev, before.dev)
+    assert.equal(after.ino, before.ino)
+    assert.equal(after.mtimeMs, before.mtimeMs)
+    assert.equal((await fs.stat(file)).mtimeMs, fileBefore.mtimeMs)
+    await assert.rejects(verifyPrivatePaths([directory, file]), errorCode('AUTH_STORAGE_UNSAFE'))
   })
 
   test('actual staging IO failure cannot create an account or expose an uncommitted credential', { timeout: 45_000 }, async t => {

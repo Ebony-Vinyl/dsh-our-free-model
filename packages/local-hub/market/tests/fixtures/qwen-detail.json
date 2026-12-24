@@ -1,0 +1,206 @@
+{
+  "_id": "66e98ad5d89bf05ecbbdfe9e",
+  "id": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "private": false,
+  "pipeline_tag": "text-generation",
+  "tags": [
+    "gguf",
+    "chat",
+    "text-generation",
+    "en",
+    "arxiv:2407.10671",
+    "base_model:Qwen/Qwen2.5-0.5B-Instruct",
+    "base_model:quantized:Qwen/Qwen2.5-0.5B-Instruct",
+    "license:apache-2.0",
+    "endpoints_compatible",
+    "region:us",
+    "conversational"
+  ],
+  "downloads": 718084,
+  "likes": 171,
+  "modelId": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "author": "Qwen",
+  "sha": "9217f5db79a29953eb74d5343926648285ec7e67",
+  "lastModified": "2024-09-20T06:20:24.000Z",
+  "gated": false,
+  "disabled": false,
+  "widgetData": [
+    {
+      "text": "Hi, what can you help me with?"
+    },
+    {
+      "text": "What is 84 * 3 / 2?"
+    },
+    {
+      "text": "Tell me an interesting fact about the universe!"
+    },
+    {
+      "text": "Explain quantum computing in simple terms."
+    }
+  ],
+  "model-index": null,
+  "config": {},
+  "cardData": {
+    "license": "apache-2.0",
+    "license_link": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/LICENSE",
+    "language": [
+      "en"
+    ],
+    "pipeline_tag": "text-generation",
+    "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "tags": [
+      "chat"
+    ]
+  },
+  "gguf": {
+    "total": 630167424,
+    "architecture": "qwen2",
+    "context_length": 8192,
+    "chat_template": "{%- if tools %}\n    {{- '<|im_start|>system\\n' }}\n    {%- if messages[0]['role'] == 'system' %}\n        {{- messages[0]['content'] }}\n    {%- else %}\n        {{- 'You are Qwen, created by Alibaba Cloud. You are a helpful assistant.' }}\n    {%- endif %}\n    {{- \"\\n\\n# Tools\\n\\nYou may call one or more functions to assist with the user query.\\n\\nYou are provided with function signatures within <tools></tools> XML tags:\\n<tools>\" }}\n    {%- for tool in tools %}\n        {{- \"\\n\" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- \"\\n</tools>\\n\\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\\n<tool_call>\\n{{\\\"name\\\": <function-name>, \\\"arguments\\\": <args-json-object>}}\\n</tool_call><|im_end|>\\n\" }}\n{%- else %}\n    {%- if messages[0]['role'] == 'system' %}\n        {{- '<|im_start|>system\\n' + messages[0]['content'] + '<|im_end|>\\n' }}\n    {%- else %}\n        {{- '<|im_start|>system\\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\\n' }}\n    {%- endif %}\n{%- endif %}\n{%- for message in messages %}\n    {%- if (message.role == \"user\") or (message.role == \"system\" and not loop.first) or (message.role == \"assistant\" and not message.tool_calls) %}\n        {{- '<|im_start|>' + message.role + '\\n' + message.content + '<|im_end|>' + '\\n' }}\n    {%- elif message.role == \"assistant\" %}\n        {{- '<|im_start|>' + message.role }}\n        {%- if message.content %}\n            {{- '\\n' + message.content }}\n        {%- endif %}\n        {%- for tool_call in message.tool_calls %}\n            {%- if tool_call.function is defined %}\n                {%- set tool_call = tool_call.function %}\n            {%- endif %}\n            {{- '\\n<tool_call>\\n{\"name\": \"' }}\n            {{- tool_call.name }}\n            {{- '\", \"arguments\": ' }}\n            {{- tool_call.arguments | tojson }}\n            {{- '}\\n</tool_call>' }}\n        {%- endfor %}\n        {{- '<|im_end|>\\n' }}\n    {%- elif message.role == \"tool\" %}\n        {%- if (loop.index0 == 0) or (messages[loop.index0 - 1].role != \"tool\") %}\n            {{- '<|im_start|>user' }}\n        {%- endif %}\n        {{- '\\n<tool_response>\\n' }}\n        {{- message.content }}\n        {{- '\\n</tool_response>' }}\n        {%- if loop.last or (messages[loop.index0 + 1].role != \"tool\") %}\n            {{- '<|im_end|>\\n' }}\n        {%- endif %}\n    {%- endif %}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n{%- endif %}\n",
+    "bos_token": "<|endoftext|>",
+    "eos_token": "<|im_end|>",
+    "totalFileSize": 1266425696
+  },
+  "siblings": [
+    {
+      "rfilename": ".gitattributes"
+    },
+    {
+      "rfilename": "LICENSE"
+    },
+    {
+      "rfilename": "README.md"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-fp16.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q2_k.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q3_k_m.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q4_0.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q5_0.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q5_k_m.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q6_k.gguf"
+    },
+    {
+      "rfilename": "qwen2.5-0.5b-instruct-q8_0.gguf"
+    }
+  ],
+  "spaces": [
+    "Fraser/web-chat",
+    "build-small-hackathon/tiny-army",
+    "expandme-tech/SmallZOO-GGUFee-Llama",
+    "build-small-hackathon/one-for-all",
+    "mobinln/csv2sql",
+    "mobinln/pdf_qa",
+    "hari7261/Super-text-generation",
+    "fugthchat/MEPLIFEOS",
+    "Nexari-Research/Nexari-G1.1",
+    "LeonardoMdSA/LLMOps-RAG_solution-HS_spaces",
+    "NEXO-MAESTRO/srodolfobarbosa",
+    "Ariyan-Pro/rag-latency-optimization",
+    "MattosDev/FOXY-CORE-CHAT-TEST",
+    "simbakm/resume-parser",
+    "chandrashekar8/Aara",
+    "sandeshawate6055/qwen-q4-chat",
+    "build-small-hackathon/Sign2Voice",
+    "hari7775/fsconvo",
+    "AEUPH/HYPER-DIMENSIONAL-COMPUTING-INFINITE-VIRTUAL-RAM",
+    "Herbionova/ghaith-academic-assistant",
+    "DJLougen/phone-ai-contention-board",
+    "shamiur/sunnyware",
+    "fffiloni/cabin-local",
+    "abderrahmane11/gguf-runtime",
+    "nescafeicero4st/aisyah-gym-ai-service",
+    "rajeshlion/ask-baba-bhAIro",
+    "embedfeng/ai-hf",
+    "JimmyK300/Qwen2.5-0.5B-instruct",
+    "ITHwangg/candle-qwen25-wasm-demo",
+    "Wh1plashR/AppTry",
+    "AlessandroCossard/InfiniteDungeon",
+    "IgorValpassos/financebot-ifrj",
+    "yourpartner/demo-nina-bio-enhancer",
+    "JaceDashS/test",
+    "John6666/llama_cpp_python_test1",
+    "liumi-model-spaces/web-chat",
+    "jiminaa/language-chatbot",
+    "sudharsan051006/Movie-Sentiment",
+    "iwanharyatno/chatbot-rag-api",
+    "alexacido/csv2sql",
+    "lcmolinaa/LuisC",
+    "Sabithulla/alpha-core-ai",
+    "AntonBerg/XYZ.LOL",
+    "aljabali89m/Mohammad_Aljabali_API_Demo",
+    "Armour-12/Kuchbhi",
+    "uznplay/ChatDVC",
+    "caanrique/expanded-literature-demo",
+    "willmurderface/llm-bridge",
+    "Nomos42/qwen25-05b-cpu",
+    "Nomos42/gemma3-4b-cpu",
+    "Nomos42/qwen3-4b-cpu",
+    "Nomos42/smollm3-3b-cpu",
+    "sadidft/trico-n-t",
+    "Nomos42/fin-r1-7b-cpu",
+    "LBJLincoln26/gemma3-4b-cpu",
+    "LBJLincoln/gemma2-2b-cpu",
+    "TESTforge42/qwen3-4b-cpu",
+    "TESTforge42/qwen25-15b-cpu",
+    "TESTforge42/smollm3-3b-cpu",
+    "LBJLincoln/qwen25-05b-cpu",
+    "LBJLincoln/phi35-mini-cpu",
+    "sagarpersonal/sagar-ai-app",
+    "Yashagrawal19/ChatModelAPI",
+    "Serhatygt3/MiniForge",
+    "DebLinux/NLPCompressor",
+    "ramedde/droit",
+    "ramedde/droitar",
+    "YENZOX/mr_yaen",
+    "andrewrobot/rebotia",
+    "haruki7777/natsumi-ai-vps-llm-lit",
+    "polats/tiny-army-zerogpu",
+    "Saphire2415/Krom",
+    "onsttttttw/ai",
+    "maaxxe/rag-cv-pdf",
+    "HadadAI/x1-all-tools",
+    "kzmiyamura/akinavi-quality-check",
+    "Kleinpuki2/wfwfwfwf",
+    "LBJLincoln26/qwen35-2b-cpu",
+    "LBJLincoln26/smollm3-3b-cpu",
+    "YashMAHINDROO/voice-agent-prototype",
+    "ShushantLLM/qwen2.5-0.5b-assistant",
+    "ttt795420/thai-ai-vtuber",
+    "kanha077/apibuildconnection",
+    "iamshresthraj/talentlens-sandbox",
+    "aliahsan08/Hearth-LLM-Engine",
+    "mohamedoudha1312/FunnelBOOKiSLEMKb",
+    "LBJLincoln26/qwen35-9b-cpu",
+    "LBJLincoln26/gemma4-e4b-cpu",
+    "Sidcleo/ai-dual-assistant",
+    "arnavam/aspira-modern",
+    "manxaneletso/Chat",
+    "nulltron/ag1",
+    "Saiprasaad/Sai-First-Space",
+    "Vatxzz/Cachy",
+    "mohamedamgad7/unisystem-ai",
+    "gyawalisanish0/Domain_AI",
+    "sgune/data-assistant-demo",
+    "jahera-shaik/lead-enrichment-pipeline",
+    "kofdai/Verantyx-God-Mode",
+    "ikurdas/maxwell-engine"
+  ],
+  "createdAt": "2024-09-17T13:57:41.000Z",
+  "usedStorage": 6948038548
+}

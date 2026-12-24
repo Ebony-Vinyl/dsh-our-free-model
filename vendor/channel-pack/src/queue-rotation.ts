@@ -1,3 +1,4 @@
+import { observeStream } from './account-health.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { AccountPool } from './account-pool.js'
@@ -6,12 +7,19 @@ import { ModelQueuedError, QUEUE_MAX_ATTEMPTS, QUEUE_MAX_DELAY_MS } from './mode
 import { reportLedgerAccount } from './token-ledger.js'
 
 interface QueueOptions {
+  /** 会话限定名与模型本名共用账号池的同一条限流记录。 */
+  queueModelKey?: (model: string) => string
+  /** 解析当前目录的动态排除集，排队期间模型和账号都可能变化。 */
+  unavailableAccounts?: (model: string) => ReadonlySet<string>
   accountPool?: AccountPool
+  health?: AccountPool['health']
   resolveCredential?: (model?: string) => Promise<unknown>
-  refresh?: (accountId?: string, reason?: 'auth', signal?: AbortSignal) => Promise<unknown>
+  // 只检查账号和续期原因。渠道专属参数（如取消信号或被拒的凭据）原样透传。
+  refresh?: (accountId?: string, reason?: 'auth', ...providerArgs: never[]) => Promise<unknown>
   currentAccountId?: () => string | undefined
   nextAccount?: (model: string, tried: ReadonlySet<string>) => Promise<{ accountId: string; credential: unknown } | undefined>
   identitySlots?: (model?: string) => Promise<readonly IdentitySlot[]>
+  onQueueWait?: (state: { provider: string; model: string; attempt: number; retryAfterMs: number; queueInfo: Readonly<Record<string, unknown>> }) => void
 }
 
 type Account = NonNullable<Awaited<ReturnType<AccountPool['getAvailableAccount']>>>
@@ -62,7 +70,12 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
   const remember = (request: QueueRequest, account: Account) => {
     request.account = account
     request.tried.add(account.entry.id)
-    reportLedgerAccount(provider, account.entry.id)
+    // TRAE 可能在真正发送前发现所选账号已停用或模型已下架，归属由发送点回报。
+    if (provider !== 'trae') reportLedgerAccount(provider, account.entry.id)
+  }
+  const skipUnavailable = (model: string, excluded: ReadonlySet<string>) => {
+    const unavailable = options.unavailableAccounts?.(model)
+    return unavailable?.size ? new Set([...excluded, ...unavailable]) : excluded
   }
   const scoped: QueueOptions = { ...options }
   const pool = options.accountPool
@@ -73,7 +86,7 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
           return async (id: string, model: string, excluded?: ReadonlySet<string>) => {
             const request = active()
             const relevant = request !== undefined && id === provider && model === request.model
-            const skipped = relevant ? new Set([...request.tried, ...excluded ?? []]) : excluded
+            const skipped = relevant ? skipUnavailable(model, new Set([...request.tried, ...excluded ?? []])) : excluded
             const account = await target.getAvailableAccount(id, model, skipped)
             if (account !== null && relevant) remember(request, account)
             return account
@@ -113,8 +126,8 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
             remember(request, { entry, credential: next.credential as Account['credential'] })
             return next.credential
           }
-          const next = await pool.getAvailableAccount(provider, request.model, others)
-            ?? await pool.getAvailableAccount(provider, request.model, request.tried)
+          const next = await pool.getAvailableAccount(provider, request.model, skipUnavailable(request.model, others))
+            ?? await pool.getAvailableAccount(provider, request.model, skipUnavailable(request.model, request.tried))
           if (next === null) throw new LlmError(`${provider}: 当前账号不可用，且没有可用的备用账号`, 'QUEUE')
           remember(request, next)
           return next.credential
@@ -137,7 +150,7 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
     }
   }
   if (options.refresh !== undefined) {
-    scoped.refresh = async (accountId, reason, signal) => {
+    scoped.refresh = async (accountId, reason, ...providerArgs) => {
       const request = active()
       const id = accountId ?? request?.account?.entry.id
       if (request !== undefined) {
@@ -146,9 +159,7 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
         if (budget.has(id)) throw new LlmError(`${provider}: 当前账号已尝试${reason === 'auth' ? '认证续期' : '凭据刷新'}，停止重复刷新`, 'AUTH')
         budget.add(id)
       }
-      return signal === undefined
-        ? options.refresh!(id, reason)
-        : options.refresh!(id, reason, signal)
+      return options.refresh!(id, reason, ...providerArgs)
     }
   }
   if (options.identitySlots !== undefined) {
@@ -163,7 +174,8 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
   const adapter = create(scoped as O)
 
   const stream = async function* (input: unknown, open: () => AsyncIterable<unknown>): AsyncIterable<unknown> {
-    const { model, signal } = input as { model: string; signal?: AbortSignal }
+    const { model: requested, signal } = input as { model: string; signal?: AbortSignal }
+    const model = options.queueModelKey?.(requested) ?? requested
     const request: QueueRequest = { owner: options, provider, model, tried: new Set(), credentialRefreshes: new Set(), authRefreshes: new Set() }
     const deadline = now() + 30 * 60_000
     let attempts = 0, queued = 0, since: number | undefined
@@ -171,7 +183,7 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
     for (;;) {
       signal?.throwIfAborted()
       if (now() >= deadline) throw new LlmError(`${provider}: 排队等待超时`, 'QUEUE')
-      const iterator = open()[Symbol.asyncIterator]()
+      const iterator = observeStream(pool?.health ?? options.health, provider, model, signal, open, pool?.spread)[Symbol.asyncIterator]()
       try {
         for (;;) {
           const step = await requests.run(request, () => iterator.next())
@@ -195,7 +207,8 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
             const next = await requests.run(request, () => scoped.nextAccount!(model, request.tried))
             if (next !== undefined) continue
           } else if (pool !== undefined) {
-            const next = await pool.getAvailableAccount(provider, model, request.tried)
+            const next = await pool.getAvailableAccount(provider, model, skipUnavailable(model, request.tried))
+            signal?.throwIfAborted()
             if (next !== null) {
               remember(request, next)
               continue
@@ -209,7 +222,11 @@ export function withQueueAccountRotation<O extends QueueOptions, A extends objec
             }
           }
         }
-        await sleep(Math.min(Math.max(100, error.retryAfterMs ?? 1_000), QUEUE_MAX_DELAY_MS, deadline - now()), signal)
+        const waitMs = Math.min(Math.max(100, error.retryAfterMs ?? 1_000), QUEUE_MAX_DELAY_MS, deadline - now())
+        try {
+          options.onQueueWait?.({ provider, model, attempt: attempts, retryAfterMs: waitMs, queueInfo: error.queueInfo })
+        } catch {}
+        await sleep(waitMs, signal)
       } finally {
         await requests.run(request, () => iterator.return?.())
       }

@@ -201,7 +201,7 @@ function readFacts(request) {
     conversational += 1
     if (message?.role !== 'user') continue
     single = message
-    if (textOf(message.content).includes('[SUGGESTION MODE:')) suggestionMarked = true
+    suggestionMarked = textOf(message.content).includes('[SUGGESTION MODE:')
   }
   return {
     onlyTurn: conversational === 1 && single ? textOf(single.content) : null,

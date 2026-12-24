@@ -353,6 +353,21 @@ export const RACCOON: RaccoonProduct = {
 /** 全部 Raccoon 产品配置（当前只有一个，保留数组以便将来扩展）。 */
 export const ALL_RACCOON_PRODUCTS: readonly RaccoonProduct[] = [RACCOON]
 
+export const RACCOON_ACCOUNT_RESTRICTED_MESSAGE = 'raccoon: 账号暂时受限，请等待上游解除限制后再试（200109）'
+
+export function isRaccoonAccountRestricted(value: unknown, depth = 0): boolean {
+  if (depth > 6) return false
+  if (typeof value === 'string') {
+    // Community plugin restrictedSaid also recognizes the vendor's [200109]
+    // in refusal text. See ./loomy-magpie-license.txt for source and license.
+    try { return isRaccoonAccountRestricted(JSON.parse(value), depth + 1) } catch { return value.includes('[200109]') }
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const payload = value as Record<string, unknown>
+  if (String(payload.code) === '200109') return true
+  return ['error', 'data', 'details', 'message', 'msg'].some(key => isRaccoonAccountRestricted(payload[key], depth + 1))
+}
+
 /**
  * 按 provider id 取产品配置；未知 id 返回 undefined。
  */

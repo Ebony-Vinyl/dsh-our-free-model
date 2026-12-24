@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { measureModelTest, runModelTest, modelAvailability, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
+import { measureModelTest, runModelTest, modelAvailability, readPerf, MODEL_TEST_TIMEOUT_MS } from '../src/model-test.js'
 import { createRuntimeStores, createModelRuntime, computeMembership } from '../src/core/runtime.js'
 import { createApiRoutes } from '../index.js'
 import { CODE } from '../src/http.js'
@@ -67,6 +67,8 @@ test('successful manual sample survives disk reload and newer samples beat an ol
     assert.equal(result.ok, true); assert.equal(result.persisted, true)
     const saved = JSON.parse(fs.readFileSync(path.join(f.dataDir, 'availability.json')))
     assert.equal(saved.manualResults[f.id].state, 'available')
+    assert.equal(saved.manualResults[f.id].sample, 'OK')
+    assert.equal(modelAvailability(f.id, saved).sample, 'OK')
     const reopened = createRuntimeStores({ dataDir: f.dataDir })
     try { assert.deepEqual(reopened.availability.get().manualResults, saved.manualResults) } finally { reopened.dispose() }
     saved.results = { [f.id]: { state: 'unavailable', at: saved.manualResults[f.id].at - 1 } }
@@ -134,6 +136,7 @@ test('an older overlapping failed test cannot overwrite the newer successful res
 test('a listing alone is not reported as a successful test', () => {
   assert.equal(modelAvailability('eac/test', {}, true).availabilitySource, 'listing')
   assert.equal(modelAvailability('eac/test', {}, true).availability, 'unknown')
+  assert.equal(modelAvailability('eac/test', {}, true).sample, undefined)
 })
 
 const BUN_MISSING_DETAIL = 'OpenCode 免费车道推理需要本机 Bun：请安装 Bun（https://bun.sh 或 npm i -g bun）后重试，或把 Bun 可执行文件路径写入 OUR_FREE_MODEL_BUN 环境变量。安装 Bun 后上游仍可能以 403 地区限制或 429 免费额度拒绝；这属于另一层状态。'
@@ -199,4 +202,17 @@ test('the transport state is distinct from an upstream model verdict', () => {
   assert.deepEqual(modelAvailability('m', region, false, { bunAvailable: false }),
     { availabilitySource: 'manual', availability: 'region-blocked', detail: 'HTTP 403 RegionError', probedAt: 2,
       ttftMs: undefined, latencyMs: undefined })
+})
+
+test('readPerf keeps a __proto__ model id as its own map entry', async () => {
+  const fetchImpl = async () => ({ ok: true, text: async () => JSON.stringify({ data: { models: [
+    { model_name: '__proto__', success_rate: 95, avg_latency_ms: 100 },
+    { model_name: 'normal-model', success_rate: 50 },
+  ] } }) })
+  const { models } = await readPerf({ root: 'http://metrics.invalid', fetch: fetchImpl })
+  assert.deepEqual(Object.keys(models).sort(), ['__proto__', 'normal-model'])
+  assert.equal(Object.hasOwn(models, '__proto__'), true)
+  assert.equal(models['__proto__'].rate, 95)
+  assert.equal(models['normal-model'].rate, 50)
+  assert.equal(Object.getPrototypeOf(models), null)
 })

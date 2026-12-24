@@ -4,10 +4,17 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { once } from 'node:events'
+import { createApiRoutes } from '../index.js'
+import { createManagement } from '../packages/standalone/management.mjs'
 import { startStandalone } from '../packages/standalone/service.mjs'
-import { pinnedEngineEntry } from './lib/engine-binary.mjs'
+import { createOptionalWorkbench } from '../src/plugin-platform/dist/host.mjs'
+import { PROVIDERS } from '../src/providers/index.js'
+import { pausedProvider } from '../src/eac-compat.js'
+import { isDeniedChannel } from '../src/magpie-policy.js'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-workbench-http-'))
+const previousRegistry = process.env.OFM_EXTENSIONS_REGISTRY
+process.env.OFM_EXTENSIONS_REGISTRY = 'http://127.0.0.1:9/registry.json'
 const upstream = http.createServer(async (req, res) => {
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
@@ -20,10 +27,61 @@ const upstream = http.createServer(async (req, res) => {
 let service
 let checks = 0
 const check = async (name, action) => { await action(); checks++; console.log(`ok ${name}`) }
+async function aliasHost(kind, optionalWorkbench) {
+  const managementKey = 'isolated-alias-management-key'
+  const management = kind === 'standalone' ? createManagement({
+    stores: { settings: { get: () => ({ forwardKey: 'isolated-alias-forward-key', managementKey }) } },
+    optionalWorkbench, info: () => ({ dataDir: scratch, version: 'fixture' }),
+  }) : null
+  const route = management?.handleRequest ?? createApiRoutes({ optionalWorkbench })
+  const server = http.createServer((req, res) => {
+    void route(req, res, { principal: { kind: 'owner' }, signal: new AbortController().signal }).catch(() => {
+      if (!res.headersSent && !res.destroyed) res.writeHead(500).end()
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const prefix = kind === 'standalone' ? '/api/management' : '/api/our-free-model'
+  const headers = { 'content-type': 'application/json' }
+  try {
+    if (management) {
+      management.setPort(server.address().port)
+      const session = await fetch(origin + prefix + '/session', {
+        method: 'POST', headers, body: JSON.stringify({ key: managementKey }),
+      })
+      assert.equal(session.status, 200)
+      headers.cookie = session.headers.get('set-cookie').split(';')[0]
+    }
+  } catch (error) {
+    management?.dispose()
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+    throw error
+  }
+  return {
+    async call(alias) {
+      const response = await fetch(origin + prefix + '/engine/' + alias, {
+        method: 'POST', headers, body: '{}',
+      })
+      return { status: response.status, body: await response.json() }
+    },
+    async close() {
+      management?.dispose()
+      server.closeAllConnections()
+      await new Promise(resolve => server.close(resolve))
+    },
+  }
+}
 try {
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
-  service = await startStandalone({ dataDir: path.join(scratch, 'data'), port: 0, refresh: false,
+  const dataDir = path.join(scratch, 'data')
+  fs.mkdirSync(dataDir, { mode: 0o700 })
+  const retired = 'eac_models/eac/nemotron-3-ultra'
+  const mixed = { id: 'combo:mixed', name: 'Mixed', models: [retired, 'glm-5.3-flash-free'], strategy: 'smart', enabled: true }
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [mixed] }), { mode: 0o600 })
+  service = await startStandalone({ dataDir, port: 0, refresh: false,
     subscriptionOptions: { home: path.join(scratch, 'empty-home') }, workbenchOptions: { env: { PATH: '' }, home: scratch },
     logger: { info() {}, warn() {} },
   })
@@ -68,6 +126,66 @@ try {
         headers: { authorization: `Bearer ${key}`, origin: 'http://hostile.invalid' },
       })).status, 403)
     }
+    const sensitiveRoutes = [
+      ['GET', '/lan/key'],
+      ['POST', '/lan/key/rotate'],
+      ['GET', '/key'],
+      ['POST', '/key/rotate'],
+      ['GET', '/token-saver'],
+      ['POST', '/token-saver'],
+      ['POST', '/token-saver/headroom-test'],
+      ['POST', '/local-optimize'],
+      ['POST', '/lane/echo'],
+      ['POST', '/lane/clear'],
+    ]
+    for (const [method, route] of sensitiveRoutes) {
+      const body = method === 'POST' ? '{}' : undefined
+      const bearer = await fetch(service.url + '/api/management' + route, {
+        method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body,
+      })
+      assert.equal(bearer.status, 403, `inference bearer must not call ${method} ${route}`)
+      const low = await fetch(service.url + '/api/management' + route, {
+        method, headers: { cookie: inferenceCookie, 'content-type': 'application/json' }, body,
+      })
+      assert.equal(low.status, 403, `inference-key session must not call ${method} ${route}`)
+    }
+    const sensitiveSettings = [
+      { egress: { enabled: false } },
+      { freeLane: { proxies: [] } },
+      { standaloneLanEnabled: true },
+      { enabled: false },
+    ]
+    for (const patch of sensitiveSettings) {
+      const bearer = await fetch(service.url + '/api/management/settings', {
+        method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(patch),
+      })
+      assert.equal(bearer.status, 403, `inference bearer must not change security setting ${Object.keys(patch)[0]}`)
+      const low = await fetch(service.url + '/api/management/settings', {
+        method: 'POST', headers: { cookie: inferenceCookie, 'content-type': 'application/json' }, body: JSON.stringify(patch),
+      })
+      assert.equal(low.status, 403, `inference-key session must not change security setting ${Object.keys(patch)[0]}`)
+    }
+    for (const headers of [{ authorization: `Bearer ${key}` }, { cookie: inferenceCookie }]) {
+      const toggle = await fetch(service.url + '/api/management/channels/rpc', {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'gateway.setEnabled', payload: { enabled: false } }),
+      })
+      assert.equal(toggle.status, 403, 'non-privileged caller must not toggle the inference gateway')
+      const backup = await fetch(service.url + '/api/management/channels/rpc', {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'backup.export', payload: {} }),
+      })
+      assert.equal(backup.status, 403, 'non-privileged caller must not export channel credentials')
+    }
+    assert.equal((await fetch(service.url + '/api/management/settings', {
+      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ hiddenModelIds: [] }),
+    })).status, 200, 'documented ordinary model visibility settings remain available')
+    assert.equal((await fetch(service.url + '/api/management/summary', {
+      headers: { authorization: `Bearer ${key}` },
+    })).status, 200, 'read-only summary remains available to the inference key')
+    assert.equal((await call('/api/management/models/refresh', { probe: 'invalid' })).status, 400,
+      'the non-probing refresh route stays reachable to the inference key without triggering an upstream refresh')
     assert.equal((await call('/v1/models', undefined, true)).status, 200)
     assert.equal((await fetch(service.url + '/v1/models', { headers: { authorization: `Bearer ${managementKey}` } })).status, 401)
     assert.equal(JSON.stringify((await api('/summary')).body).includes(managementKey), false)
@@ -76,7 +194,7 @@ try {
     const first = await api('/disclaimer')
     assert.equal(first.status, 200)
     assert.equal(first.body.acknowledged, false, 'a fresh install has not acknowledged it')
-    assert.equal(first.body.version, 2)
+    assert.equal(first.body.version, 3)
     assert.ok(Array.isArray(first.body.sections) && first.body.sections.length >= 3)
     const copy = JSON.stringify(first.body)
     assert.match(copy, /WorkBuddy/i, 'WorkBuddy is named')
@@ -87,9 +205,22 @@ try {
     assert.equal(second.body.acknowledged, true, 'the acknowledgement persists')
     assert.equal((await api('/disclaimer', undefined, false)).status, 401, 'the copy is not public')
   })
-  await check('provider directory exposes every preset with no stored secret', async () => {
+  await check('provider directory exposes only user-managed presets with no stored secret', async () => {
     const before = await api('/providers')
-    assert.equal(before.body.registry.length, 77)
+    const expectedIds = PROVIDERS
+      .filter(row => !pausedProvider(row.id)
+        && !isDeniedChannel(row.id, `${row.name} ${row.notes ?? ''} ${row.baseUrl ?? ''}`)
+        && row.id !== 'ofm_local')
+      .map(row => row.id)
+      .sort()
+    assert.deepEqual(before.body.registry.map(row => row.id).sort(), expectedIds,
+      'provider directory must exactly project the active registry minus paused, denied and local-only entries')
+    assert.equal(before.body.registry.some(row => row.id === 'eac_models'), false)
+    for (const action of ['save', 'test', 'discover', 'remove']) {
+      const paused = await api('/providers/' + action, { providerId: 'eac_models' })
+      assert.equal(paused.status, 503)
+      assert.deepEqual(paused.body, { code: 'eac_service_unavailable', error: 'EAC 模型服务升级中，暂时不可用' })
+    }
     assert.deepEqual(before.body.configured, {})
     const saved = await api('/providers/save', { providerId: 'deepseek', apiKey: 'isolated-provider-secret', enabled: true, models: ['http-test'] })
     assert.equal(saved.status, 200)
@@ -140,6 +271,29 @@ try {
     assert.equal((await api('/workbench/clients/save', { id: 'codex', executable: process.execPath, cwd: scratch, mode: 'gateway' })).status, 200)
     assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
     assert.equal((await api('/workbench/clients/save', { id: 'codex', args: ['arbitrary'] })).status, 400)
+    const archived = 'eac_models/eac/nemotron-3-ultra'
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', model: archived })).status, 200)
+    const stored = (await api('/workbench')).body.clients.find(client => client.id === 'codex')
+    assert.equal(stored.model, archived)
+    assert.equal(stored.modelPaused, true)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+  })
+  await check('a saved mixed route stays editable but cannot launch or preview just its healthy sibling', async () => {
+    const routing = (await api('/routing')).body
+    assert.ok(routing.models.some(row => row.id === mixed.models[1]))
+    assert.ok(!routing.models.some(row => row.id === mixed.id || row.id === retired))
+    assert.deepEqual(routing.combos.find(row => row.id === mixed.id).models, mixed.models)
+    assert.deepEqual(new Set(routing.paused), new Set([mixed.id, retired]))
+    const preview = await api('/routing/preview', { models: mixed.models, strategy: 'smart' })
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.body, { capacity: null, order: [] })
+    assert.equal((await api('/workbench/clients/save', { id: 'codex', model: mixed.id })).status, 200)
+    assert.equal((await api('/workbench')).body.clients.find(client => client.id === 'codex').modelPaused, true)
+    assert.equal((await api('/workbench/clients/launch', { id: 'codex' })).status, 409)
+    const edited = await api('/routing/save', { combo: { ...mixed, models: mixed.models.slice(1), stickyLimit: 1 } })
+    assert.equal(edited.status, 200)
+    assert.ok(edited.body.usable.some(row => row.id === mixed.id))
+    assert.deepEqual((await api('/routing')).body.paused, [])
   })
   await check('routing CRUD publishes groups, previews capacities and rejects recursive membership', async () => {
     const model = (await api('/summary')).body.catalog.find(row => row.channel !== 'combo').id
@@ -157,46 +311,69 @@ try {
     assert.equal((await api('/routing/remove', { id: group.id })).status, 200)
     assert.ok(!(await call('/v1/models')).body.data.some(row => row.id === group.id))
   })
-  await check('the model workspace starts the real engine and serves its UI from this console', async () => {
-    // The workspace is an integration check against the pinned engine binary,
-    // which only exists for the platforms that were built. A runner without one
-    // has nothing to start, so this group reports that instead of failing.
-    if (pinnedEngineEntry() === null) {
-      console.log(`  ok  skipped: no pinned engine binary for ${process.platform}-${process.arch}`)
-      return
-    }
-    // The desktop console carries the same embedded workspace as the plugin. It
-    // must start the pinned engine, proxy the page under its own mount, and keep
-    // that mount out of reach for anyone without a session.
-    const page = async (route, method = 'GET', authorized = true) => {
-      const response = await fetch(service.url + route, {
-        method, headers: { ...(authorized ? { cookie: managementCookie } : {}) },
-      })
-      return { status: response.status, headers: response.headers, text: await response.text() }
-    }
+  await check('the model workspace diagnoses an empty optional store without starting the legacy engine', async () => {
     const before = await api('/engine/status')
     assert.equal(before.status, 200)
     assert.equal(before.body.state, 'stopped')
-    assert.equal((await api('/engine/start', {})).status, 200)
-    const started = await api('/engine/status')
-    assert.equal(started.body.state, 'ready', JSON.stringify(started.body))
-    const html = await page('/api/management/engine/ui/')
-    assert.equal(html.status, 200)
-    assert.match(html.headers.get('content-type'), /text\/html/)
-    assert.match(html.text, /<html|<!doctype html/i)
-    // Rewritten for this mount, not the plugin's: the page must load its own
-    // assets from the console's prefix.
-    assert.match(html.text, /\/api\/management\/engine\/ui\//)
-    assert.ok(!html.text.includes('/api/our-free-model/engine/ui/'), 'the plugin mount must not leak into this console')
-    const providers = await page('/api/management/engine/ui/api/providers')
-    assert.equal(providers.status, 200)
-    const presets = JSON.parse(providers.text)
-    assert.ok(Array.isArray(presets.presets), 'the workspace reaches the engine API')
-    assert.ok(!JSON.stringify(presets).toLowerCase().includes('huawei'), 'the excluded channel stays out here too')
-    // Same session fence as every other workspace route.
+    for (const [alias, status] of [['start', 400], ['refresh', 200]]) {
+      const response = await api('/engine/' + alias, {})
+      assert.equal(response.status, status, alias)
+      if (alias === 'start') assert.deepEqual(response.body, { error: 'MAGPIE_NOT_INSTALLED' })
+      else {
+        assert.deepEqual(response.body.versions, [])
+        assert.equal(response.body.readiness.reason, 'MAGPIE_NOT_INSTALLED')
+      }
+      assert.equal((await api('/engine/' + alias, {}, false)).status, 401)
+    }
+    assert.equal((await api('/engine/status')).body.state, 'stopped')
     assert.equal((await api('/engine/status', undefined, false)).status, 401)
-    assert.equal((await page('/api/management/engine/ui/', 'GET', false)).status, 401)
-    assert.equal((await api('/engine/start', {}, false)).status, 401)
+    assert.equal((await api('/engine/ui/', undefined, false)).status, 401)
+  })
+  await check('both owner surfaces project engine alias failures and retain installed success payloads', async () => {
+    const empty = createOptionalWorkbench({ dataDir: path.join(scratch, 'alias-store') })
+    try {
+      let expectedFailure
+      try { await empty.dispatch('enable') } catch (error) { expectedFailure = error }
+      assert.equal(expectedFailure?.code, 'MAGPIE_NOT_INSTALLED')
+      const installed = { status: { state: 'ready', installed: 1, enabled: true, ready: true },
+        versions: [{ id: 'fixture-version' }], readiness: { state: 'READY', reason: null } }
+      const unexpectedFailure = new Error('private-workbench-failure-marker')
+      const scenarios = [
+        { name: 'uninstalled', manager: empty, start: 400, refresh: 200 },
+        { name: 'installed', manager: {
+          async dispatch(action) { assert.equal(action, 'enable'); return installed },
+          async snapshot() { return installed },
+        }, start: 200, refresh: 200 },
+        { name: 'expected failure', manager: {
+          async dispatch() { throw expectedFailure }, async snapshot() { throw expectedFailure },
+        }, start: 400, refresh: 400 },
+        { name: 'unexpected failure', manager: {
+          async dispatch() { throw unexpectedFailure }, async snapshot() { throw unexpectedFailure },
+        }, start: 500, refresh: 500 },
+      ]
+      let aliasChecks = 0
+      for (const kind of ['dsh', 'standalone']) for (const scenario of scenarios) {
+        const host = await aliasHost(kind, scenario.manager)
+        try {
+          for (const alias of ['start', 'refresh']) {
+            const response = await host.call(alias)
+            const label = `${kind} ${scenario.name} ${alias}`
+            assert.equal(response.status, scenario[alias], label)
+            if (response.status >= 400) assert.deepEqual(response.body, {
+              error: response.status === 500 ? 'MAGPIE_FAILED' : 'MAGPIE_NOT_INSTALLED',
+            }, label)
+            else if (scenario.name === 'installed') assert.deepEqual(response.body, alias === 'start' ? installed.status : installed, label)
+            else {
+              assert.deepEqual(response.body.versions, [], label)
+              assert.equal(response.body.readiness.reason, 'MAGPIE_NOT_INSTALLED', label)
+            }
+            aliasChecks++
+          }
+        } finally { await host.close() }
+      }
+      assert.equal(aliasChecks, 16)
+      console.log(`  ok ${aliasChecks} owner-surface engine alias cases`)
+    } finally { await empty.close() }
   })
 } finally {
   await service?.close()
@@ -204,5 +381,7 @@ try {
   await new Promise(resolve => upstream.close(resolve))
   assert.ok(fs.realpathSync(scratch).startsWith(fs.realpathSync(os.tmpdir()) + path.sep))
   fs.rmSync(scratch, { recursive: true, force: true })
+  if (previousRegistry === undefined) delete process.env.OFM_EXTENSIONS_REGISTRY
+  else process.env.OFM_EXTENSIONS_REGISTRY = previousRegistry
 }
 console.log(`workbench management: ${checks} HTTP integration groups passed`)

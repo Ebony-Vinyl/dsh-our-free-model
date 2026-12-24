@@ -13,12 +13,15 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
+import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
 import { entryUrlOf, packageUrlOf, selfReload } from '../src/reload.js'
 import { stageTimeoutFor } from '../src/updater.js'
+import { stableMessage } from '../src/update-channel.js'
 const CONTROLLED_DEFAULTS = ['http://127.0.0.1:1/never.json']
 
 let failures = 0
@@ -74,11 +77,17 @@ check('parseVersion accepts semver and pre-release', () => {
   assert.deepEqual(parseVersion('1.2.3-rc.1'), { major: 1, minor: 2, patch: 3, pre: ['rc', '1'] })
   assert.deepEqual(parseVersion('1.2.3-alpha-1'), { major: 1, minor: 2, patch: 3, pre: ['alpha-1'] })
   assert.deepEqual(parseVersion('1.2.3-canary-x.2'), { major: 1, minor: 2, patch: 3, pre: ['canary-x', '2'] })
+  assert.deepEqual(parseVersion('1.2.3+build.7'), { major: 1, minor: 2, patch: 3, pre: null }, 'build metadata parses and carries no precedence')
+  assert.deepEqual(parseVersion('1.2.3-rc.1+sha.abc'), { major: 1, minor: 2, patch: 3, pre: ['rc', '1'] })
+  assert.equal(parseVersion('1.2.3+'), null, 'an empty build field is still malformed')
   assert.equal(parseVersion('1.2'), null)
   assert.equal(parseVersion('banana'), null)
 })
 check('compareVersions ordering', () => {
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0)
+  assert.equal(compareVersions('1.2.3', '1.2.3'), 0)
+  assert.equal(compareVersions('1.0.0-alpha', '1.0.0'), -1)
+  assert.equal(compareVersions('1.0.0', '1.0.0-beta'), 1)
   assert.equal(compareVersions('1.1.0', '1.0.9'), 1)
   assert.equal(compareVersions('1.0.0-rc.1', '1.0.0'), -1)
   assert.equal(compareVersions('1.0.0-rc.2', '1.0.0-rc.1'), 1)
@@ -86,6 +95,91 @@ check('compareVersions ordering', () => {
   assert.equal(compareVersions('1.0.0-rc-1', '1.0.0'), -1, 'hyphenated pre still sorts before its release')
   assert.equal(compareVersions('1.0.0-alpha-1', '1.0.0-alpha-2'), -1)
   assert.equal(compareVersions('2.0.0', '1.9.9'), 1)
+  assert.equal(compareVersions('1.2.3+7', '1.2.3'), 0, 'build metadata does not order versions')
+  assert.equal(compareVersions('1.2.3+1', '1.2.3+2'), 0, 'two builds of one version are one version')
+  assert.equal(compareVersions('1.2.3-rc.1+a', '1.2.3'), -1, 'a pre-release still sorts before its release')
+})
+check('build-manifest downgrade guard uses semver precedence in a read-only CLI fixture', () => {
+  const sourceRoot = fileURLToPath(new URL('..', import.meta.url))
+  const temporaryRoot = fs.realpathSync(os.tmpdir())
+  const root = fs.mkdtempSync(path.join(temporaryRoot, 'ofm-build-manifest-'))
+  const writeJson = (relativePath, value) => {
+    const target = path.join(root, relativePath)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, `${JSON.stringify(value)}\n`)
+  }
+  try {
+    for (const relativePath of [
+      'scripts/build-manifest.mjs',
+      'scripts/lib/published-bytes.mjs',
+      'src/updater.js',
+      'src/update-channel.js',
+      'src/upgrade-files.js',
+      'src/safe-remove.mjs',
+      'src/response-body.js',
+      'src/canonical-json.js',
+      'src/semver.js',
+      'src/open-external.js',
+    ]) {
+      const target = path.join(root, relativePath)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(path.join(sourceRoot, relativePath), target)
+    }
+
+    const run = (previousVersion, currentVersion, args = []) => {
+      writeJson('package.json', { version: currentVersion, type: 'module', files: [] })
+      writeJson('packages/desktop/package.json', { version: currentVersion })
+      writeJson('packages/desktop/src-tauri/tauri.conf.json', { version: currentVersion })
+      writeJson('packages/standalone/package.json', { version: currentVersion })
+      writeJson('packages/standalone/package-lock.json', {
+        version: currentVersion,
+        packages: { '': { version: currentVersion } },
+      })
+      fs.writeFileSync(path.join(root, 'packages/desktop/src-tauri/Cargo.toml'), `version = "${currentVersion}"\n`)
+      fs.writeFileSync(path.join(root, 'packages/desktop/src-tauri/Cargo.lock'), `[[package]]\nname = "ofm-desktop"\nversion = "${currentVersion}"\n`)
+      writeJson('feed/manifest.json', { version: previousVersion })
+      const manifestPath = path.join(root, 'feed/manifest.json')
+      const before = fs.readFileSync(manifestPath, 'utf8')
+      const result = spawnSync(process.execPath, [path.join(root, 'scripts/build-manifest.mjs'), '--check', ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { SystemRoot: process.env.SystemRoot },
+      })
+      assert.equal(result.error, undefined, result.error?.message)
+      assert.equal(result.status, 1, 'the incomplete fixture must fail the downgrade guard or drift check')
+      assert.equal(fs.readFileSync(manifestPath, 'utf8'), before, '--check leaves the manifest untouched')
+      assert.equal(fs.existsSync(path.join(root, 'catalog/integrity.json')), false, '--check creates no integrity record')
+      return `${result.stdout ?? ''}${result.stderr ?? ''}`
+    }
+
+    for (const [previousVersion, currentVersion] of [
+      ['1.0.0', '1.0.0-beta'],
+      ['1.1.0', '1.0.9'],
+    ]) {
+      const output = run(previousVersion, currentVersion)
+      assert.ok(output.includes(`refusing to downgrade the manifest from ${previousVersion} to ${currentVersion}`), output)
+      assert.doesNotMatch(output, /the committed digests do not describe the files on disk/)
+    }
+
+    for (const [previousVersion, currentVersion] of [
+      ['1.0.0-alpha', '1.0.0'],
+      ['1.0.0-rc.1', '1.0.0-rc.2'],
+      ['1.0.0', '1.0.1'],
+      ['1.9.0', '1.10.0'],
+      ['1.2.3', '1.2.3'],
+    ]) {
+      const output = run(previousVersion, currentVersion)
+      assert.match(output, /the committed digests do not describe the files on disk/)
+      assert.doesNotMatch(output, /refusing to downgrade/)
+    }
+
+    const forcedDowngrade = run('1.1.0', '1.0.9', ['--force'])
+    assert.match(forcedDowngrade, /the committed digests do not describe the files on disk/)
+    assert.doesNotMatch(forcedDowngrade, /refusing to downgrade/)
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), temporaryRoot)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 await checkAsync('package-manager hard links are treated as managed installations', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-hardlink-'))
@@ -103,10 +197,6 @@ await checkAsync('package-manager hard links are treated as managed installation
     assert.equal(packageUsesHardLinks(copied), false)
     assert.equal(installationIsManaged(copied), false)
   } finally { fs.rmSync(directory, { recursive: true, force: true }) }
-})
-check('default update sources do not probe the removed master ref', () => {
-  assert.equal(DEFAULT_MANIFEST_SOURCES.some(source => source.includes('/master/')), false)
-  assert.ok(DEFAULT_MANIFEST_SOURCES.some(source => source.includes('/main/')))
 })
 
 // ── manifest validation ──────────────────────────────────────────────────────
@@ -164,6 +254,7 @@ function serveFrom(files) {
   const stripped = {}
   for (const [key, body] of Object.entries(files)) stripped[key.replace(/^repo\//, '')] = body
   return http.createServer((req, res) => {
+    res.setHeader('connection', 'close')
     const rel = decodeURIComponent(new URL(req.url, 'http://localhost').pathname.replace(/^\/repo\//, ''))
     const body = stripped[rel]
     if (body === undefined) { res.writeHead(404); res.end(); return }
@@ -176,18 +267,31 @@ function serveFrom(files) {
 // the updater in place of the pinned public one.
 const { publicKey: testPublicKey, privateKey: testPrivateKey } = crypto.generateKeyPairSync('ed25519')
 const TEST_PUBLIC_KEY = testPublicKey.export({ type: 'spki', format: 'der' }).toString('base64')
-const manifestFor = files => {
+const manifestFor = (files, version = NEW) => {
   const unsigned = {
-    version: NEW, base: '../', publishedAt: '2026-09-25T00:00:00Z', notes: '<p>fresh</p>',
+    version, base: '../', publishedAt: '2026-09-25T00:00:00Z', notes: '<p>fresh</p>',
     files: Object.entries(files).map(([rel, body]) => ({ path: rel, size: Buffer.byteLength(body), sha256: sha(body) })),
   }
   // Sign over the exact shape the verifier reconstructs (parseManifest's output).
   return { ...unsigned, signature: signManifest(parseManifest(unsigned), testPrivateKey) }
 }
 const newManifest = manifestFor(newFiles)
-// The manifest hashes the real release; the corrupt server serves different
-// bytes for index.js, so the staged copy can never hash-verify.
 const corruptManifest = manifestFor(newFiles)
+
+const { publicKey: stablePublicKey, privateKey: stablePrivateKey } = crypto.generateKeyPairSync('ed25519')
+const STABLE_PUBLIC_KEY = stablePublicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+const stableSignedManifest = () => { const unsigned = { version: NEW, base: '../', publishedAt: '2026-09-25T00:00:00Z', notes: '<p>fresh</p>', files: newManifest.files }
+  return { ...unsigned, signature: signManifest(parseManifest(unsigned), stablePrivateKey) } }
+const stableSigned = stableSignedManifest()
+const stablePointer = () => {
+  const pointer = {
+    version: NEW, tag: releaseTag, commit: SNAPSHOT,
+    manifestSha256: crypto.createHash('sha256').update(JSON.stringify(stableSigned)).digest('hex'),
+    sequence: 1,
+  }
+  pointer.signature = crypto.sign(null, stableMessage(pointer), stablePrivateKey).toString('base64')
+  return pointer
+}
 
 // Issue #120: emulate GitHub/CDN URLs through an entirely offline fetch seam.
 // The mutable ref can move or serve stale bytes; only a resolved SHA is stable.
@@ -197,15 +301,28 @@ const REPOSITORY = 'Ebony-Vinyl/dsh-our-free-model'
 const rawSource = `https://raw.githubusercontent.com/${REPOSITORY}/main/feed/manifest.json`
 const cdnSource = `https://cdn.jsdelivr.net/gh/${REPOSITORY}@main/feed/manifest.json`
 const gcoreSource = `https://gcore.jsdelivr.net/gh/${REPOSITORY}@main/feed/manifest.json`
-// A raw.githubusercontent.com proxy, added for networks where both origins above
-// are slow or intermittently unreachable. It must be pinned to the same commit
-// as the direct origin — never left as a mutable-branch install source.
-const proxySource = `https://gh-proxy.com/https://raw.githubusercontent.com/${REPOSITORY}/main/feed/manifest.json`
 const resolverUrl = `https://api.github.com/repos/${REPOSITORY}/commits/main`
+const releaseLatestUrl = `https://api.github.com/repos/${REPOSITORY}/releases/latest`
+const releaseTag = 'v1.1.0'
+const releaseTagResolverUrl = `https://api.github.com/repos/${REPOSITORY}/commits/${releaseTag}`
+const contentsPrefix = `https://api.github.com/repos/${REPOSITORY}/contents/`
+const contentsSnapshot = `${contentsPrefix}feed/manifest.json?ref=${SNAPSHOT}`
+const releaseArchiveName = `dsh-our-free-model-${NEW}.tgz`
+const releaseDownloadUrl = `https://github.com/${REPOSITORY}/releases/download/${releaseTag}/${releaseArchiveName}`
+const releaseAssetUrl = `https://api.github.com/repos/${REPOSITORY}/releases/assets/42`
 const rawSnapshot = rawSource.replace('/main/', `/${SNAPSHOT}/`)
 const cdnSnapshot = cdnSource.replace('@main/', `@${SNAPSHOT}/`)
 const gcoreSnapshot = gcoreSource.replace('@main/', `@${SNAPSHOT}/`)
-const proxySnapshot = proxySource.replace('/main/', `/${SNAPSHOT}/`)
+
+check('default sources only use GitHub Releases and the signed main feed with one CDN fallback', () => {
+  assert.deepEqual(DEFAULT_MANIFEST_SOURCES, [
+    releaseLatestUrl,
+    `https://raw.githubusercontent.com/${REPOSITORY}/channels/stable.json`,
+    `https://cdn.jsdelivr.net/gh/${REPOSITORY}@channels/stable.json`,
+    `https://gcore.jsdelivr.net/gh/${REPOSITORY}@channels/stable.json`,
+    `https://gh-proxy.com/https://raw.githubusercontent.com/${REPOSITORY}/channels/stable.json`,
+  ])
+})
 
 function snapshotFetch({ source = rawSnapshot, resolver = { sha: SNAPSHOT }, resolverStatus = 200, manifest = newManifest, files = newFiles } = {}) {
   const calls = []
@@ -226,7 +343,126 @@ function snapshotFetch({ source = rawSnapshot, resolver = { sha: SNAPSHOT }, res
   return { fetchImpl, calls }
 }
 
-for (const [name, source, snapshot] of [['raw', rawSource, rawSnapshot], ['CDN', cdnSource, cdnSnapshot], ['gcore', gcoreSource, gcoreSnapshot], ['raw proxy', proxySource, proxySnapshot]]) {
+await checkAsync('latest stable Release resolves a signed feed at its immutable tag', async () => {
+  const calls = []
+  const fetchImpl = async (url, options) => {
+    const target = String(url)
+    calls.push({ url: target, options })
+    if (target === releaseLatestUrl) return new Response(JSON.stringify({ tag_name: releaseTag, draft: false, prerelease: false }))
+    if (target === releaseTagResolverUrl) return new Response(JSON.stringify({ sha: SNAPSHOT }))
+    if (target === contentsSnapshot) return new Response(JSON.stringify(newManifest))
+    return new Response(null, { status: 404 })
+  }
+  const selected = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
+  assert.equal(selected.manifest.version, '1.1.0')
+  assert.equal(selected.releaseTag, releaseTag)
+  assert.equal(selected.source, contentsSnapshot)
+  assert.deepEqual(calls.map(call => call.url), [releaseLatestUrl, releaseTagResolverUrl, contentsSnapshot])
+  assert.equal(calls[2].options.headers.accept, 'application/vnd.github.raw+json')
+  assert.equal(calls[2].options.redirect, 'error')
+  assert.equal(fileUrlOf(selected.source, selected.manifest, 'index.js'), fileUrlOf(rawSnapshot, selected.manifest, 'index.js'))
+  assert.equal(calls[0].options.redirect, 'error')
+  assert.equal(calls[0].options.headers.accept, 'application/vnd.github+json')
+})
+
+await checkAsync('Release feed transport falls back to one CDN at the same tag commit', async () => {
+  const calls = []
+  const fetchImpl = async (url, options) => {
+    const target = String(url).split('?')[0]
+    calls.push(target)
+    if (target === releaseLatestUrl) return new Response(JSON.stringify({ tag_name: releaseTag }))
+    if (target === releaseTagResolverUrl) return new Response(JSON.stringify({ sha: SNAPSHOT }))
+    if (target === rawSnapshot) return new Response(null, { status: 503 })
+    if (target === cdnSnapshot) return new Response(JSON.stringify(newManifest))
+    return new Response(null, { status: 404 })
+  }
+  const selected = await downloadManifest([releaseLatestUrl], { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
+  assert.equal(selected.source, cdnSnapshot)
+  assert.equal(selected.manifest.version, '1.1.0')
+  assert.deepEqual(calls, [releaseLatestUrl, releaseTagResolverUrl, contentsSnapshot.split('?')[0], rawSnapshot, cdnSnapshot])
+  assert.equal(calls.some(url => url.includes('gcore') || url.includes('gh-proxy')), false)
+})
+
+await checkAsync('a refused Contents feed falls back to raw at the same SHA and skips unrelated archives', async () => {
+  const calls = []
+  const fetchImpl = async url => {
+    calls.push(url)
+    if (url === releaseLatestUrl) return Response.json({ tag_name: releaseTag, assets: [{ name: 'other.tgz', id: 42, size: 1000 }] })
+    if (url === releaseTagResolverUrl) return new Response(SNAPSHOT)
+    if (url === contentsSnapshot) return new Response(null, { status: 403 })
+    if (url === rawSnapshot) return Response.json(newManifest)
+    throw new Error('unexpected request')
+  }
+  const selected = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
+  assert.equal(selected.source, rawSnapshot)
+  assert.equal(selected.releaseAsset, undefined)
+  assert.deepEqual(calls, [releaseLatestUrl, releaseTagResolverUrl, contentsSnapshot, rawSnapshot])
+})
+
+await checkAsync('unavailable Releases API preserves the signed stable-channel compatibility path', async () => {
+  const pointer = stablePointer()
+  const fetchImpl = async url => {
+    const target = String(url)
+    if (target === releaseLatestUrl) return new Response(null, { status: 503 })
+    if (target.endsWith('/channels/stable.json')) return Response.json(pointer)
+    if (target === rawSnapshot) return Response.json(stableSigned)
+    return new Response(null, { status: 404 })
+  }
+  const selected = await downloadManifest(DEFAULT_MANIFEST_SOURCES, { fetchImpl, verifyKey: STABLE_PUBLIC_KEY })
+  assert.equal(selected.source, rawSnapshot)
+  assert.equal(selected.manifest.version, '1.1.0')
+  assert.equal(selected.pointer.version, NEW)
+})
+
+await checkAsync('Releases API cannot authorize an unsigned, prerelease, or mismatched feed', async () => {
+  let feedRequests = 0
+  const prereleaseFetch = async url => String(url) === releaseLatestUrl
+    ? new Response(JSON.stringify({ tag_name: 'v1.2.0-rc.1', prerelease: true }))
+    : (feedRequests++, new Response(JSON.stringify(newManifest)))
+  await assert.rejects(() => downloadManifest([releaseLatestUrl], { fetchImpl: prereleaseFetch, verifyKey: TEST_PUBLIC_KEY }), /stable semver release/)
+  assert.equal(feedRequests, 0)
+
+  const mismatched = manifestFor(newFiles, '1.2.0')
+  const mismatchFetch = async url => {
+    const target = String(url).split('?')[0]
+    if (target === releaseLatestUrl) return new Response(JSON.stringify({ tag_name: releaseTag }))
+    if (target === releaseTagResolverUrl) return new Response(JSON.stringify({ sha: SNAPSHOT }))
+    if (target === rawSnapshot || target === cdnSnapshot) return new Response(JSON.stringify(mismatched))
+    return new Response(null, { status: 404 })
+  }
+  await assert.rejects(() => downloadManifest([releaseLatestUrl], { fetchImpl: mismatchFetch, verifyKey: TEST_PUBLIC_KEY }), /no manifest source answered.*does not match release tag/)
+})
+
+await checkAsync('all signed sources are queried and 3.1.0 wins over a successful 3.0.0 mirror', async () => {
+  const origin = serveFrom({
+    'old/feed/manifest.json': JSON.stringify(manifestFor(newFiles, '3.0.0')),
+    'latest/feed/manifest.json': JSON.stringify(manifestFor(newFiles, '3.1.0')),
+    'forged/feed/manifest.json': JSON.stringify({ ...manifestFor(newFiles, '9.0.0'), signature: 'forged' }),
+  })
+  await new Promise(resolve => origin.listen(0, '127.0.0.1', resolve))
+  const address = `http://127.0.0.1:${origin.address().port}/repo/`
+  try {
+    const result = await downloadManifest(['old', 'latest', 'forged'].map(directory => `${address}${directory}/feed/manifest.json`), { verifyKey: TEST_PUBLIC_KEY })
+    assert.equal(result.manifest.version, '3.1.0')
+    assert.equal(result.source, `${address}latest/feed/manifest.json`)
+  } finally { await new Promise(resolve => origin.close(resolve)) }
+})
+
+await checkAsync('equal signed releases prefer official raw transport over earlier mirrors', async () => {
+  const calls = []
+  const fetchImpl = async url => {
+    const parsed = new URL(url)
+    parsed.search = ''
+    calls.push(parsed.href)
+    if (parsed.href === resolverUrl) return new Response(JSON.stringify({ sha: SNAPSHOT }))
+    return new Response(JSON.stringify(newManifest))
+  }
+  const result = await downloadManifest([cdnSource, rawSource], { fetchImpl, verifyKey: TEST_PUBLIC_KEY })
+  assert.equal(result.source, rawSnapshot)
+  assert.deepEqual(calls.filter(url => url !== resolverUrl), [cdnSnapshot, rawSnapshot])
+})
+
+for (const [name, source, snapshot] of [['raw', rawSource, rawSnapshot], ['CDN', cdnSource, cdnSnapshot], ['gcore', gcoreSource, gcoreSnapshot]]) {
   await checkAsync(`${name} stages every file from the manifest's fixed commit, even when main moves`, async () => {
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-snapshot-'))
     const fixture = snapshotFetch({ source: snapshot })
@@ -313,7 +549,7 @@ await checkAsync('GitHub rate limiting is diagnosed and not repeated for mirrors
       'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1792238400', 'retry-after': '60',
     } })
   }
-  await assert.rejects(() => downloadManifest([rawSource, cdnSource, proxySource], { fetchImpl, verifyKey: TEST_PUBLIC_KEY }), error => {
+  await assert.rejects(() => downloadManifest([rawSource, cdnSource], { fetchImpl, verifyKey: TEST_PUBLIC_KEY }), error => {
     assert.match(error.message, /HTTP 403/)
     assert.match(error.message, /GitHub API rate limit exceeded/)
     assert.match(error.message, /x-ratelimit-remaining=0/)
@@ -456,44 +692,45 @@ await checkAsync('a resolved snapshot still requires a valid release signature',
 })
 
 for (const error of [new TypeError('fetch failed'), new Error('HTTP 301'), new Error('HTTP 404')]) {
-  await checkAsync(`an unavailable fixed CDN file falls back to gcore at the same SHA (${error.message})`, async () => {
-    const fixture = snapshotFetch({ source: cdnSnapshot })
+  await checkAsync(`an unavailable official raw file falls back to one CDN at the same SHA (${error.message})`, async () => {
+    const fixture = snapshotFetch({ source: rawSnapshot })
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-cdn-fallback-'))
     const calls = []
     const fetchImpl = async (url, opts) => {
       const parsed = new URL(url)
       const target = parsed.pathname.endsWith('/src/new-deep.js')
       calls.push({ url: String(url), opts })
-      if (target && parsed.hostname === 'cdn.jsdelivr.net') {
+      if (target && parsed.hostname === 'raw.githubusercontent.com') {
         if (error.message.startsWith('HTTP')) return new Response(null, { status: Number(error.message.slice(5)) })
         throw error
       }
-      if (target && parsed.hostname === 'gcore.jsdelivr.net') {
+      if (target && parsed.hostname === 'cdn.jsdelivr.net') {
         assert.match(parsed.pathname, new RegExp(`@${SNAPSHOT}/src/new-deep\\.js$`))
         return new Response(newFiles['src/new-deep.js'])
       }
       return fixture.fetchImpl(url, opts)
     }
     try {
-      await stageRelease({ manifest: parseManifest(newManifest), manifestUrl: cdnSnapshot, stageDir: data, fetchImpl })
+      await stageRelease({ manifest: parseManifest(newManifest), manifestUrl: rawSnapshot, stageDir: data, fetchImpl })
       verifyStaged(data, parseManifest(newManifest))
       assert.equal(calls.length, 5, 'only the failed file uses a second mirror')
       assert.equal(calls.every(call => call.opts.redirect === 'error'), true)
       const pair = calls.filter(call => call.url.includes('/src/new-deep.js'))
       assert.notEqual(pair[0].opts.signal, pair[1].opts.signal, 'each mirror has its own deadline')
+      assert.deepEqual(pair.map(call => new URL(call.url).hostname), ['raw.githubusercontent.com', 'cdn.jsdelivr.net'])
     } finally { fs.rmSync(data, { recursive: true, force: true }) }
   })
 }
 
-await checkAsync('a timed-out CDN file falls back to gcore with a fresh deadline', async () => {
-  const fixture = snapshotFetch({ source: cdnSnapshot })
+await checkAsync('a timed-out official raw file falls back to one CDN with a fresh deadline', async () => {
+  const fixture = snapshotFetch({ source: rawSnapshot })
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-timeout-fallback-'))
   const hosts = []
   const fetchImpl = async (url, opts) => {
     const parsed = new URL(url)
     if (!parsed.pathname.endsWith('/src/new-deep.js')) return fixture.fetchImpl(url, opts)
     hosts.push(parsed.hostname)
-    if (parsed.hostname === 'cdn.jsdelivr.net') {
+    if (parsed.hostname === 'raw.githubusercontent.com') {
       return new Promise((resolve, reject) => opts.signal.addEventListener('abort', () => reject(opts.signal.reason), { once: true }))
     }
     assert.equal(opts.signal.aborted, false, 'the next source gets its own deadline')
@@ -502,16 +739,16 @@ await checkAsync('a timed-out CDN file falls back to gcore with a fresh deadline
   }
   const keepAlive = setInterval(() => {}, 1000)
   try {
-    await stageRelease({ manifest: parseManifest(newManifest), manifestUrl: cdnSnapshot, stageDir: data, fetchImpl, timeoutMs: 40 })
+    await stageRelease({ manifest: parseManifest(newManifest), manifestUrl: rawSnapshot, stageDir: data, fetchImpl, timeoutMs: 40 })
     verifyStaged(data, parseManifest(newManifest))
-    assert.deepEqual(hosts, ['cdn.jsdelivr.net', 'gcore.jsdelivr.net'])
+    assert.deepEqual(hosts, ['raw.githubusercontent.com', 'cdn.jsdelivr.net'])
   } finally {
     clearInterval(keepAlive)
     fs.rmSync(data, { recursive: true, force: true })
   }
 })
 
-for (const [name, source] of [['raw', rawSnapshot], ['raw proxy', proxySnapshot]]) {
+for (const [name, source] of [['raw', rawSnapshot]]) {
   await checkAsync(`${name} manifest falls back to the same pinned commit`, async () => {
     const fixture = snapshotFetch({ source })
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-raw-fallback-'))
@@ -570,7 +807,7 @@ for (const badBody of ['wrong size', newFiles['src/new-deep.js'].replace('true',
   })
 }
 
-await checkAsync('gcore cannot authorize corrupt bytes after a transport fallback', async () => {
+await checkAsync('official raw cannot authorize corrupt bytes after a CDN transport fallback', async () => {
   const fixture = snapshotFetch({ source: cdnSnapshot })
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-cdn-corrupt-'))
   let alternateCalls = 0
@@ -710,6 +947,285 @@ function makeDataDir() {
 }
 const updaterVersion = pkg => JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version
 
+// Build npm-style ustar bytes in memory. Long native bundle names use the
+// standard prefix field, just like the release produced by `npm pack`.
+function releaseArchive(files = newFiles, extras = []) {
+  const blocks = []
+  const entries = Object.entries(files).map(([name, bytes]) => [`package/${name}`, bytes])
+  for (const [name, bytes, type = '0'] of [...entries, ...extras]) {
+    const header = Buffer.alloc(512)
+    const body = Buffer.from(bytes)
+    const split = Buffer.byteLength(name) > 100 ? name.lastIndexOf('/') : -1
+    header.write(name.slice(split + 1), 0)
+    if (split >= 0) header.write(name.slice(0, split), 345)
+    header.write(body.length.toString(8).padStart(11, '0'), 124)
+    header.fill(32, 148, 156)
+    header.write(type, 156)
+    header.write('ustar', 257)
+    const sum = header.reduce((total, value) => total + value, 0)
+    header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148)
+    blocks.push(header, body, Buffer.alloc((512 - body.length % 512) % 512))
+  }
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]))
+}
+
+function archiveOptions(stageDir, archive, fetchImpl, manifest = newManifest) {
+  return {
+    stageDir, fetchImpl, manifest: parseManifest(manifest), manifestUrl: contentsSnapshot, verifyKey: TEST_PUBLIC_KEY,
+    releaseAsset: { tag: releaseTag, id: 42, size: archive.length, revision: SNAPSHOT },
+  }
+}
+
+await checkAsync('apply uses the exact release asset and Contents API for missing or stale members only', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const nativePath = `vendor/ofm-native/bundle-${'a'.repeat(64)}.json.gz`
+  const files = { ...newFiles, [nativePath]: 'native', 'src/aggregate.js': 'correct', 'src/missing file.js': 'new' }
+  const manifest = manifestFor(files)
+  const archive = releaseArchive({ ...newFiles, [nativePath]: 'native', 'src/aggregate.js': 'damaged', 'README.md': 'extra' })
+  const asset = { id: 42, name: releaseArchiveName, size: archive.length, browser_download_url: 'https://outside.invalid/', url: 'https://outside.invalid/api' }
+  const redirect = 'https://release-assets.githubusercontent.com/example/asset'
+  const calls = []
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, opts })
+    if (url === releaseLatestUrl) return Response.json({ tag_name: releaseTag, assets: [{ ...asset, id: 99, name: 'other.tgz' }, asset] })
+    if (url === releaseTagResolverUrl) return new Response(SNAPSHOT)
+    if (url === contentsSnapshot) return Response.json(manifest)
+    if (url === releaseDownloadUrl) return new Response(null, { status: 503 })
+    if (url === releaseAssetUrl) return Response.redirect(redirect)
+    if (url === redirect) return new Response(archive)
+    if (url === `${contentsPrefix}src/aggregate.js?ref=${SNAPSHOT}`) return new Response(files['src/aggregate.js'])
+    if (url === `${contentsPrefix}src/missing%20file.js?ref=${SNAPSHOT}`) return new Response(files['src/missing file.js'])
+    throw new Error('unexpected download')
+  }
+  try {
+    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, settings: () => ({}), fetchImpl, manifestPublicKey: TEST_PUBLIC_KEY })
+    await updater.apply({ version: NEW, activate: async () => ({ ok: true, version: NEW }) })
+    assert.deepEqual(calls.map(call => call.url), [releaseLatestUrl, releaseTagResolverUrl, contentsSnapshot,
+      releaseDownloadUrl, releaseAssetUrl, redirect,
+      `${contentsPrefix}src/aggregate.js?ref=${SNAPSHOT}`, `${contentsPrefix}src/missing%20file.js?ref=${SNAPSHOT}`])
+    for (const { opts } of calls.slice(3, 6)) {
+      assert.equal(opts.redirect, 'manual')
+      assert.equal(opts.credentials, 'omit')
+      assert.equal(opts.headers.accept, 'application/octet-stream')
+    }
+    for (const { opts } of calls.slice(6)) {
+      assert.equal(opts.redirect, 'error')
+      assert.equal(opts.headers.accept, 'application/vnd.github.raw+json')
+    }
+    verifyInstalled(pkg, parseManifest(manifest))
+    assert.equal(fs.existsSync(path.join(pkg, 'README.md')), false)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a slow asset body keeps its size budget after headers and a verified stage is reused', async () => {
+  const stage = makeDataDir()
+  const files = { ...newFiles, 'src/data.bin': crypto.randomBytes(128 * 1024) }
+  const archive = releaseArchive(files)
+  const calls = []
+  const options = archiveOptions(stage, archive, async (url, { signal }) => {
+    calls.push(url)
+    return new Response(new ReadableStream({
+      start(controller) {
+        setTimeout(() => {
+          if (signal.aborted) return controller.error(signal.reason)
+          controller.enqueue(archive)
+          controller.close()
+        }, 80)
+      },
+    }))
+  }, manifestFor(files))
+  try {
+    const result = await stageRelease({ ...options, timeoutMs: 20 })
+    assert.equal(result.files, Object.keys(files).length)
+    assert.equal(result.reused, false)
+    assert.equal((await stageRelease(options)).reused, true)
+    assert.deepEqual(calls, [releaseDownloadUrl])
+  } finally { fs.rmSync(stage, { recursive: true, force: true }) }
+})
+
+await checkAsync('regular archive progress renews the idle timeout past the original request deadline', async () => {
+  const stage = makeDataDir()
+  const archive = releaseArchive()
+  const calls = []
+  const timeoutMs = 250
+  const chunkSize = Math.ceil(archive.length / 8)
+  async function* chunks() {
+    for (let start = 0; start < archive.length; start += chunkSize) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      yield archive.subarray(start, start + chunkSize)
+    }
+  }
+  const options = archiveOptions(stage, archive, async url => {
+    calls.push(url)
+    return new Response(ReadableStream.from(chunks()))
+  })
+  try {
+    assert.equal(stageTimeoutFor(archive.length, timeoutMs), timeoutMs)
+    await stageRelease({ ...options, timeoutMs })
+    assert.deepEqual(calls, [releaseDownloadUrl])
+    verifyStaged(stage, options.manifest)
+  } finally { fs.rmSync(stage, { recursive: true, force: true }) }
+})
+
+await checkAsync('the 3.1.0 CRLF size difference is accepted only at the signed LF digest on all transports', async () => {
+  const data = makeDataDir()
+  const name = 'src/aggregate.js'
+  const line = 'const text = "中文"\n'
+  const lf = Buffer.from(line.repeat(1253).padEnd(56900 - (Buffer.byteLength(line) - line.length) * 1253, ' '))
+  const crlf = Buffer.from(lf.toString().replaceAll('\n', '\r\n'))
+  assert.equal(lf.length, 56900)
+  assert.equal(crlf.length, 58153)
+  const manifest = manifestFor({ ...newFiles, [name]: lf, 'src/signed.js': 'original\r\n' })
+  const files = { ...newFiles, 'src/signed.js': 'original\r\n' }
+  try {
+    for (const transport of ['archive', 'repair', 'individual']) {
+      const archive = releaseArchive(transport === 'repair' ? files : { ...files, [name]: crlf })
+      const calls = []
+      const stage = path.join(data, transport)
+      const fetchImpl = async url => {
+        calls.push(url)
+        if (url === releaseDownloadUrl) return new Response(archive)
+        if (url === `${contentsPrefix}${name}?ref=${SNAPSHOT}` || url.endsWith(`/${name}`)) {
+          return new Response(crlf, { headers: { 'content-length': crlf.length } })
+        }
+        return new Response(files[url.slice(new URL('../', rawSnapshot).href.length)])
+      }
+      const options = archiveOptions(stage, archive, fetchImpl, manifest)
+      if (transport === 'individual') delete options.releaseAsset
+      await stageRelease(options)
+      if (transport === 'archive') assert.deepEqual(calls, [releaseDownloadUrl])
+      if (transport === 'repair') assert.deepEqual(calls, [releaseDownloadUrl, `${contentsPrefix}${name}?ref=${SNAPSHOT}`])
+      assert.deepEqual(fs.readFileSync(path.join(stage, name)), lf)
+      verifyStaged(stage, options.manifest)
+    }
+  } finally { fs.rmSync(data, { recursive: true, force: true }) }
+})
+
+await checkAsync('CRLF conversion refuses binary types, binary contents and altered text', async () => {
+  const stage = makeDataDir()
+  try {
+    for (const [name, signed, body] of [
+      ['data.wasm', 'a\nb', 'a\r\nb'], ['data.js', 'a\n\0', 'a\r\n\0'], ['data.js', 'a\nb', 'a\r\nc'],
+      ['data.js', Buffer.from([255, 10]), Buffer.from([255, 13, 10])],
+    ]) {
+      const archive = releaseArchive({ ...newFiles, [name]: body })
+      const manifest = manifestFor({ ...newFiles, [name]: signed })
+      const fetchImpl = async url => new Response(url === releaseDownloadUrl ? archive : body)
+      await assert.rejects(stageRelease(archiveOptions(stage, archive, fetchImpl, manifest)), /size|sha256/)
+      assert.equal(fs.existsSync(stage), false)
+    }
+  } finally { fs.rmSync(stage, { recursive: true, force: true }) }
+})
+
+await checkAsync('a stalled browser download releases the stream and switches to the matching GitHub asset', async () => {
+  const stage = makeDataDir()
+  const archive = releaseArchive()
+  let cancelled = false
+  const calls = []
+  const options = archiveOptions(stage, archive, async url => {
+    calls.push(url)
+    if (url === releaseDownloadUrl) return new Response(new ReadableStream({ cancel() { cancelled = true } }))
+    return new Response(archive)
+  })
+  try {
+    await stageRelease({ ...options, timeoutMs: 50 })
+    assert.equal(cancelled, true)
+    assert.deepEqual(calls, [releaseDownloadUrl, releaseAssetUrl])
+    verifyStaged(stage, options.manifest)
+  } finally { fs.rmSync(stage, { recursive: true, force: true }) }
+})
+
+await checkAsync('unavailable release asset endpoints retain legacy fixed-SHA file staging', async () => {
+  const stage = makeDataDir()
+  const fixture = snapshotFetch()
+  const options = archiveOptions(stage, releaseArchive(), fixture.fetchImpl)
+  try {
+    await stageRelease(options)
+    assert.deepEqual(fixture.calls.slice(0, 2).map(call => call.url), [releaseDownloadUrl, releaseAssetUrl])
+    assert.equal(fixture.calls.length, 2 + options.manifest.files.length)
+    assert.ok(fixture.calls.slice(2).every(call => call.url.startsWith(new URL('../', rawSnapshot).href)))
+    verifyStaged(stage, options.manifest)
+  } finally { fs.rmSync(stage, { recursive: true, force: true }) }
+})
+
+await checkAsync('release archives reject unsafe members, redirects, excess bytes and unsigned feeds before staging', async () => {
+  const data = makeDataDir()
+  const stage = path.join(data, 'stage')
+  try {
+    for (const [name, type, reason] of [
+      ['package/../escape', '0', /unsafe/], ['outside', '0', /unsafe/], ['package/dir\\escape', '0', /unsafe/],
+      ['package/INDEX.js', '0', /duplicate/], ['package/index.js', '0', /duplicate/],
+      ['package/link', '1', /unsupported/], ['package/link', '2', /unsupported/], ['package/extended', 'x', /unsupported/],
+    ]) {
+      const archive = releaseArchive(newFiles, [[name, '', type]])
+      await assert.rejects(stageRelease(archiveOptions(stage, archive, async () => new Response(archive))), reason)
+      assert.equal(fs.existsSync(stage), false)
+    }
+    const archive = releaseArchive()
+    for (const url of ['http://release-assets.githubusercontent.com/asset', 'https://release-assets.githubusercontent.com.outside.invalid/', 'https://github.com/other/asset']) {
+      await assert.rejects(stageRelease(archiveOptions(stage, archive, async () => Response.redirect(url))), /unsafe GitHub release redirect/)
+    }
+    await assert.rejects(stageRelease(archiveOptions(stage, archive, async () => new Response(Buffer.alloc(archive.length + 1)))), /too large/)
+    await assert.rejects(stageRelease(archiveOptions(stage, archive, async () => new Response(archive, { headers: { 'content-length': archive.length + 1 } }))), /too large/)
+    const excessive = gzipSync(Buffer.alloc(3 * 1024 * 1024))
+    await assert.rejects(stageRelease(archiveOptions(stage, excessive, async () => new Response(excessive))), { code: 'ERR_BUFFER_TOO_LARGE' })
+    const bad = archiveOptions(stage, archive, async () => assert.fail('invalid metadata should stop before downloading'))
+    await assert.rejects(stageRelease({ ...bad, releaseAsset: { ...bad.releaseAsset, size: 17 * 1024 * 1024 } }), /invalid GitHub release asset/)
+    await assert.rejects(stageRelease({ ...bad, manifest: { ...bad.manifest, signature: 'invalid' } }), /signed manifest/)
+    assert.equal(fs.existsSync(stage), false)
+  } finally { fs.rmSync(data, { recursive: true, force: true }) }
+})
+
+await checkAsync('failed Contents repair stops before writes and extensive archive drift cannot fan out into file requests', async () => {
+  const stage = makeDataDir()
+  const archive = releaseArchive({ ...newFiles, 'client.js': 'stale' })
+  const calls = []
+  const fetchImpl = async url => {
+    calls.push(url)
+    return new Response(url === releaseDownloadUrl ? archive : Buffer.alloc(newFiles['client.js'].length))
+  }
+  try {
+    await assert.rejects(stageRelease(archiveOptions(stage, archive, fetchImpl)), /sha256 mismatch/)
+    assert.deepEqual(calls, [releaseDownloadUrl, `${contentsPrefix}client.js?ref=${SNAPSHOT}`])
+    const manifest = manifestFor({ ...newFiles, 'src/a': 'a', 'src/b': 'b', 'src/c': 'c', 'src/d': 'd' })
+    await assert.rejects(stageRelease(archiveOptions(stage, archive, fetchImpl, manifest)), /missing 5 signed files/)
+    assert.equal(calls.length, 3)
+    assert.equal(fs.existsSync(stage), false)
+  } finally { fs.rmSync(stage, { recursive: true, force: true }) }
+})
+
+await checkAsync('old recovery receipts can verify an earlier signed tag using only the official API', async () => {
+  const pkg = makePackage(NEW)
+  const data = makeDataDir()
+  const nextManifest = manifestFor(newFiles, '1.2.0')
+  const nextTagResolver = releaseTagResolverUrl.replace(releaseTag, 'v1.2.0')
+  const nextContents = contentsSnapshot.replace(SNAPSHOT, NEXT_SNAPSHOT)
+  const calls = []
+  const fetchImpl = async url => {
+    calls.push(url)
+    if (url === releaseLatestUrl) return Response.json({ tag_name: 'v1.2.0' })
+    if (url === nextTagResolver) return new Response(NEXT_SNAPSHOT)
+    if (url === nextContents) return Response.json(nextManifest)
+    if (url === releaseTagResolverUrl) return new Response(SNAPSHOT)
+    if (url === contentsSnapshot) return Response.json(newManifest)
+    throw new Error('unexpected request')
+  }
+  try {
+    fs.writeFileSync(path.join(data, 'upgrade-state.json'), JSON.stringify({ from: OLD, to: NEW, phase: 'recovery-required' }))
+    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: NEW, settings: () => ({}), fetchImpl, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal((await updater.check()).available, true)
+    assert.equal(updater.status().phase, 'complete')
+    assert.deepEqual(calls, [releaseLatestUrl, nextTagResolver, nextContents, releaseTagResolverUrl, contentsSnapshot])
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
 await checkAsync('apply re-resolves after check and installs only the new immutable snapshot', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
@@ -729,7 +1245,7 @@ await checkAsync('apply re-resolves after check and installs only the new immuta
     const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, settings: () => ({}), fetchImpl, defaultSources: [rawSource], manifestPublicKey: TEST_PUBLIC_KEY })
     await updater.check()
     assert.equal(updater.manifestUrl, rawSnapshot)
-    await updater.apply({ version: NEW })
+    await updater.apply({ version: NEW, activate: async () => ({ ok: true, version: NEW }) })
     assert.equal(resolutions, 2, 'apply obtains a fresh snapshot, not the old check result')
     assert.equal(updater.manifestUrl, rawSource.replace('/main/', `/${NEXT_SNAPSHOT}/`))
     assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), updatedFiles['index.js'])
@@ -927,13 +1443,13 @@ await checkAsync('apply() upgrades the package in place and records history', as
   const data = makeDataDir()
   const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, settings: () => ({}), fetchImpl: fetch, defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY })
   const phases = []
-  const result = await updater.apply({ onProgress: progress => { if (progress?.phase !== undefined) phases.push(progress.phase) } })
-  assert.deepEqual(result, { version: NEW, previous: OLD, files: 4, bytes: Object.values(newFiles).reduce((sum, body) => sum + Buffer.byteLength(body), 0) })
+  const result = await updater.apply({ activate: async () => ({ ok: true, version: NEW }), onProgress: progress => { if (progress?.phase !== undefined) phases.push(progress.phase) } })
+  assert.deepEqual(result, { version: NEW, previous: OLD, activated: true, restartRequired: false, files: 4, bytes: Object.values(newFiles).reduce((sum, body) => sum + Buffer.byteLength(body), 0) })
   assert.equal(updater.currentVersion(), NEW)
   assert.equal(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version, NEW)
   assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), newFiles['index.js'])
   assert.ok(fs.existsSync(path.join(pkg, 'src', 'new-deep.js')), 'newly added files land')
-  assert.deepEqual(phases, ['download', 'install'])
+  assert.deepEqual(phases, ['download', 'install', 'reload'])
   // the backup holds the previous version
   assert.equal(JSON.parse(fs.readFileSync(path.join(updater.backupDir, 'package.json'), 'utf8')).version, OLD)
   // history is durable
@@ -1463,19 +1979,19 @@ await checkAsync('failed permission retry restores the original file mode and ke
   const data = makeDataDir()
   const backupDir = path.join(data, 'rollback')
   const target = path.join(pkg, 'index.js')
-  const copy = fs.copyFileSync
+  const rename = fs.renameSync
   try {
     await backupPackage(pkg, backupDir)
     fs.writeFileSync(target, newFiles['index.js'])
     fs.chmodSync(target, 0o555)
     const mode = fs.statSync(target).mode
     let attempts = 0
-    fs.copyFileSync = (source, destination, ...args) => {
+    fs.renameSync = (source, destination, ...args) => {
       if (destination === target) {
         const code = ++attempts === 1 ? 'EACCES' : 'EBUSY'
         throw Object.assign(new Error(code), { code })
       }
-      return copy(source, destination, ...args)
+      return rename(source, destination, ...args)
     }
     assert.throws(() => restoreBackup(backupDir, pkg), /rollback incomplete.*EBUSY/)
     assert.equal(attempts, 2)
@@ -1483,7 +1999,7 @@ await checkAsync('failed permission retry restores the original file mode and ke
     assert.equal(fs.readFileSync(target, 'utf8'), newFiles['index.js'])
     assert.equal(fs.readFileSync(path.join(pkg, 'client.js'), 'utf8'), oldFiles['client.js'])
   } finally {
-    fs.copyFileSync = copy
+    fs.renameSync = rename
     fs.chmodSync(target, 0o644)
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
@@ -1511,7 +2027,11 @@ function fixtureUpdater(pkg, data, runningVersion = OLD, processEpoch) {
   })
 }
 
-await checkAsync('a verified same-version content update is available and installs after safe restart-required activation (issue #602)', async () => {
+await checkAsync('a re-signed same-version manifest is not an update offer and cannot be applied', async () => {
+  /* The repo's main branch is the live update source, so "same version, new
+     hashes" used to mean every push silently shipped to every self-managed
+     install. Availability is version order only now, and apply() refuses an
+     equal version so a direct API call cannot bypass that. */
   const pkg = makePackage(OLD)
   const data = makeDataDir()
   const files = { ...newFiles, 'package.json': JSON.stringify({ name: 'fake', version: OLD }), 'index.js': "export const v = 'same-version content update'\n" }
@@ -1520,18 +2040,14 @@ await checkAsync('a verified same-version content update is available and instal
   const fixture = snapshotFetch({ manifest, files })
   const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
   try {
-    assert.equal((await updater.check()).available, true)
-    assert.equal(updater.status().available, true)
-    const result = await updater.apply({ activate: async () => ({ ok: false, restored: true, restartRequired: true, error: 'safe restart' }) })
-    assert.equal(result.restartRequired, true)
-    assert.equal(result.activated, false)
-    assert.equal(updaterVersion(pkg), OLD, 'version remains stable while bytes advance')
-    assert.match(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
-    assert.equal(updater.status().restartRequired, true)
+    assert.equal((await updater.check()).available, false, 'same version is never offered as an update')
     assert.equal(updater.status().available, false)
-    const restarted = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    const activeAfterRestart = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, processEpoch: 'next-process', settings: () => ({}), fetchImpl: fixture.fetchImpl, defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY })
-    assert.equal(activeAfterRestart.status().restartRequired, false, 'a new host process makes the installed bytes current')
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: OLD }) }),
+      /already installed; bump the version/,
+    )
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.doesNotMatch(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /same-version content update/)
   } finally { fs.rmSync(pkg, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }) }
 })
 
@@ -1624,12 +2140,18 @@ for (const mode of ['import-failure', 'startup-failure', 'restore-failure', 'sta
         assert.equal(updater.status().lastApplied.ok, false)
         assert.equal(updater.status().recoveryRequired, true)
         assert.equal(updater.status().applying, false)
+      } else if (mode === 'import-failure' || mode === 'startup-failure') {
+        await assert.rejects(operation, /previous files restored/)
+        assert.equal(updaterVersion(pkg), OLD)
+        assert.equal(host.running().version, OLD)
+        assert.equal(updater.status().phase, 'rolled-back')
+        assert.equal(updater.status().lastApplied.ok, false)
       } else {
         const result = await operation
         assert.equal(result.restartRequired, true)
         assert.equal(result.activated, false)
         assert.equal(updaterVersion(pkg), NEW, 'verified new files stay installed for host restart')
-        assert.equal(updater.status().lastApplied.ok, true)
+        assert.equal(updater.status().lastApplied, undefined, 'waiting for a cold start is not a success')
         assert.equal(updater.status().restartRequired, true)
         assert.equal(updater.status().recoveryRequired, false)
         assert.equal(host.running().version, OLD, 'the live old generation stays intact')
@@ -1668,24 +2190,23 @@ await checkAsync('reload and rollback failures remain visible across instances a
   const original = fs.copyFileSync
   try {
     fs.copyFileSync = (from, to, ...args) => {
-      if (String(from).startsWith(updater.backupDir + path.sep) && to === path.join(pkg, 'package.json')) {
+      if (String(from).startsWith(updater.backupDir + path.sep) && to === path.join(pkg, 'package.json.ofm-old')) {
         throw Object.assign(new Error('EPERM: restoration refused'), { code: 'EPERM' })
       }
       return original(from, to, ...args)
     }
-    const outcome = await updater.apply({ activate: () => selfReload(host.ctx, { logger: {}, packageUrl: packageUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href), entryUrl: entryUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href) }) })
-    assert.equal(outcome.restartRequired, true)
+    await assert.rejects(updater.apply({ activate: () => selfReload(host.ctx, { logger: {}, packageUrl: packageUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href), entryUrl: entryUrlOf(pathToFileURL(path.join(pkg, 'index.js')).href) }) }), /rollback also failed/)
     const status = fixtureUpdater(pkg, data, OLD, updater.deps.processEpoch).status()
     assert.equal(status.current, OLD)
     assert.equal(status.installedVersion, NEW)
     assert.equal(status.versionMismatch, true)
-    assert.equal(status.restartRequired, true)
-    assert.equal(status.recoveryRequired, false)
+    assert.equal(status.restartRequired, false)
+    assert.equal(status.recoveryRequired, true)
     assert.equal(status.applying, false, 'a terminated attempt is not permanently busy')
-    assert.equal(status.lastApplied.ok, true)
+    assert.equal(status.lastApplied.ok, false)
     assert.equal(status.lastApplied.to, NEW)
     assert.equal(updaterVersion(updater.backupDir), OLD, 'the retained prior copy remains available if needed')
-    await assert.rejects(() => fixtureUpdater(pkg, data).apply(), /restart the host/)
+    await assert.rejects(() => fixtureUpdater(pkg, data).apply(), /requires recovery/)
   } finally {
     fs.copyFileSync = original
   }
@@ -1714,15 +2235,28 @@ for (const denyRollback of [false, true]) {
     try {
       fs.copyFileSync = (from, to, ...args) => {
         if (to === path.join(pkg, 'client.js.ofm-new')
-          || (denyRollback && to === path.join(pkg, 'package.json') && String(from).startsWith(updater.backupDir + path.sep))) {
-          throw Object.assign(new Error('EPERM: injected file refusal'), { code: 'EPERM' })
+          || (denyRollback && to === path.join(pkg, 'package.json.ofm-old') && String(from).startsWith(updater.backupDir + path.sep))) {
+          throw Object.assign(new Error('EBUSY: injected file refusal'), { code: 'EBUSY' })
         }
         return original(from, to, ...args)
       }
       await assert.rejects(() => updater.apply(), denyRollback ? /rollback also failed/ : /previous files restored/)
       assert.equal(updaterVersion(pkg), denyRollback ? NEW : OLD)
+      assert.equal(updater.status().phase, denyRollback ? 'recovery-required' : 'rolled-back')
+      assert.equal(updater.status().errorCode, denyRollback ? 'UPDATE_ROLLBACK_INCOMPLETE' : 'UPDATE_FILE_LOCKED')
       assert.equal(updater.status().recoveryRequired, denyRollback)
       assert.equal(updater.status().lastApplied.ok, false)
+      if (denyRollback) {
+        // A failed rollback must leave the recovery entry, not expose the
+        // original entry with a mixture of old and new dependencies.
+        const entry = path.join(pkg, 'index.js')
+        assert.notEqual(fs.readFileSync(entry, 'utf8'), oldFiles['index.js'])
+        fs.copyFileSync = original
+        await import(pathToFileURL(entry).href)
+        updater.reconcileRecovery()
+        assert.equal(updater.status().phase, 'rolled-back')
+        assert.equal(updaterVersion(pkg), OLD)
+      }
       assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
     } finally {
       fs.copyFileSync = original
@@ -1743,7 +2277,9 @@ await checkAsync('failed backup creation preserves the existing verified backup 
       if (String(to).includes('rollback.pending-') && String(to).endsWith('client.js')) throw new Error('backup copy refused')
       return original(from, to, ...args)
     }
-    await assert.rejects(() => updater.apply(), /backup copy refused/)
+    let hookCalls = 0
+    await assert.rejects(() => updater.apply({ beforeInstall: async () => { hookCalls++ } }), /backup copy refused/)
+    assert.equal(hookCalls, 0)
     assert.equal(updaterVersion(pkg), OLD)
     assert.equal(updaterVersion(updater.backupDir), OLD)
     assert.equal(fs.readFileSync(path.join(updater.backupDir, 'client.js'), 'utf8'), oldFiles['client.js'])
@@ -1885,6 +2421,25 @@ await checkAsync('rollback reports a denied obsolete-file deletion rather than f
   }
 })
 
+await checkAsync('a restored transaction reconciles through a redirected data parent', async () => {
+  const pkg = makePackage(OLD)
+  const root = makeDataDir()
+  try {
+    const real = path.join(root, 'real')
+    const alias = path.join(root, 'alias')
+    fs.mkdirSync(real)
+    fs.symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const updater = fixtureUpdater(pkg, path.join(alias, 'data'))
+    await backupPackage(pkg, updater.backupDir)
+    updater.saveUpgradeState({ phase: 'installing', from: OLD, to: NEW })
+    updater.reconcileRecovery()
+    assert.equal(updater.status().phase, 'rolled-back')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 await checkAsync('interrupted or unreadable transaction state is blocked rather than reported as current', async () => {
   const pkg = makePackage(NEW)
   const data = makeDataDir()
@@ -1898,6 +2453,1107 @@ await checkAsync('interrupted or unreadable transaction state is blocked rather 
       assert.equal(updaterVersion(pkg), NEW)
     }
   } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('an interrupted package swap restores its verified backup and asks for restart when needed', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const backup = path.join(data, 'rollback')
+    await backupPackage(pkg, backup)
+    fs.writeFileSync(path.join(pkg, 'package.json'), newFiles['package.json'])
+    fs.writeFileSync(path.join(pkg, 'index.js'), newFiles['index.js'])
+    fs.writeFileSync(path.join(pkg, 'client.js'), 'partially installed client')
+    fs.writeFileSync(path.join(data, 'upgrade-state.json'), JSON.stringify({
+      from: OLD, to: NEW, at: Date.now(), phase: 'installing',
+    }))
+
+    const recovered = fixtureUpdater(pkg, data, NEW)
+    assert.equal(updaterVersion(pkg), NEW)
+    assert.equal(fs.readFileSync(path.join(pkg, 'client.js'), 'utf8'), 'partially installed client')
+    assert.equal(recovered.status().phase, 'recovery-required')
+    assert.equal(recovered.status().recoveryRequired, true)
+    assert.equal(recovered.status().restartRequired, false)
+
+    const restarted = fixtureUpdater(pkg, data, OLD, crypto.randomUUID())
+    assert.equal(restarted.status().restartRequired, false)
+    assert.equal(restarted.status().recoveryRequired, true)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a 3.0.1-style recovery record migrates only after the installed target matches a signed feed', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    await backupPackage(pkg, path.join(data, 'rollback'))
+    for (const [rel, body] of Object.entries(newFiles)) {
+      const target = path.join(pkg, rel)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, body)
+    }
+    for (const to of [NEW, '1.0.1']) {
+      fs.writeFileSync(path.join(data, 'upgrade-state.json'), JSON.stringify({
+        from: OLD, to, at: Date.now(), phase: 'recovery-required', error: 'legacy rollback failure',
+      }))
+      const updater = fixtureUpdater(pkg, data, NEW)
+      assert.equal(updaterVersion(pkg), NEW, 'an old recovery marker cannot overwrite a newer manual install')
+      assert.equal(updater.status().recoveryRequired, true, 'unsigned legacy state cannot declare itself complete')
+      await updater.check()
+      assert.equal(updater.status().phase, 'complete')
+      assert.equal(updater.status().recoveryRequired, false)
+      assert.equal(updater.status().lastApplied, undefined, 'migration does not invent a new update history entry')
+    }
+    fs.writeFileSync(path.join(data, 'upgrade-state.json'), JSON.stringify({ from: OLD, to: NEW, phase: 'complete', restartRequired: true }))
+    assert.equal(fixtureUpdater(pkg, data, NEW).status().restartRequired, false, 'legacy completion does not block a restarted host')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('beforeInstall awaits the host after the verified backup and before changing installed bytes', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const { promise: entered, resolve: enter } = Promise.withResolvers()
+  const { promise: released, resolve: release } = Promise.withResolvers()
+  const updater = new PluginUpdater({
+    pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}),
+    defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY,
+    beforeInstall: async () => {
+      enter()
+      await released
+    },
+  })
+  const upgrade = updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
+  try {
+    await Promise.race([entered, upgrade.then(() => assert.fail('installed before entering beforeInstall'))])
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fs.existsSync(updater.stateFile), false, 'no install intent while the hook is pending')
+    for (const [rel, contents] of Object.entries(oldFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), contents)
+      assert.equal(fs.readFileSync(path.join(updater.backupDir, rel), 'utf8'), contents)
+    }
+    const receipt = JSON.parse(fs.readFileSync(path.join(updater.backupDir, '.ofm-backup.json'), 'utf8'))
+    assert.equal(receipt.files.length, Object.keys(oldFiles).length)
+    release()
+    await upgrade
+    assert.equal(updaterVersion(pkg), NEW)
+  } finally {
+    release()
+    await upgrade.catch(() => {})
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a beforeInstall failure leaves the installed package untouched', async () => {
+  /* Refusing to release the file must abort the release, not half-install it:
+     no installed byte changes and no recovery state is left behind. */
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const updater = new PluginUpdater({
+    pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}),
+    defaultSources: [`${base}/repo/feed/manifest.json`], manifestPublicKey: TEST_PUBLIC_KEY,
+    beforeInstall: () => { throw new Error('engine is still running') },
+  })
+  try {
+    await assert.rejects(
+      () => updater.apply({ activate: async () => ({ ok: true, version: NEW }) }),
+      error => /engine is still running/.test(error.message) && !/previous files restored/.test(error.message),
+    )
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.doesNotMatch(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), /1\.1\.0/)
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(updater.status().lastApplied.ok, false)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a durable upgrade lease blocks another process and stale leases are reclaimed', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const updater = fixtureUpdater(pkg, data, OLD)
+  const childDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-updater-lease-child-'))
+  const childScript = path.join(childDirectory, 'check-lock.mjs')
+  const moduleUrl = pathToFileURL(path.resolve(fileURLToPath(new URL('../src/updater.js', import.meta.url)))).href
+  fs.writeFileSync(childScript, `
+    import { PluginUpdater } from ${JSON.stringify(moduleUrl)}
+    const updater = new PluginUpdater({
+      pkgDir: process.env.OFM_TEST_UPDATER_PKG,
+      dataDir: process.env.OFM_TEST_UPDATER_DATA,
+      settings: () => ({}),
+      defaultSources: ['http://127.0.0.1:1/unused'],
+    })
+    const status = updater.status()
+    let result
+    try { await updater.apply() } catch (error) { result = { statusCode: error.statusCode, message: error.message } }
+    console.log(JSON.stringify({ applying: status.applying, result }))
+  `)
+  let pending
+  try {
+    pending = updater.apply({
+      beforeInstall: async () => { entered.resolve(); await release.promise },
+      activate: async () => ({ ok: true, version: NEW }),
+    })
+    await entered.promise
+    const output = spawnSync(process.execPath, [childScript], {
+      encoding: 'utf8', windowsHide: true, timeout: 15000,
+      env: { ...process.env, OFM_TEST_UPDATER_PKG: pkg, OFM_TEST_UPDATER_DATA: data },
+    })
+    assert.equal(output.status, 0, output.stderr)
+    const status = JSON.parse(output.stdout.trim())
+    assert.equal(status.applying, true, 'another process sees the live owner lease')
+    assert.equal(status.result.statusCode, 409)
+    assert.match(status.result.message, /already running/)
+    assert.equal(updaterVersion(pkg), OLD, 'the competing process did not touch installed files')
+    release.resolve()
+    await pending
+
+    const stalePackage = makePackage(OLD)
+    const staleData = makeDataDir()
+    try {
+      fs.writeFileSync(path.join(staleData, 'upgrade-lock.json'), JSON.stringify({
+        pid: 2147483647, token: 'dead-process-lock', startedAt: 0, pkgDir: stalePackage,
+      }))
+      const recovered = fixtureUpdater(stalePackage, staleData, OLD)
+      await recovered.apply({ activate: async () => ({ ok: true, version: NEW }) })
+      assert.equal(updaterVersion(stalePackage), NEW)
+      assert.equal(fs.existsSync(path.join(staleData, 'upgrade-lock.json')), false)
+    } finally {
+      fs.rmSync(stalePackage, { recursive: true, force: true })
+      fs.rmSync(staleData, { recursive: true, force: true })
+    }
+  } finally {
+    release.resolve()
+    if (pending !== undefined) await pending.catch(() => {})
+    fs.rmSync(childDirectory, { recursive: true, force: true })
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a locked file the new release drops is retained instead of failing the swap', async () => {
+  /* Windows cannot unlink a running image. The manifest already dropped it, so
+     the delete is housekeeping, not installation: report it and finish. */
+  const pkg = makePackage(OLD)
+  const legacy = path.join(pkg, 'vendor', 'magpie', 'bin', 'magpie-win32-x64.exe')
+  fs.mkdirSync(path.dirname(legacy), { recursive: true })
+  fs.writeFileSync(legacy, 'running engine image')
+  const data = makeDataDir()
+  const original = fs.rmSync
+  fs.rmSync = (target, options) => {
+    if (String(target).endsWith('magpie-win32-x64.exe')) {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+    }
+    return original(target, options)
+  }
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    const result = await updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
+    const retained = [{ path: 'vendor/magpie/bin/magpie-win32-x64.exe', code: 'EBUSY' }]
+    assert.deepEqual(result.retained, retained)
+    assert.equal(fs.existsSync(legacy), true, 'the locked leftover stays on disk')
+    assert.equal(updaterVersion(pkg), NEW)
+    assert.deepEqual(updater.status().lastApplied.retained, retained)
+  } finally {
+    fs.rmSync = original
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a persistently locked manifest file is named and its intact original needs no rollback write', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const updater = fixtureUpdater(pkg, data, OLD)
+  const entry = path.join(pkg, 'index.js')
+  const rename = fs.renameSync
+  const copy = fs.copyFileSync
+  let renameAttempts = 0
+  let deniedRollbackWrites = 0
+  fs.renameSync = (from, to) => {
+    if (to === entry) {
+      renameAttempts++
+      throw Object.assign(new Error('fixture: rename denied'), { code: 'EBUSY' })
+    }
+    return rename(from, to)
+  }
+  fs.copyFileSync = (from, to, ...args) => {
+    if (to === entry && from === path.join(updater.backupDir, 'index.js')) {
+      deniedRollbackWrites++
+      throw Object.assign(new Error('fixture: rollback write denied'), { code: 'EBUSY' })
+    }
+    return copy(from, to, ...args)
+  }
+  try {
+    await assert.rejects(() => updater.apply(), /cannot replace index\.js \(EBUSY\).*in use.*access may be denied/)
+    assert(renameAttempts > 1, 'the busy rename was retried')
+    assert.equal(deniedRollbackWrites, 0, 'an intact file was verified without rewriting it')
+    assert.equal(updater.status().phase, 'rolled-back')
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(fs.existsSync(entry + '.ofm-new'), false)
+    for (const [rel, contents] of Object.entries(oldFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), contents)
+    }
+  } finally {
+    fs.renameSync = rename
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+for (const code of ['EACCES', 'EBUSY']) {
+  await checkAsync(`a failed staging copy names the installed path and removes partial bytes (${code})`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    const pending = path.join(pkg, 'client.js.ofm-new')
+    const copy = fs.copyFileSync
+    fs.copyFileSync = (from, to, ...args) => {
+      if (to === pending) {
+        fs.writeFileSync(pending, 'partial staging copy')
+        throw Object.assign(new Error('fixture: staging copy denied'), { code })
+      }
+      return copy(from, to, ...args)
+    }
+    try {
+      const updater = fixtureUpdater(pkg, data, OLD)
+      await assert.rejects(() => updater.apply(), error => {
+        assert(error.message.includes(`cannot replace client.js (${code})`))
+        assert.match(error.message, /in use.*access may be denied/)
+        return true
+      })
+      assert.equal(fs.existsSync(pending), false)
+      assert.equal(updater.status().phase, 'rolled-back')
+      assert.equal(updaterVersion(pkg), OLD)
+    } finally {
+      fs.copyFileSync = copy
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
+
+await checkAsync('a silently corrupted per-file write aborts before the next target and restores old bytes', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const copy = fs.copyFileSync
+  const writes = []
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    fs.copyFileSync = (source, target, ...args) => {
+      const result = copy(source, target, ...args)
+      if (source.startsWith(updater.stageDir + path.sep) && target.startsWith(pkg + path.sep)) {
+        writes.push(path.basename(target))
+        if (target === path.join(pkg, 'index.js.ofm-new')) fs.writeFileSync(target, 'silent disk corruption')
+      }
+      return result
+    }
+    await assert.rejects(() => updater.apply(), error => error.code === 'UPDATE_WRITE_FAILED' && /write hash drift/.test(error.message))
+    assert.deepEqual(writes, ['package.json.ofm-new', 'client.js.ofm-new', 'new-deep.js.ofm-new', 'index.js.ofm-new'])
+    assert.equal(updater.status().phase, 'rolled-back')
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(updaterVersion(pkg), OLD)
+    for (const [rel, bytes] of Object.entries(oldFiles)) assert.equal(fs.readFileSync(path.join(pkg, rel), 'utf8'), bytes)
+  } finally {
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('rollback stages and verifies bytes before any installed file is replaced', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backup = path.join(data, 'rollback')
+  const copy = fs.copyFileSync
+  try {
+    await backupPackage(pkg, backup)
+    fs.writeFileSync(path.join(pkg, 'index.js'), newFiles['index.js'])
+    fs.copyFileSync = (source, target, ...args) => {
+      assert.notEqual(target, path.join(pkg, 'index.js'), 'rollback cannot copy onto a live target')
+      const result = copy(source, target, ...args)
+      if (target === path.join(pkg, 'index.js.ofm-new')) fs.writeFileSync(target, 'silent recovery corruption')
+      return result
+    }
+    assert.throws(() => restoreBackup(backup, pkg), error => error.code === 'UPDATE_ROLLBACK_INCOMPLETE' && /rollback staging hash drift/.test(error.message))
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), newFiles['index.js'])
+    assert.equal(fs.existsSync(path.join(pkg, 'index.js.ofm-new')), false)
+    fs.copyFileSync = copy
+    restoreBackup(backup, pkg)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
+  } finally {
+    fs.copyFileSync = copy
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a changed staged file after engine pause fails the signed per-file check and restores the old package', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    await assert.rejects(() => updater.apply({ beforeInstall: () => {
+      fs.writeFileSync(path.join(updater.stageDir, 'index.js'), 'changed after signed staging verification')
+    } }), error => error.code === 'UPDATE_WRITE_FAILED')
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+// A host restart discards the process-local restart marker and any cached
+// module state. Exercise the installed copy in a fresh Node process.
+function restartedStatus(pkg, data, version) {
+  const program = `
+    import { PluginUpdater } from ${JSON.stringify(new URL('../src/updater.js', import.meta.url).href)}
+    const [pkgDir, dataDir, runningVersion, manifestPublicKey] = process.argv.slice(1)
+    const updater = new PluginUpdater({ pkgDir, dataDir, runningVersion, manifestPublicKey,
+      settings: () => ({}), fetchImpl: async () => { throw new Error('offline restart') } })
+    console.log(JSON.stringify(updater.status()))
+  `
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', program, pkg, data, version, TEST_PUBLIC_KEY], {
+    encoding: 'utf8', windowsHide: true, timeout: 15000, env: { SystemRoot: process.env.SystemRoot },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  return JSON.parse(result.stdout)
+}
+
+await checkAsync('a pending update waits for the installed version to run and verifies it after a real restart', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const updater = fixtureUpdater(pkg, data)
+    await updater.apply({ activate: async () => ({ restartRequired: true }) })
+    const waiting = restartedStatus(pkg, data, OLD)
+    assert.equal(waiting.phase, 'awaiting-start')
+    assert.equal(waiting.restartRequired, true)
+    assert.equal(waiting.recoveryRequired, false)
+    const activated = restartedStatus(pkg, data, NEW)
+    assert.equal(activated.phase, 'recovery-required')
+    assert.equal(activated.restartRequired, false)
+    assert.equal(activated.recoveryRequired, true)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+for (const change of ['none', 'installed bytes', 'backup bytes', 'missing receipt']) {
+  await checkAsync(`a manual rollback of a pending update needs the verified snapshot across processes (${change})`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    try {
+      const updater = fixtureUpdater(pkg, data)
+      await updater.apply({ activate: async () => ({ restartRequired: true }) })
+      restoreBackup(updater.backupDir, pkg)
+      const installed = path.join(pkg, 'client.js')
+      const backup = path.join(updater.backupDir, 'client.js')
+      const receipt = path.join(updater.backupDir, '.ofm-backup.json')
+      const originalReceipt = fs.readFileSync(receipt)
+      if (change === 'installed bytes') fs.writeFileSync(installed, 'retained manual changes')
+      if (change === 'backup bytes') fs.writeFileSync(backup, 'damaged backup')
+      if (change === 'missing receipt') fs.unlinkSync(receipt)
+      const expected = fs.readFileSync(installed)
+      const restored = restartedStatus(pkg, data, OLD)
+      assert.equal(restored.restartRequired, false)
+      if (change !== 'none') {
+        assert.equal(restored.phase, 'recovery-required')
+        const retry = fixtureUpdater(pkg, data, OLD, crypto.randomUUID())
+        await retry.check()
+        assert.equal(retry.status().recoveryRequired, true)
+        await assert.rejects(retry.apply(), /requires recovery/)
+        assert.deepEqual(fs.readFileSync(installed), expected, 'checking a manual restore never writes package files')
+        fs.writeFileSync(receipt, originalReceipt)
+        fs.writeFileSync(backup, oldFiles['client.js'])
+        fs.writeFileSync(installed, oldFiles['client.js'])
+      }
+      const verified = fixtureUpdater(pkg, data, OLD, crypto.randomUUID())
+      assert.equal(verified.status().phase, 'rolled-back')
+      assert.equal(verified.status().recoveryRequired, false)
+      assert.equal(verified.status().restartRequired, false)
+      assert.equal((await verified.check()).available, true)
+      assert.equal((await verified.apply({ activate: async () => ({ ok: true, version: NEW }) })).activated, true)
+    } finally {
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
+
+for (const checkout of ['directory', 'file', 'release']) {
+  await checkAsync(`legacy engine cleanup respects the package root (.git=${checkout})`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    const legacy = ['vendor/magpie/bin/magpie-win32-x64.exe', 'src/engine-parts/win.part', 'vendor/magpie/engine-parts/win.part']
+    const populate = () => {
+      for (const rel of legacy) {
+        fs.mkdirSync(path.dirname(path.join(pkg, rel)), { recursive: true })
+        fs.writeFileSync(path.join(pkg, rel), 'engine bytes')
+      }
+    }
+    const verify = stage => {
+      for (const rel of legacy) {
+        const target = path.join(pkg, rel)
+        if (checkout === 'release') assert.equal(fs.existsSync(target), false, `${stage}: ${rel}`)
+        else assert.equal(fs.readFileSync(target, 'utf8'), 'engine bytes', `${stage}: ${rel}`)
+      }
+    }
+    try {
+      if (checkout === 'directory') fs.mkdirSync(path.join(pkg, '.git'))
+      if (checkout === 'file') fs.writeFileSync(path.join(pkg, '.git'), 'gitdir: ../worktrees/fixture\n')
+      fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: OLD, files: ['index.js', 'client.js'] }))
+      populate()
+      const updater = fixtureUpdater(pkg, data)
+      verify('startup migration')
+      populate()
+      fs.writeFileSync(updater.cleanupFile, JSON.stringify({ pkgDir: path.resolve(pkg), files: legacy.map(path => ({ path })) }))
+      updater.retryDeferredCleanup({ force: true })
+      verify('deferred cleanup')
+      populate()
+      await updater.apply({ activate: async () => ({ ok: true, version: NEW }) })
+      verify('installation sweep')
+    } finally {
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
+
+await checkAsync('restoring an older engine prevents stale deferred cleanup from deleting it', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const legacy = 'vendor/magpie/bin/magpie-win32-x64.exe'
+  try {
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: OLD, files: ['index.js', 'client.js', 'vendor/magpie/bin'] }))
+    const updater = fixtureUpdater(pkg, data)
+    await updater.apply({ activate: async () => ({ restartRequired: true }) })
+    restoreBackup(updater.backupDir, pkg)
+    fs.mkdirSync(path.dirname(path.join(pkg, legacy)), { recursive: true })
+    fs.writeFileSync(path.join(pkg, legacy), 'old engine')
+    fs.writeFileSync(updater.cleanupFile, JSON.stringify({ pkgDir: path.resolve(pkg), files: [{ path: legacy }] }))
+    assert.equal(restartedStatus(pkg, data, OLD).phase, 'rolled-back')
+    await fixtureUpdater(pkg, data).check()
+    assert.equal(fs.readFileSync(path.join(pkg, legacy), 'utf8'), 'old engine')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+for (const installed of ['1.0.1', '1.2.0']) {
+  await checkAsync(`manually installing ${installed} over a pending update requires its own signed manifest`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    try {
+      const updater = fixtureUpdater(pkg, data)
+      await updater.apply({ activate: async () => ({ restartRequired: true }) })
+      const files = { ...newFiles, 'package.json': JSON.stringify({ name: 'fake', version: installed }) }
+      for (const [rel, body] of Object.entries(files)) {
+        const target = path.join(pkg, ...rel.split('/'))
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, body)
+      }
+      const manual = restartedStatus(pkg, data, installed)
+      assert.equal(manual.phase, 'recovery-required')
+      assert.equal(manual.restartRequired, false)
+      const release = manifestFor(files, installed)
+      const resolveInstalled = releaseTagResolverUrl.replace(releaseTag, `v${installed}`)
+      const latestIsInstalled = installed === '1.2.0'
+      let signed = false
+      const fetchImpl = async url => {
+        if (url === rawSnapshot && !latestIsInstalled) return Response.json(newManifest)
+        if (url === resolveInstalled) return new Response(NEXT_SNAPSHOT)
+        if (url === rawSnapshot || url === contentsSnapshot.replace(SNAPSHOT, NEXT_SNAPSHOT)) {
+          return Response.json(signed ? release : { ...release, signature: 'forged' })
+        }
+        throw new Error('unexpected request')
+      }
+      const restarted = new PluginUpdater({
+        pkgDir: pkg, dataDir: data, runningVersion: installed, settings: () => ({}), fetchImpl,
+        defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY,
+      })
+      if (latestIsInstalled) await assert.rejects(restarted.check(), /signature/)
+      else await restarted.check()
+      assert.equal(restarted.status().recoveryRequired, true)
+      signed = true
+      fs.writeFileSync(path.join(pkg, 'client.js'), 'drifted client')
+      await restarted.check()
+      assert.equal(restarted.status().recoveryRequired, true)
+      assert.equal(fs.readFileSync(path.join(pkg, 'client.js'), 'utf8'), 'drifted client')
+      fs.writeFileSync(path.join(pkg, 'client.js'), files['client.js'])
+      await restarted.check()
+      assert.equal(restarted.status().phase, 'complete')
+      assert.equal(restarted.status().restartRequired, false)
+      assert.equal(restarted.status().recoveryRequired, false)
+      assert.equal(restarted.loadUpgradeState().to, installed)
+      assert.equal(updaterVersion(updater.backupDir), OLD)
+      assert.equal(restarted.status().lastApplied, undefined, 'manual recovery does not invent an update history entry')
+    } finally {
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
+
+for (const change of ['bytes', 'signature', 'path']) {
+  await checkAsync(`restart refuses a pending release with changed ${change}`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    try {
+      const updater = fixtureUpdater(pkg, data, OLD)
+      await updater.apply({ activate: async () => ({ restartRequired: true }) })
+      assert.equal(updater.status().phase, 'awaiting-start')
+      if (change === 'bytes') fs.writeFileSync(path.join(pkg, 'client.js'), 'drifted pending target')
+      else {
+        const state = JSON.parse(fs.readFileSync(updater.stateFile, 'utf8'))
+        if (change === 'signature') state.pendingManifest.signature = 'forged'
+        else state.pendingManifest.files[0].path = '../outside'
+        state.phase = 'recovery-required'
+        fs.writeFileSync(updater.stateFile, JSON.stringify(state))
+      }
+      const restarted = fixtureUpdater(pkg, data, NEW, crypto.randomUUID())
+      assert.equal(restarted.status().phase, 'recovery-required')
+      assert.equal(restarted.status().errorCode, 'UPDATE_WRITE_FAILED')
+      assert.equal(updaterVersion(updater.backupDir), OLD)
+      await restarted.check()
+      if (change === 'bytes') {
+        assert.equal(restarted.status().phase, 'recovery-required')
+        assert.equal(fs.readFileSync(path.join(pkg, 'client.js'), 'utf8'), 'drifted pending target')
+        fs.writeFileSync(path.join(pkg, 'client.js'), newFiles['client.js'])
+        fs.writeFileSync(path.join(pkg, 'index.js'), newFiles['index.js'])
+        await restarted.check()
+      }
+      if (change === 'signature' || change === 'path') {
+        // A changed journal is not authoritative. A fresh signed release that
+        // matches every installed byte can repair it without trusting the
+        // damaged pending manifest.
+        fs.writeFileSync(path.join(pkg, 'index.js'), newFiles['index.js'])
+        await restarted.check()
+      }
+      assert.equal(restarted.status().phase, 'complete', 'the exact signed release can confirm a manual repair')
+      assert.equal(restarted.status().restartRequired, false)
+    } finally {
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
+
+await checkAsync('native bundle and plugin-sdk runtime assets are backed up, restored, and cleaned without sweeping scaffolding', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backup = path.join(data, 'rollback')
+  const oldBundle = `vendor/ofm-native/bundle-${'a'.repeat(64)}.json.gz`
+  const failedBundle = `vendor/ofm-native/bundle-${'b'.repeat(64)}.json.gz`
+  const nextBundle = `vendor/ofm-native/bundle-${'c'.repeat(64)}.json.gz`
+  const assets = {
+    'vendor/ofm-native/active.json': Buffer.from(`{"format":"ofm-native-active/1","bundleDigest":"${'a'.repeat(64)}"}\n`),
+    [oldBundle]: Buffer.from('old-native-bundle-bytes'),
+    'packages/plugin-sdk/src/index.mjs': Buffer.from('export const sdk = "old";\n'),
+    'packages/plugin-sdk/src/policy.mjs': Buffer.from('export const policy = "old";\n'),
+    'packages/plugin-sdk/generated/contracts.schema.json': Buffer.from('{"version":"old"}\n'),
+    'packages/local-hub/registry.mjs': Buffer.from('export const registry = "old";\n'),
+    'packages/local-hub/agents/hooks/codex-notify.mjs': Buffer.from('export const hook = "old";\n'),
+    'packages/standalone/web/index.html': Buffer.from('<html>old</html>\n'),
+    'packages/plugin-studio/web/app.js': Buffer.from('export const app = "old";\n'),
+    'packages/standalone/workbench.mjs': Buffer.from('export const workbench = "old";\n'),
+    'packages/standalone/library.mjs': Buffer.from('export const library = "old";\n'),
+    'packages/standalone/embeddings-forward.mjs': Buffer.from('export const embeddings = "old";\n'),
+    'packages/standalone/client-terminal.mjs': Buffer.from('export const terminal = "old";\n'),
+    'packages/standalone/open-external.mjs': Buffer.from('export const external = "old";\n'),
+  }
+  const scaffolding = {
+    'vendor/ofm-native/bundles/dev/bundle.json': 'expanded dev bundle\n',
+    'packages/plugin-sdk/src/vectors.mjs': 'test vectors\n',
+    'packages/plugin-sdk/tests/contracts.test.mjs': 'sdk test\n',
+    'packages/standalone/service.mjs': 'standalone source\n',
+    'packages/desktop/dev.txt': 'desktop source',
+    'packages/plugin-sdk/scripts/local.mjs': 'sdk build script',
+    'packages/local-hub/.git/config': 'git admin data',
+    'packages/local-hub/node_modules/local/cache.mjs': 'installed dependency',
+    'packages/local-hub/.cache/runtime.json': 'generated cache',
+    'packages/standalone/web/.generated/cache.json': 'generated web cache',
+    'tests/local-fixture.txt': 'local test',
+    'scripts/local-fixture.mjs': 'local script',
+  }
+  try {
+    for (const [rel, bytes] of Object.entries(assets)) {
+      const file = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, bytes)
+    }
+    for (const [rel, text] of Object.entries(scaffolding)) {
+      const file = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, text)
+    }
+    await backupPackage(pkg, backup)
+    for (const [rel, bytes] of Object.entries(assets)) {
+      assert.deepEqual(fs.readFileSync(path.join(backup, ...rel.split('/'))), bytes, `${rel} is backed up byte-for-byte`)
+      fs.writeFileSync(path.join(pkg, ...rel.split('/')), 'broken-candidate-bytes')
+    }
+    for (const rel of Object.keys(scaffolding)) {
+      assert.equal(fs.existsSync(path.join(backup, ...rel.split('/'))), false, `${rel} is not backed up`)
+    }
+    fs.writeFileSync(path.join(pkg, ...failedBundle.split('/')), 'newly-written-failed-bundle')
+    fs.writeFileSync(path.join(pkg, 'packages/plugin-sdk/generated/obsolete.json'), '{"new":true}\n')
+    // A legacy receipt can include local development files alongside the SDK.
+    const legacyCacheBytes = Buffer.from('historical-development-cache')
+    const legacyCacheRels = ['packages/desktop/src-tauri/target/debug/mixed-legacy-cache.pdb',
+      'packages/standalone/dev-cache.txt', 'tests/legacy-cache.txt', 'scripts/legacy-cache.txt']
+    const receiptPath = path.join(backup, '.ofm-backup.json')
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'))
+    for (const rel of legacyCacheRels) {
+      const legacyBackupFile = path.join(backup, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(legacyBackupFile), { recursive: true })
+      fs.writeFileSync(legacyBackupFile, legacyCacheBytes)
+      receipt.files.push({ path: rel, size: legacyCacheBytes.length, sha256: crypto.createHash('sha256').update(legacyCacheBytes).digest('hex') })
+    }
+    fs.writeFileSync(receiptPath, JSON.stringify(receipt))
+
+    restoreBackup(backup, pkg)
+    for (const rel of legacyCacheRels) {
+      assert.equal(fs.existsSync(path.join(pkg, ...rel.split('/'))), false, `${rel} is not restored into pkg`)
+      assert.deepEqual(fs.readFileSync(path.join(backup, ...rel.split('/'))), legacyCacheBytes, `${rel} stays retained in backup`)
+    }
+    for (const [rel, bytes] of Object.entries(assets)) {
+      assert.deepEqual(fs.readFileSync(path.join(pkg, ...rel.split('/'))), bytes, `${rel} is restored byte-for-byte`)
+    }
+    assert.equal(fs.existsSync(path.join(pkg, ...failedBundle.split('/'))), false, 'failed candidate native archive is removed on rollback')
+    assert.equal(fs.existsSync(path.join(pkg, 'packages/plugin-sdk/generated/obsolete.json')), false, 'failed candidate generated schema is removed on rollback')
+    for (const [rel, text] of Object.entries(scaffolding)) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), text, `${rel} survives rollback`)
+    }
+
+    const stage = path.join(data, 'stage-native')
+    const nextFiles = {
+      'package.json': Buffer.from(JSON.stringify({ version: NEW })),
+      'vendor/ofm-native/active.json': Buffer.from(`{"format":"ofm-native-active/1","bundleDigest":"${'c'.repeat(64)}"}\n`),
+      [nextBundle]: Buffer.from('next-native-bundle-bytes'),
+      'packages/plugin-sdk/src/index.mjs': Buffer.from('export const sdk = "new";\n'),
+    }
+    for (const [rel, bytes] of Object.entries(nextFiles)) {
+      const file = path.join(stage, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, bytes)
+    }
+    await installStaged(stage, pkg, Object.keys(nextFiles))
+    for (const rel of Object.keys(assets)) {
+      if (rel.startsWith('packages/') && !(rel in nextFiles)) {
+        assert.equal(fs.existsSync(path.join(pkg, ...rel.split('/'))), false, `${rel} is swept when absent from the signed release`)
+      }
+    }
+    assert.equal(fs.existsSync(path.join(pkg, ...oldBundle.split('/'))), false, 'superseded native bundle archive is swept')
+    assert.equal(fs.existsSync(path.join(pkg, 'packages/plugin-sdk/src/policy.mjs')), false, 'dropped sdk module is swept')
+    assert.equal(fs.existsSync(path.join(pkg, 'packages/plugin-sdk/generated/contracts.schema.json')), false, 'dropped sdk generated file is swept')
+    assert.deepEqual(fs.readFileSync(path.join(pkg, ...nextBundle.split('/'))), nextFiles[nextBundle])
+    for (const [rel, text] of Object.entries(scaffolding)) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), text, `${rel} survives install sweep`)
+    }
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('explicit runtime paths fail closed on ancestor junctions without touching outside files', async () => {
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+  const bundleFile = `bundle-${'d'.repeat(64)}.json.gz`
+  const cases = [
+    {
+      label: 'pkg/vendor junction',
+      linkRel: 'vendor',
+      outsideFiles: {
+        'ofm-native/active.json': 'outside-active-keep',
+        [`ofm-native/${bundleFile}`]: 'outside-bundle-keep',
+        'channel-pack/pack.js': 'outside-pack-keep',
+      },
+      writeRel: 'vendor/ofm-native/active.json',
+    },
+    {
+      label: 'pkg/vendor/ofm-native junction',
+      linkRel: 'vendor/ofm-native',
+      outsideFiles: {
+        'active.json': 'outside-active-keep',
+        [bundleFile]: 'outside-bundle-keep',
+      },
+      writeRel: 'vendor/ofm-native/active.json',
+    },
+    {
+      label: 'pkg/vendor/channel-pack junction',
+      linkRel: 'vendor/channel-pack',
+      outsideFiles: {
+        'pack.js': 'outside-pack-keep',
+      },
+      writeRel: 'vendor/channel-pack/pack.js',
+    },
+    {
+      label: 'pkg/packages junction',
+      linkRel: 'packages',
+      outsideFiles: {
+        'plugin-sdk/src/index.mjs': 'outside-sdk-keep',
+        'plugin-sdk/generated/contracts.schema.json': 'outside-schema-keep',
+      },
+      writeRel: 'packages/plugin-sdk/src/index.mjs',
+    },
+    {
+      label: 'pkg/packages/plugin-sdk junction',
+      linkRel: 'packages/plugin-sdk',
+      outsideFiles: {
+        'src/index.mjs': 'outside-sdk-keep',
+        'generated/contracts.schema.json': 'outside-schema-keep',
+      },
+      writeRel: 'packages/plugin-sdk/src/index.mjs',
+    },
+    {
+      label: 'pkg/packages/plugin-sdk/generated junction',
+      linkRel: 'packages/plugin-sdk/generated',
+      outsideFiles: {
+        'contracts.schema.json': 'outside-schema-keep',
+      },
+      writeRel: 'packages/plugin-sdk/generated/contracts.schema.json',
+    },
+    {
+      label: 'pkg/packages/local-hub junction',
+      linkRel: 'packages/local-hub',
+      outsideFiles: { 'registry.mjs': 'outside-local-hub-keep' },
+      writeRel: 'packages/local-hub/registry.mjs',
+    },
+    {
+      label: 'pkg/packages/standalone/web junction',
+      linkRel: 'packages/standalone/web',
+      outsideFiles: { 'index.html': 'outside-standalone-web-keep' },
+      writeRel: 'packages/standalone/web/index.html',
+    },
+    {
+      label: 'pkg/packages/plugin-studio/web junction',
+      linkRel: 'packages/plugin-studio/web',
+      outsideFiles: { 'app.js': 'outside-plugin-studio-web-keep' },
+      writeRel: 'packages/plugin-studio/web/app.js',
+    },
+  ]
+
+  for (const item of cases) {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-outside-'))
+    const cleanBackup = path.join(data, 'clean-rollback')
+    const stageSweep = path.join(data, 'stage-sweep')
+    const stageWrite = path.join(data, 'stage-write')
+    try {
+      // Take a valid pre-junction rollback snapshot first so restoreBackup can be exercised against a later junction.
+      await backupPackage(pkg, cleanBackup)
+
+      for (const [rel, text] of Object.entries(item.outsideFiles)) {
+        const file = path.join(outside, ...rel.split('/'))
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        fs.writeFileSync(file, text)
+      }
+      const linkPath = path.join(pkg, ...item.linkRel.split('/'))
+      fs.mkdirSync(path.dirname(linkPath), { recursive: true })
+      fs.symlinkSync(outside, linkPath, linkType)
+
+      assert.throws(() => listPackageFiles(pkg), /unsafe package path/, `${item.label}: listPackageFiles fails closed`)
+      await assert.rejects(() => backupPackage(pkg, path.join(data, 'blocked-backup')), /unsafe package path/, `${item.label}: backupPackage fails closed`)
+
+      fs.mkdirSync(stageSweep, { recursive: true })
+      fs.writeFileSync(path.join(stageSweep, 'package.json'), JSON.stringify({ version: NEW }))
+      await assert.rejects(() => installStaged(stageSweep, pkg, ['package.json']), /unsafe package path/, `${item.label}: installStaged sweep fails closed`)
+      assert.equal(updaterVersion(pkg), OLD, `${item.label}: failed preflight leaves installed package untouched`)
+
+      const writeTarget = path.join(stageWrite, ...item.writeRel.split('/'))
+      fs.mkdirSync(path.dirname(writeTarget), { recursive: true })
+      fs.writeFileSync(writeTarget, 'overwritten-through-junction')
+      await assert.rejects(() => installStaged(stageWrite, pkg, [item.writeRel]), /unsafe package path/, `${item.label}: installStaged write fails closed`)
+
+      const entry = path.join(pkg, 'index.js')
+      fs.writeFileSync(entry, 'candidate entry before rollback')
+      assert.throws(() => restoreBackup(cleanBackup, pkg), /unsafe package path/, `${item.label}: restoreBackup fails closed`)
+      assert.equal(fs.readFileSync(entry, 'utf8'), 'candidate entry before rollback', `${item.label}: refused rollback leaves the current package untouched`)
+
+      for (const [rel, text] of Object.entries(item.outsideFiles)) {
+        const file = path.join(outside, ...rel.split('/'))
+        assert.equal(fs.existsSync(file), true, `${item.label}: outside file ${rel} must not be deleted`)
+        assert.equal(fs.readFileSync(file, 'utf8'), text, `${item.label}: outside file ${rel} must not be overwritten`)
+      }
+    } finally {
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+      fs.rmSync(outside, { recursive: true, force: true })
+    }
+  }
+
+  // Also verify leaf file symlinks under real explicit runtime directories fail closed
+  // on platforms/privileges that allow creating file symlinks (e.g. Linux/macOS CI).
+  const leafPkg = makePackage(OLD)
+  const leafOutside = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-outside-leaf-'))
+  try {
+    const outsideTarget = path.join(leafOutside, 'active.json')
+    fs.writeFileSync(outsideTarget, 'outside-leaf-keep')
+    const nativeDir = path.join(leafPkg, 'vendor', 'ofm-native')
+    fs.mkdirSync(nativeDir, { recursive: true })
+    let createdLeafSymlink = false
+    try {
+      fs.symlinkSync(outsideTarget, path.join(nativeDir, 'active.json'), 'file')
+      createdLeafSymlink = true
+    } catch (error) {
+      if (!['EPERM', 'EACCES'].includes(error?.code)) throw error
+    }
+    if (createdLeafSymlink) {
+      assert.throws(() => listPackageFiles(leafPkg), /unsafe package path/, 'leaf active.json symlink fails closed')
+      assert.equal(fs.readFileSync(outsideTarget, 'utf8'), 'outside-leaf-keep')
+    }
+  } finally {
+    fs.rmSync(leafPkg, { recursive: true, force: true })
+    fs.rmSync(leafOutside, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('package root under an external ancestor junction still backs up, installs, and restores cleanly', async () => {
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-ancestor-pkg-'))
+  const data = makeDataDir()
+  try {
+    const realParent = path.join(scratch, 'real-parent')
+    const realPkg = path.join(realParent, 'pkg')
+    fs.mkdirSync(realPkg, { recursive: true })
+    for (const [rel, body] of Object.entries(oldFiles)) {
+      const file = path.join(realPkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, body)
+    }
+    const activeRel = 'vendor/ofm-native/active.json'
+    const activeOld = Buffer.from(`{"format":"ofm-native-active/1","bundleDigest":"${'e'.repeat(64)}"}\n`)
+    fs.mkdirSync(path.join(realPkg, 'vendor/ofm-native'), { recursive: true })
+    fs.writeFileSync(path.join(realPkg, ...activeRel.split('/')), activeOld)
+
+    const linkedParent = path.join(scratch, 'linked-parent')
+    fs.symlinkSync(realParent, linkedParent, linkType)
+    const linkedPkg = path.join(linkedParent, 'pkg')
+
+    const listed = listPackageFiles(linkedPkg)
+    assert.equal(listed.includes(activeRel), true)
+
+    const backup = path.join(data, 'rollback')
+    await backupPackage(linkedPkg, backup)
+
+    const stage = path.join(data, 'stage')
+    const activeNew = Buffer.from(`{"format":"ofm-native-active/1","bundleDigest":"${'f'.repeat(64)}"}\n`)
+    fs.mkdirSync(path.join(stage, 'vendor/ofm-native'), { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ version: NEW }))
+    fs.writeFileSync(path.join(stage, 'index.js'), oldFiles['index.js'])
+    fs.writeFileSync(path.join(stage, ...activeRel.split('/')), activeNew)
+    await installStaged(stage, linkedPkg, ['package.json', 'index.js', activeRel])
+    assert.deepEqual(fs.readFileSync(path.join(realPkg, ...activeRel.split('/'))), activeNew)
+
+    restoreBackup(backup, linkedPkg)
+    assert.deepEqual(fs.readFileSync(path.join(realPkg, ...activeRel.split('/'))), activeOld)
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('source checkout upgrades keep nested tests, docs and local notes', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-source-upgrade-'))
+  const pkg = path.join(root, 'pkg'), stage = path.join(root, 'stage')
+  try {
+    fs.mkdirSync(path.join(pkg, '.git'), { recursive: true })
+    const manifest = JSON.stringify({
+      name: 'source-checkout-fixture', version: '1.0.0', type: 'module',
+      files: ['packages/local-hub/example/index.mjs', 'src/keep.js'],
+    })
+    const runtime = 'packages/local-hub/example/index.mjs'
+    const runtimeSrc = 'src/keep.js'
+    const devFiles = {
+      'packages/local-hub/example/tests/unit.test.mjs': 'export const test = true\n',
+      'packages/local-hub/example/README.md': '# Development notes\n',
+      'packages/local-hub/example/local-notes.md': 'untracked local work\n',
+      'src/plugin-platform/tests/nested.test.mjs': 'export const nested = true\n',
+      'src/plugin-platform/README.md': '# Nested development notes\n',
+      'client/src/ui.js': 'export const client = true\n',
+      'README.md': '# Root development notes\n',
+    }
+    fs.writeFileSync(path.join(pkg, 'package.json'), manifest)
+    fs.mkdirSync(path.dirname(path.join(pkg, ...runtime.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(pkg, ...runtime.split('/')), 'export const version = "old"\n')
+    fs.mkdirSync(path.dirname(path.join(pkg, ...runtimeSrc.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(pkg, ...runtimeSrc.split('/')), 'export const srcVersion = "old"\n')
+    for (const [rel, body] of Object.entries(devFiles)) {
+      const target = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, body)
+    }
+    const listed = listPackageFiles(pkg)
+    assert.ok(listed.includes(runtime))
+    assert.ok(listed.includes(runtimeSrc))
+    for (const rel of Object.keys(devFiles)) assert.equal(listed.includes(rel), false, `${rel} stays outside the upgrade set`)
+
+    fs.mkdirSync(stage, { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), manifest)
+    fs.mkdirSync(path.dirname(path.join(stage, ...runtime.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(stage, ...runtime.split('/')), 'export const version = "new"\n')
+    fs.mkdirSync(path.dirname(path.join(stage, ...runtimeSrc.split('/'))), { recursive: true })
+    fs.writeFileSync(path.join(stage, ...runtimeSrc.split('/')), 'export const srcVersion = "new"\n')
+    await installStaged(stage, pkg, ['package.json', runtime, runtimeSrc])
+
+    assert.equal(fs.readFileSync(path.join(pkg, ...runtime.split('/')), 'utf8'), 'export const version = "new"\n')
+    assert.equal(fs.readFileSync(path.join(pkg, ...runtimeSrc.split('/')), 'utf8'), 'export const srcVersion = "new"\n')
+    for (const [rel, body] of Object.entries(devFiles)) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), body, `${rel} survives the source checkout upgrade`)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('source checkout glob allowlists include zero-level globstar and filter package directories', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-source-glob-'))
+  const pkg = path.join(root, 'pkg'), stage = path.join(root, 'stage')
+  try {
+    fs.mkdirSync(path.join(pkg, '.git'), { recursive: true })
+    const manifest = JSON.stringify({
+      name: 'source-glob-fixture', version: '1.0.0', type: 'module',
+      files: ['src/**/*.js', 'packages/local-hub/example/*.mjs'],
+    })
+    const files = {
+      'src/direct.js': 'export const direct = true\n',
+      'src/nested/deep.js': 'export const deep = true\n',
+      'src/skip.test.mjs': 'export const skipped = true\n',
+      'packages/local-hub/example/keep.mjs': 'export const keep = true\n',
+      'packages/local-hub/example/README.md': '# keep dev docs\n',
+      'packages/local-hub/example/tests/unit.test.mjs': 'export const test = true\n',
+    }
+    for (const [rel, body] of Object.entries(files)) {
+      const target = path.join(pkg, ...rel.split('/'))
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, body)
+    }
+    fs.writeFileSync(path.join(pkg, 'package.json'), manifest)
+    const listed = new Set(listPackageFiles(pkg))
+    for (const rel of ['src/direct.js', 'src/nested/deep.js', 'packages/local-hub/example/keep.mjs']) {
+      assert.equal(listed.has(rel), true, `${rel} must be allowed by glob`)
+    }
+    for (const rel of ['src/skip.test.mjs', 'packages/local-hub/example/README.md', 'packages/local-hub/example/tests/unit.test.mjs']) {
+      assert.equal(listed.has(rel), false, `${rel} must stay outside the allowlist`)
+    }
+    fs.mkdirSync(path.join(stage, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), manifest)
+    fs.writeFileSync(path.join(stage, 'src/direct.js'), 'export const direct = "new"\n')
+    fs.mkdirSync(path.join(stage, 'packages/local-hub/example'), { recursive: true })
+    fs.writeFileSync(path.join(stage, 'packages/local-hub/example/keep.mjs'), 'export const keep = "new"\n')
+    await installStaged(stage, pkg, ['package.json', 'src/direct.js', 'packages/local-hub/example/keep.mjs'])
+    for (const rel of ['src/skip.test.mjs', 'packages/local-hub/example/README.md', 'packages/local-hub/example/tests/unit.test.mjs']) {
+      assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), files[rel], `${rel} survives the glob upgrade`)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('source checkout package-directory allowlists honor negation and absent directories', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-source-glob-hub-'))
+  const pkg = path.join(root, 'pkg'), bare = path.join(root, 'bare')
+  try {
+    for (const dir of [pkg, bare]) fs.mkdirSync(path.join(dir, '.git'), { recursive: true })
+    const files = {
+      'src/a.js': 'a\n', 'src/b.js': 'b\n', 'src/c.mjs': 'c\n', 'src/d.cjs': 'd\n', 'src/e.txt': 'e\n',
+      'packages/local-hub/example/keep.mjs': 'keep\n',
+      'packages/local-hub/example/README.md': 'docs\n',
+      'packages/local-hub/example/tests/unit.test.mjs': 'test\n',
+    }
+    for (const dir of [pkg, bare]) {
+      for (const [rel, body] of Object.entries(files)) {
+        const target = path.join(dir, ...rel.split('/'))
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, body)
+      }
+    }
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({
+      name: 'source-glob-hub', version: '1.0.0', type: 'module',
+      files: ['src/[ab].js', 'src/*.{mjs,cjs}', 'packages/local-hub/example/**', '!packages/local-hub/example/tests/**'],
+    }))
+    const listed = new Set(listPackageFiles(pkg))
+    for (const rel of ['src/a.js', 'src/b.js', 'src/c.mjs', 'src/d.cjs', 'packages/local-hub/example/keep.mjs', 'packages/local-hub/example/README.md']) {
+      assert.equal(listed.has(rel), true, `${rel} must match the source checkout allowlist`)
+    }
+    for (const rel of ['src/e.txt', 'packages/local-hub/example/tests/unit.test.mjs']) {
+      assert.equal(listed.has(rel), false, `${rel} must be excluded`)
+    }
+    fs.writeFileSync(path.join(bare, 'package.json'), JSON.stringify({
+      name: 'source-glob-bare', version: '1.0.0', type: 'module',
+      files: ['src/[ab].js', 'src/*.{mjs,cjs}'],
+    }))
+    const bareListed = new Set(listPackageFiles(bare))
+    assert.equal(bareListed.has('src/a.js'), true)
+    assert.equal(bareListed.has('packages/local-hub/example/keep.mjs'), false,
+      'a package directory absent from package.json#files contributes no source checkout files')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+check('listPackageFiles covers every shipped file listed in package.json', () => {
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
+  const nativeEntries = pkgJson.files.filter(rel => rel === 'vendor/ofm-native' || rel.startsWith('vendor/ofm-native/'))
+  assert.ok(nativeEntries.includes('vendor/ofm-native/active.json'))
+  for (const rel of nativeEntries) {
+    assert.match(rel, /^vendor\/ofm-native\/(?:active\.json|bundle-[0-9a-f]{64}\.json\.gz)$/,
+      `native bundle packaging must name immutable files, not its mutable cache: ${rel}`)
+  }
+  const listed = new Set(listPackageFiles(repoRoot))
+  const missing = []
+  const walk = rel => {
+    const abs = path.join(repoRoot, ...rel.split('/'))
+    const stat = fs.lstatSync(abs)
+    if (stat.isDirectory()) {
+      for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+        walk(`${rel}/${entry.name}`)
+      }
+    } else if (stat.isFile() && !listed.has(rel)) {
+      missing.push(rel)
+    }
+  }
+  for (const rel of ['package.json', ...(pkgJson.files ?? [])]) walk(rel)
+  assert.deepEqual(missing, [], `listPackageFiles missed shipped runtime files: ${missing.join(', ')}`)
+})
+
+await checkAsync('a non-file installation scratch path is refused before writes and transaction state', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const copy = fs.copyFileSync
+  let packageWrites = 0
+  try {
+    fs.mkdirSync(path.join(pkg, 'client.js.ofm-new'))
+    fs.copyFileSync = (source, target, ...args) => {
+      if (target.startsWith(pkg + path.sep)) packageWrites++
+      return copy(source, target, ...args)
+    }
+    const updater = fixtureUpdater(pkg, data, OLD)
+    await assert.rejects(() => updater.apply(), /unsafe package path.*client\.js\.ofm-new.*regular file/)
+    assert.equal(packageWrites, 0)
+    assert.equal(updater.status().phase, 'idle')
+    assert.equal(updater.status().recoveryRequired, false)
+    assert.equal(updaterVersion(pkg), OLD)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), oldFiles['index.js'])
+  } finally {
+    fs.copyFileSync = copy
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
   }

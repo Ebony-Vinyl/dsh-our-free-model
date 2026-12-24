@@ -712,7 +712,7 @@ await check('a queue body is recognised in the HTTP shape', () => {
   const body = JSON.stringify({ code: '10605', message: JSON.stringify({ isQueued: true, retryAfterSeconds: 30 }) })
   const info = parseQueueInfo(body)
   assert.equal(info?.retryAfterSeconds, 30)
-  assert.equal(queueDelayMs(info), QUEUE_MAX_DELAY_MS, 'a 30s wait must be capped at 10s')
+  assert.equal(queueDelayMs(info), 30_000, 'the declared 30s wait must be preserved')
 })
 
 await check('a queue body is recognised in the SSE inner shape (no code field)', () => {
@@ -738,7 +738,7 @@ await check('a non-queue body is not mistaken for a queue', () => {
 await check('throwIfQueued raises with a capped delay', () => {
   assert.throws(
     () => throwIfQueued({ code: '10605', message: JSON.stringify({ isQueued: true, retryAfterSeconds: 60 }) }),
-    error => error instanceof ModelQueuedError && error.retryAfterMs === QUEUE_MAX_DELAY_MS,
+    error => error instanceof ModelQueuedError && error.retryAfterMs === 60_000,
   )
   assert.doesNotThrow(() => throwIfQueued({ ok: true }))
 })
@@ -768,8 +768,21 @@ await check('retry-after honours 0 and never sends a bare number to Date.parse',
   assert.equal(parseRetryAfterMs('-5'), undefined, 'a negative value must be invalid, not a year')
   assert.equal(parseRetryAfterMs(''), undefined)
   assert.equal(parseRetryAfterMs(null), undefined)
+  for (const invalid of ['9'.repeat(307), '1.25', '2e1', '0x10', '12/12/2026', 'Tue, 30 Feb 2026 12:00:00 GMT']) {
+    assert.equal(parseRetryAfterMs(invalid), undefined, `${invalid} is not a valid Retry-After`)
+  }
   const at = Date.UTC(2026, 10, 22, 0, 0, 0)
   assert.equal(parseRetryAfterMs(new Date(at + 5_000).toUTCString(), at), 5_000)
+  // All three RFC 9110 HTTP-date forms are GMT, including asctime with a
+  // single-digit space-padded day (Dec 4 2026 was a Friday).
+  const december = Date.UTC(2026, 11, 4, 8, 0, 0)
+  assert.equal(parseRetryAfterMs('Fri, 04 Dec 2026 08:00:00 GMT', december), 0)
+  assert.equal(parseRetryAfterMs('Friday, 04-Dec-26 08:00:00 GMT', december), 0)
+  assert.equal(parseRetryAfterMs('Fri Dec  4 08:00:00 2026', december), 0)
+  assert.equal(parseRetryAfterMs('Fri, 04 Dec 2026 08:00:05 GMT', december), 5_000)
+  // Two-digit years must use a rolling window, not Date.parse's 1950 pivot.
+  assert.equal(parseRetryAfterMs('Saturday, 01-Jan-50 00:00:00 GMT', Date.UTC(2049, 11, 31, 23, 59, 55)), 5_000)
+  assert.equal(parseRetryAfterMs('Sunday, 06-Nov-94 08:49:37 GMT', december), 0)
   assert.equal(retryAfterMsFromHeaders({ get: () => '7' }), 7_000)
 })
 

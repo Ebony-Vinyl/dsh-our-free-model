@@ -11,6 +11,7 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-standalone-lan-'))
 const dataDir = path.join(scratch, 'data')
 const model = 'mimo-v2.6-flash-free'
 let calls = 0
+let embeddingCalls = 0
 let streamGate
 let notifyUpstreamClosed
 const frame = value => `data: ${JSON.stringify(value)}\n\n`
@@ -20,6 +21,12 @@ const upstream = http.createServer((req, res) => {
     if (req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ data: req.url === '/models' ? [] : [{ id: model }] }))
+      return
+    }
+    if (req.url === '/v1/embeddings') {
+      embeddingCalls++
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ data: [{ embedding: Array(2048).fill(0.25) }] }))
       return
     }
     calls++
@@ -39,6 +46,7 @@ const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = upstreamUrl
 process.env.OUR_FREE_MODEL_KILO_BASE = upstreamUrl
 const { startLanRelay } = await import('../src/forward.js')
+const { setEacAccessReader } = await import('../src/aggregate.js')
 const { startStandalone } = await import('../packages/standalone/service.mjs')
 const relayStarts = []
 const startRelay = async ({ config, ...options }) => {
@@ -74,7 +82,23 @@ const request = async (base, route, { body, key, headers = {}, method } = {}) =>
   try { value = JSON.parse(text) } catch { value = text }
   return { status: response.status, value, headers: response.headers, text }
 }
-const management = (route, options = {}) => request(service.url, `/api/management${route}`, { key: localKey, ...options })
+const management = (route, options = {}) => {
+  const explicit = Object.prototype.hasOwnProperty.call(options, 'key')
+    || Object.prototype.hasOwnProperty.call(options.headers ?? {}, 'cookie')
+  return request(service.url, `/api/management${route}`, explicit ? options : {
+    ...options,
+    headers: { ...(options.headers ?? {}), cookie },
+  })
+}
+const loginPrivileged = async () => {
+  const response = await fetch(service.url + '/api/management/session', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: readSettings().managementKey }),
+    signal: AbortSignal.timeout(10000),
+  })
+  assert.equal(response.status, 200)
+  cookie = response.headers.get('set-cookie').split(';')[0]
+}
 const settings = async patch => {
   const response = await management('/settings', { body: patch })
   assert.equal(response.status, 200, response.text)
@@ -114,6 +138,7 @@ try {
   service = await startStandalone(options)
   await service.ready
   localKey = readSettings().forwardKey
+  await loginPrivileged()
   await service.runtime.refreshCatalog({ probe: false })
   await check('fresh service keeps LAN off and management on IPv4 loopback', async () => {
     assert.equal(service.lan.enabled, false)
@@ -126,7 +151,7 @@ try {
     assert.equal(summary.value.settings.standaloneLanPort, 0)
     assert.equal(summary.value.capabilities.lan, true)
     assert.equal((await management('/lan/key')).value.key, '')
-    const login = await management('/session', { key: '', body: { key: localKey } })
+    const login = await management('/session', { key: '', body: { key: readSettings().managementKey } })
     assert.equal(login.status, 200)
     cookie = login.headers.get('set-cookie').split(';')[0]
   })
@@ -384,6 +409,7 @@ try {
     assert.equal(readSettings().standaloneLanKey, lanKey)
     assert.equal(readSettings().forwardKey, localKey)
     assert.equal((await management('/summary', { key: '', headers: { cookie: oldCookie } })).status, 401)
+    await loginPrivileged()
     assert.equal((await lanRequest('/v1/models')).status, 200)
   })
   await check('concurrent LAN changes serialize and the final disable leaves no listener', async () => {
@@ -406,6 +432,36 @@ try {
     assert.equal(service.lan.running, false)
     assert.equal(readSettings().standaloneLanKey, lanKey)
   })
+  for (const host of ['127.0.0.1', '::1']) {
+    await check(`embeddings via LAN with ${host} management require the exact LAN key`, async () => {
+      const directory = path.join(scratch, host === '::1' ? 'embed6' : 'embed4')
+      fs.mkdirSync(directory)
+      const key = 'LAN-embeddings-fixture'
+      const provider = { enabled: true, apiKey: 'eac-fixture', baseUrl: upstreamUrl + '/v1' }
+      fs.writeFileSync(path.join(directory, 'settings.json'), JSON.stringify({
+        standaloneLanKey: key, aggregate: { enabled: true, providers: { eac_models: provider } },
+      }))
+      const eacAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+      const instance = await startStandalone({ ...options, dataDir: directory, host, lanEnabled: true, eacAccess })
+      // A second service may own the process-wide fallback. Both listeners must use this instance's reader.
+      const restore = setEacAccessReader(() => ({ available: false }))
+      try {
+        await instance.ready
+        const base = `http://127.0.0.1:${instance.lan.port}`
+        const body = { model: 'eac_models/eac/nemotron-3.5-embed-1b', input: 'fixture' }
+        const before = embeddingCalls
+        for (const route of ['/v1/embeddings', '/embeddings']) {
+          for (const badKey of ['', 'wrong', key.toLowerCase()]) {
+            assert.equal((await request(base, route, { key: badKey, body })).status, 401)
+          }
+          const response = await request(base, route, { key, body })
+          assert.equal(response.status, 503, route)
+          assert.equal(response.value.error.code, 'eac_service_unavailable')
+        }
+        assert.equal(embeddingCalls, before)
+      } finally { restore(); await instance.close() }
+    })
+  }
   await check('IPv6 loopback management uses an inference-only IPv4 relay target', async () => {
     let ipv6
     const startCount = relayStarts.length
@@ -461,8 +517,14 @@ try {
       })
       await isolated.ready
       const saved = JSON.parse(fs.readFileSync(isolated.keyFile, 'utf8'))
+      const session = await fetch(isolated.url + '/api/management/session', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: saved.managementKey }),
+      })
+      assert.equal(session.status, 200)
+      const sessionCookie = session.headers.get('set-cookie').split(';')[0]
       pending = request(isolated.url, '/api/management/settings', {
-        key: saved.forwardKey, body: { standaloneLanEnabled: true },
+        key: '', headers: { cookie: sessionCookie }, body: { standaloneLanEnabled: true },
       }).catch(() => undefined)
       await starting
       const closed = isolated.close()
@@ -495,7 +557,7 @@ try {
         process: { argv: ['node', 'cli.mjs', ...flags], once() {}, stdout: { write: text => { output += text } }, stderr: { write: text => { output += text } } },
       })
       await new Promise(resolve => setImmediate(resolve))
-      assert.deepEqual(JSON.parse(JSON.stringify(received)), expected)
+      assert.deepEqual(JSON.parse(JSON.stringify(received)), { ...expected, backgroundLocalHub: true })
       assert.ok(!output.includes(localKey) && !output.includes(lanKey))
     }
     for (const value of ['-1', '65536', '1.5', 'abc']) {

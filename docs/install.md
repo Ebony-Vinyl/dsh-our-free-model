@@ -4,6 +4,10 @@ README 只给最短路径。这里补齐每一种安装方式与常见报错的�
 
 ---
 
+## 通过 DSH 插件市场安装
+
+按 [README 中的步骤](../README.md#通过-dsh-插件市场安装)添加 OFM 索引源。DSH 会从 npm 已发布的正式版中选择与当前宿主兼容的最高版本。
+
 ## 从 npm 安装
 
 > **⚠️ 不要安装 npm 上那个裸名的 `dsh-our-free-model`。**
@@ -59,10 +63,10 @@ PROFILE_UPGRADE_REQUIRED: offline dependency migration is not yet available
 以真实目录手工安装时，使用可信源码打出的本地 tarball：
 
 1. 创建 `<DSH_HOME>/profiles/<profile>/vendor/`，在审核过的本仓库目录运行 `npm pack --ignore-scripts --pack-destination "<DSH_HOME>/profiles/<profile>/vendor"`，或将本仓库正式发布的同版本 tarball 放入该目录。本地打包不执行 npm 发布。
-2. 在 profile 的 `package.json` 的 dependencies 中加入 `"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.1.tgz"`。文件名版本跟随仓库 `package.json`，不要改成同名 npm 注册表版本；再通过宿主的安装流程解析依赖。
+2. 在 profile 的 `package.json` 的 dependencies 中加入 `"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.6.tgz"`。文件名版本跟随仓库 `package.json`，不要改成同名 npm 注册表版本；再通过宿主的安装流程解析依赖。
 3. 在 dsh.profile.bundles 末尾追加 `"dsh-our-free-model"`。
 
-包管理器拥有这份安装的字节时，同时将 bundle config 或插件 `settings.json` 的 `distribution` 设为 `managed`，由包管理器统一更新；应用内升级、公告 feed 与热重载会停用，模型功能保留。以后更新时替换可信 tarball 并同步依赖路径，避免包管理器按旧锁文件恢复旧版本。
+包管理器拥有这份安装的字节时，同时将 bundle config 或插件 `settings.json` 的 `distribution` 设为 `managed`，由包管理器统一更新；应用内升级、版本公告与热重载会停用，模型功能保留。以后更新时替换可信 tarball 并同步依赖路径，避免包管理器按旧锁文件恢复旧版本。
 
 若手工复制发布文件，必须复制完整包，包括 `adapter/`、`src/`、`locale/`、`vendor/` 下的引擎资源目录（`engine.json`、LICENSE、NOTICE 与对应二进制），以及 `vendor/channel-pack/` 下的 `pack.js`、WASM、LICENSE、NOTICE；只复制入口脚本会导致渠道加载失败。
 
@@ -75,7 +79,7 @@ patch 层会自动生效；两处同时注册将报错 duplicate loader entry id
 
 插件由整合包（EAC 整合包、Mojobox 等）安装时，更新时机与文件字节由安装方控制：
 安装时将 bundle config 设为 distribution: 'managed'（或向 settings.json 写入
-同一字段），插件的应用内升级、公告 feed 与热重载即全部停用——两个写入方同时操作
+同一字段），插件的应用内升级、版本公告与热重载即全部停用——两个写入方同时操作
 同一安装目录只会导致目录损坏；模型 lane 不受影响。相关验收见
 scripts/offline-test.mjs；目录就绪记录（manifest 0.15 / 出处 / 许可 / 完整性）
 位于 catalog/ 下。
@@ -106,6 +110,20 @@ DSH_HOME= dsh --profile  --dump-config | grep our-free-model
 应当只出现一个 id: our-free-model。
 
 ---
+
+## Windows 桌面版覆盖安装
+
+如果 3.1.0 下载完更新后安装程序没有打开，或提示「安装交接未就绪」，请手动覆盖安装一次。旧版仍负责启动第一次升级。
+
+1. 从[正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)的 Assets 下载 Windows x64 安装包和同一版本的 `SHA256SUMS`。下载困难时，可以在另一台能访问 GitHub 的设备上下载这两个文件后一起拷贝。
+2. 在文件所在目录打开 PowerShell，把下面命令中的 `<版本>` 换成实际版本号。命令只计算文件的 SHA-256 校验值。
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 -LiteralPath ".\Our.Free.Model_<版本>_x64-setup.exe" | Select-Object -ExpandProperty Hash
+   ```
+
+3. 用记事本打开 `SHA256SUMS`，找到安装包同名的那一行。逐字比较全部 64 位校验值，忽略字母大小写。如果找不到同名记录或数值不一致，请停止安装，重新下载并核对。
+4. 确认一致后退出 OFM，运行安装程序并选择原安装位置。保留 `~/.our-free-model` 配置目录。再次打开「应用更新」检查当前版本。
 
 ## 常见安装报错
 
@@ -143,7 +161,7 @@ git 执行 `git ls-remote`。若本机 git 配置了 `insteadOf` 重写（常见
 
 ## 桌面安装包（macOS，社区构建）
 
-DSH 插件本体无需构建、解压即用；**桌面安装包**（Our Free Model 桌面壳）官方目前只发布 Windows 版。macOS 版为社区构建：源码改动见 [PR #421](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/421)，可逐行审计；预打好的 Apple Silicon（arm64）包以社区 Release 的版本和校验值为准，也可以自己从源码构建（macOS 上执行 `npm --prefix packages/desktop run build`，完整流水线见 `.github/workflows/build-macos.yml`）。
+DSH 插件本体无需构建、解压即用；**桌面安装包**（Our Free Model 桌面壳）在同一 Release 中提供 Windows 版与 macOS 社区构建。macOS 版源码改动见 [PR #421](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/421)，可逐行审计；预打好的 Apple Silicon（arm64）包以该 Release 的版本和校验值为准，也可以自己从源码构建（macOS 上执行 `npm --prefix packages/desktop run build`，完整流水线见 `.github/workflows/build-macos.yml`）。
 
 下载后建议先核对校验和（SHA256 见 PR / Release）：
 

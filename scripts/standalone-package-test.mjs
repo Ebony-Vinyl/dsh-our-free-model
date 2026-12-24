@@ -34,13 +34,23 @@ if (args.length === 1 && args[0] === '--sources-only') {
     console.log('ok 1 isolated CLI loads the complete package source graph')
     const serviceUrl = pathToFileURL(path.join(scratch, 'packages/standalone/service.mjs')).href
     const dataDir = path.join(scratch, 'isolated-data')
+    // Windows runs six real ACL PowerShell checks per start, twice: measured
+    // 2–5.3s/check, about 22s + 22s. Keep the child budget above that.
+    const serviceTimeoutMs = process.platform === 'win32' ? 300000 : 30000
     const result = execFileSync(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict'
       import fs from 'node:fs'
       import { startStandalone } from ${JSON.stringify(serviceUrl)}
       const original = globalThis.fetch
+      const embeddingModel = 'eac/nemotron-3.5-embed-1b'
+      let embeddingRequests = 0
       globalThis.fetch = (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input))
+        if (url.href === 'https://embeddings.invalid/v1/embeddings') {
+          assert.equal(JSON.parse(init.body).model, embeddingModel)
+          embeddingRequests++
+          return Promise.resolve(Response.json({ data: [{ embedding: Array(2048).fill(0.25) }] }))
+        }
         return url.hostname === '127.0.0.1' || url.hostname === 'localhost'
           ? original(input, init) : Promise.resolve(Response.json({ data: [] }))
       }
@@ -71,19 +81,44 @@ if (args.length === 1 && args[0] === '--sources-only') {
         })
         assert.equal(native.status, 200)
         assert.ok((await native.json()).channels.length > 0)
+        const settingsFile = service.keyFile
         await service.close()
         service = undefined
         assert.ok(!fs.existsSync(dataDir + '/service.lock'))
-        service = await startStandalone(options)
+        const saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
+        const provider = { enabled: true, apiKey: 'package-fixture', baseUrl: 'https://embeddings.invalid/v1' }
+        saved.aggregate = { enabled: true, providers: { eac_models: provider } }
+        fs.writeFileSync(settingsFile, JSON.stringify(saved))
+        const eacAccess = () => ({ available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() })
+        service = await startStandalone({ ...options, eacAccess })
         assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).forwardKey, key)
         console.log('ok 2 isolated service starts, serves every UI chunk and locked native channels, enforces auth and restarts with its key')
+        const embed = () => fetch(service.url + '/v1/embeddings', {
+          method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'eac_models/' + embeddingModel, input: 'fixture' }),
+        })
+        // Exercise a transient file failure only in this isolated package, then retry without a restart.
+        const table = new URL('../../src/providers/eac-capabilities.json', ${JSON.stringify(serviceUrl)})
+        const hidden = new URL('eac-capabilities.hidden', table)
+        fs.renameSync(table, hidden)
+        try {
+          const missing = await embed()
+          assert.equal(missing.status, 503)
+          await missing.text()
+          assert.equal(embeddingRequests, 0)
+        } finally { fs.renameSync(hidden, table) }
+        const embedded = await embed()
+        assert.equal(embedded.status, 503)
+        assert.equal((await embedded.json()).error.code, 'eac_service_unavailable')
+        assert.equal(embeddingRequests, 0)
+        console.log('ok 3 package refuses retired embeddings with or without the capability file and never sends the stored key')
       } finally { await service?.close() }
-    `], { cwd: os.tmpdir(), env, encoding: 'utf8', timeout: 30000 })
+    `], { cwd: os.tmpdir(), env, encoding: 'utf8', timeout: serviceTimeoutMs })
     process.stdout.write(result)
     console.log(`Source package verification passed: ${files.length} files; ZIP/runtime/permissions require macOS --package verification`)
   } finally {
     assert.equal(path.dirname(scratch), path.resolve(os.tmpdir()))
-    fs.rmSync(scratch, { recursive: true, force: true })
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
   process.exit(0)
 }
@@ -226,6 +261,7 @@ try {
     assert.ok(paths.every(file => !/(^|\/)(?:node_modules|\.git|\.aoci|settings\.json|channel-credentials\.json|service\.lock|\.env)(\/|$)/.test(file)))
     for (const unwanted of ['index.js', 'client.js', 'src/updater.js', 'src/reload.js', 'feed/manifest.json']) assert.ok(!paths.includes(unwanted))
     assert.ok(paths.includes('vendor/channel-pack/qoder-auth-wasm.wasm'))
+    assert.ok(paths.includes('src/providers/eac-capabilities.json'))
     assert.ok(paths.includes('runtime/LICENSE'))
     assert.ok(paths.includes('THIRD_PARTY_NOTICES.txt'))
   })

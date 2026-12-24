@@ -69,7 +69,7 @@ const BIG_DIFF = [
   '',
 ].join('\n')
 
-const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks', 'feedback']
 
 // ── module resolution ────────────────────────────────────────────────────────
 /**
@@ -166,6 +166,24 @@ say(`free lane stub at ${freeLane.base}`)
 // aggregate lane that pings it must not reach the internet from a preview run. A
 // local listing stands in, which also makes 「测试」 and 「发现模型」 safe to click.
 const aggregateRequests = []
+const headroomServer = http.createServer((req, res) => {
+  const chunks = []
+  req.on('data', row => chunks.push(row))
+  req.on('end', () => {
+    let body = {}
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { /* scripted */ }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      messages: (body.messages ?? []).map(message => ({ ...message, content: `${message.content ?? ''} [headroom]` })),
+      stats: { tokens_before: 1800, tokens_after: 700, tokens_saved: 1100 },
+    }))
+  })
+})
+await new Promise(resolve => headroomServer.listen(0, '127.0.0.1', resolve))
+headroomServer.unref()
+const headroomBase = `http://127.0.0.1:${headroomServer.address().port}`
+say(`headroom stub at ${headroomBase}`)
+
 const aggregateServer = http.createServer((req, res) => {
   const url = String(req.url ?? '')
   if (req.method === 'GET' && url.endsWith('/models')) {
@@ -189,42 +207,36 @@ say(`aggregate provider stub at ${aggregateBase}`)
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-ui-preview-'))
 process.env.DSH_HOME = home
 const forwardPort = await freePort()
-// The plugin fires a first announcement-feed poll 12 s after boot. Its shipped
-// sources are GitHub URLs, and a `feedUrl` override is tried *before* them rather
-// than instead of them — so pointing it at a dead port would still fall through to
-// the internet. A local feed that answers on the first try is what keeps this run
-// on the machine; the news section then renders two real cards in every pass.
-const feedItems = [
-  { id: 'ui-preview-1', title: '预览用公告：本机 feed', level: 'info', createdAt: new Date(Date.now() - 86_400_000).toISOString(), html: '<p>这一条来自 ui-preview 起的本地 feed，用来把「公告中心」渲染成有内容的状态。</p>' },
-  { id: 'ui-preview-2', title: '预览用公告：更新提示', level: 'update', createdAt: new Date(Date.now() - 3_600_000).toISOString(), html: '<p>第二条，用来验证 <code>update</code> 级别的徽章与排版。</p>', link: { url: 'https://example.invalid/notes', label: '说明' } },
-]
-let feedRequests = 0
-const feedServer = http.createServer((req, res) => {
-  if (String(req.url ?? '').startsWith('/feed.json')) {
-    feedRequests += 1
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ fetchedAt: Date.now(), source: 'ui-preview', announcements: feedItems }))
-    return
-  }
-  res.writeHead(404)
-  res.end()
+// Announcements are version-bound release introductions. A stale installed
+// version plus an injected fetch fixture keeps this preview on the machine and
+// renders the post-update announcement card without any network access.
+const releaseIntroFixture = version => ({
+  version,
+  id: `release-v${version}`,
+  title: `v${version} 更新说明`,
+  level: 'update',
+  html: '<p>这一条来自 ui-preview 的发布产物夹具，用来渲染版本更新后的公告中心。</p><p><code>update</code> 级别与图文排版均可检查。</p>',
+  source: 'ui-preview',
+  link: { url: 'https://example.invalid/notes', label: '说明' },
 })
-await new Promise(resolve => feedServer.listen(0, '127.0.0.1', resolve))
-feedServer.unref()
-const feedPort = feedServer.address().port
 const dataDir = path.join(home, 'our-free-model')
 fs.mkdirSync(dataDir, { recursive: true })
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   enabled: true,
   probeIntervalMinutes: 15,
-  // Nothing in this run may leave the machine: the release check is off outright,
-  // and the feed is pointed at a dead loopback port (see `feedPort` above).
+  // Nothing in this run may leave the machine: automatic update checks are off
+  // and the announcement fetch is injected below.
   updateCheckHours: 0,
-  feedUrl: `http://127.0.0.1:${feedPort}/feed.json`,
+  installedVersion: '0.0.0',
   forward: { enabled: true, host: '127.0.0.1', port: forwardPort, lan: { enabled: false, port: 0 } },
   // Both savers on, at levels that are not the shipped default ('off' for the
   // prompt families) — the segmented picker has to show a real selection.
-  tokenSaver: { enabled: true, rtk: true, prompts: { caveman: 'wenyan', ponytail: 'lite' } },
+  tokenSaver: {
+    enabled: true,
+    rtk: true,
+    prompts: { caveman: 'wenyan', ponytail: 'lite' },
+    headroom: { enabled: true, url: headroomBase, compressUserMessages: false, timeoutMs: 4000 },
+  },
   aggregate: {
     enabled: true,
     providers: {
@@ -391,7 +403,7 @@ if (fs.existsSync(extensionRegistryPath)) {
 const { apply, inject } = await import(pathToFileURL(path.join(ROOT, 'index.js')).href)
 const routes = []
 const ctx = fakeContext({ inject, mounted: ['llm', 'webServer', 'timer', 'connection', 'attachments'], onRegister: route => routes.push(route) })
-apply(ctx, {})
+apply(ctx, { releaseNotesFetch: async version => releaseIntroFixture(version) })
 const api = () => routes.find(route => route.kind === 'prefix')?.handler
 await until(() => api() !== undefined, { what: 'the settings API route', timeoutMs: 5000 })
 say(`plugin booted; DSH_HOME ${home}`)
@@ -431,13 +443,12 @@ const statsView = (await callRoute(api(), 'GET', '/api/our-free-model/stats')).j
 say(`savings: ${JSON.stringify(statsView.savings)}`)
 await until(async () => (await callRoute(api(), 'GET', '/api/our-free-model/clients')).json?.running === true,
   { what: 'the forward listener to be up', timeoutMs: 30000 })
-// The first feed poll lands 12 s after boot. Waiting for it here is what makes the
-// news section identical in every pass, and the report below is what proves the run
-// read the local copy instead of falling through to the shipped GitHub sources.
+// The version-update intro is fetched once at boot from the injected artifact
+// fixture, making the announcement section deterministic across preview passes.
 await until(async () => (await callRoute(api(), 'GET', '/api/our-free-model/announcements')).json?.fetchedAt > 0,
-  { what: 'the first feed poll', timeoutMs: 30000 })
+  { what: 'the release introduction', timeoutMs: 30000 })
 const feedView = (await callRoute(api(), 'GET', '/api/our-free-model/announcements')).json
-say(`feed: ${(feedView.items ?? []).length} item(s) from "${feedView.source}" — local feed server answered ${feedRequests} request(s)${feedView.error ? `, error ${feedView.error}` : ''}`)
+say(`announcements: ${(feedView.items ?? []).length} release item(s) from "${feedView.source}"${feedView.error ? `, error ${feedView.error}` : ''}`)
 const summaryView = (await callRoute(api(), 'GET', '/api/our-free-model/summary')).json
 say(`forward listener: running=${summaryView.settings.forward.running} port=${summaryView.settings.forward.actualPort}`)
 say(`catalog: ${summaryView.catalog.length} rows (free ${summaryView.catalog.filter(row => row.channel === undefined || row.channel === null).length}, aggregate ${summaryView.catalog.filter(row => row.channel === 'aggregate').length}, combo ${summaryView.catalog.filter(row => row.channel === 'combo').length})`)
@@ -607,12 +618,10 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
     say(`#root holds: ${diagnostic.root.slice(0, 500) || '(nothing)'}`)
     throw error
   }
-  const labels = await page.$$eval('.ofm_tabs .ofm_tab', nodes => nodes.map(node => node.textContent.replace(/\s+/g, ' ').trim()))
-  if (labels.length !== TABS.length) problems.push(`${variant}: the tab strip has ${labels.length} tabs, expected ${TABS.length} (${labels.join(' | ')})`)
 
   // The first visit opens the disclaimer dialog over the whole page, so every
   // click below lands on the scrim and times out — the harness then reports
-  // "could not be driven" for all thirteen tabs while the page is perfectly
+  // "could not be driven" for all fourteen tabs while the page is perfectly
   // fine. Photograph a returning user: acknowledge once (the ack persists in
   // the plugin's settings, so the later variants see no dialog at all) and wait
   // for the scrim to leave the DOM before clicking anything.
@@ -629,12 +638,33 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
     }
   }
 
+  // The page strip lists one group at a time, so every tab is counted by walking
+  // the five groups rather than by reading the strip once. This has to run after
+  // the first-visit dialog is gone: clicking the groups under the scrim times out.
+  const labels = []
+  for (const index of [0, 1, 2, 3, 4]) {
+    await page.locator('.ofm_navgroup').nth(index).click()
+    for (const text of await page.locator('.ofm_tabs .ofm_tab').allTextContents()) {
+      const clean = text.replace(/\s+/g, ' ').trim()
+      if (!labels.includes(clean)) labels.push(clean)
+    }
+  }
+  await page.locator('.ofm_navgroup').first().click()
+  if (labels.length !== TABS.length) problems.push(`${variant}: the navigation reaches ${labels.length} pages, expected ${TABS.length} (${labels.join(' | ')})`)
+
   for (const entry of shots) {
     // One shot failing (a control that never appeared, a selector that matches
     // nothing) must not cost the rest of the run its screenshots.
     try {
       if (entry.tab !== undefined) {
-        await page.click(`.ofm_tabs .ofm_tab >> nth=${TABS.indexOf(entry.tab)}`)
+        // A page lives under its group: open the group first, then the page.
+        const group = await page.evaluate(id => {
+          const groups = [...document.querySelectorAll('.ofm_navgroup')]
+          const index = groups.findIndex(node => node.dataset.pages?.split(',').includes(id))
+          return index
+        }, entry.tab)
+        if (group >= 0) await page.locator('.ofm_navgroup').nth(group).click()
+        await page.click(`#ofm-tab-${entry.tab}`)
         await waitForSettled(page)
       }
       if (entry.before !== undefined) {
@@ -867,7 +897,7 @@ await shoot({
       // The enhancement detail: the declared hooks render as chips.
       tab: 'extensions', label: 'extensions+detail+hooks', file: 'extensions-detail-hooks.png',
       before: async page => {
-        await page.locator('.ofm_extcard').filter({ hasText: 'model-filter' }).getByRole('button', { name: '详情', exact: true }).click()
+        await page.locator('[data-ofm-extension-id=model-filter] [aria-haspopup=dialog]').click()
       },
       after: async page => { await page.keyboard.press('Escape') },
     },
@@ -875,7 +905,7 @@ await shoot({
       // The lane-takeover badge, in the drawer that decides the install.
       tab: 'extensions', label: 'extensions+detail+replaces', file: 'extensions-detail-kilo.png',
       before: async page => {
-        await page.locator('.ofm_extcard').filter({ hasText: 'kilo-free' }).getByRole('button', { name: '详情', exact: true }).click()
+        await page.locator('[data-ofm-extension-id=kilo-free] [aria-haspopup=dialog]').click()
       },
       after: async page => { await page.keyboard.press('Escape') },
     },
@@ -894,6 +924,7 @@ await shoot({
   shots: [
     { tab: 'aggregate', label: 'aggregate cards', file: 'aggregate-cards.png', selector: '.ofm_sec >> nth=0' },
     { tab: 'saver', label: 'saver prompt savers', file: 'saver-savers.png', selector: '.ofm_sec >> nth=1' },
+    { tab: 'saver', label: 'saver headroom', file: 'saver-headroom.png', selector: '.ofm_sec >> nth=3' },
     { tab: 'routing', label: 'routing chains', file: 'routing-cards.png', selector: '.ofm_sec >> nth=0' },
     { tab: 'gateway', label: 'gateway clients', file: 'gateway-clients.png', selector: '.ofm_sec >> nth=2' },
   ],
@@ -939,7 +970,8 @@ async function interactionPass() {
   page.on('pageerror', error => errors.push(String(error?.message ?? error)))
   await page.goto(`${origin}/?locale=zh`, { waitUntil: 'load' })
   await page.waitForSelector('.ofm_tabs .ofm_tab', { timeout: 15000 })
-  await page.click(`.ofm_tabs .ofm_tab >> nth=${TABS.indexOf('saver')}`)
+  await page.locator('.ofm_navgroup', { hasText: '调优' }).first().click()
+  await page.click('#ofm-tab-saver')
   await waitForSettled(page)
   const rtk = page.locator('.ofm_sec').nth(2).locator('.ofm_switch').first()
   const read = async () => await rtk.getAttribute('aria-checked')
@@ -967,10 +999,13 @@ if (process.env.OFM_PREVIEW_HOLD === '1') {
   await new Promise(() => {})
 }
 await browser.close()
+if (process.argv.includes('--hold')) {
+  say(`holding the preview open at ${origin} (--hold)`)
+  await new Promise(() => {})
+}
 server.close()
 for (const dispose of ctx.__disposers ?? []) { try { dispose() } catch { /* teardown is best effort */ } }
 freeLane.close()
-feedServer.close()
 aggregateServer.close()
 // Windows keeps a handle on the scratch home for a beat after the browser and
 // the extension workers let go; a locked temp dir must not fail an otherwise

@@ -12,11 +12,12 @@
  *
  * This rides the direct fetch, not the user's outlet: the outlet exists for the
  * model lanes, and a broken proxy must not take the recommendation page down
- * with it — the same reason the announcement feed bypasses it.
+ * with it — the same reason release introductions bypass it.
  *
  * @module src/picks.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { restrictPermissions } from './open-external.js'
@@ -145,7 +146,10 @@ export function createPickStats({ repos = PICK_REPOS, fetchImpl = fetch, cacheFi
         headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-our-free-model' },
         signal: AbortSignal.timeout ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined,
       })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (!response.ok) {
+        discardResponseBody(response)
+        throw new Error(`HTTP ${response.status}`)
+      }
       const parsed = parseRepo(row.id, row.repo, await response.json())
       if (parsed === undefined) throw new Error('no star count in the answer')
       return parsed

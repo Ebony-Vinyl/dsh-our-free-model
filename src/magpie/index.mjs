@@ -8,6 +8,8 @@ export { openEngineStore } from './store.mjs'
 export { WorkbenchError } from './errors.mjs'
 export { LATEST_URL, OFFICIAL_REPOSITORY, SIGNATURE_SCHEME, SOURCE_NOTICE, assetName, lockRelease, compileTrustedKeys, verifyReleaseSignature } from './source.mjs'
 
+const stopUnconfirmed = 'MAGPIE_STOP_UNCONFIRMED'
+
 export async function openWorkbenchDownload(options = {}) {
   const trustedKeys = compileTrustedKeys(options.trustedKeys)
   const platform = options.platform ?? `${process.platform}-${process.arch}`
@@ -33,15 +35,24 @@ class WorkbenchDownload {
   [inspect.custom]() { return this.status() }
   toJSON() { return this.status() }
   #assert() { if (this.#closed) fail('MAGPIE_CLOSED') }
-  #runtimeReady() {
-    if (!this.#enabled || !this.#session) return false
-    try { const value = this.#session.handle.status(); return value?.state === 'ready' && value.owned === true } catch { return false }
+  #sessionStatus() {
+    try { return this.#session?.handle.status() } catch { return null }
+  }
+  #runtimeReady(runtime = this.#sessionStatus()) {
+    return this.#enabled && runtime?.state === 'ready' && runtime.owned === true
+  }
+  #runtimeError(runtime = this.#sessionStatus()) {
+    const code = runtime?.error
+    return code === stopUnconfirmed || code === 'MAGPIE_POSIX_PORT_OWNERSHIP' || code === 'MAGPIE_POSIX_TOOLS_UNAVAILABLE' ? code : null
   }
   status() {
     const snapshot = this.#closed ? null : this.#store.snapshot()
-    const ready = !this.#closed && this.#runtimeReady()
+    const runtime = this.#sessionStatus()
+    const ready = !this.#closed && this.#runtimeReady(runtime)
     const exited = this.#state === 'ready' && !ready
-    return { state: this.#closed ? 'closed' : exited ? 'process-exited' : this.#state, platform: this.#options.platform, installed: snapshot?.records.length ?? 0, active: snapshot?.active ?? null, previous: snapshot?.previous ?? null, enabled: this.#enabled && !this.#closed, ready, error: exited ? 'MAGPIE_PROCESS_EXITED' : this.#error, progress: structuredClone(this.#progress), source: { ...SOURCE_NOTICE } }
+    const runtimeError = this.#runtimeError(runtime)
+    const error = runtimeError === stopUnconfirmed ? runtimeError : exited ? runtimeError ?? 'MAGPIE_PROCESS_EXITED' : this.#error
+    return { state: this.#closed ? 'closed' : exited ? 'process-exited' : this.#state, platform: this.#options.platform, installed: snapshot?.records.length ?? 0, active: snapshot?.active ?? null, previous: snapshot?.previous ?? null, enabled: this.#enabled && !this.#closed, ready, error, progress: structuredClone(this.#progress), source: { ...SOURCE_NOTICE } }
   }
   async #run(state, fn, { signal, timeoutMs } = {}) {
     this.#assert(); aborted(signal)
@@ -53,7 +64,7 @@ class WorkbenchDownload {
     const operation = { controller, promise: null }; this.#operation = operation
     this.#state = state; this.#error = null
     operation.promise = Promise.resolve().then(() => fn(controller.signal)).catch(error => {
-      const failure = controller.signal.aborted ? new WorkbenchError('MAGPIE_CANCELLED') : safe(error)
+      const failure = controller.signal.aborted && error?.code !== stopUnconfirmed ? new WorkbenchError('MAGPIE_CANCELLED') : safe(error)
       this.#error = failure.code; this.#state = failure.code === 'MAGPIE_CANCELLED' ? 'cancelled' : 'error'
       throw failure
     }).finally(() => {
@@ -140,16 +151,28 @@ class WorkbenchDownload {
     try {
       const checked = await this.#store.inspect(record.id, this.#options.trustedKeys)
       const trusted = checked.verification.state === 'VERIFIED', runnable = trusted && !!this.#options.launcher
-      const connected = record.id === this.#session?.id && this.#runtimeReady()
-      return { state: connected ? 'READY' : 'READY_BYTES_ONLY', version: record.plan.tag, id: record.id, bytesReady: true, signature: checked.verification, processRunnable: runnable, processConnected: connected, reason: connected ? null : !trusted ? checked.verification.reason : !this.#options.launcher ? 'MAGPIE_LAUNCHER_MISSING' : record.id === this.#session?.id && this.#enabled ? 'MAGPIE_PROCESS_EXITED' : 'MAGPIE_DISABLED' }
+      const selected = record.id === this.#session?.id
+      const connected = selected && this.#runtimeReady()
+      const inactive = selected ? this.#runtimeError() ?? (this.#enabled ? 'MAGPIE_PROCESS_EXITED' : 'MAGPIE_DISABLED') : 'MAGPIE_DISABLED'
+      return { state: connected ? 'READY' : 'READY_BYTES_ONLY', version: record.plan.tag, id: record.id, bytesReady: true, signature: checked.verification, processRunnable: runnable, processConnected: connected, reason: connected ? null : !trusted ? checked.verification.reason : !this.#options.launcher ? 'MAGPIE_LAUNCHER_MISSING' : inactive }
     } catch (error) { return { state: 'NOT_READY', version: record.plan.tag, id: record.id, bytesReady: false, processRunnable: false, processConnected: false, reason: safe(error).code } }
+  }
+  async #stopHandle(handle) {
+    const timeout = AbortSignal.timeout(this.#options.stopTimeoutMs)
+    let result
+    try { result = await waitFor(Promise.resolve().then(() => handle.stop()), timeout) }
+    catch (error) {
+      if (error instanceof WorkbenchError && error.code === stopUnconfirmed ||
+        timeout.aborted && /^(?:darwin|linux)-/.test(this.#options.platform)) fail(stopUnconfirmed)
+      fail('MAGPIE_STOP_FAILED')
+    }
+    if (result?.stopped !== true) fail('MAGPIE_STOP_FAILED')
   }
   async #stop() {
     this.#enabled = false
     const session = this.#session
     if (!session) return
-    const result = await waitFor(Promise.resolve().then(() => session.handle.stop()), AbortSignal.timeout(this.#options.stopTimeoutMs)).catch(() => fail('MAGPIE_STOP_FAILED'))
-    if (result?.stopped !== true) fail('MAGPIE_STOP_FAILED')
+    await this.#stopHandle(session.handle)
     if (this.#session === session) this.#session = null
   }
   disable() {
@@ -161,7 +184,7 @@ class WorkbenchDownload {
       await operation?.promise.catch(() => {})
       this.#state = 'stopping'
       try { await this.#stop(); this.#state = this.#store.snapshot().records.length ? 'installed' : 'uninstalled'; this.#error = null; return this.status() }
-      catch (error) { this.#state = 'error'; this.#error = 'MAGPIE_STOP_FAILED'; throw safe(error) }
+      catch (error) { this.#state = 'error'; this.#error = safe(error).code; throw safe(error) }
     })()
     this.#disabling = pending
     pending.finally(() => { if (this.#disabling === pending) this.#disabling = null }).catch(() => {})
@@ -212,14 +235,14 @@ class WorkbenchDownload {
         return this.readiness({ version: record.id })
       } catch (error) {
         this.#enabled = false
-        let stopFailed = false
+        let stopError
         if (handle?.stop) {
-          const result = await waitFor(Promise.resolve().then(() => handle.stop()), AbortSignal.timeout(this.#options.stopTimeoutMs)).catch(() => null)
-          if (result?.stopped !== true) { this.#session = { id: record.id, handle }; stopFailed = true }
+          try { await this.#stopHandle(handle) }
+          catch (failure) { this.#session = { id: record.id, handle }; stopError = failure }
         }
         if (!committed) await this.#store.finishActivation(record.id, false)
         else await this.#store.restoreSelection(selection)
-        if (stopFailed) fail('MAGPIE_STOP_FAILED')
+        if (stopError) throw stopError
         throw current.aborted ? new WorkbenchError('MAGPIE_CANCELLED') : safe(error, 'MAGPIE_LAUNCH_FAILED')
       } finally { clearTimeout(readyTimer) }
     }, options)

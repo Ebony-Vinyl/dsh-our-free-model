@@ -4,9 +4,15 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { AuthError, fail } from './errors.mjs'
+import { cleanPowerShellEnv } from '../windows-powershell.mjs'
+import { createWindowsAdministratorCheck, isPrivateWindowsAcl, WINDOWS_ADMINISTRATORS_SID } from '../windows-private-acl.mjs'
 
 const execute = promisify(execFile)
-const processOptions = { timeout: 10_000, windowsHide: true, maxBuffer: 64 * 1024 }
+// Get-Acl / icacls are synchronous PowerShell startups. On a loaded Windows
+// machine a single call has been observed above 10s; killing it turns a slow
+// machine into AUTH_STORAGE_UNSAFE. Keep a generous ceiling so a slow check
+// still reports the real ACL result.
+const processOptions = { timeout: 30_000, windowsHide: true, maxBuffer: 64 * 1024 }
 let sidPromise
 function systemCommand(name) {
   const root = process.env.SystemRoot
@@ -22,6 +28,7 @@ async function currentSid() {
     })
   return sidPromise
 }
+const isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => systemCommand('whoami.exe'), options: processOptions })
 
 export async function assertPlainFile(file, { directory = false, missing = false } = {}) {
   let stat
@@ -68,13 +75,13 @@ export async function verifyPrivatePaths(paths) {
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
   try {
     const { stdout } = await execute(systemCommand('powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-      ...processOptions, env: { ...process.env, OFM_AUTH_ACL_PATHS: JSON.stringify(paths) },
+      ...processOptions, env: { ...cleanPowerShellEnv(), OFM_AUTH_ACL_PATHS: JSON.stringify(paths) },
     })
     const rows = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
     if (!Array.isArray(rows) || rows.length !== paths.length) fail('AUTH_STORAGE_UNSAFE')
+    const administrator = rows.some(row => row?.owner === WINDOWS_ADMINISTRATORS_SID) ? await isAdministrator() : false
     for (const row of rows) {
-      if (row.owner !== sid || !Array.isArray(row.rules) || !row.rules.some(rule => rule.sid === sid && rule.type === 'Allow')) fail('AUTH_STORAGE_UNSAFE')
-      if (row.rules.some(rule => rule.type !== 'Allow' || ![sid, 'S-1-5-18'].includes(rule.sid))) fail('AUTH_STORAGE_UNSAFE')
+      if (!isPrivateWindowsAcl(row, sid, administrator)) fail('AUTH_STORAGE_UNSAFE')
     }
   } catch { fail('AUTH_STORAGE_UNSAFE') }
   for (const file of paths) {

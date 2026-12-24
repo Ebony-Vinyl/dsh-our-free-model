@@ -1,5 +1,69 @@
 # OFM 项目状态记忆
 
+## 2026-12-20 工作流统一画布、实时子智能体图谱与合并 main（本地集成分支，合并进行中）
+
+当前工作树正在把本地快照 `18c26eb4` 合并到最新 `origin/main` `094f66ae`；冲突尚未全部收口，以下为本地增量源码与验证边界，不把合并前结果写成合并后的最终交付。
+
+| 位置 | 内容 | 验证状态 |
+| --- | --- | --- |
+| `packages/local-hub/workflows/*`、`packages/standalone/frontend/workflows/*` | 计划与工作流合并为一张统一画布：任务与流程节点同图，任务依赖与流程边可从两端拖动/重连，文档/看板按需展开；任务与节点卡片统一大圆角，展示职责、状态、模型、耗时、token、当前活动与最近工具 | 合并前本地快照：工作流全套 41/41；`activity.test.mjs` 3/3、`engine.test.mjs` 7/7。合并后待复验 |
+| `packages/local-hub/workflows/{engine,executors}.mjs` | 运行节点实时遥测：`node.activity` SSE 覆盖 model/thinking/responding/tool_start/tool_end/usage；运行记录持久化 `model`/`activity`/`tools`（≤8）/`steps`/`usage`，工具提示只保留 ≤80 字符的安全摘要 | 同上（`activity.test.mjs`） |
+| `packages/standalone/agent-sessions/**`、`agent-sessions.mjs`、`management.mjs` | 多 Agent 实时图谱后端：适配 Codex、Claude、DSH、ZCode、Qoder、Gemini/Qwen、OpenCode、Cline/Roo/Kilo、VS Code 系（Cursor/Trae/Qoder/Windsurf/Kiro）与通用 JSONL；按项目聚合父子层级、消息依赖、模型、状态、耗时、token 与最近工具；不可读格式保留运行态节点，不读取凭据 | 源码已落盘；合并后运行 `scripts/agent-sessions-test.mjs` 与接口验证 |
+| `packages/standalone/frontend/agent-graph.*`、`agents.tsx`、`shell.tsx` | Agents 页子智能体图谱：卡片图/树形切换、运行中/全部过滤、单个智能体聚焦与同项目全量大图、折叠完成、跟随与详情面板；顶栏显示运行中/失败徽标；卡片集中呈现职责、状态、模型、耗时、token、当前动作与最近工具 | 源码已落盘；合并后跑 typecheck、静态回归与浏览器验收 |
+| `packages/standalone/frontend/{code-review,memory-panel,local-hub/pages/*,local-hub/capability.css}` | Code Review、记忆与 Local Hub 页面（router/review/guard/research/vision）视觉与交互打磨：收敛装饰性小字与解释性文案、放大卡片圆角、减少嵌套卡片、统一反馈与减弱动效 | 源码已落盘；合并后验收 |
+| `scripts/pack-standalone.mjs`、`scripts/registry-test.mjs`、`scripts/standalone-frontend-test.mjs` | 按 main + 本地合并目标合并打包与静态回归：纳入 `agent-sessions`、`studio.html`、NVIDIA/EAC capability；registry 测试改校验结构/能力证据/禁止项，不再硬编码失效数量；前端测试保留 Phosphor/动效/图谱与 main 首屏分包契约 | 合并收口时统一复验 |
+
+本轮合并已确认 provider 注册表目标为 main 78 + 本地 44 = 122 家、839 个模型条目：保留 main 的 `eac_models` 与运行期使用的 `src/providers/eac-capabilities.json`，已退役的 `nvidia_nim` 不恢复；本地 `src/providers/nvidia-capabilities.json` 仅作历史证据保留。`scripts/registry-test.mjs` 已按 `eac_models` ↔ `eac-capabilities.json` 做去 `eac/` 前缀归一化校验并通过（122/839）。
+
+## 合并前本地增量摘要（2026-12-19 至 2026-12-20 早前）
+
+- 新增 Workflow、Memory、Code Review、Retrieval、Guard、Router、Review、Research、Vision、Structured 模块与页面，以及 Agent CLI 生成计划、Markdown 文档/任务 DAG、`ofm-workflows` MCP（`plan` / `list` / `get` / `save` / `set_task_status`）和资源库「记忆」页签。
+- 全站图标迁移至 MIT Phosphor Icons（移除 Lucide），保留 `prefers-reduced-motion` 与 `data-motion="off"` 双门控；侧栏使用滑行高亮；原生 `<dialog>` 恢复公共层居中。
+- 上述模块在合并前本地快照有各自验证记录；合并 `origin/main` 后只补受影响入口与组合验证，不把旧结果扩展到合并后的制品。真实 CodeRabbit CLI/GitLab、真实上游账号与外部服务验收仍为 `NOT_RUN`。
+- 历史 NVIDIA 号池探测记录以 [EAC 维护说明](docs/local-hub/eac-capabilities.md) 与下方 main 的 EAC 章节为准，2026-12-12 的旧号池细节不再作为当前状态。
+
+## EAC 模型维护
+
+旧配置仅在本机保留。直连、预览和依赖这些模型的远程操作已停用，返回 503。以下记录反映历史版本，当前接口以 [维护说明](docs/local-hub/eac-capabilities.md) 为准。
+
+## 2026-12-13 两棵开发树合并与 EAC Star 门禁（本地集成分支）
+
+集成分支 `integrate/eac-star-gate-20261212`，工作树 `D:\our free model\.ofm-integration-20261212`，基于 `fix/disclaimer-dialog-center-20261212`，合并主工作树 EAC 能力源码与临时工作树的弹窗居中修复。未 push，未发布。
+
+| 范围 | 结果 | 验证 |
+| --- | --- | --- |
+| EAC 模型目录 | 42 条目录中 17 条实测可用（15 chat/vision/safety + 2 embedding）进入可选列表；25 条 404/历史/临时 503 保留在 `unverifiedModels` 并记录原因，不再进入 picker | `eac-capability-catalog-test` 8/8 |
+| Star 门禁 | `postAggregateJson`/`postAggregateStreamed` 统一要求 EAC `authorized && starred`、状态新鲜；缺失/过期/无 lane/网关失败均在 EAC 上游前 403 `STAR_REQUIRED`；Local Hub 映射 403 `LH_FORBIDDEN` | star-gate、eac-ports、capability-wiring 17/17 |
+| 前端 | Local Studio 新增检索、结构化、router/review 历史、guard 策略编辑与结构化决策、research 报告列表；导航 18 项；修复 `hubRequest` 默认 GET/POST 回归与 QQ 导航能力 ID；已测试的实验性能力可运行并保留 experimental 标记 | 七页 1440/820 浏览器验收、三操作通过 |
+| Star UI | 插件端与独立端模型页在未授权时显示锁、EAC 登录与 GitHub Star 入口，禁用测试；EAC 未返回 repo 时使用默认仓库 | typecheck/build、浏览器锁定态 |
+| DSH 内核 | peer 范围保留 0.2.2 系列并加入 `^0.3.0-rc.1`；适配 0.3 图片目标字段、账号池 `ctx.get`；`dsh-llm-legacy` 固定 0.1.5-rc.2 | 内核契约测试 5/5 |
+| 安全 | 聚合成功/失败/流式 JSON 统一线性脱敏（含 Unicode 转义与键名，保留数字/布尔/null）、32 MiB 上限、总开关、EAC 已验证模型白名单与按实例授权；guard 冲突标签/重复键 fail closed、审计类别修复；WebP 去除 EXIF/XMP/ICCP；research 解析线性预算；retrieval 删除回收不可达分片 | guard 33/33、aggregate/embedding 33/33、star-gate/ports/wiring 17/17、research 27/27、retrieval 27/27、vision 11/11 |
+
+全量 `packages/local-hub` 测试 455/455；`scripts/local-hub-capability-e2e.mjs` 六类能力与 embedding 通过；独立端 typecheck、UI build、插件 client build `--check` 通过。25 条未验证 EAC 模型没有进入 picker；真实 GitHub Star/EAC 授权与 EAC 上游未在本轮重新执行，17 条可用性沿用 2026-12-12 的真实探测证据。结构化预测仍为 `verified:false`，默认无 invoke；部分旧管理接口仍只在源码/API 层存在，未新增页面。
+
+## 架构治理基线（2026-12-06，本地隔离 worktree）
+
+- 基线：`origin/main` = `5a441a83`（2026-12-05）。
+- 本轮开发分支：`arch/dev-baseline-20261206`，worktree `D:\our free model\.ofm-arch-dev`；扩展仓基线 `568d634`，分支 `arch/ext-dev-baseline-20261206`，worktree `D:\our free model\.ofm-ext-dev`。
+- 基线验证：`node scripts/test-all.mjs --mode contributor` = 149/151；失败项 `workbench-management`（engine/start 500）与 `standalone-package`（Windows ACL 启动预算超时），均为基线既有问题。
+- 历史治理分支 `refactor/ofm-architecture-entropy`（`cbd7c917`）与 main 双向分叉，只作实现参考；其 PASS 不自动适用于本基线。
+- 治理入口与任务池见 [docs/architecture-governance](docs/architecture-governance/README.md)；本目录所有提交仅保留在本地，未 push。
+
+## 2026-12-05 issue/PR 修复批次（本地）
+
+本批在 `release/fixes-20261205` 上按修复组 cherry-pick，基于 main `8ff3402f`；未包含 UI roster 大改（留在本地 `fix-ui-models-20261205`）。
+
+- 安装/加载：#1094/#1077/#1096/#1029 硬链接、#1080 LobsterAI 命名空间、#728 import 退避、#987 scoped 身份。
+- 更新/签到：#1083 update cadence + auto-checkin fail-closed；#1082 uninstall 清理。
+- 渠道：#990 30 分钟排队、#959/#994 ZCode 空 ack、#1055 TRAE 413/200K、#716 needsReauth、#1092 MiniMax tool name、#783/#849 Qoder 动态目录、Gemini 404/并发。
+- 模型：#1104 官方 GLM-5.4/Gemini 4 Carbon-Argon/Qwen4-Max；TRAE plan identity。
+- 安全：#947 部分（disclaimer v3、显式凭据发现、EAC 正文告知、隐私文档）；运营方政策/签名仍待。
+- 测试：全量 148/151；scoped-publish 已由 helper 修复、standalone-package 单跑通过、workbench-management 在干净 main 同样失败（Windows 引擎启动，既有）；关键套件与实机 standalone/desktop 通过。
+
+## EAC GitHub 授权（2026-12-03，本地分支）
+
+修复 #1031、#1032、#1033、#1079 涉及的挂载路径、一次性换码和界面状态。贡献者套件 144/144 通过；本机 DSH 隔离 profile 配合本地 GitHub 替身验证了授权、限流恢复、换码响应丢失及状态核验失败。生产网关仍待部署。
+
 ## 当前修复任务（2026-11-29）
 
 - 范围：按总控授权修复 full-137 分支第 1–9 项；第 10 项真实账号/真实上游验收不执行。两仓在同一隔离父目录的本地 `dev/full-137-packages` 分支提交，没有 push、发布或签名操作，原工作区 HEAD/状态已回读一致。

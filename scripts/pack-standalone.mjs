@@ -24,27 +24,39 @@ const sourceFiles = [
   'packages/standalone/cli.mjs',
   'packages/standalone/service.mjs',
   'packages/standalone/management.mjs',
+  'packages/standalone/account-health.mjs',
   'packages/standalone/desktop-update.mjs',
+  'packages/standalone/release-notes.mjs',
+  // Live subagent graph adapters imported by the standalone service.
+  'packages/standalone/agent-sessions.mjs',
+  'packages/standalone/agent-sessions/index.mjs',
+  'packages/standalone/agent-sessions/shared.mjs',
+  ...['claude', 'cline', 'codex', 'dsh', 'gemini', 'generic-jsonl', 'opencode', 'qoder', 'qwen', 'vscode', 'zcode', 'zed']
+    .map(name => `packages/standalone/agent-sessions/adapters/${name}.mjs`),
   'packages/standalone/login-terminal.mjs',
   'packages/standalone/open-external.mjs',
   'packages/standalone/eac.mjs',
   'packages/standalone/workbench.mjs',
   'packages/standalone/client-terminal.mjs',
   'packages/standalone/providers.mjs',
+  'packages/standalone/embeddings-forward.mjs',
   'packages/standalone/library.mjs',
   'packages/standalone/routing.mjs',
   'packages/standalone/feedback.mjs',
   ...['business', 'contracts', 'credentials', 'images', 'runtime', 'worker']
     .map(name => `packages/standalone/channels/${name}.mjs`),
   'packages/standalone/web/index.html',
+  'packages/standalone/web/studio.html',
   'packages/standalone/web/assets.json',
-  ...['adapter', 'aggregate', 'anthropic', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
-    'egress', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-optimize',
-    'loopback-fetch', 'magpie-engine', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'open-external', 'probe', 'recovery',
-    'store', 'stream', 'subscriptions', 'subscription-completion', 'subscription-adapter', 'token-saver', 'trust', 'upstream', 'vault', 'vault-data', 'vault-anchor']
+  ...['account-health', 'health-stats', 'adapter', 'aggregate', 'model-metadata', 'anthropic', 'audio-http', 'catalog', 'channel', 'combos', 'disclaimer', 'eac', 'eac-login', 'eac-user', 'effort',
+    'egress', 'embeddings-forward', 'engine-payload', 'forward', 'gemini', 'http', 'kilo', 'local-models', 'local-optimize',
+    'loopback-fetch', 'magpie-engine', 'magpie-models', 'magpie-policy', 'messages', 'model-test', 'multimodal', 'open-external', 'probe', 'recovery',
+    'response-body', 'store', 'stream', 'subscriptions', 'subscription-completion', 'subscription-adapter', 'token-saver', 'trust', 'upstream', 'vault', 'vault-data', 'vault-anchor']
     .map(name => `src/${name}.js`),
   ...['completion', 'runtime', 'stats'].map(name => `src/core/${name}.js`),
   'src/core.js',
+  'src/accounts/core/errors.js',
+  'src/accounts/core/upstream-signals.js',
   'src/bun-fetch.js',
   // The opencode2api port the free lane's shaping layer delegates to
   // (src/o2a/SYNC.md), shipped as the release bundle built by
@@ -52,6 +64,26 @@ const sourceFiles = [
   'src/o2a.js',
   // The extension platform the standalone service mounts like the plugin does
   'src/extensions.js',
+  'src/safe-remove.mjs',
+  // The market's native install path is imported by the standalone management
+  // router; leaving it out would make every desktop 安装 button a module error.
+  'src/native-market.js',
+  'src/trae-max-context.mjs',
+  'src/canonical-json.js',
+  'src/registry-locators.js',
+  'src/plugin-platform/production-config.mjs',
+  'src/plugin-platform/windows-powershell.mjs',
+  'src/plugin-platform/windows-private-acl.mjs',
+  'src/plugin-platform/sources/security.mjs',
+  ...['index', 'vault', 'security', 'errors'].map(name => `src/plugin-platform/auth/${name}.mjs`),
+  // Local Hub consumes the existing raw helper authority, not another bundled
+  // copy of its process/filesystem policy.
+  ...['errors', 'filesystem', 'lock', 'process'].map(name => `src/plugin-platform/helpers/${name}.mjs`),
+  'src/plugin-platform/adapters/sse.mjs',
+  'src/plugin-platform/mcp/index.mjs',
+  'src/plugin-platform/operations/errors.mjs',
+  'src/plugin-platform/tools.mjs',
+  ...['adapters/common', 'adapters/mcp-client', 'core/guards'].map(name => `src/agent-runtime/${name}.mjs`),
   ...platformAssets,
   'vendor/magpie/LICENSE',
   'vendor/magpie/NOTICE.md',
@@ -66,9 +98,13 @@ const sourceFiles = [
   // The semver helpers extensions.js imports (updater.js is not shipped here)
   'src/semver.js',
   'src/providers/index.js',
+  'src/eac-compat.js',
   'src/providers/registry.json',
+  'src/providers/nvidia-capabilities.json',
+  // embeddings-forward reads this file at runtime, outside the module import graph.
+  'src/providers/eac-capabilities.json',
   'src/route/classify.js',
-  ...['index', 'inject', 'prompts'].map(name => `src/token-saver/${name}.js`),
+  ...['index', 'inject', 'prompts', 'headroom'].map(name => `src/token-saver/${name}.js`),
   ...['index', 'constants', 'autodetect', 'applyFilter', 'hitLine', 'registry']
     .map(name => `src/token-saver/compact/${name}.js`),
   ...['buildOutput', 'dedupLog', 'find', 'gitDiff', 'gitLog', 'gitStatus', 'grep', 'ls',
@@ -78,6 +114,26 @@ const sourceFiles = [
   'vendor/channel-pack/LICENSE',
   'vendor/channel-pack/NOTICE.md',
 ].sort()
+
+export function localHubSourceFiles(root = repositoryRoot) {
+  const prefix = 'packages/local-hub'
+  const files = []
+  function collect(relative) {
+    for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      if (['test', 'tests', 'fixtures', 'simulator', 'node_modules'].includes(entry.name)
+        || /(?:\.test\.mjs|\.d\.ts)$/.test(entry.name) || entry.name.toLowerCase() === 'readme.md') continue
+      if (relative === 'packages/local-hub/bench' && entry.name === 'smoke-windows.mjs') continue
+      if (relative === 'packages/local-hub/vision' && entry.name === 'test-image.mjs') continue
+      const next = `${relative}/${entry.name}`
+      if (entry.isSymbolicLink()) throw new Error('Local Hub packaging rejects symbolic links')
+      if (entry.isDirectory()) collect(next)
+      else if (entry.isFile() && /\.(?:mjs|json|md|txt|ps1|cs|py)$/.test(entry.name)) files.push(next)
+      else throw new Error(`Unexpected Local Hub runtime file: ${next}`)
+    }
+  }
+  collect(prefix)
+  return files.sort()
+}
 
 export function standaloneSourceFiles() {
   const assets = JSON.parse(regularBytes(path.join(repositoryRoot, 'packages/standalone/web/assets.json')))
@@ -91,14 +147,15 @@ export function standaloneSourceFiles() {
   if (verifier.format !== 'ofm-artifact-verifier/1' || !Array.isArray(verifier.files) || verifier.files.length === 0 || verifier.files.some(row => !/^(?:sdk|scripts)\/[A-Za-z0-9._/-]+$/.test(row.path) || row.path.split('/').some(part => ['.', '..', ''].includes(part)))) throw new Error('Artifact verifier consumer lock is invalid')
   const bundleRoot = defaultProductionBundleRoot()
   const nativeFiles = fs.existsSync(path.join(bundleRoot, 'active.json')) ? readProductionBundle(bundleRoot).files.map(file => `vendor/ofm-native/${file}`) : []
-  return [
+  return [...new Set([
     ...sourceFiles,
+    ...localHubSourceFiles(),
     ...platformBundleFiles(repositoryRoot),
     ...nativeFiles,
     consumerPrefix + 'consumer.lock.json',
     ...verifier.files.map(row => consumerPrefix + row.path),
     ...assets.map(name => `packages/standalone/web/${name}`),
-  ].sort()
+  ])].sort()
 }
 
 function regularBytes(file) {

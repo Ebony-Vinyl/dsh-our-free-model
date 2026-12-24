@@ -1,3 +1,4 @@
+// governance: not-registered Imports buildPackage and verifyArtifact from sibling ofm-extensions/scripts/artifact-lib/index.mjs for worker/vault fixtures.
 // Real native artifact, vault, worker and HTTP; synthetic provider only.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,7 +11,7 @@ import { createExtensionRuntime } from '../../extensions.js'
 import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from '../candidate.mjs'
 import { buildPackage, verifyArtifact } from '../../../../ofm-extensions/scripts/artifact-lib/index.mjs'
 
-async function fixture(t, { expired = false, recovery, direct, operation } = {}) {
+async function fixture(t, { expired = false, recovery, direct, operation, read, enabled = true, authenticate = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-product-candidate-')), cleanups = [], calls = []
   t.after(async () => { try { for (const close of cleanups.reverse()) await close() } finally { fs.rmSync(root, { recursive: true, force: true }) } })
   const values = {
@@ -33,18 +34,20 @@ async function fixture(t, { expired = false, recovery, direct, operation } = {})
   const manifest = structuredClone(minimalManifest)
   manifest.id = id; manifest.permissions = { network: [origin], secrets: [], storage: false }
   manifest.contributes.providers = [{ id, name: 'Synthetic product provider', operationKinds: ['chat', 'responses', 'messages', ...(operation?.kinds ?? [])], authMethods: [{ id: 'key', label: 'Synthetic key', kind: 'api-key', inputSchema: {}, resumable: false }] }]
-  fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), `export function createPlugin(){return {providers:{'${id}':{'request.prepare'(input){return {requestId:input.requestId,transport:'http',url:${JSON.stringify(origin)}+'/'+input.kind+'/'+input.input.segment,method:'POST',body:input.input,credentialRef:input.extensions.ofmCredentialRef,responseProtocol:({chat:'openai-chat',responses:'openai-responses',messages:'anthropic-messages'})[input.kind]}}}}}}`)
+  const workerReadMethods = Object.entries(read?.worker ?? {}).map(([method, cases]) => `${JSON.stringify(method)}(input){const value=${JSON.stringify(cases)}[input.testCase];return ${JSON.stringify(method)}==='usage.read'&&input.testCase==='valid'?{...value,accountRef:input.accountRef}:value}`).join(',')
+  fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), `export function createPlugin(){return {providers:{'${id}':{'request.prepare'(input){return {requestId:input.requestId,transport:'http',url:${JSON.stringify(origin)}+'/'+input.kind+'/'+input.input.segment,method:'POST',body:input.input,credentialRef:input.extensions.ofmCredentialRef,responseProtocol:({chat:'openai-chat',responses:'openai-responses',messages:'anthropic-messages'})[input.kind]}},${workerReadMethods}}}}}`)
   fs.writeFileSync(path.join(sourceDirectory, 'ofm-plugin.json'), JSON.stringify(manifest))
   fs.writeFileSync(path.join(sourceDirectory, 'LICENSE'), 'MIT synthetic fixture only\n')
   fs.writeFileSync(path.join(sourceDirectory, 'NOTICE'), 'Synthetic mechanism; no live upstream claims\n')
   fs.writeFileSync(path.join(sourceDirectory, 'ofm-build.json'), JSON.stringify({ schemaVersion: 1, files: ['main.mjs', 'ofm-plugin.json', 'ofm-build.json', 'LICENSE', 'NOTICE'], licenseFiles: ['LICENSE'], noticeFiles: ['NOTICE'] }))
   const built = buildPackage({ sourceDirectory, artifactsRoot: path.join(root, 'artifacts') }), checked = verifyArtifact(built.path)
   const binding = [{ target: 'header', name: 'authorization', secret: 'access', prefix: 'Bearer ' }]
-  let authority, preflights = 0, refreshes = 0, recoveries = 0
-  const options = { id, purpose: 'product', environment: {}, snapshot: { contract: 'ofm-native-mechanism/1', packages: [{ root: path.join(built.path, 'files'), manifest: checked.runtime.manifest, files: checked.runtime.files, artifactDigest: checked.descriptor.digest, runtimeContentSha256: checked.descriptor.runtimeContentSha256, enabled: true }] }, bindAuthAuthority(value) { authority = value }, trustedProviders: [{ packageId: id, providerId: id, artifactDigest: checked.descriptor.digest, credentialBindings: binding,
+  let authority, preflights = 0, refreshes = 0, recoveries = 0, initializedEnabled
+  const options = { id, purpose: 'product', environment: {}, snapshot: { contract: 'ofm-native-mechanism/1', packages: [{ root: path.join(built.path, 'files'), manifest: checked.runtime.manifest, files: checked.runtime.files, artifactDigest: checked.descriptor.digest, runtimeContentSha256: checked.descriptor.runtimeContentSha256, enabled }] },
+    initialize({ isPackageEnabled }) { initializedEnabled = isPackageEnabled(id) }, bindAuthAuthority(value) { authority = value }, trustedProviders: [{ packageId: id, providerId: id, artifactDigest: checked.descriptor.digest, credentialBindings: binding,
     requestProfiles: Object.fromEntries(['chat', 'responses', 'messages', ...(operation?.kinds ?? [])].map(kind => [kind, { origin, path: `/${kind}/{segment}`, method: 'POST', pathParams: { segment: { pattern: '^[A-Za-z0-9_-]{1,256}$' } }, credentialBindings: binding, ...(recovery ? { recoveryStatuses: [401] } : {}) }])),
     adapter: { begin: async () => ({ state: 'completed', credential: { secrets: { access: 'synthetic-old-key' }, expiresAt: Date.now() + (expired ? -1000 : 3600000) } }), step: async () => ({ state: 'waiting' }), refresh: async () => { refreshes++; return { secrets: { access: 'synthetic-fresh-key' }, expiresAt: Date.now() + 3600000 } } },
-    services: { ...(recovery ? { async onRequestFailure({ request, status, diagnostic }, context) { recoveries++; assert.equal(status, 401); assert.equal(diagnostic.private, 'must-not-enter-events'); await authority.refresh(request.accountRef, { expectedRevision: context.expectedRevision, signal: context.signal }); return { retry: true, input: { ...request.input, segment: 'recovered' } } } } : {}), services: { ...(direct ? { execute: (request, context) => direct.stream(request, context) } : {}), async beforeRequest({ accountRef }, context) { preflights++; if (expired && context.expectedRevision === 1) await authority.refresh(accountRef, { expectedRevision: context.expectedRevision, signal: context.signal }) } } },
+    services: { ...(recovery ? { async onRequestFailure({ request, status, diagnostic }, context) { recoveries++; assert.equal(status, 401); assert.equal(diagnostic.private, 'must-not-enter-events'); await authority.refresh(request.accountRef, { expectedRevision: context.expectedRevision, signal: context.signal }); return { retry: true, input: { ...request.input, segment: 'recovered' } } } } : {}), services: { ...(direct ? { execute: (request, context) => direct.stream(request, context) } : {}), ...(read?.host ? { read: { methods: Object.fromEntries(Object.entries(read.host).map(([method, cases]) => [method, async params => { const value = structuredClone(cases[params.testCase]); if (method === 'usage.read' && params.testCase === 'valid') value.accountRef = params.accountRef; return value }])) } } : {}), async beforeRequest({ accountRef }, context) { preflights++; if (expired && context.expectedRevision === 1) await authority.refresh(accountRef, { expectedRevision: context.expectedRevision, signal: context.signal }) } } },
   }] }
   if (operation) {
     options.permissionGrants = { [id]: ['operations', 'resources'] }
@@ -56,14 +59,19 @@ async function fixture(t, { expired = false, recovery, direct, operation } = {})
   const candidate = await openCandidateHost({ directory, options, extensions, ready: extensions.init(), hostVersion: '2.8.4' })
   cleanups.push(() => candidate.close())
   const rpc = (method, params = {}) => candidate.dispatch({ method, packageId: id, providerId: id, params })
-  const login = await rpc('auth.begin', { methodId: 'key' })
+  const login = authenticate ? await rpc('auth.begin', { methodId: 'key' }) : undefined
   const execute = async (kind = 'chat', segment = 'safe') => {
     const stream = await rpc('request.execute', { request: { requestId: `request-${kind}`, accountRef: login.accountRef, kind, input: { segment }, sessionId: 'session', turnId: 'turn' } })
     const events = []; for await (const event of stream) events.push(event)
     return events
   }
-  return { calls, rpc, execute, get preflights() { return preflights }, get refreshes() { return refreshes }, get recoveries() { return recoveries }, accountRef: login.accountRef }
+  return { calls, rpc, execute, get initializedEnabled() { return initializedEnabled }, get preflights() { return preflights }, get refreshes() { return refreshes }, get recoveries() { return recoveries }, accountRef: login?.accountRef }
 }
+
+test('disabled packages expose their persisted state to host initialization', async t => {
+  const h = await fixture(t, { enabled: false, authenticate: false })
+  assert.equal(h.initializedEnabled, false)
+})
 
 test('declared HTTP recovery renews and reprepares once before any event is visible', async t => {
   const recovery = { rejects: 1 }, h = await fixture(t, { recovery })
@@ -128,4 +136,39 @@ test('chat Responses and Messages execute through the artifact worker and exact 
   assert.deepEqual(h.calls.map(row => row.url), ['/chat/safe', '/responses/safe', '/messages/safe'])
   for (const segment of ['%2Flogin', '../login', 'safe/extra']) await assert.rejects(h.execute('chat', segment), { code: 'CANDIDATE_ENDPOINT_PROFILE_MISMATCH' })
   assert.equal(h.calls.length, 3)
+})
+
+for (const branch of ['host', 'worker']) test(`${branch} read services validate model contracts and account ownership`, async context => {
+  const id = 'fixture-product'
+  const model = { id: 'sample-model', providerId: id, operationKinds: ['chat'], contextWindow: null, maxOutput: null, source: { version: '1.0.0', source: 'https://example.invalid/catalog', verifiedAt: null } }
+  const otherAccount = { packageId: id, providerId: id, accountId: 'different-account' }
+  const modelCases = {
+    valid: [model],
+    nonArray: { id: 'sample-model' },
+    malformed: [{ id: 'sample-model', providerId: id, operationKinds: [] }],
+    wrongProvider: [{ ...model, providerId: 'other-provider' }],
+    wrongAccount: [{ ...model, accountRef: otherAccount }],
+    malformedAccount: [{ ...model, accountRef: { packageId: id, providerId: id } }],
+  }
+  const usage = { accountRef: { packageId: id, providerId: id, accountId: 'placeholder-account' }, fetchedAt: null, state: 'unknown', windows: [], plan: null, credits: null, calls: null }
+  const usageCases = {
+    valid: usage,
+    wrongAccount: { ...usage, accountRef: otherAccount },
+    malformedAccount: { ...usage, accountRef: { packageId: id, providerId: id } },
+    missingFields: { accountRef: usage.accountRef, state: 'unknown' },
+  }
+  const modelErrors = { nonArray: 'CANDIDATE_INVALID_MODELS', malformed: 'CONTRACT_INVALID', wrongProvider: 'CANDIDATE_ACCOUNT_SCOPE_DENIED', wrongAccount: 'CANDIDATE_ACCOUNT_SCOPE_DENIED', malformedAccount: 'CONTRACT_INVALID' }
+  const usageErrors = { wrongAccount: 'CANDIDATE_ACCOUNT_SCOPE_DENIED', malformedAccount: 'CONTRACT_INVALID', missingFields: 'CONTRACT_INVALID' }
+  const read = { [branch]: { 'models.list': modelCases, 'models.refresh': modelCases, 'usage.read': usageCases } }
+  const harness = await fixture(context, { read })
+  for (const method of ['models.list', 'models.refresh']) {
+    assert.deepEqual(await harness.rpc(method, { accountRef: harness.accountRef, testCase: 'valid' }), [model])
+    for (const [testCase, code] of Object.entries(modelErrors)) {
+      await assert.rejects(harness.rpc(method, { accountRef: harness.accountRef, testCase }), { code }, `${branch} ${method} ${testCase}`)
+    }
+  }
+  assert.deepEqual(await harness.rpc('usage.read', { accountRef: harness.accountRef, testCase: 'valid' }), { ...usage, accountRef: harness.accountRef })
+  for (const [testCase, code] of Object.entries(usageErrors)) {
+    await assert.rejects(harness.rpc('usage.read', { accountRef: harness.accountRef, testCase }), { code }, `${branch} usage.read ${testCase}`)
+  }
 })

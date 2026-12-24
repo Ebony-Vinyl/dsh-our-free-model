@@ -54,14 +54,20 @@ export async function verifyChannelStorageCompatibility() {
       accounts: [account], credentials: { [account.credentialRef]: token }, disabledModels: { loomy: { fixture: true } },
       permanentLocks: { loomy: true } }
     let imported, writes = 0
-    const credentials = { async set(ref, value) { writes++; assert.equal(value, token) }, async resolve() { return { value: token } } }
+    const stored = new Map()
+    const credentials = { async set(ref, value) { writes++; stored.set(ref, value) },
+      async resolve(ref) { return stored.has(ref) ? { value: stored.get(ref) } : undefined } }
     const pool = { async replaceAll(...value) { imported = value },
-      getStateSnapshot: () => ({ accounts: [account], disabledModels: payload.disabledModels }),
+      getStateSnapshot: () => ({ accounts: imported?.[0] ?? [account], disabledModels: payload.disabledModels }),
       permanentLocksSnapshot: () => payload.permanentLocks }
     await importBackup(credentials, pool, payload)
     assert.equal(writes, 1)
-    assert.deepEqual(imported, [payload.accounts, payload.disabledModels, payload.permanentLocks])
-    assert.equal((await exportBackup(pool, credentials)).payload.format, 'channel-pack/backup')
+    const restored = imported[0][0].credentialRef
+    assert.match(restored, /^OFM_RESTORE_[A-F0-9]{32}$/)
+    assert.deepEqual(imported, [[{ ...account, credentialRef: restored }], payload.disabledModels, payload.permanentLocks])
+    const exported = (await exportBackup(pool, credentials)).payload
+    assert.equal(exported.format, 'channel-pack/backup')
+    assert.equal(exported.credentials[restored], token)
     await assert.rejects(importBackup(credentials, pool, { ...payload, format: 'foreign-data' }))
     await assert.rejects(importBackup(credentials, pool, { ...payload, version: 999 }))
     assert.equal(writes, 1, '无效格式或版本不得写入凭据')

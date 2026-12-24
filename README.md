@@ -1,139 +1,70 @@
 <div align="center">
-  <img src="icon.svg" alt="Our Free Model — DeepSeek Harness 免费模型插件" width="120">
 
-# dsh-our-free-model
+<a name="ofm-station"></a><a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="点击画面，进入海上列车互动版"><picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/express/moonrise.svg#still"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/dusk.svg#still"><source media="(prefers-color-scheme: dark)" srcset="docs/images/express/moonrise.svg"><img width="100%" align="top" src="docs/images/express/dusk.svg" alt="OFM 海上列车 · 点击画面进入互动版"></picture></a><br><a href="#桌面安装包" title="下载桌面版 · 猫耳包"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/phone-desktop.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/phone-desktop.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/pass-desktop.svg#still"><img width="33.33%" align="top" src="docs/images/express/pass-desktop.svg" alt="下载桌面版"></picture></a><a href="#独立本地服务" title="启动独立服务 · 紫羽帽"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/phone-standalone.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/phone-standalone.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/pass-standalone.svg#still"><img width="33.33%" align="top" src="docs/images/express/pass-standalone.svg" alt="启动独立服务"></picture></a><a href="#装进-dsh" title="安装 DSH 插件 · 绿盖咖啡"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/phone-plugin.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/phone-plugin.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/pass-plugin.svg#still"><img width="33.33%" align="top" src="docs/images/express/pass-plugin.svg" alt="安装 DSH 插件"></picture></a>
 
-**简体中文** | [English](README_EN.md)
+# Our Free Model (OFM)
 
-  <img alt="许可证" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square">
-  <img alt="零依赖" src="https://img.shields.io/badge/dependencies-zero-4b6fff?style=flat-square">
-  <img alt="无构建步骤" src="https://img.shields.io/badge/build%20step-none-7da1de?style=flat-square">
-  <img alt="适配内核" src="https://img.shields.io/badge/dsh-0.1.5--0.2.2--rc.5-2f6f4f?style=flat-square">
-  <img alt="状态" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">
+用一个本地网关接入免费模型、已有账号或自己的 API Key，让多个工具共用一套配置。
+
+<img src="icon.svg" alt="Our Free Model" width="25" align="middle"> **简体中文** | [English](README_EN.md)&emsp;<img alt="许可证" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square"> <img alt="状态" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">&emsp;<a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="搭乘海上列车，阅读手册或自由旅行"><img src="docs/images/express/boarding.svg" width="180" align="middle" alt="海上列车 · 互动版 ↗"></a>&ensp;<a href="#ofm-cabin" title="在 README 里点亮三扇夜航车窗"><sub>点亮车窗</sub></a>
+
+<a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING 第 1 名，日榜仓库" src="docs/images/trendshift-daily-laurel-gold.svg" width="40%"></a>
+  <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript 周榜第 1 名（2026-10-05 至 2026-10-11，更新中）" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="40%"></a>
   <br>
-  <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING 第 1 名，日榜仓库" src="docs/images/trendshift-daily-laurel-gold.svg" width="250" height="55"></a>
-  <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript 周榜第 1 名（2026-10-05 至 2026-10-11，更新中）" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="250" height="55"></a>
-  <br>
-  <sub>Trendshift JavaScript 周榜第 1 · 2026-10-05 至 2026-10-11 · 更新中，截至 2026-10-11</sub>
+  <sub>JavaScript 周榜第 1 · 2026-10-05 至 10-11（截至 10-11）</sub>
+
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 6 群** · 756199839 · [扫码入群](docs/images/qq-group-756199839.png)
 
 </div>
 
-<div align="center">
+## 🙏 赞助商 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/sponsor-sky.svg#still"><img src="docs/images/rails/sponsor-sky.svg" width="34%" alt="" align="middle"></picture>
 
-> 在 dsh 里装上插件即可使用免费车道，无需登录、注册或填写 API Key。
->
-> *Install the plugin in dsh to use the free lane without signing in, creating an
-> account, or entering an API key.*
->
-> 模型清单跟随上游刷新，可用性由**你自己这台机器的网络出口**实测得出，
-> 思考强度下发的是真实预算而不是提示词，另附一个 OpenAI 兼容的本地转发端口。
->
-> 纯插件挂载：不改内核、无构建步骤、零依赖。
+<table>
+<tr>
+<td width="25%" align="center" valign="middle">
+  <a href="https://beichenapi.com/register?aff=DL49WAC2DQNG">
+    <img src="docs/images/sponsor-beichen-logo.png" alt="北辰 API — 稳定、开放、高性价比的大模型 API 中转服务" width="100">
+    <br><br>
+    <strong>北辰 API</strong>
+  </a>
+</td>
+<td width="75%" valign="middle">
 
-</div>
+感谢 [**北辰 API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) 赞助本项目！北辰 API 是 OFM 官方合作中转站，面向开发者与团队提供稳定、开放、高性价比的多模型 API 聚合服务，支持 Claude、ChatGPT、Grok、Gemini、智谱 GLM、Kimi、DeepSeek 等主流模型，适合在 Codex、Gemini CLI、Claude Code 及其他开发工具中统一配置使用。
 
----
+🎁 **通过[专属邀请链接](https://beichenapi.com/register?aff=DL49WAC2DQNG)注册，邀请好友可享 10% 返现，同时支持 OFM 免费服务的持续运维。**
 
-## 目录
+</td>
+</tr>
+</table>
 
-| 开始使用 | 功能 | 开发与社区 |
-| :--- | :--- | :--- |
-| [下载](#下载)<br />[这是什么](#这是什么)<br />[核心能力](#核心能力)<br />[快速开始](#快速开始)<br />[模型从哪里来](#模型从哪里来) | [界面](#界面)<br />[功能详解](docs/features.md)<br />[已知边界](#已知边界)<br />[网络与隐私](#网络与隐私) | [开发与贡献](#开发与贡献)<br />[贡献者](#贡献者)<br />[文档索引](docs/README.md)<br />[许可证](#许可证)<br />[致谢](docs/acknowledgements.md)<br />[Star 趋势](#star-趋势) |
+<a name="下载"></a><a name="快速开始"></a><a name="-windows-桌面版--插件安装包"></a>
 
-## 下载
+## 桌面安装包<img src="docs/images/rails/p-desktop.svg" width="26" alt="" align="middle">
 
-<div align="center">
+<p align="center"><a href="#ofm-station" title="返回站台"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/at-desktop.svg#still"><img src="docs/images/express/at-desktop.svg" width="100%" alt="猫耳包 · 返回站台"></picture></a></p>
 
-### ⬇️ [**Windows 桌面版 + 插件安装包**](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)
+**[下载最新发行版](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)**　<img alt="最新发行版" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=for-the-badge">　含校验和文件。
 
-**插件版与桌面版的最新发行版，含校验和文件**
+- **Windows x64**　`Our.Free.Model_<版本>_x64-setup.exe`，自带运行时。桌面版无需 DSH。
+- **macOS 社区构建**　`Our.Free.Model_<版本>_aarch64.dmg`，仅限 Apple Silicon，未签名。首次启动见[安装说明](docs/install.md#桌面安装包macos社区构建)。
+- **DSH 插件包**　`dsh-our-free-model-<版本>.tgz`，适用于已有的 DSH。
 
-<a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest"><img alt="最新发行版" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=for-the-badge"></a> <a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest"><img alt="Windows 桌面版" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=windows&color=4b6fff&style=for-the-badge"></a> <a href="https://www.npmjs.com/package/@ebony-vinyl/dsh-our-free-model"><img alt="npm" src="https://img.shields.io/npm/v/@ebony-vinyl/dsh-our-free-model?label=npm&color=cb3837&style=for-the-badge"></a>
+## 独立本地服务<img src="docs/images/rails/p-terminal.svg" width="26" alt="" align="middle">
 
-| 产物 | 说明 | 下载 |
-| :--- | :--- | :--- |
-| **Windows 桌面版** | `Our.Free.Model_<版本>_x64-setup.exe`，自带运行时，装完即用 | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
-| **插件安装包** | `dsh-our-free-model-<版本>.tgz`，装进已有的 dsh | [下载](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
-| **macOS 社区构建** | `Our.Free.Model_<版本>_aarch64.dmg`，Apple Silicon，未签名 | [查看](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases?q=-macos-unofficial) |
+<p align="center"><a href="#ofm-station" title="返回站台"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/at-standalone.svg#still"><img src="docs/images/express/at-standalone.svg" width="100%" alt="紫羽帽 · 返回站台"></picture></a></p>
 
-</div>
-
-> 版本号由 shields.io 实时读取最新 Release，**发版后本节无需修改**。macOS 包单独发在 `-macos-unofficial` Release 里，首次启动需放行 Gatekeeper，见[安装说明](docs/install.md#桌面安装包macos社区构建)。
-
-## 这是什么
-
-dsh-our-free-model 是 DeepSeek Harness（dsh）的一个模型 provider 插件。装上之后，输入框的模型选择器里会多出几组模型，其中免费车道不需要账号、Key 或后台配额。
-
-插件以纯挂载方式运行：不改内核，没有构建步骤，零运行时依赖。模型清单在每次刷新时向上游重新拉取，可用性由本机网络出口实测，插件内不保存静态快照。
-
-除免费车道之外，同一个选择器里还能出现你自己账号的模型、你自己 Key 的模型，以及把它们串起来的降级链。全部十三个设置页、本地网关、用量看板都在插件内，不需要另装服务。
-
-## 核心能力
-
-| 你想做的事 | OFM 怎么做 |
-| :--- | :--- |
-| 不填 Key 直接对话 | 免费车道直连 OpenCode 免密网关，Kilo 免费池走 Kilo 公共网关，两处都不需要账号 |
-| 用已有账号的额度 | 十个账号渠道开箱即用：LobsterAI、Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini |
-| 用自己买的 Key | 聚合渠道内置 77 家提供商，写入 Key 后以 `provider/model` 进入同一份清单 |
-| 控制思考花多少 | 有档位菜单的模型按原值下发 `reasoning_effort`，其余模型走预算阶梯，下发真实 token 上限 |
-| 让本机其它工具复用 | 本地网关提供 Chat Completions、Responses 与 Anthropic Messages 三种线协议 |
-| 省工具输出的 token | 请求发出前就地重写 `tool_result`，40 KB 的 `git diff` 可去掉约九成字节 |
-| 一条链里自动降级 | 多个模型串成 `combo:<name>`，正文之前的失败静默换到下一环 |
-| 看自己用了多少 | 本机看板：Token 热力图、总量曲线、输出速度与首字延迟 |
-| 装社区插件 | 插件中心统一管理渠道、增强与页面插件，签名索引加 Worker 沙箱 |
-| 升级不重装 | 设置页一键升级，下载、校验、备份、替换、热重载全在应用内完成，失败自动回滚 |
-
-## 快速开始
-
-### 装进 dsh（推荐）
-
-在 dsh 的插件管理器里添加本仓库，或者用命令行：
-
-```
-dsh plugin --profile web add /绝对路径/dsh-our-free-model
-```
-
-装完重启应用一次，`--profile` 填你实际使用的 profile 名称。桌面端（Electron）的 profile 只允许桌面应用自己管理，这种情况请在桌面端的插件管理器里安装。
-
-### 从 npm 装
-
-本仓库发布的是带 scope 的 `@ebony-vinyl/dsh-our-free-model`：
-
-```
-dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
-```
-
-不写版本号就装 npm 上的最新版。
-
-npm 上那个裸名的 `dsh-our-free-model` 由第三方打包，与本仓库不一致：`index.js` 与 `client.js` 被改动，还多出本仓库从未有过的 `src/channel-visibility.js`。装它拿不到签名清单校验与应用内升级。
-
-### 桌面安装包
-
-Windows 版随 Release 发布。macOS 版是社区构建，未做 Apple 签名与公证，首次启动会被 Gatekeeper 拦下。放行方法见[安装说明](docs/install.md#桌面安装包macos社区构建)。
-
-### 手工安装（本地 tarball）
-
-宿主限制 `link:` 依赖或 junction 时，用可信源码打出的 tarball 装进 profile：把包放进 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` dependencies 里指向它，再把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`。
-
-```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-2.9.2.tgz"
-```
-
-文件名版本跟随仓库 `package.json`，不要换成同名 npm 注册表版本。完整步骤与注意事项见[安装说明](docs/install.md#手工安装本地-tarball)。
-
-### 独立本地服务
-
-不装 dsh 也能跑，在完整仓库根目录执行：
+无需安装 DSH。在完整仓库根目录执行以下命令。
 
 ```
 npm run start:standalone
 ```
 
-默认数据目录 `~/.our-free-model`，端口 18900，拥有自己的 API Key，不读取插件数据。启动后打开终端打印的一次性管理链接即可使用，详见[独立服务说明](packages/standalone/README.md)。
+用终端打印的一次性链接打开控制台。默认端口为 `18900`，数据在 `~/.our-free-model`。服务有独立的 API Key，不读取插件数据。详见[独立服务说明](packages/standalone/README.md)。
 
-### 安装遇到问题
+<a name="从-npm-装"></a>
 
-`PROFILE_UPGRADE_REQUIRED`、`ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`、`git ls-remote` 失败、profile 被 Electron 独占，这四种报错的原因与处理方式见[安装说明](docs/install.md)。
+## 装进 dsh<img src="docs/images/rails/p-plug.svg" width="26" alt="" align="middle">
 
 ### Agent skills 市场
 
@@ -141,105 +72,78 @@ npm run start:standalone
 
 ## 模型从哪里来
 
-| 车道 | 上游 | 需要什么 |
-| :--- | :--- | :--- |
-| 免费车道 | OpenCode 免密网关 | 无 |
-| Kilo 免费池 | Kilo AI 公共网关 | 无 |
-| EAC | 项目维护者部署的网关 | GitHub 登录并给本仓库点 Star |
-| 十个账号渠道 | 各渠道自己的官方端点 | 对应平台的账号 |
-| 聚合渠道 | 77 家提供商的官方端点 | 你自己的 Key |
-| 路由链 | 以上任意车道的组合 | 无额外要求 |
+<p align="center"><a href="#ofm-station" title="返回站台"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/at-plugin.svg#still"><img src="docs/images/express/at-plugin.svg" width="100%" alt="绿盖咖啡 · 返回站台"></picture></a></p>
 
-免费额度由上游单方面提供，可能限流、收费或下线。Kilo 免费池在其模型卡中声明 prompt 可能被上游记录并用于改进服务，请勿发送敏感内容。完整目的地清单、触发条件与本机凭据发现路径见[网络与隐私边界](docs/privacy-and-network.md)。
-
-## 界面
-
-设置 → Our Free Model，十三个页面：
-
-| 页面 | 用途 |
-| :--- | :--- |
-| 免费模型 | 免费车道清单，鱼缸水位是可用模型占比 |
-| 路由 | 降级链编辑器 |
-| 省 Token | 压缩开关、两族提示词档位、五个本地应答、节省统计 |
-| EAC 模型 | EAC 授权与模型，水位是资源池负载 |
-| EAC router | 十张渠道卡：登录、账号、模型开关、一键领取积分 |
-| 聚合渠道 | 提供商注册表、Key、测试、发现模型、Base URL 覆盖 |
-| 模型工作台（magpie） | 订阅账号与本地模型工作台 |
-| OFM 渠道扩展 | 渠道插件管理 |
-| 网关设置 | 网关开关与密钥、局域网转发中继、接入客户端配方 |
-| 推荐项目 | EAC-Desktop、EAC-Pack、EAC-design-world 三张卡片 |
-| 数据看板 | 今日与累计 Token、平均速度、缓存命中率、成功率 |
-| 运行日志 | 逐请求明细：结果、耗时、首字、速度、Token 细分 |
-| 插件升级 | 版本检查、一键升级与热重载 |
-
-页面切换与卡片入场是 150–250 ms 短动效，`prefers-reduced-motion` 下整体关闭。每页都有直达仓库的 Star 按钮。顶部「视觉特效」开关默认关闭，鱼缸与业务功能不受影响。
-
-模型选择器、设置页各分区的逐项说明见[你会看到什么](docs/features.md#你会看到什么)。
-
-## 功能详解
-
-每一项的完整说明、实测数字与已知限制都在[功能详解](docs/features.md)：
-
-- [免费车道](docs/features.md#免费车道)
-- [账号渠道与 EAC](docs/features.md#账号渠道与-eac)
-- [聚合渠道](docs/features.md#聚合渠道)
-- [省 Token](docs/features.md#省-token)
-- [路由](docs/features.md#路由)
-- [本地网关](docs/features.md#本地网关)
-- [插件中心](docs/features.md#插件中心)
-- [公告与升级](docs/features.md#公告与升级)
-- [看板与界面](docs/features.md#看板与界面)
-
-## 已知边界
-
-每条边界的实测依据与完整说明见[功能详解](docs/features.md#已知边界)。
-
-- **「不限量」不等于没有速率限制。** 免费车道不存在额度体系，但按 session 统计速率，短时间内打满会返回 429。插件把该模型标记为已达限额，下一轮探测自动恢复。
-- **思考与正文共享输出预算。** 部分模型思考阶段静默可达 60–70 秒且不发送任何思考帧，此类回合会以 stop 收尾而正文为空。把单次输出上限提到 16K 以上，或改用模型卡标注 `reasoning: false` 的模型。
-- **速度栏可能显示 —。** 答案集中在一两个大帧里落地、或思考过程不流式的模型没有可测量的时间窗，看板宁可留空也不把思考耗时算进输出速度。
-- **上游会话按对话隔离。** 不带会话 id 的回合会并入一枚保留的 global 会话，与其它无 id 回合共享上游状态。并行跑多个敏感对话时请使用带会话 id 的调用形态。
-- **自动恢复有边界。** 仅恢复纯思考 EOF 与纯思考空停，最多追加一次请求，已输出正文、工具调用、用户取消与明确错误都不触发。
-- **源码是明文 JavaScript。** 本地插件必须如此，能读该目录的人即可读懂网关逻辑。混淆解决不了这个问题。
-- **升级的信任根是插件内 pin 的 Ed25519 公钥。** 清单必须带发布私钥签名才能安装，镜像被投毒只会导致升级失败。持有发布私钥者可推送任意代码，这与「能推仓库」在信任模型上等同。
-- **鉴权级别取决于 composition。** 挂载了 connection 服务的宿主下与内核 `/api` 同级；极简 composition 退回结构化围栏，本机其它进程仍可访问。
-
-## 网络与隐私
-
-插件自己的用量、设置与转发密钥保存在 `DSH_HOME/our-free-model/`。启用功能所需的请求参数与认证信息会发送至对应服务。
-
-本地转发只绑回环地址，默认 `127.0.0.1:18899`，无 Key 请求一律拒绝。改绑可路由地址会被直接拒绝。跨机器使用需要显式开启局域网中继，它绑定可路由地址，每个请求都要带独立的局域网 Key，且只放行五条模型接口路径。
-
-公告与升级清单、插件市场索引、出口 IP 探测、账号渠道登录与推理、聚合提供商请求，各有自己的触发条件。完整边界见[网络与隐私边界](docs/privacy-and-network.md)。
-
-## 免责声明
-
-- **本插件是一个客户端，不是模型服务方。** 所有模型响应均由上述第三方上游（OpenCode 免密网关、Kilo AI 公共网关、以及你自己部署的 EAC 网关）生成并传输。插件不托管、不修改、不过滤任何模型输出，模型可能产出错误、过时或有偏颇的内容。
-- **免费不等于无限，也不等于私有。** 免费额度由上游单方面提供，随时可能限流、收费或下线。Kilo 免费池明确声明 prompt 可能被上游记录并用于改进服务。**请勿通过免费车道发送密码、密钥、个人身份信息、商业机密或任何你不愿第三方处理的内容**；生产与敏感场景请使用你自己的付费 API。
-- **上游条款由你遵守。** 使用各渠道即表示你同意对应上游的服务条款与用量政策；因违反上游政策导致的限流、封禁或其它后果由使用者自行承担。
-- **EAC 渠道仅限通过 GitHub 授权的用户使用。** 网关由项目维护者部署，登录 GitHub 并给本仓库点 Star 即可解锁，无需付费。
-- **本插件与上述任何上游厂商无隶属或背书关系。** 各厂商名称与商标归其各自所有者所有，仅在说明来源时引用。
-
-## 开发与贡献
-
-需要 Node `^22.19.0 || >=24.0.0`。没有安装步骤，没有依赖。
+在 dsh web 中安装本仓库的 [npm 包](https://www.npmjs.com/package/@ebony-vinyl/dsh-our-free-model)，按实际情况替换 `web`，安装后重启。
 
 ```
-npm run test:contributor   # 离线套件 + 结构检查，不出网、不消耗免费额度
-npm run typecheck          # 仅覆盖 adapter 接缝
-git diff --check
+dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 ```
 
-发布清单与目录记录由维护者签名，贡献者不需要也不应该持有发布私钥。完整流程见[贡献指南](CONTRIBUTING.md)，CI 检查项与签名的分工见[贡献者检查与发布签名](docs/contributor-ci-signing.md)。
+**不要安装裸名 `dsh-our-free-model`。** 该第三方包改动过源码，无法获得本仓库的签名清单校验与应用内升级。
 
-真实上游自检会出网并消耗免费额度，属于刻意行为，不在 `npm test` 里：
+<a name="通过-dsh-插件市场安装"></a>
 
+<img src="docs/images/rails/p-box.svg" width="21" alt="" align="middle"> **通过 DSH 插件市场安装**　桌面端的 profile 由桌面应用管理。在 **Discover → 设置 → 插件索引** 添加以下任一地址。
+
+- Git 源 `git+https://github.com/Ebony-Vinyl/dsh-our-free-model.git?path=market%2Findex.json`
+- JSON 源 `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main/market/index.json`
+
+保存并刷新 Discover，搜索 **Our Free Model**，核对包名 `@ebony-vinyl/dsh-our-free-model` 后再安装。市场会选择兼容当前宿主的最高正式版。
+
+<a name="手工安装本地-tarball"></a>
+
+<img src="docs/images/rails/p-case.svg" width="21" alt="" align="middle"> **手工安装**　将可信安装包放入 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` 的 `dependencies` 中加入以下条目。
+
+```json
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.6.tgz"
 ```
-node scripts/host-selftest.mjs
-```
 
-模块划分、几个架构决定、思考强度两种控制方式的实测依据与恢复机制的边界见[实现结构与内核细节](docs/architecture.md)。发布流程见[发布与公告](docs/RELEASING.md)。
+<a name="安装遇到问题"></a>把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`，安装包文件名应与仓库版本一致。详见[安装与排错](docs/install.md)。
 
-## 许可证
+<a name="这是什么"></a><a name="模型从哪里来"></a><a name="界面"></a><a name="功能详解"></a>
+
+## 核心能力<img src="docs/images/rails/p-fish.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/ofm-guide.md#界面" title="设置页与使用速查"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-reef.svg#still"><img src="docs/images/rails/mini-reef.svg" width="100%" alt="打开设置页与使用速查"></picture></a></p>
+
+<img src="docs/images/rails/p-chat.svg" width="21" alt="" align="middle"> **接入模型**　[免费车道](docs/features.md#免费车道)和 Kilo 免费池无需账号或 Key。也可以用[已有账号](docs/features.md#账号渠道与-eac)、[自己的 Key 或本地端点](docs/features.md#聚合渠道)。
+
+TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号的数量和缓存状态。[签到、限流与输出上限](docs/features.md#账号渠道与-eac)
+
+<img src="docs/images/rails/p-net.svg" width="21" alt="" align="middle"> **共用接口**　[本地网关](docs/features.md#本地网关)支持 OpenAI Chat Completions、Responses 和 Anthropic Messages。可以配置[自动降级](docs/features.md#路由)、[省 Token](docs/features.md#省-token)，在[看板](docs/features.md#看板与界面)查看用量、速度和首字延迟。
+
+<img src="docs/images/rails/p-screens.svg" width="21" alt="" align="middle"> [14 个设置页与使用速查](docs/ofm-guide.md)　·　[插件中心](docs/features.md#插件中心)　·　[公告与升级](docs/features.md#公告与升级)
+
+<a name="已知边界"></a><a name="免责声明"></a>
+
+## 网络与隐私<img src="docs/images/rails/p-shield.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/privacy-and-network.md" title="网络与隐私边界"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-locks.svg#still"><img src="docs/images/rails/mini-locks.svg" width="100%" alt="打开网络与隐私边界"></picture></a></p>
+
+**免费不等于无限，也不等于私有。** 上游可能限流、收费或下线。Kilo 免费池可能记录提示词用于改进服务。**请勿通过免费车道发送密码、密钥、个人身份信息或商业机密。** 生产与敏感场景请用自己的付费 API。
+
+OFM 是客户端，不托管、不修改、不过滤上游模型的输出。回答可能有误，请遵守所用服务的条款。并行对话请传会话 ID，缺失 ID 的请求会共用全局会话。详见[已知边界](docs/features.md#已知边界)。
+
+EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经 GitHub 授权并给仓库点 Star，模型以网关实际开放情况为准。中国大陆以外可能无法访问。EAC 协付会转发完整请求，包括提示词、上下文、工具结果和附件，运营方能看到正文。留存、训练和删除政策仍待确认。
+
+凭据文件只存本机，调用模型、查询额度或刷新令牌时会向所选服务商发送认证材料。详见[网络与隐私边界](docs/privacy-and-network.md)。
+
+<a name="社区与支持"></a><a name="目录"></a>
+
+## 开发与贡献<img src="docs/images/rails/p-tool.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="CONTRIBUTING.md" title="贡献指南"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-studio.svg#still"><img src="docs/images/rails/mini-studio.svg" width="100%" alt="打开贡献指南"></picture></a></p>
+
+开发需要 Node `^22.19.0 || >=24.0.0`。提交前请读[贡献指南](CONTRIBUTING.md)，并完成[离线自查](docs/ofm-guide.md#提交前自查)。贡献者不需要发布私钥。
+
+使用问题可在仓库开 issue。安全问题请[私下联系维护者](CONTRIBUTING.md#安全问题)，勿公开提交。
+
+[文档索引](docs/README.md)　·　[实现结构](docs/architecture.md)　·　[发布手册](docs/RELEASING.md)
+
+## 许可证<img src="docs/images/rails/p-license.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/acknowledgements.md" title="致谢与来源记录"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-archive.svg#still"><img src="docs/images/rails/mini-archive.svg" width="100%" alt="打开致谢与来源记录"></picture></a></p>
 
 本仓库自己的代码是 MIT，见 [LICENSE](LICENSE)。第三方组件保留各自条款：GPL-3.0 与 AGPL-3.0-only 全文附在随 npm/Release 分发的根 `LICENSE` 中，Apache-2.0 全文随 `vendor/magpie/NOTICE.md` 分发，源码仓库的 `LICENSES/` 另存独立文本与来源记录。
 
@@ -247,19 +151,9 @@ node scripts/host-selftest.mjs
 
 各组件的来源与致谢记录见[致谢与来源记录](docs/acknowledgements.md)。
 
-## 社区与支持
+## 贡献者<img src="docs/images/rails/p-heart.svg" width="26" alt="" align="middle">
 
-<div align="center">
-  <img src="docs/images/qq-group-1049452906.jpg" alt="OFM技术交流[19]入群二维码（群号：1049452906）" width="300">
-  <br>
-  <b>QQ 群：1049452906（OFM技术交流[19]）</b>
-  <br>
-  扫码加入群聊，交流插件使用心得、反馈问题与分享玩法。
-</div>
-
-遇到问题请先看[安装说明](docs/install.md)与[已知边界](#已知边界)，再在仓库开 issue。安全相关问题不要开公开 issue，按[贡献指南](CONTRIBUTING.md#安全问题)的说明私下联系维护者。
-
-## 贡献者
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/lanterns.svg#still"><img src="docs/images/express/lanterns.svg" title="每盏站灯对应制图时的一位贡献者" alt="每位贡献者在站台上都有一盏灯" width="100%"></picture></p>
 
 <!-- contributors:begin -->
 <div align="center">
@@ -277,9 +171,9 @@ node scripts/host-selftest.mjs
 </div>
 <!-- contributors:end -->
 
-## Star 趋势
+## Star 趋势<img src="docs/images/rails/p-graph.svg" width="26" alt="" align="middle">
 
-图表由 Star History 自动更新，无需手动提交图片。受服务缓存（当前为 24 小时）和 GitHub 图片缓存影响，显示可能延迟，并非秒级实时；点击图表可查看在线趋势。
+<sub>图表由 Star History 更新，受服务及 GitHub 图片缓存影响可能延迟。点击图表查看在线趋势。</sub>
 
 <a href="https://www.star-history.com/?type=date&amp;repos=Ebony-Vinyl%2Fdsh-our-free-model">
   <picture>
@@ -287,3 +181,7 @@ node scripts/host-selftest.mjs
     <img alt="dsh-our-free-model 的 GitHub Star 增长趋势" src="https://api.star-history.com/svg?repos=Ebony-Vinyl/dsh-our-free-model&amp;type=Date" />
   </picture>
 </a>
+
+<p align="center"><a name="ofm-cabin"></a><strong>点亮三扇窗，等一位夜航的客人。</strong> <a href="#user-content-cabin-0" title="车窗复位"><sub>重来</sub></a></p>
+
+<pre><span id="user-content-cabin-0">&emsp;<a href="#user-content-cabin-1" title="点亮猫耳包的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="点亮猫耳包的车窗" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-2" title="点亮紫羽帽的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="点亮紫羽帽的车窗" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-4" title="点亮绿盖咖啡的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="点亮绿盖咖啡的车窗" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-1">&emsp;&emsp;<a href="#user-content-cabin-0" title="熄灭猫耳包的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0b.svg#still"><img width="33.33%" align="top" alt="熄灭猫耳包的车窗" src="docs/images/express/w0b.svg"></picture></a><a href="#user-content-cabin-3" title="点亮紫羽帽的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="点亮紫羽帽的车窗" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-5" title="点亮绿盖咖啡的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="点亮绿盖咖啡的车窗" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-2">&emsp;&emsp;<a href="#user-content-cabin-3" title="点亮猫耳包的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="点亮猫耳包的车窗" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-0" title="熄灭紫羽帽的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1b.svg#still"><img width="33.33%" align="top" alt="熄灭紫羽帽的车窗" src="docs/images/express/w1b.svg"></picture></a><a href="#user-content-cabin-6" title="点亮绿盖咖啡的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="点亮绿盖咖啡的车窗" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-3">&emsp;&emsp;<a href="#user-content-cabin-2" title="熄灭猫耳包的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0b.svg#still"><img width="33.33%" align="top" alt="熄灭猫耳包的车窗" src="docs/images/express/w0b.svg"></picture></a><a href="#user-content-cabin-1" title="熄灭紫羽帽的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1b.svg#still"><img width="33.33%" align="top" alt="熄灭紫羽帽的车窗" src="docs/images/express/w1b.svg"></picture></a><a href="#user-content-cabin-7" title="点亮绿盖咖啡的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2a.svg#still"><img width="33.33%" align="top" alt="点亮绿盖咖啡的车窗" src="docs/images/express/w2a.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-4">&emsp;&emsp;<a href="#user-content-cabin-5" title="点亮猫耳包的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="点亮猫耳包的车窗" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-6" title="点亮紫羽帽的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="点亮紫羽帽的车窗" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-0" title="熄灭绿盖咖啡的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2b.svg#still"><img width="33.33%" align="top" alt="熄灭绿盖咖啡的车窗" src="docs/images/express/w2b.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-5">&emsp;&emsp;<a href="#user-content-cabin-4" title="熄灭猫耳包的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0b.svg#still"><img width="33.33%" align="top" alt="熄灭猫耳包的车窗" src="docs/images/express/w0b.svg"></picture></a><a href="#user-content-cabin-7" title="点亮紫羽帽的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1a.svg#still"><img width="33.33%" align="top" alt="点亮紫羽帽的车窗" src="docs/images/express/w1a.svg"></picture></a><a href="#user-content-cabin-1" title="熄灭绿盖咖啡的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2b.svg#still"><img width="33.33%" align="top" alt="熄灭绿盖咖啡的车窗" src="docs/images/express/w2b.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-6">&emsp;&emsp;<a href="#user-content-cabin-7" title="点亮猫耳包的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w0a.svg#still"><img width="33.33%" align="top" alt="点亮猫耳包的车窗" src="docs/images/express/w0a.svg"></picture></a><a href="#user-content-cabin-4" title="熄灭紫羽帽的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w1b.svg#still"><img width="33.33%" align="top" alt="熄灭紫羽帽的车窗" src="docs/images/express/w1b.svg"></picture></a><a href="#user-content-cabin-2" title="熄灭绿盖咖啡的车窗"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/w2b.svg#still"><img width="33.33%" align="top" alt="熄灭绿盖咖啡的车窗" src="docs/images/express/w2b.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-7">&emsp;&emsp;<a href="#user-content-cabin-8" title="跟上星鲸"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/finale.svg#still"><img width="100%" align="top" alt="星鲸出现了，跟它潜入海底" src="docs/images/express/finale.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-8">&emsp;&emsp;<a href="#user-content-cabin-9" title="打开宝箱"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/treasure.svg#still"><img width="100%" align="top" alt="打开海底的宝箱" src="docs/images/express/treasure.svg"></picture></a>&emsp;&emsp;</span> <span id="user-content-cabin-9">&emsp;&emsp;<a href="#user-content-cabin-0" title="再坐一趟"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/festival.svg#still"><img width="100%" align="top" alt="海边的烟火，回到三扇车窗" src="docs/images/express/festival.svg"></picture></a>&emsp;&emsp;</span></pre>

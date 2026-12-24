@@ -3,24 +3,25 @@
  *
  * ## 数据来源
  *
- * 本模块重构自 trae-mate 的 `checkin.rs` + `credits.rs`。
- * trae-mate 是实际能成功签到的参考实现，其核心差异：
+ * 本模块重构自 trae-mate 的 `checkin.rs` + `credits.rs`，并已按官方
+ * TRAE CN 1.107.1 客户端的签到路径校正请求形态（issue #1342）：
  *
- * - **请求头齐全**：约 20 个客户端头，而非简单的 Ug 头
- * - **设备身份稳定**：每个账号的 device_id 基于 user_id 确定性派生
- *   （15 位数字 + UUID v4 market_user_id + 64 hex session_id）
- * - **领取 body 为 `{}`**，而非 `{"req_source":2}`
+ * - **请求头**：`Content-Type` + `Authorization` + 5 个设备头
+ *   （`x-device-id` / `x-device-brand` / `x-device-type` / `x-os-version` /
+ *   `x-app-version`），见 {@link traeCheckinHeaders}
+ * - **设备身份稳定**：每个账号的 `X-Device-Id` 基于 user_id 确定性派生 15 位数字
+ * - **body 含 `req_source`**（SOLO = 2），status 与 claim 都是 POST
  * - **积分余额 body 含 `require_usage: true`**
  * - **错误分类与冷却**：PlanLimit/SoftRate/SessionDead 等有冷却时间
  *
  * ## 签到
  *
  * 状态查询：
- *   POST /trae/api/v2/ug/checkin_credits/status → body {}
+ *   POST /trae/api/v2/ug/checkin_credits/status → body {"req_source": 2}
  *   响应: { checked_in: bool, credits: int64, enable: bool }
  *
  * 领取：
- *   POST /trae/api/v2/ug/checkin_credits/claim → body {}
+ *   POST /trae/api/v2/ug/checkin_credits/claim → body {"req_source": 2}
  *   响应: { code: 0, message: "success" }
  *
  * ## 积分余额
@@ -41,11 +42,13 @@ import {
   TRAE_CHECKIN_CLAIM_PATH,
   TRAE_CHECKIN_STATUS_PATH,
   TRAE_ENT_USAGE_PATH,
+  TRAE_REQ_SOURCE,
   TRAE_REQUEST_TIMEOUT_MS,
   traeCheckinHeaders,
   type TraeCredential,
 } from './trae.js'
 import type { TraeProduct } from './trae-product.js'
+import { traeErrorFields } from './trae-errors.js'
 import type { CheckinStatus, ClaimOutcome, CreditBalance, CreditPackage } from './credits.js'
 
 // ── 错误分类与冷却时间（对齐 trae-mate `cooldown.rs`）──
@@ -54,9 +57,12 @@ import type { CheckinStatus, ClaimOutcome, CreditBalance, CreditPackage } from '
  * 签到错误分类，每类对应不同冷却策略。
  */
 export interface TraeCheckinError {
-  type: string     // PlanLimit | SoftRate | SessionDead | NotFound | Server | Client | BusinessError | Unknown
+  type: string     // PlanLimit | SoftRate | SessionDead | Identity | NotFound | Server | Client | BusinessError | Unknown
   cooldownSecs: number // -1=永久, 0=不冷却, >0=冷却秒数
 }
+
+/** 账号在签到接口被上游认证拒绝时返回的原文（#1328）。 */
+const TRAE_CHECKIN_AUTH_MARKER = 'not able to authenticate you'
 
 /**
  * 分类签到错误，返回类型与冷却时间。
@@ -67,28 +73,35 @@ export interface TraeCheckinError {
  * - HTTP 401 → SessionDead, 永久
  * - HTTP 404 → NotFound, 60s
  * - 5xx → Server, 600s
- * - 4xx → Client, 600s
+ * - 其余响应含明确认证拒绝文案 → Identity, 60s
+ * - 其余 4xx → Client, 600s
  * - 业务码非0 → BusinessError, 300s
  * - 成功/无码 → Unknown, 不冷却
  */
 export function classifyTraeCheckinError(
   httpStatus: number,
   code: number | undefined,
+  message = '',
 ): TraeCheckinError {
   if (httpStatus === 200 && code === 1005) {
     return { type: 'PlanLimit', cooldownSecs: 43_200 }
   }
-  if (httpStatus === 429) {
-    return { type: 'SoftRate', cooldownSecs: 60 }
-  }
   if (httpStatus === 401) {
     return { type: 'SessionDead', cooldownSecs: -1 }
+  }
+  if (httpStatus === 429) {
+    return { type: 'SoftRate', cooldownSecs: 60 }
   }
   if (httpStatus === 404) {
     return { type: 'NotFound', cooldownSecs: 60 }
   }
   if (httpStatus >= 500 && httpStatus < 600) {
     return { type: 'Server', cooldownSecs: 600 }
+  }
+  // Only classify a server response. Network exceptions and explicit HTTP
+  // rate, session and service failures have their own recovery policies.
+  if (httpStatus >= 200 && (code === 1001 || message.toLowerCase().includes(TRAE_CHECKIN_AUTH_MARKER))) {
+    return { type: 'Identity', cooldownSecs: 60 }
   }
   if (httpStatus >= 400 && httpStatus < 500) {
     return { type: 'Client', cooldownSecs: 600 }
@@ -124,57 +137,65 @@ function readString(source: Record<string, unknown>, key: string): string {
  * ⚠️ 不能只 `typeof === 'number'`：后端在部分网关上以字符串 `"9074"` 返回，
  * 只认数字会误判为成功（code=0）。
  */
-function readClaimCode(body: Record<string, unknown>): number {
-  const raw = body.code
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw
-  if (typeof raw === 'string' && /^-?\d+$/.test(raw.trim())) return Number(raw.trim())
-  return raw === undefined ? 0 : -1
+function checkinFields(body: Record<string, unknown>): { code: number; message: string } {
+  const { code, message = '' } = traeErrorFields(body)
+  if (code !== undefined) return { code, message }
+  const metadata = body.ResponseMetadata as Record<string, unknown> | undefined
+  const explicitError = (body.error != null && body.error !== '' && body.error !== false)
+    || metadata?.Error != null || body.success === false
+  const raw = body.code ?? body.Code
+  const valid = raw === undefined || raw === 0 || (typeof raw === 'string' && raw.trim() === '0')
+  return { code: explicitError || !valid ? -1 : 0, message }
 }
 
 // ── HTTP 请求 ──
 
 /**
- * 发起一次 POST 请求（签到专用，使用完整客户端头）。
+ * 发起一次 POST 请求（签到/积分共用）。
  *
- * 用 `credential.uid` 作为 user_id 来派生稳定的设备身份。
- * 每次请求生成独立的 `X-Request-Id`。
+ * 请求头由 {@link traeCheckinHeaders} 按官方客户端的签到路径构造；
+ * `product` 提供设备与服务身份取值。用 `credential.uid` 作为 user_id
+ * 来派生稳定的 15 位设备号。
  */
 async function postJson(
   path: string,
   credential: TraeCredential,
+  product: TraeProduct,
   body: string,
   fetcher: typeof fetch,
   userId: string | undefined,
-): Promise<{ ok: true; body: Record<string, unknown>; httpStatus: number } | { ok: false; message: string; httpStatus: number }> {
+): Promise<{ ok: true; body: Record<string, unknown>; httpStatus: number } | { ok: false; message: string; httpStatus: number; code?: number }> {
   const uid = userId ?? credential.uid
   if (uid.length === 0) {
     return { ok: false, message: '缺少 user_id，无法构造设备身份', httpStatus: 0 }
   }
+  let httpStatus = 0
   try {
     const response = await fetcher(`https://api.trae.cn${path}`, {
       method: 'POST',
-      headers: traeCheckinHeaders(credential, {} as never, uid) as Record<string, string>,
+      headers: traeCheckinHeaders(credential, product, uid),
       body,
       signal: AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS),
     })
-    const httpStatus = response.status
+    httpStatus = response.status
     const text = await response.text()
-    if (!response.ok) {
-      const snippet = text.trim().slice(0, 80).replace(/\s+/g, ' ')
-      return { ok: false, message: `HTTP ${response.status}: ${snippet}`, httpStatus }
-    }
     let parsed: unknown
     try {
       parsed = JSON.parse(text)
     } catch {
-      return { ok: false, message: `非 JSON 响应: ${text.trim().slice(0, 80)}`, httpStatus }
+      return { ok: false, message: text, httpStatus }
     }
-    if (typeof parsed !== 'object' || parsed === null) {
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return { ok: false, message: '响应不是对象', httpStatus }
     }
-    return { ok: true, body: parsed as Record<string, unknown>, httpStatus }
-  } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error), httpStatus: 0 }
+    const row = parsed as Record<string, unknown>
+    if (!response.ok) {
+      return { ok: false, httpStatus, ...checkinFields(row) }
+    }
+    return { ok: true, body: row, httpStatus }
+  } catch {
+    // 读取正文中断也要保留已收到的 HTTP 拒绝，避免重复领取。
+    return { ok: false, message: '无法读取签到响应', httpStatus }
   }
 }
 
@@ -185,17 +206,47 @@ async function postJson(
  */
 export async function fetchTraeCheckinStatus(
   credential: TraeCredential,
-  _product: TraeProduct,
+  product: TraeProduct,
   fetcher: typeof fetch = fetch,
 ): Promise<CheckinStatus | null> {
-  const result = await postJson(TRAE_CHECKIN_STATUS_PATH, credential, '{}', fetcher, credential.uid)
-  if (!result.ok) return null
+  const result = await precheckTraeCheckin(credential, product, fetcher)
+  return result && 'kind' in result ? null : result
+}
+
+type TraeCheckinFailure = Extract<ClaimOutcome, { kind: 'failed' }> & { errorType: string; cooldownSecs: number }
+
+function checkinFailure(httpStatus: number, code: number | undefined, message: string): TraeCheckinFailure {
+  const { type, cooldownSecs } = classifyTraeCheckinError(httpStatus, code, message)
+  const reason = type === 'Identity' || type === 'SessionDead' ? '签到认证被拒，请在官方客户端确认登录状态'
+    : type === 'SoftRate' ? '签到过于频繁，请稍后再试'
+    : type === 'PlanLimit' ? '当前套餐不支持签到'
+    : code === TRAE_CHECKIN_BUSY_CODE ? '签到人数过多，请稍后再试'
+    : httpStatus === 0 ? '无法连接签到服务，请检查网络'
+    : '签到请求未成功，请稍后再试'
+  const details = [httpStatus ? 'HTTP ' + httpStatus : '', code ? 'code=' + code : ''].filter(Boolean).join('，')
+  return { kind: 'failed', code: code || -1, message: details ? reason + '（' + details + '）' : reason, errorType: type, cooldownSecs }
+}
+
+/** null 表示缺少可靠状态。明确的拒绝单独返回，禁止再发领取请求。 */
+export async function precheckTraeCheckin(
+  credential: TraeCredential,
+  product: TraeProduct,
+  fetcher: typeof fetch,
+): Promise<CheckinStatus | TraeCheckinFailure | null> {
+  const result = await postJson(TRAE_CHECKIN_STATUS_PATH, credential, product, JSON.stringify({ req_source: TRAE_REQ_SOURCE }), fetcher, credential.uid)
+  const { code, message } = result.ok ? checkinFields(result.body) : result
+  if (!result.ok && result.httpStatus === 0) return null
+  if (!result.ok || result.httpStatus !== 200 || code || classifyTraeCheckinError(result.httpStatus, code, message).type === 'Identity') {
+    return checkinFailure(result.httpStatus, code, message)
+  }
   const body = result.body
-  const code = readClaimCode(body)
-  if (code !== 0) return null
+  if (typeof body.enable !== 'boolean' || (body.enable && typeof body.checked_in !== 'boolean')) {
+    return checkinFailure(result.httpStatus, undefined, '')
+  }
   return {
     active: body.enable === true,
     todayCheckedIn: body.checked_in === true,
+    ...typeof body.checked_in !== 'boolean' ? { todayUnknown: true as const } : {},
     streakDays: readNumber(body, 'streak_days') || 0,
     dailyCredit: readNumber(body, 'credits') || 0,
     todayCredit: 0,
@@ -213,12 +264,13 @@ export async function fetchTraeCheckinStatus(
 /**
  * 执行签到领取。
  *
- * 对齐 trae-mate `checkin_engine` 流程，关键差异：
+ * 对齐官方客户端 `_requestCheckinCredits` 的请求形态（issue #1342），
+ * 相对 trae-mate 的差异：
  *
- * 1. **请求头**：使用完整客户端头（含 `X-Market-User-ID` / `X-Lscbd-Aid` 等）
+ * 1. **请求头**：只发 `Content-Type` + `Authorization` + 5 个设备头
  * 2. **设备身份**：基于 `credential.uid` 确定性派生，每个账号独立稳定
- * 3. **Body**：`{}` 而非 `{"req_source":2}`
- * 4. **网络重试**：网络异常（非业务码、HTTP 不可达）重试，业务码不重试
+ * 3. **Body**：`{"req_source":2}`
+ * 4. 领取只发送一次，成功须回读当日签到状态确认。中断不能证明领取没有生效。
  * 5. **错误分类**：返回分类信息供调用方做冷却
  *
  * @param userId 可选的手动 user_id（默认用 credential.uid）
@@ -230,79 +282,27 @@ export async function claimTraeDailyCheckin(
   generation = 0,
   onRotate?: (nextGeneration: number) => void | Promise<void>,
   userId?: string,
-  retryCount = 3,
+  _retryCount = 0,
 ): Promise<ClaimOutcome & { errorType?: string; cooldownSecs?: number }> {
   const uid = userId ?? credential.uid
-  // 多次重试
-  const doClaim = async (): Promise<{ ok: boolean; body?: Record<string, unknown>; httpStatus: number; message: string; code: number }> => {
-    let lastError = { ok: false, httpStatus: 0, message: '', code: 0 }
-    for (let attempt = 0; attempt <= Math.max(0, retryCount); attempt++) {
-      const result = await postJson(TRAE_CHECKIN_CLAIM_PATH, credential, '{}', fetcher, uid)
-      if (result.ok) {
-        const c = readClaimCode(result.body)
-        return { ok: true, body: result.body, httpStatus: result.httpStatus, message: '', code: c }
-      }
-      lastError = { ok: false, httpStatus: result.httpStatus, message: result.message, code: 0 }
-      // 只重试网络异常（非 Web 页面/非 JSON 等）——业务错误不再重试
-      if (result.httpStatus > 0) {
-        return lastError
-      }
-      if (attempt < retryCount) {
-        await new Promise((r) => setTimeout(r, 1000))
-      }
-    }
-    return lastError
-  }
-
-  const response = await doClaim()
+  const response = await postJson(TRAE_CHECKIN_CLAIM_PATH, credential, product, JSON.stringify({ req_source: TRAE_REQ_SOURCE }), fetcher, uid)
+  const pending = { kind: 'unconfirmed' as const, coversToday: false, message: '未确认今日签到到账，请稍后刷新状态' }
   if (!response.ok) {
-    return { kind: 'failed', code: -1, message: response.message, errorType: 'Unknown', cooldownSecs: 0 }
+    // 服务端可能已受理。空 204、非 JSON 或读取中断均不能证明领取失败。
+    if (response.httpStatus === 0 || (response.httpStatus >= 200 && response.httpStatus < 300)) return pending
+    return checkinFailure(response.httpStatus, response.code, response.message)
   }
-
-  const body = response.body!
-  const code = readClaimCode(body)
-
-  // ── 9074：设备轮换已废弃，不再重试 ──
-  // trae-mate 基于 user_id 确定性派生设备身份，不同账号天然不同设备，
-  // 不再需要 9074 时换设备号重试。
-  if (code === 9074) {
-    return {
-      kind: 'failed',
-      code: 9074,
-      message: readString(body, 'message') || readString(body, 'msg') || '签到人数过多，请稍后再试',
-      errorType: 'BusinessError',
-      cooldownSecs: 300,
-    }
+  const body = response.body
+  const { code, message } = checkinFields(body)
+  if (code !== 0 || classifyTraeCheckinError(response.httpStatus, code, message).type === 'Identity') {
+    return checkinFailure(response.httpStatus, code, message)
   }
-
-  const msg = readString(body, 'message') || readString(body, 'msg') || ''
-
-  if (code === 0) {
-    // ⚠️ **claim 响应不含积分数**：实测（2026-09-20）它的完整响应就是
-    // `{"code":0,"message":"success"}`，没有 credits 字段。早期实现读
-    // `body.credits` 因此恒为 0，界面显示「领取成功 +0 积分」（用户报障），
-    // 而 IDE 里明明写着 150。
-    //
-    // 真实数值只在 **status 端点**的 `credits` 字段里（实测 `credits:150`，
-    // 与积分余额中「签到奖励」包的 `credits_limit:150` 完全吻合）。
-    // 故领取成功后补查一次状态 —— 多一次往返，换取如实报告所得。
-    const status = await fetchTraeCheckinStatus(credential, product, fetcher)
-    return {
-      kind: 'claimed',
-      credit: status?.dailyCredit ?? 0,
-      streakDays: status?.streakDays ?? 0,
-      isStreakDay: false,
-    }
-  }
-
-  const { type, cooldownSecs } = classifyTraeCheckinError(response.httpStatus, code)
-  return {
-    kind: 'failed',
-    code,
-    message: msg.length > 0 ? msg : `签到失败（code=${code}）`,
-    errorType: type,
-    cooldownSecs,
-  }
+  if (response.httpStatus !== 200) return pending
+  // 领取接口对重复请求也可能返回 success。只计一次明确确认的积分，不能把两种奖励字段相加。
+  const status = await fetchTraeCheckinStatus(credential, product, fetcher)
+  if (!status?.active || !status.todayCheckedIn) return pending
+  const credit = [readNumber(body, 'credits'), readNumber(body, 'extra_credits'), status.dailyCredit].find(value => value > 0) ?? 0
+  return { kind: 'claimed', credit, streakDays: status.streakDays, isStreakDay: false }
 }
 
 // ── 积分余额查询 ──
@@ -310,18 +310,19 @@ export async function claimTraeDailyCheckin(
 /**
  * 查询积分余额（对齐 trae-mate `calc_remaining_credits`）。
  *
- * 关键差异与签到相同：使用完整客户端头 + 基于 user_id 的设备身份。
+ * 请求形态与签到相同：客户端的设备头 + 基于 user_id 的设备身份。
  * body 使用 `{"require_usage": true, "req_source": 2}`。
  */
 export async function fetchTraeCreditBalance(
   credential: TraeCredential,
-  _product: TraeProduct,
+  product: TraeProduct,
   fetcher: typeof fetch = fetch,
 ): Promise<CreditBalance | null> {
   const result = await postJson(
     TRAE_ENT_USAGE_PATH,
     credential,
-    JSON.stringify({ require_usage: true, req_source: 2 }),
+    product,
+    JSON.stringify({ require_usage: true, req_source: TRAE_REQ_SOURCE }),
     fetcher,
     credential.uid,
   )
@@ -382,14 +383,14 @@ export async function fetchTraeCreditBalance(
 
 // ── 处理器工厂（与 `channel-pack-rpc.ts` 协作）──
 
-export function makeTraeCheckinStatusHandler(_product: TraeProduct) {
-  return async (credential: TraeCredential) => fetchTraeCheckinStatus(credential, {} as TraeProduct)
+export function makeTraeCheckinStatusHandler(product: TraeProduct) {
+  return async (credential: TraeCredential) => fetchTraeCheckinStatus(credential, product)
 }
 
-export function makeTraeClaimHandler(_product: TraeProduct) {
-  return async (credential: TraeCredential) => claimTraeDailyCheckin(credential, {} as TraeProduct)
+export function makeTraeClaimHandler(product: TraeProduct) {
+  return async (credential: TraeCredential) => claimTraeDailyCheckin(credential, product)
 }
 
-export function makeTraeBalanceHandler(_product: TraeProduct) {
-  return async (credential: TraeCredential) => fetchTraeCreditBalance(credential, {} as TraeProduct)
+export function makeTraeBalanceHandler(product: TraeProduct) {
+  return async (credential: TraeCredential) => fetchTraeCreditBalance(credential, product)
 }

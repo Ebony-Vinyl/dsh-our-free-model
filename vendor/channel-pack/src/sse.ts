@@ -24,21 +24,30 @@ export async function readWithIdleTimeout(
 ): Promise<{ done: boolean; value: Uint8Array | undefined }> {
   if (signal?.aborted) throw signal.reason ?? new Error('aborted')
   let timer: ReturnType<typeof setTimeout> | undefined
-  const onUserAbort = (): void => { if (timer) clearTimeout(timer) }
+  let rejectAbort: ((reason: unknown) => void) | undefined
+  const abortPromise = new Promise<never>((_, reject) => { rejectAbort = reject })
+  const cancelReader = (): void => {
+    try { void reader.cancel().catch(() => {}) } catch { /* best effort */ }
+  }
+  const onUserAbort = (): void => {
+    rejectAbort?.(signal?.reason ?? new Error('aborted'))
+    cancelReader()
+  }
   signal?.addEventListener('abort', onUserAbort, { once: true })
   const readPromise = reader.read()
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => { reject(new LlmError(`${label}: sse ${phase} timeout after ${timeoutMs}ms`, 'TIMEOUT')) }, timeoutMs)
   })
   try {
-    const result = await Promise.race([readPromise, timeoutPromise])
+    const result = await Promise.race([readPromise, timeoutPromise, abortPromise])
+    if (signal?.aborted) throw signal.reason ?? new Error('aborted')
     return { done: result.done, value: result.value }
   } catch (error) {
     // 用户取消：透传
     if (signal?.aborted) throw signal.reason ?? error
     // 空闲超时：取消 reader 释放底层连接，再抛可重试 TIMEOUT
     if (error instanceof LlmError) {
-      await reader.cancel().catch(() => {})
+      cancelReader()
       throw error
     }
     throw error

@@ -110,7 +110,9 @@ async function models() {
     const alias = aliasesByModel.get(row.id)
     return alias === undefined ? [baseRow] : [{ ...baseRow, id: alias }, baseRow]
   })
-  return { rows, sources }
+  const accounts = (await ctx.accountPool.listAllAccounts()).filter(account => adapters.has(account.provider))
+    .map(account => ({ id: account.id, provider: account.provider, enabled: account.enabled, refreshable: account.refreshable }))
+  return { rows, sources, accounts }
 }
 
 async function rpc(call, signal) {
@@ -187,9 +189,14 @@ parentPort.on('message', async message => {
   } catch (error) {
     const statusCode = error.failure?.status ?? error.statusCode ?? error.status
     const code = error.failure?.code ?? (statusCode === 400 || statusCode === 422 ? 'CLIENT_ERROR' : error.code)
-    send({ type: 'error', id, message: error.message, statusCode, code })
+    // 只传递渠道已解析的等待时间，不转发上游响应头或整份错误对象。
+    const delay = error.failure?.providerRetryAfterMs
+    send({ type: 'error', id, message: error.message, statusCode, code,
+      ...(code === 'RATE_LIMIT' || statusCode === 429) && Number.isFinite(delay) && delay > 0
+        ? { providerRetryAfterMs: delay } : {},
+    })
   } finally { controllers.delete(id) }
 })
 
-apply(ctx, { disableOpencode: true })
+apply(ctx, { disableOpencode: true, onHealth: sample => send({ type: 'health', sample }) })
 send({ type: 'ready', providers: [...adapters.keys()] })

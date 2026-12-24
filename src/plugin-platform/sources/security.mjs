@@ -1,6 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, createPublicKey, verify } from 'node:crypto'
+import { stableStringify } from '../../canonical-json.js'
+
+export { stableStringify }
 
 export const ID = /^[a-z][a-z0-9-]{1,47}$/
 export const VERSION = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/
@@ -8,12 +11,6 @@ export const HASH = /^[a-f0-9]{64}$/
 export const fail = code => { const error = new Error(code); error.code = code; throw error }
 export const need = (value, code) => { if (!value) fail(code) }
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
-// Identical to the existing extensions/sign-registry.mjs signing protocol.
-export function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map(row => stableStringify(row ?? null)).join(',')}]`
-  if (value !== null && typeof value === 'object') return `{${Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
-  return JSON.stringify(value ?? null)
-}
 export const objectHash = value => sha256(stableStringify(value))
 export const exact = (value, keys, code = 'INVALID_SOURCE_CONFIG') => { need(value && Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).every(key => keys.includes(key)), code); return value }
 export function json(bytes, maximum = 16 * 1024 * 1024) {

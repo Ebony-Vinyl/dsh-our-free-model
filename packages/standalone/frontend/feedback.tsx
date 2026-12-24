@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, CircleAlert, ExternalLink, Lightbulb, LogOut, MessageSquareWarning, RefreshCw } from 'lucide-react'
+import { Check, CircleAlert, ExternalLink, Lightbulb, LogOut, MessageSquareWarning, RefreshCw } from './system/icons'
 import { Badge, Button, Input } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { failureMessage, management } from './management'
@@ -112,7 +112,7 @@ export function Feedback({ version, active }: { version: string; active: boolean
   }
 
   return <div className="fb-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">FEEDBACK</span><h1>反馈与许愿</h1><p>报告问题，或告诉我们你想要什么</p></div>
+    <header className="wb-heading"><div><h1>反馈与许愿</h1></div>
       {auth.signedIn
         ? <Button variant="outline" disabled={!!busy} busy={busy === 'signout'} onClick={() => void signOut()}><LogOut size={15} /><span>退出 {auth.login}</span></Button>
         : <Button variant="outline" disabled={!!busy} busy={busy === 'signin'} onClick={() => void signIn()}><ProviderIcon id="github" name="GitHub" size={15} /><span>使用 GitHub 登录</span></Button>}</header>

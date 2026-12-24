@@ -25,3 +25,17 @@ export function usageModels(models, { search = '', sort = 'calls', page = 1 } = 
   const current = Math.min(pages, Math.max(1, Number.isSafeInteger(page) ? page : 1))
   return { total: matches.length, pages, page: current, rows: matches.slice((current - 1) * 20, current * 20) }
 }
+
+/**
+ * Recent per-attempt samples, newest first. Search covers the model, failure
+ * code/detail and recovery id; it never exposes or re-derives raw prompts.
+ */
+export function usageSamples(samples, { search = '', limit = 60 } = {}) {
+  const query = search.trim().toLocaleLowerCase()
+  const rows = [...samples].reverse().filter(sample => {
+    if (query === '') return true
+    return [sample.model, sample.code, sample.upstreamCode, sample.detail, sample.recoveryId]
+      .some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(query))
+  })
+  return { total: rows.length, rows: rows.slice(0, limit) }
+}

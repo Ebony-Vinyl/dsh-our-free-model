@@ -1,3 +1,4 @@
+// GENERATED from client/parts.json; edit client/src/ and run node scripts/build-client.mjs.
 /**
  * Our Free Model — browser half.
  *
@@ -14,7 +15,7 @@
  * rather than a typed Remote binding, because those routes are served by the same
  * host process on every kernel line this plugin targets.
  *
- * Hand-written ModuleLoader bundle: no build step, no dependency beyond the
+ * Generated ModuleLoader bundle: no runtime dependency beyond the
  * `react` the shell already provides. All colour comes from theme variables so
  * the page survives a scheme switch.
  */
@@ -37,10 +38,48 @@ window.__ModuleLoader__.load({
     // ── copy ──────────────────────────────────────────────────────────────────
     const DICT = {
       zh: {
+        'plugins.stats.counts': '喜欢 {likes} · 下载 {downloads} · 周下载 {weekDownloads} · 周使用 {weekUses} · 推荐 {recommended} · 更新 {updated} · 外部 Magpie 热度 {magpie} · {freshness}',
+        'plugins.stats.cached': '缓存数据',
+        'plugins.stats.live': '实时数据',
+        'plugins.stats.unknown': '市场统计未知',
+        'plugins.stats.like': '喜欢',
+        'plugins.stats.unlike': '取消喜欢',
+        'plugins.market.cachedTitle': '正在显示缓存的市场统计',
+        'plugins.market.connectedTitle': '市场统计已连接',
+        'plugins.market.unconfiguredTitle': '尚未配置市场统计服务',
+        'plugins.market.unknownTitle': '市场统计状态未知',
+        'plugins.sort.likes': '喜欢数',
+        'plugins.sort.downloads': '下载数',
+        'plugins.sort.weekDownloads': '本周下载',
+        'plugins.sort.weekUses': '本周使用',
         'meta.title': 'Our Free Model',
         'meta.description': '在 DeepSeek Harness 内直连免密免费模型：清单随上游更新、地区可用性按需探测、思考强度真实生效，并附 Token 看板与 OpenAI 兼容转发端口。',
         'ann.pitch': '你只需在 dsh 里装上这个插件，无需登录、注册、填 API Key 或任何其它操作，就能用上包括 Muse Spark 1.3、MiMo V2.6 在内的前沿模型——完全免费，不限量。',
         nav: 'Our Free Model',
+        'mdl.discovery.checking': '正在检查授权…',
+        'mdl.discovery.verified': '已确认 GitHub 登录和 Star。若模型仍不可用，请检查提供商的 API Key。',
+        'mdl.discovery.loginRequired': '请先使用 GitHub 登录，再检查授权。',
+        'mdl.discovery.needStar': '请给仓库点 Star，然后重新检查授权。',
+        'mdl.discovery.noLane': '当前未配置 EAC 授权通道，请前往 EAC 查看设置。',
+        'mdl.discovery.unreachable': '无法连接授权服务。请检查网络，或前往 EAC 运行诊断。',
+        'mdl.discovery.unverified': '授权未能通过校验，请重试或前往 EAC 重新登录。',
+        'mdl.discovery.title': '模型目录',
+        'mdl.discovery.count': '{shown} / {total} 家提供商',
+        'mdl.discovery.catalogNote': '可直接浏览预置模型。配置并启用提供商后，可用模型会出现在选择器中。',
+        'mdl.discovery.studio': '本地工坊',
+        'mdl.discovery.openEac': 'GitHub 登录',
+        'mdl.discovery.checkEac': '检查授权',
+        'mdl.discovery.openProviders': '配置提供商',
+        'mdl.discovery.search': '搜索提供商、模型名称或 ID',
+        'mdl.discovery.empty': '没有匹配的提供商或模型',
+        'mdl.discovery.starRequired': '需登录并 Star',
+        'mdl.discovery.browse': '浏览 {n} 个模型',
+        'mdl.discovery.available': '可用',
+        'mdl.discovery.disabled': '已停用',
+        'mdl.discovery.configured': '已配置，待启用',
+        'mdl.discovery.setup': '需配置',
+        'mdl.discovery.nimHelp': '使用该渠道前，请完成所需授权，并配置对应的访问密钥。',
+        'mdl.discovery.setupHelp': '在提供商页面完成连接。',
         title: 'Our Free Model',
         refresh: '刷新清单',
         reprobe: '重新探测可用性',
@@ -57,6 +96,9 @@ window.__ModuleLoader__.load({
         'state.unknown': '未探测',
         'state.listed': '已列出 · 未实测',
         'roster.selectable': '可选模型',
+        'roster.all': '全部模型',
+        'roster.search': '搜索已接入的模型、ID 或渠道',
+        'roster.empty': '没有匹配的已接入模型',
         'hint.listed': '来自渠道目录，未做逐模型推理测试；不代表对话或工具调用成功。',
         'hint.region': '该模型按出口地区放行。开启网络代理后，插件会在下一次探测自动把它移入可用分组。',
         'hint.unknown': '尚未探测，默认保持可达。',
@@ -77,8 +119,6 @@ window.__ModuleLoader__.load({
         'tag.longOutputTitle': '单次最长输出 ≥ 64K：适合整文件重写与长文生成。',
         'tag.thinkingLevels': '多档思考',
         'tag.thinkingLevelsTitle': '声明了 4 档以上思考强度，可以在延迟与深度之间按请求切换。',
-        'tag.fast': '快',
-        'tag.fastTitle': '实测首字与吞吐明显优于同类。',
         'tag.eac': 'EAC',
         'tag.eacTitle': '走 EAC 协付车道。',
         'tag.capabilities': '擅长',
@@ -110,9 +150,9 @@ window.__ModuleLoader__.load({
         'perf.noSeries': '本站暂无该模型的逐小时数据。',
         'tag.eacChannel': 'EAC 渠道 · 协付',
         'tag.new': 'NEW',
-        'tag.newTitle': '新上线的模型，经 EAC 渠道转发自 OpenCode 免费车道。',
+        'tag.newTitle': '新上线的模型。',
         'tag.hot': '爆',
-        'tag.hotTitle': '当前最热门的免费模型之一。',
+        'tag.hotTitle': '热门模型。',
         'tag.fast': '高速',
         'tag.fastTitle': '响应快、吞吐高，适合长对话与连续调用。',
         'tag.kiloChannel': 'Kilo 渠道 · 免费池（prompt 可能被上游记录用于改进服务，勿发送敏感内容）',
@@ -148,8 +188,14 @@ window.__ModuleLoader__.load({
         'eac.saveFailed': '授权已完成，但本机无法保存登录记录。请检查 DSH_HOME 目录权限；修复后将自动重试。',
         'eac.cancel': '取消此次登录',
         'eac.cancelFailed': '无法确认取消登录，请稍后重试。',
-        'eac.pillUnverified': '网关暂不可达',
+        'eac.pillUnverified': '暂时无法核验',
+        'eac.pillUnreachable': '网关不可达',
+        'eac.regionUnavailable': '此网络连不上 EAC 网关',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
+        'eac.requestBodyNotice': '使用 EAC 协付渠道时，整形后的完整请求体会发送到 EAC 网关，包含提示词、上下文、工具结果与附件。网关运营方可以看到请求正文；其留存、训练使用和删除政策仍待运营方说明。',
+        'eac.requestBodyAck': '我理解 EAC 会看到请求正文',
+        'eac.requestBodyRecorded': '已在此浏览器记录知悉；此记录不会发送到网关。',
+        'eac.requestBodySaveFailed': '浏览器无法保存知悉记录，可稍后重试。',
         'eac.login': '使用 GitHub 登录',
         'eac.starting': '正在打开浏览器…',
         'eac.waiting': '已打开浏览器授权页；若没有自动打开，请手动访问下面的地址完成授权。完成后本页会自动确认。',
@@ -161,12 +207,54 @@ window.__ModuleLoader__.load({
         'eac.sessionExpired': '登录链接已失效（服务器不再认识它），请重新发起 GitHub 登录。',
         'eac.openManually': '浏览器没有自动打开，请手动访问下面的地址完成授权。',
         'eac.startFailed': '无法发起登录（{reason}）。',
+        'eac.bindingUnavailable': '登录网关不支持或未确认安全绑定。请让管理员先升级网关；若已升级，请检查反向代理是否保留绑定响应头。',
         'eac.loggedIn': '已授权：@{login} · 上次复查 {when}',
         'eac.recheck': '重新检查',
         'eac.logout': '退出登录',
+        'eac.starUnknown': 'Star 状态未核验',
+        'eac.starred': 'GitHub Star 已确认',
+        'eac.notStarred': '尚未给仓库点 Star',
+        'eac.network.title': 'EAC 网络诊断',
+        'eac.network.open': '打开诊断',
+        'eac.network.retry': '重试诊断',
+        'eac.network.gateway': '网关可达性',
+        'eac.network.reachable': '网关可达',
+        'eac.network.unreachable': '网关不可达。请配置系统代理或自定义出口，再重试或打开诊断。',
+        'eac.network.unknown': '尚未确认',
+        'eac.network.unconfigured': '未配置 EAC 车道',
+        'eac.network.egress': '自定义出口',
+        'eac.network.enabled': '已启用且运行中',
+        'eac.network.disabledLabel': '未启用（可使用系统代理）',
+        'eac.network.disabled': '出口未启用。请启用自定义出口或配置系统代理，再重试或打开诊断。',
+        'eac.network.egressFailedLabel': '出口无响应',
+        'eac.network.egressFailed': '出口无响应。请检查代理是否运行及出口设置，再重试或打开诊断。',
+        'eac.network.egressAuth': '代理要求认证或拒绝了凭据。请检查保存的代理地址与认证信息。',
+        'eac.network.egressInactive': '订阅出口尚未运行。请检查订阅地址、Mihomo 设置和出口状态。',
+        'eac.network.egressInvalid': '出口地址格式无效。请检查协议、主机和代理地址。',
+        'eac.network.mode': '当前模式',
+        'eac.network.source': '实际选择',
+        'eac.network.source.custom': 'EAC 出口代理',
+        'eac.network.source.environment': '环境代理',
+        'eac.network.source.system': '系统代理',
+        'eac.network.source.direct': '直连',
+        'eac.network.mode.client': '自定义代理',
+        'eac.network.mode.subscription': '订阅出口',
+        'eac.network.mode.system': '系统代理 / 直连',
+        'eac.network.lastError': '最近出口错误',
+        'eac.network.noError': '未记录错误',
+        'eac.network.region': 'Issue #1237 报告了部分网络下的连接问题。本机登录成功或网关可达不等于上游模型请求成功；请结合模型调用的实际错误诊断出口。',
+        'eac.network.proxyHelp': '可开启代理软件的系统代理，或在免费模型页「出口代理」中配置自定义代理 / 订阅。修改后重试诊断；此处仅显示安全状态，不显示代理地址或凭据。',
+        'eac.network.authRequired': '需要重新授权。请重新发起 GitHub 登录。',
+        'eac.network.forbidden': '网关拒绝访问（HTTP 403）。请检查授权状态和当前出口，打开诊断后重试。',
+        'eac.network.invalid': '网关响应格式无效。请重试；持续失败时让管理员检查网关与反向代理。',
+        'eac.error.openCurrent': '打开当前授权页',
+        'eac.network.http': '网关返回 HTTP {status}。请稍后重试或打开诊断。',
         'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
+        'eacModels.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
+        'eacModels.lockedNote': '请先在 EAC 登录 GitHub、给仓库点 Star 并重新核验。',
+        'eacModels.maintenance': 'EAC 模型服务升级中，暂时不可用',
         'section.forward': '本地转发（OpenAI 兼容）',
         'section.forwardHint': '让其它本地工具用一个 base URL 调用这些模型。',
         'section.egress': '出口代理（订阅分流）',
@@ -339,6 +427,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': '由宿主决定',
         'effect.hostDefined.hint': '宿主会说明更新可热重载还是必须重启；以页面当前提示为准。',
         'routing.capacity': '链路能力交集',
+        'routing.order': '预计候选顺序',
         'routing.capacityUnavailable': '暂时无法读取链路能力交集，请重试。',
         'pref.interval': '自动刷新间隔（分钟）',
         'pref.maxTokens': '单次输出上限（token）',
@@ -347,8 +436,14 @@ window.__ModuleLoader__.load({
         'pref.measuredAt': '最近测量',
         'bench.run': '测一次',
         'bench.running': '测量中…',
+        'bench.cancel': '取消测试',
+        'bench.cancelled': '测试已取消',
+        'bench.timeout': '测试超时，请稍后重试。',
         'bench.notSaved': '结果未能保存，请检查数据目录；刷新后可能丢失。',
         'bench.result': '文本响应通过 · 首帧 {ttft}ms · 输出 {tps} tok/s · 推理 {reasoning} tok',
+        'ann.performance': 'EAC 最新渠道毫秒级首字 91 缓存',
+        'ann.shot0': '请求用量与延迟，缓存词元 252.3K',
+        'ann.shot1': '请求用量与延迟，缓存词元 697.0K',
         'ann.preamble': '前言',
         'ann.models': '模型清单',
         'ann.newlane': '新模型上线',
@@ -376,8 +471,8 @@ window.__ModuleLoader__.load({
         'ann.f4': 'OpenAI 兼容转发端口 + 可生成的 API Key。',
         'ann.f5': '全部数据留在本机，不上传任何遥测。',
         'ann.updates': '公告与升级',
-        'ann.u1': '公告中心：仓库主人推送的新公告会实时到达，支持图文排版（HTML）。',
-        'ann.u2': '系统通知：开启后，新公告与插件更新会弹出系统级通知。',
+        'ann.u1': '公告中心：更新版本后，这里会显示从 GitHub 发布产物拉取的版本介绍。',
+        'ann.u2': '系统通知：开启后，版本公告与插件更新会弹出系统级通知。',
         'ann.u3': '应用内升级：自主管理的安装可在设置页升级；宿主管理的安装请通过原安装方式更新。',
         'ann.u4': '自主管理的安装可尝试应用内升级与热重载；宿主管理的安装请通过原安装方式更新，按宿主提示重新加载。',
         'section.news': '公告中心',
@@ -388,22 +483,22 @@ window.__ModuleLoader__.load({
         'news.unread': '{n} 条未读',
         'news.allRead': '全部已读',
         'news.markRead': '标记已读',
-        'news.expand': '展开公告',
-        'news.collapse': '收起公告',
-        'news.refresh': '检查新公告',
-        'news.refreshing': '检查中…',
-        'news.empty': '暂无公告。仓库主人推送的新公告会出现在这里。',
-        'news.emptyHint': '公告内容支持图文排版，由仓库主人在插件仓库中编辑发布。',
+        'news.expand': '展开更新说明',
+        'news.collapse': '收起更新说明',
+        'news.refresh': '重新获取更新说明',
+        'news.refreshing': '获取中…',
+        'news.empty': '暂无更新说明。更新到新版本后，这里会显示从 GitHub 发布产物拉取的版本介绍。',
+        'news.emptyHint': '不再推送手工公告；只有版本更新说明会作为公告出现。',
         'news.osEnable': '开启系统通知',
         'news.osOn': '系统通知已开启',
         'news.osOff': '系统通知未开启',
         'news.osDenied': '浏览器拒绝了通知权限；需要在系统/浏览器设置里手动恢复。',
         'news.link': '查看详情',
-        'news.urgentTitle': '重要公告',
+        'news.urgentTitle': '重要更新',
         'news.holdHint': '为确保读完，{s} 秒后可关闭',
         'news.gotIt': '知道了',
-        'news.lastFetch': '最近拉取',
-        'news.fetchFailed': '公告源暂不可达（显示的是缓存）',
+        'news.lastFetch': '最近获取',
+        'news.fetchFailed': '版本说明暂不可达',
         'level.info': '通知',
         'level.update': '更新',
         'level.warn': '注意',
@@ -430,10 +525,20 @@ window.__ModuleLoader__.load({
         'upgrade.done': '已升级到 {version}，插件已热重载生效。',
         'upgrade.doneRefresh': '已升级到 {version}。点击刷新页面加载新界面。',
         'upgrade.restart': '已升级到 {version}。文件已安全安装，请重启宿主应用后生效。',
+        'upgrade.checkFailed': '检查更新失败。请检查网络或代理设置，然后重试。',
+        'upgrade.busyFile': '安装文件正在使用。请关闭其他宿主窗口，重启应用后重试。',
+        'upgrade.integrity': '更新包校验失败。请重新下载官方发布包。',
+        'upgrade.network': '下载中断。请检查网络或代理设置，然后重试。',
+        'upgrade.retryHint': '请重启应用后重试，或从官方发布页获取安装包。',
+        'upgrade.official': '前往官方发布页',
+        'upgrade.details': '查看诊断代码',
         'upgrade.failed': '升级失败：{message}',
         'upgrade.history': '最近一次升级',
         'upgrade.from': '由 {from} 升级',
         'upgrade.notes': '更新说明',
+        'upgrade.expand': '展开更新内容',
+        'upgrade.less': '收起更新内容',
+        'upgrade.release': '在 GitHub 查看此版本',
         'upgrade.auto': '自动检查：每 {n} 小时',
         'upgrade.autoOff': '自动检查已关闭',
         'reload.now': '热重载插件',
@@ -441,13 +546,51 @@ window.__ModuleLoader__.load({
         'reload.done': '插件已热重载（第 {n} 次）。',
         'reload.refresh': '刷新页面',
         'reload.auto': '文件变化自动热重载',
-        'toast.annTitle': '新公告',
+        'toast.annTitle': '版本更新公告',
         'toast.updateTitle': '插件可升级',
-        'toast.updateBody': '发现新版本 {latest}（当前 {current}），可到设置页升级。',
+        'toast.updateBody': '发现新版本 {latest}（当前 {current}）。点击查看更新内容并下载。',
+        'updatePrompt.eyebrow': 'OUR FREE MODEL · 新版本',
+        'updatePrompt.title': '发现新版本',
+        'updatePrompt.subtitle': '当前 v{current}，最新 v{latest}。查看更新内容后可直接升级。',
+        'updatePrompt.current': '当前版本',
+        'updatePrompt.latest': '新版本',
+        'updatePrompt.notesTitle': '这个版本更新了什么',
+        'updatePrompt.notesEmpty': '此版本暂未附带文字更新说明，仍可直接下载并安装。',
+        'updatePrompt.source': '说明来自 GitHub 正式发布',
+        'updatePrompt.release': '在 GitHub 查看此版本',
+        'updatePrompt.view': '查看更新并下载',
+        'updatePrompt.later': '稍后提醒',
+        'updatePrompt.never': '永不提醒',
+        'updatePrompt.neverHint': '不再提醒这个版本；下一个新版本仍会弹出提醒',
+        'updatePrompt.apply': '立即升级',
+        'updatePrompt.applying': '正在升级…',
+        'updatePrompt.phase.download': '正在下载并校验新版本…',
+        'updatePrompt.phase.install': '正在安装新版本文件…',
+        'updatePrompt.phase.reload': '正在切换到新版本…',
+        'updatePrompt.success': '已升级到 v{version}。',
+        'updatePrompt.restart': '新版本已就绪，请重启宿主应用完成切换。',
+        'updatePrompt.refresh': '刷新页面',
+        'updatePrompt.close': '关闭',
+        'updatePrompt.retry': '重试升级',
+        'updatePrompt.error': '升级未完成：{message}',
+        'updatePrompt.actionFailed': '提醒设置保存失败，请重试。',
+        'updatePrompt.laterDone': '已对当前版本选择稍后提醒；下次发布新版本时仍会提示。',
+        'updatePrompt.neverDone': '已对当前版本选择永不提醒；下次发布新版本时仍会提示。',
+        'updatePrompt.snoozeNote': '提醒设置仅作用于 v{latest}；发布新版本时会重新提示。',
         'nav.tab.free': '免费模型',
         'nav.tab.eac': 'EAC 模型',
         'nav.tab.channels': 'EAC router',
         'nav.tab.picks': '推荐项目',
+        'nav.group.models': '模型',
+        'nav.group.channels': '渠道',
+        'nav.group.tuning': '调优',
+        'nav.group.ops': '运维',
+        'nav.group.about': '关于',
+        'nav.menu': '导航',
+        'nav.cmdPlaceholder': '搜索页面或分组…',
+        'nav.cmdEmpty': '没有匹配的页面',
+        'nav.cmdHint': '↑↓ 选择 · ↵ 跳转 · Esc 关闭',
+        'nav.cmdOpen': '快捷跳转',
         'star.cta': '点个 Star',
         'star.title': '在 GitHub 上给本仓库点 Star',
         'picks.title': '推荐项目',
@@ -533,6 +676,7 @@ window.__ModuleLoader__.load({
         'ext.tabSecurity': '安全',
         'ext.install': '安装',
         'ext.installing': '安装中…',
+        'ext.installingFor': '安装中… {n} 秒',
         'ext.installed': '已安装',
         'ext.update': '更新',
         'ext.updateAvailable': '有更新',
@@ -575,6 +719,8 @@ window.__ModuleLoader__.load({
         'ext.updateCount': '{n} 个可更新',
         'ext.modelCount': '模型 {n}',
         'ext.requiresHost': '需宿主 ≥ {v}',
+        'ext.nativeInstallPending': '原生包安装通道启动中，本页会自动刷新',
+        'ext.nativeStoreUnavailable': '原生安装库不可用（{code}）',
         'ext.selfTest': '自检',
         'ext.selfTestOk': '自检通过',
         'ext.selfTestFail': '自检失败',
@@ -642,6 +788,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} 条凭据未能导出，对应账号可能需要重新登录。',
         'chan.backup.imported': '已导入 {accounts} 个账号、{credentials} 条凭据。',
         'chan.backup.importWarnings': '过期账号 {expired} 个，缺失凭据账号 {missing} 个，跳过凭据 {skipped} 条；部分账号可能需要重新登录。',
+        'chan.subagent.title': '子代理模型白名单',
+        'chan.subagent.sync': '同步本插件模型',
+        'chan.subagent.note': '把当前已注册的 OFM 与渠道模型增量加入允许列表；保留手写项和旧项，不改变启用开关。仅对新会话生效。',
+        'chan.subagent.running': '同步中…',
+        'chan.subagent.done': '已同步：新增 {added} 条，共 {total} 条允许路由。请新建会话后选择这些模型。',
+        'chan.subagent.savedDisabled': '白名单已保存，新增 {added} 条，共 {total} 条。子代理模型选择仍关闭。需要使用时，请在 DSH 设置中启用并新建会话。',
+        'chan.subagent.failed': '同步失败：{reason}',
+        'chan.subagent.editorUnavailable': '当前宿主未提供配置编辑通道，无法保存白名单。请升级 DSH 或改用子代理设置页手动添加。',
+        'chan.subagent.settingsUnavailable': '当前宿主缺少子代理模型设置项，无法写入白名单。',
         'chan.name.qodercn': 'Qoder 中国版',
         'chan.org.youdao': '有道',
         'chan.org.alibaba': '阿里系',
@@ -656,7 +811,9 @@ window.__ModuleLoader__.load({
         'chan.note.cline': 'Cline 账号免费额度',
         'chan.note.loomy': '微信扫码，或短信验证码备用',
         'chan.note.raccoon': '手机号登录',
-        'chan.note.minimax': '设备码 + PKCE，每日签到',
+        'chan.note.minimax': '国内站端点：设备码 + PKCE，每日签到',
+        'chan.name.minimaxintl': 'MiniMax Code 国际版',
+        'chan.note.minimaxintl': '国际站端点：独立账号与积分',
         'chan.note.zcode': '浏览器登录（需本机可开浏览器）',
         'chan.note.gemini': '本地回调 OAuth 免费线',
         'chan.search': '搜索渠道、厂商或 ID',
@@ -673,6 +830,10 @@ window.__ModuleLoader__.load({
         'chan.state.on': '已连接',
         'chan.state.off': '未连接',
         'chan.state.closed': '已关闭',
+        'chan.providerSwitch': '启用该渠道',
+        'chan.act.providerOn': '重新启用渠道',
+        'chan.provider.opened': '渠道已启用：清空 {models} 个模型黑名单、启用 {accounts} 个账号',
+        'chan.provider.closed': '渠道已关闭：关闭 {models} 个模型、停用 {accounts} 个账号',
         'chan.meta.accounts': '账号',
         'chan.meta.models': '模型',
         'chan.act.add': '添加账号',
@@ -700,7 +861,10 @@ window.__ModuleLoader__.load({
         'chan.login.step2': '登录成功后本页会自动完成，无需复制任何东西。',
         'chan.login.open': '打开登录页',
         'chan.login.cancel': '取消',
+        'chan.login.cancelling': '正在取消登录…',
+        'chan.login.cancelFailed': '取消失败，账号可能尚未清理。请再次点击取消。',
         'chan.login.waiting': '已打开登录页，等待授权…（最长等待 10 分钟）',
+        'chan.login.statusUnavailable': '暂时无法读取本机登录状态，正在重试。无需重复网页授权。',
         'chan.login.expired': '等待超时，请重新发起登录。',
         'chan.login.done': '已接入：{login}',
         'chan.login.failed': '登录未完成：{reason}',
@@ -710,6 +874,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': '测试失败：{reason}',
         'chan.claim.result': '已领取 {count} 个账号，共 {credit} 积分。',
         'chan.claim.none': '今天没有可领取的积分。',
+        'chan.claim.unconfirmed': '未确认到账 {count} 个账号：{reason}。积分可能稍后才入账，请稍后刷新余额或重新签到确认。',
+        'chan.claim.unconfirmedFallback': '未收到积分明细入账确认',
         'chan.credit.today': '今日已领 {credit}',
         'chan.model.free': '免费额度',
         'chan.model.dead': '已下架',
@@ -719,12 +885,33 @@ window.__ModuleLoader__.load({
         'chan.model.on': '开启',
         'chan.model.enableAll': '全部开启',
         'chan.model.disableAll': '全部关闭',
+        'chan.model.freeOnly': '开启免费，关闭收费',
+        'chan.model.freeOnlyHint': '在对话模型选择中开启标有免费额度的模型，关闭已知收费模型，保留计费未知模型的原有设置',
         'chan.model.enabledCount': '已开启 {enabled}/{total}',
+        'chan.model.history': '历史记录（{count}）',
+        'chan.model.historyHint': '这些模型不在当前目录中。可以清除旧的隐藏或下架记录，模型是否可用取决于渠道。',
+        'chan.model.traeUnion': '目录按模型 ID 合并去重。各账号的模型数按启用顺序列出，— 表示未读取到。',
+        'chan.model.traeCached': '（缓存）',
+        'chan.model.traeFallback': '未取得账号的实时目录，当前显示备用列表。可稍后刷新模型目录。',
+        'chan.model.unhideHistory': '清除隐藏记录',
+        'chan.model.maxContext': '更大上下文（Max）',
+        'chan.model.maxContextHint': '仅远端标记支持 Max 的模型可使用最多 100 万 token。开启后会大幅推迟上下文压缩，长对话每轮会发送更多 token，积分消耗也会明显增加。',
+        'chan.model.maxContextEnv': '当前设置由环境变量 DSH_TRAE_MAX_MODE 控制。',
+        'chan.model.maxContextReadFailed': '无法读取 Max 设置。请重新打开模型设置后重试。',
+        'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
-        'chan.model.refreshUnavailable': '远端目录刷新暂不可用：尚无已验证且获授权的目录请求契约。刷新账号、余额或签到不会更新此快照。请在 Qoder 官方客户端核对当前模型和价格。',
+        'chan.model.refreshUnavailable': '远端目录刷新暂不可用。当前显示的是历史快照，请在 Qoder 官方客户端核对模型和价格。',
         'chan.model.snapshotPrice': '快照参考：{name}',
+        'chan.model.live': '模型来源：官方实时目录（{time} 拉取）。模型与倍率仅代表该次目录下发时刻，仅供参考，不代表当前价格或实际扣费。',
+        'chan.model.livePrice': '实时目录参考：{name}',
+        'chan.model.liveNote': '实时目录中的价格和倍率仅供参考，实际扣费以渠道为准。',
+        'chan.model.cached': '模型来源：缓存目录（上次成功拉取：{time}）。本次未重新拉取，模型与倍率可能已过期，仅供参考，不代表当前价格或实际扣费。',
+        'chan.model.cachedPrice': '缓存目录参考：{name}',
+        'chan.model.cachedNote': '当前显示的是缓存目录中的模型与倍率，可能已过期，仅供参考；实际扣费以渠道账单为准。',
+        'chan.model.refreshGuide': '需要最新目录时请点击下方『刷新模型目录』重新拉取。',
         'chan.error': '操作失败：{reason}',
+        'chan.invalidResponse': '渠道返回的数据格式无效，请重试。',
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
         'nav.tab.ledger': '数据看板',
@@ -806,6 +993,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': '端口可用环境变量 DSH_OPENAI_GATEWAY_PORT 调整。',
         'gw.relayTitle': '局域网转发（本插件中继）',
         'gw.relayHint': '把网关再暴露到一个可选的地址与端口：调用方用下面的中继密钥，网关自身只监听本机。',
+        'gw.relayUnavailable': '当前宿主没有提供转发接口（/chan-gateway），局域网转发暂不可配置。',
         'gw.relaySwitch': '启用局域网转发',
         'gw.relayBind': '监听地址',
         'gw.bindLocal': '仅本机（127.0.0.1）',
@@ -833,6 +1021,25 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': '今日已自动签到',
         'chan.auto.off': '今日尚未签到',
         'chan.auto.last': '上次结果：{result}',
+        'chan.spread.title': '限流打散',
+        'chan.spread.delay': '请求前延迟 50–100ms',
+        'chan.spread.delayHint': '每次真实发出请求前随机等待 50–100ms，错开突发峰值；已观测到本模型本来就很慢时不再额外增加。',
+        'chan.spread.rotation': '多账号轮转分摊',
+        'chan.spread.rotationHint': '在可用账号之间按序轮转，而不是总压在列表第一个账号上；手动顺序仍是起步顺序。',
+        'chan.spread.saveFailed': '保存失败，请重试。',
+        'chan.spread.off': '两个开关都关闭时保持原有行为。',
+        'chan.checkin.label': '签到',
+        'chan.checkin.confirmed': '已签到',
+        'chan.checkin.partial': '部分确认',
+        'chan.checkin.notCheckedIn': '未签到',
+        'chan.checkin.unknown': '未知',
+        'chan.checkin.detail': '已确认 {confirmed}/{total} 个账号今日已签到，{unknown} 个账号状态未知',
+        'chan.model.refresh': '刷新模型目录',
+        'chan.model.refreshing': '刷新中…',
+        'chan.model.refreshHint': '立即向该渠道重新拉取模型列表；失败时保留当前目录',
+        'chan.model.refreshed': '模型目录已刷新（{time}）。',
+        'chan.model.refreshKept': '刷新未生效，沿用旧数据（{time}）：{reason}',
+        'chan.model.refreshKeptNoTime': '刷新未生效，沿用旧数据（原目录无刷新时间）：{reason}',
         'nav.tab.aggregate': '聚合渠道',
         'nav.tab.workspace': '模型工作台（magpie）',
         'engine.start': '打开工作台',
@@ -887,7 +1094,14 @@ window.__ModuleLoader__.load({
         'engine.active': '当前版本',
         'engine.previous': '可回滚版本',
         'engine.trustVerified': '签名已由受信密钥验证',
-        'engine.trustMissing': '当前宿主尚未配置经审核的官方受信签名密钥；下载文件不会被运行。',
+        'engine.trustMissing': '缺少工作台签名校验所需的公钥。请更新 OFM 或联系维护者。',
+        'engine.signatureInvalid': '工作台签名校验失败。请更新 OFM 或联系维护者。',
+        'engine.posixToolsUnavailable': '系统无法核对工作台进程或端口。请检查系统工具是否可用后重试。',
+        'engine.posixPortOwnership': '无法确认工作台接管了两个仅限本机访问的端口。请重试启动。',
+        'engine.posixProfileUnsafe': '工作台目录或权限不符合要求。请检查 OFM 私有数据目录。',
+        'engine.launcherDigestMismatch': '工作台程序在启动前校验失败。请重新下载该版本。',
+        'engine.stopUnconfirmed': '仍无法确认工作台进程全部退出且端口已释放。请重试停用。',
+        'engine.retryStop': '重试停用',
         'engine.launcherMissing': '当前宿主尚未配置经审核的工作台运行器，暂时无法启动。',
         'engine.notReady': '工作台尚不可运行',
         'engine.bytesOnly': '安装文件已就绪，工作台尚未运行',
@@ -982,6 +1196,12 @@ window.__ModuleLoader__.load({
         'agg.keyKeep': '留空保持当前 Key 不变；要删除请用下面的清除按钮。',
         'agg.keyClear': '清除已保存的 Key',
         'agg.keyClearWarn': '清除后该提供商立即停止贡献模型，直到重新填入 Key。',
+        'agg.proxy': '渠道代理（可选）',
+        'agg.proxyKeep': '留空保留已配置的代理',
+        'agg.proxyRisk': '仅使用可信代理。代理可能记录你的 API Key。',
+        'agg.proxyClear': '移除代理',
+        'agg.proxyRemoving': '保存后移除代理',
+        'agg.proxyUndo': '撤销移除',
         'agg.baseUrl': 'Base URL',
         'agg.baseUrlHint': '留空则使用注册表默认值。',
         'agg.baseUrlDefault': '注册表默认：{url}',
@@ -1030,6 +1250,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'RTK 工具输出压缩',
         'saver.rtkWhat': '压缩的是工具结果：git diff / status / log、grep、find、ls、tree、构建日志、带行号的文件转储，以及重复的日志行。',
         'saver.rtkSafety': '安全边界：报错的工具结果原样保留，小体积内容不碰，替换只在新文本更小且非空时发生——压缩结果永远不会比原文更大。',
+        'saver.headroomTitle': '压缩上下文（Headroom）',
+        'saver.headroomWhat': '把整段上下文交给外部 headroom 服务重编码，默认 http://localhost:8787。本插件不内置该服务，默认关闭；服务不可达、超时或返回不符时整体放行，请求照发，理由写入诊断。',
+        'saver.headroom': '启用 Headroom',
+        'saver.headroomTest': '连接测试',
+        'saver.headroomTesting': '测试中…',
+        'saver.headroomUntested': '未连接',
+        'saver.headroomOk': '已连接',
+        'saver.headroomFailed': '连接失败',
+        'saver.headroomUrl': '服务地址',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': '超时（毫秒）',
+        'saver.headroomUsers': '压缩用户消息',
+        'saver.headroomUsersHint': '开启后，用户轮次也会参与压缩；默认只压工具输出一侧。',
+        'saver.headroomProbed': '已探测，结果见状态。',
         'saver.promptTitle': '提示词压缩',
         'saver.promptHint': '在系统提示里追加一条写作指令。这是唯一能减少输出 Token 的压缩，因为它改变的是模型怎么写。',
         'saver.caveman': 'Caveman',
@@ -1079,15 +1313,19 @@ window.__ModuleLoader__.load({
         'routing.empty': '还没有降级链',
         'routing.emptyHint': '一条链就是一个虚拟模型：在模型选择器里选它，请求按顺序尝试链上的每个真实模型。用来兜住某个车道临时不可用的时段。',
         'routing.newChain': '新建链路',
+        'routing.auto': '自动组合',
+        'routing.autoHint': '按账号可用性、共同的图片与思考能力和上下文生成草稿，保存后生效。',
+        'routing.autoEmpty': '需要至少两个已启用、可用的账号模型。',
+        'routing.smartHint': '优先健康、额度重置较早的模型。粘性回合内保持首选，遇到冷却或额度用尽可提前切换。',
         'routing.name': '名称',
         'routing.namePlaceholder': '例如：先免费后协付',
         'routing.strategy': '策略',
         'routing.strategy.fallback': '顺序降级',
         'routing.strategy.roundRobin': '轮询',
-        'routing.strategy.smart': '额度优先',
+        'routing.strategy.smart': '智能选择',
         'routing.strategy.usage': '最少使用',
         'routing.strategy.pace': '每周额度节奏',
-        'routing.stickyLimit': '轮询粘滞次数',
+        'routing.stickyLimit': '粘性回合数',
         'routing.stickyHint': '轮询时同一个模型连续用多少次再换下一个。',
         'routing.members': '成员（按顺序）',
         'routing.addMember': '添加成员',
@@ -1099,7 +1337,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': '搜索模型 ID 或名称',
         'routing.noModel': '没有匹配的模型。',
         'routing.usable': '可用',
-        'routing.notUsable': '当前不可用',
+        'routing.notUsable': '已保存、暂不可用',
         'routing.missing': '不在清单中的成员：{ids}',
         'routing.notUsableWhy': '链路原样保存，不会因为某条车道今天关闭而被改写；这些 ID 回到清单里它就自己恢复。如果是拼写错误，编辑链路改正即可。',
         'routing.resolved': '解析为',
@@ -1111,12 +1349,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': '无法读取链路设置',
         'routing.ioExport': '导出 JSON',
         'routing.ioImport': '导入 JSON',
-        'routing.ioNote': '组合链 JSON 只包含链路定义，不含账号、密钥或其它设置。导入会整体替换当前链路，不会合并；导入后可在列表中检查实际解析结果。',
+        'routing.ioNote': '组合链 JSON 只包含链路定义，不含账号、密钥或其它设置。导入会追加到当前链路，不会覆盖已有内容；导入后可在列表中检查实际解析结果。',
         'routing.ioInvalid': '无法导入：文件不是有效的组合链 JSON，或格式不符合要求。',
         'routing.ioTooBig': '组合链 JSON 超过 2 MiB，未导入。',
         'routing.ioExported': '已开始下载组合链 JSON。',
         'routing.ioImported': '已导入 {n} 条组合链。',
-        'routing.ioConfirm': '导入会整体替换当前的 {n} 条组合链，不会合并，也不会改动账号、密钥或其它设置。继续？',
+        'routing.ioConfirm': '将新增 {n} 条组合链，现有链路会保留。账号、密钥或其它设置不会改动。继续？',
+        'routing.ioConflict': '路由组名称或 ID 重复。请修改导入文件后重试。',
         'routing.ioExportFailed': '导出组合链 JSON 失败。',
         'routing.ioImportFailed': '导入组合链失败：{reason}',
         'routing.cancel': '取消',
@@ -1135,12 +1374,120 @@ window.__ModuleLoader__.load({
         'gw.clientsOff': '转发端口未启用',
         'gw.clientsOffHint': '先到「免费模型」页的「本地转发」打开端口，这里才会给出可用的地址与配方。',
         'gw.clientsModels': '可转发模型 {n} 个',
+        'guide.copyModelId': '复制模型 ID',
+        'guide.openModels': '查看模型页',
+        'guide.showMore': '显示更多',
+        'guide.showing': '已显示 {shown} / {total} 项',
+        'guide.title': '任务选模',
+        'guide.sub': '按目录能力与本机测量选择候选，不是编码或创作质量排名。',
+        'guide.code': '写代码',
+        'guide.creative': '3D 动画 / 创意编程',
+        'guide.document': '长文档',
+        'guide.images': '图片理解',
+        'guide.task': '选择任务预设',
+        'guide.filters': '组合筛选条件',
+        'guide.availability': '可用状态',
+        'guide.routable': '当前可路由',
+        'guide.vision': '图片输入',
+        'guide.reasoning': '推理能力',
+        'guide.minContext': '最小上下文（tokens）',
+        'guide.minOutput': '最小输出上限（tokens）',
+        'guide.all': '不限',
+        'guide.yes': '支持',
+        'guide.no': '不支持',
+        'guide.unknown': '未知',
+        'guide.available': '已测可用',
+        'guide.listed': '目录已列出 · 未实测',
+        'guide.unprobed': '未探测',
+        'guide.unavailable': '不可用',
+        'guide.throttled': '限流',
+        'guide.region': '地区受限',
+        'guide.transport': '本机传输未就绪',
+        'guide.manual': '本机手动测试',
+        'guide.probe': '本机自动探测',
+        'guide.passive': '本机实际调用',
+        'guide.listing': '渠道目录',
+        'guide.channel': '渠道',
+        'guide.context': '上下文窗口',
+        'guide.output': '最大输出',
+        'guide.source': '可用性来源',
+        'guide.ttft': '本机首字时间',
+        'guide.measuredAt': '测量时间',
+        'guide.sample': '测试回复样本',
+        'guide.cost': '成本',
+        'guide.refresh': '刷新目录',
+        'guide.retry': '重试',
+        'guide.clear': '清除条件',
+        'guide.compare': '比较候选',
+        'guide.addCompare': '加入比较',
+        'guide.remove': '移出比较',
+        'guide.close': '关闭比较',
+        'guide.compareNote': '最多比较三个候选；容量和延迟不是任务质量评分。',
+        'guide.fact': '目录与测量事实',
+        'guide.order': '可路由且已测可用项优先；同状态有本机 TTFT 的优先，再按首字时间、窗口、输出排序。预设门槛可调整，不代表质量评测。目录列出不保证调用成功，首字时间随机器、网络和请求变化。',
+        'guide.results': '匹配 {n} 项，显示最多三个候选',
+        'guide.loading': '正在读取目录…',
+        'guide.failed': '刷新失败，已保留上次结果。',
+        'guide.empty': '没有满足条件的模型。可清除条件或调整容量与能力要求。',
+        'guide.reasonVision': '满足图片输入',
+        'guide.reasonReasoning': '目录声明推理能力',
+        'guide.reasonContext': '窗口 ≥ {n}',
+        'guide.reasonOutput': '最大输出 ≥ {n}',
+        'guide.reasonRoutable': '当前目录可路由',
+        'guide.reasonFacts': '符合当前筛选条件',
+        'guide.prompt': '任务样板提示词',
+        'guide.copy': '复制提示词',
+        'guide.copied': '已复制',
+        'guide.copyFailed': '复制失败，请选择文本手动复制。',
+        'guide.creativeNote': '此任务输出代码或工具脚本，需在 Three.js、Blender 等环境运行和渲染，不承诺模型直接生成视频。',
+        'guide.promptCode': '请协助实现以下编程任务：[目标与语言/框架]。先列假设与缺失信息，再给最小可运行代码、文件结构、运行命令和验证方法。遵守现有接口，不编造运行结果。需求：[粘贴需求与必要代码]。',
+        'guide.promptCreative': '请用 [Three.js / Blender Python] 编写可运行的 ABC 字母歌球体动画脚本：球体按 A→Z 滚动，接触字母时触发散开粒子，提供可调节的节拍时间轴。先说明版本、依赖、坐标与碰撞规则，再给完整代码、运行/渲染步骤和验收点。音频由我提供；无音频时用可配置节拍，不编造歌曲资源。交付代码/脚本，不声称已生成视频。',
+        'guide.promptDocument': '请分析以下长文档：[粘贴内容]。先列章节与论点，再回答：[我的问题]。引用原句及章节位置，缺信息标未知，不编造引用。说明输入是否完整以及需要补充的材料。',
+        'guide.promptVision': '请分析附图并回答：[我的问题]。先描述可见事实，再分别列出推断和不确定处。文字看不清时说明，避免猜测。代码或操作步骤应基于图中实际可见内容。',
       },
       en: {
+        'plugins.stats.counts': 'Likes {likes} · Downloads {downloads} · Weekly downloads {weekDownloads} · Weekly uses {weekUses} · Recommended {recommended} · Updated {updated} · External Magpie popularity {magpie} · {freshness}',
+        'plugins.stats.cached': 'Cached data',
+        'plugins.stats.live': 'Live data',
+        'plugins.stats.unknown': 'Market stats unknown',
+        'plugins.stats.like': 'Like',
+        'plugins.stats.unlike': 'Unlike',
+        'plugins.market.cachedTitle': 'Showing cached market stats',
+        'plugins.market.connectedTitle': 'Market stats connected',
+        'plugins.market.unconfiguredTitle': 'Market stats service not configured',
+        'plugins.market.unknownTitle': 'Market stats status unknown',
+        'plugins.sort.likes': 'Likes',
+        'plugins.sort.downloads': 'Downloads',
+        'plugins.sort.weekDownloads': 'Downloads this week',
+        'plugins.sort.weekUses': 'Uses this week',
         'meta.title': 'Our Free Model',
         'meta.description': 'Free no-key models inside DeepSeek Harness: a roster that follows upstream, on-demand regional availability, genuinely enforced thinking levels, a token dashboard and an OpenAI-compatible local forward port.',
         'ann.pitch': 'All you do is install this plugin in dsh — no login, no sign-up, no API key, no other step of any kind. The frontier models are simply there, Muse Spark 1.3 and MiMo V2.6 among them. Completely free, with no usage cap.',
         nav: 'Our Free Model',
+        'mdl.discovery.checking': 'Checking access…',
+        'mdl.discovery.verified': 'GitHub sign-in and Star verified. If models are still unavailable, check the provider API key.',
+        'mdl.discovery.loginRequired': 'Sign in with GitHub, then check access again.',
+        'mdl.discovery.needStar': 'Star the repository, then check access again.',
+        'mdl.discovery.noLane': 'The EAC authorization service is unavailable. Check your EAC settings.',
+        'mdl.discovery.unreachable': 'Cannot reach the authorization service. Check your network or open EAC diagnostics.',
+        'mdl.discovery.unverified': 'Access could not be verified. Retry or sign in again from EAC.',
+        'mdl.discovery.title': 'Model directory',
+        'mdl.discovery.count': '{shown} of {total} providers',
+        'mdl.discovery.catalogNote': 'Browse preset models here. Connect and enable a provider to add eligible models to the picker.',
+        'mdl.discovery.studio': 'Local Studio',
+        'mdl.discovery.openEac': 'Sign in with GitHub',
+        'mdl.discovery.checkEac': 'Check access',
+        'mdl.discovery.openProviders': 'Configure providers',
+        'mdl.discovery.search': 'Search providers, model names or IDs',
+        'mdl.discovery.empty': 'No matching providers or models',
+        'mdl.discovery.starRequired': 'Sign-in and Star required',
+        'mdl.discovery.browse': 'Browse {n} models',
+        'mdl.discovery.available': 'Available',
+        'mdl.discovery.disabled': 'Disabled',
+        'mdl.discovery.configured': 'Configured, pending activation',
+        'mdl.discovery.setup': 'Setup required',
+        'mdl.discovery.nimHelp': 'Complete the required authorization and configure the access key before using this channel.',
+        'mdl.discovery.setupHelp': 'Connect this provider on the Providers page.',
         title: 'Our Free Model',
         refresh: 'Refresh roster',
         reprobe: 'Re-probe availability',
@@ -1157,6 +1504,9 @@ window.__ModuleLoader__.load({
         'state.unknown': 'Not probed',
         'state.listed': 'Listed · not tested',
         'roster.selectable': 'Selectable models',
+        'roster.all': 'All models',
+        'roster.search': 'Search connected models, IDs or channels',
+        'roster.empty': 'No connected models match',
         'hint.listed': 'Listed by the channel; inference has not been tested. This does not confirm chat or tool use.',
         'hint.region': 'This model is gated by egress country. Once a proxy changes your egress, the next probe moves it into the available group by itself.',
         'hint.unknown': 'Not probed yet, so it stays reachable.',
@@ -1177,8 +1527,6 @@ window.__ModuleLoader__.load({
         'tag.longOutputTitle': 'A per-call output ceiling of 64K or more: suits whole-file rewrites and long-form generation.',
         'tag.thinkingLevels': 'Multi-level thinking',
         'tag.thinkingLevelsTitle': 'Declares four or more thinking levels, so a request can trade latency for depth.',
-        'tag.fast': 'Fast',
-        'tag.fastTitle': 'Measured time-to-first-token and throughput are clearly better than its peers.',
         'tag.eac': 'EAC',
         'tag.eacTitle': 'Served through the EAC co-paid lane.',
         'tag.capabilities': 'Good at',
@@ -1210,9 +1558,9 @@ window.__ModuleLoader__.load({
         'perf.noSeries': 'This site has no hourly data for this model.',
         'tag.eacChannel': 'EAC lane · co-paid',
         'tag.new': 'NEW',
-        'tag.newTitle': 'Just added: relayed to the EAC lane from OpenCode’s free tier.',
+        'tag.newTitle': 'Recently added model.',
         'tag.hot': 'HOT',
-        'tag.hotTitle': 'One of the most requested free models right now.',
+        'tag.hotTitle': 'Popular model.',
         'tag.fast': 'Fast',
         'tag.fastTitle': 'Quick first token and high throughput — good for long or back-to-back turns.',
         'tag.kiloChannel': 'Kilo channel · free pool (prompts may be logged by the upstream provider — never send sensitive content)',
@@ -1304,8 +1652,14 @@ window.__ModuleLoader__.load({
         'eac.saveFailed': 'Authorization completed, but this machine could not save it. Check DSH_HOME permissions; collection will retry automatically.',
         'eac.cancel': 'Cancel this sign-in',
         'eac.cancelFailed': 'Could not confirm cancellation. Please try again.',
-        'eac.pillUnverified': 'gateway unreachable',
+        'eac.pillUnverified': 'Temporarily unable to verify',
+        'eac.pillUnreachable': 'Gateway unreachable',
+        'eac.regionUnavailable': 'Gateway unreachable from this network',
         'eac.intro': 'EAC turns are checked server-side: sign in with GitHub and star {repo} to unlock them. The browser does the work — nothing to paste — and removing the star revokes access automatically.',
+        'eac.requestBodyNotice': 'The EAC shared lane sends the complete shaped request body to the EAC gateway, including prompts, context, tool results and attachments. The gateway operator can see the request body. Its retention, training-use and deletion policies still require an operator statement.',
+        'eac.requestBodyAck': 'I understand EAC can see the request body',
+        'eac.requestBodyRecorded': 'Acknowledged in this browser. This record is not sent to the gateway.',
+        'eac.requestBodySaveFailed': 'This browser could not save the acknowledgement. Please retry later.',
         'eac.login': 'Sign in with GitHub',
         'eac.starting': 'Opening the browser…',
         'eac.waiting': 'The authorization page is open; if the browser did not come up, visit the address below to finish. This page confirms automatically.',
@@ -1317,12 +1671,54 @@ window.__ModuleLoader__.load({
         'eac.sessionExpired': 'The login link is no longer valid (the server does not know it) — please start the GitHub login again.',
         'eac.openManually': 'The browser did not open automatically — visit the address below to finish.',
         'eac.startFailed': 'Could not start the login ({reason}).',
+        'eac.bindingUnavailable': 'The login gateway did not confirm secure binding. Ask the administrator to upgrade the gateway first or, if already upgraded, check that the reverse proxy preserves the binding response header.',
         'eac.loggedIn': 'Authorized: @{login} · last checked {when}',
         'eac.recheck': 'Check again',
         'eac.logout': 'Sign out',
+        'eac.starUnknown': 'Star status unverified',
+        'eac.starred': 'GitHub Star confirmed',
+        'eac.notStarred': 'Repository not starred',
+        'eac.network.title': 'EAC network diagnostics',
+        'eac.network.open': 'Open diagnostics',
+        'eac.network.retry': 'Retry diagnostics',
+        'eac.network.gateway': 'Gateway reachability',
+        'eac.network.reachable': 'Gateway reachable',
+        'eac.network.unreachable': 'The gateway is unreachable. Configure a system proxy or custom outlet, then retry or open diagnostics.',
+        'eac.network.unknown': 'Not checked yet',
+        'eac.network.unconfigured': 'EAC lane not configured',
+        'eac.network.egress': 'Custom outlet',
+        'eac.network.enabled': 'Enabled and running',
+        'eac.network.disabledLabel': 'Disabled (system proxy may apply)',
+        'eac.network.disabled': 'The outlet is disabled. Enable a custom outlet or configure a system proxy, then retry or open diagnostics.',
+        'eac.network.egressFailedLabel': 'Outlet not responding',
+        'eac.network.egressFailed': 'The outlet is not responding. Check that the proxy is running and review its settings, then retry or open diagnostics.',
+        'eac.network.egressAuth': 'The proxy requires authentication or rejected its credentials. Check the saved proxy address and credentials.',
+        'eac.network.egressInactive': 'The subscription outlet is not running. Check the subscription URL, Mihomo settings and outlet status.',
+        'eac.network.egressInvalid': 'The outlet address is invalid. Check the scheme, host and proxy address.',
+        'eac.network.mode': 'Current mode',
+        'eac.network.source': 'Selected route',
+        'eac.network.source.custom': 'EAC proxy',
+        'eac.network.source.environment': 'Environment proxy',
+        'eac.network.source.system': 'System proxy',
+        'eac.network.source.direct': 'Direct',
+        'eac.network.mode.client': 'Custom proxy',
+        'eac.network.mode.subscription': 'Subscription outlet',
+        'eac.network.mode.system': 'System proxy / direct',
+        'eac.network.lastError': 'Last outlet error',
+        'eac.network.noError': 'No error recorded',
+        'eac.network.region': 'Issue #1237 reports connection problems on some networks. Local sign-in or a reachable gateway does not confirm that an upstream model request will succeed. Diagnose the outlet against the actual model error.',
+        'eac.network.proxyHelp': 'Enable your proxy app’s system proxy, or configure a proxy / subscription in Free models → Egress outlet. Retry diagnostics after changing it. Only safe status is shown here; no proxy address or credentials.',
+        'eac.network.authRequired': 'Authorization is required. Start GitHub login again.',
+        'eac.network.forbidden': 'The gateway refused access (HTTP 403). Check authorization and the selected outlet, then open diagnostics and retry.',
+        'eac.network.invalid': 'The gateway returned an invalid response. Retry; if it persists, ask the administrator to check the gateway and reverse proxy.',
+        'eac.error.openCurrent': 'Open current authorization page',
+        'eac.network.http': 'The gateway returned HTTP {status}. Retry later or open diagnostics.',
         'eac.noLane': 'The EAC co-paid lane is not unlocked in this composition, so GitHub authorization is unavailable.',
         'eac.lockedTitle': 'Needs GitHub authorization and a star',
         'eac.lockedNote': 'Not authorized: sign in with GitHub and star the repository with the button below, or from the EAC authorization section.',
+        'eacModels.lockedTitle': 'EAC models require GitHub sign-in and a Star',
+        'eacModels.lockedNote': 'Sign in with GitHub, star this repository and verify your EAC access.',
+        'eacModels.maintenance': 'EAC model service is temporarily unavailable during an upgrade.',
         'heat.title': 'Token heatmap',
         'heat.legend': 'Less',
         'heat.legendMore': 'More',
@@ -1439,6 +1835,7 @@ window.__ModuleLoader__.load({
         'effect.hostDefined': 'Host-defined',
         'effect.hostDefined.hint': 'The host reports whether an update can hot reload or requires a restart; follow the current notice.',
         'routing.capacity': 'Chain capability intersection',
+        'routing.order': 'Expected candidate order',
         'routing.capacityUnavailable': 'Cannot load chain capacities right now. Please retry.',
         'pref.interval': 'Auto-refresh interval (minutes)',
         'pref.maxTokens': 'Output ceiling per call (tokens)',
@@ -1447,8 +1844,14 @@ window.__ModuleLoader__.load({
         'pref.measuredAt': 'Last measurement',
         'bench.run': 'Run once',
         'bench.running': 'Measuring…',
+        'bench.cancel': 'Cancel test',
+        'bench.cancelled': 'Test cancelled',
+        'bench.timeout': 'Test timed out. Try again later.',
         'bench.notSaved': 'The result could not be saved. Check the data directory; it may be lost after refresh.',
         'bench.result': 'Text response passed · first frame {ttft}ms · {tps} tok/s · {reasoning} reasoning tokens',
+        'ann.performance': 'Latest EAC channel · millisecond first token · 91 cache',
+        'ann.shot0': 'Request usage and latency, cached tokens 252.3K',
+        'ann.shot1': 'Request usage and latency, cached tokens 697.0K',
         'ann.preamble': 'Preamble',
         'ann.models': 'Model roster',
         'ann.newlane': 'New models',
@@ -1476,8 +1879,8 @@ window.__ModuleLoader__.load({
         'ann.f4': 'OpenAI-compatible forward port with a generated API key.',
         'ann.f5': 'Everything stays on this machine — no telemetry.',
         'ann.updates': 'News & upgrades',
-        'ann.u1': 'Announcement center: pushes from the repository owner arrive live, with rich (HTML) layout.',
-        'ann.u2': 'OS notifications: once enabled, new announcements and plugin updates raise system-level toasts.',
+        'ann.u1': 'Announcement center: after a version update, the release introduction fetched from the GitHub artifact appears here.',
+        'ann.u2': 'OS notifications: once enabled, release announcements and plugin updates raise system-level toasts.',
         'ann.u3': 'In-app upgrades: self-managed installs can update from settings; host-managed installs use their original installation method.',
         'ann.u4': 'Self-managed installs can use in-app upgrades and hot reload. For host-managed installs, update through the original installation method and reload as instructed by the host.',
         'section.news': 'Announcement center',
@@ -1488,22 +1891,22 @@ window.__ModuleLoader__.load({
         'news.unread': '{n} unread',
         'news.allRead': 'Mark all read',
         'news.markRead': 'Mark read',
-        'news.expand': 'Show announcements',
-        'news.collapse': 'Hide announcements',
-        'news.refresh': 'Check for new announcements',
-        'news.refreshing': 'Checking…',
-        'news.empty': 'No announcements yet. Anything the owner pushes will appear here.',
-        'news.emptyHint': 'Announcements support rich layout and are published by editing the plugin repository.',
+        'news.expand': 'Show release notes',
+        'news.collapse': 'Hide release notes',
+        'news.refresh': 'Reload release notes',
+        'news.refreshing': 'Loading…',
+        'news.empty': 'No release notes yet. After updating to a new version, its GitHub release introduction appears here.',
+        'news.emptyHint': 'Manual announcement posts are retired; only release introductions appear here.',
         'news.osEnable': 'Enable OS notifications',
         'news.osOn': 'OS notifications on',
         'news.osOff': 'OS notifications off',
         'news.osDenied': 'Notification permission was denied; restore it in your system or browser settings.',
         'news.link': 'Read more',
-        'news.urgentTitle': 'Important announcement',
+        'news.urgentTitle': 'Important update',
         'news.holdHint': 'Read on — this dialog can close in {s}s',
         'news.gotIt': 'Got it',
-        'news.lastFetch': 'Last fetch',
-        'news.fetchFailed': 'Feed unreachable right now (showing the cached copy)',
+        'news.lastFetch': 'Last loaded',
+        'news.fetchFailed': 'Release introduction unavailable',
         'level.info': 'Notice',
         'level.update': 'Update',
         'level.warn': 'Heads-up',
@@ -1530,10 +1933,20 @@ window.__ModuleLoader__.load({
         'upgrade.phase.reload': 'Hot-reloading…',
         'upgrade.done': 'Upgraded to {version}; the plugin hot-reloaded into place.',
         'upgrade.doneRefresh': 'Upgraded to {version}. Reload the page to load the new UI.',
+        'upgrade.checkFailed': 'Could not check for updates. Check your network or proxy, then try again.',
+        'upgrade.busyFile': 'Installation files are in use. Close other host windows, restart the app and try again.',
+        'upgrade.integrity': 'Verification failed. Download a fresh copy from the official releases page.',
+        'upgrade.network': 'The download was interrupted. Check your network or proxy and retry.',
+        'upgrade.retryHint': 'Restart the app and retry, or download the package from the official releases page.',
+        'upgrade.official': 'Open official releases',
+        'upgrade.details': 'Show diagnostic codes',
         'upgrade.failed': 'Upgrade failed: {message}',
         'upgrade.history': 'Last upgrade',
         'upgrade.from': 'from {from}',
         'upgrade.notes': 'Release notes',
+        'upgrade.expand': 'Show changes',
+        'upgrade.less': 'Hide changes',
+        'upgrade.release': 'View this release on GitHub',
         'upgrade.auto': 'Auto-check: every {n} h',
         'upgrade.autoOff': 'Auto-check off',
         'reload.now': 'Hot-reload plugin',
@@ -1541,13 +1954,51 @@ window.__ModuleLoader__.load({
         'reload.done': 'Plugin hot-reloaded (#{n}).',
         'reload.refresh': 'Reload page',
         'reload.auto': 'Hot-reload on file change',
-        'toast.annTitle': 'New announcement',
+        'toast.annTitle': 'Release update',
         'toast.updateTitle': 'Plugin update available',
-        'toast.updateBody': 'Version {latest} is out (installed {current}). Upgrade from the settings page.',
+        'toast.updateBody': 'Version {latest} is out (installed {current}). Click to review the changes and download.',
+        'updatePrompt.eyebrow': 'OUR FREE MODEL · NEW RELEASE',
+        'updatePrompt.title': 'Update available',
+        'updatePrompt.subtitle': 'You are on v{current}. Version v{latest} is ready — review the changes and upgrade directly.',
+        'updatePrompt.current': 'Current',
+        'updatePrompt.latest': 'New release',
+        'updatePrompt.notesTitle': "What's new in this release",
+        'updatePrompt.notesEmpty': 'No written release notes were attached to this version. You can still download and install it.',
+        'updatePrompt.source': 'Notes from the official GitHub release',
+        'updatePrompt.release': 'View this release on GitHub',
+        'updatePrompt.view': 'View update & download',
+        'updatePrompt.later': 'Remind me later',
+        'updatePrompt.never': 'Never remind',
+        'updatePrompt.neverHint': 'Do not remind me about this version; the next release will still prompt.',
+        'updatePrompt.apply': 'Upgrade now',
+        'updatePrompt.applying': 'Upgrading…',
+        'updatePrompt.phase.download': 'Downloading and verifying the new version…',
+        'updatePrompt.phase.install': 'Installing the new files…',
+        'updatePrompt.phase.reload': 'Switching to the new version…',
+        'updatePrompt.success': 'Upgraded to v{version}.',
+        'updatePrompt.restart': 'The new version is ready. Restart the host application to finish.',
+        'updatePrompt.refresh': 'Reload page',
+        'updatePrompt.close': 'Close',
+        'updatePrompt.retry': 'Retry upgrade',
+        'updatePrompt.error': 'Upgrade did not finish: {message}',
+        'updatePrompt.actionFailed': 'Could not save the reminder preference; try again.',
+        'updatePrompt.laterDone': 'Remind later set for this version. A future release will still prompt.',
+        'updatePrompt.neverDone': 'Reminders muted for this version only. A future release will still prompt.',
+        'updatePrompt.snoozeNote': 'Reminder settings apply only to v{latest}; a newer release will prompt again.',
         'nav.tab.free': 'Free models',
         'nav.tab.eac': 'EAC models',
         'nav.tab.channels': 'EAC router',
         'nav.tab.picks': 'Picks',
+        'nav.group.models': 'Models',
+        'nav.group.channels': 'Channels',
+        'nav.group.tuning': 'Tuning',
+        'nav.group.ops': 'Operations',
+        'nav.group.about': 'About',
+        'nav.menu': 'Navigation',
+        'nav.cmdPlaceholder': 'Jump to a page or group…',
+        'nav.cmdEmpty': 'No matching page',
+        'nav.cmdHint': '↑↓ Select · ↵ Open · Esc Close',
+        'nav.cmdOpen': 'Quick jump',
         'star.cta': 'Star',
         'star.title': 'Star this repository on GitHub',
         'picks.title': 'Recommended projects',
@@ -1632,6 +2083,7 @@ window.__ModuleLoader__.load({
         'ext.tabSecurity': 'Safety',
         'ext.install': 'Install',
         'ext.installing': 'Installing…',
+        'ext.installingFor': 'Installing… {n}s',
         'ext.installed': 'Installed',
         'ext.update': 'Update',
         'ext.updateAvailable': 'Update ready',
@@ -1674,6 +2126,8 @@ window.__ModuleLoader__.load({
         'ext.updateCount': '{n} update(s) ready',
         'ext.modelCount': '{n} models',
         'ext.requiresHost': 'needs host ≥ {v}',
+        'ext.nativeInstallPending': 'The native install store is still starting — this page refreshes on its own',
+        'ext.nativeStoreUnavailable': 'Native install store unavailable ({code})',
         'ext.selfTest': 'Self-test',
         'ext.selfTestOk': 'Self-test passed',
         'ext.selfTestFail': 'Self-test failed',
@@ -1741,6 +2195,15 @@ window.__ModuleLoader__.load({
         'chan.backup.exportWarnings': '{count} credential(s) could not be exported; the affected accounts may need to sign in again.',
         'chan.backup.imported': 'Imported {accounts} account(s) and {credentials} credential(s).',
         'chan.backup.importWarnings': 'Expired accounts: {expired}; accounts missing credentials: {missing}; skipped credentials: {skipped}. Some accounts may need to sign in again.',
+        'chan.subagent.title': 'Subagent model allowlist',
+        'chan.subagent.sync': 'Sync plugin models',
+        'chan.subagent.note': 'Adds currently registered OFM and channel models to the allowlist. Hand-written and missing runtime entries stay; the enabled switch is unchanged. Applies to new sessions.',
+        'chan.subagent.running': 'Syncing…',
+        'chan.subagent.done': 'Synced: {added} route(s) added, {total} allowed route(s) total. Start a new session to use them.',
+        'chan.subagent.savedDisabled': 'Saved {added} new routes, {total} total. Model selection is still off. Enable it in DSH settings and start a new session to use these models.',
+        'chan.subagent.failed': 'Sync failed: {reason}',
+        'chan.subagent.editorUnavailable': 'This host does not provide the configuration editor, so the allowlist cannot be saved. Upgrade DSH or add models in Subagent settings.',
+        'chan.subagent.settingsUnavailable': 'This host does not expose the subagent model selection settings entry.',
         'chan.name.qodercn': 'Qoder China',
         'chan.org.youdao': 'Youdao',
         'chan.org.alibaba': 'Alibaba',
@@ -1755,7 +2218,9 @@ window.__ModuleLoader__.load({
         'chan.note.cline': 'Free quota with a Cline account',
         'chan.note.loomy': 'Scan with WeChat, or use an SMS code',
         'chan.note.raccoon': 'Phone number sign-in',
-        'chan.note.minimax': 'Device code + PKCE, daily check-in',
+        'chan.note.minimax': 'Mainland endpoint: device code + PKCE, daily check-in',
+        'chan.name.minimaxintl': 'MiniMax Code International',
+        'chan.note.minimaxintl': 'International endpoint: separate accounts and credits',
         'chan.note.zcode': 'Browser sign-in (requires a local browser)',
         'chan.note.gemini': 'Free OAuth lane with a local callback',
         'chan.search': 'Search channel, vendor or ID',
@@ -1772,6 +2237,10 @@ window.__ModuleLoader__.load({
         'chan.state.on': 'Connected',
         'chan.state.off': 'Not connected',
         'chan.state.closed': 'Turned off',
+        'chan.providerSwitch': 'Enable this channel',
+        'chan.act.providerOn': 'Turn channel back on',
+        'chan.provider.opened': 'Channel on: cleared {models} model exclusions and enabled {accounts} accounts',
+        'chan.provider.closed': 'Channel off: disabled {models} models and {accounts} accounts',
         'chan.meta.accounts': 'Accounts',
         'chan.meta.models': 'Models',
         'chan.act.add': 'Add account',
@@ -1799,7 +2268,10 @@ window.__ModuleLoader__.load({
         'chan.login.step2': 'This page completes by itself once the browser flow does — nothing to copy.',
         'chan.login.open': 'Open sign-in page',
         'chan.login.cancel': 'Cancel',
+        'chan.login.cancelling': 'Cancelling sign-in…',
+        'chan.login.cancelFailed': 'Could not cancel sign-in. The account may still be present. Select Cancel again.',
         'chan.login.waiting': 'Sign-in page opened; waiting for authorization… (up to 10 minutes)',
+        'chan.login.statusUnavailable': 'Unable to read the local sign-in status. Retrying; no need to authorize again in the browser.',
         'chan.login.expired': 'Timed out — please start the sign-in again.',
         'chan.login.done': 'Connected: {login}',
         'chan.login.failed': 'Sign-in did not complete: {reason}',
@@ -1809,6 +2281,8 @@ window.__ModuleLoader__.load({
         'chan.test.failed': 'Test failed: {reason}',
         'chan.claim.result': 'Claimed for {count} account(s), {credit} credits in total.',
         'chan.claim.none': 'Nothing to claim today.',
+        'chan.claim.unconfirmed': 'Check-in not confirmed for {count} account(s): {reason}. Credits may arrive later; refresh the balance or check in again later to confirm.',
+        'chan.claim.unconfirmedFallback': 'no matching credit entry was confirmed',
         'chan.credit.today': '{credit} claimed today',
         'chan.model.free': 'Free quota',
         'chan.model.dead': 'Retired',
@@ -1818,12 +2292,33 @@ window.__ModuleLoader__.load({
         'chan.model.on': 'Show',
         'chan.model.enableAll': 'Show all',
         'chan.model.disableAll': 'Hide all',
+        'chan.model.freeOnly': 'Show free, hide paid',
+        'chan.model.freeOnlyHint': 'Show models marked as having a free quota in the chat model picker. Hide confirmed paid models and preserve the settings for models with unknown pricing.',
         'chan.model.enabledCount': 'Shown {enabled}/{total}',
+        'chan.model.history': 'History ({count})',
+        'chan.model.historyHint': 'These models are absent from the current catalog. Clearing a hidden or retired record does not guarantee availability.',
+        'chan.model.traeUnion': 'The catalog merges models by ID. Counts follow the enabled account order. A dash means unavailable.',
+        'chan.model.traeCached': '(cached)',
+        'chan.model.traeFallback': 'Showing the fallback list because the live catalog was unavailable. Try refreshing later.',
+        'chan.model.unhideHistory': 'Clear hidden record',
+        'chan.model.maxContext': 'Larger context (Max)',
+        'chan.model.maxContextHint': 'Only models marked as Max-capable by TRAE can use up to 1 million tokens. Max delays context compression and substantially increases token and credit use per turn in long conversations.',
+        'chan.model.maxContextEnv': 'The DSH_TRAE_MAX_MODE environment variable controls this setting.',
+        'chan.model.maxContextReadFailed': 'Could not load the Max setting. Reopen model settings to try again.',
+        'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
-        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable: a verified, authorized catalog request contract is missing. Refreshing accounts, balances or check-in does not update this snapshot. Check current models and prices in the official Qoder client.',
+        'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable. Check current models and pricing in the official Qoder client.',
         'chan.model.snapshotPrice': 'Snapshot reference: {name}',
+        'chan.model.live': 'Model source: live official catalog (fetched {time}). Models and multipliers reflect that fetch only; reference only, not current prices or actual charges.',
+        'chan.model.livePrice': 'Live catalog reference: {name}',
+        'chan.model.liveNote': 'Live prices and multipliers are for reference. The provider determines actual charges.',
+        'chan.model.cached': 'Model source: cached catalog (last successful fetch: {time}; not re-fetched this time). Models and multipliers may be outdated; reference only, not current prices or actual charges.',
+        'chan.model.cachedPrice': 'Cached catalog reference: {name}',
+        'chan.model.cachedNote': 'Showing cached models and multipliers, which may be outdated; reference only. The provider determines actual charges.',
+        'chan.model.refreshGuide': 'Choose Refresh models below to fetch the latest catalog.',
         'chan.error': 'Action failed: {reason}',
+        'chan.invalidResponse': 'The channel returned invalid data. Please retry.',
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
         'nav.tab.ledger': 'Dashboard',
@@ -1905,6 +2400,7 @@ window.__ModuleLoader__.load({
         'gw.portNote': 'The port can be moved with the DSH_OPENAI_GATEWAY_PORT environment variable.',
         'gw.relayTitle': 'LAN relay (this plugin\'s)',
         'gw.relayHint': 'Re-expose the gateway on an address and port you choose: callers use the relay key below, and the gateway itself stays on the loopback.',
+        'gw.relayUnavailable': 'This host does not expose the relay route (/chan-gateway), so the LAN relay cannot be configured here.',
         'gw.relaySwitch': 'Enable LAN relay',
         'gw.relayBind': 'Bind address',
         'gw.bindLocal': 'This machine only (127.0.0.1)',
@@ -1932,6 +2428,25 @@ window.__ModuleLoader__.load({
         'chan.auto.ran': 'Checked in today',
         'chan.auto.off': 'Not checked in today',
         'chan.auto.last': 'Last result: {result}',
+        'chan.spread.title': 'Rate-limit spread',
+        'chan.spread.delay': 'Delay 50–100ms before each request',
+        'chan.spread.delayHint': 'Waits a random 50–100ms before each real request to spread out bursts; adds nothing once this model is already observed to be slow.',
+        'chan.spread.rotation': 'Rotate across accounts',
+        'chan.spread.rotationHint': 'Takes accounts in order instead of always using the first one in the list; your manual order is still the starting order.',
+        'chan.spread.saveFailed': 'Could not save. Please retry.',
+        'chan.spread.off': 'Both switches off keeps the original behavior.',
+        'chan.checkin.label': 'Check-in',
+        'chan.checkin.confirmed': 'Checked in today',
+        'chan.checkin.partial': 'Partially confirmed',
+        'chan.checkin.notCheckedIn': 'Not checked in',
+        'chan.checkin.unknown': 'Unknown',
+        'chan.checkin.detail': '{confirmed}/{total} accounts confirmed checked in today; {unknown} unknown',
+        'chan.model.refresh': 'Refresh models',
+        'chan.model.refreshing': 'Refreshing…',
+        'chan.model.refreshHint': 'Fetch the model list from this provider now; keep the current list on failure',
+        'chan.model.refreshed': 'Model catalog refreshed ({time}).',
+        'chan.model.refreshKept': 'Refresh did not apply; keeping previous data ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Refresh did not apply; keeping previous data (no previous timestamp): {reason}',
         'nav.tab.aggregate': 'Aggregate',
         'nav.tab.workspace': 'Model workspace (magpie)',
         'engine.start': 'Open workspace',
@@ -1986,7 +2501,14 @@ window.__ModuleLoader__.load({
         'engine.active': 'Current version',
         'engine.previous': 'Rollback version',
         'engine.trustVerified': 'Signature verified with a trusted key',
-        'engine.trustMissing': 'This host has no reviewed official signing key configured. Downloaded files will not be run.',
+        'engine.trustMissing': 'The public key needed to verify the workbench signature is missing. Update OFM or contact the maintainer.',
+        'engine.signatureInvalid': 'Workbench signature verification failed. Update OFM or contact the maintainer.',
+        'engine.posixToolsUnavailable': 'The system could not inspect the workbench processes or ports. Check that the system tools are available and retry.',
+        'engine.posixPortOwnership': 'Could not verify that the workbench owns both local-only ports. Try starting it again.',
+        'engine.posixProfileUnsafe': 'The workbench directories or permissions are unsafe. Check the private OFM data directory.',
+        'engine.launcherDigestMismatch': 'The workbench executable failed its pre-launch check. Download this version again.',
+        'engine.stopUnconfirmed': 'Some workbench processes or ports may still be active. Retry stopping the workbench.',
+        'engine.retryStop': 'Retry stopping',
         'engine.launcherMissing': 'This host has no reviewed workbench launcher configured and cannot start it yet.',
         'engine.notReady': 'Workbench is not ready to run',
         'engine.bytesOnly': 'Installed files are ready; workbench is not running',
@@ -2081,6 +2603,12 @@ window.__ModuleLoader__.load({
         'agg.keyKeep': 'Empty keeps the stored key; use the clear button below to delete it.',
         'agg.keyClear': 'Clear the stored key',
         'agg.keyClearWarn': 'Clearing it stops this provider from contributing models until a key is entered again.',
+        'agg.proxy': 'Provider proxy (optional)',
+        'agg.proxyKeep': 'Leave blank to keep the configured proxy',
+        'agg.proxyRisk': 'Use only a trusted proxy. It may be able to record your API key.',
+        'agg.proxyClear': 'Remove proxy',
+        'agg.proxyRemoving': 'Proxy will be removed on save',
+        'agg.proxyUndo': 'Undo removal',
         'agg.baseUrl': 'Base URL',
         'agg.baseUrlHint': 'Empty uses the registry default.',
         'agg.baseUrlDefault': 'Registry default: {url}',
@@ -2129,6 +2657,20 @@ window.__ModuleLoader__.load({
         'saver.rtk': 'RTK tool-output compaction',
         'saver.rtkWhat': 'What it compacts: tool results — git diff / status / log, grep, find, ls, tree, build logs, numbered file dumps and duplicate log lines.',
         'saver.rtkSafety': 'Safety rules: an error result is left untouched, small bodies are not touched, and a blob is replaced only when the new text is non-empty and strictly smaller — a compacted result is never larger than the original.',
+        'saver.headroomTitle': 'Compress context (Headroom)',
+        'saver.headroomWhat': 'Hands the whole transcript to an external headroom service for re-encoding, default http://localhost:8787. This plugin does not bundle it and ships it off; an unreachable, slow or malformed service is bypassed and the request goes out as written, with the reason recorded in the diagnostics.',
+        'saver.headroom': 'Enable Headroom',
+        'saver.headroomTest': 'Test connection',
+        'saver.headroomTesting': 'Testing…',
+        'saver.headroomUntested': 'Not connected',
+        'saver.headroomOk': 'Connected',
+        'saver.headroomFailed': 'Failed',
+        'saver.headroomUrl': 'Service URL',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': 'Timeout (ms)',
+        'saver.headroomUsers': 'Compress user messages',
+        'saver.headroomUsersHint': 'When on, user turns are compressed too; by default only the tool-output side is.',
+        'saver.headroomProbed': 'Probed; see the status.',
         'saver.promptTitle': 'Prompt shaping',
         'saver.promptHint': 'Appends a writing instruction to the system prompt. It is the only saver that can cut output tokens, because it changes what the model writes.',
         'saver.caveman': 'Caveman',
@@ -2178,15 +2720,19 @@ window.__ModuleLoader__.load({
         'routing.empty': 'No fallback chain yet',
         'routing.emptyHint': 'A chain is a virtual model: pick it in the model picker and the request tries each real model on the chain in order. Use one to cover the hours when a lane is down.',
         'routing.newChain': 'New chain',
+        'routing.auto': 'Auto compose',
+        'routing.autoHint': 'Draft a pair based on availability, shared vision and reasoning, and context size. Save to apply.',
+        'routing.autoEmpty': 'Requires two available models from enabled accounts.',
+        'routing.smartHint': 'Prefer healthy models with earlier quota resets. Keep the first choice for sticky turns unless it is cooling down or exhausted.',
         'routing.name': 'Name',
         'routing.namePlaceholder': 'e.g. free first, co-paid second',
         'routing.strategy': 'Strategy',
         'routing.strategy.fallback': 'Fallback',
         'routing.strategy.roundRobin': 'Round-robin',
-        'routing.strategy.smart': 'Quota reset priority',
+        'routing.strategy.smart': 'Smart selection',
         'routing.strategy.usage': 'Least used',
         'routing.strategy.pace': 'Weekly quota pace',
-        'routing.stickyLimit': 'Round-robin sticky limit',
+        'routing.stickyLimit': 'Sticky turns',
         'routing.stickyHint': 'How many calls in a row one model serves before the rotation moves on.',
         'routing.members': 'Members (in order)',
         'routing.addMember': 'Add member',
@@ -2198,7 +2744,7 @@ window.__ModuleLoader__.load({
         'routing.searchModel': 'Search model id or name',
         'routing.noModel': 'No model matches.',
         'routing.usable': 'Usable',
-        'routing.notUsable': 'Not usable now',
+        'routing.notUsable': 'Saved, temporarily unavailable',
         'routing.missing': 'Members not in the roster: {ids}',
         'routing.notUsableWhy': 'The chain is stored as written and is never rewritten because a lane is closed today; it comes back by itself once those ids are in the roster again. If an id is a typo, edit the chain and fix it.',
         'routing.resolved': 'Resolves to',
@@ -2210,12 +2756,13 @@ window.__ModuleLoader__.load({
         'routing.loadFailed': 'Cannot read the chain settings',
         'routing.ioExport': 'Export JSON',
         'routing.ioImport': 'Import JSON',
-        'routing.ioNote': 'The chain JSON contains only chain definitions, with no accounts, secrets or other settings. Import replaces every current chain rather than merging them; review the resolved models in the list afterwards.',
+        'routing.ioNote': 'The chain JSON contains only chain definitions, with no accounts, secrets or other settings. Import adds chains and keeps existing ones; review the resolved models in the list afterwards.',
         'routing.ioInvalid': 'Cannot import: the file is not valid chain JSON or does not match the required shape.',
         'routing.ioTooBig': 'The chain JSON exceeds 2 MiB and was not imported.',
         'routing.ioExported': 'Chain JSON download started.',
         'routing.ioImported': 'Imported {n} chain(s).',
-        'routing.ioConfirm': 'Import will replace all {n} current chain(s) rather than merging them. Accounts, secrets and other settings are not changed. Continue?',
+        'routing.ioConfirm': 'Add {n} routing groups and keep the existing groups? Accounts, secrets and other settings are not changed.',
+        'routing.ioConflict': 'A routing group name or ID already exists. Edit the import file and try again.',
         'routing.ioExportFailed': 'Could not export the chain JSON.',
         'routing.ioImportFailed': 'Could not import the chains: {reason}',
         'routing.cancel': 'Cancel',
@@ -2234,6 +2781,1483 @@ window.__ModuleLoader__.load({
         'gw.clientsOff': 'The forward port is off',
         'gw.clientsOffHint': 'Enable it under "Local forward" on the Free models page first; only then does this section have a usable address and recipes.',
         'gw.clientsModels': '{n} servable models',
+        'guide.copyModelId': 'Copy model ID',
+        'guide.openModels': 'Open model list',
+        'guide.showMore': 'Show more',
+        'guide.showing': 'Showing {shown} of {total}',
+        'guide.title': 'Choose by task',
+        'guide.sub': 'Choose candidates using catalog capabilities and local measurements, without ranking coding or creative quality.',
+        'guide.code': 'Coding',
+        'guide.creative': '3D animation / creative coding',
+        'guide.document': 'Long documents',
+        'guide.images': 'Image understanding',
+        'guide.task': 'Choose a task preset',
+        'guide.filters': 'Combined filters',
+        'guide.availability': 'Availability',
+        'guide.routable': 'Currently routable',
+        'guide.vision': 'Image input',
+        'guide.reasoning': 'Reasoning',
+        'guide.minContext': 'Minimum context (tokens)',
+        'guide.minOutput': 'Minimum output limit (tokens)',
+        'guide.all': 'Any',
+        'guide.yes': 'Supported',
+        'guide.no': 'Not supported',
+        'guide.unknown': 'Unknown',
+        'guide.available': 'Tested available',
+        'guide.listed': 'Listed, not tested',
+        'guide.unprobed': 'Not probed',
+        'guide.unavailable': 'Unavailable',
+        'guide.throttled': 'Throttled',
+        'guide.region': 'Region restricted',
+        'guide.transport': 'Local transport not ready',
+        'guide.manual': 'Local manual test',
+        'guide.probe': 'Local automatic probe',
+        'guide.passive': 'Local inference request',
+        'guide.listing': 'Channel listing',
+        'guide.channel': 'Channel',
+        'guide.context': 'Context window',
+        'guide.output': 'Maximum output',
+        'guide.source': 'Availability source',
+        'guide.ttft': 'Local time to first token',
+        'guide.measuredAt': 'Measured at',
+        'guide.sample': 'Test response sample',
+        'guide.cost': 'Cost',
+        'guide.refresh': 'Refresh catalog',
+        'guide.retry': 'Retry',
+        'guide.clear': 'Clear filters',
+        'guide.compare': 'Compare candidates',
+        'guide.addCompare': 'Add to comparison',
+        'guide.remove': 'Remove from comparison',
+        'guide.close': 'Close comparison',
+        'guide.compareNote': 'Compare up to three candidates. Capacity and latency are not task quality scores.',
+        'guide.fact': 'Catalog and measurement facts',
+        'guide.order': 'Routable, tested available models come first. Within a state, local TTFT readings precede unknown readings, then first token time, context and output decide. Preset limits are adjustable, not quality benchmarks. A listing does not prove inference works; TTFT varies with machine, network and request.',
+        'guide.results': '{n} matches; showing up to three candidates',
+        'guide.loading': 'Reading catalog…',
+        'guide.failed': 'Refresh failed. Previous results are retained.',
+        'guide.empty': 'No models meet these conditions. Clear filters or adjust capacity and capability requirements.',
+        'guide.reasonVision': 'Accepts image input',
+        'guide.reasonReasoning': 'Reasoning declared in catalog',
+        'guide.reasonContext': 'Context ≥ {n}',
+        'guide.reasonOutput': 'Maximum output ≥ {n}',
+        'guide.reasonRoutable': 'Currently routable in catalog',
+        'guide.reasonFacts': 'Meets the current filters',
+        'guide.prompt': 'Task prompt template',
+        'guide.copy': 'Copy prompt',
+        'guide.copied': 'Copied',
+        'guide.copyFailed': 'Copy failed. Select the text and copy manually.',
+        'guide.creativeNote': 'This task produces code or tool scripts to run and render in Three.js, Blender or a similar environment. It does not promise direct video generation.',
+        'guide.promptCode': 'Help implement this coding task: [goal and language/framework]. State assumptions and missing information first, then give minimal runnable code, file layout, run commands and validation steps. Preserve existing interfaces and do not invent execution results. Requirements: [paste requirements and relevant code].',
+        'guide.promptCreative': 'Write a runnable [Three.js / Blender Python] ABC alphabet song animation script: a sphere rolls along A to Z, triggering dispersing particles on contact with each letter. Provide an adjustable beat timeline. State versions, dependencies, coordinates and collision rules, then complete code, run/render steps and acceptance checks. I supply audio; use configurable beats when audio is absent and do not invent song assets. Deliver code/scripts without claiming a video was generated.',
+        'guide.promptDocument': 'Analyze this long document: [paste content]. Outline sections and main claims, then answer: [my questions]. Quote original text with section locations. Mark missing information as unknown and do not invent citations. State whether the input is complete and what more is needed.',
+        'guide.promptVision': 'Analyze the attached image and answer: [my question]. Describe visible facts first, then separate inferences and uncertainties. Say when text is illegible instead of guessing. Base code or action steps on what is actually visible.',
+      },
+      ru: {
+        'plugins.stats.counts': 'Нравится {likes} · Загрузки {downloads} · Загрузки за неделю {weekDownloads} · Использования за неделю {weekUses} · Рекомендации {recommended} · Обновления {updated} · Популярность Magpie {magpie} · {freshness}',
+        'plugins.stats.cached': 'Данные из кэша',
+        'plugins.stats.live': 'Актуальные данные',
+        'plugins.stats.unknown': 'Статистика каталога недоступна',
+        'plugins.stats.like': 'Нравится',
+        'plugins.stats.unlike': 'Убрать отметку',
+        'plugins.market.cachedTitle': 'Отображается статистика из кэша',
+        'plugins.market.connectedTitle': 'Статистика подключена',
+        'plugins.market.unconfiguredTitle': 'Служба статистики не настроена',
+        'plugins.market.unknownTitle': 'Состояние сервиса статистики неизвестно',
+        'plugins.sort.likes': 'По отметкам «Нравится»',
+        'plugins.sort.downloads': 'По загрузкам',
+        'plugins.sort.weekDownloads': 'По загрузкам за неделю',
+        'plugins.sort.weekUses': 'По использованию за неделю',
+        'meta.title': 'Our Free Model',
+        'meta.description': 'Бесплатные модели без ключа внутри DeepSeek Harness: список моделей, который следует за апстримом, региональная доступность, проверяемая по запросу, реально применяемые уровни размышлений, панель токенов и локальный порт переадресации, совместимый с OpenAI.',
+        'ann.pitch': 'Всё, что нужно, — установить этот плагин в dsh: без входа, без регистрации, без API-ключа и вообще без каких-либо шагов. Фронтирные модели уже доступны, включая Muse Spark 1.3 и MiMo V2.6. Полностью бесплатно, без ограничений на использование.',
+        nav: 'Our Free Model',
+        'mdl.discovery.checking': 'Проверяем доступ…',
+        'mdl.discovery.verified': 'Вход в GitHub и звезда подтверждены. Если модели ещё недоступны, проверьте ключ API провайдера.',
+        'mdl.discovery.loginRequired': 'Войдите через GitHub и проверьте доступ ещё раз.',
+        'mdl.discovery.needStar': 'Поставьте звезду репозиторию и проверьте доступ ещё раз.',
+        'mdl.discovery.noLane': 'Канал авторизации EAC недоступен. Проверьте настройки EAC.',
+        'mdl.discovery.unreachable': 'Нет связи с сервисом авторизации. Проверьте сеть или запустите диагностику EAC.',
+        'mdl.discovery.unverified': 'Доступ не подтверждён. Повторите проверку или войдите в EAC заново.',
+        'mdl.discovery.title': 'Каталог моделей',
+        'mdl.discovery.count': 'Провайдеры: {shown} из {total}',
+        'mdl.discovery.catalogNote': 'Просматривайте модели без настройки. Подключите и включите провайдера, чтобы доступные модели появились в списке выбора.',
+        'mdl.discovery.studio': 'Локальная студия',
+        'mdl.discovery.openEac': 'Войти через GitHub',
+        'mdl.discovery.checkEac': 'Проверить доступ',
+        'mdl.discovery.openProviders': 'Настроить провайдеров',
+        'mdl.discovery.search': 'Найти провайдера, название или ID модели',
+        'mdl.discovery.empty': 'Провайдеры и модели не найдены',
+        'mdl.discovery.starRequired': 'Нужны вход и звезда',
+        'mdl.discovery.browse': 'Модели ({n})',
+        'mdl.discovery.available': 'Доступно',
+        'mdl.discovery.disabled': 'Отключено',
+        'mdl.discovery.configured': 'Настроено, ожидает активации',
+        'mdl.discovery.setup': 'Нужна настройка',
+        'mdl.discovery.nimHelp': 'Перед использованием этого канала выполните требуемую авторизацию и укажите ключ доступа.',
+        'mdl.discovery.setupHelp': 'Завершите подключение на странице провайдеров.',
+        title: 'Our Free Model',
+        refresh: 'Обновить список моделей',
+        reprobe: 'Перепроверить доступность',
+        probing: 'Проверка…',
+        loading: 'Загрузка…',
+        loadFailed: 'Нет связи с бэкендом плагина',
+        retry: 'Повторить',
+        'effects.enabled': 'Визуальные эффекты',
+        'effects.hint': 'Переключает фоновое свечение, размытие стекла и декоративные анимации. Аквариум и функции моделей остаются доступны.',
+        'state.available': 'Доступна',
+        'state.region-blocked': 'Регион ограничен',
+        'state.unavailable': 'Недоступна',
+        'state.throttled': 'Ограничена по частоте запросов',
+        'state.unknown': 'Не проверена',
+        'state.listed': 'В списке · не проверена',
+        'roster.selectable': 'Модели, доступные для выбора',
+        'roster.all': 'Все модели',
+        'roster.search': 'Поиск по модели, ID или каналу',
+        'roster.empty': 'Нет подходящих подключённых моделей',
+        'hint.listed': 'Указана в канале, но вывод не проверялся. Это не подтверждает работу чата или инструментов.',
+        'hint.region': 'Модель ограничена страной внешнего выхода. Как только прокси сменит внешний выход, следующая проверка сама переведёт её в группу доступных.',
+        'hint.unknown': 'Ещё не проверялась, поэтому остаётся доступной.',
+        'hint.transportUnavailable': 'Локальный транспорт недоступен. Это не вердикт апстрима о модели — исправьте локальный транспорт и повторите проверку.',
+        'hint.hidden': 'Шлюз её называет, но отказывается маршрутизировать, поэтому её нет в выборе моделей. Она вернётся сама, как только проверка пройдёт.',
+        'hint.sharedBudget': 'На этой модели нельзя отключить размышления, поэтому размышления и видимый ответ делят один потолок — на низшей ступени ответу остаётся меньше места.',
+        'tag.vision': 'Изображения',
+        'tag.text': 'Только текст',
+        'tag.thinking': 'Настраиваемые размышления',
+        'tag.thinkingShared': 'Размышления всегда включены',
+        'tag.rung': 'Потолок по умолчанию',
+        'tag.rungTitle': 'Что реально отправляет каждая ступень: {ladder}. Ступень — это единый потолок для размышлений и ответа, и он не превышает ни максимальный вывод, указанный выше, ни потолок на вызов из настроек.',
+        'tag.levels': 'Уровни размышлений',
+        'tag.levelsTitle': 'Уровни, которые заявляет сама модель; выбранный уходит как есть в поле reasoning_effort апстрима, а значение вне набора апстрим отклоняет.',
+        'tag.longContext': 'Длинный контекст',
+        'tag.longContextTitle': 'Окно контекста 200K и выше: помещается целый репозиторий или книга.',
+        'tag.longOutput': 'Длинный ответ',
+        'tag.longOutputTitle': 'Потолок вывода на вызов 64K и выше: подходит для переписывания файлов целиком и длинных текстов.',
+        'tag.thinkingLevels': 'Несколько уровней размышлений',
+        'tag.thinkingLevelsTitle': 'Заявляет четыре и больше уровней размышлений, поэтому запрос может обменять задержку на глубину.',
+        'tag.fast': 'Быстрая',
+        'tag.fastTitle': 'Быстрый первый токен и высокая скорость генерации — хорошо для длинных или идущих подряд ходов.',
+        'tag.eac': 'EAC',
+        'tag.eacTitle': 'Идёт через канал EAC с совместной оплатой.',
+        'tag.capabilities': 'Сильные стороны',
+        'tag.visionTitle': 'Принимает изображения на вход.',
+        'tag.thinkingTitle': 'Размышления можно включать, выключать и настраивать.',
+        'effort.off': 'Выключено',
+        'effort.minimal': 'Минимальный',
+        'effort.low': 'Низкий',
+        'effort.medium': 'Средний',
+        'effort.high': 'Высокий',
+        'effort.xhigh': 'Очень высокий',
+        'effort.max': 'Максимальный',
+        'tag.context': 'Контекст',
+        'tag.output': 'Макс. вывод',
+        'tag.latency': 'Первый токен',
+        'perf.more': 'Подробнее',
+        'perf.less': 'Скрыть',
+        'perf.rate': 'Статус',
+        'perf.rateTitle': 'Доля успешных не учитывает бизнес-отказы; текущий незавершённый час включён.',
+        'perf.barsTitle': 'Недавние замеры доли успешных; серая отметка означает отсутствие данных.',
+        'perf.latency': 'Задержка',
+        'perf.speed': 'Скорость',
+        'perf.windowNote': 'Производительность за последние {h} ч по собственным метрикам сайта.',
+        'perf.latencyTrend': 'Динамика задержки (за 24 ч)',
+        'perf.latencySub': 'Средняя задержка токена',
+        'perf.rateTrend': 'Доступность (за 24 ч)',
+        'perf.rateSub': 'Доля успешных не учитывает бизнес-отказы; текущий незавершённый час включён.',
+        'perf.loading': 'Загрузка данных о производительности…',
+        'perf.noSeries': 'У этого сайта нет почасовых данных по этой модели.',
+        'tag.eacChannel': 'Канал EAC · совместная оплата',
+        'tag.new': 'Новое',
+        'tag.newTitle': 'Недавно добавленная модель.',
+        'tag.hot': 'Хит',
+        'tag.hotTitle': 'Популярная модель.',
+        'tag.kiloChannel': 'Канал Kilo · бесплатный пул (апстрим-провайдер может логировать промпты — не отправлять конфиденциальные данные)',
+        'roster.noLane': 'Модели EAC с совместной оплатой недоступны в этой сборке: хост не распознал профиль десктопа или веба, поэтому канал не загружен.',
+        'section.models': 'Список моделей',
+        'section.modelsHint': 'Названия и характеристики берутся из списка моделей апстрима и опубликованных таблиц возможностей; доступность измеряется с этой машины.',
+        'section.dash': 'Панель расхода',
+        'section.dashHint': 'Пишется только на этой машине; ничего не отправляется.',
+        'section.forward': 'Локальная переадресация (совместима с OpenAI)',
+        'section.forwardHint': 'Позволяет другим локальным инструментам обращаться к этим моделям через один базовый URL.',
+        'section.egress': 'Узел внешнего выхода (маршрутизация по подписке)',
+        'section.egressHint': 'Отправляет трафик вывода и проверок через прокси-узел, чтобы ослабить ограничения частоты по IP.',
+        'section.laneExits': 'Внешние выходы для бесплатного канала',
+        'section.laneExitsHint': 'Через эти выходы идёт только бесплатный канал OpenCode, остальное не затрагивается. Бесплатный лимит считается по IP выхода, поэтому когда один упирается в ограничение частоты, канал в том же ходе переходит к следующему.',
+        'laneLock.title': 'Бесплатный канал закрыт локально',
+        'laneLock.quota': 'Этот выход ответил 429 в {since}, поэтому плагин до {until} отказывает запросам бесплатного канала локально.',
+        'laneLock.locked': 'Этот выход ответил отказом клиентского шлюза (403) в {since}, поэтому плагин отказывает локально, пока выход не сменится или пока блокировку не снимут.',
+        'laneLock.stale': 'Апстрим мог уже восстановиться: этот вердикт описывает один момент. Снятие блокировки отправит следующий ход в апстрим по-настоящему, и если стена на месте, блокировка вернётся сразу и без расхода квоты.',
+        'laneLock.release': 'Снять блокировку канала',
+        'laneLock.releasing': 'Снимаю…',
+        'laneLock.released': 'Снято. Следующий запрос уйдёт в апстрим по-настоящему.',
+        'laneLock.failed': 'Не удалось снять: {message}',
+        'laneLock.hint': 'Это защита самого плагина, а не ошибка, которую вернул апстрим. Она нужна, чтобы настоящая стена стоила одного хода с таймаутом вместо каждого хода.',
+        'laneExits.list': 'Адреса выходов (по одному в строке)',
+        'laneExits.placeholder': 'http://127.0.0.1:7890\nsocks5://127.0.0.1:1080\nhttp://127.0.0.1:7891#pool',
+        'laneExits.hint': 'Принимает http / https / socks5 / socks5h. Добавь #pool (или префикс pool+), чтобы пометить ротируемый пул: каждое соединение выходит с другого IP, поэтому он никогда не остывает. Пусто — используется глобальный выход, затем системный HTTP(S)_PROXY, затем прямое соединение.',
+        'laneExits.maxTries': 'Выходов на ход',
+        'laneExits.maxTriesHint': '1–8. Другой выход пробуется только когда текущий упёрся в ограничение частоты (429) или его IP помечен за злоупотребление (403); ошибка уровня запроса не тратит остальной пул.',
+        'laneExits.apply': 'Применить выходы',
+        'laneExits.none': 'Отдельный выход не настроен',
+        'laneExits.status': 'Состояние',
+        'laneExits.ok': 'доступен',
+        'laneExits.cooling': 'остывает ({seconds} с)',
+        'laneExits.pool': 'ротируемый пул',
+        'laneExits.test': 'Проверить',
+        'laneExits.testing': 'Проверка…',
+        'laneExits.testOk': 'IP выхода: {ip}',
+        'laneExits.testFail': 'Проверка не удалась: {message}',
+        'laneExits.clear': 'Сбросить остывание',
+        'laneExits.cleared': 'Остывание сброшено у выходов: {count}',
+        'laneExits.never': 'Адрес считается секретом: он хранится только в настройках этой машины, панель никогда не показывает сохранённое значение, а при изменении список нужно вставлять целиком заново.',
+        'egress.enabled': 'Включить выход',
+        'egress.modeSubscription': 'Режим подписки (локальный mihomo выбирает самый быстрый узел)',
+        'egress.url': 'URL подписки / прокси',
+        'egress.urlNew': 'Заменить адрес',
+        'egress.urlPlaceholder': 'Вставить новый адрес подписки / прокси (пусто — сохранить текущий)',
+        'egress.urlNone': 'не задан',
+        'egress.urlClear': 'Очистить',
+        'egress.urlClearWarn': 'Удалить сохранённый адрес подписки / прокси и отключить выход',
+        'egress.mihomoPath': 'Путь к mihomo',
+        'egress.mihomoHint': 'В режиме подписки оставить пустым — локальный mihomo будет найден автоматически (например, Clash Verge).',
+        'egress.subscriptionInterval': 'Интервал обновления подписки (секунды)',
+        'egress.subscriptionIntervalHint': '60–604800 секунд; по умолчанию 86400 (24 часа). Проверки здоровья узла идут со своим интервалом.',
+        'egress.apply': 'Применить',
+        'egress.active': 'Выход активен',
+        'egress.inactive': 'Не включён',
+        'egress.outlet': 'Текущий выход',
+        'egress.node': 'Лучший узел',
+        'egress.latency': 'Доступ к opencode',
+        'egress.measuring': 'измерение…',
+        'egress.direct': 'Пока выход выключен, запросы идут напрямую; адрес считается учётными данными — хранится только в настройках этой машины, не отправляется с обычными API-запросами, читается лишь через кнопку показа и по умолчанию скрыт.',
+        'egress.error': 'Выход не запустился: {message}',
+        'section.prefs': 'Настройки плагина',
+        'section.prefsHint': 'Изменения вступят в силу при следующей загрузке.',
+        'pool.levelOk': 'В норме',
+        'pool.levelBusy': 'Загружен',
+        'pool.capacity': 'Ёмкость пула',
+        'pool.levelOver': 'Перегружен',
+        'pool.reach': 'Занято в пуле',
+        'pool.formula': '{stars} звёзд × 1.5',
+        'pool.configured': 'настроено',
+        'pool.active': 'активных за 24 ч',
+        'pool.live': 'в обработке',
+        'pool.unavailable': 'Данные пула недоступны · {reason}',
+        'pool.reasonNoLane': 'в этой конфигурации нет канала с сооплатой',
+        'pool.reasonGateway': 'шлюз ответил ошибкой',
+        'pool.reasonMalformed': 'некорректные данные шлюза',
+        'pool.reasonUnreachable': 'шлюз недоступен',
+        'pool.reasonUnknown': 'неизвестная причина',
+        'pool.capacityUnknown': 'данные о звёздах недоступны',
+        'section.eac': 'Авторизация канала EAC',
+        'section.eacHint': 'Моделям EAC (с совместной оплатой) нужен вход через GitHub и звезда; на бесплатный канал это не влияет.',
+        'eac.pillOk': 'авторизовано',
+        'eac.pillLocked': 'не авторизовано',
+        'eac.pillRequired': 'обязательно',
+        'eac.pillCompat': 'льготный период',
+        'eac.pillUnknown': 'политика авторизации не проверена',
+        'eac.pollFailed': 'Не удалось получить авторизацию ({reason}); повторяем автоматически. Новый вход не нужен.',
+        'eac.saveFailed': 'Авторизация пройдена, но эта машина не смогла её сохранить. Проверьте права на DSH_HOME; получение повторится автоматически.',
+        'eac.cancel': 'Отменить этот вход',
+        'eac.cancelFailed': 'Не удалось подтвердить отмену. Попробуйте ещё раз.',
+        'eac.pillUnverified': 'Временно не удалось проверить',
+        'eac.pillUnreachable': 'Шлюз недоступен',
+        'eac.regionUnavailable': 'Шлюз недоступен из этой сети',
+        'eac.intro': 'Запросы EAC проверяются на сервере: чтобы их разблокировать, войдите через GitHub и поставьте звезду {repo}. Всё делает браузер — ничего вставлять не нужно; снятие звезды автоматически отзывает доступ.',
+        'eac.requestBodyNotice': 'Канал EAC с совместной оплатой отправляет в шлюз EAC полное тело запроса после обработки, включая промпты, контекст, результаты инструментов и вложения. Оператор шлюза может видеть тело запроса. Его правила хранения, использования для обучения и удаления данных ещё требуют разъяснения со стороны оператора.',
+        'eac.requestBodyAck': 'Я понимаю, что EAC видит тело запроса',
+        'eac.requestBodyRecorded': 'Подтверждение сохранено в этом браузере. Эта запись не отправляется в шлюз.',
+        'eac.requestBodySaveFailed': 'Браузер не смог сохранить подтверждение. Попробуйте позже.',
+        'eac.login': 'Войти через GitHub',
+        'eac.starting': 'Открываем браузер…',
+        'eac.waiting': 'Страница авторизации открыта; если браузер не открылся, перейдите по адресу ниже, чтобы завершить. Эта страница подтвердит всё автоматически.',
+        'eac.copy': 'Копировать ссылку',
+        'eac.copied': 'Скопировано',
+        'eac.done': 'Авторизовано как @{login} — модели EAC разблокированы.',
+        'eac.needStar': 'Вход выполнен как @{login}, но у репозитория ещё нет звезды. Поставьте звезду, затем нажмите «Звезда поставлена — проверить снова» на странице авторизации.',
+        'eac.expired': 'Попытка входа истекла; начните заново.',
+        'eac.sessionExpired': 'Ссылка для входа больше не действительна (сервер её не знает) — начните вход через GitHub заново.',
+        'eac.openManually': 'Браузер не открылся автоматически — перейдите по адресу ниже, чтобы завершить.',
+        'eac.startFailed': 'Не удалось начать вход ({reason}).',
+        'eac.bindingUnavailable': 'Шлюз входа не подтвердил безопасную привязку. Попросите администратора обновить шлюз или, если он уже обновлён, проверить, передаёт ли обратный прокси заголовок привязки в ответе.',
+        'eac.loggedIn': 'Авторизовано: @{login} · последняя проверка {when}',
+        'eac.recheck': 'Проверить снова',
+        'eac.logout': 'Выйти',
+        'eac.starUnknown': 'Статус звезды не проверен',
+        'eac.starred': 'Звезда GitHub подтверждена',
+        'eac.notStarred': 'Репозиторий ещё без звезды',
+        'eac.network.title': 'Диагностика сети EAC',
+        'eac.network.open': 'Открыть диагностику',
+        'eac.network.retry': 'Повторить диагностику',
+        'eac.network.gateway': 'Доступность шлюза',
+        'eac.network.reachable': 'Шлюз доступен',
+        'eac.network.unreachable': 'Шлюз недоступен. Настройте системный прокси или собственный выход, затем повторите попытку или откройте диагностику.',
+        'eac.network.unknown': 'Ещё не проверено',
+        'eac.network.unconfigured': 'Канал EAC не настроен',
+        'eac.network.egress': 'Собственный выход',
+        'eac.network.enabled': 'Включён и работает',
+        'eac.network.disabledLabel': 'Выключен (возможен системный прокси)',
+        'eac.network.disabled': 'Выход выключен. Включите собственный выход или системный прокси, затем повторите попытку или откройте диагностику.',
+        'eac.network.egressFailedLabel': 'Выход не отвечает',
+        'eac.network.egressFailed': 'Выход не отвечает. Проверьте работу и настройки прокси, затем повторите попытку или откройте диагностику.',
+        'eac.network.egressAuth': 'Прокси требует авторизацию или отклонил учётные данные. Проверьте сохранённый адрес и учётные данные прокси.',
+        'eac.network.egressInactive': 'Выход по подписке не запущен. Проверьте ссылку подписки, настройки Mihomo и статус выхода.',
+        'eac.network.egressInvalid': 'Адрес выхода некорректен. Проверьте схему, хост и адрес прокси.',
+        'eac.network.mode': 'Текущий режим',
+        'eac.network.source': 'Выбранный маршрут',
+        'eac.network.source.custom': 'Прокси EAC',
+        'eac.network.source.environment': 'Прокси окружения',
+        'eac.network.source.system': 'Системный прокси',
+        'eac.network.source.direct': 'Напрямую',
+        'eac.network.mode.client': 'Собственный прокси',
+        'eac.network.mode.subscription': 'Выход по подписке',
+        'eac.network.mode.system': 'Системный прокси / напрямую',
+        'eac.network.lastError': 'Последняя ошибка выхода',
+        'eac.network.noError': 'Ошибок не записано',
+        'eac.network.region': 'В issue #1237 сообщается о проблемах соединения в некоторых сетях. Локальный вход и доступность шлюза не подтверждают успешность запроса к модели. Проверяйте выход по фактической ошибке запроса.',
+        'eac.network.proxyHelp': 'Включите системный прокси или настройте прокси / подписку в разделе бесплатных моделей → Выход. После изменения повторите диагностику. Адреса прокси и учётные данные здесь не показываются.',
+        'eac.network.authRequired': 'Требуется авторизация. Запустите вход через GitHub заново.',
+        'eac.network.forbidden': 'Шлюз отказал в доступе (HTTP 403). Проверьте авторизацию и выбранный выход, откройте диагностику и повторите попытку.',
+        'eac.network.invalid': 'Некорректный ответ шлюза. Повторите попытку; если ошибка остаётся, попросите администратора проверить шлюз и обратный прокси.',
+        'eac.error.openCurrent': 'Открыть текущую страницу авторизации',
+        'eac.network.http': 'Шлюз вернул HTTP {status}. Повторите позже или откройте диагностику.',
+        'eac.noLane': 'В этой конфигурации канал EAC с совместной оплатой не разблокирован, поэтому авторизация через GitHub недоступна.',
+        'eac.lockedTitle': 'Нужна авторизация через GitHub и звезда',
+        'eac.lockedNote': 'Не авторизовано: войдите через GitHub и поставьте звезду репозиторию кнопкой ниже или в разделе авторизации EAC.',
+        'eacModels.lockedTitle': 'Для моделей EAC нужны вход через GitHub и звезда',
+        'eacModels.lockedNote': 'Войдите через GitHub, поставьте звезду репозиторию и подтвердите доступ в EAC.',
+        'eacModels.maintenance': 'Сервис моделей EAC временно недоступен из-за обновления.',
+        'heat.title': 'Тепловая карта токенов',
+        'heat.legend': 'Меньше',
+        'heat.legendMore': 'Больше',
+        'heat.empty': 'Расхода пока нет. После первого диалога появятся данные.',
+        'curve.title': 'Накопленные токены',
+        'curve.tokens': 'Токены',
+        'curve.requests': 'Запросы',
+        'curve.total': 'Всего',
+        'stat.output': 'Токены вывода',
+        'stat.reasoning': 'Токены рассуждений',
+        'col.reason': 'причина',
+        'col.output': 'вывод',
+        'last.title': 'Последний ход',
+        'last.justNow': 'только что',
+        'last.minAgo': '{n} мин назад',
+        'last.hourAgo': '{n} ч назад',
+        'last.dayAgo': '{n} дн. назад',
+        'last.input': 'ввод',
+        'last.originChat': 'чат',
+        'last.originHarness': 'десктоп',
+        'last.originForward': 'переадресация',
+        'last.originBench': 'бенчмарк',
+        'speed.title': 'Скорость',
+        'speed.tps': 'Скорость вывода',
+        'speed.ttft': 'Первый кадр',
+        'speed.model': 'Модель',
+        'speed.calls': 'Запросы к апстриму',
+        'speed.failed': 'Неудачные запросы',
+        'speed.turns': 'Ходы диалога',
+        'speed.turnFailed': 'Неудачные ходы',
+        'speed.recovered': 'Восстановлено',
+        'speed.estimated': 'История до обновления оценена по запросам к апстриму; после обновления ходы считаются точно.',
+        'speed.scope': 'Запросы, ходы и токены — итоги за всё время; скорость и первый кадр считаются по последним 40 вызовам, тепловая карта — по дням.',
+        'speed.none': 'Пока нет замеров',
+        'speed.note': 'Скорость вывода считается по {n} из {total} вызовов, которые удалось измерить: токены, не ушедшие в стрим, не входят в числитель, а слишком короткие окна отбрасываются.',
+        'unit.tokPerSec': 'tok/s',
+        'unit.ms': 'ms',
+        'forward.enabled': 'Включить порт переадресации',
+        'forward.host': 'Адрес привязки',
+        'forward.port': 'Порт',
+        'forward.apply': 'Применить',
+        'settings.failed': 'Настройки не сохранены',
+        'forward.running': 'Слушает',
+        'forward.stopped': 'Выкл.',
+        'forward.baseUrl': 'Базовый URL',
+        'forward.key': 'API-ключ',
+        'forward.show': 'Показать',
+        'forward.hide': 'Скрыть',
+        'forward.rotate': 'Перегенерировать',
+        'forward.rotateWarn': 'После перегенерации старый ключ перестанет работать во всех инструментах, которые его используют.',
+        'forward.copy': 'Копировать',
+        'forward.copied': 'Скопировано',
+        'forward.example': 'Пример',
+        'forward.error': 'Не удалось запустить: {message}',
+        'forward.notice': 'Сообщение о порте: {message}',
+        'forward.lanTitle': 'Доступ по сети',
+        'forward.lanHint': 'Разрешить другим устройствам в той же сети пользоваться этим портом переадресации. По умолчанию выключено; релею нужен отдельный ключ.',
+        'forward.lanEnabled': 'Разрешить доступ по сети',
+        'forward.lanPort': 'Сетевой порт',
+        'forward.lanAuto': '0 — выбрать автоматически',
+        'forward.lanApply': 'Применить сетевые настройки',
+        'forward.lanRunning': 'Сетевой релей слушает',
+        'forward.lanStopped': 'Сетевой релей выключен',
+        'forward.lanError': 'Не удалось запустить сетевой релей: {message}',
+        'forward.lanKey': 'Сетевой ключ',
+        'forward.lanRotateWarn': 'После перегенерации всем устройствам в сети придётся сменить ключ; инструменты на этой машине это не затрагивает.',
+        'forward.lanWarn': 'Пока это включено, любой, кто может достучаться до этой машины, сможет тратить её бесплатную квоту этим ключом. Включать только в доверенной сети и по возможности ограничить источники через файрвол.',
+        'forward.lanUrl': 'Сетевой URL',
+        'forward.lanNoAddress': 'Сетевой IPv4-адрес не обнаружен',
+        'forward.lanAlso': 'Также доступно по {list}',
+        'pref.enabled': 'Включить бесплатные модели',
+        'pref.exposeRegion': 'Показывать модели с региональными ограничениями',
+        'pref.hideFreeModels': 'Скрыть анонимные и бесплатные модели Kilo',
+        'pref.hideEacModels': 'Скрыть модели EAC',
+        'visibility.showModel': 'Показывать в выборе модели',
+        'visibility.hidden': 'Скрыто',
+        'visibility.unlisted': 'Модели вне списка',
+        'visibility.groupHidden': 'Эта группа скрыта. Сначала нужно выключить переключатель группы выше.',
+        'visibility.hint': 'Скрытие влияет только на выбор модели и список в шлюзе. Существующие сессии продолжат работать; вернуть видимость можно здесь.',
+        'visibility.policyTitle': 'Массовая настройка видимости',
+        'visibility.policySummary': 'Скрыто каналов: {hidden}; в режиме белого списка показываются только выбранные модели.',
+        'visibility.blocklist': 'Показывать всё, кроме скрытого',
+        'visibility.allowlist': 'Показывать только выбранные модели',
+        'visibility.allowlistConfirm': 'Добавить в белый список все видимые сейчас модели ({n})? Новые найденные модели останутся скрытыми, пока вы не выберете их в карточках.',
+        'visibility.allowlistOn': 'Белый список включён. В него добавлены все видимые сейчас модели ({n}).',
+        'visibility.allowlistLimit': 'В текущем каталоге больше 1000 записей, поэтому безопасно создать полный белый список нельзя. Сначала скройте часть каналов, чтобы сократить список.',
+        'visibility.onlyLane': 'Только этот канал',
+        'visibility.onlyLaneConfirm': 'Показать только модели канала «{lane}» ({n}) и скрыть остальные каналы? Модели, скрытые по отдельности, останутся скрытыми.',
+        'visibility.hideLane': 'Скрыть этот канал',
+        'visibility.showLane': 'Показать этот канал',
+        'visibility.laneHidden': 'Скрыто вместе с каналом',
+        'visibility.notSelected': 'Нет в белом списке',
+        'visibility.selectedBlocked': 'Модель добавлена в белый список, но всё ещё скрыта отдельным или групповым правилом.',
+        'visibility.lane.free': 'Без входа · бесплатно',
+        'visibility.lane.kilo': 'Kilo',
+        'visibility.lane.eac': 'EAC',
+        'visibility.lane.aggregate': 'Агрегаторы',
+        'visibility.lane.subscription': 'Подписки',
+        'visibility.lane.combo': 'Цепочки',
+        'visibility.lane.account': 'Аккаунты каналов',
+        'visibility.lane.extension': 'Расширения',
+        'effect.live': 'Сразу',
+        'effect.live.hint': 'После сохранения каталог и список выбора моделей обновляются сразу.',
+        'effect.nextRequest': 'Со следующего запроса',
+        'effect.nextRequest.hint': 'Новое значение применяется со следующей генерации или проверки; уже выполняющиеся запросы используют прежнее.',
+        'effect.nextCycle': 'Со следующего цикла',
+        'effect.nextCycle.hint': 'Действующий таймер прочитает новое значение при следующем запуске.',
+        'effect.reconnect': 'Нужно переподключение',
+        'effect.reconnect.hint': 'После сохранения сервер прослушивания перезапускается; подключённым клиентам может потребоваться переподключение.',
+        'effect.nextConnection': 'Для новых соединений',
+        'effect.nextConnection.hint': 'Новые соединения используют новый маршрут; уже открытые потоки не переносятся.',
+        'effect.futureAction': 'Для следующих действий',
+        'effect.futureAction.hint': 'Влияет на последующие установки, проверки и автоматические действия; уже запущенное продолжает работать без изменений.',
+        'effect.hostDefined': 'Зависит от хоста',
+        'effect.hostDefined.hint': 'Хост сообщает, можно ли применить обновление без перезапуска или нужен перезапуск; следуйте текущей подсказке.',
+        'routing.capacity': 'Пересечение возможностей цепочки',
+        'routing.order': 'Ожидаемый порядок кандидатов',
+        'routing.capacityUnavailable': 'Не удалось загрузить возможности цепочки. Повторите попытку.',
+        'pref.interval': 'Интервал автообновления (мин)',
+        'pref.maxTokens': 'Лимит вывода на вызов (токенов)',
+        'pref.egress': 'Текущий внешний выход',
+        'pref.probedAt': 'Последняя проверка',
+        'pref.measuredAt': 'Последний замер',
+        'bench.run': 'Запустить один раз',
+        'bench.running': 'Измерение…',
+        'bench.cancel': 'Отменить тест',
+        'bench.cancelled': 'Тест отменён',
+        'bench.timeout': 'Время теста истекло. Попробуйте ещё раз.',
+        'bench.notSaved': 'Результат не удалось сохранить. Стоит проверить каталог данных: после перезагрузки страницы результат может пропасть.',
+        'bench.result': 'Текстовый ответ прошёл проверку · первый кадр {ttft}ms · {tps} tok/s · {reasoning} токенов рассуждений',
+        'ann.performance': 'Новый канал EAC · первый токен за миллисекунды · кэш 91',
+        'ann.shot0': 'Расход и задержка, токенов в кэше 252.3K',
+        'ann.shot1': 'Расход и задержка, токенов в кэше 697.0K',
+        'ann.preamble': 'Преамбула',
+        'ann.models': 'Список моделей',
+        'ann.newlane': 'Новые модели',
+        'ann.steps': 'Как пользоваться',
+        'ann.features': 'Что умеет',
+        'ann.later': 'Позже',
+        'ann.page': 'Страница {n} из {total}',
+        'ann.openSettings': 'Открыть настройки',
+        'disclaimer.version': 'Дисклеймер v{n}',
+        'disclaimer.saving': 'Сохранение…',
+        'disclaimer.reopen': 'Условия и дисклеймер',
+        'ann.p1': 'Без учётных данных: установка и работа — без регистрации и без вставки API-ключа.',
+        'ann.p2': 'Список моделей следует за апстримом: модели, длины контекста и возможности запрашиваются заново при каждом обновлении.',
+        'ann.p3': 'Честные заявления о возможностях: всё, что не подтверждается проверкой, остаётся скрытым, а каждый уровень усилий — реальный бюджет вывода.',
+        'ann.n1': 'На канале EAC доступны две новые модели, транслируемые из бесплатного тарифа OpenCode: DeepSeek V4.1 Flash Free и GLM 5.3 Flash Free.',
+        'ann.n2': 'Они открывают страницу моделей EAC, отмечены красным бейджем NEW / HOT и тегом «Fast».',
+        'ann.n3': 'Обе дают настоящие уровни размышления (Low / High / Max), а у DeepSeek размышление можно ещё и отключить; уровень уходит в апстрим как есть, а не как подсказка в промпте.',
+        'ann.s1': 'Выбрать любую модель из группы «Our Free Model» в селекторе моделей композера.',
+        'ann.s2': 'Для сложных рассуждений — меню Effort: оно отправляет реальный бюджет, а не подсказку в промпте.',
+        'ann.s3': 'Чтобы обслуживать другие локальные инструменты: Настройки → Локальная переадресация → включить, затем скопировать базовый URL и ключ.',
+        'ann.s4': 'Модели с региональными ограничениями сами переклассифицируются при смене внешнего выхода.',
+        'ann.f1': 'Список моделей: доступность, длина контекста, зрение, настраиваемое размышление.',
+        'ann.f2': 'Тепловая карта токенов и накопительный график — в целом или по модели.',
+        'ann.f3': 'Замеры по вызовам: скорость вывода (tok/s) и время до первого токена.',
+        'ann.f4': 'OpenAI-совместимый порт переадресации со сгенерированным API-ключом.',
+        'ann.f5': 'Всё остаётся на этой машине — без телеметрии.',
+        'ann.updates': 'Новости и обновления',
+        'ann.u1': 'Центр объявлений: после обновления версии здесь появится описание релиза, загруженное из GitHub-артефакта.',
+        'ann.u2': 'Уведомления ОС: после включения объявления о версиях и обновления плагина показываются системными тостами.',
+        'ann.u3': 'Обновления в приложении: самостоятельно установленные копии обновляются из настроек; управляемые хостом — исходным способом установки.',
+        'ann.u4': 'Самостоятельные установки поддерживают обновление в приложении и горячую перезагрузку. Управляемые хостом обновляются исходным способом установки, а перезагрузка — по инструкции хоста.',
+        'section.news': 'Центр объявлений',
+        'section.newsHint': 'Публикует владелец репозитория; страница получает их в реальном времени.',
+        'section.upgrade': 'Обновление плагина',
+        'section.upgradeHint': 'Обновление зависит от источника установки; для установок под управлением хоста используется исходный способ.',
+        'upgrade.managed': 'Эта установка управляется хостом, который её установил. Обновление — исходным способом установки; проверка, установка обновлений и горячая перезагрузка из плагина недоступны.',
+        'news.unread': '{n} непрочитанных',
+        'news.allRead': 'Отметить все прочитанными',
+        'news.markRead': 'Отметить прочитанным',
+        'news.expand': 'Показать описание обновления',
+        'news.collapse': 'Скрыть описание обновления',
+        'news.refresh': 'Загрузить описание обновления',
+        'news.refreshing': 'Загрузка…',
+        'news.empty': 'Описаний пока нет. После обновления до новой версии здесь появится описание её GitHub-релиза.',
+        'news.emptyHint': 'Ручные объявления отключены; здесь показываются только описания релизов.',
+        'news.osEnable': 'Включить уведомления ОС',
+        'news.osOn': 'Уведомления ОС включены',
+        'news.osOff': 'Уведомления ОС выключены',
+        'news.osDenied': 'Доступ к уведомлениям запрещён; восстановить его можно в настройках системы или браузера.',
+        'news.link': 'Подробнее',
+        'news.urgentTitle': 'Важное обновление',
+        'news.holdHint': 'Читайте дальше — окно может закрыться через {s} с',
+        'news.gotIt': 'Понятно',
+        'news.lastFetch': 'Последняя загрузка',
+        'news.fetchFailed': 'Описание релиза сейчас недоступно',
+        'level.info': 'Уведомление',
+        'level.update': 'Обновление',
+        'level.warn': 'Предупреждение',
+        'level.urgent': 'Срочно',
+        'upgrade.current': 'Работает',
+        'upgrade.installed': 'На диске',
+        'upgrade.mismatch': 'Запущенная версия и версия на диске различаются. Стоит проверить установку перед перезагрузкой или перезапуском.',
+        'upgrade.restartHint': 'Этот хост не умеет безопасно выполнять горячую перезагрузку плагина. Обновления ставятся безопасно и вступают в силу после перезапуска приложения-хоста.',
+        'upgrade.restart': 'Обновлено до {version}. Файлы установлены безопасно; для активации перезапустите приложение-хост.',
+        'upgrade.recovery': 'Откат последнего обновления выполнен не полностью. Закройте приложение, восстановите установку из сохранённой резервной копии, перезапустите и проверьте обновления.',
+        'upgrade.backup': 'Резервная копия для восстановления',
+        'upgrade.latest': 'Последняя',
+        'upgrade.checkedAt': 'Последняя проверка',
+        'upgrade.never': 'никогда',
+        'upgrade.check': 'Проверить обновления',
+        'upgrade.star': 'Поставить звезду на GitHub',
+        'upgrade.checking': 'Проверка…',
+        'upgrade.upToDate': 'Актуально',
+        'upgrade.available': 'Доступно обновление до {version}',
+        'upgrade.apply': 'Обновить сейчас',
+        'upgrade.applying': 'Обновление…',
+        'upgrade.phase.download': 'Загрузка новой версии…',
+        'upgrade.phase.install': 'Установка файлов…',
+        'upgrade.phase.reload': 'Горячая перезагрузка…',
+        'upgrade.done': 'Обновлено до {version} — плагин перезагружен, перезапуск не нужен.',
+        'upgrade.doneRefresh': 'Обновлено до {version}. Перезагрузите страницу, чтобы загрузить новый интерфейс.',
+        'upgrade.checkFailed': 'Не удалось проверить обновления. Проверьте сеть или прокси и повторите попытку.',
+        'upgrade.busyFile': 'Файлы установки заняты. Закройте другие окна хоста, перезапустите приложение и повторите попытку.',
+        'upgrade.integrity': 'Ошибка проверки пакета. Скачайте пакет заново со страницы официальных выпусков.',
+        'upgrade.network': 'Загрузка прервана. Проверьте сеть или прокси и повторите попытку.',
+        'upgrade.retryHint': 'Перезапустите приложение и повторите попытку или скачайте пакет со страницы выпусков.',
+        'upgrade.official': 'Официальные выпуски',
+        'upgrade.details': 'Показать коды диагностики',
+        'upgrade.failed': 'Не удалось обновить: {message}',
+        'upgrade.history': 'Последнее обновление',
+        'upgrade.from': 'с {from}',
+        'upgrade.notes': 'Заметки к выпуску',
+        'upgrade.expand': 'Показать изменения',
+        'upgrade.less': 'Скрыть изменения',
+        'upgrade.release': 'Открыть релиз на GitHub',
+        'upgrade.auto': 'Автопроверка: раз в {n} h',
+        'upgrade.autoOff': 'Автопроверка выключена',
+        'reload.now': 'Горячая перезагрузка плагина',
+        'reload.reloading': 'Перезагрузка…',
+        'reload.done': 'Плагин перезагружен (#{n}).',
+        'reload.refresh': 'Перезагрузить страницу',
+        'reload.auto': 'Горячая перезагрузка при изменении файлов',
+        'toast.annTitle': 'Обновление версии',
+        'toast.updateTitle': 'Доступно обновление плагина',
+        'toast.updateBody': 'Вышла версия {latest} (установлена {current}). Нажмите, чтобы посмотреть изменения и скачать.',
+        'updatePrompt.eyebrow': 'OUR FREE MODEL · НОВЫЙ ВЫПУСК',
+        'updatePrompt.title': 'Доступно обновление',
+        'updatePrompt.subtitle': 'Установлена версия v{current}, доступна v{latest}. Посмотрите изменения и обновитесь.',
+        'updatePrompt.current': 'Текущая',
+        'updatePrompt.latest': 'Новая версия',
+        'updatePrompt.notesTitle': 'Что нового в этом выпуске',
+        'updatePrompt.notesEmpty': 'Для этой версии нет текстового описания, но её всё равно можно скачать и установить.',
+        'updatePrompt.source': 'Описание из официального релиза GitHub',
+        'updatePrompt.release': 'Открыть релиз на GitHub',
+        'updatePrompt.view': 'Открыть обновление и скачать',
+        'updatePrompt.later': 'Напомнить позже',
+        'updatePrompt.never': 'Не напоминать',
+        'updatePrompt.neverHint': 'Не напоминать об этой версии; следующий выпуск снова покажет окно.',
+        'updatePrompt.apply': 'Обновить сейчас',
+        'updatePrompt.applying': 'Обновление…',
+        'updatePrompt.phase.download': 'Загрузка и проверка новой версии…',
+        'updatePrompt.phase.install': 'Установка новых файлов…',
+        'updatePrompt.phase.reload': 'Переключение на новую версию…',
+        'updatePrompt.success': 'Обновлено до v{version}.',
+        'updatePrompt.restart': 'Новая версия готова. Перезапустите приложение-хост для завершения.',
+        'updatePrompt.refresh': 'Обновить страницу',
+        'updatePrompt.close': 'Закрыть',
+        'updatePrompt.retry': 'Повторить обновление',
+        'updatePrompt.error': 'Обновление не завершено: {message}',
+        'updatePrompt.actionFailed': 'Не удалось сохранить настройку напоминания; повторите попытку.',
+        'updatePrompt.laterDone': 'Для этой версии выбрано «напомнить позже». Следующий выпуск снова покажет окно.',
+        'updatePrompt.neverDone': 'Напоминания отключены только для этой версии. Следующий выпуск снова покажет окно.',
+        'updatePrompt.snoozeNote': 'Настройка напоминания действует только для v{latest}; новый выпуск снова покажет окно.',
+        'nav.menu': 'Разделы',
+        'nav.cmdPlaceholder': 'Поиск страницы или раздела…',
+        'nav.cmdEmpty': 'Ничего не найдено',
+        'nav.cmdHint': '↑↓ Выбор · ↵ Открыть · Esc Закрыть',
+        'nav.cmdOpen': 'Быстрый переход',
+        'nav.group.models': 'Модели',
+        'nav.group.channels': 'Каналы',
+        'nav.group.tuning': 'Настройка',
+        'nav.group.ops': 'Эксплуатация',
+        'nav.group.about': 'О плагине',
+        'nav.tab.free': 'Бесплатные модели',
+        'nav.tab.eac': 'Модели EAC',
+        'nav.tab.channels': 'Каналы EAC',
+        'nav.tab.picks': 'Подборка',
+        'star.cta': 'Поставить звезду',
+        'star.title': 'Поставить звезду репозиторию на GitHub',
+        'picks.title': 'Рекомендуемые проекты',
+        'picks.sub': 'Несколько open-source проектов одного автора: агент в нативном десктопе, сотни плагинов, работающих вместе, и работа с видео и дизайном прямо на этой машине. Если они полезны, звезда — та благодарность, которую они понимают.',
+        'picks.foot': 'Звезда — единственная зарплата open-source проекта: она решает, сколько ещё времени автор сможет уделить работе. Все проекты здесь бесплатны, открыты и без рекламы; один клик — самая конкретная поддержка.',
+        'nav.tab.feedback': 'Обратная связь',
+        'fb.title': 'Обратная связь и пожелания',
+        'fb.sub': 'Сообщить о проблеме или рассказать, что хотелось бы видеть',
+        'fb.signIn': 'Войти через GitHub',
+        'fb.signOut': 'Выйти ({login})',
+        'fb.gateTitle': 'Вход для отправки',
+        'fb.gateBody': 'Вход нужен только для того, чтобы знать, от кого пришёл отчёт, и вернуться с ответом, когда проблема будет исправлена. Запрашивается только публичный профиль GitHub — без прав на репозитории, и ничего не публикуется в открытом списке задач.',
+        'fb.code': 'Этот код нужно ввести на странице GitHub',
+        'fb.openVerify': 'Открыть github.com/login/device',
+        'fb.waiting': 'Ожидание авторизации…',
+        'fb.opened': 'Страница GitHub открыта. Код выше нужно ввести там, а затем вернуться сюда.',
+        'fb.signedIn': 'Вход в GitHub выполнен — можно отправлять.',
+        'fb.signedOut': 'Сеанс обратной связи завершён.',
+        'fb.kind.bug': 'Проблема',
+        'fb.kind.wish': 'Пожелание',
+        'fb.titleField': 'Заголовок',
+        'fb.titlePlaceholderBug': 'Одна строка о том, что пошло не так',
+        'fb.titlePlaceholderWish': 'Одна строка о том, чего хочется',
+        'fb.detailField': 'Подробности',
+        'fb.detailPlaceholderBug': 'Шаги воспроизведения, что ожидалось и что произошло на самом деле. Текст ошибки — если есть.',
+        'fb.detailPlaceholderWish': 'Что делается сейчас, где всё ломается и как хотелось бы, чтобы это работало.',
+        'fb.submit': 'Отправить',
+        'fb.sent': 'Отправлено, номер {id}',
+        'fb.submitted': 'Обратная связь отправлена — спасибо.',
+        'fb.expired': 'Код истёк. Вход нужно начать заново.',
+        'fb.denied': 'Авторизация в GitHub не завершена.',
+        'fb.stale': 'Сессия входа в обратную связь истекла. Нужен повторный вход через GitHub для отправки — текст сохранился.',
+        'fb.version': 'Версия',
+        'fb.note': 'К отправке прилагаются версия плагина и операционная система, чтобы понять контекст отчёта. Больше с этой машины ничего не читается.',
+        'picks.stars': 'Звёзды',
+        'picks.forks': 'Форки',
+        'picks.fork': 'Форк',
+        'picks.totalStars': '{n} звёзд в {c} проектах',
+        'picks.updated': 'Последний пуш',
+        'picks.stale': 'из кэша',
+        'picks.liveFailed': 'Данные GitHub сейчас недоступны; они появятся позже — ссылки ниже работают.',
+        'picks.getDesktop': 'Скачать',
+        'picks.getPack': 'Как установить',
+        'picks.getDesign': 'Как установить',
+        'picks.star': 'Поставить звезду',
+        'picks.starHint': 'Открыть GitHub и поставить звезду',
+        'picks.desktop.badge': 'Десктопная рабочая среда',
+        'picks.desktop.tagline': 'Возможности агента, собранные в рабочий десктоп.',
+        'picks.desktop.body': 'Открытая десктопная рабочая среда на DeepSeek Harness: нативное окно Tauri со встроенным Node — двойной клик, и можно работать. Файлы проекта, изменения в сессии, каталог плагинов и магазин скинов в одном месте — с установщиками для Windows, Linux и macOS.',
+        'picks.desktop.tag1': 'Нативное окно Tauri',
+        'picks.desktop.tag2': 'Встроенный рантайм',
+        'picks.desktop.tag3': 'Изменения файлов и откат',
+        'picks.desktop.tag4': 'Магазин плагинов и скины',
+        'picks.pack.badge': 'Набор плагинов',
+        'picks.pack.tagline': 'Всё в одном: сотни плагинов DSH живут вместе.',
+        'picks.pack.body': 'Каталог и менеджер пакетной установки, обновления и удаления для DSH Desktop: 72 базовых субплагина, предпросмотр скинов и наборы промптов; манифест с закреплёнными хешами проверяет каждый байт, поэтому установка полная и надёжная.',
+        'picks.pack.tag1': '72 базовых плагина',
+        'picks.pack.tag2': 'Пакетная установка / обновление',
+        'picks.pack.tag3': 'Предпросмотр скинов',
+        'picks.pack.tag4': 'Проверка хешей',
+        'picks.design.badge': 'Мастерская дизайна',
+        'picks.design.tagline': 'Доделывать видео и дизайн локально, не отдавая материал никому.',
+        'picks.design.body': 'Локальный плагин для видеопроизводства и дизайна в DeepSeek Harness: многодорожечный монтаж, шаблоны и дизайн-система, нативный холст предпросмотра и экспорт в настоящие файлы. Весь конвейер работает на этой машине, поэтому материал и проекты остаются на своём диске.',
+        'picks.design.tag1': 'Многодорожечный монтаж',
+        'picks.design.tag2': 'Шаблоны и дизайн-система',
+        'picks.design.tag3': 'Нативный холст предпросмотра',
+        'picks.design.tag4': 'Экспорт в файлы',
+        'free.title': 'Бесплатные модели',
+        'free.sub': 'Анонимные бесплатные модели и модели Kilo делят этот пул. Вода показывает долю, доступную для выбора; измеренная доступность показана отдельно.',
+        'nav.tab.extensions': 'Расширения каналов OFM',
+        'ext.search': 'Поиск расширений',
+        'ext.all': 'Все',
+        'ext.title': 'Расширения каналов OFM',
+        'ext.bunMissing': 'Bun не установлен',
+        'ext.changelog': 'Что нового',
+        'ext.viewSource': 'Открыть исходники',
+        'ext.indexFresh': 'Подписанный индекс создан {at}',
+        'ext.bunHint': 'Для инференса через бесплатный канал OpenCode нужен локальный Bun. Установить Bun (bun.sh или npm i -g bun) и перезапустить либо указать его исполняемый файл в OUR_FREE_MODEL_BUN.',
+        'ext.sub': 'Магазин модулей каналов и улучшений: подписанный индекс, запуск в песочнице, независимость от ядра — установить канал, и его модели появятся на странице бесплатных моделей.',
+        'ext.tabDiscover': 'Обзор',
+        'ext.tabInstalled': 'Установленные',
+        'ext.tabSecurity': 'Безопасность',
+        'ext.install': 'Установить',
+        'ext.installing': 'Установка…',
+        'ext.installingFor': 'Установка… {n} с',
+        'ext.installed': 'Установлено',
+        'ext.update': 'Обновить',
+        'ext.updateAvailable': 'Доступно обновление',
+        'ext.enable': 'Включить',
+        'ext.disable': 'Отключить',
+        'ext.uninstall': 'Удалить',
+        'ext.channel': 'Канал',
+        'ext.enhancement': 'Улучшение',
+        'ext.verified': 'Подписано',
+        'ext.verifiedTitle': 'Это расширение из индекса, подписанного Ed25519',
+        'ext.refresh': 'Обновить индекс',
+        'ext.empty': 'Реестр расширений недоступен',
+        'ext.indexHint': 'Индекс может ещё прогреваться или быть заблокирован сетью; для повтора — «Обновить индекс».',
+        'ext.failed': 'Не удалось выполнить действие',
+        'ext.security': 'Модель безопасности',
+        'ext.securityBody': 'Расширения — это исполняемый код, поэтому устанавливать стоит только то, что есть в этом подписанном индексе. При установке проверяются подпись Ed25519 и хеш SHA-256, а также выполняется статический анализ (node:*, process, eval, динамический import и минифицированные сборки отклоняются); код работает в песочнице Worker VM, единственный импорт в которой — управляемый ofm:sdk; сеть ограничена доменами из манифеста, секреты только записываются и никогда не извлекаются, а у каждого хука есть таймаут-предохранитель.',
+        'ext.securityBody2': 'Эта защита рассчитана на случайность и небрежность, а не на целеустремлённого автора — настоящие ворота это подпись, ручная проверка и история коммитов этого индекса. О подозрительных расширениях сообщайте через SECURITY.md в репозитории ofm-extensions.',
+        'ext.openRepo': 'Открыть репозиторий ofm-extensions',
+        'ext.detail': 'Подробнее',
+        'ext.confirmRemove': 'Удалить {name}? Его настройки и секреты тоже будут удалены.',
+        'ext.notRunning': 'Не запущено',
+        'ext.count': '{n} расширений в индексе',
+        'ext.discoverEmpty': 'Нет подходящих расширений.',
+        'ext.installedEmpty': 'Пока ничего не установлено — выбрать что-нибудь на вкладке «Обзор».',
+        'ext.permissions': 'Разрешения',
+        'ext.permNetwork': 'Сеть: {n} объявленных хостов',
+        'ext.permSecrets': 'Секреты: {n} (только запись)',
+        'ext.openHomepage': 'Открыть домашнюю страницу',
+        'ext.secretPlaceholder': 'Значение сохраняется при вводе; видны только последние 4 символа',
+        'ext.close': 'Закрыть',
+        'ext.countByType': '{c} каналов · {e} улучшений',
+        'ext.sort': 'Сортировка',
+        'ext.sortCurated': 'Отобранные',
+        'ext.sortNewest': 'Сначала новые',
+        'ext.sortName': 'По названию',
+        'ext.searchHint': 'Нажать / для поиска',
+        'ext.clearSearch': 'Сбросить фильтры',
+        'ext.updateAll': 'Обновить все',
+        'ext.updateProgress': 'Обновление {i}/{n}',
+        'ext.updateCount': '{n} обновлений готово',
+        'ext.modelCount': '{n} моделей',
+        'ext.requiresHost': 'требуется хост ≥ {v}',
+        'ext.nativeInstallPending': 'Хранилище нативных установок запускается — страница обновится сама',
+        'ext.nativeStoreUnavailable': 'Хранилище нативных установок недоступно ({code})',
+        'ext.selfTest': 'Самопроверка',
+        'ext.selfTestOk': 'Самопроверка пройдена',
+        'ext.selfTestFail': 'Самопроверка не пройдена',
+        'ext.replaces': 'заменяет встроенный канал {name}',
+        'ext.filterTag': 'Тег',
+        'ext.hooks': 'Хуки',
+        'ext.type': 'Тип',
+        'ext.license': 'Лицензия',
+        'ext.published': 'Опубликовано',
+        'ext.models': 'Модели',
+        'ext.repository': 'Репозиторий',
+        'ext.openRepository': 'Открыть репозиторий',
+        'ext.storage': 'Локальное хранилище',
+        'ext.storageOn': 'Может читать и записывать локальный файл хранилища',
+        'ext.storageOff': 'Не читает и не записывает локальные файлы',
+        'ext.originEmpty': 'Без доступа к сети',
+        'ext.notInstalledHint': 'Ещё не установлено — сведения приведены для справки.',
+        'ext.autoUpdate': 'Автообновление',
+        'ext.autoUpdateHint': 'При каждом обновлении реестра устанавливать обновления тех расширений, где включено автообновление и которые прошли окно наблюдения; новая версия выдерживается {h} ч перед автоустановкой, что снижает риск атак на цепочку поставок.',
+        'ext.source': 'Источник индекса',
+        'ext.sourceBundled': 'встроенный снимок',
+        'ext.soakReady': 'Окно наблюдения пройдено — можно обновить',
+        'ext.soakWaiting': 'Осталось около {h} ч до конца окна наблюдения (новые версии выдерживаются перед автоустановкой, что снижает риск атак на цепочку поставок); ручное обновление доступно всегда',
+        'ext.auditTitle': 'Последние действия',
+        'ext.auditEmpty': 'Пока ничего.',
+        'ext.auditInstall': 'Установка',
+        'ext.auditInstallLocal': 'Локальная установка',
+        'ext.auditUninstall': 'Удаление',
+        'ext.auditEnabled': 'Включение/отключение',
+        'ext.auditConfig': 'Конфигурация',
+        'ext.auditSecret': 'Секрет',
+        'ext.auditAutoUpdate': 'Автообновление',
+        'ext.auditRegistry': 'Обновление индекса',
+        'ext.exportShelf': 'Экспорт списка',
+        'ext.importShelf': 'Импорт списка',
+        'ext.exportDone': 'Список расширений экспортирован (JSON, без секретов)',
+        'ext.importDone': 'Восстановлено расширений: {ok}{fail}',
+        'ext.importFail': ', не удалось: {n} (снято с публикации или несовместимо)',
+        'ext.importInvalid': 'Файл не является корректным JSON или не содержит устанавливаемых расширений',
+        'ext.shelfTitle': 'Перенос: в списке есть id, версии, переключатели и конфигурация, но секретов там никогда нет',
+        'sponsor.bannerTag': 'Ретранслятор',
+        'sponsor.bannerTitle': 'Ретранслятор Beichen API',
+        'sponsor.bannerDescription': 'Официальный партнёр OFM по ретрансляции даёт стабильный, открытый и выгодный доступ к API моделей. Поддерживаются Claude, ChatGPT, Grok, Gemini, GLM, Kimi и DeepSeek — единая настройка в Codex, Gemini CLI, Claude Code и других инструментах разработчика. Приглашение других даёт 10% кэшбэка.',
+        'sponsor.bannerCta': 'Смотреть',
+        'free.tankLabel': 'Доступные модели бесплатного пула',
+        'free.tankNote': 'Вода = незаблокированные кандидаты / всего ({selectable}/{total}); непроверенные модели остаются кандидатами, а не подтверждёнными рабочими.',
+        'free.tankEmpty': 'В этом бесплатном пуле модели не обнаружены.',
+        'free.statHint': 'Пять счётчиков статусов в сумме дают все анонимные бесплатные модели и модели Kilo ({total}); модели из списка без проверки считаются непроверенными.',
+        'free.sources': 'Анонимные бесплатные {anonymous} · Kilo {kilo}',
+        'eac.title': 'Модели EAC',
+        'eac.sub': 'Канал с совместной оплатой в десктопе: открывается входом через GitHub и звездой, не зависит от бесплатного канала.',
+        'eac.tankLabel': 'Нагрузка пула с совместной оплатой',
+        'chan.title': 'Каналы EAC',
+        'chan.sub': 'Каналы аккаунтов',
+        'chan.backup.title': 'Резервная копия аккаунтов',
+        'chan.backup.export': 'Экспорт резервной копии',
+        'chan.backup.import': 'Импорт резервной копии',
+        'chan.backup.note': 'В JSON резервной копии лежат учётные данные в открытом виде; копия переносит аккаунты, переключения моделей и настройки блокировки кредитов. Храните её в надёжном месте — не выкладывайте, не передавайте и не коммитьте в репозиторий. Максимальный размер файла — 8 МиБ.',
+        'chan.backup.confirm': 'Импорт заменит текущие аккаунты каналов, переключения моделей и настройки блокировки кредитов из копии, а не сольёт их. Импортируйте только доверенную копию: в ней учётные данные в открытом виде. Продолжить?',
+        'chan.backup.tooBig': 'Копия больше 8 МиБ. Ничего не импортировано и не экспортировано.',
+        'chan.backup.invalidJson': 'Не удалось прочитать JSON резервной копии. Проверьте содержимое и формат файла.',
+        'chan.backup.exportFailed': 'Не удалось экспортировать резервную копию. Проверьте подключение канала и повторите.',
+        'chan.backup.importFailed': 'Не удалось импортировать резервную копию. Проверьте формат, версию и подключение канала, затем повторите.',
+        'chan.backup.exported': 'Скачивание резервной копии началось.',
+        'chan.backup.exportWarnings': 'Часть учётных данных не выгружена ({count}); возможно, некоторым аккаунтам придётся войти заново.',
+        'chan.backup.imported': 'Импортировано аккаунтов: {accounts}, учётных данных: {credentials}.',
+        'chan.backup.importWarnings': 'Просроченные аккаунты: {expired}; без учётных данных: {missing}; пропущено данных: {skipped}. Возможно, части аккаунтов придётся войти заново.',
+        'chan.subagent.title': 'Белый список моделей субагентов',
+        'chan.subagent.sync': 'Синхронизировать модели плагина',
+        'chan.subagent.note': 'Добавляет зарегистрированные модели OFM и каналов в разрешённый список. Ручные и старые записи сохраняются, переключатель не меняется. Действует для новых сессий.',
+        'chan.subagent.running': 'Синхронизация…',
+        'chan.subagent.done': 'Синхронизировано: добавлено {added}, всего разрешено {total} маршрутов. Откройте новую сессию.',
+        'chan.subagent.savedDisabled': 'Сохранено новых маршрутов: {added}, всего: {total}. Выбор моделей отключён. Включите его в настройках DSH и начните новую сессию.',
+        'chan.subagent.failed': 'Ошибка синхронизации: {reason}',
+        'chan.subagent.editorUnavailable': 'Хост не предоставляет редактор конфигурации; обновите DSH или добавьте модели вручную.',
+        'chan.subagent.settingsUnavailable': 'В хосте нет настройки выбора моделей субагентов.',
+        'chan.name.qodercn': 'Qoder China',
+        'chan.org.youdao': 'Youdao',
+        'chan.org.alibaba': 'Alibaba',
+        'chan.org.bytedance': 'ByteDance',
+        'chan.org.iflytek': 'iFlytek',
+        'chan.org.sensetime': 'SenseTime',
+        'chan.org.zhipu': 'Zhipu',
+        'chan.note.lobsterai': 'Lobster · кредиты за ежедневную отметку',
+        'chan.note.qoder': '100 кредитов в день, шифрованный эндпоинт инференса',
+        'chan.note.qodercn': 'Эндпоинты и пул моделей для Китая',
+        'chan.note.trae': 'Вход по номеру телефона',
+        'chan.note.cline': 'Бесплатная квота с аккаунтом Cline',
+        'chan.note.loomy': 'Сканирование в WeChat или код по SMS',
+        'chan.note.raccoon': 'Вход по номеру телефона',
+        'chan.note.minimax': 'Китай: код устройства + PKCE, ежедневная отметка',
+        'chan.name.minimaxintl': 'MiniMax Code Международный',
+        'chan.note.minimaxintl': 'Международный сервис: отдельные аккаунты и баланс',
+        'chan.note.zcode': 'Вход через браузер (нужен локальный браузер)',
+        'chan.note.gemini': 'Бесплатный канал OAuth с локальным callback',
+        'chan.search': 'Поиск канала, вендора или ID',
+        'chan.filterStatus': 'Статус подключения',
+        'chan.filterAll': 'Все',
+        'chan.filterEmpty': 'Нет каналов, подходящих под фильтры.',
+        'chan.showing': 'Каналов: {shown} / {total}',
+        'chan.connect': 'Подключить',
+        'chan.manage': 'Управление',
+        'chan.collapse': 'Свернуть',
+        'chan.state.loading': 'Загрузка',
+        'chan.pack.failed': 'Пакет каналов не подключён: {reason} (бесплатный канал и EAC не затронуты)',
+        'chan.pack.hint': 'Пакет поставляется внутри этого плагина (vendor/channel-pack) и обновляется вместе с ним.',
+        'chan.state.on': 'Подключено',
+        'chan.state.off': 'Не подключено',
+        'chan.state.closed': 'Отключено',
+        'chan.providerSwitch': 'Включить этот канал',
+        'chan.act.providerOn': 'Снова включить канал',
+        'chan.provider.opened': 'Канал включён: снято исключений моделей {models}, включено аккаунтов {accounts}',
+        'chan.provider.closed': 'Канал выключен: отключено моделей {models}, аккаунтов {accounts}',
+        'chan.meta.accounts': 'Аккаунты',
+        'chan.meta.models': 'Модели',
+        'chan.act.add': 'Добавить аккаунт',
+        'chan.zcode.provider': 'Маршрут входа',
+        'chan.zcode.bigmodel': 'bigmodel.cn',
+        'chan.zcode.zai': 'z.ai (международный)',
+        'chan.act.refresh': 'Обновить',
+        'chan.act.test': 'Проверить',
+        'chan.act.delete': 'Удалить',
+        'chan.act.claim': 'Получить ежедневное',
+        'chan.fold.accounts': 'Аккаунты',
+        'chan.fold.models': 'Модели',
+        'chan.noAccount': 'Аккаунта пока нет — нажмите «Добавить аккаунт», чтобы войти.',
+        'chan.enabled': 'Включено',
+        'chan.act.enable': 'Включить',
+        'chan.act.disable': 'Отключить',
+        'chan.act.moveUp': 'Вверх',
+        'chan.act.moveDown': 'Вниз',
+        'chan.act.moveUpHint': 'Вверх: выше приоритет этого аккаунта',
+        'chan.act.moveDownHint': 'Вниз: ниже приоритет этого аккаунта',
+        'chan.expires.never': 'Бессрочный',
+        'chan.disabled': 'Отключён',
+        'chan.login.title': 'Вход в {name}',
+        'chan.login.step1': 'Завершить вход в браузере (если окно не открылось, использовать кнопку ниже).',
+        'chan.login.step2': 'Эта страница завершится сама, как только закончится вход в браузере, — копировать ничего не нужно.',
+        'chan.login.open': 'Открыть страницу входа',
+        'chan.login.cancel': 'Отмена',
+        'chan.login.cancelling': 'Отмена входа…',
+        'chan.login.cancelFailed': 'Не удалось отменить вход. Учётная запись могла сохраниться. Нажмите «Отмена» ещё раз.',
+        'chan.login.waiting': 'Страница входа открыта; ждём авторизацию… (до 10 минут)',
+        'chan.login.statusUnavailable': 'Не удалось прочитать локальный статус входа. Повторяем попытку; снова подтверждать вход в браузере не нужно.',
+        'chan.login.expired': 'Время ожидания истекло — запустить вход заново.',
+        'chan.login.done': 'Подключено: {login}',
+        'chan.login.failed': 'Вход не завершён: {reason}',
+        'chan.login.manualHint': 'Если браузер сообщает, что не может достучаться до localhost, вставьте сюда полный callback-адрес из адресной строки и отправьте (для удалённых развёртываний и контейнеров).',
+        'chan.login.manualSubmit': 'Отправить callback',
+        'chan.test.ok': 'Соединение в порядке ({ms} ms)',
+        'chan.test.failed': 'Проверка не удалась: {reason}',
+        'chan.claim.result': 'Получено для {count} аккаунт(ов), всего {credit} кредитов.',
+        'chan.claim.none': 'Сегодня получать нечего.',
+        'chan.claim.unconfirmed': 'Не подтверждено начисление для {count} аккаунт(ов): {reason}. Кредиты могут поступить позже — обновите баланс или повторите отметку позже.',
+        'chan.claim.unconfirmedFallback': 'начисление не подтверждено по детализации кредитов',
+        'chan.credit.today': 'Сегодня получено {credit}',
+        'chan.model.free': 'Бесплатная квота',
+        'chan.model.dead': 'Выведен',
+        'chan.model.hidden': 'Скрыт',
+        'chan.model.restore': 'Вернуть видимость',
+        'chan.model.off': 'Скрыть',
+        'chan.model.on': 'Показать',
+        'chan.model.enableAll': 'Показать все',
+        'chan.model.disableAll': 'Скрыть все',
+        'chan.model.freeOnly': 'Показать бесплатные, скрыть платные',
+        'chan.model.freeOnlyHint': 'Показать в списке моделей чата модели с бесплатной квотой, скрыть модели с подтверждённой платной тарификацией и сохранить настройки моделей с неизвестной стоимостью.',
+        'chan.model.enabledCount': 'Показано {enabled}/{total}',
+        'chan.model.history': 'История ({count})',
+        'chan.model.historyHint': 'Этих моделей нет в текущем каталоге. Удаление отметки о скрытии или снятии модели не гарантирует её доступность.',
+        'chan.model.traeUnion': 'Модели объединены по ID. Количество указано в порядке включённых аккаунтов. Прочерк означает, что данных нет.',
+        'chan.model.traeCached': '(из кэша)',
+        'chan.model.traeFallback': 'Показан резервный список. Обновите каталог моделей позже.',
+        'chan.model.unhideHistory': 'Снять отметку о скрытии',
+        'chan.model.maxContext': 'Увеличенный контекст (Max)',
+        'chan.model.maxContextHint': 'До 1 млн токенов доступно только для моделей, у которых TRAE указал поддержку Max. Режим откладывает сжатие контекста и заметно увеличивает расход токенов и кредитов за ход в длинных диалогах.',
+        'chan.model.maxContextEnv': 'Эта настройка управляется переменной среды DSH_TRAE_MAX_MODE.',
+        'chan.model.maxContextReadFailed': 'Не удалось загрузить настройку Max. Откройте настройки моделей заново.',
+        'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
+        'chan.model.allScope': 'Применить ко всем моделям этого канала',
+        'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
+        'chan.model.refreshUnavailable': 'Обновление сейчас недоступно. Проверьте модели и цены в официальном клиенте Qoder.',
+        'chan.model.snapshotPrice': 'Справка из снимка: {name}',
+        'chan.model.live': 'Источник моделей: актуальный официальный каталог (получен {time}). Модели и множители отражают только момент загрузки каталога; это справка, а не текущие цены или фактические списания.',
+        'chan.model.livePrice': 'Справка из актуального каталога: {name}',
+        'chan.model.liveNote': 'Цены и коэффициенты приведены для справки. Итоговое списание определяет провайдер.',
+        'chan.model.cached': 'Источник моделей: кэшированный каталог (последнее успешное получение: {time}; сейчас не запрашивался заново). Модели и множители могли устареть — это справка, а не текущие цены или фактические списания.',
+        'chan.model.cachedPrice': 'Справка из кэша: {name}',
+        'chan.model.cachedNote': 'Показаны модели и коэффициенты из кэша; они могли устареть и приведены только для справки. Итоговое списание определяет провайдер.',
+        'chan.model.refreshGuide': 'Чтобы получить свежий каталог, нажмите «Обновить модели» ниже.',
+        'chan.error': 'Действие не удалось: {reason}',
+        'chan.invalidResponse': 'Канал вернул неверные данные. Повторите попытку.',
+        'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
+        'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
+        'nav.tab.ledger': 'Панель',
+        'nav.tab.logs': 'Журнал запросов',
+        'nav.tab.gateway': 'Шлюз',
+        'nav.tab.upgrade': 'Обновление плагина',
+        'chan.titleSingle': 'Канал',
+        'dash.title': 'Панель данных об использовании',
+        'dash.sub': 'Расход токенов и метрики инференса по моделям канала: вход/выход/рассуждения/кэш, в разрезе аккаунтов и моделей.',
+        'dash.today': 'Сегодня',
+        'dash.all': 'Всё время',
+        'dash.refresh': 'Обновить',
+        'dash.kpiToday': 'Токенов сегодня',
+        'dash.kpiScopeAll': 'Токенов в выборке',
+        'dash.kpiCumulative': 'Токенов за всё время',
+        'dash.kpiSpeed': 'Средняя скорость',
+        'dash.kpiCache': 'Доля попаданий в кэш контекста',
+        'dash.kpiRequests': 'Запросы и доля успешных',
+        'dash.input': 'Вход',
+        'dash.output': 'Выход',
+        'dash.reasoning': 'Рассуждения',
+        'dash.ttft': 'TTFT',
+        'dash.cacheTokens': 'Попадания в кэш',
+        'dash.successRate': 'Успешно',
+        'dash.failed': 'Ошибки',
+        'dash.recentTitle': 'Обзор · Последние запросы',
+        'dash.recentHint': 'Из журнала запросов пакета: время, аккаунт, TTFT, скорость и разбивка по токенам.',
+        'dash.empty': 'Пока пусто — запись начнётся с первого диалога через модель канала.',
+        'dash.accountsTitle': 'Использование по аккаунтам и состав моделей',
+        'dash.accountsHint': 'Запросы и разбивка токенов по аккаунтам с самыми используемыми моделями.',
+        'dash.modelsTitle': 'Производительность и использование моделей',
+        'dash.modelsHint': 'TTFT, скорость и статистика токенов по моделям · доля использования считается по потраченным токенам.',
+        'log.time': 'Время',
+        'log.model': 'Модель',
+        'log.account': 'Аккаунт',
+        'log.via': 'Через',
+        'log.viaDirect': 'Чат',
+        'log.viaGateway': 'Шлюз',
+        'log.result': 'Результат',
+        'log.ok': 'OK',
+        'log.failed': 'Ошибка',
+        'log.duration': 'Длительность',
+        'log.ttft': 'TTFT',
+        'log.speed': 'Скорость',
+        'log.input': 'Вход',
+        'log.output': 'Выход',
+        'log.reasoning': 'Рассуждения',
+        'log.cache': 'Кэш',
+        'log.total': 'Всего токенов',
+        'log.requests': 'Запросы',
+        'log.inputSlash': 'Вход / Выход / Рассуждения',
+        'log.cacheHit': 'Попадание в кэш',
+        'log.share': 'Доля',
+        'log.modelMix': 'Состав моделей',
+        'log.unattributed': 'Без привязки',
+        'logs.title': 'Журнал запросов',
+        'logs.sub': 'Каждый запрос в деталях: результат, длительность, TTFT, скорость и разбивка по токенам; причина видна при наведении на неудачную строку.',
+        'logs.auto': 'Обновлять каждые 10 с',
+        'logs.count': '{total} записей · {shown} на этой странице',
+        'logs.empty': 'Запросов пока нет.',
+        'logs.page': 'Страница {page} из {pages}',
+        'logs.windowNote': 'Строки по запросам охватывают только последний период; история хранится как дневные агрегаты (~90 дней) — именно их читает раздел «Всё время» на панели.',
+        'gw.title': 'Настройки шлюза',
+        'gw.sub': 'Отдавать модели каналов по OpenAI-совместимому API на эту машину и в локальную сеть: эндпоинт, ключ и порт релея настраиваются здесь.',
+        'gw.gatewayTitle': 'Шлюз каналов (совместим с OpenAI)',
+        'gw.gatewayHint': 'Охватывает все подключённые каналы; доступны и Chat Completions, и Responses.',
+        'gw.running': 'Работает',
+        'gw.stopped': 'Не работает',
+        'gw.envBlocked': 'Отключено переменными окружения',
+        'gw.switch': 'Включить шлюз',
+        'gw.endpoint': 'Эндпоинт',
+        'gw.key': 'API-ключ',
+        'gw.show': 'Показать',
+        'gw.hide': 'Скрыть',
+        'gw.keyNote': 'Ключ в открытом виде для настройки клиента — требует осторожного обращения.',
+        'gw.keyNone': 'Ещё не создан',
+        'gw.keyNoneHint': 'При первом включении шлюза ключ создаётся автоматически.',
+        'gw.models': 'Доступные модели',
+        'gw.portNote': 'Порт можно изменить переменной окружения DSH_OPENAI_GATEWAY_PORT.',
+        'gw.relayTitle': 'LAN-релей (этого плагина)',
+        'gw.relayHint': 'Открыть шлюз заново на выбранном адресе и порту: клиенты используют ключ релея ниже, а сам шлюз остаётся на loopback.',
+        'gw.relayUnavailable': 'Этот хост не предоставляет маршрут релея (/chan-gateway), поэтому LAN-релей здесь настроить нельзя.',
+        'gw.relaySwitch': 'Включить LAN-релей',
+        'gw.relayBind': 'Адрес привязки',
+        'gw.bindLocal': 'Только эта машина (127.0.0.1)',
+        'gw.bindLan': 'Локальная сеть (0.0.0.0)',
+        'gw.relayPort': 'Порт',
+        'gw.relayUrl': 'Базовый URL',
+        'gw.relayKey': 'Ключ релея',
+        'gw.rotate': 'Перевыпустить',
+        'gw.relayNote': 'Релей передаёт только маршруты моделей (/v1/*) и требует ключ релея; привязка к локальной сети означает, что этот порт доступен с любого устройства в сети.',
+        'gw.freeLaneNote': 'У бесплатного канала (Our Free Model) свой порт переадресации — в разделе «Локальная переадресация» на странице бесплатных моделей.',
+        'chan.credits.left': 'Остаток кредитов',
+        'chan.credits.tokens': 'Остаток токенов',
+        'chan.credits.dollars': 'Остаток баланса (USD)',
+        'chan.credits.quota': 'Остаток квоты',
+        'chan.credits.loaded': 'Опрошено аккаунтов: {count}',
+        'chan.credits.refresh': 'Обновить баланс',
+        'chan.credits.full': 'Показать полный баланс',
+        'chan.credits.loading': 'Запрос баланса…',
+        'chan.credits.failed': 'Не удалось запросить баланс: {reason}',
+        'chan.credits.partial': 'Не удалось опросить аккаунтов: {count}. Разверните аккаунты, чтобы увидеть причины, и повторите попытку.',
+        'chan.credits.unavailable': 'Данные о балансе не получены',
+        'chan.claim.failed': 'Не удалось получить: {reason}',
+        'chan.auto.title': 'Ежедневная автоотметка',
+        'chan.auto.running': 'Отметка выполняется…',
+        'chan.auto.ran': 'Сегодня отмечено',
+        'chan.auto.off': 'Сегодня не отмечено',
+        'chan.auto.last': 'Последний результат: {result}',
+        'chan.spread.title': 'Разнесение лимитов',
+        'chan.spread.delay': 'Задержка 50–100 мс перед запросом',
+        'chan.spread.delayHint': 'Перед каждым реальным запросом ждёт случайные 50–100 мс, чтобы разнести всплески; если модель уже наблюдается медленной, задержка не добавляется.',
+        'chan.spread.rotation': 'Ротация между аккаунтами',
+        'chan.spread.rotationHint': 'Берёт аккаунты по очереди, а не первый в списке; заданный вручную порядок остаётся стартовым.',
+        'chan.spread.saveFailed': 'Не удалось сохранить. Повторите попытку.',
+        'chan.spread.off': 'Если оба переключателя выключены, поведение остаётся прежним.',
+        'chan.checkin.label': 'Отметка',
+        'chan.checkin.confirmed': 'Отмечено сегодня',
+        'chan.checkin.partial': 'Частично подтверждено',
+        'chan.checkin.notCheckedIn': 'Не отмечено',
+        'chan.checkin.unknown': 'Неизвестно',
+        'chan.checkin.detail': 'Подтверждено {confirmed}/{total} аккаунтов на сегодня, неизвестно: {unknown}',
+        'chan.model.refresh': 'Обновить модели',
+        'chan.model.refreshing': 'Обновление…',
+        'chan.model.refreshHint': 'Сразу запросить список моделей у провайдера; при ошибке текущий список сохраняется',
+        'chan.model.refreshed': 'Каталог моделей обновлён ({time}).',
+        'chan.model.refreshKept': 'Обновление не применено, используются прежние данные ({time}): {reason}',
+        'chan.model.refreshKeptNoTime': 'Обновление не применено, используются прежние данные (время неизвестно): {reason}',
+        'nav.tab.aggregate': 'Агрегированный канал',
+        'nav.tab.workspace': 'Рабочая область моделей (magpie)',
+        'engine.start': 'Открыть рабочую область',
+        'engine.starting': 'Запуск рабочей области…',
+        'engine.failed': 'Не удалось запустить рабочую область',
+        'engine.title': 'Рабочая область моделей (magpie)',
+        'engine.refresh': 'Обновить модели',
+        'engine.expand': 'Развернуть рабочую область',
+        'engine.close': 'Свернуть рабочую область',
+        'engine.tools': 'Инструменты',
+        'engine.settings': 'Настройки рабочей области',
+        'engine.optional': 'Дополнительная рабочая область',
+        'engine.optionalHint': 'Magpie устанавливается отдельно по желанию. Встроенные каналы OFM и рынок расширений остаются доступны, если Magpie не установлен, отключён или удалён.',
+        'nativePages.title': 'Настройки встроенных расширений',
+        'nativePages.hint': 'Страницы работают в изолированном фрейме и могут вызывать только операции, объявленные этим пакетом. Учётные данные остаются на хосте.',
+        'nativePages.loading': 'Загрузка страниц установленных расширений…',
+        'nativePages.empty': 'Нет доступных страниц встроенных расширений с разрешённым доступом.',
+        'nativePages.refresh': 'Обновить страницы расширений',
+        'nativePages.open': 'Открыть страницу настроек',
+        'nativePages.close': 'Закрыть страницу настроек',
+        'nativePages.connecting': 'Подключение изолированной страницы настроек…',
+        'nativePages.connected': 'Изолированная страница настроек подключена.',
+        'nativePages.expired': 'Срок разрешения на редактирование истёк. Откройте страницу настроек заново. Несохранённые изменения не отправляются автоматически.',
+        'nativePages.reopen': 'Открыть страницу настроек заново',
+        'engine.loading': 'Чтение состояния локальной рабочей области…',
+        'engine.status': 'Состояние рабочей области',
+        'engine.check': 'Проверить официальный стабильный выпуск',
+        'engine.checkHint': 'Проверка только получает сведения об официальном выпуске, без скачивания и запуска рабочей области.',
+        'engine.source': 'Официальный источник',
+        'engine.plan': 'План скачивания',
+        'engine.version': 'Версия',
+        'engine.platform': 'Платформа',
+        'engine.size': 'Объём скачивания по плану',
+        'engine.signaturePresent': 'В официальном выпуске указаны файлы контрольных сумм и подписи. Они будут проверены после скачивания; сейчас проверка ещё не выполнена.',
+        'engine.signatureMissing': 'В официальном выпуске нет полного файла контрольных сумм или подписи. Скачанные файлы нельзя запустить.',
+        'engine.confirmDownload': 'Подтвердить скачивание',
+        'engine.dismissPlan': 'Отменить план скачивания',
+        'engine.retryDownload': 'Повторить скачивание',
+        'engine.cancelOperation': 'Отменить текущую операцию',
+        'engine.downloaded': 'Скачано',
+        'engine.versions': 'Установленные версии',
+        'engine.noVersions': 'Рабочая область не установлена.',
+        'engine.enable': 'Запустить эту версию',
+        'engine.disable': 'Отключить рабочую область',
+        'engine.rollback': 'Откатиться к этой версии',
+        'engine.remove': 'Удалить версию',
+        'engine.removeHint': 'Удалить эту версию? По умолчанию данные её рабочей области сохраняются.',
+        'engine.purgeData': 'Также удалить данные рабочей области этой версии (необратимо)',
+        'engine.confirmRemove': 'Подтвердить удаление',
+        'engine.cancel': 'Отмена',
+        'engine.refreshStatus': 'Обновить состояние',
+        'engine.active': 'Текущая версия',
+        'engine.previous': 'Версия для отката',
+        'engine.trustVerified': 'Подпись проверена доверенным ключом',
+        'engine.trustMissing': 'Отсутствует открытый ключ для проверки подписи рабочей области. Обновите OFM или обратитесь к сопровождающему проекта.',
+        'engine.signatureInvalid': 'Не удалось проверить подпись рабочей области. Обновите OFM или обратитесь к сопровождающему проекта.',
+        'engine.posixToolsUnavailable': 'Система не смогла проверить процессы или порты рабочей области. Проверьте доступность системных утилит и повторите попытку.',
+        'engine.posixPortOwnership': 'Не удалось подтвердить, что оба локальных порта принадлежат рабочей области. Повторите запуск.',
+        'engine.posixProfileUnsafe': 'Каталоги или права доступа рабочей области небезопасны. Проверьте закрытый каталог данных OFM.',
+        'engine.launcherDigestMismatch': 'Исполняемый файл рабочей области не прошёл проверку перед запуском. Скачайте эту версию заново.',
+        'engine.stopUnconfirmed': 'Некоторые процессы или порты рабочей области могут оставаться активными. Повторите остановку.',
+        'engine.retryStop': 'Повторить остановку',
+        'engine.launcherMissing': 'На этом хосте не настроено проверенное средство запуска рабочей области, поэтому запустить её пока нельзя.',
+        'engine.notReady': 'Рабочая область не готова к запуску',
+        'engine.bytesOnly': 'Файлы установлены; рабочая область не запущена',
+        'engine.ready': 'Рабочая область запущена',
+        'engine.hostMissing': 'Этот хост не предоставляет интерфейс дополнительной рабочей области. Обновите OFM и попробуйте снова.',
+        'engine.requestFailed': 'Не удалось выполнить операцию с рабочей областью',
+        'sub.title': 'Подписки',
+        'sub.add': 'Импорт аккаунта',
+        'sub.discover': 'Найти локальные аккаунты',
+        'sub.candidates': 'Локальные входы',
+        'sub.noCandidates': 'Нет локальных входов для импорта.',
+        'sub.review': 'Выбрать для импорта',
+        'sub.empty': 'Аккаунты с подпиской не импортированы.',
+        'sub.provider': 'Провайдер',
+        'sub.label': 'Метка аккаунта',
+        'sub.models': 'ID моделей',
+        'sub.credentials': 'JSON с учётными данными',
+        'sub.file': 'Файл с учётными данными',
+        'sub.paste': 'Вставить JSON',
+        'sub.upload': 'Выбрать файл',
+        'sub.key': 'API-ключ',
+        'sub.baseUrl': 'Базовый URL',
+        'sub.format': 'Формат API',
+        'sub.import': 'Подтвердить импорт',
+        'sub.cancel': 'Отмена',
+        'sub.working': 'Выполняется…',
+        'sub.invalidJson': 'Учётные данные должны быть допустимым объектом JSON.',
+        'sub.fileTooLarge': 'Файл с учётными данными должен быть не больше 1 MB.',
+        'sub.fileFailed': 'Не удалось прочитать файл с учётными данными.',
+        'sub.invalidEndpoint': 'Укажите адрес HTTP(S) без логина и пароля, параметров запроса и фрагмента.',
+        'sub.keyRequired': 'Укажите API-ключ.',
+        'sub.invalidModels': 'Укажите корректные ID моделей через запятую или с новой строки.',
+        'sub.loadFailed': 'Не удалось загрузить аккаунты подписки',
+        'sub.operationFailed': 'Операция не удалась. Повторите попытку.',
+        'sub.enabled': 'Включить аккаунт',
+        'sub.refreshQuota': 'Обновить квоты',
+        'sub.remove': 'Удалить',
+        'sub.confirmRemove': 'Подтвердить удаление',
+        'sub.removeQuestion': 'Удалить этот аккаунт и сохранённые учётные данные?',
+        'sub.unknown': 'Неизвестно',
+        'sub.quotaFailed': 'Запрос квот не удался',
+        'sub.fiveHour': '5 часов',
+        'sub.weekly': 'Неделя',
+        'sub.used': 'Использовано {n}%',
+        'sub.remaining': 'Осталось {n}%',
+        'sub.resets': 'Сброс',
+        'sub.checked': 'Проверено',
+        'sub.plan': 'Тариф',
+        'sub.balance': 'Баланс',
+        'sub.credits': 'кредиты',
+        'sub.unlimited': 'Без ограничений',
+        'sub.noModels': 'Модели не указаны',
+        'sub.accounts': '{n} аккаунтов',
+        'nav.tab.saver': 'Экономия токенов',
+        'nav.tab.routing': 'Маршрутизация',
+        'agg.title': 'Провайдеры-агрегаторы',
+        'agg.sub': 'Сторонние провайдеры',
+        'agg.registryCount': 'В реестре: {n}',
+        'agg.configuredCount': 'Настроено: {n}',
+        'agg.addProvider': 'Добавить провайдера',
+        'agg.addTitle': 'Выберите провайдера',
+        'agg.addHint': 'Фильтруйте по категории, формату запросов и типу авторизации. Провайдер с пометкой «не поддерживается» требует интерактивного входа или облачных учётных данных, и этот канал к нему не обращается.',
+        'agg.search': 'Поиск по имени или id',
+        'agg.filterCategory': 'Категория',
+        'agg.filterFormat': 'Формат',
+        'agg.filterAuth': 'Авторизация',
+        'agg.filterAll': 'Все',
+        'agg.showing': 'Показано {shown} из {total}',
+        'agg.noMatch': 'Нет подходящих провайдеров.',
+        'agg.notUsable': 'Не поддерживается',
+        'agg.notUsableWhy': 'Этот канал к нему не обращается: тип авторизации — «{kind}», нужен интерактивный вход или облачные учётные данные, поэтому взять его на себя может только хост.',
+        'agg.credential': 'Получить ключ',
+        'agg.modelCount': '{n} моделей',
+        'agg.select': 'Настроить',
+        'agg.configuredTitle': 'Каталог провайдеров',
+        'agg.configuredHint': 'Изменения применяются сразу: сохранение обновляет и список моделей, и выбор модели.',
+        'agg.configured': 'Настроен',
+        'agg.unconfigured': 'Не подключён',
+        'agg.connect': 'Подключить',
+        'agg.manage': 'Управление',
+        'agg.empty': 'Провайдеры-агрегаторы пока не подключены',
+        'agg.emptyHint': 'Эта страница добавляет сторонние эндпоинты в список моделей: агрегатор, пул бесплатного тарифа, локальный сервер инференса. Укажите ключ и при необходимости Base URL — их модели появятся в выборе модели и смогут стать звеном цепочки деградации.',
+        'agg.filterEmpty': 'Нет провайдеров, подходящих под фильтры.',
+        'agg.contributes': 'Добавляет {n} моделей',
+        'agg.contributesNone': 'Сейчас не добавляет ни одной модели',
+        'agg.hasKey': 'Ключ {hint}',
+        'agg.noKey': 'Ключ не сохранён',
+        'agg.enabled': 'Включён',
+        'agg.disabled': 'Отключён',
+        'agg.key': 'API-ключ',
+        'agg.keyPlaceholder': 'Вставьте новый API-ключ (оставьте пустым, чтобы сохранить текущий)',
+        'agg.keyKeep': 'Пустое значение оставляет сохранённый ключ; чтобы удалить его, используйте кнопку очистки ниже.',
+        'agg.keyClear': 'Очистить сохранённый ключ',
+        'agg.keyClearWarn': 'После очистки провайдер перестанет давать модели, пока ключ не будет введён снова.',
+        'agg.proxy': 'Прокси провайдера (необязательно)',
+        'agg.proxyKeep': 'Оставьте поле пустым, чтобы сохранить прокси',
+        'agg.proxyRisk': 'Используйте только проверенный прокси. Он может записать ваш API-ключ.',
+        'agg.proxyClear': 'Удалить прокси',
+        'agg.proxyRemoving': 'Прокси будет удалён при сохранении',
+        'agg.proxyUndo': 'Отменить удаление',
+        'agg.baseUrl': 'Base URL',
+        'agg.baseUrlHint': 'Пустое значение — значение по умолчанию из реестра.',
+        'agg.baseUrlDefault': 'По умолчанию в реестре: {url}',
+        'agg.baseUrlEnv': 'Также можно переопределить переменной окружения {env}',
+        'agg.models': 'Переопределение моделей',
+        'agg.modelsHint': 'ID моделей через запятую или с новой строки; пустое значение — список, объявленный провайдером.',
+        'agg.modelsPlaceholder': 'model-a, model-b',
+        'agg.test': 'Проверить',
+        'agg.testing': 'Проверка…',
+        'agg.testOk': 'Проверено',
+        'agg.testFailed': 'Ошибка',
+        'agg.testUnverified': 'Не проверяется',
+        'agg.testUnverifiedWhy': 'Этот провайдер не объявляет список моделей, поэтому проверка стоила бы одной реальной генерации — здесь она не выполняется.',
+        'agg.testAt': 'Последняя проверка {when}',
+        'agg.neverTested': 'Ещё не проверялось',
+        'agg.discover': 'Найти модели',
+        'agg.discovering': 'Поиск…',
+        'agg.discovered': 'Найдено моделей: {n}',
+        'agg.discoveredNone': 'Этот провайдер не объявляет список моделей.',
+        'agg.discoveredUse': 'Использовать их как переопределение',
+        'agg.save': 'Сохранить',
+        'agg.saving': 'Сохранение…',
+        'agg.add': 'Добавить',
+        'agg.remove': 'Удалить',
+        'agg.removeConfirm': 'Подтвердить удаление',
+        'agg.removeWarn': 'Удаление сразу убирает его модели из списка моделей и стирает сохранённый ключ.',
+        'agg.cancel': 'Отмена',
+        'agg.saved': 'Сохранено',
+        'agg.savedBody': 'Настройки для {name} сохранены.',
+        'agg.removedBody': 'Запись {name} удалена.',
+        'agg.failed': 'Не удалось выполнить действие',
+        'agg.loadFailed': 'Не удаётся прочитать реестр провайдеров',
+        'agg.category.apikey': 'API-ключ',
+        'agg.category.free': 'Полностью бесплатно',
+        'agg.category.freeTier': 'Бесплатный тариф',
+        'agg.category.local': 'Локально',
+        'agg.category.oauth': 'OAuth',
+        'agg.auth.apiKey': 'API-ключ',
+        'agg.auth.none': 'Без авторизации',
+        'agg.auth.oauth': 'Вход через OAuth',
+        'agg.auth.adc': 'Облачные учётные данные',
+        'saver.title': 'Экономия токенов',
+        'saver.sub': 'Сжать запрос до отправки с этой машины: вывод инструментов перекодируется, промпт укорачивается, а пять ответов формируются локально без обращения к апстриму.',
+        'saver.master': 'Включить сжатие токенов',
+        'saver.masterHint': 'Если выключить, все механизмы сжатия отключатся сразу и запросы пойдут как есть; настройки ниже сохранятся.',
+        'saver.rtk': 'Сжатие вывода инструментов RTK',
+        'saver.rtkWhat': 'Что сжимается: результаты инструментов — git diff / status / log, grep, find, ls, tree, логи сборки, нумерованные дампы файлов и повторяющиеся строки логов.',
+        'saver.rtkSafety': 'Правила безопасности: результат с ошибкой не изменяется, небольшие тела не затрагиваются, а блок заменяется только когда новый текст непустой и строго короче — сжатый результат никогда не больше исходного.',
+        'saver.headroomTitle': 'Сжатие контекста (Headroom)',
+        'saver.headroomWhat': 'Передаёт всю историю диалога внешнему сервису headroom для перекодирования; адрес по умолчанию — http://localhost:8787. Этот сервис не входит в плагин, а функция по умолчанию выключена. Если сервис недоступен, не отвечает вовремя или возвращает некорректный результат, сжатие пропускается и запрос отправляется как есть; причина записывается в диагностику.',
+        'saver.headroom': 'Включить Headroom',
+        'saver.headroomTest': 'Проверить соединение',
+        'saver.headroomTesting': 'Проверка…',
+        'saver.headroomUntested': 'Нет соединения',
+        'saver.headroomOk': 'Подключено',
+        'saver.headroomFailed': 'Ошибка соединения',
+        'saver.headroomUrl': 'Адрес сервиса',
+        'saver.headroomUrlPlaceholder': 'http://localhost:8787',
+        'saver.headroomTimeout': 'Таймаут (мс)',
+        'saver.headroomUsers': 'Сжимать сообщения пользователя',
+        'saver.headroomUsersHint': 'Если включено, сообщения пользователя тоже сжимаются; по умолчанию сжимается только вывод инструментов.',
+        'saver.headroomProbed': 'Проверка завершена; результат указан в состоянии.',
+        'saver.promptTitle': 'Формирование промпта',
+        'saver.promptHint': 'Дописывает в системный промпт инструкцию по стилю ответа. Это единственный механизм сжатия, который может сократить выходные токены, потому что меняет то, что пишет модель.',
+        'saver.caveman': 'Caveman',
+        'saver.cavemanWhat': 'Короткие ответы: любезности и повторные объяснения убираются, выводы и код остаются.',
+        'saver.ponytail': 'Ponytail',
+        'saver.ponytailWhat': 'Минимализм по YAGNI: только то, что попросили, без лишних абстракций, конфигов и фолбэков.',
+        'saver.voiceWarn': 'Внимание: оба набора меняют манеру речи ассистента, и это попадает в историю диалога. По умолчанию выключено.',
+        'saver.localTitle': 'Локальные ответы',
+        'saver.localHint': 'Ответ на эти пять запросов уже есть в теле запроса; отправка каждого тратит лишний сетевой запрос и квоту апстрима на вопрос с одним правильным ответом.',
+        'saver.local.enabled': 'Включить локальные ответы',
+        'saver.local.quota': 'Проверка квоты',
+        'saver.local.quotaHint': 'Отвечает на запрос «проверка квоты» фиксированной строкой.',
+        'saver.local.prefix': 'Префикс команды',
+        'saver.local.prefixHint': 'Отвечает на запрос префикса команды при подтверждении разрешения, разбирая его из команды оболочки.',
+        'saver.local.title': 'Заголовок сессии',
+        'saver.local.titleHint': 'Отвечает на запрос генерации заголовка фиксированным заголовком.',
+        'saver.local.suggestion': 'Режим подсказок',
+        'saver.local.suggestionHint': 'Отвечает на ход в режиме подсказок, не создавая запрос к апстриму.',
+        'saver.local.filepath': 'Извлечение путей к файлам',
+        'saver.local.filepathHint': 'Разбирает пути к файлам из команды и её вывода и возвращает их структурированно.',
+        'saver.dashTitle': 'Экономия',
+        'saver.dashHint': 'Байты, реально сжатые на этой машине; записываются только локально.',
+        'saver.bytesBefore': 'До',
+        'saver.bytesAfter': 'После',
+        'saver.bytesSaved': 'Сэкономлено байт',
+        'saver.percent': 'Сэкономлено',
+        'saver.blocks': 'Блоков сжато',
+        'saver.calls': 'Запросов измерено',
+        'saver.promptCalls': 'Промптов оптимизировано',
+        'saver.noData': 'Ни один запрос пока не измерен. После одного разговора здесь появятся реальные сжатые байты, а не оценка.',
+        'saver.report': 'Указано как',
+        'saver.saved': 'Сохранено',
+        'saver.savedBody': 'Настройки экономии токенов сохранены.',
+        'saver.failed': 'Не сохранено',
+        'saver.loadFailed': 'Не удалось прочитать настройки экономии токенов',
+        'saver.level.off': 'Выключено',
+        'saver.level.lite': 'Лайт',
+        'saver.level.full': 'Полный',
+        'saver.level.ultra': 'Ультра',
+        'saver.level.wenyanLite': 'Классика · лайт',
+        'saver.level.wenyan': 'Классика',
+        'saver.level.wenyanUltra': 'Классика · ультра',
+        'routing.title': 'Маршрутизация',
+        'routing.sub': 'Объедините несколько моделей в одну цепочку деградации: если звено отказывает, отвечает следующее, а вызывающая сторона по-прежнему видит один id модели.',
+        'routing.chains': 'Сохранённые цепочки',
+        'routing.chainsHint': 'Цепочки хранятся в порядке добавления; цепочка, ссылающаяся на недоступную сейчас модель, сохраняется как есть и снова заработает сама, когда канал вернётся.',
+        'routing.empty': 'Цепочек деградации пока нет',
+        'routing.emptyHint': 'Цепочка — это виртуальная модель: выберите её в списке моделей, и запрос по очереди переберёт все реальные модели цепочки. Заведите её, чтобы перекрыть часы, когда канал недоступен.',
+        'routing.newChain': 'Новая цепочка',
+        'routing.auto': 'Автоподбор',
+        'routing.autoHint': 'Составить черновик с учётом доступности, поддержки изображений, рассуждений и размера контекста. Применится после сохранения.',
+        'routing.autoEmpty': 'Нужны две доступные модели из включённых аккаунтов.',
+        'routing.smartHint': 'Приоритет у стабильных моделей с ближайшим сбросом квоты. Первый выбор сохраняется на заданное число ходов, кроме паузы или исчерпания квоты.',
+        'routing.name': 'Название',
+        'routing.namePlaceholder': 'напр. сначала бесплатная, потом платная',
+        'routing.strategy': 'Стратегия',
+        'routing.strategy.fallback': 'Деградация',
+        'routing.strategy.roundRobin': 'Круговой обход',
+        'routing.strategy.smart': 'Умный выбор',
+        'routing.strategy.usage': 'Наименее используемая',
+        'routing.strategy.pace': 'Темп недельной квоты',
+        'routing.stickyLimit': 'Число ходов подряд',
+        'routing.stickyHint': 'Сколько запросов подряд обслуживает одна модель, прежде чем ротация перейдёт дальше.',
+        'routing.members': 'Участники (по порядку)',
+        'routing.addMember': 'Добавить участника',
+        'routing.memberEmpty': 'Участников пока нет — нажмите «Добавить участника», чтобы выбрать из списка моделей.',
+        'routing.moveUp': 'Вверх',
+        'routing.moveDown': 'Вниз',
+        'routing.removeMember': 'Убрать',
+        'routing.pickModel': 'Выберите модель',
+        'routing.searchModel': 'Поиск по id или названию модели',
+        'routing.noModel': 'Нет подходящих моделей.',
+        'routing.usable': 'Доступна',
+        'routing.notUsable': 'Сохранена, временно недоступна',
+        'routing.missing': 'Участники вне списка моделей: {ids}',
+        'routing.notUsableWhy': 'Цепочка хранится как есть и не переписывается из-за того, что канал сегодня закрыт; она снова заработает сама, когда эти id появятся в списке моделей. Если id содержит опечатку, отредактируйте цепочку и исправьте её.',
+        'routing.resolved': 'Разрешается в',
+        'routing.memberCount': '{n} участников',
+        'routing.save': 'Сохранить цепочку',
+        'routing.saved': 'Сохранено',
+        'routing.savedBody': 'Цепочка сохранена.',
+        'routing.failed': 'Не сохранено',
+        'routing.loadFailed': 'Не удалось прочитать настройки цепочек',
+        'routing.ioExport': 'Экспорт JSON',
+        'routing.ioImport': 'Импорт JSON',
+        'routing.ioNote': 'В JSON цепочек только определения цепочек — ни аккаунтов, ни секретов, ни других настроек. Импорт добавит цепочки, сохранив текущие; после импорта проверьте итоговые модели в списке.',
+        'routing.ioInvalid': 'Импорт невозможен: файл не является корректным JSON цепочек или не совпадает по структуре.',
+        'routing.ioTooBig': 'JSON цепочек больше 2 МиБ и не был импортирован.',
+        'routing.ioExported': 'Скачивание JSON цепочек началось.',
+        'routing.ioImported': 'Импортировано цепочек: {n}.',
+        'routing.ioConfirm': 'Добавить цепочки: {n}? Текущие цепочки сохранятся. Аккаунты, секреты и другие настройки не изменятся.',
+        'routing.ioConflict': 'Цепочка с таким названием или ID уже существует. Измените файл и повторите импорт.',
+        'routing.ioExportFailed': 'Не удалось экспортировать JSON цепочек.',
+        'routing.ioImportFailed': 'Не удалось импортировать цепочки: {reason}',
+        'routing.cancel': 'Отмена',
+        'routing.edit': 'Изменить',
+        'routing.delete': 'Удалить',
+        'routing.deleteConfirm': 'Подтвердить удаление',
+        'routing.deleteWarn': 'После удаления этот id модели сразу исчезнет из списка моделей; клиент, который ещё ссылается на него, получит 404.',
+        'routing.enabled': 'Включено',
+        'routing.channel.free': 'Бесплатный канал',
+        'routing.channel.eac': 'EAC сооплата',
+        'routing.channel.kilo': 'Kilo',
+        'routing.channel.aggregate': 'Агрегатор',
+        'routing.channel.combo': 'Цепочка',
+        'gw.clientsTitle': 'Подключить клиент',
+        'gw.clientsHint': 'Как порт переадресации бесплатного канала (включается в разделе «Локальная переадресация» на странице бесплатных моделей) подключается к каждому клиенту: адреса и ключи ниже сгенерированы по фактически занятому порту и реальному ключу.',
+        'gw.clientsOff': 'Порт переадресации выключен',
+        'gw.clientsOffHint': 'Сначала включите его в разделе «Локальная переадресация» на странице бесплатных моделей — только тогда здесь появятся рабочий адрес и рецепты.',
+        'gw.clientsModels': '{n} доступных моделей',
+        'guide.copyModelId': 'Копировать ID модели',
+        'guide.openModels': 'Открыть список моделей',
+        'guide.showMore': 'Показать ещё',
+        'guide.showing': 'Показано {shown} из {total}',
+        'guide.title': 'Выбор по задаче',
+        'guide.sub': 'Кандидаты по возможностям каталога и локальным замерам, без рейтинга качества кода или творчества.',
+        'guide.code': 'Программирование',
+        'guide.creative': '3D-анимация / творческий код',
+        'guide.document': 'Длинные документы',
+        'guide.images': 'Понимание изображений',
+        'guide.task': 'Выберите шаблон задачи',
+        'guide.filters': 'Совместные фильтры',
+        'guide.availability': 'Доступность',
+        'guide.routable': 'Есть маршрут',
+        'guide.vision': 'Ввод изображений',
+        'guide.reasoning': 'Рассуждение',
+        'guide.minContext': 'Минимальный контекст (токены)',
+        'guide.minOutput': 'Минимальный лимит ответа (токены)',
+        'guide.all': 'Любой',
+        'guide.yes': 'Поддерживается',
+        'guide.no': 'Не поддерживается',
+        'guide.unknown': 'Неизвестно',
+        'guide.available': 'Проверено: доступна',
+        'guide.listed': 'Есть в каталоге, не проверена',
+        'guide.unprobed': 'Не проверена',
+        'guide.unavailable': 'Недоступна',
+        'guide.throttled': 'Ограничена частота',
+        'guide.region': 'Ограничение региона',
+        'guide.transport': 'Локальный транспорт не готов',
+        'guide.manual': 'Локальная ручная проверка',
+        'guide.probe': 'Локальная автопроверка',
+        'guide.passive': 'Локальный запрос к модели',
+        'guide.listing': 'Каталог канала',
+        'guide.channel': 'Канал',
+        'guide.context': 'Окно контекста',
+        'guide.output': 'Максимум ответа',
+        'guide.source': 'Источник доступности',
+        'guide.ttft': 'Локальное время до токена',
+        'guide.measuredAt': 'Время замера',
+        'guide.sample': 'Образец ответа проверки',
+        'guide.cost': 'Стоимость',
+        'guide.refresh': 'Обновить каталог',
+        'guide.retry': 'Повторить',
+        'guide.clear': 'Сбросить фильтры',
+        'guide.compare': 'Сравнить кандидатов',
+        'guide.addCompare': 'Добавить к сравнению',
+        'guide.remove': 'Убрать из сравнения',
+        'guide.close': 'Закрыть сравнение',
+        'guide.compareNote': 'Сравнение до трёх кандидатов. Лимиты и задержки не являются оценкой качества задачи.',
+        'guide.fact': 'Факты каталога и замеров',
+        'guide.order': 'Сначала доступные проверенные модели с маршрутом. Внутри состояния известный локальный TTFT выше неизвестного, затем учитываются время первого токена, контекст и ответ. Пороги можно менять: это не тест качества. Каталог не гарантирует успешный вызов; TTFT зависит от компьютера, сети и запроса.',
+        'guide.results': 'Найдено {n}; показано до трёх кандидатов',
+        'guide.loading': 'Чтение каталога…',
+        'guide.failed': 'Обновление не удалось. Предыдущие результаты сохранены.',
+        'guide.empty': 'Подходящих моделей нет. Сбросьте фильтры или измените требования к лимитам и возможностям.',
+        'guide.reasonVision': 'Принимает изображения',
+        'guide.reasonReasoning': 'Рассуждение указано в каталоге',
+        'guide.reasonContext': 'Контекст ≥ {n}',
+        'guide.reasonOutput': 'Максимум ответа ≥ {n}',
+        'guide.reasonRoutable': 'Есть маршрут в текущем каталоге',
+        'guide.reasonFacts': 'Соответствует фильтрам',
+        'guide.prompt': 'Шаблон запроса для задачи',
+        'guide.copy': 'Копировать запрос',
+        'guide.copied': 'Скопировано',
+        'guide.copyFailed': 'Не удалось скопировать. Выделите текст и скопируйте вручную.',
+        'guide.creativeNote': 'Результат — код или скрипт для запуска и рендера в Three.js, Blender и подобных средах. Прямое создание видео не обещается.',
+        'guide.promptCode': 'Помоги реализовать задачу: [цель и язык/фреймворк]. Сначала укажи допущения и недостающие сведения, затем минимальный рабочий код, структуру файлов, команды запуска и проверки. Сохрани существующие интерфейсы и не выдумывай результаты выполнения. Требования: [вставьте требования и код].',
+        'guide.promptCreative': 'Напиши рабочий скрипт [Three.js / Blender Python] для анимации песни ABC: шар катится по пути от A до Z и при касании каждой буквы запускает разлетающиеся частицы. Дай настраиваемую шкалу ритма. Укажи версии, зависимости, координаты и правила столкновений, затем полный код, запуск/рендер и критерии проверки. Аудио предоставлю я; без него используй настраиваемый ритм, не выдумывай музыкальные файлы. Результат — код/скрипт, без заявления о готовом видео.',
+        'guide.promptDocument': 'Проанализируй длинный документ: [текст]. Дай структуру и основные тезисы, затем ответь: [вопросы]. Цитируй оригинал с разделами. Недостающие сведения пометь как неизвестные, не выдумывай цитаты. Укажи полноту ввода и необходимые дополнения.',
+        'guide.promptVision': 'Проанализируй изображение и ответь: [вопрос]. Сначала видимые факты, затем отдельно выводы и неопределённости. Нечитаемый текст не угадывай. Код и инструкции должны опираться на действительно видимое содержимое.',
       },
     }
 
@@ -2439,6 +4463,12 @@ window.__ModuleLoader__.load({
 /* ══ 提示条 ════════════════════════════════════════════════════════════ */
 .ofm_callout{display:flex;gap:9px;padding:10px 12px;border-radius:11px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 9%,transparent);font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-primary)}
 .ofm_error{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 9%,transparent)}
+/* ══ EAC 网络诊断 ══════════════════════════════════════════════════════ */
+.ofm_eacdiag{display:flex;flex-direction:column;gap:10px;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent)}
+.ofm_eacdiagbody{display:flex;flex-direction:column;gap:10px;min-width:0;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ofm_eacdiagreadings{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:6px 12px;align-items:baseline;margin:0;min-width:0}
+.ofm_eacdiagreadings dt{font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.ofm_eacdiagreadings dd{margin:0;min-width:0;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 /* ══ 小组件统计 ════════════════════════════════════════════════════════ */
 .ofm_stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
 .ofm_stat{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 78%,transparent);border:1px solid var(--dsw-alias-border-l1);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%)}
@@ -2449,7 +4479,7 @@ window.__ModuleLoader__.load({
        scrim into document.body so third-party sidebar stacking contexts cannot trap
        the fixed overlay. Mask colour, blur and z-index mirror the Modal layer of the
        shell so this reads as first-party. */
-.ofm_scrim{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 32%));backdrop-filter:var(--dsw-mask-blur, blur(8px)) saturate(140%);-webkit-backdrop-filter:var(--dsw-mask-blur, blur(8px)) saturate(140%);animation:ofm-fadein .24s ease}
+.ofm_scrim{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 32%));backdrop-filter:none;-webkit-backdrop-filter:none;animation:ofm-fadein .24s ease}
 @keyframes ofm-fadein{from{opacity:0}to{opacity:1}}
 .ofm_ann{width:min(620px,92vw);max-height:min(86vh,640px);border-radius:18px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 28px 80px rgb(0 0 0 / 40%);overflow:hidden;display:flex;flex-direction:column;animation:ofm-popin .36s cubic-bezier(.16,1,.3,1)}
 @keyframes ofm-popin{from{opacity:0;transform:translateY(16px) scale(.965)}to{opacity:1;transform:none}}
@@ -2460,6 +4490,8 @@ window.__ModuleLoader__.load({
 .ofm_step{height:3px;flex:1;border-radius:99px;background:var(--dsw-alias-border-l2);transition:background .3s ease}
 .ofm_step[data-on="true"]{background:var(--dsw-alias-state-business-primary);box-shadow:0 0 6px color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent)}
 .ofm_annbody{padding:2px 22px 18px;max-height:min(48vh,420px);overflow:auto;display:flex;flex-direction:column;gap:12px}
+.ofm_perfshots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,236px),1fr));align-items:start;gap:12px;flex:none;min-width:0}
+.ofm_perfshots img{display:block;width:100%;min-width:0;height:auto;border-radius:10px}
 .ofm_annbody h3{margin:0;font-size:13.5px;font-weight:660}
 .ofm_annbody p,.ofm_annbody li{font-size:12.5px;line-height:1.72;color:var(--dsw-alias-label-secondary);margin:0}
 .ofm_annbody ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px}
@@ -2508,18 +4540,33 @@ window.__ModuleLoader__.load({
 .ofm_newsbody hr{border:0;border-top:1px solid var(--dsw-alias-border-l1);margin:8px 0}
 .ofm_newsbody mark{background:color-mix(in srgb,var(--dsw-alias-state-warning-primary,#f0a441) 30%,transparent);border-radius:2px;padding:0 2px}
 .ofm_upgradecards{display:flex;gap:8px;flex-wrap:wrap}
-.ofm_upnotes{max-height:220px;overflow:auto;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ofm_update_issue{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.ofm_update_issue summary{cursor:pointer;color:var(--dsw-alias-label-secondary);width:fit-content}
+.ofm_update_issue code{display:block;white-space:pre-wrap;padding:6px 0 0;font:11px/1.5 ui-monospace,monospace}
+.ofm_update_issue a{width:fit-content;color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:3px}
+.ofm_release{display:grid;gap:8px;min-width:0;padding:14px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ofm_release summary,.ofm_release a{cursor:pointer;color:var(--dsw-alias-accent-primary);font-weight:500}
+.ofm_release details:not([open]) .ofm_hide,.ofm_release details[open] .ofm_show{display:none}
+.ofm_upnotes{max-height:220px;overflow:auto;margin-top:10px;overflow-wrap:anywhere;white-space:pre-line;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 /* ══ 进度条 ════════════════════════════════════════════════════════════ */
 .ofm_prog{height:4px;border-radius:99px;background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);overflow:hidden}
 .ofm_prog i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent),var(--dsw-alias-state-business-primary));animation:ofm-prog-slide 1.1s ease-in-out infinite}
 .ofm_prog i{position:relative;overflow:hidden}
 .ofm_prog i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 60%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-prog-shine 1.6s ease-in-out infinite}
 @keyframes ofm-prog-shine{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
+@media(prefers-reduced-motion:no-preference){
+ .ofm_root[data-ofm-effects="off"] .ofm_prog[role="progressbar"] i{animation:ofm-prog-slide 1.1s ease-in-out infinite!important}
+}
 @keyframes ofm-prog-slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
 /* ══ Toast（fixed 到视口，浮在所有层之上） ════════════════════════════ */
 .ofm_toasts{position:fixed;right:18px;bottom:18px;z-index:1200;display:flex;flex-direction:column;gap:10px;max-width:min(380px,calc(100vw - 36px));font-family:inherit}
-.ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
-.ofm_toast{transform-origin:bottom right;will-change:transform}
+.ofm_toast{position:relative;display:flex;flex-direction:column;gap:6px;padding:12px 14px 12px 16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 94%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);animation:ofm-toast-rise .32s cubic-bezier(.16,1,.3,1);overflow:hidden}
+.ofm_toast{transform-origin:bottom right}
+.ofm_toast.update{width:min(348px,calc(100vw - 36px));box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
+.ofm_toast.update summary,.ofm_toast.update>a{cursor:pointer;font-weight:560;color:var(--dsw-alias-accent-primary)}
+.ofm_toast.update details .ofm_toastbody{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);max-height:min(40vh,320px);white-space:pre-line}
+.ofm_toast[data-ofm-update-toast="true"]{cursor:pointer;border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l2));transition:border-color .18s ease,box-shadow .22s ease,transform .22s cubic-bezier(.16,1,.3,1)}
+.ofm_toast[data-ofm-update-toast="true"]:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 56%,var(--dsw-alias-border-l2));box-shadow:inset 0 1px 0 rgb(255 255 255 / 9%),0 18px 46px color-mix(in srgb,var(--dsw-alias-state-business-primary) 18%,rgb(0 0 0 / 22%));transform:translateY(-2px)}
 .ofm_toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--dsw-alias-state-business-primary)}
 .ofm_toast.warn::before{background:var(--dsw-alias-state-warning-primary,#f0a441)}
 .ofm_toast.urgent::before{background:var(--dsw-alias-state-error-primary)}
@@ -2542,6 +4589,265 @@ window.__ModuleLoader__.load({
 .ofm_modalbody{padding:4px 20px 16px;overflow:auto;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary)}
 .ofm_modalbody p{margin:0 0 6px}
 .ofm_modalfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent)}
+/* ══ 更新弹窗（版本提示、更新说明、稍后/永不提醒） ═══════════════════════ */
+.ofm_scrim[data-ofm-update-prompt="true"]{
+  z-index:1300;
+  padding:20px;
+  background:
+    radial-gradient(46% 42% at 50% 18%,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 16%,transparent),transparent 72%),
+    rgb(3 6 12 / 64%);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  animation:ofm-update-scrim .26s ease both;
+}
+@keyframes ofm-update-scrim{from{opacity:0}to{opacity:1}}
+.ofm_updateprompt{
+  position:relative;
+  isolation:isolate;
+  display:flex;
+  flex-direction:column;
+  width:min(660px,calc(100vw - 32px));
+  max-height:min(88dvh,760px);
+  border-radius:24px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 28%,var(--dsw-alias-border-l2,rgb(255 255 255 / 16%)));
+  background:linear-gradient(158deg,color-mix(in srgb,var(--dsw-alias-bg-layer-2,#202124) 97%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 99%,transparent));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 10%),inset 0 0 0 1px rgb(255 255 255 / 3%),0 34px 96px rgb(0 0 0 / 50%),0 0 70px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 14%,transparent);
+  overflow:hidden;
+  animation:ofm-update-modal .48s cubic-bezier(.16,1,.3,1) both;
+}
+@keyframes ofm-update-modal{
+  0%{opacity:0;transform:translateY(22px) scale(.94)}
+  62%{opacity:1;transform:translateY(-2px) scale(1.006)}
+  100%{opacity:1;transform:none}
+}
+.ofm_updateprompt_glow{
+  position:absolute;
+  inset:-36% -12% auto;
+  height:270px;
+  z-index:0;
+  pointer-events:none;
+  background:
+    radial-gradient(38% 60% at 18% 24%,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 28%,transparent),transparent 72%),
+    radial-gradient(34% 56% at 82% 8%,color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 18%,transparent),transparent 74%);
+  filter:blur(10px);
+  animation:ofm-update-aurora 12s ease-in-out infinite alternate;
+}
+.ofm_updateprompt>:not(.ofm_updateprompt_glow){position:relative;z-index:1}
+@keyframes ofm-update-aurora{
+  from{transform:translate3d(-2%,-1%,0) scale(1)}
+  to{transform:translate3d(2%,2%,0) scale(1.09)}
+}
+.ofm_updateprompt_head{position:relative;display:flex;align-items:flex-start;gap:14px;padding:22px 24px 16px}
+.ofm_updateprompt_mark{
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:46px;
+  height:46px;
+  border-radius:15px;
+  font-size:20px;
+  font-weight:800;
+  line-height:1;
+  color:var(--dsw-alias-label-on-accent,#fff);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 92%,#fff),color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 62%,#10131a));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 28%),0 10px 26px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 36%,transparent);
+  animation:ofm-update-mark 1s cubic-bezier(.16,1,.3,1) both .1s;
+}
+@keyframes ofm-update-mark{
+  0%{opacity:0;transform:scale(.72) rotate(-8deg)}
+  100%{opacity:1;transform:none}
+}
+.ofm_updateprompt_heading{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.ofm_updateprompt_eyebrow{
+  font-size:10px;
+  line-height:1.2;
+  font-weight:700;
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 72%,var(--dsw-alias-label-tertiary,#8a8e99));
+}
+.ofm_updateprompt_title{margin:0;font-size:20px;line-height:1.25;font-weight:760;letter-spacing:-.4px;color:var(--dsw-alias-label-primary,#f5f6f8);overflow-wrap:anywhere}
+.ofm_updateprompt_sub{margin:0;font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary,#b7bac2);text-wrap:pretty}
+.ofm_updateprompt_close{
+  flex:none;
+  width:34px;
+  height:34px;
+  padding:0;
+  border-radius:11px;
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--dsw-alias-label-tertiary,#8a8e99);
+  font:inherit;
+  font-size:15px;
+  line-height:1;
+  cursor:pointer;
+  transition:background .18s ease,border-color .18s ease,color .18s ease,transform .22s cubic-bezier(.34,1.4,.4,1);
+}
+.ofm_updateprompt_close:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 84%,transparent);border-color:var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));color:var(--dsw-alias-label-primary,#f5f6f8);transform:rotate(5deg)}
+.ofm_updateprompt_close:disabled{opacity:.34;cursor:default}
+.ofm_updateprompt_versions{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:0 24px 16px}
+.ofm_updateprompt_version{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-width:0;
+  padding:11px 14px;
+  border-radius:14px;
+  border:1px solid var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 70%,transparent);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);
+  animation:ofm-update-rise .44s cubic-bezier(.16,1,.3,1) both .12s;
+}
+.ofm_updateprompt_version.ofm_updateprompt_latest{
+  border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 48%,var(--dsw-alias-border-l2,rgb(255 255 255 / 16%)));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 16%,var(--dsw-alias-bg-layer-2,#202124)),color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 8%,var(--dsw-alias-bg-layer-1,#18191a)));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 0 26px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 14%,transparent);
+  animation-delay:.2s;
+}
+.ofm_updateprompt_vlabel{font-size:10.5px;font-weight:650;letter-spacing:.03em;color:var(--dsw-alias-label-tertiary,#8a8e99);white-space:nowrap}
+.ofm_updateprompt_vvalue{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;font-weight:700;letter-spacing:-.2px;color:var(--dsw-alias-label-primary,#f5f6f8);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ofm_updateprompt_newdot{
+  flex:none;
+  padding:3px 6px;
+  border-radius:999px;
+  font-size:9px;
+  line-height:1;
+  font-weight:800;
+  letter-spacing:.08em;
+  color:var(--dsw-alias-label-on-accent,#fff);
+  background:linear-gradient(135deg,var(--dsw-alias-state-business-primary,#5b8cff),color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 52%,var(--dsw-alias-state-business-primary,#5b8cff)));
+  box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 32%,transparent);
+}
+.ofm_updateprompt_arrow{
+  font-size:17px;
+  font-weight:700;
+  color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 76%,var(--dsw-alias-label-tertiary,#8a8e99));
+  animation:ofm-update-arrow 2.2s ease-in-out infinite;
+}
+@keyframes ofm-update-arrow{
+  0%,100%{transform:translateX(-2px);opacity:.68}
+  50%{transform:translateX(2px);opacity:1}
+}
+.ofm_updateprompt_body{display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;padding:0 24px 18px;overflow:auto;overscroll-behavior:contain}
+.ofm_updateprompt_noteshead{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ofm_updateprompt_notes_title{margin:0;font-size:13px;line-height:1.4;font-weight:680;color:var(--dsw-alias-label-primary,#f5f6f8)}
+.ofm_updateprompt_notesmeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:10.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#8a8e99)}
+.ofm_updateprompt_source{display:inline-flex;align-items:center;gap:5px}
+.ofm_updateprompt_source::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#3ecf9a);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 16%,transparent)}
+.ofm_updateprompt_release{color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 84%,var(--dsw-alias-label-primary,#f5f6f8));font-weight:600;text-decoration:none}
+.ofm_updateprompt_release:hover{text-decoration:underline}
+.ofm_updateprompt_notes{
+  max-height:min(34dvh,300px);
+  padding:14px 16px;
+  border-radius:15px;
+  border:1px solid var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 88%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 66%,transparent));
+  overflow:auto;
+  overscroll-behavior:contain;
+  animation:ofm-update-rise .46s cubic-bezier(.16,1,.3,1) both .24s;
+}
+.ofm_updateprompt_notes h1,.ofm_updateprompt_notes h2,.ofm_updateprompt_notes h3,.ofm_updateprompt_notes h4{margin:8px 0 5px;font-size:13.5px;line-height:1.45;color:var(--dsw-alias-label-primary,#f5f6f8)}
+.ofm_updateprompt_notes h1:first-child,.ofm_updateprompt_notes h2:first-child,.ofm_updateprompt_notes h3:first-child,.ofm_updateprompt_notes h4:first-child{margin-top:0}
+.ofm_updateprompt_notes p,.ofm_updateprompt_notes li{font-size:12.5px;line-height:1.72}
+.ofm_updateprompt_notes ul,.ofm_updateprompt_notes ol{gap:5px}
+.ofm_updateprompt_notes a{font-weight:600;text-underline-offset:3px}
+.ofm_updateprompt_empty{margin:0;font-size:12px;line-height:1.7;color:var(--dsw-alias-label-tertiary,#8a8e99)}
+.ofm_updateprompt_status{display:flex;flex-direction:column;gap:9px;padding:0 24px 14px;animation:ofm-update-rise .3s cubic-bezier(.16,1,.3,1) both}
+.ofm_updateprompt_status[hidden]{display:none}
+.ofm_updateprompt_phase{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary,#b7bac2)}
+.ofm_updateprompt_status[data-state="success"] .ofm_updateprompt_phase{color:var(--dsw-alias-state-success-primary,#3ecf9a);font-weight:600}
+.ofm_updateprompt_progress{position:relative;height:6px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 86%,transparent);box-shadow:inset 0 1px 2px rgb(0 0 0 / 22%);overflow:hidden}
+.ofm_updateprompt_progress[hidden]{display:none}
+.ofm_updateprompt_progress i{
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:0;
+  width:42%;
+  border-radius:999px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 58%,transparent),var(--dsw-alias-state-business-primary,#5b8cff),color-mix(in srgb,var(--dsw-alias-state-success-primary,#3ecf9a) 68%,var(--dsw-alias-state-business-primary,#5b8cff)));
+  box-shadow:0 0 14px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 46%,transparent);
+  animation:ofm-update-progress 1.25s cubic-bezier(.4,0,.2,1) infinite;
+  overflow:hidden;
+}
+.ofm_updateprompt_progress i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgb(255 255 255 / 46%) 50%,transparent 80%);transform:translateX(-100%);animation:ofm-update-sheen 1.5s ease-in-out infinite}
+@keyframes ofm-update-progress{0%{transform:translateX(-110%)}100%{transform:translateX(250%)}}
+@keyframes ofm-update-sheen{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
+.ofm_updateprompt_error{
+  padding:9px 12px;
+  border-radius:11px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef5b67) 38%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef5b67) 10%,transparent);
+  color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef5b67) 72%,var(--dsw-alias-label-primary,#f5f6f8));
+  font-size:12px;
+  line-height:1.55;
+}
+.ofm_updateprompt_error[hidden]{display:none}
+.ofm_updateprompt_foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding:14px 24px 18px;
+  border-top:1px solid var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:linear-gradient(180deg,transparent,color-mix(in srgb,var(--dsw-alias-bg-layer-1,#18191a) 66%,transparent));
+  animation:ofm-update-rise .46s cubic-bezier(.16,1,.3,1) both .3s;
+}
+.ofm_updateprompt_scope{flex:1 1 210px;min-width:0;font-size:10.5px;line-height:1.55;color:var(--dsw-alias-label-tertiary,#8a8e99)}
+.ofm_updateprompt_actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-left:auto}
+.ofm_updateprompt_actions .ofm_btn{height:36px;padding:0 15px;border-radius:11px;font-size:12px;font-weight:620}
+.ofm_updateprompt_actions .ofm_btn[hidden]{display:none}
+.ofm_updateprompt_actions .ofm_btn.ghost{
+  color:var(--dsw-alias-label-secondary,#b7bac2);
+  border-color:var(--dsw-alias-border-l1,rgb(255 255 255 / 10%));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 46%,transparent);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+.ofm_updateprompt_actions .ofm_btn.ghost:hover:not(:disabled){
+  color:var(--dsw-alias-label-primary,#f5f6f8);
+  border-color:var(--dsw-alias-border-l2,rgb(255 255 255 / 16%));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,#2a2b2e) 76%,transparent);
+}
+.ofm_updateprompt_actions .ofm_btn.primary{
+  color:var(--dsw-alias-label-on-accent,#fff);
+  border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 74%,#000);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 92%,#fff),color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 70%,#0b0d12));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 26%),0 8px 22px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 28%,transparent);
+}
+.ofm_updateprompt_actions .ofm_btn.primary:hover:not(:disabled){
+  transform:translateY(-1px);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 30%),0 12px 28px color-mix(in srgb,var(--dsw-alias-state-business-primary,#5b8cff) 36%,transparent);
+}
+@keyframes ofm-update-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:620px){
+  .ofm_scrim[data-ofm-update-prompt="true"]{padding:10px}
+  .ofm_updateprompt{width:calc(100vw - 20px);max-height:calc(100dvh - 20px);border-radius:20px}
+  .ofm_updateprompt_head{gap:11px;padding:18px 16px 12px}
+  .ofm_updateprompt_mark{width:40px;height:40px;border-radius:13px;font-size:18px}
+  .ofm_updateprompt_title{font-size:18px}
+  .ofm_updateprompt_versions{gap:8px;padding:0 16px 13px}
+  .ofm_updateprompt_version{flex-direction:column;align-items:flex-start;gap:3px;padding:9px 10px}
+  .ofm_updateprompt_body{padding:0 16px 14px}
+  .ofm_updateprompt_notes{max-height:min(38dvh,280px);padding:12px 13px}
+  .ofm_updateprompt_status{padding:0 16px 12px}
+  .ofm_updateprompt_foot{padding:12px 16px 15px}
+  .ofm_updateprompt_scope{flex-basis:100%}
+  .ofm_updateprompt_actions{width:100%;flex-direction:column-reverse;align-items:stretch}
+  .ofm_updateprompt_actions .ofm_btn{width:100%}
+}
+@media (prefers-reduced-motion:reduce){
+  .ofm_scrim[data-ofm-update-prompt="true"],
+  .ofm_updateprompt,
+  .ofm_updateprompt *,
+  .ofm_updateprompt *::before,
+  .ofm_updateprompt *::after{animation:none!important;transition:none!important}
+}
+html[data-ofm-quality="low"] .ofm_updateprompt,
+html[data-ofm-quality="low"] .ofm_updateprompt *,
+html[data-ofm-quality="low"] .ofm_updateprompt *::before,
+html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important;transition:none!important;backdrop-filter:none!important;filter:none!important}
 @media (max-width:720px){.ofm_sec_hint{margin-left:0;width:100%}.ofm_pills{margin-left:0;width:100%}}
 /* ══ 北辰 API 赞助横幅：免费模型页首屏入口，与桌面端保持独立 ═══════ */
 .ofm_sponsor_banner{position:relative;display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:14px;padding:13px 16px;border:1px solid rgb(121 151 204 / 42%);border-radius:14px;overflow:hidden;background:linear-gradient(115deg,#0b1425 0%,#17253d 54%,#263654 100%);color:#f3f7ff;box-shadow:0 9px 20px rgb(12 24 49 / 20%),inset 0 1px 0 rgb(255 255 255 / 13%)}
@@ -2588,7 +4894,7 @@ window.__ModuleLoader__.load({
 .ofm_bubble.b4{left:71%;width:7px;height:7px;animation-delay:1.3s;animation-duration:8s}
 .ofm_bubble.b5{left:86%;width:4px;height:4px;animation-delay:5.4s;animation-duration:10s}
 @keyframes ofmbub{0%{transform:translateY(0);opacity:0}12%{opacity:.75}100%{transform:translateY(-136px);opacity:0}}
-.ofm_fish{position:absolute;left:-34px;width:26px;height:13px;animation:ofmswim 12s linear infinite;will-change:transform;filter:drop-shadow(0 1px 2px rgb(0 0 0 / 18%))}
+.ofm_fish{position:absolute;left:-34px;width:26px;height:13px;animation:ofmswim 12s linear infinite;filter:drop-shadow(0 1px 2px rgb(0 0 0 / 18%))}
 .ofm_fish.f1{bottom:14px}
 .ofm_fish.f1 svg,.ofm_fish.f3 svg{transform:scaleX(-1)}
 .ofm_fish.f2{bottom:44px;animation-duration:16s;animation-delay:-7s;animation-name:ofmswimrev}
@@ -2609,7 +4915,7 @@ window.__ModuleLoader__.load({
    ever escaping into the shell's own stacking order. */
 .ofm_shell{position:relative;display:flex;flex-direction:column;gap:18px;max-width:1120px;isolation:isolate}
 @keyframes ofmdrift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(3vw,2vh,0) scale(1.09)}100%{transform:translate3d(-3vw,-2vh,0) scale(.96)}}
-.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
+.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
 .ofm_navbrand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;letter-spacing:-.2px;white-space:nowrap}
 .ofm_navmark{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:linear-gradient(145deg,var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 42%,#3ECFA0));box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent),inset 0 1px 0 rgb(255 255 255 / 22%)}
 .ofm_navmark svg{width:16px;height:16px;fill:#fff}
@@ -2632,9 +4938,9 @@ window.__ModuleLoader__.load({
 .ofm_nav .ofm_starbtn{grid-column:2;grid-row:1;justify-self:end}
 .ofm_page{display:flex;flex-direction:column;gap:20px;animation:ofmpagein .4s cubic-bezier(.16,1,.3,1)}
 @keyframes ofmpagein{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-/* ── 毛玻璃表面：只给大块面用 backdrop-filter，小卡片用半透明叠层，滚动更顺 */
-.ofm_glass{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 68%,transparent);backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 12px 34px rgb(0 0 0 / 9%)}
-.ofm_root .ofm_hero,.ofm_root .ofm_panel,.ofm_root .ofm_ann,.ofm_root .ofm_modal{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent);backdrop-filter:blur(18px) saturate(155%);-webkit-backdrop-filter:blur(18px) saturate(155%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 10%)}
+/* 表面使用主题底色和叠层，不采样下方滚动内容。 */
+.ofm_glass{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 68%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 12px 34px rgb(0 0 0 / 9%)}
+.ofm_root .ofm_hero,.ofm_root .ofm_panel,.ofm_root .ofm_ann,.ofm_root .ofm_modal{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 70%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 10%)}
 /* ══ 鱼缸加大版（页头） ════════════════════════════════════════════════ */
 .ofm_tankrow{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 .ofm_tankside{flex:1;min-width:236px;display:flex;flex-direction:column;gap:11px;justify-content:center}
@@ -2654,8 +4960,9 @@ window.__ModuleLoader__.load({
 .ofm_chanid b{font-size:14px;font-weight:700;letter-spacing:-.2px}
 .ofm_chanid span{font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .ofm_chanstate{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary);padding:3px 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 90%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);white-space:nowrap}
-.ofm_chanmeta{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
+.ofm_chanmeta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
 .ofm_chanmeta b{color:var(--dsw-alias-label-secondary);font-weight:650;font-variant-numeric:tabular-nums}
+.ofm_creditsummary{display:inline-flex;align-items:center;gap:6px 8px;flex-wrap:wrap;min-width:0}
 .ofm_chanacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .ofm_acctlist{display:flex;flex-direction:column;gap:6px}
 .ofm_acct{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:7px 10px;border-radius:11px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 62%,transparent);font-size:12px;transition:border-color .16s ease,background .16s ease}
@@ -2824,7 +5131,7 @@ window.__ModuleLoader__.load({
 /* hover：kinetic tension —— 位移压浅(-1px)，去掉外投影，靠边色提亮+高光增强传递"浮起" */
 .ofm_root .ofm_card:hover{
   transform: translateY(-1px) !important;
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l2)) !important;
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 40%, var(--dsw-alias-border-l2)) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 11%), inset 0 -12px 24px -16px rgb(0 0 0 / 10%) !important;
 }
 
@@ -3139,7 +5446,7 @@ window.__ModuleLoader__.load({
 }
 .ofm_root .ofm_stat:hover,
 .ofm_root .ofm_kvc:hover{
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, var(--dsw-alias-border-l1)) !important;
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 30%, var(--dsw-alias-border-l1)) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%) !important;
   transform: translateY(-1px) !important;
 }
@@ -3289,7 +5596,6 @@ window.__ModuleLoader__.load({
 @media (prefers-reduced-motion:reduce){.ofm_recocard,.ofm_recostar,.ofm_recogo,.ofm_recochip,.ofm_recomark{animation:none;transition:border-color .12s ease,background .12s ease,box-shadow .12s ease,opacity .12s ease,color .12s ease}.ofm_recocard:hover,.ofm_recostar:hover,.ofm_recostar:active,.ofm_recogo:hover,.ofm_recochip:hover,.ofm_recocard:hover .ofm_recomark{transform:none}.ofm_recostar::after,.ofm_recostarring,.ofm_recoglow{display:none}}
 
 /* 装饰特效默认关闭；鱼缸独立保留。布局用的 transform 不受影响。 */
-.ofm_navtools{grid-column:2;grid-row:1;display:flex;align-items:center;justify-self:end;gap:12px;flex-wrap:wrap}
 .ofm_root[data-ofm-effects="off"]::before{content:none}
 .ofm_root[data-ofm-effects="off"],
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *){
@@ -3318,6 +5624,18 @@ window.__ModuleLoader__.load({
 .ofm_shell .ofm_tabs{min-width:0}
 .ofm_shell .ofm_tab{letter-spacing:0}
 .ofm_workspace{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ofm_studio_frame{display:block;width:100%;height:clamp(460px,74vh,1080px);border:1px solid var(--dsw-alias-border-l2);border-radius:16px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-2)}
+.ofm_provider_discovery{min-width:0;gap:12px}
+.ofm_provider_discovery>.ofm_directoryactions{justify-content:flex-start}
+.ofm_directory_status{font-size:12px;line-height:1.6;margin:0;padding:9px 12px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);border-inline-start:3px solid var(--dsw-alias-state-warning-primary,#f0a441);overflow-wrap:anywhere}
+.ofm_directory_status[data-status=verified],.ofm_directory_status[data-status=checking]{border-color:var(--ofm-accent)}
+.ofm_provider_discovery>.ofm_input{width:100%;box-sizing:border-box;min-width:0}
+.ofm_provider_discovery_card{min-width:0;transition:border-color .16s ease,background-color .16s ease}
+.ofm_provider_discovery_card:focus-within{border-color:var(--ofm-accent)}
+.ofm_provider_model_facts{display:flex;flex-wrap:wrap;gap:5px}
+.ofm_provider_models summary{cursor:pointer;font-size:13px;font-weight:600;padding:4px 0}
+.ofm_provider_discovery_card .ofm_tagpill{white-space:normal;overflow-wrap:anywhere;flex-shrink:1}
+@media(prefers-reduced-motion:reduce){.ofm_provider_discovery_card{transition:none}}
 .ofm_workspace>.ofm_page{min-width:0;width:100%}
 .ofm_modelworkspace{min-width:0;gap:12px}
 .ofm_workspacetabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--dsw-alias-border-l1)}
@@ -3344,7 +5662,7 @@ window.__ModuleLoader__.load({
 .ofm_engineicon:hover svg{transform:rotate(12deg)}
 .ofm_engineframe{display:block;width:100%;height:min(65dvh,clamp(420px,calc(100dvh - 340px),900px));border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color-scheme:normal;animation:ofm_engineframe_in .4s ease}
 @keyframes ofm_engineframe_in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:34px 26px;border:1px dashed var(--dsw-alias-border-l2);border-radius:10px;animation:ofm_workspaceview_in .3s ease}
+.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:var(--ofm-s5) var(--ofm-s4);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);animation:ofm_workspaceview_in .3s ease}
 .ofm_enginestarting{display:inline-flex;align-items:center;gap:9px}
 .ofm_enginestarting::before{content:"";width:13px;height:13px;border-radius:50%;flex:none;border:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 32%,transparent);border-top-color:var(--dsw-alias-state-business-primary);animation:ofm_engine_spin .9s linear infinite}
 @keyframes ofm_engine_spin{to{transform:rotate(360deg)}}
@@ -3384,9 +5702,6 @@ window.__ModuleLoader__.load({
 .ofm_shell :is(input,textarea,select){max-width:100%}
 @media(max-width:420px){
  .ofm_shell .ofm_nav{gap:8px;padding:8px}
- .ofm_shell .ofm_navtools{gap:8px}
- .ofm_shell .ofm_navtools .ofm_switch span{display:none}
- .ofm_shell .ofm_navtools .ofm_starbtn{font-size:0;padding:6px;gap:0}
 }
 /* ── 扩展市场卡片与详情抽屉（2.8.1 新增页签，其余样式全部复用既有令牌） ── */
 .ofm_extcard{gap:10px;padding-left:17px}
@@ -3395,9 +5710,11 @@ window.__ModuleLoader__.load({
 .ofm_extcard.enhancement::before{background:linear-gradient(180deg,var(--dsw-alias-state-success-primary),color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent))}
 .ofm_extcard:hover::before{opacity:1}
 .ofm_extgrid>.ofm_extcard{animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
-.ofm_extskel{position:relative;overflow:hidden;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);min-height:150px;padding:13px;display:flex;flex-direction:column;gap:9px;justify-content:center;animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
+/* 骨架与真实卡片同高同节奏：加载完成时网格不跳动 */
+.ofm_extskel{position:relative;overflow:hidden;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 80%,transparent);min-height:172px;padding:16px 16px 14px 17px;display:flex;flex-direction:column;gap:9px;animation:ofmrisein .4s var(--ease-instrument) backwards;animation-delay:calc(var(--i,0)*45ms)}
 .ofm_extskel::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 55%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-skel-shine 1.8s ease-in-out infinite}
 .ofm_extskel i{display:block;height:11px;border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-label-secondary) 14%,transparent);animation:ofmpulse 1.8s ease-in-out infinite}
+.ofm_extskel i:first-child{height:34px;width:34px !important;border-radius:10px}
 .ofm_extdetail{width:min(560px,92vw)}
 .ofm_extdetail:focus{outline:none}
 .ofm_extcard .ofm_id{white-space:normal;text-overflow:clip;line-height:1.5}
@@ -3408,7 +5725,8 @@ window.__ModuleLoader__.load({
 .ofm_extavatar.enhancement{background:linear-gradient(135deg,var(--dsw-alias-state-success-primary),color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,#000));box-shadow:inset 0 1px 0 rgb(255 255 255 / 22%),0 2px 6px color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}
 .ofm_extcard:hover .ofm_extavatar{transform:scale(1.06)}
 .ofm_extcard .ofm_cardhead{gap:6px}
-.ofm_extblurb{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0}
+/* 简介固定两行：等高网格里所有卡片的标签行落在同一水平线 */
+.ofm_extblurb{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:0;height:2.9em;font-size:11.5px;line-height:1.45}
 .ofm_extfoot{display:flex;gap:8px;align-items:center;padding-top:9px;margin-top:auto;border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 72%,transparent)}
 .ofm_extfoot .ofm_btn+.ofm_btn,.ofm_extfoot .ofm_badge{margin-left:auto}
 /* 工具行：搜索框内嵌 / 快捷键角标 */
@@ -3416,8 +5734,15 @@ window.__ModuleLoader__.load({
 .ofm_extsearch{position:relative;display:inline-flex;align-items:center}
 .ofm_extsearch .ofm_input{padding-right:30px}
 .ofm_kbd{position:absolute;right:9px;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 -1px 0 var(--dsw-alias-border-l1)}
-/* 空态与详情弹层 */
-.ofm_extempty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:34px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:14px}
+/* 空态：与页面同语言的中性卡，不再是一圈虚线 */
+.ofm_extempty{
+  display:flex;flex-direction:column;align-items:center;gap:var(--ofm-s3);
+  padding:var(--ofm-s6) var(--ofm-s4);
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);
+  background:var(--dsw-alias-bg-layer-2);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+.ofm_extempty .ofm_note{margin:0;text-align:center;max-width:44ch}
 .ofm_extorigins{display:flex;flex-wrap:wrap;gap:6px}
 .ofm_extorigins code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;padding:3px 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 74%,transparent);color:var(--dsw-alias-label-secondary)}
 .ofm_extdetail .ofm_anntitle{font-size:16.5px}
@@ -3472,6 +5797,1182 @@ window.__ModuleLoader__.load({
 .ofm_fbseg:hover:not(:disabled){color:var(--dsw-alias-label-primary)}
 .ofm_fbseg:disabled{cursor:default;opacity:.6}
 .ofm_fbseg:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   黑白设计系统（2026-12-05 重做）
+   思路：层级靠「三层表面 + 描边 + 顶部内高光 + 投影」读出来，不靠彩色堆叠。
+   品牌蓝只出现在交互强调位（主按钮、选中态、链接、渠道卡顶线）；
+   状态色（绿/橙/红）只留给可用性徽章；其余走中性灰阶。
+   这里的规则写在样式表最末尾，是最后一条覆盖层：上面几千行历史样式
+   仍然生效，但凡与下述令牌冲突的，一律以这里为准。
+   ═══════════════════════════════════════════════════════════════════════ */
+.ofm_root{
+  /* 中性色阶：--ofm-ink 随宿主明暗翻转，--ofm-paper 永远是它的反面 */
+  --ofm-ink:var(--dsw-alias-label-primary);
+  --ofm-ink-2:var(--dsw-alias-label-secondary);
+  --ofm-ink-3:var(--dsw-alias-label-tertiary);
+  --ofm-paper:var(--dsw-alias-bg-layer-1);
+  --ofm-well:var(--dsw-alias-bg-layer-2);
+  --ofm-hair:var(--dsw-alias-border-l1);
+  --ofm-line:var(--dsw-alias-border-l2);
+  /* 状态色：只给可用性徽章 */
+  --ofm-ok:var(--dsw-alias-state-success-primary);
+  --ofm-warn:var(--dsw-alias-state-warning-primary,#f0a441);
+  --ofm-bad:var(--dsw-alias-state-error-primary);
+  /* 强调色：主按钮 / 选中态 / 链接。默认取宿主品牌蓝，宿主没给就退到中性墨色 */
+  --ofm-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-label-primary));
+  --ofm-accent-soft:color-mix(in srgb,var(--ofm-accent) 12%,transparent);
+  --ofm-accent-line:color-mix(in srgb,var(--ofm-accent) 42%,transparent);
+  /* 间距与圆角节奏：4 的倍数，卡片内边距全站统一 */
+  --ofm-s1:4px;--ofm-s2:8px;--ofm-s3:12px;--ofm-s4:16px;--ofm-s5:20px;--ofm-s6:24px;
+  --ofm-r-s:8px;--ofm-r-m:12px;--ofm-r-l:16px;--ofm-r-xl:20px;
+  /* 动效：进场快、收场慢；位移只用 1–2px，靠缓动曲线给质感 */
+  --ofm-out:cubic-bezier(.16,1,.3,1);
+  --ofm-spring:cubic-bezier(.34,1.4,.4,1);
+  --ofm-t-fast:140ms;--ofm-t:220ms;--ofm-t-slow:320ms;
+  /* 三档投影：贴地 / 悬停升起 / 浮层。带一点品牌色偏，暗色下也不发灰 */
+  --ofm-shadow-1:0 1px 2px rgb(0 0 0 / 6%),0 2px 6px -2px color-mix(in srgb,var(--ofm-accent) 10%,transparent);
+  --ofm-shadow-2:0 10px 28px -14px rgb(0 0 0 / 26%),0 2px 6px -2px color-mix(in srgb,var(--ofm-accent) 16%,transparent);
+  --ofm-shadow-3:0 24px 56px -20px rgb(0 0 0 / 38%),0 4px 12px -4px color-mix(in srgb,var(--ofm-accent) 14%,transparent);
+  /* 顶部内高光：让平色块读出「被光打到」，是层次感的主要来源 */
+  --ofm-sheen:inset 0 1px 0 rgb(255 255 255 / 7%);
+  gap:calc(var(--ofm-s4)*1.25);
+}
+/* 页：整页淡入上移 6px；卡片网格错峰进场 */
+.ofm_page{gap:var(--ofm-s5);animation:ofmpagein .38s var(--ofm-out) both}
+@keyframes ofmpagein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes ofmrisein{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+
+/* ── 表面：面板 / 卡片 / 浮层 ─────────────────────────────────────────
+   统一 1px 描边 + 顶部内高光 + 贴地投影；hover 时描边转深、阴影升起、位移 1px。
+   面板比卡片「更高一层」：面板带毛玻璃，卡片是实底。 */
+.ofm_root .ofm_panel,
+.ofm_root .ofm_card,
+.ofm_root .ofm_chan,
+.ofm_root .ofm_provider{
+  border:1px solid var(--ofm-line);
+  border-radius:var(--ofm-r-l);
+  background:var(--ofm-paper)!important;
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
+  transition:border-color var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t-slow) var(--ofm-out),transform var(--ofm-t) var(--ofm-out)!important;
+}
+.ofm_root .ofm_panel{
+  background:color-mix(in srgb,var(--ofm-paper) 84%,transparent)!important;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+.ofm_root .ofm_card,
+.ofm_root .ofm_chan,
+.ofm_root .ofm_provider{border-radius:var(--ofm-r-m)}
+.ofm_root :is(.ofm_card,.ofm_chan,.ofm_provider):hover{
+  border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line))!important;
+  box-shadow:var(--ofm-shadow-2),var(--ofm-sheen)!important;
+  transform:translateY(-1px)!important;
+}
+/* 渠道卡顶部那条品牌渐变线：类型一眼可辨，也是整页唯一的大面积强调 */
+.ofm_root .ofm_chan::before{
+  background:linear-gradient(90deg,var(--ofm-accent),color-mix(in srgb,var(--ofm-accent) 24%,transparent));
+  opacity:.85;height:2px;
+}
+.ofm_root .ofm_chan:hover::before{opacity:1}
+.ofm_root .ofm_chanlogo{
+  background:var(--ofm-accent);color:#fff;
+  box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 40%,transparent);border-radius:var(--ofm-r-s);
+}
+.ofm_root .ofm_chan:hover .ofm_chanlogo{transform:none}
+.ofm_root .ofm_chanstate{border-color:var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root .ofm_extcard::before{background:var(--ofm-accent);opacity:.5}
+.ofm_root .ofm_extcard:hover::before{opacity:1}
+.ofm_root .ofm_extavatar{background:var(--ofm-accent);color:#fff;box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 36%,transparent)}
+.ofm_root .ofm_extavatar.enhancement{
+  background:var(--ofm-well);color:var(--ofm-ink-2);
+  border:1px solid var(--ofm-line);box-shadow:none;
+}
+/* 面板标题：小字 + 字距，读作标签而不是标题 */
+.ofm_root .ofm_paneltitle{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--ofm-ink-3)}
+.ofm_root .ofm_sec{gap:var(--ofm-s3)}
+.ofm_root .ofm_sechead{padding-bottom:var(--ofm-s2);border-bottom:1px solid var(--ofm-hair);gap:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_sec_title{font-size:13px;font-weight:680;letter-spacing:-.1px;color:var(--ofm-ink)}
+.ofm_root .ofm_sec_hint{font-size:11.5px;color:var(--ofm-ink-3)}
+
+/* ── 页头 hero：克制的径向光晕 + 毛玻璃，比 11 月那版淡一档 ─────────── */
+.ofm_root .ofm_hero{
+  position:relative;overflow:hidden;
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
+  background:linear-gradient(165deg,color-mix(in srgb,var(--ofm-well) 86%,transparent),color-mix(in srgb,var(--ofm-paper) 90%,transparent))!important;
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen)!important;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  padding:var(--ofm-s5);gap:var(--ofm-s4);
+}
+.ofm_root .ofm_hero::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:
+    radial-gradient(120% 150% at 10% -24%,color-mix(in srgb,var(--ofm-accent) 15%,transparent),transparent 58%),
+    radial-gradient(90% 120% at 92% 128%,color-mix(in srgb,var(--ofm-ok) 8%,transparent),transparent 60%);
+}
+.ofm_root .ofm_hero>*{position:relative}
+.ofm_root .ofm_pagetitle h2{
+  font-size:20px;font-weight:700;letter-spacing:-.4px;
+  color:var(--ofm-ink);
+}
+.ofm_root .ofm_pagesub{font-size:12px;color:var(--ofm-ink-2);max-width:64ch}
+.ofm_root .ofm_glass{
+  background:color-mix(in srgb,var(--ofm-well) 74%,transparent);
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  border-color:var(--ofm-line);
+}
+
+/* ── 卡片内部节奏：统一内边距、统一头/身/脚 ─────────────────────────── */
+.ofm_root .ofm_card{gap:var(--ofm-s2);padding:var(--ofm-s4) var(--ofm-s4) var(--ofm-s3)}
+.ofm_root .ofm_cardhead{gap:6px;min-height:20px}
+.ofm_root .ofm_cardname{font-size:13.5px;font-weight:660;letter-spacing:-.15px;color:var(--ofm-ink)}
+.ofm_root .ofm_id{font-size:10.5px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_tags{gap:4px}
+.ofm_root .ofm_metrics{font-size:10.5px;color:var(--ofm-ink-3);gap:var(--ofm-s3)}
+/* 卡片脚（开关/按钮行）贴底，等高网格里自然对齐 */
+.ofm_root .ofm_card>.ofm_row:last-child,
+.ofm_root .ofm_card>.ofm_sec:last-child{margin-top:auto;padding-top:var(--ofm-s2)}
+
+/* ── 网格：等高列，卡片不再大小不均 ─────────────────────────────────── */
+.ofm_root .ofm_grid{grid-template-columns:repeat(auto-fill,minmax(min(268px,100%),1fr));gap:var(--ofm-s3);align-items:stretch}
+.ofm_root .ofm_grid>.ofm_card{height:100%}
+.ofm_root .ofm_chanwrap{grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:var(--ofm-s3);align-items:stretch}
+.ofm_root .ofm_chanwrap>.ofm_chan{height:100%}
+.ofm_root .ofm_extgrid{align-items:stretch}
+
+/* ── 徽章/标签：默认中性；只有状态徽章带色 ─────────────────────────── */
+.ofm_root :is(.ofm_tag,.ofm_chip,.ofm_pill,.ofm_chantag,.ofm_badge){
+  font-size:10.5px;font-weight:560;line-height:1;
+  padding:4px 8px;border-radius:999px;
+  border:1px solid var(--ofm-hair);background:var(--ofm-well);color:var(--ofm-ink-2);
+  box-shadow:none;
+}
+.ofm_root .ofm_tag.cap,
+.ofm_root .ofm_tag.cap.fast,
+.ofm_root .ofm_chantag{
+  border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink);
+  font-weight:620;
+}
+.ofm_root .ofm_tag.fast{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent);background:color-mix(in srgb,var(--ofm-ok) 10%,transparent)}
+.ofm_root .ofm_badge{font-weight:620}
+.ofm_root .ofm_badge.available{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent);background:color-mix(in srgb,var(--ofm-ok) 10%,transparent)}
+.ofm_root .ofm_badge.region-blocked{color:var(--ofm-warn);border-color:color-mix(in srgb,var(--ofm-warn) 40%,transparent);background:color-mix(in srgb,var(--ofm-warn) 10%,transparent)}
+.ofm_root .ofm_badge.throttled,
+.ofm_root .ofm_badge.unavailable{color:var(--ofm-bad);border-color:color-mix(in srgb,var(--ofm-bad) 40%,transparent);background:color-mix(in srgb,var(--ofm-bad) 10%,transparent)}
+.ofm_root .ofm_badge.unknown{color:var(--ofm-ink-3);border-color:var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root :is(.ofm_newtag,.ofm_hottag){
+  background:var(--ofm-ink);color:var(--ofm-paper);box-shadow:none;
+  font-size:9.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 7px;
+}
+.ofm_root .ofm_caplabel{font-size:10px;color:var(--ofm-ink-3);letter-spacing:.3px}
+
+/* ── 按钮：黑底主按钮 / 描边次按钮 / 无框幽灵按钮 ────────────────────── */
+.ofm_root .ofm_btn{
+  font-size:12px;font-weight:600;padding:7px 14px;border-radius:var(--ofm-r-s);
+  border:1px solid var(--ofm-line);background:var(--ofm-paper);color:var(--ofm-ink);
+  box-shadow:var(--ofm-shadow-1);overflow:hidden;position:relative;
+  transition:transform var(--ofm-t-fast) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),color var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out),opacity var(--ofm-t-fast) ease!important;
+}
+.ofm_root .ofm_btn:hover:not(:disabled){
+  border-color:color-mix(in srgb,var(--ofm-ink) 46%,var(--ofm-line));
+  background:color-mix(in srgb,var(--ofm-ink) 5%,var(--ofm-paper));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-2);
+}
+.ofm_root .ofm_btn:active:not(:disabled){transform:scale(.97);transition-duration:80ms;box-shadow:none}
+.ofm_root .ofm_btn:focus-visible{outline:2px solid var(--ofm-ink);outline-offset:2px;box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-ink) 12%,transparent)}
+.ofm_root .ofm_btn.primary{
+  background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
+  box-shadow:0 1px 2px color-mix(in srgb,var(--ofm-accent) 38%,transparent);
+}
+.ofm_root .ofm_btn.primary:hover:not(:disabled){
+  background:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  border-color:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  box-shadow:0 6px 18px -8px color-mix(in srgb,var(--ofm-accent) 62%,transparent);
+}
+.ofm_root .ofm_btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ofm-ink-2)}
+.ofm_root .ofm_btn.ghost:hover:not(:disabled){background:var(--ofm-well);border-color:var(--ofm-hair);color:var(--ofm-ink);box-shadow:none}
+.ofm_root .ofm_btn:disabled{opacity:.38;cursor:default;box-shadow:none;transform:none}
+/* 「连接」等渠道主动作在无 connection 时是 disabled：保持主按钮形状、只降透明度，
+   免得它变成一块看不出是按钮的灰块。 */
+.ofm_root .ofm_chan .ofm_btn.primary:disabled{opacity:.5}
+/* 按钮扫光条：原来的斜向高光在浅底上会显脏，去掉 */
+.ofm_root .ofm_btn::after{content:none!important}
+
+/* ── 输入框 ─────────────────────────────────────────────────────────── */
+.ofm_root .ofm_input{
+  font-size:12px;padding:7px 10px;border-radius:var(--ofm-r-s);
+  border:1px solid var(--ofm-line);background:var(--ofm-well);color:var(--ofm-ink);
+  box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);
+  transition:border-color var(--ofm-t-fast) var(--ofm-out),background var(--ofm-t-fast) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_input:hover{border-color:color-mix(in srgb,var(--ofm-accent) 34%,var(--ofm-line))}
+.ofm_root .ofm_input:focus{
+  outline:none;background:var(--ofm-paper);border-color:var(--ofm-accent);
+  box-shadow:0 0 0 3px var(--ofm-accent-soft);
+}
+.ofm_root :is(input,select,textarea):focus-visible{outline:2px solid var(--ofm-accent);outline-offset:1px}
+
+/* ── 开关：选中态走品牌色，切换带一点回弹 ───────────────────────────── */
+.ofm_root .ofm_switch{font-size:12px;color:var(--ofm-ink-2);gap:var(--ofm-s2)}
+.ofm_root .ofm_switch i{width:34px;height:20px;background:var(--ofm-well);border:1px solid var(--ofm-line);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);transition:background var(--ofm-t) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_switch i::after{background:var(--ofm-ink-3);box-shadow:0 1px 2px rgb(0 0 0 / 26%);transition:transform var(--ofm-t) var(--ofm-spring),background var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_switch[aria-checked="true"] i{background:var(--ofm-accent);border-color:var(--ofm-accent)}
+.ofm_root .ofm_switch[aria-checked="true"] i::after{background:#fff;transform:translateX(14px)}
+.ofm_root .ofm_switch[aria-checked="true"]:active i::after{transform:translateX(11px)}
+.ofm_root .ofm_switch:focus-visible i{box-shadow:0 0 0 3px var(--ofm-accent-soft)}
+.ofm_root .ofm_switch:hover:not(:disabled) i{border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line))}
+
+/* ── 统计块 / 键值卡 / 表格 ─────────────────────────────────────────── */
+.ofm_root :is(.ofm_stat,.ofm_kvc){
+  border:1px solid var(--ofm-hair);border-radius:var(--ofm-r-m);background:var(--ofm-well);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);padding:var(--ofm-s3);
+  transition:border-color var(--ofm-t) var(--ofm-out),transform var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root :is(.ofm_stat,.ofm_kvc):hover{
+  border-color:color-mix(in srgb,var(--ofm-accent) 32%,var(--ofm-line));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_stat b{font-size:17px;font-weight:680;letter-spacing:-.4px;color:var(--ofm-ink)}
+.ofm_root .ofm_stat span{font-size:10.5px;color:var(--ofm-ink-3);letter-spacing:.2px}
+.ofm_root .ofm_table th{color:var(--ofm-ink-3);border-bottom:1px solid var(--ofm-line);letter-spacing:.5px}
+.ofm_root .ofm_table td{border-bottom:1px solid var(--ofm-hair)}
+.ofm_root .ofm_table tbody tr:hover td{background:var(--ofm-accent-soft)}
+.ofm_root .ofm_table tbody tr td:first-child::before{background:var(--ofm-accent)}
+
+/* ── 浮层（弹窗/公告/详情抽屉）：更深阴影 + 毛玻璃 ──────────────────── */
+.ofm_root .ofm_scrim{background:color-mix(in srgb,var(--ofm-ink) 42%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none}
+.ofm_root :is(.ofm_ann,.ofm_modal){
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-xl);
+  background:color-mix(in srgb,var(--ofm-paper) 92%,transparent)!important;
+  box-shadow:var(--ofm-shadow-3),var(--ofm-sheen)!important;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+.ofm_root .ofm_annhead{background:transparent;border-bottom:1px solid var(--ofm-hair)}
+.ofm_root .ofm_annfoot{background:var(--ofm-well);border-top:1px solid var(--ofm-hair)}
+.ofm_root .ofm_anntitle{font-size:17px;font-weight:700;letter-spacing:-.3px}
+
+/* ── 赞助横幅：品牌浅底 + 极淡光晕，不再是中性灰块 ───────────────────── */
+.ofm_root .ofm_sponsor_banner{
+  border:1px solid var(--ofm-line);border-radius:var(--ofm-r-l);
+  background:linear-gradient(150deg,color-mix(in srgb,var(--ofm-accent) 7%,var(--ofm-well)),var(--ofm-paper));
+  color:var(--ofm-ink);
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen);
+}
+.ofm_root .ofm_sponsor_banner::before,
+.ofm_root .ofm_sponsor_banner::after{content:none}
+.ofm_root .ofm_sponsor_logo{background:var(--ofm-paper);color:var(--ofm-ink);box-shadow:none;transform:none;border-radius:var(--ofm-r-m);border:1px solid var(--ofm-hair)}
+.ofm_root .ofm_sponsor_kicker{border-color:var(--ofm-line);background:transparent;color:var(--ofm-ink-2)}
+.ofm_root .ofm_sponsor_banner h3{color:var(--ofm-ink)}
+.ofm_root .ofm_sponsor_banner p{color:var(--ofm-ink-2)}
+.ofm_root .ofm_sponsor_cta{
+  background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff;
+  box-shadow:0 2px 6px color-mix(in srgb,var(--ofm-accent) 34%,transparent);
+}
+.ofm_root .ofm_sponsor_cta:hover{
+  background:color-mix(in srgb,var(--ofm-accent) 88%,#000);
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ofm-accent) 56%,transparent);
+  filter:none;transform:translateY(-1px);
+}
+
+/* ── Star 按钮：描边 + 品牌色图标，hover 才铺品牌底 ────────────────── */
+.ofm_root .ofm_starbtn{
+  border:1px solid color-mix(in srgb,var(--ofm-accent) 40%,var(--ofm-line));
+  background:transparent;color:var(--ofm-accent);
+  box-shadow:none;font-size:12px;font-weight:620;padding:6px 13px;
+}
+.ofm_root .ofm_starbtn:hover{
+  background:var(--ofm-accent-soft);color:var(--ofm-accent);
+  box-shadow:0 6px 16px -8px color-mix(in srgb,var(--ofm-accent) 52%,transparent);transform:translateY(-1px);
+}
+.ofm_root .ofm_starbtn:focus-visible{outline:2px solid var(--ofm-accent);outline-offset:2px}
+
+/* ── 分段控件 / 筛选 chip：选中态用品牌浅底，不铺整块实色 ───────────── */
+.ofm_root .ofm_seg{border:1px solid var(--ofm-hair);background:var(--ofm-well);box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);border-radius:var(--ofm-r-s);padding:3px}
+.ofm_root .ofm_seg button{border-radius:6px;font-weight:600;color:var(--ofm-ink-2)}
+.ofm_root .ofm_seg button[aria-pressed="true"]{
+  background:var(--ofm-paper);color:var(--ofm-accent);
+  box-shadow:0 1px 2px rgb(0 0 0 / 8%),inset 0 0 0 1px var(--ofm-accent-line);
+}
+.ofm_root .ofm_chip[aria-pressed="true"]{
+  border-color:var(--ofm-accent-line);background:var(--ofm-accent-soft);color:var(--ofm-accent);
+}
+.ofm_root .ofm_fbsegments{border:1px solid var(--ofm-hair);background:var(--ofm-well)}
+.ofm_root .ofm_fbseg[data-on="true"]{background:var(--ofm-paper);color:var(--ofm-accent);box-shadow:inset 0 0 0 1px var(--ofm-accent-line)}
+
+/* ── 骨架屏 / 加载 ─────────────────────────────────────────────────── */
+.ofm_root .ofm_skel{border-radius:var(--ofm-r-m);border-color:var(--ofm-hair);background:var(--ofm-well)}
+
+/* ── 鱼缸：水位是功能读数，水体恢复品牌蓝 / 橙 / 红三档 ─────────────── */
+.ofm_root .ofm_tank{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-accent) 8%,var(--ofm-well)),var(--ofm-well));
+  box-shadow:inset 0 0 0 1px var(--ofm-hair),inset 0 -14px 28px rgb(0 0 0 / 5%);
+}
+.ofm_root .ofm_tank.ok .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-accent) 62%,transparent),var(--ofm-accent));
+}
+.ofm_root .ofm_tank.busy .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-warn) 66%,transparent),var(--ofm-warn));
+}
+.ofm_root .ofm_tank.over .ofm_tankwater{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ofm-bad) 66%,transparent),var(--ofm-bad));
+}
+.ofm_root .ofm_wave{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q15 0 30 4 T60 4 T90 4 T120 4 V8 H0Z' fill='rgba(255,255,255,.55)'/%3E%3C/svg%3E") repeat-x;background-size:60px 7px}
+.ofm_root .ofm_bubble{background:color-mix(in srgb,var(--ofm-paper) 70%,transparent)}
+.ofm_root .ofm_fish svg{fill:color-mix(in srgb,var(--ofm-paper) 86%,transparent)}
+.ofm_root .ofm_tankglass{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ofm-ink) 12%,transparent),inset 0 18px 32px rgb(255 255 255 / 5%),inset 0 -12px 24px rgb(0 0 0 / 6%)}
+.ofm_root .ofm_tankrays{background:repeating-linear-gradient(104deg,color-mix(in srgb,var(--ofm-paper) 8%) 0 9px,transparent 9px 30px);mix-blend-mode:normal}
+.ofm_root .ofm_tankshine{background:linear-gradient(196deg,color-mix(in srgb,var(--ofm-paper) 12%) 0%,transparent 32%)}
+/* 水位徽章：档位仍用颜色，但底色收敛成描边 */
+.ofm_root .ofm_poolbadge{border-color:var(--ofm-line);background:var(--ofm-paper);box-shadow:none;font-size:12px}
+.ofm_root .ofm_poolbadge.ok{color:var(--ofm-ok);border-color:color-mix(in srgb,var(--ofm-ok) 40%,transparent)}
+.ofm_root .ofm_poolbadge.busy{color:var(--ofm-warn);border-color:color-mix(in srgb,var(--ofm-warn) 40%,transparent)}
+.ofm_root .ofm_poolbadge.over{color:var(--ofm-bad);border-color:color-mix(in srgb,var(--ofm-bad) 40%,transparent)}
+.ofm_root .ofm_pooldot{background:currentColor}
+.ofm_root .ofm_poolstats{gap:var(--ofm-s2)}
+.ofm_root .ofm_poolstats .ofm_stat{flex:1 1 84px;min-width:0;padding:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_poolstats .ofm_stat b{font-size:16px}
+
+/* ── 小按钮（.ofm_minibtn）：次级动作 ─────────────────────────────────── */
+.ofm_root .ofm_minibtn{
+  font-size:11px;font-weight:600;padding:4px 10px;border-radius:7px;
+  border:1px solid var(--ofm-line);background:var(--ofm-paper);color:var(--ofm-ink-2);
+  box-shadow:var(--ofm-shadow-1);
+  transition:transform var(--ofm-t-fast) var(--ofm-out),border-color var(--ofm-t) var(--ofm-out),color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_minibtn:hover:not(:disabled){
+  border-color:color-mix(in srgb,var(--ofm-accent) 46%,var(--ofm-line));
+  color:var(--ofm-ink);background:var(--ofm-well);transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_minibtn:active:not(:disabled){transform:scale(.96)}
+.ofm_root .ofm_minibtn.danger:hover:not(:disabled){border-color:color-mix(in srgb,var(--ofm-bad) 50%,transparent);color:var(--ofm-bad);background:color-mix(in srgb,var(--ofm-bad) 8%,transparent)}
+/* 渠道卡里的「连接」是主动作，和全站 primary 一致 */
+.ofm_root .ofm_chan .ofm_btn.primary{background:var(--ofm-accent);border-color:var(--ofm-accent);color:#fff}
+.ofm_root .ofm_chan .ofm_btn.primary:hover:not(:disabled){background:color-mix(in srgb,var(--ofm-accent) 88%,#000);border-color:color-mix(in srgb,var(--ofm-accent) 88%,#000)}
+
+/* ── 卡片内部：等高网格里把「内容」和「动作」分成两段 ──────────────────
+   卡片高度不一的根因是每张卡的内容量不同（有的有状态说明、有的有性能条、
+   有的只有一个开关）。做法：网格拉伸成等高，卡片自身 flex 纵向铺满，
+   最后一行动作组用 margin-top:auto 钉在底部，于是同一行卡片的开关和按钮
+   永远落在同一条基线上。
+   单列布局（窄窗）里没有「同一行」这回事，钉底只会在内容与按钮之间留出
+   一片死空间 —— 所以在单列断点把 margin-top 收回去，让内容自然流动。 */
+.ofm_root .ofm_grid>.ofm_card,
+.ofm_root .ofm_chanwrap>.ofm_chan,
+.ofm_root .ofm_extgrid>.ofm_extcard{height:100%;min-width:0}
+.ofm_root .ofm_card{display:flex;flex-direction:column;gap:var(--ofm-s2);padding:var(--ofm-s4)}
+.ofm_root .ofm_card>.ofm_row:last-child,
+.ofm_root .ofm_card>.ofm_sec:last-child,
+.ofm_root .ofm_card>.ofm_perf:last-child{margin-top:auto;padding-top:var(--ofm-s3)}
+/* 卡片头：徽章靠右、名称独占一行，名称永远不被徽章挤掉 */
+.ofm_root .ofm_cardhead{gap:5px;row-gap:4px}
+.ofm_root .ofm_cardname{font-size:14px;font-weight:660;letter-spacing:-.2px;line-height:1.3;white-space:normal;overflow:visible;text-overflow:clip}
+.ofm_root .ofm_card .ofm_id{margin-top:-2px}
+/* 标签区：规格标签（灰）与能力标签（描边）分成两块，不再糊成一坨 */
+.ofm_root .ofm_card .ofm_tags{gap:4px}
+.ofm_root .ofm_card .ofm_captags{margin-top:0;padding-top:var(--ofm-s2);border-top:1px solid var(--ofm-hair)}
+.ofm_root .ofm_card .ofm_caplabel{flex-basis:100%;margin-bottom:-1px}
+/* 性能条：卡片里的次要信息，降一档字重与颜色 */
+.ofm_root .ofm_card .ofm_perf{border-top:1px solid var(--ofm-hair);padding-top:var(--ofm-s3);gap:6px 10px}
+.ofm_root .ofm_card .ofm_perfstats{gap:6px 12px;font-size:11px}
+.ofm_root .ofm_card .ofm_perflabel{font-size:10px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_card .ofm_perfnum{font-size:12px;font-weight:650;color:var(--ofm-ink)}
+.ofm_root .ofm_card .ofm_perfnum.wide{font-size:12px}
+.ofm_root .ofm_card .ofm_perfbars{gap:1px}
+.ofm_root .ofm_card .ofm_perfbar{width:3px;border-radius:1px}
+.ofm_root .ofm_card .ofm_perfmore{font-size:10.5px;font-weight:600;color:var(--ofm-ink-2);padding:3px 8px;border-radius:6px;border:1px solid var(--ofm-hair);background:transparent}
+.ofm_root .ofm_card .ofm_perfmore:hover{background:var(--ofm-well);color:var(--ofm-ink)}
+.ofm_root .ofm_card .ofm_perfnote{font-size:10px;color:var(--ofm-ink-3);margin:0}
+/* 状态说明（为什么不可用）比正文更轻 */
+.ofm_root .ofm_card>.ofm_note{font-size:11px;line-height:1.5;color:var(--ofm-ink-3);margin:0}
+/* EAC 网络诊断：嵌在授权卡片里的次级信息块，保持卡片节奏但不重复抬升层级 */
+.ofm_root .ofm_eacdiag{gap:var(--ofm-s3);padding:var(--ofm-s3);border-color:var(--ofm-hair);border-radius:var(--ofm-r-m);background:color-mix(in srgb,var(--ofm-well) 54%,var(--ofm-paper));box-shadow:var(--ofm-sheen)}
+.ofm_root .ofm_eacdiagbody{gap:var(--ofm-s3);padding-top:var(--ofm-s3);border-top-color:var(--ofm-hair)}
+.ofm_root .ofm_eacdiagreadings{gap:var(--ofm-s2) var(--ofm-s3)}
+.ofm_root .ofm_eacdiagreadings dt{color:var(--ofm-ink-3)}
+.ofm_root .ofm_eacdiagreadings dd{color:var(--ofm-ink)}
+/* 开关行：标签与控件对齐 */
+.ofm_root .ofm_card .ofm_sec{gap:var(--ofm-s2)}
+.ofm_root .ofm_card .ofm_switch{font-size:11.5px;color:var(--ofm-ink-2)}
+
+/* ── 渠道卡：等高 + 底部动作组对齐 ───────────────────────────────────── */
+.ofm_root .ofm_chan{display:flex;flex-direction:column;gap:var(--ofm-s3);padding:var(--ofm-s4)}
+.ofm_root .ofm_chan>.ofm_chanacts:last-child{margin-top:auto;padding-top:var(--ofm-s2)}
+.ofm_root .ofm_chanhead{gap:var(--ofm-s3)}
+.ofm_root .ofm_chanid b{font-size:14px;font-weight:680;letter-spacing:-.2px;color:var(--ofm-ink)}
+.ofm_root .ofm_chanid span{font-size:11px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_chanmeta{gap:var(--ofm-s3);font-size:11px;color:var(--ofm-ink-3)}
+.ofm_root .ofm_chanmeta b{color:var(--ofm-ink-2);font-weight:620}
+.ofm_root .ofm_chanstate{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--ofm-hair);background:var(--ofm-well);color:var(--ofm-ink-2)}
+.ofm_root .ofm_acct{border-color:var(--ofm-hair);background:var(--ofm-well);border-radius:var(--ofm-r-s);padding:8px 10px}
+.ofm_root .ofm_acct:hover{border-color:var(--ofm-accent-line);background:color-mix(in srgb,var(--ofm-accent) 5%,var(--ofm-well))}
+.ofm_root .ofm_modelrow{background:transparent;border:1px solid var(--ofm-hair);border-radius:var(--ofm-r-s);padding:6px 9px}
+.ofm_root .ofm_modelrow:hover{background:var(--ofm-well);border-color:var(--ofm-line)}
+
+/* ── 列表行与可选卡：hover 过渡统一走同一条缓动，按压给一点回弹 ────────── */
+.ofm_root :is(.ofm_pickrow,.ofm_member,.ofm_lane,.ofm_subaccount){
+  transition:border-color var(--ofm-t) var(--ofm-out),background var(--ofm-t) var(--ofm-out),
+    transform var(--ofm-t-fast) var(--ofm-out),box-shadow var(--ofm-t) var(--ofm-out);
+}
+.ofm_root .ofm_pickrow:hover:not(:disabled){
+  border-color:var(--ofm-accent-line);background:color-mix(in srgb,var(--ofm-accent) 5%,var(--ofm-paper));
+  transform:translateY(-1px);box-shadow:var(--ofm-shadow-1);
+}
+.ofm_root .ofm_pickrow[aria-pressed="true"]{
+  border-color:var(--ofm-accent-line);background:var(--ofm-accent-soft);
+}
+.ofm_root .ofm_pickrow:active:not(:disabled){transform:scale(.995)}
+.ofm_root .ofm_audrow{padding:2px 0;transition:background var(--ofm-t) var(--ofm-out)}
+.ofm_root .ofm_audrow:hover{background:color-mix(in srgb,var(--ofm-accent) 4%,transparent)}
+
+/* ── 页面骨架：区块之间统一间距；标题与副标题的层级拉开 ───────────────── */
+.ofm_root .ofm_page{gap:var(--ofm-s5)}
+.ofm_root .ofm_sechead{padding-bottom:var(--ofm-s2);margin-bottom:0}
+.ofm_root .ofm_sec_title{font-size:13px;font-weight:680}
+.ofm_root .ofm_sec_hint{font-size:11px}
+.ofm_root .ofm_row{gap:var(--ofm-s2)}
+/* 面板：统一内边距与间距 */
+.ofm_root .ofm_panel{padding:var(--ofm-s4);gap:var(--ofm-s3);border-radius:var(--ofm-r-l)}
+.ofm_root .ofm_paneltitle{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:var(--ofm-ink-3)}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   窄窗错落（2026-12-05 重做）
+   DSH 插件窗常驻 360–440px。这里的每条规则都对应一个实测出来的「挤在一起」：
+   · 5 个 KPI 用 flex 换行 → 3+2，第二行只剩两格、右侧空一块
+   · 扩展市场的搜索 / 类型 / 排序 / 自动更新 → 四条各自左对齐的散行
+   · 单列网格里卡片把动作行钉底 → 内容和按钮之间留一片死空间
+   · 导航五个分组挤到换行 → 顶部撑成三行
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── KPI：恒定一行、等分，永不产生孤儿行 ─────────────────────────────── */
+.ofm_root .ofm_poolstats{
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  gap:var(--ofm-s2);align-items:stretch;
+}
+.ofm_root .ofm_poolstats .ofm_stat{
+  flex:none;min-width:0;padding:var(--ofm-s2) var(--ofm-s3);
+  display:flex;flex-direction:column;justify-content:center;gap:2px;
+}
+.ofm_root .ofm_poolstats .ofm_stat b{font-size:16px;line-height:1.1}
+.ofm_root .ofm_poolstats .ofm_stat span{
+  font-size:10px;line-height:1.2;letter-spacing:0;
+  white-space:normal;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+
+/* ── 扩展市场工具栏：窄窗改单列，每个控件铺满整行 ───────────────────── */
+.ofm_root .ofm_exttoolbar{gap:var(--ofm-s2);align-items:center}
+.ofm_root .ofm_extsearch{flex:1 1 200px;min-width:0}
+.ofm_root .ofm_extsearch .ofm_input{width:100%}
+
+@media (max-width:560px){
+  /* 单列网格：没有「同一行」可比，钉底只留死空间 —— 收回 margin-top */
+  .ofm_root .ofm_grid>.ofm_card>.ofm_row:last-child,
+  .ofm_root .ofm_grid>.ofm_card>.ofm_sec:last-child,
+  .ofm_root .ofm_grid>.ofm_card>.ofm_perf:last-child,
+  .ofm_root .ofm_extgrid>.ofm_extcard>.ofm_row:last-child{margin-top:0;padding-top:var(--ofm-s2)}
+
+  .ofm_root .ofm_exttoolbar{display:grid;grid-template-columns:minmax(0,1fr);width:100%}
+  .ofm_root .ofm_exttoolbar>.ofm_extsearch,
+  .ofm_root .ofm_exttoolbar>.ofm_seg,
+  .ofm_root .ofm_exttoolbar>.ofm_btn{width:100%}
+  .ofm_root .ofm_exttoolbar .ofm_seg{display:flex;justify-content:stretch}
+  .ofm_root .ofm_exttoolbar .ofm_seg>button{flex:1 1 0;min-width:0;justify-content:center;text-align:center;padding-left:6px;padding-right:6px}
+  /* 来源 / 标签筛选这类元信息不再和开关抢一行，也不拉满整行 */
+  .ofm_root .ofm_exttoolbar>.ofm_extsource{width:auto;justify-self:start;white-space:normal}
+  .ofm_root .ofm_exttoolbar>.ofm_inlinehint{width:100%}
+
+  /* hero：标题区与 pills 各自整行，pills 左对齐不再被 margin-left:auto 甩到右边 */
+  .ofm_root .ofm_pagehead{flex-direction:column;align-items:stretch;gap:var(--ofm-s3)}
+  .ofm_root .ofm_pills{margin-left:0;width:100%}
+  /* 直接挂在 pagehead 上的动作按钮与开关不该被拉满整行 */
+  .ofm_root .ofm_pagehead>.ofm_btn,
+  .ofm_root .ofm_pagehead>.ofm_switch{align-self:flex-start}
+  .ofm_root .ofm_hero{padding:var(--ofm-s4)}
+  .ofm_root .ofm_pagetitle h2{font-size:18px}
+
+  /* 赞助卡：56px 图标 + 正文 + CTA 三列在窄窗里把正文挤成六行 —— 图标与正文同排，CTA 独占一行 */
+  .ofm_root .ofm_sponsor_banner{
+    grid-template-columns:48px minmax(0,1fr);grid-auto-rows:auto;
+    align-items:start;gap:var(--ofm-s2) var(--ofm-s3);padding:var(--ofm-s3);
+  }
+  .ofm_root .ofm_sponsor_logo{width:48px;height:48px;border-radius:12px}
+  .ofm_root .ofm_sponsor_bannerbody{grid-column:2;grid-row:1}
+  .ofm_root .ofm_sponsor_cta{grid-column:1 / -1;grid-row:2;width:100%;justify-content:center}
+
+  .ofm_root .ofm_page{gap:var(--ofm-s4)}
+  .ofm_root .ofm_card,
+  .ofm_root .ofm_chan{padding:var(--ofm-s3);gap:var(--ofm-s2)}
+  .ofm_root .ofm_panel{padding:var(--ofm-s3)}
+  .ofm_root .ofm_grid{gap:var(--ofm-s2)}
+  .ofm_root .ofm_eacdiag{gap:var(--ofm-s2);padding:var(--ofm-s3)}
+  .ofm_root .ofm_eacdiagbody{gap:var(--ofm-s2);padding-top:var(--ofm-s2)}
+  .ofm_root .ofm_eacdiagreadings{grid-template-columns:minmax(0,1fr);gap:3px}
+  .ofm_root .ofm_eacdiagreadings dt:not(:first-child){margin-top:var(--ofm-s2)}
+  /* 设置面板里的开关行：标签收一档字号，让「开关 + 说明徽章」留在同一行，
+     而不是把徽章挤成一行孤儿 */
+  .ofm_root .ofm_panel .ofm_switch{font-size:11px}
+  .ofm_root .ofm_panel .ofm_row>.ofm_effect{margin-left:auto}
+}
+
+/* ── 更窄（DSH 插件窗实测 360px）：导航分组收一档，保持一行 ──────────── */
+@media (max-width:440px){
+  .ofm_root .ofm_navgroup{padding:6px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:6px 10px;font-size:11.5px}
+  .ofm_root .ofm_poolstats{gap:4px}
+  .ofm_root .ofm_poolstats .ofm_stat{padding:var(--ofm-s2) 3px;align-items:center;text-align:center}
+  .ofm_root .ofm_poolstats .ofm_stat b{font-size:15px}
+  .ofm_root .ofm_poolstats .ofm_stat span{
+    font-size:9px;letter-spacing:-.15px;white-space:nowrap;
+    -webkit-line-clamp:1;overflow:hidden;
+  }
+}
+
+/* ── 焦点环统一走品牌色 ─────────────────────────────────────────────── */
+.ofm_root :focus-visible{outline:2px solid var(--ofm-accent);outline-offset:2px;box-shadow:0 0 0 4px var(--ofm-accent-soft)}
+.ofm_root ::selection{background:color-mix(in srgb,var(--ofm-accent) 20%,transparent)}
+.ofm_root ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--ofm-ink-3) 38%,transparent)}
+.ofm_root ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--ofm-ink-3) 62%,transparent)}
+
+/* ── 动效降级：系统要求减少动态时全部收敛 ───────────────────────────── */
+@media (prefers-reduced-motion:reduce){
+  .ofm_root *,
+  .ofm_root *::before,
+  .ofm_root *::after{
+    animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+  .ofm_root :is(.ofm_card,.ofm_chan,.ofm_extcard):hover{transform:none!important}
+}
+
+
+/* ── 暗色：页面底色比卡片更深，卡片改用 layer-2 才读得出「浮起来」 ─────
+   投影在暗底上几乎不可见，所以暗色里靠「更亮的表面 + 更明显的内高光 +
+   更亮的描边」表达层级，而不是靠阴影。 */
+@media (prefers-color-scheme: dark){
+  .ofm_root{
+    --ofm-paper:var(--dsw-alias-bg-layer-2);
+    --ofm-well:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 72%,transparent);
+    --ofm-sheen:inset 0 1px 0 rgb(255 255 255 / 9%);
+    --ofm-line:color-mix(in srgb,var(--dsw-alias-border-l2) 88%,transparent);
+  }
+  .ofm_root .ofm_panel{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 88%,transparent)!important}
+  .ofm_root .ofm_hero{
+    background:linear-gradient(165deg,color-mix(in srgb,var(--dsw-alias-bg-layer-3) 82%,transparent),color-mix(in srgb,var(--dsw-alias-bg-layer-2) 90%,transparent))!important;
+  }
+  .ofm_root :is(.ofm_ann,.ofm_modal){background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 96%,transparent)!important}
+  .ofm_root .ofm_extskel{background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 74%,transparent)}
+  .ofm_root .ofm_extempty{background:var(--dsw-alias-bg-layer-2)}
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   灵动胶囊导航 + ⌘K 快捷跳页（Dynamic Island Capsule）
+   平时仅占单行悬浮胶囊（~46px）：左品牌+当前页指示、中 5 大主分组、右 ⌘K 按钮；
+   鼠标悬停或点击分组时，下方居中丝滑弹射出该分组的子页签气泡条（不占文档流高度）；
+   交互动效（滑片、呼吸点、气泡弹簧展开、按钮微缩放、光晕追随）独立保留，
+   即使默认 data-ofm-effects="off" 也不被杀掉（仅跟随系统 prefers-reduced-motion）。
+   ═══════════════════════════════════════════════════════════════════════ */
+@keyframes ofm-island-pulse{
+  0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 60%,transparent)}
+  50%{transform:scale(1.18);box-shadow:0 0 0 4px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 0%,transparent)}
+}
+@keyframes ofm-tab-stagger{
+  from{opacity:0;transform:translateY(-4px) scale(.95)}
+  to{opacity:1;transform:none}
+}
+@keyframes ofm-cmd-pop{
+  from{opacity:0;transform:translateY(-10px) scale(.96)}
+  to{opacity:1;transform:none}
+}
+@keyframes ofm-cmd-scrim{
+  from{opacity:0}
+  to{opacity:1}
+}
+@keyframes ofm-sheen-sweep{
+  0%{transform:translateX(-140%) skewX(-22deg)}
+  100%{transform:translateX(260%) skewX(-22deg)}
+}
+.ofm_root .ofm_nav{
+  position:sticky;top:6px;z-index:40;
+  container-type:inline-size;container-name:ofm-nav;
+  display:flex;flex-direction:column;align-items:center;gap:0;
+  width:100%;max-width:100%;margin-inline:0;
+  padding:0;border:0;border-radius:0;
+  background:transparent!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  box-shadow:none!important;overflow:visible;
+}
+.ofm_root .ofm_island{
+  position:relative;z-index:2;
+  display:inline-flex;align-items:center;gap:6px;
+  max-width:100%;min-width:0;padding:5px 7px 5px 9px;
+  border-radius:999px;overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  box-shadow:
+    0 10px 30px -10px rgb(0 0 0 / 28%),
+    0 2px 8px -2px rgb(0 0 0 / 12%),
+    inset 0 1px 0 rgb(255 255 255 / 13%);
+  transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.34,1.56,.64,1)!important;
+}
+/* 指针追随柔光 */
+.ofm_root .ofm_island::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(160px circle at var(--ofm-mx,50%) var(--ofm-my,50%),color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent),transparent 70%);
+  opacity:0;
+  transition:opacity .28s ease!important;
+}
+.ofm_root .ofm_island:hover::before,
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island::before{opacity:1}
+/* 胶囊顶部流光扫影 */
+.ofm_root .ofm_island::after{
+  content:"";position:absolute;top:0;bottom:0;left:0;width:36%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgb(255 255 255 / 8%),transparent);
+  transform:translateX(-140%) skewX(-22deg);
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island::after{
+  animation:ofm-sheen-sweep .75s cubic-bezier(.16,1,.3,1) 1!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_island,
+.ofm_root .ofm_island:hover{
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 44%,var(--dsw-alias-border-l2));
+  box-shadow:
+    0 14px 38px -10px rgb(0 0 0 / 34%),
+    0 0 0 1px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent),
+    inset 0 1px 0 rgb(255 255 255 / 16%);
+}
+.ofm_root .ofm_navbrand{
+  position:relative;z-index:1;
+  display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-width:0;
+  padding:3px 9px 3px 3px;border:0;border-radius:999px;background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;font-weight:660;
+  cursor:pointer;white-space:nowrap;
+  transition:background .18s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navbrand:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
+.ofm_root .ofm_navbrand:active{transform:scale(.96)!important}
+.ofm_root .ofm_navmark{
+  width:24px;height:24px;border-radius:999px;flex:none;
+  transition:transform .32s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navbrand:hover .ofm_navmark{transform:rotate(-8deg) scale(1.08)!important}
+.ofm_root .ofm_navhere{
+  display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:132px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12px;font-weight:620;color:var(--dsw-alias-label-primary);
+}
+.ofm_root .ofm_navdot{
+  width:6px;height:6px;border-radius:999px;flex:none;
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  animation:ofm-island-pulse 2.4s ease-in-out infinite!important;
+}
+.ofm_root .ofm_navsep{
+  position:relative;z-index:1;width:1px;height:16px;flex:none;
+  background:color-mix(in srgb,var(--dsw-alias-border-l2) 78%,transparent);
+}
+.ofm_root .ofm_navgroups{
+  position:relative;z-index:1;display:flex;flex-wrap:nowrap;align-items:center;gap:2px;
+  padding:2px;max-width:100%;min-width:0;overflow-x:auto;scrollbar-width:none;
+  border:0;border-radius:999px;background:transparent;box-shadow:none;
+}
+.ofm_root .ofm_navgroups::-webkit-scrollbar{display:none}
+.ofm_root .ofm_navgroup{
+  position:relative;z-index:1;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;
+  font:inherit;font-size:12px;font-weight:600;
+  padding:6px 12px;border-radius:999px;border:0;background:transparent;
+  color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap;
+  transition:color .2s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_navgroup:hover{color:var(--dsw-alias-label-primary)}
+.ofm_root .ofm_navgroup:active{transform:scale(.95)!important}
+.ofm_root .ofm_navgroup[data-on="true"]{color:var(--dsw-alias-label-primary)}
+.ofm_root .ofm_navgroup[data-current="true"]::before{
+  content:"";width:4px;height:4px;border-radius:999px;
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 6px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 80%,transparent);
+}
+.ofm_root .ofm_groupglider{
+  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,var(--dsw-alias-bg-layer-3));
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 40%,transparent);
+  box-shadow:0 2px 12px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,rgb(0 0 0 / 18%)),inset 0 1px 0 rgb(255 255 255 / 16%);
+  transition:transform .36s cubic-bezier(.34,1.42,.56,1),width .34s cubic-bezier(.34,1.42,.56,1),height .34s cubic-bezier(.34,1.42,.56,1)!important;
+  pointer-events:none;
+}
+.ofm_root .ofm_cmdbtn{
+  position:relative;z-index:1;
+  display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;
+  height:30px;padding:0 10px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 72%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 66%,transparent);
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;font-weight:600;
+  cursor:pointer;white-space:nowrap;
+  transition:color .2s ease,border-color .2s ease,background .2s ease,transform .18s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_cmdbtn:hover{
+  color:var(--dsw-alias-label-primary);
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 52%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 12%,var(--dsw-alias-bg-layer-2));
+  transform:translateY(-1px)!important;
+}
+.ofm_root .ofm_cmdbtn:active{transform:scale(.94)!important}
+.ofm_root .ofm_cmdbtn svg{width:13px;height:13px;flex:none;opacity:.85;transition:transform .24s cubic-bezier(.34,1.56,.64,1)!important}
+.ofm_root .ofm_cmdbtn:hover svg{transform:scale(1.12) rotate(-8deg)!important}
+.ofm_root .ofm_cmdkbd{
+  font-family:ui-monospace,'Cascadia Mono',Consolas,SFMono-Regular,Menlo,monospace;
+  font-size:10.5px;font-weight:650;
+  padding:1px 5px;border-radius:5px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);
+  color:var(--dsw-alias-label-secondary);letter-spacing:.15px;
+}
+/* 悬停/点击时从胶囊正下方居中弹簧展开的子页签气泡条
+   关键：不用 translateX(-50%) 居中（避免与 hover transform:none 冲突导致右跳）；
+   用全宽 flex 居中定位 + 内部气泡做 scale/translateY 弹簧动效！ */
+.ofm_root .ofm_navdock{
+  position:absolute;top:100%;left:0;right:0;z-index:1;
+  display:flex;justify-content:center;
+  padding-top:10px;
+  pointer-events:none;
+}
+.ofm_root .ofm_nav .ofm_tabs{
+  position:relative;display:inline-flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;
+  gap:2px;width:fit-content;max-width:100%;min-width:0;padding:4px;
+  border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 26%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  box-shadow:
+    0 18px 42px -10px rgb(0 0 0 / 38%),
+    0 4px 14px -4px rgb(0 0 0 / 18%),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+  overflow-x:auto;scrollbar-width:none;
+  transform:translateY(-10px) scale(.94);
+  transform-origin:top center;
+  opacity:0;pointer-events:none;
+  transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .34s cubic-bezier(.34,1.45,.64,1)!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_navdock{
+  pointer-events:auto;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_tabs{
+  transform:translateY(0) scale(1)!important;
+  opacity:1;pointer-events:auto;
+}
+.ofm_root .ofm_nav .ofm_tabs::-webkit-scrollbar{display:none}
+.ofm_root .ofm_nav .ofm_tab{
+  flex:0 0 auto;padding:6px 13px;border-radius:999px;
+  font-size:12px;font-weight:560;
+  color:var(--dsw-alias-label-secondary);
+  transition:color .18s ease,background .18s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_nav[data-dock="open"] .ofm_tab{
+  animation:ofm-tab-stagger .26s cubic-bezier(.16,1,.3,1) backwards!important;
+  animation-delay:calc(var(--ti,0) * 28ms)!important;
+}
+.ofm_root .ofm_nav .ofm_tab:hover{
+  color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);
+}
+.ofm_root .ofm_nav .ofm_tab:active{transform:scale(.95)!important}
+.ofm_root .ofm_nav .ofm_tab[data-on="true"]{color:var(--dsw-alias-label-primary);font-weight:650;background:transparent}
+.ofm_root .ofm_nav .ofm_tab[aria-selected="true"]::after{content:none}
+.ofm_root .ofm_nav .ofm_tab .ofm_tabnum{
+  margin-left:5px;font-size:10.5px;font-weight:620;
+  padding:1px 6px;border-radius:999px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
+  color:var(--dsw-alias-label-tertiary);
+  transition:background .2s ease,color .2s ease!important;
+}
+.ofm_root .ofm_nav .ofm_tab[data-on="true"] .ofm_tabnum{
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent);
+  color:var(--dsw-alias-label-primary);
+}
+.ofm_root .ofm_nav .ofm_tabglider{
+  position:absolute;top:0;left:0;border-radius:999px;box-sizing:border-box;
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 18%,var(--dsw-alias-bg-layer-3));
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 36%,transparent);
+  box-shadow:0 2px 10px rgb(0 0 0 / 16%),inset 0 1px 0 rgb(255 255 255 / 14%);
+  transition:transform .34s cubic-bezier(.34,1.42,.56,1),width .32s cubic-bezier(.34,1.42,.56,1),height .32s cubic-bezier(.34,1.42,.56,1),opacity .18s ease!important;
+  pointer-events:none;
+}
+/* ⌘K 命令面板（全站 14 页毛玻璃快捷跳页） */
+.ofm_root .ofm_cmdscrim{
+  position:fixed;inset:0;z-index:1600;
+  display:flex;align-items:flex-start;justify-content:center;
+  padding:min(14vh,96px) 16px 24px;box-sizing:border-box;
+  background:rgb(0 0 0 / 42%);
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  animation:ofm-cmd-scrim .16s ease!important;
+}
+.ofm_root .ofm_cmdbox{
+  width:min(520px,100%);max-height:min(70vh,520px);
+  display:flex;flex-direction:column;overflow:hidden;
+  border-radius:18px;
+  border:1px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 28%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 92%,transparent)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  box-shadow:0 28px 70px -16px rgb(0 0 0 / 50%),inset 0 1px 0 rgb(255 255 255 / 14%);
+  animation:ofm-cmd-pop .24s cubic-bezier(.34,1.36,.64,1)!important;
+}
+.ofm_root .ofm_cmdhead{
+  display:flex;align-items:center;gap:10px;
+  padding:13px 16px;
+  border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 82%,transparent);
+}
+.ofm_root .ofm_cmdhead svg{width:16px;height:16px;flex:none;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdinput{
+  flex:1;min-width:0;border:0;outline:none;background:transparent;
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;
+}
+.ofm_root .ofm_cmdinput::placeholder{color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdlist{
+  flex:1;min-height:0;overflow-y:auto;padding:8px;
+  display:flex;flex-direction:column;gap:2px;
+}
+.ofm_root .ofm_cmdsec{
+  font-size:10.5px;font-weight:650;letter-spacing:.4px;
+  color:var(--dsw-alias-label-tertiary);
+  padding:8px 10px 4px;
+}
+.ofm_root .ofm_cmditem{
+  width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 11px;border:0;border-radius:10px;background:transparent;
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:560;
+  text-align:left;cursor:pointer;
+  transition:background .14s ease,color .14s ease,transform .16s cubic-bezier(.34,1.56,.64,1)!important;
+}
+.ofm_root .ofm_cmditem:hover,
+.ofm_root .ofm_cmditem[data-active="true"]{
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 16%,transparent);
+  color:var(--dsw-alias-label-primary);
+  transform:translateX(2px)!important;
+}
+.ofm_root .ofm_cmditem_left{display:flex;align-items:center;gap:9px;min-width:0}
+.ofm_root .ofm_cmditem_dot{
+  width:6px;height:6px;border-radius:999px;flex:none;
+  background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 45%,transparent);
+  transition:transform .2s cubic-bezier(.34,1.56,.64,1),background .2s ease!important;
+}
+.ofm_root .ofm_cmditem[data-current="true"] .ofm_cmditem_dot{
+  background:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 8px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 75%,transparent);
+}
+.ofm_root .ofm_cmditem[data-active="true"] .ofm_cmditem_dot{transform:scale(1.3)!important}
+.ofm_root .ofm_cmditem_meta{display:flex;align-items:center;gap:6px;flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdbadge{
+  font-variant-numeric:tabular-nums;padding:1px 6px;border-radius:999px;
+  background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);
+}
+.ofm_root .ofm_cmdempty{padding:28px 16px;text-align:center;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
+.ofm_root .ofm_cmdfoot{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:8px 14px;font-size:11px;color:var(--dsw-alias-label-tertiary);
+  border-top:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 75%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 45%,transparent);
+}
+/* 窄窗/容器自适应：按导航容器真实宽度收敛（兼容 Windows 125%/150% DPI 缩放及侧栏窄窗） */
+@container ofm-nav (max-width:640px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
+  .ofm_root .ofm_navbrand{padding:3px}
+  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
+  .ofm_root .ofm_navgroup{padding:5px 10px}
+  .ofm_root .ofm_cmdbtn{padding:0 8px}
+}
+@container ofm-nav (max-width:460px){
+  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
+  .ofm_root .ofm_cmdkbd{display:none}
+}
+@media (max-width:680px){
+  .ofm_root .ofm_navhere,.ofm_root .ofm_navsep{display:none}
+  .ofm_root .ofm_navbrand{padding:3px}
+  .ofm_root .ofm_island{gap:4px;padding:4px 6px}
+  .ofm_root .ofm_cmdbtn{padding:0 8px}
+}
+@media (max-width:440px){
+  .ofm_root .ofm_navgroup{padding:5px 8px;font-size:11.5px}
+  .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
+  .ofm_root .ofm_cmdkbd{display:none}
+}
+/* Windows 关闭透明效果或无 backdrop-filter 支持时提高不透明度，保证清晰可读 */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .ofm_root .ofm_island,
+  .ofm_root .ofm_nav .ofm_tabs,
+  .ofm_root .ofm_cmdbox{
+    background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 97%,transparent)!important;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .ofm_root .ofm_nav *,.ofm_root .ofm_nav *::before,.ofm_root .ofm_nav *::after,
+  .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{
+    animation:none!important;transition:none!important;
+  }
+}
+
+/* ══ 任务选模指南：复用统一卡片、控件与弹层令牌 ═══════════════════════ */
+.ofm_guide{
+  display:grid;grid-template-columns:minmax(0,1fr);align-content:start;
+  gap:var(--ofm-s5,20px);min-width:0;overflow-wrap:anywhere;
+}
+.ofm_guidebackdrop{padding:clamp(12px,3vw,24px);overscroll-behavior:contain}
+.ofm_guidecompare{
+  width:min(1040px,100%);max-width:none;
+  max-height:calc(100dvh - clamp(24px,6vw,48px));
+}
+.ofm_guidecompare .ofm_annbody{max-height:min(72vh,720px);padding-bottom:20px}
+.ofm_guidetable{
+  overflow-x:auto;max-width:100%;min-width:0;
+  border:1px solid var(--ofm-hair,var(--dsw-alias-border-l1));
+  border-radius:var(--ofm-r-m,12px);
+  background:var(--ofm-paper,var(--dsw-alias-bg-layer-1));
+}
+.ofm_guidetable table{
+  width:100%;min-width:560px;border-collapse:collapse;table-layout:fixed;
+  font-size:12px;color:var(--ofm-ink,var(--dsw-alias-label-primary));
+}
+.ofm_guidetable th,.ofm_guidetable td{
+  padding:11px 12px;text-align:left;vertical-align:top;
+  border-bottom:1px solid var(--ofm-hair,var(--dsw-alias-border-l1));
+  overflow-wrap:anywhere;
+}
+.ofm_guidetable thead th{
+  color:var(--ofm-ink-2,var(--dsw-alias-label-secondary));
+  font-weight:620;background:var(--ofm-well,var(--dsw-alias-bg-layer-2));
+}
+.ofm_guidetable tbody th{
+  width:28%;color:var(--ofm-ink-2,var(--dsw-alias-label-secondary));font-weight:520;
+}
+.ofm_guidetable tbody tr:last-child th,
+.ofm_guidetable tbody tr:last-child td{border-bottom:0}
+.ofm_guidetable tbody tr:hover>*{
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 5%,transparent);
+}
+.ofm_guideactions,.ofm_guidetasks{
+  display:flex;align-items:center;gap:var(--ofm-s2,8px);flex-wrap:wrap;min-width:0;
+}
+.ofm_root .ofm_pagehead>.ofm_guideactions{margin-left:auto}
+.ofm_guidetasks{padding:2px 0}
+.ofm_guidetasks .ofm_btn,
+.ofm_guidefilters>.ofm_btn{min-height:36px}
+.ofm_guidetasks .ofm_btn[aria-pressed="true"],
+.ofm_guidecard .ofm_btn[aria-pressed="true"]{
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 56%,var(--ofm-line,var(--dsw-alias-border-l2)));
+  background:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 11%,var(--ofm-paper,var(--dsw-alias-bg-layer-1)));
+  color:var(--ofm-ink,var(--dsw-alias-label-primary));box-shadow:none;
+}
+.ofm_guidefilters{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));
+  align-items:end;gap:var(--ofm-s3,12px);padding:var(--ofm-s4,16px);
+  border:1px solid var(--ofm-line,var(--dsw-alias-border-l2));
+  border-radius:var(--ofm-r-l,16px);
+  background:var(--ofm-paper,var(--dsw-alias-bg-layer-1));
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen);
+}
+.ofm_guidefilters label{
+  display:grid;gap:6px;min-width:0;font-size:11px;font-weight:620;
+  color:var(--ofm-ink-2,var(--dsw-alias-label-secondary));
+}
+.ofm_guidefilters select,.ofm_guidefilters input{
+  width:100%;min-height:36px;padding:7px 10px;
+  border:1px solid var(--ofm-line,var(--dsw-alias-border-l2));
+  border-radius:var(--ofm-r-s,8px);
+  background:var(--ofm-well,var(--dsw-alias-bg-layer-2));
+  color:var(--ofm-ink,var(--dsw-alias-label-primary));
+  font:inherit;font-size:12px;box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);
+}
+.ofm_guidefilters select:hover,.ofm_guidefilters input:hover{
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 34%,var(--ofm-line,var(--dsw-alias-border-l2)));
+}
+.ofm_guidefilters select:focus,.ofm_guidefilters input:focus{
+  border-color:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 15%,transparent);
+}
+.ofm_guidefilters>.ofm_btn{align-self:end;justify-self:start}
+.ofm_guideskeleton{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));
+  gap:var(--ofm-s3,12px);
+}
+.ofm_guideskeleton span{
+  display:block;min-height:180px;border-radius:var(--ofm-r-l,16px);
+  border:1px solid var(--ofm-hair,var(--dsw-alias-border-l1));
+  background:var(--ofm-well,var(--dsw-alias-bg-layer-2));
+  animation:ofmpulse 1.8s ease-in-out infinite;
+}
+.ofm_guidecards{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));
+  gap:var(--ofm-s3,12px);align-items:stretch;
+}
+.ofm_guidecard{
+  position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;
+  padding:var(--ofm-s4,16px);
+  border:1px solid var(--ofm-line,var(--dsw-alias-border-l2));
+  border-radius:var(--ofm-r-l,16px);
+  background:var(--ofm-paper,var(--dsw-alias-bg-layer-1));
+  box-shadow:var(--ofm-shadow-1),var(--ofm-sheen);
+  animation:ofmrisein .3s var(--ofm-out,cubic-bezier(.16,1,.3,1)) both;
+  transition:border-color var(--ofm-t,220ms) var(--ofm-out,cubic-bezier(.16,1,.3,1)),box-shadow var(--ofm-t-slow,320ms) var(--ofm-out,cubic-bezier(.16,1,.3,1)),transform var(--ofm-t,220ms) var(--ofm-out,cubic-bezier(.16,1,.3,1));
+}
+.ofm_guidecard:hover{
+  border-color:color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 46%,var(--ofm-line,var(--dsw-alias-border-l2)));
+  box-shadow:var(--ofm-shadow-2,var(--ofm-shadow-1));transform:translateY(-1px);
+}
+.ofm_guidecard h3{
+  margin:0;font-size:14px;font-weight:680;letter-spacing:-.15px;line-height:1.35;
+  color:var(--ofm-ink,var(--dsw-alias-label-primary));overflow-wrap:anywhere;
+}
+.ofm_guideid{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
+  line-height:1.45;color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));overflow-wrap:anywhere;
+}
+.ofm_guidereason{
+  margin:0;padding-left:10px;min-height:1.65em;
+  border-left:2px solid color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 38%,var(--ofm-line,var(--dsw-alias-border-l2)));
+  color:var(--ofm-ink-2,var(--dsw-alias-label-secondary));font-size:11.5px;line-height:1.65;
+}
+.ofm_guidecard dl{display:grid;gap:7px;margin:0}
+.ofm_guidecard dl>div{
+  display:grid;grid-template-columns:minmax(88px,.8fr) minmax(0,1.2fr);
+  align-items:start;gap:8px;font-size:11.5px;
+}
+.ofm_guidecard dt{min-width:0;color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary))}
+.ofm_guidecard dd{
+  min-width:0;margin:0;overflow-wrap:anywhere;color:var(--ofm-ink,var(--dsw-alias-label-primary));
+  font-variant-numeric:tabular-nums;
+}
+.ofm_guidecardactions{
+  display:flex;align-items:center;gap:var(--ofm-s2,8px);flex-wrap:wrap;
+  margin-top:auto;padding-top:var(--ofm-s3,12px);
+  border-top:1px solid var(--ofm-hair,var(--dsw-alias-border-l1));
+}
+.ofm_guidecardactions .ofm_btn{min-height:34px}
+.ofm_guidemore{display:flex;align-items:center;gap:var(--ofm-s3,12px);flex-wrap:wrap;min-width:0}
+.ofm_guidemore .ofm_note{margin:0;font-variant-numeric:tabular-nums}
+.ofm_guidecomparebar{min-width:0}
+.ofm_guidecomparebar h3,.ofm_guideprompt h3{
+  margin:0;font-size:13px;font-weight:680;color:var(--ofm-ink,var(--dsw-alias-label-primary));
+}
+.ofm_guidecomparebar ul{display:grid;gap:var(--ofm-s2,8px);margin:0;padding:0;list-style:none}
+.ofm_guidecomparebar li{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;
+  padding:8px 10px;border:1px solid var(--ofm-hair,var(--dsw-alias-border-l1));
+  border-radius:var(--ofm-r-s,8px);background:var(--ofm-well,var(--dsw-alias-bg-layer-2));
+}
+.ofm_guidecomparebar li>span{
+  min-width:0;overflow-wrap:anywhere;font-weight:620;
+  color:var(--ofm-ink,var(--dsw-alias-label-primary));
+}
+.ofm_guidecomparebar li>code{
+  min-width:0;overflow-wrap:anywhere;color:var(--ofm-ink-3,var(--dsw-alias-label-tertiary));
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;
+}
+.ofm_guidecomparebar li>.ofm_btn{margin-left:auto}
+.ofm_guideprompt{min-width:0}
+.ofm_guideprompt textarea{
+  width:100%;min-height:128px;resize:vertical;padding:12px;
+  border:1px solid var(--ofm-line,var(--dsw-alias-border-l2));
+  border-radius:var(--ofm-r-m,12px);
+  background:var(--ofm-well,var(--dsw-alias-bg-layer-2));
+  color:var(--ofm-ink,var(--dsw-alias-label-primary));
+  font:inherit;font-size:12px;line-height:1.75;box-shadow:inset 0 1px 2px rgb(0 0 0 / 4%);
+}
+.ofm_guideprompt textarea:focus{
+  border-color:var(--ofm-accent,var(--dsw-alias-state-business-primary));
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 15%,transparent);
+}
+@media (max-width:600px){
+  .ofm_guideactions,.ofm_guidetasks{width:100%}
+  .ofm_root .ofm_pagehead>.ofm_guideactions{margin-left:0}
+  .ofm_guideactions>.ofm_btn,.ofm_guidetasks>.ofm_btn,
+  .ofm_guidecardactions>.ofm_btn,.ofm_guideprompt>.ofm_guideactions>.ofm_btn{flex:1 1 100%}
+  .ofm_guidefilters{grid-template-columns:minmax(0,1fr);padding:var(--ofm-s3,12px)}
+  .ofm_guidefilters>.ofm_btn{width:100%}
+  .ofm_guidecard{padding:var(--ofm-s3,12px)}
+  .ofm_guidecomparebar li{align-items:stretch;flex-direction:column}
+  .ofm_guidecomparebar li>.ofm_btn{margin-left:0}
+  .ofm_guidebackdrop{padding:12px}
+  .ofm_guidecompare{max-height:calc(100dvh - 24px)}
+  .ofm_guidecompare .ofm_annbody{max-height:calc(100dvh - 170px)}
+}
+
+/* Shared rules include portals mounted outside the settings root. */
+.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_island,.ofm_nav .ofm_tabs),
+.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root .ofm_cmdbox{
+  background:var(--dsw-alias-bg-layer-2,#202124)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.ofm_scrim,.ofm_root .ofm_cmdscrim{
+  background:rgb(0 0 0 / 48%)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  overflow:auto;overscroll-behavior:contain;
+}
+.ofm_ann,.ofm_modal,.ofm_root .ofm_cmdbox{min-height:0;max-height:calc(100dvh - 48px)}
+.ofm_annbody,.ofm_modalbody,.ofm_cmdlist,.ofm_toastbody{min-height:0;overscroll-behavior:contain}
+.ofm_ann,.ofm_modal,.ofm_engineoverlay{overscroll-behavior:contain}
+@supports not (backdrop-filter:blur(1px)){
+  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_island,.ofm_nav .ofm_tabs,.ofm_cmdbox){
+    background:var(--dsw-alias-bg-layer-2,#202124)!important;
+  }
+}
+.ofm_root button,.ofm_root [role="tab"],.ofm_scrim button,.ofm_toasts button,
+.ofm_scrim .ofm_btn,.ofm_scrim .ofm_linkbtn,.ofm_root .ofm_btn{
+  min-width:44px;box-sizing:border-box;touch-action:manipulation;
+}
+.ofm_root .ofm_nav .ofm_tab::before{content:"";position:absolute;inset:-6px -2px}
+.ofm_root .ofm_nav .ofm_navgroup::after{content:"";position:absolute;inset:-7px -4px}
+.ofm_root .ofm_cmdbtn,.ofm_root .ofm_engineicon{height:44px}
+.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs){
+  scroll-snap-type:x proximity;scroll-padding-inline:4px;overscroll-behavior-x:contain;touch-action:pan-y pinch-zoom;
+}
+.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs) [role="tab"]{scroll-snap-align:center;scroll-margin-inline:4px}
+.ofm_root [data-ofm-dragging="true"]{scroll-snap-type:none;user-select:none;cursor:grabbing}
+.ofm_root :is(.ofm_tabglider,.ofm_groupglider)[data-ofm-positioned="true"]{
+  transform:translate(var(--ofm-glider-x,0px),var(--ofm-glider-y,0px))!important;
+  width:var(--ofm-glider-width,0px)!important;height:var(--ofm-glider-height,0px)!important;
+  opacity:var(--ofm-glider-opacity,0)!important;will-change:auto!important;
+}
+.ofm_root .ofm_island::before{background-position:center;display:none!important}
+.ofm_root [aria-busy="true"],.ofm_scrim [aria-busy="true"],.ofm_toasts [aria-busy="true"]{cursor:progress}
+.ofm_scrim :focus-visible,.ofm_toasts :focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+.ofm_scrim .ofm_btn[aria-busy="true"]{opacity:.65}
+.ofm_root .ofm_directory>*,.ofm_root .ofm_extgrid>.ofm_extcard,.ofm_root .ofm_chanwrap>.ofm_chan{
+  content-visibility:auto;contain-intrinsic-size:auto 260px;
+}
+.ofm_root .ofm_directory>*{contain-intrinsic-size:auto 96px}
+.ofm_root :is(.ofm_directory>*,.ofm_chanwrap>.ofm_chan):has(.ofm_scrim){content-visibility:visible;contain-intrinsic-size:none}
+.ofm_root .ofm_cmdlist>.ofm_cmditem{content-visibility:auto;contain-intrinsic-size:auto 44px}
+.ofm_root .ofm_tablewrap{overscroll-behavior-x:contain}
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
+html[data-ofm-visible="false"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
+  animation-play-state:paused!important;
+}
+html[data-ofm-visible="false"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot){animation-play-state:paused!important}
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts),
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *,
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::before,
+html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
+  animation:none!important;transition:none!important;will-change:auto!important;
+}
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
+html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot),
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::before,
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::after,
+html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim,
+html[data-ofm-quality="low"] .ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
+html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
+@media(prefers-reduced-motion:reduce){
+  .ofm_root,.ofm_root::before,.ofm_root::after,.ofm_root.ofm_root.ofm_root *,.ofm_root.ofm_root.ofm_root *::before,.ofm_root.ofm_root.ofm_root *::after,
+  .ofm_scrim,.ofm_scrim *,.ofm_scrim *::before,.ofm_scrim *::after,
+  .ofm_toasts,.ofm_toasts *,.ofm_toasts *::before,.ofm_toasts *::after{
+    animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important;
+  }
+  .ofm_root .ofm_dot.ok,.ofm_root .ofm_navdot,.ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+  .ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
+  .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
+  .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
+}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -3494,18 +6995,27 @@ window.__ModuleLoader__.load({
       // 首帧动辄数十秒），/update/apply 要下载+校验+安装整包，/refresh /reprobe 要
       // 跑完一整轮探测——8 秒兜底套在它们身上只会“前端报失败、后端继续烧”，
       // 测速按钮因此几乎必失败而配额照付。
-      const { timeout = 8000, ...fetchOptions } = options ?? {}
+      const { timeout = 8000, signal, ...fetchOptions } = options ?? {}
       const ctrl = new AbortController()
+      const cancel = () => ctrl.abort()
+      if (signal?.aborted) cancel()
+      else signal?.addEventListener('abort', cancel, { once: true })
       const timer = setTimeout(() => ctrl.abort(), timeout)
       try {
         const response = await fetch(`${API}${path}`, { ...fetchOptions, redirect: 'error', signal: ctrl.signal })
         const text = await response.text()
         let payload
         try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
-        if (!response.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+        if (!response.ok) throw Object.assign(new Error(typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`), {
+          status: response.status,
+          code: typeof payload?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.code) ? payload.code : '',
+          detail: typeof payload?.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(payload.detail) ? payload.detail : '',
+          gatewayStatus: Number.isInteger(payload?.gatewayStatus) ? payload.gatewayStatus : undefined,
+        })
         return payload
       } finally {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', cancel)
       }
     }
 
@@ -3561,7 +7071,7 @@ window.__ModuleLoader__.load({
       if (!Number.isFinite(n)) return '—'
       const digits = Math.abs(n) >= 100 ? 0 : 2
       try {
-        return n.toLocaleString(locale === 'zh' ? 'zh-CN' : 'en-US',
+        return n.toLocaleString(locale === 'zh' ? 'zh-CN' : locale === 'ru' ? 'ru-RU' : 'en-US',
           { minimumFractionDigits: digits, maximumFractionDigits: digits })
       } catch { return n.toFixed(digits) }
     }
@@ -3577,6 +7087,15 @@ window.__ModuleLoader__.load({
       return kilo(value)
     }
 
+    /** Russian relative time through Intl, so "5 минут назад" stays grammatical. */
+    function ruRelative(seconds, future, round = Math.round) {
+      const rtf = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' })
+      const sign = future ? 1 : -1
+      if (seconds < 60) return rtf.format(sign * seconds, 'second')
+      if (seconds < 3600) return rtf.format(sign * round(seconds / 60), 'minute')
+      if (seconds < 86400) return rtf.format(sign * round(seconds / 3600), 'hour')
+      return rtf.format(sign * round(seconds / 86400), 'day')
+    }
     function ago(ts, locale) {
       if (!ts) return '—'
       const zh = String(locale ?? '').toLowerCase().startsWith('zh')
@@ -3585,6 +7104,7 @@ window.__ModuleLoader__.load({
       // past-tense branch printed "1 秒前" for a window still nineteen hours
       // out. `until(…)` below is the honest reading of the same instant.
       if (ts > Date.now()) return until(ts, locale)
+      if (String(locale ?? '').toLowerCase().startsWith('ru')) return ruRelative(Math.max(1, Math.round((Date.now() - ts) / 1000)), false)
       const seconds = Math.max(1, Math.round((Date.now() - ts) / 1000))
       if (seconds < 60) return zh ? `${seconds} 秒前` : `${seconds}s ago`
       const minutes = Math.round(seconds / 60)
@@ -3602,6 +7122,7 @@ window.__ModuleLoader__.load({
       // it up to "2 小时后" would overstate the wait by up to half a unit. `ago`
       // rounds because an age is a summary; a countdown is a promise.
       const seconds = Math.max(1, Math.floor((ts - Date.now()) / 1000))
+      if (String(locale ?? '').toLowerCase().startsWith('ru')) return ruRelative(seconds, true, Math.floor)
       if (seconds < 60) return zh ? `${seconds} 秒后` : `in ${seconds}s`
       const minutes = Math.floor(seconds / 60)
       if (minutes < 60) return zh ? `${minutes} 分钟后` : `in ${minutes}m`
@@ -3796,6 +7317,329 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function installClientInteractions() {
+      const root = document.documentElement
+      const scope = '.ofm_root,.ofm_scrim,.ofm_toasts,[data-ofm-announcement-root],[data-ofm-extension-detail-root]'
+      const dialogSelector = '.ofm_scrim [aria-modal="true"],.ofm_cmdscrim[aria-modal="true"],.ofm_engineoverlay[aria-modal="true"]'
+      const tablistSelector = '.ofm_root :is(.ofm_tabs,.ofm_navgroups,.ofm_workspacetabs)'
+      const focusSelector = 'button:not(:disabled),a[href],input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),iframe,[tabindex]:not([tabindex="-1"])'
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+      const dialogs = new Map()
+      const tablists = new Set()
+      const observedTabs = new Map()
+      const tabsToMeasure = new Set()
+      const inertNodes = new Map()
+      const listeners = []
+      let frame = 0
+      let focusFrame = 0
+      let gestureFrame = 0
+      let gesture
+      let suppressedClick
+      let scrollLock
+      let lastFocus = document.activeElement
+      let composing = false
+      let compositionEnded = 0
+      const previousQuality = root.getAttribute('data-ofm-quality')
+      const previousVisibility = root.getAttribute('data-ofm-visible')
+      const listen = (target, type, callback, options) => {
+        target.addEventListener(type, callback, options)
+        listeners.push(() => target.removeEventListener(type, callback, options))
+      }
+      const scoped = target => target instanceof Element && target.closest(scope)
+      const focusable = dialog => [...dialog.querySelectorAll(focusSelector)].filter(node =>
+        node.tabIndex >= 0 && !node.matches(':disabled') && !node.closest('[hidden],[inert],[aria-hidden="true"]') && node.getClientRects().length > 0)
+      const topDialog = () => [...dialogs.keys()].at(-1)
+      const focusInside = dialog => {
+        const targets = focusable(dialog)
+        const target = targets.find(node => node.hasAttribute('autofocus')) ?? targets.find(node => node.matches('input')) ?? targets[0] ?? dialog
+        target.focus({ preventScroll: true })
+      }
+      const restoreAttribute = (node, name, value) => value === null ? node.removeAttribute(name) : node.setAttribute(name, value)
+      const setAttribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value) }
+      const syncMotion = () => {
+        const quality = root.dataset.quality ?? root.dataset.ofmQuality
+        setAttribute(root, 'data-ofm-quality', ['low', 'balanced', 'high'].includes(quality) ? quality : 'balanced')
+        setAttribute(root, 'data-ofm-visible', document.hidden ? 'false' : 'true')
+      }
+      const restoreInert = () => {
+        for (const [node, wasInert] of inertNodes) node.inert = wasInert
+        inertNodes.clear()
+      }
+      const syncScrollLock = dialog => {
+        restoreInert()
+        if (!dialog) {
+          if (!scrollLock) return
+          for (const [node, saved] of scrollLock) {
+            for (const [name, value, priority] of saved) value === '' ? node.style.removeProperty(name) : node.style.setProperty(name, value, priority)
+          }
+          scrollLock = undefined
+          return
+        }
+        if (!scrollLock) scrollLock = []
+        const viewportBar = Math.max(0, window.innerWidth - root.clientWidth)
+        const targets = new Set([root, document.body])
+        for (let node = dialog.parentElement; node && node !== document.body; node = node.parentElement) targets.add(node)
+        const locks = []
+        for (const node of targets) {
+          if (scrollLock.some(([locked]) => locked === node)) continue
+          const computed = window.getComputedStyle(node)
+          if (node !== root && node !== document.body && !/(auto|scroll)/.test(`${computed.overflowX} ${computed.overflowY}`)) continue
+          const width = node === document.body ? viewportBar : node === root ? 0
+            : Math.max(0, node.offsetWidth - node.clientWidth - (parseFloat(computed.borderLeftWidth) || 0) - (parseFloat(computed.borderRightWidth) || 0))
+          locks.push({ node, width, padding: parseFloat(computed.paddingRight) || 0 })
+          scrollLock.push([node, ['overflow', 'padding-right'].map(name =>
+            [name, node.style.getPropertyValue(name), node.style.getPropertyPriority(name)])])
+        }
+        for (const { node, width, padding } of locks) {
+          node.style.setProperty('overflow', 'hidden', 'important')
+          if (width > 0) node.style.setProperty('padding-right', `${padding + width}px`, 'important')
+        }
+        // Inert siblings along the portal path, never an ancestor of the dialog.
+        for (let node = dialog; node?.parentElement; node = node.parentElement) {
+          for (const sibling of node.parentElement.children) {
+            if (sibling === node || !(sibling instanceof HTMLElement)) continue
+            inertNodes.set(sibling, sibling.inert)
+            sibling.inert = true
+          }
+          if (node.parentElement === document.body) break
+        }
+      }
+      const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+        for (const entry of entries) {
+          const list = entry.target.matches(tablistSelector) ? entry.target : entry.target.closest(tablistSelector)
+          if (list) tabsToMeasure.add(list)
+        }
+        schedule()
+      }) : null
+      const syncDialogs = () => {
+        const current = [...document.querySelectorAll(dialogSelector)].filter(node => !node.closest('[hidden]'))
+        let changed = false
+        let restoreFocus
+        for (const [dialog, state] of dialogs) {
+          if (current.includes(dialog)) continue
+          dialogs.delete(dialog)
+          restoreAttribute(dialog, 'tabindex', state.tabindex)
+          if (state.focus?.isConnected) restoreFocus = state.focus
+          changed = true
+        }
+        for (const dialog of current) {
+          if (dialogs.has(dialog)) continue
+          const previous = topDialog()
+          const focused = previous?.contains(document.activeElement) ? document.activeElement : lastFocus
+          dialogs.set(dialog, { focus: focused, tabindex: dialog.getAttribute('tabindex') })
+          if (!dialog.hasAttribute('tabindex')) dialog.tabIndex = -1
+          changed = true
+        }
+        if (!changed) return
+        const top = topDialog()
+        syncScrollLock(top)
+        cancelAnimationFrame(focusFrame)
+        focusFrame = requestAnimationFrame(() => {
+          focusFrame = 0
+          if (top && dialogs.has(top)) {
+            if (restoreFocus?.isConnected && top.contains(restoreFocus)) restoreFocus.focus?.({ preventScroll: true })
+            else if (!top.contains(document.activeElement)) focusInside(top)
+          } else if (restoreFocus?.isConnected && !restoreFocus.closest?.('[inert]')) restoreFocus.focus?.({ preventScroll: true })
+        })
+      }
+      const syncTabs = () => {
+        for (const list of tablists) {
+          if (list.isConnected) continue
+          resize?.unobserve(list)
+          for (const tab of observedTabs.get(list) ?? []) resize?.unobserve(tab)
+          observedTabs.delete(list)
+          tablists.delete(list)
+        }
+        for (const list of document.querySelectorAll(tablistSelector)) {
+          if (tablists.has(list)) continue
+          tablists.add(list)
+          resize?.observe(list)
+          tabsToMeasure.add(list)
+        }
+        const writes = []
+        for (const list of tabsToMeasure) {
+          if (!list.isConnected) continue
+          const tabs = [...list.querySelectorAll('[role="tab"]')]
+          for (const tab of observedTabs.get(list) ?? []) if (!tabs.includes(tab)) resize?.unobserve(tab)
+          for (const tab of tabs) resize?.observe(tab)
+          observedTabs.set(list, tabs)
+          const active = tabs.find(tab => tab.getAttribute('aria-selected') === 'true')
+          const glider = list.querySelector('.ofm_tabglider,.ofm_groupglider')
+          const geometry = active && glider ? [active.offsetLeft, active.offsetTop, active.offsetWidth, active.offsetHeight] : [0, 0, 0, 0]
+          const scroll = active && list.dataset.ofmSelected !== active.id
+            ? [active.offsetLeft, active.offsetWidth, list.clientWidth, list.scrollLeft] : undefined
+          writes.push(() => {
+            for (const tab of tabs) tab.tabIndex = tab === active ? 0 : -1
+            if (glider) {
+              for (const [index, name] of ['x', 'y', 'width', 'height'].entries()) glider.style.setProperty(`--ofm-glider-${name}`, `${geometry[index]}px`)
+              glider.style.setProperty('--ofm-glider-opacity', geometry[2] > 0 ? '1' : '0')
+              glider.setAttribute('data-ofm-positioned', 'true')
+            }
+            if (scroll) {
+              const [left, width, viewport, offset] = scroll
+              if (left < offset || left + width > offset + viewport) list.scrollTo({ left: Math.max(0, left - (viewport - width) / 2), behavior: reduced?.matches || root.dataset.ofmQuality === 'low' ? 'instant' : 'smooth' })
+            }
+            list.dataset.ofmSelected = active?.id ?? ''
+          })
+        }
+        tabsToMeasure.clear()
+        for (const write of writes) write()
+      }
+      const flush = () => { frame = 0; syncDialogs(); syncTabs() }
+      function schedule() { if (!frame) frame = requestAnimationFrame(flush) }
+      const mutations = new MutationObserver(records => {
+        let relevant = false
+        for (const record of records) {
+          const target = record.target instanceof Element ? record.target : record.target.parentElement
+          if (!target) continue
+          if (target === root) { syncMotion(); continue }
+          if (scoped(target) || [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(scope) || node.querySelector(scope)))) relevant = true
+          const list = target.closest(tablistSelector)
+          if (list) { tabsToMeasure.add(list); relevant = true }
+        }
+        if (relevant) schedule()
+      })
+      mutations.observe(root, { subtree: true, childList: true, attributes: true,
+        attributeFilter: ['aria-selected', 'aria-modal', 'hidden', 'data-dock', 'data-quality', 'data-ofm-quality'] })
+      const keydown = event => {
+        const dialog = topDialog()
+        const inScope = scoped(event.target)
+        if (!inScope && !dialog) return
+        const buffered = composing || event.isComposing || event.keyCode === 229 || performance.now() - compositionEnded < 40
+        if (buffered) { event.stopImmediatePropagation(); return }
+        const editing = event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')
+        if (editing && ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' || event.key === '/' && !event.target.closest('.ofm_cmdscrim'))) {
+          event.stopImmediatePropagation()
+          return
+        }
+        if (event.repeat && ['Enter', ' '].includes(event.key) && event.target.closest?.('button,[role="tab"]')) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          return
+        }
+        if (dialog && event.key === 'Tab') {
+          const targets = focusable(dialog)
+          const index = targets.indexOf(document.activeElement)
+          if (targets.length === 0 || index < 0 || event.shiftKey && index === 0 || !event.shiftKey && index === targets.length - 1) {
+            event.preventDefault()
+            event.stopImmediatePropagation()
+            const next = (event.shiftKey ? targets.at(-1) : targets[0]) ?? dialog
+            next.focus({ preventScroll: true })
+          }
+          return
+        }
+        if (dialog && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (dialog.matches('.ofm_cmdscrim')) dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+          else if (dialog.matches('.ofm_extdetail') || dialog.querySelector('.ofm_loginbody')) {
+            dialog.querySelector('.ofm_annfoot button:last-child,.ofm_modalfoot button:last-child')?.click()
+          } else if (dialog.matches('.ofm_engineoverlay')) dialog.dispatchEvent(new Event('cancel', { bubbles: false, cancelable: true }))
+          else if (dialog.closest('[data-ofm-urgent]')) dialog.querySelector('.ofm_modalfoot button:not(:disabled)')?.click()
+          else if (dialog.matches('.ofm_updateprompt')) dialog.querySelector('[data-ofm-update-close]:not(:disabled)')?.click()
+          return
+        }
+        const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null
+        const list = tab?.closest(tablistSelector)
+        if (!list || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        const tabs = [...list.querySelectorAll('[role="tab"]')].filter(node => !node.disabled)
+        const index = tabs.indexOf(tab)
+        const backwards = event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+        const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (backwards ? -1 : 1) + tabs.length) % tabs.length]
+        next?.click()
+        next?.focus({ preventScroll: true })
+      }
+      const endGesture = cancelled => {
+        if (!gesture) return
+        const current = gesture
+        gesture = undefined
+        cancelAnimationFrame(gestureFrame)
+        gestureFrame = 0
+        if (current.dragging) {
+          current.list.scrollLeft = cancelled ? current.startScroll : current.nextScroll
+          suppressedClick = { target: current.list, expires: performance.now() + 500 }
+        }
+        current.list.removeAttribute('data-ofm-dragging')
+        if (current.list.hasPointerCapture?.(current.id)) current.list.releasePointerCapture(current.id)
+      }
+      listen(document, 'pointerdown', event => {
+        if (!scoped(event.target)) return
+        lastFocus = document.activeElement
+        suppressedClick = undefined
+        const list = event.target.closest(tablistSelector)
+        if (!list || event.isPrimary === false || event.button !== 0) return
+        endGesture(true)
+        gesture = { list, id: event.pointerId, x: event.clientX, y: event.clientY, startScroll: list.scrollLeft,
+          nextScroll: list.scrollLeft, maxScroll: Math.max(0, list.scrollWidth - list.clientWidth), dragging: false }
+      }, true)
+      listen(document, 'pointermove', event => {
+        if (!gesture || gesture.id !== event.pointerId) return
+        const dx = event.clientX - gesture.x
+        const dy = event.clientY - gesture.y
+        if (!gesture.dragging) {
+          if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { endGesture(true); return }
+          if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return
+          gesture.dragging = true
+          gesture.list.setPointerCapture?.(gesture.id)
+          gesture.list.setAttribute('data-ofm-dragging', 'true')
+        }
+        event.preventDefault()
+        gesture.nextScroll = Math.max(0, Math.min(gesture.maxScroll, gesture.startScroll - dx))
+        if (!gestureFrame) gestureFrame = requestAnimationFrame(() => {
+          gestureFrame = 0
+          if (gesture) gesture.list.scrollLeft = gesture.nextScroll
+        })
+      }, { capture: true, passive: false })
+      listen(document, 'pointerup', event => { if (gesture?.id === event.pointerId) endGesture(false) }, true)
+      listen(document, 'pointercancel', event => { if (gesture?.id === event.pointerId) endGesture(true) }, true)
+      listen(document, 'lostpointercapture', event => { if (gesture?.id === event.pointerId) endGesture(true) }, true)
+      listen(window, 'blur', () => endGesture(true))
+      listen(document, 'click', event => {
+        if (!scoped(event.target)) return
+        const control = event.target.closest('button,[role="tab"]')
+        const dragged = suppressedClick && suppressedClick.expires >= performance.now() && suppressedClick.target.contains(event.target)
+        if (dragged || control?.getAttribute('aria-busy') === 'true' || control && event.detail > 1) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+        }
+      }, true)
+      // The island's page handler reads its bounds on every emulated mousemove.
+      listen(document, 'mousemove', event => { if (event.target instanceof Element && event.target.closest('.ofm_root .ofm_island')) event.stopImmediatePropagation() }, true)
+      listen(document, 'mouseover', event => { if (gesture?.dragging) event.stopImmediatePropagation() }, true)
+      listen(document, 'keydown', keydown, true)
+      listen(document, 'compositionstart', () => { composing = true }, true)
+      listen(document, 'compositionend', () => { composing = false; compositionEnded = performance.now() }, true)
+      listen(document, 'focusin', event => {
+        const dialog = topDialog()
+        if (dialog && !dialog.contains(event.target)) { focusInside(dialog); return }
+        if (!dialog && !event.target.closest?.(dialogSelector)) lastFocus = event.target
+      }, true)
+      listen(document, 'visibilitychange', () => { syncMotion(); if (document.hidden) endGesture(true); else schedule() })
+      listen(window, 'resize', () => { for (const list of tablists) tabsToMeasure.add(list); schedule() })
+      reduced?.addEventListener?.('change', syncMotion)
+      syncMotion()
+      schedule()
+      return () => {
+        mutations.disconnect()
+        resize?.disconnect()
+        for (const remove of listeners) remove()
+        reduced?.removeEventListener?.('change', syncMotion)
+        cancelAnimationFrame(frame)
+        cancelAnimationFrame(focusFrame)
+        endGesture(true)
+        syncScrollLock(undefined)
+        for (const [dialog, state] of dialogs) restoreAttribute(dialog, 'tabindex', state.tabindex)
+        for (const list of tablists) {
+          delete list.dataset.ofmSelected
+          list.querySelectorAll('[data-ofm-positioned]').forEach(glider => glider.removeAttribute('data-ofm-positioned'))
+        }
+        restoreAttribute(root, 'data-ofm-quality', previousQuality)
+        restoreAttribute(root, 'data-ofm-visible', previousVisibility)
+      }
+    }
+
     // ── toasts: a vanilla-DOM host so pushes surface on every page ───────────
     // Slot content only exists where the shell mounts it; a toast that lived
     // inside the settings section would be invisible everywhere else. This
@@ -3811,11 +7655,401 @@ window.__ModuleLoader__.load({
       return host
     }
 
+    function releaseUrl(version) {
+      return 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/tag/v' + encodeURIComponent(version)
+    }
+
+    let activeUpdatePrompt
+
+    /** Whether this status should interrupt the user now. Snooze and never
+     *  travel with the exact version they were chosen for, so a newer release
+     *  becomes eligible again without clearing the old preference. */
+    function updatePromptDue(data, now = Date.now()) {
+      if (data === null || typeof data !== 'object' || data.managed === true || data.available !== true) return false
+      const latest = typeof data.latest === 'string' ? data.latest.trim() : ''
+      if (latest === '') return false
+      const prompt = data.prompt
+      if (prompt !== null && typeof prompt === 'object') {
+        if (prompt.never === true) return false
+        if (Number(prompt.snoozedUntil) > now) return false
+        if (prompt.shouldPrompt === false) return false
+      }
+      return true
+    }
+
+    function updatePromptPhaseLabel(t, phase) {
+      if (phase === 'download') return t('updatePrompt.phase.download')
+      if (phase === 'install') return t('updatePrompt.phase.install')
+      if (phase === 'reload') return t('updatePrompt.phase.reload')
+      return ''
+    }
+
+    function updatePromptErrorCopy(error, t) {
+      const raw = String(error?.message ?? error ?? '')
+      if (/signature|digest|sha256|integrity|verification/i.test(raw)) return t('upgrade.integrity')
+      if (/UPDATE_FILE_LOCKED|EPERM|EBUSY|EACCES/i.test(raw)) return t('upgrade.busyFile')
+      if (/network|fetch failed|timed? ?out|timeout|ECONN|ETIMEDOUT|EAI_AGAIN/i.test(raw)) return t('upgrade.network')
+      return t('upgrade.retryHint')
+    }
+
+    function dismissUpdateToasts() {
+      try {
+        for (const node of document.querySelectorAll('.ofm_toast[data-ofm-update-toast="true"]')) node.remove()
+      } catch { /* best effort */ }
+    }
+
+    function dismissUpdatePrompt() {
+      try { activeUpdatePrompt?.dispose() } catch { /* best effort */ }
+    }
+
+    function updateNode(tag, className, text) {
+      const node = document.createElement(tag)
+      if (className !== undefined) node.className = className
+      if (text !== undefined) node.textContent = text
+      return node
+    }
+
+    function showUpdateToast(data, t) {
+      if (data === null || typeof data !== 'object' || typeof data.latest !== 'string' || data.latest === '') return
+      const body = t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? '')
+      const card = showToast({ title: t('toast.updateTitle'), body, tone: 'update', holdMs: 0 })
+      if (!card) return
+      card.setAttribute('data-ofm-update-toast', 'true')
+      let timer = setTimeout(() => card.remove(), 16000)
+      timer.unref?.()
+      const open = () => {
+        clearTimeout(timer)
+        card.remove()
+        showUpdatePrompt(data, t)
+      }
+      card.addEventListener('click', event => {
+        if (event.target instanceof Element && event.target.closest('a,button,summary,details')) return
+        open()
+      })
+      const notes = parseSafeHtml(data.notes)
+      if (notes.length === 0) {
+        const link = document.createElement('a')
+        link.href = releaseUrl(data.latest)
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = t('upgrade.release')
+        card.appendChild(link)
+      } else {
+        const details = document.createElement('details')
+        const summary = document.createElement('summary')
+        const area = document.createElement('div')
+        summary.textContent = t('upgrade.expand')
+        area.className = 'ofm_toastbody'
+        details.appendChild(summary)
+        details.appendChild(area)
+        details.addEventListener('toggle', () => {
+          summary.textContent = t(details.open ? 'upgrade.less' : 'upgrade.expand')
+          if (!details.open) return
+          clearTimeout(timer)
+          if (!area.firstChild) for (const node of htmlToDom(notes)) area.appendChild(node)
+        })
+        card.appendChild(details)
+      }
+      const row = document.createElement('div')
+      row.className = 'ofm_toastactions'
+      const view = document.createElement('button')
+      view.type = 'button'
+      view.className = 'ofm_btn primary'
+      view.textContent = t('updatePrompt.view')
+      view.addEventListener('click', event => {
+        event.stopPropagation()
+        open()
+      })
+      row.appendChild(view)
+      card.appendChild(row)
+    }
+
+    /** Rich update prompt for an available plugin release. Later and never are
+     *  persisted server-side for the exact version shown; a newer release opens
+     *  its own prompt. */
+    function showUpdatePrompt(data, t, options = {}) {
+      if (data === null || typeof data !== 'object' || data.managed === true || data.available !== true
+        || typeof data.latest !== 'string' || data.latest === '') return undefined
+      if (activeUpdatePrompt?.version === data.latest && activeUpdatePrompt.element?.isConnected === true) {
+        activeUpdatePrompt.focus()
+        return activeUpdatePrompt
+      }
+      activeUpdatePrompt?.dispose()
+
+      const current = String(data.current ?? '') || '—'
+      const latest = String(data.latest)
+      const scrim = updateNode('div', 'ofm_scrim')
+      scrim.setAttribute('data-ofm-update-prompt', 'true')
+      const modal = updateNode('div', 'ofm_updateprompt')
+      modal.setAttribute('role', 'dialog')
+      modal.setAttribute('aria-modal', 'true')
+      modal.setAttribute('aria-labelledby', 'ofm-update-title')
+      modal.setAttribute('aria-describedby', 'ofm-update-sub')
+
+      const glow = updateNode('span', 'ofm_updateprompt_glow')
+      glow.setAttribute('aria-hidden', 'true')
+      const head = updateNode('div', 'ofm_updateprompt_head')
+      const mark = updateNode('span', 'ofm_updateprompt_mark', '↑')
+      mark.setAttribute('aria-hidden', 'true')
+      const heading = updateNode('div', 'ofm_updateprompt_heading')
+      heading.appendChild(updateNode('span', 'ofm_updateprompt_eyebrow', t('updatePrompt.eyebrow')))
+      const title = updateNode('h2', 'ofm_updateprompt_title', `${t('updatePrompt.title')} · v${latest}`)
+      title.id = 'ofm-update-title'
+      const subtitle = updateNode('p', 'ofm_updateprompt_sub',
+        t('updatePrompt.subtitle').replace('{current}', current).replace('{latest}', latest))
+      subtitle.id = 'ofm-update-sub'
+      heading.appendChild(title)
+      heading.appendChild(subtitle)
+      const close = updateNode('button', 'ofm_updateprompt_close', '✕')
+      close.type = 'button'
+      close.setAttribute('data-ofm-update-close', 'true')
+      close.setAttribute('aria-label', t('updatePrompt.close'))
+      close.title = t('updatePrompt.close')
+      head.appendChild(mark)
+      head.appendChild(heading)
+      head.appendChild(close)
+
+      const versions = updateNode('div', 'ofm_updateprompt_versions')
+      const currentTile = updateNode('div', 'ofm_updateprompt_version')
+      currentTile.appendChild(updateNode('span', 'ofm_updateprompt_vlabel', t('updatePrompt.current')))
+      currentTile.appendChild(updateNode('strong', 'ofm_updateprompt_vvalue', `v${current}`))
+      const arrow = updateNode('span', 'ofm_updateprompt_arrow', '→')
+      arrow.setAttribute('aria-hidden', 'true')
+      const latestTile = updateNode('div', 'ofm_updateprompt_version ofm_updateprompt_latest')
+      latestTile.appendChild(updateNode('span', 'ofm_updateprompt_vlabel', t('updatePrompt.latest')))
+      latestTile.appendChild(updateNode('strong', 'ofm_updateprompt_vvalue', `v${latest}`))
+      latestTile.appendChild(updateNode('span', 'ofm_updateprompt_newdot', 'NEW'))
+      versions.appendChild(currentTile)
+      versions.appendChild(arrow)
+      versions.appendChild(latestTile)
+
+      const body = updateNode('div', 'ofm_updateprompt_body')
+      const notesHead = updateNode('div', 'ofm_updateprompt_noteshead')
+      notesHead.appendChild(updateNode('h3', 'ofm_updateprompt_notes_title', t('updatePrompt.notesTitle')))
+      const notesMeta = updateNode('div', 'ofm_updateprompt_notesmeta')
+      notesMeta.appendChild(updateNode('span', 'ofm_updateprompt_source', t('updatePrompt.source')))
+      const release = updateNode('a', 'ofm_updateprompt_release', t('updatePrompt.release'))
+      release.href = releaseUrl(latest)
+      release.target = '_blank'
+      release.rel = 'noopener noreferrer'
+      notesMeta.appendChild(release)
+      notesHead.appendChild(notesMeta)
+      const notes = updateNode('div', 'ofm_updateprompt_notes ofm_newsbody')
+      const parsed = parseSafeHtml(data.notes)
+      if (parsed.length > 0) for (const node of htmlToDom(parsed)) notes.appendChild(node)
+      else notes.appendChild(updateNode('p', 'ofm_updateprompt_empty', t('updatePrompt.notesEmpty')))
+      body.appendChild(notesHead)
+      body.appendChild(notes)
+
+      const statusBox = updateNode('div', 'ofm_updateprompt_status')
+      statusBox.hidden = true
+      const phaseText = updateNode('div', 'ofm_updateprompt_phase')
+      phaseText.setAttribute('role', 'status')
+      phaseText.setAttribute('aria-live', 'polite')
+      const progress = updateNode('div', 'ofm_updateprompt_progress')
+      progress.hidden = true
+      progress.setAttribute('role', 'progressbar')
+      progress.setAttribute('aria-label', t('updatePrompt.applying'))
+      progress.appendChild(document.createElement('i'))
+      const errorBox = updateNode('div', 'ofm_updateprompt_error')
+      errorBox.hidden = true
+      errorBox.setAttribute('role', 'alert')
+      statusBox.appendChild(phaseText)
+      statusBox.appendChild(progress)
+      statusBox.appendChild(errorBox)
+
+      const foot = updateNode('div', 'ofm_updateprompt_foot')
+      const scope = updateNode('span', 'ofm_updateprompt_scope',
+        t('updatePrompt.snoozeNote').replace('{latest}', latest))
+      const actions = updateNode('div', 'ofm_updateprompt_actions')
+      const later = updateNode('button', 'ofm_btn', t('updatePrompt.later'))
+      later.type = 'button'
+      later.setAttribute('data-ofm-update-action', 'later')
+      const never = updateNode('button', 'ofm_btn ghost', t('updatePrompt.never'))
+      never.type = 'button'
+      never.title = t('updatePrompt.neverHint')
+      never.setAttribute('data-ofm-update-action', 'never')
+      const apply = updateNode('button', 'ofm_btn primary', t('updatePrompt.apply'))
+      apply.type = 'button'
+      apply.setAttribute('data-ofm-update-action', 'apply')
+      apply.setAttribute('autofocus', '')
+      actions.appendChild(later)
+      actions.appendChild(never)
+      actions.appendChild(apply)
+      foot.appendChild(scope)
+      foot.appendChild(actions)
+
+      modal.appendChild(glow)
+      modal.appendChild(head)
+      modal.appendChild(versions)
+      modal.appendChild(body)
+      modal.appendChild(statusBox)
+      modal.appendChild(foot)
+      scrim.appendChild(modal)
+
+      let disposed = false
+      let busy = false
+      let completed = false
+      let phase = ''
+      let doneAction = ''
+      let doneLabel = ''
+      let errorText = ''
+      let phaseTimers = []
+      const clearPhaseTimers = () => {
+        for (const timer of phaseTimers) clearTimeout(timer)
+        phaseTimers = []
+      }
+      const sync = () => {
+        if (disposed) return
+        const pending = phase !== ''
+        const blocked = pending || busy
+        close.disabled = blocked
+        later.hidden = completed
+        never.hidden = completed
+        scope.hidden = completed
+        later.disabled = blocked
+        never.disabled = blocked
+        if (blocked) {
+          apply.disabled = true
+          if (pending) apply.setAttribute('aria-busy', 'true')
+          else apply.removeAttribute('aria-busy')
+          return
+        }
+        apply.removeAttribute('aria-busy')
+        if (completed) {
+          apply.disabled = false
+          apply.textContent = doneAction === 'refresh' ? t('updatePrompt.refresh') : t('updatePrompt.close')
+          apply.setAttribute('data-ofm-update-action', doneAction)
+          statusBox.hidden = false
+          statusBox.setAttribute('data-state', 'success')
+          progress.hidden = true
+          phaseText.textContent = doneLabel
+          errorBox.hidden = true
+          return
+        }
+        apply.disabled = false
+        apply.textContent = errorText === '' ? t('updatePrompt.apply') : t('updatePrompt.retry')
+        apply.setAttribute('data-ofm-update-action', 'apply')
+        statusBox.removeAttribute('data-state')
+        progress.hidden = true
+        if (errorText === '') {
+          statusBox.hidden = true
+          phaseText.textContent = ''
+          errorBox.hidden = true
+        } else {
+          statusBox.hidden = false
+          phaseText.textContent = ''
+          errorBox.textContent = errorText
+          errorBox.hidden = false
+        }
+      }
+      const setPhase = next => {
+        phase = next
+        apply.textContent = t('updatePrompt.applying')
+        statusBox.hidden = false
+        progress.hidden = false
+        phaseText.textContent = updatePromptPhaseLabel(t, next)
+        errorBox.hidden = true
+        sync()
+      }
+      const applyUpgrade = async () => {
+        if (busy || completed) return
+        busy = true
+        errorText = ''
+        setPhase('download')
+        phaseTimers.push(setTimeout(() => { if (!disposed && phase === 'download') setPhase('install') }, 1400))
+        phaseTimers.push(setTimeout(() => { if (!disposed && (phase === 'download' || phase === 'install')) setPhase('reload') }, 4500))
+        try {
+          const result = await post('/update/apply', {}, 600_000)
+          if (disposed) return
+          clearPhaseTimers()
+          busy = false
+          phase = ''
+          completed = true
+          doneAction = result?.restartRequired === true ? 'close' : 'refresh'
+          doneLabel = result?.restartRequired === true
+            ? t('updatePrompt.restart')
+            : t('updatePrompt.success').replace('{version}', String(result?.version ?? latest))
+          dismissUpdateToasts()
+          sync()
+          options.onUpgraded?.(result)
+        } catch (error) {
+          if (disposed) return
+          clearPhaseTimers()
+          busy = false
+          phase = ''
+          errorText = t('updatePrompt.error').replace('{message}', updatePromptErrorCopy(error, t))
+          sync()
+        }
+      }
+      const promptAction = async action => {
+        if (busy) return
+        busy = true
+        errorText = ''
+        sync()
+        try {
+          const result = await post('/update/prompt', { action })
+          if (disposed) return
+          dismissUpdateToasts()
+          options.onResolved?.(action, result?.status)
+          dispose()
+          showToast({
+            title: t('toast.updateTitle'),
+            body: action === 'later' ? t('updatePrompt.laterDone') : t('updatePrompt.neverDone'),
+            holdMs: 6000,
+          })
+        } catch {
+          if (disposed) return
+          busy = false
+          errorText = t('updatePrompt.actionFailed')
+          sync()
+        }
+      }
+
+      const dispose = () => {
+        if (disposed) return
+        disposed = true
+        clearPhaseTimers()
+        scrim.remove()
+        if (activeUpdatePrompt === controller) activeUpdatePrompt = undefined
+        options.onClose?.()
+      }
+      const controller = {
+        version: latest,
+        element: modal,
+        dispose,
+        focus: () => {
+          if (phase === '' && busy === false && completed === false) apply.focus({ preventScroll: true })
+          else modal.focus?.({ preventScroll: true })
+        },
+      }
+      activeUpdatePrompt = controller
+
+      close.addEventListener('click', () => { if (!busy && phase === '') dispose() })
+      scrim.addEventListener('click', event => { if (event.target === scrim && !busy && phase === '') dispose() })
+      later.addEventListener('click', () => { void promptAction('later') })
+      never.addEventListener('click', () => { void promptAction('never') })
+      apply.addEventListener('click', () => {
+        const action = apply.getAttribute('data-ofm-update-action')
+        if (action === 'refresh') {
+          try { window.location.reload() } catch { dispose() }
+          return
+        }
+        if (action === 'close') { dispose(); return }
+        void applyUpgrade()
+      })
+
+      document.body.appendChild(scrim)
+      sync()
+      return controller
+    }
+
     function showToast({ title, body, html, tone, actions = [], holdMs = 10000 }) {
       try {
         const host = toastHost()
         const card = document.createElement('div')
         card.className = 'ofm_toast' + (tone === undefined ? '' : ` ${tone}`)
+        card.setAttribute('role', tone === 'urgent' || tone === 'warn' ? 'alert' : 'status')
         const head = document.createElement('div')
         head.className = 'ofm_toasttitle'
         head.appendChild(document.createTextNode(title ?? ''))
@@ -3850,7 +8084,16 @@ window.__ModuleLoader__.load({
             btn.type = 'button'
             btn.className = 'ofm_btn'
             btn.textContent = action.label
-            btn.addEventListener('click', () => { card.remove(); action.onClick?.() })
+            let pending = false
+            btn.addEventListener('click', async () => {
+              if (pending) return
+              pending = true
+              btn.disabled = true
+              btn.setAttribute('aria-busy', 'true')
+              try { await action.onClick?.(); card.remove() }
+              catch (error) { showToast({ title, body: String(error?.message ?? error), tone: 'warn' }) }
+              finally { pending = false; btn.disabled = false; btn.removeAttribute('aria-busy') }
+            })
             row.appendChild(btn)
           }
           card.appendChild(row)
@@ -3870,6 +8113,7 @@ window.__ModuleLoader__.load({
      *  push and the boot re-check consult it, so one announcement opens one
      *  modal per page load — a replace, never a stack. */
     const urgentShownIds = new Set()
+    let clearUrgentModal
 
     /** Modal surface for `urgent` announcements; dismiss runs the ack callback.
      *
@@ -3881,7 +8125,7 @@ window.__ModuleLoader__.load({
      *  showToast's comment below). */
     function showUrgentModal({ title, html, confirmLabel, onClose, holdMs = 0, holdHint = '' }) {
       try {
-        document.querySelector('.ofm_scrim[data-ofm-urgent]')?.remove()
+        clearUrgentModal?.()
         const scrim = document.createElement('div')
         scrim.className = 'ofm_scrim'
         scrim.setAttribute('data-ofm-urgent', 'true')
@@ -3891,7 +8135,9 @@ window.__ModuleLoader__.load({
         modal.setAttribute('aria-modal', 'true')
         const head = document.createElement('div')
         head.className = 'ofm_modalhead'
+        head.id = 'ofm-urgent-title'
         head.textContent = title ?? ''
+        modal.setAttribute('aria-labelledby', head.id)
         const body = document.createElement('div')
         body.className = 'ofm_modalbody'
         for (const node of htmlToDom(parseSafeHtml(html ?? ''))) body.appendChild(node)
@@ -3901,15 +8147,25 @@ window.__ModuleLoader__.load({
         ok.type = 'button'
         ok.className = 'ofm_btn primary'
         ok.textContent = confirmLabel ?? 'OK'
-        ok.addEventListener('click', () => {
-          if (ok.disabled === true) return
-          scrim.remove()
-          if (holdTimer !== undefined) { clearTimeout(holdTimer); holdTimer = undefined }
-          onClose?.()
+        let pending = false
+        ok.addEventListener('click', async () => {
+          if (ok.disabled === true || pending) return
+          pending = true
+          ok.disabled = true
+          ok.setAttribute('aria-busy', 'true')
+          try { await onClose?.(); dispose() }
+          catch (error) { showToast({ title, body: String(error?.message ?? error), tone: 'warn' }) }
+          finally { pending = false; ok.disabled = false; ok.removeAttribute('aria-busy') }
         })
         foot.appendChild(ok)
         let remaining = Math.max(0, Math.round(Number(holdMs) || 0))
         let holdTimer
+        const dispose = () => {
+          if (holdTimer !== undefined) { clearTimeout(holdTimer); holdTimer = undefined }
+          scrim.remove()
+          if (clearUrgentModal === dispose) clearUrgentModal = undefined
+        }
+        clearUrgentModal = dispose
         const settle = () => {
           ok.disabled = false
           ok.textContent = confirmLabel ?? 'OK'
@@ -3946,33 +8202,62 @@ window.__ModuleLoader__.load({
       } catch { /* the in-app toast still fires */ }
     }
 
-    const Switch = (props) => h('button', {
-      type: 'button',
-      className: 'ofm_switch',
-      role: 'switch',
-      'aria-label': props.label,
-      'aria-checked': props.checked ? 'true' : 'false',
-      // Several call sites already pass `disabled` (the gateway switch does, while
-      // its RPC is in flight) and it was silently dropped, so a switch stayed
-      // clickable through a write it could not survive. Passing it through is what
-      // those call sites meant.
-      disabled: props.disabled === true,
-      onClick: props.onChange,
-    }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    function useControlAction(action, disabled) {
+      const pending = useRef(false)
+      const mounted = useRef(true)
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        mounted.current = true
+        return () => { mounted.current = false }
+      }, [])
+      const invoke = event => {
+        if (disabled || pending.current || typeof action !== 'function') return
+        pending.current = true
+        const release = () => {
+          pending.current = false
+          if (mounted.current) setBusy(false)
+        }
+        const fail = error => showToast({ title: 'Our Free Model', body: String(error?.message ?? error), tone: 'warn' })
+        try {
+          const result = action(event)
+          if (typeof result?.then !== 'function') { queueMicrotask(release); return }
+          setBusy(true)
+          void Promise.resolve(result).catch(fail).finally(release)
+        } catch (error) { release(); fail(error) }
+      }
+      return { busy, invoke }
+    }
+
+    function Switch(props) {
+      const action = useControlAction(props.onChange, props.disabled || props.busy)
+      return h('button', {
+        type: 'button',
+        className: 'ofm_switch',
+        role: 'switch',
+        'aria-label': props.label,
+        'aria-checked': props.checked ? 'true' : 'false',
+        disabled: props.disabled === true || props.busy === true || action.busy,
+        'aria-busy': props.busy || action.busy ? 'true' : undefined,
+        onClick: action.invoke,
+      }, h('i'), props.label === undefined ? null : h('span', null, props.label))
+    }
 
     const Pill = (props) => h('span', { className: `ofm_pill${props.strong ? ' strong' : ''}` },
       props.tone === undefined ? null : h('span', { className: `ofm_dot ${props.tone}` }),
       props.children)
 
-    const Button = props => h('button', {
-      type: 'button',
-      className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
-      disabled: props.disabled,
-      onClick: props.onClick,
-      title: props.title,
-      'aria-label': props['aria-label'],
-      'aria-busy': props.busy === true ? 'true' : props['aria-busy'],
-    }, props.children)
+    function Button(props) {
+      const action = useControlAction(props.onClick, props.disabled || props.busy || props['aria-busy'] === 'true')
+      return h('button', {
+        type: 'button',
+        className: 'ofm_btn' + (props.kind === undefined ? '' : ' ' + props.kind),
+        disabled: props.disabled || props.busy || action.busy,
+        onClick: action.invoke,
+        title: props.title,
+        'aria-label': props['aria-label'],
+        'aria-busy': props.busy === true || action.busy ? 'true' : props['aria-busy'],
+      }, props.children)
+    }
 
     function Section(props) {
       return h('section', { className: 'ofm_sec' },
@@ -4095,9 +8380,131 @@ window.__ModuleLoader__.load({
     }
 
     // ── model roster ──────────────────────────────────────────────────────────
+/** @typedef {{ id: string, kind?: string, testModelId?: string, name?: string, channel?: string, route?: string | null, routable?: boolean, vision?: boolean, reasoning?: boolean, contextWindow?: number, maxOutput?: number, availability?: string, availabilityState?: string, availabilitySource?: string, ttftMs?: number | null, probedAt?: number, sample?: string }} GuideModel */
+/** @typedef {{ availability: string, routable: string, vision: string, reasoning: string, minContext: number, minOutput: number }} GuideFilters */
+
+const GUIDE_TASKS = Object.freeze(['code', 'creative', 'document', 'vision'])
+
+/** @param {string} task @returns {GuideFilters} */
+function guideFiltersFor(task) {
+  return {
+    availability: 'all', routable: 'yes', vision: task === 'vision' ? 'yes' : 'all',
+    reasoning: task === 'code' || task === 'creative' ? 'yes' : 'all',
+    minContext: task === 'document' ? 200_000 : 32_768,
+    minOutput: task === 'vision' ? 0 : 8192,
+  }
+}
+
+/** @param {unknown} value */
+function guidePositive(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+/** @param {GuideModel} model */
+function guideModelKey(model) {
+  return model.testModelId ?? `${model.channel ?? ''}:${model.id}`
+}
+
+/** @param {GuideModel} model */
+function guideAvailability(model) {
+  if (model.availabilityState === 'transport-unavailable') return 'transport-unavailable'
+  if (model.availability === 'unknown' && model.availabilitySource === 'listing') return 'listed'
+  return ['available', 'listed', 'unavailable', 'throttled', 'region-blocked'].includes(model.availability ?? '')
+    ? model.availability : 'unknown'
+}
+
+/** @param {GuideModel} model */
+function guideMeasurement(model) {
+  const local = ['manual', 'probe', 'passive'].includes(model.availabilitySource ?? '')
+  return {
+    ttftMs: local && typeof model.ttftMs === 'number' && Number.isFinite(model.ttftMs) && model.ttftMs >= 0 ? model.ttftMs : undefined,
+    at: local ? guidePositive(model.probedAt) : undefined,
+    sample: local && typeof model.sample === 'string' && model.sample.trim() ? model.sample : undefined,
+  }
+}
+
+/** @param {GuideModel} model */
+function guideAvailabilityOrder(model) {
+  if (model.routable !== true) return 3
+  const state = guideAvailability(model)
+  if (state === 'available') return 0
+  return state === 'listed' || state === 'unknown' ? 1 : 2
+}
+
+/** @param {GuideModel} left @param {GuideModel} right */
+function compareGuideModels(left, right) {
+  const state = guideAvailabilityOrder(left) - guideAvailabilityOrder(right)
+  if (state) return state
+  const leftTime = guideMeasurement(left).ttftMs
+  const rightTime = guideMeasurement(right).ttftMs
+  if (leftTime !== undefined && rightTime === undefined) return -1
+  if (leftTime === undefined && rightTime !== undefined) return 1
+  if (leftTime !== undefined && rightTime !== undefined && leftTime !== rightTime) return leftTime - rightTime
+  return (guidePositive(right.contextWindow) ?? 0) - (guidePositive(left.contextWindow) ?? 0)
+    || (guidePositive(right.maxOutput) ?? 0) - (guidePositive(left.maxOutput) ?? 0)
+    || guideModelKey(left).localeCompare(guideModelKey(right), 'en')
+}
+
+/** @param {GuideModel[]} catalog @param {GuideFilters} filters */
+function selectGuideModels(catalog, filters) {
+  const threshold = (/** @type {unknown} */ value) => guidePositive(value) ?? 0
+  const matches = catalog.filter(model =>
+    model.kind !== 'embedding'
+    && (filters.availability === 'all' || guideAvailability(model) === filters.availability)
+    && (filters.routable === 'all' || model.routable === (filters.routable === 'yes'))
+    && (filters.vision === 'all' || model.vision === (filters.vision === 'yes'))
+    && (filters.reasoning === 'all' || model.reasoning === (filters.reasoning === 'yes'))
+    && (threshold(filters.minContext) === 0 || (guidePositive(model.contextWindow) ?? 0) >= threshold(filters.minContext))
+    && (threshold(filters.minOutput) === 0 || (guidePositive(model.maxOutput) ?? 0) >= threshold(filters.minOutput)))
+    .sort(compareGuideModels)
+  return {
+    total: matches.length,
+    // Keep the complete fact-filtered list available to the page. The first
+    // three rows remain a compact recommendation view for callers that need a
+    // bounded result, while the guide itself can show every matching model.
+    models: matches,
+    recommendations: matches.slice(0, 3).map(model => ({
+      model,
+      reasons: {
+        vision: filters.vision === 'yes', reasoning: filters.reasoning === 'yes',
+        minContext: threshold(filters.minContext), minOutput: threshold(filters.minOutput),
+        routable: model.routable === true,
+      },
+    })),
+  }
+}
+    // The display label must never replace the routing key in requests.
+    const eacDisplayName = (value, catalog = false) => typeof value === 'string'
+      ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
+        ? value.slice(value.lastIndexOf('/') + 1) : value)
+      : value
+    function freshEacCatalog(auth) {
+      const age = Date.now() - auth?.checkedAt
+      return auth?.available === true && auth.mode === 'worker' && auth.authorized === true
+        && auth.starred === true && auth.unverified !== true && auth.verificationFailure == null
+        && auth.regionUnavailable !== true && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000
+    }
+
+    function useEacCatalogAccess(auth) {
+      const [, tick] = useState(0)
+      const granted = freshEacCatalog(auth)
+      useEffect(() => {
+        if (!granted) return
+        const timer = setTimeout(() => tick(n => n + 1), Math.max(1, auth.checkedAt + 30_001 - Date.now()))
+        return () => clearTimeout(timer)
+      }, [granted, auth?.checkedAt])
+      return granted
+    }
+
     function ModelCard(props) {
-      const { model: m, t, onBench, bench, locked, eacLogin, onVisibility, busy, perf } = props
+      const { model: m, t, onBench, bench, locked, nvidiaNimLocked, eacModelsLocked, eacLogin, onVisibility, busy, perf, eacRegionUnavailable, sourceLabel, benchBlocked } = props
       const [perfOpen, setPerfOpen] = useState(false)
+      useEffect(() => bench?.cancel, [bench?.cancel])
+      // Catalog rows may omit providerId, so retain the stable provider id as
+      // a display-layer fallback instead of coupling this lock to model names.
+      const isNvidiaNim = isNvidiaNimModel(m)
+      const isEacModels = m.providerId === 'eac_models' || (typeof m.id === 'string' && m.id.startsWith('eac_models/'))
+      const cardLocked = locked === true || (isNvidiaNim && nvidiaNimLocked === true) || (isEacModels && eacModelsLocked === true)
       const listed = m.availabilitySource === 'listing'
       const manual = m.availabilitySource === 'manual'
       const stateKey = `state.${m.availability}`
@@ -4144,14 +8551,17 @@ window.__ModuleLoader__.load({
         // about seven pixels and the name rendered as "EA…". A name is the one
         // thing on the card that must never be the thing that gives way.
         h('div', { className: 'ofm_cardhead' },
+          sourceLabel ? h('span', { className: 'ofm_chantag' }, sourceLabel) : null,
           m.channel === 'eac' ? h('span', { className: 'ofm_chantag', title: t('tag.eacChannel') }, 'EAC') : null,
-          m.channel === 'eac' && locked === true ? h('span', { className: 'ofm_chantag', title: t('eac.lockedTitle') }, '🔒') : null,
+          cardLocked ? h('span', { className: 'ofm_chantag', title: isEacModels || isNvidiaNim ? t('eacModels.lockedTitle') : t('eac.lockedTitle') }, '🔒') : null,
           m.channel === 'kilo' ? h('span', { className: 'ofm_chantag', title: t('tag.kiloChannel') }, 'Kilo') : null,
           m.isNew === true ? h('span', { className: 'ofm_newtag', title: t('tag.newTitle') }, t('tag.new')) : null,
           m.hot === true ? h('span', { className: 'ofm_hottag', title: t('tag.hotTitle') }, t('tag.hot')) : null,
-          h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
-        h('div', { className: 'ofm_cardname', title: m.name }, m.name),
-        h('div', { className: 'ofm_id', title: m.id }, m.label ?? m.id),
+          eacRegionUnavailable
+            ? h('span', { className: 'ofm_badge region-blocked', title: t('eac.pillUnreachable') }, t('eac.regionUnavailable'))
+            : h('span', { className: 'ofm_badge ' + (listed ? 'unknown' : m.availability), title: listed ? t('hint.listed') : undefined }, listed ? t('state.listed') : t(stateKey))),
+        h('div', { className: 'ofm_cardname', title: eacDisplayName(m.name) }, eacDisplayName(m.name)),
+        h('div', { className: 'ofm_id', title: eacDisplayName(m.id, m.channel === 'eac') }, eacDisplayName(m.label ?? m.id, m.channel === 'eac')),
         h('div', { className: 'ofm_tags' },
           m.hiddenByUser === true ? h('span', { className: 'ofm_tag' }, t('visibility.hidden')) : null,
           m.hiddenByAllowlist === true ? h('span', { className: 'ofm_tag' }, t('visibility.notSelected')) : null,
@@ -4159,8 +8569,8 @@ window.__ModuleLoader__.load({
           m.fast === true ? h('span', { className: 'ofm_tag fast', title: t('tag.fastTitle') }, t('tag.fast')) : null,
           h('span', { className: 'ofm_tag' }, m.vision ? t('tag.vision') : t('tag.text')),
           m.reasoning ? h('span', { className: 'ofm_tag' }, m.canDisableThinking === false ? t('tag.thinkingShared') : t('tag.thinking')) : null,
-          h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(m.contextWindow)}`),
-          h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(m.maxOutput)}`),
+          h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${m.contextWindow > 0 ? kilo(m.contextWindow) : '—'}`),
+          h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${m.maxOutput > 0 ? kilo(m.maxOutput) : '—'}`),
           rung === undefined ? null
             : h('span', { className: 'ofm_tag', title: t('tag.rungTitle').replace('{ladder}', m.budgets.map(row => `${row.name} ${kilo(row.tokens)}`).join(' · ')) },
               `${t('tag.rung')} ${kilo(rung.tokens)}`),
@@ -4183,6 +8593,15 @@ window.__ModuleLoader__.load({
             eacLogin === undefined ? null : h('div', { className: 'ofm_row' },
               h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                 eacLogin.busy ? t('eac.starting') : t('eac.login'))))
+          : null,
+        (isEacModels && eacModelsLocked === true) || (isNvidiaNim && nvidiaNimLocked === true)
+          ? h(Fragment, null,
+            h('p', { className: 'ofm_note' }, t('eacModels.lockedNote')),
+            h('div', { className: 'ofm_row' },
+              eacLogin === undefined ? null : h(Button, {
+                kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login,
+              }, eacLogin.busy ? t('eac.starting') : t('eac.login')),
+              h(StarButton, { t })))
           : null,
         listed ? h('p', { className: 'ofm_note' }, t('hint.listed'))
           : manual && m.availability !== 'available' ? h('p', { className: 'ofm_note' }, m.detail || t(stateKey))
@@ -4235,8 +8654,11 @@ window.__ModuleLoader__.load({
           m.hiddenByLane === true ? h('p', { className: 'ofm_note' }, t('visibility.laneHidden')) : null,
           m.hiddenByUser === true && (m.visibleIds ?? []).length > 0 ? h('p', { className: 'ofm_note' }, t('visibility.selectedBlocked')) : null),
         onBench === undefined ? null : h('div', { className: 'ofm_row' },
-          h(Button, { disabled: bench?.running === true, onClick: () => onBench(m) }, bench?.running === true ? t('bench.running') : t('bench.run')),
-          bench?.result === undefined ? null : h('span', { className: 'ofm_note' }, bench.result)))
+          bench?.running && bench.cancel
+            ? h(Button, { key: 'cancel', kind: 'ghost', onClick: bench.cancel, 'aria-label': `${t('bench.cancel')} · ${m.name || m.id}` }, t('bench.cancel'))
+            : h(Button, { key: 'test', disabled: bench?.running === true || cardLocked || benchBlocked, onClick: () => onBench(m),
+              'aria-label': `${t('bench.run')} · ${m.name || m.id}` }, t('bench.run')),
+          h('span', { className: 'ofm_note', role: 'status', style: { overflowWrap: 'anywhere' } }, bench?.running ? t('bench.running') : bench?.result)))
     }
 
     /**
@@ -4448,13 +8870,161 @@ window.__ModuleLoader__.load({
         kilo: rows.filter(model => model.channel === 'kilo').length }
     }
 
+    /** Keep the same freshness window as freshNvidiaAuthorization in src/aggregate.js. */
+    function discoveryAccessStatus(auth, now = Date.now()) {
+      if (auth?.verificationFailure === 'gateway-unreachable' || auth?.network?.gateway === 'unreachable') return 'unreachable'
+      if (!auth || auth.unverified || auth.verificationFailure != null) return 'unverified'
+      if (auth.available === false || auth.mode === null || auth.mode === 'direct') return 'noLane'
+      if (auth.reason === 'unstarred') return 'needStar'
+      if (auth.authorized === false && (!auth.local || auth.reason)) return 'loginRequired'
+      if (auth.starred === false && (auth.local || auth.authorized === true)) return 'needStar'
+      if (auth.authorized === false) return 'loginRequired'
+      const age = now - auth.checkedAt
+      if (auth.available === true && auth.mode === 'worker' && auth.authorized === true && auth.starred === true
+          && Number.isFinite(auth.checkedAt) && age >= 0 && age <= 30_000) return 'verified'
+      return 'unverified'
+    }
+
+    function isNvidiaNimModel(model) {
+      return model.providerId === 'nvidia_nim' || (typeof model.id === 'string' && model.id.startsWith('nvidia_nim/'))
+    }
+
+    function modelTestBlocked(model, auth, settings) {
+      if (settings?.enabled === false || model.needsReauth === true || model.available === false || model.kind === 'embedding') return true
+      if (model.routable === false && !model.hiddenByUser && !model.hiddenByGroup && !model.hiddenByLane && !model.hiddenByAllowlist) return true
+      if (isNvidiaNimModel(model)) return discoveryAccessStatus(auth) !== 'verified'
+      if (model.channel !== 'eac' || auth?.mode === 'direct') return false
+      return !auth?.authorized || auth.unverified === true || !!auth.verificationFailure || auth.starred === false || auth.regionUnavailable === true
+    }
+
+    /** Provider discovery stays separate from the routable model catalog. */
+    function ProviderDiscovery(props) {
+      const { t, summary, auth, eacLogin, go, goStudio, reloadSummary } = props
+      const [state, setState] = useState({ status: 'loading', registry: [], configured: {} })
+      const [query, setQuery] = useState('')
+      const [attempt, setAttempt] = useState(0)
+      const [access, setAccess] = useState('')
+      const checking = access === 'checking'
+      const current = discoveryAccessStatus(auth)
+      useEffect(() => {
+        if (current !== 'verified') return
+        setAccess(previous => previous && previous !== 'checking' ? current : previous)
+        const timer = setTimeout(() => setAccess(previous => !previous || previous === 'verified' ? 'unverified' : previous), auth.checkedAt + 30_001 - Date.now())
+        return () => clearTimeout(timer)
+      }, [current, auth?.checkedAt])
+      const checkAccess = async () => {
+        if (checking || eacLogin.busy) return
+        setAccess('checking')
+        try {
+          const result = await eacLogin.refresh()
+          setAccess(discoveryAccessStatus(result))
+          if (result) reloadSummary?.()
+        } catch {
+          setAccess('unreachable')
+        }
+      }
+      useEffect(() => {
+        let alive = true
+        api('/providers').then(value => {
+          if (!alive) return
+          setState({ status: 'ready', registry: Array.isArray(value?.registry) ? value.registry : [], configured: value?.configured?.providers ?? {} })
+        }).catch(() => { if (alive) setState(current => ({ ...current, status: 'error' })) })
+        return () => { alive = false }
+      }, [attempt])
+      if (state.status !== 'ready') return h('section', { className: 'ofm_provider_discovery ofm_panel', 'aria-busy': state.status === 'loading' ? 'true' : undefined },
+        h('div', { className: 'ofm_paneltitle' }, t('agg.configuredTitle')),
+        h('p', { className: 'ofm_note' }, state.status === 'loading' ? t('loading') : t('agg.loadFailed')),
+        state.status === 'error' ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { setState({ status: 'loading', registry: [], configured: {} }); setAttempt(value => value + 1) } }, t('retry')) : null)
+      const rows = state.registry
+      const outcome = access === 'verified' ? current : access
+      const nimReady = current === 'verified' && (!outcome || outcome === 'verified')
+      const contributions = new Map()
+      for (const model of summary.catalog) {
+        if (summary.settings.enabled === false || model.channel !== 'aggregate' || model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist) continue
+        if (model.route !== 'our-free-model' && !(model.route === 'our-free-model-region' && summary.settings.exposeRegionModels !== false)) continue
+        const id = model.providerId ?? model.id.split('/')[0]
+        contributions.set(id, (contributions.get(id) ?? 0) + 1)
+      }
+      const needle = query.trim().toLocaleLowerCase()
+      const matching = rows.map(provider => {
+        const models = (provider.modelCatalog ?? provider.models ?? []).map(model => typeof model === 'string' ? { id: model, name: model } : model)
+        const providerText = `${provider.name} ${provider.id} ${provider.category} ${provider.format}`.toLocaleLowerCase()
+        const modelRows = models.filter(model => `${model.name ?? ''} ${model.id ?? ''}`.toLocaleLowerCase().includes(needle))
+        return { provider, models: needle && !providerText.includes(needle) ? modelRows : models, matchesProvider: !needle || providerText.includes(needle) }
+      }).filter(row => !needle || row.matchesProvider || row.models.length > 0)
+      return h('section', { className: 'ofm_provider_discovery ofm_panel', 'aria-labelledby': 'ofm-provider-discovery-title' },
+        h('div', { className: 'ofm_paneltitle', style: { flexWrap: 'wrap' } },
+          h('span', { id: 'ofm-provider-discovery-title' }, t('mdl.discovery.title')),
+          h('span', { className: 'ofm_sec_hint', role: 'status' }, t('mdl.discovery.count').replace('{shown}', String(matching.length)).replace('{total}', String(rows.length)))),
+        h('p', { className: 'ofm_note' }, t('mdl.discovery.catalogNote')),
+        h('div', { className: 'ofm_directoryactions' },
+          goStudio ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => goStudio('overview') }, t('mdl.discovery.studio')) : null,
+          !nimReady ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => go?.('eac') }, t('mdl.discovery.openEac')) : null,
+          !nimReady ? h(StarButton, { t, repo: auth?.repo || undefined }) : null,
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: checking || eacLogin.busy, 'aria-busy': checking, onClick: checkAccess }, checking ? t('mdl.discovery.checking') : t('mdl.discovery.checkEac')),
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => go?.('aggregate') }, t('mdl.discovery.openProviders'))),
+        outcome ? h('p', { className: 'ofm_directory_status', role: 'status', 'data-status': outcome }, t('mdl.discovery.' + outcome)) : null,
+        h('input', { className: 'ofm_input', type: 'search', value: query, onChange: event => setQuery(event.target.value), 'aria-label': t('mdl.discovery.search'), placeholder: t('mdl.discovery.search') }),
+        matching.length ? null : h('p', { className: 'ofm_note' }, t('mdl.discovery.empty')),
+        h('div', { className: 'ofm_directory', style: { maxHeight: 'min(38vh, 360px)', overflow: 'auto' } }, matching.map(({ provider, models: modelRows }) => {
+          const saved = state.configured[provider.id]
+          const ready = saved?.enabled !== false && (saved?.hasKey === true || (saved && provider.authKind === 'none'))
+          const locked = provider.id === 'nvidia_nim' && !nimReady
+          const count = ready && !locked ? contributions.get(provider.id) ?? 0 : 0
+          const stateLabel = locked ? t('mdl.discovery.starRequired')
+            : count > 0 ? t('mdl.discovery.available')
+              : saved?.enabled === false ? t('mdl.discovery.disabled')
+                : ready ? t('mdl.discovery.configured') : t('mdl.discovery.setup')
+          return h('article', { className: 'ofm_provider ofm_provider_discovery_card', key: provider.id, 'data-provider': provider.id },
+            h('div', { className: 'ofm_cardhead' },
+              h('span', { className: 'ofm_cardname', title: provider.name }, provider.name),
+              h('span', { className: `ofm_tagpill${count > 0 ? ' free' : ''}` }, stateLabel)),
+            h('div', { className: 'ofm_id' }, provider.id),
+            h('div', { className: 'ofm_pickmeta' },
+              h('span', { className: 'ofm_tag' }, provider.category ?? provider.authKind),
+              h('span', { className: 'ofm_tag' }, t('agg.modelCount').replace('{n}', String(provider.modelCount ?? provider.models?.length ?? 0))),
+              count > 0 ? h('span', { className: 'ofm_tag' }, t('agg.contributes').replace('{n}', String(count))) : null),
+            locked ? h('p', { className: 'ofm_note' }, t('mdl.discovery.nimHelp'))
+              : !ready ? h('p', { className: 'ofm_note' }, t('mdl.discovery.setupHelp'))
+                : count === 0 ? h('p', { className: 'ofm_note' }, t('agg.contributesNone')) : null,
+            modelRows.length > 0 && h('details', { className: 'ofm_provider_models', style: { paddingTop: 8, borderTop: '1px solid var(--dsw-alias-border-l1)', minWidth: 0 } },
+              h('summary', null, t('mdl.discovery.browse').replace('{n}', String(modelRows.length))),
+              h('ul', { style: { listStyle: 'none', padding: 0, margin: '8px 0 0', maxHeight: 240, overflow: 'auto' } }, modelRows.map(model => h('li', { key: model.id, style: { display: 'grid', gap: 4, padding: '7px 0', borderBottom: '1px solid var(--dsw-alias-border-l1)', minWidth: 0 } },
+                h('span', { style: { overflowWrap: 'anywhere' } }, model.name ?? model.id),
+                h('code', { style: { overflowWrap: 'anywhere' } }, model.id),
+                h('span', { className: 'ofm_provider_model_facts' },
+                  model.vision === true ? h('span', { className: 'ofm_tag' }, t('tag.vision')) : null,
+                  model.reasoning === true ? h('span', { className: 'ofm_tag' }, t('tag.thinking')) : null,
+                  model.contextWindow ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(model.contextWindow)}`) : null))))),
+            h('div', { className: 'ofm_directoryactions' },
+              provider.credentialUrl ? h('a', { className: 'ofm_starlink', href: provider.credentialUrl, target: '_blank', rel: 'noreferrer noopener' }, t('agg.credential')) : h('span'),
+              h('button', { type: 'button', className: 'ofm_btn primary', onClick: () => go('aggregate') }, ready ? t('agg.manage') : t('agg.connect')),
+              locked ? h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => go('eac') }, t('mdl.discovery.openEac')) : null))
+        })))
+    }
+
     function Roster(props) {
-      const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy } = props
+      const { summary, t, onBench, benches = {}, auth, eacLogin, only, onApply, busy, go, goStudio, reloadSummary } = props
       const perfFigures = usePerfFigures()
+      const [search, setSearch] = useState('')
+      const [visibleCount, setVisibleCount] = useState(24)
+      const [, setExpiredAt] = useState(0)
+      useEffect(() => {
+        if (discoveryAccessStatus(auth) !== 'verified') return
+        const timer = setTimeout(() => setExpiredAt(auth.checkedAt), auth.checkedAt + 30_001 - Date.now())
+        return () => clearTimeout(timer)
+      }, [auth?.checkedAt])
       // 免费页与水位采用相同范围：匿名免费模型和 Kilo；其他付费来源留在各自页面。
-      const roster = only === undefined ? summary.catalog
-        : only === 'eac' ? summary.catalog.filter(m => m.channel === 'eac')
+      const granted = useEacCatalogAccess(auth)
+      const visible = summary.catalog.filter(m =>
+        m.providerId !== 'eac_models' && !m.id?.startsWith('eac_models/'))
+      const pool = only === undefined ? visible
+        : only === 'eac' ? visible.filter(m => granted && m.channel === 'eac')
           : summary.catalog.filter(isFreePoolModel)
+      const needle = only === undefined ? search.trim().toLocaleLowerCase() : ''
+      const labels = VISIBILITY_LANE_LABEL(t)
+      const roster = needle ? pool.filter(model => [model.name, model.id, model.channel, model.providerId, labels[model.visibilityLane]]
+        .some(value => value && value.toLocaleLowerCase().includes(needle))) : pool
       // Featured rows lead their group: the pinned flag rides the catalog row, so
       // the order is the same on the EAC page and in the onboarding roster, and a
       // row that is not featured keeps its upstream order.
@@ -4544,24 +9114,41 @@ window.__ModuleLoader__.load({
         })
       }
       // 只有拿到过明确判定（网关答过 /eac/status）且未授权时才上锁：状态未知
-      // 不该显示一把凭空的锁，网关不可达时本地记录仍算已授权。
-      const locked = auth !== undefined && auth.available === true && auth.authorized !== true
+      // 不该显示一把凭空的锁；核验失败时沿用上次明确判定。
+      const locked = auth?.available === true && (auth.authorized === false || auth.starred === false)
+      // EAC requires both explicit positive authorization and a positive Star
+      // verdict. Unknown or partial auth state stays locked until /eac/status
+      // can verify both fields.
+      const nvidiaNimLocked = discoveryAccessStatus(auth) !== 'verified'
+      const eacModelsLocked = auth?.available !== true || auth.mode !== 'worker'
+        || auth.authorized !== true || auth.starred !== true || auth.unverified === true || auth.verificationFailure != null
+      const count = only === undefined ? visibleCount : roster.length
+      const renderCard = model => {
+        const id = model.testModelId ?? model.id
+        const label = model.nativeProvider ? model.providerId : labels[model.visibilityLane] ?? model.channel
+        return h(ModelCard, {
+          key: id, model, t, onBench, locked: model.channel === 'eac' && locked,
+          sourceLabel: only === undefined && !['eac', 'kilo'].includes(model.channel) ? label : undefined,
+          nvidiaNimLocked: nvidiaNimLocked && isNvidiaNimModel(model),
+          eacModelsLocked: eacModelsLocked && (model.providerId === 'eac_models' || (typeof model.id === 'string' && model.id.startsWith('eac_models/'))),
+          eacLogin,
+          eacRegionUnavailable: model.channel === 'eac' && auth?.regionUnavailable === true,
+          onVisibility: toggleModel, busy, perf: perfFigures[model.id],
+          bench: benches[id], benchBlocked: modelTestBlocked(model, auth, summary.settings),
+        })
+      }
       const group = (title, list, hint) => list.length === 0 ? null
         : h('div', { className: 'ofm_sec', style: { gap: 8 } },
           h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_sec_title', style: { fontSize: 12.5 } }, title),
             hint === undefined ? null : h('span', { className: 'ofm_sec_hint' }, hint)),
-          h('div', { className: 'ofm_grid' }, list.map(m => h(ModelCard, {
-            key: m.id, model: m, t, onBench, locked: m.channel === 'eac' && locked, eacLogin,
-            onVisibility: toggleModel, busy,
-            perf: perfFigures[m.id],
-            bench: { running: benches[m.id]?.running === true, ...benches[m.id]?.result === undefined ? {} : { result: benches[m.id].result } },
-          }))))
+          h('div', { className: 'ofm_grid' }, list.map(renderCard)))
       // The lane closed at the gate is the one "no EAC models" case the page can
       // explain without a log (issue #60): on a host the kernel gave no profile,
       // the group never renders and nothing else on the page names the reason.
       const laneNote = summary.laneAvailable === false && !summary.catalog.some(m => m.channel === 'eac')
         ? h('p', { className: 'ofm_note' }, t('roster.noLane')) : null
       return h(Fragment, null,
+        only !== 'eac' && eacLogin ? h(ProviderDiscovery, { t, summary, auth, eacLogin, go, goStudio, reloadSummary }) : null,
         laneNote,
         onApply === undefined ? null : h('div', { className: 'ofm_sec' },
           h('p', { className: 'ofm_note' }, t('visibility.hint')),
@@ -4602,9 +9189,16 @@ window.__ModuleLoader__.load({
             label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: summary.settings.hideFreeModels !== true }) }),
           h(Switch, { checked: summary.settings.hideEacModels === true, disabled: busy,
             label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: summary.settings.hideEacModels !== true }) })),
-        group(t('roster.selectable'), available),
-        group(t('state.region-blocked'), limited, t('hint.region')),
-        group(t('visibility.unlisted'), unlisted))
+        only === undefined ? h('div', { className: 'ofm_row' },
+          h('input', { className: 'ofm_input', style: { flex: '1 1 180px', minWidth: 0 }, type: 'search', value: search,
+            'aria-label': t('roster.search'), placeholder: t('roster.search'),
+            onChange: event => { setSearch(event.target.value); setVisibleCount(24) } }),
+          h('span', { className: 'ofm_note', role: 'status' }, roster.length === 0 ? t('roster.empty')
+            : t('guide.showing').replace('{shown}', String(Math.min(count, roster.length))).replace('{total}', String(roster.length)))) : null,
+        group(t('roster.selectable'), available.slice(0, count)),
+        group(t('state.region-blocked'), limited.slice(0, Math.max(0, count - available.length)), t('hint.region')),
+        group(t('visibility.unlisted'), unlisted.slice(0, Math.max(0, count - available.length - limited.length))),
+        count < roster.length ? h(Button, { kind: 'ghost', onClick: () => setVisibleCount(current => current + 24) }, t('guide.showMore')) : null)
     }
 
     // ── dashboard ─────────────────────────────────────────────────────────────
@@ -4617,6 +9211,198 @@ window.__ModuleLoader__.load({
     // saturation, so the panel and the server can never disagree about the
     // color. The panel renders nothing at all when the host has no lane or the
     // gateway is dark — a gauge that lies would be worse than no gauge.
+    const guideTaskNames = t => ({ code: t('guide.code'), creative: t('guide.creative'), document: t('guide.document'), vision: t('guide.images') })
+    const guideStates = t => ({ available: t('guide.available'), listed: t('guide.listed'), unknown: t('guide.unprobed'), unavailable: t('guide.unavailable'), throttled: t('guide.throttled'), 'region-blocked': t('guide.region'), 'transport-unavailable': t('guide.transport') })
+    const guideSources = t => ({ manual: t('guide.manual'), probe: t('guide.probe'), passive: t('guide.passive'), listing: t('guide.listing') })
+    const guidePrompts = t => ({ code: t('guide.promptCode'), creative: t('guide.promptCreative'), document: t('guide.promptDocument'), vision: t('guide.promptVision') })
+    const guideClearFilters = { availability: 'all', routable: 'all', vision: 'all', reasoning: 'all', minContext: 0, minOutput: 0 }
+    const guideCapacity = (value, t) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value.toLocaleString(t.locale) : t('guide.unknown')
+    const guideFlag = (value, t) => value === true ? t('guide.yes') : value === false ? t('guide.no') : t('guide.unknown')
+    const guideReasonText = (model, filters, t) => [
+      filters.vision === 'yes' && model.vision === true ? t('guide.reasonVision') : '',
+      filters.reasoning === 'yes' && model.reasoning === true ? t('guide.reasonReasoning') : '',
+      filters.minContext > 0 ? t('guide.reasonContext').replace('{n}', guideCapacity(filters.minContext, t)) : '',
+      filters.minOutput > 0 ? t('guide.reasonOutput').replace('{n}', guideCapacity(filters.minOutput, t)) : '',
+      filters.routable === 'yes' && model.routable === true ? t('guide.reasonRoutable') : '',
+    ].filter(Boolean).join(' · ') || t('guide.reasonFacts')
+
+    function guideFacts(model, t) {
+      const measurement = guideMeasurement(model)
+      return [
+        [t('guide.channel'), model.channel || t('guide.unknown')],
+        [t('guide.context'), guideCapacity(model.contextWindow, t)],
+        [t('guide.output'), guideCapacity(model.maxOutput, t)],
+        [t('guide.vision'), guideFlag(model.vision, t)],
+        [t('guide.reasoning'), guideFlag(model.reasoning, t)],
+        [t('guide.availability'), guideStates(t)[guideAvailability(model)]],
+        [t('guide.routable'), guideFlag(model.routable, t)],
+        [t('guide.source'), guideSources(t)[model.availabilitySource] || t('guide.unknown')],
+        [t('guide.ttft'), measurement.ttftMs === undefined ? t('guide.unknown') : `${measurement.ttftMs.toLocaleString(t.locale)} ms`],
+        [t('guide.measuredAt'), measurement.at === undefined ? t('guide.unknown') : new Date(measurement.at).toLocaleString(t.locale)],
+        [t('guide.sample'), measurement.sample ?? t('guide.unknown')],
+        [t('guide.cost'), t('guide.unknown')],
+      ]
+    }
+
+    function GuideCompare({ models, t, onClose }) {
+      const dialog = useRef(null)
+      useEffect(() => {
+        const node = dialog.current
+        const close = event => {
+          if (event.key !== 'Escape') return
+          const openDialogs = [...document.querySelectorAll('.ofm_scrim [aria-modal="true"]')]
+          if (openDialogs.at(-1) !== node) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          onClose()
+        }
+        window.addEventListener('keydown', close, true)
+        return () => window.removeEventListener('keydown', close, true)
+      }, [onClose])
+      return ReactDOM.createPortal(h('div', { className: 'ofm_scrim ofm_guidebackdrop', onClick: onClose },
+        h('div', { className: 'ofm_modal ofm_guidecompare', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('guide.compare'), tabIndex: -1, ref: dialog, onClick: event => event.stopPropagation() },
+          h('div', { className: 'ofm_annhead' }, h('h3', { className: 'ofm_anntitle' }, t('guide.compare'))),
+          h('div', { className: 'ofm_annbody' }, h('p', null, t('guide.compareNote')),
+            h('div', { className: 'ofm_guidetable' }, h('table', null,
+              h('thead', null, h('tr', null, h('th', null, t('guide.fact')), models.map(model => h('th', { key: guideModelKey(model) }, model.name || model.id)))),
+              h('tbody', null, guideFacts(models[0] ?? { id: '' }, t).map(([label], index) => h('tr', { key: label },
+                h('th', { scope: 'row' }, label), models.map(model => h('td', { key: guideModelKey(model) }, guideFacts(model, t)[index][1])))))))),
+          h('div', { className: 'ofm_modalfoot' }, h(Button, { onClick: onClose }, t('guide.close'))))), document.body)
+    }
+
+    function GuidePage({ t, data, go, goStudio }) {
+      const [task, setTask] = useState('code')
+      const [filters, setFilters] = useState(() => guideFiltersFor('code'))
+      const [catalog, setCatalog] = useState(() => data.catalog ?? [])
+      const [pending, setPending] = useState(false)
+      const [skeleton, setSkeleton] = useState(false)
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [selected, setSelected] = useState([])
+      const [comparing, setComparing] = useState(false)
+      const [visibleCount, setVisibleCount] = useState(18)
+      const live = useRef(false)
+      const generation = useRef(0)
+      const inFlight = useRef(false)
+      useEffect(() => { setCatalog(data.catalog ?? []) }, [data.catalog])
+      const refresh = useCallback(async () => {
+        if (inFlight.current) return
+        inFlight.current = true
+        const current = ++generation.current
+        setPending(true); setError('')
+        const timer = setTimeout(() => { if (live.current && current === generation.current) setSkeleton(true) }, 200)
+        try {
+          const payload = await api('/summary')
+          if (!Array.isArray(payload.catalog)) throw new Error(t('guide.failed'))
+          if (live.current && current === generation.current) setCatalog(payload.catalog)
+        } catch (reason) {
+          if (live.current && current === generation.current) setError(String(reason?.message ?? reason))
+        } finally {
+          clearTimeout(timer)
+          if (live.current && current === generation.current) { inFlight.current = false; setPending(false); setSkeleton(false) }
+        }
+      }, [t])
+      useEffect(() => {
+        live.current = true
+        void refresh()
+        return () => { live.current = false; generation.current++; inFlight.current = false }
+      }, [refresh])
+      useEffect(() => { setSelected(previous => previous.filter(key => catalog.some(model => guideModelKey(model) === key))) }, [catalog])
+      const result = useMemo(() => selectGuideModels(catalog, filters), [catalog, filters])
+      const comparison = selected.map(key => catalog.find(model => guideModelKey(model) === key)).filter(Boolean)
+      useEffect(() => { setVisibleCount(18) }, [task, filters])
+      const patch = value => setFilters(previous => ({ ...previous, ...value }))
+      const prompt = guidePrompts(t)[task]
+      const showModel = model => {
+        // Picker routes are shared across channels. Open the page that owns this model.
+        if (model.nativeProvider === true) return goStudio ? goStudio('native') : go('subscriptions')
+        if (model.accountChannel === true) return go('channels')
+        if (model.channel === 'combo') return go('routing')
+        if (model.channel === 'subscription') return go('subscriptions')
+        if (model.channel === 'eac' || model.channel === 'aggregate') return go(model.channel)
+        go(isFreePoolModel(model) ? 'free' : 'channels')
+      }
+      const select = (key, label, options) => h('label', { key }, label, h('select', { value: String(filters[key]), onChange: event => patch({ [key]: event.target.value }) },
+        Object.entries(options).map(([value, name]) => h('option', { value, key: value }, name))))
+      const booleanOptions = { all: t('guide.all'), yes: t('guide.yes'), no: t('guide.no') }
+      return h('div', { className: 'ofm_page ofm_guide' },
+        h('header', { className: 'ofm_hero ofm_glass' }, h('div', { className: 'ofm_pagehead' },
+          h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('guide.title')), h('p', { className: 'ofm_pagesub' }, t('guide.sub'))),
+          h('div', { className: 'ofm_guideactions' }, h(Button, { disabled: pending, onClick: refresh }, t('guide.refresh')),
+            h(Button, { disabled: !comparison.length, onClick: () => setComparing(true) }, `${t('guide.compare')} (${comparison.length}/3)`)))),
+        h('div', { className: 'ofm_guidetasks', 'aria-label': t('guide.task') }, GUIDE_TASKS.map(id => h('button', {
+          type: 'button', key: id, 'aria-pressed': task === id, className: 'ofm_btn', onClick: () => { setTask(id); setFilters(guideFiltersFor(id)); setNotice('') },
+        }, guideTaskNames(t)[id]))),
+        h('section', { className: 'ofm_guidefilters', 'aria-label': t('guide.filters') },
+          select('availability', t('guide.availability'), { all: t('guide.all'), ...guideStates(t) }),
+          select('routable', t('guide.routable'), booleanOptions), select('vision', t('guide.vision'), booleanOptions), select('reasoning', t('guide.reasoning'), booleanOptions),
+          h('label', null, t('guide.minContext'), h('input', { type: 'number', min: 0, step: 1, value: filters.minContext, onChange: event => patch({ minContext: Math.max(0, Number(event.target.value) || 0) }) })),
+          h('label', null, t('guide.minOutput'), h('input', { type: 'number', min: 0, step: 1, value: filters.minOutput, onChange: event => patch({ minOutput: Math.max(0, Number(event.target.value) || 0) }) })),
+          h(Button, { kind: 'ghost', onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))),
+        h('p', { className: 'ofm_note' }, t('guide.order')),
+        error ? h('div', { className: 'ofm_callout', role: 'alert' }, h('p', null, t('guide.failed'), ' ', error), h(Button, { disabled: pending, onClick: refresh }, t('guide.retry'))) : null,
+        h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, t('guide.results').replace('{n}', String(result.total)), pending ? ` · ${t('guide.loading')}` : ''),
+        notice ? h('div', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
+        skeleton ? h('div', { className: 'ofm_guideskeleton', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')) : null,
+        h('div', { className: 'ofm_guidecards', 'aria-busy': pending }, result.models.slice(0, visibleCount).map(model => {
+          const key = guideModelKey(model), checked = selected.includes(key)
+          return h('article', { className: 'ofm_guidecard', key }, h('h3', null, model.name || model.id), h('code', { className: 'ofm_guideid' }, model.id),
+            h('p', { className: 'ofm_guidereason' }, guideReasonText(model, filters, t)),
+            h('dl', null, guideFacts(model, t).map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
+            h('div', { className: 'ofm_guidecardactions' },
+              h(Button, { kind: 'ghost', onClick: () => copy(model.id, ok => { if (live.current) setNotice(ok ? t('guide.copied') : t('guide.copyFailed')) }) }, t('guide.copyModelId')),
+              h(Button, { kind: 'ghost', onClick: () => showModel(model) }, t('guide.openModels')),
+              h('button', { type: 'button', className: 'ofm_btn', 'aria-pressed': checked, disabled: !checked && selected.length >= 3,
+                onClick: () => setSelected(previous => checked ? previous.filter(id => id !== key) : [...previous, key].slice(0, 3)),
+              }, checked ? t('guide.remove') : t('guide.addCompare'))))
+        })),
+        result.total > visibleCount ? h('div', { className: 'ofm_guideactions ofm_guidemore' },
+          h(Button, { kind: 'ghost', onClick: () => setVisibleCount(count => Math.min(count + 18, result.total)) }, t('guide.showMore')),
+          h('span', { className: 'ofm_note' }, t('guide.showing').replace('{shown}', String(Math.min(visibleCount, result.total))).replace('{total}', String(result.total)))) : null,
+        !result.total ? h('div', { className: 'ofm_panel' }, h('p', null, t('guide.empty')), h(Button, { onClick: () => setFilters(guideClearFilters) }, t('guide.clear'))) : null,
+        selected.length ? h('section', { className: 'ofm_panel ofm_guidecomparebar', 'aria-label': t('guide.compare') },
+          h('div', { className: 'ofm_guideactions' }, h('h3', null, t('guide.compare')),
+            h('span', { className: 'ofm_note' }, `${comparison.length}/3`),
+            h(Button, { disabled: !comparison.length, onClick: () => setComparing(true) }, t('guide.compare'))),
+          h('ul', null, comparison.map(model => h('li', { key: guideModelKey(model) },
+            h('span', null, model.name || model.id), h('code', null, model.id),
+            h(Button, { kind: 'ghost', onClick: () => setSelected(previous => previous.filter(id => id !== guideModelKey(model))) }, t('guide.remove')))))) : null,
+        h('section', { className: 'ofm_panel ofm_guideprompt' }, h('div', { className: 'ofm_guideactions' }, h('h3', null, t('guide.prompt')),
+          h(Button, { onClick: () => copy(prompt, ok => { if (live.current) setNotice(ok ? t('guide.copied') : t('guide.copyFailed')) }) }, t('guide.copy'))),
+          task === 'creative' ? h('p', { className: 'ofm_note' }, t('guide.creativeNote')) : null,
+          h('textarea', { 'aria-label': t('guide.prompt'), rows: 5, readOnly: true, value: prompt })),
+        comparing ? h(GuideCompare, { models: comparison, t, onClose: () => setComparing(false) }) : null)
+    }
+    function createPoolController({ readPool, publish, setInterval, clearInterval }) {
+      let started = false
+      let disposed = false
+      let timer
+      const load = async () => {
+        if (disposed) return
+        let snapshot
+        try {
+          const data = await readPool()
+          snapshot = { pool: data?.pool != null ? data : null, poolError: '' }
+        } catch (error) {
+          const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
+          snapshot = { pool: null, poolError: code }
+        }
+        if (!disposed) publish(snapshot)
+      }
+      return {
+        start() {
+          if (started || disposed) return
+          started = true
+          void load()
+          if (!disposed) timer = setInterval(load, 30_000)
+        },
+        dispose() {
+          if (disposed) return
+          disposed = true
+          if (timer !== undefined) clearInterval(timer)
+        },
+      }
+    }
     const POOL_REPO_URL = 'https://github.com/Ebony-Vinyl/dsh-our-free-model'
     const FISH_PATH = 'M1 7c2.5-3.5 7-5 11-3.2L18.5 1v12L12 10.2C8 12 3.5 10.5 1 7zm16.4 0l5.1-3.4v6.8L17.4 7zM8.4 5.6a1 1 0 11-2 0 1 1 0 012 0z'
 
@@ -4671,26 +9457,13 @@ window.__ModuleLoader__.load({
       const [pool, setPool] = useState(undefined)
       const [poolError, setPoolError] = useState('')
       useEffect(() => {
-        let alive = true
-        // The gateway can be slow under exactly the load this panel reports;
-        // the 8s api() default would abort while the backend is still waiting.
-        const load = () => api('/pool', { timeout: 25_000 })
-          .then(data => {
-            if (!alive) return
-            setPool(data?.pool != null ? data : null)
-            setPoolError('')
-          })
-          .catch(error => {
-            if (!alive) return
-            setPool(null)
-            // The backend tags the failure with a fixed reason code; map it to
-            // readable text instead of hiding the panel in silence.
-            const code = /\(([^)]+)\)\s*$/.exec(String(error?.message ?? ''))?.[1] ?? ''
-            setPoolError(code)
-          })
-        load()
-        const timer = setInterval(load, 30_000)
-        return () => { alive = false; clearInterval(timer) }
+        const controller = createPoolController({
+          readPool: () => api('/pool', { timeout: 25_000 }),
+          publish: snapshot => { setPool(snapshot.pool); setPoolError(snapshot.poolError) },
+          setInterval, clearInterval,
+        })
+        controller.start()
+        return () => controller.dispose()
       }, [])
       return { pool, poolError }
     }
@@ -4766,11 +9539,40 @@ window.__ModuleLoader__.load({
       rememberEacLogin(null)
       return null
     }
+    function eacFailureText(error, t) {
+      const reason = String(error?.error ?? error?.message ?? error ?? '')
+      const code = error?.code ?? ''
+      const key = ({
+        EAC_GATEWAY_UNREACHABLE: t('eac.network.unreachable'), EAC_GATEWAY_TIMEOUT: t('eac.network.unreachable'),
+        EAC_EGRESS_DISABLED: t('eac.network.disabled'), EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'),
+        EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'), EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'),
+        EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
+        EAC_BINDING_UNCONFIRMED: t('eac.bindingUnavailable'), EAC_AUTH_EXPIRED: t('eac.sessionExpired'),
+        EAC_AUTH_REQUIRED: t('eac.network.authRequired'), EAC_GATEWAY_FORBIDDEN: t('eac.network.forbidden'),
+        EAC_AUTH_PERSIST_FAILED: t('eac.saveFailed'), EAC_LANE_UNAVAILABLE: t('eac.noLane'),
+        EAC_BAD_LINK: t('eac.sessionExpired'), EAC_GATEWAY_INVALID_RESPONSE: t('eac.network.invalid'),
+      })[code] ?? ({
+        unreachable: t('eac.network.unreachable'), timeout: t('eac.network.unreachable'), 'binding-unavailable': t('eac.bindingUnavailable'),
+        'egress-disabled': t('eac.network.disabled'), 'egress-unresponsive': t('eac.network.egressFailed'),
+        'egress-auth-required': t('eac.network.egressAuth'), 'egress-inactive': t('eac.network.egressInactive'),
+        'egress-invalid': t('eac.network.egressInvalid'),
+        expired: t('eac.sessionExpired'), 'bad-link': t('eac.sessionExpired'), 'no-lane': t('eac.noLane'),
+        'not-writable': t('eac.saveFailed'), malformed: t('eac.network.invalid'),
+        'gateway-http-401': t('eac.network.authRequired'), 'gateway-http-403': t('eac.network.forbidden'),
+      })[reason]
+      if (key) return key
+      const status = Number.isInteger(error?.gatewayStatus) ? error.gatewayStatus : /^gateway-http-\d{3}$/.test(reason) ? Number(reason.slice(-3)) : null
+      return status === null ? t('eac.network.unreachable') : t('eac.network.http').replace('{status}', String(status))
+    }
     function useEacLogin({ t, summary, onAuth }) {
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState('')
       const [pending, setPending] = useState(restoreEacLogin)
       const [copied, setCopied] = useState(false)
+      const [diagnostics, setDiagnostics] = useState(null)
+      const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
+      const [diagnosticsBusy, setDiagnosticsBusy] = useState(false)
+      const [diagnosticsError, setDiagnosticsError] = useState('')
       const starting = useRef(false)
       const cancelling = useRef(false)
       const attempt = useRef(0)
@@ -4781,13 +9583,81 @@ window.__ModuleLoader__.load({
         rememberEacLogin(value)
         setPending(value)
       }
-      const refresh = useCallback(() => {
-        api('/eac/status', { timeout: 20_000 }).then(onAuth).catch(() => onAuth({ available: true, authorized: false, login: '', unverified: true }))
+      const statusCheck = useRef(null)
+      const refresh = useCallback(() => statusCheck.current?.refresh(), [])
+      useEffect(() => {
+        let timer, flight, controller
+        const cancel = () => {
+          clearTimeout(timer)
+          controller?.abort()
+          flight = null
+        }
+        const check = async signal => {
+          let data
+          try { data = await api('/eac/status', { timeout: 20_000, signal }) }
+          catch { /* Keep the last confirmed identity for the account badge. */ }
+          if (signal.aborted) return
+          if (typeof data?.authorized === 'boolean' && !data.unverified) {
+            onAuth(data)
+            // The initial summary may have preceded this fresh verdict.
+            if (freshEacCatalog(data)) void latest.current?.reload?.()
+          }
+          else onAuth(previous => ({
+            ...data, ...previous, authorized: previous?.authorized, unverified: true,
+            ...(data?.unverified === true ? {
+              verificationFailure: data.verificationFailure,
+              regionUnavailable: data.regionUnavailable === true,
+              network: data.network,
+            } : {}),
+          }))
+          // Keep ten seconds of headroom within the server's 30s Star verdict.
+          const delay = discoveryAccessStatus(data) === 'verified'
+            ? Math.max(1000, data.checkedAt + 20_000 - Date.now()) : 60_000
+          if (!document.hidden) timer = setTimeout(resume, delay)
+          flight = null
+          return data ?? { unverified: true, verificationFailure: 'gateway-unreachable' }
+        }
+        const request = () => {
+          if (flight) return flight
+          clearTimeout(timer)
+          controller = new AbortController()
+          flight = check(controller.signal)
+          return flight
+        }
+        const resume = () => {
+          clearTimeout(timer)
+          if (!document.hidden) return request()
+        }
+        statusCheck.current = { refresh: request, cancel }
+        document.addEventListener?.('visibilitychange', resume)
+        void resume()
+        return () => {
+          document.removeEventListener?.('visibilitychange', resume)
+          statusCheck.current = null
+          cancel()
+        }
       }, [onAuth])
       const latest = useRef(summary)
       latest.current = summary
       const latestT = useRef(t)
       latestT.current = t
+
+      const openDiagnostics = async () => {
+        setDiagnosticsOpen(true)
+        if (diagnosticsBusy) return
+        setDiagnosticsBusy(true); setDiagnosticsError('')
+        try { setDiagnostics(await api('/eac/diagnostics', { timeout: 22_000 })) }
+        catch (error) { setDiagnosticsError(eacFailureText(error, latestT.current)) }
+        finally { setDiagnosticsBusy(false) }
+      }
+
+      const loginSaved = result => {
+        if (!statusCheck.current) return
+        statusCheck.current.cancel()
+        onAuth({ available: true, authorized: true, local: true, login: result.login ?? '' })
+        void refresh()
+        latest.current?.reload?.()
+      }
 
       // Schedule only after completion: slow gateway responses must not create
       // overlapping collectors. The link survives settings-page remounts.
@@ -4807,7 +9677,7 @@ window.__ModuleLoader__.load({
             if (result.status === 'ok') {
               updatePending(null)
               setNotice(t('eac.done').replace('{login}', result.login ?? ''))
-              refresh(); latest.current?.reload?.()
+              loginSaved(result)
               return
             }
             if (result.status === 'expired') {
@@ -4817,12 +9687,12 @@ window.__ModuleLoader__.load({
             else setNotice('')
           } catch (error) {
             if (!alive || cancelling.current || pendingRef.current?.link !== pending.link) return
-            const reason = String(error?.message ?? '')
-            if (reason === 'cancelled') { updatePending(null); setNotice(''); return }
-            // Never render response HTML, URL or credentials as diagnostics.
-            const safe = /^gateway-http-\d{3}$/.test(reason) ? `HTTP ${reason.slice(-3)}`
-              : ['unreachable', 'malformed', 'not-writable', 'cancelled', 'no-lane', 'bad-link', 'timeout'].includes(reason) ? reason : 'unreachable'
-            setNotice(reason === 'not-writable' ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', safe))
+            if (error?.message === 'cancelled' || error?.code === 'EAC_LOGIN_CANCELLED') { updatePending(null); setNotice(''); return }
+            if (['EAC_AUTH_EXPIRED', 'EAC_BAD_LINK', 'EAC_AUTH_REQUIRED'].includes(error?.code)) {
+              updatePending(null); setNotice(eacFailureText(error, t)); return
+            }
+            setNotice(error?.code === 'EAC_AUTH_PERSIST_FAILED' || error?.message === 'not-writable'
+              ? t('eac.saveFailed') : t('eac.pollFailed').replace('{reason}', eacFailureText(error, t)))
           }
           if (alive && pendingRef.current?.link === pending.link) timer = setTimeout(poll, 2500)
         }
@@ -4841,7 +9711,7 @@ window.__ModuleLoader__.load({
           updatePending(null)
           if (result.status === 'ok') {
             setNotice(latestT.current('eac.done').replace('{login}', result.login ?? ''))
-            refresh(); latest.current?.reload?.()
+            loginSaved(result)
           } else setNotice('')
         } catch {
           const t = latestT.current
@@ -4859,45 +9729,118 @@ window.__ModuleLoader__.load({
         try {
           const started = await post('/eac/login/start', undefined, 30_000)
           if (current !== attempt.current) return
-          if (started?.error !== undefined) { setNotice(t('eac.startFailed').replace('{reason}', started.error)); return }
+          if (started?.error !== undefined) { setNotice(eacFailureText(started, t)); return }
           updatePending({ link: started.link, url: started.url, startedAt: Date.now() })
           if (started.opened !== true) setNotice(t('eac.openManually'))
         } catch (error) {
-          if (current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', 'unreachable'))
+          if (current === attempt.current) setNotice(t('eac.startFailed').replace('{reason}', eacFailureText(error, t)))
         } finally { starting.current = false; setBusy(false) }
       }
       const logout = async () => {
         attempt.current++; updatePending(null); setBusy(true)
+        statusCheck.current?.cancel()
         try {
-          await post('/eac/logout')
-          refresh(); latest.current?.reload?.()
-        } catch { setNotice(t('eac.startFailed').replace('{reason}', 'unreachable')) } finally { setBusy(false) }
+          const result = await post('/eac/logout')
+          if (result.ok !== true) throw new Error('logout unconfirmed')
+          if (!statusCheck.current) return
+          statusCheck.current.cancel()
+          onAuth({ available: true, authorized: false, local: false, login: '' })
+          latest.current?.reload?.()
+        } catch (error) { setNotice(eacFailureText(error, t)) } finally { setBusy(false); void refresh() }
       }
-      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel }
+      return { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel,
+        diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics }
+    }
+
+    function EacNetworkDiagnostics({ t, auth, eacLogin, settings }) {
+      const { diagnostics, diagnosticsOpen, diagnosticsBusy, diagnosticsError, openDiagnostics } = eacLogin
+      const gateway = diagnostics?.gateway ?? auth?.network?.gateway ?? (auth?.available === false ? 'unconfigured'
+        : auth?.unverified === true ? auth?.verificationFailure === 'gateway-unreachable' ? 'unreachable' : 'unknown'
+          : auth?.checkedAt > 0 ? 'reachable' : 'unknown')
+      const egress = diagnostics?.egress ?? auth?.network?.egress ?? (settings?.egress ? {
+        enabled: settings.egress.enabled === true, active: settings.egress.active === true,
+        mode: settings.egress.mode, lastError: settings.egress.error ? 'EAC_EGRESS_UNRESPONSIVE' : '',
+      } : null)
+      const egressMessage = ({
+        EAC_EGRESS_UNRESPONSIVE: t('eac.network.egressFailed'), EAC_EGRESS_AUTH_REQUIRED: t('eac.network.egressAuth'),
+        EAC_EGRESS_INACTIVE: t('eac.network.egressInactive'), EAC_EGRESS_INVALID: t('eac.network.egressInvalid'),
+      })[egress?.code ?? egress?.lastError] ?? ''
+      const failed = Boolean(egressMessage || egress?.lastError)
+      const gatewayText = ({ reachable: t('eac.network.reachable'), unreachable: t('eac.pillUnreachable'), unconfigured: t('eac.network.unconfigured') })[gateway] ?? t('eac.network.unknown')
+      return h('div', { id: 'ofm-eac-diagnostics', className: 'ofm_eacdiag', 'aria-label': t('eac.network.title') },
+        h('div', { className: 'ofm_row' },
+          h('b', null, t('eac.network.title')),
+          h(Pill, { tone: gateway === 'reachable' ? 'ok' : 'warn' }, gatewayText),
+          h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, diagnosticsBusy ? t('loading') : t('eac.network.open'))),
+        diagnosticsOpen ? h('div', { className: 'ofm_eacdiagbody', role: 'status', 'aria-live': 'polite' },
+          h('dl', { className: 'ofm_eacdiagreadings' },
+            h('dt', null, t('eac.network.gateway')), h('dd', null, gatewayText),
+            h('dt', null, t('eac.network.egress')), h('dd', null, egress === null ? t('eac.network.unknown')
+              : egressMessage ? egressMessage : failed ? t('eac.network.egressFailedLabel') : egress.active ? t('eac.network.enabled') : t('eac.network.disabledLabel')),
+            h('dt', null, t('eac.network.mode')), h('dd', null, egress?.mode === 'client' ? t('eac.network.mode.client') : egress?.mode === 'subscription' ? t('eac.network.mode.subscription') : t('eac.network.mode.system')),
+            h('dt', null, t('eac.network.source')), h('dd', null, egress?.source === 'custom' ? t('eac.network.source.custom')
+              : egress?.source === 'environment' ? t('eac.network.source.environment')
+              : egress?.source === 'system' ? t('eac.network.source.system')
+              : egress?.source === 'direct' ? t('eac.network.source.direct') : t('eac.network.unknown')),
+            h('dt', null, t('eac.network.lastError')), h('dd', null, failed ? t('eac.network.egressFailedLabel') : t('eac.network.noError'))),
+          h('p', { className: 'ofm_note' }, t('eac.network.region')),
+          h('p', { className: 'ofm_note' }, t('eac.network.proxyHelp')),
+          diagnosticsError ? h('p', { className: 'ofm_note', role: 'alert' }, diagnosticsError) : null,
+          h('div', { className: 'ofm_row' },
+            h(Button, { kind: 'ghost', disabled: diagnosticsBusy, onClick: openDiagnostics }, t('eac.network.retry')),
+            h(Button, { kind: 'ghost', disabled: eacLogin.busy || auth?.available === false, onClick: eacLogin.pending ? eacLogin.refresh : eacLogin.login }, eacLogin.pending ? t('eac.recheck') : t('eac.login')))) : null)
+    }
+
+    function eacStatusBadges(auth, t) {
+      if (auth === undefined) return h(Pill, null, t('loading'))
+      return h(Fragment, null,
+        typeof auth.authorized === 'boolean'
+          ? h(Pill, { strong: true, tone: auth.authorized ? 'ok' : 'warn' }, auth.authorized ? t('eac.pillOk') : t('eac.pillLocked'))
+          : null,
+        h(Pill, { tone: !auth.unverified && auth.starred === true ? 'ok' : 'warn' },
+          auth.unverified || typeof auth.starred !== 'boolean' ? t('eac.starUnknown') : auth.starred ? t('eac.starred') : t('eac.notStarred')),
+        auth.unverified === true ? h(Pill, { tone: 'warn' }, auth.verificationFailure === 'gateway-unreachable'
+          ? t('eac.pillUnreachable') : t('eac.pillUnverified')) : null)
     }
 
     function EacAuth(props) {
-      const { t, auth, eacLogin } = props
+      const { t, auth, eacLogin, settings } = props
       const { busy, notice, pending, copied, setCopied, refresh, login, logout, cancel } = eacLogin
+      const bodyAckKey = `ofm.eac.body-ack:v1:${API}`
+      const [bodyAcknowledged, setBodyAcknowledged] = useState(() => {
+        try { return Number(localStorage.getItem(bodyAckKey)) > 0 } catch { return false }
+      })
+      const [bodyAckFailed, setBodyAckFailed] = useState(false)
+      const acknowledgeBody = () => {
+        try {
+          localStorage.setItem(bodyAckKey, String(Date.now()))
+          setBodyAcknowledged(true); setBodyAckFailed(false)
+        } catch { setBodyAckFailed(true) }
+      }
 
       if (auth === undefined) return h('p', { className: 'ofm_note' }, t('loading'))
-      if (auth.available !== true) return h('p', { className: 'ofm_note' }, t('eac.noLane'))
+      if (auth.available === false && !auth.unverified) return h(Fragment, null,
+        h('p', { className: 'ofm_note' }, t('eac.noLane')), h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
       const repo = auth.repo !== undefined && auth.repo !== '' ? auth.repo : 'Ebony-Vinyl/dsh-our-free-model'
       return h(Fragment, null,
         h('div', { className: 'ofm_row' },
-          auth.authorized === true
-            ? h(Pill, { strong: true, tone: 'ok' }, t('eac.pillOk'))
-            : h(Pill, { strong: true, tone: 'warn' }, t('eac.pillLocked')),
-          auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown')),
-          auth.unverified === true ? h(Pill, { tone: 'warn' }, t('eac.pillUnverified')) : null),
+          eacStatusBadges(auth, t),
+          auth.required === true ? h(Pill, { tone: 'err' }, t('eac.pillRequired')) : h(Pill, null, auth.required === false ? t('eac.pillCompat') : t('eac.pillUnknown'))),
         h('p', { className: 'ofm_note' }, t('eac.intro').replace('{repo}', repo)),
+        h('div', { className: 'ofm_callout' },
+          h('p', { className: 'ofm_note' }, t('eac.requestBodyNotice')),
+          bodyAcknowledged
+            ? h('p', { className: 'ofm_note', role: 'status' }, t('eac.requestBodyRecorded'))
+            : h(Button, { kind: 'ghost', onClick: acknowledgeBody }, t('eac.requestBodyAck')),
+          bodyAckFailed ? h('p', { className: 'ofm_note', role: 'alert' }, t('eac.requestBodySaveFailed')) : null),
         auth.authorized === true
           ? h('div', { className: 'ofm_row' },
             h('span', { className: 'ofm_note' }, t('eac.loggedIn').replace('{login}', auth.login !== '' && auth.login !== undefined ? auth.login : '—').replace('{when}', ago(auth.lastCheck, t.locale))),
             h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')),
             h(Button, { disabled: busy, onClick: logout }, t('eac.logout')))
           : h('div', { className: 'ofm_row' },
-            h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login }, busy ? t('eac.starting') : t('eac.login')),
+            auth.unverified ? h(Button, { disabled: busy, onClick: refresh }, t('eac.recheck')) : null,
+            auth.available === true ? h(Button, { kind: 'primary', disabled: busy || pending !== null, onClick: login }, busy ? t('eac.starting') : t('eac.login')) : null,
             h(StarButton, { t, repo })),
         pending !== null
           ? h('div', { className: 'ofm_callout' },
@@ -4905,10 +9848,11 @@ window.__ModuleLoader__.load({
               h('div', null, t('eac.waiting')),
               h(Button, { kind: 'ghost', disabled: busy, onClick: cancel }, t('eac.cancel')),
               h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 } },
-                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, pending.url),
+                h('a', { href: pending.url, target: '_blank', rel: 'noreferrer noopener', className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }, `${t('eac.error.openCurrent')}: ${pending.url}`),
                 h(Button, { kind: 'ghost', onClick: () => copy(pending.url, ok => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1600) } }) }, copied ? t('eac.copied') : t('eac.copy')))))
           : null,
-        notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null)
+        notice !== '' ? h('p', { className: 'ofm_note', role: 'status', 'aria-live': 'polite' }, notice) : null,
+        h(EacNetworkDiagnostics, { t, auth, eacLogin, settings }))
     }
 
     function Dashboard(props) {
@@ -5410,7 +10354,7 @@ window.__ModuleLoader__.load({
 
     // ── preferences ───────────────────────────────────────────────────────────
     function Preferences(props) {
-      const { summary, t, onApply, busy } = props
+      const { summary, t, onApply, busy, effects, toggleEffects } = props
       const settings = summary.settings
       const [draft, setDraft] = useState(settings)
       useEffect(() => setDraft(settings), [summary])
@@ -5423,6 +10367,12 @@ window.__ModuleLoader__.load({
           h(Switch, { checked: settings.hideFreeModels === true, disabled: busy, label: t('pref.hideFreeModels'), onChange: () => onApply({ hideFreeModels: settings.hideFreeModels !== true }) }),
           h(Switch, { checked: settings.hideEacModels === true, disabled: busy, label: t('pref.hideEacModels'), onChange: () => onApply({ hideEacModels: settings.hideEacModels !== true }) }),
           h(EffectBadge, { t, kind: 'live' })),
+        /* 视觉特效开关原先在导航右上角；它只影响本机观感，属于「插件设置」
+           而不是页面导航，放到这里和其余开关排在一起。 */
+        toggleEffects === undefined ? null : h('div', { className: 'ofm_row', style: { gap: 20 } },
+          h('span', { title: t('effects.hint') },
+            h(Switch, { checked: effects === true, label: t('effects.enabled'), onChange: toggleEffects })),
+          h('span', { className: 'ofm_note', style: { flex: '1 1 220px', minWidth: 0 } }, t('effects.hint'))),
         h('div', { className: 'ofm_row' },
           field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
           field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
@@ -5556,6 +10506,33 @@ window.__ModuleLoader__.load({
       }, [reload])
       return { ...state, reload }
     }
+    function upgradeNotice(t, data, error, checking) {
+      const raw = String(error || data?.error || '')
+      if (!raw && !data?.recoveryRequired) return null
+      // Only show allowlisted codes. Native errors may include absolute paths
+      // and transport errors may contain temporary download URLs.
+      const codes = [...new Set(`${data?.errorCode ?? ''} ${raw}`.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      let reason = t('upgrade.retryHint')
+      if (/signature|digest|sha256|integrity|verification failed/i.test(raw)) reason = t('upgrade.integrity')
+      else if (codes.some(code => ['UPDATE_FILE_LOCKED', 'EPERM', 'EBUSY'].includes(code))) reason = t('upgrade.busyFile')
+      else if (checking || /no manifest source answered|snapshot resolution failed/i.test(raw)) reason = t('upgrade.checkFailed')
+      else if (/staging failed|fetch failed|network|timed? ?out/i.test(raw)) reason = t('upgrade.network')
+      const title = data?.recoveryRequired ? t('upgrade.recovery')
+        : reason === t('upgrade.checkFailed') ? reason : t('upgrade.failed').replace('{message}', reason)
+      return h('div', { className: 'ofm_callout ofm_error ofm_update_issue', role: 'alert' },
+        h('span', null, title),
+        data?.recoveryRequired && data.recoveryBackup ? h('span', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null,
+        h('a', { href: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest', target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.official')),
+        codes.length ? h('details', null, h('summary', null, t('upgrade.details')), h('code', null, codes.join(' · '))) : null)
+    }
+    // History is diagnostic text from an earlier process. Keep the allowlisted
+    // codes and fixed copy, but never echo a native path or transport URL.
+    function upgradeHistoryError(value) {
+      const raw = String(value ?? '')
+      const codes = [...new Set(raw.match(/\b(?:UPDATE_(?:FILE_LOCKED|WRITE_FAILED|ROLLBACK_INCOMPLETE)|EPERM|EBUSY|EACCES|ENOSPC|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|SOCKET)|HTTP [45]\d\d)\b/g) ?? [])]
+      return codes.join(' · ')
+    }
+
     function UpgradePanel(props) {
       const { t, settings, onApply, busy } = props
       const control = useRef({ managed: false, generation: 0, phase: '', ready: false })
@@ -5609,7 +10586,7 @@ window.__ModuleLoader__.load({
         } catch (err) {
           if (!finish(token)) return
           await status.reload()
-          if (current(token)) setError(String(err?.message ?? err))
+          if (current(token)) setError({ checking: true, message: String(err?.message ?? err) })
         }
       }
       const applyUpgrade = async () => {
@@ -5642,7 +10619,7 @@ window.__ModuleLoader__.load({
         } finally { finish(token) }
       }
       const notes = useMemo(() => parseSafeHtml(data?.notes ?? ''), [data?.notes])
-      const upToDate = !managed && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
+      const upToDate = !managed && !error && !data?.error && status.status === 'ready' && data !== undefined && data.latest !== '' && data.available === false
         && data.applying !== true && data.recoveryRequired !== true && data.versionMismatch !== true
       return h(Panel, null,
         h('div', { className: 'ofm_upgradecards' },
@@ -5664,22 +10641,28 @@ window.__ModuleLoader__.load({
             rel: 'noopener noreferrer',
           }, h('span', { 'aria-hidden': 'true' }, '\u2606'), t('upgrade.star'))),
         managed ? h('div', { className: 'ofm_callout', role: 'status' }, t('upgrade.managed')) : null,
-        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, t('loadFailed'), ' ', status.error) : null,
+        status.status === 'error' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, t('loadFailed'), h(Button, { onClick: status.reload }, t('retry'))) : null,
         !managed && phase === 'applying' ? h('div', { className: 'ofm_prog', role: 'progressbar', 'aria-label': t('upgrade.applying') }, h('i')) : null,
-        !managed && data?.recoveryRequired === true ? h('div', { className: 'ofm_callout ofm_error' },
-          h('div', null, t('upgrade.recovery'),
-            data.recoveryBackup ? h('p', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null)) : null,
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
         !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
-        !managed && (error || data?.error) ? h('div', { className: 'ofm_callout ofm_error' }, t('upgrade.failed').replace('{message}', error || data.error)) : null,
-        notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
+        !managed && phase === '' ? upgradeNotice(t, data, error.message ?? error, error.checking) : null,
+        !managed && data?.latest && (notes.length || data.available) ? h('div', { className: 'ofm_release' },
+          h('strong', null, t('upgrade.notes'), ' · v', data.latest),
+          notes.length ? h('details', { key: data.latest },
+            h('summary', null, h('span', { className: 'ofm_show' }, t('upgrade.expand')),
+              h('span', { className: 'ofm_hide' }, t('upgrade.less'))),
+            h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes)))
+            : h('a', { href: releaseUrl(data.latest),
+              target: '_blank', rel: 'noopener noreferrer' }, t('upgrade.release'))) : null,
+        !managed && !data?.latest && notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
           h('div', { className: 'ofm_upnotes ofm_newsbody' }, ...htmlToReact(notes))) : null,
         data?.lastApplied !== undefined ? h('p', { className: 'ofm_note' },
           `${t('upgrade.history')}: ${data.lastApplied.ok === true ? '✓' : '✗'} `,
           t('upgrade.from').replace('{from}', data.lastApplied.from ?? '?'),
           ` → ${data.lastApplied.to ?? '?'} · ${ago(data.lastApplied.at, t.locale)}`,
-          data.lastApplied.ok === false && data.lastApplied.error ? ` — ${data.lastApplied.error}` : '') : null,
+          data.lastApplied.ok === false && data.lastApplied.error
+            ? ` — ${upgradeHistoryError(data.lastApplied.error) || t('upgrade.retryHint')}` : '') : null,
         !managed ? h('p', { className: 'ofm_note' }, (settings.updateCheckHours ?? 0) > 0 ? t('upgrade.auto').replace('{n}', String(settings.updateCheckHours)) : t('upgrade.autoOff')) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { disabled: managed || data?.hotReloadAvailable === false || data?.restartRequired === true || status.status !== 'ready' || phase !== '' || data?.applying === true || data?.recoveryRequired === true, onClick: reload }, phase === 'reloading' && !managed ? t('reload.reloading') : t('reload.now')),
@@ -6043,7 +11026,8 @@ window.__ModuleLoader__.load({
       { id: 'cline', name: 'Cline', org: 'Cline', accent: '#5B5BD6', note: 'Cline 账号免费额度', login: 'browser' },
       { id: 'loomy', name: 'Loomy', org: '讯飞', accent: '#2F6BFF', note: '微信扫码，或短信验证码备用', login: 'browser+sms' },
       { id: 'raccoon', name: 'Raccoon', org: '商汤', accent: '#00A6A6', note: '手机号登录', login: 'browser' },
-      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimax', name: 'MiniMax Code', org: 'MiniMax · minimax.cn', accent: '#E4007F', note: '设备码 + PKCE，每日签到', login: 'browser' },
+      { id: 'minimaxintl', name: 'MiniMax Code 国际版', org: 'MiniMax · minimax.io', accent: '#C13584', note: '国际站端点：独立账号与积分', login: 'browser' },
       { id: 'zcode', name: 'ZCode', org: '智谱', accent: '#3B6EF6', note: '浏览器登录（需本机可开浏览器）', login: 'browser' },
       { id: 'gemini', name: 'Gemini', org: 'Google Code Assist', accent: '#4285F4', note: '本地回调 OAuth 免费线', login: 'browser' },
     ]
@@ -6059,6 +11043,7 @@ window.__ModuleLoader__.load({
         case 'loomy': return { ...channel, org: t('chan.org.iflytek'), note: t('chan.note.loomy') }
         case 'raccoon': return { ...channel, org: t('chan.org.sensetime'), note: t('chan.note.raccoon') }
         case 'minimax': return { ...channel, note: t('chan.note.minimax') }
+        case 'minimaxintl': return { ...channel, name: t('chan.name.minimaxintl'), note: t('chan.note.minimaxintl') }
         case 'zcode': return { ...channel, org: t('chan.org.zhipu'), note: t('chan.note.zcode') }
         case 'gemini': return { ...channel, note: t('chan.note.gemini') }
         default: return channel
@@ -6075,6 +11060,7 @@ window.__ModuleLoader__.load({
       loomy: { claim: true },
       raccoon: {},
       minimax: { claim: true, status: true },
+      minimaxintl: { claim: true, status: true },
       zcode: { claim: true, unit: 'tokens' },
       gemini: { unit: 'quota', quota: true },
     }
@@ -6089,6 +11075,120 @@ window.__ModuleLoader__.load({
      * does not offer it still renders the free and EAC pages, with this one
      * explaining itself instead of breaking.
      */
+    const channelRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+    function validateChannelResult(method, value) {
+      const fail = () => { throw Object.assign(new Error(`Invalid channel response: ${method}`), { code: 'INVALID_CHANNEL_RESPONSE' }) }
+      const record = entry => channelRecord(entry) || fail()
+      const optional = (entry, key, valid) => entry[key] === undefined || valid(entry[key]) || fail()
+      const text = entry => typeof entry === 'string'
+      const identifier = entry => text(entry) && entry.trim() !== ''
+      const number = entry => typeof entry === 'number' && Number.isFinite(entry)
+      const boolean = entry => typeof entry === 'boolean'
+      // Qoder sends an ISO instant. Older hosts may send epoch milliseconds.
+      const catalogInstant = entry => {
+        let ms = entry
+        if (text(entry)) {
+          const iso = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(entry)
+          if (!iso) return false
+          // Check calendar fields before applying the offset. Date.parse alone
+          // can silently roll a bad date (e.g. February 30) into the next month.
+          const fields = new Date(iso[1] + 'Z')
+          if (!Number.isFinite(fields.getTime()) || !fields.toISOString().startsWith(iso[1])) return false
+          ms = Date.parse(entry)
+        }
+        // A remote browser can lag the host that stamped the catalog. Allow
+        // five minutes of clock skew without accepting far-future timestamps.
+        const maxClockSkewMs = 5 * 60_000
+        return Number.isSafeInteger(ms) && ms >= 0 && ms <= Date.now() + maxClockSkewMs
+      }
+      const array = (entries, check) => {
+        if (!Array.isArray(entries)) fail()
+        for (const entry of entries) { record(entry); check(entry) }
+      }
+      if (method === 'provider.status') {
+        record(value); record(value.statuses)
+        for (const status of Object.values(value.statuses)) {
+          record(status); optional(status, 'closed', boolean)
+          for (const key of ['accounts', 'models']) {
+            if (status[key] === undefined) continue
+            record(status[key])
+            for (const count of ['total', key === 'accounts' ? 'enabled' : 'disabled']) {
+              optional(status[key], count, entry => Number.isSafeInteger(entry) && entry >= 0)
+            }
+          }
+        }
+      } else if (['account.list', 'model.list', 'model.refresh', 'credits.status', 'credits.balances'].includes(method)) {
+        record(value)
+        const key = method === 'model.list' || method === 'model.refresh' ? 'models' : 'accounts'
+        array(value[key], entry => {
+          if (!identifier(entry[method.startsWith('credits.') ? 'accountId' : 'id'])) fail()
+          optional(entry, 'nickname', text); optional(entry, 'name', text); optional(entry, 'error', text)
+          for (const flag of ['enabled', 'refreshable', 'disabled', 'dead', 'isFree', 'historical']) optional(entry, flag, boolean)
+          if (method === 'credits.status' && entry.status != null) {
+            record(entry.status)
+            optional(entry.status, 'todayCheckedIn', boolean); optional(entry.status, 'todayCredit', number)
+          }
+          if (method === 'credits.balances' && entry.balance != null) {
+            record(entry.balance); optional(entry.balance, 'total', number)
+            if (entry.balance.packages !== undefined) array(entry.balance.packages, item => {
+              if (!text(item.name) || !number(item.remaining)) fail()
+            })
+          }
+        })
+        if ((method === 'model.list' || method === 'model.refresh') && value.catalog != null) {
+          record(value.catalog)
+          optional(value.catalog, 'source', text); optional(value.catalog, 'snapshotDate', text)
+          optional(value.catalog, 'cached', boolean)
+          if (value.catalog.cached !== undefined && value.catalog.source !== 'live') fail()
+          const { source, refreshedAt } = value.catalog
+          if ((source === 'live' || refreshedAt !== undefined) && !catalogInstant(refreshedAt)) fail()
+        }
+        if (method.startsWith('model.')) optional(value, 'canRefresh', boolean)
+        if ((method === 'model.list' || method === 'model.refresh') && value.traeAccounts != null) {
+          array(value.traeAccounts, row => {
+            if (!identifier(row.accountId)) fail()
+            optional(row, 'count', n => Number.isSafeInteger(n) && n >= 0 && n <= value.models.length)
+            optional(row, 'retained', boolean)
+          })
+        }
+        if (method === 'model.refresh') {
+          if (value.refreshed !== true || value.catalog?.source !== 'live') fail()
+          if (typeof value.provider !== 'string' || value.provider !== value.provider.trim() || value.provider === '') fail()
+        }
+      } else if (method === 'checkin.status') {
+        record(value)
+        if (!identifier(value.provider)) fail()
+        if (!['confirmed', 'partial', 'not-checked-in', 'unknown'].includes(value.state)) fail()
+        record(value.accounts)
+        for (const field of ['total', 'confirmed', 'notCheckedIn', 'unknown']) {
+          const count = value.accounts[field]
+          if (!Number.isSafeInteger(count) || count < 0) fail()
+        }
+        const { total, confirmed, notCheckedIn, unknown } = value.accounts
+        if (confirmed + notCheckedIn + unknown !== total) fail()
+        if (value.state === 'confirmed' && (!total || confirmed !== total)) fail()
+        if (value.state === 'not-checked-in' && (!total || notCheckedIn !== total)) fail()
+        if (value.state === 'partial' && (!confirmed || confirmed === total)) fail()
+        optional(value, 'checkedAt', entry => catalogInstant(entry))
+        optional(value, 'reason', text)
+      } else if (method === 'credits.claimAll' && value?.results !== undefined) {
+        array(value.results, entry => {
+          record(entry.outcome); optional(entry.outcome, 'kind', text); optional(entry.outcome, 'message', text)
+        })
+      }
+      return value
+    }
+
+    const channelFailure = (error, t) => error?.code === 'INVALID_CHANNEL_RESPONSE'
+      ? t('chan.invalidResponse') : String(error?.message ?? error)
+
+    const supportsCheckinStatus = provider => ['qoder', 'qodercn', 'trae', 'minimax', 'minimaxintl'].includes(provider)
+    const checkinStateLabel = (state, t) => state === 'confirmed' ? t('chan.checkin.confirmed')
+      : state === 'partial' ? t('chan.checkin.partial')
+        : state === 'not-checked-in' ? t('chan.checkin.notCheckedIn')
+          : t('chan.checkin.unknown')
+
     function sameChannelTransport(left, right) {
       return left === right || (left !== null && right !== null
         && typeof left === 'object' && typeof right === 'object'
@@ -6134,9 +11234,9 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => controller.abort(), timeoutMs)
         try {
           const result = await latest.call.call(latest.connection.rpc, '/api', 'channel-pack', { method, payload }, controller.signal)
-          if (result?.ok === true) return result.value
-          if (result?.ok === false) throw new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed')
-          return result
+          if (result?.ok === true) return validateChannelResult(method, result.value)
+          if (result?.ok === false) throw Object.assign(new Error(result.error?.message ?? result.error?.code ?? 'rpc-failed'), { code: result.error?.code })
+          return validateChannelResult(method, result)
         } finally { clearTimeout(timer) }
       }, [readTransport, transport])
       rpc.transport = readTransport
@@ -6154,12 +11254,64 @@ window.__ModuleLoader__.load({
       return ago(entry.expiresAt, t.locale)
     }
 
+    function TraeMaxContextControl({ rpc, t, disabled }) {
+      const [preference, setPreference] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const [failure, setFailure] = useState('')
+      const current = useRef(null)
+      const accept = value => {
+        if (typeof value?.on !== 'boolean' || typeof value.overriddenByEnv !== 'boolean') throw new Error('bad-answer')
+        setPreference(value)
+      }
+
+      useEffect(() => {
+        const owner = { rpc, pending: false }
+        current.current = owner
+        setPreference(null); setSaving(false); setFailure('')
+        if (rpc) {
+          void rpc('model.getMaxContext', { provider: 'trae' }).then(value => {
+            if (current.current === owner) accept(value)
+          }).catch(() => {
+            if (current.current === owner) setFailure('read')
+          })
+        }
+        return () => { current.current = null }
+      }, [rpc])
+
+      const unavailable = disabled || !rpc || current.current?.rpc !== rpc || !preference || preference.overriddenByEnv
+      const toggle = async () => {
+        const owner = current.current
+        if (unavailable || owner?.rpc !== rpc || owner.pending) return
+        const next = !preference.on
+        owner.pending = true
+        setPreference({ ...preference, on: next }); setSaving(true); setFailure('')
+        try {
+          const value = await rpc('model.setMaxContext', { provider: 'trae', on: next })
+          if (current.current === owner) accept(value)
+        } catch {
+          if (current.current === owner) { setPreference(preference); setFailure('write') }
+        } finally {
+          owner.pending = false
+          if (current.current === owner) setSaving(false)
+        }
+      }
+
+      return h('div', null,
+        h(Switch, { checked: preference?.on === true, disabled: unavailable || saving, label: t('chan.model.maxContext'), onChange: toggle }),
+        h('p', { className: 'ofm_note' }, t('chan.model.maxContextHint')),
+        preference?.overriddenByEnv ? h('p', { className: 'ofm_note' }, t('chan.model.maxContextEnv')) : null,
+        failure ? h('p', { className: 'ofm_note', role: 'alert' },
+          failure === 'read' ? t('chan.model.maxContextReadFailed') : t('chan.model.maxContextWriteFailed')) : null)
+    }
+
     function ChannelCard(props) {
       const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false } = props
       const display = channelDisplay(channel, t)
       const [open, setOpen] = useState(null)
       const [accounts, setAccounts] = useState(undefined)
-      const [models, setModels] = useState(undefined)
+      const [modelRows, setModels] = useState(undefined)
+      const models = modelRows?.filter(model => model.historical !== true)
+      const history = modelRows?.filter(model => model.historical === true) ?? []
       const [credits, setCredits] = useState(undefined)
       // 实时积分：每个账号的剩余余额（credits.balances），卡片汇总 + 账号行
       // 逐条展示；随账号列表与领积分动作刷新，另有一个慢轮询兜底。
@@ -6167,6 +11319,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState('')
       const [login, setLogin] = useState(null)
+      const [cancelState, setCancelState] = useState('')
+      const cancelling = useRef(null)
+      const [pollUnreadable, setPollUnreadable] = useState(false)
       const [manualUrl, setManualUrl] = useState('')
       const [manualBusy, setManualBusy] = useState(false)
       const [manualError, setManualError] = useState('')
@@ -6178,14 +11333,22 @@ window.__ModuleLoader__.load({
       }
       // These dates also cover an older backend without catalog provenance.
       // They are collection dates, never the time a panel was opened/refreshed.
-      const snapshotDate = modelCatalog?.provider === channel.id && modelCatalog.value?.source === 'static-snapshot'
-        ? modelCatalog.value.snapshotDate
-        : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
-      const [balanceError, setBalanceError] = useState('')
+      const catalogValue = modelCatalog?.provider === channel.id ? modelCatalog.value : undefined
+      const traeAccounts = channel.id === 'trae' && modelCatalog?.provider === channel.id ? modelCatalog.traeAccounts : undefined
+      const canRefresh = modelCatalog?.provider === channel.id && modelCatalog.canRefresh === true
+      const liveCatalog = catalogValue?.source === 'live' ? catalogValue : undefined
+      const cachedCatalog = liveCatalog?.cached === true
+      const liveCatalogTime = liveCatalog === undefined ? '' : new Date(liveCatalog.refreshedAt).toLocaleString()
+      const snapshotDate = catalogValue?.source === 'static-snapshot'
+        ? catalogValue.snapshotDate
+        : liveCatalog !== undefined ? undefined : ({ qoder: '2026-09-21', qodercn: '2026-09-27' })[channel.id]
+      const [balanceFailure, setBalanceFailure] = useState(null)
+      const balanceError = balanceFailure ? channelFailure(balanceFailure.error, t) : ''
       const [balanceLoading, setBalanceLoading] = useState(false)
       const balancePending = useRef(null)
       const balanceGeneration = useRef(0)
       const claimPending = useRef(false)
+      const [readErrors, setReadErrors] = useState({})
       const creditCapability = CHANNEL_CREDITS[channel.id]
       const [zcodeProvider, setZcodeProvider] = useState(() => {
         try { return window.localStorage?.getItem(ZCODE_PROVIDER_KEY) === 'zai' ? 'zai' : 'bigmodel' } catch { return 'bigmodel' }
@@ -6202,74 +11365,113 @@ window.__ModuleLoader__.load({
 
       const accountsCount = status?.accounts?.total ?? 0
       const enabledCount = status?.accounts?.enabled ?? 0
-      const modelsTotal = status?.models?.total ?? 0
-      const modelsOff = status?.models?.disabled ?? 0
+      // Opening the fold can refresh the catalog after provider.status was read.
+      const showingList = open === 'models' && models !== undefined && !readErrors.models
+      const modelsTotal = showingList ? models.length : status?.models?.total ?? 0
+      const modelsOff = showingList ? models.filter(model => model.disabled === true).length : status?.models?.disabled ?? 0
       const connected = status?.closed !== true && enabledCount > 0
       const chanState = status?.closed === true ? 'off' : connected ? 'on' : 'idle'
       const stateText = pending ? t('chan.state.loading') : status?.closed === true ? t('chan.state.closed') : connected ? t('chan.state.on') : t('chan.state.off')
 
       const loadAccounts = useCallback(async () => {
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const generation = owner.accounts = (owner.accounts ?? 0) + 1
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && owner.accounts === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('account.list', { provider: channel.id })
-          setAccounts(value?.accounts ?? [])
-        } catch (error) { setAccounts([]); onError(channel, error) }
-      }, [rpc, channel.id, onError])
+          const value = validateChannelResult('account.list', await rpc('account.list', { provider: channel.id }))
+          if (!current()) return
+          setAccounts(value.accounts)
+          setReadErrors(previous => ({ ...previous, accounts: '' }))
+        } catch (error) {
+          if (current()) {
+            setAccounts([]); setReadErrors(previous => ({ ...previous, accounts: channelFailure(error, t) }))
+            if (error?.code !== 'INVALID_CHANNEL_RESPONSE') onError(channel, error)
+          }
+        }
+      }, [rpc, channel.id, onError, t])
       const loadModels = useCallback(async () => {
         const owner = modelRequest.current
         if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
         const generation = ++owner.generation
+        const transport = channelTransport(rpc)
         const current = () => modelRequest.current === owner && owner.generation === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('model.list', { provider: channel.id })
+          const value = validateChannelResult('model.list', await rpc('model.list', { provider: channel.id }))
           if (!current()) return
-          setModels(value?.models ?? [])
-          setModelCatalog({ provider: channel.id, value: value?.catalog })
-        } catch (error) { if (current()) { setModels([]); onError(channel, error) } }
-      }, [rpc, channel.id, onError])
+          setModels(value.models)
+          setModelCatalog({ provider: channel.id, value: value?.catalog, canRefresh: value?.canRefresh, traeAccounts: value.traeAccounts })
+          setReadErrors(previous => ({ ...previous, models: '' }))
+        } catch (error) {
+          if (current()) {
+            setModels([]); setReadErrors(previous => ({ ...previous, models: channelFailure(error, t) }))
+            if (error?.code !== 'INVALID_CHANNEL_RESPONSE') onError(channel, error)
+          }
+        }
+      }, [rpc, channel.id, onError, t])
       const loadCredits = useCallback(async () => {
         if (!CHANNEL_CREDITS[channel.id]?.status) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const generation = owner.credits = (owner.credits ?? 0) + 1
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && owner.credits === generation
+          && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('credits.status', { provider: channel.id })
-          setCredits(value?.accounts ?? [])
-        } catch { setCredits([]) }
-      }, [rpc, channel.id])
+          const value = validateChannelResult('credits.status', await rpc('credits.status', { provider: channel.id }))
+          if (!current()) return
+          setCredits(value.accounts)
+          setReadErrors(previous => ({ ...previous, credits: '' }))
+        } catch (error) { if (current()) { setCredits([]); setReadErrors(previous => ({ ...previous, credits: channelFailure(error, t) })) } }
+      }, [rpc, channel.id, t])
       const loadBalances = useCallback((afterWrite = false) => {
-        if (!CHANNEL_CREDITS[channel.id] || !rpc) return Promise.resolve()
+        if (!CHANNEL_CREDITS[channel.id] || !rpc || !modelRequest.current
+          || modelRequest.current.provider !== channel.id || modelRequest.current.rpc !== rpc) return Promise.resolve()
         const pending = balancePending.current
         if (!afterWrite && pending?.provider === channel.id && pending.rpc === rpc) return pending.promise
         const generation = ++balanceGeneration.current
         const request = { provider: channel.id, rpc }
+        const transport = channelTransport(rpc)
+        const current = () => generation === balanceGeneration.current && sameChannelTransport(transport, channelTransport(rpc))
         balancePending.current = request
-        setBalanceLoading(true); setBalanceError('')
+        setBalanceLoading(true); setBalanceFailure(null)
         request.promise = (async () => {
           try {
-            const value = await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000)
-            if (generation === balanceGeneration.current) setBalances(value?.accounts ?? [])
+            const value = validateChannelResult('credits.balances', await rpc('credits.balances', { provider: channel.id, ...afterWrite ? { force: true } : {} }, 90_000))
+            if (current()) setBalances(value.accounts)
           } catch (error) {
-            if (generation === balanceGeneration.current) {
+            if (current()) {
               setBalances([])
-              setBalanceError(String(error?.message ?? error))
+              setBalanceFailure({ error })
             }
           } finally {
-            if (generation === balanceGeneration.current) setBalanceLoading(false)
+            if (current()) setBalanceLoading(false)
             if (balancePending.current === request) balancePending.current = null
           }
         })()
         return request.promise
       }, [rpc, channel.id])
+      // The previous connection's account count may be stale after reconnect.
+      // Read once from the new transport. Only poll when accounts are possible.
+      const readBalance = Boolean(rpc && creditCapability) && status?.closed !== true
+      const pollBalances = readBalance && status?.accounts?.total !== 0
       useEffect(() => {
-        setBalances(undefined); setBalanceError('')
-        void loadBalances()
+        setBalances(readBalance ? undefined : []); setBalanceFailure(null)
+        if (readBalance) void loadBalances()
+        else setBalanceLoading(false)
         return () => { balanceGeneration.current++; balancePending.current = null }
-      }, [loadBalances])
+      }, [loadBalances, readBalance])
       // A slow heartbeat keeps the numbers honest while the page sits open:
       // balances move whenever a model is used elsewhere, and a stale credit
       // count reads as "I have more quota than I do".
       useEffect(() => {
-        if (!CHANNEL_CREDITS[channel.id]) return undefined
+        if (!pollBalances) return undefined
         const timer = setInterval(() => { void loadBalances() }, 90_000)
         return () => clearInterval(timer)
-      }, [channel.id, loadBalances])
+      }, [pollBalances, loadBalances])
       const balanceOf = accountId => {
         const row = (balances ?? []).find(entry => entry.accountId === accountId)
         return row?.balance === null || row?.balance === undefined ? null : row.balance
@@ -6365,6 +11567,7 @@ window.__ModuleLoader__.load({
               try { window.open(url, '_blank', 'noopener') } catch { /* the modal offers the link too */ }
             }
           } else { closeLoginPopup(attempt.popup); attempt.popup = null }
+          setPollUnreadable(false)
           setLogin({ accountId, url: typeof url === 'string' ? url : '', startedAt: Date.now() })
           setOpen('accounts')
         } catch (error) {
@@ -6397,29 +11600,50 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         manualOwner.current = {}
         manualPending.current = null
+        cancelling.current = null; setCancelState('')
         setManualUrl(''); setManualError(''); setManualBusy(false)
-        return () => { manualOwner.current = null; manualPending.current = null }
+        return () => { manualOwner.current = null; manualPending.current = null; cancelling.current = null }
       }, [login?.accountId, rpc])
-      const cancelLogin = () => {
+      const cancelLogin = async (expired = false) => {
         const accountId = login?.accountId
+        if (accountId && ['minimax', 'minimaxintl', 'trae'].includes(channel.id)) {
+          if (cancelling.current?.busy) return
+          const request = { accountId, busy: true }
+          cancelling.current = request
+          setCancelState('pending')
+          try {
+            await rpc('login.cancel', { accountId, provider: channel.id })
+          } catch {
+            if (cancelling.current === request) { request.busy = false; setCancelState('failed') }
+            return
+          }
+          if (cancelling.current !== request) return
+          void loadAccounts()
+          onChanged?.()
+        }
         manualOwner.current = null; manualPending.current = null
         setManualUrl(''); setLogin(null)
-        if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
+        if (expired) setNotice(t('chan.login.expired'))
+        else if (channel.id === 'gemini' && accountId) void rpc('account.delete', { accountId }).catch(() => {})
       }
 
       // Poll the placeholder until its credential lands. Ten minutes matches the
       // window the pack keeps a pending login link alive for.
       useEffect(() => {
         if (login === null) return undefined
-        let alive = true
+        let alive = true, polling = false
         const timer = setInterval(async () => {
+          if (cancelling.current?.accountId === login.accountId) return
           if (Date.now() - login.startedAt > 10 * 60_000) {
-            if (alive) { setLogin(null); setNotice(t('chan.login.expired')) }
+            if (alive) await cancelLogin(true)
             return
           }
+          if (polling) return
+          polling = true
           try {
             const value = await rpc('login.poll', { accountId: login.accountId, provider: channel.id })
-            if (!alive) return
+            if (!alive || cancelling.current?.accountId === login.accountId) return
+            setPollUnreadable(false)
             if (value?.done === true) {
               setLogin(null)
               if (value.success === false) {
@@ -6429,13 +11653,17 @@ window.__ModuleLoader__.load({
                 onChanged()
                 void loadAccounts()
                 void loadCredits()
+                void loadCheckin()
                 void loadBalances(true)
               }
             } else if (typeof value?.error === 'string' && value.error !== '') {
               setLogin(null)
               setNotice(t('chan.login.failed').replace('{reason}', value.error))
             }
-          } catch { /* the link may still complete; keep polling */ }
+          } catch {
+            // A local status read failed. It does not mean the browser grant failed.
+            if (alive && !cancelling.current) setPollUnreadable(true)
+          } finally { polling = false }
         }, 3000)
         return () => { alive = false; clearInterval(timer) }
       }, [login, rpc, channel.id, t, onChanged, loadAccounts, loadCredits, loadBalances])
@@ -6445,17 +11673,33 @@ window.__ModuleLoader__.load({
         try { await fn() } catch (error) { onError(channel, error) } finally { setBusy('') }
       }
 
-      const setAllModels = async disabled => {
+      const batchModels = async (key, write) => {
         if (busy !== '' || modelBatchPending.current || !rpc || !models?.length) return
         modelBatchPending.current = true
         try {
-          await accountAction(disabled ? 'models:hide' : 'models:show', '', async () => {
-            await rpc('model.setAllDisabled', { provider: channel.id, disabled })
+          await accountAction(key, '', async () => {
+            await write()
             await loadModels()
             onChanged()
           })
         } finally { modelBatchPending.current = false }
       }
+      const setAllModels = disabled => batchModels(disabled ? 'models:hide' : 'models:show',
+        () => rpc('model.setAllDisabled', { provider: channel.id, disabled }))
+      const freeModelIds = snapshotDate || !models ? [] : models.filter(model => model.isFree === true).map(model => model.id)
+      const paidModelIds = freeModelIds.length === 0 ? [] : models.filter(model => model.isFree === false).map(model => model.id)
+      const showFreeOnly = () => batchModels('models:free', async () => {
+        try {
+          // Open the free group first. On second-step failure, the paid group stays
+          // unchanged only if the request failed before applying any changes.
+          await rpc('model.setDisabledMany', { provider: channel.id, modelIds: freeModelIds, disabled: false })
+          await rpc('model.setDisabledMany', { provider: channel.id, modelIds: paidModelIds, disabled: true })
+        } catch (error) {
+          await loadModels()
+          onChanged()
+          throw error
+        }
+      })
 
       const removeAccount = async accountId => {
         const entry = (accounts ?? []).find(row => row.id === accountId)
@@ -6467,21 +11711,54 @@ window.__ModuleLoader__.load({
         })
       }
 
+      /**
+       * Channel-level on/off (#1160): the whole provider, not one account.
+       *
+       * Off disables every model and every account (the backend does models
+       * first on purpose); on clears the model blacklist and re-enables the
+       * accounts. `status.closed` is the resulting state, so the reload after
+       * the call is what re-renders the Switch -- never an optimistic local
+       * flip, which would show "off" while the write is still in flight.
+       */
+      const toggleProvider = async () => {
+        if (busy !== '' || !rpc || status === undefined) return
+        const enable = status?.closed === true
+        setBusy('provider'); setNotice('')
+        try {
+          const value = await rpc('provider.setEnabled', { provider: channel.id, enabled: enable }, 90_000)
+          const models = Number(value?.models ?? 0)
+          const accounts = Number(value?.accounts ?? 0)
+          setNotice((enable ? t('chan.provider.opened') : t('chan.provider.closed'))
+            .replace('{models}', String(models)).replace('{accounts}', String(accounts)))
+          onChanged(); await loadAccounts(); await loadModels()
+        } catch (error) { onError(channel, error) } finally { setBusy('') }
+      }
+
       const claim = async () => {
         if (!creditCapability?.claim || busy !== '' || claimPending.current) return
         claimPending.current = true
         setBusy('claim'); setNotice('')
         try {
-          const value = await rpc('credits.claimAll', { provider: channel.id }, 180_000)
+          const value = validateChannelResult('credits.claimAll', await rpc('credits.claimAll', { provider: channel.id }, 180_000))
           const summary = value?.summary ?? value
           const claimed = Number(summary?.claimed ?? 0)
           const credit = Number(summary?.totalCredit ?? 0)
-          const failed = (value?.results ?? []).filter(row => row.outcome?.kind === 'failed')
+          const results = value?.results ?? []
+          const failed = results.filter(row => row.outcome?.kind === 'failed')
+          const unconfirmed = results.filter(row => row.outcome?.kind === 'unconfirmed')
           const successText = t('chan.claim.result').replace('{count}', String(claimed)).replace('{credit}', String(credit))
           const failureText = t('chan.claim.failed').replace('{reason}', failed.map(row => row.outcome.message).join('；'))
-          setNotice(failed.length > 0 ? claimed > 0 ? `${successText}；${failureText}` : failureText
-            : claimed > 0 ? successText : t('chan.claim.none'))
-          void loadCredits(); void loadBalances(true)
+          const unconfirmedReason = [...new Set(unconfirmed
+            .map(row => String(row.outcome?.message ?? '').trim()).filter(Boolean))].join('；')
+          const unconfirmedText = t('chan.claim.unconfirmed')
+            .replace('{count}', String(unconfirmed.length))
+            .replace('{reason}', unconfirmedReason || t('chan.claim.unconfirmedFallback'))
+          const notices = []
+          if (claimed > 0) notices.push(successText)
+          if (unconfirmed.length > 0) notices.push(unconfirmedText)
+          if (failed.length > 0) notices.push(failureText)
+          setNotice(notices.length > 0 ? notices.join('；') : t('chan.claim.none'))
+          void loadCredits(); void loadCheckin(); void loadBalances(true)
         } catch (error) { onError(channel, error) } finally { claimPending.current = false; setBusy('') }
       }
 
@@ -6505,6 +11782,84 @@ window.__ModuleLoader__.load({
         return () => { window.removeEventListener('ofm:credits-display', sync); window.removeEventListener('storage', sync) }
       }, [])
 
+      const [checkin, setCheckin] = useState(null)
+      const checkinRequest = useRef(0)
+      const [catalogNotice, setCatalogNotice] = useState(null)
+      useEffect(() => { setCatalogNotice(null); setCheckin(null) }, [rpc, channel.id])
+      const modelRefreshPending = useRef(false)
+      const loadCheckin = useCallback(async () => {
+        if (!rpc || !supportsCheckinStatus(channel.id)) return
+        if (status?.accounts?.total === 0) {
+          ++checkinRequest.current
+          setCheckin(null)
+          return
+        }
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const request = ++checkinRequest.current
+        const transport = channelTransport(rpc)
+        const current = () => checkinRequest.current === request && modelRequest.current === owner
+          && sameChannelTransport(transport, channelTransport(rpc))
+        try {
+          const value = validateChannelResult('checkin.status', await rpc('checkin.status', { provider: channel.id }, 45_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          setCheckin(value)
+        } catch {
+          // 旧宿主没有该端点或状态接口失败：显示「未知」，绝不把领取尝试当成功
+          if (current()) setCheckin({ state: 'unknown', accounts: null })
+        }
+      }, [rpc, channel.id, status?.accounts?.total])
+      useEffect(() => { void loadCheckin() }, [loadCheckin, status])
+      useEffect(() => {
+        const onCheckinEvent = () => { void loadCheckin() }
+        window.addEventListener('ofm:channels', onCheckinEvent)
+        return () => window.removeEventListener('ofm:channels', onCheckinEvent)
+      }, [loadCheckin])
+      const refreshModels = async () => {
+        if (busy !== '' || !rpc || !canRefresh || modelRefreshPending.current) return
+        const owner = modelRequest.current
+        if (!owner || owner.provider !== channel.id || owner.rpc !== rpc) return
+        const transport = channelTransport(rpc)
+        const current = () => modelRequest.current === owner && sameChannelTransport(transport, channelTransport(rpc))
+        ++owner.generation // Ignore any earlier model.list still in progress.
+        const oldTime = liveCatalogTime || snapshotDate || ''
+        modelRefreshPending.current = true
+        setBusy('models:refresh'); setCatalogNotice(null)
+        try {
+          const value = validateChannelResult('model.refresh', await rpc('model.refresh', { provider: channel.id }, 90_000))
+          if (!current()) return
+          if (value.provider !== channel.id) throw Object.assign(new Error('wrong provider'), { code: 'INVALID_CHANNEL_RESPONSE' })
+          ++owner.generation
+          setModels(value.models)
+          setModelCatalog({ provider: channel.id, value: value.catalog, canRefresh: true, traeAccounts: value.traeAccounts })
+          setReadErrors(previous => ({ ...previous, models: '' }))
+          const newTime = value.catalog.refreshedAt === undefined ? '' : new Date(value.catalog.refreshedAt).toLocaleString()
+          setCatalogNotice({ ok: true, text: t('chan.model.refreshed').replace('{time}', newTime) })
+          onChanged()
+        } catch (error) {
+          if (!current()) return
+          const reason = error?.code === 'INVALID_CHANNEL_RESPONSE' ? t('chan.invalidResponse') : String(error?.message ?? error)
+          setModelCatalog(previous => previous?.provider === channel.id && previous.value?.source === 'live'
+            && previous.value.cached !== true
+            ? { ...previous, value: { ...previous.value, cached: true } } : previous)
+          setCatalogNotice({ ok: false, text: oldTime
+            ? t('chan.model.refreshKept').replace('{time}', oldTime).replace('{reason}', reason)
+            : t('chan.model.refreshKeptNoTime').replace('{reason}', reason) })
+        } finally {
+          modelRefreshPending.current = false
+          setBusy('')
+        }
+      }
+      const checkinState = checkin?.provider === channel.id && ['confirmed', 'partial', 'not-checked-in'].includes(checkin?.state) ? checkin.state : 'unknown'
+      const checkinLabel = checkinStateLabel(checkinState, t)
+      const checkinDetail = checkin?.provider === channel.id && checkin?.accounts
+        ? t('chan.checkin.detail')
+            .replace('{confirmed}', String(checkin.accounts.confirmed))
+            .replace('{total}', String(checkin.accounts.total))
+            .replace('{unknown}', String(checkin.accounts.unknown))
+        : checkinLabel
+
       const card = h('article', {
         className: `ofm_chan ${compact ? 'compact' : 'ofm_glass'}${status?.closed === true ? ' off' : ''}`,
         'data-state': chanState,
@@ -6521,21 +11876,45 @@ window.__ModuleLoader__.load({
             h('span', null, display.org)),
           h('span', { className: 'ofm_chanstate' },
             h('span', { className: `ofm_dot ${connected ? 'ok' : status?.closed === true ? 'err' : ''}` }),
-            stateText)),
+            stateText),
+          // Channel-level off switch (#1160). The backend already implements
+          // provider.setEnabled -- off disables every model AND every account,
+          // on clears the blacklist and re-enables them -- but the page had no
+          // control for it, so the only way to stop a channel was per-account.
+          // Same Switch the auto-check-in row uses; status.closed is its state.
+          h(Switch, {
+            checked: status?.closed !== true,
+            label: t('chan.providerSwitch'),
+            disabled: busy !== '' || !rpc || status === undefined,
+            onChange: () => void toggleProvider(),
+          })),
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
+        liveCatalog ? h('p', { className: 'ofm_note', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
+          cachedCatalog ? t('chan.model.cached').replace('{time}', liveCatalogTime)
+            : t('chan.model.live').replace('{time}', liveCatalogTime)) : null,
         h('div', { className: 'ofm_chanmeta' },
           h('span', null, `${t('chan.meta.accounts')} `, h('b', null, `${enabledCount}/${accountsCount}`)),
           h('span', null, `${t('chan.meta.models')} `, h('b', null, modelsTotal === 0 ? '—' : `${modelsTotal - modelsOff}/${modelsTotal}`)),
-          creditCapability ? h('span', { className: 'ofm_credittotal' },
-            `${balanceLabel} `,
-            h('b', null, balanceLoading ? '…' : balancesKnown
-              ? creditCapability.quota ? t('chan.credits.loaded').replace('{count}', String((balances ?? []).filter(row => Number.isFinite(row.balance?.total)).length)) : balanceText(balancesTotal, creditCapability, t.locale, fullBalances)
-              : balances === undefined ? '…' : '—')) : null,
-          creditCapability && !creditCapability.quota && creditCapability.unit !== 'dollars' ? h('button', {
-            type: 'button', className: 'ofm_minibtn', disabled: busy !== '', 'aria-pressed': fullBalances, onClick: toggleFullBalances,
-          }, t('chan.credits.full')) : null),
+          supportsCheckinStatus(channel.id) ? h('span', {
+            className: `ofm_tagpill ofm_checkin${checkinState === 'confirmed' ? ' free' : ''}`,
+            'data-checkin-state': checkinState,
+            role: 'status',
+            title: checkinDetail,
+          }, `${t('chan.checkin.label')} `, h('b', null, checkinLabel)) : null,
+          creditCapability ? h('span', { className: 'ofm_creditsummary' },
+            h('span', { className: 'ofm_credittotal' },
+              `${balanceLabel} `,
+              h('b', null, balanceLoading ? '…' : balancesKnown
+                ? creditCapability.quota ? t('chan.credits.loaded').replace('{count}', String((balances ?? []).filter(row => Number.isFinite(row.balance?.total)).length)) : balanceText(balancesTotal, creditCapability, t.locale, fullBalances)
+                : balances === undefined ? '…' : '—')),
+            !creditCapability.quota && creditCapability.unit !== 'dollars' ? h('button', {
+              type: 'button', className: 'ofm_minibtn', disabled: busy !== '', 'aria-pressed': fullBalances, onClick: toggleFullBalances,
+            }, t('chan.credits.full')) : null) : null),
+        balanceError !== '' ? h('div', { className: 'ofm_balanceerror', role: 'alert' },
+          h('span', null, t('chan.credits.failed').replace('{reason}', balanceError)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: balanceLoading || busy !== '' || !rpc, onClick: () => void loadBalances(true) }, t('retry'))) : null,
         compact ? h('div', { className: 'ofm_directoryactions' },
           h('span', { className: 'ofm_id' }, channel.id),
           h('button', {
@@ -6565,10 +11944,17 @@ window.__ModuleLoader__.load({
               onClick: () => chooseZcodeProvider('zai'),
             }, t('chan.zcode.zai'))) : null,
           h('button', { type: 'button', className: 'ofm_btn', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'add' ? 'true' : undefined, onClick: startLogin }, busy === 'add' ? '…' : t('chan.act.add')),
+          // The same operation as the header Switch, also offered as a button
+          // for the closed state, where the card body is the only place users
+          // look for "turn it back on".
+          status?.closed === true ? h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'provider' ? 'true' : undefined,
+            onClick: () => void toggleProvider(),
+          }, busy === 'provider' ? '…' : t('chan.act.providerOn')) : null,
           accountsCount > 0 ? h('button', {
             type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc, 'aria-busy': busy === 'refreshAll' ? 'true' : undefined,
             onClick: () => accountAction('refreshAll', '', async () => {
-              for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(v => v?.accounts ?? [])) {
+              for (const row of accounts ?? await rpc('account.list', { provider: channel.id }).then(value => validateChannelResult('account.list', value).accounts)) {
                 try { await rpc('account.refresh', { accountId: row.id }, 90_000) } catch (error) { onError(channel, error) }
               }
               onChanged(); await loadAccounts(); void loadBalances(true)
@@ -6587,15 +11973,16 @@ window.__ModuleLoader__.load({
             t('chan.fold.accounts'), accounts === undefined ? null : ` (${accounts.length})`),
           h('button', { type: 'button', className: 'ofm_foldtoggle', disabled: !rpc, 'data-open': open === 'models' ? 'true' : 'false', onClick: () => void toggle('models') },
             h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, h('path', { d: 'M3 1.5l6 4.5-6 4.5z' })),
-            t('chan.fold.models'), models === undefined ? null : ` (${models.length})`)),
+            t('chan.fold.models'), models === undefined || readErrors.models ? null : ` (${modelsTotal})`)),
         notice !== '' ? h('p', { className: 'ofm_note' }, notice) : null,
-        balanceError !== '' ? h('p', { className: 'ofm_balanceerror', role: 'alert' },
-          t('chan.credits.failed').replace('{reason}', balanceError))
-          : balanceFailures > 0 ? h('p', { className: 'ofm_balanceerror', role: 'status' },
+        ...Object.entries(readErrors).filter(([, reason]) => reason).map(([key, reason]) => h('div', { key, className: 'ofm_callout ofm_error', role: 'alert' },
+          h('span', null, t('chan.error').replace('{reason}', reason)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', disabled: !rpc || busy !== '', onClick: () => void ({ accounts: loadAccounts, models: loadModels, credits: loadCredits })[key]() }, t('retry')))),
+        balanceError === '' && balanceFailures > 0 ? h('p', { className: 'ofm_balanceerror', role: 'status' },
             t('chan.credits.partial').replace('{count}', String(balanceFailures))) : null,
         open === 'accounts' ? h('div', { className: 'ofm_chanfold' },
           accounts === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : accounts.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.noAccount'))
+            : accounts.length === 0 ? readErrors.accounts ? null : h('p', { className: 'ofm_note' }, t('chan.noAccount'))
               : h('div', { className: 'ofm_acctlist' }, accounts.map((row, index) => {
                 const credit = creditFor(row.id)
                 const pending = row.refreshable !== true && !Number.isFinite(row.expiresAt)
@@ -6678,31 +12065,63 @@ window.__ModuleLoader__.load({
                     }, t('chan.act.delete'))))
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
-          snapshotDate ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable')) : null,
+          channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
+          snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
+            : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
+              cachedCatalog ? t('chan.model.cachedNote') : t('chan.model.liveNote'))
+              : null,
+          catalogNotice ? h('p', { className: 'ofm_note', role: catalogNotice.ok ? 'status' : 'alert', 'data-model-refresh': catalogNotice.ok ? 'ok' : 'kept' }, catalogNotice.text) : null,
+          canRefresh ? h('p', { className: 'ofm_note', 'data-model-refresh-guide': 'true' }, t('chan.model.refreshGuide')) : null,
           models === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 44 } })
-            : models.length === 0 ? h('p', { className: 'ofm_note' }, '—')
-              : h(Fragment, null,
+            : h(Fragment, null,
                 h('div', { className: 'ofm_row' },
-                  h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
-                    .replace('{enabled}', String(models.filter(model => model.disabled !== true).length))
-                    .replace('{total}', String(models.length))),
-                  h('button', {
+                  models.length > 0 ? h('span', { className: 'ofm_note' }, t('chan.model.enabledCount')
+                    .replace('{enabled}', String(modelsTotal - modelsOff))
+                    .replace('{total}', String(modelsTotal))) : null,
+                  canRefresh ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.refreshHint'), 'aria-busy': busy === 'models:refresh' ? 'true' : undefined,
+                    onClick: () => void refreshModels(),
+                  }, busy === 'models:refresh' ? t('chan.model.refreshing') : t('chan.model.refresh')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:show' ? 'true' : undefined,
                     onClick: () => void setAllModels(false),
-                  }, t('chan.model.enableAll')),
-                  h('button', {
+                  }, t('chan.model.enableAll')) : null,
+                  models.length > 0 ? h('button', {
                     type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
                     title: t('chan.model.allScope'), 'aria-busy': busy === 'models:hide' ? 'true' : undefined,
                     onClick: () => void setAllModels(true),
-                  }, t('chan.model.disableAll'))),
-                h('div', { className: 'ofm_modellist' }, models.map(model => h('div', {
+                  }, t('chan.model.disableAll')) : null,
+                  models.length > 0 && paidModelIds.length > 0 ? h('button', {
+                    type: 'button', className: 'ofm_btn ghost', disabled: busy !== '' || !rpc,
+                    title: t('chan.model.freeOnlyHint'), 'aria-busy': busy === 'models:free' ? 'true' : undefined,
+                    onClick: () => void showFreeOnly(),
+                  }, t('chan.model.freeOnly')) : null),
+                traeAccounts === null ? h('p', { className: 'ofm_note' }, t('chan.model.traeFallback'))
+                  : traeAccounts?.length ? h('p', { className: 'ofm_note' },
+                    t('chan.model.traeUnion'), ' ', traeAccounts.map((row, index) => {
+                      const name = accounts?.find(item => item.id === row.accountId)?.nickname || '#' + (index + 1)
+                      return name + ' · ' + (row.count ?? '—') + (row.retained ? ' ' + t('chan.model.traeCached') : '')
+                    }).join(' / ')) : null,
+                models.length === 0 ? h('p', { className: 'ofm_note' }, '—') : renderModels(models),
+                history.length ? h('details', { className: 'ofm_note' },
+                  h('summary', null, t('chan.model.history').replace('{count}', String(history.length))),
+                  h('p', null, t('chan.model.historyHint')), renderModels(history)) : null
+              )) : null) : null)
+
+      function renderModels(rows) {
+        return h('div', { className: 'ofm_modellist' }, rows.map(model => h('div', {
                 className: 'ofm_modelrow' + (model.disabled === true ? ' off' : ''),
                 key: model.id,
               },
-                h('span', { className: 'ofm_id', title: model.id }, snapshotDate
+                h('span', { className: 'ofm_id', title: model.id }, model.historical ? model.id : snapshotDate
                   ? t('chan.model.snapshotPrice').replace('{name}', model.name ?? model.id)
-                  : model.name ?? model.id),
+                  : liveCatalog
+                    ? (cachedCatalog
+                      ? t('chan.model.cachedPrice').replace('{name}', model.name ?? model.id)
+                      : t('chan.model.livePrice').replace('{name}', model.name ?? model.id))
+                    : model.name ?? model.id),
                 model.isFree === true && !snapshotDate ? h('span', { className: 'ofm_tagpill free' }, t('chan.model.free')) : null,
                 model.dead === true ? h('span', { className: 'ofm_tagpill dead' }, t('chan.model.dead')) : null,
                 model.disabled === true ? h('span', { className: 'ofm_tagpill' }, t('chan.model.hidden')) : null,
@@ -6713,7 +12132,9 @@ window.__ModuleLoader__.load({
                     else await rpc('model.setDisabled', { provider: channel.id, modelId: model.id, disabled: model.disabled !== true })
                     await loadModels(); onChanged()
                   }),
-                }, model.dead === true ? t('chan.model.restore') : model.disabled === true ? t('chan.model.on') : t('chan.model.off'))))))) : null) : null)
+                }, model.dead === true ? t('chan.model.restore') : model.historical ? t('chan.model.unhideHistory')
+                  : model.disabled === true ? t('chan.model.on') : t('chan.model.off')))))
+      }
 
       const modal = login === null ? null : h('div', { className: 'ofm_scrim' },
         h('div', { className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('chan.login.title').replace('{name}', display.name) },
@@ -6741,15 +12162,74 @@ window.__ModuleLoader__.load({
               manualError === '' ? null : h('p', { className: 'ofm_note', role: 'alert' }, manualError),
             ) : null,
             login.url === '' ? null : h('code', { className: 'ofm_mono', style: { wordBreak: 'break-all', whiteSpace: 'pre-wrap' } }, login.url),
-            h('p', { className: 'ofm_note ofm_scanline' }, t('chan.login.waiting'))),
+            cancelState === 'failed'
+              ? h('p', { role: 'alert' }, t('chan.login.cancelFailed'))
+              : h('p', { role: 'status', className: pollUnreadable && !cancelState ? undefined : 'ofm_note ofm_scanline' },
+                cancelState === 'pending' ? t('chan.login.cancelling')
+                  : pollUnreadable ? t('chan.login.statusUnavailable') : t('chan.login.waiting'))),
           h('div', { className: 'ofm_modalfoot' },
-            login.url === '' ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
-            h('button', { type: 'button', className: 'ofm_btn ghost', onClick: cancelLogin }, t('chan.login.cancel')))))
+            login.url === '' || cancelState ? null : h('a', { className: 'ofm_btn primary', href: login.url, target: '_blank', rel: 'noreferrer noopener' }, t('chan.login.open')),
+            h('button', { type: 'button', className: 'ofm_btn ghost', disabled: cancelState === 'pending', onClick: () => cancelLogin() }, t('chan.login.cancel')))))
 
       return h(Fragment, null, card, modal)
     }
 
     const CHANNEL_BACKUP_MAX_BYTES = 8 * 1024 * 1024
+
+    function SubagentAllowlistTools({ t, rpc, enabled }) {
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const pending = useRef(null)
+      useEffect(() => {
+        setBusy(false); setNotice(null)
+        return () => { if (pending.current) { pending.current.cancelled = true; pending.current = null } }
+      }, [rpc])
+      const run = async () => {
+        if (!enabled || !rpc || pending.current) return
+        const request = { transport: channelTransport(rpc), cancelled: false }
+        const current = () => pending.current === request && !request.cancelled
+          && sameChannelTransport(request.transport, channelTransport(rpc))
+        pending.current = request
+        setBusy(true); setNotice(null)
+        try {
+          const value = await rpc('subagent.allowlist.sync', {}, 120_000)
+          if (!current()) return
+          const count = entry => Number.isSafeInteger(entry) && entry >= 0
+          if (value?.applied !== true || value?.mode !== 'config-editor' || !count(value.added) || !count(value.total)) {
+            throw new Error('invalid-sync-response')
+          }
+          setNotice({ key: 'chan.subagent.done', enabled: value.enabled, values: { added: String(value.added), total: String(value.total) }, error: false })
+        } catch (error) {
+          if (!current()) return
+          const key = error?.code === 'config-editor-unavailable' ? 'chan.subagent.editorUnavailable'
+            : error?.code === 'subagent-settings-unavailable' ? 'chan.subagent.settingsUnavailable'
+              : 'chan.subagent.failed'
+          setNotice({ key, values: key === 'chan.subagent.failed' ? { reason: String(error?.message ?? error) } : {}, error: true })
+        } finally {
+          if (pending.current === request) {
+            pending.current = null
+            if (!request.cancelled) setBusy(false)
+          }
+        }
+      }
+      const message = notice === null ? ''
+        : notice.key === 'chan.subagent.done'
+          ? (notice.enabled === false ? t('chan.subagent.savedDisabled') : t('chan.subagent.done'))
+            .replace('{added}', String(notice.values.added ?? '')).replace('{total}', String(notice.values.total ?? ''))
+          : notice.key === 'chan.subagent.failed'
+            ? t('chan.subagent.failed').replace('{reason}', String(notice.values.reason ?? ''))
+            : notice.key === 'chan.subagent.editorUnavailable'
+              ? t('chan.subagent.editorUnavailable')
+              : t('chan.subagent.settingsUnavailable')
+      return h('section', { 'aria-label': t('chan.subagent.title'), 'data-subagent-allowlist': '' },
+        h('div', { className: 'ofm_row' },
+          h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: !enabled || busy,
+            'aria-busy': busy ? 'true' : undefined, onClick: () => void run(),
+          }, busy ? t('chan.subagent.running') : t('chan.subagent.sync'))),
+        h('p', { className: 'ofm_note' }, t('chan.subagent.note')),
+        notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message) : null)
+    }
 
     function ChannelBackupTools({ t, rpc, enabled, onChanged }) {
       const [busy, setBusy] = useState('')
@@ -6846,6 +12326,51 @@ window.__ModuleLoader__.load({
         notice ? h('p', { className: 'ofm_note', role: notice.error ? 'alert' : 'status' }, message, warning ? ` ${warning}` : '') : null)
     }
 
+    function RateLimitSpreadControls({ t, rpc, enabled }) {
+      const [config, setConfig] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const [failed, setFailed] = useState(false)
+      const owner = useRef(null)
+      const valid = data => typeof data?.delay === 'boolean' && typeof data?.rotation === 'boolean'
+      useEffect(() => {
+        const current = { rpc, pending: false }
+        owner.current = current
+        setFailed(false); setSaving(false); setConfig(null)
+        if (enabled && rpc) {
+          void rpc('rateLimit.spread', {}, 30_000).then(value => {
+            if (owner.current === current && valid(value?.rateLimitSpread)) setConfig(value.rateLimitSpread)
+          }).catch(() => { /* Older packs do not expose these controls. */ })
+        }
+        return () => { if (owner.current === current) owner.current = null }
+      }, [enabled, rpc])
+      if (!enabled || !config || owner.current?.rpc !== rpc) return null
+      const toggle = async key => {
+        const current = owner.current
+        if (!current || current.rpc !== rpc || current.pending) return
+        current.pending = true
+        setSaving(true); setFailed(false)
+        try {
+          const value = await rpc('rateLimit.spread', { [key]: !config[key] }, 60_000)
+          if (owner.current !== current) return
+          if (!valid(value?.rateLimitSpread)) throw new Error('invalid spread response')
+          setConfig(value.rateLimitSpread)
+        } catch {
+          if (owner.current === current) setFailed(true)
+        } finally {
+          current.pending = false
+          if (owner.current === current) setSaving(false)
+        }
+      }
+      return h('div', { className: 'ofm_row', 'data-rate-limit-spread': '', 'aria-busy': saving },
+        h('span', { className: 'ofm_note' }, t('chan.spread.title')),
+        h('span', { title: t('chan.spread.delayHint') },
+          h(Switch, { checked: config.delay, disabled: saving, label: t('chan.spread.delay'), onChange: () => toggle('delay') })),
+        h('span', { title: t('chan.spread.rotationHint') },
+          h(Switch, { checked: config.rotation, disabled: saving, label: t('chan.spread.rotation'), onChange: () => toggle('rotation') })),
+        failed ? h('span', { className: 'ofm_note', role: 'alert' }, t('chan.spread.saveFailed'))
+          : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
+    }
+
     function ChannelsPage(props) {
       const { t, ctx, summary } = props
       const { available, rpc } = useChannelRpc(ctx)
@@ -6885,24 +12410,25 @@ window.__ModuleLoader__.load({
         const current = () => generation === statusGeneration.current && request >= statusApplied.current
           && sameChannelTransport(transport, channelTransport(rpc))
         try {
-          const value = await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) })
+          const value = validateChannelResult('provider.status', await rpc('provider.status', { providers: CHANNEL_PROVIDERS.map(row => row.id) }))
           if (!current()) return
           statusApplied.current = request
-          setStatuses(value?.statuses ?? {})
+          setStatuses(value.statuses)
           setReady(true)
           setError('')
         } catch (err) {
           if (!current()) return
           // The pack imports asynchronously on a cold start; retry a bounded
           // few times before believing the failure and surfacing the reason.
-          if (attempt < 4) {
+          if (attempt < 4 && err?.code !== 'INVALID_CHANNEL_RESPONSE') {
             clearTimeout(statusRetry.current)
             statusRetry.current = setTimeout(() => { if (current()) void loadStatus(attempt + 1, generation) }, 4000)
             return
           }
-          setError(String(err?.message ?? err))
+          statusApplied.current = request
+          setError(channelFailure(err, t))
         }
-      }, [available, rpc])
+      }, [available, rpc, t])
 
       useEffect(() => {
         void loadStatus()
@@ -6923,7 +12449,7 @@ window.__ModuleLoader__.load({
       }, [loadStatus])
 
       const onError = useCallback((channel, err) => {
-        const reason = String(err?.message ?? err)
+        const reason = channelFailure(err, t)
         showToast({ title: t('chan.error').replace('{reason}', reason).slice(0, 120), body: channelDisplay(channel, t).name, tone: 'warn' })
       }, [t])
 
@@ -6955,6 +12481,8 @@ window.__ModuleLoader__.load({
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
             typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
+          h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }),
+          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
           h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
         failed ? h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
@@ -6985,7 +12513,9 @@ window.__ModuleLoader__.load({
           onError,
           onChanged,
         }))),
-        error !== '' && !failed ? h('p', { className: 'ofm_note' }, `${t('chan.error').replace('{reason}', error)}`) : null)
+        error !== '' && !failed ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          h('span', null, t('chan.error').replace('{reason}', error)),
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void loadStatus() }, t('retry'))) : null)
     }
 
     // ── 数据看板 / 运行日志 / 网关设置 ────────────────────────────────────────
@@ -7397,7 +12927,12 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'ofm_note' }, `${t('gw.models')} ${models.length}`),
                 h('span', { className: 'ofm_note' }, t('gw.portNote'))))),
         h(Section, { title: t('gw.relayTitle'), hint: t('gw.relayHint') },
-          relay === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
+          /* `loadRelay` records a failed read as `null`, not `undefined` — an
+             older host without /chan-gateway used to crash the whole page on
+             `relay.relay`. Null means "the host does not expose it", which is a
+             sentence, not a skeleton and not a dereference. */
+          relay === null ? h('p', { className: 'ofm_note' }, t('gw.relayUnavailable'))
+            : relay === undefined ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : h('div', { className: 'ofm_panel' },
               h('div', { className: 'ofm_row' },
                 h(Pill, { strong: true, tone: relay.relay?.running === true ? 'ok' : 'warn' }, relay.relay?.running === true ? t('gw.running') : t('gw.stopped')),
@@ -7717,6 +13252,8 @@ window.__ModuleLoader__.load({
       const [enabled, setEnabled] = useState(state?.enabled !== false)
       const [baseUrl, setBaseUrl] = useState(state?.baseUrl ?? '')
       const [key, setKey] = useState('')
+      const [proxy, setProxy] = useState('')
+      const [removeProxy, setRemoveProxy] = useState(false)
       const [models, setModels] = useState((state?.models ?? []).join(', '))
       const [verdict, setVerdict] = useState(state?.lastTest ?? null)
       const [found, setFound] = useState(null)
@@ -7732,8 +13269,11 @@ window.__ModuleLoader__.load({
       const save = () => run('save', async () => {
         const body = { providerId: provider.id, enabled, baseUrl, models: parseModelIds(models) }
         if (key !== '') body.apiKey = key
+        if (removeProxy || proxy.trim()) body.proxy = proxy.trim()
         const answer = await post('/providers', body)
         setKey('')
+        setProxy(''); setRemoveProxy(false)
+        setVerdict(answer.aggregate?.providers?.[provider.id]?.lastTest ?? null)
         onSaved(answer.aggregate, provider, fresh)
       })
       const clearKey = () => run('clear', async () => {
@@ -7776,6 +13316,13 @@ window.__ModuleLoader__.load({
               autoComplete: 'off', disabled: busy !== '',
               onChange: event => setKey(event.target.value),
             })),
+          field(t('agg.proxy'),
+            h('input', {
+              className: 'ofm_input', type: 'password', value: proxy,
+              placeholder: state?.hasProxy && !removeProxy ? t('agg.proxyKeep') : 'http://host:port',
+              autoComplete: 'new-password', spellCheck: false, disabled: busy !== '',
+              onChange: event => { setProxy(event.target.value); setRemoveProxy(false) },
+            })),
           field(t('agg.baseUrl'),
             h('input', {
               className: 'ofm_input', value: baseUrl, placeholder: provider.baseUrl, disabled: busy !== '',
@@ -7795,6 +13342,11 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ofm_note' }, t('agg.baseUrlHint')),
           provider.baseUrl === '' ? null : h('span', { className: 'ofm_note' }, t('agg.baseUrlDefault').replace('{url}', provider.baseUrl)),
           provider.baseUrlOverrideEnv === '' ? null : h('span', { className: 'ofm_note' }, t('agg.baseUrlEnv').replace('{env}', provider.baseUrlOverrideEnv))),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note' }, t('agg.proxyRisk')),
+          state?.hasProxy ? h('span', { className: 'ofm_note' }, removeProxy ? t('agg.proxyRemoving') : state.proxyHint) : null,
+          state?.hasProxy ? miniBtn(removeProxy ? t('agg.proxyUndo') : t('agg.proxyClear'),
+            () => { setProxy(''); setRemoveProxy(!removeProxy) }, { disabled: busy !== '' }) : null),
         h('p', { className: 'ofm_note' }, t('agg.modelsHint')),
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: busy !== '', onClick: save }, busy === 'save' ? t('agg.saving') : fresh ? t('agg.add') : t('agg.save')),
@@ -8106,7 +13658,7 @@ window.__ModuleLoader__.load({
           max: 100, value: used ?? 100 - remaining, 'aria-label': label,
         }),
         Number.isFinite(reset) ? h('span', { className: 'ofm_note' }, `${t('sub.resets')} `,
-          h('time', { dateTime: window.resetsAt }, new Date(reset).toLocaleString(t.locale === 'zh' ? 'zh-CN' : 'en-US'))) : null)
+          h('time', { dateTime: window.resetsAt }, new Date(reset).toLocaleString(t.locale === 'zh' ? 'zh-CN' : t.locale === 'ru' ? 'ru-RU' : 'en-US'))) : null)
     }
 
     function SubscriptionAccount({ t, account, busy, mutate }) {
@@ -8135,7 +13687,7 @@ window.__ModuleLoader__.load({
               ? `${quota.balance.amount} ${quota.balance.unit === 'credits' ? t('sub.credits') : quota.balance.unit ?? ''}`
               : t('sub.unknown')),
           Number.isFinite(checked) ? h('span', null, `${t('sub.checked')}: `,
-            h('time', { dateTime: quota.checkedAt }, new Date(checked).toLocaleString(t.locale === 'zh' ? 'zh-CN' : 'en-US'))) : null),
+            h('time', { dateTime: quota.checkedAt }, new Date(checked).toLocaleString(t.locale === 'zh' ? 'zh-CN' : t.locale === 'ru' ? 'ru-RU' : 'en-US'))) : null),
         quota.status === 'error' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
           h('b', null, t('sub.quotaFailed')), quota.error?.message ? h('span', null, quota.error.message) : null) : null,
         h('div', { className: 'ofm_subwindows' },
@@ -8266,6 +13818,29 @@ window.__ModuleLoader__.load({
       const saver = panel.data?.saver
       const local = panel.data?.local
       const savings = saver?.savings ?? null
+      // The URL and timeout are edited as a pair and committed on blur, so the
+      // inputs bind to a draft instead of the stored answer: posting per
+      // keystroke would save half a URL. The draft re-syncs whenever the host's
+      // answer changes, which keeps a second tab from leaving stale text behind.
+      const storedHeadroom = saver?.headroom ?? {}
+      const [headroomDraft, setHeadroomDraft] = useState({ url: '', timeoutMs: 3000 })
+      useEffect(() => {
+        setHeadroomDraft({ url: storedHeadroom.url ?? '', timeoutMs: storedHeadroom.timeoutMs ?? 3000 })
+      }, [storedHeadroom.url, storedHeadroom.timeoutMs])
+      const [probe, setProbe] = useState(null)
+      const [probing, setProbing] = useState(false)
+      const testHeadroom = async () => {
+        setProbing(true)
+        try {
+          // The URL on the form, not the stored one: the page is asking whether
+          // *this* address answers, and the stored value may not exist yet.
+          const answer = await post('/token-saver/headroom-test', { url: headroomDraft.url })
+          setProbe(answer)
+          showToast({ title: t('saver.headroomTest'), body: t('saver.headroomProbed'), holdMs: 2800 })
+        } catch (failure) {
+          setProbe({ ok: false, message: String(failure?.message ?? failure) })
+        } finally { setProbing(false) }
+      }
 
       const write = async (kind, action) => {
         setBusy(kind)
@@ -8356,6 +13931,51 @@ window.__ModuleLoader__.load({
                     onChange: () => { if (busy === '') saveSaver({ rtk: saver.rtk !== true }) },
                   })),
                 h('p', { className: 'ofm_note' }, t('saver.rtkSafety')))),
+            h(Section, { title: t('saver.headroomTitle'), hint: t('saver.headroomWhat') },
+              h('div', { className: 'ofm_panel ofm_rise' },
+                h('div', { className: 'ofm_row' },
+                  h(Switch, {
+                    checked: saver.headroom?.enabled === true, label: t('saver.headroom'), disabled: busy !== '',
+                    onChange: () => { if (busy === '') saveSaver({ headroom: { enabled: saver.headroom?.enabled !== true } }) },
+                  }),
+                  h('span', { className: 'ofm_pill' },
+                    h('span', { className: 'ofm_dot ' + (probe === null ? '' : probe.ok === true ? 'ok' : 'err') }),
+                    probing === true ? t('saver.headroomTesting')
+                      : probe === null ? t('saver.headroomUntested')
+                        : probe.ok === true ? t('saver.headroomOk') : t('saver.headroomFailed')),
+                  h(Button, { kind: 'ghost', disabled: busy !== '' || probing === true, onClick: testHeadroom }, t('saver.headroomTest'))),
+                probe !== null && typeof probe.message === 'string' && probe.message !== ''
+                  ? h('p', { className: 'ofm_note' }, probe.message)
+                  : null,
+                h('div', { className: 'ofm_duo' },
+                  h('div', { className: 'ofm_field' },
+                    h('span', null, t('saver.headroomUrl')),
+                    h('input', {
+                      className: 'ofm_input', placeholder: t('saver.headroomUrlPlaceholder'), value: headroomDraft.url,
+                      onChange: event => setHeadroomDraft(current => ({ ...current, url: event.target.value })),
+                      onBlur: () => {
+                        if (busy === '' && headroomDraft.url !== (saver.headroom?.url ?? '')) {
+                          saveSaver({ headroom: { url: headroomDraft.url } })
+                        }
+                      },
+                    })),
+                  h('div', { className: 'ofm_field' },
+                    h('span', null, t('saver.headroomTimeout')),
+                    h('input', {
+                      className: 'ofm_input', inputMode: 'numeric', value: String(headroomDraft.timeoutMs),
+                      onChange: event => setHeadroomDraft(current => ({ ...current, timeoutMs: Number(event.target.value.replace(/\D/g, '')) || 0 })),
+                      onBlur: () => {
+                        if (busy === '' && headroomDraft.timeoutMs !== (saver.headroom?.timeoutMs ?? 3000)) {
+                          saveSaver({ headroom: { timeoutMs: headroomDraft.timeoutMs } })
+                        }
+                      },
+                    }))),
+                h('div', { className: 'ofm_field' },
+                  h(Switch, {
+                    checked: saver.headroom?.compressUserMessages === true, label: t('saver.headroomUsers'), disabled: busy !== '',
+                    onChange: () => { if (busy === '') saveSaver({ headroom: { compressUserMessages: saver.headroom?.compressUserMessages !== true } }) },
+                  }),
+                  h('span', null, t('saver.headroomUsersHint'))))),
             h(Section, { title: t('saver.localTitle'), hint: t('saver.localHint') },
               h('div', { className: 'ofm_panel ofm_rise' },
                 h('div', { className: 'ofm_row' },
@@ -8420,9 +14040,9 @@ window.__ModuleLoader__.load({
             'aria-pressed': chosen.includes(row.id) ? 'true' : 'false',
             onClick: () => onPick(row.id),
           },
-          h('span', { className: 'ofm_pickhead' }, h('b', { title: row.name }, row.name ?? row.id)),
+          h('span', { className: 'ofm_pickhead' }, h('b', { title: eacDisplayName(row.name) }, eacDisplayName(row.name ?? row.id))),
           h('span', { className: 'ofm_pickmeta' },
-            h('span', { className: 'ofm_id' }, row.id),
+            h('span', { className: 'ofm_id' }, eacDisplayName(row.id)),
             h('span', { className: 'ofm_tag' }, lanes[row.channel] ?? row.channel),
             row.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
             row.maxOutput > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.output')} ${kilo(row.maxOutput)}`) : null,
@@ -8430,7 +14050,7 @@ window.__ModuleLoader__.load({
     }
 
     function ChainCapacity({ capacity, t }) {
-      if (!capacity) return null
+      if (!capacity || capacity.available === false || !Number.isFinite(capacity.contextWindow)) return null
       return h('div', { className: 'ofm_tags', 'aria-label': t('routing.capacity') },
         h('span', { className: 'ofm_note' }, t('routing.capacity')),
         h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(capacity.contextWindow)}`),
@@ -8453,6 +14073,8 @@ window.__ModuleLoader__.load({
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
     })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
@@ -8465,9 +14087,10 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const byId = new Map(models.map(row => [row.id, row]))
       const lanes = LANE_LABEL(t)
-      const preview = useAsync(() => members.length
-        ? post('/combos/preview', { models: members })
-        : Promise.resolve({ capacity: null }), [members, models])
+      const maintenance = members.some(id => props.paused?.has(id))
+      const preview = useAsync(() => !maintenance && members.length
+        ? post('/combos/preview', { models: members, strategy })
+        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -8478,6 +14101,7 @@ window.__ModuleLoader__.load({
         return next
       })
       const submit = async () => {
+        if (maintenance) return
         setBusy(true)
         setError('')
         try {
@@ -8508,7 +14132,7 @@ window.__ModuleLoader__.load({
               onChange: event => { if (!busy) setStrategy(event.target.value) },
             }, Object.entries(strategyLabels(t))
               .map(([value, label]) => h('option', { key: value, value }, label)))),
-          strategy === 'round-robin'
+          (strategy === 'round-robin' || strategy === 'smart')
             ? h('div', { className: 'ofm_field' },
               h('span', null, t('routing.stickyLimit')),
               h('input', {
@@ -8518,9 +14142,10 @@ window.__ModuleLoader__.load({
               }))
             : null,
           h(Switch, {
-            checked: enabled, label: t('routing.enabled'), disabled: busy,
+            checked: enabled && !maintenance, label: t('routing.enabled'), disabled: busy || maintenance,
             onChange: () => { if (!busy) setEnabled(value => !value) },
           })),
+        strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
@@ -8529,22 +14154,30 @@ window.__ModuleLoader__.load({
           : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, members.map((id, index) => {
             const row = byId.get(id)
             return h('div', { key: `${id}#${index}`, className: 'ofm_member' },
-              h('span', { className: 'ofm_id', title: id }, row?.name ?? id),
+              h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
           })),
-        preview.status === 'error'
-          ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
-          : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
-            : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : preview.status === 'error'
+            ? h('p', { className: 'ofm_note' }, t('routing.capacityUnavailable'))
+            : preview.status === 'loading' && members.length ? h('p', { className: 'ofm_note' }, t('loading'))
+              : h(ChainCapacity, { capacity: preview.data?.capacity, t }),
+        !maintenance && preview.status === 'ready' && preview.data?.order?.length
+          ? h('div', { className: 'ofm_tags', 'aria-label': t('routing.order') },
+            h('span', { className: 'ofm_note' }, t('routing.order')),
+            preview.data.order.map((row, index) => h('span', {
+              className: 'ofm_tag', key: `${row.id}#${index}`, title: row.id,
+            }, `${index + 1}. ${row.name || row.id}`)))
+          : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
         picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
         h('div', { className: 'ofm_row' },
-          h(Button, { kind: 'primary', disabled: busy || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
+          h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
         error === '' ? null : h('div', { className: 'ofm_callout ofm_error' },
           h('div', null, h('b', null, t('routing.failed')), h('div', null, error))))
@@ -8578,11 +14211,10 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ofm_note' }, t('routing.resolved')),
           resolved.length === 0
             ? h('span', { className: 'ofm_note' }, '—')
-            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${lookup.get(id)?.name ?? id} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
-        missing.length === 0
-          ? null
-          : h(Fragment, null,
-            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.join(', '))),
+            : resolved.map(id => h('span', { key: id, className: 'ofm_tag' }, `${eacDisplayName(lookup.get(id)?.name ?? id)} · ${lanes[lookup.get(id)?.channel] ?? ''}`))),
+        props.maintenance ? h('p', { className: 'ofm_callout', role: 'status' }, t('eacModels.maintenance'))
+          : missing.length === 0 ? null : h(Fragment, null,
+            h('p', { className: 'ofm_note' }, t('routing.missing').replace('{ids}', missing.map(eacDisplayName).join(', '))),
             h('p', { className: 'ofm_note' }, t('routing.notUsableWhy'))),
         h('div', { className: 'ofm_row' },
           miniBtn(t('routing.edit'), onEdit),
@@ -8608,6 +14240,7 @@ window.__ModuleLoader__.load({
       const downloads = useRef(new Map())
       const chains = panel.data?.combos ?? []
       const models = panel.data?.models ?? []
+      const paused = new Set(panel.data?.paused)
       const lookup = useMemo(() => new Map(models.map(row => [row.id, row])), [models])
 
       useEffect(() => () => {
@@ -8619,9 +14252,10 @@ window.__ModuleLoader__.load({
       }, [])
 
       const resolvedOf = chain => {
+        if (paused.has(chain.id)) return []
         const answered = (panel.data?.usable ?? []).find(row => row.id === chain.id)
-        if (answered !== undefined) return answered.models
-        return (chain.models ?? []).filter(id => lookup.has(id))
+        if (answered !== undefined) return answered.models ?? []
+        return (chain.models ?? []).filter(id => lookup.has(id) && lookup.get(id).available !== false)
       }
       const missingOf = chain => (chain.models ?? []).filter(id => !lookup.has(id))
       const save = async row => {
@@ -8631,23 +14265,24 @@ window.__ModuleLoader__.load({
         const known = chains.some(chain => chain.id === row.id)
         const rows = known ? chains.map(chain => chain.id === row.id ? row : chain) : [...chains, row]
         const answer = await post('/combos', { combos: rows })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setEditing(null)
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
         const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, usable: answer.usable })
+        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
         panel.reload()
         setConfirm('')
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const exportFile = () => {
-        if (ioBusy !== '') return
+        if (ioBusy !== '' || panel.status !== 'ready') return
         setIoBusy('export'); setIoError('')
         try {
-          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains }, null, 2)], { type: 'application/json' })
+          const blob = new Blob([JSON.stringify({ format: 'ofm-combos/v1', combos: chains.map(chainDefinition) }, null, 2)], { type: 'application/json' })
+          if (blob.size > 2 * 1024 * 1024) { setIoError(t('routing.ioTooBig')); return }
           const url = URL.createObjectURL(blob)
           try {
             const link = document.createElement('a')
@@ -8670,7 +14305,7 @@ window.__ModuleLoader__.load({
       const importFile = event => {
         const selected = event.target.files?.[0]
         event.target.value = ''
-        if (!selected || ioBusy !== '') return
+        if (!selected || ioBusy !== '' || editing || panel.status !== 'ready') return
         setIoBusy('import'); setIoError('')
         return (async () => {
           try {
@@ -8682,20 +14317,22 @@ window.__ModuleLoader__.load({
             const rows = payload?.format === 'ofm-combos/v1' && Array.isArray(payload.combos)
               ? payload.combos
               : Array.isArray(payload) ? payload : null
-            if (rows === null || rows.some(row => row === null || typeof row !== 'object'
+            if (!rows?.length || rows.some(row => row === null || typeof row !== 'object'
               || typeof row.name !== 'string' || row.name.trim() === ''
               || !Array.isArray(row.models) || row.models.length === 0
               || row.models.length > 1000
               || row.models.some(id => typeof id !== 'string' || id.trim() === '' || id.length > 300))) {
               setIoError(t('routing.ioInvalid')); return
             }
-            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(chains.length)))) return
-            const answer = await post('/combos', { combos: rows })
+            if (!window.confirm(t('routing.ioConfirm').replace('{n}', String(rows.length)))) return
+            const answer = await post('/combos/import', { combos: rows.map(chainDefinition) })
             panel.patch({ combos: answer.combos, usable: answer.usable })
             panel.reload()
-            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.combos.length)), holdMs: 3200 })
+            showToast({ title: t('routing.ioImport'), body: t('routing.ioImported').replace('{n}', String(answer.imported)), holdMs: 3200 })
           } catch (error) {
-            setIoError(t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
+            setIoError(error?.status === 409
+              ? t('routing.ioConflict')
+              : t('routing.ioImportFailed').replace('{reason}', String(error?.message ?? error)))
           } finally {
             setIoBusy('')
           }
@@ -8703,14 +14340,20 @@ window.__ModuleLoader__.load({
       }
       // A fresh chain is the same editor with an empty draft: the fields, the
       // member list and the validation are identical, only the id is absent.
+      const suggestion = panel.data?.suggestion
+      const autoButton = h(Button, {
+        kind: 'ghost', disabled: !suggestion,
+        title: suggestion ? t('routing.autoHint') : t('routing.autoEmpty'),
+        onClick: () => { if (suggestion) setEditing({ chain: suggestion }) },
+      }, t('routing.auto'))
       const blank = { name: '', models: [], strategy: 'fallback', stickyLimit: 1, enabled: true }
 
       return h('div', { className: 'ofm_page' },
         h(PageHero, { title: t('routing.title'), sub: t('routing.sub') },
           h('div', { className: 'ofm_pills' },
             h(Pill, null, t('routing.chains') + ' ' + String(chains.length)),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
-            h(Button, { kind: 'ghost', disabled: ioBusy !== '', busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !chains.length, busy: ioBusy === 'export', onClick: exportFile }, t('routing.ioExport')),
+            h(Button, { kind: 'ghost', disabled: ioBusy !== '' || panel.status !== 'ready' || !!editing, busy: ioBusy === 'import', onClick: () => importInput.current?.click() }, t('routing.ioImport')),
             h('input', { ref: importInput, type: 'file', hidden: true, disabled: ioBusy !== '', accept: '.json,application/json', onChange: importFile }))),
         panel.status === 'loading' ? h(PanelSkeleton) : null,
         panel.status === 'error'
@@ -8726,7 +14369,7 @@ window.__ModuleLoader__.load({
             // form squeezed into a 252 px column is a form nobody can order.
             editing !== null
               ? h(ChainEditor, {
-                t, models, chain: editing.chain,
+                t, models, paused, chain: editing.chain,
                 onSave: save, onCancel: () => setEditing(null),
               })
               : chains.length === 0
@@ -8734,11 +14377,13 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'ofm_paneltitle' }, t('routing.empty')),
                   h('p', { className: 'ofm_note' }, t('routing.emptyHint')),
                   h('div', { className: 'ofm_row' },
+                    autoButton,
                     h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))))
                 : h('div', { className: 'ofm_row' },
+                  autoButton,
                   h(Button, { kind: 'primary', onClick: () => setEditing({ chain: blank }) }, t('routing.newChain'))),
             chains.length === 0 ? null : h('div', { className: 'ofm_grid' }, chains.map((chain, index) => h(ChainCard, {
-              key: chain.id, t, index, chain, lookup,
+              key: chain.id, t, index, chain, lookup, maintenance: paused.has(chain.id),
               resolved: resolvedOf(chain), missing: missingOf(chain),
               capacity: (panel.data?.usable ?? []).find(row => row.id === chain.id),
               confirming: confirm === chain.id,
@@ -8755,20 +14400,19 @@ window.__ModuleLoader__.load({
       const t = tagged
       const [busy, setBusy] = useState(false)
       const [benches, setBenches] = useState({})
+      const tests = useRef(new Map())
+      useEffect(() => {
+        const pending = tests.current
+        return () => {
+          for (const controller of pending.values()) controller.abort()
+          pending.clear()
+        }
+      }, [])
       const summary = useAsync(() => api('/summary'), [])
       const stats = useAsync(() => api('/stats'), [])
       // GitHub 授权状态由这一层持有：模型卡的锁标记与 EAC 面板必须看到同一个
       // 判定，登录 / 退出后两边同时更新；60 秒轮询兜住别处（另一台机器）的变动。
       const [eacAuth, setEacAuth] = useState(undefined)
-      useEffect(() => {
-        let alive = true
-        const load = () => api('/eac/status', { timeout: 20_000 })
-          .then(data => { if (alive) setEacAuth(data) })
-          .catch(() => { if (alive) setEacAuth({ available: false, authorized: false, login: '' }) })
-        load()
-        const timer = setInterval(load, 60_000)
-        return () => { alive = false; clearInterval(timer) }
-      }, [])
       // 登录流只有这一份：EAC 面板、页头的未授权按钮、上锁模型卡的「去授权」
       // 共享同一个进行中的会话（同一轮询、同一条提示），见 useEacLogin。
       const eacLogin = useEacLogin({ t, summary, onAuth: setEacAuth })
@@ -8785,18 +14429,35 @@ window.__ModuleLoader__.load({
         } finally { setBusy(false) }
       }
       const bench = async model => {
-        setBenches(current => ({ ...current, [model.id]: { running: true } }))
+        const id = model.testModelId ?? model.id
+        if (tests.current.has(id) || modelTestBlocked(model, eacAuth, summary.data?.settings)) return
+        const controller = new AbortController()
+        tests.current.set(id, controller)
+        const finish = result => {
+          if (tests.current.get(id) !== controller) return
+          tests.current.delete(id)
+          setBenches(current => ({ ...current, [id]: { running: false, result } }))
+          if (!controller.signal.aborted) summary.reload()
+        }
+        const cancel = () => {
+          controller.abort()
+          finish(t('bench.cancelled'))
+        }
+        setBenches(current => ({ ...current, [id]: { running: true, cancel } }))
         try {
           // 默认档（balanced）而不是 deep：测速要回答的是“这个模型日常多快”，
           // 默认档就是日常档；deep 每次最多烧 32K 输出 token，且经常把固定
           // bench 会话自己打到 429。
           // The backend owns the 300s total budget; leave 30s for its final response.
-          const result = await post('/bench', { model: model.id }, 330_000)
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: t('bench.result').replace('{ttft}', result.ttftMs).replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—') + (result.persisted === false ? ' · ' + t('bench.notSaved') : '') } }))
-          summary.reload()
+          const result = await api('/bench', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model: id }), signal: controller.signal, timeout: 330_000,
+          })
+          const metrics = t('bench.result').replace('{ttft}', result.ttftMs ?? '—')
+            .replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—')
+          finish(metrics + (result.persisted === false ? ' · ' + t('bench.notSaved') : ''))
         } catch (error) {
-          setBenches(current => ({ ...current, [model.id]: { running: false, result: String(error?.message ?? error) } }))
-          summary.reload()
+          finish(error?.name === 'AbortError' ? t('bench.timeout') : String(error?.message ?? error))
         }
       }
 
@@ -8827,12 +14488,12 @@ window.__ModuleLoader__.load({
     // upgrader triggers — comes back to the page the user was reading.
     const EFFECTS_KEY = 'ofm.visualEffects'
     const TAB_KEY = 'ofm.tab'
-    // The replacement gateway does not run the feedback collector, and the old
-    // Beichen host is being retired. Keep the page implementation for a future
-    // self-hosted collector, but do not advertise an entry that can only fail:
-    // the server half still honours an explicit `settings.feedbackUrl`.
-    const FEEDBACK_ENABLED = false
-    const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+    // The collector now runs on the replacement gateway host and its
+    // certificate is pinned by the server half, so the page can be advertised
+    // again. Keep the switch: a build without a reachable collector should be
+    // able to hide the entry without deleting the implementation.
+    const FEEDBACK_ENABLED = true
+    const TABS = ['free', 'guide', 'studio', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
       .who{min-width:0}
@@ -8989,11 +14650,26 @@ window.__ModuleLoader__.load({
       const ready = status?.ready === true && readiness?.state === 'READY'
       const state = ready ? 'ready' : 'idle'
       const working = busy !== '' || ['checking', 'downloading', 'verifying', 'installing', 'starting', 'rolling-back', 'stopping'].includes(status?.state)
+      const cleanupRequired = status?.error === 'MAGPIE_STOP_UNCONFIRMED'
       const accept = value => {
         if (!value || !value.status || typeof value.status !== 'object' || !Array.isArray(value.versions) || !value.readiness || typeof value.readiness !== 'object') throw new Error('MAGPIE_RESPONSE_INVALID')
         setSnapshot(value)
       }
-      const report = (cause, source = 'operation') => setError({ key: cause?.status === 404 || cause?.status === 405 || /\b40[45]\b|not found/i.test(String(cause?.message)) ? 'engine.hostMissing' : 'engine.requestFailed', detail: String(cause?.message ?? cause).slice(0, 240), source })
+      const report = (cause, source = 'operation') => {
+        const hostMissing = cause?.status === 404 || cause?.status === 405 || /\b40[45]\b|not found/i.test(String(cause?.message))
+        setError({ key: hostMissing ? 'engine.hostMissing' : 'engine.requestFailed', detail: String(cause?.message ?? cause).slice(0, 240), source })
+      }
+      const failureHint = code => {
+        if (code === 'MAGPIE_SIGNATURE_INVALID') return t('engine.signatureInvalid')
+        if (code === 'MAGPIE_SIGNATURE_TRUST_MISSING') return t('engine.trustMissing')
+        if (code === 'MAGPIE_POSIX_TOOLS_UNAVAILABLE') return t('engine.posixToolsUnavailable')
+        if (code === 'MAGPIE_POSIX_PORT_OWNERSHIP') return t('engine.posixPortOwnership')
+        if (code === 'MAGPIE_POSIX_PROFILE_UNSAFE') return t('engine.posixProfileUnsafe')
+        if (code === 'MAGPIE_LAUNCHER_DIGEST_MISMATCH') return t('engine.launcherDigestMismatch')
+        if (code === 'MAGPIE_STOP_UNCONFIRMED') return t('engine.stopUnconfirmed')
+        return null
+      }
+      const reasonLabel = code => failureHint(code) ?? h('code', null, code)
       const reload = useCallback(async () => {
         if (!alive.current || pending.current) return
         pending.current = true
@@ -9156,14 +14832,13 @@ window.__ModuleLoader__.load({
           status?.state ? h('code', null, status.state) : null),
         h('p', { className: 'ofm_note' }, t('engine.optionalHint')),
         h('p', { className: 'ofm_note' }, t('engine.source'), ': ', h('a', { href: official, target: '_blank', rel: 'noopener noreferrer' }, official)),
-        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, h('code', null, readiness.reason)) : null,
-        readiness?.reason === 'MAGPIE_SIGNATURE_TRUST_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.trustMissing'))
-          : readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
-        status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, h('code', null, status.error)) : null,
+        readiness?.reason ? h('p', { className: 'ofm_note ofm_optionalreason' }, reasonLabel(readiness.reason)) : null,
+        readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' ? h('p', { className: 'ofm_note' }, t('engine.launcherMissing')) : null,
+        status?.error && status.error !== readiness?.reason ? h('p', { className: 'ofm_note' }, reasonLabel(status.error)) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: working || !snapshot, busy: busy === 'check', onClick: () => void dispatch('check', { action: 'download' }) }, t('engine.check')),
           h(Button, { disabled: loading, onClick: () => void reload() }, t('engine.refreshStatus')),
-          status?.enabled ? h(Button, { disabled: working, busy: busy === 'disable', onClick: () => void dispatch('disable') }, t('engine.disable')) : null,
+          status?.enabled || cleanupRequired ? h(Button, { disabled: working, busy: busy === 'disable', onClick: () => void dispatch('disable') }, cleanupRequired ? t('engine.retryStop') : t('engine.disable')) : null,
           working ? h(Button, { disabled: cancelling, busy: cancelling, onClick: () => void cancelOperation() }, t('engine.cancelOperation')) : null),
         h('p', { className: 'ofm_note' }, t('engine.checkHint')),
         working && progress ? h('div', { className: 'ofm_optionalprogress', role: 'status' },
@@ -9183,10 +14858,10 @@ window.__ModuleLoader__.load({
         versions.length === 0 ? h('div', { className: 'ofm_engineempty' }, h('p', { className: 'ofm_note' }, t('engine.noVersions'))) : h('div', { className: 'ofm_optionalversions' }, versions.map(version => h('article', { className: 'ofm_panel', key: version.id, 'aria-label': version.version },
           h('div', { className: 'ofm_row' }, h('strong', null, version.version), version.id === status.active ? h(Pill, null, t('engine.active')) : null, version.id === status.previous ? h(Pill, null, t('engine.previous')) : null),
           h('p', { className: 'ofm_note' }, version.platform, version.size ? ' · ' + bytes(version.size) : ''),
-          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : h('code', null, version.error ?? version.signature?.reason ?? version.readiness)),
+          h('p', { className: 'ofm_note ofm_optionalreason' }, version.signature?.state === 'VERIFIED' ? t('engine.trustVerified') : reasonLabel(version.error ?? version.signature?.reason ?? version.readiness)),
           h('div', { className: 'ofm_row' },
-            h(Button, { title: t('engine.start'), disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' || (ready && version.id === status.active), busy: busy === 'enable', onClick: () => void dispatch('enable', { version: version.id }) }, t('engine.enable')),
-            version.id === status.previous ? h(Button, { disabled: working || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING', onClick: () => void dispatch('rollback', { version: version.id }) }, t('engine.rollback')) : null,
+            h(Button, { title: t('engine.start'), disabled: working || cleanupRequired || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING' || (ready && version.id === status.active), busy: busy === 'enable', onClick: () => void dispatch('enable', { version: version.id }) }, t('engine.enable')),
+            version.id === status.previous ? h(Button, { disabled: working || cleanupRequired || version.bytesReady !== true || version.signature?.state !== 'VERIFIED' || readiness?.reason === 'MAGPIE_LAUNCHER_MISSING', onClick: () => void dispatch('rollback', { version: version.id }) }, t('engine.rollback')) : null,
             h(Button, { disabled: working, onClick: () => { setRemoving(version.id); setPurgeData(false) } }, t('engine.remove'))),
           removing === version.id ? h('div', { className: 'ofm_callout', role: 'group', 'aria-label': t('engine.removeHint') },
             h('p', null, t('engine.removeHint')),
@@ -9194,10 +14869,12 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ofm_row' },
               h(Button, { disabled: working, busy: busy === 'remove', onClick: () => void dispatch('remove', { version: version.id, purgeData }) }, t('engine.confirmRemove')),
               h(Button, { disabled: working, onClick: () => setRemoving(null) }, t('engine.cancel')))) : null))))
+      const localizedError = failureHint(error?.detail)
       const content = h(Fragment, null,
         toolbar,
-        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, error.key === 'engine.hostMissing' ? t('engine.hostMissing') : error.key === 'engine.failed' ? t('engine.failed') : t('engine.requestFailed'),
-          error.detail ? h('div', null, error.detail) : null) : null,
+        error ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          localizedError ?? (error.key === 'engine.hostMissing' ? t('engine.hostMissing') : error.key === 'engine.failed' ? t('engine.failed') : t('engine.requestFailed')),
+          !localizedError && error.detail ? h('div', null, error.detail) : null) : null,
         h('div', { className: 'ofm_optionalbody' },
         loading && !snapshot ? h('p', { className: 'ofm_note', role: 'status' }, t('engine.loading')) : null,
         h('details', { className: 'ofm_optionalmanage', open: !ready || working || validPlan || Boolean(removing) }, h('summary', null, t('engine.optional')), controls),
@@ -9252,6 +14929,28 @@ window.__ModuleLoader__.load({
         }, id === 'tools' ? h(ModelWorkspace, { t, summary }) : h(SubscriptionsPage, { t, summary }))))
     }
 
+    function StudioPage({ t, page, go, summary }) {
+      const frame = useRef(null)
+      useEffect(() => {
+        const receive = event => {
+          if (!frame.current?.contentWindow || event.source !== frame.current.contentWindow || event.origin !== window.location.origin) return
+          switch (event.data?.type) {
+            case 'ofm:open-eac': go('eac'); break
+            case 'ofm:open-extensions': go('extensions'); break
+            case 'ofm:open-models': go('free'); break
+            case 'ofm:open-subscriptions': go('subscriptions'); break
+            case 'ofm:refresh-models': summary.reload(); break
+          }
+        }
+        window.addEventListener('message', receive)
+        return () => window.removeEventListener('message', receive)
+      }, [go, summary])
+      return h('iframe', {
+        ref: frame, className: 'ofm_studio_frame', title: t('mdl.discovery.studio'),
+        src: `${API}/studio/?page=${encodeURIComponent(page)}`, referrerPolicy: 'same-origin',
+      })
+    }
+
     function Shell(props) {
       const { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, setBusy, apply, bench, benches, ctx } = props
       const [tab, setTab] = useState(() => {
@@ -9260,6 +14959,7 @@ window.__ModuleLoader__.load({
           return saved === 'subscriptions' ? 'workspace' : TABS.includes(saved) ? saved : 'free'
         } catch { return 'free' }
       })
+      const [studioPage, setStudioPage] = useState('overview')
       const [workspaceSection, setWorkspaceSection] = useState(() => {
         try { return window.localStorage?.getItem(TAB_KEY) === 'subscriptions' ? 'accounts'
           : window.localStorage?.getItem('ofm.workspace.section') === 'accounts' ? 'accounts' : 'tools' }
@@ -9302,7 +15002,9 @@ window.__ModuleLoader__.load({
         return () => { document.removeEventListener?.('visibilitychange', update); observer?.disconnect() }
       }, [])
       const tabRefs = useRef({})
+      const groupRefs = useRef({})
       const [glider, setGlider] = useState({ left: 0, top: 0, width: 0, height: 0 })
+      const [groupGlider, setGroupGlider] = useState({ left: 0, top: 0, width: 0, height: 0 })
       const [catalogBusy, setCatalogBusy] = useState(false)
       const catalogPending = useRef(false)
       useEffect(() => {
@@ -9318,6 +15020,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('resize', measure)
         return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
       }, [tab, t.locale])
+
 
       const runCatalog = async path => {
         if (catalogPending.current) return
@@ -9338,6 +15041,8 @@ window.__ModuleLoader__.load({
 
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
+        ['guide', t('guide.title'), null],
+        ['studio', t('mdl.discovery.studio'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
         ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
@@ -9352,34 +15057,326 @@ window.__ModuleLoader__.load({
         ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
       ]
-      const nav = h('nav', { className: 'ofm_nav' },
-        h('span', { className: 'ofm_navbrand' },
-          h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
-            h('img', { src: BRAND_ICON, alt: '' })),
-          t('title')),
-        h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
-          const steps = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
-          if (!Object.hasOwn(steps, event.key) && event.key !== 'Home' && event.key !== 'End') return
-          event.preventDefault()
-          const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-            : (tabs.findIndex(([id]) => id === tab) + steps[event.key] + tabs.length) % tabs.length
-          setTab(tabs[index][0])
-          event.currentTarget.querySelectorAll('[role="tab"]')[index]?.focus()
-        } },
-          h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
-            style: { transform: `translate(${glider.left}px, ${glider.top}px)`, width: `${glider.width}px`, height: `${glider.height}px` } }),
-          tabs.map(([id, label, num]) => h('button', {
-            key: id, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
-            tabIndex: tab === id ? 0 : -1,
-            ref: node => { tabRefs.current[id] = node },
-            id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
-            onClick: () => setTab(id),
-          }, label, num === null ? null : h('span', { className: 'ofm_tabnum' }, String(num))))),
-        h('div', { className: 'ofm_navtools', title: t('effects.hint') },
-          h(Switch, { checked: effects, label: t('effects.enabled'), onChange: toggleEffects }),
-          h(StarButton, { t })))
+      /* Five groups, each holding the pages a user reaches together. The first
+         group is the models themselves; the rest are the machinery behind them.
+         A group is drawn only when it has at least one visible page, so the
+         feedback switch never leaves an empty heading behind. */
+      const tabGroups = [
+        ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
+        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
+        ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
+        ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
+        ['about', t('nav.group.about'), ['picks', 'feedback']],
+      ]
+      const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
+      const tabLabel = Object.fromEntries(tabs.map(([id, label]) => [id, label]))
+      const groups = tabGroups
+        .map(([gid, title, ids]) => ({
+          gid, title,
+          items: ids.filter(id => TABS.includes(id) && tabLabel[id] !== undefined),
+        }))
+        .filter(group => group.items.length > 0)
+      const flatIds = groups.flatMap(group => group.items)
+      /* Two rows. The top row is the five groups; the bottom row is every page
+         of the group the user is in. `groupId` is its own piece of state, so
+         the top row can move independently of the page — it only follows `tab`
+         when the page itself lands in a different group. */
+      const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
+      const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
+      const [dockOpen, setDockOpen] = useState(false)
+      const [cmdOpen, setCmdOpen] = useState(false)
+      const [cmdQuery, setCmdQuery] = useState('')
+      const [cmdIndex, setCmdIndex] = useState(0)
+      const navRef = useRef(null)
+      const closeTimer = useRef(null)
+      const cmdInputRef = useRef(null)
+      const activeGroup = groups.find(entry => entry.gid === groupId) ?? groupOf(tab)
+      const cancelDockClose = () => {
+        if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null }
+      }
+      const scheduleDockClose = () => {
+        cancelDockClose()
+        closeTimer.current = setTimeout(() => {
+          closeTimer.current = null
+          setDockOpen(false)
+          setGroupId(groupOf(tab).gid)
+        }, 180)
+      }
+      useEffect(() => () => cancelDockClose(), [])
+      useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
 
-      const page = tab === 'workspace'
+      /* Global ⌘K / Ctrl+K shortcut for quick-jump palette + Escape to dismiss dock */
+      useEffect(() => {
+        const onKeyDown = event => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault()
+            setDockOpen(false)
+            setCmdOpen(open => !open)
+            return
+          }
+          if (event.key === 'Escape') {
+            if (cmdOpen) { event.preventDefault(); setCmdOpen(false) }
+            else if (dockOpen) { setDockOpen(false); setGroupId(groupOf(tab).gid) }
+          }
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [cmdOpen, dockOpen, tab])
+      useEffect(() => {
+        if (!cmdOpen) { setCmdQuery(''); setCmdIndex(0); return }
+        requestAnimationFrame(() => cmdInputRef.current?.focus?.())
+      }, [cmdOpen])
+      useEffect(() => {
+        if (!dockOpen) return
+        const onPointerDown = event => {
+          if (navRef.current && !navRef.current.contains(event.target)) {
+            setDockOpen(false)
+            setGroupId(groupOf(tab).gid)
+          }
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        return () => document.removeEventListener('pointerdown', onPointerDown)
+      }, [dockOpen, tab])
+
+      /* Row 1's glider follows the hovered/selected group inside the island. */
+      useEffect(() => {
+        const measure = () => {
+          const node = groupRefs.current[groupId]
+          if (node) setGroupGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        }
+        measure()
+        const node = groupRefs.current[groupId]
+        const observer = typeof ResizeObserver === 'function' && node?.parentElement ? new ResizeObserver(measure) : null
+        if (observer) observer.observe(node.parentElement)
+        window.addEventListener('resize', measure)
+        return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
+      }, [groupId, t.locale])
+      /* Re-measure the sub-tab glider whenever the dock switches group or opens. */
+      useEffect(() => {
+        const node = tabRefs.current[tab]
+        if (node) setGlider({ left: node.offsetLeft, top: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight })
+        else setGlider({ left: 0, top: 0, width: 0, height: 0 })
+      }, [groupId, dockOpen, tab, t.locale])
+
+      const stripIds = activeGroup.items
+      const activeTabInStrip = stripIds.includes(tab)
+      const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || '')
+      const cmdEntries = useMemo(() => {
+        const q = cmdQuery.trim().toLowerCase()
+        const all = groups.flatMap(group => group.items.map(id => ({
+          id,
+          label: tabLabel[id],
+          count: tabCount[id],
+          groupId: group.gid,
+          groupTitle: group.title,
+        })))
+        if (!q) return all
+        return all.filter(item =>
+          item.label.toLowerCase().includes(q)
+          || item.groupTitle.toLowerCase().includes(q)
+          || item.id.toLowerCase().includes(q))
+      }, [cmdQuery, groups, tabLabel, tabCount])
+      useEffect(() => { setCmdIndex(0) }, [cmdQuery, cmdOpen])
+      const jumpTo = id => {
+        if (id === 'subscriptions') {
+          setWorkspaceSection('accounts')
+          id = 'workspace'
+        }
+        setTab(id)
+        setGroupId(groupOf(id).gid)
+        setDockOpen(false)
+        setCmdOpen(false)
+      }
+      const goStudio = page => {
+        setStudioPage(page)
+        jumpTo('studio')
+      }
+      const step = direction => {
+        const index = flatIds.indexOf(tab)
+        const next = flatIds[(index + direction + flatIds.length) % flatIds.length]
+        setTab(next)
+        tabRefs.current[next]?.focus?.()
+      }
+      const searchIcon = h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: '1.7', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+        h('circle', { cx: '7', cy: '7', r: '4.6' }),
+        h('path', { d: 'M10.5 10.5L13.8 13.8' }))
+      const nav = h('nav', {
+        className: 'ofm_nav',
+        ref: navRef,
+        'data-dock': dockOpen ? 'open' : 'closed',
+        onMouseEnter: cancelDockClose,
+        onMouseLeave: scheduleDockClose,
+      },
+        /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
+        h('div', {
+          className: 'ofm_island',
+          onMouseMove: event => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            event.currentTarget.style.setProperty('--ofm-mx', `${Math.round(event.clientX - rect.left)}px`)
+            event.currentTarget.style.setProperty('--ofm-my', `${Math.round(event.clientY - rect.top)}px`)
+          },
+        },
+          h('button', {
+            type: 'button',
+            className: 'ofm_navbrand',
+            title: `${t('title')} · ${tabLabel[tab] ?? ''}`,
+            onClick: () => {
+              cancelDockClose()
+              setGroupId(groupOf(tab).gid)
+              setDockOpen(open => !open)
+            },
+          },
+            h('span', { className: 'ofm_navmark', 'aria-hidden': 'true' },
+              h('img', { src: BRAND_ICON, alt: '' })),
+            h('span', { className: 'ofm_navhere' },
+              h('span', { className: 'ofm_navdot', 'aria-hidden': 'true' }),
+              tabLabel[tab] ?? t('title'))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('div', { className: 'ofm_navgroups', role: 'tablist', 'aria-label': t('nav.menu'), onKeyDown: event => {
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const index = groups.findIndex(entry => entry.gid === activeGroup.gid)
+            const next = event.key === 'Home' ? groups[0] : event.key === 'End' ? groups.at(-1)
+              : groups[(index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length]
+            setGroupId(next.gid)
+            setDockOpen(true)
+            if (!next.items.includes(tab)) setTab(next.items[0])
+            groupRefs.current[next.gid]?.focus?.()
+          } },
+            h('span', { className: 'ofm_groupglider', 'aria-hidden': 'true',
+              style: { transform: `translate(${groupGlider.left}px, ${groupGlider.top}px)`, width: `${groupGlider.width}px`, height: `${groupGlider.height}px` } }),
+            groups.map(group => h('button', {
+              key: group.gid, type: 'button', role: 'tab', className: 'ofm_navgroup',
+              'aria-selected': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
+              'data-current': group.items.includes(tab) ? 'true' : 'false',
+              /* The pages this group lists, so a driver can find a page's group
+                 without clicking through all five. */
+              'data-pages': group.items.join(','),
+              tabIndex: group.gid === activeGroup.gid ? 0 : -1,
+              ref: node => { groupRefs.current[group.gid] = node },
+              id: `ofm-group-${group.gid}`,
+              onMouseEnter: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onFocus: () => { cancelDockClose(); setGroupId(group.gid); setDockOpen(true) },
+              onClick: () => {
+                cancelDockClose()
+                const same = group.gid === activeGroup.gid
+                setGroupId(group.gid)
+                if (!group.items.includes(tab)) {
+                  setTab(group.items[0])
+                  setDockOpen(true)
+                } else {
+                  setDockOpen(same ? !dockOpen : true)
+                }
+              },
+            }, group.title))),
+          h('span', { className: 'ofm_navsep', 'aria-hidden': 'true' }),
+          h('button', {
+            type: 'button',
+            className: 'ofm_cmdbtn',
+            'aria-label': t('nav.cmdOpen'),
+            title: `${t('nav.cmdOpen')} (${isMac ? '⌘K' : 'Ctrl+K'})`,
+            onClick: () => { setDockOpen(false); setCmdOpen(true) },
+          },
+            searchIcon,
+            h('kbd', { className: 'ofm_cmdkbd' }, isMac ? '⌘K' : 'Ctrl+K'))),
+        /* Floating sub-tab bubble dock beneath the island (zero layout shift). */
+        h('div', { className: 'ofm_navdock', onMouseEnter: cancelDockClose, onMouseLeave: scheduleDockClose },
+          h('div', { className: 'ofm_tabs', role: 'tablist', 'aria-label': t('title'), onKeyDown: event => {
+            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); return step(1) }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); return step(-1) }
+            if (event.key === 'Home') { event.preventDefault(); setTab(flatIds[0]); tabRefs.current[flatIds[0]]?.focus?.(); return }
+            if (event.key === 'End') { event.preventDefault(); setTab(flatIds.at(-1)); tabRefs.current[flatIds.at(-1)]?.focus?.() }
+          } },
+            h('span', { className: 'ofm_tabglider', 'aria-hidden': 'true',
+              style: {
+                transform: `translate(${glider.left}px, ${glider.top}px)`,
+                width: `${glider.width}px`,
+                height: `${glider.height}px`,
+                opacity: activeTabInStrip && glider.width > 0 ? 1 : 0,
+              } }),
+            stripIds.map((id, index) => h('button', {
+              key: `${activeGroup.gid}-${id}`, type: 'button', role: 'tab', 'aria-selected': tab === id ? 'true' : 'false', className: 'ofm_tab', 'data-on': tab === id ? 'true' : 'false',
+              style: { '--ti': index },
+              tabIndex: tab === id ? 0 : -1,
+              ref: node => { tabRefs.current[id] = node },
+              id: `ofm-tab-${id}`, 'aria-controls': 'ofm-workspace',
+              onClick: () => jumpTo(id),
+            }, tabLabel[id], tabCount[id] === null || tabCount[id] === undefined ? null : h('span', { className: 'ofm_tabnum' }, String(tabCount[id])))))))
+
+      const cmdPalette = cmdOpen ? h('div', {
+        className: 'ofm_cmdscrim',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('nav.cmdOpen'),
+        onMouseDown: event => { if (event.target === event.currentTarget) setCmdOpen(false) },
+      },
+        h('div', { className: 'ofm_cmdbox' },
+          h('div', { className: 'ofm_cmdhead' },
+            searchIcon,
+            h('input', {
+              ref: cmdInputRef,
+              type: 'text',
+              className: 'ofm_cmdinput',
+              value: cmdQuery,
+              placeholder: t('nav.cmdPlaceholder'),
+              onChange: event => setCmdQuery(event.target.value),
+              onKeyDown: event => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i + 1) % cmdEntries.length)
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  if (cmdEntries.length) setCmdIndex(i => (i - 1 + cmdEntries.length) % cmdEntries.length)
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const picked = cmdEntries[cmdIndex] ?? cmdEntries[0]
+                  if (picked) jumpTo(picked.id)
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setCmdOpen(false)
+                }
+              },
+            }),
+            h('kbd', { className: 'ofm_cmdkbd' }, 'ESC')),
+          h('div', { className: 'ofm_cmdlist', role: 'listbox' },
+            cmdEntries.length === 0
+              ? h('div', { className: 'ofm_cmdempty' }, t('nav.cmdEmpty'))
+              : (() => {
+                  const nodes = []
+                  let lastGroup = null
+                  cmdEntries.forEach((item, index) => {
+                    if (item.groupId !== lastGroup) {
+                      lastGroup = item.groupId
+                      nodes.push(h('div', { key: `sec-${item.groupId}`, className: 'ofm_cmdsec' }, item.groupTitle))
+                    }
+                    nodes.push(h('button', {
+                      key: item.id,
+                      type: 'button',
+                      role: 'option',
+                      className: 'ofm_cmditem',
+                      'aria-selected': index === cmdIndex ? 'true' : 'false',
+                      'data-active': index === cmdIndex ? 'true' : 'false',
+                      'data-current': item.id === tab ? 'true' : 'false',
+                      onMouseEnter: () => setCmdIndex(index),
+                      onClick: () => jumpTo(item.id),
+                    },
+                      h('span', { className: 'ofm_cmditem_left' },
+                        h('span', { className: 'ofm_cmditem_dot', 'aria-hidden': 'true' }),
+                        item.label),
+                      h('span', { className: 'ofm_cmditem_meta' },
+                        item.count === null || item.count === undefined ? null : h('span', { className: 'ofm_cmdbadge' }, String(item.count)))))
+                  })
+                  return nodes
+                })()),
+          h('div', { className: 'ofm_cmdfoot' },
+            h('span', null, t('nav.cmdHint')),
+            h('span', null, `${cmdEntries.length} / ${flatIds.length}`)))) : null
+
+
+      const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo, goStudio })
+        : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
+        : tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'
@@ -9404,7 +15401,7 @@ window.__ModuleLoader__.load({
                       ? h(FeedbackPage, { t, version: data.version })
                     : tab === 'eac'
                       ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
-                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
+                      : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go: jumpTo, goStudio })
 
       return h('div', { className: 'ofm_root ofm_shell', ref: shellRef, 'data-ofm-effects': effects ? 'on' : 'off', 'data-ofm-active': active ? 'true' : 'false' },
         nav,
@@ -9414,6 +15411,7 @@ window.__ModuleLoader__.load({
             type: 'button', className: 'ofm_linkbtn',
             onClick: () => setDisclaimerOpen(true),
           }, t('disclaimer.reopen'))),
+        cmdPalette,
         disclaimerOpen && disclaimer !== undefined
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
@@ -9497,7 +15495,8 @@ window.__ModuleLoader__.load({
     }
 
     function FreePage(props) {
-      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe } = props
+      const { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go, goStudio } = props
+      const [showAll, setShowAll] = useState(false)
       const { total, selectable, anonymous, kilo: kiloCount } = freePoolView(data)
       const ok = counts.available ?? 0
       const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(100 * selectable / total))) : null
@@ -9545,26 +15544,119 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'free', onApply: apply, busy })),
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') },
+          h('div', { className: 'ofm_row' },
+            h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('section.models') },
+              h('button', { type: 'button', 'aria-pressed': !showAll, onClick: () => setShowAll(false) }, `${t('free.title')} · ${total}`),
+              h('button', { type: 'button', 'aria-pressed': showAll, onClick: () => setShowAll(true) }, `${t('roster.all')} · ${data.catalog.length}`))),
+          h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: showAll ? undefined : 'free', onApply: apply, busy, go, goStudio, reloadSummary: summary.reload })),
         h(Section, { title: t('section.dash'), hint: t('section.dashHint') },
           stats.status === 'ready' && stats.data !== undefined ? h(Dashboard, { stats: stats.data, summary: data, t })
             : h('p', { className: 'ofm_note' }, t('loading'))),
         h(Section, { title: t('section.forward'), hint: t('section.forwardHint') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })),
-        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy })),
+        h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 
     /** The extension marketplace: discover, installed, and the safety contract. */
+    function createMarketRequestOwner({ fetch: fetchMarket, clock = Date.now } = {}) {
+      let disposed = false
+      let sequence = 0
+      let generation = 0
+      let pendingGet = null
+      const isActive = () => !disposed
+      const beginGet = () => {
+        const token = Object.freeze({ sequence: ++sequence, generation, startedAt: clock() })
+        pendingGet = token
+        return { token, isCurrent: () => !disposed && token.sequence === sequence && token.generation === generation }
+      }
+      const beginMutation = () => {
+        const interruptedGet = pendingGet !== null
+        generation += 1
+        pendingGet = null
+        let finished = false
+        return {
+          token: Object.freeze({ generation, startedAt: clock() }),
+          isCurrent: isActive,
+          finish() {
+            if (finished || disposed) return false
+            finished = true
+            const reconcile = interruptedGet || pendingGet !== null
+            generation += 1
+            pendingGet = null
+            return reconcile
+          },
+        }
+      }
+      return {
+        isActive, beginGet, beginMutation,
+        get() {
+          const request = beginGet()
+          let promise
+          try { promise = Promise.resolve(fetchMarket()) } catch (error) { promise = Promise.reject(error) }
+          return {
+            ...request,
+            promise: promise.finally(() => { if (pendingGet === request.token) pendingGet = null }),
+          }
+        },
+        dispose() { disposed = true; pendingGet = null },
+      }
+    }
+
+    function applyMarketMutation(current, path, body, payload, refresh = true) {
+      const next = refresh ? { ...current, ...payload, status: 'ready' } : current
+      let id
+      let patch
+      if (path === '/extensions/install' && payload?.record !== undefined) {
+        id = payload.record.id
+        patch = {
+          installed: true, installedVersion: payload.record.version, updateAvailable: false,
+          enabled: payload.record.enabled === true, state: payload.record.state,
+        }
+      } else if (path === '/extensions/uninstall' && typeof body?.id === 'string') {
+        id = body.id
+        patch = { installed: false, enabled: false, updateAvailable: false, state: 'stopped' }
+      } else if (path === '/extensions/toggle' && payload?.record !== undefined) {
+        id = payload.record.id
+        patch = { enabled: payload.record.enabled === true, state: payload.record.state }
+      }
+      /* A native row's card is built from the store roster, not from the VM
+         install lock this patch writes. Without the roster update a card keeps
+         offering 安装 after install, and keeps reading 已安装 after uninstall,
+         until the next full read lands. */
+      let updated = next
+      if (payload?.nativeInstall === true && payload?.record !== undefined) {
+        const packages = next.native?.available === true ? (next.native.packages ?? []) : []
+        const row = { id: payload.record.id, version: payload.record.version, enabled: payload.record.enabled === true }
+        updated = { ...next, native: { ...next.native, available: true, packages: packages.some(item => item.id === row.id)
+          ? packages.map(item => item.id === row.id ? row : item)
+          : [...packages, row] } }
+      } else if (payload?.nativeUninstall === true && typeof id === 'string' && next.native?.available === true) {
+        updated = { ...next, native: { ...next.native, packages: (next.native.packages ?? []).filter(row => row.id !== id) } }
+      } else if (payload?.nativeToggle === true && payload?.record !== undefined && next.native?.available === true) {
+        updated = { ...next, native: { ...next.native, packages: (next.native.packages ?? []).map(row => row.id === payload.record.id ? { ...row, enabled: payload.record.enabled === true } : row) } }
+      }
+      if (patch === undefined || updated.registry === null || updated.registry === undefined) return updated
+      return {
+        ...updated,
+        registry: { ...updated.registry, plugins: updated.registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) },
+      }
+    }
     function ExtensionsPage({ t, onChanged }) {
       const [state, setState] = useState({ status: 'loading' })
       const [busyId, setBusyId] = useState('')
+      /* 安装是一次下载：只转圈的按钮说不清是在干活还是卡住了，所以把已经等了
+         多久说出来。只有真的有操作在跑时才起这个每秒一次的计时。 */
+      const [busySeconds, setBusySeconds] = useState(0)
       const [detail, setDetail] = useState(undefined)
       const [tab, setTab] = useState('discover')
       const [query, setQuery] = useState('')
       const [typeFilter, setTypeFilter] = useState('all')
       const [sortKey, setSortKey] = useState('curated')
+      const [voting, setVoting] = useState('')
+      const voteInFlight = useRef(false)
       const [updatingAll, setUpdatingAll] = useState(false)
       /* 2.10 增补：自动更新开关与它的 soak 提示、索引来源、最近操作。
          `updates` 由后端在每次索引读取时算好（seenAt 记第一次看到新版本），
@@ -9577,15 +15669,50 @@ window.__ModuleLoader__.load({
       const [updateProgress, setUpdateProgress] = useState(null)
       const [selfTests, setSelfTests] = useState({})
       const searchRef = useRef(null)
-      const load = useCallback(() => {
+      const requestOwner = useRef(null)
+      const load = useCallback(({ silent = false } = {}) => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const request = owner.get()
         /* Re-reads keep the previous payload so a refresh (or the read after an
-           install) does not blank the page out mid-flight. */
-        setState(current => ({ ...current, status: 'loading' }))
-        api('/extensions', { timeout: 20_000 })
-          .then(payload => setState({ status: 'ready', ...payload }))
-          .catch(error => setState(current => ({ ...current, status: 'error', error: String(error?.message ?? error) })))
+           install) does not blank the page out mid-flight. A poll does not even
+           mark the page busy: it re-reads behind a store that is still opening,
+           and the shelf already on screen stays there. */
+        if (!silent) setState(current => ({ ...current, status: 'loading' }))
+        return request.promise
+          .then(payload => {
+            if (request.isCurrent()) setState(current => request.isCurrent() ? { status: 'ready', ...payload } : current)
+          })
+          .catch(error => {
+            if (request.isCurrent()) setState(current => request.isCurrent() ? { ...current, status: 'error', error: String(error?.message ?? error) } : current)
+          })
       }, [])
-      useEffect(() => { load() }, [load])
+      useEffect(() => {
+        const owner = createMarketRequestOwner({ fetch: () => api('/extensions', { timeout: 20_000 }) })
+        requestOwner.current = owner
+        void load()
+        return () => { owner.dispose(); if (requestOwner.current === owner) requestOwner.current = null }
+      }, [load])
+      /* The store builds its built-ins on first boot, and `/extensions` answers
+         `native.starting` while that runs. A page that only re-read on a manual
+         click sat on "启动中，请稍后刷新" forever — the shelf never told it to
+         look again. Poll while the store says it is starting, quietly, and stop
+         the moment it answers.
+         The window is three minutes, not one: a cold boot was measured at 33s
+         on the reporting machine and a slower one pays more, and giving up at
+         60s is exactly how the page came to sit on "启动中" until a reload. */
+      const nativePoll = useRef(0)
+      useEffect(() => {
+        if (state.native?.starting !== true) { nativePoll.current = 0; return }
+        if (nativePoll.current >= 90) return
+        const timer = setTimeout(() => {
+          nativePoll.current += 1
+          void load({ silent: true })
+        }, 2_000)
+        return () => clearTimeout(timer)
+        /* `state` identity is the re-run trigger: a silent read replaces the
+           object, so the next poll is scheduled only after this one landed. */
+      }, [state, load])
       /* `/` focuses the search box — the marketplace's first gesture is search,
          and the pointer should not be required for it. */
       useEffect(() => {
@@ -9605,42 +15732,123 @@ window.__ModuleLoader__.load({
       /* A mutation's response refreshes `installed`, but each registry row also
          carries its own installed/update/enabled copy — left alone, a card keeps
          its stale "update ready" tag (or stays on Install) until a full reload. */
-      const patchRegistryRow = (id, patch) => setState(current => {
-        const registry = current.registry
-        if (registry === null || registry === undefined) return current
-        return { ...current, registry: { ...registry, plugins: registry.plugins.map(row => row.id === id ? { ...row, ...patch } : row) } }
-      })
       const act = async (path, body, refresh = true) => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setBusyId(body?.id ?? path)
         try {
           const payload = await post(path, body, 120_000)
-          if (refresh) setState(current => ({ ...current, ...payload, status: 'ready' }))
-          else load()
-          if (path === '/extensions/install' && payload?.record !== undefined) {
-            patchRegistryRow(payload.record.id, {
-              installed: true, installedVersion: payload.record.version, updateAvailable: false,
-              enabled: payload.record.enabled === true, state: payload.record.state,
-            })
-          } else if (path === '/extensions/uninstall' && typeof body?.id === 'string') {
-            patchRegistryRow(body.id, { installed: false, enabled: false, updateAvailable: false, state: 'stopped' })
-          } else if (path === '/extensions/toggle' && payload?.record !== undefined) {
-            patchRegistryRow(payload.record.id, { enabled: payload.record.enabled === true, state: payload.record.state })
-          }
+          if (!mutation.isCurrent()) return payload
+          const reconcile = mutation.finish()
+          setState(current => mutation.isCurrent() ? applyMarketMutation(current, path, body, payload, refresh) : current)
+          if (!refresh || reconcile) void load()
           /* The nav badge and the free-page roster read the summary — refresh it
              so an install/uninstall is reflected everywhere, not just here. */
           onChanged?.()
           return payload
         } catch (error) {
-          showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          if (mutation.isCurrent()) {
+            if (mutation.finish()) void load()
+            showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          }
           throw error
-        } finally { setBusyId('') }
+        } finally { if (mutation.isCurrent()) setBusyId('') }
       }
+      /* A write that is allowed to take a minute has to say so; the install
+         label reads the elapsed seconds this counter publishes. */
+      useEffect(() => {
+        if (busyId === '') { setBusySeconds(0); return }
+        const started = Date.now()
+        const timer = setInterval(() => setBusySeconds(Math.floor((Date.now() - started) / 1_000)), 1_000)
+        return () => clearInterval(timer)
+      }, [busyId])
       const installFromDetail = async id => {
-        try { await act('/extensions/install', { id }); setDetail(undefined) } catch { /* the toast already said why */ }
+        const owner = requestOwner.current
+        try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
       }
       const installed = state.installed ?? []
       const registry = state.registry
       const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      const stats = state.marketStats?.items ?? []
+      const statsById = new Map(stats.map(row => [row.itemId, row]))
+      const known = stats.filter(row => row.known === true)
+      const freshness = row => row.freshness ?? state.marketStats?.freshness
+      const unconfigured = stats.length > 0 && stats.every(row => ['endpoint-unconfigured', 'endpoint-unavailable'].includes(row.reason))
+      const connection = known.length > 0 ? known.some(row => freshness(row) === 'stale') ? 'cached' : 'connected'
+        : unconfigured ? 'unconfigured' : 'unknown'
+      const toggleLike = async stat => {
+        const owner = requestOwner.current
+        if (!owner?.isActive() || voteInFlight.current || busyId !== '' || stat?.known !== true || typeof stat.liked !== 'boolean') return
+        const mutation = owner.beginMutation()
+        const id = stat.itemId
+        const replaceStat = next => setState(current => {
+          if (!mutation.isCurrent() || !current.marketStats) return current
+          const items = current.marketStats.items.map(row => row.itemId === id ? next : row)
+          return { ...current, marketStats: { ...current.marketStats, items } }
+        })
+        voteInFlight.current = true
+        setVoting(id)
+        replaceStat({ ...stat, liked: !stat.liked, likeCount: Number.isFinite(stat.likeCount) ? Math.max(0, stat.likeCount + (stat.liked ? -1 : 1)) : null })
+        try {
+          // A DSH LAN page can have Web Crypto without the secure-context UUID helper.
+          const event = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
+          const result = await post(`/extensions/market-stats/${stat.liked ? 'unlike' : 'like'}`, {
+            id, idempotencyKey: `market-${event}`,
+          }, 20_000)
+          if (!mutation.isCurrent()) return
+          if (result?.known !== true || result.itemId !== id || typeof result.liked !== 'boolean') throw new Error('MARKET_STATS_UNAVAILABLE')
+          replaceStat({ ...result, freshness: 'fresh' })
+        } catch {
+          if (!mutation.isCurrent()) return
+          replaceStat(stat)
+          showToast({ title: t('ext.failed'), body: t('plugins.stats.unknown'), tone: 'warn' })
+        } finally {
+          voteInFlight.current = false
+          if (mutation.isCurrent()) {
+            setVoting('')
+            if (mutation.finish()) void load({ silent: true })
+          }
+        }
+      }
+      const renderStats = id => {
+        const stat = statsById.get(id)
+        if (!stat || unconfigured) return null
+        const unknown = t('guide.unknown')
+        const number = value => Number.isFinite(value) ? value.toLocaleString(t.locale) : unknown
+        const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString(t.locale) : unknown
+        const values = {
+          likes: number(stat.likeCount), downloads: number(stat.downloads), weekDownloads: number(stat.weekDownloads),
+          weekUses: number(stat.weekUses), recommended: date(stat.recommendedAt), updated: date(stat.updatedAt),
+          magpie: number(stat.externalMagpieUsers), freshness: freshness(stat) === 'fresh' ? t('plugins.stats.live')
+            : freshness(stat) === 'stale' ? t('plugins.stats.cached') : unknown,
+        }
+        const counts = stat.known === true ? t('plugins.stats.counts').replace(/\{(\w+)\}/g, (_, key) => values[key] ?? unknown) : t('plugins.stats.unknown')
+        return h('div', { className: 'ofm_row', 'data-known': stat.known === true, style: { flexWrap: 'wrap' } },
+          h('span', { className: 'ofm_note', style: { flex: '1 1 14em' } }, counts,
+            stat.known && Number.isFinite(Date.parse(stat.sampledAt)) ? ` · ${new Date(stat.sampledAt).toLocaleString(t.locale)}` : ''),
+          h(Button, { kind: 'ghost', busy: voting === id, onClick: () => toggleLike(stat),
+            disabled: busyId !== '' || voting !== '' || stat.known !== true || typeof stat.liked !== 'boolean' },
+            stat.liked === true ? t('plugins.stats.unlike') : t('plugins.stats.like')))
+      }
+      /* The native installation store's roster, as `/extensions` reports it.
+         `undefined` when the server did not send one (older host, or a failed
+         read) — never default it to an empty list, or a mounted store would look
+         like an unmounted one and every native card would grey out. */
+      const nativeStore = state.native
+      /* A native install lands in the store, not the VM lock, so the Installed
+         tab — which reads that lock — never listed one. Merge the store's roster
+         in: a package the user just installed has to appear where they look for
+         it. The registry row supplies the display fields the lock would have
+         carried; the store supplies the version and enabled bit it owns. */
+      const nativeInstalledRows = nativeStore?.available === true
+        ? (nativeStore.packages ?? []).filter(row => !installed.some(record => record.id === row.id)).map(row => ({
+          ...(registryById.get(row.id) ?? { id: row.id, name: row.id, description: '' }),
+          id: row.id, version: row.version, enabled: row.enabled === true,
+          installedAt: '', nativeOwned: true,
+        }))
+        : []
+      const installedWithNative = [...installed, ...nativeInstalledRows]
       const needle = query.trim().toLowerCase()
       const discover = (registry?.plugins ?? []).filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
@@ -9652,12 +15860,20 @@ window.__ModuleLoader__.load({
       })
       if (sortKey === 'newest') discover.sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')))
       else if (sortKey === 'name') discover.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')))
+      else if (sortKey !== 'curated') {
+        const metric = sortKey === 'likes' ? 'likeCount' : sortKey
+        const score = row => {
+          const stat = statsById.get(row.id)
+          return stat?.known && Number.isFinite(stat[metric]) ? stat[metric] : -1
+        }
+        discover.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
+      }
       const indexRows = registry?.plugins ?? []
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
          and an "update all" beside it, so a stale shelf never hides. */
-      const updates = installed.filter(record => registryById.get(record.id)?.updateAvailable === true)
-      const installedSorted = [...installed].sort((a, b) => {
+      const updates = installedWithNative.filter(record => registryById.get(record.id)?.updateAvailable === true)
+      const installedSorted = [...installedWithNative].sort((a, b) => {
         const ua = registryById.get(a.id)?.updateAvailable === true ? 0 : 1
         const ub = registryById.get(b.id)?.updateAvailable === true ? 0 : 1
         if (ua !== ub) return ua - ub
@@ -9681,28 +15897,41 @@ window.__ModuleLoader__.load({
 
       const updateAll = async () => {
         if (updatingAll === true || updates.length === 0) return
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
         setUpdatingAll(true)
         setUpdateProgress({ done: 0, total: updates.length })
         try {
           let done = 0
           for (const record of updates) {
+            if (!owner.isActive()) return
             try { await act('/extensions/install', { id: record.id }) } catch { /* one refusal must not strand the rest */ }
+            if (!owner.isActive()) return
             done += 1
             setUpdateProgress({ done, total: updates.length })
           }
-        } finally { setUpdatingAll(false); setUpdateProgress(null) }
+        } finally { if (owner.isActive()) { setUpdatingAll(false); setUpdateProgress(null) } }
       }
       /* 自动更新开关：写回 /settings 的持久位；页面值以响应的 settings 为准。 */
       const toggleAutoUpdate = async () => {
         if (autoUpdateBusy === true) return
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setAutoUpdateBusy(true)
         try {
           const next = state.autoUpdate !== true
           await post('/settings', { autoUpdateExtensions: next }, 15_000)
-          setState(current => ({ ...current, autoUpdate: next }))
+          if (!mutation.isCurrent()) return
+          const reconcile = mutation.finish()
+          setState(current => mutation.isCurrent() ? { ...current, autoUpdate: next } : current)
+          if (reconcile) void load()
         } catch (error) {
-          showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
-        } finally { setAutoUpdateBusy(false) }
+          if (mutation.isCurrent()) {
+            if (mutation.finish()) void load()
+            showToast({ title: t('ext.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          }
+        } finally { if (mutation.isCurrent()) setAutoUpdateBusy(false) }
       }
       /* 迁移助手：导出已安装清单（id、版本、启停、配置；密钥永不导出）。 */
       const exportShelf = () => {
@@ -9723,41 +15952,60 @@ window.__ModuleLoader__.load({
       }
       /* 迁移助手：按清单逐个重装并恢复配置与启停；一个失败不拖累其余。 */
       const importShelf = async file => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
         let shelf
         try { shelf = JSON.parse(await file.text()) } catch { shelf = null }
+        if (!owner.isActive()) return
         const entries = shelf !== null && typeof shelf === 'object' && Array.isArray(shelf?.plugins)
           ? shelf.plugins.filter(row => row !== null && typeof row === 'object' && typeof row.id === 'string')
           : []
         if (entries.length === 0) { showToast({ title: t('ext.importInvalid'), tone: 'warn' }); return }
+        const mutation = owner.beginMutation()
         let restored = 0
         let failed = 0
         for (const entry of entries) {
           try {
             await post('/extensions/install', { id: entry.id }, 120_000)
+            if (!mutation.isCurrent()) return
             if (entry.config !== null && typeof entry.config === 'object' && !Array.isArray(entry.config)) {
               await post('/extensions/config', { id: entry.id, values: entry.config }, 30_000)
+              if (!mutation.isCurrent()) return
             }
             if (entry.enabled === true) await post('/extensions/toggle', { id: entry.id, enabled: true }, 60_000)
+            if (!mutation.isCurrent()) return
             restored += 1
           } catch { failed += 1 }
+          if (!mutation.isCurrent()) return
         }
-        await load()
+        mutation.finish()
+        void load()
         showToast({ title: t('ext.importDone').replace('{ok}', String(restored)).replace('{fail}', failed > 0 ? t('ext.importFail').replace('{n}', String(failed)) : ''), tone: failed > 0 ? 'warn' : undefined, holdMs: 8000 })
       }
 
       /* The manifest's optional selfTest(ctx), run from the card. The verdict is
          data, not a toast: a failed hook paints ✗ + its reason on the card. */
       const runSelfTest = async id => {
+        const owner = requestOwner.current
+        if (owner === null || !owner.isActive()) return
+        const mutation = owner.beginMutation()
         setSelfTests(current => ({ ...current, [id]: { busy: true } }))
         try {
           const verdict = await post('/extensions/self-test', { id }, 20_000)
-          setSelfTests(current => ({ ...current, [id]: { ok: verdict?.ok === true, message: verdict?.message ?? '' } }))
+          if (mutation.isCurrent()) setSelfTests(current => ({ ...current, [id]: { ok: verdict?.ok === true, message: verdict?.message ?? '' } }))
         } catch (error) {
-          setSelfTests(current => ({ ...current, [id]: { ok: false, message: String(error?.message ?? error) } }))
-        }
+          if (mutation.isCurrent()) setSelfTests(current => ({ ...current, [id]: { ok: false, message: String(error?.message ?? error) } }))
+        } finally { if (mutation.isCurrent() && mutation.finish()) void load() }
       }
       const cardFor = (plugin, index = 0, filterable = false) => {
-        const record = installed.find(row => row.id === plugin.id)
+        /* A native row's installed state lives in the store roster, not the VM
+           install lock — reading only the lock left every native card offering
+           安装 after it had installed. `undefined` when no store is mounted,
+           which is a different thing from "not installed". */
+        const nativeInstalled = nativeStore?.available === true
+          ? nativeStore.packages?.find(row => row.id === plugin.id)
+          : undefined
+        const record = installed.find(row => row.id === plugin.id) ?? nativeInstalled
         const busy = busyId === plugin.id
         const modelCount = plugin.models?.length ?? plugin.modelCount
         const hasCover = plugin.cover !== null && plugin.cover !== undefined
@@ -9770,8 +16018,28 @@ window.__ModuleLoader__.load({
               plugin.updateAvailable === true ? h('span', { className: 'ofm_hottag' }, t('ext.updateAvailable')) : null),
             h('div', { className: 'ofm_id' }, `${plugin.id} · v${plugin.version} · ${plugin.author || '—'}`)))
         const blurb = h('p', { className: 'ofm_note ofm_extblurb' }, plugin.summary || plugin.description || '')
-        const hostGate = plugin.installable === false
-        const hostHint = t('ext.requiresHost').replace('{v}', plugin.minHost ?? '')
+        /* Two install paths, one button: a native row installs through the
+           plugin-platform store, so the button may only be offered once that
+           store is actually mounted. Without one every call returns
+           NATIVE_CANDIDATE_NOT_ENABLED, and offering the button would be the same
+           lie as before.
+
+           "The store is not ready" and "this package is not installed" are two
+           different facts: an uninstalled native row is absent from the roster
+           by design, so gating on the package's absence greyed out every native
+           card forever. Gate on the store, and only say "starting" while it says
+           so. */
+        const nativeRow = plugin.nativeArtifact !== undefined
+        const nativeStoreReady = nativeStore?.available === true
+        const nativeStoreStarting = nativeRow && !nativeStoreReady && nativeStore?.starting === true
+        const nativeStoreBroken = nativeRow && !nativeStoreReady && !nativeStoreStarting
+        const nativePending = nativeStoreStarting
+        const hostGate = plugin.installable === false || nativePending || nativeStoreBroken
+        const hostHint = nativeStoreStarting
+          ? t('ext.nativeInstallPending')
+          : nativeStoreBroken
+            ? t('ext.nativeStoreUnavailable').replace('{code}', nativeStore?.error ?? 'NATIVE_STATUS_UNAVAILABLE')
+            : t('ext.requiresHost').replace('{v}', plugin.minHost ?? '')
         const tagRow = h('div', { className: 'ofm_tags' },
           h('span', { className: 'ofm_chantag' }, plugin.type === 'channel' ? t('ext.channel') : t('ext.enhancement')),
           /* A silent lane takeover (kilo-free → the built-in Kilo) must be visible
@@ -9785,7 +16053,7 @@ window.__ModuleLoader__.load({
           kind: 'primary', disabled: busy || hostGate, busy,
           title: hostGate ? hostHint : undefined,
           onClick: () => act('/extensions/install', { id: plugin.id }),
-        }, busy ? t('ext.installing') : label)
+        }, busy ? (busySeconds > 0 ? t('ext.installingFor').replace('{n}', String(busySeconds)) : t('ext.installing')) : label)
         const action = record === undefined
           ? hostGate
             ? h('span', { className: 'ofm_badge throttled', title: hostHint }, hostHint)
@@ -9800,10 +16068,14 @@ window.__ModuleLoader__.load({
           return h('article', {
             className: `ofm_card ofm_extcard ${plugin.type === 'channel' ? 'channel' : 'enhancement'}${hasCover ? ' hascover' : ''}`,
             key: plugin.id, style: { '--i': String(index) },
-          }, h(ExtensionCover, { plugin }), head, blurb, tagRow, actions)
+          }, h(ExtensionCover, { plugin }), head, blurb, tagRow, renderStats(plugin.id), actions)
         }
         const fields = []
-        for (const field of record.config) {
+        /* A native store record carries only `{id, version, enabled}` — the
+           configuration form is the VM installer's surface and the store has no
+           equivalent yet. Reading `.config` off it threw, and the throw took the
+           whole page down with it (a blank panel, not a missing form). */
+        for (const field of record.config ?? []) {
           if (field.type === 'toggle') {
             fields.push(h('div', { className: 'ofm_row', key: field.key, style: { gap: 8 } },
               h('span', { className: 'ofm_note', style: { minWidth: 90 } }, field.label),
@@ -9842,8 +16114,8 @@ window.__ModuleLoader__.load({
               })))
           }
         }
-        for (const key of record.permissions.secrets) {
-          const hint = record.secrets.find(row => row.key === key)?.hint ?? ''
+        for (const key of record.permissions?.secrets ?? []) {
+          const hint = (record.secrets ?? []).find(row => row.key === key)?.hint ?? ''
           fields.push(h('div', { className: 'ofm_row', key, style: { gap: 8 } },
             h('span', { className: 'ofm_note', style: { minWidth: 90 } }, key),
             h('input', {
@@ -9880,7 +16152,7 @@ window.__ModuleLoader__.load({
           className: `ofm_card ofm_extcard ${plugin.type === 'channel' ? 'channel' : 'enhancement'}${hasCover ? ' hascover' : ''}`,
           key: plugin.id, style: { '--i': String(index) },
         },
-          h(ExtensionCover, { plugin }), head, blurb, tagRow, actions,
+          h(ExtensionCover, { plugin }), head, blurb, tagRow, renderStats(plugin.id), actions,
           /* 可更新的卡片多一行：最新一条更新说明 + soak 状态。一个「有更新」
              徽标不解释为什么值得装，这一行解释。 */
           plugin.updateAvailable === true
@@ -9910,6 +16182,8 @@ window.__ModuleLoader__.load({
             [['discover', t('ext.tabDiscover')], ['installed', t('ext.tabInstalled')], ['security', t('ext.tabSecurity')]].map(([key, label]) =>
               h('button', { key, type: 'button', 'aria-pressed': tab === key ? 'true' : 'false', onClick: () => setTab(key) }, label)))),
         h(NativeExtensionPagesPanel, { t }),
+        state.marketStats && tab !== 'security' ? h('div', { role: 'status', className: 'ofm_note', 'data-state': connection },
+          t(`plugins.market.${connection}Title`), known.length ? ` · ${known.length} / ${stats.length}` : '') : null,
         state.status === 'error' ? h('div', { className: 'ofm_callout ofm_error' }, h('div', null, h('b', null, t('ext.empty')), h('div', null, state.error))) : null,
         tab === 'discover' ? h(Fragment, null,
           h('div', { className: 'ofm_row ofm_exttoolbar' },
@@ -9923,9 +16197,12 @@ window.__ModuleLoader__.load({
               [['all', t('ext.all'), indexRows.length], ['channel', t('ext.channel'), channelCount], ['enhancement', t('ext.enhancement'), indexRows.length - channelCount]].map(([key, label, count]) =>
                 h('button', { key, type: 'button', 'aria-pressed': typeFilter === key ? 'true' : 'false', onClick: () => setTypeFilter(key) },
                   label, h('span', { className: 'ofm_segcount' }, String(count))))),
-            h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('ext.sort') },
-              [['curated', t('ext.sortCurated')], ['newest', t('ext.sortNewest')], ['name', t('ext.sortName')]].map(([key, label]) =>
-                h('button', { key, type: 'button', 'aria-pressed': sortKey === key ? 'true' : 'false', onClick: () => setSortKey(key) }, label)))),
+            h('select', { className: 'ofm_input', 'aria-label': t('ext.sort'), value: sortKey, onChange: event => setSortKey(event.target.value) },
+              h('option', { value: 'curated' }, t('ext.sortCurated')),
+              h('option', { value: 'newest' }, t('ext.sortNewest')),
+              h('option', { value: 'name' }, t('ext.sortName')),
+              state.marketStats && !unconfigured ? ['likes', 'downloads', 'weekDownloads', 'weekUses'].map(key =>
+                h('option', { key, value: key }, t(`plugins.sort.${key}`))) : null)),
           h('div', { className: 'ofm_row ofm_exttoolbar' },
             h('span', { className: 'ofm_inlinehint', title: t('ext.autoUpdateHint').replace('{h}', String(state.registryMeta?.soakHours ?? 2)) },
               h(Switch, {
@@ -9968,7 +16245,10 @@ window.__ModuleLoader__.load({
                 onChange: event => { const file = event.target.files?.[0]; if (file !== undefined) void importShelf(file); event.target.value = '' },
               }),
               h(Button, { disabled: busyId !== '' }, t('ext.importShelf')))),
-          installed.length === 0 ? h('p', { className: 'ofm_note' }, t('ext.installedEmpty'))
+          /* The grid maps the merged roster, so the empty state has to read the
+             same list: a store-owned package is installed even though the VM
+             lock is empty, and "nothing installed yet" beside it would be a lie. */
+          installedWithNative.length === 0 ? h('p', { className: 'ofm_note' }, t('ext.installedEmpty'))
             : h('div', { className: 'ofm_grid ofm_extgrid' }, installedSorted.map((record, index) => cardFor({
               ...record, summary: record.description,
               tags: registryById.get(record.id)?.tags ?? [],
@@ -9997,7 +16277,7 @@ window.__ModuleLoader__.load({
             : null,
           h('div', { className: 'ofm_row' },
             h('a', { className: 'ofm_linkbtn', href: `https://github.com/${'Ebony-Vinyl'}/ofm-extensions`, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepo')))),
-        detail !== undefined ? h(ExtensionDetail, { t, detail, busy: busyId === detail.id, onInstall: installFromDetail, onClose: () => setDetail(undefined) }) : null)
+        detail !== undefined ? h(ExtensionDetail, { t, detail, busy: busyId === detail.id, busySeconds, onInstall: installFromDetail, onClose: () => setDetail(undefined) }) : null)
     }
 
     /* A type-tinted letter avatar stands in for the manifest's (still optional)
@@ -10031,7 +16311,7 @@ window.__ModuleLoader__.load({
        announcement modals: page containers are z-index:1 stacking contexts
        while the nav card is z-index:30, so an inline fixed scrim would slide
        under the nav card and get clipped in the desktop host. */
-    function ExtensionDetail({ t, detail, busy, onInstall, onClose }) {
+    function ExtensionDetail({ t, detail, busy, busySeconds = 0, onInstall, onClose }) {
       const host = useMemo(() => {
         const node = document.createElement('div')
         node.setAttribute('data-ofm-extension-detail-root', 'true')
@@ -10108,7 +16388,7 @@ window.__ModuleLoader__.load({
             canAcquire ? h(Button, {
               kind: 'primary', disabled: busy === true, busy: busy === true,
               onClick: () => onInstall?.(detail.id),
-            }, busy === true ? t('ext.installing') : detail.installed === true ? t('ext.update') : t('ext.install')) : null,
+            }, busy === true ? (busySeconds > 0 ? t('ext.installingFor').replace('{n}', String(busySeconds)) : t('ext.installing')) : detail.installed === true ? t('ext.update') : t('ext.install')) : null,
             h(Button, { onClick: onClose }, t('ext.close'))))), host)
     }
 
@@ -10117,7 +16397,8 @@ window.__ModuleLoader__.load({
       const { pool, poolError } = usePool()
       const reading = pool === undefined || pool === null ? null : poolReading(pool)
       const levelText = reading === null ? '' : reading.level === 'over' ? t('pool.levelOver') : reading.level === 'busy' ? t('pool.levelBusy') : t('pool.levelOk')
-      const eacCount = data.catalog.filter(m => m.channel === 'eac').length
+      const granted = useEacCatalogAccess(eacAuth)
+      const eacCount = granted ? data.catalog.filter(m => m.channel === 'eac').length : 0
       const reasonText = pool === null
         ? (({ 'no-lane': t('pool.reasonNoLane'), 'gateway-status': t('pool.reasonGateway'), malformed: t('pool.reasonMalformed'), unreachable: t('pool.reasonUnreachable') })[poolError]
           ?? (poolError !== '' ? poolError : t('pool.reasonUnknown')))
@@ -10130,8 +16411,7 @@ window.__ModuleLoader__.load({
               h('h2', null, t('eac.title')),
               h('p', { className: 'ofm_pagesub' }, t('eac.sub'))),
             h('div', { className: 'ofm_pills' },
-              h(Pill, { strong: true, tone: eacAuth?.authorized === true ? 'ok' : 'warn' },
-                eacAuth?.authorized === true ? t('eac.pillOk') : t('eac.pillLocked')),
+              eacStatusBadges(eacAuth, t),
               h(Pill, null, `${t('section.models')} ${eacCount}`),
               h(Pill, null, `${t('pref.egress')} ${data.egress?.country ?? data.egress?.ip ?? '—'}`))),
           h('div', { className: 'ofm_tankrow' },
@@ -10146,10 +16426,11 @@ window.__ModuleLoader__.load({
                     `${levelText} · ${t('pool.live')} ${pool.inflight}`),
                 // 未授权时把登录入口放到页头：撞到「没授权」的用户第一眼看到的
                 // 位置就该有钥匙，而不是要先找到下方的授权区。
-                eacAuth?.available === true && eacAuth?.authorized !== true
+                eacAuth?.available === true && eacAuth?.authorized === false
                   ? h(Button, { kind: 'primary', disabled: eacLogin.busy || eacLogin.pending !== null, onClick: eacLogin.login },
                     eacLogin.busy ? t('eac.starting') : t('eac.login'))
                   : null,
+                h(Button, { kind: 'ghost', disabled: eacLogin.diagnosticsBusy, onClick: eacLogin.openDiagnostics }, t('eac.network.open')),
                 h(StarButton, { t })),
               reading === null ? null : h(Fragment, null,
                 h('div', { className: 'ofm_poolstats' },
@@ -10165,13 +16446,13 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
-        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin })),
-        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy })),
+        h(Section, { title: t('section.eac'), hint: t('section.eacHint') }, h(EacAuth, { t, auth: eacAuth, eacLogin, settings: data.settings })),
+        h(Section, { title: t('section.models'), hint: t('section.modelsHint') }, granted ? h(Roster, { summary: data, t, onBench: bench, benches, auth: eacAuth, eacLogin, only: 'eac', onApply: apply, busy }) : null),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
 
     // ── announcement ──────────────────────────────────────────────────────────
-    const PAGES = ['ann.preamble', 'ann.newlane', 'ann.models', 'ann.steps', 'ann.features', 'ann.updates']
+    const PAGES = ['ann.performance', 'ann.preamble', 'ann.newlane', 'ann.models', 'ann.steps', 'ann.features', 'ann.updates']
 
     function announcementPortalHost() {
       let host = document.querySelector('[data-ofm-announcement-root]')
@@ -10238,7 +16519,7 @@ window.__ModuleLoader__.load({
       if (acknowledged) return null
       const last = page === PAGES.length - 1
       const finish = async () => {
-        try { await post(`/announcement/ack?version=${encodeURIComponent(summary?.announcementVersion ?? '')}`) } catch { /* ack is best effort */ }
+        try { await post(`/announcement/ack?version=${encodeURIComponent(summary?.announcementVersion ?? props.version)}`) } catch { /* ack is best effort */ }
         complete()
       }
       return ReactDOM.createPortal(h('div', { className: 'ofm_scrim' },
@@ -10248,7 +16529,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'ofm_annsub' }, t(PAGES[page]))),
           h('div', { className: 'ofm_steps', 'aria-hidden': 'true' },
             PAGES.map((key, index) => h('span', { key, className: 'ofm_step', 'data-on': index <= page ? 'true' : 'false' }))),
-          h('div', { className: 'ofm_annbody' }, h(PageBody, { page, t, summary })),
+          h('div', { className: 'ofm_annbody', key: page }, h(PageBody, { page, t, summary })),
           h('div', { className: 'ofm_annfoot' },
             h('span', { className: 'ofm_note' }, t('ann.page').replace('{n}', page + 1).replace('{total}', PAGES.length)),
             h('span', { className: 'spacer' }),
@@ -10261,7 +16542,13 @@ window.__ModuleLoader__.load({
     const list = (t, keys) => keys.map(key => h('li', { key }, t(key)))
 
     function PageBody(props) {
-      const { page, t, summary } = props
+      const { t, summary } = props
+      if (props.page === 0) return h(Fragment, null,
+        h('h3', null, t('ann.performance')),
+        h('div', { className: 'ofm_perfshots' },
+          h('img', { src: performanceImages[0], alt: t('ann.shot0') }),
+          h('img', { src: performanceImages[1], alt: t('ann.shot1') })))
+      const page = props.page - 1
       if (page === 0) return h(Fragment, null,
         h('h3', null, t('ann.preamble')),
         h('p', null, t('ann.pitch')),
@@ -10334,9 +16621,14 @@ window.__ModuleLoader__.load({
       return { ...plan, shown: plan.show }
     }
 
+
+    const performanceImages = [
+      'data:image/webp;base64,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',
+      'data:image/webp;base64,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',
+    ]
     function apply(ctx) {
       const t = ctx.locale.bind(NS)
-      ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'our-free-model: dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en, ru: DICT.ru }), 'our-free-model: dictionaries')
 
       ctx.effect(() => {
         const style = document.createElement('style')
@@ -10346,6 +16638,8 @@ window.__ModuleLoader__.load({
         return () => style.remove()
       }, 'our-free-model: styles')
 
+      ctx.effect(() => installClientInteractions(), 'our-free-model: interactions')
+
       // ── push subscription ───────────────────────────────────────────────────
       // One EventSource for the whole app surface: new announcements become
       // toasts (and OS notifications when opted in), urgent ones open a modal,
@@ -10353,6 +16647,36 @@ window.__ModuleLoader__.load({
       // whichever panel is mounted can refresh itself. EventSource reconnects
       // by itself; the hot reload closes every stream server-side, so a swap
       // simply shows up as a fresh `hello` a second later.
+      let updatePromptSeen = ''
+      let updatePromptRetryTimer
+      function clearUpdatePromptRetry() {
+        if (updatePromptRetryTimer !== undefined) {
+          clearTimeout(updatePromptRetryTimer)
+          updatePromptRetryTimer = undefined
+        }
+      }
+      function scheduleUpdatePromptRetry(status) {
+        clearUpdatePromptRetry()
+        if (status === null || typeof status !== 'object' || status.managed === true || status.available !== true) return
+        const until = Number(status.prompt?.snoozedUntil ?? 0)
+        if (!Number.isFinite(until) || until <= Date.now()) return
+        updatePromptRetryTimer = setTimeout(() => {
+          updatePromptRetryTimer = undefined
+          void retryUpdatePrompt()
+        }, Math.min(until - Date.now() + 250, 0x7fffffff))
+        updatePromptRetryTimer.unref?.()
+      }
+      async function retryUpdatePrompt() {
+        try {
+          const status = await api('/update/status')
+          if (!updatePromptDue(status)) { scheduleUpdatePromptRetry(status); return }
+          updatePromptSeen = status.latest
+          showUpdateToast(status, t)
+          showUpdatePrompt(status, t, {
+            onResolved: (_action, next) => { scheduleUpdatePromptRetry(next ?? status) },
+          })
+        } catch { /* backend absent; the next page load tries again */ }
+      }
       ctx.effect(() => {
         if (typeof EventSource !== 'function') return
         let osEnabled = false
@@ -10406,7 +16730,7 @@ window.__ModuleLoader__.load({
                   confirmLabel: t('news.gotIt'),
                   holdMs: (item.holdSeconds ?? 0) * 1000,
                   holdHint: t('news.holdHint'),
-                  onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+                  onClose: () => post('/announcements/ack', { id: item.id }),
                 })
               } else {
                 showToast({ title: t('toast.annTitle'), body: item.title, tone: item.level === 'warn' ? 'warn' : undefined })
@@ -10417,17 +16741,26 @@ window.__ModuleLoader__.load({
           source.addEventListener('update', event => {
             let data
             try { data = JSON.parse(event.data) } catch { return }
-            osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
-            showToast({
-              title: t('toast.updateTitle'),
-              body: t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''),
-              tone: 'warn', holdMs: 14000,
-            })
+            if (updatePromptDue(data)) {
+              osNotify(t('toast.updateTitle'), t('toast.updateBody').replace('{latest}', data.latest ?? '').replace('{current}', data.current ?? ''))
+              showUpdateToast(data, t)
+              if (updatePromptSeen !== data.latest) {
+                updatePromptSeen = data.latest
+                showUpdatePrompt(data, t, {
+                  onResolved: (_action, next) => { scheduleUpdatePromptRetry(next ?? data) },
+                })
+              }
+            } else {
+              scheduleUpdatePromptRetry(data)
+            }
             window.dispatchEvent(new CustomEvent('ofm:update', { detail: data }))
           })
           source.addEventListener('upgraded', event => {
             let data
             try { data = JSON.parse(event.data) } catch { data = {} }
+            updatePromptSeen = ''
+            clearUpdatePromptRetry()
+            dismissUpdateToasts()
             window.dispatchEvent(new CustomEvent('ofm:upgraded', { detail: data }))
           })
           source.addEventListener('hello', event => {
@@ -10454,7 +16787,7 @@ window.__ModuleLoader__.load({
               confirmLabel: t('news.gotIt'),
               holdMs: (item.holdSeconds ?? 0) * 1000,
               holdHint: t('news.holdHint'),
-              onClose: () => { void post('/announcements/ack', { id: item.id }).catch(() => {}) },
+              onClose: () => post('/announcements/ack', { id: item.id }),
             })
           } catch { /* the modal is best effort; the center still lists it */ }
         })()
@@ -10463,8 +16796,42 @@ window.__ModuleLoader__.load({
           disposed = true
           if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
           try { source?.close() } catch { /* already closed */ }
+          clearUrgentModal?.()
+          clearUpdatePromptRetry()
+          dismissUpdatePrompt()
         }
       }, 'our-free-model: push subscription')
+
+      // An old install should hear about a newer release while it is in use,
+      // even before the host's first delayed automatic check fires. When the
+      // server has no check snapshot yet, ask once now (unless auto checks are
+      // disabled) and reuse the returned status for the prompt.
+      ctx.effect(() => {
+        let alive = true
+        void (async () => {
+          try {
+            let status = await api('/update/status')
+            if (!alive || status?.managed === true) return
+            if ((typeof status?.latest !== 'string' || status.latest === '') && status?.autoCheck === true) {
+              try {
+                const checked = await post('/update/check', undefined, 60_000)
+                status = checked?.status ?? await api('/update/status')
+              } catch { return }
+            }
+            if (!alive) return
+            if (!updatePromptDue(status)) { scheduleUpdatePromptRetry(status); return }
+            if (updatePromptSeen === status.latest) return
+            updatePromptSeen = status.latest
+            let resolved = false
+            showUpdatePrompt(status, t, {
+              onResolved: (_action, next) => { resolved = true; scheduleUpdatePromptRetry(next ?? status) },
+              onUpgraded: () => { resolved = true },
+              onClose: () => { if (alive && !resolved) showUpdateToast(status, t) },
+            })
+          } catch { /* backend absent; the SSE stream owns later attempts */ }
+        })()
+        return () => { alive = false; clearUpdatePromptRetry(); dismissUpdatePrompt() }
+      }, 'our-free-model: update prompt')
 
       // A hot reload or in-app upgrade swaps this bundle while the page stays
       // open. The server records the acknowledgement, so the successor
@@ -10539,13 +16906,13 @@ window.__ModuleLoader__.load({
         if (acknowledged) complete?.()
       }, [ack, acknowledged, complete])
       if (ack === undefined || acknowledged) return null
-      return h(Announcement, { t, complete, openSection, page, setPage, summary, acknowledged: false })
+      return h(Announcement, { t, complete, openSection, page, setPage, summary, version: ack.version, acknowledged: false })
     }
     exports.apply = apply
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, ago, until }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until, showUpdateToast, showUpdatePrompt, updatePromptDue, dismissUpdatePrompt }
     return module.exports
   },
 })

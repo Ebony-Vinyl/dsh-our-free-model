@@ -8,9 +8,10 @@ import { buildCatalog, buildEacCatalog, buildExtensionCatalog, buildKiloCatalog,
 import { buildAggregateCatalog } from '../src/aggregate.js'
 import { buildComboCatalog, normalizeCombos } from '../src/combos.js'
 import { subscriptionCatalog } from '../src/subscription-adapter.js'
-import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
+import { discoveryAccessStatus, filterModels, filterProviderDirectory, providerDirectoryState, testModelIdFor } from '../packages/standalone/frontend/models-data.mjs'
 import { visibilityCopy } from '../packages/standalone/frontend/visibility-data.mjs'
-import { t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { DICT as consoleDict, t as consoleT, numLocale, providerText } from '../packages/standalone/frontend/i18n.mjs'
+import { formatNumber, formatCompact } from '../packages/standalone/frontend/format.mjs'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   .replace('exports.__test = {', 'exports.__test = { Shell, FreePage, ChannelCard, DICT, Roster, ModelCard, Preferences, ModelPicker, ChainEditor, ChainCard, ChainCapacity, RoutingPage,')
@@ -26,6 +27,7 @@ const effects = []
 const react = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
   Fragment: 'fragment',
+  useId: () => 'fixture-id',
   useState(initial) {
     const at = cursor++
     if (!(at in cells)) cells[at] = typeof initial === 'function' ? initial() : initial
@@ -33,6 +35,7 @@ const react = {
   },
   useRef(initial) { const at = cursor++; return cells[at] ??= { current: initial } },
   useEffect(effect) { if (captureEffects) effects.push(effect) },
+  useLayoutEffect(effect) { if (captureEffects) effects.push(effect) },
   useMemo: callback => callback(),
   useCallback: callback => callback,
 }
@@ -50,7 +53,7 @@ const fetch = async (url, options) => {
     reject = fail
   })
 }
-new Function('window', 'fetch', source)(window, fetch)
+new Function('window', 'fetch', 'URL', 'URLSearchParams', source)(window, fetch, URL, URLSearchParams)
 const { Shell, FreePage, ChannelCard, DICT, Roster, ModelCard, Preferences, ModelPicker, ChainEditor, ChainCard, ChainCapacity, RoutingPage } = bundle.factory(() => react).__test
 const t = key => DICT.zh[key] ?? key
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes)
@@ -197,7 +200,7 @@ const sourceBeam = [buildCatalog(['beam-free'])[0], buildEacCatalog(['opencode/b
   buildKiloCatalog([{ id: 'reflection/beam-free', isFree: true }])[0]]
 const sourceNemotron = [buildCatalog(['nemotron-3.5-lightning-free'])[0],
   buildEacCatalog(['opencode/nemotron-3.5-lightning-free'])[0],
-  buildKiloCatalog([{ id: 'nvidia/nemotron-3.5-lightning:free', isFree: true }])[0]]
+  buildKiloCatalog([{ id: 'eac/nemotron-3.5-lightning:free', isFree: true }])[0]]
 const familyMap = catalogFamilyKeys([...sourceBeam, ...sourceNemotron])
 verifyCorrection('the directory gives each Beam alias the same family key',
   sourceBeam.map(row => familyMap.get(row.id)), ['beam', 'beam', 'beam'])
@@ -242,15 +245,32 @@ for (const row of pickleFamily) {
     directoryView(pickleFamily, visibilitySettings([row.id])).visible, [])
 }
 for (const [eacId, kiloId] of [
-  ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
-  ['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
+  ['eac/nemotron-3-ultra-550b-a55b', 'eac/nemotron-3-ultra-550b-a55b:free'],
+  ['eac/nemotron-3-nano-omni-30b-a3b-reasoning', 'eac/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
 ]) {
   const aliases = [buildEacCatalog([eacId])[0], buildKiloCatalog([{ id: kiloId, isFree: true }])[0]]
   for (const row of aliases) {
-    verifyCorrection(`hide NVIDIA alias from ${row.channel}`,
+    verifyCorrection(`hide EAC alias from ${row.channel}`,
       directoryView(aliases, visibilitySettings([row.id])).visible, [])
   }
 }
+// Issue #149: the same model on two lanes must collapse to one family, or
+// hiding one row leaves its twin in the picker.
+for (const [label, rows] of [
+  ['Nemotron 3 Ultra', [buildCatalog(['nemotron-3-ultra-free'])[0],
+    buildKiloCatalog([{ id: 'eac/nemotron-3-ultra-550b-a55b:free', isFree: true }])[0]]],
+  ['Ling 3.1 Flash', [buildCatalog(['ling-3.1-flash-free'])[0],
+    buildKiloCatalog([{ id: 'inclusionai/ling-3.1-flash', isFree: true }])[0]]],
+]) {
+  const familyKeys = catalogFamilyKeys(rows)
+  verifyCorrection(`${label} rows share one family key`, rows.map(row => familyKeys.get(row.id)),
+    rows.map(() => familyKeys.get(rows[0].id)))
+  for (const row of rows) {
+    verifyCorrection(`hide ${label} from ${row.channel ?? 'anonymous'}`,
+      directoryView(rows, visibilitySettings([row.id])).visible, [])
+  }
+}
+
 for (const name of ['longcat-2.5', 'tidepool-alpha', 'iceman', 'flint-40b', 'nemotron-3.5-super-vl']) {
   const aliases = [buildCatalog([`${name}-free`])[0], buildEacCatalog([`opencode/${name}`])[0],
     buildKiloCatalog([{ id: `opencode/${name}:free`, isFree: true }])[0]]
@@ -461,6 +481,25 @@ verifyCorrection('restoring EAC keeps only the two-layer aggregate record',
 
 const sharedFree = buildCatalog(['shared-model-free'])[0]
 const sharedEac = buildEacCatalog(['shared-model-free'])[0]
+const eacUnreachableLabels = {
+  zh: '此网络连不上 EAC 网关',
+  en: 'Gateway unreachable from this network',
+  ru: 'Шлюз недоступен из этой сети',
+}
+for (const [locale, label] of Object.entries(eacUnreachableLabels)) {
+  cells.length = 0
+  const card = render(ModelCard, {
+    model: { ...sharedEac, availabilitySource: 'listing' },
+    t: key => DICT[locale][key],
+    eacRegionUnavailable: true,
+  })
+  const badge = nodes(card).find(node => node.props.className === 'ofm_badge region-blocked')
+  assert.equal(badge?.children[0], label, `the ${locale} EAC card reports a connection failure without inferring its cause`)
+}
+for (const locale of ['zh', 'en']) {
+  assert.equal(consoleDict[locale]['mdl.status.eacRegionUnavailable'], eacUnreachableLabels[locale])
+}
+cells.length = 0
 const sharedCandidates = [sharedFree, sharedEac]
 const sharedMap = catalogFamilyKeys(sharedCandidates)
 verifyCorrection('two eligible lanes may share one full id and retain family matching',
@@ -601,6 +640,16 @@ capacity = nodes(editor).find(node => node.type === ChainCapacity).props.capacit
 assert.equal(capacity.contextWindow, 1000000, 'removing the small member refreshes the real intersection')
 captureEffects = false
 effects.length = 0
+cells.length = 0
+const pausedId = 'eac_models/eac/nemotron-3-ultra'
+const held = { ...editorProps, paused: new Set([pausedId]), chain: { name: 'Mixed', models: [pausedId, 'large'] } }
+const inactive = render(ChainEditor, held)
+assert.ok(nodes(inactive).some(node => node.children.includes(t('eacModels.maintenance'))))
+assert.equal(nodes(inactive).find(node => node.props.label === t('routing.enabled')).props.disabled, true)
+const saveChain = tree => nodes(tree).find(node => node.children.includes(t('routing.save')))
+assert.equal(saveChain(inactive).props.disabled, true)
+button(inactive, t('routing.removeMember')).props.onClick()
+assert.equal(saveChain(render(ChainEditor, held)).props.disabled, false)
 const savedCard = render(ChainCard, { t, chain: { id: 'combo:fixture', name: 'Fixture', models: ['large'] },
   resolved: ['large'], missing: [], lookup: new Map(capacityModels.map(row => [row.id, row])), capacity, onEdit() {} })
 assert.equal(nodes(savedCard).find(node => node.type === ChainCapacity).props.capacity.contextWindow, 1000000)
@@ -613,7 +662,8 @@ let transformSync
 try { ({ transformSync } = createRequire(new URL('../packages/standalone/package.json', import.meta.url))('esbuild')) } catch {}
 if (transformSync) {
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
-const modelsBody = modelsSource.slice(modelsSource.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
+const accessSource = fs.readFileSync(new URL('../packages/standalone/frontend/eac-models.ts', import.meta.url), 'utf8')
+const modelsBody = accessSource.replace(/^export /gm, '') + '\n' + modelsSource.slice(modelsSource.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
 cells.length = 0
 const standaloneSummary = { settings: {
   enabled: true, hiddenModelIds: [], hideFreeModels: false, hideEacModels: false,
@@ -639,14 +689,17 @@ const recalculateVisibility = () => {
 }
 recalculateVisibility()
 const context = {
-  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, visibilityCopy, t: consoleT, numLocale, providerText,
+  ...react, h: react.createElement, Fragment: 'fragment', providers: [], filterModels, discoveryAccessStatus, filterProviderDirectory, providerDirectoryState, testModelIdFor, visibilityCopy, t: consoleT, numLocale, formatNumber, formatCompact, providerText,
+  useEacStatus: () => ({ checking: false, error: undefined, manual: false, status: undefined, refresh: async () => {} }),
+  useManagementResource: () => ({ data: undefined, error: undefined, loading: false, reload: async () => {} }),
+  URL,
   document: { documentElement: { lang: 'en' } },
-  window: { confirm: () => true },
+  window: { confirm: () => true, location: { href: 'http://localhost/' } },
   defaultRangeExtractor: () => [],
   useVirtualizer: ({ count }) => ({ getTotalSize: () => count * 112,
     getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ index, key: index, start: index * 112 })), measureElement() {} }),
   ...Object.fromEntries(['Badge', 'Button', 'Input', 'Boxes', 'Check', 'CircleAlert', 'CircleCheck', 'Copy', 'Eye', 'EyeOff',
-    'LoaderCircle', 'Play', 'RefreshCw', 'Search', 'SlidersHorizontal', 'Square', 'X'].map(name => [name, name])),
+    'LoaderCircle', 'LockKeyhole', 'LogIn', 'Play', 'RefreshCw', 'Search', 'SlidersHorizontal', 'Square', 'Star', 'X'].map(name => [name, name])),
 }
 vm.createContext(context)
 vm.runInContext(transformSync(modelsBody + '\nglobalThis.Page = Models', { loader: 'tsx', jsxFactory: 'h', jsxFragment: 'Fragment' }).code, context)
@@ -705,6 +758,15 @@ rowAction(standaloneTree, 'beam-free', 'Show model').props.onClick()
 await new Promise(resolve => setImmediate(resolve))
 verifyCorrection('the standalone source restore preserves foreign saved ids', savedPatches.pop(),
   { hiddenModelIds: foreignSaved })
+cells.length = 0
+const eacList = render(context.Page, { ...standaloneProps, summary: {
+  settings: standaloneSummary.settings,
+  eacAuth: { regionUnavailable: true },
+  catalog: [{ ...sharedEac, channel: 'eac', routable: true }],
+} })
+assert.ok(!JSON.stringify(eacList).includes(sharedEac.id), 'an unreachable gateway hides the previously listed model')
+assert.ok(!nodes(eacList).some(node => node.type === 'Badge' && node.children.includes(eacUnreachableLabels.zh)),
+  'a gateway outage cannot expose a cached model row via a status badge')
 console.log('ok  standalone visibility policy, lane bulk actions, combo independence and account controls save preferences')
 } else {
   console.log('ok  standalone TSX visibility controls skipped: esbuild is not installed')
@@ -714,8 +776,8 @@ console.log('ok  standalone visibility policy, lane bulk actions, combo independ
 // trusting a fresh in-memory build of models.tsx.
 const standaloneWeb = new URL('../packages/standalone/web/', import.meta.url)
 const servedAssets = JSON.parse(fs.readFileSync(new URL('assets.json', standaloneWeb), 'utf8'))
-const modelAsset = servedAssets.find(name => /^models-.*\.js$/.test(name))
-assert.ok(modelAsset, 'assets.json names a models chunk')
+const modelAssets = servedAssets.filter(name => /^models-.*\.js$/.test(name))
+const modelAsset = modelAssets.find(name => fs.readFileSync(new URL(name, standaloneWeb), 'utf8').includes('visibilityPolicy')) ?? 'app.js'
 verifyCorrection('the served models asset was rebuilt from the current source',
   modelAsset !== 'models-DKeafDX5.js', true)
 const modelSource = fs.readFileSync(new URL(modelAsset, standaloneWeb), 'utf8')

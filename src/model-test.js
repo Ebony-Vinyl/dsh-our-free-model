@@ -16,6 +16,7 @@
  * Text-test validation adapted from upstream PR #491; timing, cancellation and
  * persistence complete issue #462.
  */
+import { discardResponseBody } from './response-body.js'
 import { CODE, UpstreamError } from './http.js'
 import { decodeWindow } from './store.js'
 import { windowTokens } from './stream.js'
@@ -129,6 +130,7 @@ export function modelAvailability(id, snapshot, listed = false, { bunAvailable }
     availability: measured?.state ?? 'unknown',
     detail: transportReady ? '' : measured?.detail ?? '', probedAt: measured?.at ?? 0,
     ttftMs: measured?.ttftMs, latencyMs: measured?.latencyMs,
+    ...(typeof measured?.sample === 'string' ? { sample: measured.sample } : {}),
   }
 }
 
@@ -322,7 +324,10 @@ export async function readSeries({ root, modelId, fetch, signal, timeoutMs = MET
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } })
-    if (!response.ok) return null
+    if (!response.ok) {
+      discardResponseBody(response)
+      return null
+    }
     const text = await response.text()
     let payload
     try { payload = JSON.parse(text) } catch { return null }
@@ -368,13 +373,20 @@ export async function readPerf({ root, fetch, signal, timeoutMs = METRICS_TIMEOU
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } })
-    if (!response.ok) return { models: {} }
+    if (!response.ok) {
+      discardResponseBody(response)
+      return { models: {} }
+    }
     const text = await response.text()
     let payload
     try { payload = JSON.parse(text) } catch { return { models: {} } }
     const rows = payload?.data?.models
     if (!Array.isArray(rows)) return { models: {} }
-    const models = {}
+    // The ids come from the site's JSON, so `__proto__` is a possible key. On a
+    // plain object that assignment hits the prototype setter: the row vanishes
+    // from `Object.keys` and the map's prototype becomes that row's figures.
+    // `src/core/stats.js` uses the same null-prototype map for this reason.
+    const models = Object.create(null)
     for (const row of rows) {
       const id = typeof row?.model_name === 'string' ? row.model_name.trim() : ''
       if (id === '') continue
