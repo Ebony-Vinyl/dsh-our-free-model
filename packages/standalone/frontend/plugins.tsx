@@ -6,6 +6,7 @@ import { AlertCircle, Boxes, Check, Download, ExternalLink, Eye, Loader2, Lock, 
 import { Button } from './components/ui'
 import { t, numLocale } from './i18n.mjs'
 import { marketConnection, marketFreshness, withMarketStat } from './market-stats-data.mjs'
+import { mergeNativeRegistryEntry } from './native-data.mjs'
 import type { Host, PluginMarketStat, PluginMarketStats, PluginPage, PluginRecord, PluginRegistryEntry, PluginUpdate, PluginVersion, RegistryMeta, Summary } from './types'
 
 interface Marketplace {
@@ -382,7 +383,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           state: installing ? record.state : command.enabled ? 'running' : 'stopped',
           version: installing ? command.version ?? record.version : record.version,
         }),
-        native: current.native ? { ...current.native, packages: current.native.packages.map(record => record.id !== id ? record : { ...record, enabled: installing ? record.enabled : command.enabled === true }) } : current.native,
+        native: current.native ? { ...current.native, packages: current.native.packages.map(record => record.id !== id ? record : { ...record, ...(installing ? { version: command.version ?? record.version } : { enabled: command.enabled === true }) }) } : current.native,
         registry: current.registry ? { ...current.registry, plugins: current.registry.plugins.map(entry => entry.id !== id ? entry : {
           ...entry, ...(installing ? { installed: true, installedVersion: command.version ?? entry.version, updateAvailable: false } : { enabled: command.enabled === true }),
         }) } : null,
@@ -527,7 +528,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const nativeStore = data?.native
   const nativeById = useMemo(() => new Map((nativeStore?.packages ?? []).map(row => [row.id, row])), [nativeStore])
   const vmInstalled = useMemo(() => (data?.installed ?? []).filter(record => record.builtin !== true), [data?.installed])
-  const registryById = useMemo(() => new Map((data?.registry?.plugins ?? []).map(entry => [entry.id, entry])), [data?.registry])
+  const registryRows = useMemo(() => (data?.registry?.plugins ?? []).map(entry => mergeNativeRegistryEntry(entry, nativeById.get(entry.id))), [data?.registry, nativeById])
+  const registryById = useMemo(() => new Map(registryRows.map(entry => [entry.id, entry])), [registryRows])
   const vmIds = useMemo(() => new Set(vmInstalled.map(record => record.id)), [vmInstalled])
   const nativeInstalledRows = useMemo<PluginRecord[]>(() => (nativeStore?.packages ?? [])
     .filter(row => !vmIds.has(row.id))
@@ -550,10 +552,6 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const installedAll = useMemo(() => [...vmInstalled, ...nativeInstalledRows], [vmInstalled, nativeInstalledRows])
   const installed = useMemo(() => installedAll.filter(matches), [installedAll, needle])
   const builtins = useMemo(() => (data?.installed ?? []).filter(record => record.builtin === true && matches(record)), [data?.installed, needle])
-  const registryRows = useMemo(() => (data?.registry?.plugins ?? []).map(entry => {
-    const owned = nativeById.get(entry.id)
-    return owned === undefined ? entry : { ...entry, installed: true, installedVersion: owned.version, enabled: owned.enabled === true }
-  }), [data?.registry, nativeById])
   const kindCounts = useMemo(() => {
     const counts: Record<KindFilter, number> = { all: registryRows.length, channel: 0, enhancement: 0, page: 0 }
     for (const entry of registryRows) counts[kindOf(entry)] += 1
@@ -577,12 +575,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   const updatesById = useMemo(() => new Map((data?.updates ?? []).map(update => [update.id, update])), [data])
   const registryMeta = data?.registryMeta
-  const updateCandidates = useMemo(() => (data?.installed ?? [])
-    .filter(record => record.builtin !== true && record.nativeOwned !== true && !record.pinnedVersion)
+  const updateCandidates = useMemo(() => installedAll
+    .filter(record => record.builtin !== true && !record.pinnedVersion)
     .filter(record => {
       const entry = registryById.get(record.id)
       return entry !== undefined && !entry.pinnedVersion && entry.installed && entry.updateAvailable && entry.installable
-    }), [data?.installed, registryById])
+    }), [installedAll, registryById])
   const installChoices = installTarget === undefined ? [] : [...new Map([
     { version: installTarget.version, installable: installTarget.installable, permissions: installTarget.permissions, requires: installTarget.requires, provides: installTarget.provides, minHost: installTarget.minHost, apiVersion: installTarget.apiVersion },
     ...(installTarget.versions ?? []),

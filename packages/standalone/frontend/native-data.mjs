@@ -1,3 +1,5 @@
+import { compareVersions } from '../../../src/semver.js'
+
 /** Native account UI consumes application DTOs, never provider factories or vaults. */
 export const channelKey = row => JSON.stringify([row.packageId, row.providerId])
 export const accountKey = ref => JSON.stringify([ref.packageId, ref.providerId, ref.accountId])
@@ -62,5 +64,17 @@ export async function nativeRpc(request, scope, method, params = {}, signal) {
     redact(params.value)
     if (error?.name === 'AbortError') throw error
     throw Object.assign(new Error(message), { status: error?.status })
+  }
+}
+
+export function mergeNativeRegistryEntry(entry, owned) {
+  if (!owned) return entry
+  const pinned = Boolean(entry.pinnedVersion)
+  return {
+    ...entry,
+    installed: true,
+    installedVersion: owned.version,
+    enabled: owned.enabled === true,
+    updateAvailable: !pinned && compareVersions(owned.version, entry.version) < 0,
   }
 }

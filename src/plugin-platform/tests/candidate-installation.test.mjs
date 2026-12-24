@@ -355,10 +355,11 @@ test('a verified production bundle upgrade migrates only its pinned builtin in t
       const trae = status.packages.find(row => row.id === 'trae')
       assert.equal(status.recoveryRequired, false)
       assert.equal(status.packages.length, 22)
-      assert.equal((await call('channels.list')).channels.length, 25)
+      assert.equal((await call('channels.list')).channels.length, phase === 'previous' ? 25 : 27)
       assert.equal(options.trustedPackages.find(row => row.packageId === 'trae').artifactDigest, trae.artifactDigest)
-      assert.deepEqual(status.packages.filter(row => row.id !== 'trae'), otherPackages.length ? otherPackages[0] : status.packages.filter(row => row.id !== 'trae'))
-      if (!otherPackages.length) otherPackages.push(status.packages.filter(row => row.id !== 'trae'))
+      const unchangedIds = new Set(['middleware-aelios', 'middleware-nowledge-mem', 'middleware-respire-memory', 'tools-search1api'])
+      assert.deepEqual(status.packages.filter(row => unchangedIds.has(row.id)), otherPackages.length ? otherPackages[0] : status.packages.filter(row => unchangedIds.has(row.id)))
+      if (!otherPackages.length) otherPackages.push(status.packages.filter(row => unchangedIds.has(row.id)))
 
       if (phase === 'previous') {
         assert.equal(trae.version, '0.1.0')
@@ -368,15 +369,18 @@ test('a verified production bundle upgrade migrates only its pinned builtin in t
         assert.equal(trae.version, '0.1.0')
         assert.equal(trae.enabled, false)
         assert.equal(status.settings.trae.pin, '0.1.0')
+        assert.equal(status.packages.find(row => row.id === 'v0').version, '0.1.4')
+        assert.equal(status.packages.find(row => row.id === 'zed').version, '0.1.1')
+        assert.equal(status.packages.find(row => row.id === 'zen-free').version, '0.1.1')
         await call('packages.pin', { id: 'trae', version: null })
       } else if (phase === 'upgraded') {
-        assert.equal(trae.version, '0.1.2')
+        assert.equal(trae.version, '0.1.3')
         assert.equal(trae.enabled, false)
         assert.equal((await call('packages.history', { id: 'trae' }))[0].version, '0.1.0')
         await call('packages.enable', { id: 'trae' })
         assert.ok(candidate.providerScopes().some(scope => scope.providerId === 'trae-cn'))
       } else {
-        assert.equal(trae.version, '0.1.2')
+        assert.equal(trae.version, '0.1.3')
         assert.equal(trae.enabled, true)
         assert.equal((await call('packages.history', { id: 'trae' })).length, 1)
       }

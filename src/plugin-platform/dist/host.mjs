@@ -38,7 +38,7 @@ import {
 import {
   readIndex,
   writeAtomic
-} from "./chunk-JKSXAL4B.mjs";
+} from "./chunk-TOATLY63.mjs";
 import {
   bounded,
   canonical,
@@ -65,6 +65,7 @@ import {
   TransportError,
   builtinUpgrade,
   builtinUpgradeCandidates,
+  builtinUpgradeDigests,
   defaultProductionBundleRoot,
   fail,
   lifetime,
@@ -77,7 +78,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-U7PWMURQ.mjs";
+} from "./chunk-23ODTGDT.mjs";
 import {
   WINDOWS_ADMINISTRATORS_SID,
   cleanPowerShellEnv,
@@ -4743,7 +4744,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-QSN67THC.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-ESH23QQU.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -8586,10 +8587,11 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
           if (cleanupIndex !== -1) cleanups.splice(cleanupIndex, 1);
         }
         const upgrade = builtinUpgrade(installation);
-        const candidate = packageId === "trae" && upgrade ? builtinUpgradeCandidates(upgrade).find((row) => row.artifactDigest === current?.artifactDigest) : void 0;
-        if (!candidate) continue;
-        const root = path13.join(dataDir, "native-installation", "artifacts", candidate.artifactDigest);
-        const checked2 = verifyArtifact(root, { expectedDigest: candidate.artifactDigest });
+        const allowed = builtinUpgradeDigests(upgrade)?.get(packageId) ?? (packageId === "trae" && upgrade ? new Set(builtinUpgradeCandidates(upgrade).map((row) => row.artifactDigest)) : void 0);
+        const matchedDigest = allowed?.has(current?.artifactDigest) ? current.artifactDigest : void 0;
+        if (!matchedDigest) continue;
+        const root = path13.join(dataDir, "native-installation", "artifacts", matchedDigest);
+        const checked2 = verifyArtifact(root, { expectedDigest: matchedDigest });
         await bindPackage({ id: packageId, root, checked: checked2 });
       }
     },

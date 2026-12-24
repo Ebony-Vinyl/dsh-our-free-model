@@ -8473,6 +8473,57 @@ function selectGuideModels(catalog, filters) {
     })),
   }
 }
+/**
+ * Semver comparison shared by the self-updater and the extension platform.
+ * Lives apart from updater.js because the standalone package deliberately
+ * ships without the updater — the extension runtime still needs to compare a
+ * registry entry's minHost against the host version.
+ */
+
+/** Parse `1.2.3` / `1.2.3-rc.4` into a comparable tuple; `null` when malformed. */
+function parseVersion(value) {
+  // The pre-release charset is the semver one: [0-9A-Za-z-], dot-separated
+  // identifiers. `\w` alone missed the hyphen (`1.2.3-alpha-1` failed to parse
+  // and compareVersions fell back to byte order, which sorts a pre-release
+  // *after* its release), and it wrongly accepted `_`.
+  //
+  // Build metadata (`+sha.abc123`) is matched so a version carrying it still
+  // parses, and then dropped: semver §10 gives it no part in precedence, so
+  // `1.2.3+7` and `1.2.3` are the same version. Refusing it made a manifest
+  // version unparseable ("is not a valid semver"), and comparing it by byte
+  // order answered "newer", which defeated the updater's already-installed
+  // check for every rebuild of one version.
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(String(value ?? '').trim())
+  if (match === null) return null
+  const pre = match[4] === undefined ? null : match[4].split('.')
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), pre }
+}
+
+/** -1 | 0 | 1 in semver precedence; a pre-release sorts before its release. */
+function compareVersions(a, b) {
+  const left = parseVersion(a)
+  const right = parseVersion(b)
+  if (left === null || right === null) return a === b ? 0 : a > b ? 1 : -1
+  for (const key of ['major', 'minor', 'patch']) {
+    if (left[key] !== right[key]) return left[key] < right[key] ? -1 : 1
+  }
+  if (left.pre === null && right.pre === null) return 0
+  if (left.pre === null) return 1
+  if (right.pre === null) return -1
+  const width = Math.max(left.pre.length, right.pre.length)
+  for (let i = 0; i < width; i += 1) {
+    const x = left.pre[i]
+    const y = right.pre[i]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    const xn = /^\d+$/.test(x)
+    const yn = /^\d+$/.test(y)
+    if (xn && yn && Number(x) !== Number(y)) return Number(x) < Number(y) ? -1 : 1
+    if (xn !== yn) return xn ? -1 : 1
+    if (x !== y) return x < y ? -1 : 1
+  }
+  return 0
+}
     // The display label must never replace the routing key in requests.
     const eacDisplayName = (value, catalog = false) => typeof value === 'string'
       ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
@@ -15768,8 +15819,25 @@ function selectGuideModels(catalog, filters) {
         try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
       }
       const installed = state.installed ?? []
+      /* The native installation store's roster, as `/extensions` reports it.
+         `undefined` when the server did not send one (older host, or a failed
+         read) — never default it to an empty list, or a mounted store would look
+         like an unmounted one and every native card would grey out. */
+      const nativeStore = state.native
+      const nativeById = new Map(nativeStore?.available === true ? (nativeStore.packages ?? []).map(row => [row.id, row]) : [])
       const registry = state.registry
-      const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      const registryPlugins = (registry?.plugins ?? []).map(plugin => {
+        const owned = nativeById.get(plugin.id)
+        if (owned === undefined) return plugin
+        return {
+          ...plugin,
+          installed: true,
+          installedVersion: owned.version,
+          enabled: owned.enabled === true,
+          updateAvailable: !plugin.pinnedVersion && compareVersions(owned.version, plugin.version) < 0,
+        }
+      })
+      const registryById = new Map(registryPlugins.map(plugin => [plugin.id, plugin]))
       const stats = state.marketStats?.items ?? []
       const statsById = new Map(stats.map(row => [row.itemId, row]))
       const known = stats.filter(row => row.known === true)
@@ -15831,11 +15899,6 @@ function selectGuideModels(catalog, filters) {
             disabled: busyId !== '' || voting !== '' || stat.known !== true || typeof stat.liked !== 'boolean' },
             stat.liked === true ? t('plugins.stats.unlike') : t('plugins.stats.like')))
       }
-      /* The native installation store's roster, as `/extensions` reports it.
-         `undefined` when the server did not send one (older host, or a failed
-         read) — never default it to an empty list, or a mounted store would look
-         like an unmounted one and every native card would grey out. */
-      const nativeStore = state.native
       /* A native install lands in the store, not the VM lock, so the Installed
          tab — which reads that lock — never listed one. Merge the store's roster
          in: a package the user just installed has to appear where they look for
@@ -15850,7 +15913,7 @@ function selectGuideModels(catalog, filters) {
         : []
       const installedWithNative = [...installed, ...nativeInstalledRows]
       const needle = query.trim().toLowerCase()
-      const discover = (registry?.plugins ?? []).filter(plugin => {
+      const discover = registryPlugins.filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
         /* Tags ride the haystack: "kilo" should find the entry that is tagged kilo
            even when its name never says it. */
@@ -15868,7 +15931,7 @@ function selectGuideModels(catalog, filters) {
         }
         discover.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
       }
-      const indexRows = registry?.plugins ?? []
+      const indexRows = registryPlugins
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
          and an "update all" beside it, so a stale shelf never hides. */
