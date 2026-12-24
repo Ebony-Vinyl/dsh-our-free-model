@@ -367,6 +367,101 @@ try {
   console.log('ok subagent allowlist RPC: late-bound ConfigEditor applies merged config, reconciles Loader and keeps runtime effective')
 
   {
+    // Cordis >= 4.2 把根上下文从普通属性 `ctx.root` 改成 `Context.root` 符号；
+    // 直接读 `ctx.root` 会抛 `cannot get property "root" without inject`（issue #1406）。
+    // 这里用代理还原该行为，并让当前上下文拿不到 llm、只能经根上下文回退，
+    // 同时覆盖「同步不崩」与「模型开关仍能通知宿主目录刷新」。
+    const routes = []
+    const logs = []
+    const emitted = []
+    const rootLlm = {
+      listProviders: () => [{ id: 'trae' }, { id: 'our-free-model' }],
+      async listModels(provider) {
+        if (provider === 'trae') return [{ id: 'runtime-a', name: 'A' }]
+        if (provider === 'our-free-model') return [{ id: 'root-model', name: 'Root' }]
+        throw new Error(`unexpected provider: ${provider}`)
+      },
+      emitAdaptersUpdated: () => emitted.push('picker'),
+    }
+    const rootCtx = {
+      llm: rootLlm,
+      get(name) { return this[name] },
+    }
+    let editor
+    const pendingEditorCallbacks = []
+    const raw = {
+      logger: { info() {}, warn: message => logs.push(String(message)), error: message => logs.push(String(message)) },
+      connection: { fetch: { register(route) { routes.push(route); return () => {} } } },
+      credentials: { resolve: async () => undefined, set: async () => {}, unset: async () => {} },
+      emit() {},
+      get(name) {
+        if (name === 'configEditor') return editor
+        if (name === 'llm') return undefined
+        return this[name]
+      },
+      inject(names, callback) {
+        if (names.includes('configEditor')) {
+          if (editor === undefined) pendingEditorCallbacks.push(callback)
+          else callback(this)
+          return
+        }
+        callback(this)
+      },
+      effect(callback) { callback() },
+      [Symbol.for('cordis.root')]: rootCtx,
+    }
+    const ctx = new Proxy(raw, {
+      get(target, prop, receiver) {
+        if (prop === 'root') throw new Error('cannot get property "root" without inject')
+        return Reflect.get(target, prop, receiver)
+      },
+    })
+    assert.throws(() => ctx.root, /without inject/, 'fixture reproduces the Cordis 4.2 proxy guard')
+    const pool = {
+      listAllAccounts: async () => [],
+      listAccountsByProvider: () => [],
+      listDisabledModels: () => ({}),
+      disabledModelsFor: () => new Set(),
+      setModelDisabled: async () => {},
+    }
+    const auth = {}
+    registerChannelPackRpc(ctx, pool, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth, auth,
+      { trae: { listAllModels: () => [{ id: 'runtime-a', name: 'A' }] } }, { disableOpencode: true })
+    const route = routes.find(item => item.path === '/api/channel-pack')
+    assert.ok(route, 'channel-pack endpoint is registered on a Cordis 4.2-like context')
+    const call = async (method, payload) => {
+      const response = await route.fetch(new Request('http://localhost/api/channel-pack', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'fixture', method: 'channel-pack', payload: { method, payload } }),
+      }))
+      return (await response.json()).result
+    }
+    const entry = { options: { id: SUBAGENT_SETTINGS_ID, name: SUBAGENT_SETTINGS_ID } }
+    let effectiveConfig = { enabled: false, allowedModels: [] }
+    editor = {
+      entries: () => [entry],
+      async edit(target, change) {
+        effectiveConfig = structuredClone(change(structuredClone(effectiveConfig), structuredClone(effectiveConfig)))
+      },
+    }
+    for (const callback of pendingEditorCallbacks.splice(0)) callback(ctx)
+
+    const synced = await call('subagent.allowlist.sync', {})
+    assert.equal(synced.ok, true, JSON.stringify(synced))
+    assert.equal(synced.value.added, 2, 'root fallback still enumerates plugin routes')
+    assert.deepEqual(effectiveConfig.allowedModels.map(row => `${row.provider}/${row.model}`),
+      ['our-free-model/root-model', 'trae/runtime-a'])
+
+    const disabled = await call('model.setDisabled', { provider: 'trae', modelId: 'runtime-a', disabled: true })
+    assert.equal(disabled.ok, true, JSON.stringify(disabled))
+    assert.deepEqual(emitted, ['picker'], 'model toggle still notifies the host llm service through the root context')
+    assert.deepEqual(logs, [], 'no without-inject failure is logged')
+    assert.equal(networkCalls, 0)
+  }
+  console.log('ok subagent allowlist RPC: Cordis 4.2 symbol root keeps sync and catalog notifications working without ctx.root')
+
+  {
     let bundle
     const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     const window = { __ModuleLoader__: { load: value => { bundle = value } } }
