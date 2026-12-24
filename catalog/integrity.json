@@ -1,5 +1,5 @@
 {
-  "version": "3.2.5",
+  "version": "3.2.6",
   "algorithm": "sha256",
   "files": [
     {
@@ -50,7 +50,7 @@
     {
       "path": "package.json",
       "size": 17067,
-      "sha256": "f9f8940dbe57742d82ded617d0e1c89de203747702601bcfef9bb8697a31beed"
+      "sha256": "043351b66d519043d43134123b426d0bd1a64bb42457fd5e8419a5ad2f4ef18b"
     },
     {
       "path": "packages/local-hub/agents/config-writer.mjs",
@@ -2214,8 +2214,8 @@
     },
     {
       "path": "vendor/channel-pack/pack.js",
-      "size": 3134486,
-      "sha256": "e4435a173273cd7ebb970f1653ad21f250688edd57cd05c39a75788e9fb530e4"
+      "size": 3138455,
+      "sha256": "0d53f605ad0b80741e63ba5f933ee9203ab3fcb95434874ef3a59885f3fbeccb"
     },
     {
       "path": "vendor/channel-pack/qoder-auth-wasm.wasm",
