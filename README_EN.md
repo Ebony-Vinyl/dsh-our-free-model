@@ -121,10 +121,10 @@ In DSH, open **Discover → Settings → Plugin indexes** and add either source.
 
 Save the settings, refresh Discover and search for **Our Free Model**. Check that the package name is `@ebony-vinyl/dsh-our-free-model` and select **Install**. DSH selects the latest stable version compatible with your host.
 
-Version 3.1.0 is currently available on npm and can be installed from the command line.
+To install the latest npm release from the command line, run the following command.
 
 ```sh
-dsh plugin add @ebony-vinyl/dsh-our-free-model@3.1.0
+dsh plugin add @ebony-vinyl/dsh-our-free-model
 ```
 
 ### Install from npm

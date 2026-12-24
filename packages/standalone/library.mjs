@@ -173,6 +173,18 @@ function inspect(file, kind = 'file') {
   return stat(absolute)
 }
 
+// Hosts may use aliases such as /var or /data/user/0. Resolve only the
+// existing parent chain. The managed root itself must still pass inspect().
+export function resolveWorkbenchDataDir(dataDir) {
+  if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) throw error('Invalid library configuration')
+  const absolute = path.resolve(dataDir)
+  let parent = path.dirname(absolute)
+  while (!stat(parent) && parent !== path.dirname(parent)) parent = path.dirname(parent)
+  const root = path.join(fs.realpathSync.native(parent), path.relative(parent, absolute))
+  inspect(root, 'directory')
+  return root
+}
+
 function ensureDirectory(directory) {
   if (inspect(directory, 'directory')) return
   const parent = path.dirname(directory)
