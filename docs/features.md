@@ -26,7 +26,9 @@ README 只列能力概览。这里逐项说明它怎么工作、实测数字是�
 
 ## 账号渠道与 EAC
 
-- **十一个账号渠道，一体接入**——LobsterAI（有道）、Qoder / Qoder 中国版（阿里系）、TRAE（字节）、Cline、Loomy（讯飞）、Raccoon（商汤）、MiniMax Code / MiniMax Code 国际版（minimax.cn / minimax.io）、ZCode（智谱）、Gemini（Google Code Assist）十一个账号渠道开箱即用，外加 Kilo 免费车道与原匿名免费通道；OpenCode 账号渠道在本插件中默认停用。各渠道的登录流程、账号池、每日积分领取、模型黑名单与其本地 OpenAI 网关（Chat Completions + Responses，默认 `127.0.0.1:8326`）原样挂载与运行；凭据只写入宿主凭据库，浏览器永远拿不到明文。
+- **十一个账号渠道，一体接入**——LobsterAI（有道）、Qoder / Qoder 中国版（阿里系）、TRAE（字节）、Cline、Loomy（讯飞）、Raccoon（商汤）、MiniMax Code / MiniMax Code 国际版（minimax.cn / minimax.io）、ZCode（智谱）、Gemini（Google Code Assist）十一个已登记的账号渠道（实际可用性与授权范围以各服务商为准），外加 Kilo 免费车道与原匿名免费通道；OpenCode 账号渠道在本插件中默认停用。各渠道的登录流程、账号池、每日积分领取、模型黑名单与其本地 OpenAI 网关（Chat Completions + Responses，默认 `127.0.0.1:8326`）原样挂载与运行；凭据只写入宿主凭据库，浏览器永远拿不到明文。
+
+> **LobsterAI 账号渠道风险（待核实）**：[#1427](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1427) 有多位用户报告第三方接入后账号被禁用。目前缺少可确认版本、原因和影响范围的证据，不能承诺该账号渠道可用或不会触发风控。建议优先使用 [LobsterAI 官方客户端及其模型配置方式](https://lobsterai.youdao.com/docs/lobsterai_model_config_guide)，或在有明确 API 授权时使用自有 Key、本地模型；官方客户端套餐权益不等同第三方 API 授权。账号受限时停止调用并联系服务方，不反复重试或切换账号规避限制。
 
 - **MiniMax 签到到账核验**　手动和自动签到只统计本次领取前后新增、时间和金额吻合的积分。明细延迟、缺失或无法确认时显示“未确认到账”，不累计积分，也不把该渠道标记为当天已完成。可稍后刷新余额或再次签到。已经领取的账号不会重复累加。
 - **MiniMax 并发续期协调**——同一服务实例内，同一凭据的手动、定时和聊天重试续期与登录保存按顺序执行，等待中的续期复用刚提交且尚未过期的令牌，包括有效期只有 1 小时的令牌。旧请求返回时会重读凭据，已被外部更新的有效凭据优先，避免旧成功响应覆盖新令牌或旧拒绝把账号误标为不可续期；外部替换的令牌已过期时最多补一次续期。不同凭据可并行，独立发起的默认/无账号池强制续期行为保持不变。
