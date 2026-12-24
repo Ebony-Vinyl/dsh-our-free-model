@@ -39407,7 +39407,7 @@ function registerQoderLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash6, randomUUID as randomUUID4 } from "node:crypto";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError8, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
@@ -39619,6 +39619,30 @@ var TRAE_RAW_CHAT_PATH = "/api/ide/v2/llm_raw_chat";
 var TRAE_RAW_IDE_VERSION = "3.4.28";
 var TRAE_RAW_IDE_VERSION_CODE = "20261130";
 var TRAE_BATCH_MODELS_PATH = "/api/ide/v1/batch_get_detail_param";
+var TRAE_CATALOG_FUNCTIONS = [
+  "ui_builder_v2",
+  "solo_coder",
+  "chat_v3",
+  "solo_builder",
+  "builder_v3",
+  "builder",
+  "chat",
+  "inline_chat",
+  "git_ai",
+  "custom_agent_generation",
+  "utils",
+  "code_reviewer",
+  "code_review_summary",
+  "solo_agent",
+  "solo_agent_remote",
+  "solo_work_remote",
+  "solo_agent_lite",
+  "solo_work_lite",
+  "solo_design_lite",
+  "solo_design_remote",
+  "multimodal",
+  "system_diagnosis"
+];
 var TRAE_EXCHANGE_PATH = "/cloudide/api/v3/trae/oauth/ExchangeToken";
 var TRAE_USER_INFO_PATH = "/cloudide/api/v3/trae/GetUserInfo";
 var TRAE_CHECKIN_STATUS_PATH = "/trae/api/v2/ug/checkin_credits/status";
@@ -40058,6 +40082,9 @@ function parseTraeConfigEntry(entry, channel) {
     ...accessIdentities === void 0 ? {} : { accessIdentities },
     ...requiredPlan === void 0 ? {} : { requiredPlan }
   };
+}
+function parseTraeBatchModelList(body, channelPriority = TRAE_CHANNELS) {
+  return readTraeBatchCatalog(body, channelPriority) ?? [];
 }
 function readTraeBatchCatalog(body, channelPriority = TRAE_CHANNELS) {
   if (typeof body !== "object" || body === null) return void 0;
@@ -41314,6 +41341,17 @@ function parseCompleteJsonObject(raw) {
     return void 0;
   }
 }
+function traeConversationId(credential, sessionId) {
+  const sid = typeof sessionId === "string" ? sessionId.trim() : "";
+  if (sid.length === 0) return void 0;
+  const identity = traeChatIdentitySeed(credential);
+  const seed = credential.uid?.trim() ? `${identity}:${sid}` : JSON.stringify([identity, sid]);
+  const hex = createHash6("sha256").update(`trae-conversation:${seed}`, "utf8").digest("hex").slice(0, 32).split("");
+  hex[12] = "5";
+  hex[16] = (Number.parseInt(hex[16], 16) & 3 | 8).toString(16);
+  const s = hex.join("");
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
+}
 function traeDisplayName(model) {
   const rate = model.creditsRate;
   if (rate === void 0) return model.name;
@@ -41700,7 +41738,14 @@ var TraeAdapter = class extends LlmAdapter3 {
     };
     const billingContextFor = (active2) => {
       if (!billing || !active2.uid || !active2.access_token) return void 0;
-      return { ...billing, base: this.product.agentHost, uid: active2.uid, accessToken: active2.access_token };
+      const upstreamSessionId = traeConversationId(active2, billing.sessionId);
+      return {
+        ...billing,
+        ...upstreamSessionId === void 0 ? {} : { sessionId: upstreamSessionId },
+        base: this.product.agentHost,
+        uid: active2.uid,
+        accessToken: active2.access_token
+      };
     };
     const triedAccounts = /* @__PURE__ */ new Set();
     if (currentAccountId.length > 0) triedAccounts.add(currentAccountId);
@@ -41901,12 +41946,13 @@ var TraeAdapter = class extends LlmAdapter3 {
     const channel = route.meta?.function || legacyChannel || this.channelFor(route.meta);
     const bodyObj = transformToSOLOBody(openaiBody, void 0, channel);
     const rawChannel = rawModel ? channel : void 0;
+    const upstreamSessionId = sessionId ? traeConversationId(credential, sessionId) : void 0;
     if (rawModel) {
       bodyObj.model_name = rawModel;
       bodyObj.config_source = 1;
-      if (sessionId) bodyObj.conversation_id = sessionId;
+      if (upstreamSessionId) bodyObj.conversation_id = upstreamSessionId;
     }
-    if (sessionId) bodyObj.session_id = sessionId;
+    if (upstreamSessionId) bodyObj.session_id = upstreamSessionId;
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
     if (!options.signal?.aborted) this.sendCount += 1;
     const path2 = rawChannel ? TRAE_RAW_CHAT_PATH : TRAE_CHAT_PATH;
@@ -43732,10 +43778,10 @@ import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 import { randomUUID as randomUUID6 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash6, createHmac, randomUUID as randomUUID5 } from "node:crypto";
+import { createHash as createHash7, createHmac, randomUUID as randomUUID5 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
-  return createHash6("md5").update(body, "utf8").digest("base64");
+  return createHash7("md5").update(body, "utf8").digest("base64");
 }
 function escapeRfc3986(value) {
   return encodeURIComponent(value).replace(/!/g, "%21").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\*/g, "%2A");
@@ -48550,30 +48596,7 @@ var TraeAuth = class _TraeAuth extends Service4 {
   async fetchModelsWithCredential(credential, signal) {
     try {
       const bodyObj = {
-        functions: [
-          "ui_builder_v2",
-          "solo_coder",
-          "chat_v3",
-          "solo_builder",
-          "builder_v3",
-          "builder",
-          "chat",
-          "inline_chat",
-          "git_ai",
-          "custom_agent_generation",
-          "utils",
-          "code_reviewer",
-          "code_review_summary",
-          "solo_agent",
-          "solo_agent_remote",
-          "solo_work_remote",
-          "solo_agent_lite",
-          "solo_work_lite",
-          "solo_design_lite",
-          "solo_design_remote",
-          "multimodal",
-          "system_diagnosis"
-        ],
+        functions: TRAE_CATALOG_FUNCTIONS,
         agent_type: "",
         current_config_info: { config_name: "", is_custom_model: false },
         mode_type: 0,
@@ -53211,7 +53234,7 @@ async function runZcodeLogin(options = {}) {
 }
 
 // vendor/channel-pack/src/zcode-transport.ts
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 
 // vendor/channel-pack/src/zcode-upstream.ts
 import { release as osRelease } from "node:os";
@@ -53846,7 +53869,7 @@ function waitForCaller(work, signal) {
   });
 }
 function cacheId(credential) {
-  return createHash7("sha256").update(JSON.stringify([
+  return createHash8("sha256").update(JSON.stringify([
     credential.zcode_jwt,
     credential.user_id,
     credential.bigmodel_access_token,
@@ -57255,7 +57278,7 @@ var MINIMAX_REQUEST_TIMEOUT_MS = 3e4;
 var MINIMAX_OAUTH_TIMEOUT_MS = 2e4;
 
 // vendor/channel-pack/src/minimax.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 function decodeJwtExpMs2(token) {
   const segments = token.split(".");
   if (segments.length !== 3 || segments[1] === void 0) return void 0;
@@ -57307,7 +57330,7 @@ var MINIMAX_CHECKIN_QUERY = Object.freeze({
   desktop_version: "0.6.12"
 });
 function md5Hex(value) {
-  return createHash8("md5").update(value, "utf8").digest("hex");
+  return createHash9("md5").update(value, "utf8").digest("hex");
 }
 function buildMinimaxSignedRequest(options) {
   const nowMs = options.nowMs ?? Date.now();
@@ -57425,7 +57448,7 @@ function minimaxFallbackEntries(product = MINIMAX) {
 }
 
 // vendor/channel-pack/src/minimax-credits.ts
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 
 // vendor/channel-pack/src/credits.ts
 function roundCredits(value) {
@@ -57663,7 +57686,7 @@ async function resolveMinimaxUserId(credential, fetcher, product) {
   const known = trimmedString(credential.account_id);
   if (!trimmedString(credential.access_token)) return known ?? "0";
   const now = Date.now();
-  const cacheKey = createHash9("sha256").update(product.apiHost).update("\n").update(credential.access_token).digest("hex");
+  const cacheKey = createHash10("sha256").update(product.apiHost).update("\n").update(credential.access_token).digest("hex");
   const cached2 = minimaxUserIdCache.get(cacheKey);
   if (cached2 !== void 0 && cached2.expiresAt > now) return cached2.id ?? "0";
   const request = buildMinimaxSignedRequest({
@@ -61234,10 +61257,36 @@ function isRateLimitFailure(error) {
   const message = error instanceof Error ? error.message : String(error);
   return isRateLimited(message);
 }
-async function probeWithAdapter(entry, credential, modelId, timeoutMs) {
+var PROBE_TRAE_CATALOG_TIMEOUT_MS = 15e3;
+async function probeTraeCatalog(credential, signal, fetchImpl = fetch) {
+  const response = await fetchImpl(`${TRAE.agentHost}${TRAE_BATCH_MODELS_PATH}`, {
+    method: "POST",
+    headers: traeSOLOHeaders(credential, TRAE, false),
+    body: JSON.stringify({
+      functions: TRAE_CATALOG_FUNCTIONS,
+      agent_type: "",
+      current_config_info: { config_name: "", is_custom_model: false },
+      mode_type: 0,
+      access_type: 0,
+      ab_force_vids: "",
+      ab_autotest_advanced_mode: 0,
+      show_custom_model: true
+    }),
+    signal
+  });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {
+    });
+    throw new Error(`TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1AHTTP ${response.status}`);
+  }
+  const models = parseTraeBatchModelList(await response.json(), TRAE.channels);
+  if (models.length === 0) throw new Error("TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1A\u54CD\u5E94\u4E2D\u6CA1\u6709\u53EF\u7528\u6A21\u578B");
+  return models;
+}
+async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl) {
   if (!isSupportedProvider(entry.provider)) throw new Error("provider-unsupported: \u4E0D\u652F\u6301\u6B64\u6E20\u9053");
   const startedAt = Date.now();
-  const signal = AbortSignal.timeout(timeoutMs);
+  let signal = AbortSignal.timeout(timeoutMs);
   const ref = credentialRef9(entry.credentialRef);
   const lobsteraiProduct = lobsteraiProductById(entry.provider);
   const qoderProduct = qoderProductById(entry.provider);
@@ -61285,11 +61334,35 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs) {
       product: LOOMY
     });
   } else if (entry.provider === TRAE_PROVIDER_ID) {
+    let catalog;
+    try {
+      scope.total.throwIfAborted();
+      const identity = traeChatIdentitySeed(credential);
+      if (scope.identity !== identity) {
+        scope.identity = identity;
+        scope.catalog = void 0;
+      }
+      scope.catalog ??= probeTraeCatalog(
+        credential,
+        AbortSignal.any([scope.total, AbortSignal.timeout(PROBE_TRAE_CATALOG_TIMEOUT_MS)]),
+        fetchImpl
+      );
+      catalog = await scope.catalog;
+      const selected = catalog.find((model) => model.id === modelId);
+      if (!selected) throw new Error(`TRAE \u76EE\u5F55\u4E2D\u6CA1\u6709\u6A21\u578B ${modelId}\uFF08\u53EF\u80FD\u5DF2\u4E0B\u67B6\u6216\u8BE5\u8D26\u53F7\u65E0\u6743\u9650\uFF09`);
+      if (isTraePlanRestricted(selected)) throw new Error("\u5F53\u524D\u5957\u9910\u4E0D\u53EF\u7528\u8BE5\u6A21\u578B");
+      signal = AbortSignal.any([scope.total, AbortSignal.timeout(timeoutMs)]);
+    } catch (error) {
+      const message = error instanceof Error && error.name === "TimeoutError" ? "TRAE \u76EE\u5F55\u62C9\u53D6\u8D85\u65F6" : error instanceof Error && /^(TRAE 目录|当前套餐)/.test(error.message) ? error.message : "TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25";
+      return { modelId, ok: false, message: `\u65E0\u6CD5\u786E\u8BA4\uFF1A${message}`, ms: Date.now() - startedAt };
+    }
     adapter = new TraeAdapter({
       credentialRef: ref,
       resolveCredential: async () => credential,
       refresh: async () => {
-      }
+      },
+      ...fetchImpl === void 0 ? {} : { fetchImpl },
+      fetchRemoteModels: async () => catalog
     });
   } else if (entry.provider === GEMINI.id) {
     adapter = new GeminiAdapter({
@@ -61348,13 +61421,13 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs) {
     return { modelId, ok: false, message: `\u65E0\u6CD5\u786E\u8BA4\uFF1A${message}`, ms: Date.now() - startedAt };
   }
 }
-function makeDefaultProbe(pool, timeoutMs) {
+function makeDefaultProbe(pool, timeoutMs, fetchImpl, scope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) }) {
   return async (entry, modelId) => {
     const credential = await pool.resolveCredentialForAccount(entry.id);
     if (credential === void 0) {
       return { modelId, ok: false, message: "\u65E0\u6CD5\u786E\u8BA4\uFF1A\u51ED\u636E\u4E0D\u53EF\u7528" };
     }
-    return probeWithAdapter(entry, credential, modelId, timeoutMs);
+    return probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl);
   };
 }
 async function retestAccount(pool, accountId, deps = {}) {
@@ -61371,7 +61444,7 @@ async function retestAccount(pool, accountId, deps = {}) {
     stillLimited: []
   };
   if (modelIds.length === 0) return result;
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS);
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl);
   for (const modelId of modelIds) {
     const outcome = await probe(entry, modelId);
     if (outcome.ok) result.cleared.push(modelId);
@@ -61412,12 +61485,14 @@ function pickTestModels(entry, catalogIds, requested, max = PROBE_CANDIDATES_MAX
 async function testAccountCandidates(pool, accountId, modelIds, deps = {}) {
   const startedAt = Date.now();
   const tried = [];
+  const scope = { total: AbortSignal.timeout(PROBE_TOTAL_BUDGET_MS) };
   let value;
   for (const [index, modelId] of modelIds.entries()) {
     const remaining = PROBE_TOTAL_BUDGET_MS - (Date.now() - startedAt);
     if (remaining <= 0) break;
     const timeoutMs = index === modelIds.length - 1 ? remaining : Math.min(remaining, PROBE_ATTEMPT_TIMEOUT_MS);
-    const outcome = await testAccount(pool, accountId, modelId, { ...deps, timeoutMs });
+    const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope);
+    const outcome = await testAccount(pool, accountId, modelId, { ...deps, probe });
     tried.push({ modelId: outcome.modelId, ok: outcome.ok, ...outcome.message === void 0 ? {} : { message: outcome.message } });
     value ??= outcome;
     if (outcome.ok) {
@@ -61436,7 +61511,7 @@ async function testAccount(pool, accountId, modelId, deps = {}) {
   if (entry === void 0) {
     return { accountId, modelId, ok: false, message: `\u8D26\u53F7 ${accountId} \u4E0D\u5B58\u5728` };
   }
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS);
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl);
   let outcome;
   try {
     outcome = await probe(entry, modelId);
@@ -62818,19 +62893,6 @@ function llmServiceOf(ctx) {
   if (direct !== void 0 && direct !== null) return direct;
   return ctx.get("llm");
 }
-function rootContextOf(ctx) {
-  try {
-    const root = ctx.root;
-    if (root !== void 0 && root !== null) return root;
-  } catch {
-  }
-  try {
-    const root = ctx[Symbol.for("cordis.root")];
-    if (root !== void 0 && root !== null) return root;
-  } catch {
-  }
-  return void 0;
-}
 async function collectGatewayCatalog(llm, providers, onError) {
   const source = {
     listProviders: () => providers,
@@ -62908,7 +62970,7 @@ function llmEmitAdaptersUpdated(ctx) {
       return void 0;
     }
   };
-  const root = rootContextOf(ctx);
+  const root = ctx.root;
   const llm = read(ctx) ?? (root != null && root !== ctx ? read(root) : void 0);
   llm?.emitAdaptersUpdated?.();
 }
@@ -64357,7 +64419,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       // 重测发一次最小对话请求：正常返回才清除标记，仍受限则保留并回报原因。
       case "account.retest": {
         const req = payload;
-        const account2 = await retestAccount(pool, req.accountId);
+        const account2 = await retestAccount(pool, req.accountId, { ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher } });
         return {
           ok: true,
           value: { accounts: [account2], clearedCount: account2.cleared.length }
@@ -64367,7 +64429,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       // 停用账号也能重测（停用只影响自动选择，不影响手动排查）。
       case "account.retestAll": {
         const req = payload;
-        const value = await retestAllAccounts(pool, req.provider);
+        const value = await retestAllAccounts(pool, req.provider, { ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher } });
         return { ok: true, value };
       }
       // ── 限流标记：测试（**无条件**发一次真实请求）──
@@ -64409,7 +64471,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             error: { code: "bad-request", message: `${entry.provider} \u6CA1\u6709\u53EF\u6D4B\u8BD5\u7684\u6A21\u578B` }
           };
         }
-        const value = await testAccountCandidates(pool, accountId, candidates);
+        const value = await testAccountCandidates(pool, accountId, candidates, { ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher } });
         return { ok: true, value };
       }
       // ── 限流标记：重置（不发请求，直接清除）──
@@ -65554,7 +65616,7 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             return void 0;
           }
         };
-        const root = rootContextOf(ctx);
+        const root = ctx.root;
         const llm = readLlm(ctx) ?? (root !== void 0 && root !== ctx ? readLlm(root) : void 0);
         if (llm === void 0) {
           return { ok: false, error: { code: "llm-unavailable", message: "llm \u670D\u52A1\u4E0D\u53EF\u7528" } };
@@ -66185,7 +66247,7 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash10, randomUUID as randomUUID14 } from "node:crypto";
+import { createHash as createHash11, randomUUID as randomUUID14 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
@@ -66512,7 +66574,7 @@ function chatPartsFromResponses(content) {
 function flatNamespaceToolName(namespace, name2) {
   const flat = `${namespace}__${name2}`;
   if (flat.length <= 64) return flat;
-  const digest = createHash10("sha256").update(flat).digest("hex").slice(0, 8);
+  const digest = createHash11("sha256").update(flat).digest("hex").slice(0, 8);
   return `${flat.slice(0, 55)}_${digest}`;
 }
 function responsesNamespaceToolMap(body) {
@@ -67985,7 +68047,7 @@ import { Service as Service8 } from "@deepseek-ai/cordis";
 import { credentialRef as credentialRef12 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/minimax-oauth.ts
-import { createHash as createHash11, randomBytes as randomBytes11 } from "node:crypto";
+import { createHash as createHash12, randomBytes as randomBytes11 } from "node:crypto";
 var MinimaxLoginCancelledError = class extends Error {
   constructor(message = "\u7528\u6237\u53D6\u6D88\u4E86 MiniMax \u6388\u6743") {
     super(message);
@@ -68091,7 +68153,7 @@ function parseMinimaxTokenGrant(payload, previousRefreshToken, product = MINIMAX
 }
 function createMinimaxPkce() {
   const codeVerifier = randomBytes11(32).toString("base64url");
-  const codeChallenge = createHash11("sha256").update(codeVerifier, "ascii").digest("base64url");
+  const codeChallenge = createHash12("sha256").update(codeVerifier, "ascii").digest("base64url");
   return { codeVerifier, codeChallenge };
 }
 async function startMinimaxDeviceAuthorization(fetcher = fetch, product = MINIMAX) {
@@ -69529,7 +69591,7 @@ var GeminiAuth = class extends Service9 {
 };
 
 // vendor/channel-pack/src/gemini-sigstore.ts
-import { createHash as createHash12 } from "node:crypto";
+import { createHash as createHash13 } from "node:crypto";
 import { existsSync as existsSync10, mkdirSync as mkdirSync10, readFileSync as readFileSync12, renameSync as renameSync10, writeFileSync as writeFileSync11 } from "node:fs";
 import { dirname as dirname4, join as join13 } from "node:path";
 var GEMINI_SIG_FILE = "gemini-sigs.json";
@@ -69537,7 +69599,7 @@ var GEMINI_SIG_MAX_ENTRIES = 2e3;
 var SIG_KEY_BODY_LIMIT = 512;
 function geminiSigKey(role, text) {
   const body = text.length > SIG_KEY_BODY_LIMIT ? text.slice(0, SIG_KEY_BODY_LIMIT) : text;
-  return createHash12("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
+  return createHash13("sha256").update(`${role}\0${body}`, "utf8").digest("hex").slice(0, 16);
 }
 function geminiToolSigKey(name2, argsJson) {
   return geminiSigKey(`tool:${name2}`, argsJson);

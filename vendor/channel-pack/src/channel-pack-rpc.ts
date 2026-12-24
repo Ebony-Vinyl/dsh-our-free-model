@@ -2918,7 +2918,7 @@ if (provider === LOBSTERAI.id) {
       // 重测发一次最小对话请求：正常返回才清除标记，仍受限则保留并回报原因。
       case 'account.retest': {
         const req = payload as RpcRetestAccountRequest
-        const account = await retestAccount(pool, req.accountId)
+        const account = await retestAccount(pool, req.accountId, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
         return {
           ok: true,
           value: { accounts: [account], clearedCount: account.cleared.length },
@@ -2929,7 +2929,7 @@ if (provider === LOBSTERAI.id) {
       // 停用账号也能重测（停用只影响自动选择，不影响手动排查）。
       case 'account.retestAll': {
         const req = payload as RpcRetestAllRequest
-        const value = await retestAllAccounts(pool, req.provider)
+        const value = await retestAllAccounts(pool, req.provider, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
         return { ok: true, value }
       }
 
@@ -2984,7 +2984,7 @@ if (provider === LOBSTERAI.id) {
           }
         }
 
-        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates)
+        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
         return { ok: true, value }
       }
 
