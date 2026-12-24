@@ -487,7 +487,8 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     const status = desktopUpdate.status()
     return { ...status, prompt: desktopPromptFor(status) }
   }
-  const dataDir = typeof info().dataDir === 'string' && info().dataDir ? resolveWorkbenchDataDir(info().dataDir) : null
+  const suppliedDir = info().dataDir
+  const dataDir = typeof suppliedDir === 'string' && runtime && suppliedDir ? resolveWorkbenchDataDir(suppliedDir) : suppliedDir
   const workbench = runtime && dataDir ? createWorkbench({
     dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
