@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createWorkbench } from '../../standalone/workbench.mjs'
-import { createWorkbenchLibrary } from '../../standalone/library.mjs'
+import { createWorkbenchLibrary, resolveWorkbenchDataDir } from '../../standalone/library.mjs'
 import { serveCandidateRpc, isCandidatePageResource } from '../../../src/plugin-platform/dist/host.mjs'
 import { rejectionFor } from '../../../src/trust.js'
 import { createProductLocalHub } from './product.mjs'
@@ -93,6 +93,7 @@ export function createPluginStudio({
   gateway, localHubOptions, nativeCandidate, eacAuth, testModel, onReady, assetsDirectory = webRoot,
   getForward, forwardKey, getAgentOrigin, version, usageStats, workbenchOptions = {},
 }) {
+  if (dataDir) dataDir = resolveWorkbenchDataDir(dataDir)
   let assets
   const staticAssets = () => {
     if (assets === undefined) assets = loadAssets(assetsDirectory)
