@@ -75,6 +75,27 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
       await collect(adapter)
       assert.notEqual(headers.get('x-device-id'), first.device, 'mounted requests isolate account devices')
       assert.notEqual(headers.get('x-machine-id'), first.machine, 'mounted requests isolate account machines')
+      for (const status of [401, 403, 200]) {
+        let renews = 0, sends = 0
+        creds.set(defaultRef, { value: JSON.stringify({ ...credential, uid: 'legacy', access_token: 'default-' + status,
+          refresh_token: 'legacy-refresh' }) })
+        outletState.respond = (input, init) => {
+          const path = new URL(input.url ?? input).pathname
+          if (path.endsWith('/ExchangeToken')) {
+            renews++
+            // Keep the replacement outside the one-hour background renewal window.
+            return Response.json({ Result: { Token: 'next-' + status, RefreshToken: 'next-refresh', TokenExpireAt: Math.floor(Date.now() / 1000) + 86_400 } })
+          }
+          if (!path.endsWith('_chat')) return Response.json({})
+          sends++
+          const token = new Headers(init.headers).get('authorization')
+          if (sends === 1) return Response.json({ code: 1001 }, { status })
+          assert.ok(token.endsWith('next-' + status))
+          return new Response(traeSse('output', { response: 'renewed' }) + traeSse('done', { finish_reason: 'stop' }))
+        }
+        assert.match(JSON.stringify(await collect(adapter)), /renewed/)
+        assert.deepEqual([renews, sends], [1, 2], 'the default login must also renew with an empty selection pool')
+      }
       await verifyTraeAccountDetails({ adapter, accounts, pool, creds, outletState, auth })
     } finally {
       Object.assign(outletState, priorOutlet)
@@ -105,7 +126,7 @@ async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outlet
     let devOnly = false
     outletState.respond = (input, init) => {
       const headers = new Headers(init.headers)
-      const uid = headers.get('x-uid')
+      const uid = headers.get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
       const path = new URL(input.url ?? input).pathname
       if (path.endsWith('/batch_get_detail_param')) {
         return Response.json({ function_configs: [{ function: uid === 'a' ? 'chat_v3' : 'solo_agent', config_info_list: [{
@@ -141,6 +162,115 @@ async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outlet
     await request()
     assert.equal(attempts.length, 3)
     assert.deepEqual(attempts[2], ['b', 'solo_agent', 'b__dev', 16_000, 184_000, undefined])
+    // The merged catalog is a list of choices. Only B actually lists 1214.
+    for (const entry of accounts) await pool.clearModelRateLimits(entry.id)
+    const sent = []
+    let stateA, stateB
+    const available = { config_name: id, context_window_tokens: { dev: 200_000, max: 1_000_000 },
+      display_config: { max_mode: true }, model_detail_list: [{ model_name: 'b__max', max_tokens: 64_000 }] }
+    outletState.respond = (input, init) => {
+      const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT fixture-/, '')
+      if (new URL(input.url ?? input).pathname.endsWith('/batch_get_detail_param')) {
+        const models = uid === 'a' ? stateA : stateB
+        if (!models) return new Response('down', { status: 503 })
+        return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: models }] })
+      }
+      const body = JSON.parse(init.body)
+      sent.push([uid, body.model_name, body.max_tokens])
+      return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+    }
+    stateB = [available]
+    for (const missing of [[], [{ config_name: 'unrelated' }], [{ ...available, status: false }]]) {
+      stateA = missing
+      await adapter.refreshCatalog()
+      await request()
+    }
+    stateB = undefined
+    await adapter.refreshCatalog()
+    await request()
+    assert.deepEqual(sent, Array.from({ length: 4 }, () => ['b', 'b__max', 64_000]))
+    stateB = []
+    await adapter.refreshCatalog()
+    await assert.rejects(request, { code: 'INVALID_REQUEST' })
+    assert.equal(sent.length, 4)
+    // The queue can re-enter the adapter before the normal refusal loop runs.
+    // A has only Dev, B has an explicitly empty catalog, C can send Max.
+    const third = { ...accounts[0], nickname: 'c', id: 'trae-limited-c', credentialRef: 'TRAE_LIMIT_FIXTURE_C', modelRateLimits: {} }
+    creds.set(third.credentialRef, { value: JSON.stringify({ ...credential, uid: 'c', access_token: 'fixture-c' }) })
+    await pool.addAccount(third)
+    const beforeQueue = outletState.respond
+    try {
+      for (const mode of ['queue', 'zero-queue', 'disabled', 'limit', 'none']) {
+        const calls = []
+        await pool.updateAccount(accounts[0].id, { enabled: true })
+        for (const entry of [...accounts, third]) await pool.clearModelRateLimits(entry.id)
+        outletState.respond = async (input, init) => {
+          const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT fixture-/, '')
+          if (new URL(input.url ?? input).pathname.endsWith('/batch_get_detail_param')) {
+            const list = uid === 'a' ? [{ config_name: id, context_window_tokens: { dev: 200_000 },
+              model_detail_list: [{ model_name: 'a__dev', max_tokens: 12_000 }] }]
+              : uid === 'c' && mode !== 'none' ? [{ ...available, model_detail_list: [{ model_name: 'c__max', max_tokens: 64_000 }] }] : []
+            return Response.json({ function_configs: [{ function: uid === 'a' ? 'chat_v3' : 'solo_agent', config_info_list: list }] })
+          }
+          const body = JSON.parse(init.body)
+          assert.match(new URL(input.url ?? input).pathname, /_chat$/)
+          calls.push([uid, body.function, body.model_name, body.max_tokens])
+          if (uid === 'a') {
+            if (mode === 'disabled' || mode === 'none') await pool.updateAccount(accounts[0].id, { enabled: false })
+            if (mode === 'limit') return Response.json({ code: 4011 })
+            if (mode === 'zero-queue') return new Response(traeSse('token_usage', { prompt_tokens: 0, completion_tokens: 0 })
+              + traeSse('error', { isQueued: true, retryAfterSeconds: 0 }))
+            return Response.json({ isQueued: true, retryAfterSeconds: 0 })
+          }
+          return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+        }
+        assert.equal(await adapter.refreshCatalog(), true)
+        if (mode === 'none') await assert.rejects(request, err => ['QUEUE', 'INVALID_REQUEST'].includes(err.code))
+        else await request()
+        const expected = Array.from({ length: mode === 'queue' || mode === 'zero-queue' ? 3 : 1 }, () => ['a', 'chat_v3', 'a__dev', 12_000])
+        if (mode !== 'none') expected.push(['c', 'solo_agent', 'c__max', 64_000])
+        assert.deepEqual(calls, expected, mode)
+      }
+    } finally {
+      await pool.removeAccount(third.id)
+      creds.delete(third.credentialRef)
+      await pool.updateAccount(accounts[0].id, { enabled: true })
+      outletState.respond = beforeQueue
+    }
+    stateA = stateB = [{ config_name: model }]
+    assert.equal(await adapter.refreshCatalog(), true)
+    // #1345 / #1372. A long Retry-After is not proof of exhausted credits,
+    // and the last minute of a real quota hold is not a short rate limit.
+    for (const entry of accounts) await pool.clearModelRateLimits(entry.id)
+    let sends = 0
+    let code = 4011
+    const original = Date.now
+    let now = original()
+    try {
+      Date.now = () => now
+      outletState.respond = input => {
+        if (!new URL(input.url ?? input).pathname.endsWith('_chat')) return Response.json({ function_configs: [] })
+        sends++
+        return Response.json({ code }, { status: 403, headers: { 'Retry-After': '1200' } })
+      }
+      await assert.rejects(collect(adapter), { code: 'RATE_LIMIT' })
+      assert.equal(sends, 2)
+      now += 60_000
+      await assert.rejects(collect(adapter), err => {
+        assert.equal(err.code, 'RATE_LIMIT')
+        assert.equal(err.failure.providerRetryAfterMs, 1_140_000)
+        assert.match(err.message, /4011/)
+        return true
+      })
+      assert.equal(sends, 2, 'do not send during a known hold')
+      code = 4008
+      now += 1_200_000
+      await assert.rejects(collect(adapter), { code: 'QUOTA_EXCEEDED' })
+      assert.equal(sends, 4)
+      now += 3_570_000
+      await assert.rejects(collect(adapter), { code: 'QUOTA_EXCEEDED' })
+      assert.equal(sends, 4)
+    } finally { Date.now = original }
   } finally {
     if (enabled === undefined) delete process.env.DSH_TRAE_MAX_MODE
     else process.env.DSH_TRAE_MAX_MODE = enabled
@@ -193,6 +323,12 @@ export async function verifyTraeRateLimitCooldowns(TraeAdapter) {
       Date.now = dateNow
     }
   }
+  await verifyTraeRefusalWindows(TraeAdapter)
+  await verifyTraeExpiredSession(TraeAdapter)
+  await verifyTraeMixedFrames(TraeAdapter)
+  await verifyTraeInterruptedRejections(TraeAdapter)
+  await verifyTraeCancellation(TraeAdapter)
+  await verifyTraeToolArguments(TraeAdapter)
   await verifyTraeHostTerminals()
   await verifyTraeCredentialRefreshPath(TraeAdapter)
   await verifyTraeRawChat(TraeAdapter)
@@ -234,7 +370,7 @@ async function verifyTraeMixedFailureRotation(TraeAdapter) {
         updateModelRateLimit: async (...args) => { marks.push(args) },
       },
       fetchImpl: async (_url, init) => {
-        const uid = new Headers(init.headers).get('x-uid')
+        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
         calls.push(uid)
         return answerFor(uid)
       },
@@ -283,9 +419,176 @@ async function verifyTraeMixedFailureRotation(TraeAdapter) {
 }
 
 async function verifyTraeCatalogRefresh(TraeAdapter) {
+  // The API also accepts a persisted TRAE session ID. Only a known function
+  // followed by an ordinal is a route qualifier; __dev and __max are suffixes.
+  {
+    const { transformToSOLOBody } = await import('../vendor/channel-pack/src/trae.ts')
+    const alias = 'solo_agent_remote_1__deepseek-v4.1-flash'
+    const id = 'deepseek-v4.1-flash'
+    const old = transformToSOLOBody({ model: alias })
+    assert.deepEqual([old.function, old.model, old.config_name], ['solo_agent_remote', id, id])
+    for (const suffix of ['__dev', '__max']) assert.equal(transformToSOLOBody({ model: id + suffix }).model, id)
+    assert.equal(transformToSOLOBody({ model: 'unknown_1__probe' }).model, 'unknown_1__probe')
+    const nested = 'solo_agent_1__' + alias
+    assert.equal(transformToSOLOBody({ model: nested }).model, nested, 'an alias cannot contain another route')
+    assert.equal(transformToSOLOBody({ model: alias + '__max' }).model, id)
+    assert.equal(transformToSOLOBody({ model: 'literal__suffix' }).model, 'literal__suffix')
+    assert.equal(transformToSOLOBody({ model: alias }, 'mapped', 'chat_v3').model, 'mapped')
+    const calls = [], selected = [], disabled = new Set()
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE', resolveCredential: async key => { selected.push(key); return credential },
+      accountPool: { disabledModelsFor: () => disabled, findAccountIdByCredential: async () => 'a' },
+      refresh: async () => assert.fail('unexpected refresh'),
+      fetchImpl: async (_url, init) => {
+        calls.push(JSON.parse(init.body))
+        return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+      },
+    })
+    const send = async () => { for await (const _ of adapter.stream({ ...options, model: alias })) { /* consume */ } }
+    await send()
+    assert.deepEqual(selected, [id])
+    assert.deepEqual([calls[0].function, calls[0].config_name], ['solo_agent_remote', id])
+    disabled.add(id)
+    await assert.rejects(send, { code: 'INVALID_REQUEST' })
+    for (const suffix of ['__dev', '__max']) {
+      await assert.rejects(async () => {
+        for await (const _ of adapter.stream({ ...options, model: id + suffix })) { /* consume */ }
+      }, { code: 'INVALID_REQUEST' })
+    }
+    assert.equal(calls.length, 1)
+  }
   const { TraeAuth } = await import('../vendor/channel-pack/src/trae-auth.ts')
   const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
   const { parseTraeBatchModelList } = await import('../vendor/channel-pack/src/trae.ts')
+
+  // #1389: settings show the union of eligible routes. A placeholder must not
+  // win a tie or overshadow a real 1214 route with its own output budget.
+  {
+    const id = 'deepseek-v4.1-flash-1214'
+    const row = (config_name, extra = {}) => ({ config_name, config_switch: true, usage: 'chat_completion',
+      context_window_tokens: { dev: 200_000, max: 1_000_000 }, display_config: { max_mode: true }, ...extra })
+    const details = row(id, { model_detail_list: [{ model_name: id + '__dev', max_tokens: 32_000 },
+      { model_name: id + '__max', max_tokens: 64_000 }] })
+    const slots = [row('custom_model_placeholder'), row('custom_model_gpt-5'), row('custom-flag', { is_custom_model: true }),
+      row('retired-status', { status: false }),
+      row('mixed', { is_custom_model: true, display_config: { is_custom_model: false } }),
+      row('retired', { config_switch: 'false' }), row('helper', { usage: 'summary' }), row('hidden', { is_invisible_to_user: true })]
+    const groups = [
+      { function: 'chat_v3', config_info_list: [row(id), ...slots] },
+      { function: 'solo_agent', config_info_list: [details, row('available'), row('restricted-twin')] },
+      { function: 'solo_work_lite', config_info_list: [row(id), row('available', { display_config: { is_custom_model: true } }),
+        row('restricted-twin', { display_contact_config: { access: { data: { identity_list: ['5'] } } } })] },
+    ]
+    const offline = new TraeAdapter({ product: TRAE, credentialRef: 'FIXTURE' })
+    const converted = row('custom_model_now_builtin', { is_custom_model: false })
+    assert.equal(parseTraeBatchModelList({ function_configs: [{ function: 'chat_v3',
+      config_info_list: [row('numeric', { status: 0 })] }] }).length, 1, 'only an explicit false status retires a route')
+    assert.equal(parseTraeBatchModelList({ function_configs: [{ function: 'chat_v3', config_info_list: [converted] }] }).length, 1)
+    assert.equal(offline.listAllModels().some(row => /^custom_model/i.test(row.id)), false, 'fallback must not advertise IDE slots')
+    for (const order of [groups, [...groups].reverse()]) {
+      const remote = parseTraeBatchModelList({ data: { function_configs: order } })
+      assert.deepEqual(remote.map(r => r.id).sort(), ['available', id, 'restricted-twin'])
+      for (const maxMode of [false, true]) {
+        const calls = []
+        const adapter = new TraeAdapter({ product: { ...TRAE, maxMode, maxModeModels: ['*'] },
+          credentialRef: 'FIXTURE', resolveCredential: async () => credential, refresh: async () => assert.fail('refresh'),
+          fetchRemoteModels: async () => remote, fetchImpl: async (url, init) => {
+            calls.push([new URL(url).pathname, JSON.parse(init.body)])
+            return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+          } })
+        assert.deepEqual((await adapter.listModels('trae')).map(r => r.id).sort(), ['available', id, 'restricted-twin'])
+        assert.equal((await adapter.resolveModel('trae', id)).defaultMaxTokens, maxMode ? 64_000 : 32_000)
+        for await (const _ of adapter.stream({ ...options, model: id, maxTokens: 64_000 })) { /* consume */ }
+        assert.equal(calls.length, 1)
+        assert.equal(calls[0][0], '/api/ide/v2/llm_raw_chat')
+        assert.equal(calls[0][1].function, 'solo_agent')
+        assert.equal(calls[0][1].max_tokens, maxMode ? 64_000 : 32_000)
+      }
+    }
+  }
+
+  {
+    const accountA = { id: 'a', enabled: true, credentialRef: 'REF_A' }
+    const accountB = { id: 'b', enabled: true, credentialRef: 'REF_B' }
+    const pool = { listAccountsByProvider: () => [accountA, accountB], disabledModelsFor: () => new Set() }
+    const state = { a: ['shared', 'only-a'], b: ['shared', 'only-b'] }
+    const auth = new TraeAuth({
+      credentials: { resolve: async ref => {
+        const uid = String(ref) === 'REF_A' ? 'user-a' : 'user-b'
+        return { value: JSON.stringify({ ...credential, uid, access_token: 'fixture-' + uid }) }
+      } },
+      logger: { warn() {} }, provide() {},
+    }, { fetcher: async (_url, init) => {
+      const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT fixture-/, '')
+      const ids = uid === 'user-a' ? state.a : state.b
+      if (ids === null) return Response.json({ code: 1001, message: 'sign in again' })
+      if (ids === false) return new Response('unavailable', { status: 503 })
+      if (typeof ids === 'function') return ids()
+      if (!Array.isArray(ids)) return Response.json(ids)
+      return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: ids.map(id => ({ config_name: id })) }] })
+    } })
+    const adapter = new TraeAdapter({ product: TRAE, credentialRef: 'TEST',
+      accountPool: pool,
+      fetchRemoteModels: force => auth.fetchModels(pool, force),
+      isCatalogCurrent: rows => auth.isCatalogCurrent(rows, pool), freshCatalog: rows => auth.freshCatalog(rows),
+      hasCatalogSnapshot: rows => auth.hasCatalogSnapshot(rows) })
+    try {
+      const listed = async () => (await adapter.listModels('trae')).map(x => x.id).sort()
+      assert.deepEqual(await listed(), ['only-a', 'only-b', 'shared'])
+      assert.equal(auth.modelForAccount('user-a', 'only-a', 'a')?.id, 'only-a')
+      assert.equal(auth.modelForAccount('user-a', 'only-a', 'b'), undefined,
+        'a mismatched pool slot cannot use another account’s route')
+      const originalCounts = auth.catalogAccounts?.(new Set(['shared', 'only-b']))
+      state.a = null
+      state.b = ['shared']
+      assert.equal(await adapter.refreshCatalog(), true)
+      assert.deepEqual(await listed(), ['only-a', 'shared'], 'an error envelope is not a successful empty catalog')
+      assert.deepEqual(originalCounts, [
+        { accountId: 'a', count: 1 }, { accountId: 'b', count: 2 },
+      ], 'pruned IDs do not count, no upstream uid should escape')
+      assert.deepEqual(auth.catalogAccounts(new Set(['only-a', 'shared'])), [
+        { accountId: 'a', count: 2, retained: true }, { accountId: 'b', count: 1 },
+      ])
+      state.b = false
+      assert.equal(await adapter.refreshCatalog(), false, 'reusing all snapshots is not a successful refresh')
+      assert.deepEqual(await listed(), ['only-a', 'shared'])
+      accountA.enabled = false
+      state.b = ['shared', 'updated']
+      assert.deepEqual(await listed(), ['shared', 'updated'], 'disabling an account immediately removes its private models')
+      const empty = { function_configs: [{ function: 'chat_v3', config_info_list: [] }] }
+      for (const rejected of [{ ...empty, success: false }, { ...empty, error: { message: 'denied' } },
+        { ...empty, error: { code: 'insufficient_quota' } }, { data: { ...empty, success: false, error: 'refused' } },
+        { function_configs: [...empty.function_configs, { function: 'solo_agent', config_info_list: [null] }] }]) {
+        state.b = rejected
+        assert.equal(await adapter.refreshCatalog(), false)
+        assert.deepEqual(await listed(), ['shared', 'updated'])
+      }
+      state.b = []
+      assert.equal(await adapter.refreshCatalog(), true)
+      assert.deepEqual(await listed(), [], 'a valid empty group must not resurrect yesterday’s or static models')
+      state.b = false
+      assert.equal(await adapter.refreshCatalog(), false)
+      assert.deepEqual(await listed(), [])
+      assert.deepEqual(auth.catalogAccounts(new Set()), [{ accountId: 'b', count: 0, retained: true }])
+      let complete, started
+      const waiting = new Promise(resolve => { started = resolve })
+      state.b = () => new Promise(resolve => { complete = resolve; started() })
+      const pending = adapter.refreshCatalog()
+      await waiting
+      accountB.enabled = false
+      complete(Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [{ config_name: 'late' }] }] }))
+      assert.equal(await pending, false)
+      assert.deepEqual(adapter.listAllModels(), [])
+      accountB.enabled = true
+      state.b = ['private']
+      await adapter.refreshCatalog()
+      pool.listAccountsByProvider = () => []
+      pool.hasLoggedInAccount = async () => false
+      assert.deepEqual(await listed(), [])
+      assert.equal(auth.catalogAccounts(new Set(), pool), null)
+      assert.equal(adapter.listAllModels().some(row => row.id === 'private'), false)
+    } finally { auth.stop() }
+  }
 
   {
     const accounts = Array.from({ length: 10 }, (_, index) => ({
@@ -305,7 +608,7 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
       fetcher: async (_url, init) => {
         active += 1
         peak = Math.max(peak, active)
-        const index = Number(new Headers(init.headers).get('x-uid').split('-').at(-1))
+        const index = Number(new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-').split('-').at(-1))
         await new Promise(resolve => setTimeout(resolve, 5))
         active -= 1
         return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [
@@ -348,7 +651,7 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
       catalogConcurrency: 2,
       catalogTimeoutMs: 200,
       fetcher: async (_url, init) => {
-        const uid = new Headers(init.headers).get('x-uid')
+        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
         signals.set(uid, init.signal)
         if (uid === 'deadline-0' || uid === 'deadline-1') {
           return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [{
@@ -393,7 +696,7 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
     }, {
       catalogConcurrency: 2,
       fetcher: async (_url, init) => {
-        const uid = new Headers(init.headers).get('x-uid')
+        const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT (?:fixture-|token-)?/, '').replace('-token-', '-')
         if (uid === 'partial-0' && partial) return new Response('upstream down', { status: 503 })
         const ids = partial && uid === 'partial-1' ? ['fresh-partial-1'] : [`model-${uid}-a`, `model-${uid}-b`]
         return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: ids.map(id => ({
@@ -455,6 +758,464 @@ async function verifyTraeCatalogRefresh(TraeAdapter) {
   }
 
   console.log('ok  TRAE catalog: all accounts, bounded concurrency, deadline, snapshot retention and metadata fallback')
+}
+
+async function verifyTraeCancellation(TraeAdapter) {
+  // A refresh can be shared with a different request. Cancellation only prevents an
+  // exchange that has not started and no longer has a live caller.
+  const { TraeAuth } = await import('../vendor/channel-pack/src/trae-auth.ts')
+  for (const mode of ['alone', 'shared', 'both', 'started']) {
+    const ready = Promise.withResolvers(), resume = Promise.withResolvers()
+    const one = new AbortController(), two = new AbortController()
+    let reads = 0, renewals = 0, writes = 0
+    const auth = new TraeAuth({ provide() {}, credentials: {
+      async resolve() {
+        if (++reads === 2 && mode !== 'started') { ready.resolve(); await resume.promise }
+        return { value: JSON.stringify({ ...credential, refresh_token: 'fixture' }) }
+      },
+      async set() { writes++ },
+    } }, { fetcher: async () => {
+      renewals++
+      if (mode === 'started') { ready.resolve(); await resume.promise }
+      return Response.json({ Result: { Token: 'renewed', RefreshToken: 'next', TokenExpireAt: Math.floor(Date.now() / 1000) + 7200 } })
+    } })
+    try {
+      const refresh = ctrl => auth.refreshAccountCredential('TEST', undefined, undefined, undefined, ctrl.signal)
+      const first = refresh(one)
+      await Promise.race([ready.promise, first])
+      const pending = [first]
+      if (mode === 'shared' || mode === 'both') pending.push(refresh(two))
+      await Promise.resolve()
+      one.abort()
+      if (mode === 'both') two.abort()
+      resume.resolve()
+      const results = await Promise.allSettled(pending)
+      const expected = mode === 'shared' || mode === 'started' ? 1 : 0
+      assert.deepEqual([renewals, writes], [expected, expected], mode)
+      if (mode === 'shared') assert.equal(results[1].status, 'fulfilled')
+      if (!expected) assert.ok(results.every(r => r.status === 'rejected' && r.reason.name === 'AbortError'))
+    } finally { resume.resolve(); auth.stop() }
+  }
+
+  for (const phase of ['before', 'catalog', 'expired', 'missing', 'lookup']) {
+    const ctrl = new AbortController(), reason = new Error('cancel ' + phase), actions = []
+    const adapter = new TraeAdapter({
+      credentialRef: 'TEST',
+      fetchRemoteModels: async () => {
+        actions.push('catalog')
+        if (phase === 'catalog') ctrl.abort(reason)
+        return []
+      },
+      resolveCredential: async () => {
+        actions.push('read')
+        if (phase !== 'lookup') ctrl.abort(reason)
+        return phase === 'missing' ? undefined : { ...credential, refresh_token: 'test', expires_at: String(Date.now() - 60_000) }
+      },
+      accountPool: { findAccountIdByCredential: async () => { actions.push('lookup'); ctrl.abort(reason); return 'a' } },
+      refresh: async () => { actions.push('refresh') }, fetchImpl: async () => { actions.push('send') },
+    })
+    if (phase === 'before') ctrl.abort(reason)
+    await assert.rejects(Array.fromAsync(adapter.stream({ ...options, signal: ctrl.signal })), e => e === reason)
+    assert.deepEqual(actions, phase === 'before' ? [] : phase === 'catalog' ? ['catalog']
+      : phase === 'lookup' ? ['catalog', 'read', 'lookup'] : ['catalog', 'read'])
+  }
+
+  // The reader can finish asynchronously after the last event, before a buffered tool has a public ID.
+  for (const id of [undefined, 'known']) {
+    const ctrl = new AbortController(), after = []
+    const wire = traeSse('output', { tool_calls: [{ id, index: 0, function: { name: 'inspect', arguments: '{}' } }] })
+      + traeSse('token_usage', { prompt_tokens: 20, completion_tokens: 5 })
+      + traeSse('done', { finish_reason: 'tool_calls' })
+    let sends = 0
+    const adapter = new TraeAdapter({
+      credentialRef: 'TEST', resolveCredential: async () => credential, refresh: async () => assert.fail('renewed'),
+      fetchImpl: async () => {
+        sends++
+        return new Response(new ReadableStream({
+          start(c) { c.enqueue(new TextEncoder().encode(wire)) },
+          async cancel() { await Promise.resolve(); ctrl.abort() },
+        }))
+      },
+    })
+    await assert.rejects(async () => {
+      for await (const c of adapter.stream({ ...options, signal: ctrl.signal })) {
+        if (ctrl.signal.aborted) after.push([c.type, c.usage?.totalTokens])
+      }
+    }, { code: 'ABORTED' })
+    assert.equal(sends, 1)
+    assert.deepEqual(after, [['usage', 25]])
+  }
+
+  // A consumer may cancel on receipt of the terminal event and still drain the iterator.
+  // This must be indistinguishable from closing it immediately, including in the ledger.
+  const { wrapAdapterWithTokenLedger } = await import('../vendor/channel-pack/src/llm-register-compat.ts')
+  const { readTokenLedger } = await import('../vendor/channel-pack/src/token-ledger.ts')
+  const tool = args => ({ tool_calls: [{ index: 0, id: 't', function: { name: 'inspect', arguments: args } }] })
+  for (const [output, finish, expected] of [
+    [{ response: 'answer' }, 'stop', 'stop'],
+    [{ response: 'partial' }, 'length', 'max-tokens'],
+    [tool('{}'), 'tool_calls', 'tool-calls'],
+    [tool('{"key":'), 'tool_calls', 'TOOL_ARGUMENTS_INVALID'],
+    [{ reasoning_content: 'thought' }, 'stop', 'TRAE_REASONING_ONLY'],
+  ]) for (const drain of [false, true]) {
+    const ctrl = new AbortController(), ends = []
+    const wire = traeSse('output', output) + traeSse('token_usage', { prompt_tokens: 20, completion_tokens: 5 })
+      + traeSse('done', { finish_reason: finish })
+    let sends = 0
+    const adapter = wrapAdapterWithTokenLedger(['trae'], new TraeAdapter({
+      credentialRef: 'TEST', resolveCredential: async () => credential, refresh: async () => assert.fail('renewed'),
+      accountPool: { findAccountIdByCredential: async () => 'finish-test' },
+      fetchImpl: async () => { sends++; return new Response(wire) },
+    }))
+    for await (const c of adapter.stream({ ...options, model: 'deepseek-v4.1-flash-1214', signal: ctrl.signal })) {
+      if (c.type !== 'finish') continue
+      ends.push(c.reason.failure?.code ?? c.reason.kind)
+      ctrl.abort()
+      if (!drain) break
+    }
+    assert.deepEqual(ends, [expected])
+    const row = readTokenLedger({ limit: 1 }).entries[0]
+    assert.deepEqual([sends, row.accountId, row.inputTokens, row.outputTokens, row.error], [1, 'finish-test', 20, 5, undefined])
+  }
+}
+
+async function verifyTraeInterruptedRejections(TraeAdapter) {
+  const usage = { prompt_tokens: 20, completion_tokens: 5, cache_read_input_tokens: 4 }
+  const encoder = new TextEncoder()
+  for (const status of [401, 429]) for (const abort of [false, true]) for (const [wire, spent] of [
+    [traeSse('token_usage', usage), true],
+    [JSON.stringify({ code: status === 401 ? 1001 : 4011, usage }), true],
+    ['data: {"code":4011,', false],
+  ]) {
+    const ctrl = new AbortController(), actions = [], chunks = []
+    const adapter = new TraeAdapter({ credentialRef: 'TEST', resolveCredential: async () => credential,
+      refresh: async () => { actions.push('refresh') },
+      accountPool: { findAccountIdByCredential: async () => 'a',
+        getAvailableAccount: async () => { actions.push('select'); return null },
+        updateModelRateLimit: async () => { actions.push('cooldown') } },
+      fetchImpl: async () => {
+        actions.push('send')
+        return new Response(new ReadableStream({ start(c) {
+          c.enqueue(encoder.encode(wire.slice(0, 7)))
+          c.enqueue(encoder.encode(wire.slice(7)))
+          setTimeout(() => abort ? ctrl.abort() : c.error(new Error('test connection closed')), 15)
+        } }), { status })
+      } })
+    await assert.rejects(async () => {
+      for await (const c of adapter.stream({ ...options, signal: ctrl.signal })) chunks.push(c)
+    }, abort ? { name: 'AbortError', code: 'ABORTED' } : { code: 'STREAM_CUT' })
+    assert.deepEqual(actions, ['send'])
+    assert.deepEqual(chunks.map(c => [c.usage.inputTokens, c.usage.cacheReadTokens, c.usage.outputTokens]), spent ? [[16, 4, 5]] : [])
+  }
+}
+
+async function verifyTraeMixedFrames(TraeAdapter) {
+  const { parseTraeSSELine } = await import('../vendor/channel-pack/src/trae.ts')
+  assert.equal(parseTraeSSELine('output', '{"code":200,"response":"ok"}').response, 'ok')
+  const tool = { tool_calls: [{ index: 0, id: 't', function: { name: 'read', arguments: '{}' } }] }
+  const charge = { prompt_tokens: 20, completion_tokens: 5 }
+  const tail = traeSse('token_usage', charge) + traeSse('done', { finish_reason: 'stop' })
+  const encoder = new TextEncoder()
+  for (const [status, wire, expected] of [
+    [200, traeSse('message', { code: 1001, response: 'partial' }) + tail, 25],
+    [200, traeSse('message', { code: 4011, ...tool }) + tail, 25],
+    [200, traeSse('message', { code: 4008, ...tool }) + tail, 25],
+    [200, 'data: {"code":1001,"reasoning_content":"partial"}\n\n' + tail, 25],
+    [200, traeSse('output', { isQueued: true, ...tool }) + tail, 25],
+    [200, traeSse('error', { code: 1001 }) + tail, 25],
+    [200, traeSse('output', { input_tokens_details: { cached_tokens: 12 } }) + traeSse('error', { code: 1001 }), 12],
+    [401, traeSse('token_usage', charge) + traeSse('error', { code: 1001 }), 25],
+    [401, JSON.stringify({ code: 1001, response: 'partial' })],
+    [403, JSON.stringify({ error: { code: 4011, usage: charge } }), 25],
+    [200, JSON.stringify({ code: 4011, data: { usage: charge } }), 25],
+    [429, JSON.stringify({ isQueued: true, ...tool })],
+  ]) {
+    let sends = 0, renewals = 0
+    const adapter = new TraeAdapter({
+      credentialRef: 'TEST', resolveCredential: async () => ({ ...credential, refresh_token: 'fixture' }),
+      refresh: async () => { renewals++ },
+      fetchImpl: async () => {
+        sends++
+        return new Response(new ReadableStream({ start(c) {
+          for (let i = 0; i < wire.length; i += 11) c.enqueue(encoder.encode(wire.slice(i, i + 11)))
+          c.close()
+        } }), { status })
+      },
+    })
+    const chunks = []
+    await assert.rejects(async () => { for await (const c of adapter.stream(options)) chunks.push(c) }, { code: 'STREAM_CUT' })
+    assert.deepEqual([sends, renewals], [1, 0])
+    assert.ok(chunks.every(c => c.type === 'usage'), 'a mixed refusal cannot dispatch its tool call')
+    assert.deepEqual(chunks.map(c => c.usage.totalTokens), expected ? [expected] : [])
+  }
+}
+
+async function verifyTraeToolArguments(TraeAdapter) {
+  const full = '{"path":"demo.txt"}', other = '{"path":"nested"}', part = '{"path":"de'
+  const tool = (args, id = 'x', index = 0, name = 'read') => ({ id, index, function_call: { name, arguments: args } })
+  for (const [frames, expected] of [
+    [[tool(part), tool('mo.txt"}')], [['x', full]]],
+    [[tool('{"path":"a\\'), tool('"b"}')], [['x', '{"path":"a\\"b"}']]],
+    [[tool(part), tool(full)], [['x', full]]],
+    [[tool('{"path":"d'), tool(part), tool(full)], [['x', full]]],
+    [[tool('{"path":"d'), tool(part), tool('mo.txt"}')], [['x', full]]],
+    [[tool(full), tool(full)], [['x', full]]],
+    [[tool({ path: 'demo.txt' })], [['x', full]]],
+    [[tool('{"path":'), tool(other), tool('}')], [['x', '{"path":' + other + '}']]],
+    [[tool('{"steps":['), tool('{"'), tool('title":1}]}')], [['x', '{"steps":[{"title":1}]}']]],
+    [[tool('{"path":"'), tool('*'), tool('*'), tool('"}')], [['x', '{"path":"**"}']]],
+    [[tool(part, 'x', 0, ''), tool(full)], [['x', full]]],
+    [[tool(part, null, 0), tool('mo.txt"}', 'x', null)], [['x', full]]],
+    [[tool(part, null, 0, ''), tool('mo.txt"}', 'x', null)], [['x', full]]],
+    [[tool('', null, 0), tool(full, 'x', null)], [['x', full]]],
+    [[tool(full, null, 2), tool(full, 'x', null)], [['x', full]]],
+    [[tool(full, null, 0), tool('', 'x', null)], [['x', full]]],
+    [[tool(part, 'x', null), tool('mo.txt"}', null, 2)], [['x', full]]],
+    [[tool(full, 'x', null), tool(full, 'y', null)], [['x', full], ['y', full]]],
+    [[tool('', 'x', null)], [['x', '{}']]],
+    [[tool(part, null, 0), tool(part, null, 1), tool('mo.txt"}', 'x', null)], null],
+    [[tool(part, 'x', null), tool(part, 'y', null), tool('mo.txt"}', null, 0)], null],
+    [[tool(full), tool(other)], null],
+    [[tool(['unsafe'])], null],
+    [[{ ...tool(full), tool_call_id: 'y' }], null],
+    [[tool(part, 'x', null), tool(other, 'y', null), tool('mo.txt"}', 'x', null)], [['x', full], ['y', other]]],
+    [[tool(part), tool('{"path":', 'y', 1), tool('mo.txt"}', null), tool('"nested"}', null, 1)], [['x', full], ['y', other]]],
+    [[tool(part), tool(other, 'y')], null],
+    [[tool(part, 'x', null), tool(other, 'y', null), tool('mo.txt"}', null, null)], null],
+  ]) {
+    const wire = frames.map(call => traeSse('output', { tool_calls: [call] })).join('')
+      + traeSse('token_usage', { prompt_tokens: 12 }) + traeSse('done', { finish_reason: 'tool_calls' })
+    let count = 0
+    const adapter = new TraeAdapter({ credentialRef: 'TEST', resolveCredential: async () => credential,
+      refresh: async () => assert.fail('unexpected refresh'), fetchImpl: async () => { count++; return new Response(wire) } })
+    const chunks = []
+    const stream = async () => { for await (const c of adapter.stream(options)) chunks.push(c) }
+    if (expected === null) await assert.rejects(stream, { code: 'STREAM_CUT' })
+    else await stream()
+    assert.equal(count, 1)
+    assert.deepEqual(chunks.filter(c => c.type === 'usage').map(c => c.usage.totalTokens), [12])
+    const final = chunks.filter(c => c.block?.type === 'tool-call').map(c => [c.block.id, c.block.arguments])
+    assert.deepEqual(final, expected ?? [])
+    if (expected) {
+      const text = new Map()
+      for (const c of chunks.filter(c => c.type === 'tool-call-delta')) text.set(c.id, (text.get(c.id) ?? '') + c.argumentsDelta)
+      assert.deepEqual([...text], expected)
+      assert.equal(chunks.at(-1).reason.kind, 'tool-calls')
+    }
+  }
+}
+
+async function verifyTraeExpiredSession(TraeAdapter) {
+  // An old qualified session may queue before the upstream notices expiry.
+  // Check the actual registered wrapper, including its request-scoped budget.
+  {
+    const { registerTraeLlm } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+    const active = { ...credential, refresh_token: 'can-renew' }
+    const replacement = { ...active, access_token: 'fresh' }
+    const entry = { id: 'a', provider: 'trae', enabled: true, credentialRef: 'SLOT' }
+    const seen = [], refreshed = [], requests = []
+    let registered
+    registerTraeLlm({ llm: { registerAdapter(_ids, adapter) { registered = adapter } } }, {
+      credentialRef: 'FIXTURE', resolveCredential: async id => { seen.push(id); return active },
+      accountPool: {
+        findAccountIdByCredential: async () => 'a', findAccountIdByIdentityField: async () => 'a',
+        findAccount: () => entry, listAccountsByProvider: () => [entry],
+        getAvailableAccount: async (_provider, id) => { seen.push(id); return { entry, credential: active } },
+        resolveCredentialForAccount: async () => replacement,
+      },
+      refresh: async (...args) => { refreshed.push(args) },
+      fetchImpl: async (_url, init) => {
+        requests.push(JSON.parse(init.body).config_name)
+        if (requests.length === 1) return Response.json({ isQueued: true, retryAfterSeconds: 0 })
+        if (requests.length === 2) return Response.json({ code: 1001 }, { status: 401 })
+        return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+      },
+    })
+    const { signal } = new AbortController()
+    for await (const _ of registered.stream({ ...options, model: 'solo_agent_1__' + model, signal })) { /* consume */ }
+    assert.deepEqual(requests, [model, model, model])
+    assert.deepEqual(seen, [model, model])
+    assert.deepEqual(refreshed, [['a', 'auth', active, signal]])
+  }
+  // Re-selecting from the pool may return the next account. A 1001 exchange
+  // must stay with the rejected session, even with round robin enabled.
+  for (const mode of ['ok', 'removed', 'disabled', 'switched', 'cooldown', 'lost-before-renewal']) {
+    const active = { ...credential, refresh_token: 'can-renew' }
+    let row = { provider: 'trae', enabled: true, credentialRef: 'SLOT', id: 'a' }
+    let renewals = 0, sends = 0
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE', resolveCredential: async () => renewals ? { ...active, uid: 'another' } : active,
+      accountPool: { findAccountIdByCredential: async () => 'a', findAccount: () => row,
+        resolveCredentialForAccount: async id => {
+          assert.equal(id, 'a')
+          if (mode === 'removed') row = undefined
+          if (mode === 'disabled') row.enabled = false
+          if (mode === 'switched') row.credentialRef = 'NEW'
+          if (mode === 'cooldown') row.modelRateLimits = { [options.model]: Date.now() + 10_000 }
+          return { ...active, access_token: 'renewed' }
+        } },
+      refresh: async (id, reason, rejected) => {
+        assert.deepEqual([id, reason, rejected], ['a', 'auth', active])
+        renewals++
+      },
+      fetchImpl: async () => {
+        if (mode === 'lost-before-renewal') row = undefined
+        return ++sends === 1 ? Response.json({ code: 1001 })
+          : new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+      },
+    })
+    if (mode === 'ok') await collect(adapter)
+    else await assert.rejects(collect(adapter), { code: 'AUTH' })
+    assert.equal(renewals, mode === 'lost-before-renewal' ? 0 : 1)
+    assert.equal(sends, mode === 'ok' ? 2 : 1)
+  }
+  for (const format of ['json', 'sse', 401, 403]) for (const outcome of ['ok', 'denied', 'unchanged', 'replaced', 'nonrenewable', 'failure']) {
+    let sends = 0, refreshed = 0
+    const active = { ...credential, refresh_token: outcome === 'nonrenewable' ? '' : 'refresh-fixture' }
+    const adapter = new TraeAdapter({
+      credentialRef: 'FIXTURE',
+      resolveCredential: async () => refreshed && outcome !== 'unchanged'
+        ? { ...active, access_token: 'replacement', uid: outcome === 'replaced' ? 'u2' : active.uid } : active,
+      refresh: async () => { refreshed++; if (outcome === 'failure') throw new Error('sensitive fixture') },
+      fetchImpl: async () => {
+        sends++
+        if (sends > 1 && outcome === 'ok') return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+        const body = { code: 1001, message: 'We are not able to authenticate you.' }
+        if (typeof format === 'number') return Response.json(body, { status: format })
+        return format === 'json' ? Response.json(body) : new Response(traeSse('error', body))
+      },
+    })
+    if (outcome === 'ok') assert.match(JSON.stringify(await collect(adapter)), /ok/)
+    else await assert.rejects(collect(adapter), e => {
+      assert.equal(e.code, 'AUTH')
+      assert.doesNotMatch(e.message, /sensitive fixture/)
+      return true
+    })
+    assert.equal(refreshed, outcome === 'nonrenewable' ? 0 : 1, outcome)
+    assert.equal(sends, ['ok', 'denied'].includes(outcome) ? 2 : 1, outcome)
+  }
+}
+
+async function verifyTraeRefusalWindows(TraeAdapter) {
+  const original = Date.now
+  let now = Date.parse('2026-12-21T05:00:00Z')
+  Date.now = () => now
+  try {
+    const refusal = { code: 4011, message: 'Your requests have exceeded the rate limit. Please wait and try again later.' }
+    const formats = [
+      ['application/json', JSON.stringify(refusal, null, 2)],
+      ['text/event-stream', JSON.stringify({ error: refusal })],
+      ['text/event-stream', 'data: ' + JSON.stringify(refusal) + '\n\n'],
+      ['text/event-stream', 'event: message\ndata: ' + JSON.stringify(refusal) + '\n\n'],
+      ['text/event-stream', traeSse('error', refusal)],
+    ]
+    for (const [contentType, wire] of formats) {
+      let attempts = 0
+      const adapter = new TraeAdapter({ credentialRef: 'FIXTURE', resolveCredential: async () => credential,
+        refresh: async () => assert.fail('rate limits never renew a token'),
+        fetchImpl: async () => {
+          attempts++
+          return new Response(new ReadableStream({ start(c) {
+            for (let i = 0; i < wire.length; i += 7) c.enqueue(new TextEncoder().encode(wire.slice(i, i + 7)))
+            c.close()
+          } }), { headers: { 'content-type': contentType } })
+        } })
+      await assert.rejects(collect(adapter), e => {
+        assert.equal(e.code, 'RATE_LIMIT', wire)
+        assert.match(e.message, /4011/)
+        assert.equal(e.failure.providerRetryAfterMs, 60_000)
+        return true
+      })
+      assert.equal(attempts, 1, 'a JSON refusal is not an empty stream')
+    }
+    // A queue or refusal in a JSON response can already carry billable input.
+    for (const [status, fields] of [[401, { code: 1001 }], [403, { code: 4011 }], [429, { isQueued: true }]]) {
+      const chunks = []
+      let sends = 0
+      const adapter = new TraeAdapter({ credentialRef: 'FIXTURE', resolveCredential: async () => credential,
+        refresh: async () => assert.fail('known usage must not be replayed'),
+        fetchImpl: async () => { sends++; return Response.json({ ...fields, usage: { input_tokens: 12 } }, { status }) } })
+      await assert.rejects(async () => {
+        for await (const part of adapter.stream(options)) chunks.push(part)
+      }, { code: 'STREAM_CUT' })
+      assert.deepEqual([sends, chunks.map(c => c.usage?.inputTokens)], [1, [12]])
+    }
+    for (const body of [
+      JSON.stringify({ code: 1001, usage: { total_tokens: 13 } }),
+      traeSse('output', { totalTokens: '13' }) + traeSse('error', { code: 1001 }),
+      traeSse('token_usage', { total_tokens: 13 }) + traeSse('error', { code: 4011 }),
+      traeSse('done', { finish_reason: 'stop', total_tokens: 13 }),
+      JSON.stringify({ isQueued: true, totalTokens: 13 }),
+    ]) {
+      let sends = 0, renewals = 0
+      const adapter = new TraeAdapter({ credentialRef: 'FIXTURE',
+        resolveCredential: async () => ({ ...credential, refresh_token: 'fixture' }), refresh: async () => { renewals++ },
+        fetchImpl: async () => { sends++; return new Response(body) } })
+      const chunks = []
+      await assert.rejects(async () => {
+        for await (const part of adapter.stream(options)) chunks.push(part)
+      }, { code: 'STREAM_CUT' })
+      assert.deepEqual([sends, renewals], [1, 0])
+      assert.ok(!chunks.some(c => c.type === 'usage'), 'a total alone cannot prove an input/output split')
+    }
+    for (const tail of [{ code: 4011 }, { code: 1001 }, { code: 4008 }, { isQueued: true, retryAfterSeconds: 0 }]) {
+      let sends = 0
+      const adapter = new TraeAdapter({ credentialRef: 'FIXTURE', resolveCredential: async () => credential,
+        refresh: async () => assert.fail('known usage must not be replayed'),
+        fetchImpl: async () => { sends++; return Response.json({ ...tail, usage: { prompt_tokens: 20 } }) } })
+      const chunks = []
+      await assert.rejects(async () => {
+        for await (const part of adapter.stream(options)) chunks.push(part)
+      }, { code: 'STREAM_CUT' })
+      assert.equal(sends, 1)
+      assert.deepEqual(chunks.filter(c => c.type === 'usage').map(c => c.usage.inputTokens), [20])
+    }
+    const marked = []
+    let id = 'a', mode = 'sse', hint
+    const adapter = new TraeAdapter({ credentialRef: 'FIXTURE', resolveCredential: async () => ({ ...credential, uid: id }),
+      refresh: async () => assert.fail('do not refresh on 4011'),
+      accountPool: {
+        findAccountIdByCredential: async () => id, getAvailableAccount: async () => null,
+        updateModelRateLimit: async (account, model, until) => marked.push([account, model, until - now]),
+      },
+      fetchImpl: async () => {
+        const headers = hint === undefined ? {} : { 'Retry-After': hint }
+        if (mode === 'ok') return new Response(traeSse('output', { response: 'ok' }) + traeSse('done', { finish_reason: 'stop' }))
+        if (mode === 'http') return Response.json(refusal, { status: 403, headers })
+        return new Response(traeSse('error', refusal), { headers })
+      } })
+    const reject = async (expected, persistent = false, target = model) => {
+      await assert.rejects(async () => {
+        for await (const _ of adapter.stream({ ...options, model: target })) { /* consume */ }
+      }, err => {
+        assert.equal(err.code, 'RATE_LIMIT')
+        assert.equal(err.failure.providerRetryAfterMs, expected)
+        assert.equal(err.message.includes('持续'), persistent)
+        assert.match(err.message, /4011/)
+        return true
+      })
+      assert.deepEqual(marked.at(-1), [id, target, expected])
+    }
+    await reject(60_000)
+    now += 15 * 60_000
+    mode = 'http'
+    await reject(60_000)
+    now += 15 * 60_000
+    await reject(30 * 60_000, true)
+    await reject(60_000, false, 'other-model')
+    id = 'b'
+    await reject(60_000)
+    id = 'a'
+    now += 30 * 60_000
+    hint = '75'
+    await reject(75_000, true)
+    now += 75_000
+    hint = undefined
+    mode = 'ok'
+    assert.match(JSON.stringify(await collect(adapter)), /ok/)
+    mode = 'sse'
+    await reject(60_000)
+  } finally { Date.now = original }
 }
 
 function traeSse(event, data) {
@@ -814,7 +1575,7 @@ async function verifyTraeHostTerminals() {
   const length = traeSse('done', { finish_reason: 'length' })
   const answer = traeSse('output', { response: 'final' }) + traeSse('done', { finish_reason: 'stop' })
   async function run(first, { combo = false, maxMode = true, maxTokens = 32_000, second = answer, disabled = false,
-    direct = false, gateway = false, purpose, otherModel = false, backupAccount = false } = {}) {
+    direct = false, gateway = false, purpose, otherModel = false, backupAccount = false, alias, signal } = {}) {
     const calls = [], providers = [], samples = []
     const directHost = new FreeModelAdapter({ state: () => ({ settings: { streamRecovery: !disabled } }), recordUsage: row => samples.push(row) })
     let registered
@@ -834,7 +1595,7 @@ async function verifyTraeHostTerminals() {
         return new Response(calls.length === 1 ? first : second, { headers: { 'content-type': 'text/event-stream' } })
       },
     })
-    const requestedModel = otherModel ? 'glm-5' : id
+    const requestedModel = alias ?? (otherModel ? 'glm-5' : id)
     const prepared = await registered.prepareCall('trae', requestedModel)
     const bridge = createAccountChannelBridge({
       listModels: async provider => provider === 'trae' ? [{ id, contextWindow: 1_000_000, maxOutput: 64_000 }]
@@ -855,9 +1616,9 @@ async function verifyTraeHostTerminals() {
     const host = new FreeModelAdapter({ accountChannelRuntime: bridge, state: () => snapshot, recordUsage: row => samples.push(row) })
     const chunks = []
     try {
-      const input = { ...options, model: requestedModel, maxTokens, purpose }
+      const input = { ...options, model: requestedModel, maxTokens, purpose, signal }
       const stream = direct ? prepared.stream(gateway ? markGatewayChannel(input) : input)
-        : host.stream({ ...options, provider: 'our-free-model', model: combo ? chain.id : single, maxTokens })
+        : host.stream({ ...options, provider: 'our-free-model', model: combo ? chain.id : single, maxTokens, signal })
       try {
         for await (const chunk of stream) chunks.push(chunk)
       } catch (error) {
@@ -871,6 +1632,45 @@ async function verifyTraeHostTerminals() {
   }
   // #1392: DSH also exposes the registered TRAE provider directly, without the account bridge.
   const stopped = thought + usage + traeSse('done', { finish_reason: 'stop' })
+  // An explicit zero from the rejected attempt must not claim the next account's usage.
+  const { readTokenLedger } = await import('../vendor/channel-pack/src/token-ledger.ts')
+  const zero = { prompt_tokens: 0, completion_tokens: 0 }
+  for (const rejected of [traeSse('token_usage', zero) + traeSse('error', { code: 4011 }),
+    traeSse('error', { code: 4008, usage: zero })]) {
+    for (const reported of [false, true]) {
+      const second = (reported ? traeSse('token_usage', { prompt_tokens: 20, cache_read_input_tokens: 4, completion_tokens: 5 }) : '') + answer
+      const result = await run(rejected, { direct: true, backupAccount: true, second })
+      assert.equal(result.calls.length, 2)
+      assert.equal(result.end.kind, 'stop')
+      const last = readTokenLedger({ limit: 1 }).entries[0]
+      assert.deepEqual([last.accountId, last.usageReported, last.inputTokens, last.cacheReadTokens ?? 0, last.outputTokens],
+        reported ? ['b', true, 16, 4, 5] : ['b', false, 0, 0, 0])
+    }
+  }
+  for (const direct of [true, false]) {
+    const ctrl = new AbortController()
+    const first = new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode(traeSse('error', { code: 4011 }) + usage)) },
+      pull() { setTimeout(() => ctrl.abort(), 75) },
+    })
+    const cancelled = await run(first, { direct, signal: ctrl.signal })
+    assert.equal(cancelled.calls.length, 1)
+    assert.equal(cancelled.end.kind, 'aborted')
+    assert.deepEqual(cancelled.samples.map(s => [s.input, s.output, s.noUsage, s.aborted]), [[60, 16_000, false, true]])
+  }
+  // The host must not turn an interrupted tool into a completed tool block on cancellation.
+  for (const direct of [true, false]) {
+    const ctrl = new AbortController()
+    const first = new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode(tool + usage + traeSse('done', { finish_reason: 'tool_calls' }))) },
+      async cancel() { await Promise.resolve(); ctrl.abort() },
+    })
+    const cancelled = await run(first, { direct, signal: ctrl.signal })
+    assert.equal(cancelled.calls.length, 1)
+    assert.equal(cancelled.end.kind, 'aborted')
+    assert.ok(!cancelled.chunks.some(c => c.type === 'block-end' && c.block?.type === 'tool-call'))
+    assert.deepEqual(cancelled.samples.map(s => [s.input, s.output, s.aborted]), [[60, 16_000, true]])
+  }
   const limit = traeSse('error', { msg: 'HTTP 429 Too Many Requests' })
   const inputOnly = [
     { prompt_tokens: 20, completion_tokens: 0 }, { prompt_tokens: 20 },
@@ -1039,6 +1839,14 @@ async function verifyTraeHostTerminals() {
       }
     }
   }
+  for (const alias of ['solo_agent_remote_1__' + id, id + '__dev']) {
+    const result = await run(thought + usage + length, { direct: true, alias })
+    assert.deepEqual(result.calls.map(body => body.max_tokens), [32_000, 8192], 'old sessions keep the same bounded recovery')
+    assert.ok(result.calls.every(body => body.config_name === id && body.function === 'chat_v3'))
+    assert.equal(result.end.kind, 'stop')
+    const gateway = await run(thought + usage + length, { direct: true, alias, gateway: true })
+    assert.equal(gateway.calls.length, 1, 'gateway requests never start a new turn for an alias')
+  }
   for (const terminal of [stopped, thought + usage + length]) {
     const result = await run(terminal, { direct: true })
     assert.deepEqual(result.calls.map(body => body.max_tokens), [32_000, 8192], 'prepared direct TRAE also recovers once')
@@ -1124,6 +1932,7 @@ async function verifyTraeHostTerminals() {
 }
 
 async function verifyTraeRawChat(TraeAdapter) {
+  const { traeConversationId } = await import('../vendor/channel-pack/src/trae-adapter.ts')
   const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
   const { parseTraeBatchModelList } = await import('../vendor/channel-pack/src/trae.ts')
   const id = 'deepseek-v4.1-flash-1214'
@@ -1157,11 +1966,12 @@ async function verifyTraeRawChat(TraeAdapter) {
     assert.equal(body.config_name, id)
     assert.equal(body.max_tokens + body.prompt_max_tokens, body.context_window_size)
     assert.equal(body.context_window_size, maxMode ? 1_000_000 : 200_000)
-    assert.equal(body.session_id, sessionId)
+    const expectedSessionId = sessionId ? traeConversationId(credential, sessionId) : undefined
+    assert.equal(body.session_id, expectedSessionId)
     if (body.model_name) {
       assert.equal(path, '/api/ide/v2/llm_raw_chat')
       assert.equal(body.config_source, 1)
-      assert.equal(body.conversation_id, sessionId)
+      assert.equal(body.conversation_id, expectedSessionId)
       assert.equal(body.function, 'chat_v3')
       assert.equal(headers.get('x-app-function'), body.function)
       assert.equal(headers.get('x-ide-function'), body.function)
@@ -1192,6 +2002,11 @@ async function verifyTraeRawChat(TraeAdapter) {
     const alternate = await run({ details: pascal, sessionId: 'fixture-chat' })
     assert.equal(alternate.body.model_name, max.model_name)
     assert.equal(alternate.body.max_tokens, 64_000)
+    // #1400：DSH 的 session-<uuid> 必须派生成账号绑定的标准 UUID。
+    assert.equal(alternate.body.session_id, traeConversationId(credential, 'fixture-chat'))
+    assert.match(alternate.body.session_id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    assert.notEqual(traeConversationId({ uid: 'other-fixture' }, 'fixture-chat'), alternate.body.session_id)
+    assert.equal(traeConversationId(credential, 'fixture-chat'), alternate.body.conversation_id)
     const normal = await run({ details: [max, dev], maxMode: false, maxTokens: 64_000 })
     assert.equal(normal.body.model_name, dev.model_name)
     assert.equal(normal.body.max_tokens, 16_000)

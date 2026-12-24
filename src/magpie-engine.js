@@ -910,7 +910,6 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
       if (options.connection) {
         const connection = options.connection, target = new URL(connection.origin)
         if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1' || !target.port || target.username || target.password || target.pathname !== '/' || target.search || target.hash || typeof connection.headersFor !== 'function') throw engineError('Invalid workbench connection', 503)
-        privateHeaders = connection.headersFor({ method: req.method, path: destination })
         proxyOrigin = target.origin
       } else {
         await start()
@@ -920,7 +919,8 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
       assertOpen(owned)
       if (req.aborted || res.destroyed) return
       if (active.size >= MAX_ACTIVE) throw engineError('Engine request limit reached')
-      if (callerKeysMutation(req.method, pathname) || policyMutation(req.method, pathname)) {
+      const settingsWrite = options.connection && req.method === 'POST' && /^\/api\/settings\/?$/i.test(pathname)
+      if (callerKeysMutation(req.method, pathname) || policyMutation(req.method, pathname) || settingsWrite) {
         const controller = new AbortController()
         const cancel = () => controller.abort()
         active.set(cancel, owned)
@@ -933,10 +933,12 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
         } finally { active.delete(cancel) }
         assertOpen(owned)
       }
+      if (options.connection) privateHeaders = options.connection.headersFor({ method: req.method, path: destination, body: forwardedBody })
     } catch (failure) {
       if (!res.headersSent && !res.destroyed) {
-        res.writeHead(failure.statusCode || 503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
-        res.end(failure.statusCode ? failure.message : 'Engine proxy failed', () => {
+        const requestDenied = failure.code === 'MAGPIE_LAUNCHER_REQUEST_DENIED'
+        res.writeHead(requestDenied ? 409 : failure.statusCode || 503, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(requestDenied ? 'MAGPIE_LAUNCHER_REQUEST_DENIED' : failure.statusCode ? failure.message : 'Engine proxy failed', () => {
           if (failure.statusCode === 413 || failure.statusCode === 408) req.destroy()
         })
       }

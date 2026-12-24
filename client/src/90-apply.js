@@ -278,5 +278,5 @@
         if (acknowledged) complete?.()
       }, [ack, acknowledged, complete])
       if (ack === undefined || acknowledged) return null
-      return h(Announcement, { t, complete, openSection, page, setPage, summary, acknowledged: false })
+      return h(Announcement, { t, complete, openSection, page, setPage, summary, version: ack.version, acknowledged: false })
     }

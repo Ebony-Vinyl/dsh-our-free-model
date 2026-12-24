@@ -53,6 +53,24 @@ export const TRAE_MODELS_PATH = '/api/ide/v1/get_detail_param'
  * 模型目录 —— 用它替代逐个通道调用 `get_detail_param`。
  */
 export const TRAE_BATCH_MODELS_PATH = '/api/ide/v1/batch_get_detail_param'
+
+/**
+ * TRAE 模型目录请求体：**必须传全部 22 个 function**，与真实 IDE 一致。
+ *
+ * 只传聊天通道会让 `batch_get_detail_param` 的响应里非聊天通道条目位置错乱，
+ * 甚至被解析器跳过（同因见 `trae-auth.ts` 的 `fetchModelsWithCredential`）。
+ */
+export const TRAE_CATALOG_FUNCTIONS = [
+  'ui_builder_v2', 'solo_coder', 'chat_v3', 'solo_builder',
+  'builder_v3', 'builder', 'chat', 'inline_chat', 'git_ai',
+  'custom_agent_generation', 'utils', 'code_reviewer',
+  'code_review_summary', 'solo_agent', 'solo_agent_remote',
+  'solo_work_remote', 'solo_agent_lite', 'solo_work_lite',
+  'solo_design_lite', 'solo_design_remote', 'multimodal',
+  'system_diagnosis',
+]
+
+
 /** ExchangeToken（refreshToken 换 accessToken）。 */
 export const TRAE_EXCHANGE_PATH = '/cloudide/api/v3/trae/oauth/ExchangeToken'
 /** 用户信息。 */
@@ -70,6 +88,16 @@ export const TRAE_CALLBACK_PATH = '/authorize'
 export const TRAE_REQUEST_TIMEOUT_MS = 30_000
 /** 登录流程总超时（毫秒，对齐 Go 端 login timeout）。 */
 export const TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1000
+
+/**
+ * 签到/积分请求体的 `req_source`。
+ *
+ * 官方客户端按产品形态取 `2`（SOLO / Lite）或 `1`（IDE），见 `out/main.js`
+ * 的 `oi(product) ? 2 : 1`。插件是 SOLO 身份（`clientId` 用 SOLO stable、
+ * `auth_from: 'solo'`、默认 `function: 'solo_work_lite'`），因此取 `2`；
+ * 这与既有积分余额请求体的 `req_source: 2` 一致。
+ */
+export const TRAE_REQ_SOURCE = 2
 
 // ── 凭据结构 ──
 
@@ -193,9 +221,23 @@ export function isTraeRefreshable(credential: TraeCredential): boolean {
 /**
  * 构造 SOLO 对话/模型列表请求头。
  *
- * 对齐 Go 端 `SOLOHeaders`（`headers.go:14-45`）。
- * 注意有多处设置相同的 token 值（Authorization / X-Cloudide-Token / X-Ide-Token），
- * 实测缺任一个都可能被上游拒绝。
+ * 对齐官方 TRAE CN 1.107.1 客户端 `harness.dll` 的头字段表（`x-harness` 等
+ * Rust 侧共享头）：`Authorization` / `x-ide-token` / `x-app-id` / `x-app-version`
+ * / `User-Agent` / `x-device-id` / `x-machine-id` / `x-device-cpu` /
+ * `x-device-brand` / `x-device-type` / `x-os-version` / `x-ide-version` /
+ * `x-ide-version-code` / `x-app-version-code` / `x-ide-version-type` /
+ * `Request-Traffic-Type` / `x-plugin-channel` / `x-user-region` / `X-Request-ID`。
+ *
+ * ## 与官方客户端的差异（A/B 实证，issue #1342）
+ *
+ * - **不再发送 `X-Cloudide-Token`**：官方 harness 头表中不存在；实测去掉后
+ *   chat 与模型列表均正常（2 轮 × 2 账号）。`Authorization: Cloud-IDE-JWT`
+ *   与 `x-ide-token` 已各带一次 access token，无需第三份拷贝。
+ * - **不再发送 `X-Uid`**：官方头表中不存在；同上实测无影响。
+ * - `x-ide-version-code` 与 `x-ide-version` 必须**成对**。实测只把
+ *   `x-ide-version-code` 改成客户端的 `20260212`（版本仍为 0.1.52）会稳定
+ *   返回 `4001 param is invalid`（2/2 轮），所以版本字段保持本产品的取值，
+ *   不要单方面对齐。
  *
  * @param machineIdGeneration 机器指纹轮换代次（**默认 0 = 不轮换**）。
  *   仅当显式启用 `DSH_TRAE_ROTATE_MACHINE_ID=1` 时应为非 0，见
@@ -212,19 +254,21 @@ export function traeSOLOHeaders(
     Accept: stream ? 'text/event-stream' : 'application/json',
     'User-Agent': product.userAgent,
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    'X-Cloudide-Token': credential.access_token,
     'X-Ide-Token': credential.access_token,
-    'X-Uid': credential.uid,
     'X-App-Id': product.appId,
     'X-App-Version': 'default',
     'X-Ide-Version': product.ideVersion,
     'X-Ide-Version-Code': product.ideVersionCode,
     'X-App-Version-Code': product.ideVersionCode,
     'X-Ide-Version-Type': 'stable',
-    'X-Device-Type': 'macos',
+    'X-Device-Cpu': product.deviceCpu,
+    'X-Device-Type': product.deviceType,
     'X-OS-Version': product.osVersion,
     'X-Device-Brand': product.deviceBrand,
     'Request-Traffic-Type': 'prod',
+    'X-Plugin-Channel': 'icube-ai',
+    'X-User-Region': 'CN',
+    'X-Request-ID': uuidV4(),
   }
   headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
   headers['X-Device-Id'] = traeChatDeviceId(credential)
@@ -287,7 +331,7 @@ export function traeChatMachineId(credential: TraeCredential): string {
   return createHash('sha256').update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, 'utf8').digest('hex')
 }
 
-function traeChatIdentitySeed(credential: TraeCredential): string {
+export function traeChatIdentitySeed(credential: Partial<Pick<TraeCredential, 'uid' | 'machine_id' | 'device_id'>>): string {
   const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
   if (uid.length > 0) return uid
   const machineId = typeof credential.machine_id === 'string' ? credential.machine_id.trim() : ''
@@ -323,18 +367,35 @@ export function traeUgHeaders(
 }
 
 /**
- * 构造签到专用完整请求头（对齐 trae-mate 的 `build_headers`）。
+ * 构造签到/积分请求头（对齐官方 TRAE CN 1.107.1 客户端 `_requestCheckinCredits`）。
  *
- * ## 与 `traeUgHeaders` 的关键区别
+ * ## 官方客户端实际发送的头（`out/main.js`）
  *
- * trae-mate 实际签到成功使用的是一套**非常完整的客户端请求头**（约 20 个），
- * 而不仅仅是简化的 Ug 头。具体差异：
+ * `_buildRequestConfig(token)` 只给出 `Content-Type` + `Authorization`，随后
+ * `_applyUgDeviceHeaders()` 再补 5 个设备头（值**原样**发送，不做百分号编码）：
  *
- * - `X-Device-Id`：使用**基于 user_id 确定性派生的 15 位数字**，而非基于
- *   credential.device_id 的 32 hex。每个账号独享一套稳定设备身份。
- * - 新增 `X-Market-User-ID` / `X-Lscbd-Aid` / `X-Lgw-Req-Sdk-Type` /
- *   `Package-Type` / `X-Tt-Trace-Id` / `Vscode-Sessionid` 等头
- * - 每次请求生成独立的 `X-Request-Id` 与 `X-Tt-Trace-Id`
+ * | 头 | 客户端取值 |
+ * |---|---|
+ * | `x-device-id` | `iCubeDeviceRegisterMainService.guaranteedDeviceId` |
+ * | `x-device-brand` | `device_model`（剥掉控制字符） |
+ * | `x-device-type` | `os_name` |
+ * | `x-os-version` | `os_version` |
+ * | `x-app-version` | `app_version` |
+ *
+ * 早期实现照抄 trae-mate 的「完整客户端头」共 21 个，其中
+ * `X-Market-*` / `X-Lscbd-*` / `X-Lgw-Req-Sdk-Type` / `Package-Type` /
+ * `X-Tt-Trace-Id` / `Vscode-Sessionid` / `X-Request-Id` / `Sec-Fetch-*` /
+ * `Accept-Encoding` / `Accept-Language` / `User-Agent` 在签到路径上
+ * **官方客户端一个都不发**（issue #1342）。A/B 实测（3 个真实账号、
+ * 交错多轮）：删掉这些头、补上 5 个设备头后响应完全一致，既没有变差
+ * 也没有变好——`1001 not able to authenticate` 与头形态无关。
+ *
+ * `X-Device-Id` 仍用**按 uid 派生的 15 位数字**：官方客户端用设备注册号，
+ * 但插件没有设备注册流程；派生值让每个账号各有独立设备号，是 #1174/#1215
+ * 已验证的行为，本 issue 不改回去（参见 {@link traeChatDeviceId}）。
+ *
+ * `x-app-version` 发本产品的 `product.ideVersion`，与对话头的 `X-Ide-Version`
+ * 保持同一身份；客户端发宿主 `appVersion`（`3.4.33`），A/B 两者都可成功。
  *
  * @param userId 账号 user_id，用于确定性派生设备身份（每个账号独立）
  */
@@ -343,33 +404,14 @@ export function traeCheckinHeaders(
   product: TraeProduct,
   userId: string,
 ): Record<string, string> {
-  const deviceId = deriveDeviceId15(userId)
-  const marketUserId = deriveMarketUserId(userId)
-  const sessionId = deriveSessionId(userId)
-  const traceId = `00-${randomHex(16)}-01`
-  const requestId = uuidV4()
   return {
     'Content-Type': 'application/json',
-    Accept: '*/*',
-    'Accept-Encoding': 'gzip, deflate',
-    'Accept-Language': 'zh-CN',
-    'User-Agent': 'VSCode 1.107.1 (TRAE SOLO CN)',
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    'X-Market-Client-Id': 'VSCode 1.107.1',
-    'X-Market-User-Id': marketUserId,
-    'X-User-Region': 'CN',
-    'X-Device-Id': deviceId,
-    'X-Lgw-Req-Sdk-Type': '3',
-    'Package-Type': 'stable_cn',
-    'X-Lscbd-Aid': '787976',
-    'X-Lscbd-Platform': 'windows',
-    'App-Version': product.ideVersion,
-    'X-Tt-Trace-Id': traceId,
-    'Vscode-Sessionid': sessionId,
-    'X-Request-Id': requestId,
-    'Sec-Fetch-Dest': 'empty',
-    'Sec-Fetch-Mode': 'no-cors',
-    'Sec-Fetch-Site': 'none',
+    'X-Device-Id': deriveDeviceId15(userId),
+    'X-App-Version': product.ideVersion,
+    'X-Device-Brand': product.deviceBrand,
+    'X-Device-Type': product.deviceType,
+    'X-OS-Version': product.osVersion,
   }
 }
 
@@ -383,25 +425,6 @@ export function traeCheckinHeaders(
  */
 function deriveDeviceId15(userId: string): string {
   return seededDigits(15, userId, 'devid')
-}
-
-/**
- * 确定性派生 Market User ID（UUID v4，基于 user_id）。
- */
-function deriveMarketUserId(userId: string): string {
-  const bs = seededStream(userId, 'market', 16)
-  bs[6] = (bs[6] & 0x0F) | 0x40   // version 4
-  bs[8] = (bs[8] & 0x3F) | 0x80   // variant RFC 4122
-  const hex = bs.map((b) => b.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
-}
-
-/**
- * 确定性派生 Session ID（64 位 hex，基于 user_id）。
- */
-function deriveSessionId(userId: string): string {
-  const bytes = seededStream(userId, 'sess', 32)
-  return bytes.map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /**
@@ -448,15 +471,6 @@ function uuidV4(): string {
     const r = (Math.random() * 16) | 0
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
   })
-}
-
-/**
- * 生成 N 位随机 hex 字符串。
- */
-function randomHex(n: number): string {
-  const buf = new Uint8Array(Math.ceil(n / 2))
-  crypto.getRandomValues(buf)
-  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, n)
 }
 
 /**
@@ -888,7 +902,7 @@ export interface TraeReasoningConfig {
  * - `isCustomModel`：需用户在 IDE 内自行配置 → 本插件必然调不通（流内 `4001`）
  * - `isEnabled === false`：上游已停用
  *
- * 未声明（`undefined`）一律**放行**：宁可多留一个模型，也不要因缺字段误删整批。
+ * 普通条目缺标志时放行。IDE 的 custom_model_* 预留槽需有上游明确的内置声明。
  *
  * ⚠️ **`isHidden`（官方的 `is_invisible_to_user`）不在这里判定** —— 它表示
  * 「官方客户端的选择器不展示」，与「能不能调用」是**两个独立维度**。
@@ -898,7 +912,8 @@ export interface TraeReasoningConfig {
  * （见 {@link isTraeModelUsable} 的 `hideInternal`）。
  */
 export function isTraeModelCallable(model: TraeRemoteModel): boolean {
-  return model.isCustomModel !== true && model.isEnabled !== false
+  const unbound = model.isCustomModel === undefined && /^custom_model(?:_|$)/i.test(model.id)
+  return !unbound && model.isCustomModel !== true && model.isEnabled !== false
 }
 
 /**
@@ -1116,8 +1131,8 @@ export const TRAE_FREE_IDENTITY = 0
 
 export function readAccessIdentities(entry: Record<string, unknown>): readonly number[] | undefined {
   const raw = entry.display_contact_config ?? entry.DisplayContactConfig
-  if (typeof raw !== 'string' || raw.length === 0) return undefined
-  const config = parseJsonObject(raw)
+  const config = typeof raw === 'string' ? parseJsonObject(raw)
+    : raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined
   const access = config?.access ?? config?.Access
   if (typeof access !== 'object' || access === null) return undefined
   const accessRecord = access as Record<string, unknown>
@@ -1127,7 +1142,8 @@ export function readAccessIdentities(entry: Record<string, unknown>): readonly n
   const identities = (data as Record<string, unknown>).identity_list
     ?? (data as Record<string, unknown>).IdentityList
   if (!Array.isArray(identities)) return undefined
-  const values = identities.filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value))
+  const values = identities.map(value => typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value)
+    .filter((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
   return values.length > 0 ? values : undefined
 }
 
@@ -1156,12 +1172,19 @@ export function traeMaxWindow(model: TraeRemoteModel | undefined): number | unde
   return size !== undefined && Number.isSafeInteger(size) && size > 0 ? Math.min(size, TRAE_MAX_CONTEXT_TOKENS) : undefined
 }
 
+/** 同窗口时优先保留可直接发送的档位，不能拼接其他通道的模型名和预算。 */
+export function traeRouteDetail(model: TraeRemoteModel, max = false): number {
+  const name = max ? model.maxModeRawModelName : model.rawModelName
+  const tokens = max ? model.maxModeOutputTokens : model.maxOutputTokens
+  return !name ? 0 : tokens === undefined ? 1 : 2
+}
+
 /** 解析单条 `config_info_list` 条目（两个端点的条目形状一致）。 */
 function parseTraeConfigEntry(
   entry: Record<string, unknown>,
   channel: string | undefined,
 ): TraeRemoteModel | undefined {
-  const id = readStringField(entry, 'config_name') || readStringField(entry, 'ConfigName')
+  const id = (readStringField(entry, 'config_name') || readStringField(entry, 'ConfigName')).trim()
   if (id.length === 0) return undefined
   const display = entry.display_config ?? entry.DisplayConfig
   const displayRecord = typeof display === 'object' && display !== null
@@ -1171,14 +1194,13 @@ function parseTraeConfigEntry(
     ? readStringField(displayRecord, 'display_name') || id
     : id
   // 所有标志「上游没说」都保持 undefined（不填 false）：过滤方只挡明确命中者。
-  const isCustomModel = displayRecord === undefined
-    ? undefined
-    : readBooleanField(displayRecord, 'is_custom_model')
-      ?? readBooleanField(displayRecord, 'IsCustomModel')
+  const custom = [entry, displayRecord].flatMap(row => row
+    ? [readBooleanField(row, 'is_custom_model'), readBooleanField(row, 'IsCustomModel')] : [])
+  const isCustomModel = custom.includes(true) ? true : custom.includes(false) ? false : undefined
   const isHidden = readBooleanField(entry, 'is_invisible_to_user')
     ?? readBooleanField(entry, 'IsInvisibleToUser')
-  const isEnabled = readBooleanField(entry, 'config_switch')
-    ?? readBooleanField(entry, 'ConfigSwitch')
+  const isEnabled = entry.status === false || entry.Status === false
+    ? false : readBooleanField(entry, 'config_switch') ?? readBooleanField(entry, 'ConfigSwitch')
   const usage = readStringField(entry, 'usage') || readStringField(entry, 'Usage')
   const contextWindow = readContextWindowField(entry)
   const { rawModelName, maxOutputTokens, maxModeRawModelName, maxModeOutputTokens } = readModelDetails(entry)
@@ -1268,13 +1290,10 @@ export function parseTraeModelList(body: unknown): TraeRemoteModel[] {
  * 合并规则（**修正后**，见 issue IKI7WT/IKILR7「模型缺少思考强度」）：同一个
  * `config_name` 出现在多个 function 中时，按下列优先级取**一条**条目——
  *
- * 1. **空档位不得覆盖有档位**：候选与已选条目各自「能否声明出思考档位」由
- *    {@link declaresReasoningOptions} 判定（与 `TraeAdapter.reasoningFor` 同一判据）。
- *    已选条目有档位而候选没有时**保留已选条目**。
- * 2. **两侧都声明档位时按 `channelPriority` 取更靠前者**（默认
- *    {@link TRAE_CHANNELS}，「顺序即优先级」）。
- * 3. **其余情形保持既有「后覆盖前」语义**（含两侧都无档位），以免造成与本
- *    缺陷无关的通道迁移。
+ * 1. 优先没有套餐限制的通道，在同等条件下比较可用窗口。
+ * 2. Dev 窗口相同时优先保留思考档位，再比较本档的模型名与输出预算。
+ *    相同档位按 `channelPriority` 选取，没有档位的平手条目仍由后者覆盖。
+ * 3. Max 单独比较显式支持该档位的可用通道，保留同一通道的完整参数。
  *
  * ⚠️ 原实现是**无条件「后面的覆盖前面的」**，其注释假设「后面的条目带着更完整的
  * 配置」——**该假设与真实数据相反**：上游把空档位的 `solo_work_lite` /
@@ -1289,11 +1308,11 @@ export function parseTraeModelList(body: unknown): TraeRemoteModel[] {
  * 候选始终只来自**列出了该模型的通道**，因此无论选中哪条，都不会路由到
  * 「未列出该模型」的通道（上游对那种请求回流内 4001）。
  *
- * 同时四条硬性过滤在合并时执行：
+ * 合并前按以下规则过滤候选。
  *
  * - **`function` 不在 `channelPriority`（可调用通道白名单）内**的整组跳过
  * - `usage` 非 `chat_completion` 的排除
- * - `config_switch === false`（上游已停用）排除
+ * - 已停用的配置、标为自定义的模型与未转为内置的占位符排除
  * - `is_invisible_to_user === true`（官方隐藏）排除
  *
  * ⚠️ **第一条是 Issue IKJOZ7 的修复点**：`channelPriority` 此前**只用于排序**
@@ -1316,13 +1335,29 @@ export function parseTraeBatchModelList(
   body: unknown,
   channelPriority: readonly string[] = TRAE_CHANNELS,
 ): TraeRemoteModel[] {
-  if (typeof body !== 'object' || body === null) return []
+  return readTraeBatchCatalog(body, channelPriority) ?? []
+}
+
+/** 空的有效分组代表下架。错误信封、缺失分组和损坏的列表不能擦除上一次成功快照。 */
+export function readTraeBatchCatalog(
+  body: unknown, channelPriority: readonly string[] = TRAE_CHANNELS,
+): TraeRemoteModel[] | undefined {
+  if (typeof body !== 'object' || body === null) return undefined
   const record = body as Record<string, unknown>
   // The community Trae plugin accepts both the bare batch and data envelope.
   const data = typeof record.data === 'object' && record.data !== null && !Array.isArray(record.data)
     ? record.data as Record<string, unknown> : undefined
   const groups = record.function_configs ?? record.FunctionConfigs ?? data?.function_configs ?? data?.FunctionConfigs
-  if (!Array.isArray(groups)) return []
+  const rejected = (row: Record<string, unknown>) => {
+    const code = row.code ?? row.Code
+    const metadata = row.ResponseMetadata as Record<string, unknown> | undefined
+    return readBooleanField(row, 'success') === false || readBooleanField(row, 'Success') === false
+      || !!row.error || !!row.Error || !!metadata?.Error || !!traeErrorFields(row).code
+      || (typeof code === 'string' && code.trim() !== '' && code.trim() !== '0')
+  }
+  if (!Array.isArray(groups) || rejected(record) || (data && rejected(data))) return undefined
+  let validGroup = false
+  let malformed = false
 
   /** 通道优先级下标（同样即白名单成员资格；非成员返回 -1 由调用处丢弃）。 */
   const rankOf = (channel: string): number => channelPriority.indexOf(channel)
@@ -1343,11 +1378,13 @@ export function parseTraeBatchModelList(
     const rank = rankOf(channel)
     if (channel.length === 0 || rank < 0) continue
     const list = g.config_info_list ?? g.ConfigInfoList
-    if (!Array.isArray(list)) continue
+    if (!Array.isArray(list)) { malformed = true; continue }
+    if (list.length === 0) validGroup = true
     for (const item of list) {
-      if (typeof item !== 'object' || item === null) continue
+      if (typeof item !== 'object' || item === null) { malformed = true; continue }
       const model = parseTraeConfigEntry(item as Record<string, unknown>, channel)
-      if (model === undefined) continue
+      if (model === undefined) { malformed = true; continue }
+      validGroup = true
       // ⚠️ 硬性过滤：三条独立条件，缺一不可，不设外部开关。只在此处（batch 端点
       // 解析时）执行，单通道的 `get_detail_param` 已按场景筛选过，不需要。
       //
@@ -1358,12 +1395,13 @@ export function parseTraeBatchModelList(
       // 3. is_invisible_to_user 不得为 true：截图 Auto Mode 的模型列表只展示
       //    用户可见的条目（内部子代理、标题生成等不应出现在对话面板中）。
       if (model.usage !== undefined && model.usage !== 'chat_completion') continue
-      if (model.isEnabled === false) continue
-      if (model.isHidden === true) continue
+      // 必须先过滤再按 ID 合并。不可调用的自定义条目不能覆盖另一条可用路由。
+      if (!isTraeModelUsable(model, { hideInternal: true })) continue
       const size = traeMaxWindow(model)
       if (size !== undefined && size > 0) {
         const best = maxById.get(model.id)
-        if (!best || size > best.size || (size === best.size && rank < best.rank)) {
+        const detail = best ? traeRouteDetail(model, true) - traeRouteDetail(best.model, true) : 0
+        if (!best || size > best.size || (size === best.size && (detail > 0 || (detail === 0 && rank < best.rank)))) {
           maxById.set(model.id, { model, size, rank })
         }
       }
@@ -1373,36 +1411,20 @@ export function parseTraeBatchModelList(
         chosenRank.set(model.id, rank)
         continue
       }
-      // 同一模型在多个通道的 Dev 窗口可能不同（实测有 116K 与 200K 并存）。
-      // 先按声明窗口取更大者，避免账号/目录顺序变化导致上下文在 116K/200K 之间
-      // 来回波动；窗口相同时才沿用下面的档位与通道优先级规则。
-      const incumbentDev = incumbent.contextWindow ?? -1
-      const candidateDev = model.contextWindow ?? -1
-      if (candidateDev !== incumbentDev) {
-        if (candidateDev > incumbentDev) {
-          byId.set(model.id, model)
-          chosenRank.set(model.id, rank)
-        }
-        continue
-      }
-      // ⚠️ 规则 1 与 2，详见函数注释（issue IKI7WT/IKILR7）。
+      // 可用套餐优先，然后比较窗口、思考档位和当前档位的明细。
+      // 同级时仍按通道优先级选有思考档位的条目，否则沿用后覆盖前。
       const incumbentHasEffort = declaresReasoningOptions(incumbent)
       const candidateHasEffort = declaresReasoningOptions(model)
-      // 规则 1：空档位不得覆盖有档位。
-      if (incumbentHasEffort && !candidateHasEffort) continue
-      // 规则 2：两侧都有档位时按通道优先级取更靠前者（档位与 function 同源）。
-      if (incumbentHasEffort && candidateHasEffort) {
-        // ⚠️ 这里不再需要「已选条目不在优先级表内」的兜底分支（Issue IKJOZ7）：
-        // 白名单准入已在上面跳过非白名单通道，故 `chosenRank` 与 `rankOf` 恒为
-        // 0..n-1 的合法下标，不存在 `MAX_SAFE_INTEGER`。旧代码那套兜底是
-        // 「优先级表只用于排序」时代的产物，现在是**不可达**的。
-        if (rank >= (chosenRank.get(model.id) ?? 0)) continue
-      }
-      // 规则 3：其余情形沿用既有的「后覆盖前」。
+      const preference = Number(isTraePlanRestricted(incumbent)) - Number(isTraePlanRestricted(model))
+        || (model.contextWindow ?? -1) - (incumbent.contextWindow ?? -1)
+        || Number(candidateHasEffort) - Number(incumbentHasEffort)
+        || traeRouteDetail(model) - traeRouteDetail(incumbent)
+      if (preference < 0 || (preference === 0 && candidateHasEffort && rank >= (chosenRank.get(model.id) ?? 0))) continue
       byId.set(model.id, model)
       chosenRank.set(model.id, rank)
     }
   }
+  if (!validGroup || (!byId.size && malformed)) return undefined
   return Array.from(byId.values(), model => {
     const route = maxById.get(model.id)?.model
     return route && route !== model && (traeMaxWindow(route) ?? 0) > (model.contextWindow ?? 0)
@@ -1592,6 +1614,16 @@ export const TRAE_DEFAULT_MODEL = 'glm-5.2'
  */
 export const TRAE_FUNCTION = 'solo_work_lite'
 
+/** 旧会话的「通道_序号__模型」和模型本身的 __dev / __max 后缀是两种格式。 */
+export function traeSessionModel(id: string, channels: readonly string[] = TRAE_CHANNELS) {
+  const variant = id.replace(/__(?:dev|max)$/, '')
+  if (variant && variant !== id && !variant.includes('__')) return { channel: undefined, model: variant }
+  const parts = /^([a-z][a-z0-9_]*)_\d+__([a-zA-Z0-9][a-zA-Z0-9._-]*)$/.exec(id)
+  if (!parts || !channels.includes(parts[1]!)) return undefined
+  const model = parts[2]!.replace(/__(?:dev|max)$/, '')
+  return model.includes('__') ? undefined : { channel: parts[1]!, model }
+}
+
 // ── Max 路由预算 ──
 
 /** 普通模式（Dev）维持原有的总窗口上限。 */
@@ -1685,8 +1717,9 @@ export function transformToSOLOBody(
 
   // ── model → config_name + model ──
   const model = typeof body.model === 'string' ? body.model : ''
-  // 支持 __dev 后缀消除
-  const baseModel = model.includes('__') ? model.split('__')[0]! : model
+  const legacy = traeSessionModel(model)
+  if (legacy?.channel && !channel) body.function = legacy.channel
+  const baseModel = legacy?.model ?? model.replace(/__(?:dev|max)$/, '')
   const configName = (modelMapping && modelMapping.length > 0) ? modelMapping : (baseModel || TRAE_DEFAULT_MODEL)
   body.config_name = configName
   body.model = configName
@@ -1927,6 +1960,7 @@ function traeEventUsage(raw: Record<string, unknown>, tokenEvent: boolean) {
     for (const name of ['prompt_tokens', 'input_tokens', 'promptTokens', 'inputTokens']) accept('prompt_tokens', row[name])
     for (const name of ['completion_tokens', 'output_tokens', 'completionTokens', 'outputTokens']) accept('completion_tokens', row[name])
     for (const name of ['reasoning_tokens', 'reasoningTokens']) accept('reasoning_tokens', row[name])
+    for (const name of ['total_tokens', 'totalTokens']) accept('total_tokens', row[name])
     for (const name of ['cache_read_input_tokens', 'cacheReadInputTokens', 'prompt_cache_hit_tokens', 'cached_tokens']) {
       accept('cache_read_input_tokens', row[name])
     }
@@ -1945,8 +1979,34 @@ function traeEventUsage(raw: Record<string, unknown>, tokenEvent: boolean) {
   // 非流式聚合还会透传上游的其他用量字段。错误和结束事件只取其用量部分。
   const original = tokenEvent ? raw : nested
   const usage = { ...original, ...nested }
-  for (const name of ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens']) delete usage[name]
+  for (const name of ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens', 'total_tokens']) delete usage[name]
   return { usage: { ...usage, ...counts }, cacheReads }
+}
+
+/** 先核对拒绝信封内的模型产出与消耗。只看协议字段，不遍历用户内容或跟踪信息。 */
+export function observeTraePayload(
+  raw: Record<string, unknown>,
+  tokenEvent: boolean,
+  onUsage?: (usage: Record<string, unknown>, cacheReads: readonly number[]) => void,
+  onOutput?: () => void,
+) {
+  let usage: Record<string, unknown> | undefined
+  const metadata = raw.ResponseMetadata as Record<string, unknown> | undefined
+  for (const value of [raw, raw.data, raw.error, metadata?.Error]) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const row = value as Record<string, unknown>
+    if ((typeof row.response === 'string' && row.response.length > 0)
+      || (typeof row.reasoning_content === 'string' && row.reasoning_content.length > 0)
+      || (Array.isArray(row.tool_calls) && row.tool_calls.some(call => call && typeof call === 'object'))) onOutput?.()
+    // 流中的每个字片都会到这里。纯输出不需要展开用量别名。
+    if (row.usage === undefined && !tokenEvent && !Object.keys(row).some(key => /(?:tokens|Tokens)(?:_details)?$/.test(key))) continue
+    const parsed = traeEventUsage(row, tokenEvent && row === raw)
+    if (parsed) {
+      usage ??= parsed.usage
+      onUsage?.(parsed.usage, parsed.cacheReads)
+    }
+  }
+  return usage
 }
 
 /**
@@ -1961,8 +2021,10 @@ export function parseTraeSSELine(
   eventName: string,
   dataLine: string,
   onUsage?: (usage: Record<string, unknown>, cacheReads: readonly number[]) => void,
+  headers?: Response['headers'],
+  onOutput?: () => void,
 ): TraeSSEEvent | undefined {
-  const event = eventName.trim()
+  let event = eventName.trim()
   if (dataLine.length === 0) return { event }
 
   let raw: Record<string, unknown> | null
@@ -1977,16 +2039,21 @@ export function parseTraeSSELine(
   // treat it like an unparseable payload and expose only the event name.
   if (raw === null) return { event }
 
-  const ev: TraeSSEEvent = { event }
-  // 排队指示和用量可能在同一事件中，必须先交付用量，再决定能否重试。
-  if (event === 'token_usage' || event === 'done' || event === 'error') {
-    const parsed = traeEventUsage(raw, event === 'token_usage')
-    if (parsed) {
-      ev.usage = parsed.usage
-      onUsage?.(parsed.usage, parsed.cacheReads)
+  // 有些拒绝只发 data 行，或直接返回 HTTP 200 的 JSON 错误信封。
+  if (event === 'message' || event === 'output') {
+    const { code } = traeErrorFields(raw)
+    const symbolic = [raw.code, raw.Code].some(value => typeof value === 'string' && /^(?:insufficient_quota|quota_exceeded)$/i.test(value.trim()))
+    if ((code !== undefined && code !== 200) || symbolic || raw.error
+      || (raw.ResponseMetadata as Record<string, unknown> | undefined)?.Error) {
+      event = 'error'
+    } else if (raw.response || raw.reasoning_content || raw.tool_calls) {
+      event = 'output'
     }
   }
-  throwIfModelQueued(raw)
+  const ev: TraeSSEEvent = { event }
+  const usage = observeTraePayload(raw, event === 'token_usage', onUsage, onOutput)
+  if (usage) ev.usage = usage
+  throwIfModelQueued(raw, headers)
   switch (event) {
     case 'metadata':
       // 上游在这一帧给出真实 session_id；账单按它聚合（见 Go 端
@@ -2029,6 +2096,7 @@ function normalizeTraeToolCalls(calls: unknown[]): unknown[] {
   for (const call of calls) {
     if (typeof call !== 'object' || call === null) continue
     const c = { ...(call as Record<string, unknown>) }
+    if (!c.id && typeof c.tool_call_id === 'string') c.id = c.tool_call_id
     // function_call → function
     if (typeof c.function_call === 'object' && c.function_call !== null) {
       c.function = { ...(c.function_call as Record<string, unknown>) }
@@ -2037,6 +2105,9 @@ function normalizeTraeToolCalls(calls: unknown[]): unknown[] {
     // 清理 SOLO 专属字段
     if (typeof c.function === 'object' && c.function !== null) {
       const fn = c.function as Record<string, unknown>
+      if (fn.arguments && typeof fn.arguments === 'object' && !Array.isArray(fn.arguments)) {
+        fn.arguments = JSON.stringify(fn.arguments)
+      }
       delete fn.namespace
       delete fn.partial_arguments
     }

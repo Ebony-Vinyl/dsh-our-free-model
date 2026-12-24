@@ -54,7 +54,9 @@ export const FLAVOR_WEB = 'web'
  * Electron (DeepSeek Harness): the kernel runs with the app-managed `desktop`
  * profile — a profile name the CLI refuses to launch by design (apps/cli
  * rejects it as "managed exclusively by the Electron application"), provided
- * by the kernel's own profile context. The desktop host also stamps
+ * by the kernel's own profile context. DSH Tauri reports `tauri`, and the
+ * HarmonyOS on-device host (DSHM) reports `ondevice`; both are kernel-declared
+ * profile contexts like `desktop`. The desktop host also stamps
  * `ELECTRON_RUN_AS_NODE=1` on the kernel process at spawn, but Electron
  * scrubs that variable from process.env during startup — verified on a live
  * install — so it exists on the spawn line only and cannot be a gate
@@ -76,7 +78,7 @@ export function detectSealedHost({ env = process.env, execPath = process.execPat
     && /resources[\\/]+node[\\/]+node\.exe$/i.test(String(execPath ?? ''))
     && (Array.isArray(argv) ? argv : []).includes('web-desktop')) return FLAVOR_AIO
   if (profileName === 'web' || profileName === 'web-desktop') return FLAVOR_WEB
-  if (profileName === 'desktop' || profileName === 'tauri') return FLAVOR_HARNESS
+  if (profileName === 'desktop' || profileName === 'tauri' || profileName === 'ondevice') return FLAVOR_HARNESS
   return null
 }
 

@@ -477,6 +477,9 @@ export interface CreditsEndpointDeps<
   fetchStatus?: (credential: TCredential, product: TProduct) => Promise<CheckinStatus | null>
   /** 领取时可区分状态未知和明确拒绝。只读查询仍返回状态或 null。 */
   checkBeforeClaim?: (credential: TCredential, product: TProduct) => Promise<CheckinStatus | Extract<ClaimOutcome, { kind: 'failed' }> | null>
+  /** 仅对明确的登录失效恢复一次预检，不重放领取请求。 */
+  renewForCheckin?: (credential: TCredential, entry: ProviderAccountEntry,
+    refusal: Extract<ClaimOutcome, { kind: 'failed' }>) => Promise<TCredential | undefined>
   /** 执行对应渠道的签到领取。 */
   claim?: (credential: TCredential, product: TProduct, entry: ProviderAccountEntry) => Promise<ClaimOutcome>
   /** 查询对应渠道的积分余额。 */
@@ -565,13 +568,21 @@ export async function collectClaimResults<TCredential = unknown, TProduct = unkn
       if (resolved === undefined) {
         outcome = { kind: 'failed', code: -1, message: '凭据未配置' }
       } else {
-        const credential = JSON.parse(resolved.value) as TCredential
+        let credential = JSON.parse(resolved.value) as TCredential
         if (!precheck) {
           // 领取流程自带状态判断（LobsterAI 的 slot/context 检查在 claim 内部）。
           outcome = await claim(credential, product, entry)
         } else {
           // 先查状态：活动未开启或今日已领则跳过领取请求，减少无效调用
-          const status = await fetchStatus(credential, product)
+          let status = await fetchStatus(credential, product)
+          if (status !== null && 'kind' in status && deps.renewForCheckin) {
+            const renewed = await deps.renewForCheckin(credential, entry, status)
+            if (renewed) {
+              credential = renewed
+              // 复查暂不可读时保留原来的拒绝，绝不落到“未知状态仍尝试领取”的分支。
+              status = await fetchStatus(renewed, product) ?? status
+            }
+          }
           if (status !== null && 'kind' in status) {
             outcome = status
           } else if (status !== null && !status.active) {
@@ -1474,6 +1485,26 @@ function registerChannelPackEndpoints(
     const value = await collectClaimResults<TraeCredential, typeof TRAE>(accounts, TRAE, {
       resolve: ref => ctx.credentials.resolve(ref),
       checkBeforeClaim: (credential, product) => precheckTraeCheckin(credential, product, fetcher),
+      renewForCheckin: async (credential, entry, refusal) => {
+        const type = 'errorType' in refusal ? refusal.errorType : undefined
+        const expired = (type === 'Identity' && refusal.code === 1001)
+          || (type === 'SessionDead' && [-1, 401, 1001].includes(refusal.code))
+        if (!expired || !credential.uid || !isTraeRefreshable(credential)) return
+        const current = () => {
+          const account = pool.findAccount(entry.id)
+          return account?.provider === TRAE.id && account.enabled && account.refreshable !== false
+            && account.credentialRef === entry.credentialRef
+        }
+        if (!current()) return
+        try {
+          await trae.refreshAccountCredential(entry.credentialRef, pool, entry.id, credential)
+          const saved = await ctx.credentials.resolve(credentialRef(entry.credentialRef))
+          const next = saved && parseTraeCredential(saved.value)
+          if (current() && next?.uid === credential.uid && next.access_token && next.access_token !== credential.access_token) return next
+        } catch {
+          // 续期上游的原始错误可能含敏感信息，沿用预检的脱敏提示。
+        }
+      },
       claim: async (credential, product, entry) => {
         // 状态可能晚于领取生效。允许再次查询，不能因暂未确认就重新提交同一天的领取。
         const day = checkinDate(TRAE.id, Date.now())
@@ -1483,6 +1514,14 @@ function registerChannelPackEndpoints(
         }
         if (submittedTraeClaims.has(entry.id)) {
           return { kind: 'unconfirmed', coversToday: false, message: '上一笔签到尚未确认到账，请稍后刷新状态' }
+        }
+        // 预检或续期期间可能退出、删除或切换了账号。领取只能用刚刚检查过的登录。
+        const saved = await ctx.credentials.resolve(credentialRef(entry.credentialRef)).catch(() => undefined)
+        const active = saved && parseTraeCredential(saved.value)
+        const account = pool.findAccount(entry.id)
+        if (!account || account.provider !== TRAE.id || account.credentialRef !== entry.credentialRef || account.enabled !== entry.enabled
+          || !active || active.uid !== credential.uid || active.access_token !== credential.access_token) {
+          return { kind: 'failed', code: -1, message: '账号或登录状态已变化，请刷新后重试' }
         }
         const result = await claimTraeDailyCheckin(credential, product, fetcher)
         if (result.kind === 'unconfirmed' || result.kind === 'claimed') submittedTraeClaims.add(entry.id)
@@ -1558,6 +1597,9 @@ function registerChannelPackEndpoints(
       if (reused) provenance = { ...provenance, cached: true }
     }
     const value: RpcModelListResponse = {
+      ...provider === TRAE.id && trae.catalogAccounts ? {
+        traeAccounts: trae.catalogAccounts(new Set(catalog.filter(row => !row.historical && !dead.has(row.id)).map(row => row.id)), pool),
+      } : {},
       canRefresh: typeof catalogSource?.refreshCatalog === 'function',
       ...provenance === undefined ? {} : { catalog: provenance },
       models: catalog.map((model) => ({
@@ -2855,7 +2897,7 @@ if (provider === LOBSTERAI.id) {
       // 重测发一次最小对话请求：正常返回才清除标记，仍受限则保留并回报原因。
       case 'account.retest': {
         const req = payload as RpcRetestAccountRequest
-        const account = await retestAccount(pool, req.accountId)
+        const account = await retestAccount(pool, req.accountId, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
         return {
           ok: true,
           value: { accounts: [account], clearedCount: account.cleared.length },
@@ -2866,7 +2908,7 @@ if (provider === LOBSTERAI.id) {
       // 停用账号也能重测（停用只影响自动选择，不影响手动排查）。
       case 'account.retestAll': {
         const req = payload as RpcRetestAllRequest
-        const value = await retestAllAccounts(pool, req.provider)
+        const value = await retestAllAccounts(pool, req.provider, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
         return { ok: true, value }
       }
 
@@ -2921,7 +2963,7 @@ if (provider === LOBSTERAI.id) {
           }
         }
 
-        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates)
+        const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates, { ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }) })
         return { ok: true, value }
       }
 

@@ -5,7 +5,7 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import Schema from '@deepseek-ai/schemastery'
 import { registerLobsteraiLlm } from './lobsterai-adapter.js'
 import { registerQoderLlm } from './qoder-adapter.js'
-import { registerTraeLlm, type TraeAdapterOptions } from './trae-adapter.js'
+import { registerTraeLlm, TraeLimitTracker, type TraeAdapterOptions } from './trae-adapter.js'
 import { registerClineLlm } from './cline-adapter.js'
 import { registerLoomyLlm, parseLoomyRemoteModels } from './loomy-adapter.js'
 import { registerRaccoonLlm } from './raccoon-adapter.js'
@@ -325,26 +325,32 @@ export function apply(ctx: Context, config: {
    * ⚠️ 这里**只改错误语义，不改可用性**：没有账号可用就是没有，压缩该失败
    * 仍然失败；修的是「用户看到的原因」。绝不静默换模型、也绝不绕过限流标记。
    */
+  const traeLimits = new TraeLimitTracker()
   const throwIfAllAccountsRateLimited = (
     product: { id: string; displayName: string },
     modelId?: string,
     shortRateLimitMs?: number,
   ): void => {
-    const limited = allAccountsRateLimitedForModel(
-      // 只统计**启用**账号：停用账号本就不参与自动选号，把它们算进来会
-      // 让「有一个号被停用」的普通情况被误报成「全部限流」。
-      pool.listAccountsByProvider(product.id).filter(a => a.enabled),
-      modelId ?? '',
-    )
+    const excluded = product.id === TRAE.id && modelId ? trae.unavailableAccounts(modelId) : undefined
+    const enabled = pool.listAccountsByProvider(product.id).filter(a => a.enabled && !excluded?.has(a.id))
+    const limited = allAccountsRateLimitedForModel(enabled, modelId ?? '')
     if (limited === undefined) return
     const now = Date.now()
     if (shortRateLimitMs !== undefined) {
       const waitMs = Math.max(1, limited.resetAtMs - now)
-      // 池只存解禁时间，短时分类用剩余时长近似判断。仅 RACCOON 的 402
-      // 约定写 UTC+8 次日零点；TRAE 的 Retry-After 可以指向任意时刻。
+      // TRAE 优先匹配当前进程记下的拒绝原因。只有时间戳时再按剩余时长估计。
+      // RACCOON 的 402 约定写 UTC+8 次日零点。
       const quotaMarker = product.id === RACCOON.id
         && Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1_000
-      if (waitMs <= shortRateLimitMs && !quotaMarker) {
+      const earliest = product.id === TRAE.id && modelId
+        ? enabled.find(row => row.modelRateLimits?.[modelId] === limited.resetAtMs) : undefined
+      const hold = earliest && modelId ? traeLimits.lookup(earliest.id, modelId, limited.resetAtMs) : undefined
+      if (hold?.kind === 'identity' || hold?.kind === 'soft-rate') {
+        const why = hold.kind === 'identity' ? (hold.sustained ? '持续收到 4011' : '收到 4011') : '受到限流'
+        throw new LlmError(`${product.displayName}：模型 ${modelId} 暂无可用账号，最早可重试的账号${why}，`
+          + `${Math.ceil(waitMs / 1000)} 秒后可重试（无需重新登录）。`, 'RATE_LIMIT', { status: 429, providerRetryAfterMs: waitMs })
+      }
+      if (!hold && waitMs <= shortRateLimitMs && !quotaMarker) {
         throw new LlmError(
           `${product.displayName}：模型 ${modelId} 的可用账号均在短时限流中，`
           + `${Math.ceil(waitMs / 1_000)} 秒后可重试（无需重新登录）。`,
@@ -584,40 +590,49 @@ export function apply(ctx: Context, config: {
   // 服务名由 TraeAuth 依 product.id 派生，注册为 ctx['our-free-model:traeAuth']。
   // 不注册斜杠命令：入口在 Channel Pack 的 TRAE 面板。
   const trae = new TraeAuth(ctx, { fetcher: network.fetch })
+  const resolveDefaultTrae = async () => {
+    const resolved = await ctx.credentials.resolve(credentialRef(TRAE.defaultCredentialRef))
+    if (!resolved) return undefined
+    try {
+      return JSON.parse(resolved.value) as TraeCredential
+    } catch {
+      return undefined
+    }
+  }
   const traeAdapter = registerTraeLlm(ctx, {
+    limitTracker: traeLimits,
     wrapRegistered: config.wrapTrae,
     fetchImpl: network.fetch,
     ...ctx.logger === undefined ? {} : { logger: ctx.logger },
     credentialRef: credentialRef(TRAE.defaultCredentialRef),
+    resolveDefaultCredential: resolveDefaultTrae,
     resolveCredential: async (modelId?: string) => {
       // ⚠️ `modelId` 必须透传：限流是**按模型**记的（`modelRateLimits[model]`），
       // 传空串会让 `getAvailableAccount` 的限流过滤整体短路
       //（`if (modelId.length === 0) return true`）→ 被标记限流的账号仍被选中，
       // 换号形同虚设（用户报障「没有切换」的根因之一）。
-      const available = await pool.getAvailableAccount(TRAE.id, modelId ?? '')
-      // Token 账本（第 2 期）：回报「本笔请求解析出的账号」。
-      if (available) {
-        reportLedgerAccount(TRAE.id, available.entry.id)
-        return available.credential as TraeCredential
-      }
+      const excluded = modelId ? trae.unavailableAccounts(modelId) : undefined
+      const available = await pool.getAvailableAccount(TRAE.id, modelId ?? '', excluded)
+      if (available) return available.credential as TraeCredential
       throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000)
-      const resolved = await ctx.credentials.resolve(credentialRef(TRAE.defaultCredentialRef))
-      if (!resolved) return undefined
-      try {
-        return JSON.parse(resolved.value) as TraeCredential
-      } catch {
-        return undefined
-      }
+      if (excluded?.size) throw new LlmError('trae: 当前可用账号的目录中没有该模型，请刷新模型列表或更换模型。', 'INVALID_REQUEST')
+      return resolveDefaultTrae()
     },
     throwIfAllAccountsRateLimited: modelId => throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000),
-    refresh: async (accountId?: string) => {
+    refresh: async (accountId, _reason, rejected, signal) => {
+      signal?.throwIfAborted()
+      if (!accountId && rejected) return trae.refresh(rejected, signal)
       const available = await accountForRefresh(TRAE.id, accountId)
-      if (available) await trae.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id)
-      else await trae.refresh()
+      signal?.throwIfAborted()
+      if (available) await trae.refreshAccountCredential(available.entry.credentialRef, pool, available.entry.id, rejected, signal)
+      else await trae.refresh(undefined, signal)
     },
     fetchRemoteModels: (force) => trae.fetchModels(pool, force),
-    modelForAccount: (uid, model) => trae.modelForAccount(uid, model),
-    isCatalogCurrent: models => trae.isCatalogCurrent(models),
+    modelForAccount: (uid, model, accountId) => trae.modelForAccount(uid, model, accountId),
+    isCatalogCurrent: models => trae.isCatalogCurrent(models, pool),
+    freshCatalog: models => trae.freshCatalog(models),
+    hasCatalogSnapshot: models => trae.hasCatalogSnapshot(models),
+    unavailableAccounts: model => trae.unavailableAccounts(model),
     // 图片字节桥接：TRAE 上游**支持图片**（见 Issue #IKHDKC 的实测记录），
     // 但模态按模型判定（远端 `display_config.multimodal`），故这里只负责读字节。
     readImage: makeReadImage(ctx),
