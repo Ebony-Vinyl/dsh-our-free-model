@@ -10,7 +10,7 @@ import { CANDIDATE_CAPABILITIES } from './candidate.mjs'
 import { createProductionAuthPorts } from './production-auth.mjs'
 import { openExternal } from '../open-external.js'
 import { prepareBuiltinCatalog } from './builtin-catalog-async.mjs'
-import { registerBuiltinUpgrade, builtinUpgrade, builtinUpgradeCandidates } from './builtin-catalog.mjs'
+import { registerBuiltinUpgrade, builtinUpgrade, builtinUpgradeCandidates, builtinUpgradeDigests } from './builtin-catalog.mjs'
 import { verifyArtifact } from './artifacts/index.mjs'
 import { setImmediate as yieldThread } from 'node:timers/promises'
 import { createProductionProcessPorts, validateProcessAccount } from './production-process.mjs'
@@ -395,12 +395,12 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
         // A pin or explicit rollback can keep the previous reviewed adapter.
         // Unknown/removed overlays retain their state without host privileges.
         const upgrade = builtinUpgrade(installation)
-        const candidate = packageId === 'trae' && upgrade
-          ? builtinUpgradeCandidates(upgrade).find(row => row.artifactDigest === current?.artifactDigest)
-          : undefined
-        if (!candidate) continue
-        const root = path.join(dataDir, 'native-installation', 'artifacts', candidate.artifactDigest)
-        const checked = verifyArtifact(root, { expectedDigest: candidate.artifactDigest })
+        const allowed = builtinUpgradeDigests(upgrade)?.get(packageId)
+          ?? (packageId === 'trae' && upgrade ? new Set(builtinUpgradeCandidates(upgrade).map(row => row.artifactDigest)) : undefined)
+        const matchedDigest = allowed?.has(current?.artifactDigest) ? current.artifactDigest : undefined
+        if (!matchedDigest) continue
+        const root = path.join(dataDir, 'native-installation', 'artifacts', matchedDigest)
+        const checked = verifyArtifact(root, { expectedDigest: matchedDigest })
         await bindPackage({ id: packageId, root, checked })
       }
     },
