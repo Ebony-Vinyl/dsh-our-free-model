@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createWorkbench } from '../../standalone/workbench.mjs'
-import { createWorkbenchLibrary } from '../../standalone/library.mjs'
+import { createWorkbenchLibrary, resolveWorkbenchDataDir } from '../../standalone/library.mjs'
 import { serveCandidateRpc, isCandidatePageResource } from '../../../src/plugin-platform/dist/host.mjs'
 import { rejectionFor } from '../../../src/trust.js'
 import { createProductLocalHub } from './product.mjs'
@@ -93,15 +93,7 @@ export function createPluginStudio({
   gateway, localHubOptions, nativeCandidate, eacAuth, testModel, onReady, assetsDirectory = webRoot,
   getForward, forwardKey, getAgentOrigin, version, usageStats, workbenchOptions = {},
 }) {
-  // A host may expose its data directory through a path alias that is itself a symlink
-  // (Android: /data/user/0 → /data/data). Workbench Library refuses symlinked ancestors, so
-  // resolve the alias once here: createWorkbench, the library and the local hub then share
-  // the same real path, and a path that does not exist yet keeps its given spelling.
-  if (typeof dataDir === 'string' && dataDir !== '') {
-    try { dataDir = fs.realpathSync(dataDir) } catch {
-      try { dataDir = path.join(fs.realpathSync(path.dirname(dataDir)), path.basename(dataDir)) } catch { /* not created yet */ }
-    }
-  }
+  if (dataDir) dataDir = resolveWorkbenchDataDir(dataDir)
   let assets
   const staticAssets = () => {
     if (assets === undefined) assets = loadAssets(assetsDirectory)

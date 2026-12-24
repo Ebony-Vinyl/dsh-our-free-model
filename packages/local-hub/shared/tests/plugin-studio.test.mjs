@@ -142,14 +142,16 @@ test('plugin Studio resolves a symlinked dataDir alias before mounting the workb
   const alias = path.join(root, 'alias')
   await fs.symlink(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
   const settings = { get: () => ({ enabled: true }) }
-  const studio = createPluginStudio({
-    dataDir: path.join(alias, 'state'), assetsDirectory: root, settings, gateway: createGateway({ settings }),
+  const mount = dataDir => createPluginStudio({
+    dataDir, assetsDirectory: root, settings, gateway: createGateway({ settings }),
     eac: { describe: () => ({ error: { code: 'eac_service_unavailable' }, speechModels: [], asrModels: [] }) },
     runtime: { publicModelRows: () => [] }, usageStats: () => ({ requests: 0, models: [], days: [] }),
     testModel: async model => ({ model }),
     eacAuth: { status: () => ({ available: true, authorized: true, starred: true, repo: 'sample/project', login: 'fixture', avatar: 'private' }) },
     getAgentOrigin: () => 'http://127.0.0.1:1', getForward: () => null, localHubOptions: { store, factories: [] },
   })
+  assert.throws(() => mount(alias), /Symlinks are not allowed/)
+  const studio = mount(path.join(alias, 'missing', 'nested', 'state'))
   t.after(() => studio.close())
   const hub = await studio.ready
   assert.ok(hub)
