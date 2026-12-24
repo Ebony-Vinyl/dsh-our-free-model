@@ -60968,6 +60968,52 @@ async function* consumeMinimaxSse(options) {
   yield { type: "finish", reason: mapMinimaxStopReason(stopReason) };
 }
 
+// vendor/channel-pack/src/minimax-entitlement.ts
+var MINIMAX_ENTITLEMENT_TIMEOUT_MS = 15e3;
+function minimaxEntitlementFromStatus(status) {
+  if (status === 402) return "subscription";
+  if (status >= 200 && status < 300) return "free";
+  return "unknown";
+}
+async function probeMinimaxEntitlement(credential, modelId, product, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(`${product.apiHost}${MINIMAX_INFER_PATH}`, {
+      method: "POST",
+      headers: minimaxInferHeaders(credential),
+      body: JSON.stringify({
+        model: modelId,
+        max_tokens: 1,
+        messages: [{ role: "user", content: [{ type: "text", text: " " }] }]
+      }),
+      signal: AbortSignal.timeout(MINIMAX_ENTITLEMENT_TIMEOUT_MS)
+    });
+    await response.text().catch(() => "");
+    return minimaxEntitlementFromStatus(response.status);
+  } catch {
+    return "unknown";
+  }
+}
+async function probeMinimaxEntitlements(credential, modelIds, product, fetchImpl = fetch) {
+  const results = await Promise.all(modelIds.map(async (modelId) => ({
+    modelId,
+    entitlement: await probeMinimaxEntitlement(credential, modelId, product, fetchImpl)
+  })));
+  const allRefused = results.length > 0 && results.every((probe) => probe.entitlement === "subscription");
+  const map = /* @__PURE__ */ new Map();
+  for (const { modelId, entitlement } of results) {
+    map.set(modelId, allRefused ? "unknown" : entitlement);
+  }
+  return map;
+}
+function minimaxEntitlementSuffix(entitlement) {
+  return entitlement === "subscription" ? " \xB7 M Plan" : "";
+}
+function minimaxDisplayName(name2, entitlement) {
+  const suffix = minimaxEntitlementSuffix(entitlement);
+  if (suffix === "") return name2;
+  return name2.includes(suffix.trim()) ? name2 : `${name2}${suffix}`;
+}
+
 // vendor/channel-pack/src/minimax-adapter.ts
 var MINIMAX_ADAPTIVE_ONLY_PREFIX = "MiniMax-M3.1";
 function minimaxReasoningInfo(entry) {
@@ -61023,9 +61069,40 @@ var MinimaxAdapter = class extends LlmAdapter9 {
     return this.catalogGate.run(async () => {
       const fetched = await fetchRemote();
       if (fetched.length === 0) return false;
-      this.remoteModels = fetched;
+      this.remoteModels = await this.withEntitlements(fetched);
       return true;
     }, force);
+  }
+  /**
+   * 探测各模型的额度归属，并把结果并入目录条目。
+   *
+   * ⚠️ **探测失败不影响目录**：拿不到凭据 / 网络故障 / 上游异常时，
+   * 原样返回目录（条目无 `entitlement` ⇒ 展示名不加 M Plan 后缀）。
+   * 目录丢失比标记缺失更糟 —— 前者让整个 provider 从选择器消失。
+   *
+   * ⚠️ **只探测一次**：目录被拉下来时才探，结果随目录一起缓存
+   * （`this.remoteModels`）。后续对话不再重复探。
+   */
+  async withEntitlements(models) {
+    const credential = await this.options.resolveCredential().catch(() => void 0);
+    if (credential === void 0) return models;
+    const entitlements = await probeMinimaxEntitlements(
+      credential,
+      models.map((model) => model.id),
+      this.product,
+      this.options.fetchImpl ?? fetch
+    );
+    return models.map((model) => {
+      const entitlement = entitlements.get(model.id);
+      if (entitlement === void 0) return model;
+      return {
+        ...model,
+        entitlement,
+        // ⚠️ 展示名带 M Plan 后缀，让用户在选择器里就能看出这个模型
+        // 需要订阅，而不是选完才发现 402。
+        name: minimaxDisplayName(model.name, entitlement)
+      };
+    });
   }
   /**
    * 完整目录（**不套黑名单**），供 Channel Pack「显示列表」用。

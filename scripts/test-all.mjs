@@ -220,6 +220,9 @@ const suites = [
   ['rate-limit-spread', 'rate-limit-spread-test.mjs', []],
   ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
   ['minimax-refresh-concurrency', 'minimax-refresh-concurrency-test.mjs', []],
+  // 模型额度归属（M Plan 标记）：判据必须来自实测探测，不能写死模型名单 ——
+  // 上游随时会加模型、改归属，写死必然失准。
+  ['minimax-entitlement', 'minimax-entitlement-isolated-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],

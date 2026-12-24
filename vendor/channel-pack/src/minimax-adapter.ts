@@ -63,6 +63,10 @@ import {
   type MinimaxCredential,
   type MinimaxModelEntry,
 } from './minimax.js'
+import {
+  minimaxDisplayName,
+  probeMinimaxEntitlements,
+} from './minimax-entitlement.js'
 
 /**
  * 前缀识别「必须 adaptive thinking」的模型。
@@ -227,9 +231,43 @@ export class MinimaxAdapter extends LlmAdapter {
     return this.catalogGate.run(async () => {
       const fetched = await fetchRemote()
       if (fetched.length === 0) return false
-      this.remoteModels = fetched
+      this.remoteModels = await this.withEntitlements(fetched)
       return true
     }, force)
+  }
+
+  /**
+   * 探测各模型的额度归属，并把结果并入目录条目。
+   *
+   * ⚠️ **探测失败不影响目录**：拿不到凭据 / 网络故障 / 上游异常时，
+   * 原样返回目录（条目无 `entitlement` ⇒ 展示名不加 M Plan 后缀）。
+   * 目录丢失比标记缺失更糟 —— 前者让整个 provider 从选择器消失。
+   *
+   * ⚠️ **只探测一次**：目录被拉下来时才探，结果随目录一起缓存
+   * （`this.remoteModels`）。后续对话不再重复探。
+   */
+  private async withEntitlements(
+    models: readonly MinimaxModelEntry[],
+  ): Promise<readonly MinimaxModelEntry[]> {
+    const credential = await this.options.resolveCredential().catch(() => undefined)
+    if (credential === undefined) return models
+    const entitlements = await probeMinimaxEntitlements(
+      credential,
+      models.map((model) => model.id),
+      this.product,
+      this.options.fetchImpl ?? fetch,
+    )
+    return models.map((model) => {
+      const entitlement = entitlements.get(model.id)
+      if (entitlement === undefined) return model
+      return {
+        ...model,
+        entitlement,
+        // ⚠️ 展示名带 M Plan 后缀，让用户在选择器里就能看出这个模型
+        // 需要订阅，而不是选完才发现 402。
+        name: minimaxDisplayName(model.name, entitlement),
+      }
+    })
   }
 
   /**

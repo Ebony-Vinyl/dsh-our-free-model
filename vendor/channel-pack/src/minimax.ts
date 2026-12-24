@@ -14,6 +14,7 @@ import {
   type MinimaxFallbackModel,
   type MinimaxProduct,
 } from './minimax-product.js'
+import type { MinimaxEntitlement } from './minimax-entitlement.js'
 
 /** 凭据结构（存 `ctx.credentials`）。 */
 export interface MinimaxCredential {
@@ -286,6 +287,17 @@ export interface MinimaxModelEntry {
    * 缺失 ⇒ 未知，不声明开关能力。
    */
   thinkingMode?: string
+  /**
+   * 额度归属：签到积分覆盖 / 需要 M Plan 订阅 / 未知。
+   *
+   * ⚠️ **探测得来，不写死**：上游目录不带任何额度信号（`config.whitelist`
+   * 已否证 —— M4 在白名单内却同样 402），故由
+   * {@link probeMinimaxEntitlements} 实测得出。见 `minimax-entitlement.ts`。
+   *
+   * ⚠️ 缺失 ⇒ 视为 `unknown`（不是 `free`）：把订阅制模型当成免费展示，
+   * 用户照样会撞 402。展示名因此**不加** M Plan 后缀。
+   */
+  entitlement?: MinimaxEntitlement
 }
 
 /** 只放行**安全正整数**。 */
