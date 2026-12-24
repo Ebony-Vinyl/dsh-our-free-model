@@ -70,8 +70,6 @@ npm run start:standalone
 
 仓库根目录的 [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) 是通用入口，安装插件 `dsh-our-free-model@dsh-our-free-model` 即可拿到技能说明（装进 dsh、贡献自查、独立服务）。Codex / Claude Code 也可从同一仓库添加市场后安装同名插件；细节见 [`plugins/dsh-our-free-model/README.md`](plugins/dsh-our-free-model/README.md)。
 
-## 模型从哪里来
-
 <p align="center"><a href="#ofm-station" title="返回站台"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/at-plugin.svg#still"><img src="docs/images/express/at-plugin.svg" width="100%" alt="绿盖咖啡 · 返回站台"></picture></a></p>
 
 在 dsh web 中安装本仓库的 [npm 包](https://www.npmjs.com/package/@ebony-vinyl/dsh-our-free-model)，按实际情况替换 `web`，安装后重启。
