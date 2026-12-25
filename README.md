@@ -125,6 +125,8 @@ EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经
 
 <a name="社区与支持"></a><a name="目录"></a>
 
+**反馈与许愿**：插件和独立版已更新默认反馈地址。若旧版无法连接，请升级后在反馈页重新用 GitHub 登录。
+
 ## 开发与贡献<img src="docs/images/rails/p-tool.svg" width="26" alt="" align="middle">
 
 <p align="center"><a href="CONTRIBUTING.md" title="贡献指南"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-studio.svg#still"><img src="docs/images/rails/mini-studio.svg" width="100%" alt="打开贡献指南"></picture></a></p>

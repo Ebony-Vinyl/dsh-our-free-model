@@ -63,8 +63,8 @@ const feedback = createFeedback({ settings: () => settings, persist })
 
 try {
   await check('未配置 feedbackUrl 时回落到新网关上的收集器', () => {
-    assert.equal(feedbackBaseOf(() => ({ feedbackUrl: '' })), 'https://202.189.51.40/feedback')
-    assert.equal(feedbackBaseOf(() => ({})), 'https://202.189.51.40/feedback')
+    assert.equal(feedbackBaseOf(() => ({ feedbackUrl: '' })), 'https://64.178.100.105/feedback')
+    assert.equal(feedbackBaseOf(() => ({})), 'https://64.178.100.105/feedback')
   })
 
   await check('自定义基址保留路径，只削掉结尾斜杠', () => {
@@ -137,6 +137,12 @@ try {
     pollReply = { status: 'ok', token: 'local-token', login: 'octo' }
     const value = await feedback.poll({ session: 'sess-1' })
     assert.deepEqual(value, { status: 'ok', login: 'octo' })
+    const previous = settings
+    settings = { ...previous, feedbackUrl: '' }
+    assert.equal(feedback.status().signedIn, false)
+    settings = { ...previous, feedbackAuth: { token: 'legacy' } }
+    assert.equal(feedback.status().signedIn, false)
+    settings = previous
     assert.equal(settings.feedbackAuth.token, 'local-token')
   })
 

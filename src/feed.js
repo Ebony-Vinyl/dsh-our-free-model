@@ -613,19 +613,16 @@ export class ReleaseAnnouncementStore {
 // but that one is bound to the paid EAC gateway and validates a star; a change
 // made for feedback must never be able to break the paid lane.
 
-// The collector now runs on the replacement gateway host. An explicit
-// `settings.feedbackUrl` still wins (self-hosted collectors keep working); the
-// default is this host because it is the one every paid-lane user can already
-// reach, and it is the only one whose certificate this plugin can validate.
-const FEEDBACK_DEFAULT_BASE = 'https://202.189.51.40/feedback'
+// 显式 feedbackUrl 优先。旧地址仍可显式指定，保留其私有根证书校验。
+const FEEDBACK_DEFAULT_BASE = 'https://64.178.100.105/feedback'
 const FEEDBACK_MAX_TITLE = 120
 const FEEDBACK_MAX_DETAIL = 8000
 const FEEDBACK_KINDS = new Set(['bug', 'wish'])
 
 // The default collector shares the EAC gateway's private Caddy root and is an
 // IP literal, so there is no public chain to validate. Pin the embedded root
-// for this host only; a self-hosted collector keeps the public trust store.
-const FEEDBACK_PINNED_HOST = new URL(FEEDBACK_DEFAULT_BASE).hostname
+// for the two official hosts only; a self-hosted collector keeps the public trust store.
+const FEEDBACK_PINNED_HOSTS = new Set(['202.189.51.40', new URL(FEEDBACK_DEFAULT_BASE).hostname])
 let feedbackPinnedTrust
 
 function feedbackTrustList() {
@@ -675,7 +672,7 @@ function feedbackPinnedRequest(target, init) {
 function feedbackFetch(url, init = {}) {
   let target
   try { target = new URL(url) } catch { return fetch(url, init) }
-  return target.hostname === FEEDBACK_PINNED_HOST ? feedbackPinnedRequest(target, init) : fetch(url, init)
+  return FEEDBACK_PINNED_HOSTS.has(target.hostname) ? feedbackPinnedRequest(target, init) : fetch(url, init)
 }
 
 const feedbackFail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
@@ -782,6 +779,7 @@ export function createFeedback({ settings, persist, fetch: fetchImpl = feedbackF
   const call = (url, init) => feedbackCall(url, init, fetchImpl)
   const token = () => {
     const value = settings()?.feedbackAuth
+    if (!value?.base || value.base !== feedbackBaseOf(settings)) return null
     return value !== null && typeof value === 'object' && typeof value.token === 'string' && value.token !== '' ? value : null
   }
   return {
@@ -806,12 +804,13 @@ export function createFeedback({ settings, persist, fetch: fetchImpl = feedbackF
     /** Poll the authorization; on success the token is written to this machine's settings. */
     async poll({ session } = {}) {
       if (typeof session !== 'string' || session === '' || session.length > 200) throw feedbackFail(400, '登录会话无效')
-      const body = await call(`${feedbackBaseOf(settings)}/api/auth/poll`, {
+      const base = feedbackBaseOf(settings)
+      const body = await call(`${base}/api/auth/poll`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session }),
       })
       if (body.status === 'ok') {
         if (typeof body.token !== 'string' || body.token === '') throw feedbackFail(502, '反馈服务器未返回登录令牌')
-        persist({ feedbackAuth: { token: body.token, login: String(body.login ?? ''), at: Date.now() } })
+        persist({ feedbackAuth: { base, token: body.token, login: String(body.login ?? ''), at: Date.now() } })
         return { status: 'ok', login: String(body.login ?? '') }
       }
       if (body.status === 'pending') return { status: 'pending' }
