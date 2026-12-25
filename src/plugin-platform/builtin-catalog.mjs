@@ -46,21 +46,74 @@ const PREVIOUS_BUNDLES = Object.freeze([
     trae: '2b4868b74a94eaae9e39176de347e67c730e9177059bb4f95ea03a33857b8258',
     version: '0.1.2',
   },
+  {
+    bundle: '30904fed58b646334b90fd411686b8a93556615ce2deca7b6afcc7e3f7e57c34',
+    trae: '8f7b3ee9644168aaa77a8ff17dded785299cc39a264a266fb9bcc628fadc5143',
+    version: '0.1.2',
+  },
 ])
-const UPDATED_BUNDLE = '30904fed58b646334b90fd411686b8a93556615ce2deca7b6afcc7e3f7e57c34'
-const UPDATED_TRAE = '8f7b3ee9644168aaa77a8ff17dded785299cc39a264a266fb9bcc628fadc5143'
+const UPDATED_BUNDLE = 'd7225cb12364a0695aa8f09bb558cc1fb8604d985576c8f1a4f136f3634f42be'
+const UPDATED_TRAE = 'c41e30aa70c33a22edb01ffd90620ca8182b1496d26af603edc0941ff12c757e'
+const PREVIOUS_PACKAGE_DIGESTS = Object.freeze({
+  trae: PREVIOUS_BUNDLES.map(row => row.trae),
+  agnes: ['82a04aab5657b4fd0df45723242e260e9839ac09cfea51b3586005a8068a1830'],
+  'agy-cli': ['18ba7cda19d27b1fa5e3ffa1f4208bec1db614749fc81969a5b0cd49f68fb287'],
+  atomcode: ['c9cbe419a25467f8a090365674f82dda4f1457f84b3f7b8f903bf7f6f526e1d8'],
+  autoclaw: ['7d47294befce088b73efb36bcfd26241aaef779a4c17f85853e033d0e7aea5e1'],
+  copilot: ['22816894bb83b46ef84c0b3b09739b7d0110cf6ff56753e73a1aadf48c005b17'],
+  'gemini-web': ['52faa0379287b8f781c65277dffd95b72d80148c5bc6420266f90f17937d5b83'],
+  grok: ['dbb8d84e2c96bb7cbd9fcf298111e593d87548288de4024517e500262c0eb274'],
+  gumloop: ['2dbedd12a9ba1f974b78615a35be0e80b42e4ce81607aade009575361bdb0a2c'],
+  joycode: ['22b0c2ea289c9d32e47cf7c74ca9231332120634748849a7004c6a48ac16ddb3'],
+  'kimi-work': ['a09e40785274807bfaced16ea8abea6a095e1dc1576246b1db2320195090f076'],
+  kiro: ['54139bded6fd9fbfee578aa0431cda284919a05fe234b01a4683059cbb9270d3'],
+  qoder: ['551661bfcdf6111bbdb4277c9891301dab17558933c32aa31d3145d4b9c4cabb'],
+  raccoon: ['176d3c88a983355971d74c6e8cf030af4a5e47a57789e815c994e4fb011b8dae'],
+  v0: ['eadf47ef8490d5f75f9a7d43c9c8ccaa1d89276d41f233a39acc944bfb6fa580'],
+  zcode: ['03bc67b786f192b6726324e27c472a99c6900ff37ebb3fccb25d6c099b78aeb3'],
+  zed: ['b05302538290c2b178175b52c546b2c09e89f3d0631e4de77fb0ddf6e046faec'],
+  'zen-free': ['93297af0ec5e50502d10fd4e9fbe18d2ff7cf3f5cba875f4785a916c9d9b441b'],
+})
 export const PREVIOUS_TRAE = PREVIOUS_BUNDLES[0].trae
+
+const PREDECESSOR_VERSIONS = Object.freeze({
+  agnes: '0.1.0',
+  'agy-cli': '0.1.0',
+  atomcode: '0.1.0',
+  autoclaw: '1.0.0',
+  copilot: '0.1.0',
+  'gemini-web': '1.1.0',
+  grok: '0.1.0',
+  gumloop: '0.1.0',
+  joycode: '0.1.0',
+  'kimi-work': '0.1.0',
+  kiro: '0.1.0',
+  'middleware-aelios': '0.1.0',
+  'middleware-nowledge-mem': '0.1.0',
+  'middleware-respire-memory': '0.1.0',
+  qoder: '0.1.0',
+  raccoon: '0.1.0',
+  'tools-search1api': '0.1.0',
+  v0: '0.1.0',
+  zcode: '0.1.0',
+  zed: '0.1.0',
+  'zen-free': '0.1.0',
+})
 
 // Only the host that verified the complete replacement archive can mint this
 // transition. Never derive either identity from the writable installation store.
 const upgrades = new WeakMap()
 export const builtinUpgrade = installation => upgrades.get(installation)
 export const builtinUpgradeCandidates = upgrade => upgrade?.candidates ?? []
+export const builtinUpgradeRequests = upgrade => upgrade?.requests ?? (upgrade?.request ? [upgrade.request] : [])
+export const builtinUpgradeDigests = upgrade => upgrade?.previousDigests
 export function registerBuiltinUpgrade(installation, bundle, directory) {
   if (bundle.digest !== UPDATED_BUNDLE) return installation
   const current = bundle.initialRequests
   const candidates = PREVIOUS_BUNDLES.map(previous => {
-    const previousRequests = current.map(item => item.id === 'trae' ? { ...item, version: previous.version } : item)
+    const previousRequests = current.map(item => item.id === 'trae'
+      ? { ...item, version: previous.version }
+      : { ...item, version: PREDECESSOR_VERSIONS[item.id] ?? item.version })
     return {
       artifactDigest: previous.trae,
       previous: {
@@ -69,11 +122,22 @@ export function registerBuiltinUpgrade(installation, bundle, directory) {
       },
     }
   })
+  const byId = new Map(bundle.packages.map(pkg => [pkg.id, pkg]))
+  const requests = Object.keys(PREVIOUS_PACKAGE_DIGESTS)
+    .map(id => {
+      const req = current.find(item => item.id === id)
+      const pkg = byId.get(id)
+      return req && pkg ? { ...req, artifactDigest: pkg.checked.descriptor.digest } : null
+    })
+    .filter(Boolean)
+  const previousDigests = new Map(Object.entries(PREVIOUS_PACKAGE_DIGESTS).map(([id, digests]) => [id, new Set(digests)]))
   upgrades.set(installation, {
     directory,
     candidates,
     current: { catalog: structuredClone(bundle.catalog), initialRequests: structuredClone(current) },
     request: { ...current.find(item => item.id === 'trae'), artifactDigest: UPDATED_TRAE },
+    requests,
+    previousDigests,
   })
   return installation
 }

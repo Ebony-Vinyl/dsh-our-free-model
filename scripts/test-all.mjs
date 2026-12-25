@@ -263,6 +263,7 @@ const suites = [
   ['standalone-lan', 'standalone-lan-test.mjs', []],
   ['standalone-health', 'standalone-health-test.mjs', []],
   ['standalone-frontend', 'standalone-frontend-test.mjs', []],
+  ['frontend-motion', 'frontend-motion-test.mjs', []],
   ['standalone-workflows', 'standalone-workflows-test.mjs', []],
   ['standalone-format', 'standalone-format-test.mjs', []],
   ['standalone-visibility-ui', 'standalone-visibility-ui-test.mjs', []],

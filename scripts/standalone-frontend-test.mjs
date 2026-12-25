@@ -5,6 +5,8 @@ import { buildStats } from '../src/core/stats.js'
 import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
 import { usageDays, usageModels, usageSamples } from '../packages/standalone/frontend/usage-data.mjs'
 import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } from '../packages/standalone/frontend/settings-data.mjs'
+import { mergeNativeRegistryEntry } from '../packages/standalone/frontend/native-data.mjs'
+import { readClientSource } from './build-client.mjs'
 import { verifySettingsHost } from './standalone-settings-host-test.mjs'
 import { verifyModelOperation } from './standalone-model-operation-test.mjs'
 import { verifyChannelFilters } from './standalone-channel-filter-test.mjs'
@@ -300,4 +302,32 @@ assert.deepEqual(savedSettings, {
 await verifySettingsHost()
 await verifyModelOperation()
 verifyChannelFilters()
+assert.deepEqual(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', installed: false, updateAvailable: false }, undefined),
+  { id: 'trae', version: '0.1.3', installed: false, updateAvailable: false },
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.2', enabled: true }).updateAvailable,
+  true,
+  '已安装旧版原生包应标记可更新',
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.3', enabled: false }).updateAvailable,
+  false,
+  '同版本原生包不应提示更新',
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.2', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.10', enabled: true }).updateAvailable,
+  false,
+  '原生版本比较应遵循 semver 数值顺序（0.1.10 > 0.1.2）',
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', pinnedVersion: '0.1.2', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.2', enabled: true }).updateAvailable,
+  false,
+  '已固定版本的原生包不应提示更新',
+)
+const clientSource = readClientSource()
+assert.ok(clientSource.parts.some(part => part.name === 'src/semver.js'), '插件端必须复用共享 semver 模块')
+const clientSemver = vm.runInNewContext(`${clientSource.parts.find(part => part.name === 'src/semver.js').bytes.toString('utf8')}\n({ compareVersions })`)
+assert.equal(clientSemver.compareVersions('0.1.2', '0.1.10'), -1)
 console.log('standalone-frontend: 资源登记、四页面分包、模型筛选、统计日期分页、设置校验与草稿同步、迟到摘要及退出保存检查通过')

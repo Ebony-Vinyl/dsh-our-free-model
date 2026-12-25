@@ -191,6 +191,47 @@ try {
     assert.equal(response.status, 404)
   })
 
+  for (const [name, module] of [
+    ['插件', await import('../src/feed.js')],
+    ['独立版', await import('../packages/standalone/feedback.mjs')],
+  ]) {
+    await check(name + '切换收集器后拒绝旧令牌，重新登录后经反代落盘', async () => {
+      let requests = 0
+      const proxy = http.createServer((req, res) => {
+        requests++
+        if (!req.url.startsWith('/feedback/')) return res.writeHead(404).end()
+        const upstream = http.request(base + req.url.slice('/feedback'.length), {
+          method: req.method, headers: req.headers,
+        }, response => {
+          res.writeHead(response.statusCode, response.headers)
+          response.pipe(res)
+        })
+        upstream.on('error', () => res.writeHead(502).end())
+        req.pipe(upstream)
+      })
+      await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+      try {
+        pollState = 'granted'
+        const config = { feedbackUrl: base }
+        const client = module.createFeedback({ settings: () => config, persist: patch => Object.assign(config, patch) })
+        const login = async () => assert.equal((await client.poll(await client.start())).status, 'ok')
+        await login()
+        config.feedbackUrl = 'http://127.0.0.1:' + proxy.address().port + '/feedback/'
+        const payload = { kind: 'wish', title: name, detail: 'offline migration test' }
+        await assert.rejects(client.submit(payload), { statusCode: 401 })
+        assert.equal(requests, 0)
+        await login()
+        const { id } = await client.submit(payload)
+        assert.equal(requests, 3)
+        const files = fs.readdirSync(dataDir, { recursive: true }).filter(file => path.basename(file) === id + '.json')
+        assert.equal(files.length, 1)
+        const file = path.join(dataDir, files[0])
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).title, name)
+        assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+      } finally { proxy.close() }
+    })
+  }
+
   await check('未配置客户端时登录明确报错', async () => {
     const bare = path.join(dataDir, 'bare.mjs')
     fs.writeFileSync(bare, serverSource)

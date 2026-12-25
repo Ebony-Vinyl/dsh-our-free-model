@@ -15,10 +15,8 @@ import https from 'node:https'
 import tls from 'node:tls'
 import { loadEacRootCa } from '../../src/eac.js'
 
-// 收集端现在跑在替换后的网关主机上。显式 `settings.feedbackUrl` 仍然优先
-// （自建收集器不受影响）；默认值用这台主机，因为付费通道用户本来就能连到它，
-// 而且它是本插件唯一能验证证书的那一台。
-const DEFAULT_BASE = 'https://202.189.51.40/feedback'
+// 显式 feedbackUrl 优先。旧地址仍可显式指定，保留其私有根证书校验。
+const DEFAULT_BASE = 'https://64.178.100.105/feedback'
 const MAX_TITLE = 120
 const MAX_DETAIL = 8000
 const KINDS = new Set(['bug', 'wish'])
@@ -26,8 +24,8 @@ const KINDS = new Set(['bug', 'wish'])
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 
 // 默认收集端与 EAC 网关共用同一套 Caddy 私有根证书，且地址是 IP 字面量，
-// 没有公共链可验。只对这台主机固定内置根证书；自建收集器继续走公共信任库。
-const PINNED_HOST = new URL(DEFAULT_BASE).hostname
+// 没有公共链可验。只对新旧两台主机固定内置根证书；自建收集器继续走公共信任库。
+const PINNED_HOSTS = new Set(['202.189.51.40', new URL(DEFAULT_BASE).hostname])
 let pinnedTrust
 
 function trustList() {
@@ -74,7 +72,7 @@ function pinnedRequest(target, init) {
 function feedbackFetch(url, init = {}) {
   let target
   try { target = new URL(url) } catch { return fetch(url, init) }
-  return target.hostname === PINNED_HOST ? pinnedRequest(target, init) : fetch(url, init)
+  return PINNED_HOSTS.has(target.hostname) ? pinnedRequest(target, init) : fetch(url, init)
 }
 
 /**
@@ -152,6 +150,7 @@ async function call(url, init = {}) {
 export function createFeedback({ settings, persist }) {
   const token = () => {
     const value = settings()?.feedbackAuth
+    if (!value?.base || value.base !== baseOf(settings)) return null
     return value && typeof value.token === 'string' && value.token !== '' ? value : null
   }
   return {
@@ -180,7 +179,7 @@ export function createFeedback({ settings, persist }) {
       })
       if (body.status === 'ok') {
         if (typeof body.token !== 'string' || body.token === '') throw fail(502, '反馈服务器未返回登录令牌')
-        persist({ feedbackAuth: { token: body.token, login: String(body.login ?? ''), at: Date.now() } })
+        persist({ feedbackAuth: { base, token: body.token, login: String(body.login ?? ''), at: Date.now() } })
         return { status: 'ok', login: String(body.login ?? '') }
       }
       if (body.status === 'pending') return { status: 'pending' }

@@ -62175,6 +62175,20 @@ var MinimaxAdapter = class extends LlmAdapter9 {
             continue;
           }
         }
+        if (response.status === 429) {
+          const cooldown = cooldownMs(this.product.id, "rate_limit", retryAfterMsFromResponse(response.headers));
+          const switched = await this.switchAccountOnRateLimit(options, triedAccounts, activeAccountId, cooldown);
+          if (switched !== void 0) {
+            credential = switched.credential;
+            activeAccountId = switched.accountId;
+            continue;
+          }
+          throw new LlmError18(
+            `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `\uFF08\u5DF2\u5C1D\u8BD5 ${triedAccounts.size} \u4E2A\u8D26\u53F7\uFF09` : ""}`,
+            "RATE_LIMIT",
+            { status: response.status, providerRetryAfterMs: cooldown }
+          );
+        }
         const code = response.status === 402 ? "QUOTA_EXCEEDED" : httpErrorCode2(response.status);
         throw new LlmError18(
           `minimax: HTTP ${response.status}${text === "" ? "" : ` \u2014 ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `\uFF08\u5DF2\u5C1D\u8BD5 ${triedAccounts.size} \u4E2A\u8D26\u53F7\uFF09` : ""}`,
@@ -62205,6 +62219,26 @@ var MinimaxAdapter = class extends LlmAdapter9 {
     if (pool === void 0) return void 0;
     if (activeAccountId !== void 0 && activeAccountId.length > 0) {
       await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs());
+      tried.add(activeAccountId);
+    }
+    const next = await pool.getAvailableAccount(this.product.id, options.model, tried);
+    if (next === null || tried.has(next.entry.id)) return void 0;
+    tried.add(next.entry.id);
+    return { credential: next.credential, accountId: next.entry.id };
+  }
+  /**
+   * 429（短时限流）时：**标记当前账号该模型冷却到 `now + cooldown`，然后切下一个账号**。
+   *
+   * 与 `switchAccountOnQuota` 同口径（402 是当日额度，429 是短时限流，冷却语义分开）：
+   * - 只标记「账号 + 模型」；`cooldown` 已由 `cooldownMs` 按 Retry-After 或默认 60s 计算并封顶；
+   * - 用本次实际使用的 `activeAccountId` 标记，并传入 `tried`，避免在 A/B 间空转；
+   * - 无可切换账号时返回 `undefined`，由调用方抛出带 `providerRetryAfterMs` 的 RATE_LIMIT。
+   */
+  async switchAccountOnRateLimit(options, tried, activeAccountId, cooldown) {
+    const pool = this.options.accountPool;
+    if (pool === void 0) return void 0;
+    if (activeAccountId !== void 0 && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, Date.now() + cooldown);
       tried.add(activeAccountId);
     }
     const next = await pool.getAvailableAccount(this.product.id, options.model, tried);

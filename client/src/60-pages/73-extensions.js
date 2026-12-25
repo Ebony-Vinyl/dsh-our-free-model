@@ -122,8 +122,25 @@
         try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
       }
       const installed = state.installed ?? []
+      /* The native installation store's roster, as `/extensions` reports it.
+         `undefined` when the server did not send one (older host, or a failed
+         read) — never default it to an empty list, or a mounted store would look
+         like an unmounted one and every native card would grey out. */
+      const nativeStore = state.native
+      const nativeById = new Map(nativeStore?.available === true ? (nativeStore.packages ?? []).map(row => [row.id, row]) : [])
       const registry = state.registry
-      const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      const registryPlugins = (registry?.plugins ?? []).map(plugin => {
+        const owned = nativeById.get(plugin.id)
+        if (owned === undefined) return plugin
+        return {
+          ...plugin,
+          installed: true,
+          installedVersion: owned.version,
+          enabled: owned.enabled === true,
+          updateAvailable: !plugin.pinnedVersion && compareVersions(owned.version, plugin.version) < 0,
+        }
+      })
+      const registryById = new Map(registryPlugins.map(plugin => [plugin.id, plugin]))
       const stats = state.marketStats?.items ?? []
       const statsById = new Map(stats.map(row => [row.itemId, row]))
       const known = stats.filter(row => row.known === true)
@@ -185,11 +202,6 @@
             disabled: busyId !== '' || voting !== '' || stat.known !== true || typeof stat.liked !== 'boolean' },
             stat.liked === true ? t('plugins.stats.unlike') : t('plugins.stats.like')))
       }
-      /* The native installation store's roster, as `/extensions` reports it.
-         `undefined` when the server did not send one (older host, or a failed
-         read) — never default it to an empty list, or a mounted store would look
-         like an unmounted one and every native card would grey out. */
-      const nativeStore = state.native
       /* A native install lands in the store, not the VM lock, so the Installed
          tab — which reads that lock — never listed one. Merge the store's roster
          in: a package the user just installed has to appear where they look for
@@ -204,7 +216,7 @@
         : []
       const installedWithNative = [...installed, ...nativeInstalledRows]
       const needle = query.trim().toLowerCase()
-      const discover = (registry?.plugins ?? []).filter(plugin => {
+      const discover = registryPlugins.filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
         /* Tags ride the haystack: "kilo" should find the entry that is tagged kilo
            even when its name never says it. */
@@ -222,7 +234,7 @@
         }
         discover.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
       }
-      const indexRows = registry?.plugins ?? []
+      const indexRows = registryPlugins
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
          and an "update all" beside it, so a stale shelf never hides. */

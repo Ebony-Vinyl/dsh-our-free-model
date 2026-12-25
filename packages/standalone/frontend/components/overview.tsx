@@ -6,7 +6,7 @@ import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
 import { formatNumber, formatCompact } from '../format.mjs'
 import '../usage.css'
-import { useAnimatedNumber, useHoverIntent, useReveal, useSpotlight, useTilt } from '../motion/hooks'
+import { useAnimatedNumber, useReveal } from '../motion/hooks'
 import type { Host, LocalStudioPage, Snapshot } from '../types'
 
 const number = (value: number) => formatNumber(value, numLocale())
@@ -21,17 +21,6 @@ export const AnimatedNumber = memo(function AnimatedNumber({ value, format = num
   const formatted = format(value)
   return <span className="animated-number" ref={ref} aria-label={formatted} />
 })
-
-function useCardMotion() {
-  const tilt = useTilt<HTMLDivElement>(3, 2)
-  const spotlight = useSpotlight<HTMLDivElement>()
-  const intent = useHoverIntent<HTMLDivElement>({ delay: 100 })
-  return useCallback((node: HTMLDivElement | null) => {
-    tilt.current = node
-    spotlight.current = node
-    intent.current = node
-  }, [tilt, spotlight, intent])
-}
 
 /** 把一串数字压成一条通栏趋势带（viewBox 宽 100 高 26，preserveAspectRatio=none 拉伸）。 */
 function sparkGeometry(values: number[]): { line: string; area: string } | undefined {
@@ -52,9 +41,8 @@ const MetricCard = memo(function MetricCard({ name, value, detail, icon: Icon, t
   name: string; value: number; detail: string; format?(value: number): string
   icon: typeof Boxes; trend: number[]
 }) {
-  const ref = useCardMotion()
   const spark = sparkGeometry(trend)
-  return <Card className="ov-metric ov-intent-card m-tilt m-spot" ref={ref}>
+  return <Card className="ov-metric">
     <div><span>{name}</span><div className="ov-metric-icon"><Icon size={17} weight="duotone" /></div></div>
     <strong><AnimatedNumber value={value} format={format} /></strong><p>{detail}</p>
     {spark ? <svg className="ov-spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
@@ -99,7 +87,6 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
   ]
 
   const reveal = useReveal<HTMLDivElement>(sources.length)
-  const quickRef = useCardMotion()
 
   const copyEndpoint = () => {
     void host.copy(`${summary.baseUrl}/v1`).then(() => {
@@ -142,7 +129,7 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
         <div className="card-foot"><span>{t('ov.chartFoot')}</span><button onClick={() => host.navigate('usage')}>{t('ov.viewAllUsage')} <ArrowRight size={13} /></button></div>
       </Card>
 
-      <Card className="ov-quick ov-intent-card m-tilt m-spot" ref={quickRef}>
+      <Card className="ov-quick">
         <div className="ov-quick-icon"><Terminal size={19} weight="duotone" /></div>
         <h2>{t('nav.connection')}</h2><p>{t('ov.quickSub')}</p>
         <label>API BASE URL</label>

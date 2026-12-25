@@ -225,11 +225,10 @@ button { font: inherit; color: inherit; }
   pointer-events: none;
   transform: translate3d(var(--glider-x, 0px), var(--glider-y, 0px), 0);
   transition:
-    transform 320ms var(--ease-spring),
-    width 260ms var(--ease-out-expo),
-    height 260ms var(--ease-out-expo),
-    opacity 140ms ease;
-  will-change: transform, width, height;
+    transform var(--dur-base) var(--ease-out-expo),
+    width var(--dur-base) var(--ease-out-expo),
+    height var(--dur-base) var(--ease-out-expo),
+    opacity var(--dur-fast) ease;
 }
 [data-theme="dark"] .console-nav-glider {
   box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 8%);
@@ -277,8 +276,9 @@ button { font: inherit; color: inherit; }
   font-weight: 560;
 }
 .console-nav-item.selected svg { opacity: 1; }
-.console-nav.has-glider .console-nav-item:hover,
+/* 滑块画出当前页的底色，悬停项用更浅的一档，两者不会混淆 */
 .console-nav.has-glider .console-nav-item.selected { background: transparent; }
+.console-nav.has-glider .console-nav-item:hover:not(.selected) { background: color-mix(in srgb, var(--bg-3) 60%, transparent); }
 .console-nav-item .ofm-icon { color: var(--fg-1); }
 .console-nav-item:hover .ofm-icon,
 .console-nav-item.selected .ofm-icon { color: var(--fg-0); }
@@ -541,17 +541,6 @@ button { font: inherit; color: inherit; }
   background: var(--accent-hover);
   box-shadow: var(--shadow-accent);
 }
-/* 主按钮上掠过一道光：只跑一次，不循环，避免廉价感 */
-.ui-button-default::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, var(--sheen) 50%, transparent 70%);
-  opacity: 0;
-}
-.ui-button-default:not(:disabled):hover::after { animation: m-sheen 900ms var(--ease-out-expo); }
-
 .ui-button-outline {
   background: var(--bg-1);
   border-color: var(--line-2);
@@ -591,11 +580,8 @@ button { font: inherit; color: inherit; }
     box-shadow var(--dur-base) var(--ease-out-expo),
     background-color var(--dur-base) var(--ease-out-expo);
 }
-/* 顶部一道 1px 高光，让卡片看起来有厚度而不是贴纸。
-   加了 .m-spot 的卡片由聚光灯接管同一个 ::before（见 system/motion.css），
-   否则两条规则抢一个伪元素：聚光灯的 inset/height 会被这里的 1px 覆盖，
-   效果变成"只有一条线"，而 useSpotlight 仍在逐帧写坐标。 */
-.ui-card:not(.m-spot)::before {
+/* 顶部一道 1px 高光，让卡片看起来有厚度而不是贴纸。 */
+.ui-card::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -744,7 +730,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .ui-switch.on { background: var(--accent); border-color: transparent; }
 .ui-switch.on > span { background: var(--accent-ink); transform: translateX(14px); }
 .ui-switch:disabled { opacity: .4; cursor: not-allowed; }
-.ui-switch.on > span { animation: m-ink-spread 320ms var(--ease-spring); }
 
 /* 载入指示 */
 .ui-spinner {

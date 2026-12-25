@@ -277,14 +277,7 @@
         onMouseLeave: scheduleDockClose,
       },
         /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
-        h('div', {
-          className: 'ofm_island',
-          onMouseMove: event => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            event.currentTarget.style.setProperty('--ofm-mx', `${Math.round(event.clientX - rect.left)}px`)
-            event.currentTarget.style.setProperty('--ofm-my', `${Math.round(event.clientY - rect.top)}px`)
-          },
-        },
+        h('div', { className: 'ofm_island' },
           h('button', {
             type: 'button',
             className: 'ofm_navbrand',

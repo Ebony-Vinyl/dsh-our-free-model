@@ -96,7 +96,13 @@ export async function installNativeMarketRow(candidatePromise, row, { version, t
   if (typeof artifactDigest !== 'string' || !/^[0-9a-f]{64}$/.test(artifactDigest)) {
     throw Object.assign(new Error('INSTALL_NATIVE_ARTIFACT_REQUIRED'), { code: 'INSTALL_NATIVE_ARTIFACT_REQUIRED' })
   }
-  const request = { id: row.id, version: wanted, artifactDigest }
+  // Built-in packages record provenance.sourceId = 'builtin-bundle'; a market
+  // install targets the signed official native source so upgrading a built-in
+  // installs an overlay instead of re-resolving against the static bundle.
+  const sourceId = typeof row.nativeArtifact?.sourceId === 'string' && row.nativeArtifact.sourceId !== ''
+    ? row.nativeArtifact.sourceId
+    : 'official'
+  const request = { id: row.id, version: wanted, sourceId, artifactDigest }
   const plan = await candidate.dispatch({ method: 'packages.plan', params: { requests: [request] } }, { signal: AbortSignal.timeout(timeoutMs) })
   const status = await candidate.dispatch({ method: 'packages.apply', params: { planId: plan.id } }, { signal: AbortSignal.timeout(timeoutMs) })
   const installed = (status?.packages ?? []).find(item => item.id === row.id)

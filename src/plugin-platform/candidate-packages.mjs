@@ -6,7 +6,7 @@ import { openSources } from './sources/index.mjs'
 import { openInstallStore } from './install/index.mjs'
 import { checkAbort } from './install/errors.mjs'
 import { verifyArtifact, artifactVerifierBinding } from './artifacts/index.mjs'
-import { BUILTIN_AUTHORITY, BUILTIN_SOURCE_ID, builtinUpgrade, builtinUpgradeCandidates } from './builtin-catalog.mjs'
+import { BUILTIN_AUTHORITY, BUILTIN_SOURCE_ID, builtinUpgrade, builtinUpgradeCandidates, builtinUpgradeRequests, builtinUpgradeDigests } from './builtin-catalog.mjs'
 
 const request = value => {
   exactObject(value, ['id', 'version', 'sourceId', 'artifactDigest'])
@@ -30,15 +30,20 @@ export async function openCandidatePackages({ directory, runtime, configuration,
     let requests = snapshot.revision === 0 ? configuration.initialRequests : []
     const upgrade = builtinUpgrade(configuration)
     if (snapshot.revision > 0 && upgrade?.directory === path.resolve(directory)) {
-      const installed = snapshot.active.trae
-      const pin = snapshot.settings.trae?.pin
-      const candidate = builtinUpgradeCandidates(upgrade).find(row => row.artifactDigest === installed?.artifactDigest)
-      // Never replace an overlay, reinstall an uninstalled package or undo a
-      // rollback. The builtin slot advances only when the transaction commits.
-      if (candidate && installed?.origin === 'builtin' &&
-          installed.provenance.sourceId === BUILTIN_SOURCE_ID && installed.provenance.authority === BUILTIN_AUTHORITY &&
-          snapshot.builtins.trae?.artifactDigest === candidate.artifactDigest && (!pin || pin === upgrade.request.version)) {
-        requests = [upgrade.request]
+      const digestsById = builtinUpgradeDigests(upgrade)
+      const fallbackDigests = new Set(builtinUpgradeCandidates(upgrade).map(row => row.artifactDigest))
+      for (const req of builtinUpgradeRequests(upgrade)) {
+        const installed = snapshot.active[req.id]
+        const pin = snapshot.settings[req.id]?.pin
+        const allowed = digestsById?.get(req.id) ?? (req.id === 'trae' ? fallbackDigests : undefined)
+        // Never replace an overlay, reinstall an uninstalled package or undo a
+        // rollback. The builtin slot advances only when the transaction commits.
+        if (installed?.origin === 'builtin' &&
+            installed.provenance.sourceId === BUILTIN_SOURCE_ID && installed.provenance.authority === BUILTIN_AUTHORITY &&
+            allowed?.has(installed.artifactDigest) &&
+            snapshot.builtins[req.id]?.artifactDigest === installed.artifactDigest && (!pin || pin === req.version)) {
+          requests.push(req)
+        }
       }
     }
     if (requests?.length) {

@@ -19,9 +19,24 @@ const runtimeOwners = new WeakSet()
 const recordCount = state => Object.keys(state.active).length + Object.keys(state.builtins).length + Object.keys(state.retained).length + Object.values(state.history).reduce((n, rows) => n + rows.length, 0)
 const dataId = value => { if (typeof value !== 'string' || !/^[a-f0-9-]{36}$/.test(value)) fail('INSTALL_RECOVERY_REQUIRED'); return value }
 
+function checkJsonDepth(value, maxDepth = 64) {
+  const stack = [[value, 0]]
+  while (stack.length) {
+    const [node, depth] = stack.pop()
+    if (depth > maxDepth) fail('INSTALL_RECOVERY_REQUIRED')
+    if (node && typeof node === 'object') {
+      for (const child of Object.values(node)) if (child && typeof child === 'object') stack.push([child, depth + 1])
+    }
+  }
+}
+
 async function readJson(file, maximum = 16 * 1024 * 1024) {
   const stat = await plain(file); if (stat.size > maximum) fail('INSTALL_RECOVERY_REQUIRED')
-  try { const value = JSON.parse(await fs.readFile(file, 'utf8')); assertContract('JsonValue', value); return value } catch { fail('INSTALL_RECOVERY_REQUIRED') }
+  try {
+    const value = JSON.parse(await fs.readFile(file, 'utf8'))
+    checkJsonDepth(value)
+    return value
+  } catch { fail('INSTALL_RECOVERY_REQUIRED') }
 }
 async function ancestors(input) {
   let cursor = path.resolve(input)

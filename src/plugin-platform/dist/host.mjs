@@ -38,7 +38,7 @@ import {
 import {
   readIndex,
   writeAtomic
-} from "./chunk-JKSXAL4B.mjs";
+} from "./chunk-TOATLY63.mjs";
 import {
   bounded,
   canonical,
@@ -65,6 +65,7 @@ import {
   TransportError,
   builtinUpgrade,
   builtinUpgradeCandidates,
+  builtinUpgradeDigests,
   defaultProductionBundleRoot,
   fail,
   lifetime,
@@ -77,7 +78,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-U7PWMURQ.mjs";
+} from "./chunk-23ODTGDT.mjs";
 import {
   WINDOWS_ADMINISTRATORS_SID,
   cleanPowerShellEnv,
@@ -4743,7 +4744,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-QSN67THC.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-ESH23QQU.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -5930,6 +5931,10 @@ var reasoningOf = (model) => {
   return effortsOf(model).length > 0;
 };
 var visionOf = (model) => model?.inputModalities?.includes("image") === true;
+var statsFailure = (failure4) => ({
+  ...typeof failure4?.code === "string" && failure4.code.length > 0 ? { code: failure4.code } : {},
+  ...Number.isInteger(failure4?.status) ? { status: failure4.status } : {}
+});
 function preferredBinding(entries) {
   return [...entries].sort((left, right) => {
     const lc = contextWindowOf(left.model) ?? 0, rc = contextWindowOf(right.model) ?? 0;
@@ -6144,7 +6149,11 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         ok = true;
         return outcome;
       } catch (error) {
-        failure4 = { code: error?.code, status: error?.statusCode, aborted: request.signal?.aborted };
+        const aborted4 = request.signal?.aborted === true || error?.code === "CANCELLED";
+        const rawCode = typeof error?.code === "string" && error.code.length > 0 ? error.code : void 0;
+        const code = aborted4 ? "ABORTED" : rawCode === "INCOMPLETE_STREAM" ? "STREAM_CUT" : rawCode;
+        const status = [error?.statusCode, error?.status].find((value) => Number.isInteger(value) && value >= 100 && value <= 599);
+        failure4 = { ...code ? { code } : {}, ...status === void 0 ? {} : { status }, aborted: aborted4 };
         throw error;
       } finally {
         attempt?.finish(failure4);
@@ -6152,7 +6161,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           await stream?.return?.();
         } finally {
           if (candidate.applyHooks) await candidate.applyHooks(hookEvent("response", {}), { ...hookContext, phase: "cleanup", signal: void 0, success: ok }).catch((error) => logger.warn?.(`our-free-model: native hook cleanup failed (${error.code ?? "HOOK_CLEANUP_FAILED"})`));
-          if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, activeModel.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin: origin2, elapsedMs: Date.now() - started, aborted: request.signal?.aborted === true });
+          if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, activeModel.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin: origin2, elapsedMs: Date.now() - started, aborted: failure4?.aborted === true || request.signal?.aborted === true, ...ok ? {} : { failure: statsFailure(failure4) } });
           if (dispatched && stats && request.recordTurn !== false) recordTurn(stats, { at: started, model: request.model, ok, recovered: false, attempts: 1, origin: origin2 });
         }
       }
@@ -8586,10 +8595,11 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
           if (cleanupIndex !== -1) cleanups.splice(cleanupIndex, 1);
         }
         const upgrade = builtinUpgrade(installation);
-        const candidate = packageId === "trae" && upgrade ? builtinUpgradeCandidates(upgrade).find((row) => row.artifactDigest === current?.artifactDigest) : void 0;
-        if (!candidate) continue;
-        const root = path13.join(dataDir, "native-installation", "artifacts", candidate.artifactDigest);
-        const checked2 = verifyArtifact(root, { expectedDigest: candidate.artifactDigest });
+        const allowed = builtinUpgradeDigests(upgrade)?.get(packageId) ?? (packageId === "trae" && upgrade ? new Set(builtinUpgradeCandidates(upgrade).map((row) => row.artifactDigest)) : void 0);
+        const matchedDigest = allowed?.has(current?.artifactDigest) ? current.artifactDigest : void 0;
+        if (!matchedDigest) continue;
+        const root = path13.join(dataDir, "native-installation", "artifacts", matchedDigest);
+        const checked2 = verifyArtifact(root, { expectedDigest: matchedDigest });
         await bindPackage({ id: packageId, root, checked: checked2 });
       }
     },
