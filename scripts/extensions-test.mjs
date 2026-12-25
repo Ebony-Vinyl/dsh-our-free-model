@@ -34,8 +34,10 @@ process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
 const workersLoaded = new Set()
 const workersStopped = new Set()
 const workerLoadIds = []
+let dropWorkerPing = false
 const workerPostMessage = Worker.prototype.postMessage
 Worker.prototype.postMessage = function (message, ...rest) {
+  if (dropWorkerPing && message?.action === 'ping') return
   if (message !== null && typeof message === 'object' && message.action === 'load') {
     workersLoaded.add(this)
     workerLoadIds.push(message.manifest?.id ?? '')
@@ -104,9 +106,27 @@ export default {
 }
 `
 
-const enhancementSource = `export default {
+const enhancementSource = `let finishRequest
+let delayModels = false
+let usageCount = 0
+export default {
   onRequest(ctx, body, meta) {
-    return { ...body, ofm_fixture_marker: 'on' }
+    if (body.delayRequest) {
+      delayModels = true
+      return new Promise(resolve => { finishRequest = resolve })
+    }
+    finishRequest?.({ late: true })
+    finishRequest = undefined
+    return { ...body, ofm_fixture_marker: 'on', usageCount }
+  },
+  onModels(ctx, rows) {
+    if (!delayModels) return rows
+    delayModels = false
+    return new Promise(() => {})
+  },
+  onUsage(ctx, record) {
+    if (record.delayUsage) return new Promise(() => {})
+    usageCount += 1
   },
 }
 `
@@ -172,7 +192,7 @@ function makeRegistry() {
     schemaVersion: 1, id: 'fixture-enhancement', version: '1.1.0', type: 'enhancement',
     name: 'Fixture Enhancement', description: 'marks outgoing bodies', author: 'test', license: 'MIT',
     permissions: { network: [], secrets: [], storage: false },
-    hooks: ['onRequest'],
+    hooks: ['onRequest', 'onModels', 'onUsage'],
   }
   const brokenManifest = {
     schemaVersion: 1, id: 'fixture-broken', version: '1.0.0', type: 'channel',
@@ -323,9 +343,17 @@ stores.catalogStore.update({ kiloRows: [{ id: 'kilo-auto/free', name: 'Kilo Auto
 stores.catalogStore.flush()
 
 let catalogChanged = 0
+const hookTimeouts = new Set()
 const extensions = createExtensionRuntime({
   dataDir: runtimeDataDir,
-  logger: { warn: (...a) => console.error('WARN', ...a), info: () => {} },
+  logger: {
+    warn(message) {
+      const hook = /fixture-enhancement" (onRequest|onUsage|onModels) failed .*did not answer/.exec(message)
+      if (hook) hookTimeouts.add(hook[1])
+      console.error('WARN', message)
+    },
+    info: () => {},
+  },
   hostVersion: '2.8.1',
   onCatalogChanged: () => { catalogChanged += 1 },
 })
@@ -451,6 +479,32 @@ console.log('\n=== 5. an enhancement rewrites outgoing bodies, fail-open ===')
   const enhancer = extensions.listInstalled().find(row => row.id === 'fixture-enhancement')
   check('a module without selfTest does not advertise it', enhancer.selfTestAvailable, false)
   check('a self-test without the hook reports the miss', await extensions.runSelfTest('fixture-enhancement'), { ok: false, message: 'the extension does not implement selfTest' })
+
+  const catalog = extensions.catalog
+  const delayed = extensions.applyRequestHooks({ delayRequest: true }, {})
+  extensions.noteUsage({ delayUsage: true })
+  await extensions.init()
+  check('a slow request hook passes the original body through', await delayed, { delayRequest: true })
+  check('a slow model hook passes the catalog through', extensions.catalog, catalog)
+  check('all three enhancement hooks reached their own deadlines', [...hookTimeouts].sort(), ['onModels', 'onRequest', 'onUsage'])
+  check('the worker remains ready after slow hooks', extensions.isRunning('fixture-enhancement'), true)
+  const first = await extensions.applyRequestHooks({ turn: 1 }, {})
+  check('a late reply cannot replace the next rewrite', [first.turn, first.ofm_fixture_marker], [1, 'on'])
+  extensions.noteUsage({ tokens: 1 })
+  const second = await extensions.applyRequestHooks({ turn: 2 }, {})
+  check('usage observation resumes on the same worker', second.usageCount, first.usageCount + 1)
+
+  // Simulate a stalled event loop without spinning a worker thread.
+  const worker = [...workersLoaded].at(-1)
+  dropWorkerPing = true
+  try {
+    const stopped = new Promise(resolve => worker.once('exit', resolve))
+    extensions.noteUsage({ delayUsage: true })
+    await Promise.race([stopped, new Promise(resolve => setTimeout(resolve, 4_000).unref())])
+    check('a stalled worker is still stopped after a missed ping', extensions.isRunning('fixture-enhancement'), false)
+  } finally {
+    dropWorkerPing = false
+  }
 
   // Fail-open: uninstall the enhancement and the same turn ships unmarked.
   await extensions.uninstall('fixture-enhancement')
