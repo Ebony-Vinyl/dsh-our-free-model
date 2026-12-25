@@ -116,7 +116,19 @@ export function fromGeminiRequest(body, model) {
     messages.push({ role: 'system', content })
   }
   const pending = []
-  const ids = new Set()
+  // Reserve even the ids that occur after an anonymous call. A parallel
+  // batch can mix calls with and without ids in either order.
+  const explicitIds = new Set()
+  for (const row of body.contents) {
+    if (!Array.isArray(row?.parts)) continue
+    for (const part of row.parts) {
+      const id = part?.functionCall?.id
+      if (id == null) continue
+      if (typeof id !== 'string' || !id || explicitIds.has(id)) invalid('functionCall id must be a unique non-empty string')
+      explicitIds.add(id)
+    }
+  }
+  let nextSuffix = 0
   for (const row of body.contents) {
     fields(row, ['role', 'parts'], 'content')
     const role = row.role ?? 'user'
@@ -146,18 +158,12 @@ export function fromGeminiRequest(body, model) {
         const call = part.functionCall
         fields(call, ['id', 'name', 'args'], 'functionCall')
         if (typeof call.name !== 'string' || !call.name || (call.args !== undefined && !object(call.args))) invalid('functionCall requires a name and object args')
-        // `ids.size` is the number of calls seen, not the next free suffix:
-        // a client echoing one of our own minted ids occupies that number
-        // without occupying the lower ones, so the next anonymous call would
-        // collide with it and the whole request would be rejected.
         let id = call.id
-        if (id === undefined) {
-          let suffix = ids.size
-          while (ids.has(`gemini_call_${suffix}`)) suffix += 1
-          id = `gemini_call_${suffix}`
+        if (id == null) {
+          while (explicitIds.has(`gemini_call_${nextSuffix}`)) nextSuffix++
+          id = `gemini_call_${nextSuffix}`
         }
-        if (typeof id !== 'string' || !id || ids.has(id)) invalid('functionCall id must be a unique non-empty string')
-        ids.add(id)
+        nextSuffix++
         pending.push({ id, name: call.name })
         content.push({ type: 'tool-call', id, name: call.name, arguments: JSON.stringify(call.args ?? {}) })
       } else {

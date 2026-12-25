@@ -191,6 +191,30 @@ try {
     assert.deepEqual(ids, ['gemini_call_1', 'gemini_call_2'])
   })
 
+  await check('anonymous calls reserve later explicit ids and retain FIFO pairing', async () => {
+    run = async request => {
+      assert.deepEqual(request.messages[0].content.map(call => call.id), ['gemini_call_1', 'gemini_call_0', 'gemini_call_3'])
+      assert.deepEqual(request.messages.slice(1).map(row => row.toolCallId), ['gemini_call_0', 'gemini_call_1', 'gemini_call_3'])
+      return { text: 'done' }
+    }
+    const response = await post(`${path}:generateContent`, { contents: [
+      { role: 'model', parts: [
+        { functionCall: { name: 'read' } },
+        { functionCall: { name: 'read', id: 'gemini_call_0' } },
+        { functionCall: { name: 'read', id: null } },
+      ] },
+      { role: 'user', parts: [
+        { functionResponse: { name: 'read', id: 'gemini_call_0', response: {} } },
+        { functionResponse: { name: 'read', response: {} } },
+        { functionResponse: { name: 'read', response: {} } },
+      ] },
+    ] })
+    assert.equal(response.status, 200, await response.text())
+    const duplicate = { functionCall: { name: 'read', id: 'dup' } }
+    const rejected = await post(`${path}:generateContent`, { contents: [{ role: 'model', parts: [duplicate, duplicate] }] })
+    assert.equal(rejected.status, 400, await rejected.text())
+  })
+
   await check('v1 generation/count aliases and unescaped composite model paths work', async () => {
     run = async request => { assert.equal(request.model, model); return { text: 'alias' } }
     for (const target of [`/v1/models/${encodeURIComponent(model)}`, `/v1beta/models/${model}`]) {
