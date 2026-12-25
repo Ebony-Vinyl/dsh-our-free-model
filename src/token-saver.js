@@ -66,7 +66,27 @@ var READ_NUMBERED_MIN_HIT_RATIO = 0.7;
 var FILE_BOUNDARY = "diff --git";
 var HUNK_BOUNDARY = "@@";
 var TRUNCATION_NOTE = "[diff truncated by OFM; disable tool-output compression and request the diff again]";
-var PATH_MARKER = " b/";
+var UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+function unquotePath(path) {
+  return path.replace(/(?:\\[0-3][0-7]{2})+|\\./g, (escape) => {
+    if (escape.length === 2) return escape === '\\"' || escape === "\\\\" ? escape[1] : escape;
+    const bytes = Uint8Array.from(escape.split("\\").slice(1), (octal) => Number.parseInt(octal, 8));
+    try {
+      const text = UTF8.decode(bytes);
+      return /[\x00-\x1f\x7f]/.test(text) ? escape : text;
+    } catch {
+      return escape;
+    }
+  });
+}
+function pathOfHeader(row) {
+  const paths = row.slice(FILE_BOUNDARY.length + 1).replace(/\r$/, "");
+  const quoted = paths.indexOf(' "b/');
+  if (quoted >= 0 && paths.endsWith('"')) return unquotePath(paths.slice(quoted + 4, -1));
+  const source = /^"(?:[^"\\]|\\.)*"/.exec(paths);
+  const marker = paths.indexOf(" b/", source?.[0].length ?? 0);
+  return marker < 0 ? "unknown" : paths.slice(marker + 3);
+}
 function gitDiff(input, maxLines = 500) {
   const output = [];
   let file = "";
@@ -74,7 +94,7 @@ function gitDiff(input, maxLines = 500) {
   let removed = 0;
   let shown = 0;
   let omitted = 0;
-  let inHunk = false;
+  let remaining = null;
   let truncated = false;
   const flushOmitted = () => {
     if (omitted === 0) return;
@@ -93,24 +113,28 @@ function gitDiff(input, maxLines = 500) {
     if (row.startsWith(FILE_BOUNDARY) || row.startsWith(HUNK_BOUNDARY)) {
       flushOmitted();
       shown = 0;
-      inHunk = row.startsWith(HUNK_BOUNDARY);
-      if (inHunk) {
+      if (row.startsWith(HUNK_BOUNDARY)) {
+        const range = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(row);
+        remaining = range ? Number(range[1] ?? 1) + Number(range[2] ?? 1) : Infinity;
         output.push(`  ${row}`);
       } else {
+        remaining = null;
         flushCounts();
-        const marker = row.indexOf(PATH_MARKER);
-        file = marker < 0 ? "unknown" : row.slice(marker + PATH_MARKER.length);
+        file = pathOfHeader(row);
         output.push(`
 ${file}`);
         added = 0;
         removed = 0;
       }
-    } else if (inHunk) {
-      const isAddition = row[0] === "+" && !row.startsWith("+++");
-      const isDeletion = row[0] === "-" && !row.startsWith("---");
-      if (isAddition) added += 1;
-      if (isDeletion) removed += 1;
+    } else if (remaining !== null) {
+      if (remaining <= 0 && row.startsWith("--- ")) return input;
+      const isAddition = row[0] === "+";
+      const isDeletion = row[0] === "-";
+      if (row[0] === " ") remaining -= 2;
       if (isAddition || isDeletion) {
+        remaining -= 1;
+        if (isAddition) added += 1;
+        else removed += 1;
         if (shown < GIT_DIFF_HUNK_MAX_LINES) {
           output.push(`  ${row}`);
           shown += 1;
@@ -143,9 +167,12 @@ gitDiff.filterName = "git-diff";
  * markers are a wire format a model has been trained to read; see
  * LICENSE.
  */
-var PORCELAIN_ROW = /^[ MADRCU?!][ MADRCU?!] /;
-var LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|both modified):\s+(.+)$/;
+var PORCELAIN_ROW = /^(?!  )[ MADRCU?!][ MADRCU?!] /;
+var LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|copied|typechange):\s+(.+)$/;
+var LONG_FORM_CONFLICT = /^\s*(?:both (?:added|deleted|modified)|(?:added|deleted) by (?:us|them)):\s+\S/;
+var LONG_FORM_HEADING = /^(Changes to be committed|Changes not staged for commit|Untracked files|Unmerged paths|Ignored files):$/;
 var STAGED_LETTERS = "MADRC";
+var UNMERGED_PAIRS = /* @__PURE__ */ new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 var STAGED = 0;
 var MODIFIED = 1;
 var UNTRACKED = 2;
@@ -158,48 +185,47 @@ function gitStatus(input) {
   if (!input.includes("\n") && !input.trim()) return "Clean working tree";
   const counts = [0, 0, 0];
   const samples = [[], [], []];
+  const record = (category, path) => {
+    counts[category] += 1;
+    if (samples[category].length < SECTIONS[category].limit) samples[category].push(path);
+  };
   let branch = "";
   let conflicts = 0;
+  let section = "";
   let offset = 0;
   for (; ; ) {
     const newline = input.indexOf("\n", offset);
     const end = newline < 0 ? input.length : newline;
-    const row = input.slice(offset, end);
+    const row = input.slice(offset, end).replace(/\r$/, "");
     const heading = /^On branch (\S+)/.exec(row);
+    const sectionHeading = LONG_FORM_HEADING.exec(row);
     if (heading) {
       branch = heading[1];
     } else if (row.startsWith("##")) {
       branch = row.slice(2).trimStart();
+    } else if (sectionHeading) {
+      section = sectionHeading[1];
+    } else if (row === "") {
+      section = "";
+    } else if (section === "Untracked files") {
+      if (/^[\t ]+\S/.test(row) && !/^ +\(use /.test(row)) record(UNTRACKED, row.trim());
     } else if (PORCELAIN_ROW.test(row)) {
       const path = row.slice(3);
       if (row.startsWith("??")) {
-        counts[UNTRACKED] += 1;
-        if (samples[UNTRACKED].length < SECTIONS[UNTRACKED].limit) samples[UNTRACKED].push(path);
+        record(UNTRACKED, path);
+      } else if (UNMERGED_PAIRS.has(row.slice(0, 2))) {
+        conflicts += 1;
       } else {
-        if (STAGED_LETTERS.includes(row[0])) {
-          counts[STAGED] += 1;
-          if (samples[STAGED].length < SECTIONS[STAGED].limit) samples[STAGED].push(path);
-        } else if (row[0] === "U") {
-          conflicts += 1;
-        }
-        if (row[1] === "M" || row[1] === "D") {
-          counts[MODIFIED] += 1;
-          if (samples[MODIFIED].length < SECTIONS[MODIFIED].limit) samples[MODIFIED].push(path);
-        }
+        if (STAGED_LETTERS.includes(row[0])) record(STAGED, path);
+        if (row[1] === "M" || row[1] === "D") record(MODIFIED, path);
       }
-    } else {
+    } else if (section !== "Ignored files") {
       const detail = LONG_FORM_ROW.exec(row);
-      if (detail) {
-        const path = detail[2].trim();
-        if (detail[1] === "both modified") {
-          conflicts += 1;
-        } else if (detail[1] === "modified" || detail[1] === "deleted") {
-          counts[MODIFIED] += 1;
-          if (samples[MODIFIED].length < SECTIONS[MODIFIED].limit) samples[MODIFIED].push(path);
-        } else {
-          counts[STAGED] += 1;
-          if (samples[STAGED].length < SECTIONS[STAGED].limit) samples[STAGED].push(path);
-        }
+      if (LONG_FORM_CONFLICT.test(row)) {
+        conflicts += 1;
+      } else if (detail) {
+        const staged = section === "Changes to be committed" || !section && ["new file", "renamed", "copied"].includes(detail[1]);
+        record(staged ? STAGED : MODIFIED, detail[2].trim());
       }
     }
     if (newline < 0) break;
@@ -225,7 +251,7 @@ gitStatus.filterName = "git-status";
  * markers are a wire format a model has been trained to read; see
  * LICENSE.
  */
-var COMMIT_LINE = /^(?:commit [0-9a-f]{7,40}$|[*|/\\ ]+commit [0-9a-f]{7,40})/i;
+var COMMIT_LINE = /^[*|/\\ ]*commit [0-9a-f]{7,40}(?: \([^\r\n]*\))?$/im;
 var HEADER_LINE = /^[*|/\\ ]*(?:Author|Date):/i;
 var INDENTED_LINE = /^[*|/\\ ]*    \S/;
 var DIFFSTAT_LINE = /^\d+ file\w* changed/;
@@ -306,17 +332,18 @@ function buildOutput(input) {
   let deprecationCount = 0;
   let compiled = 0;
   let downloaded = 0;
-  let inDiagnostic = false;
+  let openDiagnostic = null;
   let offset = 0;
   for (; ; ) {
     const newline = input.indexOf("\n", offset);
     const end = newline < 0 ? input.length : newline;
     const row = input.slice(offset, end);
     const text = row.trim();
-    if (inDiagnostic && text !== "" && DIAGNOSTIC_CONTINUATION.test(row)) {
-      errors.push(row);
+    if (openDiagnostic !== null && text !== "" && DIAGNOSTIC_CONTINUATION.test(row)) {
+      if (openDiagnostic === "error") errors.push(row);
+      else if (warningCount <= WARNING_SAMPLES) warnings.push(row);
     } else {
-      inDiagnostic = false;
+      openDiagnostic = null;
       if (ERROR_ROW.test(text)) {
         errors.push(row);
       } else if (DEPRECATION_ROW.test(text)) {
@@ -324,14 +351,14 @@ function buildOutput(input) {
         if (deprecated.length < DEPRECATION_SAMPLES) deprecated.push(row);
       } else if (WARNING_ROW.test(text)) {
         warningCount += 1;
-        if (warnings.length < WARNING_SAMPLES) warnings.push(row);
+        if (warningCount <= WARNING_SAMPLES) warnings.push(row);
       } else if (DIAGNOSTIC_START.test(text) || text.startsWith("error -->")) {
         errors.push(row);
-        inDiagnostic = true;
+        openDiagnostic = "error";
       } else if (WARNING_DIAGNOSTIC_START.test(text) || text.startsWith("warning -->")) {
         warningCount += 1;
-        if (warnings.length < WARNING_SAMPLES) warnings.push(row);
-        inDiagnostic = true;
+        if (warningCount <= WARNING_SAMPLES) warnings.push(row);
+        openDiagnostic = "warning";
       } else if (COMPILING_ROW.test(text)) {
         compiled += 1;
       } else if (DOWNLOAD_ROW.test(text)) {
@@ -556,10 +583,20 @@ dedupLog.filterName = "dedup-log";
  */
 var NOISE = new Set(LS_NOISE_DIRS);
 var DATE_COLUMN = /\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+(?:\d{4}|\d{2}:\d{2})\s+/;
+var SIZE_COLUMN = /^(\d{1,3}(?:,\d{3})+|\d+)(?:[.,](\d+))?([KMGTPE])?(?:i?B)?$/i;
+var SIZE_UNITS = { "": 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4, P: 1024 ** 5, E: 1024 ** 6 };
 function humanSize(bytes) {
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)}M`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)}K`;
   return `${bytes}B`;
+}
+function parseSize(column) {
+  const match = SIZE_COLUMN.exec(column);
+  if (match === null) return void 0;
+  const whole = Number(match[1].replaceAll(",", ""));
+  const fraction = match[2] === void 0 ? 0 : Number(`0.${match[2]}`);
+  const bytes = (whole + fraction) * SIZE_UNITS[(match[3] ?? "").toUpperCase()];
+  return Number.isFinite(bytes) ? Math.round(bytes) : void 0;
 }
 function ls(input) {
   let directoryRows = "";
@@ -583,15 +620,9 @@ function ls(input) {
 `;
           directoryCount += 1;
         } else if (type === "-" || type === "l") {
-          let bytes = 0;
-          for (let index = columns.length - 1; index >= 0; index -= 1) {
-            const number = Number(columns[index]);
-            if (Number.isInteger(number) && String(number) === columns[index]) {
-              bytes = number;
-              break;
-            }
-          }
-          fileRows += `${name}  ${humanSize(bytes)}
+          const size = parseSize(columns.at(-1));
+          fileRows += size === void 0 ? `${name}
+` : `${name}  ${humanSize(size)}
 `;
           fileCount += 1;
           const dot = name.lastIndexOf(".");
@@ -747,10 +778,11 @@ searchList.filterName = "search-list";
  * LICENSE.
  */
 var OPENING_SIGNALS = [
-  [/^[*|/\\ ]*commit [0-9a-f]{7,40}$/m, gitLog],
+  [COMMIT_LINE, gitLog],
   [/^(?:diff --git |@@ )/m, gitDiff],
   [/^(?:On branch |nothing to commit|Changes (?:not |to be )|Untracked files:)/m, gitStatus],
-  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished\s+|Successfully (?:installed|built))/im, buildOutput],
+  // Cargo gives a target count. A bare "Finished in ..." can end a test report.
+  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished .*target\(s\) in |Successfully (?:installed|built))/im, buildOutput],
   [/^ERROR:/m, buildOutput]
 ];
 var LISTING_ROW = /^[-dlbcps][rwx-]{9}/;
@@ -1292,13 +1324,11 @@ function applyResponsesInput(slots, compressed, diagnostics) {
       return false;
     }
     const item = slots[index].item;
-    updates.push({
-      item,
-      partType: typeof item.content?.[0]?.type === "string" && item.content[0].type === "output_text" ? "output_text" : "input_text",
-      text
-    });
+    const type = item.content?.[0]?.type === "output_text" ? "output_text" : "input_text";
+    const content = typeof item.content === "string" ? text : [{ type, text }];
+    updates.push({ item, content });
   }
-  for (const update of updates) update.item.content = [{ type: update.partType, text: update.text }];
+  for (const update of updates) update.item.content = update.content;
   return true;
 }
 function projectChatMessages(body, diagnostics) {

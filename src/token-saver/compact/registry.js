@@ -37,19 +37,23 @@ const ALL = [
   smartTruncate, readNumbered, searchList,
 ]
 
-const byName = Object.fromEntries(ALL.map(filter => [filter.filterName, filter]))
+// Neither table should resolve inherited keys such as 'constructor' to a function.
+const byName = Object.create(null)
+for (const filter of ALL) byName[filter.filterName] = filter
 
 /** Tool names that produce output an existing filter already understands. */
-const ALIASES = { rg: grep, fd: find }
+const ALIASES = Object.assign(Object.create(null), { rg: grep, fd: find })
 
 /**
  * The filter registered under `name`, or `null`.
  *
  * Returning `null` rather than throwing is deliberate: callers treat an unknown
  * name as "nothing to do", which is the same outcome as a filter that found no
- * match.
+ * match. A name that is not a key of either table is unknown, including the
+ * names every object inherits.
  */
 export function resolveFilter(name) {
+  if (typeof name !== 'string') return null
   return ALIASES[name] ?? byName[name] ?? null
 }
 

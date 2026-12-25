@@ -39,11 +39,37 @@ const NOISE = new Set(LS_NOISE_DIRS)
 /** The `Mon DD HH:MM` or `Mon DD YYYY` column that separates metadata from name. */
 const DATE_COLUMN = /\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+(?:\d{4}|\d{2}:\d{2})\s+/
 
+/**
+ * A size column, exactly as `ls` can spell one.
+ *
+ * `ls -l` prints bytes, `ls -lh` prints `4.0K`, BSD `ls -h` prints `4.0K` as well,
+ * and a locale with digit grouping prints `1,234`. All four are sizes; only the
+ * first is a plain integer, which is why matching integers alone is not enough.
+ */
+const SIZE_COLUMN = /^(\d{1,3}(?:,\d{3})+|\d+)(?:[.,](\d+))?([KMGTPE])?(?:i?B)?$/i
+
+/** Binary units used by ls -h. */
+const SIZE_UNITS = { '': 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4, P: 1024 ** 5, E: 1024 ** 6 }
+
 /** Size rendered in the largest unit that keeps it readable. */
 function humanSize(bytes) {
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)}M`
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)}K`
   return `${bytes}B`
+}
+
+/**
+ * Read one size column, or `undefined` when that column is not a size.
+ *
+ * An unreadable size differs from a known empty file.
+ */
+function parseSize(column) {
+  const match = SIZE_COLUMN.exec(column)
+  if (match === null) return undefined
+  const whole = Number(match[1].replaceAll(',', ''))
+  const fraction = match[2] === undefined ? 0 : Number(`0.${match[2]}`)
+  const bytes = (whole + fraction) * SIZE_UNITS[(match[3] ?? '').toUpperCase()]
+  return Number.isFinite(bytes) ? Math.round(bytes) : undefined
 }
 
 export function ls(input) {
@@ -72,17 +98,10 @@ export function ls(input) {
           directoryRows += `${name}/\n`
           directoryCount += 1
         } else if (type === '-' || type === 'l') {
-          // The size is the last field that is a plain integer. Scanning from the
-          // right tolerates an omitted group column.
-          let bytes = 0
-          for (let index = columns.length - 1; index >= 0; index -= 1) {
-            const number = Number(columns[index])
-            if (Number.isInteger(number) && String(number) === columns[index]) {
-              bytes = number
-              break
-            }
-          }
-          fileRows += `${name}  ${humanSize(bytes)}\n`
+          // Only the column immediately before the timestamp can be the size.
+          // Older fields may be numeric UIDs, GIDs or the hard link count.
+          const size = parseSize(columns.at(-1))
+          fileRows += size === undefined ? `${name}\n` : `${name}  ${humanSize(size)}\n`
           fileCount += 1
           const dot = name.lastIndexOf('.')
           // A leading dot means a hidden file, not an extension.
