@@ -183,3 +183,24 @@ test('中止后的出口检查不再拨号，也不报告出口', async () => {
     globalThis.fetch = originalFetch
   }
 })
+
+test('出口检查忽略中止后返回的响应及已读完的迟到结果', async t => {
+  t.after(() => { globalThis.fetch = originalFetch })
+  const controller = new AbortController()
+  let calls = 0
+  const response = Response.json({ ip: '203.0.113.10' })
+  globalThis.fetch = async () => { calls++; return response }
+  const pending = detectEgress({ signal: controller.signal })
+  controller.abort()
+  assert.equal(await pending, undefined)
+  assert.equal(response.bodyUsed, true)
+  assert.equal(await detectEgress({ signal: controller.signal }), undefined)
+  assert.equal(calls, 1)
+
+  const reading = new AbortController()
+  globalThis.fetch = async () => ({
+    ok: true,
+    async json() { reading.abort(); return { ip: '203.0.113.11' } },
+  })
+  assert.equal(await detectEgress({ signal: reading.signal }), undefined)
+})
