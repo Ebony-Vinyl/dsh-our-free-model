@@ -6,7 +6,7 @@
 
 用一个本地网关接入免费模型、已有账号或自己的 API Key，让多个工具共用一套配置。
 
-<img src="icon.svg" alt="Our Free Model" width="25" align="middle"> **简体中文** | [English](README_EN.md)&emsp;<img alt="许可证" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square"> <img alt="状态" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">&emsp;<a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="搭乘海上列车，阅读手册或自由旅行"><img src="docs/images/express/boarding.svg" width="180" align="middle" alt="海上列车 · 互动版 ↗"></a>&ensp;<a href="#ofm-cabin" title="在 README 里点亮三扇夜航车窗"><sub>点亮车窗</sub></a>
+<img src="icon.svg" alt="Our Free Model" width="25" align="middle"> **简体中文** | [English](README_EN.md) | [Bahasa Indonesia](README.id)&emsp;<img alt="许可证" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square"> <img alt="状态" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">&emsp;<a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="搭乘海上列车，阅读手册或自由旅行"><img src="docs/images/express/boarding.svg" width="180" align="middle" alt="海上列车 · 互动版 ↗"></a>&ensp;<a href="#ofm-cabin" title="在 README 里点亮三扇夜航车窗"><sub>点亮车窗</sub></a>
 
 <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING 第 1 名，日榜仓库" src="docs/images/trendshift-daily-laurel-gold.svg" width="40%"></a>
   <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript 周榜第 1 名（2026-10-05 至 2026-10-11，更新中）" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="40%"></a>
@@ -99,7 +99,7 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 
 ## 核心能力<img src="docs/images/rails/p-fish.svg" width="26" alt="" align="middle">
 
-<p align="center"><a href="docs/ofm-guide.md#界面" title="设置页与使用速查"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-reef.svg#still"><img src="docs/images/rails/mini-reef.svg" width="100%" alt="打开设置页与使用速查"></picture></a></p>
+<p align="center"><a href="docs/features.md" title="设置页与使用速查"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-reef.svg#still"><img src="docs/images/rails/mini-reef.svg" width="100%" alt="打开设置页与使用速查"></picture></a></p>
 
 <img src="docs/images/rails/p-chat.svg" width="21" alt="" align="middle"> **接入模型**　[免费车道](docs/features.md#免费车道)和 Kilo 免费池无需账号或 Key。也可以用[已有账号](docs/features.md#账号渠道与-eac)、[自己的 Key 或本地端点](docs/features.md#聚合渠道)。
 
@@ -107,7 +107,7 @@ TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号
 
 <img src="docs/images/rails/p-net.svg" width="21" alt="" align="middle"> **共用接口**　[本地网关](docs/features.md#本地网关)支持 OpenAI Chat Completions、Responses 和 Anthropic Messages。可以配置[自动降级](docs/features.md#路由)、[省 Token](docs/features.md#省-token)，在[看板](docs/features.md#看板与界面)查看用量、速度和首字延迟。
 
-<img src="docs/images/rails/p-screens.svg" width="21" alt="" align="middle"> [14 个设置页与使用速查](docs/ofm-guide.md)　·　[插件中心](docs/features.md#插件中心)　·　[公告与升级](docs/features.md#公告与升级)
+<img src="docs/images/rails/p-screens.svg" width="21" alt="" align="middle"> [14 个设置页与使用速查](docs/features.md)　·　[插件中心](docs/features.md#插件中心)　·　[公告与升级](docs/features.md#公告与升级)
 
 <a name="已知边界"></a><a name="免责声明"></a>
 
@@ -131,7 +131,7 @@ EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经
 
 <p align="center"><a href="CONTRIBUTING.md" title="贡献指南"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-studio.svg#still"><img src="docs/images/rails/mini-studio.svg" width="100%" alt="打开贡献指南"></picture></a></p>
 
-开发需要 Node `^22.19.0 || >=24.0.0`。提交前请读[贡献指南](CONTRIBUTING.md)，并完成[离线自查](docs/ofm-guide.md#提交前自查)。贡献者不需要发布私钥。
+开发需要 Node `^22.19.0 || >=24.0.0`。提交前请读[贡献指南](CONTRIBUTING.md)，并完成[离线自查](CONTRIBUTING.md#提交前自查)。贡献者不需要发布私钥。
 
 使用问题可在仓库开 issue。安全问题请[私下联系维护者](CONTRIBUTING.md#安全问题)，勿公开提交。
 

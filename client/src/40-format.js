@@ -13,12 +13,26 @@
      * into "1.2K", which reads as a token count, not a balance (issue #821).
      * Cline is the channel that declares `unit: 'dollars'`.
      */
+    /**
+     * Normalize a locale tag to the canonical ICU tags this UI needs. This is
+     * what keeps `id`, `id-ID`, `zh-CN`, and `ru-RU` consistent: previously
+     * `money()` special-cased only the bare `id`, so `id-ID` fell through to
+     * `en-US` and printed `2.50` while `id` printed `2,50`.
+     */
+    function localeTag(locale) {
+      const tag = String(locale ?? '').toLowerCase()
+      if (tag.startsWith('zh')) return 'zh-CN'
+      if (tag.startsWith('ru')) return 'ru-RU'
+      if (tag.startsWith('id')) return 'id-ID'
+      return 'en-US'
+    }
+
     function money(value, locale) {
       const n = Number(value)
       if (!Number.isFinite(n)) return '—'
       const digits = Math.abs(n) >= 100 ? 0 : 2
       try {
-        return n.toLocaleString(locale === 'zh' ? 'zh-CN' : locale === 'ru' ? 'ru-RU' : 'en-US',
+        return n.toLocaleString(localeTag(locale),
           { minimumFractionDigits: digits, maximumFractionDigits: digits })
       } catch { return n.toFixed(digits) }
     }
@@ -29,7 +43,7 @@
       if (full) {
         const number = Number(value)
         if (!Number.isFinite(number)) return '—'
-        return number.toLocaleString(String(locale).toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US', { maximumFractionDigits: 6 })
+        return number.toLocaleString(localeTag(locale), { maximumFractionDigits: 6 })
       }
       return kilo(value)
     }
@@ -37,6 +51,15 @@
     /** Russian relative time through Intl, so "5 минут назад" stays grammatical. */
     function ruRelative(seconds, future, round = Math.round) {
       const rtf = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' })
+      const sign = future ? 1 : -1
+      if (seconds < 60) return rtf.format(sign * seconds, 'second')
+      if (seconds < 3600) return rtf.format(sign * round(seconds / 60), 'minute')
+      if (seconds < 86400) return rtf.format(sign * round(seconds / 3600), 'hour')
+      return rtf.format(sign * round(seconds / 86400), 'day')
+    }
+    /** Indonesian relative time through Intl, so "5 menit lalu" stays grammatical. */
+    function idRelative(seconds, future, round = Math.round) {
+      const rtf = new Intl.RelativeTimeFormat('id', { numeric: 'auto' })
       const sign = future ? 1 : -1
       if (seconds < 60) return rtf.format(sign * seconds, 'second')
       if (seconds < 3600) return rtf.format(sign * round(seconds / 60), 'minute')
@@ -52,6 +75,7 @@
       // out. `until(…)` below is the honest reading of the same instant.
       if (ts > Date.now()) return until(ts, locale)
       if (String(locale ?? '').toLowerCase().startsWith('ru')) return ruRelative(Math.max(1, Math.round((Date.now() - ts) / 1000)), false)
+      if (String(locale ?? '').toLowerCase().startsWith('id')) return idRelative(Math.max(1, Math.round((Date.now() - ts) / 1000)), false)
       const seconds = Math.max(1, Math.round((Date.now() - ts) / 1000))
       if (seconds < 60) return zh ? `${seconds} 秒前` : `${seconds}s ago`
       const minutes = Math.round(seconds / 60)
@@ -70,6 +94,7 @@
       // rounds because an age is a summary; a countdown is a promise.
       const seconds = Math.max(1, Math.floor((ts - Date.now()) / 1000))
       if (String(locale ?? '').toLowerCase().startsWith('ru')) return ruRelative(seconds, true, Math.floor)
+      if (String(locale ?? '').toLowerCase().startsWith('id')) return idRelative(seconds, true, Math.floor)
       if (seconds < 60) return zh ? `${seconds} 秒后` : `in ${seconds}s`
       const minutes = Math.floor(seconds / 60)
       if (minutes < 60) return zh ? `${minutes} 分钟后` : `in ${minutes}m`
