@@ -191,7 +191,7 @@ assert.deepEqual(
   'fragmented string arguments are concatenated, not overwritten',
 )
 assert.deepEqual(
-  mod.unwrapAgentV3ToolCall('run_mcp', { args: { city: 'Paris' }, tool_name: 'get_weather' }, new Set()), 
+  mod.unwrapAgentV3ToolCall('run_mcp', { args: { city: 'Paris' }, tool_name: 'get_weather' }, new Set()),
   { name: 'get_weather', args: { city: 'Paris' } },
 )
 assert.equal(mod.inlineAgentV3LocalFiles, undefined, 'conversation paths must not trigger local file reads')
