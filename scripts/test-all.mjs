@@ -13,10 +13,13 @@
  * (issue #1), and nothing else fails when that happens.
  */
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { testEnvironment } from './test-environment.mjs'
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
+const failureLogDir = path.join(scriptsDir, '..', '.verify', 'test-all')
 const options = { mode: 'all', only: null }
 for (let index = 2; index < process.argv.length; index += 1) {
   const flag = process.argv[index]
@@ -31,9 +34,12 @@ if (!['all', 'contributor', 'release'].includes(options.mode)) {
   process.exit(1)
 }
 const { mode, only } = options
-const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop'])
+const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop', 'client-determinism'])
+const contributorExcluded = new Set(['manifest', 'release', 'client-determinism'])
 
 const suites = [
+  ['runner-environment', 'test-runner-environment-test.mjs', []],
+  ['offline-guard', 'offline-guard-test.mjs', []],
   ['manifest', 'build-manifest.mjs', ['--check']],
   // The shipped bundles (token-saver, o2a, core) and the engine parts must
   // match their sources; a stale src/o2a.js would make every suite below test
@@ -43,9 +49,19 @@ const suites = [
   ['legacy-upgrade', 'legacy-upgrade-test.mjs', mode === 'contributor' ? [] : ['--production']],
   ['engine-payload', 'engine-payload-test.mjs', []],
   ['release-preparation', 'release-preparation-test.mjs', []],
+  // The package closure expands every release entry and runs several esbuild/VM
+  // checks; Windows under load needs more than the generic 120s budget.
+  ['release-package', 'release-package-test.mjs', [], process.platform === 'win32' ? 240_000 : 120_000],
   // The npm channel is a rename of this tree; a missed registration literal
   // ships a package whose two halves mount under different names (#725/#835).
   ['scoped-publish', 'scoped-publish-test.mjs', []],
+  ['dsh-market-index', 'dsh-market-index-test.mjs', []],
+  ['client-build', 'build-client.mjs', ['--check']],
+  ['client-determinism', '../client/verify-determinism.mjs', []],
+  ['architecture-governance', 'architecture-governance-test.mjs', []],
+  ['factory-contract', 'factory-contract-test.mjs', []],
+  ['client-source', '../client/source-test.mjs', []],
+  ['pool-controller', 'pool-controller-test.mjs', []],
   ['client-lint', 'client-lint.mjs', []],
   ['sponsor', 'sponsor-test.mjs', []],
   ['heatmap', 'heatmap-test.mjs', []],
@@ -56,13 +72,24 @@ const suites = [
   ['picks-ui', 'picks-ui-test.mjs', []],
   ['stat-bucket-ui', 'stat-bucket-ui-test.mjs', []],
   ['free-pool', 'free-pool-test.mjs', []],
+  ['canonical-json', 'canonical-json-test.mjs', []],
+  ['account-health', 'account-health-test.mjs', []],
   ['updater', 'updater-test.mjs', []],
-  ['upgrade-ui', 'upgrade-ui-test.mjs', []],
+  ['updater-windows', 'updater-windows-test.mjs', []],
+  ['stable-channel', 'stable-channel-test.mjs', []],
+  ['transition-upgrade', 'transition-upgrade-test.mjs', [], 420_000],
+  ['upgrade-crash', 'upgrade-crash-test.mjs', []],
+  ['update-cadence', 'update-cadence-test.mjs', []],
+  ['upgrade-ui', 'upgrade-ui-test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
+  ['update-prompt', 'update-prompt-test.mjs', []],
   ['reload', 'reload-test.mjs', []],
   ['reload-notice', 'reload-notice-test.mjs', []],
   ['forward', 'forward-test.mjs', []],
   ['gemini-gateway', 'gemini-gateway-test.mjs', []],
+  ['gemini-adapter', 'gemini-adapter-test.mjs', []],
   ['private-file', 'private-file-permissions-test.mjs', []],
+  ['powershell-env', 'powershell-env-test.mjs', []],
+  ['storage-acl', 'storage-acl-test.mjs', []],
   ['subscriptions', 'subscriptions-test.mjs', []],
   ['subscription-completion', 'subscription-completion-test.mjs', []],
   ['responses-refusal', 'responses-refusal-test.mjs', []],
@@ -72,29 +99,148 @@ const suites = [
   ['magpie-models', 'magpie-models-test.mjs', []],
   ['magpie-policy', 'magpie-policy-test.mjs', []],
   ['magpie-plugin', 'magpie-plugin-test.mjs', []],
+  ['magpie-product', '../src/magpie/tests/product.test.mjs', []],
+  ['magpie-host-launcher', '../src/magpie/tests/host-launcher.test.mjs', []],
+  ['local-hub-platform', '../packages/local-hub/shared/tests/platform.test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
+  ['local-hub-standalone', '../packages/local-hub/shared/tests/standalone.test.mjs', [], process.platform === 'win32' ? 300_000 : 120_000],
+  ['plugin-studio', '../packages/local-hub/shared/tests/plugin-studio.test.mjs', [], 180_000],
+  ['local-hub-secrets', '../packages/local-hub/shared/tests/secrets.test.mjs', []],
+  ['local-hub-structured', '../packages/local-hub/structured/tests/structured.test.mjs', []],
+  ['local-hub-integration-ports', '../packages/local-hub/shared/tests/integration-ports.test.mjs', []],
+  ['local-hub-capability-wiring', '../packages/local-hub/shared/tests/capability-wiring.test.mjs', []],
+  ['local-hub-eac-ports', '../packages/local-hub/shared/tests/eac-ports.test.mjs', []],
+  ['local-hub-runtime-ports', '../packages/local-hub/shared/tests/runtime-ports.test.mjs', []],
+  ['local-hub-mcp-mount', '../packages/local-hub/mcp/tests/mount.test.mjs', []],
+  ['local-hub-mcp-workflows', '../packages/local-hub/mcp/tests/workflows.test.mjs', []],
+  ['local-hub-memory', '../packages/local-hub/memory/tests/memory.test.mjs', []],
+  ['local-hub-code-review-commands', '../packages/local-hub/code-review/tests/commands.test.mjs', []],
+  ['local-hub-code-review-frontend-state', '../packages/local-hub/code-review/tests/frontend-state.test.mjs', []],
+  ['local-hub-code-review-gitlab', '../packages/local-hub/code-review/tests/gitlab.test.mjs', []],
+  ['local-hub-code-review-module', '../packages/local-hub/code-review/tests/module.test.mjs', []],
+  ['local-hub-code-review-reviews', '../packages/local-hub/code-review/tests/reviews.test.mjs', []],
+  ['local-hub-code-review-workspaces', '../packages/local-hub/code-review/tests/workspaces-local.test.mjs', []],
+  ['local-hub-workflows-activity', '../packages/local-hub/workflows/tests/activity.test.mjs', []],
+  ['local-hub-workflows-agent-planning', '../packages/local-hub/workflows/tests/agent-planning.test.mjs', []],
+  ['local-hub-workflows-engine', '../packages/local-hub/workflows/tests/engine.test.mjs', []],
+  ['local-hub-workflows-expression', '../packages/local-hub/workflows/tests/expression.test.mjs', []],
+  ['local-hub-workflows-module', '../packages/local-hub/workflows/tests/module.test.mjs', []],
+  ['local-hub-workflows-planning', '../packages/local-hub/workflows/tests/planning.test.mjs', []],
+  ['local-hub-workflows-sandbox', '../packages/local-hub/workflows/tests/sandbox.test.mjs', []],
+  ['local-hub-workflows-schema', '../packages/local-hub/workflows/tests/schema.test.mjs', []],
+  ['local-hub-workflows-store', '../packages/local-hub/workflows/tests/store.test.mjs', []],
+  ['local-hub-guard-module', '../packages/local-hub/guard/tests/module.test.mjs', []],
+  ['local-hub-guard-pipeline', '../packages/local-hub/guard/tests/pipeline.test.mjs', []],
+  ['local-hub-guard-policy', '../packages/local-hub/guard/tests/policy.test.mjs', []],
+  ['local-hub-guard-responses', '../packages/local-hub/guard/tests/responses.test.mjs', []],
+  ['local-hub-research-content', '../packages/local-hub/research/tests/content.test.mjs', []],
+  ['local-hub-research-fetch', '../packages/local-hub/research/tests/fetch.test.mjs', []],
+  ['local-hub-research-module', '../packages/local-hub/research/tests/module.test.mjs', []],
+  ['local-hub-research-public-fetch', '../packages/local-hub/research/tests/public-fetch.test.mjs', []],
+  ['local-hub-retrieval-core', '../packages/local-hub/retrieval/tests/core.test.mjs', []],
+  ['local-hub-retrieval-module', '../packages/local-hub/retrieval/tests/module.test.mjs', []],
+  ['local-hub-retrieval-store', '../packages/local-hub/retrieval/tests/store.test.mjs', []],
+  ['local-hub-review-judge', '../packages/local-hub/review/tests/judge.test.mjs', []],
+  ['local-hub-review-module', '../packages/local-hub/review/tests/review.test.mjs', []],
+  ['local-hub-router-difficulty', '../packages/local-hub/router/tests/difficulty.test.mjs', []],
+  ['local-hub-router-module', '../packages/local-hub/router/tests/module.test.mjs', []],
+  ['local-hub-vision-images', '../packages/local-hub/vision/images.test.mjs', []],
+  ['local-hub-vision-management', '../packages/local-hub/vision/management.test.mjs', []],
+  ['local-hub-vision-proxy', '../packages/local-hub/vision/proxy.test.mjs', []],
+  ['local-hub-market-engine', '../packages/local-hub/market/tests/engine.test.mjs', []],
+  ['local-hub-market-external', '../packages/local-hub/market/tests/external.test.mjs', []],
+  ['local-hub-market-fixtures', '../packages/local-hub/market/tests/fixtures.test.mjs', []],
+  ['local-hub-market-hf', '../packages/local-hub/market/tests/hf.test.mjs', []],
+  ['local-hub-market-imports', '../packages/local-hub/market/tests/imports.test.mjs', []],
+  ['local-hub-market-module', '../packages/local-hub/market/tests/module.test.mjs', []],
+  ['local-hub-market-normalize', '../packages/local-hub/market/tests/normalize.test.mjs', []],
+  ['local-hub-runtime-bun', '../packages/local-hub/runtime/tests/bun.test.mjs', []],
+  ['eac-egress-settings', 'eac-egress-settings-test.mjs', []],
+  ...['contracts', 'credentials', 'outbound', 'policy', 'protocol', 'security', 'simulator'].map(name => [`local-hub-connectors-${name}`, `../packages/local-hub/connectors/tests/${name}.test.mjs`, []]),
+  ...[['hardware', 'hardware/hardware'], ['catalog', 'catalog/catalog'], ['downloads', 'downloads/downloads'], ['catalog-module', 'catalog/module']].map(([name, entry]) => [`local-hub-${name}`, `../packages/local-hub/${entry}.test.mjs`, []]),
+  ['local-hub-llm-engine', '../packages/local-hub/engines/llm/test/llamacpp.test.mjs', []],
+  ['local-hub-models-ui', 'local-hub-models-test.mjs', []],
+  ['local-hub-llm-gguf', '../packages/local-hub/inference/test/gguf.test.mjs', []],
+  ['local-hub-llm-module', '../packages/local-hub/inference/test/module.test.mjs', []],
+  ['local-hub-llm-provider', '../packages/local-hub/inference/test/provider.test.mjs', []],
+  ['local-hub-llm-gateway', '../packages/local-hub/inference/test/gateway.test.mjs', []],
+  ['local-hub-llm-router', '../packages/local-hub/inference/test/router.test.mjs', []],
+  ['local-hub-llm-tuner', '../packages/local-hub/inference/test/tuner.test.mjs', []],
+  ['local-hub-llm-chat', '../packages/local-hub/inference/test/management.test.mjs', []],
+  ['local-hub-bench', '../packages/local-hub/bench/test/bench.test.mjs', []],
+  ['local-hub-bench-management', '../packages/local-hub/bench/test/management.test.mjs', []],
+  ...['engines-module', 'storage-jobs', 'transports', 'workflows'].map(name => [`local-hub-media-${name}`, `../packages/local-hub/media/tests/${name}.test.mjs`, []]),
+  ...['core', 'providers', 'runtime', 'stream', 'templates'].map(name => [`local-hub-voice-${name}`, `../packages/local-hub/voice/tests/${name}.test.mjs`, []]),
+  ['local-hub-agents', '../packages/local-hub/agents/tests/run.mjs', []],
+  ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
+  ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', [], 420_000, { noChildPreload: true }],
   ['workbench', 'workbench-test.mjs', []],
+  ['agent-sessions', 'agent-sessions-test.mjs', []],
   ['workbench-dialog-state', 'workbench-dialog-state-test.mjs', []],
   ['workbench-library', 'workbench-library-test.mjs', []],
   ['workbench-management', 'workbench-management-test.mjs', []],
   ['client-terminal', 'client-terminal-test.mjs', []],
+  ['smart-health-routing', 'smart-health-routing-test.mjs', []],
   ['quota-routing', 'quota-routing-test.mjs', []],
   ['turn-accounting', 'turn-accounting-test.mjs', []],
   ['chan-relay', 'chan-relay-test.mjs', []],
   ['channel-pack', 'channel-pack-test.mjs', []],
+  ['channel-pack-loader', 'channel-pack-loader-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
+  ['channel-pack-response-body', 'channel-pack-response-body-test.mjs', []],
+  // 账单归因键：宿主经 pi-ai 把会话 id 放在 HTTP 头里，网关补进 body 后 TRAE
+  // 才能回查缓存命中。两个脚本各自覆盖半边，必须分别跑。
+  ['session-header', 'session-header-test.mjs', []],
+  ['gateway-session-header', 'gateway-session-header-test.mjs', []],
+  ['channel-qoder-stream', 'qoder-stream-boundary-test.mjs', []],
+  ['channel-qoder-accounts', 'qoder-account-race-test.mjs', []],
+  ['channel-qoder-login', 'qoder-login-isolation-test.mjs', []],
+  ['channel-qoder-community-quota', 'qoder-community-quota-test.mjs', []],
+  ['channel-trae-cline-auth-routing', 'trae-cline-auth-routing-test.mjs', []],
+  ['channel-cline-community-catalog', 'cline-community-catalog-test.mjs', []],
+  ['channel-trae-community-exchange', 'trae-community-exchange-test.mjs', []],
+  ['channel-trae-cline-renewal', 'trae-cline-renewal-isolated-test.mjs', []],
+  // TRAE 「测试」/「重测」探针必须带自己的目录，否则回退 SOLO 端点吃 4011。
+  ['channel-trae-probe-catalog', 'trae-probe-catalog-test.mjs', []],
+  ['channel-trae-cline-sessions', 'trae-cline-session-race-test.mjs', []],
+  ['channel-loomy-raccoon', 'loomy-raccoon-connectivity-test.mjs', []],
+  ['channel-gemini', 'gemini-connectivity-isolated-test.mjs', ['--commit-race']],
+  ['channel-lobsterai', 'lobsterai-connectivity-isolated-test.mjs', ['--commit-race']],
+  ['channel-minimax-contract', 'minimax-isolated-community-contract-test.mjs', []],
+  ['channel-minimax-rotation-safety', 'minimax-rotation-safety-isolated-test.mjs', []],
+  ['channel-zcode-business', 'zcode-isolated-biz-envelope-test.mjs', []],
+  ['channel-zcode-catalog', 'zcode-catalog-community-isolated-test.mjs', []],
+  ['channel-zcode-project-token', 'zcode-project-token-isolated-test.mjs', []],
+  // 缓存命中回查的对账语义 + 「产出的 usage 能不能通过 DSH 的 normalizeUsage」。
+  // 后者是静默失败的高风险面：被丢弃的一条 usage 会让该轮 token 全部不可用。
+  ['trae-billing', 'trae-billing-test.mjs', []],
+  ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
+  // 「限流打散」两个可选开关（请求前延迟、多账号轮转）。也由 `channel-source`
+  // 通过 `channel-pack-test.mjs` 的 source 回归间接触发；登记为独立套件便于
+  // 用 `--only rate-limit-spread` 直接定位。
+  ['rate-limit-spread', 'rate-limit-spread-test.mjs', []],
+  ['minimax-tool-name', 'minimax-tool-name-test.mjs', []],
+  ['minimax-refresh-concurrency', 'minimax-refresh-concurrency-test.mjs', []],
   ['auto-checkin-tick', 'auto-checkin-tick-test.mjs', []],
   ['channel-source', 'channel-pack-test.mjs', ['--source', '--channels-only']],
   ['channel-network', 'channel-network-test.mjs', []],
   ['channel-credits-rpc', 'channel-credits-rpc-test.mjs', []],
   ['channel-credits-ui', 'channel-credits-ui-test.mjs', []],
   ['channel-model-actions', 'channel-model-actions-test.mjs', []],
+  ['channel-card-status-refresh', 'channel-card-status-refresh-test.mjs', []],
+  ['trae-max-context-ui', 'trae-max-context-ui-test.mjs', []],
+  ['trae-max-context-product', 'trae-max-context-product-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
+  ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],
+  ['subagent-allowlist', 'subagent-allowlist-test.mjs', []],
   ['qoder-catalog', 'qoder-catalog-test.mjs', []],
+  ['qoder-machine', 'qoder-machine-test.mjs', []],
+  ['zcode-4-contract', 'zcode-4-client-contract-test.mjs', []],
   ['channel-compatibility', 'channel-compatibility-test.mjs', []],
   ['channel-localization', 'channel-localization-test.mjs', []],
   ['client-async-locale', 'client-async-locale-test.mjs', []],
   ['client-async-locale-ui', 'client-async-locale-ui-test.mjs', []],
+  ['client-market-page', 'client-market-page-test.mjs', []],
   ['plugin-nav-layout-ui', 'plugin-nav-layout-ui-test.mjs', []],
   ['gemini-manual-callback', 'gemini-manual-callback-test.mjs', []],
   ['gemini-manual-rpc', 'gemini-manual-rpc-test.mjs', []],
@@ -105,12 +251,18 @@ const suites = [
   ['desktop', 'desktop-test.mjs', []],
   ['desktop-bootstrap', 'desktop-bootstrap-test.mjs', []],
   ['desktop-engine-resources', 'desktop-engine-resources-test.mjs', []],
+  ['release-notes', 'release-notes-test.mjs', []],
   ['desktop-update', 'desktop-update-test.mjs', []],
   ['standalone-desktop-regression', 'standalone-desktop-regression-test.mjs', []],
   ['standalone-page-lifecycle', 'standalone-page-lifecycle-test.mjs', []],
   ['standalone-management', 'standalone-management-test.mjs', []],
+  ['standalone-management-transport', 'standalone-management-transport-test.mjs', []],
+  ['market-stats', '../packages/market-service/tests/market-stats.test.mjs', []],
   ['standalone-lan', 'standalone-lan-test.mjs', []],
+  ['standalone-health', 'standalone-health-test.mjs', []],
   ['standalone-frontend', 'standalone-frontend-test.mjs', []],
+  ['standalone-workflows', 'standalone-workflows-test.mjs', []],
+  ['standalone-format', 'standalone-format-test.mjs', []],
   ['standalone-visibility-ui', 'standalone-visibility-ui-test.mjs', []],
   ['standalone-client-regression', 'standalone-client-regression-test.mjs', []],
   ['standalone-channels', 'standalone-channels-test.mjs', []],
@@ -118,7 +270,9 @@ const suites = [
   ['standalone-model-operation', 'standalone-model-operation-test.mjs', []],
   ['standalone-settings-host', 'standalone-settings-host-test.mjs', []],
   ['standalone-login-terminal', 'standalone-login-terminal-test.mjs', []],
-  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only']],
+  // Twelve Windows ACL checks measured ~49s; the child budget is 150s on Windows,
+  // so the suite deadline must sit above it rather than below.
+  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 360_000 : 120_000],
   ['feedback-server', 'feedback-server-test.mjs', []],
   ['feedback-proxy', 'feedback-proxy-test.mjs', []],
   ['feedback-e2e', 'feedback-e2e-test.mjs', []],
@@ -132,6 +286,7 @@ const suites = [
   ['egress-availability', 'egress-availability-test.mjs', []],
   ['effort', 'effort-test.mjs', []],
   ['projection', 'projection-test.mjs', []],
+  ['reasoning-replay', 'reasoning-replay-test.mjs', []],
   ['fingerprint', 'fingerprint-test.mjs', []],
   ['wire-tool-alias', 'wire-tool-alias-test.mjs', []],
   ['opencode-parity', 'opencode-parity-test.mjs', []],
@@ -141,11 +296,27 @@ const suites = [
   ['freetier-gate', 'freetier-gate-test.mjs', []],
   ['free-lane-quota', 'free-lane-quota-test.mjs', []],
   ['extensions', 'extensions-test.mjs', []],
+  ['extensions-version-management', 'extensions-version-management-test.mjs', []],
   ['plugins', 'plugins-test.mjs', []],
   ['api-version', 'api-version-test.mjs', []],
   ['plugins-ui', 'plugins-ui-test.mjs', []],
   ['sniff', 'sniff-test.mjs', []],
   ['stream-failure', 'stream-failure-test.mjs', []],
+  ['native-stream-terminals', '../src/plugin-platform/tests/stream-terminals.test.mjs', []],
+  ['native-production-config', '../src/plugin-platform/tests/production-config.test.mjs', []],
+  ['native-production-state', '../src/plugin-platform/tests/production-state.test.mjs', []],
+  ['native-candidate-installation', '../src/plugin-platform/tests/candidate-installation.test.mjs', [], 720_000],
+  ['native-trae-bundle', '../src/plugin-platform/tests/production-trae-bundle.test.mjs', []],
+  ['native-market-route', 'native-market-route-test.mjs', []],
+  ['native-market-registry', 'native-market-registry-test.mjs', []],
+  ['native-market-standalone', 'native-market-standalone-test.mjs', []],
+  ['native-adapters', '../src/plugin-platform/tests/adapters.test.mjs', []],
+  ['native-admission', '../src/plugin-platform/tests/admission.test.mjs', []],
+  ['native-extensions-integration', '../src/plugin-platform/tests/extensions-integration.test.mjs', []],
+  ['native-product-models', '../src/plugin-platform/tests/product-models.test.mjs', []],
+  ['native-safe-remove', '../src/plugin-platform/tests/safe-remove.test.mjs', []],
+  ['native-production-auth', '../src/plugin-platform/tests/production-auth.test.mjs', []],
+  ['native-usage-read-model', '../src/plugin-platform/tests/usage-read-model.test.mjs', []],
   ['stream-toolcall', 'stream-toolcall-test.mjs', []],
   ['truncation', 'truncation-test.mjs', []],
   ['recovery-estimate', 'recovery-estimate-test.mjs', []],
@@ -162,7 +333,10 @@ const suites = [
   ['eac-abort', 'eac-abort-test.mjs', []],
   ['eac-login', 'eac-login-test.mjs', []],
   ['eac-runtime-metadata', 'eac-runtime-metadata-test.mjs', []],
+  ['free-runtime-metadata', 'free-runtime-metadata-test.mjs', []],
+  ['dynamic-model-metadata', 'dynamic-model-metadata-test.mjs', []],
   ['catalog-metadata', 'catalog-metadata-test.mjs', []],
+  ['eac-model-catalog', 'eac-model-catalog-test.mjs', []],
   ['kilo', 'kilo-test.mjs', []],
   ['offline', 'offline-test.mjs', []],
   // The aggregated feature set: the token savers ported from the upstream
@@ -174,14 +348,25 @@ const suites = [
   ['rtk-shape', 'rtk-shape-test.mjs', []],
   ['local-optimize', 'local-optimize-test.mjs', []],
   ['registry', 'registry-test.mjs', []],
+  ['eac-star-gate', '../packages/local-hub/shared/tests/star-gate.test.mjs', []],
+  ['eac-maintenance', 'eac-maintenance-test.mjs', []],
+  ['eac-capability-catalog', 'eac-capability-catalog-test.mjs', []],
   ['route', 'route-test.mjs', []],
   ['combo-advance', 'combo-advance-test.mjs', []],
   ['account-channel-routing', 'account-channel-routing-test.mjs', []],
+  ['account-channel-model', 'account-channel-model-test.mjs', []],
   ['prompt-saver', 'prompt-saver-test.mjs', []],
   ['anthropic', 'anthropic-test.mjs', []],
+  ['eac-multimodal', 'eac-multimodal-test.mjs', []],
+  ['audio-http', 'audio-http-test.mjs', []],
+  ['local-models', 'local-models-test.mjs', []],
+  ['standalone-multimodal-ui', 'standalone-multimodal-ui-test.mjs', []],
+  ['multimodal-gateway', 'multimodal-gateway-test.mjs', []],
   ['aggregate', 'aggregate-test.mjs', []],
   ['aggregate-wiring', 'aggregate-wiring-test.mjs', []],
   ['model-test', 'model-test-test.mjs', []],
+  ['model-guide', 'model-guide-test.mjs', []],
+  ['model-discovery', 'model-discovery-test.mjs', []],
   ['model-test-probe-race', 'model-test-probe-race-test.mjs', []],
   ['model-test-finish-integration', 'model-test-finish-integration-test.mjs', []],
   ['bench-integration', 'bench-integration-test.mjs', []],
@@ -189,7 +374,9 @@ const suites = [
   ['gateway-source', 'gateway-source-test.mjs', []],
   ['gateway-disconnect', 'gateway-disconnect-test.mjs', []],
   ['standalone-nav', 'standalone-nav-test.mjs', []],
-].filter(([name]) => (mode === 'contributor' ? !['manifest', 'release'].includes(name)
+  ['headroom', 'headroom-test.mjs', []],
+  ['response-body-cleanup', 'response-body-cleanup-test.mjs', []],
+].filter(([name]) => (mode === 'contributor' ? !contributorExcluded.has(name)
   : mode === 'release' ? releaseSuites.has(name) : true)
   && (only === null || name.startsWith(only)))
 
@@ -207,20 +394,29 @@ if (only !== null && suites.length === 0) {
  * detail" because buffered child output was unavailable. The deadline is well
  * above the slowest suite, and live output now identifies the last check seen.
  */
-const SUITE_TIMEOUT_MS = 120_000
+// Windows suites include real PowerShell/ACL and process-tree work. A loaded
+// host can double those timings; keep a per-suite ceiling that still kills a
+// genuine hang but does not turn a slow machine into a false failure.
+const SUITE_TIMEOUT_MS = process.platform === 'win32' ? 180_000 : 120_000
 
 /**
  * Run a suite while forwarding its output as it arrives. Keeping the output
  * live is important here: a timeout kills the child before a buffered pipe can
  * be read, which used to erase the last check printed by recovery-test.mjs.
  */
-function runSuite(script, args) {
+function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS, suiteOptions = {}) {
   return new Promise(resolve => {
+    const env = testEnvironment()
+    if (env.OFM_BROWSER_EXECUTABLE) env.OFM_BROWSER_PATH = env.OFM_BROWSER_EXECUTABLE
     const child = spawn(process.execPath, [path.join(scriptsDir, script), ...args], {
       stdio: ['ignore', 'pipe', 'pipe'],
       // Offline suites mock Node fetch. The Bun protocol has its own loopback
       // tests; never let an existing mock accidentally send a live request.
-      env: { ...process.env, OUR_FREE_MODEL_FREE_TRANSPORT: 'node' },
+      env: {
+        ...env,
+        NODE_OPTIONS: `--import "${new URL('./lib/offline-preload.mjs', import.meta.url).href}"`,
+        ...(suiteOptions.noChildPreload ? { OFM_OFFLINE_PRELOAD_NO_CHILD: '1' } : {}),
+      },
     })
     let stdout = ''
     let stderr = ''
@@ -240,29 +436,36 @@ function runSuite(script, args) {
       timedOut = true
       child.kill()
       forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 500)
-    }, SUITE_TIMEOUT_MS)
+    }, timeoutMs)
     child.once('error', error => {
       spawnError = error
     })
     child.once('close', (status, signal) => {
       clearTimeout(deadline)
       if (forceKillTimer !== undefined) clearTimeout(forceKillTimer)
-      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timedOut })
+      resolve({ error: spawnError, signal, status, stdout, stderr, ms: Date.now() - started, timeoutMs, timedOut })
     })
   })
 }
 
 const results = []
 console.log(`test mode: ${mode}${mode === 'contributor' ? ' — code checks only; release readiness is checked separately' : ''}`)
-for (const [name, script, args] of suites) {
-  const run = await runSuite(script, args)
+for (const [name, script, args, timeoutMs, suiteOptions] of suites) {
+  const run = await runSuite(script, args, timeoutMs, suiteOptions)
   const output = `${run.stdout}${run.stderr}`.trimEnd().split('\n')
   const hung = run.timedOut || run.error !== null || run.signal !== null
   const ok = !hung && run.status === 0
   results.push({ name, ok, ms: run.ms, output })
+  // Keep the complete live output of a failed suite; the console only prints a
+  // short tail, which is not enough to tell a port/timing flake from a real
+  // regression. This directory is gitignored.
+  if (!ok) {
+    fs.mkdirSync(failureLogDir, { recursive: true })
+    fs.writeFileSync(path.join(failureLogDir, `${name}.log`), `${output.join('\n')}\n`)
+  }
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(14)} ${String(run.ms).padStart(5)} ms`)
   if (!ok) {
-    if (run.timedOut) console.log(`       killed at the ${SUITE_TIMEOUT_MS / 1000}s deadline — the live output above is the last diagnostic from the suite`)
+    if (run.timedOut) console.log(`       killed at the ${run.timeoutMs / 1000}s deadline — the live output above is the last diagnostic from the suite`)
     else if (hung) console.log(`       never finished (${run.error?.message ?? `signal ${run.signal}`})`)
     const detail = output.filter(line => /^(FAIL|✗|Error|error:)/.test(line.trim())).slice(0, 6)
     for (const line of (detail.length > 0 ? detail : output.slice(-12))) console.log(`       ${line}`)

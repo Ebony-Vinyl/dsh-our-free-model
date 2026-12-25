@@ -7,13 +7,15 @@
  * 以及上游项目 `Sliverkiss/traework2api` 的实测结果。
  *
  * - API 端点：`trae2api/internal/upstream/constants.go`（实测可用的 SOLO 免费通道）；
- * - 客户端常量：同一文件，版本号 `0.1.52` / `20260811` 为实测可获取 glm-5.3 的最低版本；
+ * - 客户端常量：版本号 `0.1.52` / `20261124`（上游按版本码选名册；`20260811` 只返回旧名册，缺 8 个新 config）；
  * - 兜底模型表：`trae2api/internal/server/handler.go:247-280` 的 staticModels；
  * - 登录 URL 格式：`trae2api/internal/server/login.go` 的 `BuildLoginURL`。
  *
  * 因此这里定义**平行**的 `TraeProduct`：共用的是架构模式（产品差异收敛到单一真相源），
  * 不是那个类型。
  */
+
+import { DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES, DEFAULT_IMAGE_PIXEL_BUDGET } from './image-budget.js'
 
 /**
  * 兜底模型目录中的一个条目（对齐 Go 端 staticModels 格式）。
@@ -28,7 +30,9 @@
 export interface TraeFallbackModel {
   id: string
   name: string
-  contextWindow: number
+  contextWindow?: number
+  requiredPlan?: 'pro-plus'
+  accessIdentities?: readonly number[]
   /** 已知的上游内部/隐藏条目（远端不可用时也不该出现在目录里）。 */
   isHidden?: boolean
 }
@@ -66,6 +70,21 @@ export interface TraeProduct {
   deviceBrand: string
   /** 操作系统版本（请求头 X-OS-Version）。 */
   osVersion: string
+  /**
+   * CPU 厂商（请求头 X-Device-Cpu）。
+   *
+   * 官方客户端取 `getSystemInformation().cpuBrand`（由 CPU model 名归一化为
+   * `Intel` / `AMD` / `Apple` 等，见 `out/main.js` 的 `hst()`），再作为风险控制
+   * 头发送。插件固定一个值作为稳定设备指纹，不随宿主变化。
+   */
+  deviceCpu: string
+  /**
+   * 设备类型（请求头 X-Device-Type / 签到的 x-device-type）。
+   *
+   * 官方客户端取宿主 `os_name`（`windows` / `macos` / `linux`）；插件固定
+   * 一个产品身份，不随宿主变化。
+   */
+  deviceType: string
   /**
    * **默认**对话通道（`function`），模型未标明所属通道时使用。
    *
@@ -124,18 +143,8 @@ export interface TraeProduct {
    */
   fallbackMaxOutputTokens?: number
   /**
-   * 是否启用 **Max 模式**（1M 上下文）。**默认开启**，显式设 `DSH_TRAE_MAX_MODE=0` 关闭。
-   *
-   * 默认开的原因（用户要求）：上下文应当用**最大的那一档**。开启后只有远端
-   * `display_config.max_mode === true` 的模型才会走 1M —— 未标记的模型即便
-   * 开关为开也仍走常规 `dev`(200K)，见 `TraeAdapter.maxModeFor`，所以开启
-   * 不会让任何模型失败。
-   *
-   * ⚠️ Max 会话向 1M 窗口里塞入远超常规的上下文，**计费倍率与常规会话不同**
-   * （远端按 `strategy=max` 单独计价）。需要省额度时设 `DSH_TRAE_MAX_MODE=0`。
-   *
-   * 与 `Trae2api-cn` 的 `TRAE_REMOTE_MAX_MODE` 同名（但那边默认 `0`，本插件
-   * 按用户要求改为默认开）。
+   * 是否启用 Max 路由。挂载时绑定到渠道偏好，`DSH_TRAE_MAX_MODE` 优先。
+   * 默认关闭。仅使用远端支持 Max 的模型及其声明窗口，最大 1M，输出仍最多 32K。
    */
   maxMode?: boolean
   /**
@@ -162,6 +171,10 @@ export interface TraeProduct {
   defaultCredentialRef: string
   /** User-Agent。 */
   userAgent: string
+  /** 单张请求图片的像素预算；缺省见 `projectRequestImage`。 */
+  imagePixelBudget?: number
+  /** 单张请求图片的编码字节目标；缺省为 `REQUEST_IMAGE_MAX_BYTES`（2 MiB）。 */
+  imageMaxBytes?: number
   /** 远端模型列表不可用时的兜底模型目录。 */
   fallbackModels: readonly TraeFallbackModel[]
 }
@@ -182,6 +195,44 @@ export const TRAE_CONSOLE_HOST = 'https://www.trae.cn'
  * 顺序照抄 Go 端，不重排。远端可用时完全采信远端，本表只在远端整体失败时顶替。
  */
 const TRAE_FALLBACK_MODELS: readonly TraeFallbackModel[] = [
+  { id: 'qwen4-max', name: 'Qwen4-Max (Pro+)', requiredPlan: 'pro-plus' },
+  { id: 'qwen3.8-max', name: 'Qwen3.8-Max' },
+  { id: 'glm-5.4', name: 'GLM-5.4' },
+  { id: 'glm-5.3-flashx', name: 'GLM-5.3-FlashX' },
+  { id: 'glm-5.3', name: 'GLM-5.3' },
+  { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash' },
+  { id: 'kimi-k3.1-pro', name: 'Kimi-K3.1-Pro' },
+  /**
+   * 上游把这个变体叫 `kimi-k3.1-pro-highspeed`；`kimi-k3.1-highspeed` 不在
+   * 任何通道的名册里，发出去会得到 `4001 config item is empty`。
+   */
+  { id: 'kimi-k3.1-pro-highspeed', name: 'Kimi-K3.1-Highspeed' },
+  { id: 'kimi-k2.8-preview', name: 'Kimi-K2.8-Preview' },
+  { id: 'mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
+  { id: 'mimo-v2.6-flash', name: 'MiMo-V2.6-Flash' },
+  { id: 'minimax-m3.1-flash', name: 'MiniMax-M3.1-Flash' },
+  { id: 'step-5-preview', name: 'Step-5-Preview' },
+  /**
+   * 兜底表的 `id` 会被当作上游 `config_name` 直接发出去（见
+   * `trae-adapter.ts` 的 `bodyObj.config_name`），所以它必须是**上游名册里的
+   * config_name**，不能是 `display_config.display_name`。
+   *
+   * 上游 `solo_agent` 名册里这两个模型是：
+   *
+   * ```jsonc
+   * { "config_name": "deepseek-v4.1-flash-1214", "display_config": { "display_name": "DeepSeek-V4.1-Flash-1214" } }
+   * { "config_name": "deepseek-v4.1-flash",     "display_config": { "display_name": "DeepSeek-V4.1-Flash" } }
+   * ```
+   *
+   * 写成显示名时，请求会带着 `ConfigName: "DeepSeek-V4.1-Flash"` 发出，上游
+   * 回答 `4001 config item is empty for config opt: {..., "ConfigName":
+   * "DeepSeek-V4.1-Flash", ...}` —— 一个看起来像「模型不被支持」、实际是
+   * 「模型名写错了」的错误。
+   *
+   * `step-5` 已从上游所有通道下架（只剩 `step-5-preview`），一并移除。
+   */
+  { id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek-V4.1-Flash-1214' },
+  { id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' },
   { id: 'DeepSeek-V4-Flash-Official', name: 'DeepSeek V4 Flash Official', contextWindow: 200_000 },
   { id: 'Doubao-Seed-2.1-Pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 200_000 },
   { id: 'seed-code-pro-0430', name: 'Seed Code Pro 0430', contextWindow: 200_000 },
@@ -266,22 +317,10 @@ function resolveChannelList(raw: string | undefined): readonly string[] {
 }
 
 /** 解析布尔型开关环境变量；只有显式真值才算开启。 */
-function isTruthyFlag(raw: string | undefined): boolean {
+export function isTruthyFlag(raw: string | undefined): boolean {
   if (raw === undefined) return false
   const value = raw.trim().toLowerCase()
   return value === '1' || value === 'true' || value === 'yes'
-}
-
-/**
- * 解析 `DSH_TRAE_MAX_MODE`；**默认开启**（用户要求「上下文用最大的那一档」）。
- *
- * 只有显式假值（`0` / `false` / `no` / `off`）才关闭 —— 与
- * `isTruthyFlag` 的「默认关」语义相反，故单列一个函数，不要混用。
- */
-function resolveMaxModeFlag(raw: string | undefined): boolean {
-  if (raw === undefined) return true
-  const value = raw.trim().toLowerCase()
-  return !(value === '0' || value === 'false' || value === 'no' || value === 'off')
 }
 
 /**
@@ -309,17 +348,60 @@ export const TRAE: TraeProduct = {
   clientId: 'en1oxy7wnw8j9n',
   appId: '6eefa01c-1036-4c7e-9ca5-d891f63bfcd8',
   ideVersion: '0.1.52',
-  ideVersionCode: '20260811',
+  /**
+   * IDE 版本号代码（上游按这个数值**选模型名册**）。
+   *
+   * 上游不是返回一份固定目录，而是按 `X-Ide-Version-Code` 的值返回**不同的
+   * 名册**。同一凭据、同一请求体，只改这一个头（实测，CN 消费网关
+   * `POST /api/ide/v1/batch_get_detail_param`）：
+   *
+   * | version code | 唯一 config_name 数 |
+   * | --- | --- |
+   * | `20260811`（本值之前） | 118 |
+   * | `20261124` | 126 |
+   * | `20261217` | 126 |
+   *
+   * `20261124` 起新增 8 个 config，且**旧值独有的是严格子集**（升级安全）：
+   *
+   * ```
+   * seed-code-20b-1210                [solo_agent]
+   * search_agent_dpsk_v4.1_flash      [solo_agent]
+   * Kuka-T                            [solo_agent, solo_agent_remote]
+   * deepseek-v4.1-flash-350K          [solo_agent]
+   * deepseek-v4.1-flash-400K          [solo_agent]
+   * deepseek-v4.1-flash-450K          [solo_agent]
+   * deepseek-v4.1-flash-500K          [solo_agent]
+   * glm-5.3_advisor                   [solo_agent, solo_agent_remote]
+   * ```
+   *
+   * 按通道的 config 数：`solo_agent` 78 → 88，`solo_agent_remote` 78 → 82。
+   *
+   * 取 `20261124` 而不是官方客户端当前的 `20261217`：两者返回的名册**完全
+   * 相同**（126 个，逐名比对无差异），而 `20261124` 是 TRAE CN 3.4.38 发送的
+   * 值。
+   *
+   * ⚠️ 只改版本码、**不改 `ideVersion`** 是安全的：上游并不要求两者成对
+   * （`trae.ts` 里那条「必须成对」的实测记录针对的是把版本码改成客户端的
+   * `20260212` 而版本仍为 `0.1.52` 的**另一组**取值）。本改动保持
+   * `ideVersion` 不变，只把版本码提到 `20261124`。
+   */
+  ideVersionCode: '20261124',
   deviceBrand: 'Apple',
   osVersion: 'macOS 15.7.4',
+  deviceCpu: 'Apple',
+  deviceType: 'macos',
   function: 'solo_work_lite',
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
-  maxMode: resolveMaxModeFlag(process.env.DSH_TRAE_MAX_MODE),
+  get maxMode() { return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE) },
   maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',
   defaultCredentialRef: 'TRAE_ACCESS_TOKEN',
   userAgent: 'Trae/0.1.52',
+  // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
+  // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
+  imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,
+  imageMaxBytes: DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES,
   fallbackModels: TRAE_FALLBACK_MODELS,
 }

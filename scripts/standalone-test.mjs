@@ -18,7 +18,7 @@ fs.writeFileSync(sentinelPath, sentinel)
 process.env.DSH_HOME = dshHome
 
 const model = 'mimo-v2.6-flash-free'
-const kiloModel = 'nvidia/nemotron-3.5-lightning:free'
+const kiloModel = 'eac/nemotron-3.5-lightning:free'
 let listingCalls = 0
 let kiloCalls = 0
 let holdListing
@@ -90,6 +90,15 @@ let failures = 0
 let checks = 0
 let service
 let unhold
+const assertCatalogHasSourcesAndUnavailableDefaultCombo = expectedIds => {
+  const entries = service.runtime.catalog
+  assert.deepEqual(entries.filter(entry => entry.channel !== 'combo').map(entry => entry.id), expectedIds)
+  const combos = entries.filter(entry => entry.channel === 'combo')
+  assert.equal(combos.length, 1)
+  assert.equal(combos[0].id, 'combo:recommended-free')
+  assert.equal(combos[0].available, false)
+  assert.deepEqual(combos[0].combo, [])
+}
 const check = async (name, run) => {
   checks++
   try { await run(); console.log(`ok   ${name}`) }
@@ -219,7 +228,7 @@ try {
     assert.equal(listingCalls, 1)
     assert.equal(kiloCalls, 1)
     assert.equal(turns.length, 0, 'default startup must not spend availability probe requests')
-    assert.deepEqual(service.runtime.catalog.map(entry => entry.id), [model, kiloModel])
+    assertCatalogHasSourcesAndUnavailableDefaultCombo([model, kiloModel])
   })
   await check('a probe request is not swallowed by an in-flight listing-only refresh', async () => {
     holdListing = new Promise(resolve => { unhold = resolve })
@@ -297,14 +306,14 @@ try {
     service = await startStandalone({ dataDir, refresh: false, logger: { warn() {} } })
     assert.equal(service.port, previousPort)
     assert.equal(JSON.parse(fs.readFileSync(service.keyFile)).forwardKey, key)
-    assert.deepEqual(service.runtime.catalog.map(entry => entry.id), [model, kiloModel])
+    assertCatalogHasSourcesAndUnavailableDefaultCombo([model, kiloModel])
     assert.equal(listingCalls, calls)
     assert.equal(fs.readFileSync(sentinelPath, 'utf8'), sentinel)
   })
   await check('an empty Kilo pool clears its cached models and stops routing them', async () => {
     kiloListing = { data: [] }
     await service.runtime.refreshCatalog({ probe: false })
-    assert.deepEqual(service.runtime.catalog.map(entry => entry.id), [model])
+    assertCatalogHasSourcesAndUnavailableDefaultCombo([model])
     await assert.rejects(service.runtime.complete({ model: kiloModel, openAi: {} }), { statusCode: 404 })
   })
   await check('stopping during a listing prevents late writes and more channel requests', async () => {

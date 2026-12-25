@@ -88,7 +88,8 @@ try {
     assert.equal(entry.reasoning, false)
     assert.ok(!JSON.stringify(fixture.runtime.catalog).includes('hidden'))
     assert.ok(!fixture.runtime.catalog.some(row => row.id === 'ordinary-provider/forged'))
-    fixture.settings.update({ combos: [{ id: 'combo:subs', name: 'Subscription combo', models: rows.slice(0, 2).map(row => row.id) }] })
+    const comboModels = rows.slice(0, 2).map(row => row.id)
+    fixture.settings.update({ combos: [{ id: 'combo:subs', name: 'Subscription combo', models: comboModels }] })
     fixture.runtime.syncAggregateCatalog()
     const combo = fixture.runtime.catalog.find(row => row.id === 'combo:subs')
     assert.equal(combo.contextWindow, 64000)
@@ -99,8 +100,41 @@ try {
     assert.ok(fixture.runtime.publicModelRows().some(row => row.id === modelId && row.context_window === 131072))
     rows = []
     fixture.runtime.syncAggregateCatalog()
-    assert.ok(!fixture.runtime.catalog.some(row => row.channel === 'subscription' || row.channel === 'combo'))
+    assert.ok(!fixture.runtime.catalog.some(row => row.channel === 'subscription'))
+    const unavailableCombo = fixture.runtime.catalog.find(row => row.id === 'combo:subs')
+    assert.ok(unavailableCombo, 'the configured combo identity remains visible after its source account disappears')
+    assert.equal(unavailableCombo.available, false)
+    assert.deepEqual(unavailableCombo.combo, [])
+    assert.deepEqual(unavailableCombo.missingModels, comboModels)
     assert.deepEqual(subscriptionCatalog({ catalog: () => [model] }), [])
+  })
+
+  await check('subscription catalog keeps normalized efforts, defaults and reasoning flags consistent', () => {
+    const rows = subscriptionCatalog({
+      catalog: () => [
+        { ...model, reasoning: { support_thinking: false }, efforts: ['low'], effortDefault: 'low' },
+        { ...model, id: 'subscription:fake-account/model-three', reasoning: ['reasoning'], efforts: ['HIGH', 'low'], effortDefault: 'HIGH' },
+        { ...model, id: 'subscription:fake-account/model-four', reasoning: { efforts: [{ id: 'high' }] }, efforts: ['high', 'high'], effortDefault: 'high' },
+        { ...model, id: 'subscription:fake-account/model-five', reasoning: true, efforts: ['HIGH'], effortDefault: 'HIGH' },
+      ],
+      complete: async () => {},
+    })
+    const disabled = rows.find(row => row.id === modelId)
+    assert.equal(disabled.reasoning, false)
+    assert.deepEqual(disabled.efforts, ['low'])
+    assert.equal(disabled.effortDefault, 'low')
+    const arrayReasoning = rows.find(row => row.id === 'subscription:fake-account/model-three')
+    assert.equal(arrayReasoning.reasoning, false)
+    assert.deepEqual(arrayReasoning.efforts, ['low'])
+    assert.equal(Object.hasOwn(arrayReasoning, 'effortDefault'), false,
+      'a default absent from the normalized effort menu must not escape')
+    const objectReasoning = rows.find(row => row.id === 'subscription:fake-account/model-four')
+    assert.equal(objectReasoning.reasoning, true)
+    assert.deepEqual(objectReasoning.efforts, ['high'])
+    assert.equal(objectReasoning.effortDefault, 'high')
+    const invalidEfforts = rows.find(row => row.id === 'subscription:fake-account/model-five')
+    assert.equal(Object.hasOwn(invalidEfforts, 'efforts'), false)
+    assert.equal(Object.hasOwn(invalidEfforts, 'effortDefault'), false)
   })
 
   await check('callback bridge streams before completion and aborts hung producers and early consumers', async () => {
@@ -641,7 +675,7 @@ try {
     assert.equal(finalStats.models.find(row => row.model === id)?.turns, 4, 'single-model turns must not be double counted')
   })
   await check('invalid private sidecar disables only subscriptions and never logs stored secrets', async () => {
-    for (const dispose of context.__disposers.reverse()) { try { dispose() } catch {} }
+    for (const dispose of context.__disposers.reverse()) { try { await dispose() } catch {} }
     context = undefined
     const home = path.join(scratch, 'corrupt-home')
     process.env.DSH_HOME = home
@@ -662,7 +696,7 @@ try {
 } finally {
   for (const runtime of runtimes) runtime.dispose()
   for (const store of stores) store.dispose()
-  for (const dispose of context?.__disposers.reverse() ?? []) { try { dispose() } catch {} }
+  for (const dispose of context?.__disposers.reverse() ?? []) { try { await dispose() } catch {} }
   await tick()
   await free.close()
   upstream?.closeAllConnections()

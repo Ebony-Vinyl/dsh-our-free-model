@@ -45,6 +45,7 @@ import type { ClaimOutcome } from './credits.js'
 import {
   isUsableZcodeCredential,
   phoneFromUserId,
+  resolveZcodeAppVersion,
   type ZcodeCredential,
 } from './zcode.js'
 import { ZCODE, type ZcodeProduct, type ZcodeRemoteModelLike } from './zcode-product.js'
@@ -65,7 +66,7 @@ import { captchaDemand, captchaSupplyStats, setCaptchaDemand } from './captcha-s
 import { SerialQueue } from './serial-queue.js'
 import { TtlCache } from './ttl-cache.js'
 import { generateDeviceMid, runZcodeLogin, type ZcodeLoginProvider } from './zcode-login.js'
-import { fetchCodingPlanApiKey } from './zcode-transport.js'
+import { fetchCodingPlanApiKey, type ZcodeApiKeyResult } from './zcode-transport.js'
 import {
   formatZcodeDiagnostic,
   formatZcodeUnusualActivityMessage,
@@ -167,6 +168,8 @@ export function internalCarrierEnabledFromEnv(env: NodeJS.ProcessEnv = process.e
  * 挂住 —— 登录完成后调用方还要接着轮询结果、发消息。
  */
 const CODING_PLAN_KEY_TIMEOUT_MS = 8_000
+/** 删除账号时给已开始的本地写入有限的收尾时间。 */
+const LOGIN_CLOSE_WRITE_TIMEOUT_MS = 2_000
 
 /**
  * 给一个 promise 加超时（超时以异常形式抛出，交给调用方记录）。
@@ -315,7 +318,7 @@ export class ZcodeAuth extends Service {
 
   constructor(ctx: Context, options: ZcodeAuthOptions = {}) {
     const product = options.product ?? ZCODE
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.fetchImpl = options.fetchImpl ?? fetch
     this.injectedPool = options.accountPool
@@ -510,6 +513,7 @@ export class ZcodeAuth extends Service {
   async startLogin(options: { refName?: string; appVersion?: string; provider?: ZcodeLoginProvider } = {}): Promise<{
     loginUrl: string | undefined
     result: Promise<{ refName: string; credential: ZcodeCredential }>
+    close: () => Promise<void>
   }> {
     /**
      * 故这里手工编排「发起 → 回调 URL → 后台轮询」，而不是直接
@@ -523,11 +527,16 @@ export class ZcodeAuth extends Service {
       rejectUrl = reject
     })
 
+    const appVersion = resolveZcodeAppVersion(options.appVersion ?? this.product.appVersionFallback)
+    const controller = new AbortController()
+    let inFlightWrite: Promise<void> | undefined
+
     const result = (async (): Promise<{ refName: string; credential: ZcodeCredential }> => {
       const loginResult = await runZcodeLogin({
         fetchImpl: this.fetchImpl,
-        appVersion: options.appVersion ?? this.product.appVersionFallback,
+        appVersion,
         provider: options.provider,
+        signal: controller.signal,
         onAuthorizeUrl: (url) => resolveUrl(url),
       })
       /** 登录成功后组装凭据，并生成**自用**的 device_mid（见下）。 */
@@ -581,34 +590,24 @@ export class ZcodeAuth extends Service {
         ...(phoneFromUserId(loginResult.userId) !== undefined
           ? { phone: phoneFromUserId(loginResult.userId) }
           : {}),
-        app_version: options.appVersion ?? this.product.appVersionFallback,
+        app_version: appVersion,
         source: 'plugin',
       }
-      /**
-       * ★ 登录成功后**顺手换** coding-plan 的 api-key（付费订阅腿）。
-       *
-       * ⚠ 这是 `fetchCodingPlanApiKey` 的**唯一调用点** —— 它此前建好却没人调，
-       * 导致该腿对纯插件登录用户永久不可用（见 `resolveCodingPlanKey` 的说明）。
-       *
-       * ## 字段按「拿到哪个 OAuth token」落位
-       *
-       * `zai` 渠道登录 ⇒ `zai_access_token` ⇒ 写 `coding_plan_key_zai`；
-       * `bigmodel` 渠道 ⇒ `bigmodel_access_token` ⇒ 写 `coding_plan_key_bigmodel`。
-       * 与 `zcode-transport.ts` 里 `zai ?? bigmodel` 的取值优先级一致。
-       *
-       * ⚠ **换不到不报错**：没买订阅是常态，那时 `start-plan`（免费积分）
-       * 照常可用。`resolveCodingPlanKey` 已把失败都吞成 `undefined`。
-       */
-      const codingPlanKey = await this.resolveCodingPlanKey(credential)
-      const withPlanKey: ZcodeCredential = codingPlanKey === undefined
+      /** 查已有订阅密钥；复制受限时保存项目位置，短期令牌按需取得。 */
+      const plan = await this.resolveCodingPlanKey(credential, controller.signal)
+      controller.signal.throwIfAborted()
+      const withPlanKey: ZcodeCredential = plan === undefined
         ? credential
         : {
           ...credential,
-          ...(credential.zai_access_token !== undefined
-            ? { coding_plan_key_zai: codingPlanKey }
-            : { coding_plan_key_bigmodel: codingPlanKey }),
+          ...(plan.location ? { coding_plan_location: plan.location, coding_plan_business_token: plan.businessToken } : {}),
+          ...(plan.key ? (plan.site === 'bigmodel'
+            ? { coding_plan_key_bigmodel: plan.key }
+            : { coding_plan_key_zai: plan.key }) : {}),
         }
-      await this.ctx.credentials.set(ref, JSON.stringify(withPlanKey))
+      inFlightWrite = this.ctx.credentials.set(ref, JSON.stringify(withPlanKey))
+      await inFlightWrite
+      controller.signal.throwIfAborted()
       return { refName: ref, credential: withPlanKey }
     })()
 
@@ -627,7 +626,19 @@ export class ZcodeAuth extends Service {
       // 发起就失败：把错误抛给调用方（前端会显示原因）。
       throw error instanceof Error ? error : new Error(String(error))
     }
-    return { loginUrl, result }
+    return {
+      loginUrl,
+      result,
+      close: () => {
+        controller.abort()
+        const pending = inFlightWrite
+        const closed = pending === undefined ? Promise.resolve() : withTimeout(pending, LOGIN_CLOSE_WRITE_TIMEOUT_MS)
+          .catch(() => { throw new Error('ZCode 登录凭据写入尚未安全结束，请稍后重试删除') })
+        // 兼容旧调用方不等待 close；新调用方应 await 并处理超时。
+        void closed.catch(() => {})
+        return closed
+      },
+    }
   }
 
   /**
@@ -649,13 +660,12 @@ export class ZcodeAuth extends Service {
    *
    * ## 失败绝不牵连登录
    *
-   * 换不到 key 只意味着「用户没买 coding-plan，或云上没有那个 key」
-   * （`reason` 会区分）—— `start-plan`（免费积分）**照常可用**。
+   * 换不到 key 也可能是网络或上游错误；`start-plan`（免费积分）照常可用。
    * 故这里**只记日志、返回 `undefined`**，绝不抛。
    *
-   * @returns api-key；换不到（没 token / 没订阅 / 超时 / 网络错）时 `undefined`。
+   * @returns 已有 key 或其项目位置；不可用时为 `undefined`。
    */
-  private async resolveCodingPlanKey(credential: ZcodeCredential): Promise<string | undefined> {
+  private async resolveCodingPlanKey(credential: ZcodeCredential, signal?: AbortSignal): Promise<ZcodeApiKeyResult | undefined> {
     // 没有 OAuth token 就不必发请求（`fetchCodingPlanApiKey` 自己也会回
     // `no-oauth-token`，但这里提前短路，省掉三个无意义的函数调用与日志噪声）。
     if (credential.zai_access_token === undefined && credential.bigmodel_access_token === undefined) {
@@ -663,18 +673,19 @@ export class ZcodeAuth extends Service {
     }
     try {
       const result = await withTimeout(
-        fetchCodingPlanApiKey(credential, this.fetchImpl),
+        fetchCodingPlanApiKey(credential, this.fetchImpl, signal ? AbortSignal.any([signal, AbortSignal.timeout(CODING_PLAN_KEY_TIMEOUT_MS)]) : AbortSignal.timeout(CODING_PLAN_KEY_TIMEOUT_MS)),
         CODING_PLAN_KEY_TIMEOUT_MS,
       )
-      if (result.key === undefined) {
+      if (result.key === undefined && result.location === undefined) {
         this.ctx.logger?.warn?.(
           `[channel-pack] zcode coding-plan key 未换到（${result.reason ?? 'unknown'}）；`
           + 'start-plan 通道不受影响',
         )
         return undefined
       }
-      return result.key
+      return result
     } catch (error) {
+      signal?.throwIfAborted()
       this.ctx.logger?.warn?.(
         `[channel-pack] zcode coding-plan key 换取异常：${String(error)}；start-plan 通道不受影响`,
       )

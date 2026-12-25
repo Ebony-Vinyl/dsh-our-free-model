@@ -1,3 +1,4 @@
+import { dispatchAttempt, observeStream, failAttempt, noteKind } from './account-health.js'
 /**
  * Qoder LLM 适配器。
  *
@@ -23,6 +24,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { LlmAdapter, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -31,7 +33,18 @@ import { AccountPool, providerCatalogVisible } from './account-pool.js'
 import { isQoderExpired, type QoderCredential } from './qoder.js'
 import { QoderEncryptedInfer, type QoderInferMessage, type QoderInferRequest, type QoderInferTool, type QoderInferToolCall } from './qoder-wasm.js'
 import { unwrapQoderEnvelopeStream } from './qoder-envelope.js'
-import { QODER, type QoderFallbackModel, type QoderModelPromotion, type QoderProduct } from './qoder-product.js'
+import { isQoderUpstreamQuota } from './qoder-errors.js'
+import {
+  QODER,
+  qoderCatalogInfo,
+  qoderLiveCatalogInfo,
+  type QoderCatalogInfo,
+  type QoderFallbackModel,
+  type QoderModelPromotion,
+  type QoderProduct,
+} from './qoder-product.js'
+import { RemoteCatalogGate } from './remote-catalog-gate.js'
+import { fetchQoderLiveCatalog } from './qoder-catalog.js'
 import { reasoningRankOf } from './reasoning-ladder.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import {
@@ -62,12 +75,15 @@ import {
   queueDelayMs,
   type QueueInfo,
 } from './model-queue.js'
+import { retryAfterMsFromResponse } from './retry-after.js'
 
 /**
  * 本模块内使用的别名（`export { … as …
  * }` **不会**在模块内建立可用的名字 —— 那只对导入方生效）。
  */
 type QoderQueueInfo = QueueInfo
+const QODER_CATALOG_TTL_MS = 30 * 60_000
+const QODER_CATALOG_RETRY_MS = 60_000
 const parseQoderQueueError = parseQueueError
 const qoderQueueDelayMs = queueDelayMs
 
@@ -509,12 +525,13 @@ export interface QoderAdapterOptions {
   onQueueAccountSwitch?: () => void
   /** 排队换号失败时供宿主记录诊断日志。 */
   onQueueRotationFailure?: (reason: unknown) => void
+  onQueueWait?: (state: { provider: string; model: string; attempt: number; retryAfterMs: number; queueInfo: Readonly<Record<string, unknown>> }) => void
   /** 注入时钟，仅用于让超时/排队边界测试不必真实等待。 */
   now?: () => number
   /**
    * 注入的休眠实现（**测试用**）。
    *
-   * 排队重试要真等（最长 10s × 180 次），单测不能真睡 —— 注入后即可断言
+   * 排队重试要真等（单次最多 90s，另受总预算约束），单测不能真睡 —— 注入后即可断言
    * 「等了几次、每次多久」，并在毫秒级完成。
    */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -526,6 +543,10 @@ export class QoderAdapter extends LlmAdapter {
   private readonly fetchImpl: typeof fetch
   /** 产品级兜底模型索引（`product.fallbackModels` 的 id → 条目）。 */
   private readonly fallbackIndex: ReadonlyMap<string, QoderFallbackModel>
+  private liveCatalog: { models: readonly QoderFallbackModel[]; refreshedAt: number } | undefined
+  private liveIndex: ReadonlyMap<string, QoderFallbackModel> | undefined
+  private readonly catalogGate = new RemoteCatalogGate({ cooldownMs: QODER_CATALOG_RETRY_MS, now: () => this.now() })
+  private missingCatalogCredential = false
 
   constructor(private readonly options: QoderAdapterOptions) {
     super()
@@ -534,6 +555,62 @@ export class QoderAdapter extends LlmAdapter {
     this.fallbackIndex = new Map(
       (this.product.fallbackModels ?? []).map((model) => [model.id, model]),
     )
+  }
+
+  private catalogTtlMs(): number {
+    const raw = Number(process.env.DSH_QODER_CATALOG_TTL_MS)
+    return Number.isFinite(raw) && raw >= 0 ? raw : QODER_CATALOG_TTL_MS
+  }
+
+  private currentModels(): readonly QoderFallbackModel[] {
+    return this.liveCatalog?.models ?? this.product.fallbackModels
+  }
+
+  private currentModelIndex(): ReadonlyMap<string, QoderFallbackModel> {
+    if (this.liveCatalog === undefined) return this.fallbackIndex
+    return this.liveIndex ??= new Map(this.liveCatalog.models.map((model) => [model.id, model]))
+  }
+
+  private displayName(model: QoderFallbackModel): string {
+    if (this.liveCatalog === undefined) return qoderDisplayName(model, this.product.catalogSnapshotDate)
+    const price = model.priceFactor
+    return `${model.name}${price === undefined ? '' : ` · x${price}`}`
+  }
+
+  private async ensureLiveCatalog(): Promise<void> {
+    const age = this.liveCatalog && this.now() - this.liveCatalog.refreshedAt
+    if (age !== undefined && age >= 0 && age < this.catalogTtlMs()) return
+    await this.fetchCatalog(false)
+  }
+
+  private fetchCatalog(force: boolean): Promise<boolean> {
+    return this.catalogGate.run(async () => {
+      this.missingCatalogCredential = true
+      let credential = await this.options.resolveCredential(undefined)
+      if (!credential) return false
+      this.missingCatalogCredential = false
+      if (credential.uid === undefined && this.options.resolveUid !== undefined) {
+        credential = await this.options.resolveUid(credential) ?? credential
+      }
+      const live = await fetchQoderLiveCatalog(credential, this.product, this.fetchImpl, () => this.now())
+      if (!live) return false
+      this.liveCatalog = live
+      this.liveIndex = undefined
+      return true
+    }, force)
+  }
+
+  async refreshCatalog(): Promise<boolean> {
+    // Do not repeatedly probe an empty account pool. A new account or a
+    // transient UID lookup failure must still allow an immediate retry.
+    if (this.missingCatalogCredential && !this.liveCatalog && this.catalogGate.cooling()
+      && this.options.accountPool?.listAccountsByProvider?.(this.product.id).length === 0) return false
+    return this.fetchCatalog(true)
+  }
+
+  catalogInfo(): QoderCatalogInfo {
+    if (this.liveCatalog === undefined) return qoderCatalogInfo(this.product)
+    return qoderLiveCatalogInfo(new Date(this.liveCatalog.refreshedAt).toISOString())
   }
 
   /**
@@ -585,16 +662,9 @@ export class QoderAdapter extends LlmAdapter {
    * ⚠️ 兜底表是本地估计值，不是远端权威数据 —— 见 `qoder-product.ts` 的说明。
    */
   private inputModalitiesFor(model: string): readonly ('text' | 'image')[] {
-    return this.fallbackIndex.get(model)?.supportsImage === true ? ['text', 'image'] : ['text']
+    return this.currentModelIndex().get(model)?.supportsImage === true ? ['text', 'image'] : ['text']
   }
 
-  /**
-   * 模型目录。
-   *
-   * **不发任何网络请求**：Qoder 的模型列表端点需要 WASM 签名
-   * （`qoder_auth_wasm`），本插件不实现，故恒用产品兜底表。
-   * 见设计文档 §2.6 与 `qoder-product.ts` 的 `fallbackModels` 说明。
-   */
   /**
    * 完整模型目录（**不应用用户黑名单**），含最终展示名（倍率/免费标记）。
    *
@@ -603,8 +673,8 @@ export class QoderAdapter extends LlmAdapter {
    * （用户报障：「关闭的就没有显示倍率」）。详见 `model.list` 端点的注释。
    */
   listAllModels(): readonly { id: string; name: string }[] {
-    return this.product.fallbackModels.map((model) => ({
-      id: model.id, name: qoderDisplayName(model, this.product.catalogSnapshotDate),
+    return this.currentModels().map((model) => ({
+      id: model.id, name: this.displayName(model),
     }))
   }
 
@@ -614,9 +684,10 @@ export class QoderAdapter extends LlmAdapter {
     // ⚠️ 必须返回 `[]` 而**不能抛错**（抛错会被归入 catalog 的 `failures`，
     // 界面上反而多出一条 provider 报错）。
     if (!await providerCatalogVisible(this.options.accountPool, this.product.id)) return []
+    await this.ensureLiveCatalog()
     // 用户在 Channel Pack 关闭的模型（黑名单制：不在表里即默认打开）。
     const disabled = this.options.accountPool?.disabledModelsFor(this.product.id)
-    const source = this.product.fallbackModels
+    const source = this.currentModels()
     const listed = disabled === undefined || disabled.size === 0
       ? source
       : source.filter((model) => !disabled.has(model.id))
@@ -625,7 +696,7 @@ export class QoderAdapter extends LlmAdapter {
       id: model.id,
       // 倍率拼进 `name`（**不是** `description`）：composer 的模型切换菜单
       // 只渲染 name，description 仅用于 /model 弹窗。见 qoderDisplayName。
-      name: qoderDisplayName(model, this.product.catalogSnapshotDate),
+      name: this.displayName(model),
       description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model.id),
     }))
@@ -641,11 +712,12 @@ export class QoderAdapter extends LlmAdapter {
    * 我们应该按照他的设置给出可设置的档位选择」）。
    */
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    const entry = this.fallbackIndex.get(model)
+    await this.ensureLiveCatalog()
+    const entry = this.currentModelIndex().get(model)
     const resolved: LlmResolvedModelInfo = {
       provider,
       id: model,
-      name: entry === undefined ? model : qoderDisplayName(entry, this.product.catalogSnapshotDate),
+      name: entry === undefined ? model : this.displayName(entry),
       description: this.catalogDescription(),
       inputModalities: this.inputModalitiesFor(model),
     }
@@ -675,6 +747,10 @@ export class QoderAdapter extends LlmAdapter {
   }
 
   private catalogDescription(): string {
+    if (this.liveCatalog !== undefined) {
+      return 'Qoder 实时模型目录（官方 models.list 接口）。'
+        + '倍率为该次目录下发时刻的参考值，仅供参考，不代表当前价格或实际扣费。'
+    }
     return `Qoder 静态目录快照（${this.product.catalogSnapshotDate}）。`
       + '模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。'
       + '当前不支持远端目录刷新；刷新账号、余额或签到不会更新模型快照。'
@@ -691,7 +767,11 @@ export class QoderAdapter extends LlmAdapter {
     }
   }
 
-  async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+  stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    return observeStream(this.options.accountPool?.health, this.product.id, options.model, options.signal, () => this.streamTurn(options), this.options.accountPool?.spread)
+  }
+
+  private async *streamTurn(options: GenerateOptions): AsyncIterable<StreamChunk> {
     // 图片能力按**模型**判定（兜底表 supportsImage）。
     //
     // 这里**不能**放宽成「总是接受」：DSH 在 LlmRuntime 里按适配器播报的
@@ -778,7 +858,7 @@ export class QoderAdapter extends LlmAdapter {
     // （用户报障「qwen3.8-flash 执行任务出现任务调用 xml 泄露任务终止」）。
     const tools = buildQoderTools(options.tools)
 
-    const fallback = this.fallbackIndex.get(options.model)
+    const fallback = this.currentModelIndex().get(options.model)
 
     /** 用给定凭据构造一次加密请求（首次与 401 重试共用，避免两处漂移）。 */
     const buildRequest = async (c: QoderCredential): Promise<QoderInferRequest> => {
@@ -878,6 +958,7 @@ export class QoderAdapter extends LlmAdapter {
 
     /** HTTP 与 SSE 排队共用：宽限后只在本次请求里切换，不写额度限制。 */
     const retryQueuedRequest = async (queueInfo: QoderQueueInfo | undefined): Promise<void> => {
+      failAttempt({ code: 'QUEUE', retryAfterMs: qoderQueueDelayMs(queueInfo) })
       const attempts = ++queueAttempts
       this.assertQueueCanContinue(attempts, queueDeadline, options)
       accountQueueAttempts += 1
@@ -943,7 +1024,8 @@ export class QoderAdapter extends LlmAdapter {
     // SSE 消费器归为 `SERVER` 直接抛给 harness，以 500…8000ms 快退避重试
     // 5 次，而服务端要求等 30 秒，**永远等不到**）。
     for (;;) {
-      response = await this.sendEncrypted(await buildRequest(credential), options)
+      const request = await buildRequest(credential)
+      response = await dispatchAttempt(() => this.sendEncrypted(request, options), activeAccountId)
 
       if (!response.ok && (response.status === 401 || response.status === 403)) {
         // ⚠️ 必须**先读体再判断**，且 body 只能读一次 —— 排队信息就藏在
@@ -953,8 +1035,12 @@ export class QoderAdapter extends LlmAdapter {
         // `pricingUrl` 只在错误对象里出现，解析失败就是 undefined，判据自然不成立。
         let errorBody: unknown
         try { errorBody = JSON.parse(errorText) } catch { errorBody = undefined }
+        const businessCode = typeof errorBody === 'object' && errorBody !== null
+          ? (errorBody as { code?: unknown }).code : undefined
+        const explicitlyExpired = String(businessCode) === '105'
 
-        if (queueInfo !== undefined) {
+        if (!explicitlyExpired && queueInfo !== undefined) {
+          if (qoderQueueDelayMs(queueInfo) === undefined) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers)
           await retryQueuedRequest(queueInfo)
           continue
         }
@@ -970,7 +1056,7 @@ export class QoderAdapter extends LlmAdapter {
         //   - 明确的 billing 文案；
         //   - 错误体里带 `pricingUrl` —— 这是 Qoder CN「去购买」引导页的形态，
         //     没有码也没有上述文案，只认前两者时死号永远不被标记。
-        if (isBillingBusinessCode(response.status) || looksLikeBillingError(errorText) || hasPricingHint(errorBody)) {
+        if (!explicitlyExpired && (isBillingBusinessCode(businessCode) || looksLikeBillingError(errorText) || hasPricingHint(errorBody) || isQoderUpstreamQuota(errorBody))) {
           const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId)
           if (switched !== undefined) {
             credential = switched.credential
@@ -999,6 +1085,7 @@ export class QoderAdapter extends LlmAdapter {
 
       // 重复请求（客户端 `duplicate_request`）：凭据没问题，重发一次即可。
       if (!response.ok && response.status === 409 && !duplicateRetried) {
+        discardResponseBody(response)
         duplicateRetried = true
         continue
       }
@@ -1015,6 +1102,13 @@ export class QoderAdapter extends LlmAdapter {
         { signal: options.signal },
         {
           label: 'qoder',
+          throwIfError: (data) => {
+            if (isQoderUpstreamQuota(data)) throw new LlmError(`qoder: ${errorDetail(JSON.stringify(data))}`, 'QUOTA_EXCEEDED')
+            if (typeof data === 'object' && data !== null && (data as { choices?: unknown }).choices === undefined
+              && String((data as { code?: unknown }).code) === '105') {
+              throw new LlmError(`qoder: ${errorDetail(JSON.stringify(data))}`, 'AUTH')
+            }
+          },
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs(),
           chunkTimeoutMs: resolveChunkTimeoutMs(),
           ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
@@ -1030,7 +1124,21 @@ export class QoderAdapter extends LlmAdapter {
           if (error instanceof ModelQueuedError) {
             // 已向下游发出片段后不能重放排队请求，避免重复正文或工具调用。
             if (emittedAnyChunk) throw error
-            await retryQueuedRequest(queueInfoOf(error))
+            const queueInfo = { ...queueInfoOf(error) }
+            if (qoderQueueDelayMs(queueInfo) === undefined) queueInfo.retry_after_ms = retryAfterMsFromResponse(response.headers)
+            await retryQueuedRequest(queueInfo)
+            queued = true
+            break
+          }
+          // 社区实现确认业务码 105 是登录过期；仅在未输出时续期并重试一次。
+          if (error instanceof LlmError && error.code === 'AUTH') {
+            if (emittedAnyChunk || authRefreshed) throw error
+            authRefreshed = true
+            const refreshed = await this.refreshCredential(options.model, activeAccountId)
+            if (refreshed === undefined || refreshed.access_token.length === 0) {
+              throw new LlmError('qoder: credential expired and refresh failed', 'AUTH')
+            }
+            credential = await this.ensureUid(refreshed)
             queued = true
             break
           }
@@ -1040,6 +1148,8 @@ export class QoderAdapter extends LlmAdapter {
           // 实测以 **HTTP 200 + SSE 内嵌帧** 下发（与排队同通道），
           // 只在 HTTP 层处理会漏掉真实链路。
           if (isQuotaExceededError(error)) {
+            // 已输出正文或工具调用时不能重发整轮，否则会重复内容或副作用。
+            if (emittedAnyChunk) throw error
             const switched = await this.switchAccountOnQuota(options, triedAccounts, activeAccountId)
             if (switched !== undefined) {
               credential = switched.credential
@@ -1083,6 +1193,7 @@ export class QoderAdapter extends LlmAdapter {
     tried: Set<string>,
     activeAccountId: string | undefined,
   ): Promise<{ credential: QoderCredential; accountId: string } | undefined> {
+    noteKind('quota')
     const pool = this.options.accountPool
     if (pool === undefined) return undefined
 
@@ -1199,7 +1310,11 @@ export class QoderAdapter extends LlmAdapter {
     // 服务端给出 0 时保留极短间隔，避免不同机器上出现无间隔的忙循环。
     const requestedWaitMs = Math.max(100, waitMs ?? 1_000)
     const remainingMs = Math.max(0, deadline - this.now())
-    await this.sleep(Math.min(requestedWaitMs, remainingMs), options.signal)
+    const delayMs = Math.min(requestedWaitMs, remainingMs)
+    try {
+      this.options.onQueueWait?.({ provider: this.product.id, model: options.model, attempt: attempts, retryAfterMs: delayMs, queueInfo: { ...queueInfo } })
+    } catch {}
+    await this.sleep(delayMs, options.signal)
     // ⚠️ 这次检查**不是**上一次的重复：它检测的是「**等待期间**被中止」。
     // `AbortSignal.aborted` 是随时间的可变状态，但 TS 会静态窄化成字面量
     // `false` 而报「无重叠」—— 故经**不透明函数**读取，避免静态收窄掩盖

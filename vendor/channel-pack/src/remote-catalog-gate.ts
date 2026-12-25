@@ -71,12 +71,10 @@ export class RemoteCatalogGate {
    *
    * @param run 执行实际拉取，并在成功时自行落缓存；返回是否拿到了非空目录。
    */
-  async run(run: () => Promise<boolean>): Promise<void> {
-    if (this.inFlight !== undefined) {
-      await this.inFlight
-      return
-    }
-    if (this.cooling()) return
+  async run(run: () => Promise<boolean>, force = false): Promise<boolean> {
+    // Manual refresh may bypass backoff, never another in-flight request.
+    if (this.inFlight !== undefined) return this.inFlight
+    if (!force && this.cooling()) return false
     // ⚠ **不能**写成 `this.inFlight = (async () => { … finally { this.inFlight = undefined } })()`：
     // 若 `run()` **同步抛错**，那个 IIFE 会在任何 `await` 之前整段同步跑完
     // （catch → finally 把 `inFlight` 置回 `undefined`），**然后**外层赋值又把
@@ -96,6 +94,7 @@ export class RemoteCatalogGate {
     try {
       const got = await task
       this.retryAt = got ? undefined : this.now() + this.cooldownMs
+      return got
     } finally {
       if (this.inFlight === task) this.inFlight = undefined
     }

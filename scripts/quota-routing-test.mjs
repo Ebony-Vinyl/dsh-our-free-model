@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { buildComboCatalog, comboChain, normalizeCombos, resetRotation } from '../src/combos.js'
 import { createRoutingManagement } from '../packages/standalone/routing.mjs'
+import { readRoutingFile, routingFile } from '../packages/standalone/frontend/routing-file.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { healthId } from '../src/account-health.js'
+import { recordAccountHealth } from '../src/health-stats.js'
 import { createModelRuntime, createRuntimeStores } from '../src/core/runtime.js'
 
 const now = Date.parse('2026-10-23T12:00:00Z')
@@ -66,6 +69,19 @@ check('nested groups preserve capacities, ordered leaf routing and deduplicate s
   assert.equal(outer.vision, true, 'a nested chain advertises images when an eligible leaf supports them')
   assert.deepEqual(comboChain(outer, [...models, ...rows]).map(row => row.id), ['third', 'second', 'first', 'fourth'])
 })
+check('nested group availability reports only raw members that did not resolve', () => {
+  const definitions = normalizeCombos([
+    { id: 'combo:outer', name: 'outer', models: ['combo:inner', 'first', 'gone'], strategy: 'fallback' },
+    { id: 'combo:inner', name: 'inner', models: ['third', 'gone-leaf'], strategy: 'fallback' },
+  ])
+  const rows = buildComboCatalog(definitions, models)
+  const outer = rows.find(row => row.id === 'combo:outer')
+  const inner = rows.find(row => row.id === 'combo:inner')
+  assert.equal(inner.available, true)
+  assert.deepEqual(inner.missingModels, ['gone-leaf'])
+  assert.deepEqual(outer.combo, ['combo:inner', 'first'])
+  assert.deepEqual(outer.missingModels, ['gone'], 'a resolved nested group must not be reported as a missing raw member')
+})
 check('nested cycles and every dependent group fail closed without recursion or advertisement', () => {
   const definitions = normalizeCombos([
     { id: 'combo:a', name: 'a', models: ['combo:b', 'first'] },
@@ -115,6 +131,56 @@ check('management rejects nesting cycles and refuses removal of a referenced gro
   management.remove({ id: first.id })
   assert.deepEqual(settings.combos, [])
 })
+const exportedGroups = [
+  { id: 'combo:outer', name: '嵌套', strategy: 'smart', stickyLimit: 1, enabled: true, models: ['combo:inner', 'third'] },
+  { id: 'combo:inner', name: 'Inner', strategy: 'round-robin', stickyLimit: 3, enabled: true, models: ['second', 'first'] },
+  { id: 'combo:disabled', name: 'Disabled', strategy: 'fallback', stickyLimit: 1, enabled: false, models: ['first'] },
+]
+const file = routingFile(exportedGroups.map(row => ({ ...row, extra: 'unrelated metadata' })))
+const pluginDocument = JSON.parse(await file.text())
+assert.deepEqual(pluginDocument, { format: 'ofm-combos/v1', combos: exportedGroups })
+assert.deepEqual(normalizeCombos(pluginDocument.combos), exportedGroups)
+const readGroups = (file, existing = []) => readRoutingFile(file, existing, management.list().strategies)
+const fromPlugin = new Blob(['\uFEFF', JSON.stringify({ ...pluginDocument, otherSettings: true })])
+const imported = await readGroups(fromPlugin)
+assert.deepEqual(imported, exportedGroups)
+const legacyGroups = await readGroups(new Blob([JSON.stringify([{ name: 'Legacy', models: ['first'], otherSettings: true }])]))
+assert.deepEqual(JSON.parse(JSON.stringify(legacyGroups)), [{ name: 'Legacy', models: ['first'], strategy: 'fallback', stickyLimit: 1, enabled: true }])
+const sample = exportedGroups[1]
+for (const data of [
+  null, [], { format: 'ofm-combos/v2', combos: [sample] }, [null], [sample, sample],
+  [{ ...sample, id: 'invalid' }], [{ ...sample, models: [sample.id] }], [{ ...sample, models: ['first', 'first'] }],
+  [{ ...sample, strategy: 'unavailable' }], [{ ...sample, stickyLimit: 0 }], [{ ...sample, enabled: 1 }],
+]) await assert.rejects(readGroups(new Blob([JSON.stringify(data)])))
+await assert.rejects(readGroups(new Blob(['{'])))
+await assert.rejects(readGroups(file, [{ ...sample, id: 'combo:other', name: '  ＩＮＮＥＲ  ' }]))
+await assert.rejects(readGroups(file, [{ ...sample, name: 'Other name' }]))
+let bodyRead = false
+await assert.rejects(readGroups({ size: 2 * 1024 * 1024 + 1, text: async () => { bodyRead = true } }))
+assert.equal(bodyRead, false)
+check('routing files round-trip nested and disabled plugin groups and reject invalid imports before persisting', () => {
+  assert.deepEqual(settings.combos, [])
+  management.import({ combos: legacyGroups })
+  const existing = management.list().combos
+  const before = writes
+  management.import({ combos: imported })
+  assert.equal(writes, before + 1)
+  assert.deepEqual(management.list().combos, [...existing, ...exportedGroups])
+})
+check('routing import rejects late conflicts and cycles atomically', () => {
+  const before = writes
+  const stored = structuredClone(settings)
+  const first = { ...sample, id: 'combo:a', name: 'A' }
+  const second = { ...sample, id: 'combo:b', name: 'B' }
+  for (const combos of [
+    [first, sample], [first, { ...second, name: ' ＩＮＮＥＲ ' }], [first, { ...second, id: sample.id }],
+    [first, { ...second, name: ' a ' }], [first, { ...second, id: first.id }],
+    [{ ...first, models: [second.id] }, { ...second, models: [first.id] }],
+    [first, { ...second, strategy: 'invalid' }],
+  ]) assert.throws(() => management.import({ combos }))
+  assert.deepEqual(settings, stored)
+  assert.equal(writes, before)
+})
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-quota-routing-'))
 let core, stores
 try {
@@ -144,6 +210,16 @@ try {
   assert.equal(response.text, 'QUOTA_ROUTED')
   assert.deepEqual(called, [accountModels[2].id, accountModels[1].id])
   assert.equal(called.includes(accountModels[0].id), false, 'reported exhausted account cannot spend an upstream request')
+  // The earliest reset is now on a real cooldown recorded by the subscription
+  // runtime. Go through complete(), not just the pure ranking function.
+  const at = Date.now()
+  recordAccountHealth(stores.stats, {
+    account: healthId('subscription', 'api', 'c'), target: healthId(accountModels[2].id),
+    kind: 'upstream', at, openUntil: at + 30000, enforced: true, cooldownUntil: at + 30000,
+  })
+  const routed = await core.complete({ model: 'combo:quota-live', openAi: { messages: [{ role: 'user', content: 'health' }] } })
+  assert.equal(routed.text, 'QUOTA_ROUTED')
+  assert.deepEqual(called.slice(2), [accountModels[1].id], 'health demotes the cooling account before dispatch')
   quota = Object.fromEntries(accountModels.map(model => [model.id, liveReading(0, 60)]))
   const before = called.length
   const unavailable = await core.complete({ model: 'combo:quota-live', openAi: { messages: [{ role: 'user', content: 'test' }] } })

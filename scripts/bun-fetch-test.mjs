@@ -42,6 +42,16 @@ async function test(name, fn) {
   passed++;
   console.log(`ok ${passed} - ${name}`);
 }
+function nativeFixture(file, platform = process.platform) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (platform === process.platform && platform !== 'win32') {
+    fs.symlinkSync(process.execPath, file);
+    return;
+  }
+  const header = Buffer.alloc(128);
+  header.writeUInt32BE({ win32: 0x4d5a9000, darwin: 0xcffaedfe, linux: 0x7f454c46 }[platform]);
+  fs.writeFileSync(file, header, { mode: 0o755 });
+}
 const nodeOptions = { executable: process.execPath };
 const call = (path, init = {}, options = nodeOptions) => bunFetch(base + path, init, options);
 const deadline = setTimeout(() => { console.error('Test deadline exceeded'); process.exit(1); }, 30000);
@@ -56,6 +66,101 @@ try {
     assert.ok(win.includes(path.join(home, 'npm', 'node_modules', 'bun', 'bin', 'bun.exe')));
     assert.equal(bunExecutableCandidates({ platform: 'darwin', env: { OUR_FREE_MODEL_BUN: '/chosen/bun' }, home })[0], '/chosen/bun');
     assert.ok(mac.every(candidate => !candidate.endsWith('.cmd')));
+  });
+  await test('stale PATH falls back to pnpm and Yarn Classic native installs (#1204)', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-global-'));
+    try {
+      const windows = { LOCALAPPDATA: path.join(home, 'Local') };
+      const xdg = { XDG_DATA_HOME: path.join(home, 'data') };
+      const custom = { PNPM_HOME: path.join(home, 'custom') };
+      for (const [platform, env, relative] of [
+        ['linux', {}, '.local/share/pnpm/bun'],
+        ['linux', {}, '.local/share/pnpm/bin/bun'],
+        ['linux', xdg, 'data/pnpm/global/5/node_modules/bun/bin/bun.exe'],
+        ['darwin', {}, 'Library/pnpm/bun'],
+        ['darwin', {}, 'Library/pnpm/bin/bun'],
+        ['darwin', custom, 'custom/bin/bun'],
+        ['linux', custom, 'custom/bun'],
+        ['win32', windows, 'Local/pnpm/bun.exe'],
+        ['win32', windows, 'Local/pnpm/global/5/node_modules/bun/bin/bun.exe'],
+        ['win32', custom, 'custom/bin/bun.exe'],
+        ['linux', {}, '.yarn/bin/bun'],
+        ['darwin', {}, '.config/yarn/global/node_modules/bun/bin/bun.exe'],
+        ['linux', xdg, 'data/yarn/global/node_modules/bun/bin/bun.exe'],
+        ['win32', windows, 'Local/Yarn/Data/global/node_modules/bun/bin/bun.exe'],
+        ['win32', windows, 'Local/Yarn/bin/bun.exe'],
+        ['win32', {}, '.yarn/bin/bun.exe'],
+      ]) {
+        const file = path.join(home, relative);
+        nativeFixture(file, platform);
+        assert.equal(findBunExecutable({ platform, env, home, dshHome: path.join(home, 'dsh') }), file, relative);
+        fs.unlinkSync(file);
+      }
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+  await test('pnpm v11 shims identify the active native package on POSIX and Windows (#1204)', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-pnpm-'));
+    try {
+      for (const platform of ['linux', 'win32']) {
+        const pnpm = path.join(home, platform);
+        const target = 'global/v11/ab-1234-0123456789abcdef/node_modules/bun/bin/bun.exe';
+        const shim = platform === 'win32' ? 'bun.cmd' : 'bun';
+        const source = platform === 'win32'
+          ? `@"%~dp0\\..\\${target.replaceAll('/', '\\')}" %*\r\n`
+          : `#!/bin/sh\nexec "$basedir/../${target}" "$@"\n`;
+        fs.mkdirSync(path.join(pnpm, 'bin'), { recursive: true });
+        fs.writeFileSync(path.join(pnpm, 'bin', shim), source, { mode: 0o755 });
+        nativeFixture(path.join(pnpm, target), platform);
+        nativeFixture(path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe'), platform);
+        assert.equal(findBunExecutable({ platform, home, dshHome: path.join(home, 'dsh'), env: { PNPM_HOME: pnpm } }), path.join(pnpm, target));
+      }
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+  await test('PATH wins over manager fallbacks and invalid candidates are skipped (#1204)', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-precedence-'));
+    const pnpm = path.join(home, 'pnpm');
+    // The platform must match the real style of these paths: on Windows the fixture
+    // paths carry a drive letter, and bunPaths splits PATH by the *requested*
+    // platform's separator. Asking for 'linux' there would split `C:\...` at the
+    // drive colon into a relative fragment that resolves against the *current*
+    // drive, so the case went red or green depending on where the repo was checked
+    // out (#1305). Keep the precedence logic under test, not the path flavour.
+    const platform = process.platform === 'win32' ? 'win32' : 'linux';
+    const name = platform === 'win32' ? 'bun.exe' : 'bun';
+    const selected = path.join(home, 'selected', name);
+    const yarn = path.join(home, '.yarn', 'bin', name);
+    const env = { PATH: path.dirname(selected), PNPM_HOME: pnpm };
+    // A managed Bun under ambient DSH_HOME takes priority over PATH.
+    const detect = () => findBunExecutable({ platform, home, env, dshHome: path.join(home, 'dsh') });
+    try {
+      nativeFixture(selected, platform);
+      nativeFixture(path.join(pnpm, name), platform);
+      nativeFixture(yarn, platform);
+      assert.equal(detect(), selected);
+      env.OUR_FREE_MODEL_BUN = yarn;
+      assert.equal(detect(), yarn);
+      delete env.OUR_FREE_MODEL_BUN;
+      fs.unlinkSync(selected);
+      fs.mkdirSync(selected);
+      fs.unlinkSync(path.join(pnpm, name));
+      fs.writeFileSync(path.join(pnpm, name), '#!/bin/sh\nexec "$basedir/global/5/node_modules/bun/bin/bun.exe" "$@"\n', { mode: 0o755 });
+      const pkg = path.join(pnpm, 'global/5/node_modules/bun/bin/bun.exe');
+      fs.mkdirSync(path.dirname(pkg), { recursive: true });
+      fs.writeFileSync(pkg, 'echo "Error: Bun postinstall did not run. Reinstall the package with scripts enabled."\nexit 1\n', { mode: 0o755 });
+      assert.equal(detect(), yarn);
+      fs.unlinkSync(yarn);
+      fs.writeFileSync(yarn, '', { mode: 0o755 });
+      assert.equal(detect(), undefined);
+      if (platform !== 'win32') {
+        // A wrong magic for this platform (ELF magic is only valid on linux) and the
+        // missing execute bit must both be rejected; the correct one must be accepted.
+        fs.unlinkSync(yarn);
+        fs.writeFileSync(yarn, Buffer.alloc(128, Buffer.from(platform === 'linux' ? '7f454c46' : 'cffaedfe', 'hex')), { mode: 0o644 });
+        assert.equal(detect(), undefined);
+        fs.chmodSync(yarn, 0o755);
+        assert.equal(detect(), yarn);
+      }
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
   await test('string and byte bodies / request and response headers', async () => {
     for (const body of ['hello ✓\u0000', Uint8Array.from([0, 255, 128, 10, 13])]) {
@@ -111,9 +216,14 @@ try {
     await assert.rejects(reader.read(), { name: 'AbortError' });
   });
   await test('timeout while consuming response body', async () => {
-    const response = await call('/stream', { signal: AbortSignal.timeout(500) });
+    // Start the deadline only after the first chunk has arrived: a loaded
+    // machine may take longer than the old 500ms budget just to deliver it,
+    // which made this test fail for startup latency rather than body timeout.
+    const controller = new AbortController();
+    const response = await call('/stream', { signal: controller.signal });
     const reader = response.body.getReader(); await reader.read();
-    await assert.rejects(reader.read(), { name: 'TimeoutError' });
+    const timer = setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 500);
+    try { await assert.rejects(reader.read(), { name: 'TimeoutError' }); } finally { clearTimeout(timer); }
   });
   await test('Response.body.cancel terminates worker without retry', async () => {
     const count = hits;
@@ -193,18 +303,18 @@ try {
     }
   });
   await test('detection prefers OUR_FREE_MODEL_BUN and finds the standard ~/.bun/bin install', async () => {
-    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'APPDATA', 'PATH', 'USERPROFILE', 'HOME'];
+    const keys = ['OUR_FREE_MODEL_BUN', 'BUN_INSTALL', 'APPDATA', 'PATH', 'USERPROFILE', 'HOME', 'DSH_HOME', 'OFM_HOME'];
     const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-detect-'));
     const name = process.platform === 'win32' ? 'bun.exe' : 'bun';
     try {
       const home = path.join(scratch, 'home');
       const standard = path.join(home, '.bun', 'bin', name);
-      fs.mkdirSync(path.dirname(standard), { recursive: true });
-      fs.writeFileSync(standard, '');
-      if (process.platform !== 'win32') fs.chmodSync(standard, 0o755);
+      nativeFixture(standard);
       process.env.USERPROFILE = home;
       process.env.HOME = home;
+      process.env.DSH_HOME = path.join(scratch, 'dsh');
+      process.env.OFM_HOME = path.join(scratch, 'standalone');
       delete process.env.OUR_FREE_MODEL_BUN;
       delete process.env.BUN_INSTALL;
       delete process.env.APPDATA;
@@ -222,6 +332,20 @@ try {
       }
       fs.rmSync(scratch, { recursive: true, force: true });
     }
+  });
+  await test('Windows npm-global Bun is found from the account home without APPDATA', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-bun-npm-global-'));
+    try {
+      const relative = path.join('AppData', 'Roaming', 'npm', 'node_modules', 'bun', 'bin', 'bun.exe');
+      const installed = path.join(home, relative);
+      nativeFixture(installed, 'win32');
+      // A GUI host can start the process without APPDATA in its environment.
+      const env = { PATH: '' };
+      assert.ok(bunExecutableCandidates({ platform: 'win32', env, home }).includes(installed));
+      assert.equal(findBunExecutable({ platform: 'win32', env, home }), installed);
+      // The explicit environment root still resolves to the same file.
+      assert.equal(findBunExecutable({ platform: 'win32', env: { PATH: '', APPDATA: path.join(home, 'AppData', 'Roaming') }, home }), installed);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
   });
   const bun = findBunExecutable();
   if (bun) {

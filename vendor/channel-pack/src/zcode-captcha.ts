@@ -68,8 +68,9 @@
  * （`--window-position=-32000,-32000` 移出屏幕）。
  */
 
+import { discardResponseBody } from '../../../src/response-body.js'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, isAbsolute, join, posix } from 'node:path'
@@ -1250,10 +1251,26 @@ export function parseWmctrlList(output: string, pid: number): string[] {
   return ids
 }
 
-/** 尽力删除临时目录（失败无妨，系统会回收临时目录）。 */
+/**
+ * 尽力删除临时目录（失败无妨，系统会回收临时目录）。
+ *
+ * ⚠ 不能用 `rmSync(..., { recursive: true })`：Windows 上 Node 对含部分
+ * 非 ASCII 字符的路径（中文用户名 / 中文 profile 目录）会在递归删除里直接
+ * 原生崩溃（0xC0000409），整个宿主进程都会消失。逐项删是安全的。
+ */
+function removeDirTree(target: string): void {
+  const stat = lstatSync(target)
+  if (stat.isDirectory() && !stat.isSymbolicLink()) {
+    for (const name of readdirSync(target)) removeDirTree(join(target, name))
+    rmdirSync(target)
+    return
+  }
+  unlinkSync(target)
+}
+
 function safeRemoveDir(dir: string): void {
   try {
-    rmSync(dir, { recursive: true, force: true })
+    removeDirTree(dir)
   } catch { /* 忽略 */ }
 }
 
@@ -1605,6 +1622,8 @@ export class ZcodeCaptchaBrowser {
             debuggerUrl = version.webSocketDebuggerUrl
             break
           }
+        } else {
+          discardResponseBody(response)
         }
       } catch {
         // 还没起来。
@@ -2065,9 +2084,10 @@ export class ZcodeCaptchaBrowser {
       try { ws?.close() } catch { /* 已关闭 */ }
       this.pageBusy = false
       try {
-        await fetch(`http://127.0.0.1:${this.port}/json/close/${targetId}`, {
+        const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${targetId}`, {
           signal: AbortSignal.timeout(3_000),
         })
+        discardResponseBody(closeResp)
       } catch { /* ignore */ }
       throw error
     }
@@ -2087,9 +2107,10 @@ export class ZcodeCaptchaBrowser {
     try { page.ws.close() } catch { /* 已关闭 */ }
     void (async () => {
       try {
-        await fetch(`http://127.0.0.1:${this.port}/json/close/${page.targetId}`, {
+        const closeResp = await fetch(`http://127.0.0.1:${this.port}/json/close/${page.targetId}`, {
           signal: AbortSignal.timeout(3_000),
         })
+        discardResponseBody(closeResp)
       } catch { /* 关不掉也无妨 */ }
     })()
   }
@@ -2211,7 +2232,7 @@ export class ZcodeCaptchaBrowser {
       const delay = attempts[index]
       const run = (): void => {
         try {
-          rmSync(dir, { recursive: true, force: true })
+          removeDirTree(dir)
         } catch {
           tryRemove(index + 1)
         }

@@ -16,6 +16,7 @@ import assert from 'node:assert/strict'
 import { FreeModelAdapter, ROUTE_MAIN } from '../src/adapter.js'
 import { createSubscriptionRuntime } from '../src/subscription-completion.js'
 import { DISCLAIMER, DISCLAIMER_VERSION, EXCLUDED_CHANNELS, disclaimerAcknowledged } from '../src/disclaimer.js'
+import { DISCLAIMER_EN } from '../packages/standalone/frontend/disclaimer-en.mjs'
 import { recordTurn } from '../src/store.js'
 
 let checks = 0
@@ -158,6 +159,20 @@ await check('acknowledgement is a version compare, not a gate', () => {
   assert.equal(disclaimerAcknowledged({ disclaimerAck: DISCLAIMER_VERSION }), true)
   assert.equal(disclaimerAcknowledged({ disclaimerAck: DISCLAIMER_VERSION - 1 }), false)
   assert.equal(disclaimerAcknowledged({ disclaimerAck: 'garbage' }), false)
+})
+
+await check('both disclaimers distinguish local files from provider authentication', () => {
+  const chinese = DISCLAIMER.sections.find(section => section.id === 'accounts').body
+  const english = DISCLAIMER_EN.sections.find(section => section.id === 'accounts').body
+  assert.match(chinese, /凭据文件只存本机/)
+  assert.match(chinese, /调用模型、查询额度或刷新 token/)
+  assert.match(chinese, /对应服务商发送认证材料/)
+  assert.doesNotMatch(chinese, /不会上传到任何服务器/)
+  assert.match(english, /Credential files are stored only on your machine/)
+  assert.match(english, /Calling models, checking quotas, or refreshing tokens sends authentication material/)
+  assert.doesNotMatch(english, /never uploads/)
+  assert.equal(DISCLAIMER_EN.version, DISCLAIMER_VERSION)
+  assert.equal(disclaimerAcknowledged({ disclaimerAck: 2 }), false)
 })
 
 console.log(`turn-accounting: ${checks} checks passed`)

@@ -24,6 +24,7 @@
  */
 
 import { ACCOUNT_ERROR_CODES } from '../../core/errors.js'
+import { parseQueueInfo, queueDelayMs as coreQueueDelayMs, QUEUE_MAX_DELAY_MS } from '../../core/upstream-signals.js'
 
 /** The two product ids. */
 export const PROVIDER_QODER = 'qoder'
@@ -71,7 +72,7 @@ export const BILLING_CODES = Object.freeze(['110', '112'])
 export const QUEUE_MAX_ATTEMPTS = 180
 
 /** Cap on a single queue wait. */
-export const QUEUE_MAX_DELAY_MS = 10_000
+export { QUEUE_MAX_DELAY_MS }
 
 /** Total time one turn may spend queueing. */
 export const QUEUE_DEADLINE_MS = 30 * 60_000
@@ -197,6 +198,8 @@ export function isQueuePayload(payload) {
  */
 export function queueDelayMs(payload) {
   if (payload === null || payload === undefined || typeof payload !== 'object') return undefined
+  const nested = parseQueueInfo(payload)
+  if (nested !== undefined) return coreQueueDelayMs(nested)
   const ms = finite(payload.retry_after_ms) ?? finite(payload.retryAfterMs)
   const seconds = finite(payload.retryAfterSeconds)
   const raw = ms ?? (seconds === undefined ? undefined : seconds * 1000)

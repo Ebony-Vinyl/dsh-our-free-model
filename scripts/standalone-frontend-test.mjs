@@ -3,20 +3,32 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { buildStats } from '../src/core/stats.js'
 import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
-import { usageDays, usageModels } from '../packages/standalone/frontend/usage-data.mjs'
+import { usageDays, usageModels, usageSamples } from '../packages/standalone/frontend/usage-data.mjs'
 import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } from '../packages/standalone/frontend/settings-data.mjs'
+import { mergeNativeRegistryEntry } from '../packages/standalone/frontend/native-data.mjs'
+import { readClientSource } from './build-client.mjs'
 import { verifySettingsHost } from './standalone-settings-host-test.mjs'
 import { verifyModelOperation } from './standalone-model-operation-test.mjs'
 import { verifyChannelFilters } from './standalone-channel-filter-test.mjs'
+import { verifySubscriptionDiscovery } from './standalone-subscription-discovery-test.mjs'
 import { spawnSync } from 'node:child_process'
 
 const web = new URL('../packages/standalone/web/', import.meta.url)
+await verifySubscriptionDiscovery()
 const assets = JSON.parse(fs.readFileSync(new URL('assets.json', web), 'utf8'))
 assert.equal(new Set(assets).size, assets.length)
 assert.ok(assets.includes('app.js') && assets.includes('app.css'))
 assert.ok(assets.every(name => /^[\w-]+\.(js|css)$/.test(name)))
 for (const name of assets) assert.ok(fs.statSync(new URL(name, web)).size > 0)
 const html = fs.readFileSync(new URL('index.html', web), 'utf8')
+const studioHtml = fs.readFileSync(new URL('studio.html', web), 'utf8')
+assert.match(studioHtml, /studio-app\.js/, '插件 Studio 页面需要独立入口')
+assert.match(studioHtml, /studio-root/, '插件 Studio 页面需要独立挂载点')
+for (const [, url] of studioHtml.matchAll(/(?:src|href)="([^"]+)"/g)) {
+  assert.match(url, /^\.\/assets\/[\w-]+\.(?:js|css)$/, 'Studio 页面所有资源应相对当前挂载点加载')
+  assert.ok(assets.includes(url.slice('./assets/'.length)), `Studio 页面资源未登记：${url}`)
+}
+assert.ok(assets.includes('studio-app.js'), '共享资源清单需要包含 Studio 入口')
 const themeSource = fs.readFileSync(new URL('../packages/standalone/frontend/theme.mjs', import.meta.url), 'utf8')
 for (const [saved, prefersDark, expected, storageUnavailable] of [
   ['dark', false, 'dark'],
@@ -51,6 +63,14 @@ assert.deepEqual(themedSidebarPosition.map(rule => rule.selectors), [],
   '主题层不得声明 .sidebar 的 position，否则会覆盖基础层的 sticky')
 const baseSidebar = rules.find(rule => rule.selectors === '.sidebar' && /position\s*:\s*sticky/.test(rule.body))
 assert.ok(baseSidebar, '侧边栏必须由基础层保持 position: sticky')
+// Tailwind preflight 会清零所有元素的 margin，原生 <dialog> 因而失去 UA 的居中。
+// 公共层必须恢复模态弹窗的 fixed + inset:0 + margin:auto，避免只有个别页面居中。
+const modalBase = rules.find(rule => rule.selectors === 'dialog:modal')
+assert.ok(modalBase
+  && /position\s*:\s*fixed/.test(modalBase.body)
+  && /inset\s*:\s*0/.test(modalBase.body)
+  && /margin\s*:\s*auto/.test(modalBase.body),
+  '所有原生模态弹窗必须在公共层显式居中，不能依赖被 preflight 清掉的 UA margin')
 // 构建会压缩选择器（`.app-shell > *:not(.sidebar)` 会变成 `.app-shell>:not(.sidebar)`），
 // 所以按语义判断：主题层里任何覆盖 .app-shell 直接子元素的定位规则都必须排除侧边栏。
 const themedShellChild = rules.filter(rule =>
@@ -63,21 +83,71 @@ for (const rule of themedShellChild) {
 assert.ok(/::view-transition-new\(root\)/.test(sheet), '主题切换必须有新主题的扩散层')
 assert.ok(/clip-path:\s*circle\(/.test(sheet), '扩散必须用圆形 clip-path')
 assert.ok(!html.includes('channels-'), '渠道不应在登录首屏预加载')
-assert.ok(!html.includes('models-'), '模型页面不应在登录首屏预加载')
-assert.ok(!html.includes('usage-'), '用量页面不应在登录首屏预加载')
+assert.ok(!/\/assets\/models-[\w-]+\.js/.test(html), '模型页面不应在登录首屏预加载')
 assert.ok(!html.includes('settings-'), '设置页面不应在登录首屏预加载')
 assert.ok(!html.includes('app.tsx'), '只提供编译后的资源')
 assert.ok(!fs.existsSync(new URL('channels.js', web)), '不同时携带第二份 React 渠道包')
 const app = fs.readFileSync(new URL('app.js', web), 'utf8')
-const channel = assets.find(name => name.startsWith('channels-'))
-assert.ok(channel, '渠道必须是独立分包')
-assert.ok(app.includes(channel) && app.includes('import('), '入口必须动态导入渠道')
-const modelsChunk = assets.find(name => name.startsWith('models-'))
-assert.ok(modelsChunk && app.includes(modelsChunk), '入口必须按需导入模型页面')
-const usageChunk = assets.find(name => name.startsWith('usage-'))
-assert.ok(usageChunk && app.includes(usageChunk), '入口必须按需导入用量页面')
-const settingsChunk = assets.find(name => name.startsWith('settings-'))
-assert.ok(settingsChunk && app.includes(settingsChunk), '入口必须按需导入服务设置')
+const iconSource = fs.readFileSync(new URL('../packages/standalone/frontend/system/icons.tsx', import.meta.url), 'utf8')
+const iconCss = fs.readFileSync(new URL('../packages/standalone/frontend/system/icons.css', import.meta.url), 'utf8')
+const motionCss = fs.readFileSync(new URL('../packages/standalone/frontend/system/motion.css', import.meta.url), 'utf8')
+const shellSource = fs.readFileSync(new URL('../packages/standalone/frontend/components/shell.tsx', import.meta.url), 'utf8')
+assert.match(iconSource, /@phosphor-icons\/react/, 'icons must use the open-source Phosphor icon family')
+assert.doesNotMatch(iconSource, /lucide-react/, 'icons must not keep the replaced Lucide dependency')
+assert.match(iconCss, /prefers-reduced-motion:\s*reduce/, 'icon motion must honor reduced-motion')
+assert.match(iconCss, /\[data-motion="off"\]/, 'icon motion must honor the in-app motion switch')
+assert.match(motionCss, /prefers-reduced-motion:\s*reduce/, 'motion layer must honor reduced-motion')
+assert.match(motionCss, /\[data-motion="off"\]/, 'motion layer must honor the in-app motion switch')
+assert.match(shellSource, /console-nav-glider/, 'sidebar navigation must keep its gliding selection surface')
+assert.match(shellSource, /useNavGlider/, 'sidebar navigation must track the active row geometrically')
+assert.ok(!app.includes('lucide-react'), 'the built frontend must not bundle Lucide')
+// Rollup can put the page registry in a shared module. Follow only static
+// dependencies of the desktop entry, keeping Studio's imports out of its graph.
+const modules = new Map()
+for (const name of assets.filter(name => name.endsWith('.js'))) {
+  const source = fs.readFileSync(new URL(name, web), 'utf8')
+  const eager = new Set()
+  const lazy = new Set()
+  for (const [, dynamic, dependency] of source.matchAll(/\b(?:from|import\s*(\()?)\s*["']\.\/([^"']+\.js)["']/g)) {
+    assert.ok(assets.includes(dependency), `${name} 分包依赖未登记：${dependency}`)
+    if (dynamic) lazy.add(dependency)
+    else eager.add(dependency)
+  }
+  modules.set(name, { source, eager, lazy })
+}
+const firstPaint = new Set(['app.js'])
+const onDemand = new Set()
+// Set iteration includes newly discovered modules, once each even in a cycle.
+for (const name of firstPaint) {
+  const { eager, lazy } = modules.get(name)
+  for (const dependency of eager) firstPaint.add(dependency)
+  for (const dependency of lazy) onDemand.add(dependency)
+}
+for (const [prefix, marker] of [['channels-', 'channel-root'], ['settings-', 'settings-ready']]) {
+  const isPage = name => name.startsWith(prefix) && modules.get(name).source.includes(marker)
+  assert.ok([...onDemand].some(isPage), `桌面入口必须按需导入 ${prefix} 页面`)
+  assert.ok(![...firstPaint].some(isPage), `${prefix} 页面不应静态加载`)
+}
+for (const marker of ['models-ready', 'usage-ready']) {
+  assert.ok([...firstPaint].some(name => modules.get(name).source.includes(marker)), `桌面首屏缺少 ${marker}`)
+  assert.ok(![...onDemand].some(name => modules.get(name).source.includes(marker)), `${marker} 不应按需加载`)
+}
+const entrySource = fs.readFileSync(new URL('../packages/standalone/frontend/app.tsx', import.meta.url), 'utf8')
+assert.match(entrySource, /import \{ Models \} from '\.\/models'/, 'models page must be in the first-paint bundle')
+assert.match(entrySource, /import \{ Usage \} from '\.\/usage'/, 'usage page must be in the first-paint bundle')
+
+// Local workflow studio and the live subagent graph must stay wired into the
+// merged console rather than disappearing during a branch integration.
+const workflowSource = fs.readFileSync(new URL('../packages/standalone/frontend/workflows/index.tsx', import.meta.url), 'utf8')
+assert.match(workflowSource, /data-testid="workflow-studio"/, 'Workflow Studio must expose its root page')
+assert.ok(fs.existsSync(new URL('../packages/standalone/frontend/code-review/index.tsx', import.meta.url)), 'Code Review page missing')
+const agentGraphSource = fs.readFileSync(new URL('../packages/standalone/frontend/agent-graph.tsx', import.meta.url), 'utf8')
+assert.match(agentGraphSource, /\/workbench\/agent-graph/, 'agent graph must use the live sessions endpoint')
+assert.match(agentGraphSource, /export function useAgentGraphSummary/, 'agent graph summary hook must remain available')
+assert.match(shellSource, /useAgentGraphSummary/, 'shell must surface live subagent activity')
+const managementSource = fs.readFileSync(new URL('../packages/standalone/management.mjs', import.meta.url), 'utf8')
+assert.match(managementSource, /workbench\/agent-graph/, 'management API must expose the live agent graph')
+assert.ok(fs.existsSync(new URL('../packages/standalone/agent-sessions.mjs', import.meta.url)), 'agent session adapters must ship with the standalone service')
 const modelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
 const settingsSource = fs.readFileSync(new URL('../packages/standalone/frontend/settings.tsx', import.meta.url), 'utf8')
 assert.match(modelsSource, /visibilityPolicy/)
@@ -90,12 +160,7 @@ for (const timing of ['timingLive', 'timingNextRequest', 'timingNextCycle', 'tim
 }
 for (const [_, name] of html.matchAll(/(?:src|href)="\/assets\/([^"]+)"/g)) {
   assert.ok(assets.includes(name), `HTML 资源未登记：${name}`)
-}
-for (const name of assets.filter(name => name.endsWith('.js'))) {
-  const source = fs.readFileSync(new URL(name, web), 'utf8')
-  for (const [_, dependency] of source.matchAll(/(?:from|import\()\s*["']\.\/([^"']+\.js)["']/g)) {
-    assert.ok(assets.includes(dependency), `分包依赖未登记：${dependency}`)
-  }
+  if (name.endsWith('.js')) assert.ok(firstPaint.has(name), `登录首屏预加载了静态依赖之外的脚本：${name}`)
 }
 const empty = buildStats({}, [])
 assert.equal(empty.turns, 0)
@@ -149,6 +214,18 @@ assert.deepEqual(usageDays(series, 3, new Date(2026, 0, 2, 1)), [
 assert.deepEqual(usageDays([], 1, new Date(2026, 9, 9)), [{ day: '2026-10-09', total: 0 }])
 assert.equal(usageDays(series, 30, new Date(2026, 0, 2)).length, 30)
 assert.deepEqual(series, seriesBaseline)
+const sampleRows = [
+  { model: 'fixture/sample-a', at: 1, ok: true, input: 10, output: 5 },
+  { model: 'fixture/sample-b', at: 2, ok: false, code: 'TIMEOUT', recoveryId: 'recovery-7' },
+  { model: 'fixture/sample-c', at: 3, ok: true, recovered: true, detail: 'Recovered fixture' },
+]
+const sampleBaseline = structuredClone(sampleRows)
+assert.equal(usageSamples(sampleRows).rows[0].model, 'fixture/sample-c', '最近尝试按时间倒序')
+assert.equal(usageSamples(sampleRows, { limit: 2 }).rows.length, 2)
+assert.equal(usageSamples(sampleRows, { search: 'timeout' }).total, 1)
+assert.equal(usageSamples(sampleRows, { search: 'recovery-7' }).rows[0].model, 'fixture/sample-b')
+assert.equal(usageSamples(sampleRows, { search: 'recovered fixture' }).rows[0].model, 'fixture/sample-c')
+assert.deepEqual(sampleRows, sampleBaseline, '尝试记录搜索不得修改原始样本')
 // 跨夏令时不能按固定 24 小时回退；本地日期在两个时区均应连续且不重复。
 for (const timezone of ['Asia/Shanghai', 'America/New_York']) {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
@@ -225,4 +302,32 @@ assert.deepEqual(savedSettings, {
 await verifySettingsHost()
 await verifyModelOperation()
 verifyChannelFilters()
+assert.deepEqual(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', installed: false, updateAvailable: false }, undefined),
+  { id: 'trae', version: '0.1.3', installed: false, updateAvailable: false },
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.2', enabled: true }).updateAvailable,
+  true,
+  '已安装旧版原生包应标记可更新',
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.3', enabled: false }).updateAvailable,
+  false,
+  '同版本原生包不应提示更新',
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.2', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.10', enabled: true }).updateAvailable,
+  false,
+  '原生版本比较应遵循 semver 数值顺序（0.1.10 > 0.1.2）',
+)
+assert.equal(
+  mergeNativeRegistryEntry({ id: 'trae', version: '0.1.3', pinnedVersion: '0.1.2', installed: false, updateAvailable: false }, { id: 'trae', version: '0.1.2', enabled: true }).updateAvailable,
+  false,
+  '已固定版本的原生包不应提示更新',
+)
+const clientSource = readClientSource()
+assert.ok(clientSource.parts.some(part => part.name === 'src/semver.js'), '插件端必须复用共享 semver 模块')
+const clientSemver = vm.runInNewContext(`${clientSource.parts.find(part => part.name === 'src/semver.js').bytes.toString('utf8')}\n({ compareVersions })`)
+assert.equal(clientSemver.compareVersions('0.1.2', '0.1.10'), -1)
 console.log('standalone-frontend: 资源登记、四页面分包、模型筛选、统计日期分页、设置校验与草稿同步、迟到摘要及退出保存检查通过')

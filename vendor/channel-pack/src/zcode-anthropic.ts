@@ -177,6 +177,9 @@ export function toAnthropicMessages(
   for (const message of wire) {
     const role = message.role
 
+    // 系统消息由适配器汇入顶层 system，不得降级为 user 消息。
+    if (role === 'system') continue
+
     if (role === 'tool') {
       const toolUseId = typeof message.tool_call_id === 'string' ? message.tool_call_id : ''
       if (toolUseId.length === 0) continue // 孤儿工具结果：丢弃（Anthropic 会 400）
@@ -184,6 +187,7 @@ export function toAnthropicMessages(
         type: 'tool_result',
         tool_use_id: toolUseId,
         content: toText(message.content),
+        ...(message.is_error === true ? { is_error: true } : {}),
       })
       continue
     }
@@ -322,6 +326,7 @@ export async function* iterateSseFrames(
     idleTimeoutMs?: number
     /** 空闲超时的标签（错误消息前缀用），缺省 'zcode'。 */
     label?: string
+    allowJsonResponse?: boolean
   } = {},
 ): AsyncIterable<SseFrame> {
   const reader = body.getReader()
@@ -354,7 +359,7 @@ export async function* iterateSseFrames(
   try {
     for (;;) {
       // 兜底：cancel 未生效（或 signal 在 read 之前就已 abort）时也能退出。
-      if (signal?.aborted === true) break
+      signal?.throwIfAborted()
       /**
        * ★ 空闲超时**每帧续期**（IKJOVB）：`readWithIdleTimeout` 每次调用都新建
        * 一个计时器，只覆盖「这一帧的等待」。因此「持续吐思考帧 10 分钟」不会被
@@ -379,7 +384,10 @@ export async function* iterateSseFrames(
       }
     }
     // 收尾：可能还有最后一个未以空行结束的帧。
-    const tail = parseFrame(buffer)
+    signal?.throwIfAborted()
+    const tail = parseFrame(buffer) ?? (options.allowJsonResponse && buffer.trimStart().startsWith('{')
+      ? { data: buffer }
+      : undefined)
     if (tail !== undefined) yield tail
   } finally {
     signal?.removeEventListener('abort', onAbort)
@@ -458,6 +466,8 @@ export async function* consumeAnthropicSse(
      * （真实缺陷 IKJOVB）。缺省 ⇒ 不启用。
      */
     idleTimeoutMs?: number
+    allowJsonResponse?: boolean
+    onPayload?: (payload: Record<string, unknown>) => void
   },
 ): AsyncIterable<StreamChunk> {
   /**
@@ -481,7 +491,7 @@ export async function* consumeAnthropicSse(
   }> = []
   const blockByIndex = new Map<number, (typeof blocks)[number]>()
   /** tool_use 的 id/name 在 `content_block_start` 里给，先记下来。 */
-  const toolMeta = new Map<number, { id: string; name: string }>()
+  const toolMeta = new Map<number, { id: string; name: string; input: unknown }>()
   /** 已发过 `block-start` 的 index（tool-call 延后到内容出现）。 */
   const started = new Set<number>()
   let sawAny = false
@@ -544,7 +554,9 @@ export async function* consumeAnthropicSse(
     signal: options.signal,
     ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
     label: options.label,
+    allowJsonResponse: options.allowJsonResponse,
   })) {
+    options.signal?.throwIfAborted()
     const eventName = frame.event
     if (frame.data.length === 0) continue
 
@@ -554,6 +566,7 @@ export async function* consumeAnthropicSse(
     } catch {
       continue // 非 JSON 帧（ping 等）忽略。
     }
+    options.onPayload?.(payload)
 
     /**
      * ⚠ **错误必须抛**。
@@ -588,10 +601,11 @@ export async function* consumeAnthropicSse(
         ? (block as { type?: unknown }).type
         : undefined
       if (blockType === 'tool_use') {
-        const record = block as { id?: unknown; name?: unknown }
+        const record = block as { id?: unknown; name?: unknown; input?: unknown }
         toolMeta.set(index, {
           id: typeof record.id === 'string' ? record.id : `call_${index}`,
           name: typeof record.name === 'string' ? record.name : '',
+          input: record.input,
         })
         /**
          * ⚠ tool-call 的 `block-start` **延后**到它有名字或参数时再发 ——
@@ -696,6 +710,18 @@ export async function* consumeAnthropicSse(
       continue
     }
 
+    if (type === 'content_block_stop' && !started.has(index)) {
+      const meta = toolMeta.get(index)
+      if (meta !== undefined && meta.name.length > 0) {
+        const block = ensureBlock(index, 'tool-call')
+        block.argumentsRaw = JSON.stringify(meta.input ?? {})
+        started.add(index)
+        sawAny = true
+        yield { type: 'block-start', index, blockType: 'tool-call' }
+        yield { type: 'tool-call-delta', index, id: ToolCallId(block.callId), name: block.name, argumentsDelta: block.argumentsRaw }
+      }
+      continue
+    }
     // content_block_stop / message_stop / ping 不需要即时产出 ——
     // 收尾统一发射 block-end（见函数头说明）。
   }
@@ -710,21 +736,10 @@ export async function* consumeAnthropicSse(
    *
    * ## ⚠ 这里**只管「测到空」**，不管「为什么空」
    *
-   * 空响应有**成因完全不同**的两类，而它们的**处置相反**：
-   *
-   * | 成因 | 耗时 | 处置 |
-   * |---|---|---|
-   * | 额度用尽 / 该模型无权益（请求根本没送达模型） | **150-200ms** | 换账号 / 换模型，**别重试** |
-   * | 链路卡住（上游静默直到超时） | ≈ 整轮超时 | 可重试 |
-   *
-   * 而**本层拿不到耗时上下文**（它不知道自己是被谁调的、已经跑了多久），
-   * 故它给的是**通用**文案与可重试的 `EMPTY_RESPONSE` —— 这是**刻意**的：
-   * 分类交给**适配器**（`zcode-adapter.ts` 持有 `consumeStartedAt`，
-   * 用 {@link isFastEntitlementMiss} 判快慢后改写文案与错误码）。
-   *
-   * ⚠ 反之若在这里就武断地报「额度用尽」，那**慢回空**那条路径就会被误报，
-   * 把用户引向「换账号」（而它其实该重试）。
+   * 空响应本身不能证明额度用尽，耗时也不能证明准入失败。
+   * 适配器可通过 onPayload 识别明确的空确认，再分类为不可重试的准入错误。
    */
+  options.signal?.throwIfAborted()
   if (!sawAny) {
     throw new LlmError(
       `${options.label}: 模型返回了空响应（无任何 text / thinking / tool 内容）`,
@@ -742,6 +757,7 @@ export async function* consumeAnthropicSse(
    * （那边有 `hasUsableToolName` 守卫）。
    */
   for (const block of blocks) {
+    options.signal?.throwIfAborted()
     if (block.kind === 'text') {
       if (block.text === '') continue
       yield { type: 'block-end', index: block.index, block: { type: 'text', text: block.text } }
@@ -790,6 +806,7 @@ export async function* consumeAnthropicSse(
    */
   if (inputTokens !== undefined || outputTokens !== undefined ||
       cacheReadTokens !== undefined || cacheWriteTokens !== undefined) {
+    options.signal?.throwIfAborted()
     const usage: TokenUsage = {
       inputTokens: inputTokens ?? 0,
       outputTokens: outputTokens ?? 0,
@@ -827,6 +844,7 @@ export async function* consumeAnthropicSse(
       : stopReasonSeen === 'tool_use' || blocks.some((b) => b.kind === 'tool-call' && b.name.length > 0)
         ? { kind: 'tool-calls' }
         : { kind: 'stop' }
+  options.signal?.throwIfAborted()
   yield { type: 'finish', reason }
 }
 

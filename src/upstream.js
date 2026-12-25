@@ -10,6 +10,7 @@
  * @module src/upstream.js
  */
 
+import { normalizeEacId } from './eac-compat.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -131,17 +132,17 @@ export function mintRequestId(timestamp = Date.now()) {
 const SESSION_PLAUSIBILITY_MS = 60 * 24 * 60 * 60 * 1000
 
 const SESSION_MAP_FILE = 'session-map.json'
-let sessions
+const sessionStores = new Map()
 
 function sessionStorePath() {
   try { return path.join(path.resolve(resolveDshHome(), DATA_DIR_NAME), SESSION_MAP_FILE) } catch { return undefined }
 }
 
-function loadSessions() {
-  if (sessions !== undefined) return sessions
-  sessions = new Map()
+function loadSessions(file) {
+  if (sessionStores.has(file)) return sessionStores.get(file)
+  const sessions = new Map()
+  sessionStores.set(file, sessions)
   try {
-    const file = sessionStorePath()
     if (file === undefined) return sessions
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
     for (const [seed, id] of Object.entries(parsed?.sessions ?? {})) {
@@ -151,10 +152,10 @@ function loadSessions() {
   return sessions
 }
 
-function rememberSession(seed, id) {
-  loadSessions().set(seed, id)
+function rememberSession(seed, id, file) {
+  const sessions = loadSessions(file)
+  sessions.set(seed, id)
   try {
-    const file = sessionStorePath()
     if (file === undefined) return
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const temp = `${file}.tmp`
@@ -186,19 +187,19 @@ function plausibleSession(id) {
  * pre-port era, whose hash-derived timestamp landed outside it and answered
  * 429 (live A/B, 2026-10-28) — is re-minted instead of replayed.
  */
-export function sessionForConversation(sessionId) {
+export function sessionForConversation(sessionId, { storePath = sessionStorePath() } = {}) {
   if (typeof sessionId === 'string' && isCanonicalSession(sessionId)) return sessionId.trim()
   const seed = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : 'global'
-  const remembered = loadSessions().get(seed)
+  const remembered = loadSessions(storePath).get(seed)
   if (remembered !== undefined && isCanonicalSession(remembered) && plausibleSession(remembered)) return remembered
   const minted = canonicalizeSession(seed)
-  rememberSession(seed, minted)
+  rememberSession(seed, minted, storePath)
   return minted
 }
 
 /** Strip a trailing "(level)" thinking suffix so lookups hit the base id. */
 export function baseModelId(model) {
-  return String(model ?? '').replace(/\([^()]+\)\s*$/, '').trim()
+  return normalizeEacId(String(model ?? '').replace(/\([^()]+\)\s*$/, '').trim())
 }
 
 function isMuseSpark(modelId) {

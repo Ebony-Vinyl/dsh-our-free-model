@@ -1,10 +1,16 @@
+import { createAccountHealth } from '../../../src/account-health.js'
+import { noteCooldown } from './account-health.js'
 import { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
+import { BackupRecoveryError } from './backup.js'
 import type { StoredTokenCredential } from './credential-expiry.js'
 import { createChannelPackStore, mergeLegacyLoomyLock, sanitizeAccounts, sanitizeDisabledModels, sanitizePermanentLocks } from './channel-pack-store.js'
 import type { ChannelPackStore, ChannelPackState, ModelDisableMap, PermanentLockMap } from './channel-pack-store.js'
 import { createPermanentLockStore } from './permanent-lock-store.js'
 import type { PermanentLockStore } from './permanent-lock-store.js'
+import { RateLimitSpread, createRateLimitSpreadStore, sanitizeRateLimitSpread } from './rate-limit-spread.js'
+import type { RateLimitSpreadStore } from './rate-limit-spread.js'
 import type {
   ProviderAccountEntry,
   ProviderAccountStatus,
@@ -144,12 +150,30 @@ export class AccountPool {
    * `store.save()` 本身是异步的，两个写者的 `save` 可以乱序完成。
    */
   private storeChain: Promise<void> = Promise.resolve()
+  private lockSaveChain: Promise<void> = Promise.resolve()
+  private backupWriteActive = false
+  private activeRemovals = 0
   /** 锁定表的独立后端（权威落盘点）。 */
   private readonly lockStore: PermanentLockStore
+  /** 「限流打散」两个可选开关的独立文档后端。 */
+  private readonly spreadStore: RateLimitSpreadStore
+  private spreadWrite: Promise<void> = Promise.resolve()
+  /**
+   * 「限流打散」运行期控制器（配置 + 轮转游标 + 延迟窗口）。
+   *
+   * ⚠️ 请求路径（适配器经 `options.accountPool`）与 RPC 读的是**同一个实例**，
+   * 否则会出现「RPC 回显开着、真实请求仍按旧的延迟/选号跑」。
+   */
+  readonly spread: RateLimitSpread
 
-  constructor(private readonly ctx: Context) {
+  readonly health: ReturnType<typeof createAccountHealth>
+
+  constructor(private readonly ctx: Context, onHealth?: (sample: object) => void) {
+    this.health = createAccountHealth({ emit: onHealth })
     this.store = createChannelPackStore(ctx)
     this.lockStore = createPermanentLockStore(ctx)
+    this.spreadStore = createRateLimitSpreadStore(ctx)
+    this.spread = new RateLimitSpread({ config: this.spreadStore.load() })
     if (this.store.kind === 'memory') {
       this.ctx.logger?.warn?.('[channel-pack] 无可用持久化后端，账号列表与模型黑名单仅存在于内存中')
     }
@@ -265,6 +289,7 @@ export class AccountPool {
    * 只写 `{ accounts }` 会把同一文档里的 `disabledModels` 抹掉。
    */
   private async writeAccounts(accounts: ProviderAccountEntry[]): Promise<void> {
+    this.assertWritable()
     this.cache = accounts
     this.loaded = true
     if (this.store.kind === 'memory') {
@@ -319,6 +344,7 @@ export class AccountPool {
    * 看似没生效的样子。
    */
   async setGatewayEnabled(enabled: boolean): Promise<void> {
+    this.assertWritable()
     this.ensureLoaded()
     if (this.gatewayEnabledCache === enabled) return
     this.gatewayEnabledCache = enabled
@@ -349,6 +375,7 @@ export class AccountPool {
    * store 层 `sanitizeProviderOrder` 去重/剔除非字符串。
    */
   async setProviderOrder(order: string[]): Promise<void> {
+    this.assertWritable()
     this.ensureLoaded()
     const next = Array.isArray(order) ? [...order] : []
     if (this.providerOrderCache.length === next.length
@@ -520,6 +547,7 @@ export class AccountPool {
 
   /** 持久化模型黑名单（同时更新进程内权威副本）。 */
   private async writeModels(disabledModels: ModelDisableMap): Promise<void> {
+    this.assertWritable()
     this.modelCache = disabledModels
     this.loaded = true
     if (this.store.kind === 'memory') {
@@ -565,6 +593,7 @@ export class AccountPool {
    * 「键存在且为 true 即锁定」。
    */
   async setPermanentLocked(provider: string, locked: boolean): Promise<void> {
+    this.assertWritable()
     if (provider.length === 0) return
     this.ensureLoaded()
     const next: PermanentLockMap = { ...this.permanentLockCache }
@@ -590,7 +619,10 @@ export class AccountPool {
     if (this.lockStore.kind === 'memory') {
       this.ctx.logger?.warn?.('[channel-pack] 无法定位 DSH home，永久积分锁定仅存在于内存中')
     } else {
-      await this.lockStore.save({ ...this.permanentLockCache })
+      const locks = { ...this.permanentLockCache }
+      const saved = this.lockSaveChain.then(() => this.lockStore.save(locks))
+      this.lockSaveChain = saved.catch(() => {})
+      await saved
     }
     if (this.store.kind === 'memory') return
     // 走同一条写队列，避免与账号/黑名单的写乱序覆盖（见 {@link queueStoreSave}）。
@@ -654,21 +686,28 @@ export class AccountPool {
     const next = [...accounts]
     next[idx] = { ...next[idx], ...patch }
     await this.writeAccounts(next)
+    if (accounts[idx]?.refreshable !== next[idx]?.refreshable || accounts[idx]?.enabled !== next[idx]?.enabled) {
+      try { this.ctx.emit('llm/adapters-updated') } catch {}
+    }
   }
 
   /** 删除账号（同时清理凭据） */
-  async removeAccount(id: string): Promise<void> {
+  async removeAccount(id: string, options: { persistMissing?: boolean } = {}): Promise<void> {
+    this.assertWritable()
     const entry = this.readAccounts().find(a => a.id === id)
-    if (!entry) return
+    if (!entry) {
+      // 上次清理可能在内存删除后、状态落盘时失败。重试只需保存最新快照。
+      if (options.persistMissing) await this.queueStoreSave()
+      return
+    }
+    this.activeRemovals++
     try {
-      await this.ctx.credentials.unset(credentialRef(entry.credentialRef))
-    } catch { /* 凭据可能已被删除 */ }
-    // ⚠ **必须重新读一次**（真实缺陷，审查发现）：`credentials.unset` 会挂起若干
-    // 微任务/IO，期间并发的 `addAccount` 已经把新条目写进 `this.cache` 与磁盘。
-    // 若此时拿 `await` **之前**的快照做 filter 再整体写回，那个新账号会被静默丢失
-    // —— 而 `account.create`（登录成功即 addAccount）与 `account.delete` 天然可并发。
-    // 重新读之后到 `writeAccounts` 之间没有 `await`，因而这一段是原子的。
-    await this.writeAccounts(this.readAccounts().filter(a => a.id !== id))
+      await withCredentialWriteLock(this.ctx.credentials, entry.credentialRef, async () => {
+        await this.ctx.credentials.unset(credentialRef(entry.credentialRef))
+        // Other account writes may finish while the credential is removed.
+        await this.writeAccounts(this.readAccounts().filter(a => a.id !== id))
+      })
+    } finally { this.activeRemovals-- }
   }
 
   /**
@@ -946,9 +985,17 @@ export class AccountPool {
     // 注意 candidates 来自 readAccounts() 的 filter，而 filter 保持原数组
     // 顺序，故这里天然就是手动顺序，无需任何排序。
     //
+    // 「限流打散 · 多账号轮转」是**可选**开关（默认关）：打开后从轮转游标处
+    // 起步，把负载分摊到多个账号上；关闭时严格保持上面的「手动顺序优先」。
+    // 游标只决定**从谁开始**，失败仍沿候选顺序继续往后试 —— 与该开关关闭时
+    // 的失败回退语义一致，不会因为游标指向一个坏凭据就整单失败。
+    const turn = this.spread.rotationEnabled && candidates.length > 1
+      ? this.spread.reserveTurn(candidates.map(entry => entry.id), provider, modelId)
+      : undefined
+    const ordered = turn?.start ? [...candidates.slice(turn.start), ...candidates.slice(0, turn.start)] : candidates
     // 逐个尝试解析凭据，跳过占位/损坏条目（并记录原因，避免静默失败）
     const failures: string[] = []
-    for (const entry of candidates) {
+    for (const entry of ordered) {
       let resolved
       try {
         resolved = await this.ctx.credentials.resolve(credentialRef(entry.credentialRef))
@@ -967,6 +1014,7 @@ export class AccountPool {
             `[channel-pack] ${failures.length} 个 ${provider} 账号不可用，已跳过：${failures.join('; ')}`,
           )
         }
+        turn?.selected(entry.id)
         return { entry, credential }
       } catch (error) {
         failures.push(`${entry.id}: 凭据 JSON 损坏 (${String(error)})`)
@@ -979,6 +1027,35 @@ export class AccountPool {
       )
     }
     return null
+  }
+
+  /**
+   * 读取「限流打散」两个可选开关的当前值。
+   *
+   * 默认两者都关（`false`）—— 这是新增行为，未显式打开时不能改变现有延迟
+   * 与选号顺序。文档缺键 / 损坏时已由 `sanitizeRateLimitSpread` 回落。
+   */
+  rateLimitSpread(): { delay: boolean; rotation: boolean } {
+    return this.spread.state()
+  }
+
+  /**
+   * 打开/关闭「限流打散」的任一开关并落盘。
+   *
+   * ⚠️ 只更新给出（`undefined` 以外）的字段：调用方可以只切一个开关而不
+   * 影响另一个。落盘失败照常抛出（与其它开关一致），不会静默假成功。
+   */
+  async setRateLimitSpread(next: { delay?: boolean; rotation?: boolean }): Promise<{ delay: boolean; rotation: boolean }> {
+    // Serialize partial updates. Only publish settings once their write has
+    // succeeded; a rejected write must not poison subsequent edits.
+    const write = this.spreadWrite.then(async () => {
+      this.assertWritable()
+      const updated = sanitizeRateLimitSpread({ ...this.spread.state(), ...next })
+      await this.spreadStore.save(updated)
+      return this.spread.setConfig(updated)
+    })
+    this.spreadWrite = write.then(() => {}, () => {})
+    return write
   }
 
   /**
@@ -1026,6 +1103,7 @@ export class AccountPool {
     // ⚠️ 判据用 `>=`：相等时无需写盘（省一次 IO），语义上也无差别。
     // 现值非有限（旧数据损坏）时**允许**被新值修掉 —— 那正是写它的机会。
     if (Number.isFinite(current) && current! >= resetAtMs && (!accountSuspended || (accounts[idx]!.suspendedUntil ?? 0) >= resetAtMs)) {
+      noteCooldown(accountId, current!)
       this.ctx.logger?.info?.(
         `[channel-pack] updateModelRateLimit: 账号 ${accountId} 模型 ${modelId} 已有更长的限流标记 `
         + `(${new Date(current!).toISOString()} ≥ ${new Date(resetAtMs).toISOString()})，本次不覆盖`,
@@ -1038,6 +1116,7 @@ export class AccountPool {
     if (accountSuspended) entry.suspendedUntil = Math.max(entry.suspendedUntil ?? 0, resetAtMs)
     next[idx] = entry
     await this.writeAccounts(next)
+    noteCooldown(accountId, entry.modelRateLimits[modelId]!)
     this.ctx.logger?.info?.(
       `[channel-pack] 已记录限流: 账号 ${accountId} 模型 ${modelId} 重置于 ${new Date(resetAtMs).toISOString()}`,
     )
@@ -1186,36 +1265,47 @@ export class AccountPool {
     }
   }
 
-  /**
-   * 整体替换账号列表与模型黑名单（备份导入用）。
-   *
-   * 与 {@link writeAccounts} / {@link writeModels} 的约定一致：整体写入时
-   * 必须同时携带账号与黑名单，否则会把另一份数据抹掉。这里一次落盘完成
-   * 两件事，避免中间态。
-   *
-   * ⚠️ 导入数据来自用户提供的备份文件（可能被手工编辑），因此先经
-   * `sanitizeAccounts` / `sanitizeDisabledModels` 归一化：只保留可用的
-   * 账号条目与显式 `true` 的黑名单项，坏条目直接丢弃而不是写进池里
-   * 反复触发选号失败。
-   */
+  private assertWritable(): void {
+    if (this.backupWriteActive) throw new Error('正在导入账号备份，请稍后重试')
+  }
+
+  async withBackupWrite<T>(apply: () => Promise<T>): Promise<T> {
+    this.assertWritable()
+    if (this.activeRemovals > 0) throw new Error('正在移除账号，请稍后重试导入')
+    this.ensureLoaded()
+    this.backupWriteActive = true
+    try {
+      await this.lockSaveChain
+      await this.storeChain
+      return await apply()
+    } finally { this.backupWriteActive = false }
+  }
+
+  /** Publish the replacement only after the stores accept the full snapshot. */
   async replaceAll(
     accounts: readonly ProviderAccountEntry[],
     disabledModels: ModelDisableMap,
     permanentLocks?: PermanentLockMap,
   ): Promise<void> {
-    const next = sanitizeAccounts(accounts)
-    this.cache = next
-    this.modelCache = sanitizeDisabledModels(disabledModels)
-    // 备份文件可能来自不含该字段的旧版本：`undefined` 时**保持当前值**，
-    // 而不是重置为空表 —— 否则导入一份老备份会静默解锁用户的永久积分。
-    // 给出表时**整体替换**（备份就是完整状态快照），并同样过滤脏值。
-    if (permanentLocks !== undefined) {
-      this.permanentLockCache = sanitizePermanentLocks(permanentLocks)
+    if (!this.backupWriteActive) throw new Error('备份写入必须使用账号池事务')
+    const previousLocks = this.permanentLockCache
+    const nextLocks = permanentLocks ?? previousLocks
+    const next = { accounts: [...accounts], disabledModels, loomyPermanentLocked: nextLocks.loomy === true,
+      gatewayEnabled: this.gatewayEnabledCache, providerOrder: this.providerOrderCache }
+    const persistLocks = permanentLocks !== undefined && this.lockStore.kind !== 'memory'
+    if (persistLocks) await this.lockStore.save(nextLocks)
+    try {
+      await this.store.save(next)
+    } catch (error) {
+      if (persistLocks) {
+        try { await this.lockStore.save(previousLocks) }
+        catch { throw new BackupRecoveryError('无法恢复永久积分锁定设置') }
+      }
+      throw error
     }
-    this.loaded = true
-    // 一次落盘三件事：锁定表进**独立文档**，账号与黑名单进 state.json，
-    // 同时把 Loomy 的镜像字段同步过去（persistLocks 内部就是这套顺序）。
-    await this.persistLocks()
+    this.cache = next.accounts
+    this.modelCache = next.disabledModels
+    this.permanentLockCache = nextLocks
   }
 }
 

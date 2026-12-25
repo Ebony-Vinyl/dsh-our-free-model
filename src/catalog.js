@@ -1,17 +1,27 @@
+import { listingRows, modelMetadata, menuFields } from './model-metadata.js'
+
+function manifestCapabilities(row) {
+  if (!row || !(row.slug || row.max_context_window || row.supported_reasoning_levels || row.default_reasoning_level || row.input_modalities)) return null
+  const meta = modelMetadata(row)
+  if (!meta) return null
+  const { id, ...caps } = menuFields(meta)
+  return { ...caps, vision: meta.inputModalities?.includes('image') ?? listedVision(row) }
+}
 /**
  * Model catalog for the free lane.
  *
  * Two sources, deliberately layered so no single one can break the plugin:
  *
  * 1. the upstream listing itself (`/inference/v1/models`) — the authoritative set
- *    of ids the gateway will currently name;
- * 2. a vetted local capability table (context window / vision / reasoning),
- *    because the upstream listing discloses an id and nothing else.
+ *    of ids the gateway will currently name, with optional capability metadata;
+ * 2. a vetted local capability table for older listings, measured overrides
+ *    and serving-lane safety limits.
  *
  * @module src/catalog.js
  */
 
-import { baseModelId, isResponsesModel } from './upstream.js'
+import { isPreviousEngine } from './eac-compat.js'
+import { baseModelId, isResponsesModel, wireFor } from './upstream.js'
 
 /** Ids that are free-tier without carrying the `-free` suffix. */
 /** Free-tier ids the listing does not mark with a `-free` suffix. `big-pickle`
@@ -32,9 +42,9 @@ const ALWAYS_FREE = new Set(['big-pickle', 'union-alpha', 'space-bunny-free'])
  */
 const FAMILY_ALIASES = new Map([
   ...['beam', 'opencode/beam', 'reflection/beam'].map(name => [name, 'beam']),
-  ...['nemotron-3.5-lightning', 'opencode/nemotron-3.5-lightning', 'nvidia/nemotron-3.5-lightning']
+  ...['nemotron-3.5-lightning', 'opencode/nemotron-3.5-lightning', 'eac/nemotron-3.5-lightning']
     .map(name => [name, 'nemotron-3.5-lightning']),
-  ...['nemotron-3.5-super-vl', 'opencode/nemotron-3.5-super-vl', 'nvidia/nemotron-3.5-super-vl']
+  ...['nemotron-3.5-super-vl', 'opencode/nemotron-3.5-super-vl', 'eac/nemotron-3.5-super-vl']
     .map(name => [name, 'nemotron-3.5-super-vl']),
   ...['big-pickle', 'opencode/big-pickle'].map(name => [name, 'big-pickle']),
   ...['gpt-oss-20b', 'openai/gpt-oss-20b'].map(name => [name, 'gpt-oss-20b']),
@@ -42,6 +52,12 @@ const FAMILY_ALIASES = new Map([
   ...['tidepool-alpha', 'opencode/tidepool-alpha'].map(name => [name, 'tidepool-alpha']),
   ...['iceman', 'opencode/iceman'].map(name => [name, 'iceman']),
   ...['flint-40b', 'opencode/flint-40b'].map(name => [name, 'flint-40b']),
+  // Issue #149: the same model served by two lanes kept two identities, so
+  // hiding one row left its twin visible. Aliases are full post-`:free` names
+  // (terminalFreeName already stripped the suffix), and every entry must be a
+  // real id -- never a bare name two vendors could share.
+  ...['nemotron-3-ultra', 'eac/nemotron-3-ultra-550b-a55b'].map(name => [name, 'nemotron-3-ultra']),
+  ...['ling-3.1-flash', 'inclusionai/ling-3.1-flash'].map(name => [name, 'ling-3.1-flash']),
 ])
 
 function terminalFreeName(id) {
@@ -57,7 +73,11 @@ function terminalFreeName(id) {
 
 function catalogFamilyKey(id) {
   const name = terminalFreeName(id)
-  return name === null ? null : (FAMILY_ALIASES.get(name) ?? name)
+  if (name === null) return null
+  // Preserve the previous provider's exact aliases. Other namespaces may
+  // publish the same model name with a different capability envelope.
+  const key = name[6] === '/' && isPreviousEngine(name.slice(0, 6)) ? 'eac/' + name.slice(7) : name
+  return FAMILY_ALIASES.get(key) ?? name
 }
 
 /**
@@ -137,8 +157,8 @@ export const CAPABILITIES = [
  *
  * ## Where these numbers come from (the 9router / models.dev convention)
  *
- * The gateway's listing discloses an id and nothing else, and this lane's own
- * probes are expensive and rate-limited. 9router answers the same question by
+ * The gateway's listing can omit capabilities, and this lane's own probes are
+ * expensive and rate-limited. 9router answers the same question by
  * reading models.dev's `opencode` entry for every id it serves — the same
  * source the official CLI uses (`packages/core/src/models-dev.ts`) — and so
  * does this plugin's channel-pack side (`vendor/channel-pack/src/
@@ -233,14 +253,16 @@ const FREE_ID_OVERRIDES = {
   // is gone), so both spellings are kept: the old one still answers from cached
   // catalogs, and a rename upstream must not drop the row to the default.
   'longcat-2.5-preview-free': {
-    vision: false, contextWindow: 1048576, maxOutput: 131072,
+    vision: false, measuredVision: true, contextWindow: 1048576, maxOutput: 131072,
   },
   'longcat-2.5-free': {
-    vision: false, contextWindow: 1048576, maxOutput: 262144,
+    vision: false, measuredVision: true, contextWindow: 1048576, maxOutput: 262144,
   },
   // models.dev: 200000/32000, no reasoning_options. The lane accepted a
   // 265360-token prompt, so the window is the served one.
-  'big-pickle': { vision: true, contextWindow: 262144, maxOutput: 131072 },
+  // The listing still says text only. The free lane accepted images in the
+  // direct probe documented in vendor/channel-pack/src/opencode-capability.ts.
+  'big-pickle': { vision: true, measuredVision: true, contextWindow: 262144, maxOutput: 131072 },
   // The four ids below were absent from this table while the lane already
   // served them, so they fell through to 131072/32768 — the 32768 output cap
   // is what made a ~37k-token conversation fail to compact. Numbers are the
@@ -294,67 +316,136 @@ export function isFreeLane(modelId) {
   return /(?:^|[-_])free(?:$|[-_.])/.test(base)
 }
 
+/** A models.dev effort level usable as a menu id and a wire value. */
+const EFFORT_LEVEL_TOKEN = /^[a-z0-9][a-z0-9_-]*$/
+const MAX_EFFORT_LEVEL_LENGTH = 128
+const MAX_EFFORT_LEVELS = 8
+
+function listedLimits(row) {
+  return {
+    contextWindow: number(row.limit?.context) ?? number(row.context_length) ?? number(row.context_window),
+    maxOutput: number(row.limit?.output) ?? number(row.max_output_tokens) ?? number(row.max_output) ?? number(row.max_completion_tokens),
+  }
+}
+
+function listedEffortLevels(row) {
+  const levels = row.capabilities?.reasoning?.effort
+  if (!Array.isArray(levels)) return []
+  const menu = new Set()
+  for (const level of levels) {
+    if (typeof level !== 'string' || level.length > MAX_EFFORT_LEVEL_LENGTH || !EFFORT_LEVEL_TOKEN.test(level)) continue
+    menu.add(level === 'none' ? 'disabled' : level)
+    if (menu.size === MAX_EFFORT_LEVELS) break
+  }
+  return [...menu]
+}
+
+function legacyEffortLevels(row, maxLength = Infinity) {
+  return Array.isArray(row.reasoning_efforts)
+    ? row.reasoning_efforts.filter(level => typeof level === 'string' && level !== '' && level.length <= maxLength)
+      .slice(0, MAX_EFFORT_LEVELS)
+    : []
+}
+
 /**
  * Capacities the upstream listing itself publishes for one row.
  *
- * The gateway's `/v1/models` answers with `context_length`, `max_output`,
- * `reasoning_efforts`, `reasoning` and modality hints — the serving platform's
- * own numbers, which is the only source that keeps up with a roster that
- * churns weekly. Returns `null` for a bare id (an older listing, or a row that
- * carries none of these fields) so the caller falls back to the local table.
+ * The free lane's `/v1/models` speaks models.dev's vocabulary:
+ * `limit.context`, `limit.output`, `capabilities.reasoning.effort` and
+ * `modalities.input`. Older listings (and the EAC rows) use the flat
+ * `context_length` / `context_window`, `max_output` and `reasoning_efforts`
+ * names, which stay as fallbacks. These are the serving platform's own
+ * numbers, the only source that keeps up with a roster that churns weekly.
+ * Returns `null` for a bare id (an older listing, or a row that carries none
+ * of these fields) so the caller falls back to the local table.
  */
-export function upstreamCapabilities(row) {
+export function upstreamCapabilities(row, { wire, allowListedOff = true } = {}) {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return null
-  const contextWindow = number(row.context_length) ?? number(row.context_window)
-  const maxOutput = number(row.max_output)
-  const efforts = Array.isArray(row.reasoning_efforts)
-    ? row.reasoning_efforts.filter(level => typeof level === 'string' && level !== '').slice(0, 8)
-    : []
-  const inputs = row?.modalities?.input ?? row?.metadata?.input_modalities
-  if (contextWindow === undefined && maxOutput === undefined && efforts.length === 0
-    && typeof row.reasoning !== 'boolean' && !Array.isArray(inputs)) return null
+  const manifest = manifestCapabilities(row)
+  if (manifest) return manifest
+  const { contextWindow, maxOutput } = listedLimits(row)
+  const listedLadder = listedEffortLevels(row)
+  const legacyEfforts = listedLadder.length === 0 ? legacyEffortLevels(row) : []
+  const vision = listedVision(row)
+  if (contextWindow === undefined && maxOutput === undefined && listedLadder.length === 0
+    && legacyEfforts.length === 0 && typeof row.reasoning !== 'boolean' && vision === undefined) return null
   const caps = {}
   if (contextWindow !== undefined) caps.contextWindow = contextWindow
   if (maxOutput !== undefined) caps.maxOutput = maxOutput
   if (typeof row.reasoning === 'boolean') caps.reasoning = row.reasoning
-  if (efforts.length > 0) {
-    caps.efforts = efforts
+  const listedMenu = allowListedOff ? listedLadder : listedLadder.filter(level => level !== 'disabled')
+  // The patch below is a top-level Chat Completions field; the Responses and
+  // Messages wires carry effort in their own shapes, so their rows keep the
+  // token ladder. Callers that already know their lane's wire (such as EAC,
+  // which always speaks Chat) pass it explicitly.
+  const chatWire = wire !== undefined
+    ? wire === 'chat'
+    : (typeof row.id !== 'string' || wireFor(row.id) === 'chat')
+  // A ladder with fewer than two choices is no menu: an off-switch alone would
+  // default every turn to Off, and a single level offers nothing to pick —
+  // the live gateway even rejects tinsel-alpha-free's lone `max` when it is
+  // forwarded. Such a row keeps the token ladder and sends no effort.
+  if (chatWire && listedMenu.length >= 2) {
+    // A declared menu replaces the token ladder (see `hasDeclaredEffortMenu`),
+    // so it is completed the way the local table completes these ids: the Off
+    // rung is carried by the off patch, and the selected level travels as
+    // `reasoning_effort` — otherwise picking a level would send nothing.
+    caps.efforts = listedMenu
+    caps.effortPatch = { reasoning_effort: '$effort' }
+    // Default to `high` when offered; never let the Off rung become the
+    // default just by being listed first (the menu falls back to its first id).
+    if (listedMenu.includes('high')) caps.effortDefault = 'high'
+    else if (listedMenu[0] === 'disabled') caps.effortDefault = listedMenu[1]
+    // The wire's off-switch is `none`, whichever spelling the listing used.
+    if (listedMenu.includes('disabled')) caps.effortOffPatch = { reasoning_effort: 'none' }
+  } else if (legacyEfforts.length > 0) {
+    // Flat `reasoning_efforts` (older listings, EAC rows): unchanged here.
+    caps.efforts = legacyEfforts
     // `none` is the wire's off-switch; the listing names it as an effort level.
-    if (efforts.includes('none')) caps.effortOffPatch = { reasoning_effort: 'none' }
+    if (legacyEfforts.includes('none')) caps.effortOffPatch = { reasoning_effort: 'none' }
   }
-  if (Array.isArray(inputs)) caps.vision = inputs.includes('image')
+  // Image input is spelled either as the bare `image` family marker or as
+  // concrete MIME types (`image/png`, `image/jpeg`, …); the live free roster
+  // uses the latter. Reading only the bare marker turned every such row into
+  // `vision: false`, which then outranked the local table's own `true` (#1121).
+  if (vision !== undefined) caps.vision = vision
   return caps
+}
+
+function listedVision(row) {
+  const inputs = row.modalities?.input ?? row.metadata?.input_modalities
+  if (!Array.isArray(inputs) || !inputs.some(input => typeof input === 'string' && input.trim() !== '')) return undefined
+  return inputs.some(isImageModality)
+}
+
+/** Is one listed input modality an image input (`image` or `image/<subtype>`)? */
+function isImageModality(input) {
+  return typeof input === 'string' && /^image(?:\/[a-z0-9][a-z0-9._+-]*)?$/i.test(input.trim())
 }
 
 /**
  * Look up the baseline capacities for one model id.
  *
- * Resolution order, highest first:
- *  1. the upstream listing's own numbers (`upstreamCapabilities`)
- *  2. an exact id override for a model the lane serves today
- *  3. the family-wide pattern
- *  4. the conservative default
- *
- * Most local capacities retain the existing measured-window policy. The two
- * free DeepSeek/GLM ids have explicit continuity ceilings (#744): a larger
- * listing value must not defer the host's compaction beyond their safe limit.
+ * Use listing values for unknown models and fill missing fields from the local
+ * table. Known models retain their curated floors, measured vision exceptions
+ * and effort menus. The free DeepSeek/GLM ids have continuity ceilings (#744).
  */
 export function capabilitiesFor(modelId, row) {
   const base = baseModelId(modelId)
-  const fromWire = upstreamCapabilities(row)
-  const local = localCapabilitiesFor(base)
+  const matched = matchedLocalCapabilitiesFor(base)
+  const local = matched ?? { vision: false, reasoning: true, contextWindow: 131072, maxOutput: 32768 }
+  const fromWire = upstreamCapabilities(row, { wire: wireFor(base), allowListedOff: local.canDisableThinking !== false })
   if (fromWire === null) return local
+  if (fromWire.declaredMetadata && !matched) return fromWire
   const merged = { ...local, ...fromWire }
-  if (fromWire.contextWindow !== undefined && local.contextWindow !== undefined) {
-    merged.contextWindow = Math.max(fromWire.contextWindow, local.contextWindow)
-  }
-  if (fromWire.maxOutput !== undefined && local.maxOutput !== undefined) {
-    merged.maxOutput = Math.max(fromWire.maxOutput, local.maxOutput)
-  }
   if (base === 'deepseek-v4.1-flash-free' || base === 'glm-5.3-flash-free') {
     merged.contextWindow = Math.min(local.contextWindow, fromWire.contextWindow ?? local.contextWindow)
     merged.maxOutput = Math.min(local.maxOutput, fromWire.maxOutput ?? local.maxOutput)
+  } else if (matched !== null) {
+    merged.contextWindow = Math.max(local.contextWindow, merged.contextWindow)
+    merged.maxOutput = Math.max(local.maxOutput, merged.maxOutput)
   }
+  if (local.measuredVision === true) merged.vision = local.vision
   // A local menu is curated against the model's real behaviour (a rung the
   // model refuses, an off-switch it ignores), so it outranks the listing's
   // coarser ladder when one is declared.
@@ -381,12 +472,6 @@ function matchedLocalCapabilitiesFor(base) {
     return entry
   }
   return null
-}
-
-/** The local table alone: an exact id override, else a family pattern, else the default. */
-function localCapabilitiesFor(base) {
-  return matchedLocalCapabilitiesFor(base)
-    ?? { vision: false, reasoning: true, contextWindow: 131072, maxOutput: 32768 }
 }
 
 export function isRegionSensitive(modelId) {
@@ -447,6 +532,7 @@ export function buildCatalog(ids) {
         effortDefault: caps.effortDefault,
         ...caps.effortPatch === undefined ? {} : { effortPatch: caps.effortPatch },
         ...caps.effortOffPatch === undefined ? {} : { effortOffPatch: caps.effortOffPatch },
+      ...(caps.declaredMetadata ? { ...caps, reasoning: caps.reasoning, contextWindow: caps.contextWindow, maxOutput: caps.maxOutput, canDisableThinking: caps.efforts.includes('none') } : {}),
       } : {},
     })
   }
@@ -457,19 +543,65 @@ export function buildCatalog(ids) {
 }
 
 function number(value) {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined
+  if (typeof value !== 'number') return undefined
+  const tokens = Math.trunc(value)
+  return Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined
+}
+
+/**
+ * Filter and project a raw `/v1/models` listing down to the deduplicated
+ * free-lane rows and bounded capability fields `buildCatalog` reads. Cache
+ * limits in their flat form and collapse modalities to the text/image marker
+ * so older versions can still read the capacity and vision fields they know.
+ *
+ * Persisting raw rows would write paid models, duplicate ids and large unused
+ * fields (`description`, `cost`, `api`, …) into `catalog.json`.
+ */
+export function freeListingRows(rows) {
+  const seen = new Set()
+  const kept = []
+  for (const raw of Array.isArray(rows) ? rows : []) {
+    const row = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : null
+    const id = String((row === null ? raw : row.id) ?? '').trim()
+    if (id === '' || !isFreeLane(id)) continue
+    const base = baseModelId(id)
+    if (seen.has(base)) continue
+    seen.add(base)
+    if (row === null) { kept.push(id); continue }
+    const entry = { id }
+    const { contextWindow, maxOutput } = listedLimits(row)
+    if (contextWindow !== undefined) entry.context_length = contextWindow
+    if (maxOutput !== undefined) entry.max_output = maxOutput
+    const dynamic = manifestCapabilities(row)
+    if (dynamic) {
+      if (dynamic.maxContextWindow) entry.max_context_window = dynamic.maxContextWindow
+      entry.supported_reasoning_levels = dynamic.efforts
+      if (dynamic.effortDefault) entry.default_reasoning_level = dynamic.effortDefault
+      if (dynamic.inputModalities) entry.input_modalities = dynamic.inputModalities
+    }
+    const effort = listedEffortLevels(row)
+    if (effort.length > 0) entry.capabilities = { reasoning: { effort } }
+    const flat = legacyEffortLevels(row, MAX_EFFORT_LEVEL_LENGTH)
+    if (flat.length > 0) entry.reasoning_efforts = flat
+    if (typeof row.reasoning === 'boolean') entry.reasoning = row.reasoning
+    const local = FREE_ID_OVERRIDES[base]
+    const vision = local?.measuredVision === true ? local.vision : listedVision(row)
+    if (vision !== undefined) entry.modalities = { input: [vision ? 'image' : 'text'] }
+    kept.push(entry)
+  }
+  return kept
 }
 
 /**
  * Parse the gateway's `{"data":[{"id":…}]}` listing.
  *
  * Rows are kept whole by default rather than reduced to ids: `buildCatalog`
- * reads each row's own `context_length`/`max_output`/`reasoning_efforts`, which
+ * reads each row's limits, modalities and effort levels, which
  * is what keeps the picker's numbers in step with the roster without a release.
  * Pass `{ idsOnly: true }` for a lane whose builder wants bare ids.
  */
 export function parseListing(payload, { idsOnly = false } = {}) {
-  const rows = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.models) ? payload.models : Array.isArray(payload) ? payload : []
+  const rows = (listingRows(payload) ?? []).map(row => row?.slug && !row.id ? { ...row, id: row.slug } : row)
   const kept = rows.filter(row => typeof row === 'string' ? row !== '' : typeof row?.id === 'string' && row.id !== '')
   return idsOnly ? kept.map(row => (typeof row === 'string' ? row : row.id)) : kept
 }
@@ -494,7 +626,7 @@ const EAC_DISPLAY_NAMES = {
   'opencode/deepseek-v4.1-flash-free': 'DeepSeek V4 Flash',
   'opencode/glm-5.3-flash-free': 'GLM 5.3 Flash',
   'deepseek-ai/deepseek-v4.1-flash': 'DeepSeek V4.1 Flash',
-  // Kimi K2.6 was removed from the NVIDIA channel on 2026-11-14 (its listing
+  // Kimi K2.6 was removed from the EAC channel on 2026-11-14 (its listing
   // there never served this lane), so it is no longer named here either — an
   // entry the catalog cannot receive is a name the picker never shows.
   'moonshotai/kimi-k3': 'Kimi K3',
@@ -517,9 +649,9 @@ const EAC_DISPLAY_NAMES = {
 }
 
 /**
- * Capacities per model, read from NVIDIA's own model pages
- * (`build.nvidia.com/<org>/<model>`, fetched 2026-10-31) — the platform that
- * actually serves these ids through the co-paid lane's NVIDIA Build channel.
+ * Capacities per model, read from the upstream model pages
+ * (fetched 2026-10-31) — the platform that
+ * actually serves these ids through the co-paid lane's upstream channel.
  *
  * Each page embeds its request schema and its `specifications` block; those are
  * the figures below, not a guess:
@@ -532,12 +664,12 @@ const EAC_DISPLAY_NAMES = {
  *   the published schema does not list is not offered.
  * - `deepseek-ai/deepseek-v4.1-flash`: `contextLength` 1048576, `parameters`
  *   552B, `inputModalities` Text+Image, `reasoning: true`.
- * - `z-ai/glm-5.3-flash`: served on the same NVIDIA Build platform; its page
+ * - `z-ai/glm-5.3-flash`: served on the same upstream platform; its page
  *   carries no embedded spec block (a client-rendered page), so its window and
- *   output follow the same NVIDIA Build schema family as the two above, and its
+ *   output follow the same upstream schema family as the two above, and its
  *   menu is the shared `reasoning_effort` enum.
  *
- * NVIDIA Build's chat schema validates `reasoning_effort` against
+ * upstream's chat schema validates `reasoning_effort` against
  * `none|minimal|low|medium|high|xhigh|max` — a value outside that set answers
  * 400 naming the accepted list. A model's menu here is the intersection of that
  * enum with what the model's own page declares, so every rung is one the
@@ -556,7 +688,7 @@ const EAC_CAPABILITIES = [
     match: /^minimaxai\/minimax-m3\.1-flash$/,
     vision: false, reasoning: true, contextWindow: 262144, maxOutput: 32768,
   },
-  // NVIDIA Build — the ids the co-paid lane relays from integrate.api.nvidia.com.
+  // upstream — the ids the co-paid lane relays from the model provider.
   {
     match: /^mistralai\/mistral-large-4-1t-a52b/,
     vision: true, reasoning: true, contextWindow: 262144, maxOutput: 32768,
@@ -585,7 +717,7 @@ const EAC_CAPABILITIES = [
   // - Window: Dahl's `/docs/models/` publishes 400K for both.
   // - Vision: Dahl states plainly that vision "is not offered on current
   //   models", and `image_url` content is rejected with a 400 — so `vision` is
-  //   false, not the NVIDIA Build `true` its namesakes carry.
+  //   false, not the upstream `true` its namesakes carry.
   // - Menu: Dahl validates `reasoning_effort` against
   //   none|minimal|low|medium|high|xhigh|max and rejects `disabled` by name
   //   ("unsupported value: got \"disabled\""), so the off rung is `none` — the
@@ -736,15 +868,6 @@ const EAC_CAPABILITIES = [
 ]
 
 /**
- * Ids the EAC page leads with. The two OpenCode free models are pinned to the
- * top of their group and carry the NEW / 爆 badges and the 高速 tag.
- */
-const EAC_FEATURED = new Set([
-  'opencode/deepseek-v4.1-flash-free',
-  'opencode/glm-5.3-flash-free',
-])
-
-/**
  * Display-only ids for the card's small line.
  *
  * The lane serves its ids under its own routing names, with a `-free` suffix
@@ -801,7 +924,8 @@ function eacCapabilitiesFor(modelId, row) {
   // `mimo-v2.6-flash-free` while the bare default said 131,072 — #825). Its
   // numbers win where they exist; a curated menu still outranks the listing's
   // coarser ladder, exactly like `capabilitiesFor`.
-  const fromWire = upstreamCapabilities(row)
+  const fromWire = upstreamCapabilities(row, { wire: 'chat' })
+  if (fromWire?.declaredMetadata) return fromWire
   if (fromWire === null) return base
   const merged = { ...base, ...fromWire }
   if (modelId === 'minimaxai/minimax-m3.1-flash') {
@@ -855,15 +979,20 @@ export function buildEacCatalog(ids) {
       regionSensitive: false,
       // Featured rows sort to the top of the EAC page and carry the marks the
       // client renders; the fields are additive, so every other row is untouched.
-      ...EAC_FEATURED.has(id) ? { pinned: true, isNew: true, hot: true, fast: true } : {},
+      ...(raw.x_ofm_recommended === true ? { pinned: true } : {}),
+      ...(raw.x_ofm_popular === true ? { popular: true } : {}),
+      ...(Number.isFinite(raw.x_ofm_sort_weight) ? { sortWeight: raw.x_ofm_sort_weight } : {}),
+      ...(raw.x_ofm_badge === 'new' ? { isNew: true } : raw.x_ofm_badge === 'hot' ? { hot: true } : raw.x_ofm_badge === 'fast' ? { fast: true } : {}),
       // The model's declared thinking menu, copied from ZCode's built-in config.
       ...Array.isArray(caps.efforts) ? { efforts: [...caps.efforts], effortDefault: caps.effortDefault } : {},
       ...caps.effortPatch === undefined ? {} : { effortPatch: caps.effortPatch },
       ...caps.effortOffPatch === undefined ? {} : { effortOffPatch: caps.effortOffPatch },
+      ...(caps.declaredMetadata ? { ...caps, reasoning: caps.reasoning, contextWindow: caps.contextWindow, maxOutput: caps.maxOutput, canDisableThinking: caps.efforts.includes('none') } : {}),
     })
   }
   for (const entry of entries) entry.tags = capabilityTagsOf(entry)
-  return entries
+  return entries.sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true)
+    || (b.sortWeight ?? 0) - (a.sortWeight ?? 0))
 }
 
 /** Is this catalog row from the co-paid lane? */
@@ -936,7 +1065,7 @@ export function isKiloFreeRow(row) {
 
 /**
  * The picker name: the listing's own name with the vendor prefix and the
- * `(free)` qualifier stripped, under the channel tag — `NVIDIA: Nemotron 3
+ * `(free)` qualifier stripped, under the channel tag — `Nemotron 3
  * Ultra (free)` → `Kilo Nemotron 3 Ultra`. The `org/` prefix is routing
  * detail, never a name the picker shows.
  */

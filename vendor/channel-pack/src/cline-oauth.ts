@@ -321,6 +321,7 @@ export async function registerClineTokens(
     const detail = typeof payload.error === 'string' ? ` - ${payload.error}` : ''
     throw new Error(`${SERVER_ERROR_PREFIX}：token 注册失败（HTTP ${response.status}）${detail}`)
   }
+  if (payload.success === false) throw new Error(`${SERVER_ERROR_PREFIX}：token 注册失败（上游返回失败状态）`)
   return payload
 }
 
@@ -386,7 +387,9 @@ export async function startClineLoginFlow(
 
   const result = (async (): Promise<ClineLoginFlowResult> => {
     const workOsTokens = await pollClineWorkOsTokens(authorization, { ...options, signal })
+    if (signal.aborted) throw new Error('登录已取消')
     const registered = await registerClineTokens(workOsTokens, { ...options, signal })
+    if (signal.aborted) throw new Error('登录已取消')
     const payload = parseClineTokenPayload(registered)
     if (payload.accessToken.length === 0) {
       throw new Error('登录响应缺少访问令牌')

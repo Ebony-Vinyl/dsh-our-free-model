@@ -1,0 +1,28 @@
+{
+  "export": "createPlugin",
+  "contextContract": "ofm-native-mechanism/1",
+  "factoryArguments": [
+    "context"
+  ],
+  "handlerArguments": [
+    "input",
+    "callContext"
+  ],
+  "contributionGroups": [
+    "providers",
+    "channels",
+    "enhancements",
+    "tools",
+    "hooks",
+    "pages",
+    "panels",
+    "menus",
+    "agents"
+  ],
+  "results": [
+    "json",
+    "async-iterable-json"
+  ],
+  "streamFlowControl": "pull-credit-1",
+  "lifetime": "lease-until-done-cancel-error"
+}

@@ -608,8 +608,7 @@ export async function generateRuntimeAuthFields(user: QoderWasmUserInfo): Promis
  * 这个报错看起来像「密文损坏」，实际是缺参数。
  * 该值由本插件生成并随凭据持久化（`QoderCredential.machine_id`）。
  *
- * 仅用于离线读取本机缓存做核对/排查；线上模型列表仍走兜底表
- * （目录端点需 WASM 签名，见 `qoder-adapter.ts` 的 `listModels`）。
+ * 仅用于离线读取本机缓存做核对/排查；线上目录使用 prepareAuthRequest。
  */
 export async function decryptModelCatalog(encrypted: string, machineId: string): Promise<unknown> {
   const g = await getGlue()
@@ -697,6 +696,47 @@ export class QoderEncryptedInfer {
       }),
     )
 
+    return this.readRequestResult(result)
+  }
+
+  prepareAuthRequest(input: {
+    endpoint: string
+    path: string
+    method: string
+    body?: string
+    headers?: Record<string, string>
+  }): QoderInferRequest {
+    const glue = this.g
+    const headersJson = input.headers === undefined ? undefined : JSON.stringify(input.headers)
+    const result = glue.withStrings(
+      [input.endpoint, input.path, input.method, 'auth'],
+      ([endpoint, path, method, kind], [endpointLen, pathLen, methodLen, kindLen]) => {
+        let bodyPtr = 0
+        let bodyLen = 0
+        let headersPtr = 0
+        let headersLen = 0
+        if (input.body !== undefined) {
+          bodyPtr = glue.writeString(input.body)
+          bodyLen = glue.lastLength()
+        }
+        if (headersJson !== undefined) {
+          headersPtr = glue.writeString(headersJson)
+          headersLen = glue.lastLength()
+        }
+        return glue.callPointer((stack) => {
+          glue.exports.qodercontext_prepareRequest!(
+            stack, this.context,
+            endpoint, endpointLen, path, pathLen, method, methodLen, kind, kindLen,
+            bodyPtr, bodyLen, headersPtr, headersLen,
+          )
+        })
+      },
+    )
+    return this.readRequestResult(result)
+  }
+
+  private readRequestResult(result: number): QoderInferRequest {
+    const g = this.g
     const readResultString = (invoke: (stack: number, ptr: number) => void): string => {
       let out = ''
       let outPtr = 0
