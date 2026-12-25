@@ -328,8 +328,7 @@ function listedLimits(row) {
   }
 }
 
-function listedEffortLevels(row) {
-  const levels = row.capabilities?.reasoning?.effort
+function listedEffortLevels(levels) {
   if (!Array.isArray(levels)) return []
   const menu = new Set()
   for (const level of levels) {
@@ -340,11 +339,16 @@ function listedEffortLevels(row) {
   return [...menu]
 }
 
-function legacyEffortLevels(row, maxLength = Infinity) {
+function legacyEffortLevels(row) {
   return Array.isArray(row.reasoning_efforts)
-    ? row.reasoning_efforts.filter(level => typeof level === 'string' && level !== '' && level.length <= maxLength)
+    ? row.reasoning_efforts.filter(level => typeof level === 'string' && level !== '')
       .slice(0, MAX_EFFORT_LEVELS)
     : []
+}
+
+function flatEffortDefault(row, levels) {
+  const declared = row.default_reasoning_effort === 'none' ? 'disabled' : row.default_reasoning_effort
+  return levels.includes(declared) ? declared : undefined
 }
 
 /**
@@ -359,13 +363,15 @@ function legacyEffortLevels(row, maxLength = Infinity) {
  * Returns `null` for a bare id (an older listing, or a row that carries none
  * of these fields) so the caller falls back to the local table.
  */
-export function upstreamCapabilities(row, { wire, allowListedOff = true } = {}) {
+export function upstreamCapabilities(row, { wire, allowListedOff = true, free = isFreeLane(row?.id) } = {}) {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return null
   const manifest = manifestCapabilities(row)
   if (manifest) return manifest
   const { contextWindow, maxOutput } = listedLimits(row)
-  const listedLadder = listedEffortLevels(row)
-  const legacyEfforts = listedLadder.length === 0 ? legacyEffortLevels(row) : []
+  const nested = listedEffortLevels(row.capabilities?.reasoning?.effort)
+  const flat = free && nested.length === 0 && row.reasoning !== false
+  const listedLadder = flat ? listedEffortLevels(row.reasoning_efforts) : nested
+  const legacyEfforts = !free && nested.length === 0 ? legacyEffortLevels(row) : []
   const vision = listedVision(row)
   if (contextWindow === undefined && maxOutput === undefined && listedLadder.length === 0
     && legacyEfforts.length === 0 && typeof row.reasoning !== 'boolean' && vision === undefined) return null
@@ -392,9 +398,11 @@ export function upstreamCapabilities(row, { wire, allowListedOff = true } = {}) 
     // `reasoning_effort` — otherwise picking a level would send nothing.
     caps.efforts = listedMenu
     caps.effortPatch = { reasoning_effort: '$effort' }
-    // Default to `high` when offered; never let the Off rung become the
-    // default just by being listed first (the menu falls back to its first id).
-    if (listedMenu.includes('high')) caps.effortDefault = 'high'
+    // Legacy free Chat rows can nominate their own default. Only models.dev
+    // menus prefer high implicitly. Neither format defaults to Off by order.
+    if (flat) {
+      caps.effortDefault = flatEffortDefault(row, listedMenu) ?? listedMenu.find(level => level !== 'disabled')
+    } else if (listedMenu.includes('high')) caps.effortDefault = 'high'
     else if (listedMenu[0] === 'disabled') caps.effortDefault = listedMenu[1]
     // The wire's off-switch is `none`, whichever spelling the listing used.
     if (listedMenu.includes('disabled')) caps.effortOffPatch = { reasoning_effort: 'none' }
@@ -434,7 +442,7 @@ export function capabilitiesFor(modelId, row) {
   const base = baseModelId(modelId)
   const matched = matchedLocalCapabilitiesFor(base)
   const local = matched ?? { vision: false, reasoning: true, contextWindow: 131072, maxOutput: 32768 }
-  const fromWire = upstreamCapabilities(row, { wire: wireFor(base), allowListedOff: local.canDisableThinking !== false })
+  const fromWire = upstreamCapabilities(row, { wire: wireFor(base), free: true, allowListedOff: local.canDisableThinking !== false })
   if (fromWire === null) return local
   if (fromWire.declaredMetadata && !matched) return fromWire
   const merged = { ...local, ...fromWire }
@@ -579,10 +587,12 @@ export function freeListingRows(rows) {
       if (dynamic.effortDefault) entry.default_reasoning_level = dynamic.effortDefault
       if (dynamic.inputModalities) entry.input_modalities = dynamic.inputModalities
     }
-    const effort = listedEffortLevels(row)
+    const effort = listedEffortLevels(row.capabilities?.reasoning?.effort)
     if (effort.length > 0) entry.capabilities = { reasoning: { effort } }
-    const flat = legacyEffortLevels(row, MAX_EFFORT_LEVEL_LENGTH)
+    const flat = listedEffortLevels(row.reasoning_efforts)
     if (flat.length > 0) entry.reasoning_efforts = flat
+    const declared = flatEffortDefault(row, flat)
+    if (declared !== undefined) entry.default_reasoning_effort = declared
     if (typeof row.reasoning === 'boolean') entry.reasoning = row.reasoning
     const local = FREE_ID_OVERRIDES[base]
     const vision = local?.measuredVision === true ? local.vision : listedVision(row)
@@ -924,7 +934,7 @@ function eacCapabilitiesFor(modelId, row) {
   // `mimo-v2.6-flash-free` while the bare default said 131,072 — #825). Its
   // numbers win where they exist; a curated menu still outranks the listing's
   // coarser ladder, exactly like `capabilitiesFor`.
-  const fromWire = upstreamCapabilities(row, { wire: 'chat' })
+  const fromWire = upstreamCapabilities(row, { wire: 'chat', free: false })
   if (fromWire?.declaredMetadata) return fromWire
   if (fromWire === null) return base
   const merged = { ...base, ...fromWire }
