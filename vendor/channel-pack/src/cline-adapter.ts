@@ -993,7 +993,7 @@ const CLINE_REGION_FORBIDDEN_MARKERS: readonly string[] = [
 export function registerClineLlm(ctx: Context, options: ClineAdapterOptions): ClineAdapter {
   const product = options.product ?? CLINE
   const adapter = withQueueAccountRotation(product.id, options, scoped => new ClineAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, undefined, ctx)
   // 返回实例：Channel Pack「显示列表」需要 `listAllModels()`（不受黑名单影响、
   // 带最终展示名）。`ctx.llm` 不透传自定义方法，须由调用方持有引用。
   return adapter

@@ -1504,7 +1504,7 @@ export function apply(ctx, config) {
     logger.warn?.(`our-free-model: ${surface} admission rejected status=${status} source=${source} reason=${reason}`)
   }
   const api = createApiRoutes({
-    settings, stats, availability, catalog: () => modelRuntime.catalog, state,
+    settings, stats, availability, catalog: () => modelRuntime.catalog, state, syncWatcher,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
     extensions, marketStatsClient, nativeCandidate: managementCandidate, studio: () => pluginStudio,
     bunAvailable,
@@ -2832,6 +2832,7 @@ export function createApiRoutes(deps) {
           deps.settings.value = current
           return send(500, { error: 'could not persist settings' })
         }
+        if (next.autoReloadWatch !== current.autoReloadWatch) deps.syncWatcher?.()
         if (next.updateCheckHours !== current.updateCheckHours) deps.update?.reschedule?.()
         if (Object.keys(visibility).length > 0) deps.onVisibilityChanged?.()
         await deps.syncForward()

@@ -1787,6 +1787,6 @@ export function httpErrorCodeForZcode(status: number, body: string): string {
 export function registerZcodeLlm(ctx: Context, options: ZcodeAdapterOptions): ZcodeAdapter {
   const product = options.product ?? ZCODE
   const adapter = withQueueAccountRotation(product.id, options, scoped => new ZcodeAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, undefined, ctx)
   return adapter
 }

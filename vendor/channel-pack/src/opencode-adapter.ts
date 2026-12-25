@@ -657,7 +657,7 @@ function sessionIdOf(options: GenerateOptions): string {
 /** 在 `ctx.llm` 上注册 opencode 路由。 */
 export function registerOpencodeLlm(ctx: Context, options: OpencodeAdapterOptions): OpencodeAdapter {
   const adapter = withQueueAccountRotation(OPENCODE.id, options, scoped => new OpencodeAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [OPENCODE.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [OPENCODE.id], adapter, undefined, undefined, ctx)
   return adapter
 }
 
