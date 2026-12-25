@@ -153,6 +153,56 @@
       const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
       const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
       const [dockOpen, setDockOpen] = useState(false)
+      /* `data-scroll-hidden` drives the collapsed 12px transparent strip; keep
+         the nav non-sticky when scrolled away from the top unless hover/focus/dock
+         explicitly brings it back. */
+      const [scrollHidden, setScrollHidden] = useState(false)
+      const navPointerInside = useRef(false)
+      const navFocusWithin = useRef(false)
+      const scrollHiddenRef = useRef(false)
+      const dockOpenRef = useRef(dockOpen)
+      dockOpenRef.current = dockOpen
+      const lastScrollTop = useRef(0)
+      const collapseTimer = useRef(null)
+      const applyScrollHidden = next => {
+        scrollHiddenRef.current = next
+        setScrollHidden(current => (current === next ? current : next))
+      }
+      const cancelScrollCollapse = () => {
+        if (collapseTimer.current) { clearTimeout(collapseTimer.current); collapseTimer.current = null }
+      }
+      const scheduleScrollCollapse = () => {
+        cancelScrollCollapse()
+        collapseTimer.current = setTimeout(() => {
+          collapseTimer.current = null
+          if (!dockOpenRef.current && !navPointerInside.current && !navFocusWithin.current && lastScrollTop.current > 64) {
+            applyScrollHidden(true)
+          }
+        }, 180)
+      }
+      const revealNavForHover = () => {
+        navPointerInside.current = true
+        cancelDockClose()
+        cancelScrollCollapse()
+        if (scrollHiddenRef.current) applyScrollHidden(false)
+      }
+      const leaveNavHover = () => {
+        navPointerInside.current = false
+        scheduleDockClose()
+        if (!navFocusWithin.current) scheduleScrollCollapse()
+      }
+      const revealNavForFocus = () => {
+        navFocusWithin.current = true
+        cancelDockClose()
+        cancelScrollCollapse()
+        if (scrollHiddenRef.current) applyScrollHidden(false)
+      }
+      const leaveNavFocus = event => {
+        if (event?.relatedTarget && navRef.current?.contains?.(event.relatedTarget)) return
+        navFocusWithin.current = false
+        scheduleDockClose()
+        if (!navPointerInside.current) scheduleScrollCollapse()
+      }
       const [cmdOpen, setCmdOpen] = useState(false)
       const [cmdQuery, setCmdQuery] = useState('')
       const [cmdIndex, setCmdIndex] = useState(0)
@@ -171,7 +221,7 @@
           setGroupId(groupOf(tab).gid)
         }, 180)
       }
-      useEffect(() => () => cancelDockClose(), [])
+      useEffect(() => () => { cancelDockClose(); cancelScrollCollapse() }, [])
       useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
 
       /* Global ⌘K / Ctrl+K shortcut for quick-jump palette + Escape to dismiss dock */
@@ -206,6 +256,43 @@
         document.addEventListener('pointerdown', onPointerDown)
         return () => document.removeEventListener('pointerdown', onPointerDown)
       }, [dockOpen, tab])
+
+      /* The settings section can scroll in `window` or in any ancestor overflow
+         container. Scroll does not bubble, so listen in the capture phase on
+         `window` to catch both, and ignore nested horizontal strips inside nav. */
+      useEffect(() => {
+        const readScrollTop = target => {
+          if (target && target !== window && target !== document && typeof target.scrollTop === 'number') {
+            return target.scrollTop
+          }
+          if (typeof window.scrollY === 'number') return window.scrollY
+          if (typeof window.pageYOffset === 'number') return window.pageYOffset
+          return document.scrollingElement?.scrollTop ?? document.documentElement?.scrollTop ?? 0
+        }
+        const onScroll = event => {
+          const target = event?.target
+          const nav = navRef.current
+          if (target && target !== window && target !== document) {
+            if (nav && nav.contains?.(target)) return
+            const shell = nav?.closest?.('.ofm_shell') ?? shellRef.current
+            // Ignore inner code blocks / horizontal strips; only page-like ancestors scroll the shell.
+            if (shell && !(target === shell || target.contains?.(shell))) return
+          }
+          const top = readScrollTop(target)
+          lastScrollTop.current = top
+          if (top <= 16) {
+            cancelScrollCollapse()
+            if (scrollHiddenRef.current) applyScrollHidden(false)
+            return
+          }
+          if (top > 64 && !dockOpenRef.current && !navPointerInside.current && !navFocusWithin.current) {
+            cancelScrollCollapse()
+            applyScrollHidden(true)
+          }
+        }
+        window.addEventListener('scroll', onScroll, true)
+        return () => window.removeEventListener('scroll', onScroll, true)
+      }, [])
 
       /* Row 1's glider follows the hovered/selected group inside the island. */
       useEffect(() => {
@@ -273,8 +360,11 @@
         className: 'ofm_nav',
         ref: navRef,
         'data-dock': dockOpen ? 'open' : 'closed',
-        onMouseEnter: cancelDockClose,
-        onMouseLeave: scheduleDockClose,
+        'data-scroll-hidden': scrollHidden && !dockOpen ? 'true' : 'false',
+        onMouseEnter: revealNavForHover,
+        onMouseLeave: leaveNavHover,
+        onFocus: revealNavForFocus,
+        onBlur: leaveNavFocus,
       },
         /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
         h('div', { className: 'ofm_island' },
