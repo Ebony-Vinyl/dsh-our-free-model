@@ -68,19 +68,16 @@ export class JsonStore {
     let parsed
     try {
       parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      if (!isStoredRow(parsed)) throw new TypeError('expected a JSON object')
     } catch (error) {
       if (error?.code === 'ENOENT') return
-      // Preserve the existing best-effort quarantine on load. A store with a
-      // repair step also retries a failed backup before it can replace the file.
-      this.backupBeforeWrite = this.migrate !== undefined
+      // Even stores without a migration must preserve the original before a
+      // scheduled flush replaces it with defaults. Retry at flush on failure.
+      this.backupBeforeWrite = true
       try {
         backupCorruptJson(this.file)
         this.backupBeforeWrite = false
       } catch { /* retain the original and keep using the in-memory defaults */ }
-      return
-    }
-    if (!isStoredRow(parsed)) {
-      this.backupBeforeWrite = this.migrate !== undefined
       return
     }
     const loaded = { ...this.value, ...parsed }
