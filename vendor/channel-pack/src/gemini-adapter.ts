@@ -841,7 +841,7 @@ export function registerGeminiLlm(
 ): GeminiAdapter {
   const product = options.product ?? GEMINI
   const adapter = withQueueAccountRotation(product.id, options, scoped => new GeminiAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, undefined, ctx)
   return adapter
 }
 

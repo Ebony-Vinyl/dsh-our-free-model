@@ -187,6 +187,7 @@ const suites = [
   ['channel-pack-loader', 'channel-pack-loader-test.mjs', []],
   ['channel-pack-gate', 'channel-pack-gate-test.mjs', []],
   ['channel-pack-response-body', 'channel-pack-response-body-test.mjs', []],
+  ['llm-register-compat', 'llm-register-compat-test.mjs', []],
   // 账单归因键：宿主经 pi-ai 把会话 id 放在 HTTP 头里，网关补进 body 后 TRAE
   // 才能回查缓存命中。两个脚本各自覆盖半边，必须分别跑。
   ['session-header', 'session-header-test.mjs', []],
@@ -244,6 +245,7 @@ const suites = [
   ['client-async-locale-ui', 'client-async-locale-ui-test.mjs', []],
   ['client-market-page', 'client-market-page-test.mjs', []],
   ['plugin-nav-layout-ui', 'plugin-nav-layout-ui-test.mjs', []],
+  ['nav-dock-scroll', 'nav-dock-scroll-test.mjs', []],
   ['gemini-manual-callback', 'gemini-manual-callback-test.mjs', []],
   ['gemini-manual-rpc', 'gemini-manual-rpc-test.mjs', []],
   ['open-external', 'open-external-test.mjs', []],

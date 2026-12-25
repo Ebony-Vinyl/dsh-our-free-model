@@ -654,6 +654,6 @@ function resolveChunkTimeoutMs(): number {
 export function registerLoomyLlm(ctx: Context, options: LoomyAdapterOptions): LoomyAdapter {
   const product = options.product ?? LOOMY
   const adapter = withQueueAccountRotation(product.id, options, scoped => new LoomyAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, undefined, ctx)
   return adapter
 }

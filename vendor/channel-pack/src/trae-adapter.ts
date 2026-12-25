@@ -2799,7 +2799,7 @@ export function registerTraeLlm(ctx: Context, options: TraeAdapterOptions): Trae
   const product = options.product ?? TRAE
   const queueModelKey = (model: string) => traeSessionModel(model, product.channels)?.model ?? model
   const adapter = withQueueAccountRotation(product.id, { ...options, queueModelKey }, scoped => new TraeAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, options.wrapRegistered)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, options.wrapRegistered, ctx)
   // 返回实例：Channel Pack 的「显示列表」需要它的 `listAllModels()`（不受用户黑名单
   // 影响的全量目录，带最终展示名/倍率）。DSH 的 `ctx.llm` 不透传自定义方法，
   // 故必须由调用方持有引用。
