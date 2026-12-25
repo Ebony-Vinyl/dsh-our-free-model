@@ -67,11 +67,15 @@ const credential = {
   machine_id: 'a'.repeat(64), device_id: 'b'.repeat(32),
 }
 const requests = []
+const billingRequests = []
 let mode = 'tool'
 const fetchImpl = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
-  if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
   const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+  if (url.pathname.endsWith('/get_session_usage')) {
+    billingRequests.push({ body })
+    return Response.json({})
+  }
   requests.push({ path: url.pathname, headers: new Headers(init?.headers), body })
   if (url.pathname === '/api/agent/v3/create_agent_task') {
     return new Response([
@@ -97,11 +101,11 @@ const fetchImpl = async (input, init) => {
       'event: thought',
       `data: ${JSON.stringify({ thought: 'It is 18C.', reasoning_content: '' })}`,
       '',
-      'event: token_usage',
-      `data: ${JSON.stringify({ prompt_tokens: 120, completion_tokens: 8, total_tokens: 128 })}`,
-      '',
       'event: turn_completion',
       'data: {"task_completion":true}',
+      '',
+      'event: token_usage',
+      `data: ${JSON.stringify({ prompt_tokens: 120, completion_tokens: 8, total_tokens: 128 })}`,
       '',
     ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
@@ -139,6 +143,7 @@ assert.match(headers.get('x-machine-id'), /^[0-9a-f]{64}$/, 'machine id is the d
 assert.equal(headers.get('x-app-version-code'), '20261124')
 assert.equal(headers.get('x-ide-version-code'), '20261124')
 const body1 = requests[0].body
+assert.equal(billingRequests.at(-1)?.body.session_id, body1.session_id, 'billing queries the session_id sent to agent-v3')
 assert.equal(body1.function, 'solo_agent')
 assert.equal(body1.agent_type, 'solo_agent')
 assert.equal(body1.config_name, model)
@@ -175,6 +180,7 @@ assert.equal(body2.toolcall_results[0].agent_run_id, 'run-fixture', 'agent_run_i
 assert.match(body2.toolcall_results[0].toolcall_resp, /18/)
 const text2 = chunks2.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join('')
 assert.equal(text2, 'It is 18C.')
+assert.equal(chunks2.filter(chunk => chunk.type === 'usage').at(-1)?.usage.totalTokens, 128, 'usage after turn_completion in the same chunk is retained')
 assert.equal(chunks2.at(-1).reason.kind, 'stop')
 
 // ── module-level regressions ──────────────────────────────────────────────
@@ -188,6 +194,66 @@ assert.deepEqual(
   mod.unwrapAgentV3ToolCall('run_mcp', { args: { city: 'Paris' }, tool_name: 'get_weather' }, new Set()), 
   { name: 'get_weather', args: { city: 'Paris' } },
 )
+assert.equal(mod.inlineAgentV3LocalFiles, undefined, 'conversation paths must not trigger local file reads')
+assert.equal(mod.readTraeFileAsText, undefined, 'the local file reader is removed from the agent-v3 module')
+
+// 没有 turn_completion 的 EOF 是中断，不能伪装成正常 stop。
+const thoughtEof = [
+  'event: thought',
+  `data: ${JSON.stringify({ thought: '', reasoning_content: 'unfinished' })}`,
+  '',
+].join('\n')
+await assert.rejects(
+  () => mod.translateAgentV3Response(new Response(thoughtEof), { conversationId: 'thought-eof' }).text(),
+  { code: 'STREAM_CUT' },
+)
+
+// 半个工具调用随后 EOF：不得发空参数调用，也不得留下待提交上下文。
+const partialToolKey = 'partial-tool-eof'
+const partialToolEof = [
+  'event: task_created',
+  'data: {"task_id":"task-partial","agent_run_id":"run-partial"}',
+  '',
+  'event: tool_call',
+  `data: ${JSON.stringify({ toolcall_id: 'call_partial', tool_name: 'get_weather', arguments: '{"city":"Par' })}`,
+  '',
+].join('\n')
+await assert.rejects(
+  () => mod.translateAgentV3Response(new Response(partialToolEof), {
+    conversationId: partialToolKey,
+    knownTools: new Set(['get_weather']),
+  }).text(),
+  { code: 'STREAM_CUT' },
+)
+assert.equal(mod.takeAgentV3TaskContext(partialToolKey), undefined)
+
+// 终态后同块 usage 要保留；提前关闭翻译流时必须取消未结束的源流。
+let sourceCancels = 0
+const terminalAndUsage = [
+  'event: turn_completion',
+  'data: {"task_completion":true}',
+  '',
+  'event: token_usage',
+  'data: {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}',
+  '',
+  '',
+].join('\n')
+const neverEndingSource = new ReadableStream({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode(terminalAndUsage))
+  },
+  cancel() {
+    sourceCancels += 1
+  },
+})
+const terminalText = await mod.translateAgentV3Response(new Response(neverEndingSource), {
+  conversationId: 'terminal-usage',
+}).text()
+const usageAt = terminalText.indexOf('event: token_usage')
+const doneAt = terminalText.indexOf('event: done')
+assert.ok(usageAt >= 0 && doneAt > usageAt, 'trailing usage precedes the translated done event')
+assert.equal(sourceCancels, 1, 'an early terminal response cancels the underlying source stream')
+
 let uploadStep = 0
 const uploadFetch = async (input) => {
   uploadStep += 1

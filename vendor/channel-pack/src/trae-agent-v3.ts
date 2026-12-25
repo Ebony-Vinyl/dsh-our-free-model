@@ -37,11 +37,15 @@
  *   device id / 64-hex machine id the adapter already derives — no dependency
  *   on the desktop client's login store.
  * - Only `biz_type: "image"` exists on the resource upload API, so non-image
- *   files are inlined as text or reported as metadata.
+ *   files are not uploaded. **This module never reads the user's disk**: the
+ *   only bytes it sends are attachments the host handed over explicitly
+ *   (images the harness already resolved). A path that merely appears in the
+ *   conversation text is not an attachment the user confirmed, so it is not
+ *   read here.
  */
 
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import { createHash, randomBytes } from 'node:crypto'
-import { statSync, readFileSync } from 'node:fs'
 
 export const TRAE_AGENT_V3_CREATE_PATH = '/api/agent/v3/create_agent_task'
 export const TRAE_AGENT_V3_COMMIT_PATH = '/api/agent/v3/commit_toolcall_result'
@@ -651,82 +655,6 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
   return body
 }
 
-const BINARY_EXTENSIONS = new Set([
-  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp',
-  'zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz',
-  'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'ico', 'tiff',
-  'mp3', 'mp4', 'wav', 'avi', 'mov', 'mkv', 'flac', 'ogg', 'webm',
-  'exe', 'dll', 'so', 'dylib', 'bin', 'iso', 'wasm',
-])
-
-export function readTraeFileAsText(path: string, maxBytes = 512 * 1024):
-  | { ok: true; name: string; content: string; truncated?: boolean }
-  | { ok: false; name?: string; binary?: boolean; reason: string } {
-  let stats
-  try {
-    stats = statSync(path)
-  } catch (error) {
-    return { ok: false, reason: `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  if (!stats.isFile()) return { ok: false, reason: `${path} is not a regular file` }
-  const name = path.split(/[\\/]/).pop() ?? path
-  const dot = name.lastIndexOf('.')
-  if (dot >= 0 && BINARY_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())) {
-    return {
-      ok: false,
-      binary: true,
-      name,
-      reason: `${name} is a binary file (${stats.size} bytes); its content must be extracted by a document reader`,
-    }
-  }
-  let content: string
-  try {
-    content = readFileSync(path, 'utf8')
-  } catch (error) {
-    return { ok: false, reason: `cannot read ${name}: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  if (content.includes('\u0000')) {
-    return { ok: false, binary: true, name, reason: `${name} looks binary (${stats.size} bytes)` }
-  }
-  if (content.length > maxBytes) return { ok: true, name, truncated: true, content: content.slice(0, maxBytes) }
-  return { ok: true, name, content }
-}
-
-/**
- * DSH projects an attached file into the message text as `@<absolute path>`.
- * The model cannot read a path on the user's machine, so the file's text is
- * inlined into the trailing user message; binary files are reported by name.
- */
-export function inlineAgentV3LocalFiles(messages: unknown): unknown {
-  if (!Array.isArray(messages)) return messages
-  const notes: string[] = []
-  for (const raw of messages) {
-    const message = raw as Record<string, any> | null
-    if (message === null || typeof message !== 'object') continue
-    const text = contentText(message.content)
-    if (text === '') continue
-    for (const match of text.matchAll(/@((?:[A-Za-z]:\\|\/)[^\s"'<>|]+)/g)) {
-      const file = readTraeFileAsText(match[1]!)
-      if (file.ok) {
-        notes.push(`\n\n--- 文件内容: ${file.name}${file.truncated === true ? ' (已截断)' : ''} ---\n${file.content}`)
-      } else if (file.binary === true) {
-        notes.push(`\n\n--- 附件: ${file.name ?? match[1]} ---\n${file.reason}`)
-      }
-    }
-  }
-  if (notes.length === 0) return messages
-  const copy = messages.map(row => ({ ...(row as Record<string, unknown>) }))
-  let index = copy.length - 1
-  while (index >= 0 && copy[index]!.role !== 'user') index -= 1
-  if (index < 0) return messages
-  const target = copy[index]!
-  const addition = notes.join('')
-  if (typeof target.content === 'string') target.content = `${target.content}${addition}`
-  else if (Array.isArray(target.content)) target.content = [...target.content as unknown[], { type: 'text', text: addition }]
-  else target.content = addition
-  return copy
-}
-
 export interface AgentV3TranslateOptions {
   conversationId: string
   knownTools?: ReadonlySet<string>
@@ -748,6 +676,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
   const slots = new Map<string, { id: string; rawName: string; fragments: unknown[]; order: number }>()
   let order = 0
   let closed = false
+  let terminal: 'completion' | 'error' | undefined
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -788,6 +717,21 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         }
         send('done', { finish_reason: calls.length > 0 ? 'tool_calls' : 'stop' })
         controller.close()
+      }
+      const settle = (): void => {
+        if (closed) return
+        if (terminal === 'completion') {
+          finish()
+          return
+        }
+        closed = true
+        slots.clear()
+        forgetAgentV3TaskContext(options.conversationId)
+        if (terminal === 'error') {
+          controller.close()
+          return
+        }
+        controller.error(new LlmError('trae: agent-v3 stream ended before turn_completion', 'STREAM_CUT'))
       }
 
       const dispatch = (event: string, raw: Record<string, any>): void => {
@@ -845,10 +789,11 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         }
         if (event === 'error') {
           send('error', raw)
+          terminal = 'error'
           return
         }
-        if (event === 'turn_completion') {
-          finish()
+        if (event === 'turn_completion' && terminal === undefined) {
+          terminal = 'completion'
         }
       }
 
@@ -891,22 +836,37 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
             if (trimmed.startsWith('event:')) currentEvent = trimmed.slice(6).trim()
             else if (trimmed.startsWith('data:')) currentData += trimmed.slice(5)
           }
+          // A terminal event does not authorize dropping later frames in the
+          // same chunk: usage is allowed to follow turn_completion. Drain all
+          // complete frames, and only finish once no partial SSE frame remains.
+          if (terminal !== undefined && buffer.trim() === '' && currentEvent === '' && currentData.trim() === '') {
+            settle()
+            break
+          }
           if (eof) {
-            if (!closed) finish()
+            settle()
             break
           }
         }
-        if (!closed) finish()
+        if (!closed) settle()
       } catch (error) {
         if (!closed) {
           closed = true
+          slots.clear()
+          forgetAgentV3TaskContext(options.conversationId)
           controller.error(error)
         }
       } finally {
+        // Closing the translated response after a terminal frame can happen
+        // before the upstream body ends. Cancel it, not just release the lock.
+        try { await reader.cancel().catch(() => {}) } catch { /* ignore */ }
         try { reader.releaseLock() } catch { /* ignore */ }
       }
     },
     cancel() {
+      closed = true
+      slots.clear()
+      forgetAgentV3TaskContext(options.conversationId)
       void reader.cancel().catch(() => {})
     },
   })

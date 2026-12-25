@@ -74,7 +74,6 @@ import {
   collectAgentV3CurrentImages,
   collectAgentV3ToolResults,
   commitAgentV3ToolCallResult,
-  inlineAgentV3LocalFiles,
   isTraeAgentV3Enabled,
   takeAgentV3TaskContext,
   TRAE_AGENT_V3_COMMIT_PATH,
@@ -1917,7 +1916,8 @@ export class TraeAdapter extends LlmAdapter {
       deviceType: this.product.deviceType,
       osVersion: this.product.osVersion,
     }
-    const conversationId = agentV3ConversationId(traeConversationId(credential, sessionId))
+    const upstreamSessionId = traeConversationId(credential, sessionId)
+    const conversationId = agentV3ConversationId(upstreamSessionId)
     const knownTools = new Set<string>()
     for (const tool of options.tools ?? []) {
       const raw = tool as unknown as Record<string, any>
@@ -2002,9 +2002,10 @@ export class TraeAdapter extends LlmAdapter {
         this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
         return undefined
       }
-      const body = buildAgentV3Body(inlineAgentV3LocalFiles(wireMessages), options.model, {
+      const body = buildAgentV3Body(wireMessages, options.model, {
         identity,
         conversationId,
+        ...(upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId }),
         imageIds,
         toolSpecs: buildAgentV3ToolSpecs(options.tools),
         ...(options.system === undefined ? {} : { system: options.system }),
