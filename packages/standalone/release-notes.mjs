@@ -148,7 +148,7 @@ function releaseVersion(tag) {
   return match?.[1] ?? ''
 }
 
-function readBounded(response, limit) {
+export function readBounded(response, limit) {
   const length = Number(response.headers?.get?.('content-length'))
   if (Number.isFinite(length) && length > limit) {
     response.body?.cancel?.().catch?.(() => {})
@@ -165,7 +165,7 @@ function readBounded(response, limit) {
         if (done) break
         bytes += value.byteLength
         if (bytes > limit) {
-          await reader.cancel().catch(() => {})
+          void reader.cancel().catch(() => {})
           return ''
         }
         chunks.push(Buffer.from(value))
