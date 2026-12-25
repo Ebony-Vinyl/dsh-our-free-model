@@ -563,6 +563,6 @@ export function registerMinimaxLlm(
 ): MinimaxAdapter {
   const product = options.product ?? MINIMAX
   const adapter = withQueueAccountRotation(product.id, options, scoped => new MinimaxAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, undefined, ctx)
   return adapter
 }

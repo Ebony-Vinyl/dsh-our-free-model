@@ -35740,10 +35740,45 @@ var DUPLICATE_DIRECTORY = "DUPLICATE_DIRECTORY";
 function isDuplicateRegistrationError(error) {
   if (typeof error !== "object" || error === null) return false;
   const code = error.code;
-  if (code === DUPLICATE_DIRECTORY) return true;
+  if (code === DUPLICATE_DIRECTORY || code === "DUPLICATE_ADAPTER") return true;
   const message = error.message;
   if (typeof message !== "string") return false;
   return /already declared|already registered|is already (?:a|an) adapter/.test(message);
+}
+var REGISTRY_GLOBAL_KEY = Symbol.for("our-free-model.channel-pack.adapter-registrations");
+var CORDIS_ORIGINAL_KEY = Symbol.for("cordis.original");
+function getRegistrationMap(llm) {
+  const globalRef = globalThis;
+  let store2 = globalRef[REGISTRY_GLOBAL_KEY];
+  if (store2 === void 0) {
+    store2 = /* @__PURE__ */ new WeakMap();
+    globalRef[REGISTRY_GLOBAL_KEY] = store2;
+  }
+  let serviceKey = llm;
+  try {
+    const original = llm[CORDIS_ORIGINAL_KEY];
+    if (typeof original === "object" && original !== null || typeof original === "function") {
+      serviceKey = original;
+    }
+  } catch {
+  }
+  let map = store2.get(serviceKey);
+  if (map === void 0) {
+    map = /* @__PURE__ */ new Map();
+    store2.set(serviceKey, map);
+  }
+  return map;
+}
+function releaseRegistrationRecord(record, map) {
+  if (record.released) return;
+  record.released = true;
+  for (const provider of record.providers) {
+    if (map.get(provider) === record) map.delete(provider);
+  }
+  try {
+    record.handle();
+  } catch {
+  }
 }
 var TRAE_DISPATCH_ACCOUNT = Symbol("ofm.trae.dispatch-account");
 function wrapAdapterWithTokenLedger(providers, adapter) {
@@ -35842,7 +35877,7 @@ async function* recordThroughStream(openStream, meta) {
     });
   }
 }
-function registerAdapterIdempotent(llm, providers, adapter, warn, wrapRegistered) {
+function registerAdapterIdempotent(llm, providers, adapter, warn, wrapRegistered, ownerCtx) {
   let target = wrapAdapterWithTokenLedger(providers, adapter);
   if (typeof adapter === "object" && adapter !== null) {
     try {
@@ -35851,15 +35886,43 @@ function registerAdapterIdempotent(llm, providers, adapter, warn, wrapRegistered
       warn?.(`[llm-register] \u5DF2\u5931\u6548\u6A21\u578B\u5254\u9664\u5305\u88C5\u5931\u8D25\uFF0C\u4F7F\u7528\u539F\u9002\u914D\u5668: ${String(error)}`);
     }
   }
+  const map = getRegistrationMap(llm);
+  const releasedPrevious = /* @__PURE__ */ new Set();
+  for (const provider of providers) {
+    const previous = map.get(provider);
+    if (previous !== void 0 && !releasedPrevious.has(previous)) {
+      releasedPrevious.add(previous);
+      releaseRegistrationRecord(previous, map);
+    }
+  }
+  let rawHandle;
   try {
-    return llm.registerAdapter(providers, wrapRegistered ? wrapRegistered(target, channelOfOptions) : target);
+    rawHandle = llm.registerAdapter(providers, wrapRegistered ? wrapRegistered(target, channelOfOptions) : target);
   } catch (error) {
     if (!isDuplicateRegistrationError(error)) throw error;
     warn?.(
-      `[llm-register] adapter for ${providers.map((p) => `"${p}"`).join(", ")} \u5DF2\u6CE8\u518C\uFF08\u63D2\u4EF6 fiber \u91CD\u542F\u7ADE\u6001\uFF09\uFF0C\u4FDD\u7559\u73B0\u6709\u8DEF\u7531\u5E76\u8DF3\u8FC7\u672C\u6B21\u6CE8\u518C`
+      `[llm-register] adapter for ${providers.map((p) => `"${p}"`).join(", ")} \u5DF2\u88AB\u975E OFM \u5F53\u524D\u6CE8\u518C\u8868\u7684\u5360\u7528\u65B9\u6CE8\u518C\uFF0C\u4FDD\u7559\u8BE5\u8DEF\u7531\u5E76\u8DF3\u8FC7\u672C\u6B21\u6CE8\u518C`
     );
     return void 0;
   }
+  if (typeof rawHandle !== "function") return rawHandle;
+  const handle = rawHandle;
+  const record = { providers: [...providers], handle, released: false };
+  for (const provider of record.providers) map.set(provider, record);
+  if (ownerCtx !== void 0 && typeof ownerCtx.effect === "function") {
+    try {
+      ownerCtx.effect(
+        () => () => {
+          releaseRegistrationRecord(record, map);
+        },
+        "channel-pack: llm adapter registration"
+      );
+    } catch (error) {
+      releaseRegistrationRecord(record, map);
+      throw error;
+    }
+  }
+  return handle;
 }
 
 // vendor/channel-pack/src/lobsterai-adapter.ts
@@ -36803,7 +36866,7 @@ function displayNameFor(model) {
 function registerLobsteraiLlm(ctx, options) {
   const product = options.product ?? LOBSTERAI;
   const adapter = withQueueAccountRotation(product.id, options, (scoped) => new LobsteraiAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 function buildLobsteraiModelsUrl(product, credential, clientVersion) {
@@ -39402,7 +39465,7 @@ function qoderDisplayName(model, snapshotDate) {
 function registerQoderLlm(ctx, options) {
   const product = options.product ?? QODER;
   const adapter = new QoderAdapter(options);
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
@@ -42441,7 +42504,7 @@ function registerTraeLlm(ctx, options) {
   const product = options.product ?? TRAE;
   const queueModelKey = (model) => traeSessionModel(model, product.channels)?.model ?? model;
   const adapter = withQueueAccountRotation(product.id, { ...options, queueModelKey }, (scoped) => new TraeAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, options.wrapRegistered);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, options.wrapRegistered, ctx);
   return adapter;
 }
 
@@ -43735,7 +43798,7 @@ var CLINE_REGION_FORBIDDEN_MARKERS = [
 function registerClineLlm(ctx, options) {
   const product = options.product ?? CLINE;
   const adapter = withQueueAccountRotation(product.id, options, (scoped) => new ClineAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
@@ -45798,7 +45861,7 @@ function resolveChunkTimeoutMs5() {
 function registerLoomyLlm(ctx, options) {
   const product = options.product ?? LOOMY;
   const adapter = withQueueAccountRotation(product.id, options, (scoped) => new LoomyAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
@@ -46326,7 +46389,7 @@ function resolveChunkTimeoutMs6() {
 function registerRaccoonLlm(ctx, options) {
   const product = options.product ?? RACCOON;
   const adapter = withQueueAccountRotation(product.id, options, (scoped) => new RaccoonAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
@@ -57045,7 +57108,7 @@ function httpErrorCodeForZcode(status, body) {
 function registerZcodeLlm(ctx, options) {
   const product = options.product ?? ZCODE;
   const adapter = withQueueAccountRotation(product.id, options, (scoped) => new ZcodeAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
@@ -60674,7 +60737,7 @@ var GeminiAdapter = class extends LlmAdapter8 {
 function registerGeminiLlm(ctx, options) {
   const product = options.product ?? GEMINI;
   const adapter = withQueueAccountRotation(product.id, options, (scoped) => new GeminiAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
@@ -61343,7 +61406,7 @@ var MinimaxAdapter = class extends LlmAdapter9 {
 function registerMinimaxLlm(ctx, options) {
   const product = options.product ?? MINIMAX;
   const adapter = withQueueAccountRotation(product.id, options, (scoped) => new MinimaxAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
@@ -70583,7 +70646,7 @@ function sessionIdOf(options) {
 }
 function registerOpencodeLlm(ctx, options) {
   const adapter = withQueueAccountRotation(OPENCODE.id, options, (scoped) => new OpencodeAdapter(scoped));
-  registerAdapterIdempotent(ctx.llm, [OPENCODE.id], adapter);
+  registerAdapterIdempotent(ctx.llm, [OPENCODE.id], adapter, void 0, void 0, ctx);
   return adapter;
 }
 
