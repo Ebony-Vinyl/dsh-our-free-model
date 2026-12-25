@@ -5,7 +5,7 @@
     "authority": "scripts/artifact-lib",
     "method": "UNCHANGED_LOCKED_BYTES"
   },
-  "sdkArtifactDigest": "da712754907fc007ff206321b32496dafb929bc1a8eab7653f85c853e3dc81db",
+  "sdkArtifactDigest": "8cbc7a7a87099d2642ed35658170f199d4e728cbe1205077430fb9b34a28d672",
   "files": [
     {
       "path": "scripts/artifact-lib/dependency-archive.mjs",
@@ -89,8 +89,8 @@
     },
     {
       "path": "sdk/artifact/src/validate.mjs",
-      "bytes": 7133,
-      "sha256": "9e1d9e271b0a8dcdb2515989c0c6f00bb1c5cf0cbc10ced7138fedfcc91d7793"
+      "bytes": 9012,
+      "sha256": "6609a76010b16306738be01377a576c6953d9e71d63b5a790bf61f612094a912"
     },
     {
       "path": "sdk/index.mjs",
@@ -100,8 +100,8 @@
     {
       "path": "sdk/sdk.lock.json",
       "bytes": 2826,
-      "sha256": "503782bc02fd334f54d4d8a44408a4e5ecdca2aa35a1aeb0938ee53843cfb433"
+      "sha256": "25a2f71201e0dba82bb6b8bc759a8758816ae0fb8ca16af02f386c497089f793"
     }
   ],
-  "digest": "288512b2e36d4f4b18bcccb7812f0c0245a7f0bf0b004d9d1be6f3f92d1e4b76"
+  "digest": "a7f61cfd5d9a055f303c9920eae45e9078eecf4ca3d619f94857e0bf43b5f3bc"
 }

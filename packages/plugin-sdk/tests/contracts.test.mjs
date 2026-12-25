@@ -374,3 +374,36 @@ for (const id of packageIds) test(`production common-layer compatibility: ${id}`
   assert.equal(common.schemaVersion, raw.schemaVersion ?? 1)
   assert.equal(parseManifestStrict(raw).schemaVersion, raw.schemaVersion ?? 1)
 })
+
+test('nested anyOf/oneOf DAGs validate in linear work and keep per-occurrence paths', async () => {
+  const { performance } = await import('node:perf_hooks')
+  const definitions = { T0: { type: 'object', properties: {} } }
+  for (let depth = 1; depth <= 24; depth++) {
+    const branch = { type: 'object', properties: { a: { $ref: `#/$defs/T${depth - 1}` } } }
+    definitions[`T${depth}`] = {
+      anyOf: [branch, { ...branch, required: ['missing_branch_key'] }],
+    }
+  }
+  let value = {}
+  for (let depth = 1; depth <= 24; depth++) value = { a: value }
+  const started = performance.now()
+  assert.deepEqual(validateSchema({ $ref: '#/$defs/T24' }, value, { definitions }).length, 0)
+  assert.ok(performance.now() - started < 2000, 'nested anyOf DAG must not re-validate exponentially')
+
+  // A shared input object reached through different parents must report each
+  // occurrence's own path (and array indices) rather than the first cached path.
+  const shared = { child: 'wrong-type' }
+  const pathsSchema = {
+    allOf: [
+      { type: 'object', properties: { left: { type: 'object', properties: { child: { type: 'number' } } } } },
+      { type: 'array', items: { type: 'object', properties: { child: { type: 'number' } } } },
+    ],
+  }
+  assert.deepEqual(validateSchema({ allOf: pathsSchema.allOf.slice(0, 1) }, { left: shared }), [
+    { path: '$.left.child', message: 'expected number' },
+  ])
+  assert.deepEqual(validateSchema({ type: 'array', items: { type: 'object', properties: { child: { type: 'number' } } } }, [shared, shared]), [
+    { path: '$[0].child', message: 'expected number' },
+    { path: '$[1].child', message: 'expected number' },
+  ])
+})

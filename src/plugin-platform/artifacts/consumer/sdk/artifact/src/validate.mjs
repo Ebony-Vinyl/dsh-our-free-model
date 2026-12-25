@@ -39,7 +39,46 @@ export function validateSchema(schema, value, { definitions = CONTRACT_SCHEMAS, 
   const jsonIssues = preflight(value, path, 0)
   if (jsonIssues.length) return jsonIssues
   const active = new WeakSet()
+  // Nested anyOf/oneOf DAGs revisit the same (rule, input) pair exponentially
+  // many times (#1391). Cache by identity and store paths relative to `at`, so
+  // a shared sub-object still reports the property it was reached through.
+  const memo = new WeakMap()
+  const budgetExceeded = {}
+  let visits = 0
+  const rebase = (issues, from, to) => {
+    const out = []
+    for (const issue of issues) {
+      const p = issue.path
+      const suffix = p === from ? '' : p.startsWith(from + '.') || p.startsWith(from + '[') ? p.slice(from.length) : null
+      if (suffix === null) return null
+      out.push({ path: to + suffix, message: issue.message })
+    }
+    return out
+  }
   const visit = (rule, input, at) => {
+    // Defensive work budget for adversarial schema graphs; preflight already
+    // bounds the value's node count and depth.
+    if (++visits > 250000) throw budgetExceeded
+    if (!active.has(input)) {
+      const cacheable = rule !== null && typeof rule === 'object' && input !== null && typeof input === 'object'
+      if (cacheable) {
+        let byInput = memo.get(rule)
+        if (byInput?.has(input)) {
+          const cached = byInput.get(input)
+          const rebased = rebase(cached.issues, cached.base, at)
+          if (rebased !== null) return rebased
+        }
+        const result = visitInner(rule, input, at)
+        if (!byInput) { byInput = new WeakMap(); memo.set(rule, byInput) }
+        // Store the offset-free shape when at === path root, plus the base length
+        // to rebase on hits. Keep the exact path strings for same-base hits.
+        byInput.set(input, { base: at, issues: result })
+        return result
+      }
+    }
+    return visitInner(rule, input, at)
+  }
+  const visitInner = (rule, input, at) => {
     if (rule === true) return []
     if (rule === false) return [{ path: at, message: 'value is forbidden' }]
     if (rule.$ref) {
@@ -107,7 +146,12 @@ export function validateSchema(schema, value, { definitions = CONTRACT_SCHEMAS, 
     }
     return issues
   }
-  return visit(schema, value, path)
+  try {
+    return visit(schema, value, path)
+  } catch (error) {
+    if (error !== budgetExceeded) throw error
+    return [{ path, message: 'schema validation exceeds the work budget' }]
+  }
 }
 
 export function validateContract(name, value) {

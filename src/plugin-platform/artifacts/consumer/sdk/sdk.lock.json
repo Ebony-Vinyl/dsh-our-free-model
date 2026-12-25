@@ -5,7 +5,7 @@
     "authority": "dsh-our-free-model/packages/plugin-sdk/src",
     "entry": "artifact/src/index.mjs"
   },
-  "artifactDigest": "da712754907fc007ff206321b32496dafb929bc1a8eab7653f85c853e3dc81db",
+  "artifactDigest": "8cbc7a7a87099d2642ed35658170f199d4e728cbe1205077430fb9b34a28d672",
   "files": [
     {
       "path": "artifact/generated/all-manifests.schema.json",
@@ -79,8 +79,8 @@
     },
     {
       "path": "artifact/src/validate.mjs",
-      "bytes": 7133,
-      "sha256": "9e1d9e271b0a8dcdb2515989c0c6f00bb1c5cf0cbc10ced7138fedfcc91d7793"
+      "bytes": 9012,
+      "sha256": "6609a76010b16306738be01377a576c6953d9e71d63b5a790bf61f612094a912"
     }
   ]
 }
