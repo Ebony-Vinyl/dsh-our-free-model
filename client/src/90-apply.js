@@ -1,6 +1,6 @@
     function apply(ctx) {
       const t = ctx.locale.bind(NS)
-      ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en, ru: DICT.ru }), 'our-free-model: dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { zh: DICT.zh, en: DICT.en, ru: DICT.ru, id: DICT.id }), 'our-free-model: dictionaries')
 
       ctx.effect(() => {
         const style = document.createElement('style')

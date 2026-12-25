@@ -134,7 +134,7 @@
           max: 100, value: used ?? 100 - remaining, 'aria-label': label,
         }),
         Number.isFinite(reset) ? h('span', { className: 'ofm_note' }, `${t('sub.resets')} `,
-          h('time', { dateTime: window.resetsAt }, new Date(reset).toLocaleString(t.locale === 'zh' ? 'zh-CN' : t.locale === 'ru' ? 'ru-RU' : 'en-US'))) : null)
+          h('time', { dateTime: window.resetsAt }, new Date(reset).toLocaleString(t.locale === 'zh' ? 'zh-CN' : t.locale === 'ru' ? 'ru-RU' : String(t.locale).toLowerCase().startsWith('id') ? 'id-ID' : 'en-US'))) : null)
     }
 
     function SubscriptionAccount({ t, account, busy, mutate }) {
@@ -163,7 +163,7 @@
               ? `${quota.balance.amount} ${quota.balance.unit === 'credits' ? t('sub.credits') : quota.balance.unit ?? ''}`
               : t('sub.unknown')),
           Number.isFinite(checked) ? h('span', null, `${t('sub.checked')}: `,
-            h('time', { dateTime: quota.checkedAt }, new Date(checked).toLocaleString(t.locale === 'zh' ? 'zh-CN' : t.locale === 'ru' ? 'ru-RU' : 'en-US'))) : null),
+            h('time', { dateTime: quota.checkedAt }, new Date(checked).toLocaleString(t.locale === 'zh' ? 'zh-CN' : t.locale === 'ru' ? 'ru-RU' : String(t.locale).toLowerCase().startsWith('id') ? 'id-ID' : 'en-US'))) : null),
         quota.status === 'error' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
           h('b', null, t('sub.quotaFailed')), quota.error?.message ? h('span', null, quota.error.message) : null) : null,
         h('div', { className: 'ofm_subwindows' },

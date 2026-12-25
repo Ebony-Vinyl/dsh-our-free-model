@@ -2,8 +2,8 @@
  * Static checks over the browser half.
  *
  *   1. the ModuleLoader bundle registers itself and exports a plugin object;
- *   2. every literal `t('key')` in the source exists in BOTH dictionaries, no
- *      dictionary key goes unused, and the two key sets match — the shell shows
+ *   2. every literal `t('key')` in the source exists in every dictionary, no
+ *      dictionary key goes unused, and all key sets match — the shell shows
  *      the raw key when a lookup misses, which reads as a broken UI;
  *   3. every `ofm_*` class the code emits is defined in the injected stylesheet,
  *      and every declared rule is reachable.
@@ -88,7 +88,7 @@ const copy = client.parts.find(part => part.name === 'client/src/10-copy.js')
 const copySource = ts.createSourceFile(copy.name, copy.bytes.toString('utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
 const dictionary = copySource.statements.flatMap(statement => ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
   .find(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === 'DICT')?.initializer
-for (const language of ['zh', 'en', 'ru']) {
+for (const language of ['zh', 'en', 'ru', 'id']) {
   const block = dictionary && ts.isObjectLiteralExpression(dictionary)
     ? dictionary.properties.find(property => ts.isPropertyAssignment(property) && property.name.text === language)?.initializer : undefined
   if (!block || !ts.isObjectLiteralExpression(block)) { problems.push(`${language} dictionary block not found`); continue }
@@ -134,7 +134,7 @@ const INDIRECT = new Set([
   'plugins.sort.likes', 'plugins.sort.downloads', 'plugins.sort.weekDownloads', 'plugins.sort.weekUses',
 ])
 
-for (const language of ['zh', 'en', 'ru']) {
+for (const language of ['zh', 'en', 'ru', 'id']) {
   for (const key of used) {
     if (!KEYS[language]?.has(key)) problems.push(`t('${key}') has no ${language} entry`)
   }
@@ -151,7 +151,13 @@ for (const key of KEYS.zh ?? []) {
 for (const key of KEYS.ru ?? []) {
   if (!KEYS.zh?.has(key)) problems.push(`'${key}' exists in ru but not zh`)
 }
-for (const language of ['zh', 'en', 'ru']) {
+for (const key of KEYS.id ?? []) {
+  if (!KEYS.zh?.has(key)) problems.push(`'${key}' exists in id but not zh`)
+}
+for (const key of KEYS.zh ?? []) {
+  if (!KEYS.id?.has(key)) problems.push(`'${key}' exists in zh but not id`)
+}
+for (const language of ['zh', 'en', 'ru', 'id']) {
   for (const key of KEYS[language] ?? []) {
     if (used.has(key) || INDIRECT.has(key) || key.startsWith('meta.')) continue
     problems.push(`${language} key '${key}' is never used`)

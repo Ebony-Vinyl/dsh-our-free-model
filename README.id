@@ -1,0 +1,364 @@
+<div align="center">
+
+<a name="ofm-station"></a><a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="Naik Kereta Laut (Bahasa Mandarin)"><picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/express/en/moonrise.svg#still"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/dusk.svg#still"><source media="(prefers-color-scheme: dark)" srcset="docs/images/express/en/moonrise.svg"><img width="100%" align="top" src="docs/images/express/en/dusk.svg" alt="OFM Kereta Laut (Bahasa Mandarin)"></picture></a><br><a href="#desktop-installers" title="Desktop · Tas Kucing"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/en/phone-desktop.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/en/phone-desktop.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/pass-desktop.svg#still"><img width="33.33%" align="top" src="docs/images/express/en/pass-desktop.svg" alt="Desktop"></picture></a><a href="#standalone-local-service" title="Layanan Mandiri · Topi Ungu"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/en/phone-standalone.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/en/phone-standalone.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/pass-standalone.svg#still"><img width="33.33%" align="top" src="docs/images/express/en/pass-standalone.svg" alt="Layanan Mandiri"></picture></a><a href="#install-into-dsh" title="Plugin DSH · Kopi"><picture><source media="(max-width: 640px) and (prefers-reduced-motion: reduce)" srcset="docs/images/express/en/phone-plugin.svg#still"><source media="(max-width: 640px)" srcset="docs/images/express/en/phone-plugin.svg"><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/pass-plugin.svg#still"><img width="33.33%" align="top" src="docs/images/express/en/pass-plugin.svg" alt="Plugin DSH"></picture></a>
+
+# Our Free Model (OFM)
+
+Satu gateway lokal untuk model gratis, akun penyedia Anda, dan API key Anda sendiri.
+
+<img src="icon.svg" alt="Our Free Model" width="25" align="middle"> [简体中文](README.md) | [English](README_EN.md) | **Bahasa Indonesia**&emsp;<img alt="Lisensi" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square"> <img alt="Status" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">&emsp;<a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="Baca panduan atau jelajahi pulau-pulau (Bahasa Mandarin)"><img src="docs/images/express/en/boarding.svg" width="180" align="middle" alt="Naik Kereta Laut ↗"></a>&ensp;<a href="#ofm-cabin" title="Nyalakan ketiga jendela"><sub>Nyalakan jendela</sub></a>
+
+  <a href="https://trendshift.io/repositories/261203"><img alt="TRENDING GITHUB #1, Repositori Hari Ini" src="docs/images/trendshift-daily-laurel-gold.svg" width="40%"></a>
+  <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript Mingguan #1 (5–11 Oktober 2026; peringkat sedang diproses)" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="40%"></a>
+  <br>
+  <sub>Trendshift JavaScript Mingguan #1 · 5–11 Oktober 2026 · Peringkat sedang diproses, per 11 Oktober 2026</sub>
+
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **Grup QQ OFM 6** · 756199839 · [Pindai untuk bergabung](docs/images/qq-group-756199839.png)
+
+</div>
+
+<a name="sponsor"></a>
+
+## 🙏 Sponsor <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/sponsor-sky.svg#still"><img src="docs/images/rails/sponsor-sky.svg" width="34%" alt="" align="middle"></picture>
+
+<table>
+<tr>
+<td width="25%" align="center" valign="middle">
+  <a href="https://beichenapi.com/register?aff=DL49WAC2DQNG">
+    <img src="docs/images/sponsor-beichen-logo.png" alt="Beichen API — layanan relay API multi-model yang stabil, terbuka, dan hemat biaya" width="100">
+    <br><br>
+    <strong>Beichen API</strong>
+  </a>
+</td>
+<td width="75%" valign="middle">
+
+Terima kasih kepada [**Beichen API**](https://beichenapi.com/register?aff=DL49WAC2DQNG) yang telah mensponsori proyek ini! Sebagai mitra relay resmi OFM, Beichen API menyediakan akses API multi-model yang stabil, terbuka, dan hemat biaya untuk Claude, ChatGPT, Grok, Gemini, GLM, Kimi, dan DeepSeek — siap dipakai dengan satu pengaturan yang konsisten di Codex, Gemini CLI, Claude Code, dan alat pengembang lainnya.
+
+🎁 **Daftar melalui [tautan pendaftaran mitra](https://beichenapi.com/register?aff=DL49WAC2DQNG) kami untuk mendapatkan cashback referral 10% sekaligus membantu layanan gratis OFM tetap berjalan.**
+
+</td>
+</tr>
+</table>
+
+---
+
+## Daftar Isi
+
+| Memulai | Fitur | Pengembangan dan komunitas |
+| :--- | :--- | :--- |
+| [Sponsor](#sponsor)<br />[Unduh](#download)<br />[Apa ini](#what-this-is)<br />[Kemampuan inti](#core-capabilities)<br />[Mulai cepat](#quick-start)<br />[Dari mana model berasal](#where-the-models-come-from) | [Antarmuka](#interface)<br />[Panduan fitur](docs/features.md)<br />[Batasan yang diketahui](#known-limitations)<br />[Jaringan dan privasi](#network-and-privacy) | [Pengembangan dan kontribusi](#development-and-contributing)<br />[Kontributor](#contributors)<br />[Indeks dokumentasi](docs/README.md)<br />[Lisensi](#license)<br />[Terima kasih](docs/acknowledgements.md)<br />[Riwayat bintang](#star-history) |
+
+<a name="download"></a>
+
+## Unduh
+
+<div align="center">
+
+### ⬇️ [**Desktop Windows + paket plugin**](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)
+
+**Rilis terbaru untuk plugin maupun aplikasi desktop, termasuk checksum**
+
+<a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest"><img alt="rilis terbaru" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=for-the-badge"></a> <a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest"><img alt="Desktop Windows" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=windows&color=4b6fff&style=for-the-badge"></a> <a href="https://www.npmjs.com/package/@ebony-vinyl/dsh-our-free-model"><img alt="npm" src="https://img.shields.io/npm/v/@ebony-vinyl/dsh-our-free-model?label=npm&color=cb3837&style=for-the-badge"></a>
+
+| Artefak | Isi | Unduh |
+| :--- | :--- | :--- |
+| **Desktop Windows** | `Our.Free.Model_<version>_x64-setup.exe`, runtime sudah disertakan, pasang lalu jalankan | [Unduh](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
+| **Paket plugin** | `dsh-our-free-model-<version>.tgz`, untuk instalasi dsh yang sudah ada | [Unduh](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
+| **Build komunitas macOS** | `Our.Free.Model_<version>_aarch64.dmg`, Apple Silicon, tanpa tanda tangan | [Unduh](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest) |
+
+</div>
+
+> Nomor versi diambil dari shields.io yang membaca Rilis terbaru, jadi **bagian ini tidak perlu diubah setelah rilis**. Build macOS dikirim dalam Rilis yang sama dengan installer Windows dan paket plugin, dan memerlukan persetujuan Gatekeeper pada peluncuran pertama; lihat [catatan instalasi](docs/install.md#桌面安装包macos社区构建).
+
+<a name="what-this-is"></a>
+
+## Apa ini
+
+OFM memungkinkan Anda mengelola model dan akun, memantau penggunaan, dan berbagi satu konfigurasi antar alat melalui API yang kompatibel dengan OpenAI. Aplikasi desktop maupun layanan mandiri berjalan tanpa DeepSeek Harness (DSH).
+
+| Jika Anda ingin… | Mulai di sini |
+| :--- | :--- |
+| Mengelola model di aplikasi desktop | [Unduh installer](#desktop-installers) untuk Windows x64 atau build komunitas untuk macOS. Keduanya sudah menyertakan runtime. |
+| Memakai konsol browser atau menyajikan API ke alat lain | [Jalankan layanan mandiri](#standalone-local-service) dari source dan buka tautan sekali pakai yang dicetak di terminal. |
+| Memakai model di dalam DSH | [Pasang plugin](#install-into-dsh) untuk menambahkan model ke pemilih model DSH. |
+
+Kanal gratis anonim tidak memerlukan akun atau API key. Ketersediaannya bergantung pada jaringan Anda dan penyedia, yang menentukan batas penggunaan dan syarat masuk.
+
+<a name="core-capabilities"></a>
+
+## Kemampuan inti <img src="docs/images/rails/p-fish.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/features.md" title="Kembali ke stasiun"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-reef.svg#still"><img src="docs/images/rails/mini-reef.svg" width="100%" alt="Kembali ke stasiun"></picture></a></p>
+
+| Yang ingin Anda lakukan | Bagaimana OFM melakukannya |
+| :--- | :--- |
+| Berbicara dengan model tanpa key | Jalur gratis berbicara langsung ke gateway tanpa kunci OpenCode; pool gratis Kilo melalui gateway publik Kilo. Keduanya tidak memerlukan akun |
+| Memakai kuota yang sudah Anda miliki | Sebelas kanal akun berfungsi langsung: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
+| Memakai key yang sudah Anda beli | Jalur agregat mencakup OpenRouter, Groq, Cerebras, SiliconFlow, Cloudflare, Kimi, MiniMax dan penyedia lain plus endpoint lokal tanpa kunci; sebuah key membuat modelnya muncul sebagai `provider/model` di daftar yang sama, misalnya `minimax-cn/MiniMax-M4` |
+| Mengatur biaya berpikir | Model dengan menu effort mendapat levelnya sendiri yang dikirim sebagai `reasoning_effort`; sisanya memakai tangga anggaran yang mengirim batas token nyata |
+| Memakai ulang model dari alat lain | Gateway lokal mendukung Chat Completions, Responses, dan Anthropic Messages |
+| Menghemat token pada output alat | `tool_result` ditulis ulang di tempat sebelum permintaan dikirim; `git diff` 40 KB dapat menyusut sekitar sembilan persepuluh byte-nya |
+| Memadatkan seluruh transkrip | Opsional, serahkan transkrip ke proxy `headroom` lokal (default `http://localhost:8787`); mati secara default |
+| Fallback otomatis | Beberapa model menjadi satu rantai `combo:<name>`; kegagalan sebelum ada konten beralih diam-diam ke tautan berikutnya |
+| Melihat apa yang Anda pakai | Dasbor lokal: heatmap token, kurva total, kecepatan output, dan latensi token pertama |
+| Memasang plugin komunitas | Pusat plugin mengelola plugin kanal, peningkatan, dan halaman di balik indeks bertanda tangan dan sandbox Worker |
+| Memperbarui OFM | Periksa pembaruan dan unduh installer di aplikasi Windows. Pembaruan plugin DSH bergantung pada [cara Anda memasangnya](docs/install.md). |
+
+TRAE menghitung setiap model sekali di seluruh akun yang aktif. Buka daftarnya untuk melihat jumlah model dan status cache tiap akun.
+
+<a name="quick-start"></a>
+
+## Mulai cepat
+
+<a name="install-into-dsh"></a>
+
+### Pasang ke dsh <img src="docs/images/rails/p-plug.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="#ofm-station" title="Kembali ke stasiun"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/at-plugin.svg#still"><img src="docs/images/express/en/at-plugin.svg" width="100%" alt="Kembali ke stasiun"></picture></a></p>
+
+Tambahkan repositori ini lewat manajer plugin dsh, atau gunakan baris perintah:
+
+```
+dsh plugin --profile web add /absolute/path/dsh-our-free-model
+```
+
+Nyalakan ulang aplikasi sekali setelahnya, dan gunakan nama profil yang benar-benar Anda pakai. Profil desktop (Electron) dikelola sepenuhnya oleh aplikasi desktop; dalam kasus itu gunakan manajer plugin miliknya.
+
+### Pasang lewat marketplace plugin DSH
+
+Di DSH, buka **Discover → Settings → Plugin indexes** dan tambahkan salah satu sumber.
+
+- Git `git+https://github.com/Ebony-Vinyl/dsh-our-free-model.git?path=market%2Findex.json`
+- JSON `https://cdn.jsdelivr.net/gh/Ebony-Vinyl/dsh-our-free-model@main/market/index.json`
+
+Simpan pengaturan, segarkan Discover, dan cari **Our Free Model**. Pastikan nama paketnya `@ebony-vinyl/dsh-our-free-model` lalu pilih **Install**. DSH memilih versi stabil terbaru yang kompatibel dengan host Anda.
+
+UI plugin juga mendukung Bahasa Indonesia; buka pengaturan bahasa dan pilih Bahasa Indonesia untuk menampilkan antarmuka plugin dalam bahasa ini.
+
+### Pasang dari npm
+
+Repositori ini menerbitkan paket ber-scope `@ebony-vinyl/dsh-our-free-model`:
+
+```
+dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
+```
+
+Tanpa penentu versi, perintah ini memasang versi terbaru yang diterbitkan.
+
+Nama polos `dsh-our-free-model` di npm dikemas pihak ketiga dan tidak cocok dengan repositori ini: `index.js` dan `client.js`-nya dimodifikasi, dan membawa `src/channel-visibility.js` yang tidak pernah ada di repositori ini. Memasangnya tidak memberi Anda pemeriksaan manifes bertanda tangan maupun pembaruan di dalam aplikasi.
+
+### Pasang manual (tarball lokal)
+
+Ketika host membatasi dependensi `link:` atau junction, pasang tarball yang dibangun dari source yang telah diaudit ke profil: letakkan paket di `<DSH_HOME>/profiles/<profile>/vendor/`, arahkan dependensi `package.json` profil ke sana, dan tambahkan `dsh-our-free-model` ke `dsh.profile.bundles`.
+
+```json
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.6.tgz"
+```
+
+Versi pada nama file mengikuti `package.json` repositori ini; jangan ganti dengan versi registri npm yang bernama sama. Langkah lengkap dan catatannya ada di [catatan instalasi](docs/install.md#手工安装本地-tarball).
+
+<a name="desktop-installers"></a>
+
+### Installer desktop <img src="docs/images/rails/p-desktop.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="#ofm-station" title="Kembali ke stasiun"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/at-desktop.svg#still"><img src="docs/images/express/en/at-desktop.svg" width="100%" alt="Kembali ke stasiun"></picture></a></p>
+
+Unduh `-setup.exe` Windows x64 atau `.dmg` Apple Silicon dari [Rilis](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest). Build macOS adalah build komunitas tanpa tanda tangan atau notarisasi Apple, jadi Gatekeeper memblokir peluncuran pertama. Lihat [catatan instalasi](docs/install.md#桌面安装包macos社区构建) untuk cara mengizinkannya.
+
+<a name="standalone-local-service"></a>
+
+### Layanan lokal mandiri <img src="docs/images/rails/p-terminal.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="#ofm-station" title="Kembali ke stasiun"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/en/at-standalone.svg#still"><img src="docs/images/express/en/at-standalone.svg" width="100%" alt="Kembali ke stasiun"></picture></a></p>
+
+**Model EAC bergantung pada ketersediaan gateway.** Masuk, selesaikan verifikasi Star, dan segarkan daftar EAC untuk melihat model chat yang aktif. Rute hosted lama, embedding, dan speech cloud tetap dijeda. Lihat [catatan pemeliharaan](docs/local-hub/eac-capabilities.md).
+
+Berjalan tanpa dsh. Dari akar repositori lengkap:
+
+```
+npm run start:standalone
+```
+
+Default-nya `~/.our-free-model` dan port 18900, punya API key sendiri, dan tidak pernah membaca data plugin. Buka tautan manajemen sekali pakai yang dicetak di terminal; lihat [catatan layanan mandiri](packages/standalone/README.md).
+
+### Saat instalasi gagal
+
+`PROFILE_UPGRADE_REQUIRED`, `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`, `git ls-remote` yang gagal, atau profil yang dimiliki Electron: penyebab dan perbaikannya ada di [catatan instalasi](docs/install.md).
+
+<a name="where-the-models-come-from"></a>
+
+## Dari mana model berasal
+
+| Jalur | Hulu | Yang dibutuhkan |
+| :--- | :--- | :--- |
+| Jalur gratis | Gateway tanpa kunci OpenCode | Tidak ada |
+| Pool gratis Kilo | Gateway publik Kilo AI | Tidak ada |
+| EAC | Gateway yang dijalankan maintainer proyek | [Host yang didukung](docs/features.md#账号渠道与-eac), masuk dengan GitHub, dan star terverifikasi di repositori ini |
+| Sebelas kanal akun | Endpoint resmi masing-masing kanal | Akun di platform tersebut |
+| Paket kanal native | Endpoint resmi atau protokol akun dari 59 paket | Akun atau key yang sesuai |
+| Jalur agregat | Penyedia pihak ketiga dan endpoint lokal tanpa kunci | API key Anda sendiri (endpoint lokal tanpa kunci tidak memerlukannya) |
+| Rantai fallback | Kombinasi bebas dari jalur di atas | Tidak ada tambahan |
+
+Kuota gratis diberikan sepihak oleh upstream dan dapat dibatasi laju, dikenakan biaya, atau dicabut. Pool gratis Kilo menyatakan di kartu modelnya bahwa prompt dapat dicatat oleh penyedia upstream dan digunakan untuk meningkatkan layanan mereka, jadi jangan kirim konten sensitif. Daftar tujuan lengkap, pemicu, dan jalur penemuan kredensial lokal ada di [batas jaringan dan privasi](docs/privacy-and-network.md).
+
+<a name="interface"></a>
+
+## Antarmuka
+
+Settings → Our Free Model, tiga belas halaman:
+
+| Halaman | Fungsi |
+| :--- | :--- |
+| Free models | Daftar jalur gratis; level tangki adalah proporsi model yang dapat dijangkau |
+| Routing | Editor rantai fallback |
+| Token savers | Sakelar pemadatan (termasuk Headroom), dua keluarga prompt, lima jawaban lokal (mode saran hanya memeriksa pesan user terakhir), statistik penghematan |
+| EAC models | Di host yang didukung, menampilkan model dan beban pool setelah otorisasi GitHub dan verifikasi star |
+| EAC router | Mengelola akun, memeriksa sign-in harian, memverifikasi deposit kredit MiniMax, dan menyegarkan katalog model yang didukung. Di DSH, sinkronkan allowlist model subagent. |
+| Aggregate | Registri penyedia, key, tes, penemuan model, override base URL |
+| Model workspace (magpie) | Akun langganan dan workbench model lokal |
+| OFM channel extensions | Manajemen plugin kanal |
+| Gateway | Sakelar dan key gateway, relay LAN, resep koneksi |
+| Picks | Tiga kartu: EAC-Desktop, EAC-Pack, EAC-design-world |
+| Dashboard | Token hari ini dan seumur hidup, kecepatan rata-rata, cache hit rate, success rate |
+| Request log | Detail per permintaan: hasil, durasi, token pertama, kecepatan, pembagian token |
+| Plugin upgrade | Pemeriksaan versi, upgrade sekali klik, dan hot reload |
+
+Perpindahan halaman dan pintu masuk kartu adalah transisi 150–250 ms, sepenuhnya nonaktif di bawah `prefers-reduced-motion`. Setiap halaman menautkan kembali ke repositori untuk star. Sakelar efek visual di atas mati secara default; tangki dan semua fitur bisnis tidak terpengaruh.
+
+<a name="feature-guide"></a>
+
+## Panduan fitur
+
+Deskripsi lengkap, angka terukur, dan batas yang diketahui untuk setiap jalur ada di [panduan fitur](docs/features.md). Panduan rinci untuk sementara ditulis dalam bahasa Mandarin; README ini dalam bahasa Indonesia dan arsip putaran verifikasi sebelumnya di bawah dalam bahasa Inggris.
+
+- [Jalur gratis](docs/features.md#免费车道)
+- [Kanal akun dan EAC](docs/features.md#账号渠道与-eac)
+- [Jalur agregat](docs/features.md#聚合渠道)
+- [Penghemat token](docs/features.md#省-token)
+- [Routing](docs/features.md#路由)
+- [Gateway lokal](docs/features.md#本地网关)
+- [Pusat plugin](docs/features.md#插件中心)
+- [Pengumuman dan pembaruan](docs/features.md#公告与升级): plugin dan klien desktop otomatis memberi tahu saat versi baru ditemukan, menampilkan catatan rilis itu dengan aksi upgrade/unduh langsung; "ingatkan nanti" dan "jangan ingatkan lagi" hanya berlaku untuk versi yang Anda jawab, dan rilis berikutnya akan memberi tahu lagi.
+- [Dasbor dan antarmuka](docs/features.md#看板与界面)
+
+Putaran verifikasi sebelumnya, dipindahkan dari README ini sejak v2.9.1, diarsipkan di [riwayat verifikasi](docs/verification-history-en.md).
+
+<a name="known-limitations"></a>
+
+## Batasan yang diketahui
+
+Dasar terukur untuk masing-masing ada di [panduan fitur](docs/features.md#已知边界).
+
+- **"Unlimited" bukan berarti tanpa batas.** Jalur gratis tidak punya sistem kuota, tetapi diukur per sesi dan mengembalikan 429 saat Anda memenuhinya dalam jendela singkat. Plugin menandai model itu sebagai terkena rate limit dan probe berikutnya memulihkannya.
+- **Tindak lanjut alat.** Permintaan langganan agregat dan API memutar ulang reasoning hanya untuk panggilan alat yang tepat sebelumnya, setelah semua hasil tiba dan sumber maupun tujuan dipastikan sebagai API DeepSeek Chat resmi. Situs berbeda atau catatan sumber yang hilang menonaktifkan pemutaran ulang.
+- **Thinking dan jawaban berbagi satu anggaran output.** Sebagian model diam 60–70 detik saat bernalar dan tidak mengirim frame reasoning sama sekali; giliran seperti itu berakhir dengan `stop` dan isi kosong. Naikkan batas output per panggilan di atas 16K, atau gunakan model yang kartunya menyatakan `reasoning: false`.
+- **Kolom kecepatan bisa berisi —.** Model yang jawabannya tiba dalam satu atau dua frame besar, atau yang reasoning-nya tidak di-stream, tidak punya jendela terukur. Dasbor membiarkannya kosong alih-alih menghitung waktu berpikir sebagai kecepatan output.
+- **Sesi upstream terisolasi per percakapan.** Giliran tanpa session id bergabung ke satu sesi global yang dicadangkan dan berbagi status upstream dengan giliran tanpa id lainnya. Gunakan bentuk panggilan session-id saat menjalankan beberapa percakapan sensitif secara paralel.
+- **Pemulihan otomatis terbatas.** Hanya EOF murni-reasoning dan stop kosong murni-reasoning yang dipulihkan, maksimal satu permintaan tambahan. Konten yang terkirim, panggilan alat, pembatalan pengguna, dan error eksplisit tidak pernah memicunya.
+- **Sumbernya JavaScript polos.** Plugin lokal memang harus begitu. Siapa pun yang bisa membaca direktori itu bisa membaca logika gateway; obfuscation tidak menyelesaikannya.
+- **Akar kepercayaan upgrade adalah public key Ed25519 yang dipasang di plugin.** Manifes harus membawa tanda tangan rilis agar bisa dipasang, jadi mirror yang tercemar hanya membuat upgrade gagal. Siapa pun yang memegang kunci rilis bisa mendorong kode arbitrer, yang dalam model kepercayaan ini setara dengan "bisa push ke repositori".
+- **Tingkat otorisasi bergantung pada komposisi.** Dengan layanan koneksi terpasang, ia setara `/api` kernel; komposisi minimal jatuh ke pagar struktural, dan proses lokal lain masih bisa menjangkaunya.
+- **Check-in Qoder CN memerlukan identitas perangkat klien resmi.** 100 kredit harian memerlukan klien desktop Qoder CN terpasang dan masuk di mesin yang sama (ia menulis `runtime-info` / `umid-cache.json`); tanpa identitas itu upstream hanya menawarkan promo langganan dan plugin tidak dapat mengklaim kredit harian. Setelah klien masuk, nyalakan ulang DSH: plugin melaporkan "sudah diklaim hari ini" alih-alih mengklaim dua kali.
+- **ZCode memerlukan kontrak klien resmi 4.0.** Blok identitas dan header 3.x lama mendapat pengakuan HTTP 200 diam-diam atau penolakan 405/3012; bentuk permintaan diverifikasi terhadap kontrak klien 4.0 (termasuk model Start Plan seperti GLM-5.4).
+
+<a name="network-and-privacy"></a>
+
+## Jaringan dan privasi <img src="docs/images/rails/p-shield.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/privacy-and-network.md" title="Kembali ke stasiun"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-locks.svg#still"><img src="docs/images/rails/mini-locks.svg" width="100%" alt="Kembali ke stasiun"></picture></a></p>
+
+Aplikasi desktop dan layanan mandiri default-nya `~/.our-free-model`. Plugin DSH menyimpan penggunaan, pengaturan, dan key penerusan di `DSH_HOME/our-free-model/`. Parameter permintaan dan kredensial yang dibutuhkan fitur dikirim ke layanan yang sesuai.
+
+Listener penerusan lokal hanya mengikat loopback, default `127.0.0.1:18899`, dan menolak permintaan tanpa key. Mengikatnya ulang ke alamat routable ditolak. Penggunaan lintas mesin memerlukan pengaktifan relay LAN secara eksplisit, yang mengikat alamat routable, mewajibkan key LAN terpisah pada setiap permintaan, dan hanya membawa lima path API model.
+
+Pengumuman rilis dan manifes pembaruan, indeks marketplace plugin, probe IP keluar, login dan inferensi kanal akun, serta permintaan penyedia agregat masing-masing punya pemicu sendiri. Batas lengkapnya ada di [batas jaringan dan privasi](docs/privacy-and-network.md).
+
+<a name="disclaimer"></a>
+
+## Penafian
+
+- **Plugin ini adalah klien, bukan layanan model.** Setiap respons model dihasilkan dan dikirim oleh upstream pihak ketiga di atas (gateway tanpa kunci OpenCode, gateway publik Kilo AI, dan gateway EAC apa pun yang Anda gunakan). Plugin tidak menghosting, mengubah, atau memfilter output model, dan model dapat menghasilkan konten yang salah, usang, atau bias.
+- **Gratis bukan berarti tanpa batas, dan bukan berarti privat.** Kuota gratis diberikan sepihak oleh upstream dan dapat dibatasi laju, dikenakan biaya, atau dicabut kapan saja. Pool gratis Kilo menyatakan bahwa prompt dapat dicatat oleh penyedia upstream dan digunakan untuk meningkatkan layanan mereka. **Jangan kirim kata sandi, key, identitas pribadi, rahasia dagang, atau apa pun yang tidak akan Anda serahkan ke pihak ketiga** melalui jalur gratis; gunakan API berbayar Anda sendiri untuk pekerjaan produksi dan sensitif.
+- **Ketentuan upstream adalah tanggung jawab Anda.** Menggunakan sebuah kanal berarti Anda menerima ketentuan layanan dan kebijakan penggunaan upstream tersebut. Batas laju, larangan, atau konsekuensi lain dari pelanggarannya adalah tanggung jawab pengguna.
+- **Kanal EAC memerlukan host yang didukung sekaligus otorisasi pengguna.** Di [host yang didukung](docs/features.md#账号渠道与-eac), masuk ke GitHub dan pastikan Anda telah memberi star ke repositori ini untuk memakai kanal tanpa biaya. Port DSHM HarmonyOS independen saat ini bukan host EAC yang didukung; otorisasi GitHub tidak menggantikan verifikasi host.
+- **Plugin ini tidak berafiliasi dengan atau didukung oleh vendor upstream mana pun.** Nama dan merek dagang vendor milik pemiliknya dan dirujuk hanya untuk menjelaskan asal-usul.
+
+<a name="development-and-contributing"></a>
+
+## Pengembangan dan kontribusi <img src="docs/images/rails/p-tool.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="CONTRIBUTING.md" title="Kembali ke stasiun"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-studio.svg#still"><img src="docs/images/rails/mini-studio.svg" width="100%" alt="Kembali ke stasiun"></picture></a></p>
+
+Diperlukan Node `^22.19.0 || >=24.0.0`. Tidak ada langkah instalasi dan tidak ada dependensi.
+
+```
+npm run test:contributor   # suite offline dan pemeriksaan struktur; tanpa jaringan, tanpa kuota gratis
+npm run typecheck          # hanya seam adapter
+git diff --check
+```
+
+Manifes rilis dan catatan katalog ditandatangani maintainer; kontributor tidak perlu dan tidak boleh memegang kunci rilis. Lihat [CONTRIBUTING.md](CONTRIBUTING.md) untuk alur lengkap dan [pemeriksaan kontributor dan penandatanganan rilis](docs/contributor-ci-signing.md) untuk pembagian tugas pemeriksaan CI.
+
+Self-test langsung mengakses jaringan dan menghabiskan kuota gratis, jadi tetap tindakan sadar di luar `npm test`:
+
+```
+node scripts/host-selftest.mjs
+```
+
+<a name="license"></a>
+
+## Lisensi <img src="docs/images/rails/p-license.svg" width="26" alt="" align="middle">
+
+<p align="center"><a href="docs/acknowledgements.md" title="Kembali ke stasiun"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/rails/mini-archive.svg#still"><img src="docs/images/rails/mini-archive.svg" width="100%" alt="Kembali ke stasiun"></picture></a></p>
+
+Kode repositori ini sendiri berlisensi MIT; lihat [LICENSE](LICENSE). Komponen pihak ketiga mempertahankan ketentuannya masing-masing: teks lengkap GPL-3.0 dan AGPL-3.0-only dikirim dalam `LICENSE` akar yang disertakan bersama npm dan Rilis, teks Apache-2.0 dikirim bersama `vendor/magpie/NOTICE.md`, dan `LICENSES/` di repositori sumber menyimpan teks mandiri serta catatan asal-usul.
+
+Proyek ini adalah plugin independen tanpa afiliasi, dukungan, atau sponsor dari penyedia model mana pun.
+
+Catatan asal-usul dan kredit per komponen ada di [acknowledgements](docs/acknowledgements.md).
+
+<a name="community-and-support"></a>
+
+## Komunitas dan dukungan
+
+Periksa [catatan instalasi](docs/install.md) dan [batasan yang diketahui](#known-limitations) sebelum membuka issue. Untuk laporan keamanan, jangan buka issue publik; ikuti [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) dan hubungi maintainer secara privat.
+
+<a name="contributors"></a>
+
+## Kontributor <img src="docs/images/rails/p-heart.svg" width="26" alt="" align="middle">
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/images/express/lanterns.svg#still"><img src="docs/images/express/lanterns.svg" title="Kembali ke stasiun" alt="Kembali ke stasiun" width="100%"></picture></p>
+
+<!-- contributors:begin -->
+<div align="center">
+
+<!--WALL-->
+
+<sub>42 kontributor · <a href="https://github.com/Ebony-Vinyl/dsh-our-free-model/graphs/contributors">lihat daftar lengkap</a></sub>
+
+**Setiap commit membuat gambaran keseluruhan lebih lengkap.**
+
+Adaptor kanal, pesan error yang diperbaiki, satu baris dokumentasi yang dikoreksi — semuanya tetap tercatat di dinding ini.
+
+[**Cara berkontribusi →**](CONTRIBUTING.md)
+
+</div>
+<!-- contributors:end -->
+
+<a name="star-history"></a>
+
+## Riwayat bintang <img src="docs/images/rails/p-graph.svg" width="26" alt="" align="middle">
+
+Bagan diperbarui otomatis oleh Star History; tidak ada gambar yang perlu di-commit. Cache layanan (saat ini 24 jam) dan cache gambar GitHub dapat menundanya, jadi ini bukan siaran langsung per detik. Klik bagan untuk melihat tren online.
+
+<a href="https://www.star-history.com/?type=date&amp;repos=Ebony-Vinyl%2Fdsh-our-free-model">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Ebony-Vinyl/dsh-our-free-model&amp;type=Date&amp;theme=dark" />
+    <img alt="Pertumbuhan bintang dsh-our-free-model" src="https://api.star-history.com/svg?repos=Ebony-Vinyl/dsh-our-free-model&amp;type=Date" />
+  </picture>
+</a>
+
+
+<p align="center"><a name="ofm-cabin"></a><strong>Nyalakan ketiga jendela untuk bertemu penumpang di kereta malam.</strong> <a href="#user-content-cabin-0" title="Setel ulang jendela"><sub>Ulangi</sub></a></p>
+
+<!--CABIN-->
