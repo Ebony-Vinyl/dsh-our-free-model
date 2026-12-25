@@ -60,7 +60,7 @@
             .replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—')
           finish(metrics + (result.persisted === false ? ' · ' + t('bench.notSaved') : ''))
         } catch (error) {
-          finish(error?.name === 'AbortError' ? t('bench.timeout') : String(error?.message ?? error))
+          finish(error?.name === 'AbortError' || error?.name === 'TimeoutError' ? t('bench.timeout') : String(error?.message ?? error))
         }
       }
 
