@@ -103,6 +103,12 @@ try {
     pollReply = { status: 'ok', token: 'local-token', login: 'octocat' }
     const value = await feedback.poll({ session: 'sess-1' })
     assert.deepEqual(value, { status: 'ok', login: 'octocat' })
+    const previous = settings
+    settings = { ...previous, feedbackUrl: '' }
+    assert.equal(feedback.status().signedIn, false)
+    settings = { ...previous, feedbackAuth: { token: 'legacy' } }
+    assert.equal(feedback.status().signedIn, false)
+    settings = previous
     assert.equal(settings.feedbackAuth.token, 'local-token')
     assert.equal(feedback.status().signedIn, true)
     assert.equal(feedback.status().login, 'octocat')
@@ -196,8 +202,8 @@ try {
   })
 
   await check('未配置 feedbackUrl 时回落到新网关上的收集器', () => {
-    assert.equal(baseOf(() => ({ feedbackUrl: '' })), 'https://202.189.51.40/feedback')
-    assert.equal(baseOf(() => ({})), 'https://202.189.51.40/feedback')
+    assert.equal(baseOf(() => ({ feedbackUrl: '' })), 'https://64.178.100.105/feedback')
+    assert.equal(baseOf(() => ({})), 'https://64.178.100.105/feedback')
   })
 } finally {
   stub.close()
