@@ -1,6 +1,8 @@
+import { cooldownMs } from '../../../src/account-health.js'
 import { dispatchAttempt } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
+import { retryAfterMsFromResponse } from './retry-after.js'
 /**
  * MiniMax Code 模型适配器。
  *
@@ -464,6 +466,23 @@ export class MinimaxAdapter extends LlmAdapter {
             continue
           }
         }
+        // 429 是短时限流（不是当日额度耗尽）：按 Retry-After（缺省 60s、封顶 30min）
+        // 冷却当前账号并切下一个可用账号重试；全部账号都 429 时抛出带等待时长的
+        // RATE_LIMIT，由宿主按 providerRetryAfterMs 重试（详见 `switchAccountOnRateLimit`）。
+        if (response.status === 429) {
+          const cooldown = cooldownMs(this.product.id, 'rate_limit', retryAfterMsFromResponse(response.headers))
+          const switched = await this.switchAccountOnRateLimit(options, triedAccounts, activeAccountId, cooldown)
+          if (switched !== undefined) {
+            credential = switched.credential
+            activeAccountId = switched.accountId
+            continue
+          }
+          throw new LlmError(
+            `minimax: HTTP ${response.status}${text === '' ? '' : ` — ${text.slice(0, 500)}`}${triedAccounts.size > 1 ? `（已尝试 ${triedAccounts.size} 个账号）` : ''}`,
+            'RATE_LIMIT',
+            { status: response.status, providerRetryAfterMs: cooldown },
+          )
+        }
         // ⚠️ 402 是**余额不足**，必须原样透出 —— 它是最常见的真实失败，
         // 归成 SERVER/AUTH 会让用户看不到「去充值」这个唯一有效动作。
         const code = response.status === 402 ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status)
@@ -502,6 +521,32 @@ export class MinimaxAdapter extends LlmAdapter {
     if (pool === undefined) return undefined
     if (activeAccountId !== undefined && activeAccountId.length > 0) {
       await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
+      tried.add(activeAccountId)
+    }
+    const next = await pool.getAvailableAccount(this.product.id, options.model, tried)
+    if (next === null || tried.has(next.entry.id)) return undefined
+    tried.add(next.entry.id)
+    return { credential: next.credential as unknown as MinimaxCredential, accountId: next.entry.id }
+  }
+
+  /**
+   * 429（短时限流）时：**标记当前账号该模型冷却到 `now + cooldown`，然后切下一个账号**。
+   *
+   * 与 `switchAccountOnQuota` 同口径（402 是当日额度，429 是短时限流，冷却语义分开）：
+   * - 只标记「账号 + 模型」；`cooldown` 已由 `cooldownMs` 按 Retry-After 或默认 60s 计算并封顶；
+   * - 用本次实际使用的 `activeAccountId` 标记，并传入 `tried`，避免在 A/B 间空转；
+   * - 无可切换账号时返回 `undefined`，由调用方抛出带 `providerRetryAfterMs` 的 RATE_LIMIT。
+   */
+  private async switchAccountOnRateLimit(
+    options: GenerateOptions,
+    tried: Set<string>,
+    activeAccountId: string | undefined,
+    cooldown: number,
+  ): Promise<{ credential: MinimaxCredential; accountId: string } | undefined> {
+    const pool = this.options.accountPool
+    if (pool === undefined) return undefined
+    if (activeAccountId !== undefined && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, Date.now() + cooldown)
       tried.add(activeAccountId)
     }
     const next = await pool.getAvailableAccount(this.product.id, options.model, tried)
