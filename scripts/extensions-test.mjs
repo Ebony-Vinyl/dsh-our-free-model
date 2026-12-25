@@ -385,6 +385,10 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
   check('imports after another statement still count', scanExtensionSource('const ready = true; ' + sneakySource).ok, false)
   const bannedScan = scanExtensionSource(bannedSource)
   check('a forbidden API fails the scan', bannedScan.ok, false)
+  check('template expressions follow the same API rules', scanExtensionSource('const label = `value ${process.env.HOME}`').ok, false)
+  check('quoted names inside nested template expressions remain prose',
+    scanExtensionSource('const label = `value ${`${({ value: "process" }).value}`}`').ok, true)
+  check('an escaped template placeholder is literal', scanExtensionSource('const label = `\\${process}`').ok, true)
   // Covers: carried through when well-formed, dropped when malformed, and the
   // bytes are digest-verified before the first serve.
   const rowWithCover = view.plugins.find(plugin => plugin.manifest.id === 'fixture-channel')

@@ -202,9 +202,29 @@ function isRelativeAsset(value) {
 export function stripStringsAndComments(source) {
   let out = ''
   let index = 0
+  let templateText = false
+  // A template can nest inside an expression. Keep each expression's brace
+  // depth separately so the walk stays iterative and preserves offsets.
+  const expressions = []
   while (index < source.length) {
     const char = source[index]
     const next = source[index + 1]
+    if (templateText) {
+      if (char === '$' && next === '{') {
+        templateText = false
+        expressions.push(1)
+        out += '  '
+        index += 2
+      } else if (char === '\\') {
+        out += '  '
+        index += 2
+      } else {
+        if (char === '`') templateText = false
+        out += ' '
+        index += 1
+      }
+      continue
+    }
     if (char === '/' && next === '/') {
       const start = index
       while (index < source.length && !/[\r\n\u2028\u2029]/.test(source[index])) index += 1
@@ -218,7 +238,7 @@ export function stripStringsAndComments(source) {
       index = after
       continue
     }
-    if (char === '"' || char === "'" || char === '`') {
+    if (char === '"' || char === "'") {
       const end = stringEnd(source, index, char)
       if (end !== -1) {
         out += char + ' '.repeat(end - index - 1) + char
@@ -226,10 +246,22 @@ export function stripStringsAndComments(source) {
         continue
       }
     }
-    out += char
+    if (char === '`') {
+      templateText = true
+    } else if (expressions.length > 0) {
+      const current = expressions.length - 1
+      if (char === '{') expressions[current] += 1
+      if (char === '}') expressions[current] -= 1
+      if (expressions[current] === 0) {
+        expressions.pop()
+        templateText = true
+      }
+    }
+    out += templateText ? ' ' : char
     index += 1
   }
-  return out
+  // An incomplete template cannot establish which characters are literal.
+  return templateText || expressions.length > 0 ? source : out
 }
 
 /**
@@ -244,7 +276,7 @@ function stringEnd(source, start, quote) {
     const char = source[index]
     if (char === '\\') { index += 2; continue }
     if (char === quote) return index
-    if (char === '\n' && quote !== '`') return -1
+    if (char === '\n') return -1
     index += 1
   }
   return -1
