@@ -6,6 +6,7 @@ import http from 'node:http'
 import { once } from 'node:events'
 import { createSubscriptions } from '../src/subscriptions.js'
 import { createSubscriptionRuntime } from '../src/subscription-completion.js'
+import { startForwardServer } from '../src/forward.js'
 import { STATS_INITIAL, recordUsage } from '../src/store.js'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-subscription-completion-'))
@@ -170,6 +171,35 @@ try {
     assert.equal(body.tools[0].name, 'read')
     assert.deepEqual(body.tool_choice, { type: 'function', name: 'read' })
     assert.ok(body.input.some(row => row.role === 'user'))
+    // `instructions` is the Responses wire's system channel. Sending the same
+    // prompt again as an input message makes the model follow it twice.
+    assert.ok(!body.input.some(row => row.role === 'system'))
+  })
+  await check('the Responses listener forwards each instruction once to a subscription', async () => {
+    let posted
+    const { runtime, model } = setup('api', { format: 'openai-responses', fetchImpl: async (_, options) => {
+      posted = JSON.parse(options.body)
+      return sse(responseEvents())
+    } })
+    const server = await startForwardServer({
+      config: () => ({ host: '127.0.0.1', port: 0, enabled: true, key: 'test' }),
+      complete: runtime.complete,
+      modelRows: () => [],
+    })
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.port}/v1/responses`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test', 'content-type': 'application/json' },
+        body: JSON.stringify({ model, instructions: 'Be brief.', input: [
+          { role: 'developer', content: 'Answer in French.' }, { role: 'user', content: 'Hi' },
+        ] }),
+      })
+      assert.equal(response.status, 200, await response.text())
+      assert.equal(posted.instructions, 'Be brief.\n\nAnswer in French.')
+      assert.deepEqual(posted.input.map(item => item.role), ['user'])
+    } finally {
+      await server.close()
+    }
   })
   await check('official Claude bearer/OAuth headers and Messages shaping stream reasoning and usage', async () => {
     let body
