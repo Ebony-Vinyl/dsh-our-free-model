@@ -7,44 +7,11 @@
      2. [data-motion="off"]                      —— 侧边栏开关（localStorage）
      3. [data-motion-active="false"]             —— 标签页隐藏 / 面板离屏
 
-   装饰层（极光 / 网格 / 扫描线 / 颗粒 / 尘埃）挂在固定定位的 .m-field 上，
+   装饰层（极光 / 网格 / 颗粒 / 尘埃）挂在固定定位的 .m-field 上，
    由 motion/field.tsx 渲染；canvas 尘埃由 JS 驱动，CSS 只负责尺寸。
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ── 关键帧 ──────────────────────────────────────────────────────────────── */
-
-/* 极光带缓慢漂移：位移 + 极轻微缩放，肉眼是"呼吸"而非"移动" */
-@keyframes m-drift {
-  0%   { transform: translate3d(-2%, -1.5%, 0) scale(1.04); }
-  50%  { transform: translate3d(1.5%, 1%, 0) scale(1.07); }
-  100% { transform: translate3d(-2%, -1.5%, 0) scale(1.04); }
-}
-@keyframes m-drift-slow {
-  0%   { transform: translate3d(2%, 1%, 0) scale(1.06); }
-  50%  { transform: translate3d(-1.5%, -1%, 0) scale(1.03); }
-  100% { transform: translate3d(2%, 1%, 0) scale(1.06); }
-}
-
-/* 扫描线：一条 1px 亮线自上而下扫过整个视口，周期很长，偶尔才注意得到 */
-@keyframes m-scan-sweep {
-  0%   { transform: translate3d(0, -20vh, 0); opacity: 0; }
-  8%   { opacity: 1; }
-  92%  { opacity: 1; }
-  100% { transform: translate3d(0, 120vh, 0); opacity: 0; }
-}
-
-/* 骨架屏高光 */
-@keyframes m-shimmer {
-  0%   { background-position: -160% 0; }
-  100% { background-position: 260% 0; }
-}
-
-/* 扫光：主按钮点击 / 卡片悬停时一道斜光掠过 */
-@keyframes m-sheen {
-  0%   { transform: translate3d(-120%, 0, 0) skewX(-18deg); opacity: 0; }
-  25%  { opacity: .85; }
-  100% { transform: translate3d(220%, 0, 0) skewX(-18deg); opacity: 0; }
-}
 
 /* 入场 */
 @keyframes m-rise {
@@ -129,7 +96,8 @@
   content-visibility: auto;
 }
 
-/* 极光：三层低透明径向渐变，各自以不同周期漂移，叠加后像缓慢流动的极光 */
+/* 极光：两层低透明径向渐变，静止不动。全屏图层一旦持续位移，每帧都要重新合成，
+   静置页面也会一直占用显卡，所以这里不加动画。 */
 .m-aurora {
   position: absolute;
   inset: -20% -10%;
@@ -164,27 +132,6 @@
   /* 边缘淡出，避免网格硬切到视口边界 */
   mask-image: radial-gradient(120% 100% at 50% 0%, #000 20%, transparent 88%);
   -webkit-mask-image: radial-gradient(120% 100% at 50% 0%, #000 20%, transparent 88%);
-}
-
-/* 扫描线：一条亮线 + 一层极淡的横向扫描纹（深色专属，浅色 --scan-alpha:0） */
-.m-scan {
-  display: none;
-  position: absolute;
-  inset: 0;
-  opacity: var(--scan-alpha);
-  background: repeating-linear-gradient(
-    to bottom,
-    rgb(255 255 255 / 4%) 0 1px,
-    transparent 1px 4px
-  );
-}
-.m-scan::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 22vh;
-  background: linear-gradient(to bottom, transparent, rgb(255 255 255 / 7%), transparent);
 }
 
 /* 颗粒：feTurbulence 生成一次，铺满视口，柔光叠加 */
@@ -377,17 +324,6 @@ main,
   animation-play-state: paused !important;
 }
 
-/* Conservative defaults keep decoration static until quality has been evaluated. */
-[data-quality="high"][data-motion-active="true"] .m-aurora::before {
-  animation: m-drift 34s ease-in-out infinite;
-}
-[data-quality="high"][data-motion-active="true"] .m-aurora::after {
-  animation: m-drift-slow 46s ease-in-out infinite;
-}
-[data-quality="high"][data-motion-active="true"] .m-scan { display: block; }
-[data-quality="high"][data-motion-active="true"] .m-scan::after {
-  animation: m-scan-sweep 14s linear 3s infinite;
-}
 [data-quality="low"] .m-field .m-aurora,
 [data-quality="low"] .m-field .m-dust,
 [data-quality="low"] .m-field .m-scan,
