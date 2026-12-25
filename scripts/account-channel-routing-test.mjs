@@ -302,6 +302,47 @@ try {
     [{ inputTokens: 100, outputTokens: 16000, reasoningTokens: 16000 }], 'the first request is still billed when the continuation reports no usage')
   console.log('ok #1339: a continuation that still has no answer fails without another retry')
 
+  // #1402/#1298: a visible account answer cut by max_tokens is continued once
+  // with a fresh bounded allowance; a second cut stays a partial answer.
+  const answerPart = (emit, ending = { kind: 'max-tokens' }) => {
+    emit({ type: 'block-start', index: 0, blockType: 'text' })
+    emit({ type: 'text-delta', index: 0, text: 'ACCOUNT_PART_ONE ' })
+    emit({ type: 'block-end', index: 0, block: { type: 'text', text: 'ACCOUNT_PART_ONE ' } })
+    emit({ type: 'usage', usage: { inputTokens: 10, outputTokens: 16000 } })
+    emit({ type: 'finish', reason: ending })
+  }
+  const cutFixture = second => {
+    const seen = []
+    const fixture = setup(async (request, emit) => {
+      seen.push(request)
+      if (seen.length === 1) return answerPart(emit)
+      if (second === 'stop') return success(emit)
+      emit({ type: 'text-delta', index: 0, text: 'ACCOUNT_PART_TWO' })
+      emit({ type: 'usage', usage: { inputTokens: 11, outputTokens: 8192 } })
+      emit({ type: 'finish', reason: { kind: 'max-tokens' } })
+    })
+    return { ...fixture, seen }
+  }
+  const cut = cutFixture('stop')
+  const cutRun = await collect(cut.runtime.adapter.stream({ ...input(`account:${models[0].id}`), maxTokens: 32000 }))
+  assert.equal(cut.seen.length, 2, 'one answer continuation is dispatched')
+  assert.equal(cut.seen[1].maxTokens, 8192, 'the continuation uses the recovery output budget, not an exhausted remainder')
+  assert.equal(cut.seen[1].tools, undefined, 'the continuation cannot call tools')
+  assert.match(JSON.stringify(cut.seen[1].messages), /ACCOUNT_PART_ONE/)
+  assert.match(JSON.stringify(cut.seen[1].messages), /Continue exactly where/)
+  assert.equal(cutRun.chunks.at(-1).reason.kind, 'stop')
+  assert.equal(cut.stats.get().samples[0].recoveryScheduled, true)
+  assert.equal(cut.stats.get().samples[0].code, 'OUTPUT_LIMIT')
+  console.log('ok #1402: an account answer cut by max_tokens continues once with a fresh budget')
+  const cutAgain = cutFixture('length')
+  const cutAgainRun = await collect(cutAgain.runtime.adapter.stream({ ...input(`account:${models[0].id}`), maxTokens: 32000 }))
+  assert.equal(cutAgain.seen.length, 2, 'never more than one continuation')
+  assert.equal(cutAgainRun.chunks.at(-1).reason.kind, 'max-tokens', 'a still-cut continuation is a partial answer, not STREAM_CUT')
+  assert.equal(cutAgainRun.chunks.at(-1).reason.failure, undefined)
+  const cutText = cutAgainRun.chunks.filter(row => row.type === 'text-delta').map(row => row.text).join('')
+  assert.match(cutText, /ACCOUNT_PART_ONE /)
+  assert.match(cutText, /ACCOUNT_PART_TWO/)
+  console.log('ok #1402: a second account length ending keeps the delivered text and reports max-tokens')
   const disabled = recoveryFixture(emit => thinkOnly(emit, { kind: 'error', failure: { code: 'EMPTY_RESPONSE', message: 'no answer' } }))
   disabled.settings.update({ streamRecovery: false })
   const disabledRun = await collect(disabled.runtime.adapter.stream(input(`account:${models[0].id}`)))
