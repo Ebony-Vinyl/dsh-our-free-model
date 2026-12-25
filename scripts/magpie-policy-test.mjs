@@ -283,6 +283,8 @@ try {
     const unknown = { anything: 1 }
     assert.equal(filterEngineJSON('/api/settings', unknown), unknown, 'other routes pass through')
     assert.throws(() => assertEngineMutation('POST', '/api/plugins/add', { spec: PACKAGE }), /not offered/)
+    assert.throws(() => assertEngineMutation('POST', '/api/plugins/add', [{ spec: PACKAGE }]), /not offered/,
+      'an array body cannot hide a denied spec from the mutation check')
     assert.doesNotThrow(() => assertEngineMutation('GET', '/api/plugins/add', { spec: PACKAGE }))
   })
 

@@ -226,10 +226,18 @@ export function policyMutation(method, pathname) {
 
 /** Refuses an engine mutation that would install, enable or sign in the channel. */
 export function assertEngineMutation(method, pathname, input) {
-  const verb = String(method || 'GET').toUpperCase()
-  if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') return
-  const body = input && typeof input === 'object' && !ArrayBuffer.isView(input) ? input : {}
+  if (!policyMutation(method, pathname)) return
   const refuse = () => { throw Object.assign(new Error(POLICY_REFUSED), { statusCode: 403 }) }
+  if (!input || typeof input !== 'object' || Array.isArray(input) || ArrayBuffer.isView(input) ||
+    input instanceof ArrayBuffer) refuse()
+  const body = input
+  // Only selectors are scalar. Plugin options may legitimately contain lists.
+  const selectors = PLUGIN_OPS.test(pathname) ? ['spec']
+    : pathname === '/api/plugins/off' ? ['spec', 'off']
+    : pathname.startsWith('/api/plugin-signin') ? ['provider']
+    : pathname === '/api/provider/save' ? ['preset', 'id', 'name']
+    : pathname.startsWith('/api/provider/') ? ['id'] : ['agent']
+  if (selectors.some(key => body[key] !== null && typeof body[key] === 'object')) refuse()
   if (PLUGIN_OPS.test(pathname) && deniedText(body.spec)) refuse()
   // Re-enabling is a way in; switching off is the way out and stays allowed.
   if (pathname === '/api/plugins/off' && body.off === false && deniedText(body.spec)) refuse()

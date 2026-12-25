@@ -552,6 +552,25 @@ async function fixtureTests() {
     assert((await outcome) instanceof Error)
     assert.equal(early.status().state, 'closed')
   })
+  await check('an array body cannot slip a denied mutation past the policy', async () => {
+    const owned = engine({ dataDir: await makeFixture('array-body'), binary: process.execPath })
+    const denied = '@magpie-community/opencode-workbuddy-auth'
+    try {
+      await owned.start()
+      const refused = /not offered/
+      await assert.rejects(owned.request('POST', '/api/plugins/add', { body: { spec: denied } }), refused,
+        'the object form is refused')
+      await assert.rejects(owned.request('POST', '/api/plugins/add', { body: JSON.stringify([{ spec: denied }]) }), refused,
+        'the array form must be refused the same way')
+      for (const body of ['null', JSON.stringify(denied), Buffer.from('[{}]'), new TextEncoder().encode('[{}]'),
+        { spec: [[denied]] }, [[{ spec: denied }]]]) {
+        await assert.rejects(owned.request('POST', '/api/plugins/add', { body }), refused)
+      }
+      const url = await mount(owned)
+      const blocked = await fetch(url + prefix + 'api/plugins/add', { method: 'POST', body: '[{}]' })
+      assert.equal(blocked.status, 403)
+    } finally { await owned.close() }
+  })
   await check('upgrade pause releases the owned child and keeps the optional proxy connected', async () => {
     const owned = engine({ dataDir: await makeFixture('upgrade-pause'), binary: process.execPath })
     let stream
