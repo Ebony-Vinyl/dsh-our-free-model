@@ -65,22 +65,6 @@ export function onFrame(tick: Tick): () => void {
   }
 }
 
-/**
- * 临界阻尼弹簧，用于"松手回位"这类需要一点过冲的动作。
- * 返回 0..1 的进度；调用方按需乘上幅度。
- */
-export function spring(elapsed: number, duration = 420): number {
-  const t = clamp(elapsed / duration, 0, 1)
-  // 手调的近似弹簧：前 40% 快速到位，尾部轻微过冲后收敛
-  return 1 - Math.exp(-6.2 * t) * Math.cos(9.4 * t)
-}
-
-/** 把 0..1 的进度映射成一次"按下再回弹"的形变，用于按钮。 */
-export function pressScale(progress: number): number {
-  const t = clamp(progress, 0, 1)
-  return t < 0.35 ? lerp(1, 0.965, t / 0.35) : lerp(0.965, 1, spring((t - 0.35) * 900, 620))
-}
-
 /** 数字滚动用的缓出曲线（指数衰减），比线性自然。 */
 export function easeOutExpo(t: number): number {
   return t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t, 0, 1))

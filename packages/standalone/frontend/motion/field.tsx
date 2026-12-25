@@ -12,7 +12,7 @@ export function mountMotionField(): () => void {
   host.id = HOST_ID
   host.className = 'm-field'
   host.setAttribute('aria-hidden', 'true')
-  for (const name of ['aurora', 'grid', 'scan', 'grain']) {
+  for (const name of ['aurora', 'grid', 'grain']) {
     const layer = document.createElement('div')
     layer.className = `m-${name}`
     host.appendChild(layer)
