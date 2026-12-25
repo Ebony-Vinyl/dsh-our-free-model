@@ -235,7 +235,20 @@ check('manifest base must stay manifest-relative (issue #19)', () => {
     assert.throws(() => parseManifest(manifestOf({ base })), /relative/, `base "${base}" must be refused`)
   }
   assert.equal(parseManifest(manifestOf({ base: '../' })).base, '../')
-  assert.equal(parseManifest(manifestOf()).base, '../', 'absent base falls back to ../')
+  assert.equal(parseManifest(manifestOf({ base: undefined })).base, '../', 'absent base falls back to ../')
+  assert.equal(parseManifest(manifestOf({ base: '' })).base, '../')
+  assert.equal(parseManifest(manifestOf({ base: 'bootstrap/' })).base, 'bootstrap/')
+  for (const base of ['../releases/v2', '.', '../?v=/', '../#v=/']) {
+    assert.throws(() => parseManifest(manifestOf({ base })), /manifest base/)
+  }
+})
+check('minSupported is optional and must use the updater version format', () => {
+  assert.equal('minSupported' in parseManifest(manifestOf()), false)
+  for (const minSupported of ['2.9 or later', 2, '', null]) {
+    assert.throws(() => parseManifest(manifestOf({ minSupported })), /minSupported/)
+  }
+  const minSupported = '2.9.0-rc.1+build'
+  assert.equal(parseManifest(manifestOf({ minSupported })).minSupported, minSupported)
 })
 check('fileUrlOf joins base and encodes segments', () => {
   const url = fileUrlOf('https://raw.example/main/feed/manifest.json', parseManifest(manifestOf()), 'src/adapter.js')
@@ -487,6 +500,16 @@ await checkAsync('raw failure falls back to CDN at the same SHA without re-resol
   assert.equal(fixture.calls.filter(call => call.url === resolverUrl).length, 1)
   assert.equal(fixture.calls.some(call => call.url === rawSnapshot), true)
   assert.equal(fixture.calls.some(call => call.url === rawSource || call.url === cdnSource), false)
+})
+
+await checkAsync('manifest and snapshot limits count UTF-8 bytes before parsing', async () => {
+  const notes = '备'.repeat(100_000)
+  const manifest = snapshotFetch({ manifest: { ...newManifest, notes } })
+  await assert.rejects(downloadManifest([rawSource], { fetchImpl: manifest.fetchImpl, verifyKey: TEST_PUBLIC_KEY }),
+    /manifest too large/)
+  const resolver = snapshotFetch({ resolver: { sha: SNAPSHOT, notes } })
+  await assert.rejects(downloadManifest([rawSource], { fetchImpl: resolver.fetchImpl, verifyKey: TEST_PUBLIC_KEY }),
+    /snapshot resolution response too large/)
 })
 
 // The resolver asks GitHub for the bare-SHA media type: the default JSON
@@ -1361,6 +1384,46 @@ await checkAsync('PluginUpdater.check detects the newer version', async () => {
   fs.rmSync(pkg, { recursive: true, force: true })
   fs.rmSync(data, { recursive: true, force: true })
 })
+await checkAsync('invalid versions disable a cached offer and fail before staging', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const broken = fixtureUpdater(pkg, data, 'v2.0.1')
+    await assert.rejects(broken.check(), /running version "v2.0.1"/)
+    const updater = fixtureUpdater(pkg, data, OLD + '+build')
+    assert.equal((await updater.check()).available, true)
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: '2.0' }))
+    assert.equal(updater.status().available, false)
+    await assert.rejects(updater.apply(), /installed version "2.0"/)
+    assert.match(updater.status().error, /installed version "2.0"/)
+    assert.equal(updater.status().applying, false)
+    assert.equal(fs.existsSync(updater.stageDir), false)
+    assert.equal(updaterVersion(pkg), '2.0')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+await checkAsync('a changing installed version invalidates an in-flight check', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const updater = new PluginUpdater({
+      pkgDir: pkg, dataDir: data, settings: () => ({}),
+      defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY,
+      fetchImpl: async () => {
+        fs.writeFileSync(path.join(pkg, 'package.json'), newFiles['package.json'])
+        return Response.json(newManifest)
+      },
+    })
+    await assert.rejects(updater.check(), /installed version changed/)
+    assert.equal(updater.status().available, false)
+    assert.equal((await updater.check()).available, false)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
 await checkAsync('PluginUpdater rejects an unparsable manifest', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
@@ -2096,7 +2159,10 @@ function reloadHost(mode, pkgDir) {
     ctx: {
       fiber: { runtime: { callback: previous } },
       registry: {
-        get: callback => callback === previous ? { fibers: [fiber] } : undefined,
+        get: callback => {
+          if (mode === 'registry-failure') throw new Error('registry unavailable')
+          return callback === previous ? { fibers: [fiber] } : undefined
+        },
         delete: callback => { if (running === callback) running = undefined },
       },
       loader: {
@@ -2112,7 +2178,7 @@ function reloadHost(mode, pkgDir) {
   }
 }
 
-for (const mode of ['import-failure', 'startup-failure', 'restore-failure', 'stale-cache', 'success']) {
+for (const mode of ['registry-failure', 'import-failure', 'startup-failure', 'restore-failure', 'stale-cache', 'success']) {
   await checkAsync(`upgrade includes real hot reload outcome: ${mode}`, async () => {
     const pkg = makePackage(OLD)
     const data = makeDataDir()
@@ -2140,7 +2206,7 @@ for (const mode of ['import-failure', 'startup-failure', 'restore-failure', 'sta
         assert.equal(updater.status().lastApplied.ok, false)
         assert.equal(updater.status().recoveryRequired, true)
         assert.equal(updater.status().applying, false)
-      } else if (mode === 'import-failure' || mode === 'startup-failure') {
+      } else if (mode === 'registry-failure' || mode === 'import-failure' || mode === 'startup-failure') {
         await assert.rejects(operation, /previous files restored/)
         assert.equal(updaterVersion(pkg), OLD)
         assert.equal(host.running().version, OLD)
@@ -2342,6 +2408,41 @@ await checkAsync('a permanently denied backup rename keeps the previous verified
     assert.equal(fs.readdirSync(data).filter(name => name.startsWith('rollback.')).length, 0, 'no pending or previous scratch trees remain')
   } finally {
     fs.renameSync = original
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a double rename failure names the old backup and leaves the current install intact', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backup = path.join(data, 'rollback')
+  const rename = fs.renameSync
+  try {
+    await backupPackage(pkg, backup)
+    fs.writeFileSync(path.join(pkg, 'index.js'), 'current install')
+    const denied = Object.assign(new Error('cannot publish'), { code: 'EIO' })
+    fs.renameSync = (from, to) => {
+      if (to !== backup) return rename(from, to)
+      if (from.includes('rollback.previous-')) throw new Error('cannot restore')
+      throw denied
+    }
+    await assert.rejects(backupPackage(pkg, backup), error => {
+      assert.equal(error.cause, denied)
+      assert.equal(error.code, denied.code)
+      assert.match(error.message, /cannot publish.*cannot restore/)
+      const [previous] = fs.readdirSync(data).filter(name => name.startsWith('rollback.previous-'))
+      assert.ok(error.message.includes(path.join(data, previous)))
+      assert.equal(fs.readFileSync(path.join(data, previous, 'index.js'), 'utf8'), oldFiles['index.js'])
+      return true
+    })
+    assert.throws(() => restoreBackup(backup, pkg), /no rollback copy/)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), 'current install')
+    fs.renameSync = rename
+    await backupPackage(pkg, backup)
+    assert.equal(fs.readFileSync(path.join(backup, 'index.js'), 'utf8'), 'current install')
+  } finally {
+    fs.renameSync = rename
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
   }
