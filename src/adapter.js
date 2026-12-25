@@ -782,6 +782,7 @@ export class FreeModelAdapter {
     const recoveryId = mintRequestId()
     let attemptMessages = messages
     let attemptBudget = budget
+    let answerContinuation = false
     let nextIndex = 0
     let totalUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
     let sawUsage = false, localUsage, usageAttempts = 0
@@ -1070,9 +1071,16 @@ export class FreeModelAdapter {
           // 无 token 的正常收尾（message_stop / response.done 不带 status）也算停收；failed、length 这类有 token 的收尾仍被挡在外面。
           && (outcome.finish === undefined || ['stop', 'end_turn', 'stop_sequence'].includes(outcome.finish))
           && canRecoverSilentStop(outcome, policy, elapsed)
-        if (!managedEac && !recovering && (interrupted || silentStop || maxTokensCut)) {
+        // A real `length` finish is not an interrupted stream: even the managed
+        // EAC lane may continue once from the partial answer (#1298).
+        if (!recovering && (maxTokensCut || (!managedEac && (interrupted || silentStop)))) {
+          // Reasoning checkpoints continue inside the remaining turn budget; an
+          // answer cut by the per-request output ceiling needs its own bounded
+          // per-request allowance, or the subtraction below is always zero (#1402).
           const remainingTokens = (budget ?? policy.maxOutputTokens) - (outcome.sawUsage ? outcome.usage.outputTokens ?? 0 : 0)
-          const continuationBudget = Math.min(remainingTokens, policy.maxOutputTokens)
+          const continuationBudget = maxTokensCut
+            ? Math.min(policy.maxOutputTokens, entry.maxOutput ?? policy.maxOutputTokens)
+            : Math.min(remainingTokens, policy.maxOutputTokens)
           const nextMessages = maxTokensCut
             ? continuationMessages(messages, outcome.answerText)
             : recoveryMessages(messages, outcome.reasoningText)
@@ -1088,12 +1096,19 @@ export class FreeModelAdapter {
             attemptMessages = nextMessages
             attemptBudget = continuationBudget
             continuationScheduled = true
+            answerContinuation = maxTokensCut
             continue
           }
         }
         const failedEnding = outcome.finish === 'failed' || outcome.finish === 'cancelled'
         const normalEnding = outcome.finish === undefined || ['stop', 'end_turn', 'stop_sequence'].includes(outcome.finish)
-        if (outcome.sawFinish !== true || failedEnding || (recovering && (!sawAnswer
+        // A second answer segment may hit the ceiling again after delivering real
+        // text. That is a partial answer with an honest max-tokens ending, not a
+        // transport failure; checkpoint-only recovery still fails below.
+        const answerStillCut = answerContinuation && recovering && reason.kind === 'max-tokens'
+          && outcome.sawFinish === true && outcome.sawToolCall !== true && outcome.sawText === true
+          && typeof outcome.answerText === 'string' && outcome.answerText.trim() !== ''
+        if (outcome.sawFinish !== true || failedEnding || (recovering && !answerStillCut && (!sawAnswer
           || outcome.sawToolCall === true || reason.kind !== 'stop' || !normalEnding))) {
           const seconds = Math.round((Date.now() - started) / 1000)
           const code = recovering || delivered || outcome.sawToolCall === true ? 'STREAM_CUT'
@@ -1244,6 +1259,8 @@ export class FreeModelAdapter {
         let failure
         let upstreamCode
         let reasoning = ''
+        let answer = ''
+        let answerOverflow = false
         let sawReasoning = false
         let checkpointTruncated = false
         let recoveryDeadline
@@ -1308,6 +1325,10 @@ export class FreeModelAdapter {
               }
             }
             if (commitsAnswer(chunk)) { answered = true; first ??= Date.now() }
+            if (!recovering && chunk.type === 'text-delta' && typeof chunk.text === 'string') {
+              if (answer.length + chunk.text.length <= policy.checkpointLimit) answer += chunk.text
+              else { answer = ''; answerOverflow = true }
+            }
             blocks.accept(chunk)
             yield chunk
           }
@@ -1326,6 +1347,28 @@ export class FreeModelAdapter {
           const thinkingLimit = kind === 'max-tokens' && sentBudget !== undefined && onlyThinking
             && usage?.outputTokens > 0 && usage.reasoningTokens === usage.outputTokens
           if (options.signal?.aborted) throw new UpstreamError('Account channel request aborted', CODE.aborted)
+          // A delivered answer cut by the per-request output ceiling gets one
+          // continuation with its own bounded allowance (#1402, Trae 1214/EAC).
+          const answerCut = !recovering && answered && !toolCall && kind === 'max-tokens'
+            && !answerOverflow && answer.trim() !== '' && policy.enabled
+            && options.purpose === undefined
+          if (answerCut) {
+            const continuationBudget = Math.min(entry.maxOutput ?? policy.maxOutputTokens, policy.maxOutputTokens)
+            const nextMessages = continuationMessages(messages, answer)
+            if (continuationBudget >= MIN_BUDGET
+              && checkpointFits({ messages: withoutImageBytes(nextMessages) }, entry, answer, continuationBudget)) {
+              scheduled = true
+              recoveryId = mintRequestId()
+              failure = { code: 'OUTPUT_LIMIT' }
+              carried = usage
+              indexBase = maxIndex + 1
+              attemptMessages = nextMessages
+              attemptBudget = continuationBudget
+              this.deps.warn?.('our-free-model: the account answer hit the output token ceiling; continuing once from where it stopped')
+              for (const chunk of blocks.close()) yield chunk
+              continue
+            }
+          }
           if (!recovering && (reasoningOnly || thinkingLimit) && policy.enabled && !checkpointTruncated
             && (!trae1214 || (kind !== 'stop' && usage?.outputTokens > 0 && options.purpose === undefined))
             && Number.isSafeInteger(usage?.outputTokens) && usage.outputTokens >= 0
