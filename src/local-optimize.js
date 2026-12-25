@@ -48,7 +48,7 @@ const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'bat', 'typ
  */
 const READER_VALUE_FLAGS = new Map([
   ['head', new Set(['-n', '-c', '--lines', '--bytes'])],
-  ['tail', new Set(['-n', '-c', '-s', '--lines', '--bytes', '--sleep-interval'])],
+  ['tail', new Set(['-n', '-c', '-s', '--lines', '--bytes', '--sleep-interval', '--pid', '--max-unchanged-stats'])],
 ])
 
 /** `grep` flags that consume the following word as their value rather than as a path. */
@@ -180,12 +180,12 @@ export function extractFilepathsFromCommand(command, output) {
   const paths = []
   if (FILE_READERS.has(name)) {
     const valueFlags = READER_VALUE_FLAGS.get(name)
+    let options = true
     for (let index = start + 1; index < words.length; index += 1) {
-      if (words[index].startsWith('-')) {
-        if (valueFlags?.has(words[index]) === true) index += 1
-        continue
-      }
-      paths.push(words[index])
+      const word = words[index]
+      if (options && word === '--') options = false
+      else if (options && valueFlags?.has(word)) index += 1
+      else if (word !== '-' && (!options || !word.startsWith('-'))) paths.push(word)
     }
   } else if (name === 'grep') {
     let patternGiven = false

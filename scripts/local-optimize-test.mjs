@@ -436,6 +436,9 @@ check('a reader flag\'s value is a count, not a path', () => {
   assert.equal(extractFilepathsFromCommand('tail -n 20 a.log b.log', ''), block('a.log', 'b.log'))
   assert.equal(extractFilepathsFromCommand('head -c 512 package.json', ''), block('package.json'))
   assert.equal(extractFilepathsFromCommand('tail -s 2 -n 100 app.log', ''), block('app.log'))
+  assert.equal(extractFilepathsFromCommand('tail --pid 41 --max-unchanged-stats 3 app.log', ''), block('app.log'))
+  assert.equal(extractFilepathsFromCommand('head -- -n notes.txt', ''), block('-n', 'notes.txt'))
+  assert.equal(extractFilepathsFromCommand('tail --lines=10 -s1 123.log', ''), block('123.log'))
   // `cat -n` numbers the lines and takes no value, so the path after it stays.
   assert.equal(extractFilepathsFromCommand('cat -n a.txt', ''), block('a.txt'))
 })
