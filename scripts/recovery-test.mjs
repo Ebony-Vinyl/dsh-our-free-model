@@ -562,6 +562,46 @@ try {
       const ceiling = run.scenario.requests[1].body.max_tokens
       assert.ok(ceiling > 0 && ceiling <= 4096 - 100, '续写预算必须扣除首段已知输出')
     })
+
+  // #1402: an answer cut by the per-request output ceiling is continued with a
+  // fresh, bounded allowance instead of the already-spent turn budget.
+  for (const model of REPRESENTATIVES) {
+    const wire = wireFor(model)
+    await check(`${wire}: 首段正文撞 max_tokens 会用独立预算续写一次`, async () => {
+      const warnings = []
+      const run = await drive(model, [
+        { body: deltas(wire, { text: 'PART_ONE ' }) + terminal(wire, { reason: 'length', output: 4096 }) },
+        { body: deltas(wire, { text: 'PART_TWO' }) + terminal(wire) },
+      ], { onWarn: message => warnings.push(message) })
+      assert.equal(run.scenario.requests.length, 2, 'one answer continuation is dispatched')
+      assert.equal(run.finish.kind, 'stop', 'the continuation completed the answer')
+      const text = run.chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join('')
+      assert.match(text, /PART_ONE /)
+      assert.match(text, /PART_TWO/)
+      const continuation = run.scenario.requests[1].body
+      const continuationCeiling = continuation.max_tokens ?? continuation.max_output_tokens
+      assert.ok(continuationCeiling >= 512, 'the continuation gets a usable allowance, not zero')
+      const continuedMessages = continuation.messages ?? continuation.input
+      assert.ok(JSON.stringify(continuedMessages).includes('PART_ONE'), 'the partial answer is fed back')
+      assert.ok(JSON.stringify(continuedMessages).includes('Continue exactly where'), 'the continuation is explicit')
+      assert.equal(run.records[0].recoveryScheduled, true)
+      assert.equal(run.records[0].failure?.code, 'OUTPUT_LIMIT')
+      assert.equal(run.records[1].ok, true)
+      assert.ok(warnings.some(message => /output token ceiling/.test(message)))
+    })
+    await check(`${wire}: 续写段再次撞 max_tokens 保留正文并以 max-tokens 收尾`, async () => {
+      const run = await drive(model, [
+        { body: deltas(wire, { text: 'PART_ONE ' }) + terminal(wire, { reason: 'length', output: 4096 }) },
+        { body: deltas(wire, { text: 'PART_TWO' }) + terminal(wire, { reason: 'length', output: 8192 }) },
+      ])
+      assert.equal(run.scenario.requests.length, 2, 'never more than one continuation')
+      assert.equal(run.finish.kind, 'max-tokens', 'a still-cut continuation is an honest partial answer, not STREAM_CUT')
+      assert.equal(run.finish.failure, undefined)
+      const text = run.chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join('')
+      assert.match(text, /PART_ONE /)
+      assert.match(text, /PART_TWO/)
+    })
+  }
     await check(`${wire}: 已知输出耗尽预算时不续写`, async () => {
       const run = await drive(model, [{ body: deltas(wire, { reasoning: CHECKPOINT }) + usageFrames(wire, 20, 4096) }])
       checkCut(run, 1)

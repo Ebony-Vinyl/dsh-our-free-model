@@ -22,9 +22,17 @@ export function modelMetadata(row) {
   if (context) m.contextWindow = context
   if (max) m.maxContextWindow = max
   if (output) m.maxOutput = output
-  const input = row.input_modalities ?? row.inputModalities
-  if (Array.isArray(input)) {
-    const modes = input.map(v => typeof v === 'string' ? v.toLowerCase().split('/')[0] : '')
+  const input = [row.input_modalities, row.inputModalities, row.modalities?.input, row.architecture?.input_modalities]
+    .find(value => Array.isArray(value) && value.some(item => typeof item === 'string' && item.trim() !== ''))
+  if (input) {
+    const modes = input.map(value => {
+      if (typeof value !== 'string') return ''
+      const mode = value.trim().toLowerCase()
+      // A MIME type needs a non-empty, syntactically valid subtype. Do not
+      // turn a malformed listing or a capability-like label into evidence.
+      const mime = /^([a-z]+)\/[a-z0-9][a-z0-9_.+!-]*$/.exec(mode)
+      return mime ? mime[1] : mode
+    })
     m.inputModalities = [...new Set(modes.filter(v => ['image','text','audio','video','file'].includes(v)))]
     if (!m.inputModalities.length) delete m.inputModalities
   }
