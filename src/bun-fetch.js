@@ -68,6 +68,7 @@ try {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
   const request = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  new URL(request.url);
   const init = { method: request.method, headers: request.headers, redirect: request.redirect ?? 'error' };
   if (request.body !== null) init.body = Buffer.from(request.body, 'base64');
   if (request.proxy !== undefined) init.proxy = request.proxy;
