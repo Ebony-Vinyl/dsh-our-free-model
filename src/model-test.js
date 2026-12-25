@@ -41,9 +41,14 @@ export async function measureModelTest(stream, now = Date.now) {
   let usage
   for await (const chunk of stream) {
     if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
-      if (typeof chunk.text === 'string' && chunk.text.length > 0 && firstFrame === undefined) firstFrame = now()
-      if (chunk.type === 'reasoning-delta' && chunk.text?.length > 0) sawReasoning = true
-      if (chunk.type === 'text-delta') text += chunk.text ?? ''
+      if (chunk.text === undefined || chunk.text === null || chunk.text === '') continue
+      if (typeof chunk.text !== 'string') {
+        if (chunk.type === 'text-delta') throw new UpstreamError('Text test returned a non-string text delta', CODE.server)
+        continue
+      }
+      if (firstFrame === undefined) firstFrame = now()
+      if (chunk.type === 'reasoning-delta') sawReasoning = true
+      else text += chunk.text
     }
     if (chunk.type === 'tool-call-delta' || (chunk.type === 'block-end' && chunk.block?.type === 'tool-call'))
       throw new UpstreamError('Text test returned an unexpected tool call', CODE.server)
@@ -251,10 +256,9 @@ export function perfFrom(entry) {
 
   const series = Array.isArray(entry.recent_success_series) ? entry.recent_success_series : []
   const ticks = series.map(tickOf)
-  // Everything but the in-progress bucket. With a single bucket there is no
-  // complete hour to compare against, so the window rate stands unexamined.
-  const complete = ticks.slice(0, -1).filter(value => value !== null)
-  const reference = complete.length > 0 ? complete[complete.length - 1] : null
+  // The last hour is incomplete. Zero can also mean no traffic, so keep it
+  // in the chart but don't use it as evidence of a change of upstream.
+  const reference = ticks.slice(0, -1).findLast(value => value !== null && value > 0) ?? null
 
   // A window rate that disagrees violently with the recent complete hour
   // describes a window that spanned a change of upstream, not the model as it

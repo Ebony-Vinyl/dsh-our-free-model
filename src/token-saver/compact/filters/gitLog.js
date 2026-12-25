@@ -35,8 +35,12 @@
 
 import { GIT_LOG_MAX_LINES } from '../constants.js'
 
-/** A commit line, with or without graph decoration. */
-const COMMIT_LINE = /^(?:commit [0-9a-f]{7,40}$|[*|/\\ ]+commit [0-9a-f]{7,40})/i
+/**
+ * A commit line may have graph marks before the hash and a ref list after it.
+ * Ref names can themselves contain parentheses. The detector and parser use
+ * the same expression so they agree on decorated commits.
+ */
+export const COMMIT_LINE = /^[*|/\\ ]*commit [0-9a-f]{7,40}(?: \([^\r\n]*\))?$/im
 
 /** `Author:` / `Date:` lines, with or without graph decoration. */
 const HEADER_LINE = /^[*|/\\ ]*(?:Author|Date):/i

@@ -250,7 +250,7 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         // 思考档位 → 规则 3「后覆盖前」让 `solo_work_lite` 拿走展示与通道。
         {
           function: 'solo_agent',
-          config_info_list: [batchEntry({ id: 'max-elsewhere', maxMode: true, dev: 200_000, max: 981_504 })],
+          config_info_list: [batchEntry({ id: 'max-elsewhere', maxMode: true, dev: 200_000, max: 981_504, maxDetail: 64_000 })],
         },
         {
           function: 'solo_work_lite',

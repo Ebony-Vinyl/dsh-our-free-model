@@ -7,6 +7,8 @@ import net from 'node:net'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { gunzip, inflate, brotliDecompress } from 'node:zlib'
 import { restrictPermissions } from './open-external.js'
 import { loopbackFetch } from './loopback-fetch.js'
 import { hasEnginePayload, materializeEngine } from './engine-payload.js'
@@ -36,6 +38,30 @@ const credentialHeaders = new Set([
 function engineError(message, statusCode = 503) {
   return Object.assign(new Error(message), { statusCode })
 }
+
+// Both loopback transports ask for identity but receive raw bytes even when
+// the engine compresses them. Bound the decoded size as well as the wire size.
+const decoders = new Map([
+  ['gzip', promisify(gunzip)], ['deflate', promisify(inflate)], ['br', promisify(brotliDecompress)],
+])
+
+async function filterPolicyBody(pathname, raw, encoding) {
+  if (!raw.length) return raw
+  try {
+    for (const token of String(encoding || 'identity').toLowerCase().split(',').reverse()) {
+      if (token.trim() === 'identity') continue
+      const decode = decoders.get(token.trim())
+      if (!decode) return undefined
+      raw = await decode(raw, { maxOutputLength: MAX_HTML })
+    }
+    if (!raw.length) return raw
+    const value = JSON.parse(new TextDecoder().decode(raw))
+    return Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
+  } catch { return undefined }
+}
+
+const POLICY_JSON_FAILURE = 'Engine response is not valid JSON'
+const policyFailureBody = () => Buffer.from(JSON.stringify({ error: POLICY_JSON_FAILURE }))
 
 async function waitForExit(exited) {
   let timer
@@ -504,16 +530,14 @@ function protectUpdate(method, pathname) {
   }
 }
 
-/** A request body as the policy reads it; anything unreadable decides nothing. */
+// Inspect the serialized JSON that will be forwarded. Keep bodyless actions valid.
 function parseBodyJSON(body) {
-  if (body == null) return {}
-  if (typeof body === 'object' && !Buffer.isBuffer(body) && !ArrayBuffer.isView(body)) return body
+  if (body == null || body === '' || body.byteLength === 0) return {}
   try {
-    const text = typeof body === 'string' ? body
-      : Buffer.isBuffer(body) ? body.toString('utf8') : new TextDecoder().decode(body)
-    const value = JSON.parse(text)
-    return value && typeof value === 'object' ? value : {}
-  } catch { return {} }
+    if (typeof body === 'string') return JSON.parse(body.replace(/^\uFEFF/, ''))
+    if (ArrayBuffer.isView(body) || body instanceof ArrayBuffer) return JSON.parse(new TextDecoder().decode(body))
+  } catch { /* Invalid JSON is refused by assertEngineMutation. */ }
+  return null
 }
 
 /**
@@ -852,9 +876,14 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
       }
       if (response.ok && policyResponse(pathname) && /json/i.test(response.headers.get('content-type') || '')) {
         const raw = await readBounded(response.body, MAX_HTML, signal)
-        let value
-        try { value = JSON.parse(raw.toString('utf8')) } catch { finish(); return new Response(raw, { status: response.status, headers: response.headers }) }
-        const filtered = Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
+        const filtered = await filterPolicyBody(pathname, raw, response.headers.get('content-encoding'))
+        if (filtered === undefined) {
+          finish()
+          return new Response(policyFailureBody(), {
+            status: 502, statusText: 'Bad Gateway',
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          })
+        }
         const headers = new Headers(response.headers)
         for (const key of ['content-length', 'content-encoding', 'etag']) headers.delete(key)
         finish()
@@ -866,7 +895,14 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
           try {
             const next = await reader.read()
             if (next.done) { stream.close(); finish() } else stream.enqueue(next.value)
-          } catch { stream.error(engineError('Engine response interrupted')); finish() }
+          } catch (error) {
+            // An abort is a cancellation, not an engine failure. `loopbackFetch`
+            // already errors its reader with `signal.reason` (an AbortError for
+            // a caller abort, the owner's own error for a shutdown); reuse that
+            // reason so callers can tell the two apart and retry only faults.
+            stream.error(signal.aborted ? signal.reason ?? error : engineError('Engine response interrupted'))
+            finish()
+          }
         },
         async cancel() { cancel(); await reader.cancel().catch(() => {}); finish() },
       })
@@ -1025,9 +1061,17 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
             let body
             if (keys) body = publicKeyListing(raw)
             else if (policy) {
-              let value
-              try { value = JSON.parse(raw.toString('utf8')) } catch { value = undefined }
-              body = value === undefined ? raw : Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
+              body = await filterPolicyBody(pathname, raw, outgoing['content-encoding'])
+              if (body === undefined) {
+                const failure = policyFailureBody()
+                for (const key of Object.keys(outgoing)) delete outgoing[key]
+                outgoing['content-type'] = 'application/json; charset=utf-8'
+                outgoing['cache-control'] = 'no-store'
+                outgoing['content-length'] = String(failure.length)
+                res.writeHead(502, outgoing)
+                res.end(failure, finish)
+                return
+              }
             } else body = Buffer.from(rewriteHTML(raw.toString('utf8'), pathname, prefix, mount))
             for (const key of ['content-length', 'content-encoding', 'etag', 'last-modified', 'accept-ranges', 'content-range']) delete outgoing[key]
             outgoing['content-length'] = body.length

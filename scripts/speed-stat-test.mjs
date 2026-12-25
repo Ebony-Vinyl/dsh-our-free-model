@@ -342,6 +342,29 @@ check('the damaged bytes survive the write that replaces them',
   fs.readdirSync(scratch).some(name => name.startsWith('settings.json.corrupt-')
     && fs.readFileSync(path.join(scratch, name), 'utf8') === original), true)
 check('and the replacement is readable by the next load', new JsonStore(damaged, { forwardKey: '' }).get().forwardKey, 'ofm-new')
+for (const [shape, contents] of Object.entries({ array: '[]', string: '"text"', empty: 'null' })) {
+  const file = path.join(scratch, shape + '.json')
+  fs.writeFileSync(file, contents)
+  const copy = fs.copyFileSync
+  let settings
+  try {
+    fs.copyFileSync = (source, ...args) => {
+      if (source === file) throw Object.assign(new Error('backup denied'), { code: 'EACCES' })
+      return copy(source, ...args)
+    }
+    settings = new JsonStore(file, { enabled: true })
+    settings.update({ enabled: false })
+    settings.flush()
+    check('a denied backup protects the original ' + contents, fs.readFileSync(file, 'utf8'), contents)
+  } finally {
+    fs.copyFileSync = copy
+  }
+  settings.dispose()
+  const backups = fs.readdirSync(scratch).filter(name => name.startsWith(path.basename(file) + '.corrupt-'))
+  check('retry backs up the original ' + contents + ' once before replacing it',
+    backups.map(name => fs.readFileSync(path.join(scratch, name), 'utf8')), [contents])
+  check('retry saves the pending change after backup', JSON.parse(fs.readFileSync(file, 'utf8')), { enabled: false })
+}
 fs.rmSync(scratch, { recursive: true, force: true })
 
 console.log(failures === 0 ? '\nspeed-stat: the panel can no longer be averaged into nonsense' : `\nspeed-stat: ${failures} check(s) failed`)

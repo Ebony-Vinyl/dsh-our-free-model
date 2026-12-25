@@ -114,6 +114,25 @@ await checkAsync('an answer without a star count is treated as a failure, not as
   assert.equal(view.ok, true, 'the other repo still answered')
 })
 
+await checkAsync('null, empty and array counts are failures rather than a fake zero', async () => {
+  for (const malformed of [null, '', [], '  ']) {
+    const answers = { ...ANSWER, 'Ebony-Vinyl/EAC-Desktop': { ...ANSWER['Ebony-Vinyl/EAC-Desktop'], stargazers_count: malformed, forks_count: malformed } }
+    const { fetchImpl } = stubGitHub(answers)
+    const picks = createPickStats({ fetchImpl, now: () => 1_000 })
+    const desktop = (await picks.view()).repos.find(row => row.id === 'eac-desktop')
+    assert.equal(desktop.stars, undefined, `stars for ${JSON.stringify(malformed)}`)
+    assert.equal(desktop.forks, undefined, `forks for ${JSON.stringify(malformed)}`)
+    assert.equal(desktop.stale, true)
+  }
+  // A real zero is still a real count.
+  const zeroed = { ...ANSWER, 'Ebony-Vinyl/EAC-Desktop': { ...ANSWER['Ebony-Vinyl/EAC-Desktop'], stargazers_count: 0, forks_count: '0' } }
+  const { fetchImpl } = stubGitHub(zeroed)
+  const desktop = (await createPickStats({ fetchImpl, now: () => 1_000 }).view()).repos.find(row => row.id === 'eac-desktop')
+  assert.equal(desktop.stars, 0)
+  assert.equal(desktop.forks, 0)
+  assert.equal(desktop.stale, false)
+})
+
 await checkAsync('a rate-limit answer is a failure too', async () => {
   const { fetchImpl } = stubGitHub({ 'Ebony-Vinyl/EAC-Desktop': 403, 'Ebony-Vinyl/EAC-Pack': 403 })
   const picks = createPickStats({ fetchImpl, now: () => 1_000 })
@@ -142,6 +161,23 @@ await checkAsync('a cache written for a different roster is ignored', async () =
   const view = await picks.view()
   assert.equal(view.repos.length, PICK_REPOS.length)
   assert.equal(view.repos.find(row => row.id === 'eac-desktop').stars, 2034)
+})
+
+await checkAsync('a cache whose id now names a different repository is ignored', async () => {
+  const dir = temp()
+  const cacheFile = path.join(dir, 'picks.json')
+  // Written before the roster pointed the same id at another repository. The
+  // ids all match, so an id-only roster check accepted it and served the old
+  // repository's stars as this one's, marked fresh for six hours.
+  const stale = PICK_REPOS.map(row => ({ id: row.id, repo: `${row.repo}-old`, stars: 999, stale: false }))
+  fs.writeFileSync(cacheFile, JSON.stringify({ at: 9_000, repos: stale }))
+  const { fetchImpl, calls } = stubGitHub(ANSWER)
+  const picks = createPickStats({ fetchImpl, cacheFile, now: () => 9_500 })
+  const view = await picks.view()
+  assert.equal(calls.length, PICK_REPOS.length, 'the roster is asked again rather than answered from the cache')
+  assert.equal(view.repos.find(row => row.id === 'eac-desktop').stars, 2034, 'the live count, not the old repository 999')
+  assert.ok(view.repos.every(row => !row.repo.endsWith('-old')), 'no cached row survives with the previous repository name')
+  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 await checkAsync('a failed refresh is retried sooner than a good one expires', async () => {

@@ -191,6 +191,17 @@ function resolveChunkTimeoutMs(): number {
 }
 
 /** 单次请求最多换几个账号（含首次），防雪崩。 */
+// 非 solo_ 前缀但属于 IDE 原生对话/工具的通道：带 __dev/__max 明细时走
+// llm_raw_chat（#1357/#1400 钉住的既有行为）。solo_* 通道按前缀判定，
+// code_review_summary 等 SOLO 专用 function 不在此列（#1426）。
+const TRAE_RAW_IDE_EXTRA_FUNCTIONS = new Set([
+  'chat_v3', 'builder_v3', 'git_ai', 'code_reviewer',
+  'multimodal', 'system_diagnosis',
+])
+function traeUsesRawChat(channel: string): boolean {
+  return channel.startsWith('solo_') || TRAE_RAW_IDE_EXTRA_FUNCTIONS.has(channel)
+}
+
 const TRAE_MAX_ROTATE = 3
 
 const TRAE_REFUSAL_WINDOW = 30 * 60_000
@@ -1848,9 +1859,19 @@ export class TraeAdapter extends LlmAdapter {
     const bodyObj = transformToSOLOBody(openaiBody, undefined, channel)
 
     // 旧缓存或缺档时在首次发送前选择兼容端点，不能猜模型名或失败后重放。
-    const rawChannel = rawModel ? channel : undefined
+    //
+    // #1426：是否走 RAW（llm_raw_chat）取决于**通道是不是 IDE 原生对话通道**，
+    // 不能只看「有没有 __dev 明细」。3.2.6 的判据 `rawModel ? channel` 把
+    // `code_review_summary` 这类 SOLO 专用 function 也推到 RAW —— RAW 不回缓存
+    // 计数，同账号 SOLO 83% 命中时 RAW 恒 0。`solo_*` 与 code_review_summary 等
+    // SOLO 工具通道走 llm_utils_chat；chat_v3/builder_v3/git_ai/code_reviewer/
+    // multimodal/system_diagnosis 是 IDE 原生通道，保留 RAW（#1357/#1400）。
+    // 通道选择与 model_name/config_source 请求体改写必须同源，否则 SOLO 会收到
+    // model_name=...__dev 而 404。
+    const useRawChat = !!rawModel && traeUsesRawChat(channel)
+    const rawChannel = useRawChat ? channel : undefined
     const upstreamSessionId = sessionId ? traeConversationId(credential, sessionId) : undefined
-    if (rawModel) {
+    if (useRawChat) {
       bodyObj.model_name = rawModel
       bodyObj.config_source = 1
       if (upstreamSessionId) bodyObj.conversation_id = upstreamSessionId
