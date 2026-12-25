@@ -6,7 +6,7 @@ This comparison uses public feature descriptions, not source-code reuse. Provide
 
 ## Current coverage
 
-This project has ten account channels: LobsterAI (Youdao), Qoder, Qoder CN, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, and Gemini Code Assist. The separate aggregate provider lane covers user-supplied API credentials for a broader set of documented and compatible endpoints. An API-key provider and an account-plan channel are distinct integrations even when they serve the same model vendor.
+This project has eleven account channels: LobsterAI (Youdao), Qoder, Qoder CN, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, and Gemini Code Assist. The separate aggregate provider lane covers user-supplied API credentials for a broader set of documented and compatible endpoints. An API-key provider and an account-plan channel are distinct integrations even when they serve the same model vendor.
 
 ## Additional account-channel candidates in the comparison matrix
 

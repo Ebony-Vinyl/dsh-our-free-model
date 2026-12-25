@@ -72,6 +72,16 @@ function models(value = []) {
   }))]
 }
 
+function claudeExpiry(value) {
+  if (typeof value !== 'string') return expiry(value)
+  const match = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value)
+  // Validate the local calendar day before applying the offset. Date.parse rolls February 30 into March.
+  if (!match || date(match[1] + 'T00:00:00Z')?.slice(0, 10) !== match[1]) {
+    throw fail('INVALID_INPUT', 'Invalid credential expiry')
+  }
+  return expiry(Date.parse(value))
+}
+
 function expiry(value) {
   if (value === undefined) return null
   if (nonnegative(value) === null || value > 8.64e15) throw fail('INVALID_INPUT', 'Invalid credential expiry')
@@ -123,7 +133,7 @@ function normalize(input) {
     normalized.credentials = {
       accessToken: text(oauth.accessToken, 'Claude access token'),
       refreshToken: text(oauth.refreshToken, 'refresh token', { optional: true }) ?? null,
-      expiresAt: expiry(oauth.expiresAt),
+      expiresAt: claudeExpiry(oauth.expiresAt),
       plan: text(oauth.subscriptionType, 'subscription type', { optional: true, max: 120 }) ?? null,
     }
   } else {
@@ -529,6 +539,13 @@ export function createSubscriptions({
   }
   return {
     list() { return accounts.map(publicRow) },
+    // Trusted host only. Explicit selection from this instance's already-loaded
+    // OFM store; never discovers home files, refreshes, networks or mutates it.
+    // This contains private credentials and must not become a management RPC.
+    readSelected(id, { signal } = {}) {
+      if (signal?.aborted) throw fail('ABORTED', 'Subscription read aborted', 499)
+      return clone(find(id))
+    },
     import(input) {
       const valid = normalize(input)
       const now = new Date().toISOString()

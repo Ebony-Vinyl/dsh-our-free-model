@@ -23,7 +23,7 @@
  */
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
+import { AGGREGATE_CHANNEL, buildAggregateCatalog, fetchProviderModels, isAggregateEntry, postAggregateJson, postAggregateStreamed, resolveProvider, testProvider } from '../src/aggregate.js'
 import { UpstreamError } from '../src/http.js'
 import { toClaudeMessages } from '../src/messages.js'
 import { parseProviderModelId } from '../src/providers/index.js'
@@ -75,6 +75,8 @@ const catalogConfig = {
     anthropic: { enabled: true, apiKey: 'k-anthropic' },
     openai_api: { enabled: true, apiKey: 'k-openai-api' },
     baidu: { enabled: true, apiKey: 'k-baidu' },
+    minimax: { enabled: true, apiKey: 'k' },
+    'minimax-cn': { enabled: true, apiKey: 'k' },
     mistral: { enabled: true, apiKey: 'k-mistral', discovered: ['mistral-large-latest'] },
     together: { enabled: true, apiKey: 'k-together', models: ['custom-a', 'custom-b'], discovered: ['live-x'] },
     azure_openai: { enabled: true, apiKey: 'k-azure', models: ['gpt-4o'] },
@@ -108,18 +110,26 @@ check('the registry format rides the row too',
 check('every row is an aggregate row with provider/model identity',
   rows.every(entry => entry.channel === AGGREGATE_CHANNEL && isAggregateEntry(entry)
     && entry.id === `${entry.providerId}/${entry.modelId}`), true)
+check('both direct MiniMax M3 catalogs expose the full context window',
+  [row('minimax/MiniMax-M3').contextWindow, row('minimax-cn/MiniMax-M3').contextWindow],
+  [1000000, 1000000])
+const minimaxM4 = row('minimax-cn/MiniMax-M4')
+check('the China API-key catalog exposes M4 on Messages with its published capabilities',
+  [minimaxM4?.modelId, minimaxM4?.wire, minimaxM4?.contextWindow, minimaxM4?.vision,
+    minimaxM4?.reasoning, minimaxM4?.canDisableThinking],
+  ['MiniMax-M4', 'messages', 1000000, true, true, false])
 check('every id round-trips through parseProviderModelId', rows.every(entry => {
   const parsed = parseProviderModelId(entry.id)
   return parsed !== null && parsed.providerId === entry.providerId && parsed.modelId === entry.modelId
 }), true)
 check('published capacities ride the row',
-  [row('baidu/deepseek-v4-pro').contextWindow, row('baidu/deepseek-v4-pro').maxOutput], [1048576, 32768])
-check('a row with no published capacity falls back to the plugin defaults',
+  [row('baidu/deepseek-v4-pro').contextWindow, row('baidu/deepseek-v4-pro').maxOutput], [1048576, undefined])
+check('a row with no published capacity keeps unknown limits',
   [row('cerebras/gpt-oss-120b').contextWindow, row('cerebras/gpt-oss-120b').maxOutput,
     row('cerebras/gpt-oss-120b').vision, row('cerebras/gpt-oss-120b').reasoning],
-  [131072, 32768, false, true])
-check('a row declares no provider-native menu, so the shared ladder is the control',
-  [row('cerebras/gpt-oss-120b').efforts, row('cerebras/gpt-oss-120b').canDisableThinking], [undefined, true])
+  [undefined, undefined, false, undefined])
+check('a row declares no provider-native menu, so no effort is fabricated',
+  [row('cerebras/gpt-oss-120b').efforts, row('cerebras/gpt-oss-120b').canDisableThinking], [[], false])
 check('the name is provider-first, the other lanes\' tag-first shape',
   row('baidu/deepseek-v4-pro').name, 'Baidu Qianfan DeepSeek V4 Pro')
 check('the section switch off means no rows at all',
@@ -534,6 +544,27 @@ const ANTHROPIC_SSE = [
   JSON.stringify({ type: 'message_stop' }),
 ]
 
+await checkAsync('the China API-key route posts the selected M4 ID to Messages', async () => {
+  const providerId = 'minimax-cn'
+  const modelId = minimaxM4.modelId
+  assert.equal(resolveProvider(catalogConfig, providerId).chatUrl, 'https://api.minimaxi.com/anthropic/v1/messages')
+  const config = { providers: { [providerId]: { enabled: true, apiKey: 'fixture-key', baseUrl: `${base}/anthropic/v1` } } }
+  script = (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ id: 'm4-test', type: 'message', role: 'assistant', model: modelId,
+      content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' }))
+  }
+  await postAggregateStreamed({
+    config, providerId, modelId,
+    body: { model: modelId, max_tokens: 512, messages: [{ role: 'user', content: 'hello' }] },
+    onData: () => {},
+  })
+  const request = last()
+  assert.equal(request.url, '/anthropic/v1/messages')
+  assert.equal(request.headers['x-api-key'], 'fixture-key')
+  assert.equal(JSON.parse(request.body).model, 'MiniMax-M4')
+})
+
 await checkAsync('an Anthropic answer stays on its own wire and the messages decoder reads it whole', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -639,6 +670,21 @@ await checkAsync('a 429 is a rate-limit failure with the retry hint', async () =
   assert.equal(failure?.providerRetryAfterMs, 2000)
 })
 
+await checkAsync('aggregate 429 retains an HTTP-date retry hint', async () => {
+  const until = Math.floor(Date.now() / 1000) * 1000 + 90_000
+  script = (req, res) => {
+    res.writeHead(429, { 'content-type': 'application/json', 'retry-after': new Date(until).toUTCString() })
+    res.end(JSON.stringify({ error: { message: 'Rate limit reached', type: 'rate_limit_error' } }))
+  }
+  const start = Date.now()
+  await assert.rejects(postAggregateStreamed({
+    config: liveConfig, providerId: 'cerebras', modelId: 'gpt-oss-120b',
+    body: { model: 'gpt-oss-120b', messages: [{ role: 'user', content: 'hi' }] },
+    onData() {},
+  }), error => error.status === 429 && error.providerRetryAfterMs >= until - Date.now()
+    && error.providerRetryAfterMs <= until - start)
+})
+
 await checkAsync('a 200 JSON refusal is classified by its error type, not retried as SERVER', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -723,6 +769,49 @@ await checkAsync('an aborted signal ends the turn as ABORTED', async () => {
 // ── 4. the key probes ────────────────────────────────────────────────────────
 const LISTING = { data: [{ id: 'live-a' }, { id: 'live-b' }] }
 
+await checkAsync('per-provider proxy covers listing, probe, streaming and embeddings without fallback', async () => {
+  const proxy = http.createServer()
+  const targets = []
+  let reject = false
+  proxy.on('connect', (req, socket, head) => {
+    targets.push(req.url)
+    if (reject) { socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); return }
+    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+    if (head.length) socket.unshift(head)
+    server.emit('connection', socket)
+  })
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const via = 'http://fixture:private-proxy@127.0.0.1:' + proxy.address().port
+    const config = { enabled: true, providers: { ...liveConfig.providers,
+      cerebras: { ...liveConfig.providers.cerebras, proxy: via } } }
+    const args = { config, providerId: 'cerebras', modelId: 'gpt-oss-120b' }
+    const json = () => postAggregateJson({ ...args, path: '/embeddings', body: { input: ['test'] } })
+    script = (req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(LISTING))
+    }
+    assert.deepEqual(await fetchProviderModels(config, 'cerebras'), ['live-a', 'live-b'])
+    assert.equal((await testProvider(config, 'cerebras')).ok, true)
+    assert.equal((await json()).status, 200)
+    script = (req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      for (const frame of CHAT_FRAMES) res.write('data: ' + frame + '\n\n')
+      res.end('data: [DONE]\n\n')
+    }
+    await postAggregateStreamed({ ...args, body: { model: args.modelId, messages: [] }, onData() {} })
+    assert.deepEqual(targets, Array(4).fill(new URL(base).host))
+    assert.equal(resolveProvider(config, 'anthropic').proxy, null)
+    reject = true
+    const calls = seen.length
+    await assert.rejects(json(), error => !String(error.message).includes('private-proxy'))
+    assert.equal(targets.length, 5)
+    assert.equal(seen.length, calls, 'a refused proxy must not replay directly')
+  } finally {
+    proxy.close()
+  }
+})
+
 await checkAsync('testProvider accepts a 200 listing and counts it', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -772,7 +861,7 @@ await checkAsync('fetchProviderModels returns the ids a listing names', async ()
     res.end(JSON.stringify(LISTING))
   }
   assert.deepEqual(await fetchProviderModels(liveConfig, 'cerebras'), ['live-a', 'live-b'])
-  const request = lastGet('/cerebras/models')
+  const request = lastGet('/cerebras/models?format=codex')
   assert.equal(request.headers.authorization, `Bearer ${CEREBRAS_KEY}`)
 })
 
@@ -810,6 +899,34 @@ await checkAsync('fetchProviderModels stays null where there is nothing to fetch
     providers: { cerebras: { enabled: true, apiKey: 'k-refused', baseUrl: `http://127.0.0.1:${port}/cerebras` } },
   }
   assert.equal(await fetchProviderModels(refusedConfig, 'cerebras'), null)
+})
+
+// ── a complete body served to a streaming request ────────────────────────────
+// Providers that answer `stream: true` with one application/json completion put
+// the turn under `message`. Reading only `delta` projected it to zero chunks:
+// a successful, billable, empty answer the harness then retried.
+await checkAsync('a complete completion body is projected, not read as an empty answer', async () => {
+  const { chunks, outcome } = await decode([JSON.stringify({
+    id: 'chatcmpl-1', object: 'chat.completion', model: 'm',
+    choices: [{ index: 0, message: { role: 'assistant', content: 'Hello there' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 },
+  })], 'chat')
+  assert.equal(chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'Hello there')
+  assert.equal(outcome.sawText, true)
+  assert.equal(outcome.finish, 'stop')
+  assert.deepEqual(outcome.usage, { inputTokens: 11, outputTokens: 4, totalTokens: 15 })
+})
+
+await checkAsync('a complete body carrying tool calls is projected as a tool-call block', async () => {
+  const { chunks } = await decode([JSON.stringify({
+    choices: [{
+      index: 0,
+      message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read', arguments: '{"p":"a"}' } }] },
+      finish_reason: 'tool_calls',
+    }],
+  })], 'chat')
+  const block = chunks.find(chunk => chunk.type === 'block-end')?.block
+  assert.deepEqual(block, { type: 'tool-call', id: 'c1', name: 'read', arguments: '{"p":"a"}' })
 })
 
 // ── teardown ─────────────────────────────────────────────────────────────────

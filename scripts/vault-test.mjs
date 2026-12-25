@@ -114,7 +114,7 @@ if (process.argv[2] === '--body-limit-child') {
 } else {
 const bodyLimitDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-body-limit-'))
 try {
-  for (const name of ['worker.js', 'gateway-node.mjs', 'auth-github.mjs']) {
+  for (const name of ['worker.js', 'gateway-node.mjs', 'auth-github.mjs', 'oauth-governor.mjs']) {
     fs.copyFileSync(path.join(repo, 'worker', name), path.join(bodyLimitDirectory, name))
   }
   fs.writeFileSync(path.join(bodyLimitDirectory, 'package.json'), JSON.stringify({ type: 'module' }))
@@ -166,6 +166,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const bareHarness = detectSealedHost({ env: {}, profileName: 'desktop' })
   check('the gate admits the desktop profile name alone (kernel-authoritative, Electron scrubs the env marker)', bareHarness, 'harness')
   check('the kernel-provided DSH Tauri profile is a desktop host (#267)', detectSealedHost({ env: {}, profileName: 'tauri' }), 'harness')
+  check('the kernel-provided DSHM on-device profile is a desktop host (#1340)', detectSealedHost({ env: {}, profileName: 'ondevice' }), 'harness')
   check('a Tauri command line without kernel profile context is still refused', detectSealedHost({
     env: { DSH_HOME: 'D:/dsh' }, execPath: 'D:/node.exe', argv: ['node.exe', '--profile', 'tauri'],
   }), null)
@@ -448,7 +449,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const htmlProxy = http.createServer((req, res) => {
     req.on('data', () => {})
     req.on('end', () => {
-      res.writeHead(req.url.endsWith('/models') ? 524 : 502, { 'content-type': 'text/html; charset=UTF-8' })
+      res.writeHead(req.url.split('?')[0].endsWith('/models') ? 524 : 502, { 'content-type': 'text/html; charset=UTF-8' })
       res.end('<!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->\n<html><head><title>error</title></head><body>error code</body></html>')
     })
   })
@@ -476,7 +477,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const wafProxy = http.createServer((req, res) => {
     req.on('data', () => {})
     req.on('end', () => {
-      res.writeHead(req.url.endsWith('/models') ? 403 : 200, { 'content-type': 'text/html; charset=UTF-8' })
+      res.writeHead(req.url.split('?')[0].endsWith('/models') ? 403 : 200, { 'content-type': 'text/html; charset=UTF-8' })
       res.end('<!DOCTYPE html><html><head><title>宝塔免费WAF</title></head><body>Nginx 缓冲区溢出</body></html>')
     })
   })
@@ -904,7 +905,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   check('display names never leak the org prefix', roster.every(entry => !entry.name.includes('deepseek-ai/') && !entry.name.includes('moonshotai/')), true)
 }
 
-// ── effort menus and their wire patches (NVIDIA Build declaration shape) ────
+// ── effort menus and their wire patches (EAC Build declaration shape) ────
 {
   const { effortsFor, effortPatchFor, budgetFor } = await import('../src/effort.js')
   const roster = buildEacCatalog([
@@ -912,13 +913,13 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
     'openai/gpt-oss-20b', 'z-ai/glm-5.3', 'z-ai/glm-5.3-flash',
   ])
   const byId = id => roster.find(entry => entry.id === id)
-  // The menus come from each model's own NVIDIA Build page (2026-10-31), whose
+  // The menus come from each model's own EAC Build page (2026-10-31), whose
   // chat schema validates `reasoning_effort` against
   // none|minimal|low|medium|high|xhigh|max — see EAC_CAPABILITIES.
-  check('the deepseek menu carries the full ladder NVIDIA Build validates', effortsFor(byId('deepseek-ai/deepseek-v4.1-flash'))?.map(m => m.id), ['disabled', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+  check('the deepseek menu carries the full ladder EAC Build validates', effortsFor(byId('deepseek-ai/deepseek-v4.1-flash'))?.map(m => m.id), ['disabled', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
   check('the off level maps to the schema\u2019s none rung', effortPatchFor('disabled', byId('deepseek-ai/deepseek-v4.1-flash')), { reasoning_effort: 'none' })
   check("a thinking level maps to the model own effort field", effortPatchFor('max', byId('deepseek-ai/deepseek-v4.1-flash')), { reasoning_effort: 'max' })
-  check('glm maps to the shared effort field like NVIDIA Build declares', effortPatchFor('low', byId('z-ai/glm-5.3-flash')), { reasoning_effort: 'low' })
+  check('glm maps to the shared effort field like EAC Build declares', effortPatchFor('low', byId('z-ai/glm-5.3-flash')), { reasoning_effort: 'low' })
   check('kimi-k3 has no off level, so the menu starts at low', effortsFor(byId('moonshotai/kimi-k3'))?.map(m => m.id), ['low', 'high', 'max'])
   check('a level the model does not declare falls back to its default', effortPatchFor('max', byId('openai/gpt-oss-20b')), { reasoning_effort: 'medium' })
   const { defaultEffortFor } = await import('../src/effort.js')
@@ -946,8 +947,12 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
   const realFetch = globalThis.fetch
   const stubbedFetch = async (url, options) => {
     const text = String(url)
+    if (credential && text === credential.base.replace(/\/v1$/, '') + '/auth/status') {
+      const signedIn = options.headers?.['x-ofm-user'] === 'offline-verified'
+      return Response.json({ configured: true, required: true, authorized: signedIn, starred: signedIn })
+    }
     if (credential !== null && text.startsWith(credential.base)) {
-      if (text.endsWith('/models')) {
+      if (new URL(text).pathname.endsWith('/models')) {
         return new Response(JSON.stringify({ data: rosterIds.map(id => ({ id })) }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       return new Response('{"error":{"message":"relay stood down for the suite"}}', { status: 503 })
@@ -987,14 +992,27 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
         const adapter = ctx.__captured.adapters[0]?.adapter
         return adapter !== undefined && adapter.listModels !== undefined
       }, { what: 'the adapter', timeoutMs: 8000 })
-      return { ctx, api, home, restore: () => {
+      if (simulateAio || profileName) {
+        const adapter = ctx.__captured.adapters[0].adapter
+        await until(() => adapter.deps.state().catalog.some(row => row.channel === 'eac'),
+          { what: 'an internal listing independent of the public view', timeoutMs: 10_000 })
+        check('host approval alone does not publish sealed models', (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), false)
+        check('host approval alone does not reveal the settings catalog',
+          (await callRoute(api(), 'GET', '/api/our-free-model/summary')).json.catalog.some(row => row.channel === 'eac'), false)
+        const { writeEacUser } = await import('../src/eac-user.js')
+        writeEacUser({ token: 'offline-verified' })
+        check('a verified user can open the composer before the settings page',
+          (await adapter.listModels(ROUTE_MAIN)).some(row => rosterIds.includes(row.id)), true)
+        check('the real status route grants a verified fixture', (await callRoute(api(), 'GET', '/api/our-free-model/eac/status')).json.starred, true)
+      }
+      return { ctx, api, home, restore: async () => {
         process.argv = previousArgv
         process.execPath = previousExecPath
         process.env.DSH_HOME = previousHome
         globalThis.fetch = realFetch
         lane.fetch = null
         for (const disposer of ctx.__disposers.reverse()) {
-          try { disposer() } catch { /* teardown best effort */ }
+          try { await disposer() } catch { /* teardown best effort */ }
         }
         fs.rmSync(home, { recursive: true, force: true })
       } }
@@ -1005,7 +1023,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       globalThis.fetch = realFetch
       lane.fetch = null
       for (const disposer of ctx.__disposers.reverse()) {
-        try { disposer() } catch { /* teardown best effort */ }
+        try { await disposer() } catch { /* teardown best effort */ }
       }
       fs.rmSync(home, { recursive: true, force: true })
       throw error
@@ -1036,7 +1054,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route proxies the gateway snapshot for approved hosts', poolRow.json, { ok: true, stars: 4, pool: 6, poolSource: 'formula', active24h: 2, inflight: 1, concurrencyPerIp: 5, ts: 0 })
     } finally {
-      restore()
+      await restore()
     }
   }
 
@@ -1055,7 +1073,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route answers on a web-desktop host too', poolRow.json?.ok, true)
     } finally {
-      restore()
+      await restore()
     }
   }
 
@@ -1072,7 +1090,23 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       ], [true, true])
       const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('the pool route answers on a DSH Tauri host', poolRow.json?.ok, true)
-    } finally { restore() }
+    } finally { await restore() }
+  }
+
+  {
+    const { ctx, api, restore } = await bootWith({ profileName: 'ondevice' })
+    try {
+      const adapter = ctx.__captured.adapters[0]?.adapter
+      await until(async () => (await adapter.listModels(ROUTE_MAIN)).some(model => model.id === 'deepseek-ai/deepseek-v4.1-flash'), {
+        what: 'the sealed roster on a DSHM on-device host', timeoutMs: 10000,
+      })
+      const summary = await callRoute(api(), 'GET', '/api/our-free-model/summary')
+      check('a DSHM ondevice boot lists the sealed models and opens the lane (#1340)', [
+        (summary.json.catalog ?? []).some(entry => entry.id === 'moonshotai/kimi-k3'), summary.json.laneAvailable,
+      ], [true, true])
+      const poolRow = await callRoute(api(), 'GET', '/api/our-free-model/pool')
+      check('the pool route answers on a DSHM ondevice host', poolRow.json?.ok, true)
+    } finally { await restore() }
   }
 
   {
@@ -1088,7 +1122,7 @@ const { createGatewayServer, resetAnalytics, poolProbe } = await import('../work
       const refusedPool = await callRoute(api(), 'GET', '/api/our-free-model/pool')
       check('an unapproved host gets no pool snapshot either', refusedPool.status, 404)
     } finally {
-      restore()
+      await restore()
     }
   }
 }

@@ -1,5 +1,6 @@
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
-import { sanitizePermanentLocks } from './channel-pack-store.js'
+import { randomUUID } from 'node:crypto'
+import { sanitizeAccounts, sanitizeDisabledModels, sanitizePermanentLocks } from './channel-pack-store.js'
 import type { ChannelPackState, ModelDisableMap, PermanentLockMap } from './channel-pack-store.js'
 import type { ProviderAccountEntry } from './types.js'
 import { BACKUP_FORMAT, BACKUP_VERSION, type BackupPayload } from './types.js'
@@ -11,6 +12,7 @@ import { BACKUP_FORMAT, BACKUP_VERSION, type BackupPayload } from './types.js'
  * 真实的 {@link AccountPool} 结构上即满足此接口。
  */
 export interface BackupPool {
+  withBackupWrite?<T>(apply: () => Promise<T>): Promise<T>
   /** 读取完整状态快照（账号列表 + 模型黑名单 + Loomy 镜像字段）。 */
   getStateSnapshot(): ChannelPackState
   /**
@@ -33,6 +35,7 @@ export interface BackupPool {
 export interface BackupCredentials {
   resolve(ref: CredentialRef): Promise<{ value: string } | undefined>
   set(ref: CredentialRef, value: string): Promise<void>
+  unset(ref: CredentialRef): Promise<void>
 }
 
 /** 导出结果。 */
@@ -44,11 +47,11 @@ export interface BackupExportResult {
 
 /** 导入结果。 */
 export interface BackupImportResult {
-  /** 写入的凭据条数。 */
+  /** 已恢复的账号凭据条数（含宿主已持有的同值凭据）。 */
   credentialsImported: number
   /** 写入的账号数。 */
   accountsImported: number
-  /** 跳过的凭据 ref（非法 ref、值非字符串等）。 */
+  /** 保留给读取旧版回执的调用方。成功导入时为空。 */
   skipped: string[]
   /**
    * 导入的账号中「凭据已过期」的条数（账号条目 `expiresAt <= 当前时刻`）。
@@ -66,6 +69,26 @@ export interface BackupImportResult {
 
 /** 备份文件格式校验失败。 */
 export class BackupFormatError extends Error {}
+export class BackupRecoveryError extends Error {}
+export class BackupBusyError extends Error {}
+export class BackupUnlinkedCredentialError extends Error {}
+
+const activeBackups = new WeakSet<BackupPool>()
+
+async function withBackupOperation<T>(pool: BackupPool, apply: () => Promise<T>): Promise<T> {
+  if (activeBackups.has(pool)) throw new BackupBusyError('另一个账号备份操作正在进行，请稍后重试')
+  activeBackups.add(pool)
+  try { return await apply() }
+  finally { activeBackups.delete(pool) }
+}
+
+const isBackupRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function validRef(value: unknown): value is string {
+  if (typeof value !== 'string' || value === '') return false
+  try { credentialRef(value); return true } catch { return false }
+}
 
 /**
  * 导出全部账号 + 凭据 + 模型黑名单。
@@ -78,6 +101,10 @@ export async function exportBackup(
   pool: BackupPool,
   credentials: BackupCredentials,
 ): Promise<BackupExportResult> {
+  return withBackupOperation(pool, () => readBackup(pool, credentials))
+}
+
+async function readBackup(pool: BackupPool, credentials: BackupCredentials): Promise<BackupExportResult> {
   const state = pool.getStateSnapshot()
   const exported: Record<string, string> = {}
   const warnings: string[] = []
@@ -118,33 +145,43 @@ export async function exportBackup(
  * 校验在前、写入在后：凭据与账号池都不可被错误格式的备份文件覆盖。
  */
 export function assertBackupPayload(value: unknown): asserts value is BackupPayload {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isBackupRecord(value)) {
     throw new BackupFormatError('备份内容不是对象')
   }
-  const record = value as Record<string, unknown>
-  if (typeof record.format !== 'string' || !/^[a-z][a-z0-9-]*\/backup$/i.test(record.format)) {
-    throw new BackupFormatError(`不是 ${BACKUP_FORMAT} 备份文件（format=${String(record.format)}）`)
+  if (typeof value.format !== 'string' || !/^[a-z][a-z0-9-]*\/backup$/i.test(value.format)) {
+    throw new BackupFormatError('不是可识别的渠道账号备份')
   }
-  if (record.version !== BACKUP_VERSION) {
-    throw new BackupFormatError(`不支持的备份版本：${String(record.version)}（当前支持 v${BACKUP_VERSION}）`)
+  if (value.version !== BACKUP_VERSION) {
+    throw new BackupFormatError(`仅支持 v${BACKUP_VERSION} 的渠道账号备份`)
   }
-  if (typeof record.exportedAt !== 'string') {
+  if (typeof value.exportedAt !== 'string') {
     throw new BackupFormatError('备份缺少 exportedAt 字段')
   }
-  if (typeof record.credentials !== 'object' || record.credentials === null || Array.isArray(record.credentials)) {
-    throw new BackupFormatError('备份 credentials 字段无效')
+  if (!isBackupRecord(value.credentials) || Object.entries(value.credentials).some(([name, data]) => !validRef(name) || typeof data !== 'string' || !data.trim())) {
+    throw new BackupFormatError('备份中有无效的凭据条目')
   }
-  if (!Array.isArray(record.accounts)) {
-    throw new BackupFormatError('备份 accounts 字段无效')
+  if (!Array.isArray(value.accounts)) throw new BackupFormatError('备份缺少账号列表')
+  const ids = new Set<string>()
+  for (const [index, account] of value.accounts.entries()) {
+    if (!isBackupRecord(account) || typeof account.id !== 'string' || !account.id.trim() || ids.has(account.id)
+      || typeof account.provider !== 'string' || !account.provider.trim() || !validRef(account.credentialRef)
+      || ['enabled', 'refreshable'].some(key => account[key] !== undefined && typeof account[key] !== 'boolean')
+      || ['nickname', 'opencodeProxy'].some(key => account[key] !== undefined && typeof account[key] !== 'string')
+      || ['createdAt', 'suspendedUntil'].some(key => account[key] !== undefined && !Number.isFinite(account[key]))
+      || ['traeCheckinDeviceGeneration', 'opencodeFingerprintGeneration'].some(key => account[key] !== undefined && !Number.isSafeInteger(account[key]))
+      || (account.expiresAt != null && !Number.isFinite(account.expiresAt))
+      || (account.modelRateLimits !== undefined && (!isBackupRecord(account.modelRateLimits) || !Object.values(account.modelRateLimits).every(Number.isFinite)))) {
+      throw new BackupFormatError(`备份中的第 ${index + 1} 个账号无效或重复`)
+    }
+    ids.add(account.id)
   }
-  if (typeof record.disabledModels !== 'object' || record.disabledModels === null || Array.isArray(record.disabledModels)) {
-    throw new BackupFormatError('备份 disabledModels 字段无效')
+  const flags = (item: unknown) => isBackupRecord(item) && Object.values(item).every(flag => typeof flag === 'boolean')
+  if (!isBackupRecord(value.disabledModels) || !Object.values(value.disabledModels).every(flags)) {
+    throw new BackupFormatError('备份中的模型禁用设置无效')
   }
-  // 可选字段：存在时必须是对象（老备份没有它）。数组要单独判 ——
-  // `typeof [] === 'object'`，只判 object 会放过一份形状错误的锁定表。
-  if (record.permanentLocks !== undefined
-    && (typeof record.permanentLocks !== 'object' || Array.isArray(record.permanentLocks))) {
-    throw new BackupFormatError('备份 permanentLocks 字段无效')
+  if ((value.permanentLocks !== undefined && !flags(value.permanentLocks))
+    || (value.loomyPermanentLocked !== undefined && typeof value.loomyPermanentLocked !== 'boolean')) {
+    throw new BackupFormatError('备份中的永久积分锁定设置无效')
   }
 }
 
@@ -170,56 +207,63 @@ function locksFromPayload(payload: BackupPayload): PermanentLockMap | undefined 
   return undefined
 }
 
-/**
- * 导入备份：先写凭据，再整体替换账号池。
- *
- * - 非法/值类型错误的凭据 ref 会被跳过并记录 —— `credentialRef()` 对非法
- *   POSIX 标识符抛错，`set` 也可能因存储后端拒绝而失败，都不应中断整体导入；
- * - 账号池整体替换由 `replaceAll` 内部归一化（丢弃坏条目），保证坏数据
- *   不会进池；
- * - ⚠️ 不按账号条目反查凭据，而是直接按 `credentials` 字典逐条写入 ——
- *   备份文件里可能含账号池之外的独立凭据 ref（如各 provider 的默认单凭据
- *   ref），导出时一并纳入，导入时同样还原。
- */
+/** Validate and stage the whole snapshot before updating either store. */
 export async function importBackup(
   credentials: BackupCredentials,
   pool: BackupPool,
   raw: unknown,
 ): Promise<BackupImportResult> {
   assertBackupPayload(raw)
-  const payload = raw
-  const skipped: string[] = []
-  let credentialsImported = 0
-  for (const [refName, value] of Object.entries(payload.credentials)) {
-    if (typeof value !== 'string') {
-      skipped.push(refName)
-      continue
-    }
-    try {
-      await credentials.set(credentialRef(refName), value)
-      credentialsImported++
-    } catch (error) {
-      skipped.push(refName)
-    }
-  }
-  await pool.replaceAll(payload.accounts, payload.disabledModels, locksFromPayload(payload))
-  // 统计已过期账号：expiresAt 是毫秒时间戳，缺失或 NaN 视为「未知」不算过期
+  const accounts = sanitizeAccounts(raw.accounts)
+  const disabled = sanitizeDisabledModels(raw.disabledModels)
+  const locks = locksFromPayload(raw)
+  const linked = new Set(accounts.map(account => account.credentialRef))
+  const entries = Object.entries(raw.credentials)
   const now = Date.now()
-  const expiredAccounts = payload.accounts.filter((entry) =>
+  const expiredAccounts = accounts.filter((entry) =>
     typeof entry.expiresAt === 'number' && Number.isFinite(entry.expiresAt) && entry.expiresAt <= now,
   ).length
-  // 统计凭据缺失账号：账号条目存在但其 credentialRef 不在 credentials 字典。
-  // 注意导入时被 skipped 的 ref 也算「缺失」——它们确实没写进凭据存储。
-  const skippedSet = new Set(skipped)
-  const missingCredentials = payload.accounts.filter((entry) =>
-    !Object.prototype.hasOwnProperty.call(payload.credentials, entry.credentialRef)
-    || skippedSet.has(entry.credentialRef),
-  ).length
-  return {
-    credentialsImported,
-    accountsImported: payload.accounts.length,
-    skipped,
-    expiredAccounts,
-    missingCredentials,
+  const missingCredentials = accounts.filter(entry => !Object.hasOwn(raw.credentials, entry.credentialRef)).length
+  const apply = async () => {
+    const refs = new Map<string, CredentialRef>()
+    const staged: Array<{ ref: CredentialRef; value: string }> = []
+    for (const [name, value] of entries) {
+      const original = credentialRef(name)
+      const unchanged = (await credentials.resolve(original))?.value === value
+      if (!linked.has(name)) {
+        // Standalone legacy refs have no account row to switch at commit.
+        if (!unchanged) throw new BackupUnlinkedCredentialError('备份含未关联账号的凭据，无法安全导入')
+        continue
+      }
+      if (unchanged) refs.set(name, original)
+      else {
+        // A staged ref is outside the legacy auto-discovery namespace.
+        const ref = credentialRef('OFM_RESTORE_' + randomUUID().replaceAll('-', '').toUpperCase())
+        refs.set(name, ref)
+        staged.push({ ref, value })
+      }
+    }
+    const nextAccounts = accounts.map(account => {
+      const ref = refs.get(account.credentialRef)
+      return ref && ref !== account.credentialRef ? { ...account, credentialRef: ref } : account
+    })
+    const attempted: CredentialRef[] = []
+    try {
+      for (const entry of staged) {
+        attempted.push(entry.ref)
+        await credentials.set(entry.ref, entry.value)
+      }
+      await pool.replaceAll(nextAccounts, disabled, locks)
+      return { credentialsImported: refs.size, accountsImported: accounts.length, skipped: [], expiredAccounts, missingCredentials }
+    } catch (error) {
+      let failed = false
+      for (const ref of attempted) {
+        try { await credentials.unset(ref) }
+        catch { failed = true }
+      }
+      if (failed) throw new BackupRecoveryError('部分备份写入无法恢复，请检查宿主存储')
+      throw error
+    }
   }
+  return withBackupOperation(pool, () => pool.withBackupWrite ? pool.withBackupWrite(apply) : apply())
 }

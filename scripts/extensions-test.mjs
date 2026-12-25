@@ -24,6 +24,8 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
+import { DEFAULT_REGISTRY_URL, OFFICIAL_REGISTRY_MIRRORS } from '../src/registry-locators.js'
+import { officialSources } from '../src/plugin-platform/sources/config.mjs'
 
 process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
 
@@ -31,9 +33,13 @@ process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
 // run: which workers loaded, and which were asked to terminate.
 const workersLoaded = new Set()
 const workersStopped = new Set()
+const workerLoadIds = []
 const workerPostMessage = Worker.prototype.postMessage
 Worker.prototype.postMessage = function (message, ...rest) {
-  if (message !== null && typeof message === 'object' && message.action === 'load') workersLoaded.add(this)
+  if (message !== null && typeof message === 'object' && message.action === 'load') {
+    workersLoaded.add(this)
+    workerLoadIds.push(message.manifest?.id ?? '')
+  }
   return workerPostMessage.call(this, message, ...rest)
 }
 const workerTerminate = Worker.prototype.terminate
@@ -91,7 +97,9 @@ export default {
     }
   },
   async selfTest(ctx) {
-    return { ok: true, message: 'fixture self-test' }
+    const previousRegion = await ctx.storage.get('region')
+    await ctx.storage.set('region', ctx.config.region ?? 'us')
+    return { ok: true, message: previousRegion ?? 'fixture self-test' }
   },
 }
 `
@@ -156,7 +164,8 @@ function makeRegistry() {
     schemaVersion: 1, id: 'fixture-kilo', version: '2.0.0', type: 'channel',
     name: 'Fixture Kilo', description: 'takes the kilo lane over', author: 'test', license: 'MIT',
     replaces: 'kilo',
-    permissions: { network: [upstreamOrigin], secrets: [], storage: false },
+    permissions: { network: [upstreamOrigin], secrets: ['apiKey'], storage: false },
+    config: [{ key: 'region', type: 'text', label: 'Region', default: 'us' }],
     models: [{ id: 'kilo-auto/free', name: 'Kilo Auto Free', contextWindow: 256000, maxOutput: 32768 }],
   }
   const enhancementManifest = {
@@ -197,8 +206,34 @@ function makeRegistry() {
 let registryPort
 let registryPayload
 let signature
+let slowRegistryRequests = 0
+let slowRegistryClosed = 0
+const slowSockets = new Set()
+let slowModelRequests = 0
+let slowModelGate = true
+const slowModelSockets = new Set()
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x')
+  if (url.pathname === '/slow-models') {
+    slowModelRequests += 1
+    slowModelSockets.add(req.socket)
+    req.socket.once('close', () => slowModelSockets.delete(req.socket))
+    res.writeHead(200, { 'content-type': 'application/json' })
+    if (slowModelGate) { res.end('{}'); return }
+    res.write('{')
+    return
+  }
+  if (url.pathname === '/slow-registry.json' || url.pathname === '/slow-registry.sig') {
+    slowRegistryRequests += 1
+    slowSockets.add(req.socket)
+    res.once('close', () => {
+      slowRegistryClosed += 1
+      slowSockets.delete(req.socket)
+    })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.write('{')
+    return
+  }
   if (url.pathname === '/registry.json') {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(registryPayload))
@@ -240,6 +275,43 @@ process.env.OFM_EXTENSIONS_REGISTRY = `http://127.0.0.1:${registryPort}/registry
 process.env.OFM_EXTENSIONS_PUBLIC_KEY = publicKeySpki
 process.env.OUR_FREE_MODEL_BASE = 'http://127.0.0.1:1'
 process.env.OUR_FREE_MODEL_KILO_BASE = 'http://127.0.0.1:2'
+
+console.log('=== 0. shared registry defaults preserve legacy environment overrides ===')
+{
+  const savedRepository = process.env.OFM_EXTENSIONS_REPO
+  const savedRegistry = process.env.OFM_EXTENSIONS_REGISTRY
+  try {
+    delete process.env.OFM_EXTENSIONS_REPO
+    delete process.env.OFM_EXTENSIONS_REGISTRY
+    const defaults = await import('../src/extensions.js?registry-locator-defaults')
+    const expected = [
+      'https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json',
+      'https://cdn.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/registry.json',
+      'https://gcore.jsdelivr.net/gh/Ebony-Vinyl/ofm-extensions@main/registry.json',
+      'https://gh-proxy.com/https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json',
+    ]
+    check('legacy defaults retain the original registry.json mirror order', defaults.registrySources(), expected)
+    const official = officialSources()
+    const legacy = official.find(source => source.format === 'legacy')
+    const native = official.find(source => source.format === 'native')
+    check('legacy registry callers use the same default mirror list', defaults.registrySources(), legacy.mirrors.map(mirror => mirror.indexUrl))
+    check('native and legacy defaults share the same base list', native.mirrors.map(mirror => mirror.artifactBaseUrl.replace(/artifacts\/$/, '')), legacy.mirrors.map(mirror => mirror.artifactBaseUrl))
+    check('the shared default URL is the first legacy registry mirror', DEFAULT_REGISTRY_URL, expected[0])
+    check('shared locator records cannot be mutated', Object.isFrozen(OFFICIAL_REGISTRY_MIRRORS) && OFFICIAL_REGISTRY_MIRRORS.every(Object.isFrozen), true)
+    process.env.OFM_EXTENSIONS_REGISTRY = ''
+    check('an empty registry override retains the defaults', defaults.registrySources(), expected)
+    process.env.OFM_EXTENSIONS_REPO = 'fixture-owner/custom-registry'
+    const custom = await import('../src/extensions.js?registry-locator-repository')
+    check('the legacy repository override still applies to every mirror', custom.registrySources(), expected.map(url => url.replace('Ebony-Vinyl/ofm-extensions', 'fixture-owner/custom-registry')))
+    process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+    check('an explicit registry override wins over the repository override', custom.registrySources(), [savedRegistry])
+    check('the registry override is read at call time', defaults.registrySources(), [savedRegistry])
+  } finally {
+    if (savedRepository === undefined) delete process.env.OFM_EXTENSIONS_REPO
+    else process.env.OFM_EXTENSIONS_REPO = savedRepository
+    process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+  }
+}
 
 const { createExtensionRuntime, verifyRegistrySignature, parseRegistry, scanExtensionSource, parseExtensionManifest } = await import('../src/extensions.js')
 const { createRuntimeStores, createModelRuntime } = await import('../src/core/runtime.js')
@@ -424,7 +496,46 @@ console.log('\n=== 7. disable and uninstall tear the lane down cleanly ===')
   const audit = fs.readFileSync(path.join(runtimeDataDir, 'extensions', 'audit.jsonl'), 'utf8').trim().split('\n')
   check('the audit log names every action', audit.length >= 8, true)
   check('the audit lines are json', JSON.parse(audit.at(-1)).action, 'set-enabled')
+  const extensionDir = path.join(runtimeDataDir, 'extensions')
+  const configFile = path.join(extensionDir, 'config.json')
+  const secretsFile = path.join(extensionDir, 'secrets.json')
+  const storageFile = path.join(extensionDir, 'storage', 'fixture-channel.json')
+  const packageDir = path.join(extensionDir, 'packages', 'fixture-channel')
+  check('the plugin persisted its local storage', JSON.parse(fs.readFileSync(storageFile, 'utf8')), { region: 'us' })
+  await extensions.saveConfig('fixture-kilo', { region: 'peer' })
+  await extensions.saveSecret('fixture-kilo', 'apiKey', 'peer-only-value')
+  const savedSecrets = fs.readFileSync(secretsFile, 'utf8')
+  const corruptSecrets = '{"values":sensitive-fixture}'
+  fs.writeFileSync(secretsFile, corruptSecrets)
+  try {
+    await assert.rejects(() => extensions.uninstall('fixture-channel'), error =>
+      /invalid extension values store/.test(error.message) && !error.message.includes('sensitive-fixture'))
+    check('unreadable secrets are preserved for recovery', fs.readFileSync(secretsFile, 'utf8'), corruptSecrets)
+  } finally {
+    fs.writeFileSync(secretsFile, savedSecrets)
+  }
+  const removeFile = fs.rmSync
+  fs.rmSync = (file, options) => {
+    if (file === storageFile) throw Object.assign(new Error('EACCES: fixture storage removal denied'), { code: 'EACCES' })
+    return removeFile(file, options)
+  }
+  try {
+    await assert.rejects(() => extensions.uninstall('fixture-channel'), error => error.code === 'EACCES')
+  } finally {
+    fs.rmSync = removeFile
+  }
+  check('a cleanup failure keeps the install record available for retry', extensions.listInstalled().some(row => row.id === 'fixture-channel'), true)
+  check('a cleanup failure keeps the package available for retry', fs.existsSync(packageDir), true)
+  await extensions.uninstall('fixture-channel')
+  check('uninstall removes the plugin storage and package', [fs.existsSync(storageFile), fs.existsSync(packageDir)], [false, false])
+  check('uninstall preserves another plugin configuration', JSON.parse(fs.readFileSync(configFile, 'utf8')).values, { 'fixture-kilo': { region: 'peer' } })
+  check('uninstall preserves another plugin secrets', JSON.parse(fs.readFileSync(secretsFile, 'utf8')).values, { 'fixture-kilo': { apiKey: 'peer-only-value' } })
   await extensions.uninstall('fixture-kilo')
+  check('uninstall removes empty configuration and secrets files', [fs.existsSync(configFile), fs.existsSync(secretsFile), fs.existsSync(storageFile)], [false, false, false])
+  const reinstalled = await extensions.install('fixture-channel')
+  check('reinstall does not recover the old configuration', reinstalled.values, {})
+  check('reinstall does not recover the old secret', reinstalled.secrets[0].hasValue, false)
+  check('reinstall does not recover old local storage', await extensions.runSelfTest('fixture-channel'), { ok: true, message: 'fixture self-test' })
   await extensions.uninstall('fixture-channel')
   modelRuntime.syncExtensionCatalog()
   check('uninstall clears the lane', modelRuntime.catalog.some(row => row.channel === 'extension'), false)
@@ -437,22 +548,30 @@ console.log('\n=== 7.5 the soak updater: first-sight stamp, window, auto-install
   // soak past its supply-chain window, and only one the user left enabled.
   // Registry rollback must read "no update", never "downgrade available".
   await extensions.install('fixture-enhancement')
-  const registry = JSON.parse(JSON.stringify(registryPayload))
-  const row = registry.plugins.find(plugin => plugin.id === 'fixture-enhancement')
-  row.version = '1.2.0'
-  registryPayload = registry
-  signature = crypto.sign(null, Buffer.from(stableStringify(registry)), privateKey).toString('base64')
-  await extensions.refreshRegistry({ force: true })
-  const one = extensions.updatesAvailable().find(update => update.id === 'fixture-enhancement')
+  const initial = registryPayload
+  const offer = version => {
+    registryPayload = structuredClone(initial)
+    if (version === null) registryPayload.plugins = registryPayload.plugins.filter(plugin => plugin.id !== 'fixture-enhancement')
+    else registryPayload.plugins.find(plugin => plugin.id === 'fixture-enhancement').version = version
+    signature = crypto.sign(null, Buffer.from(stableStringify(registryPayload)), privateKey).toString('base64')
+    return extensions.refreshRegistry({ force: true })
+  }
+  const pending = () => extensions.updatesAvailable().find(update => update.id === 'fixture-enhancement')
+  await offer('1.2.0')
+  const one = pending()
   check('a newer registry version is noticed with a soak clock', [one?.from, one?.to, one?.ready], ['1.1.0', '1.2.0', false])
   check('the first sight stamped the install record', typeof one?.seenAt === 'number' && one.seenAt > 0, true)
   const parked = await extensions.autoUpdate()
   check('a disabled update stays parked', parked.installed.length, 0)
   await extensions.setEnabled('fixture-enhancement', true)
   const lockPath = path.join(runtimeDataDir, 'extensions', 'installed.json')
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
-  lock.extensions['fixture-enhancement'].updateSeen = Date.now() - 3 * 60 * 60 * 1000
-  fs.writeFileSync(lockPath, JSON.stringify(lock, null, 1))
+  const oldStamp = Date.now() - 3 * 60 * 60 * 1000
+  const ageOffer = () => {
+    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+    lock.extensions['fixture-enhancement'].updateSeen = oldStamp
+    fs.writeFileSync(lockPath, JSON.stringify(lock, null, 1))
+  }
+  ageOffer()
   const done = await extensions.autoUpdate()
   check('a soaked, enabled update installs itself', done.installed, [{ id: 'fixture-enhancement', from: '1.1.0', to: '1.2.0' }])
   const after = extensions.listInstalled().find(item => item.id === 'fixture-enhancement')
@@ -461,6 +580,35 @@ console.log('\n=== 7.5 the soak updater: first-sight stamp, window, auto-install
   check('the auto-update is audited', JSON.parse(audit.at(-1)).action, 'auto-update')
   const view = extensions.registryView().plugins.find(plugin => plugin.id === 'fixture-enhancement')
   check('installed at the registry version reads no update pending', view.updateAvailable, false)
+
+  const installed = JSON.parse(fs.readFileSync(lockPath, 'utf8')).extensions['fixture-enhancement']
+  check('installation consumes the entire observation', 'updateSeen' in installed || 'updateSeenVersion' in installed, false)
+  await offer('1.3.0')
+  const nextUpdate = pending()
+  check('a second release starts a fresh soak', [nextUpdate?.from, nextUpdate?.to, nextUpdate?.ready], ['1.2.0', '1.3.0', false])
+  check('the second release does not inherit the old stamp', nextUpdate?.seenAt > oldStamp + 2 * 60 * 60 * 1000, true)
+
+  // Change the offer before installation, with no intervening write to the package.
+  ageOffer()
+  await offer('1.4.0')
+  check('a replacement candidate starts over even before installation', pending()?.ready, false)
+  ageOffer()
+  await offer('1.3.0')
+  check('a lower candidate above the installed release starts over too', pending()?.ready, false)
+  for (const version of ['1.2.0', '1.1.0', null]) {
+    ageOffer()
+    await offer(version)
+    check('a registry rollback or withdrawal offers no update: ' + version, pending(), undefined)
+    await offer('1.3.0')
+    check('a relisted candidate has to soak again after ' + version, pending()?.ready, false)
+  }
+  // Both hosts start their refresh and automatic update on the same tick.
+  ageOffer()
+  const refresh = offer('1.4.0')
+  const tick = await extensions.autoUpdate()
+  await refresh
+  check('the tick waits for the new registry before using a mature stamp', tick, { installed: [], failed: [], checked: 0 })
+  check('the tick starts a new window for the new offer', pending()?.ready, false)
   await extensions.uninstall('fixture-enhancement')
 }
 
@@ -489,6 +637,146 @@ console.log('\n=== 8. reconciling the market never orphans a worker ===')
   const orphaned = [...workersLoaded].filter(worker => !workersStopped.has(worker))
   check('every worker that ever loaded was terminated', orphaned.length, 0)
   check('the run spawned workers, so the check above is not vacuous', workersLoaded.size > 0, true)
+}
+
+console.log('\n=== 9. dispose aborts in-flight fetches and keeps stopped runtimes inert ===')
+{
+  const disposeDir = path.join(dataDir, 'dispose-registry')
+  const savedRegistry = process.env.OFM_EXTENSIONS_REGISTRY
+  process.env.OFM_EXTENSIONS_REGISTRY = `http://127.0.0.1:${registryPort}/slow-registry.json`
+  const beforeRequests = slowRegistryRequests
+  const beforeClosed = slowRegistryClosed
+  let runtime
+  try {
+    runtime = createExtensionRuntime({ dataDir: disposeDir, logger: { warn: () => {} }, hostVersion: '2.8.1' })
+    let refreshSettled = false
+    const refreshing = runtime.refreshRegistry({ force: true })
+    refreshing.then(() => { refreshSettled = true }, () => { refreshSettled = true })
+    const deadline = Date.now() + 5000
+    while (slowRegistryRequests - beforeRequests < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('both in-flight registry fetches reached the slow mirror', slowRegistryRequests - beforeRequests, 2)
+    const disposing = runtime.dispose()
+    check('dispose is idempotent', runtime.dispose() === disposing, true)
+    const settledPromptly = await Promise.race([
+      refreshing.then(() => true, () => true),
+      new Promise(resolve => setTimeout(() => resolve(false), 2000)),
+    ])
+    await disposing
+    await Promise.resolve()
+    check('the in-flight registry refresh rejects promptly after dispose', settledPromptly, true)
+    check('dispose waits for the aborted registry refresh to settle', refreshSettled, true)
+    const closeDeadline = Date.now() + 1000
+    while (slowRegistryClosed - beforeClosed < 2 && Date.now() < closeDeadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('the aborted registry sockets are closed', slowRegistryClosed - beforeClosed, 2)
+    check('an aborted refresh writes no cache', fs.existsSync(path.join(disposeDir, 'extensions', 'registry-cache.json')), false)
+    const stopped = error => /stopped/i.test(String(error?.message ?? error))
+    check('the aborted refresh fails as stopped', await refreshing.then(() => false, stopped), true)
+    const requestsAfterDispose = slowRegistryRequests
+    check('a disposed runtime refuses new registry work', await runtime.refreshRegistry({ force: true }).then(() => false, stopped), true)
+    check('a disposed runtime refuses new installs', await runtime.install('missing-extension').then(() => false, stopped), true)
+    check('a disposed runtime refuses page RPCs', await runtime.pageRpc('missing-plugin', 'page', 'plugin.info').then(() => false, stopped), true)
+    check('a disposed runtime serves no cover fetch', await runtime.coverImage('missing-plugin'), null)
+    const stoppedCall = async run => {
+      try { await run(); return false } catch (error) { return stopped(error) }
+    }
+    check('a disposed runtime refuses config and secret writes', [
+      await stoppedCall(() => runtime.saveConfig('missing', {})),
+      await stoppedCall(() => runtime.saveSecret('missing', 'key', 'value')),
+    ], [true, true])
+    check('a disposed runtime refuses pin, enable, rollback and uninstall mutations', [
+      await stoppedCall(() => runtime.setPinnedVersion('missing', null)),
+      await stoppedCall(() => runtime.setEnabled('missing', true)),
+      await stoppedCall(() => runtime.rollback('missing', '1.0.0')),
+      await stoppedCall(() => runtime.uninstall('missing')),
+    ], [true, true, true, true])
+    check('a disposed runtime refuses self-tests, builtins, pages and update scans', [
+      await stoppedCall(() => runtime.runSelfTest('missing')),
+      await stoppedCall(() => runtime.registerBuiltin({})),
+      await stoppedCall(() => runtime.pages()),
+      await stoppedCall(() => runtime.updatesAvailable()),
+    ], [true, true, true, true])
+    await new Promise(resolve => setTimeout(resolve, 30))
+    check('a disposed runtime starts no new fetches', slowRegistryRequests, requestsAfterDispose)
+  } finally {
+    if (runtime) await runtime.dispose().catch(() => {})
+    for (const socket of slowSockets) socket.destroy()
+    if (savedRegistry === undefined) delete process.env.OFM_EXTENSIONS_REGISTRY
+    else process.env.OFM_EXTENSIONS_REGISTRY = savedRegistry
+  }
+}
+
+console.log('\n=== 10. dispose stops an in-flight remount/listModels and trims late workers ===')
+{
+  const disposeDir = path.join(dataDir, 'dispose-remount')
+  const sourcesRoot = path.join(dataDir, 'local-sources')
+  const origin = `http://127.0.0.1:${registryPort}`
+  const makeLocalChannel = (id, source, models) => {
+    const dir = path.join(sourcesRoot, id)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'main.mjs'), source)
+    fs.writeFileSync(path.join(dir, 'ofm-plugin.json'), JSON.stringify({
+      schemaVersion: 1, id, name: id, version: '1.0.0', type: 'channel',
+      main: 'main.mjs', files: ['main.mjs'],
+      permissions: { network: [origin], secrets: [], storage: false },
+      ...(models ? { models } : {}),
+    }))
+    return dir
+  }
+  const alphaId = 'remount-alpha'
+  const betaId = 'remount-beta'
+  const alphaDir = makeLocalChannel(alphaId, `export default {
+    async listModels(ctx) {
+      await ctx.fetch('${origin}/slow-models')
+      return [{ id: 'alpha-model', name: 'Alpha Model', contextWindow: 4096, maxOutput: 512, vision: false, reasoning: false }]
+    },
+    async prepareChat() { return { url: '${origin}/chat', wire: 'chat' } },
+  }
+  `)
+  const betaDir = makeLocalChannel(betaId, `export default {
+    async prepareChat() { return { url: '${origin}/chat', wire: 'chat' } },
+  }
+  `, [{ id: 'beta-model', name: 'Beta Model', contextWindow: 4096, maxOutput: 512, vision: false, reasoning: false }])
+
+  const workersBefore = new Set(workersLoaded)
+  let runtime
+  try {
+    slowModelGate = true
+    runtime = createExtensionRuntime({ dataDir: disposeDir, logger: { warn: () => {} }, hostVersion: '2.8.1' })
+    await runtime.installLocal({ path: alphaDir, acknowledgeUnsigned: true })
+    await runtime.installLocal({ path: betaDir, acknowledgeUnsigned: true })
+    check('both channel extensions mount before the race', runtime.listInstalled().filter(row => row.state === 'ready').length, 2)
+    await runtime.setEnabled(betaId, false)
+    const betaLoadsBefore = workerLoadIds.filter(id => id === betaId).length
+    slowModelGate = false
+    const requestsBefore = slowModelRequests
+    const enabling = runtime.setEnabled(betaId, true)
+    void enabling.catch(() => {})
+    const deadline = Date.now() + 5000
+    while (slowModelRequests === requestsBefore && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('the remount reached the in-flight listModels fetch', slowModelRequests > requestsBefore, true)
+    const loadsAtDispose = workerLoadIds.length
+    const disposing = runtime.dispose()
+    check('dispose is idempotent while remount is in flight', runtime.dispose() === disposing, true)
+    await disposing
+    await enabling.then(() => true, () => true)
+    await new Promise(resolve => setTimeout(resolve, 150))
+    check('no second channel worker starts after dispose', workerLoadIds.slice(loadsAtDispose).filter(id => id === betaId).length, 0)
+    check('the second channel never reloads after the disposed remount', workerLoadIds.filter(id => id === betaId).length, betaLoadsBefore)
+    check('no extension state is resurrected after dispose', runtime.listInstalled().map(row => [row.id, row.state]), [[alphaId, 'stopped'], [betaId, 'stopped']])
+    check('the disposed runtime serves no catalog rows', runtime.catalog, [])
+    const orphaned = [...workersLoaded].filter(worker => !workersBefore.has(worker) && !workersStopped.has(worker))
+    check('no worker from the disposed remount is left running', orphaned.length, 0)
+    const closeDeadline = Date.now() + 1000
+    while (slowModelSockets.size > 0 && Date.now() < closeDeadline) await new Promise(resolve => setTimeout(resolve, 10))
+    check('the in-flight remount fetch socket is closed', slowModelSockets.size, 0)
+    const secondDispose = runtime.dispose()
+    check('the second dispose returns the same idle promise', secondDispose === disposing, true)
+    check('the second dispose resolves cleanly', await secondDispose.then(() => true, () => false), true)
+  } finally {
+    if (runtime) await runtime.dispose().catch(() => {})
+    for (const socket of slowModelSockets) socket.destroy()
+    slowModelGate = true
+  }
 }
 
 server.close()

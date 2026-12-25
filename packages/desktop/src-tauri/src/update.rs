@@ -18,6 +18,7 @@ struct Receipt {
 #[derive(Debug)]
 pub struct VerifiedUpdate {
     installer: PathBuf,
+    version: semver::Version,
     sha256: String,
     directory: PathBuf,
 }
@@ -93,6 +94,7 @@ pub fn prepare(data_dir: &Path, current: &str) -> Result<VerifiedUpdate, String>
     }
     Ok(VerifiedUpdate {
         installer,
+        version,
         sha256: record.sha256,
         directory: canonical_directory,
     })
@@ -118,22 +120,40 @@ fn quote_path(value: &Path) -> String {
 fn helper_script(update: &VerifiedUpdate, current_exe: &Path, pid: u32, ack: &Path) -> String {
     format!(
         r#"$ErrorActionPreference='Stop'
+# Resolve both modules before the app exits. An inherited PowerShell 7
+# module path can otherwise shadow the Windows PowerShell 5.1 commands.
+Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1')
+Import-Module ($PSHOME + '\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1')
 Set-Content -LiteralPath {ack} -Value 'ready' -Encoding UTF8
+$stage='application-stop-timeout'
+$installed=$null
 try {{
   Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue
   if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ throw 'application did not stop' }}
+  $stage='installer-integrity'
   if ((Get-FileHash -LiteralPath {installer} -Algorithm SHA256).Hash -ne '{sha}') {{ throw 'checksum mismatch' }}
-  Set-Content -LiteralPath {result} -Value '{{"ok":true}}' -Encoding UTF8
+  $stage='installer-exit'
+  # /R can restart OFM before Start-Process returns. Let the running
+  # version confirm the outcome, without a late write from this helper.
+  Set-Content -LiteralPath {result} -Value '{{"pending":true,"targetVersion":"{version}"}}' -Encoding UTF8
   $installed=Start-Process -FilePath {installer} -ArgumentList @('/S','/R','/UPDATE') -WindowStyle Hidden -Wait -PassThru
   if ($installed.ExitCode -ne 0 -and $installed.ExitCode -ne 3010) {{ throw 'installer failed' }}
 }} catch {{
-  Set-Content -LiteralPath {result} -Value '{{"ok":false,"error":"更新安装未完成，已尝试重新打开原应用，请重新检查更新。"}}' -Encoding UTF8
-  if (Test-Path -LiteralPath {current_exe}) {{ Start-Process -FilePath {current_exe} -WindowStyle Normal }}
+  $record=@{{ ok=$false; stage=$stage; targetVersion='{version}' }}
+  if ($null -ne $installed) {{ $record.installerExitCode=[int]$installed.ExitCode }}
+  try {{
+    Set-Content -LiteralPath {result} -Value ($record | ConvertTo-Json -Compress) -Encoding UTF8
+  }} catch {{ # A cache write failure must not prevent reopening the app.
+  }}
+  if (!(Get-Process -Id {pid} -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath {current_exe})) {{
+    Start-Process -FilePath {current_exe} -WindowStyle Normal
+  }}
 }}
 "#,
         ack = quote_path(ack),
         pid = pid,
         installer = quote_path(&update.installer),
+        version = update.version,
         sha = update.sha256,
         result = quote_path(&update.directory.join("last-install.json")),
         current_exe = quote_path(current_exe)
@@ -160,10 +180,35 @@ fn ack_timed_out(elapsed: std::time::Duration, timeout: std::time::Duration) -> 
 }
 
 #[cfg(windows)]
+fn system_powershell() -> Result<PathBuf, String> {
+    let root = std::env::var_os("SystemRoot").ok_or("无法定位系统 PowerShell")?;
+    Ok(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
+}
+
+// Windows PowerShell can exit successfully without running -Command when
+// DETACHED_PROCESS is combined with CREATE_NO_WINDOW. Use the same launch
+// path for real handoffs and the Windows integration test.
+#[cfg(windows)]
+fn helper_command(powershell: &Path, script: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(powershell);
+    command
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            script,
+        ])
+        .creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command
+}
+
+#[cfg(windows)]
 pub fn handoff(update: VerifiedUpdate) -> Result<(), String> {
     use std::{
-        os::windows::process::CommandExt,
-        process::{Command, Stdio},
+        process::Stdio,
         time::{Instant, SystemTime, UNIX_EPOCH},
     };
     let executable = std::env::current_exe().map_err(|_| "无法定位当前程序")?;
@@ -173,19 +218,7 @@ pub fn handoff(update: VerifiedUpdate) -> Result<(), String> {
         .as_nanos();
     let ack = update.directory.join(format!("handoff-{nonce}.txt"));
     let script = helper_script(&update, &executable, std::process::id(), &ack);
-    let powershell =
-        PathBuf::from(std::env::var_os("SystemRoot").ok_or("无法定位系统 PowerShell")?)
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let mut helper = Command::new(powershell)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-Command",
-            &script,
-        ])
-        .creation_flags(0x08000008)
+    let mut helper = helper_command(&system_powershell()?, &script)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -196,11 +229,7 @@ pub fn handoff(update: VerifiedUpdate) -> Result<(), String> {
         if fs::read(&ack).map(|v| ack_is_ready(&v)).unwrap_or(false) {
             break true;
         }
-        if helper
-            .try_wait()
-            .map_err(|_| "无法确认安装交接进程")?
-            .is_some()
-        {
+        if !matches!(helper.try_wait(), Ok(None)) {
             break false;
         }
         if ack_timed_out(started.elapsed(), HANDOFF_ACK_TIMEOUT) {
@@ -226,6 +255,36 @@ pub fn handoff(_: VerifiedUpdate) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[cfg(windows)]
+    fn run_helper(update: &VerifiedUpdate, application: &Path) -> serde_json::Value {
+        use std::process::Stdio;
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let result_file = update.directory.join("last-install.json");
+        let acknowledgement = update.directory.join(format!("ack-{nonce}.txt"));
+        let script = helper_script(update, application, i32::MAX as u32, &acknowledgement);
+        let output = helper_command(&system_powershell().unwrap(), &script)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "PowerShell helper failed: {}",
+            output.status
+        );
+        assert!(ack_is_ready(&fs::read(&acknowledgement).unwrap()));
+        let contents = fs::read_to_string(&result_file).unwrap();
+        let record = serde_json::from_str(contents.trim_start_matches('\u{feff}')).unwrap();
+        fs::remove_file(result_file).unwrap();
+        fs::remove_file(acknowledgement).unwrap();
+        record
+    }
 
     #[test]
     fn verifies_fixed_cache_and_refuses_tamper_or_downgrade() {
@@ -260,6 +319,7 @@ mod tests {
     fn helper_quotes_paths_and_waits_before_installing() {
         let update = VerifiedUpdate {
             installer: PathBuf::from("C:/user's folder/installer.exe"),
+            version: semver::Version::new(2, 7, 3),
             sha256: "a".repeat(64),
             directory: PathBuf::from("C:/cache"),
         };
@@ -274,12 +334,147 @@ mod tests {
         assert!(
             script.find("Get-FileHash").unwrap() < script.find("$installed=Start-Process").unwrap()
         );
+        assert!(
+            script.find("{\"pending\":true").unwrap()
+                < script.find("$installed=Start-Process").unwrap()
+        );
         assert!(script.contains("@('/S','/R','/UPDATE')"));
+        assert!(script.contains("installerExitCode"));
+        assert!(!script.contains("{\"ok\":true}"));
         assert!(!script.contains("Stop-Process"));
         assert_eq!(
             quote_path(Path::new(r"\\?\C:\缓存\setup.exe")),
             "'C:\\缓存\\setup.exe'"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn helper_records_integrity_and_installer_exit_failures_without_starting_the_app() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "ofm-update-handoff-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let application = directory.join("application-must-not-start.exe");
+        let installer = directory.join("untrusted-installer.exe");
+        fs::write(&installer, b"fixture that is not executable").unwrap();
+        let mismatched = VerifiedUpdate {
+            installer,
+            version: semver::Version::new(2, 7, 3),
+            sha256: "0".repeat(64),
+            directory: directory.clone(),
+        };
+        let integrity_failure = run_helper(&mismatched, &application);
+        assert_eq!(integrity_failure["ok"], false);
+        assert_eq!(integrity_failure["stage"], "installer-integrity");
+        assert_eq!(integrity_failure["targetVersion"], "2.7.3");
+        assert!(!application.exists());
+
+        // `find.exe` with NSIS arguments exits with a usage error and performs
+        // no installation, giving the helper a real non-zero child exit code.
+        let installer =
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/find.exe");
+        let bytes = fs::read(&installer).unwrap();
+        let failing_installer = VerifiedUpdate {
+            installer,
+            version: semver::Version::new(2, 7, 3),
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+            directory: directory.clone(),
+        };
+        let installer_failure = run_helper(&failing_installer, &application);
+        assert_eq!(installer_failure["ok"], false);
+        assert_eq!(installer_failure["stage"], "installer-exit");
+        assert_eq!(installer_failure["targetVersion"], "2.7.3");
+        assert_ne!(installer_failure["installerExitCode"].as_i64().unwrap(), 0);
+        assert!(!application.exists());
+        fs::remove_file(mismatched.installer).unwrap();
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn handoff_uses_system_modules_even_with_incompatible_module_path() {
+        let dir = std::env::temp_dir().join(format!("ofm 更新 user's test {}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let modules = dir.join("Modules");
+        for (name, commands) in [
+            (
+                "Microsoft.PowerShell.Management",
+                "'Set-Content','Wait-Process','Start-Process'",
+            ),
+            ("Microsoft.PowerShell.Utility", "'Get-FileHash'"),
+        ] {
+            let folder = modules.join(name).join("7.0.0.0");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(format!("{name}.psd1")),
+                format!("@{{ ModuleVersion='7.0.0.0'; CompatiblePSEditions=@('Core'); RootModule='CoreOnly.dll'; CmdletsToExport=@({commands}) }}")
+            ).unwrap();
+        }
+        let home = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32/WindowsPowerShell/v1.0");
+        let ack = dir.join("ack");
+        let fixture = dir.join("installer.txt");
+        fs::write(&fixture, b"fixture").unwrap();
+        let update = VerifiedUpdate {
+            installer: fixture,
+            version: semver::Version::new(2, 7, 3),
+            sha256: format!("{:x}", Sha256::digest(b"fixture")),
+            directory: dir.clone(),
+        };
+        // Exercise the real command line and hash check without launching an installer.
+        let app = dir.join("original.txt");
+        fs::write(&app, b"original").unwrap();
+        let script = helper_script(&update, &app, i32::MAX as u32, &ack);
+        let module_path = std::env::join_paths([modules, home.join("Modules")]).unwrap();
+        let run = |exit_code: i32, expected: &str| {
+            let command = format!(
+                r#"$launched = ''
+function Start-Process {{
+  $script:launched += [IO.Path]::GetFileName($args[1])
+  [pscustomobject]@{{ExitCode={exit_code}}}
+}}
+{script}
+if ($launched -ne '{expected}') {{ throw "Unexpected launch: $launched" }}"#
+            );
+            let output = helper_command(&home.join("powershell.exe"), &command)
+                .env("PSModulePath", &module_path)
+                .output()
+                .unwrap();
+            let ready = fs::read(&ack).unwrap_or_default();
+            fs::remove_file(&ack).unwrap();
+            assert!(
+                output.status.success() && ack_is_ready(&ready),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        let record = dir.join("last-install.json");
+        let read_result = || {
+            let result = fs::read_to_string(&record).unwrap();
+            serde_json::from_str::<serde_json::Value>(result.trim_start_matches('\u{feff}'))
+                .unwrap()
+        };
+        run(0, "installer.txt");
+        assert_eq!(
+            read_result(),
+            serde_json::json!({"pending":true,"targetVersion":"2.7.3"})
+        );
+        run(3010, "installer.txt");
+        run(1, "installer.txtoriginal.txt");
+        let failed = read_result();
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["stage"], "installer-exit");
+        assert_eq!(failed["targetVersion"], "2.7.3");
+        assert_eq!(failed["installerExitCode"], 1);
+        fs::remove_file(&record).unwrap();
+        fs::create_dir(&record).unwrap();
+        run(0, "original.txt");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

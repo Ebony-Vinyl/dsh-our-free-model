@@ -1,3 +1,4 @@
+import { QUOTA_FALLBACK_MS } from '../../../src/account-health.js'
 /** 渠道共用的限流识别、重置时刻解析与等待时间格式化。 */
 export function formatResetIn(resetAtMs: number, nowMs: number = Date.now()): string {
   const diff = resetAtMs - nowMs
@@ -19,7 +20,7 @@ export function isRateLimited(body: string, status?: number): boolean {
 
 const RESET_TIME_PATTERN = /(?:将在|reset at)\s+([\d-]+\s+[\d:]+)\s+(UTC[+-]\d+(?::\d+)?)/i
 
-export const RATE_LIMIT_FALLBACK_MS = 3_600_000
+export const RATE_LIMIT_FALLBACK_MS = QUOTA_FALLBACK_MS
 
 export function parseRateLimitError(
   body: string,

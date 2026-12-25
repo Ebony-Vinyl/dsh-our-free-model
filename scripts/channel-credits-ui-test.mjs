@@ -6,7 +6,7 @@ export async function verifyChannelCreditsUi() {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     .replace('exports.__test = {', 'exports.__test = { ChannelCard, DICT,')
   const settle = () => new Promise(resolve => setImmediate(resolve))
-  function mount(provider, rpcImpl, storage = new Map()) {
+  function mount(provider, rpcImpl, storage = new Map(), compact = false) {
     let bundle, cursor = 0, effects = []
     const cells = [], calls = [], errors = [], events = new Map()
     const window = {
@@ -32,6 +32,7 @@ export async function verifyChannelCreditsUi() {
     const { ChannelCard, DICT } = bundle.factory(() => react).__test
     const props = {
       channel: { id: provider, name: provider },
+      compact,
       status: { accounts: { total: 2, enabled: 2 }, models: { total: 0 } },
       t: key => DICT.zh[key],
       onChanged() {},
@@ -63,7 +64,7 @@ export async function verifyChannelCreditsUi() {
     subscribe()
     return { calls, errors, cells, button, text, cleanup, events, nodes: () => nodes(render()) }
   }
-  const claimable = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'loomy', 'minimax', 'zcode'])
+  const claimable = new Set(['lobsterai', 'qoder', 'qodercn', 'trae', 'loomy', 'minimax', 'minimaxintl', 'zcode'])
   for (const provider of [...claimable, 'cline', 'raccoon', 'gemini']) {
     const app = mount(provider, async () => ({ accounts: [] }))
     await settle()
@@ -121,6 +122,26 @@ export async function verifyChannelCreditsUi() {
   assert.ok(app.text().includes('领取失败：签到凭据过期'), '后端领取失败不能伪装成无可领积分')
   app.cleanup()
 
+  const unconfirmedApp = mount('minimax', async method => {
+    if (method === 'account.list') return { accounts: accountRows }
+    if (method === 'credits.balances') return { accounts: [] }
+    if (method === 'credits.claimAll') return {
+      summary: { claimed: 0, totalCredit: 0, failed: 0, unconfirmed: 1, coversToday: 0, totalByUnit: { token: 0, credit: 0 } },
+      results: [{ accountId: 'one', outcome: { kind: 'unconfirmed', message: '签到请求已返回成功，但积分明细没有新增入账，未确认到账' } }],
+    }
+    throw new Error(`意外的 RPC ${method}`)
+  })
+  await settle()
+  unconfirmedApp.button('一键领取').props.onClick()
+  await settle()
+  const unconfirmedText = unconfirmedApp.text()
+  assert.ok(unconfirmedText.includes('未确认到账 1 个账号'), 'unconfirmed outcomes need an explicit notice')
+  assert.ok(unconfirmedText.includes('签到请求已返回成功，但积分明细没有新增入账，未确认到账'), 'notice carries backend outcome.message')
+  assert.ok(unconfirmedText.includes('稍后刷新余额或重新签到确认'), 'notice gives a retry path')
+  assert.ok(!unconfirmedText.includes('今天没有可领取的积分'), 'unconfirmed must not render as nothing to claim')
+  assert.ok(!unconfirmedText.includes('已领取 0 个账号'), 'unconfirmed must not render as success')
+  unconfirmedApp.cleanup()
+
   let resolveOld, resolveNew, readCount = 0
   const race = mount('qoder', async method => {
     if (method === 'credits.balances') {
@@ -170,8 +191,29 @@ export async function verifyChannelCreditsUi() {
   const precisionRpc = async method => ({ accounts: method === 'credits.balances'
     ? [{ accountId: 'one', balance: { total: 1999.75 } }, { accountId: 'two', balance: { total: 0 } }]
     : method === 'account.list' ? accountRows : [] })
+  const assertBalanceGroup = (card, state) => {
+    const all = card.nodes()
+    const button = all.find(node => node.type === 'button' && node.children.includes('显示完整余额'))
+    const total = all.find(node => node.props.className === 'ofm_credittotal')
+    assert.ok(button && total, state)
+    const group = all.find(node => node.children.includes(button))
+    assert.deepEqual(group.children.filter(Boolean), [total, button],
+      `#1190 ${state}: the total and its display toggle must wrap together`)
+  }
+  const zcode = mount('zcode', precisionRpc, new Map(), true)
+  await settle()
+  assertBalanceGroup(zcode, 'collapsed ZCode card')
+  zcode.button('管理').props.onClick()
+  await settle()
+  assert.ok(zcode.nodes().some(node => node.props.className === 'ofm_acctlist'), 'ZCode accounts actually expanded')
+  assertBalanceGroup(zcode, 'expanded ZCode card')
+  zcode.button('收起').props.onClick()
+  assertBalanceGroup(zcode, 'ZCode card after collapsing')
+  zcode.cleanup()
+
   const precise = mount('minimax', precisionRpc, preference)
   await settle()
+  assertBalanceGroup(precise, 'channel detail card')
   assert.ok(precise.text().includes('2.0K'), 'compact display remains the default')
   assert.equal(precise.button('显示完整余额').props['aria-pressed'], false)
   precise.button('显示完整余额').props.onClick()

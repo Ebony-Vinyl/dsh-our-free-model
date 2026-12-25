@@ -10,7 +10,9 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { withCredentialWriteLock } from './credential-write-lock.js'
 import {
   LOBSTERAI_REQUEST_TIMEOUT_MS,
   LobsteraiClientVersionResolver,
@@ -102,7 +104,7 @@ declare module '@deepseek-ai/cordis' {
     /**
      * LobsterAI 的认证服务实例。
      */
-    lobsteraiAuth: LobsteraiAuth
+    'our-free-model:lobsteraiAuth': LobsteraiAuth
   }
 }
 
@@ -124,7 +126,7 @@ export interface LobsteraiAuthOptions {
   fetcher?: typeof fetch
   /** 产品配置；默认 {@link LOBSTERAI}。 */
   product?: LobsteraiProduct
-  /** 服务名覆盖（默认由产品 id 派生为 `lobsteraiAuth`）。 */
+  /** 服务名覆盖（默认由产品 id 派生为 `our-free-model:lobsteraiAuth`）。 */
   serviceName?: string
   /** 客户端版本号解析器；默认为内部新建的实例。 */
   versionResolver?: LobsteraiClientVersionResolver
@@ -141,6 +143,44 @@ export class LobsteraiAuth extends Service {
    * 本实例默认读写的凭据 ref 名称（`LOBSTERAI_ACCESS_TOKEN`）。
    */
   readonly credentialRefName: string
+
+  // Deduplicate only identical credentials on the same ref. A replacement
+  // login must never join an older in-flight refresh.
+  private readonly refreshes = new Map<string, { original: string; pending: Promise<LobsteraiCredential | undefined> }>()
+
+  /** 丢弃续期期间已被删除或替换的旧凭据结果。 */
+  private async saveRefreshIfUnchanged(refName: string, original: string, next: LobsteraiCredential): Promise<boolean> {
+    const ref = credentialRef(refName)
+    return withCredentialWriteLock(this.ctx.credentials, refName, async () => {
+      const current = await this.ctx.credentials.resolve(ref)
+      if (!current || current.value !== original) return false
+      await this.ctx.credentials.set(ref, JSON.stringify(next))
+      return true
+    })
+  }
+
+  /** Share a token exchange and its write between simultaneous refresh paths. */
+  private async refreshStoredCredential(
+    refName: string,
+    original: string,
+    credential: LobsteraiCredential,
+    canSave: () => boolean = () => true,
+  ): Promise<LobsteraiCredential | undefined> {
+    const current = this.refreshes.get(refName)
+    if (current?.original === original) return await current.pending
+    const pending = (async () => {
+      const next = await this.refreshCredential(credential)
+      if (!canSave() || !await this.saveRefreshIfUnchanged(refName, original, next)) return undefined
+      return next
+    })()
+    const item = { original, pending }
+    this.refreshes.set(refName, item)
+    try {
+      return await pending
+    } finally {
+      if (this.refreshes.get(refName) === item) this.refreshes.delete(refName)
+    }
+  }
 
   private readonly scheduler = new RefreshScheduler(
     () => this.refresh(),
@@ -163,7 +203,7 @@ export class LobsteraiAuth extends Service {
 
   constructor(ctx: Context, private readonly options: LobsteraiAuthOptions = {}) {
     const product = options.product ?? LOBSTERAI
-    super(ctx, options.serviceName ?? `${product.id}Auth`)
+    super(ctx, options.serviceName ?? `our-free-model:${product.id}Auth`)
     this.product = product
     this.credentialRefName = this.product.defaultCredentialRef
     this.versionResolver = options.versionResolver ?? new LobsteraiClientVersionResolver({
@@ -223,17 +263,29 @@ export class LobsteraiAuth extends Service {
   ): Promise<{ loginUrl: string; result: Promise<LobsteraiLoginResult>; close: () => Promise<void> }> {
     this.active = true
     const clientVersion = await this.resolveClientVersion()
+    const controller = new AbortController()
     const started = await startLobsteraiLoginFlow({
       product: this.product,
       clientVersion,
       ...this.options.fetcher === undefined ? {} : { fetcher: this.options.fetcher },
       ...flowOptions,
+      signal: flowOptions.signal ? AbortSignal.any([flowOptions.signal, controller.signal]) : controller.signal,
     })
-    const result = started.result.then((flow) => this.persistLogin(flow, flowOptions))
+    let closed = false
+    const result = started.result.then((flow) => {
+      if (closed) throw new Error('LobsterAI 登录已取消')
+      return this.persistLogin(flow, flowOptions)
+    })
     // 与 startLobsteraiLoginFlow 同理：结果可能早于调用方 await 而落定，
     // 先挂空处理器避免「未处理的拒绝」告警（错误仍会传给真正的消费者）。
     result.catch(() => {})
-    return { loginUrl: started.loginUrl, result, close: started.close }
+    return { loginUrl: started.loginUrl, result, close: async () => {
+      closed = true
+      controller.abort()
+      await started.close()
+      // A persistence write that already began must finish before the caller deletes the ref.
+      await result.catch(() => {})
+    } }
   }
 
   /**
@@ -247,7 +299,7 @@ export class LobsteraiAuth extends Service {
     flowOptions: { refName?: string; accountId?: string; pool?: AccountPool } = {},
   ): Promise<LobsteraiLoginResult> {
     const ref = flowOptions.refName ? credentialRef(flowOptions.refName) : credentialRef(this.credentialRefName)
-    await this.ctx.credentials.set(ref, flow.access)
+    await withCredentialWriteLock(this.ctx.credentials, String(ref), () => this.ctx.credentials.set(ref, flow.access))
     this.refreshTokenInvalid = false
     this.lastRefreshError = undefined
     this.scheduleRefresh()
@@ -294,7 +346,7 @@ export class LobsteraiAuth extends Service {
       code, session, clientVersion, this.product, this.fetchImpl,
     )
     const access = JSON.stringify(credential)
-    await this.ctx.credentials.set(ref, access)
+    await withCredentialWriteLock(this.ctx.credentials, String(ref), () => this.ctx.credentials.set(ref, access))
     this.refreshTokenInvalid = false
     this.lastRefreshError = undefined
     this.scheduleRefresh()
@@ -362,16 +414,21 @@ export class LobsteraiAuth extends Service {
       throw new RefreshTokenExpiredError('无 refresh_token，请重新登录')
     }
     try {
-      const refreshed = await this.refreshCredential(credential)
+      const refreshed = await this.refreshStoredCredential(this.credentialRefName, resolved.value, credential, () => this.active)
       // 登出竞态保护：在途刷新期间已 logout()/stop() 时，跳过凭据回写与调度武装，
       // 避免已登出的凭据被在途刷新复活。
-      if (!this.active) return
-      await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
+      if (!this.active || refreshed === undefined) return
       this.refreshTokenInvalid = false
       this.lastRefreshError = undefined
       this.scheduleRefresh()
     } catch (error) {
-      if (error instanceof RefreshTokenExpiredError) this.markRefreshTokenInvalid()
+      if (error instanceof RefreshTokenExpiredError) {
+        this.markRefreshTokenInvalid()
+      } else if (error instanceof Error && /refresh[_ ]?token/i.test(error.message)) {
+        // The shared scheduler interprets these words as a terminal error.
+        // Preserve the actual failure as cause while keeping transient errors retryable.
+        throw new Error(error.message.replace(/refresh[_ ]?token/gi, '续期令牌'), { cause: error })
+      }
       throw error
     }
   }
@@ -405,8 +462,8 @@ export class LobsteraiAuth extends Service {
     if (!isLobsteraiRefreshable(credential)) {
       throw new RefreshTokenExpiredError('无 refresh_token，请重新登录')
     }
-    const refreshed = await this.refreshCredential(credential)
-    await this.ctx.credentials.set(ref, JSON.stringify(refreshed))
+    const refreshed = await this.refreshStoredCredential(refName, resolved.value, credential)
+    if (refreshed === undefined) return
     await syncAccountExpiry({
       pool,
       provider: this.product.id,
@@ -507,21 +564,21 @@ export class LobsteraiAuth extends Service {
 
     const rawText = JSON.stringify(parsed)
     const envelope = parseLobsteraiEnvelope(parsed)
-    if (!envelope.ok) {
+    if (!response.ok || !envelope.ok) {
       // 分类后决定「终态」还是「可重试」：40100/40101 等会话死亡标记
       // 才是终态；业务码里的其他失败（如瞬时 5xx 被包成 code!=0）应可重试。
       const kind = classifyLobsteraiError(response.status, rawText)
-      if (response.status === 401 || response.status === 403 || isLobsteraiTerminalError(kind)) {
-        throw new RefreshTokenExpiredError(envelope.message)
+      const message = envelope.ok ? `HTTP ${response.status}` : envelope.message
+      if (response.status === 401 || isLobsteraiTerminalError(kind)) {
+        throw new RefreshTokenExpiredError(message)
       }
-      throw new Error(`LobsterAI 续期失败：${envelope.message}`)
+      throw new Error(`LobsterAI 续期失败：${message}`)
     }
 
     const payload = parseLobsteraiTokenPayload(envelope.data)
     if (payload.accessToken.length === 0) {
-      // 拿到 code:0 却没有 accessToken：与 Go 的 `refresh_failed` 同理，
-      // 视为无法续期（需重新登录），而不是当成可重试的瞬时故障。
-      throw new RefreshTokenExpiredError('续期响应缺少 accessToken，请重新登录')
+      // Malformed response alone does not establish that the refresh token was revoked.
+      throw new Error('LobsterAI 续期响应缺少 accessToken')
     }
     return applyLobsteraiRefresh(credential, payload)
   }
@@ -559,8 +616,14 @@ export class LobsteraiAuth extends Service {
           credential,
           accessors: LOBSTERAI_EXPIRY_ACCESSORS,
           current: entry,
-          refresh: (c) => this.refreshCredential(c),
-          save: (c) => this.ctx.credentials.set(ref, JSON.stringify(c)),
+          refresh: async (c) => {
+            const refreshed = await this.refreshStoredCredential(entry.credentialRef, resolved.value, c)
+            if (refreshed === undefined) {
+              throw new Error('续期期间凭据已删除或更换，已丢弃旧结果')
+            }
+            return refreshed
+          },
+          save: async () => {}, // refreshStoredCredential 已完成共享写入
           warn: (message) => this.ctx.logger?.warn?.(message),
         })
       } catch (error) {
@@ -595,7 +658,8 @@ export class LobsteraiAuth extends Service {
     // 先置 inactive，再清凭据：在途刷新完成后不得回写/重新武装调度。
     this.active = false
     this.scheduler.stop()
-    await this.ctx.credentials.unset(credentialRef(this.credentialRefName))
+    await withCredentialWriteLock(this.ctx.credentials, this.credentialRefName, () =>
+      this.ctx.credentials.unset(credentialRef(this.credentialRefName)))
   }
 
   /** 停止刷新调度（不清理凭据）。 */
@@ -661,7 +725,10 @@ export class LobsteraiAuth extends Service {
         headers: lobsteraiModelsHeaders(credential, this.product, clientVersion),
         signal: AbortSignal.timeout(LOBSTERAI_REQUEST_TIMEOUT_MS),
       })
-      if (!response.ok) return []
+      if (!response.ok) {
+        discardResponseBody(response)
+        return []
+      }
       return parseLobsteraiModels(await response.json() as unknown)
     } catch {
 

@@ -1,4 +1,6 @@
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
+import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
 /**
  * ZCode（智谱 z.ai 免费额度）LLM 适配器。
@@ -65,12 +67,15 @@ import { AccountPool, providerCatalogVisible } from './account-pool.js'
 import { RemoteCatalogGate } from './remote-catalog-gate.js'
 import { settingsNamespaceFor } from './settings-compat.js'
 import { collectImages, serializeMessages } from './openai-compat.js'
+import { collectHarnessSystem, normalizeHarnessMessages, type HarnessMessageLike } from './message-shape.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import type { ZcodeCredential } from './zcode.js'
 import { ZCODE, type ZcodeFallbackModel, type ZcodeProduct, type ZcodeRemoteModelLike } from './zcode-product.js'
 import {
   buildChannelRequest,
   describeChannels,
+  discoverCodingPlan,
+  resolveCodingPlanCredential,
   resolveChannelFor,
   shouldFallbackToOtherChannel,
   type ZcodeChannel,
@@ -396,18 +401,21 @@ export class ZcodeAdapter extends LlmAdapter {
    * 并用 {@link RemoteCatalogGate} 的冷却挡住「每模型重试一次」的放大。
    */
   private async loadModels(): Promise<ZcodeRemoteModel[]> {
-    if (this.remoteModels !== undefined) return this.remoteModels
+    if (this.remoteModels === undefined) await this.fetchCatalog(false)
+    return this.remoteModels ?? this.product.fallbackModels.map(fallbackToRemote)
+  }
+
+  refreshCatalog(): Promise<boolean> { return this.fetchCatalog(true) }
+
+  private async fetchCatalog(force: boolean): Promise<boolean> {
     const fetchRemote = this.options.fetchRemoteModels
-    if (fetchRemote !== undefined) {
-      await this.catalogGate.run(async () => {
-        const fetched = await fetchRemote()
-        if (fetched.length === 0) return false
-        this.remoteModels = fetched
-        return true
-      })
-      if (this.remoteModels !== undefined) return this.remoteModels
-    }
-    return this.product.fallbackModels.map(fallbackToRemote)
+    if (fetchRemote === undefined) return false
+    return this.catalogGate.run(async () => {
+      const fetched = await fetchRemote()
+      if (fetched.length === 0) return false
+      this.remoteModels = fetched
+      return true
+    }, force)
   }
 
   private inputModalitiesFor(model: ZcodeRemoteModel | undefined): readonly ('text' | 'image')[] {
@@ -611,6 +619,7 @@ export class ZcodeAdapter extends LlmAdapter {
    * —— **180s 是普通 API 请求的值，不是推理链路的**。旧实现误抄了后者。
    */
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    options.signal?.throwIfAborted()
     const controller = new AbortController()
     const timeoutMs = resolveRequestTimeoutMs(this.product)
     const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -759,8 +768,27 @@ export class ZcodeAdapter extends LlmAdapter {
      *   - `tools` 是**扁平** `input_schema` 形态（不是 OpenAI 的嵌套 `function`）
      */
     const wire = serializeMessages(options.messages, imageUrls)
+    // 共享 OpenAI 序列化器没有 is_error；在 Anthropic 转换前按工具调用 ID 恢复。
+    const toolErrors = new Map<string, boolean[]>()
+    for (const message of normalizeHarnessMessages(options.messages as unknown as readonly HarnessMessageLike[])) {
+      if (!Array.isArray(message.content)) continue
+      for (const item of message.content) {
+        if (typeof item !== 'object' || item === null) continue
+        const block = item as { type?: unknown; toolCallId?: unknown; isError?: unknown }
+        if (block.type !== 'tool-result' || typeof block.toolCallId !== 'string') continue
+        const flags = toolErrors.get(block.toolCallId) ?? []
+        flags.push(block.isError === true)
+        toolErrors.set(block.toolCallId, flags)
+      }
+    }
+    for (const message of wire) {
+      if (message.role !== 'tool' || typeof message.tool_call_id !== 'string') continue
+      if (toolErrors.get(message.tool_call_id)?.shift() === true) message.is_error = true
+    }
     const messages = withContextPrefix(toAnthropicMessages(wire))
-    const system = buildZcodeSystemBlocks(options.system, {
+    const callerSystem = [...new Set([options.system, collectHarnessSystem(options.messages)]
+      .filter((value): value is string => typeof value === 'string' && value.length > 0))].join('\n\n')
+    const system = buildZcodeSystemBlocks(callerSystem, {
       cwd: process.cwd(),
       provider: this.product.id,
       model: options.model,
@@ -851,7 +879,7 @@ export class ZcodeAdapter extends LlmAdapter {
      * |---|---|---|---|
      * | **内层** | `3009` 并发限流 | 退避后重发（**需要** captcha 时换新 param） | 等一下就能过；旧 param 已消费 |
      * | **外层** | `1005`/`1113` 额度用尽 | **标记该账号 + 换下一个账号** | 确定性错误，重试无意义 |
-     * | **外层** | 秒回空（`<3s` + 无内容） | 同上（无权益） | 那边的实测：秒回空 = 实例拿不到该模型的鉴权材料 |
+     * | **终止** | HTTP 200 + code:0 空确认 | 不重试、不切号、不写每日锁 | 只有接收确认，未返回模型内容或路由结果 |
      *
      * ⚠ **需要 captcha 时，重试前必须重新 mint** —— captcha param 是一次性的，
      * 沿用旧的必得 `3007`（那边的注释把这个记为「第二轮修正」的坑）。
@@ -975,8 +1003,17 @@ export class ZcodeAdapter extends LlmAdapter {
          * 凭据，而 captcha 是**两条通道共用**的可选头（param 一次性，每轮重产）。
          * 这里保持"有 param 就带上"的既有语义。
          */
+        const channels = describeChannels(credential)
+        const modelId = options.model.trim().toLowerCase()
+        if (!channels[0]?.models.includes(modelId) && channels[1]?.models.includes(modelId) && !channels[1].available) {
+          credential = await discoverCodingPlan(credential, this.fetchImpl, controller.signal)
+        }
         const requestChannel = resolveChannelFor(credential, options.model)
-        const channelRequest = buildChannelRequest(credential, requestChannel, JSON.stringify(body))
+        const requestCredential = requestChannel === 'coding-plan'
+          ? await resolveCodingPlanCredential(credential, this.fetchImpl, controller.signal)
+          : credential
+        controller.signal.throwIfAborted()
+        const channelRequest = buildChannelRequest(requestCredential, requestChannel, JSON.stringify(body))
         const headers = {
           ...channelRequest.headers,
           ...(captchaParam === undefined
@@ -1050,7 +1087,9 @@ export class ZcodeAdapter extends LlmAdapter {
         // ① 额度用尽 / 无权益 → **换账号**（不是重试）
         if (isZcodeQuotaExhausted(response.status, text)) {
           if (quotaRound < this.product.quotaSwitchMax) {
-            const switched = await this.switchAccountOnQuota(options, tried, activeAccountId)
+            const paidStillAvailable = requestChannel === 'start-plan'
+              && describeChannels(credential).find(info => info.channel === 'coding-plan')?.available === true
+            const switched = await this.switchAccountOnQuota(options, tried, activeAccountId, paidStillAvailable)
             if (switched !== undefined) {
               credential = switched.credential
               activeAccountId = switched.accountId
@@ -1058,19 +1097,6 @@ export class ZcodeAdapter extends LlmAdapter {
               break
             }
           }
-          /**
-           * 无法再切（没有账号池 / 池里没有别的可用账号 / 已切够轮数）——
-           * 如实报 `QUOTA_EXCEEDED`。
-           *
-           * ⚠ 必须是**不可重试**的码：`SERVER` 在 harness 的
-           * `DEFAULT_RETRYABLE_CODES` 里，会让「额度已用尽」这种**确定性**
-           * 错误被白退避重试 5 次（约 15.5 秒）—— qoder 那边记过同型缺陷。
-           */
-          throw new LlmError(
-            `zcode: ${describeUpstreamError(response.status, text)}`,
-            'QUOTA_EXCEEDED',
-            { status: response.status },
-          )
         }
 
         // ①′ ★ **额度/资源包用尽 ⇒ 换另一条通道重试一次**（2026-10-03）。
@@ -1096,32 +1122,57 @@ export class ZcodeAdapter extends LlmAdapter {
         ) {
           const current: ZcodeChannel = requestChannel
           const other: ZcodeChannel = current === 'start-plan' ? 'coding-plan' : 'start-plan'
+          if (other === 'coding-plan' && !describeChannels(credential)[1]?.available) {
+            credential = await discoverCodingPlan(credential, this.fetchImpl, controller.signal)
+          }
           const otherReady = describeChannels(credential).find((i) => i.channel === other)?.available === true
           if (otherReady) {
             this.options.log?.(
               `zcode: ${current} 额度用尽（HTTP ${response.status}）⇒ 换 ${other} 重发一次`,
             )
-            const otherRequest = buildChannelRequest(credential, other, JSON.stringify(body))
-            const otherResponse = await this.sendUpstream({
-              url: otherRequest.url,
-              headers: otherRequest.headers,
-              body,
-              signal: controller.signal,
-              userSignal: options.signal,
-              timeoutMs,
-              model: options.model,
-            })
-            if (otherResponse.ok) {
-              // 换腿成功 ⇒ 把它当作本轮的正式响应继续往下走（读流 / usage）
-              response = otherResponse
-              break
+            let otherCredential = credential
+            try {
+              if (other === 'coding-plan') otherCredential = await resolveCodingPlanCredential(credential, this.fetchImpl, controller.signal)
+            } catch {
+              // 订阅令牌未能取得，保留原通道的错误，不泄漏上游响应。
+              otherCredential = { ...credential, coding_plan_location: undefined, coding_plan_key_zai: undefined, coding_plan_key_bigmodel: undefined }
             }
-            // 换腿也失败 ⇒ 落回原有错误处理（用**原**通道的 status/text，
-            //   免得把「换腿失败」报成用户看到的那个错误）
-            this.options.log?.(
-              `zcode: 换 ${other} 仍失败（HTTP ${otherResponse.status}）⇒ 回到 ${current} 的错误处理`,
-            )
+            controller.signal.throwIfAborted()
+            const otherRequest = buildChannelRequest(otherCredential, other, JSON.stringify(body))
+            if (otherRequest.headers.Authorization) {
+              const otherResponse = await this.sendUpstream({
+                url: otherRequest.url,
+                headers: otherRequest.headers,
+                body,
+                signal: controller.signal,
+                userSignal: options.signal,
+                timeoutMs,
+                model: options.model,
+              })
+              if (otherResponse.ok) {
+                // 换腿成功 ⇒ 把它当作本轮的正式响应继续往下走（读流 / usage）
+                response = otherResponse
+                break
+              }
+              discardResponseBody(otherResponse)
+              // 换腿失败时保留原通道的错误。
+              this.options.log?.(
+                `zcode: 换 ${other} 仍失败（HTTP ${otherResponse.status}）⇒ 回到 ${current} 的错误处理`,
+              )
+            }
           }
+        }
+
+        // 没有其他账号，且另一通道不可用或回退失败时才返回原额度错误。
+        if (isZcodeQuotaExhausted(response.status, text)) {
+          if (activeAccountId !== undefined && activeAccountId.length > 0 && this.options.accountPool !== undefined) {
+            await this.options.accountPool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
+          }
+          throw new LlmError(
+            `zcode: ${describeUpstreamError(response.status, text)}`,
+            'QUOTA_EXCEEDED',
+            { status: response.status },
+          )
         }
 
         // ② 并发限流 → 退避后再试（**不**换账号：换谁都一样撞）
@@ -1218,40 +1269,7 @@ export class ZcodeAdapter extends LlmAdapter {
         throw new LlmError('zcode: 上游请求未发出（内部状态异常）', 'SERVER')
       }
       if (response.body === null) {
-        /**
-         * ★ 空 body **同样是「额度/权益」的形态之一**（真实缺陷，2026-10-01）。
-         *
-         * ## 为什么必须在这里也修（原先是个缺口）
-         *
-         * 「额度用尽」在 wire 上有**两种**表现，我们此前只处理了一种：
-         *
-         * | 形态 | 走到哪条分支 | 原行为 |
-         * |---|---|---|
-         * | HTTP 200 + **空 SSE 流**（0 帧） | `consumeAnthropicSse` 的 `!sawAny` | 已被修复覆盖 |
-         * | HTTP 200 + **`body === null`** | **本行** | ❌ 抛裸 `EMPTY_RESPONSE`（缺口） |
-         *
-         * 后者在 `fetch` 的语义里是「响应没有 body 流」（某些网关形态、
-         * 或 `Content-Length: 0`）。它**跳过了整个 SSE 消费**，于是
-         * 上面那条修复**根本不会被触发** —— 用户仍会看到通用的
-         * 「空响应」文案，且错误码仍在可重试集合里（白重试 5 次）。
-         *
-         * ⚠ 判据与 SSE 层保持一致：**先试换账号**（若还有可用账号），
-         * 换不动就如实说「额度已用尽或没有可用权益」并抛 `QUOTA_EXCEEDED`。
-         * 这里的空 body 是**立即**返回的（没有「慢回空 = 链路卡住」那种歧义），
-         * 故无需耗时判断。
-         */
-        if (quotaRound < this.product.quotaSwitchMax) {
-          const switched = await this.switchAccountOnQuota(options, tried, activeAccountId)
-          if (switched !== undefined) {
-            credential = switched.credential
-            activeAccountId = switched.accountId
-            continue
-          }
-        }
-        throw new LlmError(
-          zcodeEntitlementErrorMessage(options.model, tried.size),
-          'QUOTA_EXCEEDED',
-        )
+        throw new LlmError('zcode: 上游没有返回响应内容', EMPTY_RESPONSE_CODE)
       }
 
       /**
@@ -1270,53 +1288,27 @@ export class ZcodeAdapter extends LlmAdapter {
        * ⚠ 这里**不能**用内层的 `attempt` —— SSE 消费点在外层循环作用域内，
        * `attempt` 不在作用域中（写错了会直接 `ReferenceError`）。
        */
-      let emitted = false
-      const consumeStartedAt = Date.now()
+      let emptyAcknowledgment = false
       try {
         for await (const chunk of consumeAnthropicSse(response.body, {
           label: 'zcode',
           model: options.model,
           signal: controller.signal,
           idleTimeoutMs: resolveStreamIdleTimeoutMs(this.product, quotaRound),
+          allowJsonResponse: true,
+          onPayload: payload => {
+            emptyAcknowledgment ||= isZcodeEmptyAcknowledgment(response!.status, payload)
+          },
         })) {
-          emitted = true
           yield chunk
         }
       } catch (error) {
         if (timedOut()) throw timeoutError(error)
-        /**
-         * ★ **「秒回空」= 该账号对这个模型无权益 / 额度用尽** → 换账号重试。
-         *
-         * 判据是「**快速**（<3s）+ 内容为空」的**组合**，不是「空」本身 ——
-         * 慢回且空说明链路卡住（有权益），换账号解决不了（见
-         * {@link ZCODE_FAST_EMPTY_MS} 的实测表）。
-         *
-         * ⚠ 只在 `emitted === false` 时切：已吐过内容再重来会让用户看到两份输出。
-         */
-        if (!emitted && isFastEntitlementMiss(error, Date.now() - consumeStartedAt)) {
-          // 还有账号可换 → 换号重发（`tried` 保证不会拿回刚失败的账号）。
-          if (quotaRound < this.product.quotaSwitchMax) {
-            const switched = await this.switchAccountOnQuota(options, tried, activeAccountId)
-            if (switched !== undefined) {
-              credential = switched.credential
-              activeAccountId = switched.accountId
-              continue
-            }
-          }
-          /**
-           * ★ 换不了账号了（没有池 / 池里没有别的可用账号 / 已切够轮数）——
-           * 把**真实原因**如实说出来，而不是把 SSE 消费器那句通用的
-           * 「模型返回了空响应」透传出去。
-           *
-           * ⚠ 同时把错误码从 `EMPTY_RESPONSE` 改成 `QUOTA_EXCEEDED`：
-           * 前者**在** harness 的可重试集合里，会让「额度已用尽」这种
-           * 确定性错误被白退避重试 5 次（用户截图里的「已重试 (5/5)」）。
-           * 详见 {@link zcodeEntitlementErrorMessage} 的说明。
-           */
+        if (emptyAcknowledgment && error instanceof LlmError && error.code === EMPTY_RESPONSE_CODE) {
           throw new LlmError(
-            zcodeEntitlementErrorMessage(options.model, tried.size),
+            `zcode: 模型 "${options.model}" 的准入未完成（上游仅返回 code:0 接收确认，没有模型内容或路由结果）。请检查模型权益或改用其它模型。`,
             'QUOTA_EXCEEDED',
-            { cause: error as Error },
+            { status: response.status, cause: error },
           )
         }
         throw error
@@ -1376,12 +1368,12 @@ export class ZcodeAdapter extends LlmAdapter {
     try {
       return await this.gate.run(
         model,
-        async () => await this.fetchImpl(url, {
+        async () => dispatchAttempt(() => this.fetchImpl(url, {
           method: 'POST',
           headers,
           body: JSON.stringify(body),
           signal,
-        }),
+        })),
         { signal },
       ).then(checkQueuedResponse)
     } catch (error) {
@@ -1446,17 +1438,19 @@ export class ZcodeAdapter extends LlmAdapter {
     options: GenerateOptions,
     tried: Set<string>,
     activeAccountId: string | undefined,
+    preserveCurrentModel = false,
   ): Promise<{ credential: ZcodeCredential; accountId: string } | undefined> {
+    noteKind('quota')
     const pool = this.options.accountPool
     if (pool === undefined) return undefined
 
-    if (activeAccountId !== undefined && activeAccountId.length > 0) {
-      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
-      tried.add(activeAccountId)
-    }
+    if (activeAccountId !== undefined && activeAccountId.length > 0) tried.add(activeAccountId)
 
     const next = await pool.getAvailableAccount(this.product.id, options.model, tried)
     if (next === null || next === undefined || tried.has(next.entry.id)) return undefined
+    if (!preserveCurrentModel && activeAccountId !== undefined && activeAccountId.length > 0) {
+      await pool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
+    }
     tried.add(next.entry.id)
     return {
       // 池的凭据类型是历史遗留的联合类型；运行时安全性由 provider 过滤保证
@@ -1491,88 +1485,24 @@ export class ZcodeAdapter extends LlmAdapter {
   }
 }
 
-/**
- * 「**秒回空**」= 该账号对这个模型**没有权益**（不是链路故障）。
- *
- * ## 判据（两条同时成立，缺一不可）
- *
- * 1. 错误是 `EMPTY_RESPONSE`（上游 200 但一个内容块都没有）
- * 2. **耗时 < {@link ZCODE_FAST_EMPTY_MS}**（3 秒）
- *
- * ## 依据（`dsh-free-glm` 的实测，2026-09-29）
- *
- * 空回复有两种**成因完全不同**的形态，旧代码混为一谈，于是把用户引向
- * 「重启实例」这个**无效方向**：
- *
- * | 成因 | 耗时 | 壳日志特征 | 正确处置 |
- * |---|---|---|---|
- * | **模型无权益** | **150-200ms** | 从未出现 provider runtime headers 请求 | **换账号 / 换模型** |
- * | 链路卡住 | ≈ 180000ms | `durationMs≈180000, textLength:0` | 重试 / 重启 |
- *
- * 那边实测的原文：`GLM-5.3` 的请求**从未出现**「收到 provider runtime headers
- * 请求」，而 Flash 每次都完整走 —— 即实例拿不到该模型的鉴权材料，
- * **根本没发往上游**，于是立刻回一个空 content。
- *
- * @param error - `consumeAnthropicSse` 抛出的错误。
- * @param elapsedMs - 从开始消费到抛错的耗时。
- */
-export function isFastEntitlementMiss(error: unknown, elapsedMs: number): boolean {
-  if (!(error instanceof LlmError)) return false
-  if (error.code !== EMPTY_RESPONSE_CODE) return false
-  return elapsedMs < ZCODE_FAST_EMPTY_MS
-}
-
-/**
- * 「秒回空」被判为**权益/额度**问题时的错误文案。
- *
- * ## 为什么必须有这一段（真实缺陷，2026-10-01）
- *
- * **用户报障**：zcode 赠送额度用完之后，界面显示的是
- *
- * > 本轮运行失败　zcode: 模型返回了空响应（无任何 text / thinking / tool 内容）
- * > `EMPTY_RESPONSE`
- *
- * —— 这是 SSE 消费器的**通用**文案，它描述的只是「我们没收到内容」这个现象，
- * **完全没说出真实原因**（额度用尽），用户无从判断该等额度、换模型还是加账号。
- *
- * ## 判据本来就是现成的（这才是最可惜的地方）
- *
- * 「**秒回空** = 该账号对这个模型没有权益（请求根本没送达模型）」
- * 这条判据早就在 {@link isFastEntitlementMiss} 里，依据是那边的实测
- * （150-200ms 空响应 vs 卡住形态的 ≈180000ms）。
- * 但它此前**只用于决定「要不要切号」**，判据本身从未进入文案 ——
- * 于是走到「无法再切号」这一步时，抛出的还是那个通用的裸错误。
- *
- * ## 连带修掉的第二个缺陷：错误码
- *
- * 原先抛 `EMPTY_RESPONSE`，而它**在** harness 的 `DEFAULT_RETRYABLE_CODES`
- * 里 —— 于是「额度已用尽」这种**确定性**错误被白退避重试 5 次
- * （用户截图里的「已重试模型请求 (5/5)」就是它，约 15.5 秒）。
- * 现在抛 `QUOTA_EXCEEDED`（**不在**该集合里）→ 立即失败并给出真实原因。
- *
- * ⚠ 与 `qoder` 那次「110 额度错误落在 `SERVER`」是**同型缺陷**：
- * 用错误码的默认归类代替了对业务语义的判断（`AGENTS.md` 记过该教训）。
- *
- * ## ⚠ 措辞必须诚实：不断言是「额度用尽」还是「无权益」
- *
- * 这两种成因在 wire 上**表现完全相同**（都是秒回空），我们**无法区分**：
- * - 赠送额度用尽（`billing/balance` 的桶为 0）
- * - 该账号对这个模型没有权益（对照那边实测的 `GLM-5.3` 从未拿到鉴权材料）
- *
- * 故文案写「额度已用尽或该模型无可用权益」，并给出**两种都能解决**的建议 ——
- * 不编造一个我们其实没验证过的结论。
- *
- * @param model - 请求的模型 id（用户据此决定换哪个）。
- * @param attemptedAccounts - 本次已尝试过的账号数（>1 时才提，否则误导）。
- */
-export function zcodeEntitlementErrorMessage(model: string, attemptedAccounts: number): string {
-  const tried = attemptedAccounts > 1 ? `；已尝试 ${attemptedAccounts} 个账号` : ''
-  return (
-    `zcode: 账号在模型 "${model}" 上的额度已用尽或没有可用权益` +
-    `（上游返回 200 但没有任何内容，请求未送达模型）${tried}。` +
-    '请等待免费额度重置（按自然日结算）、改用其它模型，' +
-    '或在 Channel Pack 的 ZCode 面板添加账号。'
-  )
+/** 接收确认不代表模型准入完成，也不能证明每日额度已经耗尽。 */
+export function isZcodeEmptyAcknowledgment(status: number, body: unknown): boolean {
+  if (status !== 200 || body === null || typeof body !== 'object' || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  if (record.code !== 0 && record.code !== '0') return false
+  const hasResult = (value: unknown): boolean => {
+    if (value === null || value === undefined || value === '') return false
+    if (Array.isArray(value)) return value.some(hasResult)
+    if (typeof value === 'object') {
+      return Object.entries(value).some(([key, child]) => {
+        if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
+        if (['msg', 'message'].includes(key) && typeof child === 'string') return false
+        return hasResult(child)
+      })
+    }
+    return typeof value !== 'string' || value.trim().length > 0
+  }
+  return !hasResult(record)
 }
 
 /** 适配器默认的退避等待（可被 signal 中断）。 */
@@ -1610,25 +1540,17 @@ async function defaultAdapterSleep(ms: number, signal?: AbortSignal): Promise<vo
 export const ZCODE_CONCURRENCY_CODE = '3009'
 
 /**
- * 「秒回空」的耗时阈值（毫秒）—— 判据是「**快速**返回 + 内容为空」的组合。
- *
- * 依据（`dsh-free-glm/src/adapter.ts` 的 `EMPTY_REPLY_FAST_MS` 家族，
- * 实测 2026-09-29）：空回复有**两种成因完全不同**的形态：
- *
- * | 成因 | 耗时 | 处置 |
- * |---|---|---|
- * | **模型/账号无权益**（实例拿不到该模型的鉴权材料，根本没发上游） | **150-200ms** | 换账号 / 换模型 |
- * | 链路卡住（上游静默直到超时） | ≈ 超时上限（180s） | 重试 / 排查链路 |
- *
- * 取 3000ms：远高于实测的 200ms，又远低于卡住形态 —— 两者不会混淆。
- */
-export const ZCODE_FAST_EMPTY_MS = 3_000
-
-/**
  * 判断是否是**并发限流**（`3009`）—— 「等一下就能过」，故**重试**，
  * 且**不切账号**（换账号也一样撞，白白标记掉一个可用账号）。
  */
 export function isZcodeConcurrencyLimited(status: number, body: string): boolean {
+  if (status === 429) {
+    try {
+      const payload = JSON.parse(body) as { code?: unknown; error?: { code?: unknown } }
+      const code = String(payload?.code ?? payload?.error?.code ?? '')
+      if (code === '3008' || code === '3009' || code === '3010') return true
+    } catch { /* 仍按既有文案兜底 */ }
+  }
   if (status !== 429) {
     // 少数情况下上游用 200/403 包裹限流体，故正文命中同样认。
     if (!body.includes(ZCODE_CONCURRENCY_CODE)) return false

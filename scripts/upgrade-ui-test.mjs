@@ -2,12 +2,16 @@
  * Host reload checks below run against an isolated copy; no real account/network.
  */
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
+import { registerHooks } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { pathToFileURL } from 'node:url'
 import { callRoute, fakeContext, until } from './lib/fake-kernel.mjs'
+import { parseManifest, signManifest } from '../src/updater.js'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const baseline = {
@@ -72,7 +76,7 @@ async function mount(fixture = baseline, { locale, initialPending } = {}) {
       return endpoint === '/update/status' ? getStatus() : sendAction(endpoint, options)
     },
   })
-  const { UpgradePanel, DICT } = bundle.factory(name => name === 'react' ? react : {}).__test
+  const { UpgradePanel, DICT, updatePromptDue } = bundle.factory(name => name === 'react' ? react : {}).__test
   const t = locale ? Object.assign(key => DICT[locale][key], { locale }) : key => key
   const props = { t, settings: { autoReloadWatch: true, updateCheckHours: 6 }, onApply: patch => patches.push(patch), busy: false }
   const draw = () => {
@@ -87,7 +91,7 @@ async function mount(fixture = baseline, { locale, initialPending } = {}) {
   const flush = async () => { await tick(); draw(); await tick(); return draw() }
   draw(); await flush()
   return {
-    calls, patches, draw, flush, props,
+    calls, patches, draw, flush, props, updatePromptDue,
     button: label => draw().find(node => node?.children?.includes(t(label)) && typeof node?.props?.onClick === 'function'),
     setStatus(value) { status = value; getStatus = () => response(status); window.dispatchEvent({ type: 'ofm:upgraded', detail: {} }) },
     setStatusLoader(loader) { getStatus = loader },
@@ -105,6 +109,17 @@ await check('upgrade panel names both running and disk versions', async () => {
   assert.ok(app.draw().includes('upgrade.mismatch'))
   assert.ok(!app.draw().includes('upgrade.upToDate')); app.dispose()
 })
+await check('client update prompt checks availability and per-version suppression flags', async () => {
+  const app = await mount()
+  const now = 1_700_000_000_000
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', prompt: { never: false, snoozedUntil: 0, shouldPrompt: true } }, now), true)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', prompt: { never: true, snoozedUntil: 0, shouldPrompt: false } }, now), false)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', prompt: { never: false, snoozedUntil: now + 1, shouldPrompt: false } }, now), false)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.1', prompt: { never: false, snoozedUntil: 0, shouldPrompt: true } }, now), true)
+  assert.equal(app.updatePromptDue({ available: false, latest: '2.0.0' }, now), false)
+  assert.equal(app.updatePromptDue({ available: true, latest: '2.0.0', managed: true }, now), false)
+  app.dispose()
+})
 await check('same-version incomplete install still warns and disables upgrade and reload', async () => {
   const app = await mount({ ...baseline, recoveryRequired: true, recoveryBackup: '/retained/rollback', error: 're-import failed; rollback also failed' })
   assert.ok(app.draw().includes('upgrade.recovery'))
@@ -118,6 +133,20 @@ await check('an unfinished upgrade cannot render an up-to-date indicator', async
   assert.ok(!app.draw().includes('upgrade.upToDate'))
   app.setStatus({ ...baseline, available: false }); await app.flush()
   assert.ok(app.draw().includes('upgrade.upToDate')); app.dispose()
+})
+await check('failed checks and locked upgrades show actionable diagnostics without transport URLs or repeated OS paths', async () => {
+  const error = 'EPERM: file in use C:\\Users\\Fixture\\engine.exe EBUSY'
+  const app = await mount({ ...baseline, error, lastApplied: { ok: false, error, from: '1.4.4', to: '1.4.5', at: Date.now() } }, { locale: 'zh' })
+  assert.match(app.text(), /安装文件正在使用/)
+  assert.match(app.text(), /EPERM · EBUSY/)
+  assert.doesNotMatch(app.text(), /Fixture/)
+  app.setStatus({ ...baseline, error: 'no manifest source answered (https://example.invalid/file?private=fixture HTTP 502)' })
+  await app.flush()
+  assert.match(app.text(), /检查更新失败/)
+  assert.match(app.text(), /HTTP 502/)
+  assert.doesNotMatch(app.text(), /example\.invalid|private=|升级失败/)
+  assert.ok(app.draw().some(item => item?.props?.href?.endsWith('/releases/latest')))
+  app.dispose()
 })
 await check('restart-required install explains why reload is disabled and reports restart activation', async () => {
   const app = await mount({ ...baseline, hotReloadAvailable: false, autoReloadWatch: false })
@@ -233,23 +262,43 @@ for (const succeeds of [true, false]) {
   })
 }
 
+// Exercise the same dependency set that an installed plugin can import. In a
+// development checkout vendor/ofm-native can also hold unpacked runtime state.
+function copyInstalledPlugin(destination) {
+  const metadata = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const packageFile = path.join(destination, 'package.json')
+  fs.mkdirSync(destination)
+  fs.writeFileSync(packageFile, JSON.stringify({ ...metadata, version: '1.4.5' }))
+  for (const rel of metadata.files) {
+    const source = new URL(`../${rel}`, import.meta.url)
+    fs.cpSync(source, path.join(destination, rel), {
+      recursive: true,
+      filter(file, target) {
+        const name = path.basename(file)
+        if (name.startsWith('.') || name === 'node_modules') return false
+        if (rel === 'vendor/ofm-native' && target !== path.join(destination, rel)) {
+          return name === 'active.json' || /^bundle-[a-f0-9]{64}\.json\.gz$/.test(name)
+        }
+        return true
+      },
+    })
+  }
+  return { packageFile, metadata }
+}
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-reload-isolation-'))
 const pkgDir = path.join(root, 'package')
 const home = path.join(root, 'home')
 const env = { DSH_HOME: process.env.DSH_HOME, OUR_FREE_MODEL_BASE: process.env.OUR_FREE_MODEL_BASE }
 const originalFetch = globalThis.fetch
 const contexts = []
-function dispose() {
-  for (const ctx of contexts) for (const disposer of [...ctx.__disposers].reverse()) disposer()
+async function dispose() {
+  for (const ctx of contexts) {
+    for (const disposer of [...ctx.__disposers].reverse()) await disposer()
+  }
 }
 try {
-  fs.mkdirSync(pkgDir, { recursive: true })
-  for (const rel of ['index.js', 'src', 'adapter', 'package.json']) {
-    fs.cpSync(new URL(`../${rel}`, import.meta.url), path.join(pkgDir, rel), { recursive: true })
-  }
-  const pkgFile = path.join(pkgDir, 'package.json')
-  const packageJson = JSON.parse(fs.readFileSync(pkgFile, 'utf8'))
-  fs.writeFileSync(pkgFile, JSON.stringify({ ...packageJson, version: '1.4.5' }))
+  const { packageFile: pkgFile, metadata: packageJson } = copyInstalledPlugin(pkgDir)
   process.env.DSH_HOME = home
   process.env.OUR_FREE_MODEL_BASE = 'http://127.0.0.1:1'
   globalThis.fetch = async () => { throw new Error('external network disabled in reload isolation test') }
@@ -305,7 +354,7 @@ try {
     assert.match(response.json.error, /retained upgrade backup/)
   })
 } finally {
-  dispose()
+  await dispose()
   globalThis.fetch = originalFetch
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key]
@@ -313,4 +362,190 @@ try {
   }
   fs.rmSync(root, { recursive: true, force: true })
 }
+// Exercise the installed index.js and its HTTP routes with a signed fixture
+// release and a ready optional process connection supplied over loopback.
+async function upgradeFixture(outcome) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-upgrade-workbench-'))
+  const pkg = path.join(folder, 'package')
+  const entry = pathToFileURL(path.join(pkg, 'index.js')).href
+  const nextVersion = '1.4.6'
+  const copyFile = fs.copyFileSync
+  const previousHome = process.env.DSH_HOME
+  const key = Symbol.for('ofm.upgrade-workbench-test')
+  const calls = { start: 0, pause: 0, resume: 0, optionalClose: 0 }
+  const entered = defer(), release = defer()
+  const servers = []
+  let ctx, upgrade, imports
+  let installed = false
+  const disposeHost = async () => {
+    for (const dispose of ctx?.__disposers.splice(0).reverse() ?? []) await dispose()
+  }
+  async function listen(handler) {
+    const server = http.createServer(handler)
+    servers.push(server)
+    await new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', resolve)
+    })
+    return `http://127.0.0.1:${server.address().port}`
+  }
+
+  try {
+    const { metadata } = copyInstalledPlugin(pkg)
+    process.env.DSH_HOME = path.join(folder, 'home')
+    globalThis.fetch = async () => { throw new Error('external network disabled in upgrade fixture') }
+
+    const files = new Map([
+      ['package.json', JSON.stringify({ ...metadata, version: nextVersion })],
+      ['index.js', `export const version = '${nextVersion}'\n`],
+    ])
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
+    const manifest = {
+      version: nextVersion, base: '../', publishedAt: '2026-01-01T00:00:00.000Z',
+      files: [...files].map(([file, contents]) => ({
+        path: file, size: Buffer.byteLength(contents), sha256: crypto.createHash('sha256').update(contents).digest('hex'),
+      })),
+    }
+    manifest.signature = signManifest(parseManifest(manifest), privateKey)
+    const optionalOrigin = await listen((_req, res) => res.writeHead(200).end('optional workbench fixture'))
+    const fixture = {
+      updater: {
+        defaultSources: ['http://127.0.0.1:1/feed/manifest.json'],
+        manifestPublicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+        fetchImpl: async url => {
+          const file = new URL(url).pathname.slice(1)
+          if (file === 'feed/manifest.json') return Response.json(manifest)
+          return files.has(file) ? new Response(files.get(file)) : new Response(null, { status: 404 })
+        },
+      },
+      workbench: {
+        withConnection: async run => run({ origin: optionalOrigin, headersFor: () => ({}) }),
+        close: async () => { calls.optionalClose++ },
+      },
+      observe(engine) {
+        return {
+          ...engine,
+          start: () => { calls.start++; return engine.start() },
+          pauseForUpgrade: async () => {
+            const resume = await engine.pauseForUpgrade()
+            calls.pause++
+            entered.resolve()
+            if (outcome === 'restart') await release.promise
+            return options => { calls.resume++; return resume(options) }
+          },
+        }
+      },
+    }
+    globalThis[key] = fixture
+    const fixtureBinding = "const fixture = globalThis[Symbol.for('ofm.upgrade-workbench-test')];"
+    const replacements = {
+      './src/updater.js': "export class PluginUpdater extends original.PluginUpdater { constructor(options) { super({ ...options, ...fixture.updater }) } }",
+      './src/magpie-engine.js': "export const createMagpieEngine = options => fixture.observe(original.createMagpieEngine(options));",
+      './src/plugin-platform/dist/host.mjs': "export const createOptionalWorkbench = () => fixture.workbench;",
+    }
+    imports = registerHooks({
+      resolve(specifier, context, next) {
+        if (context.parentURL !== entry || !Object.hasOwn(replacements, specifier)) return next(specifier, context)
+        const url = JSON.stringify(new URL(specifier, entry).href)
+        const shim = `import * as original from ${url}; export * from ${url}; ${fixtureBinding} ${replacements[specifier]}`
+        return { url: 'data:text/javascript;base64,' + Buffer.from(shim).toString('base64'), shortCircuit: true }
+      },
+    })
+    const plugin = await import(entry)
+    ctx = fakeContext({ inject: plugin.inject, mounted: ['llm', 'webServer'] })
+    if (outcome === 'reload') {
+      const successor = { version: nextVersion, apply() {} }
+      ctx.fiber.runtime = { callback: plugin }
+      ctx.fiber.await = disposeHost
+      ctx.fiber.parent = { registry: { plugin: replacement => {
+        assert.equal(replacement, successor)
+        installed = true
+        return { ctx: { fiber: { await: async () => {} } } }
+      } } }
+      ctx.registry = { get: () => ({ fibers: [ctx.fiber] }), delete() {} }
+      ctx.loader = { internal: { loadCache: new Map([[entry, {}]]) }, unwrapExports: value => value, import: async () => successor }
+    }
+    plugin.apply(ctx, {})
+    await until(() => ctx.__captured.serverRoutes.some(route => route.kind === 'prefix'), { timeoutMs: 5000 })
+    const api = ctx.__captured.serverRoutes.find(route => route.kind === 'prefix').handler
+    const origin = await listen((req, res) => api(req, res, { principal: { kind: 'owner' }, signal: new AbortController().signal }))
+    // A backup of the full installed package can outlive Node's keep-alive
+    // window on Windows. Use independent connections for concurrent requests.
+    const request = (endpoint, version) => originalFetch(origin + '/api/our-free-model' + endpoint, {
+      // On Windows the real file swap can outlive an idle fixture socket, and
+      // apply can outlive the read timeout on every platform.
+      signal: AbortSignal.timeout(endpoint === '/update/apply'
+        ? (process.platform === 'win32' ? 90000 : 60000)
+        : (process.platform === 'win32' ? 60000 : 12000)),
+      headers: { connection: 'close', ...(version && { 'content-type': 'application/json' }) },
+      ...(version && { method: 'POST', body: JSON.stringify({ version }) }),
+    })
+    const readProxy = async () => {
+      const page = await request('/engine/ui/')
+      assert.equal(page.status, 200, await page.text())
+    }
+    await readProxy()
+
+    if (outcome === 'rollback') {
+      fs.copyFileSync = (from, to, ...args) => {
+        if (to === path.join(pkg, 'index.js.ofm-new')) throw Object.assign(new Error('fixture: copy denied'), { code: 'EBUSY' })
+        return copyFile(from, to, ...args)
+      }
+    }
+    upgrade = request('/update/apply', outcome === 'early refusal' ? '1.4.7' : nextVersion)
+    if (outcome === 'restart') {
+      await Promise.race([entered.promise, upgrade.then(() => assert.fail('the upgrade finished before the pause'))])
+      const refused = await request('/update/apply', nextVersion)
+      assert.equal(refused.status, 500)
+      assert.match((await refused.json()).error, /already running/)
+      assert.equal(calls.resume, 0)
+      await readProxy()
+      release.resolve()
+    }
+
+    const response = await upgrade
+    const result = await response.json()
+    if (outcome === 'reload') {
+      assert.equal(response.status, 200, JSON.stringify(result))
+      assert.equal(result.reloaded, true)
+      assert.equal(installed, true)
+      assert.deepEqual(calls, { start: 0, pause: 1, resume: 0, optionalClose: 1 })
+      return
+    }
+    await readProxy()
+    const engineStatus = await request('/engine/status').then(value => value.json())
+    assert.equal(engineStatus.state, 'stopped')
+    if (outcome === 'restart') {
+      assert.equal(response.status, 200, JSON.stringify(result))
+      assert.equal(result.restartRequired, true)
+    } else {
+      assert.equal(response.status, 500)
+      const status = await request('/update/status').then(value => value.json())
+      assert.equal(status.phase, outcome === 'rollback' ? 'rolled-back' : 'idle')
+    }
+    const paused = outcome === 'early refusal' ? 0 : 1
+    assert.deepEqual(calls, { start: 0, pause: paused, resume: paused, optionalClose: 0 })
+  } finally {
+    release.resolve()
+    await upgrade?.catch(() => {})
+    fs.copyFileSync = copyFile
+    imports?.deregister()
+    await disposeHost()
+    delete globalThis[key]
+    globalThis.fetch = originalFetch
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    for (const server of servers.reverse()) {
+      server.closeAllConnections()
+      await new Promise(resolve => server.close(resolve))
+    }
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+}
+
+await check('optional proxy stays ready through a restart-required upgrade and a concurrent refusal', () => upgradeFixture('restart'))
+await check('optional proxy stays ready after a rolled-back upgrade', () => upgradeFixture('rollback'))
+await check('an upgrade refused before installation does not pause or start the engine', () => upgradeFixture('early refusal'))
+await check('successful hot reload disposes the old workbench without resuming its engine', () => upgradeFixture('reload'))
+
 console.log(`${checks} upgrade UI and Host checks passed`)

@@ -1,0 +1,1 @@
+function o(r,t){return new Intl.NumberFormat(t).format(r)}function s(r,t,{trimTrailingZero:f=!0,maxUnit:n="M"}={}){const i=r>=1e6&&n!=="K"?{divisor:1e6,suffix:"M"}:r>=1e3?{divisor:1e3,suffix:"K"}:void 0;if(!i)return o(r,t);const e=(r/i.divisor).toFixed(1);return`${f?Number(e):e}${i.suffix}`}export{s as a,o as f};

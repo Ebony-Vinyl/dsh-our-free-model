@@ -12,7 +12,8 @@ const expected = [
   ['cline', 'Cline', 'Cline', 'Free quota with a Cline account'],
   ['loomy', 'Loomy', 'iFlytek', 'Scan with WeChat, or use an SMS code'],
   ['raccoon', 'Raccoon', 'SenseTime', 'Phone number sign-in'],
-  ['minimax', 'MiniMax Code', 'MiniMax', 'Device code + PKCE, daily check-in'],
+  ['minimax', 'MiniMax Code', 'MiniMax · minimax.cn', 'Mainland endpoint: device code + PKCE, daily check-in'],
+  ['minimaxintl', 'MiniMax Code International', 'MiniMax · minimax.io', 'International endpoint: separate accounts and credits'],
   ['zcode', 'ZCode', 'Zhipu', 'Browser sign-in (requires a local browser)'],
   ['gemini', 'Gemini', 'Google Code Assist', 'Free OAuth lane with a local callback'],
 ]
@@ -24,7 +25,8 @@ const originals = [
   ['Cline', 'Cline', 'Cline 账号免费额度'],
   ['Loomy', '讯飞', '微信扫码，或短信验证码备用'],
   ['Raccoon', '商汤', '手机号登录'],
-  ['MiniMax Code', 'MiniMax', '设备码 + PKCE，每日签到'],
+  ['MiniMax Code', 'MiniMax · minimax.cn', '国内站端点：设备码 + PKCE，每日签到'],
+  ['MiniMax Code 国际版', 'MiniMax · minimax.io', '国际站端点：独立账号与积分'],
   ['ZCode', '智谱', '浏览器登录（需本机可开浏览器）'],
   ['Gemini', 'Google Code Assist', '本地回调 OAuth 免费线'],
 ]
@@ -116,6 +118,47 @@ for (const [index, [id, ...copy]] of expected.entries()) {
     assert.deepEqual([...app.storage], app.beforeStorage, 'rendering must not rewrite preferences')
   })
 }
+
+test('the channel card offers the provider-level switch and calls provider.setEnabled (#1160)', async () => {
+  const app = mount()
+  const channel = app.CHANNEL_PROVIDERS.find(row => row.id === 'loomy')
+  // status.closed === true means the provider is off, so the Switch is unchecked
+  // and pressing it must ask the backend to turn it ON with enabled: true.
+  const calls = []
+  const rpc = async (method, payload) => {
+    calls.push([method, payload])
+    if (method === 'provider.setEnabled') return { ok: true, provider: payload.provider, enabled: payload.enabled, models: 2, accounts: 1 }
+    if (method === 'account.list') return { accounts: [] }
+    if (method === 'model.list') return { models: [] }
+    return undefined
+  }
+  const status = { closed: true, accounts: { total: 0, enabled: 0 }, models: { total: 2, disabled: 2 } }
+  const tree = app.render(app.ChannelCard, { channel, status, t: app.t, rpc, onError: () => {}, onChanged: () => {}, compact: false }, true)
+  const switches = nodes(tree).filter(node => node.type === app.Switch)
+  assert.equal(switches.length, 1, 'exactly one provider switch on the card')
+  assert.equal(switches[0].props.checked, false, 'a closed provider renders the switch off')
+  assert.equal(switches[0].props.label, app.t('chan.providerSwitch'))
+  await switches[0].props.onChange()
+  assert.deepEqual(calls.find(call => call[0] === 'provider.setEnabled'), ['provider.setEnabled', { provider: 'loomy', enabled: true }])
+
+  // The mirror direction: an open provider asks to turn itself OFF.
+  const openCalls = []
+  const openRpc = async (method, payload) => {
+    openCalls.push([method, payload])
+    if (method === 'provider.setEnabled') return { ok: true, provider: payload.provider, enabled: payload.enabled, models: 2, accounts: 1 }
+    if (method === 'account.list') return { accounts: [] }
+    if (method === 'model.list') return { models: [] }
+    return undefined
+  }
+  const openTree = app.render(app.ChannelCard, {
+    channel, status: { closed: false, accounts: { total: 1, enabled: 1 }, models: { total: 2, disabled: 0 } },
+    t: app.t, rpc: openRpc, onError: () => {}, onChanged: () => {}, compact: false,
+  }, true)
+  const openSwitch = nodes(openTree).find(node => node.type === app.Switch)
+  assert.equal(openSwitch.props.checked, true, 'an open provider renders the switch on')
+  await openSwitch.props.onChange()
+  assert.deepEqual(openCalls.find(call => call[0] === 'provider.setEnabled'), ['provider.setEnabled', { provider: 'loomy', enabled: false }])
+})
 
 test('channel directory searches translated labels, original labels and stable IDs', () => {
   const app = mount()

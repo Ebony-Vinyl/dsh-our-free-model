@@ -1,0 +1,995 @@
+{
+  "contract": "ofm-provider-api/3",
+  "vectors": [
+    {
+      "id": "manifest-minimal",
+      "contract": "ManifestV3",
+      "valid": true,
+      "value": {
+        "schemaVersion": 3,
+        "providerApi": 3,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat"
+              ],
+              "authMethods": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "manifest-mixed",
+      "contract": "ManifestV3",
+      "valid": true,
+      "value": {
+        "schemaVersion": 3,
+        "providerApi": 3,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs",
+          "ui/index.html"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat",
+                "embedding",
+                "decision",
+                "video"
+              ],
+              "authMethods": [
+                {
+                  "id": "login",
+                  "label": "Fixture login",
+                  "kind": "oauth-pkce",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "resumable": true
+                }
+              ],
+              "actions": [
+                {
+                  "id": "checkin",
+                  "label": "Check in",
+                  "kind": "checkin",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "outputSchema": {
+                    "type": "object"
+                  },
+                  "idempotent": true,
+                  "reentrant": false,
+                  "sideEffects": [
+                    "claims-credit"
+                  ]
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "id": "search",
+              "name": "Search",
+              "description": "Fixture search",
+              "inputSchema": {
+                "type": "object"
+              },
+              "permissions": [
+                "network"
+              ],
+              "accountRequired": true,
+              "idempotent": true
+            }
+          ],
+          "hooks": [
+            {
+              "id": "audit",
+              "event": "tool-after",
+              "priority": 5,
+              "errorPolicy": "fail-open",
+              "cancellable": true
+            }
+          ],
+          "pages": [
+            {
+              "id": "settings",
+              "title": "Settings",
+              "entry": "ui/index.html",
+              "rpcMethods": [
+                "config.get"
+              ]
+            }
+          ],
+          "agents": [
+            {
+              "id": "assistant",
+              "name": "Assistant",
+              "description": "Fixture agent",
+              "tools": [
+                "search"
+              ],
+              "hooks": [
+                "audit"
+              ],
+              "permissions": [
+                "network"
+              ],
+              "sessionEvents": true
+            }
+          ]
+        },
+        "kind": "bundle",
+        "requires": [
+          "network"
+        ],
+        "optionalCapabilities": [
+          "browser"
+        ],
+        "config": [
+          {
+            "key": "region",
+            "type": "text",
+            "default": "global"
+          }
+        ],
+        "mcp": {
+          "protocolVersions": [
+            "2025-06-18"
+          ],
+          "transports": [
+            "stdio",
+            "streamable-http"
+          ],
+          "tools": true,
+          "resources": true,
+          "notifications": true,
+          "pagination": true
+        }
+      }
+    },
+    {
+      "id": "stable-account-reference",
+      "contract": "AccountRef",
+      "valid": true,
+      "value": {
+        "packageId": "fixture-provider",
+        "providerId": "fixture-provider",
+        "accountId": "account-1"
+      }
+    },
+    {
+      "id": "resource-host",
+      "contract": "ResourceRef",
+      "valid": true,
+      "value": {
+        "id": "resource-1",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "mimeType": "image/png",
+        "byteLength": null,
+        "sha256": null,
+        "expiresAt": null,
+        "source": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "operationId": "request-1"
+        },
+        "download": {
+          "kind": "host",
+          "resourceId": "resource-1"
+        }
+      }
+    },
+    {
+      "id": "usage-unknown",
+      "contract": "UsageSnapshot",
+      "valid": true,
+      "value": {
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "fetchedAt": null,
+        "state": "unknown",
+        "windows": [
+          {
+            "id": "daily",
+            "state": "unknown",
+            "unit": "tokens",
+            "used": null,
+            "limit": null,
+            "remaining": null,
+            "resetsAt": null
+          }
+        ],
+        "plan": null,
+        "credits": null,
+        "calls": null
+      }
+    },
+    {
+      "id": "account-revision",
+      "contract": "AccountSummary",
+      "valid": true,
+      "value": {
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "revision": 4,
+        "label": "Fixture account",
+        "enabled": true,
+        "state": "ready",
+        "credential": {
+          "id": "opaque-credential",
+          "revision": 4
+        },
+        "maskedHint": "…test"
+      }
+    },
+    {
+      "id": "async-handle",
+      "contract": "OperationHandle",
+      "valid": true,
+      "value": {
+        "jobId": "job-1",
+        "providerId": "fixture-provider",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "kind": "video",
+        "state": "queued",
+        "createdAt": 1000,
+        "expiresAt": 100000,
+        "upstreamJobId": "original-job-1"
+      }
+    },
+    {
+      "id": "auth-method",
+      "contract": "AuthMethod",
+      "valid": true,
+      "value": {
+        "id": "login",
+        "label": "Fixture login",
+        "kind": "oauth-pkce",
+        "inputSchema": {
+          "type": "object"
+        },
+        "resumable": true
+      }
+    },
+    {
+      "id": "auth-begin-without-account",
+      "contract": "AuthBeginInput",
+      "valid": true,
+      "value": {
+        "methodId": "login",
+        "transactionId": "transaction-1",
+        "nonce": "synthetic-nonce-12345",
+        "input": {}
+      }
+    },
+    {
+      "id": "auth-pending",
+      "contract": "AuthSession",
+      "valid": true,
+      "value": {
+        "transactionId": "transaction-1",
+        "packageId": "fixture-provider",
+        "providerId": "fixture-provider",
+        "methodId": "login",
+        "nonce": "synthetic-nonce-12345",
+        "state": "pending",
+        "createdAt": 1000,
+        "expiresAt": 2000
+      }
+    },
+    {
+      "id": "model-unknown-metadata",
+      "contract": "ModelDescriptor",
+      "valid": true,
+      "value": {
+        "id": "provider/model-v1",
+        "providerId": "fixture-provider",
+        "operationKinds": [
+          "embedding"
+        ],
+        "contextWindow": null,
+        "maxOutput": null,
+        "source": {
+          "version": "1.0.0",
+          "source": "https://example.invalid/catalog",
+          "verifiedAt": null
+        }
+      }
+    },
+    {
+      "id": "embedding-envelope",
+      "contract": "RequestEnvelope",
+      "valid": true,
+      "value": {
+        "requestId": "request-1",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "kind": "embedding",
+        "input": {
+          "input": [
+            "sample"
+          ]
+        }
+      }
+    },
+    {
+      "id": "prepared-ndjson",
+      "contract": "PreparedRequest",
+      "valid": true,
+      "value": {
+        "requestId": "request-1",
+        "transport": "ndjson",
+        "url": "https://example.invalid/operation",
+        "method": "POST",
+        "credentialRef": {
+          "id": "opaque-credential",
+          "revision": 4
+        }
+      }
+    },
+    {
+      "id": "execute-tool-fragment",
+      "contract": "ExecuteEvent",
+      "valid": true,
+      "value": {
+        "requestId": "request-1",
+        "sequence": 1,
+        "type": "tool-call",
+        "payload": {
+          "toolId": "read-1",
+          "fragment": "{\"input\":"
+        }
+      }
+    },
+    {
+      "id": "execute-usage",
+      "contract": "ExecuteEvent",
+      "valid": true,
+      "value": {
+        "requestId": "request-1",
+        "sequence": 2,
+        "type": "usage",
+        "usage": {
+          "accountRef": {
+            "packageId": "fixture-provider",
+            "providerId": "fixture-provider",
+            "accountId": "account-1"
+          },
+          "fetchedAt": null,
+          "state": "unknown",
+          "windows": [
+            {
+              "id": "daily",
+              "state": "unknown",
+              "unit": "tokens",
+              "used": null,
+              "limit": null,
+              "remaining": null,
+              "resetsAt": null
+            }
+          ],
+          "plan": null,
+          "credits": null,
+          "calls": null
+        }
+      }
+    },
+    {
+      "id": "checkin-action",
+      "contract": "ActionDescriptor",
+      "valid": true,
+      "value": {
+        "id": "checkin",
+        "label": "Check in",
+        "kind": "checkin",
+        "inputSchema": {
+          "type": "object"
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "idempotent": true,
+        "reentrant": false,
+        "sideEffects": [
+          "claims-credit"
+        ]
+      }
+    },
+    {
+      "id": "action-result",
+      "contract": "ActionInvocation",
+      "valid": true,
+      "value": {
+        "requestId": "request-1",
+        "actionId": "checkin",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "input": {},
+        "idempotencyKey": "claim-1",
+        "state": "succeeded",
+        "result": {
+          "claimed": 2
+        }
+      }
+    },
+    {
+      "id": "tool-declaration",
+      "contract": "ToolDescriptor",
+      "valid": true,
+      "value": {
+        "id": "search",
+        "name": "Search",
+        "description": "Fixture search",
+        "inputSchema": {
+          "type": "object"
+        },
+        "permissions": [
+          "network"
+        ],
+        "accountRequired": true,
+        "idempotent": true
+      }
+    },
+    {
+      "id": "hook-declaration",
+      "contract": "HookDescriptor",
+      "valid": true,
+      "value": {
+        "id": "audit",
+        "event": "tool-after",
+        "priority": 5,
+        "errorPolicy": "fail-open",
+        "cancellable": true
+      }
+    },
+    {
+      "id": "page-declaration",
+      "contract": "PageDescriptor",
+      "valid": true,
+      "value": {
+        "id": "settings",
+        "title": "Settings",
+        "entry": "ui/index.html",
+        "rpcMethods": [
+          "config.get"
+        ]
+      }
+    },
+    {
+      "id": "agent-declaration",
+      "contract": "AgentDescriptor",
+      "valid": true,
+      "value": {
+        "id": "assistant",
+        "name": "Assistant",
+        "description": "Fixture agent",
+        "tools": [
+          "search"
+        ],
+        "hooks": [
+          "audit"
+        ],
+        "permissions": [
+          "network"
+        ],
+        "sessionEvents": true
+      }
+    },
+    {
+      "id": "mcp-declaration",
+      "contract": "MCPDeclaration",
+      "valid": true,
+      "value": {
+        "protocolVersions": [
+          "2025-06-18"
+        ],
+        "transports": [
+          "stdio",
+          "streamable-http"
+        ],
+        "tools": true,
+        "resources": true,
+        "notifications": true,
+        "pagination": true
+      }
+    },
+    {
+      "id": "operation-result-preserves-provider-fields",
+      "contract": "OperationResult",
+      "valid": true,
+      "value": {
+        "requestId": "request-1",
+        "kind": "decision",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "output": {
+          "answers": [
+            {
+              "kind": "choice",
+              "probabilities": [
+                0.2,
+                0.8
+              ]
+            },
+            {
+              "refused": true
+            }
+          ]
+        },
+        "extensions": {
+          "providerField": true
+        }
+      }
+    },
+    {
+      "id": "channel-snapshot",
+      "contract": "ChannelSnapshot",
+      "valid": true,
+      "value": {
+        "packageId": "fixture-provider",
+        "packageVersion": "1.0.0",
+        "providerId": "fixture-provider",
+        "state": "pending",
+        "accounts": [
+          {
+            "accountRef": {
+              "packageId": "fixture-provider",
+              "providerId": "fixture-provider",
+              "accountId": "account-1"
+            },
+            "revision": 4,
+            "label": "Fixture account",
+            "enabled": true,
+            "state": "ready",
+            "credential": {
+              "id": "opaque-credential",
+              "revision": 4
+            },
+            "maskedHint": "…test"
+          }
+        ],
+        "models": [
+          {
+            "id": "provider/model-v1",
+            "providerId": "fixture-provider",
+            "operationKinds": [
+              "embedding"
+            ],
+            "contextWindow": null,
+            "maxOutput": null,
+            "source": {
+              "version": "1.0.0",
+              "source": "https://example.invalid/catalog",
+              "verifiedAt": null
+            }
+          }
+        ],
+        "usage": [
+          {
+            "accountRef": {
+              "packageId": "fixture-provider",
+              "providerId": "fixture-provider",
+              "accountId": "account-1"
+            },
+            "fetchedAt": null,
+            "state": "unknown",
+            "windows": [
+              {
+                "id": "daily",
+                "state": "unknown",
+                "unit": "tokens",
+                "used": null,
+                "limit": null,
+                "remaining": null,
+                "resetsAt": null
+              }
+            ],
+            "plan": null,
+            "credits": null,
+            "calls": null
+          }
+        ],
+        "actions": [],
+        "dependencies": [],
+        "source": {
+          "version": "1.0.0",
+          "source": "https://example.invalid/catalog",
+          "verifiedAt": null
+        }
+      }
+    },
+    {
+      "id": "manifest-future-version",
+      "contract": "ManifestV3",
+      "valid": false,
+      "value": {
+        "schemaVersion": 4,
+        "providerApi": 3,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat"
+              ],
+              "authMethods": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "provider-api-future",
+      "contract": "ManifestV3",
+      "valid": false,
+      "value": {
+        "schemaVersion": 3,
+        "providerApi": 4,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat"
+              ],
+              "authMethods": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "manifest-unknown-field",
+      "contract": "ManifestV3",
+      "valid": false,
+      "value": {
+        "schemaVersion": 3,
+        "providerApi": 3,
+        "id": "fixture-provider",
+        "version": "1.0.0",
+        "name": "Fixture",
+        "description": "A contract fixture, never an upstream implementation.",
+        "author": "OFM",
+        "license": "MIT",
+        "main": "main.mjs",
+        "files": [
+          "main.mjs"
+        ],
+        "permissions": {
+          "network": [
+            "https://example.invalid"
+          ],
+          "secrets": [],
+          "storage": false
+        },
+        "contributes": {
+          "providers": [
+            {
+              "id": "fixture-provider",
+              "name": "Fixture",
+              "operationKinds": [
+                "chat"
+              ],
+              "authMethods": []
+            }
+          ]
+        },
+        "implicitFallback": true
+      }
+    },
+    {
+      "id": "resource-public-secret",
+      "contract": "ResourceRef",
+      "valid": false,
+      "value": {
+        "id": "resource-1",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "mimeType": "image/png",
+        "byteLength": null,
+        "sha256": null,
+        "expiresAt": null,
+        "source": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "operationId": "request-1"
+        },
+        "download": {
+          "kind": "host",
+          "resourceId": "resource-1"
+        },
+        "secret": "synthetic-forbidden"
+      }
+    },
+    {
+      "id": "resource-query-token",
+      "contract": "ResourceRef",
+      "valid": false,
+      "value": {
+        "id": "resource-1",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "mimeType": "image/png",
+        "byteLength": null,
+        "sha256": null,
+        "expiresAt": null,
+        "source": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "operationId": "request-1"
+        },
+        "download": {
+          "kind": "url",
+          "url": "https://example.invalid/image?token=synthetic"
+        }
+      }
+    },
+    {
+      "id": "resource-local-path",
+      "contract": "ResourceRef",
+      "valid": false,
+      "value": {
+        "id": "resource-1",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "mimeType": "image/png",
+        "byteLength": null,
+        "sha256": null,
+        "expiresAt": null,
+        "source": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "operationId": "request-1"
+        },
+        "download": {
+          "kind": "url",
+          "url": "C:/private/image.png"
+        }
+      }
+    },
+    {
+      "id": "account-key-string-rejected",
+      "contract": "AccountRef",
+      "valid": false,
+      "value": "fixture-provider/account-1"
+    },
+    {
+      "id": "account-missing-package",
+      "contract": "AccountRef",
+      "valid": false,
+      "value": {
+        "providerId": "fixture-provider",
+        "accountId": "account-1"
+      }
+    },
+    {
+      "id": "unknown-is-not-zero",
+      "contract": "UsageSnapshot",
+      "valid": false,
+      "value": {
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "fetchedAt": null,
+        "state": "unknown",
+        "windows": [
+          {
+            "id": "daily",
+            "state": "unknown",
+            "unit": "tokens",
+            "used": null,
+            "limit": null,
+            "remaining": null,
+            "resetsAt": null
+          }
+        ],
+        "plan": null,
+        "credits": 0,
+        "calls": null
+      }
+    },
+    {
+      "id": "failed-job-needs-error",
+      "contract": "OperationHandle",
+      "valid": false,
+      "value": {
+        "jobId": "job-1",
+        "providerId": "fixture-provider",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "kind": "video",
+        "state": "failed",
+        "createdAt": 1000,
+        "expiresAt": 100000,
+        "upstreamJobId": "original-job-1"
+      }
+    },
+    {
+      "id": "mcp-explicit-transport",
+      "contract": "MCPDeclaration",
+      "valid": false,
+      "value": {
+        "protocolVersions": [
+          "2025-06-18"
+        ],
+        "transports": [],
+        "tools": true,
+        "resources": true,
+        "notifications": true,
+        "pagination": true
+      }
+    },
+    {
+      "id": "model-infinite-metadata-rejected",
+      "contract": "ModelDescriptor",
+      "valid": false,
+      "value": {
+        "id": "provider/model-v1",
+        "providerId": "fixture-provider",
+        "operationKinds": [
+          "embedding"
+        ],
+        "contextWindow": -1,
+        "maxOutput": null,
+        "source": {
+          "version": "1.0.0",
+          "source": "https://example.invalid/catalog",
+          "verifiedAt": null
+        }
+      }
+    },
+    {
+      "id": "execute-error-needs-error",
+      "contract": "ExecuteEvent",
+      "valid": false,
+      "value": {
+        "requestId": "request-1",
+        "sequence": 2,
+        "type": "error"
+      }
+    },
+    {
+      "id": "action-success-needs-result",
+      "contract": "ActionInvocation",
+      "valid": false,
+      "value": {
+        "requestId": "request-1",
+        "actionId": "checkin",
+        "accountRef": {
+          "packageId": "fixture-provider",
+          "providerId": "fixture-provider",
+          "accountId": "account-1"
+        },
+        "input": {},
+        "idempotencyKey": "claim-1",
+        "state": "succeeded"
+      }
+    },
+    {
+      "id": "agent-session-events-explicit",
+      "contract": "AgentDescriptor",
+      "valid": false,
+      "value": {
+        "id": "agent",
+        "name": "Incomplete",
+        "description": "Incomplete declaration",
+        "tools": [],
+        "hooks": [],
+        "permissions": []
+      }
+    }
+  ]
+}

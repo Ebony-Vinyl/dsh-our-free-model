@@ -5,11 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { once } from 'node:events'
 import { verifyLoginLaunchers, verifyLoginTerminal } from './standalone-login-terminal-test.mjs'
+import { createMarketStatsHttpHandler, createMarketStatsService } from '../packages/market-service/index.mjs'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-management-'))
 const dataDir = path.join(scratch, 'data')
 const model = 'mimo-v2.6-flash-free'
-const kilo = 'nvidia/nemotron-3.5-lightning:free'
+const kilo = 'eac/nemotron-3.5-lightning:free'
 let calls = 0
 let failedListing = ''
 let emptyFreeListing = false
@@ -54,6 +55,16 @@ await once(upstream, 'listening')
 const base = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = base
 process.env.OUR_FREE_MODEL_KILO_BASE = base
+const marketStatsService = await createMarketStatsService({
+  directory: path.join(scratch, 'market-stats'),
+  secret: Buffer.alloc(32, 0x5a),
+  knownItems: ['raccoon', 'autoclaw'],
+})
+const marketStatsHandler = createMarketStatsHttpHandler({ service: marketStatsService })
+const marketStatsServer = http.createServer((req, res) => { void marketStatsHandler(req, res) })
+marketStatsServer.listen(0, '127.0.0.1')
+await once(marketStatsServer, 'listening')
+process.env.OFM_MARKET_STATS_ENDPOINT = `http://127.0.0.1:${marketStatsServer.address().port}`
 const { startStandalone } = await import('../packages/standalone/service.mjs')
 let service
 let cookie
@@ -113,8 +124,10 @@ async function verifyCoreManagementSummary() {
   const stores = createRuntimeStores({ dataDir: coreDataDir, logger })
   stores.settings.update({ enabled: true, exposeRegionModels: true, combos: [], forwardKey: coreKey })
   const runtime = createModelRuntime({ ...stores, logger })
+  let cached
   const management = createManagement({
     stores, runtime,
+    eac: { cached: () => cached, status: async () => ({ authorized: true, starred: true }) },
     info: () => ({ version: 'core-composition-test', dataDir: coreDataDir, networkMode: 'fixture' }),
   })
   const server = http.createServer((req, res) => {
@@ -132,7 +145,74 @@ async function verifyCoreManagementSummary() {
     assert.equal(response.status, 200)
     const summary = await response.json()
     assert.equal(summary.catalog.length, 6)
+    assert.deepEqual(summary.eacPreview, [])
+    assert.ok(!Object.keys(summary).some(key => key !== 'eacPreview' && key.endsWith('Preview')))
     assert.equal(summary.catalog.every(row => row.routable === true), true)
+    const session = await fetch(`http://127.0.0.1:${server.address().port}/api/management/session`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: management.bootstrapFragment.slice('#login='.length) }),
+    })
+    assert.equal(session.status, 200)
+    const cookie = session.headers.get('set-cookie').split(';')[0]
+    const read = async route => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/api/management/${route}`, {
+        headers: { cookie }, signal: AbortSignal.timeout(10000),
+      })
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+    const valid = { available: true, mode: 'worker', checkedAt: Date.now(), authorized: true, starred: true }
+    stores.settings.update({ aggregate: { enabled: true, providers: {
+      eac_models: { enabled: true, apiKey: 'fixture', models: ['minimaxai/minimax-m3.1-flash'] },
+    } } })
+    runtime.syncAggregateCatalog()
+    cached = valid
+    const allowed = await read('summary')
+    assert.deepEqual(allowed.eacPreview, [])
+    const archived = 'eac_models/minimaxai/minimax-m3.1-flash'
+    const live = 'other/minimax-m3.1-flash'
+    stores.stats.update({
+      models: { [archived]: { calls: 3 }, [live]: { calls: 2 } },
+      samples: [{ model: archived, ok: false }],
+    })
+    const usage = await read('stats')
+    assert.equal(usage.grand.calls, 5)
+    assert.equal(usage.models.find(row => row.model === archived).paused, true)
+    assert.equal(usage.samples[0].paused, true)
+    assert.ok(!usage.models.find(row => row.model === live).paused)
+    assert.ok(!stores.stats.get().samples[0].paused)
+    assert.ok(!(await read('routing')).models.some(row => row.id === archived))
+    assert.ok(!allowed.catalog.some(row => row.id.startsWith('eac_models/')))
+    for (const key of ['fixture']) assert.ok(!JSON.stringify(allowed.eacPreview).includes(key))
+    for (const patch of [{ authorized: false }, { starred: false }, { available: false }, { mode: 'local' },
+      { checkedAt: Date.now() - 31_000 }, { checkedAt: Date.now() + 60_000 },
+      { unverified: true }, { regionUnavailable: true }, { verificationFailure: 'unreachable' }]) {
+      cached = { ...valid, ...patch }
+      const locked = await read('summary')
+      assert.deepEqual(locked.eacPreview, [])
+      assert.equal(locked.catalog.length, summary.catalog.length)
+      assert.ok(!locked.catalog.some(row => row.id.startsWith('eac_models/')))
+      const providers = await read('providers')
+      assert.ok(!providers.registry.some(row => row.id === 'eac_models'))
+      assert.ok(!providers.configured.eac_models)
+      assert.ok(!(await read('routing')).models.some(row => row.id.startsWith('eac_models/')))
+    }
+    cached = undefined
+    stores.settings.update({ aggregate: { providers: {} } })
+    runtime.syncAggregateCatalog()
+    // A GitHub grant doesn't say whether the local EAC provider can be used.
+    const checkProvider = async () => {
+      const result = await fetch(`http://127.0.0.1:${server.address().port}/api/management/eac/status`, {
+        headers: { authorization: `Bearer ${coreKey}` }, signal: AbortSignal.timeout(10000),
+      })
+      assert.deepEqual(await result.json(), { authorized: true, starred: true, eacConfigured: false,
+        eacMaintenance: { code: 'eac_service_unavailable', message: 'EAC 模型服务升级中，暂时不可用' } })
+    }
+    await checkProvider()
+    for (const [enabled, apiKey] of [[true, 'fixture'], [false, 'fixture'], [true, '']]) {
+      stores.settings.update({ aggregate: { enabled: true, providers: { eac_models: { enabled, apiKey } } } })
+      await checkProvider()
+    }
   } finally {
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
@@ -146,6 +226,8 @@ try {
   await check('macOS 与 Windows 固定启动器安全引用路径，令牌只经 stdin 复制', verifyLoginLaunchers)
   await check('本机取令牌入口限制来源与参数，拒绝并发且不泄露密钥或创建会话', verifyLoginTerminal)
   await check('真实核心运行时与管理直接组合时摘要仍可读取', verifyCoreManagementSummary)
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [] }))
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {} } })
   key = getKey()
   await check('页面资源本地提供且不包含密钥，健康接口仍兼容', async () => {
@@ -201,6 +283,34 @@ try {
     const secondCookie = await login({ key })
     assert.notEqual(cookie, secondCookie)
   })
+  await check('市场统计经管理会话读取并可持久化点赞与取消', async () => {
+    const first = await request('/api/management/plugins')
+    assert.equal(first.status, 200)
+    const initial = await first.json()
+    assert.equal(initial.marketStats.freshness, 'fresh')
+    assert.ok(Array.isArray(initial.marketStats.items))
+    assert.ok(initial.marketStats.items.filter(item => item.known !== true).every(item => item.likeCount === null && item.downloads === null),
+      'items outside the configured allowlist retain unknown counts')
+
+    const like = await request('/api/management/plugins/market-stats/like', {
+      body: { id: 'raccoon', idempotencyKey: 'management-like-raccoon' },
+    })
+    assert.equal(like.status, 200)
+    const liked = await like.json()
+    assert.equal(liked.known, true)
+    assert.equal(liked.liked, true)
+    assert.equal(liked.likeCount, 1)
+
+    const unlike = await request('/api/management/plugins/market-stats/unlike', {
+      body: { id: 'raccoon', idempotencyKey: 'management-unlike-raccoon' },
+    })
+    assert.equal(unlike.status, 200)
+    const unliked = await unlike.json()
+    assert.equal(unliked.known, true)
+    assert.equal(unliked.liked, false)
+    assert.equal(unliked.likeCount, 0)
+    assert.ok(!JSON.stringify(unliked).includes(key))
+  })
   await check('摘要与统计不泄露密钥，管理会话不能调用推理接口', async () => {
     const response = await request('/api/management/summary')
     assert.equal(response.status, 200)
@@ -212,6 +322,7 @@ try {
     assert.ok(!JSON.stringify(summary).includes(key))
     const stats = await (await request('/api/management/stats')).json()
     assert.equal(stats.requests, 0)
+    assert.deepEqual(stats.health, { 7: null, 14: null, 30: null }, '没有账号样本时不推断成功率或延迟')
     assert.ok(!JSON.stringify(stats).includes(key))
     assert.equal((await request('/v1/models')).status, 401)
     assert.equal((await request('/api/management/summary', { cookie: '', headers: { authorization: `Bearer ${key}` } })).status, 200)
@@ -255,6 +366,58 @@ try {
     assert.equal((await request('/api/management/settings', { body: {}, headers: { 'content-type': 'text/plain' } })).status, 415)
     assert.equal((await request('/api/management/settings', { body: { huge: 'x'.repeat(17000) } })).status, 413)
   })
+  await check('invalid proxy errors never echo credentials', async () => {
+    const username = 'proxy-user-91c7'
+    const credentialTail = ['fixture', '91c7a2'].join('-')
+    const proxies = [
+      `ftp://${username}:${credentialTail}@example.invalid:21`,
+      `http://${username}:${credentialTail}@[broken`,
+    ]
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    for (const proxy of proxies) {
+      const settings = await request('/api/management/settings', { body: { freeLane: { proxies: [proxy] } } })
+      assert.equal(settings.status, 400)
+      const settingsText = await settings.text()
+      assert.ok(!settingsText.includes(username) && !settingsText.includes(credentialTail),
+        'settings validation error must not echo proxy credentials')
+
+      const echo = await request('/api/management/lane/echo', { body: { proxy } })
+      assert.equal(echo.status, 502)
+      const echoText = await echo.text()
+      assert.ok(!echoText.includes(username) && !echoText.includes(credentialTail),
+        'lane echo error must not echo proxy credentials')
+    }
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected proxy values must not persist')
+
+    const { setFreeLaneProxies } = await import('../src/egress.js')
+    for (const proxy of proxies) {
+      assert.throws(() => setFreeLaneProxies([proxy]), error => {
+        const message = String(error?.message ?? error)
+        assert.ok(!message.includes(username) && !message.includes(credentialTail),
+          'egress validation error must not echo proxy credentials')
+        return true
+      })
+    }
+  })
+  await check('Headroom rejects embedded credentials without echoing them', async () => {
+    const username = 'headroom-user-72f1'
+    const credentialTail = ['fixture', '44b8d9'].join('-')
+    const marker = `http://${username}:${credentialTail}@127.0.0.1:8787`
+    const before = fs.readFileSync(service.keyFile, 'utf8')
+    const save = await request('/api/management/token-saver', {
+      body: { headroom: { enabled: true, url: marker } },
+    })
+    assert.equal(save.status, 400)
+    const saveText = await save.text()
+    assert.ok(!saveText.includes(username) && !saveText.includes(credentialTail),
+      'saving a credential-bearing Headroom URL must not echo it')
+    const probe = await request('/api/management/token-saver/headroom-test', { body: { url: marker } })
+    assert.equal(probe.status, 400)
+    const probeText = await probe.text()
+    assert.ok(!probeText.includes(username) && !probeText.includes(credentialTail),
+      'Headroom probe must not echo a credential-bearing URL')
+    assert.equal(fs.readFileSync(service.keyFile, 'utf8'), before, 'rejected Headroom URL must not persist')
+  })
   await check('设置保存后立即落盘，推理暂停时管理页面可恢复服务', async () => {
     const patch = { enabled: false, exposeRegionModels: false, streamRecovery: false, standaloneProbe: true, defaultMaxTokens: 8192, probeIntervalMinutes: 12 }
     assert.equal((await request('/api/management/settings', { body: patch })).status, 200)
@@ -268,6 +431,48 @@ try {
     assert.equal(calls, before)
     assert.equal((await request('/api/management/settings', { body: { enabled: true } })).status, 200)
     assert.equal((await request('/v1/models', { headers: { authorization: `Bearer ${key}` } })).status, 200)
+  })
+  await check('Token Saver 与本地优化设置可通过独立端管理接口读写', async () => {
+    const saver = await request('/api/management/token-saver')
+    assert.equal(saver.status, 200)
+    const initial = await saver.json()
+    assert.equal(initial.enabled, true)
+    assert.equal(initial.rtk, true)
+    assert.ok(Array.isArray(initial.cavemanLevels) && initial.cavemanLevels.includes('ultra'))
+    assert.equal(typeof initial.headroom?.url, 'string')
+
+    const badUrl = await request('/api/management/token-saver', { body: { headroom: { url: 'ftp://nope' } } })
+    assert.equal(badUrl.status, 400)
+    const badTimeout = await request('/api/management/token-saver', { body: { headroom: { timeoutMs: 0 } } })
+    assert.equal(badTimeout.status, 400)
+    const badLevel = await request('/api/management/token-saver', { body: { prompts: { caveman: 'unknown' } } })
+    assert.equal(badLevel.status, 400)
+
+    const saved = await request('/api/management/token-saver', {
+      body: { rtk: false, prompts: { caveman: 'ultra' }, headroom: { enabled: true, url: 'http://127.0.0.1:8787', timeoutMs: 4500 } },
+    })
+    assert.equal(saved.status, 200)
+    const savedBody = await saved.json()
+    assert.equal(savedBody.tokenSaver.rtk, false)
+    assert.equal(savedBody.tokenSaver.prompts.caveman, 'ultra')
+    assert.equal(savedBody.tokenSaver.headroom.enabled, true)
+    assert.equal(savedBody.tokenSaver.headroom.timeoutMs, 4500)
+    assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).tokenSaver.prompts.caveman, 'ultra')
+
+    const optimize = await request('/api/management/local-optimize')
+    assert.equal(optimize.status, 200)
+    const local = await optimize.json()
+    assert.equal(local.enabled, true)
+    assert.equal(local.title, true)
+    const updated = await request('/api/management/local-optimize', { body: { title: false } })
+    assert.equal(updated.status, 200)
+    const updatedBody = await updated.json()
+    assert.equal(updatedBody.localOptimize.title, false)
+    assert.equal(updatedBody.localOptimize.quota, true)
+    assert.equal(JSON.parse(fs.readFileSync(service.keyFile, 'utf8')).localOptimize.title, false)
+
+    assert.equal((await request('/api/management/token-saver', { body: { rtk: true, prompts: { caveman: 'off' }, headroom: { enabled: false, url: '', timeoutMs: 3000 } } })).status, 200)
+    assert.equal((await request('/api/management/local-optimize', { body: { title: true } })).status, 200)
   })
   await check('持久化失败不谎报成功且保留原配置与密钥', async () => {
     const nativeRename = fs.renameSync
@@ -286,12 +491,20 @@ try {
   })
   await check('刷新不默认推理，主动探测和单模型测试执行核心并写入统计', async () => {
     const before = calls
-    assert.equal((await request('/api/management/models/refresh', { body: {} })).status, 200)
+    const listed = await request('/api/management/models/refresh', { body: {} })
+    assert.equal(listed.status, 200)
+    assert.equal(Object.hasOwn(await listed.json(), 'probe'), false, '不探测时不带 probe 字段')
     assert.equal(calls, before)
     const models = (await (await request('/api/management/summary')).json()).catalog
-    assert.deepEqual(models.map(row => row.id), [model, kilo])
-    assert.equal((await request('/api/management/models/refresh', { body: { probe: true } })).status, 200)
+    assert.deepEqual(models.filter(row => row.channel !== 'combo').map(row => row.id), [model, kilo])
+    const probed = await request('/api/management/models/refresh', { body: { probe: true } })
+    assert.equal(probed.status, 200)
     assert.equal(calls, before + 1)
+    // #1249：响应点名本轮探测的模型与判定，前端据此提示，而不是笼统地报「已完成」。
+    const { probe } = await probed.json()
+    assert.deepEqual(Object.keys(probe), [model])
+    assert.equal(probe[model].state, 'available')
+    assert.ok(Number.isFinite(probe[model].latencyMs))
     assert.equal((await request('/api/management/models/refresh', { body: { probe: 'yes' } })).status, 400)
     const tested = await request('/api/management/models/test', { body: { model } })
     assert.equal(tested.status, 200)
@@ -314,13 +527,44 @@ try {
     assert.equal(stats.grand.input, 11)
     assert.equal(stats.grand.output, 7)
   })
+  await check('并发普通刷新复用探测时，只有显式探测的响应携带判定', async () => {
+    const before = calls
+    const runtime = service.runtime
+    const refresh = runtime.refreshCatalog
+    // 两个 HTTP 请求都到达后，先启动真实探测，再让普通刷新复用它。
+    const plainArrived = Promise.withResolvers()
+    const probeStarted = Promise.withResolvers()
+    runtime.refreshCatalog = async function (options) {
+      if (options.probe) {
+        await plainArrived.promise
+        const result = refresh.call(this, options)
+        probeStarted.resolve()
+        return result
+      }
+      plainArrived.resolve()
+      await probeStarted.promise
+      return refresh.call(this, options)
+    }
+    try {
+      const [probed, plain] = await Promise.all([true, false].map(async probe => {
+        const response = await request('/api/management/models/refresh', { body: { probe } })
+        assert.equal(response.status, 200)
+        return response.json()
+      }))
+      assert.equal(calls, before + 1)
+      assert.equal(probed.probe[model].state, 'available')
+      assert.equal(Object.hasOwn(plain, 'probe'), false)
+    } finally {
+      runtime.refreshCatalog = refresh
+    }
+  })
   await check('刷新逐来源报告失败与保留的行数，恢复后不残留失败状态', async () => {
     const before = calls
     const refresh = async () => {
       const response = await request('/api/management/models/refresh', { body: {} })
       assert.equal(response.status, 200)
       const result = await response.json()
-      assert.deepEqual(result.catalog.map(row => row.id), [model, kilo])
+      assert.deepEqual(result.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [model, kilo])
       assert.equal(result.dataDir, dataDir)
       assert.ok(!JSON.stringify(result).includes(key))
       return result.sources
@@ -360,14 +604,14 @@ try {
       kiloListing = beamKilo
       failedListing = ''
       assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [] } })).status, 200)
-      assert.deepEqual((await refresh()).catalog.map(row => row.id), [beamFree, beamKilo])
+      assert.deepEqual((await refresh()).catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree, beamKilo])
       assert.deepEqual(await listing(), [beamFree, beamKilo])
 
       assert.equal((await request('/api/management/settings', {
         body: { hiddenModelIds: [beamKilo] },
       })).status, 200)
       const linked = await summary()
-      assert.deepEqual(linked.catalog.map(row => [row.id, row.hiddenByUser, row.hiddenIds]), [
+      assert.deepEqual(linked.catalog.filter(row => row.channel !== 'combo').map(row => [row.id, row.hiddenByUser, row.hiddenIds]), [
         [beamFree, true, [beamKilo]], [beamKilo, true, [beamKilo]],
       ])
       assert.deepEqual(await listing(), [])
@@ -376,13 +620,13 @@ try {
       failedListing = 'kilo'
       const failed = await refresh()
       assert.deepEqual(failed.sources.kilo, { ok: false, count: 1 })
-      assert.deepEqual(failed.catalog.map(row => row.id), [beamFree, beamKilo])
+      assert.deepEqual(failed.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree, beamKilo])
       assert.deepEqual(await listing(), [], 'a failed refresh keeps the cached family rows and their visibility')
 
       failedListing = ''
       const shrunk = await refresh()
       assert.deepEqual(shrunk.sources.kilo, { ok: true, count: 0 })
-      assert.deepEqual(shrunk.catalog.map(row => row.id), [beamFree])
+      assert.deepEqual(shrunk.catalog.filter(row => row.channel !== 'combo').map(row => row.id), [beamFree])
       assert.deepEqual((await summary()).settings.hiddenModelIds, [beamKilo])
       assert.deepEqual(await listing(), [beamFree], 'the departed Kilo record pauses family impact')
       const afterShrink = await summary()
@@ -445,8 +689,8 @@ try {
         assert.equal(response.status, 200)
         const result = await response.json()
         assert.deepEqual(result.sources.trae, { ok: !failed, count: failed ? 0 : 1 })
-        assert.deepEqual(result.sources.qodercn, { ok: true, count: 1 })
-        assert.deepEqual(result.sources.free, { ok: true, count: 1 })
+        assert.deepEqual(result.sources.qodercn, { ok: true, count: 1 }, JSON.stringify({ failed, sources: result.sources }))
+        assert.deepEqual(result.sources.free, { ok: true, count: 1 }, JSON.stringify({ failed, sources: result.sources }))
         assert.equal(result.catalog.filter(row => row.channel === 'trae').length, failed ? 0 : 1)
         assert.equal(JSON.stringify(result).includes('fixture-private-token'), false)
       }
@@ -517,7 +761,7 @@ try {
     assert.equal((await request('/api/management/settings', {
       body: { hiddenModelIds: [model, model, 'unrelated-hidden-probe'] },
     })).status, 200)
-    assert.deepEqual((await listing()).map(row => row.id), [kilo])
+    assert.deepEqual((await listing()).map(row => row.id).filter(id => !id.startsWith('combo:')), [kilo])
     const summary = await (await request('/api/management/summary')).json()
     assert.deepEqual(summary.settings.hiddenModelIds, [model, 'unrelated-hidden-probe'])
     assert.equal(summary.catalog.find(row => row.id === model).hiddenByUser, true)
@@ -558,7 +802,7 @@ try {
       'hidden history ids remain callable')
     assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [], hideFreeModels: true, hideEacModels: true } })).status, 200)
     assert.deepEqual(await listing(), [])
-    assert.equal((await (await request('/api/management/summary')).json()).catalog.length, 2)
+    assert.equal((await (await request('/api/management/summary')).json()).catalog.filter(row => row.channel !== 'combo').length, 2)
     const hiddenSettings = { hiddenModelIds: [model], hideFreeModels: false, hideEacModels: true }
     assert.equal((await request('/api/management/settings', { body: hiddenSettings })).status, 200)
     const stored = JSON.parse(fs.readFileSync(service.keyFile, 'utf8'))
@@ -614,7 +858,7 @@ try {
       Date.now = () => started + 10 * 60_000 + 1000
       assert.equal((await request('/api/management/session', { cookie: '', body: { bootstrapToken: token } })).status, 401)
     } finally { Date.now = nativeNow }
-    cookie = await login({ key })
+    cookie = await login({ bootstrapToken: token })
     const visible = await (await request('/v1/models', { headers: { authorization: `Bearer ${key}` } })).json()
     assert.equal(visible.data.some(row => row.id === model), false)
     assert.equal((await request('/api/management/settings', { body: { hiddenModelIds: [], hideEacModels: false } })).status, 200)
@@ -636,7 +880,8 @@ try {
       await service.close()
       service = await startStandalone({ dataDir, refresh: true, logger: { warn() {} } })
       await service.ready
-      cookie = await login({ key })
+      const currentToken = new URLSearchParams(new URL(service.managementUrl).hash.slice(1)).get('login')
+      cookie = await login({ bootstrapToken: currentToken })
       assert.equal(scheduled.delay, 5 * 60_000)
       const oldHandle = scheduled.handle
       assert.equal((await request('/api/management/settings', { body: { probeIntervalMinutes: 12, standaloneProbe: false } })).status, 200)
@@ -648,6 +893,9 @@ try {
   })
 } finally {
   await service?.close()
+  marketStatsServer.closeAllConnections()
+  await new Promise(resolve => marketStatsServer.close(resolve))
+  await marketStatsService.close()
   upstream.closeAllConnections()
   await new Promise(resolve => upstream.close(resolve))
   const cleanupTarget = fs.realpathSync(scratch)

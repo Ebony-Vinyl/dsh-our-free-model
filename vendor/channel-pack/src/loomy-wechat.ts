@@ -30,6 +30,7 @@
  */
 
 /** 微信开放平台「网站应用」AppID（取自客户端 `.env.prod` 的 `LOOMY_WECHAT_APP_ID`）。 */
+import { discardResponseBody } from '../../../src/response-body.js'
 export const LOOMY_WECHAT_APP_ID = 'wx18d60be432287cf8'
 
 /**
@@ -176,6 +177,7 @@ export async function fetchLoomyWechatUuid(
     throw new Error(`微信授权页拉取失败：${error instanceof Error ? error.message : String(error)}`)
   }
   if (!response.ok) {
+    discardResponseBody(response)
     throw new Error(`微信授权页返回 HTTP ${response.status}`)
   }
   const html = await response.text()
@@ -210,6 +212,7 @@ export async function fetchLoomyWechatQrImage(
     throw new Error(`微信二维码下载失败：${error instanceof Error ? error.message : String(error)}`)
   }
   if (!response.ok) {
+    discardResponseBody(response)
     throw new Error(`微信二维码返回 HTTP ${response.status}`)
   }
   const bytes = new Uint8Array(await response.arrayBuffer())

@@ -10,10 +10,10 @@
  *
  * The second promise is Stage M6's: when the plugin arrives through a managed
  * installation (an EAC integration pack, a Mojobox install), its own self-updater
- * and announcement channel must stand down. The pack owns the plugin's bytes;
+ * and release-announcement channel must stand down. The pack owns the plugin's bytes;
  * an in-app updater racing the pack manager is two writers to one directory.
  * Managed mode is a settings/config flag, and these checks pin every surface it
- * closes — update routes, hot reload, feed polls — without touching the model
+ * closes — update routes, hot reload, release intros — without touching the model
  * lane, which is the feature the pack installed.
  *
  * The outlet is the one place a user pastes in a secret of their own — a
@@ -66,9 +66,9 @@ async function boot({ config = {}, settings = {} } = {}) {
   return { ctx, api, home }
 }
 
-function dispose(ctx) {
+async function dispose(ctx) {
   for (const disposer of ctx.__disposers.reverse()) {
-    try { disposer() } catch { /* a suite tearing down must not fail on teardown */ }
+    try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }
   }
 }
 
@@ -77,10 +77,19 @@ const dataDir = home => path.join(home, 'our-free-model')
 // ── offline, no key: the plugin must still be usable ─────────────────────────
 {
   const updateNotifiedFor = '1.1.0'
-  const { ctx, api, home } = await boot({ settings: { installedVersion: '1.0.0', updateNotifiedFor } })
+  const { ctx, api, home } = await boot({
+    config: { releaseNotesFetch: async version => ({ version, html: '<p>版本介绍</p>', source: 'fixture' }) },
+    settings: { installedVersion: '1.0.0', updateNotifiedFor },
+  })
   const bootSettings = JSON.parse(fs.readFileSync(path.join(dataDir(home), 'settings.json'), 'utf8'))
   check('cold boot reconciles a stale installed version to the loaded package', bootSettings.installedVersion, version)
   check('version reconciliation preserves notification history', bootSettings.updateNotifiedFor, updateNotifiedFor)
+  await until(async () => (await callRoute(api(), 'GET', '/api/our-free-model/announcements')).json?.items?.some(item => item.id === `release-v${version}`) === true, {
+    what: 'the updated version announcement', timeoutMs: 5000,
+  })
+  const updatedAnnouncements = await callRoute(api(), 'GET', '/api/our-free-model/announcements')
+  check('a version change creates a release-artifact announcement', updatedAnnouncements.json.items[0].title, `v${version} 更新说明`)
+  check('the retired manual feed cache is not written', fs.existsSync(path.join(dataDir(home), 'feed.json')), false)
 
   const adapter = ctx.__captured.adapters[0]?.adapter
   check('the plugin activates with the gateway unreachable', adapter !== undefined, true)
@@ -146,7 +155,7 @@ const dataDir = home => path.join(home, 'our-free-model')
   check('a model the roster does not carry answers 404 model-shaped', unknown?.status, 404)
   await callRoute(api(), 'POST', '/api/our-free-model/settings', { forward: { enabled: false, host: '127.0.0.1', port: forwardPort } })
 
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -161,6 +170,9 @@ const dataDir = home => path.join(home, 'our-free-model')
   const { ctx, api, home } = await boot({ settings: { egress: { enabled: false, mode: 'subscription', url: address, mihomoPath: '' } } })
   check('a mount initializes a missing installed version',
     JSON.parse(fs.readFileSync(path.join(dataDir(home), 'settings.json'), 'utf8')).installedVersion, version)
+  const freshAnnouncements = await callRoute(api(), 'GET', '/api/our-free-model/announcements')
+  check('a fresh install does not replay historical release introductions',
+    [freshAnnouncements.json.items, freshAnnouncements.json.fetchedAt], [[], 0])
 
   const summary = await callRoute(api(), 'GET', '/api/our-free-model/summary')
   const egress = summary.json.settings.egress
@@ -179,7 +191,7 @@ const dataDir = home => path.join(home, 'our-free-model')
   const cleared = await callRoute(api(), 'POST', '/api/our-free-model/settings', { egress: { enabled: false, url: '' } })
   check('clearing it is still possible, and says so in the payload', [cleared.status, cleared.json.settings.egress.hasUrl], [200, false])
 
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -202,11 +214,11 @@ const dataDir = home => path.join(home, 'our-free-model')
   check('and hot reload, which would swap bytes under the manager', (await callRoute(api(), 'POST', '/api/our-free-model/reload')).status, 409)
 
   const announcements = await callRoute(api(), 'GET', '/api/our-free-model/announcements')
-  check('the announcement feed reports its managed stand-down', [announcements.json.items, announcements.json.unread, announcements.json.source], [[], 0, 'managed'])
+  check('release announcements report their managed stand-down', [announcements.json.items, announcements.json.unread, announcements.json.source], [[], 0, 'managed'])
   await callRoute(api(), 'POST', '/api/our-free-model/announcements/refresh')
   const after = await callRoute(api(), 'GET', '/api/our-free-model/announcements')
   check('a manual refresh stays a no-op', [after.json.items, after.json.source], [[], 'managed'])
-  check('no feed fetch was attempted', ctx.__logs.filter(line => /feed|announcement/.test(line) && /fail|error/i.test(line)), [])
+  check('no release intro fetch was attempted', ctx.__logs.filter(line => /release introduction|announcement/.test(line) && /fail|error/i.test(line)), [])
 
   const flipped = await callRoute(api(), 'POST', '/api/our-free-model/settings', { distribution: 'self' })
   const metaAfter = await callRoute(api(), 'GET', '/api/our-free-model/meta')
@@ -214,9 +226,10 @@ const dataDir = home => path.join(home, 'our-free-model')
 
   const stillAlive = await callRoute(api(), 'GET', '/api/our-free-model/summary')
   check('the model lane is untouched by the gate', [stillAlive.status, (stillAlive.json.catalog ?? []).length > 0], [200, true])
-  check('and no feed cache was written', fs.existsSync(path.join(dataDir(home), 'feed.json')), false)
+  check('and no announcement cache was written', fs.existsSync(path.join(dataDir(home), 'feed.json')), false)
+  check('nor a release-announcement cache', fs.existsSync(path.join(dataDir(home), 'release-announcements.json')), false)
 
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -226,7 +239,7 @@ const dataDir = home => path.join(home, 'our-free-model')
   const meta = await callRoute(api(), 'GET', '/api/our-free-model/meta')
   check('a pre-seeded settings file manages the plugin too', meta.json.distribution, 'managed')
   check('and closes the same update route', (await callRoute(api(), 'POST', '/api/our-free-model/update/check')).status, 409)
-  dispose(ctx)
+  await dispose(ctx)
   fs.rmSync(home, { recursive: true, force: true })
 }
 
@@ -244,7 +257,7 @@ const dataDir = home => path.join(home, 'our-free-model')
       pending.notify()
       check('the post-commit callback records the successor version', readInstalled(), version)
     } finally {
-      dispose(ctx)
+      await dispose(ctx)
       fs.rmSync(home, { recursive: true, force: true })
     }
   } finally {

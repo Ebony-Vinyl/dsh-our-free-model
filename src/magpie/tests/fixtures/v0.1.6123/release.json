@@ -1,0 +1,30 @@
+{
+  "assets": [
+    {
+      "browser_download_url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6123/magpie-cli-windows-amd64.exe",
+      "digest": "sha256:7c5bcbf7b28bda219aacf508af5d3423c0704f09fa21fe8d777f18fff0212ea7",
+      "id": 860757749,
+      "name": "magpie-cli-windows-amd64.exe",
+      "size": 106000896
+    },
+    {
+      "browser_download_url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6123/SHA256SUMS",
+      "digest": "sha256:b8d1aff077559d77201ec8128e34317b4bbd40d404662728051664bb4b495493",
+      "id": 860757744,
+      "name": "SHA256SUMS",
+      "size": 1351
+    },
+    {
+      "browser_download_url": "https://github.com/yetone/magpie-releases/releases/download/v0.1.6123/SHA256SUMS.sig",
+      "digest": "sha256:3e6d393dc46002086df423c49d35973e56a10321b80fa7611829f74187220897",
+      "id": 860757754,
+      "name": "SHA256SUMS.sig",
+      "size": 89
+    }
+  ],
+  "draft": false,
+  "id": 476798783,
+  "prerelease": false,
+  "published_at": "2026-12-10T14:29:54Z",
+  "tag_name": "v0.1.6123"
+}

@@ -39,13 +39,19 @@
  * @module src/extensions.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { removeSync } from './safe-remove.mjs'
 import { Worker } from 'node:worker_threads'
+import { stableStringify } from './canonical-json.js'
 import { restrictPermissions } from './open-external.js'
 import { buildExtensionCatalog, extensionReplaces } from './catalog.js'
 import { compareVersions } from './semver.js'
+import { DEFAULT_EXTENSIONS_REPO, marketRegistryMirrors, registryMirrors } from './registry-locators.js'
+import { createNativeRuntime, requireAdmission, readIndex } from './plugin-platform/dist/host.mjs'
+import { assertIdentityAllowed } from '../packages/plugin-sdk/src/index.mjs'
 import {
   parsePluginManifest,
   manifestHasChannel,
@@ -59,30 +65,14 @@ import {
 
 export { parseExtensionManifest, scanExtensionSource } from './plugins.js'
 
-/**
- * Deterministic JSON for signature verification: sorted keys, no whitespace,
- * `undefined` dropped (object fields) or nulled (array slots). Same rules as
- * the release manifest's `stableStringify` in src/updater.js — inlined because
- * the standalone package deliberately ships without the updater, and the
- * registry signature must verify identically in every product that mounts the
- * extension platform.
- */
-function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map(row => stableStringify(row ?? null)).join(',')}]`
-  if (value !== null && typeof value === 'object') {
-    const keys = Object.keys(value).filter(key => value[key] !== undefined).sort()
-    return `{${keys.map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
-  }
-  return JSON.stringify(value ?? null)
-}
-
 // ── constants ────────────────────────────────────────────────────────────────
 
 const REGISTRY_TTL_MS = 6 * 60 * 60 * 1000
-const REGISTRY_MAX_BYTES = 512 * 1024
+const REGISTRY_MAX_BYTES = 16 * 1024 * 1024
 const EXTENSION_SOURCE_MAX_BYTES = 256 * 1024
 const PAGE_ASSET_MAX_BYTES = 2 * 1024 * 1024
 const PAGE_FILE_LIMIT = 32
+const LOCAL_PACKAGE_OPEN_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)
 /** The cover is display-only; a bigger file would outweigh every source. */
 const COVER_MAX_BYTES = 192 * 1024
 const COVER_NAME_RE = /^[\w.-]+\.(?:png|jpe?g|webp|svg)$/i
@@ -113,7 +103,7 @@ const HOOK_TIMEOUT_MS = {
 const AUTO_UPDATE_SOAK_MS = 2 * 60 * 60 * 1000
 
 /** The registry repo, and the only hosts an extension's code may download from. */
-const EXTENSIONS_REPO = process.env.OFM_EXTENSIONS_REPO ?? 'Ebony-Vinyl/ofm-extensions'
+const EXTENSIONS_REPO = process.env.OFM_EXTENSIONS_REPO ?? DEFAULT_EXTENSIONS_REPO
 const REGISTRY_HOSTS = new Set(['raw.githubusercontent.com', 'cdn.jsdelivr.net', 'gcore.jsdelivr.net', 'gh-proxy.com'])
 
 /**
@@ -128,18 +118,27 @@ export const PINNED_EXTENSIONS_PUBLIC_KEY = process.env.OFM_EXTENSIONS_PUBLIC_KE
 
 /**
  * Registry sources, first alive wins: raw, then the two jsDelivr edges, then
- * the same plain-read proxy the announcement feed uses (the feed's comment on
+ * the same plain-read proxy the release-introduction reader uses (its comment on
  * mirrors applies verbatim here).
  */
 export function registrySources() {
   const override = process.env.OFM_EXTENSIONS_REGISTRY
   if (override !== undefined && override !== '') return [String(override)]
-  return [
-    `https://raw.githubusercontent.com/${EXTENSIONS_REPO}/main/registry.json`,
-    `https://cdn.jsdelivr.net/gh/${EXTENSIONS_REPO}@main/registry.json`,
-    `https://gcore.jsdelivr.net/gh/${EXTENSIONS_REPO}@main/registry.json`,
-    `https://gh-proxy.com/https://raw.githubusercontent.com/${EXTENSIONS_REPO}/main/registry.json`,
-  ]
+  return registryMirrors(EXTENSIONS_REPO).map(mirror => mirror.indexUrl)
+}
+
+/**
+ * What the marketplace reads: the native index first, the legacy shelf second.
+ *
+ * `registrySources()` stays legacy-only because it is also the default for
+ * callers that speak the old single-document format; the market needs both, and
+ * the native document is the one whose rows carry their own artifact digests.
+ * An explicit override still means exactly one document, as before.
+ */
+export function marketRegistrySources() {
+  const override = process.env.OFM_EXTENSIONS_REGISTRY
+  if (override !== undefined && override !== '') return [String(override)]
+  return marketRegistryMirrors(EXTENSIONS_REPO).map(mirror => mirror.indexUrl)
 }
 
 /** The sibling `.sig` URL for one registry URL. */
@@ -189,14 +188,49 @@ export function verifyRegistrySignature(registry, signatureBase64, publicKeyBase
 }
 
 /** Validate the registry document's entries; drops malformed ones silently. */
-export function parseRegistry(payload) {
+export function parseRegistry(payload, { registryUrl = process.env.OFM_EXTENSIONS_REGISTRY ?? registrySources()[0], artifactBaseUrl = new URL('./artifacts/', registryUrl).href, host = {} } = {}) {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('registry document must be a JSON object')
+  if (payload.format === 'ofm-native-registry/1') {
+    // Use the native source authority's descriptor/runtime/SDK digest checks.
+    // Catalog projection never authorizes API3 code in the legacy VM installer.
+    const parsed = readIndex(payload, { source: { format: 'native' }, limits: {
+      maxPackages: 256, maxVersions: 32, maxFiles: 128, maxFileBytes: 4 * 1024 * 1024, maxArtifactBytes: 64 * 1024 * 1024,
+    } })
+    const grouped = new Map()
+    for (const row of parsed.rows) {
+      const files = row.files.map(file => {
+        const url = safeTransportUrl(new URL(file.remotePath, artifactBaseUrl).href)
+        if (!url || !hostAllowed(url)) throw new Error('native artifact URL is not an accepted mirror')
+        return { path: file.path.replace(/^files\//, ''), url, size: file.bytes, sha256: file.sha256 }
+      })
+      // The host capabilities decide `apiCompatible`, which is what the market's
+      // install button gates on. Parsing without them negotiated against an empty
+      // host, so every native row came back apiCompatible:false and the whole
+      // shelf was visible but uninstallable.
+      const manifest = parsePluginManifest(row.manifest, { source: 'registry', host })
+      const primary = files.find(file => file.path === manifest.main) ?? files[0]
+      const version = { version: row.version, manifest, files, url: primary.url, size: row.totalBytes, sha256: row.artifactDigest,
+        artifactDigest: row.artifactDigest, runtimeContentSha256: row.runtimeContentSha256, publishedAt: '' }
+      const entry = grouped.get(row.id) ?? []
+      entry.push({ version, row }); grouped.set(row.id, entry)
+    }
+    const plugins = [...grouped.values()].map(entries => {
+      entries.sort((a, b) => compareVersions(b.version.version, a.version.version))
+      const { version, row } = entries[0]
+      return { ...version, admissionManifest: admissionDeclarations(row.manifest),
+        nativeArtifact: { format: 'ofm-artifact/1', descriptor: row.descriptor, sdk: payload.sdk },
+        summary: row.manifest.description?.slice(0, 300) ?? '', tags: [], changelog: [],
+        versions: entries.map(item => item.version) }
+    })
+    return { schemaVersion: 3, format: payload.format, generatedAt: parsed.generatedAt, plugins }
+  }
   if (!Array.isArray(payload.plugins)) throw new Error('registry document must carry a plugins array')
   const seen = new Set()
   const plugins = []
   for (const row of payload.plugins.slice(0, 256)) {
     try {
       const manifest = parsePluginManifest(row)
+      requireAdmission(row, 'catalog')
       const files = registryFiles(row, manifest)
       if (files.length === 0) throw new Error('entry carries no downloadable files')
       const primary = files.find(file => file.path === manifest.main) ?? files[0]
@@ -211,8 +245,18 @@ export function parseRegistry(payload) {
         const extension = coverUrl.split('.').pop().split('?')[0].toLowerCase()
         if (COVER_TYPES[extension] !== undefined) cover = { url: coverUrl, size: rawCover.size, sha256: rawCover.sha256, contentType: COVER_TYPES[extension] }
       }
+      const versions = Array.isArray(row.versions) ? row.versions.slice(0, 32).flatMap(version => {
+        if (!version || typeof version !== 'object' || Array.isArray(version) || typeof version.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version.version)) return []
+        const files = Array.isArray(version.files) ? version.files.map(file => registryFile(file?.path, file, 4 * 1024 * 1024)).filter(Boolean) : []
+        if (files.length === 0 || typeof version.manifest !== 'object' || Array.isArray(version.manifest)) return []
+        try {
+          const historical = parsePluginManifest({ ...version.manifest, id: manifest.id, version: version.version }, { source: 'registry' })
+          return [{ version: historical.version, manifest: historical, files, url: files[0].url, size: files.reduce((sum, file) => sum + file.size, 0), sha256: typeof version.sha256 === 'string' ? version.sha256 : files[0].sha256, publishedAt: typeof version.publishedAt === 'string' ? version.publishedAt : '' }]
+        } catch { return [] }
+      }) : []
       plugins.push({
         manifest,
+        admissionManifest: admissionDeclarations(row),
         url: primary.url,
         size: primary.size,
         sha256: primary.sha256,
@@ -222,6 +266,7 @@ export function parseRegistry(payload) {
         tags: Array.isArray(row.tags) ? row.tags.slice(0, 8).map(String) : [],
         publishedAt: typeof row.publishedAt === 'string' ? row.publishedAt : '',
         changelog: Array.isArray(row.changelog) ? row.changelog.slice(0, 8).map(String) : [],
+        versions,
       })
       seen.add(manifest.id)
     } catch (error) {
@@ -231,6 +276,14 @@ export function parseRegistry(payload) {
     }
   }
   return { schemaVersion: payload.schemaVersion === 2 ? 2 : 1, generatedAt: typeof payload.generatedAt === 'string' ? payload.generatedAt : '', plugins }
+}
+
+// Keep identity declarations separately from the compatibility DTO. The
+// legacy parser intentionally drops unknown fields; it cannot be the source
+// of truth for admission of mixed contributions or historical aliases.
+function admissionDeclarations(raw) {
+  return structuredClone(Object.fromEntries(['id', 'packageId', 'providerId', 'providerIds', 'aliases', 'sourcePackage', 'repository', 'contributes', 'pages', 'models']
+    .filter(key => raw[key] !== undefined).map(key => [key, raw[key]])))
 }
 
 /** One registry file row: path + transport URL + signed size/digest. */
@@ -617,7 +670,17 @@ export function createExtensionRuntime({
   logger = console,
   hostVersion = '0.0.0',
   onCatalogChanged = () => {},
+  // Explicit candidate capability advertisement. F25 supplies the actual
+  // auth/network/tool adapters; the legacy worker never receives API 3 code.
+  nativeHost,
+  nativeOptions = {},
+  nativeSnapshot,
+  identityPolicy = {},
 } = {}) {
+  if (nativeSnapshot !== undefined && !nativeHost) throw new Error('native snapshot requires explicit host capabilities')
+  const native = nativeHost ? createNativeRuntime({ ...nativeOptions, identityPolicy, host: { hostVersion, ...nativeHost } }) : null
+  const admissionOptions = structuredClone(identityPolicy)
+  let nativeInitialization
   const rootDir = path.join(dataDir, 'extensions')
   const installDir = id => path.join(rootDir, 'packages', id)
   const lockPath = path.join(rootDir, 'installed.json')
@@ -644,6 +707,21 @@ export function createExtensionRuntime({
   let channelRows = []
   let channelManifests = new Map()
   let disposed = false
+  let disposing
+  const lifecycle = new AbortController()
+  const activeRequests = new Set()
+  function assertRunning() {
+    if (disposed) throw new Error('the extension runtime is stopped')
+  }
+  function runtimeSignal(timeoutMs) {
+    return AbortSignal.any([lifecycle.signal, AbortSignal.timeout(timeoutMs)])
+  }
+  function trackRequest(promise) {
+    activeRequests.add(promise)
+    const release = () => { activeRequests.delete(promise) }
+    promise.then(release, release)
+    return promise
+  }
 
   const readJson = (file, fallback) => {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return structuredClone(fallback) }
@@ -682,6 +760,7 @@ export function createExtensionRuntime({
    * two worlds.
    */
   function registerBuiltin(descriptor) {
+    assertRunning()
     if (descriptor === null || typeof descriptor !== 'object') throw new Error('builtin descriptor must be an object')
     const manifest = parsePluginManifest({
       schemaVersion: 2,
@@ -743,6 +822,11 @@ export function createExtensionRuntime({
     return ''
   }
 
+  function policyProblem(record) {
+    try { requireAdmission(record.admissionManifest ?? record.manifest, 'enable', admissionOptions); return '' }
+    catch (error) { return error.code ?? 'PACKAGE_ADMISSION_INVALID' }
+  }
+
   function audit(action, id, detail = {}) {
     try {
       fs.mkdirSync(rootDir, { recursive: true })
@@ -775,11 +859,42 @@ export function createExtensionRuntime({
     return { record, source, files }
   }
 
+  function isPackageDescendant(root, target) {
+    const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`
+    return target !== root && target.startsWith(prefix)
+  }
+
   function packageFileTarget(dir, relPath) {
     const base = path.resolve(dir)
     const target = path.resolve(base, ...String(relPath).split('/'))
-    if (target === base || !target.startsWith(`${base}${path.sep}`)) throw new Error(`unsafe package path "${relPath}"`)
+    if (!isPackageDescendant(base, target)) throw new Error(`unsafe package path "${relPath}"`)
     return target
+  }
+
+  function readLocalPackageFile(root, relPath, maxBytes = Infinity) {
+    const label = `local plugin file "${relPath}"`
+    const source = packageFileTarget(root, relPath)
+    let stat
+    try { stat = fs.lstatSync(source, { bigint: true }) } catch { throw new Error(`${label} is missing`) }
+    if (!stat.isFile()) throw new Error(`${label} must be a regular file`)
+
+    const resolved = fs.realpathSync.native(source)
+    if (!isPackageDescendant(root, resolved)) throw new Error(`${label} escapes its directory`)
+    const fd = fs.openSync(resolved, LOCAL_PACKAGE_OPEN_FLAGS)
+    try {
+      // Check the file that was opened, then read its bytes through the same descriptor.
+      const opened = fs.fstatSync(fd, { bigint: true })
+      if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino
+        || fs.realpathSync.native(resolved) !== resolved) {
+        throw new Error(`${label} changed while being opened`)
+      }
+      if (opened.size <= 0n || opened.size > maxBytes) throw new Error(`${label} is out of range`)
+      const bytes = fs.readFileSync(fd)
+      if (bytes.length === 0 || bytes.length > maxBytes) throw new Error(`${label} is out of range`)
+      return bytes
+    } finally {
+      fs.closeSync(fd)
+    }
   }
 
   function defaultEnabled(manifest) {
@@ -788,7 +903,13 @@ export function createExtensionRuntime({
   }
 
   async function startExtension(record, source) {
+    assertRunning()
+    return trackRequest(startExtensionImpl(record, source))
+  }
+
+  async function startExtensionImpl(record, source) {
     const { manifest } = record
+    requireAdmission(record.admissionManifest ?? manifest, 'enable', admissionOptions)
     const config = readConfigStore().values[manifest.id] ?? {}
     const secrets = readSecrets().values[manifest.id] ?? {}
     const paths = { storage: path.join(rootDir, 'storage', `${manifest.id}.json`) }
@@ -801,13 +922,19 @@ export function createExtensionRuntime({
       processes.delete(manifest.id)
       await retired.kill()
     }
+    assertRunning()
     const process_ = new ExtensionProcess({ manifest, source, config, secrets, hostVersion, logger })
     process_.paths = paths
     processes.set(manifest.id, process_)
     try {
       await process_.start()
+      if (disposed) {
+        if (processes.get(manifest.id) === process_) processes.delete(manifest.id)
+        await process_.kill()
+        throw new Error('the extension runtime is stopped')
+      }
     } catch (error) {
-      processes.delete(manifest.id)
+      if (processes.get(manifest.id) === process_) processes.delete(manifest.id)
       throw error
     }
     return process_
@@ -822,25 +949,36 @@ export function createExtensionRuntime({
 
   /** Stop and start one extension so it re-reads config/secrets from disk. */
   async function restartExtension(id) {
+    assertRunning()
+    return trackRequest(restartExtensionImpl(id))
+  }
+
+  async function restartExtensionImpl(id) {
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined || record.enabled !== true) return
+    requireAdmission(record.admissionManifest ?? record.manifest, 'enable', admissionOptions)
     if (record.manifest.main === '') return // a page-only plugin has no worker
     try {
       const { source } = verifyInstalled(id)
       await stopExtension(id)
-      await startExtension(record, source)
+      assertRunning()
+      const process_ = await startExtension(record, source)
+      if (disposed) return
       if (manifestHasChannel(record.manifest)) {
-        channelManifests.set(id, record.manifest)
-        const rows = await listChannelModels(processes.get(id), record.manifest)
-        channelRows = [
+        const rows = await listChannelModels(process_, record.manifest)
+        if (disposed) return
+        const nextRows = await applyModelHooks([
           ...channelRows.filter(row => row.extensionId !== id),
           ...buildExtensionCatalog(record.manifest, rows),
-        ]
-        channelRows = await applyModelHooks(channelRows)
+        ])
+        if (disposed) return
+        channelManifests.set(id, record.manifest)
+        channelRows = nextRows
         onCatalogChanged()
       }
     } catch (error) {
+      if (disposed) return
       logger?.warn?.(`our-free-model: extension "${id}" restart failed (${String(error?.message ?? error).slice(0, 200)})`)
     }
   }
@@ -848,27 +986,34 @@ export function createExtensionRuntime({
   // ── install / uninstall ──────────────────────────────────────────────────
 
   async function fetchSignedFile(file) {
-    const response = await fetch(file.url, { redirect: 'error', signal: AbortSignal.timeout(20_000) })
-    if (!response.ok) throw new Error(`${file.path} answered HTTP ${response.status}`)
-    const raw = Buffer.from(await response.arrayBuffer())
-    // The registry's builder signs the decoded source: `size` counts UTF-8
-    // code units and the digest runs over the re-encoded text. Accept that
-    // convention first, then the raw-byte convention for binary assets — the
-    // digest decides which one applies, and the stored bytes are the ones the
-    // signature actually covers.
-    const text = new TextDecoder().decode(raw)
-    const textBytes = Buffer.from(text, 'utf8')
-    const textDigest = crypto.createHash('sha256').update(textBytes).digest('hex')
-    if (textDigest === file.sha256) {
-      if (text.length !== file.size) throw new Error(`${file.path} is ${text.length} characters, the registry signed ${file.size}`)
-      return { bytes: textBytes, text }
-    }
-    const byteDigest = crypto.createHash('sha256').update(raw).digest('hex')
-    if (byteDigest === file.sha256) {
-      if (raw.length !== file.size) throw new Error(`${file.path} is ${raw.length} bytes, the registry signed ${file.size}`)
-      return { bytes: raw, text }
-    }
-    throw new Error(`${file.path} does not match its signed digest (the registry signed ${file.size})`)
+    assertRunning()
+    return trackRequest((async () => {
+      const response = await fetch(file.url, { redirect: 'error', signal: runtimeSignal(20_000) })
+      if (!response.ok) {
+        discardResponseBody(response)
+        throw new Error(`${file.path} answered HTTP ${response.status}`)
+      }
+      const raw = Buffer.from(await response.arrayBuffer())
+      assertRunning()
+      // The registry's builder signs the decoded source: `size` counts UTF-8
+      // code units and the digest runs over the re-encoded text. Accept that
+      // convention first, then the raw-byte convention for binary assets — the
+      // digest decides which one applies, and the stored bytes are the ones the
+      // signature actually covers.
+      const text = new TextDecoder().decode(raw)
+      const textBytes = Buffer.from(text, 'utf8')
+      const textDigest = crypto.createHash('sha256').update(textBytes).digest('hex')
+      if (textDigest === file.sha256) {
+        if (text.length !== file.size) throw new Error(`${file.path} is ${text.length} characters, the registry signed ${file.size}`)
+        return { bytes: textBytes, text }
+      }
+      const byteDigest = crypto.createHash('sha256').update(raw).digest('hex')
+      if (byteDigest === file.sha256) {
+        if (raw.length !== file.size) throw new Error(`${file.path} is ${raw.length} bytes, the registry signed ${file.size}`)
+        return { bytes: raw, text }
+      }
+      throw new Error(`${file.path} does not match its signed digest (the registry signed ${file.size})`)
+    })())
   }
 
   function scanInstalledFile(manifest, file, bytes) {
@@ -882,32 +1027,78 @@ export function createExtensionRuntime({
   }
 
   async function install(id, { version } = {}) {
-    if (disposed) throw new Error('the extension runtime is stopped')
+    return installSignedVersion(id, version)
+  }
+
+  function assertPinnedVersion(record, version) {
+    if (record?.pinnedVersion && record.pinnedVersion !== version) {
+      throw new Error(`extension "${record.manifest.id}" is pinned to ${record.pinnedVersion}; cancel the pin before updating`)
+    }
+  }
+
+  // Only the explicit rollback API may replace a pin. Ordinary install callers
+  // (including stale UI batches and the automatic updater) cannot bypass it.
+  async function installSignedVersion(id, version, { rollingBack = false, observation } = {}) {
+    assertRunning()
+    assertIdentityAllowed(id, 'install', admissionOptions)
     const registry = await refreshRegistry()
     const entry = registry.plugins.find(plugin => plugin.manifest.id === id)
     if (entry === undefined) throw new Error(`the registry does not carry "${id}"`)
+    const selected = version === undefined || version === entry.manifest.version
+      ? entry
+      : entry.versions?.find(candidate => candidate.version === version)
+    if (selected === undefined) throw new Error(`the registry does not carry a signed version "${id}@${version}"`)
+    const selectedManifest = selected.manifest ?? entry.manifest
+    requireAdmission(entry.admissionManifest ?? selectedManifest, 'install', admissionOptions)
     if (builtins.has(id)) throw new Error(`"${id}" is reserved by a built-in plugin`)
-    if (version !== undefined && entry.manifest.version !== version) throw new Error(`the registry carries "${id}" at ${entry.manifest.version}, not ${version}`)
-    if (compareVersions(hostVersion, entry.manifest.minHost) < 0) {
-      throw new Error(`the extension requires host >= ${entry.manifest.minHost}, this host is ${hostVersion}`)
+    if (compareVersions(hostVersion, selectedManifest.minHost) < 0) {
+      throw new Error(`the extension requires host >= ${selectedManifest.minHost}, this host is ${hostVersion}`)
     }
-    if (entry.manifest.apiCompatible === false) {
-      throw new Error(`the extension requires plugin API ${entry.manifest.apiVersion}, this host implements 2.x`)
+    if (selectedManifest.apiCompatible === false) {
+      throw new Error(`the extension requires plugin API ${selectedManifest.apiVersion}, this host implements 2.x`)
     }
-    const lock = readLock()
-    if (Object.keys(lock.extensions).length >= MAX_INSTALLED && lock.extensions[id] === undefined) {
+    // Only the automatic updater needs a live, uninterrupted observation.
+    // A later refresh can move the requested version into signed history,
+    // and a pin/unpin during the download can invalidate the same version.
+    function checkObservation(record) {
+      if (!observation) return
+      const offered = registryCache?.view.plugins.find(plugin => plugin.manifest.id === id)
+      if (offered?.manifest.version !== version || record?.enabled !== true || record.manifest.version !== observation.from
+        || record.updateSeenVersion !== version || record.updateSeen !== observation.seenAt) {
+        throw new Error('automatic update observation changed; refresh and retry')
+      }
+    }
+    let lock = readLock()
+    const initial = lock.extensions[id]
+    checkObservation(initial)
+    if (rollingBack) {
+      if (initial === undefined) throw new Error(`extension "${id}" is not installed`)
+      if (compareVersions(selectedManifest.version, initial.manifest.version) >= 0) throw new Error('rollback requires an older signed version')
+    } else assertPinnedVersion(initial, selectedManifest.version)
+    if (Object.keys(lock.extensions).length >= MAX_INSTALLED && initial === undefined) {
       throw new Error(`at most ${MAX_INSTALLED} extensions may be installed at once`)
     }
     // Download every file the signed registry names, verify size + digest,
     // then scan before the first byte reaches the package directory.
     const downloaded = []
-    for (const file of entry.files) {
+    for (const file of selected.files) {
       const { bytes } = await fetchSignedFile(file)
-      const scan = scanInstalledFile(entry.manifest, file, bytes)
+      const scan = scanInstalledFile(selectedManifest, file, bytes)
       if (!scan.ok) throw new Error(`the extension failed its pre-install scan: ${file.path}: ${scan.violations.join('; ')}`)
       downloaded.push({ file, bytes })
     }
-    const dir = path.join(installDir(id), entry.manifest.version)
+    // Downloads yield to management requests. Re-read before writing so a pin,
+    // uninstall or another version change during that wait cannot be lost.
+    lock = readLock()
+    const previous = lock.extensions[id]
+    checkObservation(previous)
+    if (initial && (!previous || previous.manifest.version !== initial.manifest.version)) throw new Error('installed version changed during download; refresh and retry')
+    if (rollingBack) {
+      if (previous?.pinnedVersion !== initial?.pinnedVersion) throw new Error('version pin changed during rollback; refresh and retry')
+    } else assertPinnedVersion(previous, selectedManifest.version)
+    if (Object.keys(lock.extensions).length >= MAX_INSTALLED && previous === undefined) throw new Error(`at most ${MAX_INSTALLED} extensions may be installed at once`)
+    assertRunning()
+    const dir = path.join(installDir(id), selectedManifest.version)
     fs.mkdirSync(dir, { recursive: true })
     for (const { file, bytes } of downloaded) {
       const target = packageFileTarget(dir, file.path)
@@ -915,20 +1106,20 @@ export function createExtensionRuntime({
       fs.writeFileSync(target, bytes, { mode: 0o600 })
       restrictPermissions(target)
     }
-    const previous = lock.extensions[id]
     lock.extensions[id] = {
-      manifest: entry.manifest,
-      sha256: entry.sha256,
-      url: entry.url,
-      files: entry.files.map(file => ({ path: file.path, size: file.size, sha256: file.sha256 })),
+      manifest: selectedManifest,
+      admissionManifest: entry.admissionManifest,
+      sha256: selected.sha256,
+      url: selected.url,
+      files: selected.files.map(file => ({ path: file.path, size: file.size, sha256: file.sha256 })),
       source: 'registry',
       verified: true,
       installedAt: new Date().toISOString(),
-      enabled: previous?.enabled ?? defaultEnabled(entry.manifest),
-      updateSeen: previous?.updateSeen,
+      enabled: previous?.enabled ?? defaultEnabled(selectedManifest),
+      pinnedVersion: rollingBack ? selectedManifest.version : previous?.pinnedVersion,
     }
     writeLock(lock)
-    audit('install', id, { version: entry.manifest.version, sha256: entry.sha256, files: entry.files.length, previous: previous?.manifest.version })
+    audit('install', id, { version: selectedManifest.version, sha256: selected.sha256, files: selected.files.length, previous: previous?.manifest.version })
     // The bytes may differ even when the version matches (a republished
     // package). Retire the running worker first so remount's reuse path cannot
     // keep serving the source that was on disk a moment ago.
@@ -945,15 +1136,16 @@ export function createExtensionRuntime({
    * outside that list is read or copied.
    */
   async function installLocal({ path: sourceDir, acknowledgeUnsigned = false } = {}) {
-    if (disposed) throw new Error('the extension runtime is stopped')
+    assertRunning()
     if (acknowledgeUnsigned !== true) throw new Error('local plugins require an explicit unsigned-package acknowledgement')
     if (typeof sourceDir !== 'string' || sourceDir.trim() === '') throw new Error('local plugin path is required')
-    const root = fs.realpathSync(path.resolve(sourceDir))
+    // Use the same native canonical spelling for the root and its files.
+    const root = fs.realpathSync.native(path.resolve(sourceDir))
     if (!fs.statSync(root).isDirectory()) throw new Error('local plugin path must be a directory')
-    const manifestFile = path.join(root, 'ofm-plugin.json')
     let raw
-    try { raw = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) } catch { throw new Error('local plugin is missing a readable ofm-plugin.json') }
+    try { raw = JSON.parse(readLocalPackageFile(root, 'ofm-plugin.json').toString('utf8')) } catch { throw new Error('local plugin is missing a readable ofm-plugin.json') }
     const manifest = parsePluginManifest(raw, { source: 'local' })
+    requireAdmission(raw, 'import', admissionOptions)
     if (builtins.has(manifest.id)) throw new Error(`"${manifest.id}" is reserved by a built-in plugin`)
     if (compareVersions(hostVersion, manifest.minHost) < 0) {
       throw new Error(`the plugin requires host >= ${manifest.minHost}, this host is ${hostVersion}`)
@@ -965,19 +1157,14 @@ export function createExtensionRuntime({
     if (declared.length === 0) throw new Error('local plugins must list every shipped file in manifest.files')
     if (manifest.main === '' && manifest.pages.length === 0) throw new Error('local plugin ships no code entry and no page')
     const lock = readLock()
+    assertPinnedVersion(lock.extensions[manifest.id], manifest.version)
     if (Object.keys(lock.extensions).length >= MAX_INSTALLED && lock.extensions[manifest.id] === undefined) {
       throw new Error(`at most ${MAX_INSTALLED} extensions may be installed at once`)
     }
     const staged = []
     for (const relPath of declared) {
-      const source = path.resolve(root, ...relPath.split('/'))
-      if (!source.startsWith(`${root}${path.sep}`)) throw new Error(`local plugin file "${relPath}" escapes its directory`)
-      let stat
-      try { stat = fs.lstatSync(source) } catch { throw new Error(`local plugin file "${relPath}" is missing`) }
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`local plugin file "${relPath}" must be a regular file`)
       const max = relPath === manifest.main ? EXTENSION_SOURCE_MAX_BYTES : PAGE_ASSET_MAX_BYTES
-      if (stat.size <= 0 || stat.size > max) throw new Error(`local plugin file "${relPath}" is out of range`)
-      const bytes = fs.readFileSync(source)
+      const bytes = readLocalPackageFile(root, relPath, max)
       const scan = scanInstalledFile(manifest, { path: relPath }, bytes)
       if (!scan.ok) throw new Error(`local plugin failed its scan: ${relPath}: ${scan.violations.join('; ')}`)
       staged.push({ path: relPath, bytes, size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') })
@@ -994,6 +1181,7 @@ export function createExtensionRuntime({
     const primary = staged.find(file => file.path === manifest.main) ?? staged[0]
     lock.extensions[manifest.id] = {
       manifest,
+      admissionManifest: admissionDeclarations(raw),
       sha256: primary.sha256,
       url: `local:${root}`,
       files: staged.map(file => ({ path: file.path, size: file.size, sha256: file.sha256 })),
@@ -1001,7 +1189,7 @@ export function createExtensionRuntime({
       verified: false,
       installedAt: new Date().toISOString(),
       enabled: previous?.enabled ?? defaultEnabled(manifest),
-      updateSeen: previous?.updateSeen,
+      pinnedVersion: previous?.pinnedVersion,
     }
     writeLock(lock)
     audit('install-local', manifest.id, { version: manifest.version, files: staged.length })
@@ -1015,25 +1203,49 @@ export function createExtensionRuntime({
     for (const [token, value] of pageTokens) if (value.pluginId === id) pageTokens.delete(token)
   }
 
+  function removeStoredValues(file, id) {
+    let source
+    try { source = fs.readFileSync(file, 'utf8') } catch (error) {
+      if (error?.code === 'ENOENT') return
+      throw error
+    }
+    let store
+    try { store = JSON.parse(source) } catch { throw new Error(`invalid extension values store "${file}"`) }
+    if (store === null || typeof store !== 'object' || Array.isArray(store)
+      || store.values === null || typeof store.values !== 'object' || Array.isArray(store.values)) {
+      throw new Error(`invalid extension values store "${file}"`)
+    }
+    if (!Object.hasOwn(store.values, id)) return
+    delete store.values[id]
+    if (Object.keys(store.values).length === 0) fs.rmSync(file, { force: true })
+    else writeJson(file, store)
+  }
+
   async function uninstall(id) {
+    assertRunning()
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be uninstalled`)
     const lock = readLock()
     if (lock.extensions[id] === undefined) throw new Error(`extension "${id}" is not installed`)
     await stopExtension(id)
+    invalidatePageTokens(id)
+    removeStoredValues(configPath, id)
+    removeStoredValues(secretsPath, id)
+    fs.rmSync(storagePathFor(id), { force: true })
+    removeSync(installDir(id), { recursive: true, force: true })
     delete lock.extensions[id]
     writeLock(lock)
-    invalidatePageTokens(id)
-    fs.rmSync(installDir(id), { recursive: true, force: true })
     audit('uninstall', id)
     await remount()
     onCatalogChanged()
   }
 
   async function setEnabled(id, enabled) {
+    assertRunning()
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" is always enabled`)
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
+    if (enabled === true) requireAdmission(record.admissionManifest ?? record.manifest, 'enable', admissionOptions)
     record.enabled = enabled === true
     writeLock(lock)
     invalidatePageTokens(id)
@@ -1043,7 +1255,69 @@ export function createExtensionRuntime({
     return publicRecord(record)
   }
 
+  function signedVersions(entry) {
+    const candidates = [entry, ...(entry.versions ?? [])]
+    const seen = new Set()
+    return candidates.flatMap(candidate => {
+      const manifest = candidate.manifest
+      if (seen.has(manifest.version)) return []
+      seen.add(manifest.version)
+      return [{
+        version: manifest.version, publishedAt: candidate.publishedAt, sha256: candidate.sha256,
+        source: 'registry', minHost: manifest.minHost, apiVersion: manifest.apiVersion,
+        installable: compareVersions(hostVersion, manifest.minHost) >= 0 && manifest.apiCompatible !== false,
+        // Version-specific permissions must be disclosed, not the latest one's.
+        permissions: manifest.permissions, requires: manifest.requires, provides: manifest.provides,
+      }]
+    }).sort((a, b) => compareVersions(b.version, a.version))
+  }
+
+  function installedHistory(id) {
+    const current = readLock().extensions[id]
+    if (current === undefined) throw new Error(`extension "${id}" is not installed`)
+    const registry = registryCache?.view?.plugins?.find(entry => entry.manifest.id === id)
+    const versions = registry ? signedVersions(registry) : []
+    if (!versions.some(row => row.version === current.manifest.version)) versions.push({
+      version: current.manifest.version, source: current.source, installable: false,
+    })
+    return versions.map(row => ({
+      ...row,
+      current: row.version === current.manifest.version,
+      installedAt: row.version === current.manifest.version ? current.installedAt : undefined,
+      pinned: row.version === current.pinnedVersion,
+      rollbackAvailable: row.installable === true && compareVersions(row.version, current.manifest.version) < 0,
+    })).sort((a, b) => compareVersions(b.version, a.version))
+  }
+
+  function clearObservation(record) {
+    delete record.updateSeen
+    delete record.updateSeenVersion
+  }
+
+  function setPinnedVersion(id, version) {
+    assertRunning()
+    if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be pinned`)
+    const lock = readLock(), record = lock.extensions[id]
+    if (record === undefined) throw new Error(`extension "${id}" is not installed`)
+    if (version !== null && (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version))) throw new Error('invalid pinned version')
+    if (version !== null && version !== record.manifest.version) throw new Error('only the installed version can be pinned; install or roll back to that version first')
+    record.pinnedVersion = version
+    // Start a fresh observation window after unpinning a deliberately parked
+    // release; an old soak timestamp must not trigger an immediate auto-update.
+    if (version === null) clearObservation(record)
+    writeLock(lock); audit('pin', id, { version }); return publicRecord(record)
+  }
+
+  async function rollback(id, version) {
+    assertRunning()
+    if (typeof version !== 'string' || version === '') throw new Error('rollback version is required')
+    const result = await installSignedVersion(id, version, { rollingBack: true })
+    audit('rollback', id, { version })
+    return result
+  }
+
   async function saveConfig(id, values) {
+    assertRunning()
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1064,6 +1338,7 @@ export function createExtensionRuntime({
   }
 
   async function saveSecret(id, key, value) {
+    assertRunning()
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1102,6 +1377,7 @@ export function createExtensionRuntime({
    *  a thrown hook is the failure. Disabled extensions have no process to
    *  ask — that is a verdict, not an error. */
   async function runSelfTest(id) {
+    assertRunning()
     const lock = readLock()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
@@ -1138,21 +1414,46 @@ export function createExtensionRuntime({
     if (bundledRegistry !== undefined) return bundledRegistry
     try {
       const payload = REGISTRY_FALLBACK
-      bundledRegistry = { payload, view: parseRegistry(payload) }
+      bundledRegistry = { payload, view: parseRegistry(payload, { host: { hostVersion, ...(nativeHost ?? {}) } }) }
     } catch {
       bundledRegistry = null
     }
     return bundledRegistry
   }
 
+  /**
+   * Native rows first, then the legacy shelf. A package present in both is one
+   * card: the native row wins because its install is pinned to a published
+   * artifact digest, while the legacy row points at loose files.
+   */
+  function mergeRegistryViews(views) {
+    const seen = new Set()
+    const plugins = []
+    let generatedAt = ''
+    for (const view of views) {
+      if (typeof view.generatedAt === 'string' && view.generatedAt > generatedAt) generatedAt = view.generatedAt
+      for (const entry of view.plugins) {
+        const id = entry.manifest.id
+        if (seen.has(id)) continue
+        seen.add(id)
+        plugins.push(entry)
+      }
+    }
+    return { schemaVersion: 3, generatedAt, plugins }
+  }
+
   async function refreshRegistry({ force = false } = {}) {
+    assertRunning()
     const cached = readJson(registryCachePath, null)
-    if (cached !== null && !force && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && Array.isArray(cached.registry?.plugins)) {
+    // Version 1 caches hold the legacy-only shelf. Reuse them for a first paint
+    // only after a refresh attempt, never as a fresh answer: otherwise an
+    // upgraded host would keep showing 17 rows for the whole six-hour TTL.
+    if (cached !== null && !force && cached.cacheVersion === 2 && Date.now() - (cached.fetchedAt ?? 0) < REGISTRY_TTL_MS && Array.isArray(cached.view?.plugins)) {
       registryCache = cached
       return cached.view
     }
     if (refreshing !== null) return refreshing
-    const run = readRegistry(cached)
+    const run = trackRequest(readRegistry(cached))
     refreshing = run
     try {
       return await run
@@ -1164,12 +1465,22 @@ export function createExtensionRuntime({
   /** One pass over the mirror list, first alive wins. */
   async function readRegistry(cached) {
     const errors = []
-    for (const source of registrySources()) {
+    // The mirrors are raced, not walked. Eight serial attempts at a ten-second
+    // timeout is eighty seconds of a page that has nothing to show, and a
+    // blocked network makes every one of them time out. Racing them costs the
+    // slowest attempt at most, and the first success is the answer either way.
+    const attempt = async source => {
+      let registryResponse
+      let signatureResponse
       try {
-        const [registryResponse, signatureResponse] = await Promise.all([
-          fetch(source, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
-          fetch(signatureUrlFor(source), { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+        const [registryResult, signatureResult] = await Promise.allSettled([
+          fetch(source, { redirect: 'error', signal: runtimeSignal(10_000) }),
+          fetch(signatureUrlFor(source), { redirect: 'error', signal: runtimeSignal(10_000) }),
         ])
+        if (registryResult.status === 'fulfilled') registryResponse = registryResult.value
+        if (signatureResult.status === 'fulfilled') signatureResponse = signatureResult.value
+        if (registryResult.status === 'rejected') throw registryResult.reason
+        if (signatureResult.status === 'rejected') throw signatureResult.reason
         if (!registryResponse.ok) throw new Error(`HTTP ${registryResponse.status}`)
         const text = await registryResponse.text()
         if (text.length > REGISTRY_MAX_BYTES) throw new Error(`the registry is ${text.length} bytes; the limit is ${REGISTRY_MAX_BYTES}`)
@@ -1180,18 +1491,37 @@ export function createExtensionRuntime({
         if (!allowUnsigned && !verifyRegistrySignature(payload, signature, publicKey)) {
           throw new Error('the registry failed its signature check')
         }
-        const view = parseRegistry(payload)
+        const view = parseRegistry(payload, { registryUrl: source, host: { hostVersion, ...(nativeHost ?? {}) } })
         if (view.plugins.length === 0) throw new Error('the registry carries no readable entries')
-        registryCache = { fetchedAt: Date.now(), source, registry: payload, signature, view }
-        writeJson(registryCachePath, registryCache)
-        registryFailure = ''
-        return view
-      } catch (error) {
-        errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`)
+        return { source, payload, signature, view }
+      } finally {
+        discardResponseBody(registryResponse)
+        discardResponseBody(signatureResponse)
       }
     }
+    const settled = await Promise.allSettled(marketRegistrySources().map(source => attempt(source).then(
+      result => result,
+      error => { errors.push(`${new URL(source).hostname}: ${String(error?.message ?? error).slice(0, 120)}`); throw error },
+    )))
+    assertRunning()
+    const wins = settled.filter(result => result.status === 'fulfilled').map(result => result.value)
+    if (wins.length > 0) {
+      const view = mergeRegistryViews(wins.map(win => win.view))
+      registryCache = {
+        cacheVersion: 2,
+        fetchedAt: Date.now(),
+        source: wins[0].source,
+        sources: wins.map(win => win.source),
+        registry: wins[0].payload,
+        signature: wins[0].signature,
+        view,
+      }
+      writeJson(registryCachePath, registryCache)
+      registryFailure = ''
+      return view
+    }
     registryFailure = errors.join('; ')
-    if (cached !== null && Array.isArray(cached.registry?.plugins)) {
+    if (cached !== null && Array.isArray(cached.view?.plugins)) {
       logger?.warn?.(`our-free-model: the extension registry could not be refreshed (${errors.join('; ')}); serving the cache from ${new Date(cached.fetchedAt).toISOString()}`)
       registryCache = cached
       return cached.view
@@ -1219,7 +1549,7 @@ export function createExtensionRuntime({
         new Promise(resolve => { const timer = setTimeout(resolve, waitMs); timer.unref?.() }),
       ])
     }
-    return { registry: registryView(), error: registryCache === null ? registryFailure : '' }
+    return { registry: registryView(), error: registryFailure }
   }
 
   // ── covers ───────────────────────────────────────────────────────────────
@@ -1233,7 +1563,12 @@ export function createExtensionRuntime({
    * Digest-checked against the signed registry before the first write, then
    * served from the data dir by digest (immutable per sha256).
    */
-  async function coverImage(id) {
+  function coverImage(id) {
+    if (disposed) return Promise.resolve(null)
+    return trackRequest(loadCoverImage(id))
+  }
+
+  async function loadCoverImage(id) {
     const entry = registryCache?.view?.plugins?.find(plugin => plugin.manifest.id === id)
     const cover = entry?.cover
     if (cover === undefined) return null
@@ -1246,9 +1581,13 @@ export function createExtensionRuntime({
       }
     } catch { /* not cached yet — fetch below */ }
     try {
-      const response = await fetch(cover.url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
-      if (!response.ok) return null
+      const response = await fetch(cover.url, { redirect: 'error', signal: runtimeSignal(15_000) })
+      if (!response.ok) {
+        discardResponseBody(response)
+        return null
+      }
       const bytes = Buffer.from(await response.arrayBuffer())
+      if (disposed) return null
       if (bytes.length !== cover.size) return null
       if (crypto.createHash('sha256').update(bytes).digest('hex') !== cover.sha256) return null
       // A unique staged name: two parallel requests for the same cover must
@@ -1271,6 +1610,10 @@ export function createExtensionRuntime({
   /** (Re)start every enabled extension and rebuild the channel lane's rows. */
   async function remount() {
     if (disposed) return
+    return trackRequest(remountImpl())
+  }
+
+  async function remountImpl() {
     const lock = readLock()
     pending.clear()
     // Retire only the processes nobody wants any more: one whose extension was
@@ -1281,7 +1624,7 @@ export function createExtensionRuntime({
     for (const [id, process_] of [...processes]) {
       const record = lock.extensions[id]
       const wanted = record !== undefined && record.enabled === true
-        && record.manifest.version === process_.manifest.version
+        && record.manifest.version === process_.manifest.version && policyProblem(record) === ''
       if (wanted && process_.state !== 'failed') continue
       processes.delete(id)
       process_.kill()
@@ -1289,7 +1632,10 @@ export function createExtensionRuntime({
     channelRows = []
     channelManifests = new Map()
     for (const [id, record] of Object.entries(lock.extensions)) {
+      if (disposed) return
       if (record.enabled !== true) continue
+      const policyError = policyProblem(record)
+      if (policyError) { pending.set(id, policyError); continue }
       const missing = missingRequirement(record.manifest)
       if (missing !== '') {
         pending.set(id, missing)
@@ -1303,12 +1649,15 @@ export function createExtensionRuntime({
         const { source } = verifyInstalled(id)
         const existing = processes.get(id)
         const process_ = existing !== undefined ? existing : await startExtension(record, source)
+        if (disposed) return
         if (manifestHasChannel(record.manifest)) {
-          channelManifests.set(id, record.manifest)
           const rows = await listChannelModels(process_, record.manifest)
+          if (disposed) return
+          channelManifests.set(id, record.manifest)
           channelRows = channelRows.concat(buildExtensionCatalog(record.manifest, rows))
         }
       } catch (error) {
+        if (disposed) return
         // A row whose bytes no longer hash to the signed digest is not served:
         // stop it, and let the warning say why.
         const stale = processes.get(id)
@@ -1319,7 +1668,10 @@ export function createExtensionRuntime({
         logger?.warn?.(`our-free-model: extension "${id}" did not start (${String(error?.message ?? error).slice(0, 200)})`)
       }
     }
-    channelRows = await applyModelHooks(channelRows)
+    if (disposed) return
+    const hooked = await applyModelHooks(channelRows)
+    if (disposed) return
+    channelRows = hooked
   }
 
   async function listChannelModels(process_, manifest) {
@@ -1327,6 +1679,7 @@ export function createExtensionRuntime({
     try {
       return await process_.call('listModels', [], { manifest }, 'listModels')
     } catch (error) {
+      if (disposed) return []
       logger?.warn?.(`our-free-model: extension "${manifest.id}" model list failed (${String(error?.message ?? error).slice(0, 200)})`)
       return []
     }
@@ -1342,15 +1695,18 @@ export function createExtensionRuntime({
   async function applyModelHooks(rows) {
     let current = Array.isArray(rows) ? rows : []
     for (const [id, process_] of processes) {
+      if (disposed) break
       if (!manifestHasEnhancement(process_.manifest)) continue
       if (!Array.isArray(process_.manifest.hooks) || !process_.manifest.hooks.includes('onModels')) continue
       try {
         const result = await process_.call('onModels', [current], { manifest: process_.manifest }, 'onModels')
+        if (disposed) break
         if (Array.isArray(result)) {
           current = result.filter(row => row !== null && typeof row === 'object'
             && typeof row.id === 'string' && row.channel === 'extension')
         }
       } catch (error) {
+        if (disposed) break
         logger?.warn?.(`our-free-model: enhancement "${id}" onModels failed (${String(error?.message ?? error).slice(0, 160)}); the catalog ships unchanged`)
       }
     }
@@ -1366,6 +1722,9 @@ export function createExtensionRuntime({
    * body (never the model or the stream flag).
    */
   async function prepareChat(entry, payload, session) {
+    const record = readLock().extensions[entry.extensionId]
+    if (!record || record.enabled !== true) throw new Error('extension is not enabled')
+    requireAdmission(record.admissionManifest ?? record.manifest, 'use', admissionOptions)
     const process_ = processes.get(entry.extensionId)
     if (process_ === undefined) throw new Error(`extension "${entry.extensionId}" is not running`)
     const request = {
@@ -1423,12 +1782,15 @@ export function createExtensionRuntime({
   async function applyRequestHooks(payload, meta) {
     let body = payload
     for (const [id, process_] of processes) {
+      if (disposed) break
       if (!manifestHasEnhancement(process_.manifest)) continue
       if (!Array.isArray(process_.manifest.hooks) || !process_.manifest.hooks.includes('onRequest')) continue
       try {
         const result = await process_.call('onRequest', [body, meta], { manifest: process_.manifest }, 'onRequest')
+        if (disposed) break
         if (result !== null && typeof result === 'object' && !Array.isArray(result)) body = result
       } catch (error) {
+        if (disposed) break
         logger?.warn?.(`our-free-model: enhancement "${id}" onRequest failed (${String(error?.message ?? error).slice(0, 160)}); the body ships unchanged`)
       }
     }
@@ -1486,6 +1848,7 @@ export function createExtensionRuntime({
 
   /** Every page contribution the console may render, one per enabled plugin. */
   function pages() {
+    assertRunning()
     const out = []
     for (const [id, entry] of builtins) {
       for (const page of Array.isArray(entry.contributions?.pages) ? entry.contributions.pages : []) {
@@ -1507,7 +1870,7 @@ export function createExtensionRuntime({
     }
     const lock = readLock()
     for (const [id, record] of Object.entries(lock.extensions)) {
-      if (record.enabled !== true || pending.has(id)) continue
+      if (record.enabled !== true || pending.has(id) || policyProblem(record)) continue
       for (const page of Array.isArray(record.manifest.pages) ? record.manifest.pages : []) {
         const token = pageTokenFor(id, record.manifest.version, page.id, page.entry)
         out.push({
@@ -1538,6 +1901,7 @@ export function createExtensionRuntime({
     if (value === undefined) return null
     const found = recordFor(value.pluginId)
     if (found === undefined) return null
+    if (!found.builtin && policyProblem(found.record)) return null
     const manifest = found.builtin ? found.entry.manifest : found.record.manifest
     const enabled = found.builtin || (found.record.enabled === true && !pending.has(value.pluginId))
     if (!enabled) return null
@@ -1575,9 +1939,15 @@ export function createExtensionRuntime({
    * a secret value or a management session.
    */
   async function pageRpc(pluginId, pageId, method, params = {}) {
+    assertRunning()
+    return trackRequest(executePageRpc(pluginId, pageId, method, params))
+  }
+
+  async function executePageRpc(pluginId, pageId, method, params = {}) {
     const found = recordFor(String(pluginId ?? ''))
     if (found === undefined) throw new Error('plugin is not installed')
     const manifest = found.builtin ? found.entry.manifest : found.record.manifest
+    if (!found.builtin) requireAdmission(found.record.admissionManifest ?? manifest, 'use', admissionOptions)
     const enabled = found.builtin || (found.record.enabled === true && !pending.has(manifest.id))
     if (!enabled) throw new Error('plugin is not enabled')
     if (!manifest.pages.some(page => page.id === pageId)) throw new Error('page is not declared by this plugin')
@@ -1629,7 +1999,7 @@ export function createExtensionRuntime({
           : JSON.stringify(params.body).slice(0, 64 * 1024)
       const response = await fetch(url, {
         method: requestMethod, headers, body,
-        redirect: 'error', signal: AbortSignal.timeout(20_000),
+        redirect: 'error', signal: runtimeSignal(20_000),
       })
       const text = (await response.text()).slice(0, 1024 * 1024)
       return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers.entries()), text }
@@ -1659,7 +2029,7 @@ export function createExtensionRuntime({
     }
     const lock = readLock()
     for (const [id, record] of Object.entries(lock.extensions)) {
-      if (record.enabled !== true || pending.has(id)) continue
+      if (record.enabled !== true || pending.has(id) || policyProblem(record)) continue
       if (manifestHasChannel(record.manifest)) out.channels.push({ id, name: record.manifest.name, kind: 'installed' })
       if (manifestHasEnhancement(record.manifest)) out.enhancements.push({ id, name: record.manifest.name, hooks: record.manifest.hooks ?? [] })
     }
@@ -1668,7 +2038,7 @@ export function createExtensionRuntime({
 
   /** Optional 2s reconciler for config/lock edits made outside the API. */
   function startWatching({ intervalMs = 2000 } = {}) {
-    if (watchTimer !== null) return
+    if (disposed || watchTimer !== null) return
     const stamps = new Map()
     const stamp = file => { try { const stat = fs.statSync(file); return `${stat.mtimeMs}:${stat.size}` } catch { return '' } }
     const files = [lockPath, configPath, secretsPath]
@@ -1690,9 +2060,10 @@ export function createExtensionRuntime({
 
   function publicRecord(record) {
     const manifest = record.manifest
+    const policyError = policyProblem(record)
     const process_ = processes.get(manifest.id)
     const wait = pending.get(manifest.id)
-    const state = record.enabled !== true ? 'disabled'
+    const state = record.enabled !== true || policyError ? 'disabled'
       : wait !== undefined ? 'pending'
         : manifest.main === '' ? 'ready'
           : process_ === undefined ? 'stopped' : process_.state
@@ -1700,6 +2071,7 @@ export function createExtensionRuntime({
       id: manifest.id,
       name: manifest.name,
       version: manifest.version,
+      pinnedVersion: record.pinnedVersion,
       kind: manifest.kind,
       kinds: manifest.kinds,
       type: manifest.type,
@@ -1713,14 +2085,15 @@ export function createExtensionRuntime({
       permissions: manifest.permissions,
       config: manifest.config,
       hooks: manifest.hooks ?? [],
-      enabled: record.enabled === true,
+      enabled: record.enabled === true && !policyError,
+      ...(policyError ? { policyBlocked: policyError, configuredEnabled: record.enabled === true } : {}),
       builtin: false,
       essential: false,
       source: record.source ?? 'registry',
       verified: record.verified !== false,
       installedAt: record.installedAt,
       state,
-      error: wait ?? process_?.error ?? '',
+      error: policyError || wait || process_?.error || '',
       apiVersion: manifest.apiVersion,
       requires: manifest.requires,
       provides: manifest.provides,
@@ -1773,7 +2146,18 @@ export function createExtensionRuntime({
           installed: installed !== undefined,
           installedVersion: installed?.manifest.version,
           enabled: installed?.enabled === true,
-          updateAvailable: installed !== undefined && compareVersions(installed.manifest.version, entry.manifest.version) < 0,
+          updateAvailable: installed !== undefined && !installed.pinnedVersion && compareVersions(installed.manifest.version, entry.manifest.version) < 0,
+          pinnedVersion: installed?.pinnedVersion,
+          versions: signedVersions(entry),
+          // Native rows install through the plugin-platform store, not the
+          // legacy VM installer. The page has to be able to tell the two apart,
+          // or it sends a native row to `/extensions/install`, which rejects its
+          // relative imports with "only ofm:sdk is available". `nativeArtifact`
+          // is that marker; `artifactDigest` is what `packages.plan` pins the
+          // install to, so the store installs exactly the bytes the signed index
+          // described.
+          nativeArtifact: entry.nativeArtifact,
+          artifactDigest: entry.artifactDigest,
           // The install button's gate: host floor and plugin API range.
           installable: compareVersions(hostVersion, entry.manifest.minHost) >= 0 && entry.manifest.apiCompatible !== false,
           state: pending.get(entry.manifest.id) !== undefined ? 'pending' : (processes.get(entry.manifest.id)?.state ?? 'stopped'),
@@ -1790,24 +2174,43 @@ export function createExtensionRuntime({
    * auto-update soak clock. A read here is also the only place the stamp is
    * written: the marketplace page calls this on every load, so a version the
    * user saw in the UI is a version the soak has been counting for.
+   *
+   * The stamp is bound to the version it was taken for (`updateSeenVersion`).
+   * A bare timestamp outlives the update it was counting: the record carried
+   * the stamp into the new version, so the *next* release was already hours
+   * "seen" the moment the registry published it and installed itself with no
+   * soak at all — exactly the window this clock exists to keep open. A record
+   * written before the pairing existed has a stamp no version owns, and is
+   * treated as unseen: a delayed soak is recoverable, a skipped one is not.
    */
   function updatesAvailable() {
+    assertRunning()
     const view = registryCache?.view ?? null
     if (view === null) return []
     const lock = readLock()
-    let stamped = false
+    let changed = false
+    const candidates = new Set()
     const now = Date.now()
     const out = []
     for (const entry of view.plugins) {
       const record = lock.extensions[entry.manifest.id]
       if (record === undefined) continue
+      if (record.pinnedVersion) continue
+      if (policyProblem(record)) continue
       if (compareVersions(record.manifest.version, entry.manifest.version) >= 0) continue
       // An update the host could not even run (minHost floor, dead API range)
       // never enters the soak: the badge would promise an install that the
       // gate refuses the moment it fires.
       if (compareVersions(hostVersion, entry.manifest.minHost) < 0 || entry.manifest.apiCompatible === false) continue
-      const seenAt = typeof record.updateSeen === 'number' && record.updateSeen > 0 ? record.updateSeen : now
-      if (seenAt === now) { record.updateSeen = seenAt; stamped = true }
+      candidates.add(entry.manifest.id)
+      const counted = record.updateSeenVersion === entry.manifest.version
+        && Number.isFinite(record.updateSeen) && record.updateSeen > 0 && record.updateSeen <= now
+      const seenAt = counted ? record.updateSeen : now
+      if (!counted) {
+        record.updateSeen = seenAt
+        record.updateSeenVersion = entry.manifest.version
+        changed = true
+      }
       out.push({
         id: entry.manifest.id,
         from: record.manifest.version,
@@ -1818,7 +2221,14 @@ export function createExtensionRuntime({
         enabled: record.enabled === true,
       })
     }
-    if (stamped === true) writeLock(lock)
+    // A withdrawn or rolled-back offer stops being observed. Relisting it
+    // later must not count the time it spent off the shelf.
+    for (const [id, record] of Object.entries(lock.extensions)) {
+      if (candidates.has(id) || (record?.updateSeen === undefined && record?.updateSeenVersion === undefined)) continue
+      clearObservation(record)
+      changed = true
+    }
+    if (changed) writeLock(lock)
     return out
   }
 
@@ -1829,12 +2239,17 @@ export function createExtensionRuntime({
    * are never auto-enabled — a update the user parked stays parked.
    */
   async function autoUpdate() {
+    assertRunning()
+    // Both hosts start the registry refresh and auto-update on the same tick.
+    if (refreshing !== null) await refreshing
+    assertRunning()
     const updates = updatesAvailable().filter(update => update.ready === true && update.enabled === true)
     const installedRows = []
     const failed = []
     for (const update of updates) {
+      if (disposed) break
       try {
-        const record = await install(update.id, { version: update.to })
+        const record = await installSignedVersion(update.id, update.to, { observation: update })
         installedRows.push({ id: update.id, from: update.from, to: record.version })
         audit('auto-update', update.id, { from: update.from, to: update.to })
       } catch (error) {
@@ -1849,28 +2264,65 @@ export function createExtensionRuntime({
   function registryMeta() {
     return {
       source: registryCache?.source ?? '',
+      sources: registryCache?.sources ?? (registryCache?.source ? [registryCache.source] : []),
       fetchedAt: typeof registryCache?.fetchedAt === 'number' ? registryCache.fetchedAt : 0,
       generatedAt: registryCache?.view?.generatedAt ?? '',
       soakHours: AUTO_UPDATE_SOAK_MS / 3_600_000,
     }
   }
 
+  async function initialize() {
+    assertRunning()
+    if (native && !nativeInitialization) {
+      // Snapshot bytes and durable install transactions belong to the host's
+      // verified store (F08). Restoring here rechecks every declared file and
+      // capability, without evaluating any package factory.
+      nativeInitialization = nativeSnapshot === undefined ? Promise.resolve() : native.restore(nativeSnapshot)
+    }
+    await nativeInitialization
+    assertRunning()
+    await remount()
+  }
+
   return {
-    init: remount,
+    init: initialize,
+    // Host-private mechanism port. It is not exposed by the marketplace RPC
+    // and does not bypass registry authenticity/installation checks in F08.
+    native,
     dispose() {
+      if (disposing !== undefined) return disposing
       disposed = true
+      lifecycle.abort()
       if (watchTimer !== null) { clearInterval(watchTimer); watchTimer = null }
       pageTokens.clear()
       pageTokenKeys.clear()
+      pending.clear()
+      channelRows = []
+      channelManifests = new Map()
       const terminations = []
+      if (native) terminations.push(native.shutdown())
       for (const [, process_] of processes) terminations.push(process_.kill())
       processes.clear()
+      for (const request of [...activeRequests]) terminations.push(request)
       // Worker termination is async; the host's dispose effect may return this
       // so a hot reload does not race a dying worker against a fresh mount.
-      return Promise.allSettled(terminations)
+      disposing = (async () => {
+        const settled = await Promise.allSettled(terminations)
+        // A lifecycle task that was mid-await may have created a worker while
+        // dispose was settling; terminate anything that appeared.
+        const late = []
+        for (const [id, process_] of [...processes]) {
+          processes.delete(id)
+          late.push(process_.kill())
+        }
+        if (late.length === 0) return settled
+        return [...settled, ...await Promise.allSettled(late)]
+      })()
+      return disposing
     },
-    install, installLocal, uninstall, setEnabled, saveConfig, saveSecret, runSelfTest,
+    install, installLocal, uninstall, setEnabled, installedHistory, setPinnedVersion, rollback, saveConfig, saveSecret, runSelfTest,
     refreshRegistry, registryStatusSoon, coverImage, updatesAvailable, autoUpdate, registryMeta,
+    hasLegacyInstallation: id => builtins.has(id) || Object.hasOwn(readLock().extensions, id),
     listInstalled, registryView, installedVersions,
     registerBuiltin, contributions, pages, pageAsset, pageRpc, auditTail, startWatching,
     // The lane surface.

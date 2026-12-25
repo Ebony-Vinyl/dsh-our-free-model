@@ -50,6 +50,7 @@ function hasBlocks(blocks, type) {
 /** A user image block's data URL, or undefined when it cannot travel. */
 function imageDataUrl(block, resolveImage) {
   if (block?.offloaded === true) return undefined
+  if (block.forwardImage === true) return block.attachment.url
   return resolveImage?.(block.attachment) ?? (typeof block.attachment?.url === 'string' ? block.attachment.url : undefined)
 }
 
@@ -76,6 +77,12 @@ function toolResultsOf(message) {
     out.push({ callId: id, content: blocksOf(block.content), isError: block.isError === true })
   }
   return out
+}
+
+/** A turn that carries reasoning — either OpenAI's field or a reasoning block. */
+function carriesReasoning(message, blocks) {
+  if (typeof message?.reasoning_content === 'string') return true
+  return blocks.some(block => block?.type === 'reasoning' && typeof block.text === 'string')
 }
 
 /**
@@ -131,14 +138,17 @@ export function repairToolPairing(messages) {
     for (const call of calls) keptCalls.add(String(call.id))
     if (calls.length === toolBlocks.length) {
       // Untouched when nothing was dropped, including the all-text case.
-      if (calls.length > 0 || blocks.some(block => block?.type === 'text' && block.text)) out.push(message)
+      // A turn that produced nothing but reasoning keeps its place too: the
+      // same rule toChatMessages enforces (#976), and dropping it here would
+      // erase the reasoning before the projection ever saw it.
+      if (calls.length > 0 || blocks.some(block => block?.type === 'text' && block.text) || carriesReasoning(message, blocks)) out.push(message)
       continue
     }
     if (calls.length === 0) {
       // An assistant turn whose only content was calls that never landed says
       // nothing the model may keep believing. Text does survive — but the dead
       // calls still go, or the wire answers 400 for every later turn too.
-      if (blocks.some(block => block?.type === 'text' && block.text)) {
+      if (blocks.some(block => block?.type === 'text' && block.text) || carriesReasoning(message, blocks)) {
         out.push({ ...message, content: blocks.filter(block => block?.type !== 'tool-call') })
       }
       continue
@@ -154,12 +164,83 @@ function callIdOf(message) {
   return id === '' ? null : id
 }
 
+// Only documented Chat destinations may opt in. Aliases of the same upstream
+// share a DSH replay marker. Never persist a user-configured URL or payload.
+// https://api-docs.deepseek.com/guides/thinking_mode
+const TOOL_REPLAY_TARGETS = new Map([
+  ['https://api.deepseek.com/chat/completions', 'ofm:deepseek-chat-tools:v1'],
+  ['https://api.deepseek.com/v1/chat/completions', 'ofm:deepseek-chat-tools:v1'],
+])
+
+/** Only the just-answered batch may carry its own reasoning to the same upstream. */
+function withToolReasoning(body, history, target) {
+  const index = history.findLastIndex(row => row?.role === 'assistant')
+  const message = history[index]
+  if (message?.source?.kind !== 'model' || message.source.replayState?.response !== target
+    || typeof message.reasoning_content === 'string') return body
+
+  const blocks = blocksOf(message.content)
+  const calls = blocks.filter(block => block.type === 'tool-call')
+  const ids = calls.map(call => call.id)
+  const pending = new Set(ids)
+  if (!calls.length || pending.size !== calls.length) return body
+  let toolImage = false
+  for (const row of history.slice(index + 1)) {
+    // V3 results live in user wrappers. A real user message ends the turn.
+    const wrapper = row?.role === 'user' && blocksOf(row.content).every(block => block.type === 'tool-result')
+    if (row?.role !== 'tool' && !wrapper) return body
+    const results = toolResultsOf(row)
+    if (!results.length) return body
+    for (const result of results) {
+      if (!pending.delete(result.callId)) return body
+      if (hasBlocks(result.content, 'image')) toolImage = true
+    }
+  }
+  if (pending.size) return body
+
+  // Savers or hooks may have rewritten the payload. Match the final batch by
+  // id too, and never mutate a body that might be reused by another attempt.
+  const rows = body.messages
+  // Chat lifts tool images into one synthetic user row after all results.
+  const tail = rows.at(-1)
+  const lifted = toolImage && tail?.role === 'user' && hasBlocks(tail.content, 'image_url')
+  const end = lifted ? rows.length - 1 : rows.length
+  const at = end - calls.length - 1
+  const assistant = rows[at]
+  if (assistant?.role !== 'assistant' || typeof assistant.reasoning_content === 'string'
+    || assistant.tool_calls?.length !== calls.length
+    || calls.some((call, i) => assistant.tool_calls[i]?.id !== call.id)) return body
+  const answers = new Set(ids)
+  for (const row of rows.slice(at + 1, end)) {
+    if (row?.role !== 'tool' || !answers.delete(row.tool_call_id)) return body
+  }
+  const reasoning = blocks.filter(block => block.type === 'reasoning' && typeof block.text === 'string' && block.text)
+    .map(block => block.text).join('\n')
+  if (!reasoning) return body
+  const messages = rows.slice()
+  messages[at] = { ...assistant, reasoning_content: reasoning }
+  return { ...body, messages }
+}
+
+/** Run after request hooks, with the same effective URL used by the transport. */
+export function prepareChatReplay(body, history, wire, endpoint) {
+  const target = wire === 'chat' && TOOL_REPLAY_TARGETS.get(endpoint)
+  if (!target || !Array.isArray(history) || !Array.isArray(body?.messages)) return { body }
+  return { body: withToolReasoning(body, history, target), replayState: { response: target } }
+}
+
+/** DSH carries this opaque route marker on the assistant source, even for a combo. */
+export function toolReplayMetadata(replayState, reason, outcome) {
+  return replayState && reason.kind === 'tool-calls' && outcome.sawToolCall && outcome.sawReasoning ? { replayState } : {}
+}
+
 /**
  * Project harness messages onto OpenAI Chat Completions.
  *
  * Forwarded Chat reasoning_content is preserved, including explicit empty strings.
- * Internal reasoning blocks are not projected. Tool results are first-class `role: 'tool'` messages keyed by the
- * provider call id they answer.
+ * Internal blocks stay out of the generic projection (including hooks and
+ * compression). Only the final, resolved destination can opt into replay.
+ * Tool results are first-class messages keyed by the call id they answer.
  */
 export function toChatMessages(messages, resolveImage, warnings) {
   const out = []
@@ -206,7 +287,7 @@ export function toChatMessages(messages, resolveImage, warnings) {
           if (block?.type === 'text' && block.text) parts.push({ type: 'text', text: block.text })
           else if (block?.type === 'image') {
             const url = imageDataUrl(block, resolveImage)
-            if (url !== undefined) parts.push({ type: 'image_url', image_url: { url } })
+            if (url !== undefined) parts.push({ type: 'image_url', image_url: { url, ...(block.detail === undefined ? {} : { detail: block.detail }) } })
             else if (warnings) warnings.push('image-dropped')
           }
         }
@@ -234,11 +315,8 @@ export function toChatMessages(messages, resolveImage, warnings) {
             })
           }
         }
-        // An assistant turn that produced nothing but reasoning still has to
-        // reach the wire: dropping it here erased the very reasoning_content
-        // the docstring promises to preserve (thinking models whose visible
-        // answer was empty), and the model lost its own previous-turn chain of
-        // thought on every later turn of the conversation.
+        // An explicit forwarded field may be the whole answer (#976). An
+        // internal block alone must never create an empty Chat row.
         if (!text && calls.length === 0 && typeof message.reasoning_content !== 'string') break
         const entry = { role: 'assistant', content: text || null }
         if (typeof message.reasoning_content === 'string') entry.reasoning_content = message.reasoning_content

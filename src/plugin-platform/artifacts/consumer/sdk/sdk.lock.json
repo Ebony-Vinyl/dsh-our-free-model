@@ -1,0 +1,86 @@
+{
+  "contract": "ofm-provider-api/3",
+  "source": {
+    "package": "@ofm/plugin-sdk",
+    "authority": "dsh-our-free-model/packages/plugin-sdk/src",
+    "entry": "artifact/src/index.mjs"
+  },
+  "artifactDigest": "da712754907fc007ff206321b32496dafb929bc1a8eab7653f85c853e3dc81db",
+  "files": [
+    {
+      "path": "artifact/generated/all-manifests.schema.json",
+      "bytes": 89152,
+      "sha256": "21324041204ce45cd76de0063d2d9f92948c50ec920d55a668c9a97e38d2eacb"
+    },
+    {
+      "path": "artifact/generated/contract-vectors.json",
+      "bytes": 24399,
+      "sha256": "77b2e8f289e083fb8287a2b6c83b74b77a0a5ea7fd8345ab5fba0295e26139bd"
+    },
+    {
+      "path": "artifact/generated/contracts.schema.json",
+      "bytes": 70854,
+      "sha256": "31ddc60ddc48852f522fcfa4ad1a8ec44af007355748456ca033c3231915925a"
+    },
+    {
+      "path": "artifact/generated/index.d.ts",
+      "bytes": 23709,
+      "sha256": "f845507f2ac8dee4391a1d27a653c3ef228d78bca589dec171c93e61a4f44b63"
+    },
+    {
+      "path": "artifact/generated/manifest-entry-vectors.json",
+      "bytes": 11086,
+      "sha256": "343e4f2b8d698928847d1f63ff6ac9320ff9a5e7a66a443ecf94b14d7c53bb52"
+    },
+    {
+      "path": "artifact/generated/manifest-v3.schema.json",
+      "bytes": 70833,
+      "sha256": "45777dd8e70aa085277efcc1adcf160ee9850a73a932ae731b453e2e6a7d0caa"
+    },
+    {
+      "path": "artifact/generated/plugin-entrypoint.json",
+      "bytes": 489,
+      "sha256": "e37b99ada1c32273945f3b3d60c1d820668274de4873d2ad44a06abcbc0909ad"
+    },
+    {
+      "path": "artifact/generated/provider-methods.json",
+      "bytes": 982,
+      "sha256": "1299505c139e2c83a61b45dba73779f249ba9454038182504c431801987387a6"
+    },
+    {
+      "path": "artifact/src/index.mjs",
+      "bytes": 16021,
+      "sha256": "d009d5d620dd0ebfeb10138984d193525a7dff8acab1fd2f0baa32576bc3f783"
+    },
+    {
+      "path": "artifact/src/legacy-schema.mjs",
+      "bytes": 4578,
+      "sha256": "6614194e4b268580f2c653601aed73fa55bb9d35a8e2cfabd79a77df6006a2d2"
+    },
+    {
+      "path": "artifact/src/legacy-semver.mjs",
+      "bytes": 1757,
+      "sha256": "f710bf097b7ffddf93703bae3540eb2e22eb5d56d27b0fed0ae1151c554c1cf0"
+    },
+    {
+      "path": "artifact/src/legacy.mjs",
+      "bytes": 14947,
+      "sha256": "8b190ec6ac151a1f0375521c3d1aed01342db135f0ad2f9ad9c2a3798ba4e76a"
+    },
+    {
+      "path": "artifact/src/policy.mjs",
+      "bytes": 5384,
+      "sha256": "591f6694938500ec269f49c81dcb2e489e4a64bd2ede6cb7aded63678d6f4101"
+    },
+    {
+      "path": "artifact/src/spec.mjs",
+      "bytes": 18708,
+      "sha256": "b1c4d42cc4b3ab4b57a6a99d83b321080a61b6091f71b35aaba716985845de79"
+    },
+    {
+      "path": "artifact/src/validate.mjs",
+      "bytes": 7133,
+      "sha256": "9e1d9e271b0a8dcdb2515989c0c6f00bb1c5cf0cbc10ced7138fedfcc91d7793"
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 从源码启动、连接客户端与安全配置见[中文快速上手](../../docs/standalone-quickstart-zh.md)。
 
 这是独立产品的源码入口，不需要 DSH、Cordis、DSH profile 或宿主凭据库。
-已提供独立 HTTP 服务、网页管理、EAC 和十个账号渠道；独立安装制品尚未发布。
+已提供独立 HTTP 服务、网页管理、EAC、十个账号渠道、59 个默认内置原生渠道扩展包（共 62 包生产候选组合）、可视化工作流、资源库/记忆管理与代码审查；独立安装制品尚未发布。
 本阶段从完整仓库运行，暂不能仅复制本目录或将它单独作为 npm 包安装。
 
 ## 启动
@@ -53,7 +53,7 @@ npm run start:standalone -- --no-lan
 ```
 
 `--lan-port` 单独使用只保存端口，不启用中继。省略开关时沿用已保存设置。
-中继监听 `0.0.0.0`，仅转发模型清单及 Chat Completions、Responses、Messages、
+中继监听 `0.0.0.0`，仅转发模型清单及 Chat Completions、Responses、Embeddings、Messages、
 Messages count_tokens 推理路径（支持 `/v1` 前缀和无前缀形式）。
 流式响应与取消沿用本机推理实现。`/`、`/health`、页面资源和所有管理路径均不转发；
 OPTIONS 只返回 CORS 预检，不返回管理数据。
@@ -64,14 +64,18 @@ LAN Key 保存在当前独立目录的 `settings.json` 的 `standaloneLanKey` �
 本机 API Key 和管理会话继续可用。轮换本机 API Key 后中继自动使用新本机密钥。
 只把 LAN Key 交给可信客户端，并在需要时通过防火墙限制访问来源。
 
-本机管理 API 使用已有会话或本机 Bearer Key，契约如下：
+本机管理 API 区分普通兼容接口与特权管理会话。`forwardKey` Bearer 兼容会话可以调用摘要、
+统计、模型可见性/探测设置、渠道只读目录与状态、EAC 日常接口；读取或轮换本机密钥、修改安全敏感设置
+（服务总开关、LAN/Egress/Free Lane/开发者插件/扩展自动更新）、Token Saver、Lane 测试、
+渠道账号与凭据变更/备份导入导出、以及工作台、资源库、供应商、订阅、路由、引擎、插件等特权功能，均要求管理链接或
+`managementKey` 建立的特权会话。LAN 相关契约如下：
 
-| 接口 | 请求或返回 |
-| --- | --- |
-| `POST /api/management/settings` | 接受 `standaloneLanEnabled`（布尔）和 `standaloneLanPort`（0 到 65535 整数）；返回 `settings` 和 `lan` |
-| `GET /api/management/summary` | `settings` 包含上述设置；`lan` 包含运行状态，不含密钥 |
-| `GET /api/management/lan/key` | `{key}`；尚未生成时为空字符串 |
-| `POST /api/management/lan/key/rotate` | 请求必须恰好是 `{confirm:true}`；返回新 `{key}` |
+| 接口 | 所需权限 | 请求或返回 |
+| --- | --- | --- |
+| `POST /api/management/settings` | LAN 字段需特权会话 | 接受 `standaloneLanEnabled`（布尔）和 `standaloneLanPort`（0 到 65535 整数）；返回 `settings` 和 `lan` |
+| `GET /api/management/summary` | 普通兼容 | `settings` 包含上述设置；`lan` 包含运行状态，不含密钥 |
+| `GET /api/management/lan/key` | 特权会话 | `{key}`；尚未生成时为空字符串 |
+| `POST /api/management/lan/key/rotate` | 特权会话 | 请求必须恰好是 `{confirm:true}`；返回新 `{key}` |
 
 `lan` 字段为 `{enabled,running,host,requestedPort,port,addresses,baseUrls,error}`。
 `enabled` 表示保存的 LAN 意愿；服务总开关关闭时它可以为 true，而 `running` 为 false。
@@ -91,13 +95,18 @@ LAN Key 保存在当前独立目录的 `settings.json` 的 `standaloneLanKey` �
 ## 当前接口与渠道
 
 - `GET /v1/models`
+- `POST /v1/embeddings`，本机和局域网中继均保留此入口。请求暂停的 EAC 向量模型会返回 HTTP 503 和 `eac_service_unavailable`
 - `POST /v1/chat/completions`，包括流式与非流式请求
 - `POST /v1/responses`，包括流式与非流式请求
 - 匿名免费模型与 Kilo 免费模型
 - EAC 原 GitHub 授权、签名请求和资源池；独立应用使用自己的授权文件
 - LobsterAI、
   Qoder、Qoder 中国版、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini
+- 59 个默认内置原生渠道扩展包（账号协议、订阅渠道、模型网关、工具与记忆中间件）
 - 原渠道登录、账号池和轮换、续期、模型开关、每日签到、积分锁定、账本及备份
+- 可视化 AI 工作流：节点画布、条件/循环/并行/人工审批、AI 生成工作流、执行监控与历史
+- 资源库与长期记忆：MCP/Prompt/Skill/Agent 资源、记忆 CRUD/搜索/上下文/导入导出/AI 蒸馏
+- 代码审查：CodeRabbit CLI、OFM 模型回退、GitLab MR 处理、修复提示、暂停/恢复命令
 - 本地模型缓存、用量统计、周期刷新、请求取消与退出清理
 - `GET /`：独立中文网页控制台
 - `/api/management/*`：同源管理接口，使用管理会话或 API Key 鉴权

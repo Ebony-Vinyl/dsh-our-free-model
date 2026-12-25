@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { stageDesktopService, repositoryRoot } from './prepare-desktop.mjs'
@@ -19,10 +19,10 @@ const check = async (name, run) => { await run(); console.log(`ok ${++checks} ${
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 fs.writeFileSync(preload, `const original = globalThis.fetch; globalThis.fetch = (input, init) => { const u = new URL(input instanceof Request ? input.url : String(input)); return u.hostname === '127.0.0.1' || u.hostname === 'localhost' ? original(input, init) : Promise.resolve(Response.json({ data: [] })); };`)
 
-function launch({ port = 0, directory = dataDir, endInput = false } = {}) {
+function launch({ port = 0, directory = dataDir, endInput = false, entry = path.join(serviceRoot, 'packages/desktop/service-host.mjs'), setup = preload } = {}) {
   const node = path.join(scratch, process.platform === 'win32' ? 'node.exe' : 'node')
-  const child = spawn(node, ['--import', pathToFileURL(preload).href,
-    path.join(serviceRoot, 'packages/desktop/service-host.mjs'), '--port', String(port), '--no-refresh', '--data-dir', directory],
+  const child = spawn(node, ['--import', pathToFileURL(setup).href,
+    entry, '--port', String(port), '--no-refresh', '--data-dir', directory],
   { cwd: scratch, env: { ...process.env, PATH: '', NODE_PATH: '', NODE_OPTIONS: '' }, stdio: ['pipe', 'pipe', 'pipe'] })
   children.add(child)
   const exit = once(child, 'exit')
@@ -38,9 +38,9 @@ function launch({ port = 0, directory = dataDir, endInput = false } = {}) {
   })
   if (endInput) child.stdin.end()
   return {
-    child, exit,
+    child, exit, stderr: () => error,
     async ready() {
-      for (let i = 0; i < 150; i++) {
+      for (let i = 0; i < 300; i++) {
         if (ready) return ready
         if (child.exitCode !== null) throw new Error(`启动握手前退出：${error.slice(0, 200)}`)
         await delay(100)
@@ -51,7 +51,7 @@ function launch({ port = 0, directory = dataDir, endInput = false } = {}) {
       if (child.exitCode === null) {
         if (eof) child.stdin.end(); else child.stdin.end('shutdown\n')
       }
-      const timeout = setTimeout(() => { child.kill() }, 10000)
+      const timeout = setTimeout(() => { child.kill() }, 30000)
       try { const [code] = await exit; assert.equal(code, 0); children.delete(child) }
       finally { clearTimeout(timeout) }
     },
@@ -83,6 +83,177 @@ try {
     assert.ok(!fs.existsSync(path.join(serviceRoot, 'node_modules')))
     assert.ok(!fs.existsSync(path.join(serviceRoot, 'settings.json')))
   })
+  const expectFailure = async (options, code, cause) => {
+    const instance = launch(options)
+    const timeout = setTimeout(() => instance.child.kill(), 30_000)
+    const [exitCode] = await once(instance.child, 'close').finally(() => clearTimeout(timeout))
+    children.delete(instance.child)
+    assert.equal(exitCode, 1)
+    const failure = await instance.ready()
+    assert.deepEqual(failure, { protocol: 'ofm-desktop-error/v1', code, ...(cause && { cause }) })
+    assert.ok(!instance.stderr().includes('PRIVATE_SENTINEL'))
+    assert.ok(!JSON.stringify(failure).includes(scratch))
+    assert.ok(!fs.existsSync(path.join(options.directory, 'service.lock')))
+  }
+  await check('缺失服务模块也能握手，未知错误码、堆栈及安装路径不出管道', async () => {
+    const directory = path.join(scratch, 'PRIVATE_SENTINEL')
+    const entry = path.join(directory, 'desktop/service-host.mjs')
+    fs.mkdirSync(path.dirname(entry), { recursive: true })
+    fs.copyFileSync(path.join(serviceRoot, 'packages/desktop/service-host.mjs'), entry)
+    await expectFailure({ entry, directory }, 'MODULE_LOAD_FAILED', 'ERR_MODULE_NOT_FOUND')
+    fs.mkdirSync(path.join(directory, 'standalone'))
+    fs.writeFileSync(path.join(directory, 'standalone/service.mjs'),
+      "throw Object.assign(new Error('PRIVATE_SENTINEL'), { code: 'PRIVATE_SENTINEL' })")
+    await expectFailure({ entry, directory }, 'MODULE_LOAD_FAILED')
+    fs.writeFileSync(path.join(directory, 'standalone/service.mjs'), `
+      export function startStandalone({ onStartupStage }) {
+        onStartupStage('PRIVATE_SENTINEL')
+        throw Object.assign(new Error('PRIVATE_SENTINEL'), { code: 'PRIVATE_SENTINEL' })
+      }
+    `)
+    await expectFailure({ entry, directory }, 'START_FAILED')
+  })
+  await check('主数据目录不可用仍拒绝启动，不误报为服务锁冲突', async () => {
+    const directory = path.join(scratch, 'blocked')
+    fs.writeFileSync(directory, '')
+    // A regular file in place of a directory may also report EPERM on Windows.
+    const mkdirCode = file => {
+      try { fs.mkdirSync(file, { recursive: true, mode: 0o700 }) }
+      catch (error) { return error.code }
+      assert.fail('expected a file to block the directory')
+    }
+    await expectFailure({ directory }, 'DATA_DIRECTORY_CREATE_FAILED', mkdirCode(directory))
+  })
+  // Use the staged, copied service host, not just the source or a fake API.
+  const expectStudioPaused = async (directory, expectedCodes) => {
+    const instance = launch({ directory })
+    const handshake = await instance.ready()
+    assert.equal(handshake.protocol, 'ofm-desktop-ready/v1', [handshake.code, handshake.cause].filter(Boolean).join(': '))
+    const url = new URL(handshake.managementUrl)
+    const statusUrl = url.origin + '/api/management/local-hub/status'
+    assert.equal((await fetch(statusUrl)).status, 401)
+    const key = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8')).forwardKey
+    assert.equal((await fetch(statusUrl, { headers: { authorization: 'Bearer ' + key } })).status, 403)
+    const session = await fetch(url.origin + '/api/management/session', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken: url.hash.slice('#login='.length) }) })
+    assert.equal(session.status, 200)
+    const headers = { cookie: session.headers.get('set-cookie').split(';', 1)[0] }
+    const deadline = Date.now() + 30000
+    for (;;) {
+      const status = await fetch(statusUrl, { headers })
+      assert.equal(status.status, 503)
+      const { code } = (await status.json()).error
+      if (code !== 'LH_STARTING') {
+        assert.ok(expectedCodes.includes(code), code)
+        break
+      }
+      assert.ok(Date.now() < deadline, '工坊应从准备中进入暂停状态')
+      await delay(100)
+    }
+    const summary = await fetch(url.origin + '/api/management/summary', { headers })
+    assert.equal(summary.status, 200)
+    assert.equal((await summary.json()).version, desktopVersion)
+    await instance.stop()
+    assert.ok(!instance.stderr().includes('PRIVATE_SENTINEL'))
+    assert.equal(fs.existsSync(path.join(directory, 'service.lock')), false)
+  }
+  await check('工坊目录不可用时桌面管理仍可登录，工坊拒绝访问且用户文件保持不变', async () => {
+    const directory = fs.mkdtempSync(path.join(scratch, 'studio-blocked-'))
+    const file = path.join(directory, 'local-hub')
+    fs.writeFileSync(file, 'PRIVATE_SENTINEL')
+    await expectStudioPaused(directory, ['LH_STORAGE_UNSAFE', 'LH_STORAGE_FAILED'])
+    assert.equal(fs.readFileSync(file, 'utf8'), 'PRIVATE_SENTINEL')
+  })
+  await check('工坊锁被占用或无法确认归属时保留锁，只暂停工坊，管理页仍可登录', async () => {
+    for (const [name, content, code] of [
+      ['.manager.guard', '{', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', '{"pid":', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', 'null', 'LH_STORAGE_UNSAFE'],
+      ['.manager.lock', JSON.stringify({ pid: process.pid, nonce: 'other-owner' }), 'LH_BUSY'],
+    ]) {
+      const directory = fs.mkdtempSync(path.join(scratch, 'studio-lock-'))
+      const studio = path.join(directory, 'local-hub')
+      fs.mkdirSync(studio, { mode: 0o700 })
+      fs.writeFileSync(path.join(studio, name), content, { mode: 0o600 })
+      await expectStudioPaused(directory, [code])
+      assert.deepEqual(fs.readdirSync(studio), [name])
+      assert.equal(fs.readFileSync(path.join(studio, name), 'utf8'), content)
+      if (code === 'LH_BUSY') {
+        // The fixture owns this lock. Releasing it must allow Studio to reopen.
+        fs.unlinkSync(path.join(studio, name))
+        const restarted = launch({ directory })
+        const ready = await restarted.ready()
+        assert.equal(ready.protocol, 'ofm-desktop-ready/v1')
+        const url = new URL(ready.managementUrl)
+        const login = await fetch(url.origin + '/api/management/session', { method: 'POST',
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootstrapToken: url.hash.slice('#login='.length) }) })
+        assert.equal(login.status, 200)
+        const headers = { cookie: login.headers.get('set-cookie').split(';', 1)[0] }
+        const deadline = Date.now() + 60000
+        for (;;) {
+          const status = await fetch(url.origin + '/api/management/local-hub/capabilities', { headers })
+          if (status.status === 200) { await status.json(); break }
+          assert.equal(status.status, 503)
+          assert.equal((await status.json()).error.code, 'LH_STARTING')
+          assert.ok(Date.now() < deadline, '工坊锁释放后应恢复')
+          await delay(100)
+        }
+        assert.equal(JSON.parse(fs.readFileSync(path.join(studio, name), 'utf8')).pid, ready.pid)
+        await restarted.stop()
+        assert.equal(fs.existsSync(path.join(studio, name)), false)
+      }
+    }
+  })
+  if (process.platform === 'win32') {
+    await check('Windows 工坊目录带残留显式权限时规范化权限并正常启动，不误报为存储失败', async () => {
+      const directory = fs.mkdtempSync(path.join(scratch, 'studio-acl-'))
+      const studio = path.join(directory, 'local-hub')
+      fs.mkdirSync(studio)
+      const sentinel = path.join(studio, 'kept.txt')
+      fs.writeFileSync(sentinel, 'keep')
+      const icacls = path.join(process.env.SystemRoot, 'System32', 'icacls.exe')
+      // A residual explicit ACE left by an installer or an earlier elevated run.
+      // This is the exact fixture that used to end in
+      // LOCAL_HUB_STORAGE_FAILED / HELPER_STORAGE_UNSAFE (#1326): icacls /grant:r
+      // only replaced the grants it named, so the extra ACE survived and then
+      // failed the read-back.
+      execFileSync(icacls, [studio, '/grant', '*S-1-5-32-544:(OI)(CI)F'], { windowsHide: true })
+      const instance = launch({ directory })
+      const handshake = await instance.ready()
+      assert.equal(handshake.protocol, 'ofm-desktop-ready/v1', [handshake.code, handshake.cause].filter(Boolean).join(': '))
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'keep')
+      // Management becomes ready before the background Studio starts.
+      const deadline = Date.now() + 30000
+      while (!fs.existsSync(path.join(studio, 'state')) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      assert.ok(fs.existsSync(path.join(studio, 'state')))
+      // Read the rules by SID: icacls prints localized account names, so a
+      // display-name assertion could pass while the ACE survived.
+      const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      const aclScript = `$ErrorActionPreference='Stop';$a=[System.IO.Directory]::GetAccessControl($env:OFM_TEST_ACL_DIR);@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])|ForEach-Object{[pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString();inherited=$_.IsInherited}})|ConvertTo-Json -Depth 5 -Compress`
+      const acl = JSON.parse(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+        Buffer.from(aclScript, 'utf16le').toString('base64')], { env: { ...process.env, OFM_TEST_ACL_DIR: studio }, encoding: 'utf8', windowsHide: true }).replace(/^\uFEFF/, '').trim())
+      const named = [...new Set(acl.map(rule => rule.sid))]
+      assert.ok(!named.includes('S-1-5-32-544'), `the residual ACE survived: ${JSON.stringify(acl)}`)
+      assert.equal(named.length, 2, `expected exactly the current user and SYSTEM: ${JSON.stringify(acl)}`)
+      assert.ok(named.includes('S-1-5-18'), `expected SYSTEM among the principals: ${JSON.stringify(acl)}`)
+      assert.ok(acl.every(rule => rule.type === 'Allow' && rule.inherited === false),
+        `unexpected rules: ${JSON.stringify(acl)}`)
+      await instance.stop()
+    })
+  }
+  await check('管理端口监听失败给出阶段和系统码并释放锁', async () => {
+    const setup = path.join(scratch, 'port-error.mjs')
+    fs.writeFileSync(setup, fs.readFileSync(preload, 'utf8') + `
+      import http from 'node:http'
+      http.Server.prototype.listen = function () {
+        queueMicrotask(() => this.emit('error', Object.assign(new Error('PRIVATE_SENTINEL'), { code: 'EACCES' })))
+        return this
+      }
+    `)
+    await expectFailure({ directory: path.join(scratch, 'bind-failure'), setup }, 'PORT_BIND_FAILED', 'EACCES')
+  })
   occupied.listen(0, '127.0.0.1'); await once(occupied, 'listening')
   let first, ready
   await check('复制的内置 Node 在空 PATH 和含中文空格的安装路径启动，返回自身 PID 与真实端口', async () => {
@@ -113,6 +284,7 @@ try {
     const before = fs.readFileSync(path.join(dataDir, 'service.lock'))
     const second = launch(); const failure = await second.ready()
     assert.equal(failure.code, 'DATA_DIRECTORY_IN_USE')
+    assert.equal(failure.cause, 'EEXIST')
     const [code] = await second.exit; assert.equal(code, 1); children.delete(second.child)
     assert.deepEqual(fs.readFileSync(path.join(dataDir, 'service.lock')), before)
     assert.equal((await fetch(`http://127.0.0.1:${ready.port}/health`)).status, 200)

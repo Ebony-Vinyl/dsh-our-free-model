@@ -1,6 +1,13 @@
 /**
  * The remote announcement feed, plus the feedback form that reports against it.
  *
+ * Legacy note: the plugin runtime no longer polls this editable feed. Version
+ * announcements now come exclusively from the version-bound store below, which
+ * reads the GitHub release artifact after an installed-version change. The
+ * parser/poller exports below remain for migration compatibility and existing
+ * transport tests; the shipped `feed/announcements.json` is empty so old
+ * clients also drop previously cached manual notices on their next poll.
+ *
  * The repository owner publishes announcements by editing one JSON document in
  * the plugin's own GitHub repository — no server, no deploy step. Every running
  * installation re-reads it on boot, on a fixed poll, and on demand, so pushing
@@ -25,10 +32,23 @@
  * @module src/feed.js
  */
 
+import { discardResponseBody } from './response-body.js'
 import fs from 'node:fs'
+import https from 'node:https'
+import net from 'node:net'
 import path from 'node:path'
+import tls from 'node:tls'
+import { loadEacRootCa } from './eac.js'
+import { RELEASE_REPOSITORY, fetchReleaseNotes } from '../packages/standalone/release-notes.mjs'
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
+
+// Only use an announcement for the exact target version. The UI sanitizes
+// its HTML with the same allowlist as the announcement panel.
+export function releaseAnnouncement(items, version) {
+  const url = 'https://github.com/' + REPO + '/releases/tag/v' + version
+  return items.find(item => item.level === 'update' && item.link?.url === url)?.html ?? ''
+}
 
 /**
  * Feed locations, in preference order.
@@ -190,7 +210,11 @@ export async function fetchFeed(sources, { timeoutMs = 15000, fetchImpl = fetch 
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
       })
-      if (!response.ok) { failures.push(`${source} -> HTTP ${response.status}`); continue }
+      if (!response.ok) {
+        discardResponseBody(response)
+        failures.push(`${source} -> HTTP ${response.status}`)
+        continue
+      }
       const text = await response.text()
       if (text.length > MAX_FEED_BYTES) { failures.push(`${source} -> feed too large`); continue }
       const feed = parseFeed(JSON.parse(text))
@@ -264,9 +288,13 @@ export class AnnouncementFeed {  /**
     let parsed = null
     try { parsed = new URL(expanded) } catch { parsed = null }
     // URL.hostname keeps brackets on IPv6 (`[::1]`); everything loopback never
-    // leaves the machine, so plain http stays acceptable there.
+    // leaves the machine, so plain http stays acceptable there. `127.` is only a
+    // loopback prefix when the whole name is an IPv4 address: a hostname such as
+    // `127.0.0.1.evil.example` resolves wherever its owner points it, and the
+    // plaintext exception would carry the override there.
     const host = (parsed?.hostname ?? '').toLowerCase()
-    const loopback = host === 'localhost' || host === '[::1]' || host === '::1' || host.startsWith('127.')
+    const loopback = host === 'localhost' || host === '[::1]' || host === '::1'
+      || (net.isIP(host) === 4 && host.startsWith('127.'))
     const acceptable = parsed !== null && parsed.username === '' && parsed.password === ''
       && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && loopback))
     if (!acceptable) {
@@ -355,6 +383,221 @@ export class AnnouncementFeed {  /**
   }
 }
 
+// ── version-bound release announcements ─────────────────────────────────────
+//
+// The plugin no longer polls an owner-editable announcement feed. After an
+// installed version changes, this store fetches that exact release's
+// introduction from the GitHub tag artifact (or the Release body as a
+// fallback) and exposes it through the existing announcement center. A fresh
+// install records its baseline silently; only a real version change creates a
+// new announcement.
+
+const RELEASE_MAX_ANNOUNCEMENTS = 20
+const RELEASE_MAX_HTML_CHARS = 96 * 1024
+const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/
+
+function releaseVersionOf(value) {
+  const version = String(value ?? '').trim().replace(/^v/, '')
+  return RELEASE_VERSION.test(version) ? version : ''
+}
+
+function releaseLink(version, repo = RELEASE_REPOSITORY) {
+  return {
+    url: `https://github.com/${repo}/releases/tag/v${version}`,
+    label: '查看 GitHub 发布说明',
+  }
+}
+
+/** Turn one fetched release introduction into the announcement-center shape. */
+export function releaseAnnouncementItem(intro, now = Date.now()) {
+  const version = releaseVersionOf(intro?.version)
+  if (version === '' || typeof intro?.html !== 'string' || intro.html.trim() === '') return null
+  return {
+    id: `release-v${version}`,
+    title: `v${version} 更新说明`,
+    level: 'update',
+    version,
+    html: intro.html.slice(0, RELEASE_MAX_HTML_CHARS),
+    createdAt: Number.isFinite(intro.publishedAt) && intro.publishedAt > 0 ? intro.publishedAt : now,
+    link: releaseLink(version, intro.repo ?? RELEASE_REPOSITORY),
+  }
+}
+
+/** Fetch the GitHub artifact introduction for one exact version. */
+export async function fetchReleaseIntro(version, {
+  fetchImpl = fetch, timeoutMs = 8000, signal, repo = RELEASE_REPOSITORY,
+} = {}) {
+  const normalized = releaseVersionOf(version)
+  if (normalized === '') return null
+  const notes = await fetchReleaseNotes(`v${normalized}`, { fetchImpl, timeoutMs, signal, repo })
+  if (notes === null) return null
+  const item = releaseAnnouncementItem({ ...notes, repo })
+  if (item === null) return null
+  return { ...notes, ...item, repo }
+}
+
+function normalizeStoredReleaseItem(row) {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) return null
+  const version = releaseVersionOf(row.version)
+  if (version === '' || row.id !== `release-v${version}` || row.level !== 'update') return null
+  if (typeof row.title !== 'string' || row.title.trim() === '' || row.title.length > 200) return null
+  if (typeof row.html !== 'string' || row.html.length > RELEASE_MAX_HTML_CHARS) return null
+  const createdAt = Number(row.createdAt)
+  if (!Number.isFinite(createdAt) || createdAt < 0) return null
+  if (row.link === null || typeof row.link !== 'object' || typeof row.link.url !== 'string'
+    || !/^https:\/\/github\.com\//i.test(row.link.url)) return null
+  return {
+    id: row.id,
+    title: row.title.trim(),
+    level: 'update',
+    version,
+    html: row.html,
+    createdAt,
+    link: {
+      url: row.link.url,
+      label: typeof row.link.label === 'string' ? row.link.label.slice(0, 100) : '',
+    },
+  }
+}
+
+/** Persistent list of release introductions announced after version updates. */
+export class ReleaseAnnouncementStore {
+  constructor({ cacheFile, fetchIntro, onArrival, log = () => {} }) {
+    this.deps = { cacheFile, fetchIntro, onArrival, log }
+    this.state = { fetchedAt: 0, source: '', pendingVersion: '', announcements: [] }
+    this.error = ''
+    this.polling = null
+    this.closed = false
+    this.abort = new AbortController()
+  }
+
+  load(disk = this.readDisk()) {
+    try {
+      const parsed = JSON.parse(disk ?? '')
+      const rows = Array.isArray(parsed?.announcements) ? parsed.announcements : []
+      const seen = new Set()
+      const announcements = []
+      for (const row of rows.slice(0, RELEASE_MAX_ANNOUNCEMENTS)) {
+        const item = normalizeStoredReleaseItem(row)
+        if (item === null || seen.has(item.id)) continue
+        seen.add(item.id)
+        announcements.push(item)
+      }
+      this.state = {
+        fetchedAt: Number(parsed?.fetchedAt) || 0,
+        source: typeof parsed?.source === 'string' ? parsed.source.slice(0, 500) : '',
+        pendingVersion: releaseVersionOf(parsed?.pendingVersion),
+        announcements,
+      }
+    } catch {
+      this.state = { fetchedAt: 0, source: '', pendingVersion: '', announcements: [] }
+    }
+    return this.state
+  }
+
+  readDisk() {
+    try { return fs.readFileSync(this.deps.cacheFile, 'utf8') } catch { return '' }
+  }
+
+  persist() {
+    try {
+      fs.mkdirSync(path.dirname(this.deps.cacheFile), { recursive: true })
+      const temp = `${this.deps.cacheFile}.${process.pid}.tmp`
+      fs.writeFileSync(temp, JSON.stringify(this.state))
+      fs.renameSync(temp, this.deps.cacheFile)
+    } catch (error) {
+      this.deps.log?.(`our-free-model: could not persist release announcements (${error?.message ?? error})`)
+    }
+  }
+
+  /** Queue the release introduction for a version the user just installed. */
+  noteUpdate(version) {
+    const normalized = releaseVersionOf(version)
+    if (normalized === '' || this.closed) return ''
+    if (!this.state.announcements.some(item => item.version === normalized)) {
+      this.state.pendingVersion = normalized
+      this.persist()
+    }
+    return this.state.pendingVersion
+  }
+
+  get pendingVersion() { return this.state.pendingVersion }
+
+  /** Fetch the queued release introduction. Concurrent callers share the request. */
+  refresh() {
+    if (this.polling !== null) return this.polling
+    const pending = this.state.pendingVersion
+    if (pending === '' || this.closed) {
+      return Promise.resolve({ arrived: [], total: this.state.announcements.length, source: this.state.source })
+    }
+    this.polling = (async () => {
+      try {
+        const fetchIntro = this.deps.fetchIntro ?? ((version, options) => fetchReleaseIntro(version, {
+          fetchImpl: fetch, signal: this.abort.signal,
+        }))
+        const intro = await fetchIntro(pending, { signal: this.abort.signal })
+        if (this.closed) return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+        if (intro === null || intro === undefined) {
+          this.error = `release introduction unavailable for v${pending}`
+          this.deps.log?.(`our-free-model: ${this.error}`)
+          return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+        }
+        const item = releaseAnnouncementItem({ ...intro, version: intro.version ?? pending })
+        if (item === null) {
+          this.error = `release introduction invalid for v${pending}`
+          this.deps.log?.(`our-free-model: ${this.error}`)
+          return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+        }
+        const existed = this.state.announcements.some(row => row.id === item.id)
+        if (!existed) {
+          this.state.announcements = [item, ...this.state.announcements].slice(0, RELEASE_MAX_ANNOUNCEMENTS)
+        }
+        this.state.fetchedAt = Date.now()
+        this.state.source = typeof intro.source === 'string' ? intro.source.slice(0, 500) : ''
+        this.state.pendingVersion = ''
+        this.error = ''
+        this.persist()
+        if (!existed) this.deps.onArrival?.([item])
+        return {
+          arrived: existed ? [] : [item],
+          total: this.state.announcements.length,
+          source: this.state.source,
+        }
+      } catch (error) {
+        if (!this.closed) {
+          this.error = String(error?.message ?? error)
+          this.deps.log?.(`our-free-model: release introduction failed (${this.error})`)
+        }
+        return { arrived: [], total: this.state.announcements.length, source: this.state.source }
+      } finally {
+        this.polling = null
+      }
+    })()
+    return this.polling
+  }
+
+  /** Snapshot for the settings page and push payload. */
+  view({ ackedIds = [] } = {}) {
+    const acked = ackedIds instanceof Set ? ackedIds : new Set(ackedIds)
+    const items = this.state.announcements
+      .map(item => ({ ...item, acked: acked.has(item.id) }))
+      .sort((left, right) => right.createdAt - left.createdAt || right.version.localeCompare(left.version, 'en'))
+    return {
+      items,
+      unread: items.filter(item => item.acked !== true).length,
+      fetchedAt: this.state.fetchedAt,
+      source: this.state.source,
+      error: this.error,
+      lastError: this.error,
+    }
+  }
+
+  dispose() {
+    this.closed = true
+    this.abort.abort()
+  }
+}
+
 // ── the feedback form ────────────────────────────────────────────────────────
 //
 // Same reasoning as `packages/standalone/feedback.mjs`, which this mirrors: the
@@ -370,14 +613,70 @@ export class AnnouncementFeed {  /**
 // but that one is bound to the paid EAC gateway and validates a star; a change
 // made for feedback must never be able to break the paid lane.
 
-// The replacement gateway has no feedback collector. Keep an explicit
-// `settings.feedbackUrl` working for a self-hosted collector, but never fall
-// back to the retired domain: after the old host shuts down every report would
-// fail with a misleading transport error instead of saying the service is off.
-const FEEDBACK_DEFAULT_BASE = ''
+// The collector now runs on the replacement gateway host. An explicit
+// `settings.feedbackUrl` still wins (self-hosted collectors keep working); the
+// default is this host because it is the one every paid-lane user can already
+// reach, and it is the only one whose certificate this plugin can validate.
+const FEEDBACK_DEFAULT_BASE = 'https://202.189.51.40/feedback'
 const FEEDBACK_MAX_TITLE = 120
 const FEEDBACK_MAX_DETAIL = 8000
 const FEEDBACK_KINDS = new Set(['bug', 'wish'])
+
+// The default collector shares the EAC gateway's private Caddy root and is an
+// IP literal, so there is no public chain to validate. Pin the embedded root
+// for this host only; a self-hosted collector keeps the public trust store.
+const FEEDBACK_PINNED_HOST = new URL(FEEDBACK_DEFAULT_BASE).hostname
+let feedbackPinnedTrust
+
+function feedbackTrustList() {
+  feedbackPinnedTrust ??= [...tls.rootCertificates, loadEacRootCa()]
+  return feedbackPinnedTrust
+}
+
+/** A fetch-shaped request over `node:https`, so a pinned `ca` can be passed. */
+function feedbackPinnedRequest(target, init) {
+  return new Promise((resolve, reject) => {
+    const body = init.body === undefined ? undefined : String(init.body)
+    const request = https.request({
+      hostname: target.hostname,
+      port: target.port || 443,
+      path: `${target.pathname}${target.search}`,
+      method: init.method ?? 'GET',
+      ca: feedbackTrustList(),
+      headers: {
+        ...(init.headers ?? {}),
+        ...(body === undefined ? {} : { 'content-length': Buffer.byteLength(body) }),
+      },
+      signal: init.signal,
+    }, response => {
+      const chunks = []
+      response.on('data', chunk => chunks.push(Buffer.from(chunk)))
+      response.on('error', reject)
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8')
+        resolve({
+          ok: response.statusCode >= 200 && response.statusCode < 300,
+          status: response.statusCode,
+          text: async () => text,
+          json: async () => JSON.parse(text),
+        })
+      })
+    })
+    request.on('error', reject)
+    if (body !== undefined) request.write(body)
+    request.end()
+  })
+}
+
+/**
+ * The default transport for collector calls. Only the pinned host leaves the
+ * global fetch; every other URL is whatever the caller's fetch would have done.
+ */
+function feedbackFetch(url, init = {}) {
+  let target
+  try { target = new URL(url) } catch { return fetch(url, init) }
+  return target.hostname === FEEDBACK_PINNED_HOST ? feedbackPinnedRequest(target, init) : fetch(url, init)
+}
 
 const feedbackFail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 
@@ -441,7 +740,7 @@ export function safeVerifyUrl(value) {
   return parsed.href
 }
 
-async function feedbackCall(url, init = {}, fetchImpl = fetch) {
+async function feedbackCall(url, init = {}, fetchImpl = feedbackFetch) {
   let response
   try {
     response = await fetchImpl(url, {
@@ -479,7 +778,7 @@ async function feedbackCall(url, init = {}, fetchImpl = fetch) {
  * @param {(patch: object) => void} deps.persist - merge into the settings store
  * @param {typeof fetch} [deps.fetch] - injection point for the test suites
  */
-export function createFeedback({ settings, persist, fetch: fetchImpl = fetch }) {
+export function createFeedback({ settings, persist, fetch: fetchImpl = feedbackFetch }) {
   const call = (url, init) => feedbackCall(url, init, fetchImpl)
   const token = () => {
     const value = settings()?.feedbackAuth

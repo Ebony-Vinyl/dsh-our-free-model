@@ -8,13 +8,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { registerHooks } from 'node:module'
+import { registerHooks, syncBuiltinESMExports } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-checkin-tick-'))
-process.env.DSH_CHANNEL_PACK_HOME = scratch
+process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 
 // 用 typescript 的 transpileModule 而不是 Node 内置 strip：后者不支持构造函数参数
 // 属性（依赖链里的 channel-pack-store 就用了），会直接抛 ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX。
@@ -41,7 +41,7 @@ registerHooks({
   },
 })
 
-const { createAutoCheckin, AUTO_CHECKIN_TICK_MS, AUTO_CHECKIN_RETRY_MS } =
+const { createAutoCheckin, createAutoCheckinStore, AUTO_CHECKIN_FILE, AUTO_CHECKIN_TICK_MS, AUTO_CHECKIN_RETRY_MS } =
   await import('../vendor/channel-pack/src/auto-checkin.ts')
 
 let checks = 0
@@ -87,6 +87,77 @@ function harness({ doc = {}, clock = utc8('2026-10-27', 16) } = {}) {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
+
+const checkinFile = path.join(scratch, 'channel-pack', AUTO_CHECKIN_FILE)
+const fileStore = warnings => createAutoCheckinStore({
+  profileContext: { home: scratch }, logger: { warn: message => warnings.push(message) },
+})
+async function assertDisabledFileStore(warnings) {
+  let listCalls = 0, claimCalls = 0
+  const checkin = createAutoCheckin({
+    store: fileStore(warnings),
+    listProviderIds: async () => { listCalls++; return ['fixture'] },
+    claim: async () => { claimCalls++; return { ok: true, value: {} } },
+  })
+  assert.equal(checkin.state().enabled, false)
+  await checkin.runIfDue()
+  assert.equal(listCalls, 0)
+  assert.equal(claimCalls, 0)
+}
+
+await check('missing auto-checkin document keeps the enabled default', async () => {
+  const warnings = []
+  assert.equal(fileStore(warnings).load().enabled, true)
+  assert.deepEqual(warnings, [])
+})
+
+await check('valid disabled document prevents automatic claims', async () => {
+  fs.mkdirSync(path.dirname(checkinFile), { recursive: true })
+  fs.writeFileSync(checkinFile, JSON.stringify({ enabled: false }))
+  const warnings = []
+  await assertDisabledFileStore(warnings)
+  assert.deepEqual(warnings, [])
+})
+
+await check('truncated auto-checkin document stays disabled and logs the path', async () => {
+  fs.writeFileSync(checkinFile, '{"enabled":false')
+  const warnings = []
+  await assertDisabledFileStore(warnings)
+  assert.equal(warnings.length, 1)
+  assert.ok(warnings[0].includes(checkinFile))
+  assert.match(warnings[0], /自动签到已关闭.*SyntaxError/)
+  assert.equal(fs.readFileSync(checkinFile, 'utf8'), '{"enabled":false')
+})
+
+await check('unreadable auto-checkin document stays disabled and logs EACCES', async () => {
+  fs.writeFileSync(checkinFile, JSON.stringify({ enabled: false }))
+  const readFile = fs.readFileSync
+  fs.readFileSync = (file, ...args) => {
+    if (file === checkinFile) throw Object.assign(new Error('EACCES: fixture read denied'), { code: 'EACCES' })
+    return readFile(file, ...args)
+  }
+  syncBuiltinESMExports()
+  const warnings = []
+  try {
+    await assertDisabledFileStore(warnings)
+  } finally {
+    fs.readFileSync = readFile
+    syncBuiltinESMExports()
+  }
+  assert.equal(warnings.length, 1)
+  assert.ok(warnings[0].includes(checkinFile))
+  assert.match(warnings[0], /自动签到已关闭.*EACCES/)
+})
+
+await check('non-object auto-checkin documents stay disabled with a diagnostic', async () => {
+  for (const raw of ['null', '[]', 'false']) {
+    fs.writeFileSync(checkinFile, raw)
+    const warnings = []
+    await assertDisabledFileStore(warnings)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /自动签到已关闭.*配置必须是对象/)
+  }
+})
 
 await check('start() 挂上跨天巡检，间隔取自 tickMs', async () => {
   const { checkin, timers } = harness()
@@ -265,6 +336,77 @@ await check('a provider with a failed account is not covered by another successf
   assert.equal(stored.lastDate, '')
   assert.deepEqual(stored.providerDates, {})
   assert.match(stored.lastResult, /失败/)
+  checkin.stop()
+})
+
+await check('unconfirmed accounts are reported but never counted as claimed or marked complete', async () => {
+  const { checkin, state, stored } = harness({ clock: utc8('2026-10-27', 9) })
+  state.respond = () => ({ ok: true, value: { summary: {
+    claimed: 1, unconfirmed: 1, alreadyClaimed: 0, failed: 0, inactive: 0,
+    totalCredit: 400, totalByUnit: { token: 0, credit: 400 }, coversToday: 1,
+  }, accounts: [] } })
+  await checkin.runIfDue()
+  assert.equal(stored.lastDate, '')
+  assert.deepEqual(stored.providerDates, {})
+  assert.match(stored.lastResult, /1 个账号领取成功/)
+  assert.match(stored.lastResult, /1 个未确认/)
+  assert.doesNotMatch(stored.lastResult, /个失败/)
+  assert.match(stored.channels[0].text, /1 个未确认/)
+  assert.equal(checkin.state().ranToday, false)
+
+  state.clock = utc8('2026-10-27', 12)
+  state.respond = () => ({ ok: true, value: { summary: {
+    claimed: 1, unconfirmed: 0, alreadyClaimed: 1, failed: 0, inactive: 0,
+    totalCredit: 400, totalByUnit: { token: 0, credit: 400 }, coversToday: 2,
+  }, accounts: [] } })
+  await checkin.runIfDue()
+  assert.equal(stored.lastDate, '2026-10-27')
+  assert.deepEqual(stored.providerDates, { fixture: '2026-10-27' })
+  assert.equal(checkin.state().ranToday, true)
+  checkin.stop()
+})
+
+await check('MiniMax local midnight survives a restart without repeating other completed channels', async () => {
+  const zone = process.env.TZ
+  try {
+    process.env.TZ = 'America/Los_Angeles'
+    const midnight = Date.parse('2026-12-19T08:00:00Z')
+    const first = harness({ clock: midnight - 30_000 })
+    const ok = () => ({ ok: true, value: { summary: { claimed: 1, totalCredit: 400, alreadyClaimed: 0, failed: 0, inactive: 0 } } })
+    first.state.providers = ['minimax', 'minimaxintl', 'trae']
+    first.state.respond = ok
+    await first.checkin.runIfDue()
+    assert.deepEqual(first.stored.providerDates, { minimax: '2026-12-18', minimaxintl: '2026-12-18', trae: '2026-12-19' })
+    first.checkin.stop()
+    const next = harness({ doc: JSON.parse(JSON.stringify(first.stored)), clock: midnight + 30_000 })
+    next.state.providers = first.state.providers
+    next.state.respond = ok
+    assert.equal(next.checkin.state().ranToday, false)
+    await next.checkin.runIfDue()
+    assert.deepEqual(next.state.claims, ['minimax', 'minimaxintl'])
+    assert.equal(next.checkin.state().ranToday, true)
+    next.state.clock = Date.parse('2026-12-19T16:01:00Z')
+    await next.checkin.runIfDue()
+    assert.deepEqual(next.state.claims, ['minimax', 'minimaxintl', 'trae'])
+    next.checkin.stop()
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
+await check('an only-unconfirmed provider never shows attempt credit as success', async () => {
+  const { checkin, state, stored } = harness()
+  state.respond = () => ({ ok: true, value: { summary: {
+    claimed: 0, unconfirmed: 1, alreadyClaimed: 0, failed: 0, inactive: 0,
+    totalCredit: 0, totalByUnit: { token: 0, credit: 0 }, coversToday: 0,
+  }, accounts: [] } })
+  await checkin.runIfDue()
+  assert.equal(stored.lastDate, '')
+  assert.deepEqual(stored.providerDates, {})
+  assert.doesNotMatch(stored.lastResult, /领取成功|积分/)
+  assert.match(stored.lastResult, /1 个未确认/)
+  assert.match(stored.channels[0].text, /1 个未确认/)
   checkin.stop()
 })
 
