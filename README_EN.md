@@ -85,7 +85,7 @@ Anonymous free channels require no account or API key. Availability depends on y
 | What you want to do | How OFM does it |
 | :--- | :--- |
 | Talk to a model without a key | The free lane talks to the OpenCode keyless gateway directly; the Kilo free pool goes through Kilo's public gateway. Neither needs an account |
-| Use quota you already have | Eleven account channels work out of the box: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini |
+| Use quota you already have | Eleven registered account channels: LobsterAI, Qoder, Qoder China, TRAE, Cline, Loomy, Raccoon, MiniMax Code, MiniMax Code International, ZCode, Gemini. Availability and authorized use depend on each provider; see the [LobsterAI account-risk note](docs/features.md#账号渠道与-eac). |
 | Use a key you already bought | The aggregate lane covers OpenRouter, Groq, Cerebras, SiliconFlow, Cloudflare, Kimi, MiniMax and other providers plus local keyless endpoints; a key makes its models appear as `provider/model` in the same list, for example `minimax-cn/MiniMax-M4` |
 | Control how much thinking costs | Models with an effort menu get their own level sent as `reasoning_effort`; the rest use a budget ladder that sends a real token ceiling |
 | Reuse the models from other tools | The local gateway speaks Chat Completions, Responses and Anthropic Messages |
@@ -95,6 +95,8 @@ Anonymous free channels require no account or API key. Availability depends on y
 | See what you used | A local dashboard: token heatmap, total curves, output speed and first-token latency |
 | Install community plugins | The plugin centre manages channel, enhancement and page plugins behind a signed index and a Worker sandbox |
 | Update OFM | Check for updates and download installers in the Windows app. DSH plugin updates depend on [how you installed it](docs/install.md). |
+
+**LobsterAI:** [#1427](https://github.com/Ebony-Vinyl/dsh-our-free-model/issues/1427) reports account suspensions after third-party access. The cause and scope are not established. Prefer the [official client and documented model configuration](https://lobsterai.youdao.com/docs/lobsterai_model_config_guide); account-plan access is not third-party API authorization. Stop requests if the provider restricts an account.
 
 TRAE counts each model once across enabled accounts. Expand the list to see each account’s model count and cache status.
 
