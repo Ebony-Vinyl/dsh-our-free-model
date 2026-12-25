@@ -1348,6 +1348,27 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_root[data-ofm-effects="off"] :is(.ofm_recoglow,.ofm_recostarring){display:none!important}
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *):is(:hover,:active){transform:none!important}
 .ofm_root[data-ofm-effects="off"] :is(.ofm_btn,.ofm_starbtn)::after{content:none!important}
+/* 关掉装饰不等于关掉操作反馈：变色、按压、开关、导航滑块和加载指示照常工作，
+   统一 120–180ms、不回弹、不循环（加载除外）。系统减少动态效果或画质为 low 时不生效。 */
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(button,a,input,select,textarea,summary):not(.ofm_tank *){
+  transition:color .12s ease-out,background-color .12s ease-out,border-color .12s ease-out,box-shadow .12s ease-out,opacity .12s ease-out,transform .12s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(.ofm_btn,.ofm_minibtn,.ofm_engineicon,.ofm_navbrand,.ofm_navgroup,.ofm_tab,.ofm_cmdbtn):not(:disabled):not(.ofm_tank *):active{transform:scale(.97)!important}
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] .ofm_switch i:not(.ofm_tank *),
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] .ofm_switch i:not(.ofm_tank *)::after{
+  transition:transform .16s ease-out,background-color .16s ease-out,border-color .16s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(.ofm_groupglider,.ofm_tabglider):not(.ofm_tank *){
+  transition:transform .18s ease-out,width .18s ease-out,height .18s ease-out,opacity .12s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] .ofm_nav .ofm_tabs:not(.ofm_tank *){
+  transition:opacity .14s ease-out,transform .16s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(.ofm_btn[aria-busy="true"],.ofm_enginestarting):not(.ofm_tank *)::before{
+  animation:ofm-btn-spin .8s linear infinite!important;
+ }
+}
 .ofm_tank[data-ofm-motion="off"] *{animation-play-state:paused!important}
 .ofm_root[data-ofm-active="false"] *,
 .ofm_root[data-ofm-active="false"] *::before,
@@ -2107,8 +2128,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
    灵动胶囊导航 + ⌘K 快捷跳页（Dynamic Island Capsule）
    平时仅占单行悬浮胶囊（~46px）：左品牌+当前页指示、中 5 大主分组、右 ⌘K 按钮；
    鼠标悬停或点击分组时，下方居中丝滑弹射出该分组的子页签气泡条（不占文档流高度）；
-   交互动效（滑片、呼吸点、气泡弹簧展开、按钮微缩放、光晕追随）独立保留，
-   即使默认 data-ofm-effects="off" 也不被杀掉（仅跟随系统 prefers-reduced-motion）。
+   默认 data-ofm-effects="off" 时，滑片、页签条展开和按压仍有不回弹的短过渡
+   （见上方「操作反馈」规则）；呼吸点、扫影和回弹只在打开视觉特效后出现。
    ═══════════════════════════════════════════════════════════════════════ */
 @keyframes ofm-island-pulse{
   0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 60%,transparent)}
