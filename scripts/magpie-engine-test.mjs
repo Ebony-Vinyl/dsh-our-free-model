@@ -562,6 +562,13 @@ async function fixtureTests() {
         'the object form is refused')
       await assert.rejects(owned.request('POST', '/api/plugins/add', { body: JSON.stringify([{ spec: denied }]) }), refused,
         'the array form must be refused the same way')
+      for (const body of ['null', JSON.stringify(denied), Buffer.from('[{}]'), new TextEncoder().encode('[{}]'),
+        { spec: [[denied]] }, [[{ spec: denied }]]]) {
+        await assert.rejects(owned.request('POST', '/api/plugins/add', { body }), refused)
+      }
+      const url = await mount(owned)
+      const blocked = await fetch(url + prefix + 'api/plugins/add', { method: 'POST', body: '[{}]' })
+      assert.equal(blocked.status, 403)
     } finally { await owned.close() }
   })
   await check('upgrade pause releases the owned child and keeps the optional proxy connected', async () => {

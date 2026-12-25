@@ -504,16 +504,14 @@ function protectUpdate(method, pathname) {
   }
 }
 
-/** A request body as the policy reads it; anything unreadable decides nothing. */
+// Inspect the serialized JSON that will be forwarded. Keep bodyless actions valid.
 function parseBodyJSON(body) {
-  if (body == null) return {}
-  if (typeof body === 'object' && !Buffer.isBuffer(body) && !ArrayBuffer.isView(body)) return body
+  if (body == null || body === '' || body.byteLength === 0) return {}
   try {
-    const text = typeof body === 'string' ? body
-      : Buffer.isBuffer(body) ? body.toString('utf8') : new TextDecoder().decode(body)
-    const value = JSON.parse(text)
-    return value && typeof value === 'object' ? value : {}
-  } catch { return {} }
+    if (typeof body === 'string') return JSON.parse(body.replace(/^\uFEFF/, ''))
+    if (ArrayBuffer.isView(body) || body instanceof ArrayBuffer) return JSON.parse(new TextDecoder().decode(body))
+  } catch { /* Invalid JSON is refused by assertEngineMutation. */ }
+  return null
 }
 
 /**
