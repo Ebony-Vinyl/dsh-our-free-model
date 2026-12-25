@@ -1349,9 +1349,15 @@ export class FreeModelAdapter {
           if (options.signal?.aborted) throw new UpstreamError('Account channel request aborted', CODE.aborted)
           // A delivered answer cut by the per-request output ceiling gets one
           // continuation with its own bounded allowance (#1402, Trae 1214/EAC).
+          const spentOutput = Number.isSafeInteger(usage?.outputTokens) ? usage.outputTokens : 0
+          const outputCeiling = sentBudget ?? entry.maxOutput ?? budget ?? policy.maxOutputTokens
+          const answerTokens = Number.isSafeInteger(usage?.outputTokens)
+            ? usage.outputTokens - (Number.isSafeInteger(usage?.reasoningTokens) ? usage.reasoningTokens : 0)
+            : undefined
           const answerCut = !recovering && answered && !toolCall && kind === 'max-tokens'
             && !answerOverflow && answer.trim() !== '' && policy.enabled
-            && options.purpose === undefined
+            && options.purpose === undefined && spentOutput < outputCeiling
+            && (answerTokens === undefined || answerTokens > 0)
           if (answerCut) {
             const continuationBudget = Math.min(entry.maxOutput ?? policy.maxOutputTokens, policy.maxOutputTokens)
             const nextMessages = continuationMessages(messages, answer)

@@ -308,7 +308,7 @@ try {
     emit({ type: 'block-start', index: 0, blockType: 'text' })
     emit({ type: 'text-delta', index: 0, text: 'ACCOUNT_PART_ONE ' })
     emit({ type: 'block-end', index: 0, block: { type: 'text', text: 'ACCOUNT_PART_ONE ' } })
-    emit({ type: 'usage', usage: { inputTokens: 10, outputTokens: 32000 } })
+    emit({ type: 'usage', usage: { inputTokens: 10, outputTokens: 16000 } })
     emit({ type: 'finish', reason: ending })
   }
   const cutFixture = second => {
