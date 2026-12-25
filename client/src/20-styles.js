@@ -825,9 +825,10 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_chan[data-state="on"]{border-color:color-mix(in srgb,var(--chan-accent,var(--dsw-alias-state-business-primary)) 34%,var(--dsw-alias-border-l2))}
 .ofm_chan[data-state="idle"]::before{background:linear-gradient(90deg,var(--dsw-alias-state-warning-primary,#f0a441),transparent);opacity:.6}
 .ofm_chan[data-state="off"]::before{background:linear-gradient(90deg,var(--dsw-alias-label-tertiary),transparent);opacity:.5}
-/* 按钮：异步进行中显示内联 spinner（aria-busy 锚点，文字仍保留占位避免布局跳动） */
-.ofm_btn[aria-busy="true"]{position:relative;color:transparent !important;pointer-events:none}
-.ofm_btn[aria-busy="true"]::after{content:"";position:absolute;left:50%;top:50%;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 30%,var(--dsw-alias-label-secondary));border-top-color:var(--dsw-alias-label-primary);animation:ofm-btn-spin .7s linear infinite}
+/* 按钮：忙碌时保留文字，左侧内边距里放一个小转圈，按钮宽度不变。
+   转圈用 ::before：::after 属于扫光条，会被下面几条规则清空或强制改宽。 */
+.ofm_btn[aria-busy="true"]{position:relative;pointer-events:none}
+.ofm_btn[aria-busy="true"]::before{content:"";position:absolute;left:3px;top:50%;width:9px;height:9px;margin-top:-4.5px;box-sizing:border-box;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:ofm-btn-spin .8s linear infinite}
 @keyframes ofm-btn-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.ofm_root *,.ofm_root *::before,.ofm_root *::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}}
 /* ═══ 精密仪器精修层（世界观：原厂仪器手感）：颜色听宿主，质感在阻尼。曲线 --ease-instrument 冲得快落得稳，--ease-settle 极轻过冲。退场比进场快。 ═══ */
@@ -1728,6 +1729,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_root .ofm_btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ofm-ink-2)}
 .ofm_root .ofm_btn.ghost:hover:not(:disabled){background:var(--ofm-well);border-color:var(--ofm-hair);color:var(--ofm-ink);box-shadow:none}
 .ofm_root .ofm_btn:disabled{opacity:.38;cursor:default;box-shadow:none;transform:none}
+/* 忙碌按钮同时是 disabled，文字要读得清 */
+.ofm_root .ofm_btn[aria-busy="true"]{opacity:.72}
 /* 「连接」等渠道主动作在无 connection 时是 disabled：保持主按钮形状、只降透明度，
    免得它变成一块看不出是按钮的灰块。 */
 .ofm_root .ofm_chan .ofm_btn.primary:disabled{opacity:.5}
