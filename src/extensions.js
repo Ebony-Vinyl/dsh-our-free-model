@@ -81,8 +81,10 @@ const MAX_INSTALLED = 32
 const AUDIT_MAX_LINES = 2000
 const RESERVED_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
-/** Per-hook budgets. A hung extension dies with its worker, never the lane. */
+/** A slow enhancement can miss its deadline while its worker remains responsive. */
+const OBSERVATION_HOOKS = new Set(['onRequest', 'onModels', 'onUsage'])
 const HOOK_TIMEOUT_MS = {
+  ping: 1_000,
   load: 10_000,
   listModels: 10_000,
   prepareChat: 20_000,
@@ -416,6 +418,7 @@ function bridge(method, params) {
 }
 
 async function handle(message) {
+  if (message.action === 'ping') return true
   if (message.action === 'load') {
     const manifest = message.manifest
     const allowed = (manifest.permissions?.network ?? []).map(origin => String(origin).replace(/\\/+$/, ''))
@@ -508,6 +511,7 @@ class ExtensionProcess {
     this.worker = null
     this.rpcId = 0
     this.pending = new Map()
+    this.checkingWorker = false
     this.starting = null
     this.state = 'stopped' // stopped | starting | ready | failed
     this.error = ''
@@ -642,11 +646,24 @@ class ExtensionProcess {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        const operation = payload.hook ?? payload.action
+        const error = `the extension did not answer ${operation} within ${Math.round(timeoutMs / 1000)}s`
+        reject(new Error(error))
+        if (OBSERVATION_HOOKS.has(payload.hook)) {
+          // Late replies are ignored by id. A blocked worker cannot answer a
+          // separate ping, so it still takes the normal fatal timeout path.
+          if (!this.checkingWorker) {
+            this.checkingWorker = true
+            this.request({ action: 'ping' }, HOOK_TIMEOUT_MS.ping)
+              .catch(() => {})
+              .finally(() => { this.checkingWorker = false })
+          }
+          return
+        }
         this.state = 'failed'
-        this.error = `the extension did not answer ${payload.action ?? payload.hook} within ${Math.round(timeoutMs / 1000)}s`
+        this.error = error
         this.logger?.warn?.(`our-free-model: extension ${this.manifest.id} ${this.error}; stopping it`)
         this.kill()
-        reject(new Error(this.error))
       }, timeoutMs)
       timer.unref?.()
       this.pending.set(id, { resolve, reject, timer })
@@ -995,16 +1012,15 @@ export function createExtensionRuntime({
       }
       const raw = Buffer.from(await response.arrayBuffer())
       assertRunning()
-      // The registry's builder signs the decoded source: `size` counts UTF-8
-      // code units and the digest runs over the re-encoded text. Accept that
-      // convention first, then the raw-byte convention for binary assets — the
-      // digest decides which one applies, and the stored bytes are the ones the
-      // signature actually covers.
+      // Legacy registries also signed decoded text with its UTF-16 length.
+      // Only accept that size when its re-encoded bytes match the signed digest.
       const text = new TextDecoder().decode(raw)
       const textBytes = Buffer.from(text, 'utf8')
       const textDigest = crypto.createHash('sha256').update(textBytes).digest('hex')
       if (textDigest === file.sha256) {
-        if (text.length !== file.size) throw new Error(`${file.path} is ${text.length} characters, the registry signed ${file.size}`)
+        if (textBytes.length !== file.size && text.length !== file.size) {
+          throw new Error(`${file.path} is ${textBytes.length} bytes, the registry signed ${file.size}`)
+        }
         return { bytes: textBytes, text }
       }
       const byteDigest = crypto.createHash('sha256').update(raw).digest('hex')
@@ -1017,6 +1033,8 @@ export function createExtensionRuntime({
   }
 
   function scanInstalledFile(manifest, file, bytes) {
+    const maxBytes = file.path === manifest.main ? EXTENSION_SOURCE_MAX_BYTES : PAGE_ASSET_MAX_BYTES
+    if (bytes.length > maxBytes) return { ok: false, violations: [`${file.path} exceeds ${maxBytes} bytes`] }
     const name = file.path.toLowerCase()
     const text = bytes.toString('utf8')
     if (file.path === manifest.main) return scanExtensionSource(text, { manifest })

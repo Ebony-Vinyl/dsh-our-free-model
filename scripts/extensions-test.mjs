@@ -34,8 +34,10 @@ process.env.OUR_FREE_MODEL_FREE_TRANSPORT = 'node'
 const workersLoaded = new Set()
 const workersStopped = new Set()
 const workerLoadIds = []
+let dropWorkerPing = false
 const workerPostMessage = Worker.prototype.postMessage
 Worker.prototype.postMessage = function (message, ...rest) {
+  if (dropWorkerPing && message?.action === 'ping') return
   if (message !== null && typeof message === 'object' && message.action === 'load') {
     workersLoaded.add(this)
     workerLoadIds.push(message.manifest?.id ?? '')
@@ -79,7 +81,10 @@ await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve))
 const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`
 
 /** The channel extension's source. Deliberately plain: no banned APIs. */
-const channelSource = `import { sdk } from 'ofm:sdk'
+const channelSource = `// Documentation: never import 'node:fs' in a plugin.
+/* Use the supplied SDK instead of import "child_process". */
+const note = "never import 'node:vm'"
+import { sdk } from /* the plugin's SDK */ 'ofm:sdk'
 
 export default {
   async listModels(ctx) {
@@ -104,9 +109,27 @@ export default {
 }
 `
 
-const enhancementSource = `export default {
+const enhancementSource = `let finishRequest
+let delayModels = false
+let usageCount = 0
+export default {
   onRequest(ctx, body, meta) {
-    return { ...body, ofm_fixture_marker: 'on' }
+    if (body.delayRequest) {
+      delayModels = true
+      return new Promise(resolve => { finishRequest = resolve })
+    }
+    finishRequest?.({ late: true })
+    finishRequest = undefined
+    return { ...body, ofm_fixture_marker: 'on', usageCount }
+  },
+  onModels(ctx, rows) {
+    if (!delayModels) return rows
+    delayModels = false
+    return new Promise(() => {})
+  },
+  onUsage(ctx, record) {
+    if (record.delayUsage) return new Promise(() => {})
+    usageCount += 1
   },
 }
 `
@@ -172,7 +195,7 @@ function makeRegistry() {
     schemaVersion: 1, id: 'fixture-enhancement', version: '1.1.0', type: 'enhancement',
     name: 'Fixture Enhancement', description: 'marks outgoing bodies', author: 'test', license: 'MIT',
     permissions: { network: [], secrets: [], storage: false },
-    hooks: ['onRequest'],
+    hooks: ['onRequest', 'onModels', 'onUsage'],
   }
   const brokenManifest = {
     schemaVersion: 1, id: 'fixture-broken', version: '1.0.0', type: 'channel',
@@ -323,9 +346,17 @@ stores.catalogStore.update({ kiloRows: [{ id: 'kilo-auto/free', name: 'Kilo Auto
 stores.catalogStore.flush()
 
 let catalogChanged = 0
+const hookTimeouts = new Set()
 const extensions = createExtensionRuntime({
   dataDir: runtimeDataDir,
-  logger: { warn: (...a) => console.error('WARN', ...a), info: () => {} },
+  logger: {
+    warn(message) {
+      const hook = /fixture-enhancement" (onRequest|onUsage|onModels) failed .*did not answer/.exec(message)
+      if (hook) hookTimeouts.add(hook[1])
+      console.error('WARN', message)
+    },
+    info: () => {},
+  },
   hostVersion: '2.8.1',
   onCatalogChanged: () => { catalogChanged += 1 },
 })
@@ -350,8 +381,14 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
   check('entries hosted off the registry mirrors are dropped', dropForeign.plugins.length, 0)
   const scan = scanExtensionSource(sneakySource)
   check('a node: import fails the scan', scan.ok, false)
+  check('a documented SDK import installs without treating prose as code', scanExtensionSource(channelSource).ok, true)
+  check('imports after another statement still count', scanExtensionSource('const ready = true; ' + sneakySource).ok, false)
   const bannedScan = scanExtensionSource(bannedSource)
   check('a forbidden API fails the scan', bannedScan.ok, false)
+  check('template expressions follow the same API rules', scanExtensionSource('const label = `value ${process.env.HOME}`').ok, false)
+  check('quoted names inside nested template expressions remain prose',
+    scanExtensionSource('const label = `value ${`${({ value: "process" }).value}`}`').ok, true)
+  check('an escaped template placeholder is literal', scanExtensionSource('const label = `\\${process}`').ok, true)
   // Covers: carried through when well-formed, dropped when malformed, and the
   // bytes are digest-verified before the first serve.
   const rowWithCover = view.plugins.find(plugin => plugin.manifest.id === 'fixture-channel')
@@ -451,6 +488,32 @@ console.log('\n=== 5. an enhancement rewrites outgoing bodies, fail-open ===')
   const enhancer = extensions.listInstalled().find(row => row.id === 'fixture-enhancement')
   check('a module without selfTest does not advertise it', enhancer.selfTestAvailable, false)
   check('a self-test without the hook reports the miss', await extensions.runSelfTest('fixture-enhancement'), { ok: false, message: 'the extension does not implement selfTest' })
+
+  const catalog = extensions.catalog
+  const delayed = extensions.applyRequestHooks({ delayRequest: true }, {})
+  extensions.noteUsage({ delayUsage: true })
+  await extensions.init()
+  check('a slow request hook passes the original body through', await delayed, { delayRequest: true })
+  check('a slow model hook passes the catalog through', extensions.catalog, catalog)
+  check('all three enhancement hooks reached their own deadlines', [...hookTimeouts].sort(), ['onModels', 'onRequest', 'onUsage'])
+  check('the worker remains ready after slow hooks', extensions.isRunning('fixture-enhancement'), true)
+  const first = await extensions.applyRequestHooks({ turn: 1 }, {})
+  check('a late reply cannot replace the next rewrite', [first.turn, first.ofm_fixture_marker], [1, 'on'])
+  extensions.noteUsage({ tokens: 1 })
+  const second = await extensions.applyRequestHooks({ turn: 2 }, {})
+  check('usage observation resumes on the same worker', second.usageCount, first.usageCount + 1)
+
+  // Simulate a stalled event loop without spinning a worker thread.
+  const worker = [...workersLoaded].at(-1)
+  dropWorkerPing = true
+  try {
+    const stopped = new Promise(resolve => worker.once('exit', resolve))
+    extensions.noteUsage({ delayUsage: true })
+    await Promise.race([stopped, new Promise(resolve => setTimeout(resolve, 4_000).unref())])
+    check('a stalled worker is still stopped after a missed ping', extensions.isRunning('fixture-enhancement'), false)
+  } finally {
+    dropWorkerPing = false
+  }
 
   // Fail-open: uninstall the enhancement and the same turn ships unmarked.
   await extensions.uninstall('fixture-enhancement')
