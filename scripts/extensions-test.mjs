@@ -81,7 +81,10 @@ await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve))
 const upstreamOrigin = `http://127.0.0.1:${upstream.address().port}`
 
 /** The channel extension's source. Deliberately plain: no banned APIs. */
-const channelSource = `import { sdk } from 'ofm:sdk'
+const channelSource = `// Documentation: never import 'node:fs' in a plugin.
+/* Use the supplied SDK instead of import "child_process". */
+const note = "never import 'node:vm'"
+import { sdk } from /* the plugin's SDK */ 'ofm:sdk'
 
 export default {
   async listModels(ctx) {
@@ -378,6 +381,8 @@ console.log('=== 1. the signed registry is fetched, verified and parsed ===')
   check('entries hosted off the registry mirrors are dropped', dropForeign.plugins.length, 0)
   const scan = scanExtensionSource(sneakySource)
   check('a node: import fails the scan', scan.ok, false)
+  check('a documented SDK import installs without treating prose as code', scanExtensionSource(channelSource).ok, true)
+  check('imports after another statement still count', scanExtensionSource('const ready = true; ' + sneakySource).ok, false)
   const bannedScan = scanExtensionSource(bannedSource)
   check('a forbidden API fails the scan', bannedScan.ok, false)
   // Covers: carried through when well-formed, dropped when malformed, and the

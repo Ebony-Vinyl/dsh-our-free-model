@@ -93,14 +93,15 @@ export function scanExtensionSource(source, { manifest } = {}) {
   const text = String(source ?? '')
   if (text.length > MAX_SOURCE_BYTES) violations.push(`source is ${text.length} bytes; the limit is ${MAX_SOURCE_BYTES}`)
   if (text.trim() === '') violations.push('source is empty')
-  // Import specifiers live inside strings, so they are read from the raw
-  // source; the API tripwire runs over the stripped text so a quoted manual
-  // ("never call process") is prose, not a violation.
-  const imports = text.matchAll(/\bimport\b[^'";]*['"]([^'"]+)['"]/g)
-  for (const match of imports) {
-    if (match[1] !== 'ofm:sdk') violations.push(`import of "${match[1]}" — only "ofm:sdk" is available`)
-  }
   const withoutStringsAndComments = stripStringsAndComments(text)
+  // Only the specifier needs the original text. Locate its quotes in code so
+  // examples in comments and strings do not become dependencies.
+  for (const match of withoutStringsAndComments.matchAll(/\bimport\b[^'";().]*(['"]) *\1/g)) {
+    const end = match.index + match[0].length - 1
+    const start = match.index + match[0].indexOf(match[1]) + 1
+    const specifier = text.slice(start, end)
+    if (specifier !== 'ofm:sdk') violations.push(`import of "${specifier}" — only "ofm:sdk" is available`)
+  }
   for (const pattern of BANNED_SOURCE_PATTERNS) {
     if (pattern.test(withoutStringsAndComments)) violations.push(`source names a forbidden API: ${pattern}`)
   }
@@ -197,7 +198,7 @@ function isRelativeAsset(value) {
   return true
 }
 
-/** Blank comments and string bodies so pattern scans read code, not prose. */
+/** Keep the original offsets and quotes while blanking comments and string bodies. */
 export function stripStringsAndComments(source) {
   let out = ''
   let index = 0
@@ -205,19 +206,22 @@ export function stripStringsAndComments(source) {
     const char = source[index]
     const next = source[index + 1]
     if (char === '/' && next === '/') {
-      while (index < source.length && source[index] !== '\n') index += 1
+      const start = index
+      while (index < source.length && !/[\r\n\u2028\u2029]/.test(source[index])) index += 1
+      out += ' '.repeat(index - start)
       continue
     }
     if (char === '/' && next === '*') {
-      index += 2
-      while (index < source.length && !(source[index] === '*' && source[index + 1] === '/')) index += 1
-      index += 2
+      const end = source.indexOf('*/', index + 2)
+      const after = end === -1 ? source.length : end + 2
+      out += ' '.repeat(after - index)
+      index = after
       continue
     }
     if (char === '"' || char === "'" || char === '`') {
       const end = stringEnd(source, index, char)
       if (end !== -1) {
-        out += char + char
+        out += char + ' '.repeat(end - index - 1) + char
         index = end + 1
         continue
       }
