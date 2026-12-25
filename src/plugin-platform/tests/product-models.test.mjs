@@ -40,6 +40,12 @@ function setup({ state = 'ready', enabled = true, models } = {}) {
   return { runtime, requests, modelRequests, candidate, accountRef, setState(value) { state = value }, disable() { enabled = false; changed?.() } }
 }
 
+function statsRecorder() {
+  let value = structuredClone(STATS_INITIAL)
+  const stats = { get: () => value, edit(fn) { value = fn(structuredClone(value)) ?? value } }
+  return { stats, read: () => value }
+}
+
 test('native catalog enters existing picker without guessed model capacities', async () => {
   const { runtime } = setup()
   await runtime.refresh()
@@ -652,5 +658,112 @@ test('Codex menu survives native binding, off maps to none and unsupported effor
     assert.ok(!Object.hasOwn(requests.at(-1).input, 'reasoning_effort'))
     await assert.rejects(runtime.complete({ model: pick('simple').id, messages: [], reasoningEffort: 'max' }), /does not support/)
     assert.equal(requests.length, 2)
+  } finally { runtime.close() }
+})
+
+test('failed native product-model streams record controlled failure details', async testContext => {
+  const secret = 'sk-secret-token-1234567890'
+  const accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'account' }
+  const cases = [
+    {
+      name: 'known stream error event',
+      execute: () => (async function* () {
+        yield { type: 'error', error: { code: 'RATE_LIMIT', message: `provider rejected ${secret}`, retryable: true, details: { status: 429 } } }
+      })(),
+      expected: ['RATE_LIMIT', 429, 'The provider rate limit was reached.'],
+      errorCode: 'RATE_LIMIT',
+    },
+    {
+      name: 'unrecognized stream error event',
+      execute: () => (async function* () {
+        yield { type: 'error', error: { code: 'SAMPLE_QUOTA', message: `provider rejected ${secret}`, retryable: false, details: { status: 429 } } }
+      })(),
+      expected: ['UNKNOWN', 429, 'The request failed without a recognized classification.'],
+      errorCode: 'SAMPLE_QUOTA',
+    },
+    {
+      name: 'thrown dispatch error with status',
+      execute: () => { throw Object.assign(new Error(`provider rejected ${secret}`), { code: 'SERVER', status: 503 }) },
+      expected: ['SERVER', 503, 'The upstream service failed.'],
+      errorCode: 'SERVER',
+    },
+  ]
+  for (const row of cases) {
+    await testContext.test(row.name, async subtestContext => {
+      const { stats, read } = statsRecorder()
+      const candidate = {
+        onChanged() { return () => {} },
+        async dispatch(input) {
+          if (input.method === 'accounts.list') return [{ accountRef, enabled: true, state: 'ready', order: 0, modelAllowlist: [] }]
+          if (input.method === 'models.list') return [{ id: 'sample-model', operationKinds: ['chat'] }]
+          if (input.method === 'request.execute') return row.execute()
+          throw new Error(input.method)
+        },
+      }
+      const runtime = createNativeProductModels({ candidate, stats, snapshot: { packages: [{ manifest: { id: 'sample', contributes: { providers: [{ id: 'sample' }] } } }] } })
+      subtestContext.after(() => runtime.close())
+      await runtime.refresh()
+      await assert.rejects(runtime.complete({ model: runtime.catalog()[0].id, messages: [] }), { code: row.errorCode })
+      const state = read(), sample = state.samples[0]
+      assert.equal(state.failedRequests, 1)
+      assert.equal(sample.ok, false)
+      assert.deepEqual([sample.code, sample.status, sample.detail], row.expected)
+      assert.equal(Object.hasOwn(sample, 'aborted'), false)
+      assert.doesNotMatch(JSON.stringify(state), new RegExp(secret))
+    })
+  }
+})
+
+test('successful native product-model streams record no failure metadata', async () => {
+  const { candidate } = setup(), { stats, read } = statsRecorder()
+  const runtime = createNativeProductModels({ candidate, stats, snapshot: { packages: [{ manifest: { id: 'sample', contributes: { providers: [{ id: 'sample' }] } } }] } })
+  try {
+    await runtime.refresh()
+    await runtime.complete({ model: runtime.catalog()[0].id, messages: [] })
+    const state = read(), sample = state.samples[0]
+    assert.equal(state.failedRequests, 0)
+    assert.equal(sample.ok, true)
+    for (const key of ['code', 'status', 'detail', 'upstreamCode', 'aborted']) assert.equal(Object.hasOwn(sample, key), false)
+  } finally { runtime.close() }
+})
+
+test('aborted native product-model streams record sanitized aborted failure metadata', async () => {
+  const secret = 'sk-aborted-secret-1234567890'
+  const controller = new AbortController(), accountRef = { packageId: 'sample', providerId: 'sample', accountId: 'account' }
+  const { stats, read } = statsRecorder()
+  let started
+  const dispatched = new Promise(resolve => { started = resolve })
+  const candidate = {
+    onChanged() { return () => {} },
+    async dispatch(input, context) {
+      if (input.method === 'accounts.list') return [{ accountRef, enabled: true, state: 'ready', order: 0, modelAllowlist: [] }]
+      if (input.method === 'models.list') return [{ id: 'sample-model', operationKinds: ['chat'] }]
+      if (input.method === 'request.execute') {
+        started()
+        return (async function* () {
+          await new Promise(resolve => {
+            if (context.signal?.aborted) resolve()
+            else context.signal?.addEventListener('abort', resolve, { once: true })
+          })
+          throw Object.assign(new Error(`aborted with ${secret}`), { code: 'CANCELLED' })
+        })()
+      }
+      throw new Error(input.method)
+    },
+  }
+  const runtime = createNativeProductModels({ candidate, stats, snapshot: { packages: [{ manifest: { id: 'sample', contributes: { providers: [{ id: 'sample' }] } } }] } })
+  try {
+    await runtime.refresh()
+    const pending = runtime.complete({ model: runtime.catalog()[0].id, messages: [], signal: controller.signal })
+    await dispatched
+    controller.abort()
+    await assert.rejects(pending, { code: 'CANCELLED' })
+    const state = read(), sample = state.samples[0]
+    assert.equal(sample.ok, false)
+    assert.equal(sample.aborted, true)
+    assert.equal(sample.code, 'ABORTED')
+    assert.equal(sample.detail, 'The request was cancelled.')
+    assert.equal(Object.hasOwn(sample, 'status'), false)
+    assert.doesNotMatch(JSON.stringify(state), new RegExp(secret))
   } finally { runtime.close() }
 })
