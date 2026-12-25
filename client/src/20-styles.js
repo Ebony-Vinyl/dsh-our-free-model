@@ -651,7 +651,7 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
    shell, which keeps it behind our content and above the app background without
    ever escaping into the shell's own stacking order. */
 .ofm_shell{position:relative;display:flex;flex-direction:column;gap:18px;max-width:1120px;isolation:isolate}
-.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
+.ofm_nav{position:sticky;top:6px;z-index:40;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
 .ofm_navbrand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;letter-spacing:-.2px;white-space:nowrap}
 .ofm_navmark{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:linear-gradient(145deg,var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 42%,#3ECFA0));box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent),inset 0 1px 0 rgb(255 255 255 / 22%)}
 .ofm_navmark svg{width:16px;height:16px;fill:#fff}
@@ -1343,7 +1343,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *)::after{
  animation:none!important;transition:none!important;filter:none!important;
 }
-.ofm_root[data-ofm-effects="off"] :is(.ofm_nav,.ofm_panel,.ofm_hero,.ofm_glass){background:var(--dsw-alias-bg-layer-2)!important}
+.ofm_root[data-ofm-effects="off"] :is(.ofm_panel,.ofm_hero,.ofm_glass){background:var(--dsw-alias-bg-layer-2)!important}
+.ofm_root[data-ofm-effects="off"] .ofm_nav{background:transparent!important}
 .ofm_root[data-ofm-effects="off"] :is(.ofm_recoglow,.ofm_recostarring){display:none!important}
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *):is(:hover,:active){transform:none!important}
 .ofm_root[data-ofm-effects="off"] :is(.ofm_btn,.ofm_starbtn)::after{content:none!important}
@@ -2157,10 +2158,12 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   background:transparent!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:none!important;overflow:visible;
+  transition:height .2s cubic-bezier(.16,1,.3,1)!important;
 }
 .ofm_root .ofm_island{
   position:relative;z-index:2;
   display:inline-flex;align-items:center;gap:6px;
+  flex:none;
   max-width:100%;min-width:0;padding:5px 7px 5px 9px;
   border-radius:999px;overflow:hidden;
   border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
@@ -2171,6 +2174,22 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
     0 2px 8px -2px rgb(0 0 0 / 12%),
     inset 0 1px 0 rgb(255 255 255 / 13%);
   transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.34,1.56,.64,1)!important;
+}
+/* 滚动离开顶部后胶囊收起，只留 12px 全透明顶部触发条；悬停、focus-within 或展开 dock 时恢复。
+   overflow:hidden 只在收起态裁剪上移的胶囊，避免遮挡下方文字；展开态与默认态保持 visible。 */
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within){
+  height:12px;min-height:12px;overflow:hidden;
+  background:transparent!important;box-shadow:none!important;border-color:transparent!important;
+  pointer-events:auto;
+}
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within) .ofm_island{
+  opacity:0;transform:translateY(-120%);pointer-events:none;box-shadow:none!important;
+}
+.ofm_root .ofm_nav .ofm_island{
+  transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .22s cubic-bezier(.16,1,.3,1),opacity .18s ease!important;
+}
+.ofm_root .ofm_nav::before{
+  content:none!important;background:transparent!important;box-shadow:none!important;
 }
 /* 胶囊顶部流光扫影 */
 .ofm_root .ofm_island::after{
@@ -2442,9 +2461,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
   .ofm_root .ofm_cmdkbd{display:none}
 }
-/* Windows 关闭透明效果或无 backdrop-filter 支持时提高不透明度，保证清晰可读 */
+/* Windows 关闭透明效果或无 backdrop-filter 支持时提高浮层不透明度，保证清晰可读（胶囊保持轻量半透明） */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .ofm_root .ofm_island,
   .ofm_root .ofm_nav .ofm_tabs,
   .ofm_root .ofm_cmdbox{
     background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 97%,transparent)!important;
@@ -2643,10 +2661,27 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 }
 
 /* Shared rules include portals mounted outside the settings root. */
-.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_island,.ofm_nav .ofm_tabs),
+.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_nav .ofm_tabs),
 .ofm_ann,.ofm_modal,.ofm_toast,.ofm_root .ofm_cmdbox{
   background:var(--dsw-alias-bg-layer-2,#202124)!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.ofm_root .ofm_island{
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.ofm_root .ofm_nav,
+.ofm_root .ofm_nav::before,
+.ofm_root .ofm_nav::after{
+  background:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within),
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within)::before,
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within)::after{
+  background:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within) .ofm_island{
+  opacity:0!important;transform:translateY(-120%)!important;pointer-events:none!important;
 }
 .ofm_scrim,.ofm_root .ofm_cmdscrim{
   background:rgb(0 0 0 / 48%)!important;
@@ -2657,7 +2692,7 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_annbody,.ofm_modalbody,.ofm_cmdlist,.ofm_toastbody{min-height:0;overscroll-behavior:contain}
 .ofm_ann,.ofm_modal,.ofm_engineoverlay{overscroll-behavior:contain}
 @supports not (backdrop-filter:blur(1px)){
-  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_island,.ofm_nav .ofm_tabs,.ofm_cmdbox){
+  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_nav .ofm_tabs,.ofm_cmdbox){
     background:var(--dsw-alias-bg-layer-2,#202124)!important;
   }
 }
@@ -2704,6 +2739,7 @@ html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
 html[data-ofm-quality="low"] .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot),
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock],
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *,
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::before,
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::after,
@@ -2717,7 +2753,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important;
   }
   .ofm_root .ofm_dot.ok,.ofm_root .ofm_navdot,.ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
-  .ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
+  .ofm_root .ofm_nav[data-dock],.ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
   .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }

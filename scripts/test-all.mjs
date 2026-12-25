@@ -242,6 +242,7 @@ const suites = [
   ['client-async-locale-ui', 'client-async-locale-ui-test.mjs', []],
   ['client-market-page', 'client-market-page-test.mjs', []],
   ['plugin-nav-layout-ui', 'plugin-nav-layout-ui-test.mjs', []],
+  ['nav-dock-scroll', 'nav-dock-scroll-test.mjs', []],
   ['gemini-manual-callback', 'gemini-manual-callback-test.mjs', []],
   ['gemini-manual-rpc', 'gemini-manual-rpc-test.mjs', []],
   ['open-external', 'open-external-test.mjs', []],
