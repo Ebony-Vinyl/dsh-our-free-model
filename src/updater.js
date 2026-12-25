@@ -716,6 +716,11 @@ const STAGE_MAX_TIMEOUT_MS = 10 * 60 * 1000
 // The settings page waits ten minutes for check, staging, swap and reload.
 // Reserve time for the non-download phases even on legacy per-file fallbacks.
 const STAGE_TOTAL_TIMEOUT_MS = 8 * 60 * 1000
+// A verified stage is kept after a failed backup or swap so an immediate
+// retry (even after a restart) can reuse its bytes without downloading the
+// release again. After this window startup/reconcile maintenance removes the
+// abandoned copy instead of leaving a full release payload behind forever.
+export const STAGE_RETENTION_MS = 24 * 60 * 60 * 1000
 
 /** Slow links need a size-dependent window, while stalled files stay bounded. */
 export function stageTimeoutFor(size, baseTimeoutMs = 30000) {
@@ -1341,18 +1346,73 @@ export class PluginUpdater {
   reconcileRecovery() {
     if (this.deps.managed || upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()) return
     const state = this.loadUpgradeState()
-    if (!state || state.phase === 'rolled-back' || (state.phase === 'complete' && !state.restartRequired)) return
+    if (!state || state.phase === 'rolled-back' || (state.phase === 'complete' && !state.restartRequired)) {
+      this.cleanupStaleStage()
+      return
+    }
     let release
     try {
       release = acquireUpgradeGuard(this.deps.pkgDir, this.deps.dataDir)
       this.reconcileLocked()
+      // A terminal transition above may have abandoned the stage; the guard
+      // is still held, so sweep once more without re-entering it.
+      this.cleanupStaleStage({ locked: true })
     } catch (error) {
       // Merely loading or polling a second host must never modify a live journal.
       if (error.code !== 'OFM_UPGRADE_BUSY') this.deps.log('could not reconcile upgrade: ' + error.message)
     } finally { release?.() }
   }
 
+  /**
+   * Best-effort removal of an abandoned `upgrade-stage` directory. The
+   * rollback backup is never a candidate, an active transaction (or another
+   * host's lease or upgrade guard) blocks cleanup, and a recent stage is
+   * retained so a retry can reuse its verified bytes. Unlocked callers take
+   * the cross-process guard and re-check before deleting anything.
+   */
+  cleanupStaleStage({ now = Date.now(), locked = false } = {}) {
+    try {
+      if (this.deps.managed) return
+      if (upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()) return
+      const active = () => ['installing', 'activating', 'awaiting-start', 'recovery-required'].includes(this.loadUpgradeState()?.phase)
+      if (active()) return
+      const expired = () => {
+        let stat
+        try { stat = fs.lstatSync(this.stageDir) } catch (error) { if (error?.code === 'ENOENT') return false; throw error }
+        return now - stat.mtimeMs >= STAGE_RETENTION_MS
+      }
+      if (!expired()) return
+      const remove = () => {
+        removeSync(this.stageDir, { recursive: true, force: true })
+        this.deps.log?.('our-free-model: removed abandoned staging directory')
+      }
+      if (locked) {
+        remove()
+        return
+      }
+      let release
+      try {
+        release = acquireUpgradeGuard(this.deps.pkgDir, this.deps.dataDir)
+      } catch (error) {
+        // Another host is mid-upgrade. Its stage is not ours to remove.
+        if (error?.code === 'OFM_UPGRADE_BUSY') return
+        throw error
+      }
+      try {
+        // Re-check under the guard: another host may have started a
+        // transaction between the first probe and the lock.
+        if (upgradeLocks.has(this.deps.pkgDir) || this.hasForeignUpgradeLease()) return
+        if (active()) return
+        if (!expired()) return
+        remove()
+      } finally { release() }
+    } catch (error) {
+      this.deps.log?.(`our-free-model: staging cleanup failed (${error?.message ?? error})`)
+    }
+  }
+
   reconcileLocked() {
+    this.cleanupStaleStage({ locked: true })
     const state = this.loadUpgradeState()
     if (state?.rootHash && state.rootHash !== sha256(fs.realpathSync(this.deps.pkgDir))) return
     const installedVersion = this.currentVersion()
