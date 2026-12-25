@@ -31351,14 +31351,15 @@ var QUEUE_MAX_DELAY_MS = 30 * 6e4;
 
 // src/account-health.js
 var healthId = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
-var HEALTH_KINDS = Object.freeze(["rate_limit", "queue", "quota", "auth", "identity", "unavailable", "upstream", "client", "unknown"]);
+var HEALTH_KINDS = Object.freeze(["rate_limit", "queue", "quota", "auth", "identity", "restricted", "unavailable", "upstream", "client", "unknown"]);
 var aliases = new Map([
   ["rate_limit", ["RATE_LIMIT", "RATE_LIMITED", "soft-rate", "free_usage_limit"]],
   ["queue", ["QUEUE", "QUEUED", "MODEL_QUEUED"]],
   ["quota", ["QUOTA_EXCEEDED", "QUOTA_EXHAUSTED", "quota-exceeded", "hard-credit", "quota", "BILLING"]],
   ["auth", ["AUTH", "AUTH_REQUIRED", "UNAUTHORIZED", "session-dead", "MISSING_CREDENTIAL", "INVALID_CREDENTIAL"]],
   ["identity", ["DEVICE_VERIFICATION", "IDENTITY_REQUIRED", "identity"]],
-  ["unavailable", ["hard-plan", "not-found", "NOT_FOUND", "MODEL_NOT_FOUND", "PERMISSION_DENIED", "ACCOUNT_RESTRICTED", "banned", "suspended", "DISABLED"]],
+  ["restricted", ["ACCOUNT_RESTRICTED", "account-restricted"]],
+  ["unavailable", ["hard-plan", "not-found", "NOT_FOUND", "MODEL_NOT_FOUND", "PERMISSION_DENIED", "banned", "suspended", "DISABLED"]],
   ["upstream", ["server", "SERVER", "TRANSPORT", "NETWORK_ERROR", "TIMEOUT", "INCOMPLETE_STREAM", "TRUNCATED_STREAM", "STREAM_CUT", "EMPTY_RESPONSE", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND"]],
   ["client", ["client", "body-too-large", "INVALID_INPUT", "UNSUPPORTED_CONTENT", "CLIENT_ERROR", "CONTENT_BLOCKED"]]
 ].flatMap(([kind, codes]) => codes.map((code) => [code, kind])));

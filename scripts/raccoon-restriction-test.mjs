@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createAccountHealth } from '../src/account-health.js'
 import { createRaccoonAdapter } from '../src/accounts/providers/raccoon/adapter.js'
 import { createOpenAiChatChannel } from '../src/accounts/core/openai-chat-channel.js'
 import { classifyHttp, classifyInBand, isAccountRestricted } from '../src/accounts/providers/raccoon/product.js'
@@ -47,6 +48,8 @@ export async function verifyRaccoonRestriction() {
 
   for (const [label, response] of failures) {
     const sent = [], selected = [], marked = [], writes = []
+    const samples = []
+    const health = createAccountHealth({ emit: sample => samples.push(sample) })
     const adapter = createRaccoonAdapter({
       fetch: async url => { sent.push(String(url)); return response() },
       credentials: { resolve: async () => ({ value: JSON.stringify(credential) }), set: async (...args) => writes.push(args) },
@@ -56,7 +59,15 @@ export async function verifyRaccoonRestriction() {
         updateModelRateLimit: async (...args) => marked.push(args),
       },
     })
-    await assert.rejects(collect(adapter.stream(options)), error => restricted(error, `native ${label}`))
+    const attempt = health.begin('channel', 'raccoon', 'a', model)
+    await assert.rejects(collect(adapter.stream(options)), error => {
+      attempt.finish(error)
+      return restricted(error, `native ${label}`)
+    })
+    assert.equal(samples.length, 1, label)
+    assert.equal(samples[0].kind, 'restricted', label)
+    assert.equal(samples[0].cooldownUntil, 0, label)
+    assert.equal(samples[0].enforced, false, label)
     assert.equal(sent.length, 1, label)
     assert.equal(selected.length, 1, label)
     assert.deepEqual(marked, [], label)
@@ -115,8 +126,11 @@ export async function verifyRaccoonRestriction() {
   await assert.rejects(collect(ordinary.stream(options)), { code: 'SERVER' })
 
   const { RaccoonAdapter } = await import('../vendor/channel-pack/src/raccoon-adapter.ts')
+  const { observeStream } = await import('../vendor/channel-pack/src/account-health.ts')
   for (const [label, response] of failures) {
     const sent = [], selected = [], marked = [], refreshed = []
+    const samples = []
+    const health = createAccountHealth({ emit: sample => samples.push(sample) })
     const adapter = new RaccoonAdapter({
       credentialRef: 'FIXTURE', resolveCredential: async () => credential,
       refresh: async (...args) => { refreshed.push(args); return credential },
@@ -124,7 +138,12 @@ export async function verifyRaccoonRestriction() {
       nextAccount: async (...args) => { selected.push(args); return { accountId: 'b', credential } },
       fetchImpl: async url => { sent.push(String(url)); return response() },
     })
-    await assert.rejects(collect(adapter.stream(options)), error => restricted(error, `pack ${label}`))
+    const stream = observeStream(health, 'raccoon', model, undefined, () => adapter.stream(options))
+    await assert.rejects(collect(stream), error => restricted(error, `pack ${label}`))
+    assert.equal(samples.length, 1, label)
+    assert.equal(samples[0].kind, 'restricted', label)
+    assert.equal(samples[0].cooldownUntil, 0, label)
+    assert.equal(samples[0].enforced, false, label)
     assert.equal(sent.length, 1, label)
     assert.deepEqual(selected, [], label)
     assert.deepEqual(marked, [], label)

@@ -22,6 +22,11 @@ const rows = [
   ['minimax', { status: 402 }, 'quota'], ['zcode', { status: 503 }, 'upstream'],
   ['opencode', { code: 'TRANSPORT' }, 'upstream'], ['native', { code: 'AUTH_REQUIRED' }, 'auth'],
   ['subscriptions', { status: 413 }, 'client'], ['subscriptions', { code: 'NETWORK_ERROR' }, 'upstream'],
+  ['raccoon', { status: 429, code: 'ACCOUNT_RESTRICTED' }, 'restricted'],
+  ['raccoon', { status: 403, code: 'ACCOUNT_RESTRICTED' }, 'restricted'],
+  ['raccoon', { kind: 'account-restricted' }, 'restricted'],
+  ['raccoon', { code: 'ACCOUNT_RESTRICTED', retryAfterMs: 120000 }, 'restricted'],
+  ['raccoon', { kind: 'banned' }, 'unavailable'], ['raccoon', { code: 'PERMISSION_DENIED' }, 'unavailable'],
 ]
 for (const [provider, error, kind] of rows) test(provider + ' → ' + kind, () => {
   assert.equal(classifyAttempt(provider, error), kind)
@@ -33,6 +38,18 @@ test('Retry-After respects provider ceilings and quota stays distinct', () => {
   assert.equal(cooldownMs('trae', 'quota'), 3600000)
   assert.equal(cooldownMs('free', 'rate_limit', 9e6), 1800000)
   assert.equal(cooldownMs('trae', 'client', 90000), 0)
+  assert.equal(cooldownMs('raccoon', 'restricted', 120000), 0)
+})
+test('account restrictions never invent cooldowns or trip the failure breaker', () => {
+  let now = 1e12
+  const samples = []
+  const h = createAccountHealth({ now: () => now, emit: sample => samples.push(sample), threshold: 2 })
+  for (let i = 0; i < 6; i++) {
+    h.begin('channel', 'raccoon', 'a', 'm').finish({ status: 429, code: 'ACCOUNT_RESTRICTED', retryAfterMs: 60000 })
+    now += 1000
+  }
+  assert.deepEqual(samples.map(s => [s.kind, s.cooldownUntil, s.openUntil, s.enforced]),
+    Array.from({ length: 6 }, () => ['restricted', 0, 0, false]))
 })
 test('one probe only, late successes cannot reset a newer circuit, account/model isolation', () => {
   let now = 1e12
