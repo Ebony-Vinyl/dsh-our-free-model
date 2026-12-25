@@ -225,11 +225,10 @@ button { font: inherit; color: inherit; }
   pointer-events: none;
   transform: translate3d(var(--glider-x, 0px), var(--glider-y, 0px), 0);
   transition:
-    transform 320ms var(--ease-spring),
-    width 260ms var(--ease-out-expo),
-    height 260ms var(--ease-out-expo),
-    opacity 140ms ease;
-  will-change: transform, width, height;
+    transform var(--dur-base) var(--ease-out-expo),
+    width var(--dur-base) var(--ease-out-expo),
+    height var(--dur-base) var(--ease-out-expo),
+    opacity var(--dur-fast) ease;
 }
 [data-theme="dark"] .console-nav-glider {
   box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 8%);
@@ -277,8 +276,9 @@ button { font: inherit; color: inherit; }
   font-weight: 560;
 }
 .console-nav-item.selected svg { opacity: 1; }
-.console-nav.has-glider .console-nav-item:hover,
+/* 滑块画出当前页的底色，悬停项用更浅的一档，两者不会混淆 */
 .console-nav.has-glider .console-nav-item.selected { background: transparent; }
+.console-nav.has-glider .console-nav-item:hover:not(.selected) { background: color-mix(in srgb, var(--bg-3) 60%, transparent); }
 .console-nav-item .ofm-icon { color: var(--fg-1); }
 .console-nav-item:hover .ofm-icon,
 .console-nav-item.selected .ofm-icon { color: var(--fg-0); }

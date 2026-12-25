@@ -1,6 +1,6 @@
 import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest } from '../system/icons'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ComponentType, KeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import type { ComponentType, KeyboardEvent, RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import brandMark from '../../../../icon.svg?inline'
 import { t, getLocale as locale, switchLocale } from '../i18n.mjs'
@@ -18,9 +18,9 @@ type NavIcon = ComponentType<AppIconProps>
 interface NavItem { id: Page; name: string; icon: NavIcon }
 interface NavGroup { label: string; items: NavItem[] }
 
+/** 滑块只标记当前页。悬停用普通底色，否则当前页的高亮会被带走。 */
 function useNavGlider(navRef: RefObject<HTMLElement | null>, page: Page, pluginCount: number) {
   const gliderRef = useRef<HTMLSpanElement | null>(null)
-  const selectedRef = useRef<HTMLElement | null>(null)
   const mountedRef = useRef(false)
 
   const move = useCallback((item: HTMLElement | null, instant = false) => {
@@ -50,9 +50,7 @@ function useNavGlider(navRef: RefObject<HTMLElement | null>, page: Page, pluginC
   }, [navRef])
 
   const moveToSelected = useCallback((instant = false) => {
-    const selected = navRef.current?.querySelector<HTMLElement>('.console-nav-item.selected') ?? null
-    selectedRef.current = selected
-    move(selected, instant)
+    move(navRef.current?.querySelector<HTMLElement>('.console-nav-item.selected') ?? null, instant)
   }, [move, navRef])
 
   useLayoutEffect(() => {
@@ -69,12 +67,7 @@ function useNavGlider(navRef: RefObject<HTMLElement | null>, page: Page, pluginC
     return () => observer.disconnect()
   }, [page, pluginCount, moveToSelected])
 
-  const onItemPointerEnter = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.pointerType !== 'touch') move(event.currentTarget)
-  }, [move])
-  const onNavPointerLeave = useCallback(() => move(selectedRef.current), [move])
-
-  return { gliderRef, onItemPointerEnter, onNavPointerLeave }
+  return gliderRef
 }
 
 // The collector runs on the replacement gateway host and its certificate is
@@ -260,7 +253,7 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
   // 用 rect 差值而不是 offsetLeft —— 后者相对最近的定位祖先，
   // 在条带布局下会算错。scrollTo 只作用于这个容器，不会顶走页面。
   const navRef = useRef<HTMLElement | null>(null)
-  const { gliderRef, onItemPointerEnter, onNavPointerLeave } = useNavGlider(navRef, page, pluginPages.length)
+  const gliderRef = useNavGlider(navRef, page, pluginPages.length)
   useEffect(() => {
     const onNavigate = (event: Event) => {
       const target = (event as CustomEvent<{ page?: Page }>).detail?.page
@@ -315,13 +308,13 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
     <div className="workspace-switch"><span className="workspace-avatar"><ShieldCheck size={16} weight="duotone" /></span>
       <span>{t('nav.personalWorkspace')}<small>{t('nav.standaloneService')}</small></span><Badge>{t('nav.localBadge')}</Badge>
     </div>
-    <nav className="console-nav has-glider" aria-label={t('nav.management')} ref={navRef} onKeyDown={moveFocus} onPointerLeave={onNavPointerLeave}>
+    <nav className="console-nav has-glider" aria-label={t('nav.management')} ref={navRef} onKeyDown={moveFocus}>
       <span ref={gliderRef} className="console-nav-glider" aria-hidden="true" />
       {groups.map(group => <div className="nav-group" key={group.label}>
       <span className="nav-group-label">{group.label}</span>
       {group.items.filter(item => item.id !== 'updates' || hasDesktopBridge()).map(item => <button key={item.id} id={item.id === 'sponsor' ? 'ofm-sponsor-menu-desktop' : undefined} className={`console-nav-item ofm-icon-host ${item.id === 'sponsor' ? 'ofm-sponsor-nav' : ''} ${page === item.id ? 'selected' : ''}`}
         type="button" tabIndex={focusPage === item.id ? 0 : -1} aria-current={page === item.id ? 'page' : undefined}
-        onFocus={() => { setRoving(item.id); preloadPage(item.id) }} onPointerEnter={event => { preloadPage(item.id); onItemPointerEnter(event) }} onClick={() => host.navigate(item.id)}>
+        onFocus={() => { setRoving(item.id); preloadPage(item.id) }} onPointerEnter={() => preloadPage(item.id)} onClick={() => host.navigate(item.id)}>
         <item.icon size={17} weight="duotone" /><span>{item.name}</span>
         {item.id === 'models' && <span className="count-badge">{summary?.catalog.length ?? '—'}</span>}
         {item.id === 'updates' && desktopUpdate?.available && <span className="count-badge update-badge">{desktopUpdate.version ? `v${desktopUpdate.version}` : 'NEW'}</span>}
