@@ -1,7 +1,7 @@
 /**
- * Offline matrix against the two real npm archives, never npm install.
+ * Offline matrix against the three real npm archives, never npm install.
  * node --test scripts/dsh-kernel-contract-test.mjs
- * Archives: .verify/dsh-kernel/dsh-llm-{0.2.2-rc.5,0.3.0-rc.1}.tgz
+ * Archives: .verify/dsh-kernel/dsh-llm-{0.2.2-rc.5,0.3.0-rc.1,0.4.0-alpha.1}.tgz
  * Cordis effects/IPC and dsh-error are minimal host contracts; see architecture.md.
  */
 import assert from 'node:assert/strict'
@@ -22,6 +22,7 @@ const scratch = fs.mkdtempSync(path.join(archiveRoot, 'contracts-'))
 const versions = {
   '0.2.2-rc.5': '3ec97fce9c4f53404277cedcc192c8dc0205c94fcb4d8a87672f44f1b56e13f7',
   '0.3.0-rc.1': 'c613d628ee856e580518ddfd750849dea909c47fbc5c80416e5eeb24b586adae',
+  '0.4.0-alpha.1': '031e2e4ce3ec168aad3f75a888e8984e6b3aea468db156d03ae216f5e7b38e4d',
 }
 const archivesPresent = Object.keys(versions).every(version => fs.existsSync(path.join(archiveRoot, `dsh-llm-${version}.tgz`)))
 const originalFetch = globalThis.fetch
@@ -84,13 +85,14 @@ function adapter() {
   return instance
 }
 
-test('peer metadata keeps legacy pins and accepts both supported kernel lines', () => {
+test('peer metadata keeps legacy pins and accepts all supported kernel lines', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'))
   for (const name of ['llm', 'commands', 'credentials']) {
     const key = `@deepseek-ai/dsh-${name}`
     assert.ok(pkg.peerDependencies[key].includes('^0.2.2-rc.1'))
     assert.ok(pkg.peerDependencies[key].includes('^0.3.0-rc.1'))
+    assert.ok(pkg.peerDependencies[key].includes('^0.4.0-alpha.1'))
     assert.equal(lock.packages[''].peerDependencies[key], pkg.peerDependencies[key])
   }
   assert.equal(pkg.devDependencies['dsh-llm-legacy'], 'npm:@deepseek-ai/dsh-llm@0.1.5-rc.2')
@@ -120,7 +122,7 @@ for (const version of Object.keys(versions)) {
     assert.equal(typeof kernel.normalizeApiKey, version === '0.2.2-rc.5' ? 'function' : 'undefined')
     assert.equal(typeof kernel.assertUsableApiKey, version === '0.2.2-rc.5' ? 'function' : 'undefined')
     const messages = await import(pathToFileURL(path.join(directory, pkg.exports['./message'].default)).href)
-    if (version === '0.3.0-rc.1') {
+    if (version !== '0.2.2-rc.5') {
       assert.equal(messages.extractTextContent([{ type: 'text', text: 'offline' }, { type: 'text', text: ' contract' }]), 'offline contract')
       assert.equal(typeof messages.uniqueRequestImageRefs, 'function')
     }
@@ -128,6 +130,11 @@ for (const version of Object.keys(versions)) {
     assert.match(type('types/types.d.ts'), /interface GenerateOptions/)
     assert.match(type('types/message.d.ts'), /interface SystemPromptMessageSource/)
     assert.match(type('types/assistant-stream.d.ts'), /class AssistantStreamAccumulator/)
+    if (version === '0.4.0-alpha.1') {
+      assert.match(type('types/brand.d.ts'), /ProviderTraceId/)
+      assert.match(type('types/types.d.ts'), /traceId\?: ProviderTraceId/)
+      assert.ok(fs.existsSync(path.join(directory, 'lib/types/output-cap.d.ts')))
+    }
     const instance = adapter()
     for (const method of Object.getOwnPropertyNames(kernel.LlmAdapter.prototype).filter(name => name !== 'constructor')) {
       assert.equal(typeof instance[method], 'function', `structural adapter must supply ${method}`)
@@ -153,7 +160,7 @@ for (const version of Object.keys(versions)) {
       assert.equal(unknown.context, undefined)
       assert.deepEqual(unknown.inputModalities, ['text', 'image'])
     } finally { catalog.pop() }
-    if (version === '0.3.0-rc.1') assert.equal(await host.llm.isModelInCatalog(ROUTE_MAIN, 'contract-model'), true)
+    if (version !== '0.2.2-rc.5') assert.equal(await host.llm.isModelInCatalog(ROUTE_MAIN, 'contract-model'), true)
     const prepared = await host.llm.prepareCall({ provider: ROUTE_MAIN, model: 'contract-model' })
     const chunks = await Array.fromAsync(prepared.stream({ ...prepared.config, messages: [] }))
     assert.equal(chunks.find(chunk => chunk.type === 'text-delta')?.text, 'offline contract')
