@@ -28,28 +28,6 @@
   padding: 15px 16px 14px;
   overflow: hidden;
 }
-/* 左上角一束极淡的光，四张卡位置不同，拼起来像一条扫过的光带。
-   这些卡片同时带 .m-tilt，而 m-tilt 的镜面高光用的是同一个 ::after —— 两条规则
-   抢一个伪元素时后加载的这份会赢，倾斜高光就永远画不出来。用 :not(.m-tilt) 让位，
-   倾斜卡片的 hover 高光由 motion.css 统一负责。 */
-.ov-metric:not(.m-tilt)::after {
-  content: "";
-  position: absolute;
-  top: -40%;
-  left: -10%;
-  width: 70%;
-  height: 180%;
-  pointer-events: none;
-  background: radial-gradient(closest-side, rgb(255 255 255 / 5%), transparent);
-  opacity: 0;
-  transition: opacity var(--dur-slow) var(--ease-out-expo);
-}
-.ov-metric:not(.ov-intent-card):not(.m-tilt):hover::after { opacity: 1; }
-.dashboard .ov-intent-card:not([data-hover-intent="true"])::before,
-.dashboard .ov-intent-card:not([data-hover-intent="true"])::after { opacity: 0; }
-.dashboard .ov-intent-card:not([data-hover-intent="true"]) { transform: none; }
-.dashboard .ov-intent-card.m-tilt { will-change: auto; }
-
 .ov-metric > div:first-child {
   display: flex;
   align-items: flex-start;
@@ -337,9 +315,6 @@
 }
 .dashboard-bottom-grid > .ov-panel { content-visibility: auto; contain-intrinsic-size: auto 260px; }
 
-[data-quality="low"] .dashboard .ov-intent-card { transform: none; }
-[data-quality="low"] .dashboard .ov-intent-card::before,
-[data-quality="low"] .dashboard .ov-intent-card::after { display: none; }
 [data-motion="off"] .ov-chart-bar { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .ov-chart-bar { transition: none; }

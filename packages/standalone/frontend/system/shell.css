@@ -541,17 +541,6 @@ button { font: inherit; color: inherit; }
   background: var(--accent-hover);
   box-shadow: var(--shadow-accent);
 }
-/* 主按钮上掠过一道光：只跑一次，不循环，避免廉价感 */
-.ui-button-default::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, var(--sheen) 50%, transparent 70%);
-  opacity: 0;
-}
-.ui-button-default:not(:disabled):hover::after { animation: m-sheen 900ms var(--ease-out-expo); }
-
 .ui-button-outline {
   background: var(--bg-1);
   border-color: var(--line-2);
@@ -591,11 +580,8 @@ button { font: inherit; color: inherit; }
     box-shadow var(--dur-base) var(--ease-out-expo),
     background-color var(--dur-base) var(--ease-out-expo);
 }
-/* 顶部一道 1px 高光，让卡片看起来有厚度而不是贴纸。
-   加了 .m-spot 的卡片由聚光灯接管同一个 ::before（见 system/motion.css），
-   否则两条规则抢一个伪元素：聚光灯的 inset/height 会被这里的 1px 覆盖，
-   效果变成"只有一条线"，而 useSpotlight 仍在逐帧写坐标。 */
-.ui-card:not(.m-spot)::before {
+/* 顶部一道 1px 高光，让卡片看起来有厚度而不是贴纸。 */
+.ui-card::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
