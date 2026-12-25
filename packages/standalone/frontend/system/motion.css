@@ -75,19 +75,6 @@
   100% { opacity: 1; transform: none; }
 }
 
-/* 柱状图逐根生长 */
-@keyframes m-bar-grow {
-  0%   { transform: scaleY(0); }
-  100% { transform: scaleY(1); }
-}
-
-/* 开关滑块：先压扁再弹到位（"墨水扩散"） */
-@keyframes m-ink-spread {
-  0%   { transform: scaleX(.72) scaleY(1.1); }
-  60%  { transform: scaleX(1.16) scaleY(.9); }
-  100% { transform: none; }
-}
-
 /* 状态点呼吸 */
 @keyframes m-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }

@@ -744,7 +744,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .ui-switch.on { background: var(--accent); border-color: transparent; }
 .ui-switch.on > span { background: var(--accent-ink); transform: translateX(14px); }
 .ui-switch:disabled { opacity: .4; cursor: not-allowed; }
-.ui-switch.on > span { animation: m-ink-spread 320ms var(--ease-spring); }
 
 /* 载入指示 */
 .ui-spinner {
