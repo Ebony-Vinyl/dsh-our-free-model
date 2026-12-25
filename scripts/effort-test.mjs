@@ -216,6 +216,26 @@ check('and with no fallback it respects the free serving-lane ceiling', budgetFo
     const text = chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('')
     check('ordinary markup passes untouched', text, '普通 <div> 标签和结尾的孤立 < 保留')
   })()
+  {
+    const frames = [
+      { type: 'response.output_text.delta', output_index: 0, delta: 'path <' },
+      { type: 'response.output_text.delta', output_index: 1, delta: 'second answer<' },
+      { type: 'response.output_text.delta', output_index: 0, delta: 'a > b done' },
+      { type: 'response.output_text.delta', output_index: 2, delta: '<｜' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]
+    const chunks = []
+    const states = []
+    const stream = readStream(frames.map(frame => JSON.stringify(frame)), 'responses', new Map(), undefined, { onState: state => states.push(state) })
+    for await (const chunk of stream) chunks.push(chunk)
+    check('interleaved DSML prefixes resolve only in their own text block',
+      chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => [chunk.index, chunk.text]),
+      [[0, 'path '], [1, 'second answer'], [0, '<a > b done'], [1, '<'], [2, '<｜']])
+    check('each closed block carries its own text including outstanding prefixes',
+      chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block.text),
+      ['path <a > b done', 'second answer<', '<｜'])
+    check('the answer checkpoint includes all visible deltas', states.at(-1).answerText, 'path second answer<a > b done<<｜')
+  }
   for (const prefix of ['<', '<｜', '<｜DS', '<｜DSML｜']) {
     for (const leading of ['', 'the answer is 5 ']) {
       for (const reasoning of ['', 'thinking first']) {
