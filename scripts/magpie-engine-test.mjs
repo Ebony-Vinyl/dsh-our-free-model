@@ -19,6 +19,7 @@ const servers = []
 const fixture = String.raw`
 import http from 'node:http';
 import fs from 'node:fs';
+import { gzipSync, deflateSync, brotliCompressSync } from 'node:zlib';
 const args = process.argv.slice(2);
 const address = args[args.indexOf('--addr') + 1];
 const port = Number(address.split(':').pop());
@@ -39,6 +40,14 @@ const server = http.createServer(async (req, res) => {
       gateway:process.env.MAGPIE_ADDR, noAccountsEnv:process.env.MAGPIE_NO_ACCOUNTS || ''}));
   } else if (url.pathname === '/api/plugins/listings') {
     res.setHeader('content-type','application/json');
+    if (url.searchParams.has('empty')) { res.statusCode = Number(url.searchParams.get('empty')); res.end(); return }
+    const encoding = url.searchParams.get('encoding');
+    if (encoding) {
+      res.setHeader('content-encoding', encoding);
+      res.end(({ gzip: gzipSync, deflate: deflateSync, br: brotliCompressSync })[encoding](
+        JSON.stringify({ listings: [{ package: '@magpie-community/opencode-workbuddy-auth' }] })));
+      return
+    }
     if (url.searchParams.has('broken')) { res.end(String.fromCharCode(0xFEFF) + '{"listings":[{"package":"@magpie-community/opencode-workbuddy-auth"}'); return }
     res.end(String.fromCharCode(0xFEFF) + JSON.stringify({listings:[
       {package:'@magpie-community/opencode-workbuddy-auth',name:'WorkBuddy',providers:['workbuddy']},
@@ -436,6 +445,43 @@ async function fixtureTests() {
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from([0, 255, 1, 2]))
     assert.equal(await (await fetch(url + prefix + 'download')).text(), '<a href="/raw">raw</a>')
   })
+  await check('a BOM-prefixed policy response is filtered, not forwarded raw', async () => {
+    const owned = engine({ dataDir: await makeFixture('bom-policy'), binary: process.execPath })
+    try {
+      await owned.start()
+      const response = await owned.request('GET', '/api/plugins/listings')
+      assert.equal(response.status, 200)
+      const text = await response.text()
+      assert(!text.includes('workbuddy'), 'a denied listing must not survive on any JSON body')
+      assert.deepEqual(JSON.parse(text).listings.map(row => row.package), ['@magpie-community/opencode-zcode-auth'])
+      const broken = await owned.request('GET', '/api/plugins/listings?broken=1')
+      assert.equal(broken.status, 502, 'unparsable JSON must fail closed instead of passing through')
+      assert(!(await broken.text()).includes('workbuddy'))
+      const url = await mount(owned)
+      const proxied = await fetch(url + prefix + 'api/plugins/listings')
+      assert.equal(proxied.status, 200)
+      assert(!(await proxied.text()).includes('workbuddy'), 'the proxy path filters too')
+      const proxyBroken = await fetch(url + prefix + 'api/plugins/listings?broken=1')
+      assert.equal(proxyBroken.status, 502)
+      assert(!(await proxyBroken.text()).includes('workbuddy'))
+      for (const call of [
+        (method, query) => owned.request(method, '/api/plugins/listings' + query),
+        (method, query) => fetch(url + prefix + 'api/plugins/listings' + query, { method }),
+      ]) {
+        for (const [method, status] of [['HEAD', 200], ['GET', 204], ['GET', 200]]) {
+          const empty = await call(method, '?empty=' + status)
+          assert.equal(empty.status, status)
+          assert.equal(await empty.text(), '')
+        }
+        for (const encoding of ['gzip', 'deflate', 'br']) {
+          const compressed = await call('GET', '?encoding=' + encoding)
+          assert.equal(compressed.status, 200)
+          assert.equal(compressed.headers.get('content-encoding'), null)
+          assert.deepEqual((await compressed.json()).listings, [])
+        }
+      }
+    } finally { await owned.close() }
+  })
   await check('SSE delivers before completion and disconnect cancels upstream', async () => {
     const controller = new AbortController()
     const response = await fetch(url + prefix + 'api/sse', { signal: controller.signal })
@@ -558,27 +604,6 @@ async function fixtureTests() {
     await early.close()
     assert((await outcome) instanceof Error)
     assert.equal(early.status().state, 'closed')
-  })
-  await check('a BOM-prefixed policy response is filtered, not forwarded raw', async () => {
-    const owned = engine({ dataDir: await makeFixture('bom-policy'), binary: process.execPath })
-    try {
-      await owned.start()
-      const response = await owned.request('GET', '/api/plugins/listings')
-      assert.equal(response.status, 200)
-      const text = await response.text()
-      assert(!text.includes('workbuddy'), 'a denied listing must not survive on any JSON body')
-      assert.deepEqual(JSON.parse(text).listings.map(row => row.package), ['@magpie-community/opencode-zcode-auth'])
-      const broken = await owned.request('GET', '/api/plugins/listings?broken=1')
-      assert.equal(broken.status, 502, 'unparsable JSON must fail closed instead of passing through')
-      assert(!(await broken.text()).includes('workbuddy'))
-      const url = await mount(owned)
-      const proxied = await fetch(url + prefix + 'api/plugins/listings')
-      assert.equal(proxied.status, 200)
-      assert(!(await proxied.text()).includes('workbuddy'), 'the proxy path filters too')
-      const proxyBroken = await fetch(url + prefix + 'api/plugins/listings?broken=1')
-      assert.equal(proxyBroken.status, 502)
-      assert(!(await proxyBroken.text()).includes('workbuddy'))
-    } finally { await owned.close() }
   })
   await check('upgrade pause releases the owned child and keeps the optional proxy connected', async () => {
     const owned = engine({ dataDir: await makeFixture('upgrade-pause'), binary: process.execPath })

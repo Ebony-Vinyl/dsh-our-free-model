@@ -7,6 +7,8 @@ import net from 'node:net'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { gunzip, inflate, brotliDecompress } from 'node:zlib'
 import { restrictPermissions } from './open-external.js'
 import { loopbackFetch } from './loopback-fetch.js'
 import { hasEnginePayload, materializeEngine } from './engine-payload.js'
@@ -37,14 +39,25 @@ function engineError(message, statusCode = 503) {
   return Object.assign(new Error(message), { statusCode })
 }
 
-/**
- * Parse a policy-covered engine response before it can reach the caller.
- * A UTF-8 BOM is legal on a JSON document but `JSON.parse` refuses it; strip
- * it rather than treating the body as pass-through prose. `undefined` is the
- * failure sentinel (JSON itself can produce `null`, but never `undefined`).
- */
-function parsePolicyJSON(raw) {
-  try { return JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, '')) } catch { return undefined }
+// Both loopback transports ask for identity but receive raw bytes even when
+// the engine compresses them. Bound the decoded size as well as the wire size.
+const decoders = new Map([
+  ['gzip', promisify(gunzip)], ['deflate', promisify(inflate)], ['br', promisify(brotliDecompress)],
+])
+
+async function filterPolicyBody(pathname, raw, encoding) {
+  if (!raw.length) return raw
+  try {
+    for (const token of String(encoding || 'identity').toLowerCase().split(',').reverse()) {
+      if (token.trim() === 'identity') continue
+      const decode = decoders.get(token.trim())
+      if (!decode) return undefined
+      raw = await decode(raw, { maxOutputLength: MAX_HTML })
+    }
+    if (!raw.length) return raw
+    const value = JSON.parse(new TextDecoder().decode(raw))
+    return Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
+  } catch { return undefined }
 }
 
 const POLICY_JSON_FAILURE = 'Engine response is not valid JSON'
@@ -865,15 +878,14 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
       }
       if (response.ok && policyResponse(pathname) && /json/i.test(response.headers.get('content-type') || '')) {
         const raw = await readBounded(response.body, MAX_HTML, signal)
-        const value = parsePolicyJSON(raw)
-        if (value === undefined) {
+        const filtered = await filterPolicyBody(pathname, raw, response.headers.get('content-encoding'))
+        if (filtered === undefined) {
           finish()
           return new Response(policyFailureBody(), {
             status: 502, statusText: 'Bad Gateway',
             headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
           })
         }
-        const filtered = Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
         const headers = new Headers(response.headers)
         for (const key of ['content-length', 'content-encoding', 'etag']) headers.delete(key)
         finish()
@@ -1044,8 +1056,8 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
             let body
             if (keys) body = publicKeyListing(raw)
             else if (policy) {
-              const value = parsePolicyJSON(raw)
-              if (value === undefined) {
+              body = await filterPolicyBody(pathname, raw, outgoing['content-encoding'])
+              if (body === undefined) {
                 const failure = policyFailureBody()
                 for (const key of Object.keys(outgoing)) delete outgoing[key]
                 outgoing['content-type'] = 'application/json; charset=utf-8'
@@ -1055,7 +1067,6 @@ export function createMagpieEngine({ dataDir, logger, binary } = {}) {
                 res.end(failure, finish)
                 return
               }
-              body = Buffer.from(JSON.stringify(filterEngineJSON(pathname, value)))
             } else body = Buffer.from(rewriteHTML(raw.toString('utf8'), pathname, prefix, mount))
             for (const key of ['content-length', 'content-encoding', 'etag', 'last-modified', 'accept-ranges', 'content-range']) delete outgoing[key]
             outgoing['content-length'] = body.length
