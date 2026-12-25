@@ -39,7 +39,7 @@ import net from 'node:net'
 import path from 'node:path'
 import tls from 'node:tls'
 import { loadEacRootCa } from './eac.js'
-import { RELEASE_REPOSITORY, fetchReleaseNotes } from '../packages/standalone/release-notes.mjs'
+import { RELEASE_REPOSITORY, fetchReleaseNotes, readBounded } from '../packages/standalone/release-notes.mjs'
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 
@@ -150,7 +150,7 @@ function parseItem(row, now) {
   const title = typeof row.title === 'string' ? row.title.trim().slice(0, 200) : ''
   if (title === '') return undefined
   const html = typeof row.html === 'string' ? row.html : ''
-  if (html.length > MAX_HTML_BYTES) return undefined
+  if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) return undefined
   const createdAt = timestamp(row.createdAt) ?? 0
   const expiresAt = timestamp(row.expiresAt)
   if (expiresAt !== undefined && expiresAt <= now) return undefined
@@ -215,9 +215,16 @@ export async function fetchFeed(sources, { timeoutMs = 15000, fetchImpl = fetch 
         failures.push(`${source} -> HTTP ${response.status}`)
         continue
       }
-      const text = await response.text()
-      if (text.length > MAX_FEED_BYTES) { failures.push(`${source} -> feed too large`); continue }
-      const feed = parseFeed(JSON.parse(text))
+      // Older injected transports expose text() only. Bound real response
+      // streams before decoding, and preserve Response.text()'s BOM handling.
+      const text = response.body?.getReader
+        ? await readBounded(response, MAX_FEED_BYTES)
+        : await response.text()
+      if (!text || Buffer.byteLength(text, 'utf8') > MAX_FEED_BYTES) {
+        failures.push(`${source} -> empty feed or feed too large`)
+        continue
+      }
+      const feed = parseFeed(JSON.parse(text.replace(/^\uFEFF/, '')))
       return { feed, source }
     } catch (error) {
       failures.push(`${source} -> ${error?.message ?? error}`)
