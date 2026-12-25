@@ -1383,16 +1383,19 @@ async function responsesEndpoint(req, res, complete, options = {}) {
   // `instructions` is the Responses spelling of a system prompt and
   // `max_output_tokens` of the generation ceiling; dropping either made the
   // endpoint read compatible while silently ignoring what callers asked for.
+  // Keep the original in responsesBody. The normalized transcript already
+  // carries this prompt, so subscription adapters must not prepend it again.
+  const { instructions, ...settings } = body
   const input = []
-  if (typeof body.instructions === 'string' && body.instructions !== '') {
-    input.push({ role: 'system', content: body.instructions })
+  if (typeof instructions === 'string' && instructions !== '') {
+    input.push({ role: 'system', content: instructions })
   }
   if (Array.isArray(body.input)) input.push(...body.input)
   else if (body.input !== undefined) input.push(body.input)
   else if (Array.isArray(body.messages)) input.push(...body.messages)
   const effort = callerEffort(body)
   const openAi = {
-    ...body,
+    ...settings,
     input,
     ...(typeof body.max_output_tokens === 'number' ? { max_tokens: body.max_output_tokens } : {}),
     ...effort === undefined ? {} : { reasoning_effort: effort },
