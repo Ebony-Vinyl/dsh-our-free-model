@@ -127,6 +127,21 @@ DSH_HOME= dsh --profile  --dump-config | grep our-free-model
 
 ## 常见安装报错
 
+### `ARTIFACT_VERIFIER_FILE_UNSAFE`（旧版插件加载失败）
+
+如果 DSH 已列出并启用 OFM，但模型选择器里没有免费车道，先在 DSH 日志里查找
+`failed to import` 和 `ARTIFACT_VERIFIER_FILE_UNSAFE`。部分 2.9.3 及更早的安装使用
+pnpm 硬链接，旧版校验器会因文件链接数大于 1 而拒绝加载，插件设置页也可能无法打开。
+[修复 #1034](https://github.com/Ebony-Vinyl/dsh-our-free-model/pull/1034) 已随 3.0.0 发布。
+
+请通过原安装渠道更新到包含该修复的版本，然后重启 DSH。
+
+- DSH 桌面端用宿主的「设置 → 插件」更新。
+- 纯 Web profile 如果原先安装的是官方 npm 包，运行 `dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model`。将 `web` 换成实际的 profile 名称。
+- 本地安装使用[正式发布页](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)的插件包更新。托管安装请联系整合包维护者，详见[安装归属](install-ownership.md)。
+
+重启后确认模型选择器中出现 OFM 模型。新版仍会检查文件类型、符号链接、大小与内容摘要。如果错误仍在，请记录实际加载的插件版本、安装方式和出错文件路径，提交反馈前隐去用户名等个人信息。
+
 ### `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`
 
 该问题源于目标 profile 的 pnpm 状态，与插件仓库无关（报错发生在下载插件之前）：profile 中已有的
