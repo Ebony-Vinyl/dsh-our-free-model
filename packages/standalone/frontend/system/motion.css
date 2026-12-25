@@ -71,6 +71,7 @@
 }
 
 @keyframes m-spin { to { transform: rotate(360deg); } }
+@keyframes m-busy-fade { from { opacity: .9; } to { opacity: .35; } }
 
 /* 载入条：不确定进度，来回滑动 */
 @keyframes m-slide {
@@ -295,18 +296,19 @@ main,
   }
   .m-reveal.is-armed > * { opacity: 1; transform: none; }
   .m-field .m-dust { display: none; }
-  .m-field .m-aurora,
-  .m-field .m-scan { display: none; }
-  .m-tilt,
-  .m-magnetic { transform: none !important; }
-  .m-spot::before,
-  .m-tilt::after { display: none; }
+  .m-field .m-aurora { display: none; }
+  /* 转圈停住会像卡死，换成不位移的透明度缓变；侧栏开关关闭动效时仍保持静止。 */
+  :root:not([data-motion="off"]) :is(.ui-spinner, .spinning) { animation: m-busy-fade 1.2s ease-in-out infinite alternate !important; }
 }
 
 /* ── 闸门 2：用户关闭动效 ─────────────────────────────────────────────────── */
 [data-motion="off"] *,
 [data-motion="off"] *::before,
-[data-motion="off"] *::after {
+[data-motion="off"] *::after,
+/* 与插件共用的样式里有带 !important 的动画和过渡，重复类名是为了压过它们 */
+[data-motion="off"] .ofm_root.ofm_root.ofm_root *,
+[data-motion="off"] .ofm_root.ofm_root.ofm_root *::before,
+[data-motion="off"] .ofm_root.ofm_root.ofm_root *::after {
   animation: none !important;
   transition: none !important;
 }
