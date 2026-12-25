@@ -995,16 +995,15 @@ export function createExtensionRuntime({
       }
       const raw = Buffer.from(await response.arrayBuffer())
       assertRunning()
-      // The registry's builder signs the decoded source: `size` counts UTF-8
-      // code units and the digest runs over the re-encoded text. Accept that
-      // convention first, then the raw-byte convention for binary assets — the
-      // digest decides which one applies, and the stored bytes are the ones the
-      // signature actually covers.
+      // Legacy registries also signed decoded text with its UTF-16 length.
+      // Only accept that size when its re-encoded bytes match the signed digest.
       const text = new TextDecoder().decode(raw)
       const textBytes = Buffer.from(text, 'utf8')
       const textDigest = crypto.createHash('sha256').update(textBytes).digest('hex')
       if (textDigest === file.sha256) {
-        if (text.length !== file.size) throw new Error(`${file.path} is ${text.length} characters, the registry signed ${file.size}`)
+        if (textBytes.length !== file.size && text.length !== file.size) {
+          throw new Error(`${file.path} is ${textBytes.length} bytes, the registry signed ${file.size}`)
+        }
         return { bytes: textBytes, text }
       }
       const byteDigest = crypto.createHash('sha256').update(raw).digest('hex')
@@ -1017,6 +1016,8 @@ export function createExtensionRuntime({
   }
 
   function scanInstalledFile(manifest, file, bytes) {
+    const maxBytes = file.path === manifest.main ? EXTENSION_SOURCE_MAX_BYTES : PAGE_ASSET_MAX_BYTES
+    if (bytes.length > maxBytes) return { ok: false, violations: [`${file.path} exceeds ${maxBytes} bytes`] }
     const name = file.path.toLowerCase()
     const text = bytes.toString('utf8')
     if (file.path === manifest.main) return scanExtensionSource(text, { manifest })
