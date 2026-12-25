@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom'
 import brandMark from '../../../../icon.svg?inline'
 import { t, getLocale as locale, switchLocale } from '../i18n.mjs'
 import { Badge, Button } from './ui'
+import { motionAllowed } from '../motion'
 import { useMotionSetting } from '../motion/hooks'
 import { useMotionField } from '../motion/field'
 import { useAgentGraphSummary } from '../agent-graph'
@@ -173,9 +174,8 @@ function useTheme() {
   }
   const toggle = (origin?: Origin) => {
     const next = theme === 'dark' ? 'light' : 'dark'
-    // 没有 View Transition、或用户要求减少动效时直接切换，不做扩散。
-    if (!origin || typeof document.startViewTransition !== 'function'
-      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { apply(next); return }
+    // 没有 View Transition、或用户在系统或侧栏关闭了动效时直接切换，不做扩散。
+    if (!origin || typeof document.startViewTransition !== 'function' || !motionAllowed()) { apply(next); return }
     const root = document.documentElement
     // 半径取按钮中心到视口最远角的距离，保证圆盘一定盖满整屏。
     const radius = Math.hypot(Math.max(origin.x, window.innerWidth - origin.x), Math.max(origin.y, window.innerHeight - origin.y))
@@ -185,7 +185,24 @@ function useTheme() {
     // 扩散期间关掉 300ms 的底色过渡，否则"新主题"快照会抓到过渡中间色。
     root.classList.add('theme-transitioning')
     const transition = document.startViewTransition(() => { flushSync(() => apply(next)) })
+    // 扩散期间页面是快照，点击只会落到根元素上。按下时立即结束扩散，
+    // 再把这次点击转给指针下的控件，否则用户的操作会丢失。
+    const forward = (event: MouseEvent) => {
+      if (event.target !== root) return
+      const { clientX, clientY } = event
+      void transition.finished.then(() => {
+        const hit = document.elementFromPoint(clientX, clientY)
+        hit?.closest<HTMLElement>('a, button, input, select, textarea')?.focus({ preventScroll: true })
+        hit?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY }))
+      })
+    }
+    const interrupt = () => {
+      document.addEventListener('click', forward, { capture: true, once: true })
+      transition.skipTransition()
+    }
+    document.addEventListener('pointerdown', interrupt, { capture: true, once: true })
     const finish = () => {
+      document.removeEventListener('pointerdown', interrupt, true)
       root.classList.remove('theme-transitioning')
       root.style.removeProperty('--theme-reveal-x')
       root.style.removeProperty('--theme-reveal-y')

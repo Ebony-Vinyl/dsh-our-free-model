@@ -323,7 +323,7 @@ main,
 }
 ::view-transition-new(root) {
   z-index: 2;
-  animation: theme-reveal-in 560ms var(--ease-glide) both;
+  animation: theme-reveal-in 240ms var(--ease-glide) both;
 }
 @keyframes theme-reveal-in {
   from { clip-path: circle(0 at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%)); }
