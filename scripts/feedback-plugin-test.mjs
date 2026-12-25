@@ -63,8 +63,8 @@ const feedback = createFeedback({ settings: () => settings, persist })
 
 try {
   await check('未配置 feedbackUrl 时回落到新网关上的收集器', () => {
-    assert.equal(feedbackBaseOf(() => ({ feedbackUrl: '' })), 'https://202.189.51.40/feedback')
-    assert.equal(feedbackBaseOf(() => ({})), 'https://202.189.51.40/feedback')
+    assert.equal(feedbackBaseOf(() => ({ feedbackUrl: '' })), 'https://64.178.100.105/feedback')
+    assert.equal(feedbackBaseOf(() => ({})), 'https://64.178.100.105/feedback')
   })
 
   await check('自定义基址保留路径，只削掉结尾斜杠', () => {

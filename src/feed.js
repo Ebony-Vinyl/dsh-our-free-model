@@ -613,11 +613,16 @@ export class ReleaseAnnouncementStore {
 // but that one is bound to the paid EAC gateway and validates a star; a change
 // made for feedback must never be able to break the paid lane.
 
-// The collector now runs on the replacement gateway host. An explicit
+// The collector runs on the replacement gateway host, the same one named by the
+// sealed EAC credential (`https://64.178.100.105/eac/v1`). An explicit
 // `settings.feedbackUrl` still wins (self-hosted collectors keep working); the
 // default is this host because it is the one every paid-lane user can already
 // reach, and it is the only one whose certificate this plugin can validate.
-const FEEDBACK_DEFAULT_BASE = 'https://202.189.51.40/feedback'
+//
+// The old host 202.189.51.40 answers 500 {"error":"internal"} from its
+// collector, which surfaces as 「反馈服务器返回错误：internal」 and blocks the
+// GitHub login and submission (#1404).
+const FEEDBACK_DEFAULT_BASE = 'https://64.178.100.105/feedback'
 const FEEDBACK_MAX_TITLE = 120
 const FEEDBACK_MAX_DETAIL = 8000
 const FEEDBACK_KINDS = new Set(['bug', 'wish'])

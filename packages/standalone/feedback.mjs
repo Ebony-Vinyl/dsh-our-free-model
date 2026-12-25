@@ -15,10 +15,14 @@ import https from 'node:https'
 import tls from 'node:tls'
 import { loadEacRootCa } from '../../src/eac.js'
 
-// 收集端现在跑在替换后的网关主机上。显式 `settings.feedbackUrl` 仍然优先
+// 收集端现在跑在替换后的网关主机上（与封存凭据里的 EAC 网关同一台：
+// https://64.178.100.105/eac/v1）。显式 `settings.feedbackUrl` 仍然优先
 // （自建收集器不受影响）；默认值用这台主机，因为付费通道用户本来就能连到它，
 // 而且它是本插件唯一能验证证书的那一台。
-const DEFAULT_BASE = 'https://202.189.51.40/feedback'
+//
+// 旧主机 202.189.51.40 上的收集端返回 500 {"error":"internal"}，用户看到的
+// 是「反馈服务器返回错误：internal」，GitHub 登录与提交全部失败（#1404）。
+const DEFAULT_BASE = 'https://64.178.100.105/feedback'
 const MAX_TITLE = 120
 const MAX_DETAIL = 8000
 const KINDS = new Set(['bug', 'wish'])

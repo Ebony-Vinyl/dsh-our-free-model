@@ -196,8 +196,8 @@ try {
   })
 
   await check('未配置 feedbackUrl 时回落到新网关上的收集器', () => {
-    assert.equal(baseOf(() => ({ feedbackUrl: '' })), 'https://202.189.51.40/feedback')
-    assert.equal(baseOf(() => ({})), 'https://202.189.51.40/feedback')
+    assert.equal(baseOf(() => ({ feedbackUrl: '' })), 'https://64.178.100.105/feedback')
+    assert.equal(baseOf(() => ({})), 'https://64.178.100.105/feedback')
   })
 } finally {
   stub.close()
