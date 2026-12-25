@@ -103,8 +103,6 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 
 <img src="docs/images/rails/p-chat.svg" width="21" alt="" align="middle"> **接入模型**　[免费车道](docs/features.md#免费车道)和 Kilo 免费池无需账号或 Key。也可以用[已有账号](docs/features.md#账号渠道与-eac)、[自己的 Key 或本地端点](docs/features.md#聚合渠道)。
 
-**LobsterAI 账号渠道：** 已有账号禁用反馈，原因及影响范围待核实，使用前请阅读[风险说明](docs/features.md#账号渠道与-eac)。
-
 TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号的数量和缓存状态。[签到、限流与输出上限](docs/features.md#账号渠道与-eac)
 
 <img src="docs/images/rails/p-net.svg" width="21" alt="" align="middle"> **共用接口**　[本地网关](docs/features.md#本地网关)支持 OpenAI Chat Completions、Responses 和 Anthropic Messages。可以配置[自动降级](docs/features.md#路由)、[省 Token](docs/features.md#省-token)，在[看板](docs/features.md#看板与界面)查看用量、速度和首字延迟。
