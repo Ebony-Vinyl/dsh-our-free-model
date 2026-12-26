@@ -57,6 +57,7 @@ import {
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
 import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
 import { classifyTraeError, classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { sendTraeRemoteSession } from './trae-remote-session.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
 import { retryAfterMsFromResponse } from './retry-after.js'
@@ -1768,6 +1769,33 @@ export class TraeAdapter extends LlmAdapter {
     legacyChannel?: string,
     currentResults?: readonly TraeToolResult[],
   ): Promise<{ response: Response; maxTokens: number }> {
+    // #1460：官方 3.4.38 Agent 的 remote chat-session 传输。默认关闭；
+    // 只有显式 DSH_TRAE_REMOTE_SESSION=1 且本轮是无工具/无图片的纯文本时
+    // 才启用，失败或不适用的请求原样回落到既有 llm_utils_chat/raw_chat。
+    if (currentResults === undefined || currentResults.length === 0) {
+      let remoteDispatched = false
+      const remoteFetch: typeof fetch = (input, init) => {
+        if (remoteDispatched) return this.fetchImpl(input, init)
+        remoteDispatched = true
+        return dispatchAttempt(() => {
+          const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
+          if (dispatched) dispatched.id = accountId
+          if (accountId) reportLedgerAccount(this.product.id, accountId)
+          return this.fetchImpl(input, init)
+        }, accountId)
+      }
+      const remote = await sendTraeRemoteSession(credential, {
+        model: route.meta?.id ?? options.model,
+        configName: route.meta?.id,
+        messages: wireMessages,
+        system: options.system,
+        tools: options.tools,
+        signal: options.signal,
+        fetchImpl: remoteFetch,
+        logger: this.options.logger,
+      })
+      if (remote !== undefined) return { response: remote, maxTokens: 0 }
+    }
     const openaiBody: Record<string, unknown> = {
       model: options.model,
       messages: wireMessages,
