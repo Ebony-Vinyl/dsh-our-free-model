@@ -424,6 +424,8 @@ try {
     const saved = JSON.parse(fs.readFileSync(service.keyFile, 'utf8'))
     for (const [name, value] of Object.entries(patch)) assert.equal(saved[name], value)
     assert.equal((await request('/v1/models', { headers: { authorization: `Bearer ${key}` } })).status, 503)
+    // Windows probes the management page before the one-time login.
+    assert.equal((await request('/', { method: 'HEAD', cookie: null })).status, 200)
     assert.equal((await request('/')).status, 200)
     assert.equal((await request('/api/management/summary')).status, 200)
     const before = calls

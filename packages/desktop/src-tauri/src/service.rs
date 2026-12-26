@@ -305,6 +305,11 @@ impl ServiceProcess {
         }
     }
 
+    #[cfg(windows)]
+    pub fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     pub fn data_dir(&self) -> &Path { &self.data_dir }
 }
 
