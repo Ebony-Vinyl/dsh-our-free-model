@@ -90,7 +90,7 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 <img src="docs/images/rails/p-case.svg" width="21" alt="" align="middle"> **手工安装**　将可信安装包放入 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` 的 `dependencies` 中加入以下条目。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.6.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.7.tgz"
 ```
 
 <a name="安装遇到问题"></a>把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`，安装包文件名应与仓库版本一致。详见[安装与排错](docs/install.md)。
