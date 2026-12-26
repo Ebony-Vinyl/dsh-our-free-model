@@ -1,7 +1,7 @@
 /**
  * Run every offline suite in one command.
  *
- *     node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>]
+ *     node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>] [--shard <index>/<total>] [--list]
  *
  * These are the checks that need no network and spend no free-lane quota: each
  * one mounts the real module against a local stand-in. The live end-to-end run
@@ -20,11 +20,15 @@ import { testEnvironment } from './test-environment.mjs'
 
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
 const failureLogDir = path.join(scriptsDir, '..', '.verify', 'test-all')
-const options = { mode: 'all', only: null }
+const options = { mode: 'all', only: null, shard: null }
 for (let index = 2; index < process.argv.length; index += 1) {
   const flag = process.argv[index]
-  if (!['--mode', '--only'].includes(flag) || !process.argv[index + 1] || process.argv[index + 1].startsWith('--')) {
-    console.error(`usage: node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>] (invalid ${flag})`)
+  if (flag === '--list') {
+    options.list = true
+    continue
+  }
+  if (!['--mode', '--only', '--shard'].includes(flag) || !process.argv[index + 1] || process.argv[index + 1].startsWith('--')) {
+    console.error(`usage: node scripts/test-all.mjs [--mode all|contributor|release] [--only <name>] [--shard <index>/<total>] [--list] (invalid ${flag})`)
     process.exit(1)
   }
   options[flag.slice(2)] = process.argv[++index]
@@ -407,6 +411,78 @@ if (only !== null && suites.length === 0) {
 }
 
 /**
+ * CI shards: `--shard 2/6` keeps one bucket of the selected suites.
+ *
+ * The offline job is a single process, so its wall time is the sum of every
+ * suite. Each shard recomputes the same weighted assignment and runs only its
+ * own bucket: runners share no state, there is no coordinator step, and a
+ * suite added or removed later only shifts the remaining ones. Weights are
+ * measured wall time on ubuntu-latest (scripts/ci-suite-weights.json); an
+ * unknown suite gets the default weight so it still lands in a bucket.
+ */
+function readSuiteWeights() {
+  const file = path.join(scriptsDir, 'ci-suite-weights.json')
+  const fallback = { defaultMs: 300, weights: {} }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const weights = {}
+    for (const [name, ms] of Object.entries(parsed.weights ?? {})) {
+      if (Number.isFinite(ms) && ms > 0) weights[name] = ms
+    }
+    const defaultMs = Number.isFinite(parsed.defaultMs) && parsed.defaultMs > 0 ? parsed.defaultMs : fallback.defaultMs
+    return { defaultMs, weights }
+  } catch (error) {
+    console.warn(`warning: ${path.basename(file)} unreadable (${error.message}); sharding with the default weight`)
+    return fallback
+  }
+}
+
+function parseShard(value) {
+  if (value === null) return null
+  const match = /^([1-9]\d{0,2})\/([1-9]\d{0,2})$/.exec(value)
+  if (!match) {
+    console.error(`invalid --shard "${value}" — expected <index>/<total>, for example 2/6`)
+    process.exit(1)
+  }
+  const index = Number(match[1])
+  const total = Number(match[2])
+  if (index > total) {
+    console.error(`invalid --shard "${value}" — index ${index} is above total ${total}`)
+    process.exit(1)
+  }
+  return { index, total }
+}
+
+function shardSuites(allSuites, total) {
+  const { defaultMs, weights } = readSuiteWeights()
+  const weightOf = name => weights[name] ?? defaultMs
+  const buckets = Array.from({ length: total }, () => [])
+  const loads = new Array(total).fill(0)
+  // Longest first: the 60s suites set the floor for whichever shard takes them,
+  // so packing them before the hundreds of 100ms suites keeps buckets even.
+  const ordered = [...allSuites].sort((left, right) => weightOf(right[0]) - weightOf(left[0]) || left[0].localeCompare(right[0]))
+  for (const suite of ordered) {
+    let target = 0
+    for (let candidate = 1; candidate < total; candidate += 1) {
+      if (loads[candidate] < loads[target]) target = candidate
+    }
+    loads[target] += weightOf(suite[0])
+    buckets[target].push(suite)
+  }
+  return buckets
+}
+
+const shard = parseShard(options.shard)
+if (shard !== null) {
+  suites.splice(0, suites.length, ...shardSuites(suites, shard.total)[shard.index - 1])
+}
+
+if (options.list) {
+  for (const [name] of suites) console.log(name)
+  process.exit(0)
+}
+
+/**
  * A suite that hangs must leave enough output to identify where it stopped.
  *
  * One of these bound a fixed port, lost the race to a suite running beside it, and
@@ -470,7 +546,8 @@ function runSuite(script, args, timeoutMs = SUITE_TIMEOUT_MS, suiteOptions = {})
 }
 
 const results = []
-console.log(`test mode: ${mode}${mode === 'contributor' ? ' — code checks only; release readiness is checked separately' : ''}`)
+const shardLabel = shard === null ? '' : ` — shard ${shard.index}/${shard.total} (${suites.length} suites)`
+console.log(`test mode: ${mode}${shardLabel}${mode === 'contributor' ? ' — code checks only; release readiness is checked separately' : ''}`)
 for (const [name, script, args, timeoutMs, suiteOptions] of suites) {
   const run = await runSuite(script, args, timeoutMs, suiteOptions)
   const output = `${run.stdout}${run.stderr}`.trimEnd().split('\n')
