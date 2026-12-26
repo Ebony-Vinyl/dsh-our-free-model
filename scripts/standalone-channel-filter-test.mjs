@@ -14,6 +14,12 @@ function filterChannels(statuses, filter, search = '', providerText = (provider,
     rows, labels: ['all', 'connected', 'pending'].map(id => (${label}))
   })`, {
     statuses, filter, search, selected: undefined, providerText,
+    summary: { nativeChannels: [], catalog: [] },
+    useMemo: callback => callback(),
+    preferences: { order: [], hidden: [] },
+    usageModels: [],
+    managing: false,
+    showHidden: false,
     providers: [
       { id: 'connected', name: '已接入渠道', org: '测试' },
       { id: 'pending', name: '待接入渠道', org: '测试' },

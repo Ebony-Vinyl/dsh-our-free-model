@@ -552,7 +552,7 @@ let boundPort = 0
   check('the combo editor answers', combos.status, 200)
   check('with the stored chain', combos.json.combos[0].id, 'combo:never-fails')
   checkThat('and a model list to pick from', combos.json.models.length >= 3, String(combos.json.models.length))
-  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace'])
+  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'])
   const unknownRow = combos.json.models.find(row => row.id === 'open_router/alpha-model')
   checkThat('model picker keeps unknown aggregate limits unknown', unknownRow && unknownRow.contextWindow == null && unknownRow.maxOutput == null, 'invented aggregate limits')
   checkThat('model picker preserves published context and output limits',

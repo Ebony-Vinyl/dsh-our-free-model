@@ -302,7 +302,7 @@
     }
 
     function ChannelCard(props) {
-      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false } = props
+      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false, selectable = false, selected = false, onSelect, hidden = false, onHide } = props
       const display = channelDisplay(channel, t)
       const [open, setOpen] = useState(null)
       const [accounts, setAccounts] = useState(undefined)
@@ -864,6 +864,7 @@
         style: { '--chan-accent': channel.accent },
       },
         h('div', { className: 'ofm_chanhead' },
+          selectable ? h('input', { type: 'checkbox', className: 'ofm_chansel', checked: selected, 'aria-label': t('chan.select'), onChange: () => onSelect?.(channel.id) }) : null,
           h('span', { className: 'ofm_chanlogo', 'aria-hidden': 'true' },
             CHANNEL_ICONS[channel.id] !== undefined
               ? h('img', { src: CHANNEL_ICONS[channel.id], alt: '' })
@@ -884,7 +885,8 @@
             label: t('chan.providerSwitch'),
             disabled: busy !== '' || !rpc || status === undefined,
             onChange: () => void toggleProvider(),
-          })),
+          }),
+          onHide ? h('button', { type: 'button', className: 'ofm_btn ghost ofm_chanhide', onClick: () => onHide(channel.id) }, hidden ? t('chan.unhide') : t('chan.hide')) : null),
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
@@ -929,6 +931,10 @@
           className: compact ? 'ofm_directorydetail' : undefined, id: `ofm-channel-${channel.id}`,
         },
         h('div', { className: 'ofm_chanacts' },
+          onHide ? h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '',
+            onClick: () => onHide(channel.id),
+          }, hidden ? t('chan.unhide') : t('chan.hide')) : null,
           channel.id === 'zcode' ? h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('chan.zcode.provider') },
             h('button', {
               type: 'button', disabled: busy !== '' || !rpc,
@@ -1369,10 +1375,81 @@
     }
 
     function ChannelsPage(props) {
-      const { t, ctx, summary } = props
+      const { t, ctx, summary, goStudio, stats } = props
       const { available, rpc } = useChannelRpc(ctx)
       const [query, setQuery] = useState('')
       const [filter, setFilter] = useState('')
+      const [source, setSource] = useState('classic')
+      const [nativeKind, setNativeKind] = useState('account')
+      const [preferences, setPreferences] = useState({ order: [], hidden: [] })
+      const [managing, setManaging] = useState(false)
+      const [selectedKeys, setSelectedKeys] = useState([])
+      const [showHidden, setShowHidden] = useState(false)
+      const [prefsBusy, setPrefsBusy] = useState(false)
+      const prefKey = (kind, id) => `${kind}:${id}`
+      useEffect(() => {
+        let live = true
+        api('/channels/preferences').then(value => {
+          if (live && value?.preferences) setPreferences(value.preferences)
+        }).catch(() => {})
+        return () => { live = false }
+      }, [])
+      const savePreferences = async next => {
+        const previous = preferences
+        setPreferences(next); setPrefsBusy(true)
+        try {
+          const value = await post('/channels/preferences', next, 20000)
+          if (value?.preferences) setPreferences(value.preferences)
+        } catch (error) {
+          setPreferences(previous)
+          setPrefsBusy(false)
+          showToast({ title: t('chan.error').replace('{reason}', String(error?.message ?? error)).slice(0, 120), tone: 'warn' })
+          return
+        }
+        finally { setPrefsBusy(false) }
+      }
+      const usageByKey = useMemo(() => {
+        const catalog = new Map((summary?.catalog ?? []).map(row => [row.id, row]))
+        const map = new Map()
+        for (const row of stats?.models ?? []) {
+          const entry = catalog.get(row.id)
+          const key = entry?.packageId && entry?.providerId
+            ? prefKey('native', `${entry.packageId}/${entry.providerId}`)
+            : entry?.channel ? prefKey('classic', entry.channel) : ''
+          if (key) map.set(key, (map.get(key) ?? 0) + (Number(row.calls) || 0))
+        }
+        return map
+      }, [summary?.catalog, stats?.models])
+      const orderIndex = useMemo(() => new Map(preferences.order.map((key, index) => [key, index])), [preferences.order])
+      const hiddenSet = useMemo(() => new Set(preferences.hidden), [preferences.hidden])
+      const compareChannels = (kind, left, right, leftConnected, rightConnected) => {
+        const leftKey = prefKey(kind, left.id), rightKey = prefKey(kind, right.id)
+        const leftOrder = orderIndex.get(leftKey), rightOrder = orderIndex.get(rightKey)
+        if (leftOrder !== undefined || rightOrder !== undefined) return (leftOrder ?? Number.MAX_SAFE_INTEGER) - (rightOrder ?? Number.MAX_SAFE_INTEGER)
+        const leftUse = usageByKey.get(leftKey) ?? 0, rightUse = usageByKey.get(rightKey) ?? 0
+        if (leftUse !== rightUse) return rightUse - leftUse
+        if (leftConnected !== rightConnected) return rightConnected ? 1 : -1
+        return (left.name ?? '').localeCompare(right.name ?? '')
+      }
+      const toggleSelected = key => setSelectedKeys(current => current.includes(key) ? current.filter(value => value !== key) : [...current, key])
+      const applyOrder = (kind, currentRows, move) => {
+        const keys = currentRows.map(row => prefKey(kind, row.id))
+        const chosen = keys.filter(key => selectedKeys.includes(key))
+        if (!chosen.length) return
+        const rest = keys.filter(key => !selectedKeys.includes(key))
+        let nextKeys
+        if (move === 'top') nextKeys = [...chosen, ...rest]
+        else {
+          const first = keys.indexOf(chosen[0]), last = keys.lastIndexOf(chosen[chosen.length - 1])
+          const target = move === 'up'
+            ? Math.max(0, keys.slice(0, first).filter(key => !selectedKeys.includes(key)).length - 1)
+            : Math.min(rest.length, keys.slice(0, last + 1).filter(key => !selectedKeys.includes(key)).length + 1)
+          nextKeys = [...rest.slice(0, target), ...chosen, ...rest.slice(target)]
+        }
+        const sourceKeys = new Set(keys)
+        const other = preferences.order.filter(key => !sourceKeys.has(key))
+        void savePreferences({ ...preferences, order: [...other, ...nextKeys] })
+      }
       // The pack runs a daily auto check-in engine across the credit channels;
       // this page is where it is switched and watched (usage.autoCheckin).
       const [auto, setAuto] = useState(undefined)
@@ -1455,11 +1532,23 @@
       const connected = CHANNEL_PROVIDERS.filter(row => stateOf(row) === 'connected').length
       const needle = query.trim().toLowerCase()
       const rows = CHANNEL_PROVIDERS.filter(channel => {
+        if (!showHidden && !managing && hiddenSet.has(prefKey('classic', channel.id))) return false
         const display = channelDisplay(channel, t)
         return (filter === '' || (statuses !== undefined || !available) && stateOf(channel) === filter)
           && (needle === '' || `${channel.id} ${channel.name} ${channel.org} ${display.name} ${display.org}`.toLowerCase().includes(needle))
       })
-        .sort((left, right) => Number(stateOf(right) === 'connected') - Number(stateOf(left) === 'connected'))
+        .sort((left, right) => compareChannels('classic', left, right, stateOf(left) === 'connected', stateOf(right) === 'connected'))
+      const nativeChannels = summary?.nativeChannels ?? []
+      const nativeAccountChannels = nativeChannels.filter(channel => channel.kind !== 'tool')
+      const nativeRows = nativeChannels.filter(channel => {
+        if (!showHidden && !managing && hiddenSet.has(prefKey('native', channel.id))) return false
+        if (nativeKind === 'account' && channel.kind === 'tool') return false
+        if (nativeKind === 'tool' && channel.kind !== 'tool') return false
+        const connected = channel.state !== 'disabled' && channel.accounts.enabled > 0
+        return (filter === '' || (filter === 'connected' ? connected : filter === 'closed' ? false : !connected))
+          && (needle === '' || `${channel.name} ${channel.providerId} ${channel.packageId}`.toLowerCase().includes(needle))
+      }).sort((left, right) => compareChannels('native', left, right, left.accounts.enabled > 0, right.accounts.enabled > 0))
+      const nativeConnected = nativeAccountChannels.filter(channel => channel.state !== 'disabled' && channel.accounts.enabled > 0).length
       const failed = !ready && pack.state === 'failed'
 
       return h('div', { className: 'ofm_page' },
@@ -1472,47 +1561,110 @@
             h(EffectBadge, { t, kind: 'live' }),
               h(Pill, { strong: true, tone: ready ? 'ok' : failed ? 'err' : 'warn' },
                 ready ? `${connected}/${CHANNEL_PROVIDERS.length} ${t('chan.state.on')}` : t('chan.state.off')),
+              h(Pill, null, `${t('chan.sourceNative')} ${nativeConnected}/${nativeAccountChannels.length}`),
               h(Pill, null, `${t('chan.meta.accounts')} ${statuses === undefined ? '—' : CHANNEL_PROVIDERS.reduce((sum, row) => sum + (statuses[row.id]?.accounts?.enabled ?? 0), 0)}`))),
-          auto == null ? null : h('div', { className: 'ofm_row' },
+          source === 'classic' && auto != null ? h('div', { className: 'ofm_row' },
             h(Switch, { checked: auto.enabled === true, label: t('chan.auto.title'), onChange: () => void toggleAuto() }),
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
-            typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
-          h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }),
-          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
-          h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
-        failed ? h('div', { className: 'ofm_callout ofm_error' },
-          h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
-        !available ? h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))) : null,
-        h('div', { className: 'ofm_directorytools' },
-          h('label', null, t('chan.search'),
-            h('input', {
-              className: 'ofm_input', type: 'search', value: query, placeholder: t('chan.search'),
-              onChange: event => setQuery(event.target.value),
-            })),
-          h('label', null, t('chan.filterStatus'),
-            h('select', { className: 'ofm_input', 'aria-label': t('chan.filterStatus'), value: filter, onChange: event => setFilter(event.target.value) },
-              h('option', { value: '' }, t('chan.filterAll')),
-              h('option', { value: 'connected' }, t('chan.state.on')),
-              h('option', { value: 'disconnected' }, t('chan.state.off')),
-              h('option', { value: 'closed' }, t('chan.state.closed'))))),
-        h('div', { className: 'ofm_directorycount', role: 'status' },
-          t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length))),
-        rows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
-        h('div', { className: 'ofm_directory' }, rows.map(channel => h(ChannelCard, {
-          key: channel.id,
-          channel,
-          status: available ? statuses?.[channel.id] : undefined,
-          rpc: available && ready ? rpc : null,
-          compact: true,
-          pending: available && statuses === undefined && !failed && error === '',
-          t,
-          onError,
-          onChanged,
-        }))),
-        error !== '' && !failed ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-          h('span', null, t('chan.error').replace('{reason}', error)),
-          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void loadStatus() }, t('retry'))) : null)
+            typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null) : null,
+          source === 'classic' ? h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }) : null,
+          source === 'classic' ? h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }) : null,
+          source === 'classic' ? h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged }) : null),
+        h('div', { className: 'ofm_seg', role: 'tablist', 'aria-label': t('chan.title') },
+          [['classic', t('chan.sourceClassic'), CHANNEL_PROVIDERS.length], ['native', t('chan.sourceNative'), nativeAccountChannels.length]].map(([id, label, total]) =>
+            h('button', { key: id, role: 'tab', type: 'button', 'aria-selected': source === id, 'data-on': source === id ? 'true' : 'false', onClick: () => { setSource(id); setFilter(''); setSelectedKeys([]) } },
+              label, h('span', { className: 'ofm_note' }, ` ${total}`)))),
+        h('div', { className: 'ofm_row ofm_chanmanage', 'data-busy': prefsBusy ? 'true' : undefined },
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { setManaging(value => !value); setSelectedKeys([]) } },
+            managing ? t('chan.manageDone') : t('chan.manageOrder')),
+          h('label', { className: 'ofm_note' },
+            h('input', { type: 'checkbox', checked: showHidden, onChange: event => setShowHidden(event.target.checked) }),
+            ` ${t('chan.showHidden')}${preferences.hidden.length ? ` (${preferences.hidden.length})` : ''}`),
+          managing && selectedKeys.length ? [
+            h('span', { className: 'ofm_note', key: 'count' }, t('chan.selectedCount').replace('{n}', String(selectedKeys.length))),
+            h('button', { key: 'top', type: 'button', className: 'ofm_btn ghost', onClick: () => applyOrder(source, source === 'native' ? nativeRows : rows, 'top') }, t('chan.moveTop')),
+            h('button', { key: 'up', type: 'button', className: 'ofm_btn ghost', onClick: () => applyOrder(source, source === 'native' ? nativeRows : rows, 'up') }, t('chan.moveUp')),
+            h('button', { key: 'down', type: 'button', className: 'ofm_btn ghost', onClick: () => applyOrder(source, source === 'native' ? nativeRows : rows, 'down') }, t('chan.moveDown')),
+            h('button', { key: 'hide', type: 'button', className: 'ofm_btn ghost', onClick: () => void savePreferences({ ...preferences, hidden: [...new Set([...preferences.hidden, ...selectedKeys])] }) }, t('chan.hide')),
+            h('button', { key: 'unhide', type: 'button', className: 'ofm_btn ghost', onClick: () => void savePreferences({ ...preferences, hidden: preferences.hidden.filter(key => !selectedKeys.includes(key)) }) }, t('chan.unhide')),
+            h('button', { key: 'clear', type: 'button', className: 'ofm_btn ghost', onClick: () => setSelectedKeys([]) }, t('chan.clearSelection')),
+          ] : null),
+        source === 'native'
+          ? [
+              h('div', { className: 'ofm_directorytools' },
+                h('label', null, t('chan.search'),
+                  h('input', { className: 'ofm_input', type: 'search', value: query, placeholder: t('chan.search'), onChange: event => setQuery(event.target.value) })),
+                h('label', null, t('chan.filterStatus'),
+                  h('select', { className: 'ofm_input', 'aria-label': t('chan.filterStatus'), value: filter, onChange: event => setFilter(event.target.value) },
+                    h('option', { value: '' }, t('chan.filterAll')),
+                    h('option', { value: 'connected' }, t('chan.state.on')),
+                    h('option', { value: 'disconnected' }, t('chan.state.off')))),
+                h('label', null, t('chan.filterKind'),
+                  h('select', { className: 'ofm_input', 'aria-label': t('chan.filterKind'), value: nativeKind, onChange: event => setNativeKind(event.target.value) },
+                    h('option', { value: 'account' }, t('chan.kindAccount')),
+                    h('option', { value: 'tool' }, t('chan.kindTool')),
+                    h('option', { value: 'all' }, t('chan.kindAll'))))),
+              h('div', { className: 'ofm_directorycount', role: 'status' }, t('chan.sourceHint')),
+              nativeRows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
+              h('div', { className: 'ofm_directory' }, nativeRows.map(channel => h('div', { className: 'ofm_card ofm_channel', key: channel.id, 'data-native-channel': channel.id, 'data-hidden': hiddenSet.has(prefKey('native', channel.id)) ? 'true' : undefined },
+                h('div', { className: 'ofm_channelhead' },
+                  managing ? h('input', { type: 'checkbox', className: 'ofm_chansel', checked: selectedKeys.includes(prefKey('native', channel.id)), 'aria-label': t('chan.select'), onChange: () => toggleSelected(prefKey('native', channel.id)) }) : null,
+                  h('strong', null, channel.name),
+                  h(Pill, { tone: channel.state === 'ready' ? 'ok' : channel.state === 'disabled' ? 'err' : 'warn' },
+                    channel.state === 'ready' ? t('chan.state.on') : channel.state === 'disabled' ? t('chan.state.closed') : t('chan.state.off'))),
+                h('div', { className: 'ofm_row' },
+                  h('span', { className: 'ofm_note' }, `${channel.packageId} / ${channel.providerId}`),
+                  h('span', { className: 'ofm_note' }, t('chan.nativeAccounts').replace('{n}', String(channel.accounts.total))),
+                  h('span', { className: 'ofm_note' }, t('chan.nativeAuth').replace('{n}', String(channel.auth.methods)))),
+                h('div', { className: 'ofm_row' },
+                  h('button', { type: 'button', className: 'ofm_btn', onClick: () => goStudio?.('native') }, t('chan.manageNative')),
+                  h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => {
+                    const key = prefKey('native', channel.id)
+                    const hidden = hiddenSet.has(key)
+                    void savePreferences({ ...preferences, hidden: hidden ? preferences.hidden.filter(value => value !== key) : [...preferences.hidden, key] })
+                  } }, hiddenSet.has(prefKey('native', channel.id)) ? t('chan.unhide') : t('chan.hide'))))))
+            ]
+          : [
+              failed ? h('div', { className: 'ofm_callout ofm_error' },
+                h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
+              !available ? h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))) : null,
+              h('div', { className: 'ofm_directorytools' },
+                h('label', null, t('chan.search'),
+                  h('input', { className: 'ofm_input', type: 'search', value: query, placeholder: t('chan.search'), onChange: event => setQuery(event.target.value) })),
+                h('label', null, t('chan.filterStatus'),
+                  h('select', { className: 'ofm_input', 'aria-label': t('chan.filterStatus'), value: filter, onChange: event => setFilter(event.target.value) },
+                    h('option', { value: '' }, t('chan.filterAll')),
+                    h('option', { value: 'connected' }, t('chan.state.on')),
+                    h('option', { value: 'disconnected' }, t('chan.state.off')),
+                    h('option', { value: 'closed' }, t('chan.state.closed'))))),
+              h('div', { className: 'ofm_directorycount', role: 'status' },
+                t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length))),
+              rows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
+              h('div', { className: 'ofm_directory' }, rows.map(channel => h(ChannelCard, {
+                key: channel.id,
+                channel,
+                status: available ? statuses?.[channel.id] : undefined,
+                rpc: available && ready ? rpc : null,
+                compact: true,
+                pending: available && statuses === undefined && !failed && error === '',
+                t,
+                onError,
+                onChanged,
+                selectable: managing,
+                selected: selectedKeys.includes(prefKey('classic', channel.id)),
+                onSelect: () => toggleSelected(prefKey('classic', channel.id)),
+                hidden: hiddenSet.has(prefKey('classic', channel.id)),
+                onHide: id => {
+                  const key = prefKey('classic', id)
+                  const hidden = hiddenSet.has(key)
+                  void savePreferences({ ...preferences, hidden: hidden ? preferences.hidden.filter(value => value !== key) : [...preferences.hidden, key] })
+                },
+              }))),
+              error !== '' && !failed ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+                h('span', null, t('chan.error').replace('{reason}', error)),
+                h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void loadStatus() }, t('retry'))) : null
+            ])
     }
 
     // ── 数据看板 / 运行日志 / 网关设置 ────────────────────────────────────────

@@ -22,6 +22,19 @@ import { removeSync } from '../safe-remove.mjs'
 
 export const BUILTIN_SOURCE_ID = 'builtin-bundle'
 export const BUILTIN_AUTHORITY = 'ofm-bundled'
+const LEGACY_22_PACKAGES = Object.freeze([
+  'agnes', 'agy-cli', 'atomcode', 'autoclaw', 'copilot', 'gemini-web', 'grok', 'gumloop',
+  'joycode', 'kimi-work', 'kiro', 'middleware-aelios', 'middleware-nowledge-mem',
+  'middleware-respire-memory', 'qoder', 'raccoon', 'tools-search1api', 'trae', 'v0', 'zcode',
+  'zed', 'zen-free',
+])
+const LEGACY_22_VERSIONS = Object.freeze({
+  agnes: '0.1.0', 'agy-cli': '0.1.0', atomcode: '0.1.0', autoclaw: '1.0.0', copilot: '0.1.0',
+  'gemini-web': '1.1.0', grok: '0.1.0', gumloop: '0.1.0', joycode: '0.1.0', 'kimi-work': '0.1.0',
+  kiro: '0.1.0', 'middleware-aelios': '0.1.0', 'middleware-nowledge-mem': '0.1.0',
+  'middleware-respire-memory': '0.1.0', qoder: '0.1.0', raccoon: '0.1.0', 'tools-search1api': '0.1.0',
+  trae: '0.1.0', v0: '0.1.0', zcode: '0.1.0', zed: '0.1.0', 'zen-free': '0.1.0',
+})
 // Reviewed predecessor bundles whose installed TRAE artifact is eligible for
 // the automatic builtin transition. The set spans the release line so a user
 // who skipped one or more intermediate versions still advances on the next boot.
@@ -30,6 +43,8 @@ const PREVIOUS_BUNDLES = Object.freeze([
     bundle: '52dc82d939b03c26ca1035820ac0b12bcefe7ceffbc56321dd15e2ae812011f4',
     trae: 'e5627ad150e0bb00e42c69420978893fa7f2fb8eaec883a6b7ef88ec6c9adaf4',
     version: '0.1.0',
+    packages: LEGACY_22_PACKAGES,
+    versions: LEGACY_22_VERSIONS,
   },
   {
     bundle: '76a8daa29084f7138c08a489445d015559ff48677982754b2023daf08742b27a',
@@ -45,34 +60,55 @@ const PREVIOUS_BUNDLES = Object.freeze([
     bundle: '512c5e8cca623da084cff939505b26e5b1b480b9049e06452445aba806420432',
     trae: '2b4868b74a94eaae9e39176de347e67c730e9177059bb4f95ea03a33857b8258',
     version: '0.1.2',
+    packages: LEGACY_22_PACKAGES,
+    versions: { ...LEGACY_22_VERSIONS, trae: '0.1.2' },
   },
   {
     bundle: '30904fed58b646334b90fd411686b8a93556615ce2deca7b6afcc7e3f7e57c34',
     trae: '8f7b3ee9644168aaa77a8ff17dded785299cc39a264a266fb9bcc628fadc5143',
     version: '0.1.2',
+    packages: LEGACY_22_PACKAGES,
+    versions: { ...LEGACY_22_VERSIONS, trae: '0.1.2' },
+  },
+  {
+    bundle: 'd7225cb12364a0695aa8f09bb558cc1fb8604d985576c8f1a4f136f3634f42be',
+    trae: 'c41e30aa70c33a22edb01ffd90620ca8182b1496d26af603edc0941ff12c757e',
+    version: '0.1.3',
+    packages: [
+      'agnes', 'agy-cli', 'atomcode', 'autoclaw', 'copilot', 'gemini-web', 'grok', 'gumloop',
+      'joycode', 'kimi-work', 'kiro', 'middleware-aelios', 'middleware-nowledge-mem',
+      'middleware-respire-memory', 'qoder', 'raccoon', 'tools-search1api', 'trae', 'v0', 'zcode',
+      'zed', 'zen-free',
+    ],
+    versions: {
+      agnes: '0.1.1', 'agy-cli': '0.1.2', atomcode: '0.1.1', autoclaw: '1.0.1', copilot: '0.1.1',
+      'gemini-web': '1.1.1', grok: '0.1.1', gumloop: '0.1.4', joycode: '0.2.15',
+      'kimi-work': '0.1.22', kiro: '0.1.1', qoder: '0.1.1', raccoon: '0.1.1', trae: '0.1.3',
+      v0: '0.1.4', zcode: '0.1.1', zed: '0.1.1', 'zen-free': '0.1.1',
+    },
   },
 ])
-const UPDATED_BUNDLE = 'd7225cb12364a0695aa8f09bb558cc1fb8604d985576c8f1a4f136f3634f42be'
+const UPDATED_BUNDLE = 'd99793f7dffd8cba865bd5abd0f82117cc5c295bc628fa783c86912ba06ae841'
 const UPDATED_TRAE = 'c41e30aa70c33a22edb01ffd90620ca8182b1496d26af603edc0941ff12c757e'
 const PREVIOUS_PACKAGE_DIGESTS = Object.freeze({
-  trae: PREVIOUS_BUNDLES.map(row => row.trae),
-  agnes: ['82a04aab5657b4fd0df45723242e260e9839ac09cfea51b3586005a8068a1830'],
-  'agy-cli': ['18ba7cda19d27b1fa5e3ffa1f4208bec1db614749fc81969a5b0cd49f68fb287'],
-  atomcode: ['c9cbe419a25467f8a090365674f82dda4f1457f84b3f7b8f903bf7f6f526e1d8'],
-  autoclaw: ['7d47294befce088b73efb36bcfd26241aaef779a4c17f85853e033d0e7aea5e1'],
-  copilot: ['22816894bb83b46ef84c0b3b09739b7d0110cf6ff56753e73a1aadf48c005b17'],
-  'gemini-web': ['52faa0379287b8f781c65277dffd95b72d80148c5bc6420266f90f17937d5b83'],
-  grok: ['dbb8d84e2c96bb7cbd9fcf298111e593d87548288de4024517e500262c0eb274'],
-  gumloop: ['2dbedd12a9ba1f974b78615a35be0e80b42e4ce81607aade009575361bdb0a2c'],
-  joycode: ['22b0c2ea289c9d32e47cf7c74ca9231332120634748849a7004c6a48ac16ddb3'],
-  'kimi-work': ['a09e40785274807bfaced16ea8abea6a095e1dc1576246b1db2320195090f076'],
-  kiro: ['54139bded6fd9fbfee578aa0431cda284919a05fe234b01a4683059cbb9270d3'],
-  qoder: ['551661bfcdf6111bbdb4277c9891301dab17558933c32aa31d3145d4b9c4cabb'],
-  raccoon: ['176d3c88a983355971d74c6e8cf030af4a5e47a57789e815c994e4fb011b8dae'],
-  v0: ['eadf47ef8490d5f75f9a7d43c9c8ccaa1d89276d41f233a39acc944bfb6fa580'],
-  zcode: ['03bc67b786f192b6726324e27c472a99c6900ff37ebb3fccb25d6c099b78aeb3'],
-  zed: ['b05302538290c2b178175b52c546b2c09e89f3d0631e4de77fb0ddf6e046faec'],
-  'zen-free': ['93297af0ec5e50502d10fd4e9fbe18d2ff7cf3f5cba875f4785a916c9d9b441b'],
+  trae: [...PREVIOUS_BUNDLES.map(row => row.trae), 'c41e30aa70c33a22edb01ffd90620ca8182b1496d26af603edc0941ff12c757e'],
+  agnes: ['cb8c4dcf5d2b469f3b2e7918ee5d47a1aad9031ae855c416d4db366701b4b2f5', '82a04aab5657b4fd0df45723242e260e9839ac09cfea51b3586005a8068a1830'],
+  'agy-cli': ['6314cf0a279327ec9a11e29d4072643e28930394cce7a49c4b9f7f59f9ad5da3', '18ba7cda19d27b1fa5e3ffa1f4208bec1db614749fc81969a5b0cd49f68fb287'],
+  atomcode: ['fc8a9fa48b7c2011efd1c7efca5e8713e6c7a486a1730e7817ea710259d7a4e8', 'c9cbe419a25467f8a090365674f82dda4f1457f84b3f7b8f903bf7f6f526e1d8'],
+  autoclaw: ['a51cb6948c8336612f0a637c47ab833d1472e4d2e2a374c95beba58a979001ac', '7d47294befce088b73efb36bcfd26241aaef779a4c17f85853e033d0e7aea5e1'],
+  copilot: ['db4f4e79ea01b079de47a415056be89c6ecb1b0169f6f9bbc90b5142f685663d', '22816894bb83b46ef84c0b3b09739b7d0110cf6ff56753e73a1aadf48c005b17'],
+  'gemini-web': ['9087e3d2e23769222b3e61fe94b9d796c2d4a78804ca8e50b0e7f07c8344597b', '52faa0379287b8f781c65277dffd95b72d80148c5bc6420266f90f17937d5b83'],
+  grok: ['4268b644d802f8d0fa3c87e3cf55fe6a9ac411be40846f87d91e201112138095', 'dbb8d84e2c96bb7cbd9fcf298111e593d87548288de4024517e500262c0eb274'],
+  gumloop: ['664850c607acc86827831996e86f864787a50d17ce19dc573a0cd97d8a27f38b', '2dbedd12a9ba1f974b78615a35be0e80b42e4ce81607aade009575361bdb0a2c'],
+  joycode: ['60f9bf541c5981c6fa65f024151679a61024b72978c560d92018b008de615e28', '22b0c2ea289c9d32e47cf7c74ca9231332120634748849a7004c6a48ac16ddb3'],
+  'kimi-work': ['1344a9c0b0ec5cc3d87903479dcaa2d18fff59b468bdd44d28fc13d5868228f4', 'a09e40785274807bfaced16ea8abea6a095e1dc1576246b1db2320195090f076'],
+  kiro: ['cc6c04e6792af93a979850243c202f0a6d2bef44725760c5130d33d509c9de3a', '54139bded6fd9fbfee578aa0431cda284919a05fe234b01a4683059cbb9270d3'],
+  qoder: ['fdeefc92566aacf01fcbd9e43e811f3e2b2b51f1acdbf2558c41f057c7f629da', '551661bfcdf6111bbdb4277c9891301dab17558933c32aa31d3145d4b9c4cabb'],
+  raccoon: ['067fe8803613869140d863681d9c0ec7bc40bf71558a588fe97cef625f02ee37', '176d3c88a983355971d74c6e8cf030af4a5e47a57789e815c994e4fb011b8dae'],
+  v0: ['88b829d93c0b9197e900d75413ab4eedd703c0677cda6aab175f54c50ca6ee59', 'eadf47ef8490d5f75f9a7d43c9c8ccaa1d89276d41f233a39acc944bfb6fa580'],
+  zcode: ['ffb2b7c6a3a29e81830fbc1548896ef3ab7594af60af06c216dce2ab03484648', '03bc67b786f192b6726324e27c472a99c6900ff37ebb3fccb25d6c099b78aeb3'],
+  zed: ['a02693faef42fd3862c75afc6dec5a686b57fc7b88f22d2d4bc5002763ad9b2c', 'b05302538290c2b178175b52c546b2c09e89f3d0631e4de77fb0ddf6e046faec'],
+  'zen-free': ['710fa9e3912d55f680acb5457b42586ff056bfbc4f3a434f783a98f05f0d80b2', '93297af0ec5e50502d10fd4e9fbe18d2ff7cf3f5cba875f4785a916c9d9b441b'],
 })
 export const PREVIOUS_TRAE = PREVIOUS_BUNDLES[0].trae
 
@@ -106,14 +142,20 @@ const upgrades = new WeakMap()
 export const builtinUpgrade = installation => upgrades.get(installation)
 export const builtinUpgradeCandidates = upgrade => upgrade?.candidates ?? []
 export const builtinUpgradeRequests = upgrade => upgrade?.requests ?? (upgrade?.request ? [upgrade.request] : [])
+export const builtinUpgradeAdditions = upgrade => upgrade?.additions ?? []
 export const builtinUpgradeDigests = upgrade => upgrade?.previousDigests
 export function registerBuiltinUpgrade(installation, bundle, directory) {
   if (bundle.digest !== UPDATED_BUNDLE) return installation
   const current = bundle.initialRequests
   const candidates = PREVIOUS_BUNDLES.map(previous => {
-    const previousRequests = current.map(item => item.id === 'trae'
-      ? { ...item, version: previous.version }
-      : { ...item, version: PREDECESSOR_VERSIONS[item.id] ?? item.version })
+    // Rebuild the predecessor's request set exactly: the candidate directory
+    // marker was derived from that set, and a current-set substitution would
+    // never match an installation created by the older bundle.
+    const previousCurrent = previous.packages
+      ? current.filter(item => previous.packages.includes(item.id))
+      : current
+    const previousRequests = previousCurrent.map(item => ({ ...item,
+      version: previous.versions?.[item.id] ?? (item.id === 'trae' ? previous.version : PREDECESSOR_VERSIONS[item.id] ?? item.version) }))
     return {
       artifactDigest: previous.trae,
       previous: {
@@ -135,6 +177,11 @@ export function registerBuiltinUpgrade(installation, bundle, directory) {
     directory,
     candidates,
     current: { catalog: structuredClone(bundle.catalog), initialRequests: structuredClone(current) },
+    // A new default bundle can introduce packages that did not exist when the
+    // user first installed the app. Those have no old digest to recognise, so
+    // they are tracked separately from the in-place upgrade set. The install
+    // store still decides whether a package was uninstalled by the user.
+    additions: structuredClone(current),
     request: { ...current.find(item => item.id === 'trae'), artifactDigest: UPDATED_TRAE },
     requests,
     previousDigests,

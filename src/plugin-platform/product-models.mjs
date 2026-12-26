@@ -6,8 +6,10 @@ import { toChatMessages, toToolDefs } from '../messages.js'
 import { foldForwardOutcome } from '../core.js'
 import { recordUsage, recordTurn } from '../store.js'
 import { assertContract } from '../../packages/plugin-sdk/src/index.mjs'
+import { accountKeyOf, selectAccount } from '../route/account-selector.mjs'
 
 const prefix = 'subscription:native:'
+const nativeRoutingStates = new Map()
 const keyOf = ref => JSON.stringify([ref.packageId, ref.providerId, ref.accountId])
 const publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(':')
 const canPrepareAccount = row => row.enabled && ['ready', 'expired'].includes(row.state)
@@ -96,8 +98,7 @@ const statsFailure = failure => ({
 // 1M Max-capable account). Pick deterministically by capability so the row no
 // longer flips with account order or availability, then request through the
 // matching account.
-function preferredBinding(entries) {
-  return [...entries].sort((left, right) => {
+function compareCapabilities(left, right) {
     const lc = contextWindowOf(left.model) ?? 0, rc = contextWindowOf(right.model) ?? 0
     if (lc !== rc) return rc - lc
     const lm = maxOutputOf(left.model) ?? 0, rm = maxOutputOf(right.model) ?? 0
@@ -109,8 +110,15 @@ function preferredBinding(entries) {
     if (le !== re) return re - le
     const lv = visionOf(left.model) ? 1 : 0, rv = visionOf(right.model) ? 1 : 0
     if (lv !== rv) return rv - lv
-    return keyOf(left.accountRef).localeCompare(keyOf(right.accountRef))
-  })[0]
+    return 0
+}
+
+function compareBindings(left, right) {
+  return compareCapabilities(left, right) || keyOf(left.accountRef).localeCompare(keyOf(right.accountRef))
+}
+
+function preferredBinding(entries) {
+  return [...entries].sort(compareBindings)[0]
 }
 
 function mergeModel(entries) {
@@ -205,7 +213,7 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         ...(typeof effort === 'string' && effort !== '' ? { effort: ['off', 'disabled'].includes(effort) && binding.entries?.some(entry => effortsOf(entry.model).includes('none')) ? 'none' : effort } : {}),
         ...(typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens } : {}),
       })
-      const bindingFor = (selected, criteria = {}, label = 'Native') => {
+      const bindingsFor = (selected, criteria = {}, label = 'Native') => {
         const unavailable = () => Object.assign(new Error(`${label} account unavailable`), { code: 'AUTH_REQUIRED', statusCode: 401 })
         let eligible = selected.entries.filter(entryAvailable)
         if (!eligible.length) throw unavailable()
@@ -230,25 +238,83 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
           if (!capable.length) throw Object.assign(new Error(`${label} model cannot generate ${criteria.maxTokens} output tokens`), { code: 'INVALID_INPUT', statusCode: 400 })
           eligible = capable
         }
-        const chosen = preferredBinding(eligible)
-        if (!chosen) throw unavailable()
+        if (!eligible.length) throw unavailable()
+        return [...eligible].sort(compareBindings)
+      }
+      const bindingFor = (selected, criteria = {}, label = 'Native') => {
+        const chosen = bindingsFor(selected, criteria, label)[0]
         return { entry: chosen, accountRef: chosen.accountRef, model: chosen.model }
       }
+      const routeState = () => {
+        const key = publicId(binding.scope, binding.model.id)
+        return nativeRoutingStates.get(key) ?? { weights: {}, last: null, sticky: {} }
+      }
+      const saveRouteState = state => {
+        const key = publicId(binding.scope, binding.model.id)
+        if (nativeRoutingStates.size >= 512 && !nativeRoutingStates.has(key)) nativeRoutingStates.delete(nativeRoutingStates.keys().next().value)
+        nativeRoutingStates.set(key, state)
+      }
+      const origin = request.ofmHostContext?.origin === 'gateway-key' ? 'gateway-key' : 'local'
+      const requestId = crypto.randomUUID()
+      // A gateway caller never owns a local sticky session, and an unbounded
+      // client string must not become a Map key. Hash the identity we already
+      // accept and reuse it for the execute request.
+      const routingSession = crypto.createHash('sha256')
+        .update(String(origin === 'local' ? request.sessionId ?? requestId : requestId))
+        .digest('hex')
+      const selectBindings = (listed, criteria, label = 'Native') => {
+        const ranked = bindingsFor(listed, criteria, label)
+        // Capability is a hard filter: a lower-context or text-only account is
+        // not made eligible by a higher routing priority. The selector then
+        // spreads requests only inside the best capability tier.
+        const eligible = ranked.filter(entry => compareCapabilities(entry, ranked[0]) === 0)
+        const byKey = new Map(eligible.map(entry => [accountKeyOf(entry.accountRef), entry]))
+        const rows = eligible.map(entry => {
+          const account = accountsByKey.get(keyOf(entry.accountRef))
+          return {
+            accountRef: entry.accountRef,
+            enabled: account?.enabled !== false,
+            state: canPrepareAccount(account ?? {}) ? 'ready' : account?.state ?? 'unknown',
+            order: account?.order,
+            priority: account?.priority,
+            weight: account?.weight,
+            usageCalls: account?.usageCalls ?? account?.stats?.calls ?? 0,
+            quotaRemainingPercent: account?.quotaRemainingPercent ?? account?.quota?.remainingPercent ?? null,
+            cooldownUntil: account?.cooldownUntil ?? account?.cooldown?.until ?? 0,
+          }
+        })
+        const decision = selectAccount(rows, {
+          policy: request.ofmRoutePolicy ?? request.routingPolicy ?? 'smart',
+          stickyKey: routingSession,
+          state: routeState(),
+          now: Date.now(),
+        })
+        saveRouteState(decision.state)
+        const ordered = decision.candidates.map(candidate => byKey.get(candidate.key)).filter(Boolean)
+        const chosen = decision.selectedKey ? byKey.get(decision.selectedKey) : undefined
+        if (chosen) return [chosen, ...ordered.filter(entry => entry !== chosen)]
+        if (ordered.length) return ordered
+        // Everything eligible by capability was skipped (disabled, cooling
+        // down or exhausted). Do not fall back to those rows: that would spend
+        // the very account the selector just rejected.
+        throw Object.assign(new Error(`${label} account unavailable`), { code: 'AUTH_REQUIRED', statusCode: 401 })
+      }
       let criteria = criteriaFor(chatMessages, request.reasoningEffort, request.maxTokens)
-      let selected = bindingFor(binding, criteria)
+      let candidates = selectBindings(binding, criteria)
+      let selected = candidates.shift()
       let { accountRef, model: activeModel } = selected
       let input = { model: activeModel.upstreamId ?? activeModel.id, messages: chatMessages, stream: true }
       const tools = toToolDefs(request.tools ?? [], 'chat')
       if (tools.length) input.tools = tools
       for (const [from, to] of [['maxTokens', 'max_tokens'], ['temperature', 'temperature'], ['toolChoice', 'tool_choice'], ['reasoningEffort', 'reasoning_effort']]) if (request[from] !== undefined && (typeof request[from] !== 'number' || Number.isFinite(request[from]))) input[to] = request[from]
-      const requestId = crypto.randomUUID(), origin = request.ofmHostContext?.origin === 'gateway-key' ? 'gateway-key' : 'local'
       // Gateway JSON cannot claim a local identity or choose another caller's
       // sticky memory session. A future admission-owned session may narrow it.
-      const sessionId = crypto.createHash('sha256').update(String(origin === 'local' ? request.sessionId ?? requestId : requestId)).digest('hex')
+      const sessionId = routingSession
       const hookContext = { origin, protocol: 'chat', sessionId, requestId, model: input.model, originalModel: input.model, path: '/v1/chat/completions', stream: true, signal: request.signal, agent: 'ofm', phase: 'request' }
       const originalInput = structuredClone(input)
       const hookEvent = (type, payload) => ({ type, payload, eventId: crypto.randomUUID(), sessionId, turnId: requestId, occurredAt: Date.now() })
-      const started = Date.now(), counts = {}
+      const started = Date.now()
+      let counts = {}, attempts = 0, decisionLog = []
       let stream, attempt, failure, dispatched = false, ok = false
       try {
       if (candidate.applyHooks) {
@@ -262,27 +328,22 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         const mapped = [...bindings.values()].find(value => value.scope.packageId === binding.scope.packageId && value.scope.providerId === binding.scope.providerId && [value.model.id, value.model.upstreamId].includes(input.model))
         if (!mapped) throw Object.assign(new Error('Mapped native model is unavailable'), { code: 'NOT_FOUND', statusCode: 404 })
         binding = mapped
-        selected = bindingFor(binding, criteria, 'Mapped native')
+        candidates = selectBindings(binding, criteria, 'Mapped native')
+        selected = candidates.shift()
         accountRef = selected.accountRef
         activeModel = selected.model
         input.model = activeModel.upstreamId ?? activeModel.id
       } else {
-        selected = bindingFor(binding, criteria)
+        candidates = selectBindings(binding, criteria)
+        selected = candidates.shift()
         accountRef = selected.accountRef
         activeModel = selected.model
         input.model = activeModel.upstreamId ?? activeModel.id
       }
-      const features = modelFeatures(activeModel.extensions ?? {})
-      if (features.reasoning === false && criteria.effort !== 'none') delete input.reasoning_effort
-      if (criteria.effort === 'none') input.reasoning_effort = 'none'
-      hookContext.model = input.model
-      attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id))
-      dispatched = true
-      stream = await call(binding.scope, 'request.execute', { request: { requestId, accountRef, kind: 'chat', modelId: activeModel.upstreamId ?? activeModel.id, sessionId, turnId: requestId, input, extensions: { ...(activeModel.wire ? { ofmModelWire: activeModel.wire } : {}), ...(activeModel.extensions ? { ofmModelMetadata: structuredClone(activeModel.extensions) } : {}) } } }, request.signal)
-      const outcome = { text: '', reasoning: '', toolCalls: [], usage: undefined, truncated: false, error: undefined }
-      const emit = chunk => { foldForwardOutcome(outcome, chunk); onChunk?.(chunk) }
-      let finished = false
-      for await (let event of stream) {
+      const baseInput = structuredClone(input)
+      let hasOutput = false, finished = false, outcome
+      const consume = async raw => {
+        let event = raw
         attempt?.first()
         if (candidate.applyHooks) {
           const original = event
@@ -292,9 +353,14 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
           assertContract('ExecuteEvent', event)
           if (event.requestId !== original.requestId || event.sequence !== original.sequence || event.type !== original.type || event.usage && keyOf(event.usage.accountRef) !== keyOf(accountRef)) throw Object.assign(new Error('Hook changed native event identity'), { code: 'NATIVE_HOOK_BINDING_MISMATCH' })
         }
-        if (event.type === 'text' || event.type === 'reasoning') emit({ type: event.type === 'text' ? 'text-delta' : 'reasoning-delta', text: event.payload.text, index: event.payload.index ?? 0 })
-        else if (event.type === 'tool-call') emit({ type: 'tool-call-delta', index: event.payload.index, id: event.payload.toolId, name: event.payload.name ?? event.payload.nameFragment, argumentsDelta: event.payload.fragment ?? '' })
-        else if (event.type === 'usage') {
+        const emit = chunk => { foldForwardOutcome(outcome, chunk); onChunk?.(chunk) }
+        if (event.type === 'text' || event.type === 'reasoning') {
+          if (typeof event.payload?.text === 'string' && event.payload.text !== '') hasOutput = true
+          emit({ type: event.type === 'text' ? 'text-delta' : 'reasoning-delta', text: event.payload.text, index: event.payload.index ?? 0 })
+        } else if (event.type === 'tool-call') {
+          hasOutput = true
+          emit({ type: 'tool-call-delta', index: event.payload.index, id: event.payload.toolId, name: event.payload.name ?? event.payload.nameFragment, argumentsDelta: event.payload.fragment ?? '' })
+        } else if (event.type === 'usage') {
           Object.assign(counts, Object.fromEntries(event.usage.windows.filter(row => row.state === 'known' && row.unit === 'tokens').map(row => [row.id, row.used])))
           const usage = {}
           for (const [from, to] of [['input_tokens', 'inputTokens'], ['output_tokens', 'outputTokens'], ['cache_read_tokens', 'cacheReadTokens'], ['cache_write_tokens', 'cacheWriteTokens'], ['reasoning_tokens', 'reasoningTokens']]) if (counts[from] !== undefined) usage[to] = counts[from]
@@ -303,16 +369,56 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
           const status = event.error.details?.status
           throw Object.assign(new Error(event.error.message ?? event.error.code), { code: event.error.code, retryable: event.error.retryable === true,
             ...(Number.isInteger(status) && status >= 400 && status <= 599 ? { statusCode: status } : {}) })
-        }
-        else if (event.type === 'cancelled') throw Object.assign(new Error('Native request cancelled'), { code: 'CANCELLED' })
+        } else if (event.type === 'cancelled') throw Object.assign(new Error('Native request cancelled'), { code: 'CANCELLED' })
         else if (event.type === 'finish') { finished = true; emit({ type: 'finish', reason: { kind: ['length', 'max_tokens'].includes(event.reason) ? 'max-tokens' : event.reason === 'tool_calls' || event.reason === 'tool_use' ? 'tool-calls' : 'stop' } }) }
       }
-      if (!finished) throw Object.assign(new Error('Native stream ended without finish'), { code: 'INCOMPLETE_STREAM' })
-      if (candidate.applyHooks && !request.signal?.aborted) {
-        await candidate.applyHooks(hookEvent('response', { request: originalInput, response: { model: input.model, choices: [{ message: { role: 'assistant', content: outcome.text, ...(outcome.toolCalls.length ? { tool_calls: outcome.toolCalls } : {}) }, finish_reason: outcome.truncated ? 'length' : outcome.toolCalls.length ? 'tool_calls' : 'stop' }] } }), { ...hookContext, phase: 'response', success: true })
+      const shouldRetry = (error, status, code) => !hasOutput && candidates.length > 0
+        && !request.signal?.aborted && (error?.retryable === true
+          || [408, 409, 425, 429, 500, 502, 503, 504].includes(status)
+          || ['RATE_LIMIT', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'ACCOUNT_CIRCUIT_OPEN', 'AUTH_REQUIRED', 'UNAUTHORIZED', 'UPSTREAM_ERROR', 'STREAM_CUT', 'INCOMPLETE_STREAM'].includes(code))
+      while (true) {
+        attempts += 1
+        counts = {}
+        finished = false
+        outcome = { text: '', reasoning: '', toolCalls: [], usage: undefined, truncated: false, error: undefined }
+        accountRef = selected.accountRef
+        activeModel = selected.model
+        input = structuredClone(baseInput)
+        input.model = activeModel.upstreamId ?? activeModel.id
+        const features = modelFeatures(activeModel.extensions ?? {})
+        if (features.reasoning === false && criteria.effort !== 'none') delete input.reasoning_effort
+        if (criteria.effort === 'none') input.reasoning_effort = 'none'
+        hookContext.model = input.model
+        try {
+          attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id))
+          dispatched = true
+          stream = await call(binding.scope, 'request.execute', { request: { requestId, accountRef, kind: 'chat', modelId: activeModel.upstreamId ?? activeModel.id, sessionId, turnId: requestId, input, extensions: { ...(activeModel.wire ? { ofmModelWire: activeModel.wire } : {}), ...(activeModel.extensions ? { ofmModelMetadata: structuredClone(activeModel.extensions) } : {}) } } }, request.signal)
+          for await (const event of stream) await consume(event)
+          if (!finished) throw Object.assign(new Error('Native stream ended without finish'), { code: 'INCOMPLETE_STREAM' })
+          if (candidate.applyHooks && !request.signal?.aborted) {
+            await candidate.applyHooks(hookEvent('response', { request: originalInput, response: { model: input.model, choices: [{ message: { role: 'assistant', content: outcome.text, ...(outcome.toolCalls.length ? { tool_calls: outcome.toolCalls } : {}) }, finish_reason: outcome.truncated ? 'length' : outcome.toolCalls.length ? 'tool_calls' : 'stop' }] } }), { ...hookContext, phase: 'response', success: true })
+          }
+          ok = true
+          decisionLog.push({ accountRef, ok: true, attempt: attempts })
+          return outcome
+        } catch (error) {
+          const aborted = request.signal?.aborted === true || error?.code === 'CANCELLED'
+          const rawCode = typeof error?.code === 'string' && error.code.length > 0 ? error.code : undefined
+          const code = aborted ? 'ABORTED' : rawCode === 'INCOMPLETE_STREAM' ? 'STREAM_CUT' : rawCode
+          const status = [error?.statusCode, error?.status].find(value => Number.isInteger(value) && value >= 100 && value <= 599)
+          failure = { ...(code ? { code } : {}), ...(status === undefined ? {} : { status }), aborted }
+          decisionLog.push({ accountRef, ok: false, ...(code ? { code } : {}), ...(status === undefined ? {} : { status }), attempt: attempts })
+          attempt?.finish(failure)
+          try { await stream?.return?.() } catch { /* the next account owns the only usable stream */ }
+          stream = undefined
+          if (shouldRetry(error, status, code)) {
+            failure = undefined
+            selected = candidates.shift()
+            continue
+          }
+          throw error
+        }
       }
-      ok = true
-      return outcome
       } catch (error) {
         const aborted = request.signal?.aborted === true || error?.code === 'CANCELLED'
         const rawCode = typeof error?.code === 'string' && error.code.length > 0 ? error.code : undefined
@@ -325,7 +431,20 @@ export function createNativeProductModels({ candidate, snapshot, scopesOf, stats
         try { await stream?.return?.() } finally {
           if (candidate.applyHooks) await candidate.applyHooks(hookEvent('response', {}), { ...hookContext, phase: 'cleanup', signal: undefined, success: ok }).catch(error => logger.warn?.(`our-free-model: native hook cleanup failed (${error.code ?? 'HOOK_CLEANUP_FAILED'})`))
           if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, activeModel.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin, elapsedMs: Date.now() - started, aborted: failure?.aborted === true || request.signal?.aborted === true, ...(ok ? {} : { failure: statsFailure(failure) }) })
-          if (dispatched && stats && request.recordTurn !== false) recordTurn(stats, { at: started, model: request.model, ok, recovered: false, attempts: 1, origin })
+          if (dispatched && stats && request.recordTurn !== false) recordTurn(stats, {
+            at: started, model: request.model, ok, recovered: attempts > 1 && ok,
+            attempts, origin,
+            route: {
+              policy: request.ofmRoutePolicy ?? request.routingPolicy ?? 'smart',
+              decisions: decisionLog.slice(-8).map(row => ({
+                accountId: row.accountRef?.accountId ?? null,
+                ok: row.ok === true,
+                ...(row.code ? { code: row.code } : {}),
+                ...(row.status ? { status: row.status } : {}),
+                attempt: row.attempt,
+              })),
+            },
+          })
         }
       }
     },

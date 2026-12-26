@@ -1,0 +1,164 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { createAgentInstaller } from '../installer.mjs'
+import { createAgentMcpMount } from '../../mcp/mount.mjs'
+import { createManagedAgentPorts } from '../../shared/agent-host.mjs'
+import { createWorkbenchLibrary } from '../../../standalone/library.mjs'
+import { sandbox } from './sandbox.mjs'
+
+// Workbench clients keep per-agent capabilities as scoped library resources.
+// Apply must merge with what another feature already bound, previews must name
+// every added/kept/deleted row, and rollback must undo only recorded writes.
+
+const fastProtect = async value => {
+  await fs.mkdir(value, { recursive: true, mode: 0o700 })
+  return fs.realpath(value)
+}
+const mcpResource = (name, binding) => ({ kind: 'mcp', name,
+  content: JSON.stringify({ mcpServers: { [name]: { command: process.execPath, args: ['bridge.mjs', '--service', name.slice(4), '--binding', binding] } } }) })
+const scopedNames = library => library.list().resources.filter(row => row.clientId === 'codex').map(row => row.name)
+
+async function harness(name) {
+  const { root, home } = await sandbox(name)
+  await fs.mkdir(home)
+  const dataDir = path.join(root, 'hub')
+  const clients = [{ id: 'codex', installed: true, mode: 'gateway', running: false, launching: false, nativeOnly: false,
+    model: 'test/model', cwd: home, executable: process.execPath }]
+  const workbench = { clients: () => structuredClone(clients) }
+  const library = createWorkbenchLibrary({ dataDir, workbench })
+  const mount = createAgentMcpMount({ dataDir }, { origin: async () => 'http://127.0.0.1:18900', protect: fastProtect })
+  const activations = [], revocations = []
+  const bridge = {
+    describeBinding: args => mount.describeBinding(args),
+    gatewayOrigin: () => mount.gatewayOrigin(),
+    activate: async args => { activations.push(args); return mount.activate(args) },
+    revoke: async args => { revocations.push(args); return mount.revoke(args) },
+  }
+  const stored = new Map()
+  const store = {
+    read: async (area, file, fallback) => stored.has(file) ? structuredClone(stored.get(file)) : structuredClone(fallback),
+    write: async (area, file, value) => { stored.set(file, structuredClone(value)) },
+  }
+  const ports = createManagedAgentPorts({ dataDir, workbench: () => workbench, library: () => library, nativeSelection: { home } })
+  const installer = createAgentInstaller({ dataDir, store }, { resolveTarget: ports.resolveTarget, bridge, workbench: ports.workbench, library: ports.library })
+  const binding = await mount.describeBinding({ agentId: 'workbench-codex' })
+  return { root, dataDir, home, clients, workbench, library, mount, bridge, ports, installer, binding, stored, activations, revocations }
+}
+
+async function seedWorkflows(h) {
+  await h.mount.ensureService({ agentId: 'workbench-codex', service: 'workflows' })
+  const plan = h.library.planAgentResources({ clientId: 'codex', merge: true,
+    resources: [mcpResource('ofm-workflows', h.binding)] })
+  h.library.applyAgentResources({ clientId: 'codex', plan })
+}
+
+test('preview names added, kept and deleted rows; apply merges another feature binding', async () => {
+  const h = await harness('library-install-merge')
+  await seedWorkflows(h)
+
+  const preview = await h.installer.preview('workbench-codex', { mouth: true, eyes: false, instructions: true })
+  assert.deepEqual(preview.diff, [
+    { key: 'workbench resource ofm-mouth (mcp)', action: 'add' },
+    { key: 'workbench resource ofm-mouth-eyes-instructions (prompt)', action: 'add' },
+  ])
+  assert.doesNotMatch(JSON.stringify(preview), /[a-z]:\\\\/i, 'the preview DTO carries no absolute paths')
+  const applied = await h.installer.apply(preview.planId, { signal: new AbortController().signal })
+  assert.equal(applied.state, 'pending-restart'); assert.equal(applied.toolsVerified, false)
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows', 'ofm-mouth', 'ofm-mouth-eyes-instructions'])
+  const binding = JSON.parse(await fs.readFile(h.binding, 'utf8'))
+  assert.ok(binding.services.workflows, 'the workflow service survives an agents apply')
+  assert.ok(binding.services.mouth)
+  assert.equal(binding.services.eyes, undefined)
+  assert.equal(h.activations.at(-1).services.includes('workflows'), false)
+
+  const second = await h.installer.preview('workbench-codex', { mouth: true, eyes: true, instructions: true })
+  assert.deepEqual(second.diff, [
+    { key: 'workbench resource ofm-mouth (mcp)', action: 'unchanged' },
+    { key: 'workbench resource ofm-eyes (mcp)', action: 'add' },
+    { key: 'workbench resource ofm-mouth-eyes-instructions (prompt)', action: 'unchanged' },
+  ])
+  await h.installer.apply(second.planId, {})
+
+  const disabling = await h.installer.preview('workbench-codex', { mouth: false, eyes: false, instructions: true })
+  assert.deepEqual(disabling.diff, [
+    { key: 'workbench resource ofm-mouth-eyes-instructions (prompt)', action: 'unchanged' },
+    { key: 'workbench resource ofm-mouth (mcp)', action: 'remove' },
+    { key: 'workbench resource ofm-eyes (mcp)', action: 'remove' },
+  ])
+  await h.installer.apply(disabling.planId, {})
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows', 'ofm-mouth-eyes-instructions'])
+  assert.match(await fs.readFile(path.join(h.dataDir, 'clients', 'codex', 'ofm-mcp.toml'), 'utf8'), /ofm-workflows/)
+
+  const rolled = await h.installer.rollback('workbench-codex', {})
+  assert.equal(rolled.state, 'rolled-back')
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows'])
+  const after = JSON.parse(await fs.readFile(h.binding, 'utf8'))
+  assert.ok(after.services.workflows, 'rollback keeps the workflow service')
+  assert.equal(after.services.mouth, undefined)
+  assert.equal(after.services.eyes, undefined)
+  assert.deepEqual(await h.installer.journal(), [])
+})
+
+test('rollback still works after the client switches back to native mode', async () => {
+  const h = await harness('library-install-native')
+  await seedWorkflows(h)
+  const preview = await h.installer.preview('workbench-codex', { mouth: true, eyes: true })
+  await h.installer.apply(preview.planId, {})
+  assert.ok(scopedNames(h.library).includes('ofm-mouth'))
+
+  h.clients[0].mode = 'native'
+  await assert.rejects(h.ports.resolveTarget('workbench-codex'), { code: 'LH_NOT_READY' })
+  const rolled = await h.installer.rollback('workbench-codex', {})
+  assert.equal(rolled.state, 'rolled-back')
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows'])
+  assert.equal(JSON.parse(await fs.readFile(h.binding, 'utf8')).services.mouth, undefined)
+  assert.equal((await h.installer.journal()).length, 0)
+})
+
+test('a missing receipt never revokes first, and an empty receipt deletes nothing', async () => {
+  const h = await harness('library-install-receipts')
+  await seedWorkflows(h)
+  await assert.rejects(h.installer.rollback('workbench-codex', {}), { code: 'CONFIG_RECEIPT_NOT_FOUND' })
+  assert.deepEqual(h.revocations, [], 'nothing is revoked without a receipt')
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows'])
+
+  h.stored.set('agents.json', { schemaVersion: 1, agents: [{ agentId: 'workbench-codex',
+    receipts: [{ id: randomUUID(), library: true, clientId: 'codex', resourceIds: [] }] }] })
+  const ports = createManagedAgentPorts({ dataDir: h.dataDir, workbench: () => h.workbench, library: () => h.library, nativeSelection: { home: h.home } })
+  const store = { read: async (area, file, fallback) => h.stored.has(file) ? structuredClone(h.stored.get(file)) : structuredClone(fallback),
+    write: async (area, file, value) => { h.stored.set(file, structuredClone(value)) } }
+  const installer = createAgentInstaller({ dataDir: h.dataDir, store }, { resolveTarget: ports.resolveTarget, bridge: h.bridge, workbench: ports.workbench, library: ports.library })
+  assert.equal((await installer.journal()).length, 1)
+  const rolled = await installer.rollback('workbench-codex', {})
+  assert.equal(rolled.state, 'rolled-back')
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows'], 'an empty receipt must not delete kept rows')
+  assert.deepEqual(h.revocations.at(-1), { agentId: 'workbench-codex', services: ['mouth', 'eyes'] })
+  assert.deepEqual(await installer.journal(), [])
+})
+
+test('a corrupt workbench.json keeps journal and rollback usable with a readable preview error', async () => {
+  const h = await harness('library-install-corrupt')
+  await seedWorkflows(h)
+  const preview = await h.installer.preview('workbench-codex', { mouth: true, eyes: false, instructions: false })
+  await h.installer.apply(preview.planId, {})
+
+  const target = await h.ports.resolveTarget('workbench-codex')
+  const brokenWorkbench = { clients() { throw new Error('workbench.json is corrupt') } }
+  const broken = createWorkbenchLibrary({ dataDir: h.dataDir, workbench: brokenWorkbench })
+  const library = { list: () => broken.list(), planAgentResources: input => broken.planAgentResources(input),
+    applyAgentResources: input => broken.applyAgentResources(input), rollbackAgentResources: input => broken.rollbackAgentResources(input) }
+  const store = { read: async (area, file, fallback) => h.stored.has(file) ? structuredClone(h.stored.get(file)) : structuredClone(fallback),
+    write: async (area, file, value) => { h.stored.set(file, structuredClone(value)) } }
+  const installer = createAgentInstaller({ dataDir: h.dataDir, store }, { resolveTarget: async () => target, bridge: h.bridge, workbench: h.workbench, library })
+  assert.deepEqual(scopedNames(broken), ['ofm-workflows', 'ofm-mouth'])
+  assert.equal((await installer.journal()).length, 1)
+  await assert.rejects(installer.preview('workbench-codex', { mouth: true, eyes: false, instructions: false }),
+    error => error.statusCode === 409 && /Workbench configuration is unreadable/.test(error.message))
+  const rolled = await installer.rollback('workbench-codex', {})
+  assert.equal(rolled.state, 'rolled-back')
+  assert.deepEqual(scopedNames(broken), ['ofm-workflows'])
+  assert.equal(await fs.readFile(h.binding, 'utf8').then(value => JSON.parse(value).services.mouth), undefined)
+})

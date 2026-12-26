@@ -108,17 +108,21 @@
       const refresh = () => runCatalog('/refresh')
       const reprobe = () => runCatalog('/reprobe')
 
+      const nativeAccountChannels = (data.nativeChannels ?? []).filter(row => row.kind !== 'tool')
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
         ['guide', t('guide.title'), null],
         ['studio', t('mdl.discovery.studio'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
-        ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
+        ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length + nativeAccountChannels.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
         ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
+        ['agents', t('nav.tab.agents'), null],
+        ['profiles', t('nav.tab.profiles'), null],
         ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
+        ['quota', t('nav.tab.quota'), null],
         ['ledger', t('nav.tab.ledger'), null],
         ['logs', t('nav.tab.logs'), null],
         ['gateway', t('nav.tab.gateway'), null],
@@ -132,9 +136,12 @@
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
         ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
-        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
-        ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
-        ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
+        ['channels', t('nav.group.channels'), ['channels', 'aggregate']],
+        ['quota', t('nav.group.quota'), ['quota', 'ledger']],
+        ['agent', t('nav.group.agent'), ['agents', 'profiles']],
+        ['tuning', t('nav.group.tuning'), ['saver', 'routing', 'gateway']],
+        ['extensions', t('nav.group.extensions'), ['extensions']],
+        ['ops', t('nav.group.ops'), ['logs', 'upgrade']],
         ['about', t('nav.group.about'), ['picks', 'feedback']],
       ]
       const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
@@ -342,6 +349,13 @@
         setGroupId(groupOf(id).gid)
         setDockOpen(false)
         setCmdOpen(false)
+        try {
+          requestAnimationFrame(() => {
+            const workspace = document.getElementById('ofm-workspace')
+            workspace?.scrollTo?.({ top: 0, behavior: 'auto' })
+            workspace?.parentElement?.scrollTo?.({ top: 0, behavior: 'auto' })
+          })
+        } catch { /* scrolling is a convenience, never a navigation failure */ }
       }
       const goStudio = page => {
         setStudioPage(page)
@@ -528,17 +542,21 @@
 
       const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo, goStudio })
         : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
+        : tab === 'agents' ? h(StudioPage, { t, page: 'agents', go: jumpTo, summary })
+        : tab === 'profiles' ? h(StudioPage, { t, page: 'library', go: jumpTo, summary })
         : tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'
-        ? h(ChannelsPage, { t, ctx, summary })
+        ? h(ChannelsPage, { t, ctx, summary: summary?.data, goStudio, stats: stats?.data ?? stats })
         : tab === 'aggregate'
           ? h(AggregatePage, { t, summary })
           : tab === 'saver'
             ? h(SaverPage, { t })
             : tab === 'routing'
               ? h(RoutingPage, { t })
+              : tab === 'quota'
+                ? h(QuotaPage, { t, ctx })
               : tab === 'ledger'
                 ? h(LedgerPage, { t, ctx })
                 : tab === 'logs'

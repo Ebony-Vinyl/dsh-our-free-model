@@ -42,6 +42,7 @@ import { toMessagesResponse, tryOptimizations } from './local-optimize.js'
 import { carryFailure, classifyFailure, forwardFailure, STAR_REQUIRED_MESSAGE } from './http.js'
 import { writeSpeech } from './audio-http.js'
 import { geminiEndpoint, geminiError, geminiRoute } from './gemini.js'
+import { gatewayKeyAllows } from './gateway-keys.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
@@ -133,6 +134,32 @@ export function bearerOf(req) {
   return typeof key === 'string' ? key.trim() : ''
 }
 
+/**
+ * The operation a public route performs, in the gateway-key scope vocabulary;
+ * `null` means the route spends nothing and needs no scope.
+ *
+ * Audio and embeddings are inference writes on the OpenAI surface, so they sit
+ * under `chat:write` — the same spend the chat route bills. Gemini's discovery
+ * routes are catalog reads while its generation and token-count routes are
+ * inference writes.
+ */
+function gatewayScope(method, path, gemini) {
+  if (gemini) {
+    if (gemini.method === 'list' || gemini.method === 'get') return method === 'GET' ? 'models:read' : null
+    return 'chat:write'
+  }
+  if (method === 'GET' && (path === '/v1/models' || path === '/models')) return 'models:read'
+  if (method !== 'POST') return null
+  if (path === '/v1/responses' || path === '/responses') return 'responses:write'
+  if (path === '/v1/messages' || path === '/messages' || path === '/v1/messages/count_tokens' || path === '/messages/count_tokens') return 'messages:write'
+  if (path === '/v1/chat/completions' || path === '/chat/completions' ||
+      path === '/v1/embeddings' || path === '/embeddings' ||
+      path === '/v1/images/generations' || path === '/images/generations' ||
+      path === '/v1/images/edits' || path === '/images/edits' ||
+      path === '/v1/audio/speech' || path === '/v1/audio/transcriptions') return 'chat:write'
+  return null
+}
+
 /** An error carrying the HTTP status the caller should see (400s, not 500s). */
 function httpError(statusCode, message) {
   return Object.assign(new Error(message), { statusCode })
@@ -146,6 +173,7 @@ async function readBody(req) {
     if (size > MAX_BODY_BYTES) throw httpError(413, 'request body too large')
     chunks.push(chunk)
   }
+  req.ofmBodyBytes = size
   if (size === 0) return {}
   let value
   try {
@@ -437,9 +465,14 @@ export async function bindForwardPort(server, { address, port, attempts = BIND_A
  * @param {() => object} [options.health] - 健康应答由各产品入口注入，默认保持插件兼容。
  * @param {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<boolean>} [options.handleRequest] - 产品附加路由，返回 true 表示已处理。
  * @param {(body: object, options: {signal: AbortSignal}) => Promise<{status: number, text: string, headers?: Headers|Record<string,string>}>} [options.embeddings]
+ * @param {(key: string, request: {method: string, path: string}) => (object|null)} [options.authenticate] -
+ *   resolves a presented credential to a scoped-key principal (`scopes`, optional `models`). Returning
+ *   `null` for unknown, revoked or disabled keys is what makes them a 401; the master key never reaches it.
+ * @param {(request: {principal: object, scope: string, model?: string, method: string, path: string}) => boolean} [options.authorize] -
+ *   policy override for a principal; defaults to the `gateway-keys` scope/model rules.
  * @returns {Promise<{server: http.Server, port: number, close: () => Promise<void>}>}
  */
-export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest, media, embeddings = null }) {
+export async function startForwardServer({ config, complete, modelRows, log = () => {}, onTrace = () => {}, heartbeatMs = SSE_HEARTBEAT_MS, optimize = null, health = () => ({ ok: true, service: 'our-free-model' }), handleRequest, media, embeddings = null, authenticate = null, authorize = null, gatewayAdmit = null, gatewaySettle = null, onGatewayUsage = null }) {
   const server = http.createServer((req, res) => {
     const trace = traceRequest(req, res, 'forward', onTrace)
     void handle(req, res, trace).catch(error => {
@@ -448,7 +481,10 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       if (!res.headersSent) {
         const status = Number(error?.statusCode)
         const code = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500
-        openAiError(res, code, code === 500 ? 'server_error' : 'invalid_request_error', String(error?.message ?? error))
+        // A 500 can carry a path, a provider detail or a credential fragment in
+        // its message. Keep the detail in the log and send a fixed body.
+        openAiError(res, code, code === 500 ? 'server_error' : 'invalid_request_error',
+          code === 500 ? 'internal server error' : String(error?.message ?? error))
       } else {
         res.end()
       }
@@ -493,22 +529,133 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       json(res, 200, health())
       return
     }
-    const googleKey = req.headers['x-goog-api-key'] ?? url.searchParams.get('key')
-    const googleAuthorized = gemini && typeof settings.key === 'string' && settings.key !== ''
-      && keyMatches(googleKey, settings.key)
-    if (!authorized(req, settings.key) && !googleAuthorized) {
+    // A gateway key is a second credential next to the full-access key this
+    // listener already issues. Only one of the two needs to match. A key that
+    // was revoked or disabled stops authenticating (401); a live key without
+    // the operation's scope, or naming another model, gets a 403 below.
+    const masterKey = typeof settings.key === 'string' ? settings.key : ''
+    const presented = []
+    if (gemini) {
+      // Gemini's documented credential spelling includes `?key=`. Both the
+      // master key and a scoped gateway key are accepted here so the upstream
+      // SDK shape works; deployments that log URLs should prefer the header.
+      const googleKey = req.headers['x-goog-api-key'] ?? url.searchParams.get('key')
+      if (typeof googleKey === 'string' && googleKey.trim() !== '') presented.push(googleKey.trim())
+    }
+    const bearer = bearerOf(req)
+    if (bearer !== '') presented.push(bearer)
+    const masterAuthorized = masterKey !== '' && presented.some(key => keyMatches(key, masterKey))
+    let principal = null
+    if (!masterAuthorized && typeof authenticate === 'function') {
+      for (const key of presented) {
+        try { principal = authenticate(key, { method: req.method, path }) } catch { principal = null }
+        if (principal !== null && principal !== undefined) break
+      }
+    }
+    if (!masterAuthorized && (principal === null || principal === undefined)) {
       if (gemini) { geminiError(res, 401, 'missing or invalid API key'); return }
       if (audioAction) sendForwardC10Error(res, c10Fault('invalid_api_key'))
       else openAiError(res, 401, 'invalid_request_error', 'missing or invalid API key')
       return
     }
+    const messagesWire = path === '/v1/messages' || path === '/messages' ||
+      path === '/v1/messages/count_tokens' || path === '/messages/count_tokens'
+    // Per-key budgets are checked before the route consumes a body. The
+    // request body size is a conservative token reservation; usage reported
+    // later can replace it through the limiter's `settle` entry point.
+    let admission = null
+    if (!masterAuthorized && principal && typeof gatewayAdmit === 'function') {
+      const length = Number(req.headers['content-length'])
+      // Chunked uploads carry no Content-Length. A key with a TPM budget must
+      // still reserve something or the budget is trivially bypassed, so such a
+      // request reserves a small floor and is corrected after the body is read.
+      const tpmBudget = Number.isSafeInteger(principal?.limits?.tpm) && principal.limits.tpm > 0
+      const estimateTokens = Number.isFinite(length) && length > 0 ? Math.ceil(length / 4) : tpmBudget ? 512 : 0
+      let decision
+      try {
+        decision = gatewayAdmit({ principal, path, method: req.method, estimateTokens })
+      } catch {
+        decision = { ok: false, code: 'rate_limit_exceeded', message: 'gateway budget is temporarily unavailable' }
+      }
+      if (decision?.ok !== true) {
+        if (decision?.retryAfter) res.setHeader('retry-after', String(decision.retryAfter))
+        const message = typeof decision?.message === 'string' ? decision.message : 'gateway key budget exceeded'
+        if (gemini) geminiError(res, 429, message)
+        else if (messagesWire) anthropicError(res, 429, 'rate_limit_error', message)
+        else openAiError(res, 429, 'rate_limit_error', message, decision?.code ?? 'rate_limit_exceeded')
+        return
+      }
+      admission = decision
+      let accounted = false
+      const finish = () => {
+        if (accounted) return
+        accounted = true
+        try { admission.release?.() } catch { /* counters are best-effort */ }
+        const actualTokens = Number.isSafeInteger(req.ofmBodyBytes) && req.ofmBodyBytes > 0
+          ? Math.ceil(req.ofmBodyBytes / 4) : admission.estimatedTokens ?? estimateTokens
+        try { gatewaySettle?.({ principal, estimatedTokens: admission.estimatedTokens ?? estimateTokens, actualTokens }) } catch { /* telemetry is best-effort */ }
+        try {
+          onGatewayUsage?.({
+            principal, path, method: req.method,
+            tokens: actualTokens,
+            estimatedTokens: true,
+            status: res.headersSent ? res.statusCode : null,
+          })
+        } catch { /* usage telemetry must not affect the response */ }
+      }
+      res.once('finish', finish)
+      res.once('close', finish)
+    }
+    const scope = gatewayScope(req.method, path, gemini)
+    // The default policy is the stored scope set plus, when the key names one,
+    // an exact model allowlist. A product entry may replace it wholesale.
+    const permits = model => {
+      if (masterAuthorized) return true
+      if (principal === null || scope === null) return false
+      try {
+        if (typeof authorize === 'function') {
+          return authorize({ principal, scope, model, method: req.method, path }) === true
+        }
+        return gatewayKeyAllows(principal, { scope, ...(model === undefined ? {} : { model }) })
+      } catch {
+        return false
+      }
+    }
+    const deny = message => {
+      if (gemini) geminiError(res, 403, message)
+      else if (messagesWire) anthropicError(res, 403, 'permission_error', message)
+      else openAiError(res, 403, 'permission_error', message)
+    }
+    // A roster row with no id cannot be checked against an allowlist. The
+    // full-access key keeps the catalog exactly as the product published it.
+    const visibleRow = row => masterAuthorized ||
+      (typeof row?.id === 'string' && row.id !== '' && permits(row.id))
+    if (!masterAuthorized && scope !== null && !permits(undefined)) {
+      deny('API key is not permitted to use this endpoint')
+      return
+    }
     const unavailable = id => pausedSelection(id, media?.combos?.())
     if (gemini) {
+      // `get` selects a model by path and generation names one, so both are
+      // checked before the adapter reads the catalog; `list` is filtered below.
+      if (gemini.method !== 'list' && !permits(gemini.model)) {
+        deny('API key is not permitted to access this model')
+        return
+      }
       if (gemini.model && unavailable(gemini.model)) return sendForwardC10Error(res, EAC_PAUSED)
-      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows: media?.listedModelRows ?? modelRows, route: gemini, url }), heartbeatMs, trace)
+      const rows = () => (media?.listedModelRows ?? modelRows)().filter(visibleRow)
+      await serveCompletion(req, res, complete, geminiEndpoint({ readBody, json, modelRows: rows, route: gemini, url }), heartbeatMs, trace)
       return
     }
     if (audioAction) {
+      // The audio adapter owns its body grammar — JSON for speech, multipart for
+      // transcriptions — so this layer cannot read the model an upload names. A
+      // key that restricts models is refused here rather than letting its
+      // allowlist silently not apply to audio.
+      if (!masterAuthorized && principal !== null && principal.models !== undefined) {
+        deny('this API key restricts models and the audio endpoints cannot be checked against that allowlist')
+        return
+      }
       try {
         await serveC10Audio(req, res, media.audio, audioAction, { ...corsHeaders(), 'cache-control': 'no-store' }, json)
       } catch (error) {
@@ -523,7 +670,7 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       // Listing uses the cached visibility verdict. Dispatch below checks live
       // authorization independently, including on the first request after boot.
       const rows = path === '/v1/models' && media?.openAiModelRows ? media.openAiModelRows() : (media?.listedModelRows ?? modelRows)()
-      json(res, 200, { object: 'list', data: rows })
+      json(res, 200, { object: 'list', data: rows.filter(visibleRow) })
       return
     }
     if (req.method === 'POST' && (path === '/v1/embeddings' || path === '/embeddings')) {
@@ -537,6 +684,10 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
         return
       }
       body.model = normalizeEacId(body.model)
+      if (!permits(body.model)) {
+        deny('API key is not permitted to access this model')
+        return
+      }
       if (unavailable(body.model)) return sendForwardC10Error(res, EAC_PAUSED)
       if (!modelRows().some(row => row.id === body.model)) {
         openAiError(res, 404, 'not_found_error', `model "${body.model}" was not found`, 'model_not_found')
@@ -567,20 +718,60 @@ export async function startForwardServer({ config, complete, modelRows, log = ()
       })
       return
     }
+    if (req.method === 'POST' && (path === '/v1/images/generations' || path === '/images/generations')) {
+      if (typeof media?.images !== 'function') {
+        openAiError(res, 501, 'server_error', 'image generation is not configured', 'not_supported')
+        return
+      }
+      const body = await readBody(req)
+      if (typeof body.model !== 'string' || body.model.trim() === '') {
+        openAiError(res, 400, 'invalid_request_error', '`model` is required')
+        return
+      }
+      body.model = normalizeEacId(body.model)
+      if (!permits(body.model)) {
+        deny('API key is not permitted to access this model')
+        return
+      }
+      if (!String(body.model).startsWith('ofm_local/') && !modelRows().some(row => row.id === body.model)) {
+        openAiError(res, 404, 'not_found_error', `model "${body.model}" was not found`, 'model_not_found')
+        return
+      }
+      await withRequestSignal(req, res, async signal => {
+        try {
+          const result = await media.images(body, { signal })
+          if (signal.aborted || res.destroyed) return
+          json(res, 200, result)
+        } catch (error) {
+          if (signal.aborted || res.destroyed) return
+          const failure = forwardFailure({ failure: carryFailure(error) })
+          openAiError(res, failure.status, failure.error.type, failure.error.message, failure.error.code)
+        }
+      })
+      return
+    }
+    if (req.method === 'POST' && (path === '/v1/images/edits' || path === '/images/edits')) {
+      openAiError(res, 501, 'server_error', 'image edits are not available on this gateway', 'not_supported')
+      return
+    }
     if (req.method === 'POST' && (path === '/v1/chat/completions' || path === '/chat/completions')) {
-      await serveCompletion(req, res, complete, chatCompletions, heartbeatMs, trace, { optimize, unavailable })
+      await serveCompletion(req, res, complete, chatCompletions, heartbeatMs, trace, { optimize, unavailable, authorizeModel: permits })
       return
     }
     if (req.method === 'POST' && (path === '/v1/responses' || path === '/responses')) {
-      await serveCompletion(req, res, complete, responsesEndpoint, heartbeatMs, trace, { optimize, unavailable })
+      await serveCompletion(req, res, complete, responsesEndpoint, heartbeatMs, trace, { optimize, unavailable, authorizeModel: permits })
       return
     }
     if (req.method === 'POST' && (path === '/v1/messages' || path === '/messages')) {
-      await serveCompletion(req, res, complete, messagesEndpoint, heartbeatMs, trace, { optimize, unavailable })
+      await serveCompletion(req, res, complete, messagesEndpoint, heartbeatMs, trace, { optimize, unavailable, authorizeModel: permits })
       return
     }
     if (req.method === 'POST' && (path === '/v1/messages/count_tokens' || path === '/messages/count_tokens')) {
       const body = await readBody(req)
+      if (body.model !== undefined && !permits(String(body.model))) {
+        deny('API key is not permitted to access this model')
+        return
+      }
       json(res, 200, countTokens(body))
       return
     }
@@ -1113,11 +1304,12 @@ async function chatCompletions(req, res, complete, options = {}) {
   const body = await readBody(req)
   options.trace?.step('body_received')
   const model = baseModelId(String(body.model ?? ''))
-  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   if (model === '') {
     openAiError(res, 400, 'invalid_request_error', '`model` is required')
     return
   }
+  if (!modelAllowed(options, res, model, 'openai')) return
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   const id = `chatcmpl-${crypto.randomBytes(8).toString('hex')}`
   const created = Math.floor(Date.now() / 1000)
   const wantsStream = body.stream === true
@@ -1377,11 +1569,12 @@ async function responsesEndpoint(req, res, complete, options = {}) {
   const body = await readBody(req)
   options.trace?.step('body_received')
   const model = baseModelId(String(body.model ?? ''))
-  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   if (model === '') {
     openAiError(res, 400, 'invalid_request_error', '`model` is required')
     return
   }
+  if (!modelAllowed(options, res, model, 'openai')) return
+  if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   const id = `resp-${crypto.randomBytes(8).toString('hex')}`
   const created = Math.floor(Date.now() / 1000)
   // `instructions` is the Responses spelling of a system prompt and
@@ -1737,6 +1930,7 @@ async function messagesEndpoint(req, res, complete, options = {}) {
     return
   }
   const model = baseModelId(parsed.model)
+  if (!modelAllowed(options, res, model, 'anthropic')) return
   if (options.unavailable(model)) return sendForwardC10Error(res, EAC_PAUSED)
   const wantsStream = parsed.stream === true
   const id = `msg_${crypto.randomBytes(12).toString('hex')}`
@@ -1870,6 +2064,14 @@ function anthropicError(res, status, type, message) {
   const body = JSON.stringify({ type: 'error', error: { type, message: String(message) } })
   res.writeHead(status, { ...corsHeaders(), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(body)
+}
+
+/** Reject a scoped key before dispatching a model request. */
+function modelAllowed(options, res, model, wire) {
+  if (typeof options.authorizeModel !== 'function' || options.authorizeModel(model)) return true
+  if (wire === 'anthropic') anthropicError(res, 403, 'permission_error', 'API key is not permitted to access this model')
+  else openAiError(res, 403, 'permission_error', 'API key is not permitted to access this model')
+  return false
 }
 
 export function toOpenAiUsage(usage) {

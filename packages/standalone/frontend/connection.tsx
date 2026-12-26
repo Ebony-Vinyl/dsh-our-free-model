@@ -23,6 +23,15 @@ export function Connection({ summary, host, active }: { summary: Summary; host: 
   const [lanPort, setLanPort] = useState(String(savedLanPort))
   const [lanKey, setLanKey] = useState('')
   const [lanKeyShown, setLanKeyShown] = useState(false)
+  const [gatewayKeys, setGatewayKeys] = useState<{ id: string; prefix: string; label: string; createdAt: number; scopes: string[]; models?: string[];
+    limits?: { rpm?: number; tpm?: number; concurrency?: number };
+    usage?: { requests: number; failed: number; tokens: number; estimatedTokens: boolean; lastAt: number } }[]>([])
+  const [gatewayKeyError, setGatewayKeyError] = useState('')
+  const [newGatewayKey, setNewGatewayKey] = useState('')
+  const [gatewayLabel, setGatewayLabel] = useState('')
+  const [gatewayModels, setGatewayModels] = useState('')
+  const [gatewayScopes, setGatewayScopes] = useState<string[]>(['models:read', 'chat:write'])
+  const [gatewayLimits, setGatewayLimits] = useState({ rpm: '', tpm: '', concurrency: '' })
   const lastSavedLan = useRef(`${savedLanEnabled}:${savedLanPort}`)
   useEffect(() => {
     const current = `${savedLanEnabled}:${savedLanPort}`
@@ -35,6 +44,14 @@ export function Connection({ summary, host, active }: { summary: Summary; host: 
     if (active) return
     setLanKey('')
     setLanKeyShown(false)
+  }, [active])
+  useEffect(() => {
+    if (!active) return
+    let live = true
+    void host.request<{ keys: typeof gatewayKeys }>('/gateway/keys', undefined, 20000)
+      .then(value => { if (live) { setGatewayKeys(value.keys ?? []); setGatewayKeyError('') } })
+      .catch(reason => { if (live) setGatewayKeyError(reason instanceof Error ? reason.message : 'Gateway keys unavailable') })
+    return () => { live = false }
   }, [active])
   if (!active) return null
   const endpoint = `${summary.baseUrl}/v1`
@@ -111,6 +128,31 @@ export function Connection({ summary, host, active }: { summary: Summary; host: 
       await host.refresh()
     }, t('conn.lanKeyRotated'))
   }
+  const createGatewayKey = () => void run(async () => {
+    const models = gatewayModels.split(/[\s,]+/).map(value => value.trim()).filter(Boolean)
+    const limits: Record<string, number> = {}
+    for (const [key, value] of Object.entries(gatewayLimits)) {
+      const parsed = Number(value)
+      if (Number.isSafeInteger(parsed) && parsed > 0) limits[key] = parsed
+    }
+    const value = await host.request<{ key: string; keys: typeof gatewayKeys }>('/gateway/keys', {
+      label: gatewayLabel.trim(), scopes: gatewayScopes, ...(models.length ? { models } : {}),
+      ...(Object.keys(limits).length ? { limits } : {}),
+    }, 30000)
+    setNewGatewayKey(value.key)
+    setGatewayKeys(value.keys ?? [])
+    setGatewayLabel('')
+    setGatewayKeyError('')
+  })
+  const revokeGatewayKey = (id: string) => {
+    if (!window.confirm(t('conn.gatewayKeyRevokeConfirm'))) return
+    void run(async () => {
+      const value = await host.request<{ keys: typeof gatewayKeys }>('/gateway/keys/revoke', { id }, 20000)
+      setGatewayKeys(value.keys ?? [])
+      setNewGatewayKey('')
+      setGatewayKeyError('')
+    })
+  }
   return <div className="connection-browser" data-testid="connection-ready">
     <header className="dashboard-heading"><div><div className="heading-eyebrow">CONNECT YOUR TOOLS</div>
       <h1>{t('conn.heading')}</h1><p>{t('conn.sub')}</p></div>
@@ -175,6 +217,33 @@ export function Connection({ summary, host, active }: { summary: Summary; host: 
         </div>
       </>}
     </Card>}
+    <Card className="connection-card" data-testid="connection-gateway-keys">
+      <div className="connection-card-heading"><span className="cx-icon"><ShieldAlert size={16} /></span><div><h2>{t('conn.gatewayKeysTitle')}</h2><p>{t('conn.gatewayKeysSub')}</p></div></div>
+      {gatewayKeyError && <p className="connection-error" role="alert">{gatewayKeyError}</p>}
+      <div className="connection-key-form">
+        <label>{t('conn.gatewayKeyLabel')}<Input value={gatewayLabel} maxLength={80} placeholder={t('conn.gatewayKeyLabelPlaceholder')} onChange={event => setGatewayLabel(event.target.value)} /></label>
+        <label>{t('conn.gatewayKeyModels')}<Input value={gatewayModels} placeholder="vendor/model, vendor/model-2" onChange={event => setGatewayModels(event.target.value)} /></label>
+      </div>
+      <div className="connection-key-scopes">{['models:read', 'chat:write', 'responses:write', 'messages:write'].map(scope =>
+        <label key={scope}><input type="checkbox" checked={gatewayScopes.includes(scope)} onChange={() => setGatewayScopes(current => current.includes(scope) ? current.filter(value => value !== scope) : [...current, scope])} />{scope}</label>)}</div>
+      <div className="connection-key-limits">
+        {(['rpm', 'tpm', 'concurrency'] as const).map(key => <label key={key}>{t(`conn.gatewayKeyLimit.${key}`)}
+          <Input inputMode="numeric" value={gatewayLimits[key]} placeholder={t('conn.gatewayKeyLimitNone')}
+            onChange={event => setGatewayLimits(current => ({ ...current, [key]: event.target.value.replace(/[^\d]/g, '') }))} /></label>)}
+      </div>
+      <Button variant="outline" disabled={busy || gatewayLabel.trim() === '' || gatewayScopes.length === 0} onClick={createGatewayKey}>{t('conn.gatewayKeyCreate')}</Button>
+      {newGatewayKey && <div className="connection-key-once"><p>{t('conn.gatewayKeyOnce')}</p><code>{newGatewayKey}</code><Button variant="ghost" onClick={() => void copy('gatewayKey', newGatewayKey, t('conn.copied'))}>{t('conn.copy')}</Button></div>}
+      {gatewayKeys.length > 0 && <div className="connection-key-list">{gatewayKeys.map(key => <div key={key.id} className="connection-key-row">
+        <div><strong>{key.label}</strong><span>{key.prefix}… · {key.scopes.join(', ')} · {key.models?.length ? key.models.join(', ') : t('conn.gatewayKeysAllModels')}</span>
+          {(key.limits || key.usage) && <span className="connection-key-meta">
+            {key.limits?.rpm ? t.format('conn.gatewayKeyRpm', { n: key.limits.rpm }) : null}
+            {key.limits?.tpm ? t.format('conn.gatewayKeyTpm', { n: key.limits.tpm }) : null}
+            {key.limits?.concurrency ? t.format('conn.gatewayKeyConcurrency', { n: key.limits.concurrency }) : null}
+            {key.usage ? t.format('conn.gatewayKeyUsage', { requests: key.usage.requests, failed: key.usage.failed, tokens: key.usage.tokens }) : t('conn.gatewayKeyNoUsage')}
+            {key.usage?.estimatedTokens ? ` · ${t('conn.gatewayKeyEstimated')}` : ''}
+          </span>}</div>
+        <Button variant="ghost" onClick={() => revokeGatewayKey(key.id)}>{t('conn.gatewayKeyRevoke')}</Button></div>)}</div>}
+    </Card>
     <Card className="connection-card connection-danger"><div className="connection-card-heading"><span className="cx-icon cx-icon-danger"><ShieldAlert size={16} /></span><div><h2>{t('conn.rotateTitle')}</h2><p>{t('conn.rotateSub')}</p></div></div>
       <Button variant="outline" className="cx-danger-btn" disabled={busy} onClick={rotate}><RotateCcw size={15} />{t('conn.rotate')}</Button></Card>
   </div>

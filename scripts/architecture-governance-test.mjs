@@ -138,6 +138,7 @@ const frontendStorageKeys = new Set([
   'ofm-lang', 'ofm-theme', 'ofm-motion',
   'ofm-workflow-plan-model', 'ofm-code-review-workspace',
   'ofm-agent-graph-view', 'ofm-agent-graph-fold', 'ofm-agent-graph-follow',
+  'ofm-nav-collapsed',
 ])
 
 function visitFrontend(repositoryRoot, inspect) {

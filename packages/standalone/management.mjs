@@ -26,6 +26,10 @@ import { createProviderManagement } from './providers.mjs'
 import { createWorkbenchLibrary, resolveWorkbenchDataDir } from './library.mjs'
 import { createRoutingManagement } from './routing.mjs'
 import { createDesktopUpdater } from './desktop-update.mjs'
+import { createQuotaCenter } from '../../src/quota-center.mjs'
+import { createUsageReadModel } from '../../src/plugin-platform/usage-read-model.mjs'
+import { createGatewayKey, listGatewayKeys, revokeGatewayKey } from '../../src/gateway-keys.js'
+import { normalizeChannelPreferences } from '../../src/channel-preferences.js'
 import { createFeedback } from './feedback.mjs'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from '../../src/disclaimer.js'
 import { pageBridgeSource } from '../../src/plugins.js'
@@ -393,7 +397,7 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch }) {
+export function createManagement({ stores, runtime, channels, eac, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, nativeChannels = () => [], onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch, logger = console }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
@@ -603,6 +607,10 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     json(res, failure.status, failure.body, failure.headers)
   }
   const routingManagement = runtime ? createRoutingManagement({ stores, runtime, persist, readAccess }) : undefined
+  const quotaCenter = createQuotaCenter({
+    stores, subscriptions, nativeCandidate, channels, logger,
+    usageReadModel: runtime ? createUsageReadModel({ stats: stores.stats, catalog: () => runtime.catalog ?? [] }) : undefined,
+  })
   const library = workbench ? createWorkbenchLibrary({ dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
   workbench?.setLibrary(library)
@@ -617,6 +625,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     return {
       ...info(),
       channels: channels?.state(),
+      nativeChannels: nativeChannels(),
       eacAuth,
       eacPreview: freshEacAuthorization(eacAuth) ? eacModelPreview() : [],
       settings: managementSettings(stores.settings.get(), sessionAuthenticated(req)),
@@ -1174,7 +1183,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     } else if (pathname.startsWith(`${PREFIX}/library/`) && method === 'POST' && library) {
       const action = pathname.slice(`${PREFIX}/library/`.length)
       const actions = {
-        'profiles/save': 'saveProfile', 'profiles/apply': 'applyProfile', 'profiles/remove': 'removeProfile',
+        'profiles/save': 'saveProfile', 'profiles/preview': 'previewProfile', 'profiles/apply': 'applyProfile', 'profiles/remove': 'removeProfile',
         'resources/save': 'saveResource', 'resources/remove': 'removeResource',
       }
       const body = await readBody(req, 1024 * 1024 + 8192)
@@ -1224,6 +1233,26 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       } else throw fail(404, msg(req, '订阅操作不存在', 'Subscription operation not found'))
       runtime.syncAggregateCatalog()
       json(res, 200, { accounts: accountsWithHealth(subscriptions.list(), stores.stats.get()) })
+    } else if (method === 'GET' && pathname === `${PREFIX}/quota`) {
+      json(res, 200, await quotaCenter.view())
+    } else if (method === 'POST' && pathname === `${PREFIX}/quota/refresh`) {
+      if (!sessionAuthenticated(req)) throw fail(403, msg(req, '刷新额度需要已登录的本地管理会话', 'Refreshing quota requires a signed-in local management session'))
+      const body = await readBody(req, 32 * 1024)
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      res.once('close', abort)
+      try {
+        await quotaCenter.refresh({ signal: controller.signal,
+          includeSubscriptions: body?.includeSubscriptions !== false,
+          includeNative: body?.includeNative !== false,
+          includeLegacy: body?.includeLegacy !== false })
+        if (!controller.signal.aborted) json(res, 200, await quotaCenter.view())
+      } finally { res.removeListener('close', abort) }
+    } else if (method === 'POST' && pathname === `${PREFIX}/quota/settings`) {
+      if (!sessionAuthenticated(req)) throw fail(403, msg(req, '修改额度提醒需要已登录的本地管理会话', 'Changing quota alerts requires a signed-in local management session'))
+      const body = await readBody(req, 32 * 1024)
+      quotaCenter.setSettings(body)
+      json(res, 200, await quotaCenter.view())
     } else if (method === 'GET' && pathname === `${PREFIX}/feedback`) {
       json(res, 200, feedback.status())
     } else if (method === 'POST' && pathname.startsWith(`${PREFIX}/feedback/`)) {
@@ -1234,6 +1263,13 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       else if (action === 'signout') json(res, 200, feedback.signOut())
       else if (action === 'submit') json(res, 200, await feedback.submit(body))
       else throw fail(404, '反馈操作不存在')
+    } else if (method === 'GET' && pathname === `${PREFIX}/channels/preferences`) {
+      json(res, 200, { preferences: normalizeChannelPreferences(stores.settings.get().channelPreferences) })
+    } else if (method === 'POST' && pathname === `${PREFIX}/channels/preferences`) {
+      const body = await readBody(req, 64 * 1024)
+      const preferences = normalizeChannelPreferences(body)
+      persist({ channelPreferences: preferences })
+      json(res, 200, { preferences })
     } else if (method === 'POST' && pathname === `${PREFIX}/channels/rpc` && channels) {
       // 渠道备份导入包含多账号凭据，仍限制总大小，但不能套设置表单的 16KB。
       const body = await readBody(req, 8 * 1024 * 1024)
@@ -1351,6 +1387,30 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       if (until && privileged) privilegedSessions.add(id)
       bootstrap = null
       json(res, 200, { key: stores.settings.get().forwardKey })
+    } else if (method === 'GET' && pathname === `${PREFIX}/gateway/keys`) {
+      try {
+        const usage = stores.stats?.get?.().gatewayKeys ?? {}
+        json(res, 200, { keys: listGatewayKeys(stores.settings.get().gatewayKeys ?? []).map(key => ({
+          ...key, ...(usage[key.id] && typeof usage[key.id] === 'object' ? { usage: usage[key.id] } : {}),
+        })) })
+      }
+      catch { throw fail(500, msg(req, '已保存的网关 Key 数据无效', 'Stored gateway keys are invalid')) }
+    } else if (method === 'POST' && pathname === `${PREFIX}/gateway/keys`) {
+      if (!sessionAuthenticated(req)) throw fail(403, msg(req, '创建网关 Key 需要已登录的本地管理会话', 'Creating a gateway key requires a signed-in local management session'))
+      const body = await readBody(req, 32 * 1024)
+      let created
+      try { created = createGatewayKey(stores.settings.get().gatewayKeys ?? [], body) }
+      catch (error) { throw fail(400, msg(req, String(error?.message ?? error), String(error?.message ?? error))) }
+      persist({ gatewayKeys: created.records })
+      json(res, 200, { key: created.key, metadata: created.metadata, keys: listGatewayKeys(created.records) })
+    } else if (method === 'POST' && pathname === `${PREFIX}/gateway/keys/revoke`) {
+      if (!sessionAuthenticated(req)) throw fail(403, msg(req, '撤销网关 Key 需要已登录的本地管理会话', 'Revoking a gateway key requires a signed-in local management session'))
+      const body = await readBody(req, 32 * 1024)
+      let records
+      try { records = revokeGatewayKey(stores.settings.get().gatewayKeys ?? [], body?.id) }
+      catch (error) { throw fail(error?.code === 'NOT_FOUND' ? 404 : 400, msg(req, String(error?.message ?? error), String(error?.message ?? error))) }
+      persist({ gatewayKeys: records })
+      json(res, 200, { keys: listGatewayKeys(records) })
     } else if (method === 'POST' && pathname === `${PREFIX}/models/refresh`) {
       const body = await readBody(req)
       if (body.probe !== undefined && typeof body.probe !== 'boolean') throw fail(400, msg(req, 'probe 必须是布尔值', 'probe must be a boolean'))
@@ -1449,6 +1509,6 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       }
       return true
     },
-    dispose() { desktopUpdate.close(); closed = true; bootstrap = null; sessions.clear(); privilegedSessions.clear(); return workbench?.dispose() },
+    dispose() { desktopUpdate.close(); quotaCenter.close(); closed = true; bootstrap = null; sessions.clear(); privilegedSessions.clear(); return workbench?.dispose() },
   }
 }

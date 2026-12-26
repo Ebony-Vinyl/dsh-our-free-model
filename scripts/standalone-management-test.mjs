@@ -283,6 +283,17 @@ try {
     const secondCookie = await login({ key })
     assert.notEqual(cookie, secondCookie)
   })
+  await check('渠道排序与隐藏偏好持久化并通过键名校验', async () => {
+    const saved = await request('/api/management/channels/preferences', {
+      body: { order: ['classic:qoder', 'native:qoder/qoder', 'bad-key'], hidden: ['classic:gemini'] },
+    })
+    assert.equal(saved.status, 200)
+    const value = await saved.json()
+    assert.deepEqual(value.preferences, { order: ['classic:qoder', 'native:qoder/qoder'], hidden: ['classic:gemini'] })
+    const read = await request('/api/management/channels/preferences')
+    assert.equal(read.status, 200)
+    assert.deepEqual((await read.json()).preferences, value.preferences)
+  })
   await check('市场统计经管理会话读取并可持久化点赞与取消', async () => {
     const first = await request('/api/management/plugins')
     assert.equal(first.status, 200)

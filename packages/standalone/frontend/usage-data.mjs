@@ -30,7 +30,7 @@ export function usageModels(models, { search = '', sort = 'calls', page = 1 } = 
  * Recent per-attempt samples, newest first. Search covers the model, failure
  * code/detail and recovery id; it never exposes or re-derives raw prompts.
  */
-export function usageSamples(samples, { search = '', limit = 60 } = {}) {
+export function usageSamples(samples, { search = '', limit = 200 } = {}) {
   const query = search.trim().toLocaleLowerCase()
   const rows = [...samples].reverse().filter(sample => {
     if (query === '') return true

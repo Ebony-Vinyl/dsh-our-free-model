@@ -66,14 +66,30 @@ function normalizeScopes(value) {
   return [...seen].sort((left, right) => SCOPE_INDEX.get(left) - SCOPE_INDEX.get(right))
 }
 
+/**
+ * A model ID keeps one meaning in every spelling a client may use. The vendor
+ * slash is written `%2F` when an ID travels through a URL path or a form field
+ * (`vendor%2Fmodel`), so a stored or presented entry is decoded before it is
+ * validated or compared. Invalid escapes stay raw and fail the model grammar
+ * rather than being silently dropped.
+ */
+function canonicalModelId(value) {
+  if (typeof value !== 'string' || !value.includes('%')) return value
+  try { return decodeURIComponent(value) } catch { return value }
+}
+
 function normalizeModels(value) {
   if (!Array.isArray(value) || value.length > MAX_GATEWAY_KEY_MODELS) {
     throw fail(`models must be an array with at most ${MAX_GATEWAY_KEY_MODELS} entries`)
   }
   const seen = new Set()
-  for (const model of value) {
-    if (typeof model !== 'string' || model.length === 0 || model.length > 240 ||
-        model.trim() !== model || !MODEL_RE.test(model) || seen.has(model)) {
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry.length === 0 || entry.length > 240 || entry.trim() !== entry) {
+      throw fail('models contains an invalid or duplicate model id')
+    }
+    const model = canonicalModelId(entry)
+    if (model.length === 0 || model.length > 240 || model.trim() !== model ||
+        !MODEL_RE.test(model) || seen.has(model)) {
       throw fail('models contains an invalid or duplicate model id')
     }
     seen.add(model)
@@ -86,6 +102,22 @@ function normalizeCreatedAt(value) {
   return value
 }
 
+function normalizeLimits(value) {
+  if (!isRecord(value) || Object.keys(value).some(key => !['rpm', 'tpm', 'concurrency'].includes(key))) {
+    throw fail('limits must contain only rpm, tpm, and concurrency')
+  }
+  const limits = {}
+  for (const [key, label] of [['rpm', 'requests per minute'], ['tpm', 'tokens per minute'], ['concurrency', 'concurrent requests']]) {
+    if (value[key] === undefined) continue
+    if (!Number.isSafeInteger(value[key]) || value[key] < 1 || value[key] > 1_000_000) {
+      throw fail(`${label} must be an integer between 1 and 1000000`)
+    }
+    limits[key] = value[key]
+  }
+  if (Object.keys(limits).length === 0) throw fail('limits must declare at least one budget')
+  return limits
+}
+
 /** Validate and clone the complete persisted collection; corruption fails closed. */
 function normalizeRecords(records) {
   if (!Array.isArray(records) || records.length > MAX_GATEWAY_KEYS) {
@@ -96,8 +128,11 @@ function normalizeRecords(records) {
   const digests = new Set()
   return records.map(record => {
     if (!isRecord(record)) throw fail('record is not an object', 'INVALID_GATEWAY_KEY_STORE')
-    const allowedKeys = ['id', 'digest', 'prefix', 'label', 'createdAt', 'scopes', 'models']
-    if (!sameKeys(record, record.models === undefined ? allowedKeys.filter(key => key !== 'models') : allowedKeys)) {
+    const allowedKeys = ['id', 'digest', 'prefix', 'label', 'createdAt', 'scopes', 'models', 'limits']
+    const expected = allowedKeys.filter(key => key === 'id' || key === 'digest' || key === 'prefix' ||
+      key === 'label' || key === 'createdAt' || key === 'scopes' ||
+      (key === 'models' && record.models !== undefined) || (key === 'limits' && record.limits !== undefined))
+    if (!sameKeys(record, expected)) {
       throw fail('record has an invalid shape', 'INVALID_GATEWAY_KEY_STORE')
     }
     if (typeof record.id !== 'string' || !ID_RE.test(record.id) || ids.has(record.id)) {
@@ -120,6 +155,7 @@ function normalizeRecords(records) {
       scopes: normalizeScopes(record.scopes),
     }
     if (record.models !== undefined) normalized.models = normalizeModels(record.models)
+    if (record.limits !== undefined) normalized.limits = normalizeLimits(record.limits)
     ids.add(normalized.id)
     prefixes.add(normalized.prefix)
     digests.add(normalized.digest)
@@ -136,6 +172,7 @@ function metadataOf(record) {
     createdAt: record.createdAt,
     scopes: [...record.scopes],
     ...(record.models === undefined ? {} : { models: [...record.models] }),
+    ...(record.limits === undefined ? {} : { limits: { ...record.limits } }),
   }
 }
 
@@ -151,14 +188,17 @@ function validToken(token) {
 }
 
 function validateCreateInput(input) {
-  if (!isRecord(input) || !sameKeys(input,
-    input.models === undefined ? ['label', 'scopes'] : ['label', 'scopes', 'models'])) {
-    throw fail('input must contain only label, scopes, and optional models')
+  if (!isRecord(input)) throw fail('input must contain only label, scopes, and optional models/limits')
+  const allowed = ['label', 'scopes', 'models', 'limits']
+    .filter(key => key === 'label' || key === 'scopes' || (key === 'models' && input.models !== undefined) || (key === 'limits' && input.limits !== undefined))
+  if (!sameKeys(input, allowed)) {
+    throw fail('input must contain only label, scopes, and optional models/limits')
   }
   return {
     label: normalizeLabel(input.label),
     scopes: normalizeScopes(input.scopes),
     ...(input.models === undefined ? {} : { models: normalizeModels(input.models) }),
+    ...(input.limits === undefined ? {} : { limits: normalizeLimits(input.limits) }),
   }
 }
 
@@ -181,6 +221,7 @@ export function createGatewayKey(records, input, { now = Date.now() } = {}) {
     createdAt,
     scopes: parsed.scopes,
     ...(parsed.models === undefined ? {} : { models: parsed.models }),
+    ...(parsed.limits === undefined ? {} : { limits: parsed.limits }),
   }
   const next = [...current, record]
   return { records: next, key, metadata: metadataOf(record) }
@@ -223,7 +264,7 @@ export function gatewayKeyAllows(principal, { scope, model } = {}) {
   if (principal.models !== undefined) {
     let models
     try { models = normalizeModels(principal.models) } catch { return false }
-    if (model !== undefined && !models.includes(model)) return false
+    if (model !== undefined && !models.includes(canonicalModelId(model))) return false
   }
   return true
 }

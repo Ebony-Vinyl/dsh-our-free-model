@@ -38,7 +38,7 @@ import {
 import {
   readIndex,
   writeAtomic
-} from "./chunk-TOATLY63.mjs";
+} from "./chunk-ICBICHGP.mjs";
 import {
   bounded,
   canonical,
@@ -78,7 +78,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-23ODTGDT.mjs";
+} from "./chunk-L5SLA7XA.mjs";
 import {
   WINDOWS_ADMINISTRATORS_SID,
   cleanPowerShellEnv,
@@ -4747,7 +4747,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-BRGYVEEH.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-C4LZNSXS.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -4854,7 +4854,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
     }
     options.bindAuthAuthority?.(authority);
     await options.initialize?.({ isPackageEnabled: (packageId) => runtime.describe(packageId).enabled });
-    const bindings = /* @__PURE__ */ new Map(), registrations = /* @__PURE__ */ new Map();
+    const bindings = /* @__PURE__ */ new Map(), registrations = /* @__PURE__ */ new Map(), authRegistrations = /* @__PURE__ */ new Set();
     for (const registration of options.trustedProviders ?? []) {
       const { packageId, providerId, artifactDigest, adapter, credentialBindings, callbackUris, requirements, requestProfiles, services } = registration;
       const installed = runtime.describe(packageId), provider = providers.get(JSON.stringify([packageId, providerId]));
@@ -4862,6 +4862,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
       if (!(installed.manifest.kind === "tool" && adapter == null && provider.descriptor.authMethods.length === 0)) {
         requireAdmission(installed.manifest, "authenticate", identityPolicy);
         authority.registerProvider({ packageId, providerId, methods: provider.descriptor.authMethods, adapter, callbackUris, requirements });
+        authRegistrations.add(JSON.stringify([packageId, providerId]));
       }
       bindings.set(JSON.stringify([packageId, providerId]), structuredClone(credentialBindings ?? []));
       registrations.set(JSON.stringify([packageId, providerId]), { ...registration, requestProfiles: requestProfiles ? structuredClone(requestProfiles) : void 0, signerIds: Object.fromEntries(scopedSignerIds.get(JSON.stringify([packageId, providerId])) ?? []), services });
@@ -5158,7 +5159,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
           const accounts = authority.accounts.list(scope2);
           const snapshot = { ...scope2, packageVersion: item.manifest.version, state: !item.enabled ? "disabled" : accounts.some((row) => row.enabled && row.state === "ready") ? "ready" : "pending", accounts, models: [], usage: [], actions: structuredClone(descriptor2.actions ?? []), dependencies: structuredClone(item.manifest.runtimeDependencies ?? []), source: structuredClone(descriptor2.evidence ?? { version: item.manifest.version, source: "OFM installed artifact", verifiedAt: null, evidenceRef: null }) };
           assertContract12("ChannelSnapshot", snapshot);
-          channels.push({ ...snapshot, name: descriptor2.name, authMethods: registrations.has(JSON.stringify([scope2.packageId, scope2.providerId])) ? authority.auth.methods(scope2) : [] });
+          channels.push({ ...snapshot, ...typeof item.manifest.kind === "string" ? { kind: item.manifest.kind } : {}, name: descriptor2.name, authMethods: authRegistrations.has(JSON.stringify([scope2.packageId, scope2.providerId])) ? authority.auth.methods(scope2) : [] });
         }
         return { channels };
       }
@@ -5849,7 +5850,9 @@ import { toChatMessages, toToolDefs } from "../../messages.js";
 import { foldForwardOutcome } from "../../core.js";
 import { recordUsage, recordTurn } from "../../store.js";
 import { assertContract as assertContract13 } from "../../../packages/plugin-sdk/src/index.mjs";
+import { accountKeyOf, selectAccount } from "../../route/account-selector.mjs";
 var prefix = "subscription:native:";
+var nativeRoutingStates = /* @__PURE__ */ new Map();
 var keyOf3 = (ref2) => JSON.stringify([ref2.packageId, ref2.providerId, ref2.accountId]);
 var publicId = (scope, modelId) => prefix + [scope.packageId, scope.providerId, modelId].map(encodeURIComponent).join(":");
 var canPrepareAccount = (row) => row.enabled && ["ready", "expired"].includes(row.state);
@@ -5940,21 +5943,25 @@ var statsFailure = (failure4) => ({
   ...typeof failure4?.code === "string" && failure4.code.length > 0 ? { code: failure4.code } : {},
   ...Number.isInteger(failure4?.status) ? { status: failure4.status } : {}
 });
+function compareCapabilities(left, right) {
+  const lc = contextWindowOf(left.model) ?? 0, rc = contextWindowOf(right.model) ?? 0;
+  if (lc !== rc) return rc - lc;
+  const lm = maxOutputOf(left.model) ?? 0, rm = maxOutputOf(right.model) ?? 0;
+  if (lm !== rm) return rm - lm;
+  const lMax = left.model.extensions?.effectiveMaxMode === true ? 1 : 0;
+  const rMax = right.model.extensions?.effectiveMaxMode === true ? 1 : 0;
+  if (lMax !== rMax) return rMax - lMax;
+  const le = effortsOf(left.model).length, re = effortsOf(right.model).length;
+  if (le !== re) return re - le;
+  const lv = visionOf(left.model) ? 1 : 0, rv = visionOf(right.model) ? 1 : 0;
+  if (lv !== rv) return rv - lv;
+  return 0;
+}
+function compareBindings(left, right) {
+  return compareCapabilities(left, right) || keyOf3(left.accountRef).localeCompare(keyOf3(right.accountRef));
+}
 function preferredBinding(entries) {
-  return [...entries].sort((left, right) => {
-    const lc = contextWindowOf(left.model) ?? 0, rc = contextWindowOf(right.model) ?? 0;
-    if (lc !== rc) return rc - lc;
-    const lm = maxOutputOf(left.model) ?? 0, rm = maxOutputOf(right.model) ?? 0;
-    if (lm !== rm) return rm - lm;
-    const lMax = left.model.extensions?.effectiveMaxMode === true ? 1 : 0;
-    const rMax = right.model.extensions?.effectiveMaxMode === true ? 1 : 0;
-    if (lMax !== rMax) return rMax - lMax;
-    const le = effortsOf(left.model).length, re = effortsOf(right.model).length;
-    if (le !== re) return re - le;
-    const lv = visionOf(left.model) ? 1 : 0, rv = visionOf(right.model) ? 1 : 0;
-    if (lv !== rv) return rv - lv;
-    return keyOf3(left.accountRef).localeCompare(keyOf3(right.accountRef));
-  })[0];
+  return [...entries].sort(compareBindings)[0];
 }
 function mergeModel(entries) {
   const model = preferredBinding(entries)?.model ?? entries[0].model;
@@ -6042,7 +6049,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         ...typeof effort === "string" && effort !== "" ? { effort: ["off", "disabled"].includes(effort) && binding.entries?.some((entry) => effortsOf(entry.model).includes("none")) ? "none" : effort } : {},
         ...typeof maxTokens === "number" && Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens } : {}
       });
-      const bindingFor = (selected2, criteria2 = {}, label = "Native") => {
+      const bindingsFor = (selected2, criteria2 = {}, label = "Native") => {
         const unavailable = () => Object.assign(new Error(`${label} account unavailable`), { code: "AUTH_REQUIRED", statusCode: 401 });
         let eligible = selected2.entries.filter(entryAvailable);
         if (!eligible.length) throw unavailable();
@@ -6064,23 +6071,70 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           if (!capable.length) throw Object.assign(new Error(`${label} model cannot generate ${criteria2.maxTokens} output tokens`), { code: "INVALID_INPUT", statusCode: 400 });
           eligible = capable;
         }
-        const chosen = preferredBinding(eligible);
-        if (!chosen) throw unavailable();
+        if (!eligible.length) throw unavailable();
+        return [...eligible].sort(compareBindings);
+      };
+      const bindingFor = (selected2, criteria2 = {}, label = "Native") => {
+        const chosen = bindingsFor(selected2, criteria2, label)[0];
         return { entry: chosen, accountRef: chosen.accountRef, model: chosen.model };
       };
+      const routeState = () => {
+        const key = publicId(binding.scope, binding.model.id);
+        return nativeRoutingStates.get(key) ?? { weights: {}, last: null, sticky: {} };
+      };
+      const saveRouteState = (state) => {
+        const key = publicId(binding.scope, binding.model.id);
+        if (nativeRoutingStates.size >= 512 && !nativeRoutingStates.has(key)) nativeRoutingStates.delete(nativeRoutingStates.keys().next().value);
+        nativeRoutingStates.set(key, state);
+      };
+      const origin2 = request.ofmHostContext?.origin === "gateway-key" ? "gateway-key" : "local";
+      const requestId = crypto3.randomUUID();
+      const routingSession = crypto3.createHash("sha256").update(String(origin2 === "local" ? request.sessionId ?? requestId : requestId)).digest("hex");
+      const selectBindings = (listed, criteria2, label = "Native") => {
+        const ranked = bindingsFor(listed, criteria2, label);
+        const eligible = ranked.filter((entry) => compareCapabilities(entry, ranked[0]) === 0);
+        const byKey = new Map(eligible.map((entry) => [accountKeyOf(entry.accountRef), entry]));
+        const rows = eligible.map((entry) => {
+          const account = accountsByKey.get(keyOf3(entry.accountRef));
+          return {
+            accountRef: entry.accountRef,
+            enabled: account?.enabled !== false,
+            state: canPrepareAccount(account ?? {}) ? "ready" : account?.state ?? "unknown",
+            order: account?.order,
+            priority: account?.priority,
+            weight: account?.weight,
+            usageCalls: account?.usageCalls ?? account?.stats?.calls ?? 0,
+            quotaRemainingPercent: account?.quotaRemainingPercent ?? account?.quota?.remainingPercent ?? null,
+            cooldownUntil: account?.cooldownUntil ?? account?.cooldown?.until ?? 0
+          };
+        });
+        const decision = selectAccount(rows, {
+          policy: request.ofmRoutePolicy ?? request.routingPolicy ?? "smart",
+          stickyKey: routingSession,
+          state: routeState(),
+          now: Date.now()
+        });
+        saveRouteState(decision.state);
+        const ordered = decision.candidates.map((candidate2) => byKey.get(candidate2.key)).filter(Boolean);
+        const chosen = decision.selectedKey ? byKey.get(decision.selectedKey) : void 0;
+        if (chosen) return [chosen, ...ordered.filter((entry) => entry !== chosen)];
+        if (ordered.length) return ordered;
+        throw Object.assign(new Error(`${label} account unavailable`), { code: "AUTH_REQUIRED", statusCode: 401 });
+      };
       let criteria = criteriaFor(chatMessages, request.reasoningEffort, request.maxTokens);
-      let selected = bindingFor(binding, criteria);
+      let candidates = selectBindings(binding, criteria);
+      let selected = candidates.shift();
       let { accountRef, model: activeModel } = selected;
       let input = { model: activeModel.upstreamId ?? activeModel.id, messages: chatMessages, stream: true };
       const tools = toToolDefs(request.tools ?? [], "chat");
       if (tools.length) input.tools = tools;
       for (const [from, to] of [["maxTokens", "max_tokens"], ["temperature", "temperature"], ["toolChoice", "tool_choice"], ["reasoningEffort", "reasoning_effort"]]) if (request[from] !== void 0 && (typeof request[from] !== "number" || Number.isFinite(request[from]))) input[to] = request[from];
-      const requestId = crypto3.randomUUID(), origin2 = request.ofmHostContext?.origin === "gateway-key" ? "gateway-key" : "local";
-      const sessionId = crypto3.createHash("sha256").update(String(origin2 === "local" ? request.sessionId ?? requestId : requestId)).digest("hex");
+      const sessionId = routingSession;
       const hookContext = { origin: origin2, protocol: "chat", sessionId, requestId, model: input.model, originalModel: input.model, path: "/v1/chat/completions", stream: true, signal: request.signal, agent: "ofm", phase: "request" };
       const originalInput = structuredClone(input);
       const hookEvent = (type, payload) => ({ type, payload, eventId: crypto3.randomUUID(), sessionId, turnId: requestId, occurredAt: Date.now() });
-      const started = Date.now(), counts = {};
+      const started = Date.now();
+      let counts = {}, attempts = 0, decisionLog = [];
       let stream, attempt, failure4, dispatched = false, ok = false;
       try {
         if (candidate.applyHooks) {
@@ -6094,30 +6148,22 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           const mapped = [...bindings.values()].find((value) => value.scope.packageId === binding.scope.packageId && value.scope.providerId === binding.scope.providerId && [value.model.id, value.model.upstreamId].includes(input.model));
           if (!mapped) throw Object.assign(new Error("Mapped native model is unavailable"), { code: "NOT_FOUND", statusCode: 404 });
           binding = mapped;
-          selected = bindingFor(binding, criteria, "Mapped native");
+          candidates = selectBindings(binding, criteria, "Mapped native");
+          selected = candidates.shift();
           accountRef = selected.accountRef;
           activeModel = selected.model;
           input.model = activeModel.upstreamId ?? activeModel.id;
         } else {
-          selected = bindingFor(binding, criteria);
+          candidates = selectBindings(binding, criteria);
+          selected = candidates.shift();
           accountRef = selected.accountRef;
           activeModel = selected.model;
           input.model = activeModel.upstreamId ?? activeModel.id;
         }
-        const features = modelFeatures(activeModel.extensions ?? {});
-        if (features.reasoning === false && criteria.effort !== "none") delete input.reasoning_effort;
-        if (criteria.effort === "none") input.reasoning_effort = "none";
-        hookContext.model = input.model;
-        attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id));
-        dispatched = true;
-        stream = await call(binding.scope, "request.execute", { request: { requestId, accountRef, kind: "chat", modelId: activeModel.upstreamId ?? activeModel.id, sessionId, turnId: requestId, input, extensions: { ...activeModel.wire ? { ofmModelWire: activeModel.wire } : {}, ...activeModel.extensions ? { ofmModelMetadata: structuredClone(activeModel.extensions) } : {} } } }, request.signal);
-        const outcome = { text: "", reasoning: "", toolCalls: [], usage: void 0, truncated: false, error: void 0 };
-        const emit = (chunk) => {
-          foldForwardOutcome(outcome, chunk);
-          onChunk?.(chunk);
-        };
-        let finished = false;
-        for await (let event of stream) {
+        const baseInput = structuredClone(input);
+        let hasOutput = false, finished = false, outcome;
+        const consume = async (raw) => {
+          let event = raw;
           attempt?.first();
           if (candidate.applyHooks) {
             const original = event;
@@ -6127,9 +6173,17 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
             assertContract13("ExecuteEvent", event);
             if (event.requestId !== original.requestId || event.sequence !== original.sequence || event.type !== original.type || event.usage && keyOf3(event.usage.accountRef) !== keyOf3(accountRef)) throw Object.assign(new Error("Hook changed native event identity"), { code: "NATIVE_HOOK_BINDING_MISMATCH" });
           }
-          if (event.type === "text" || event.type === "reasoning") emit({ type: event.type === "text" ? "text-delta" : "reasoning-delta", text: event.payload.text, index: event.payload.index ?? 0 });
-          else if (event.type === "tool-call") emit({ type: "tool-call-delta", index: event.payload.index, id: event.payload.toolId, name: event.payload.name ?? event.payload.nameFragment, argumentsDelta: event.payload.fragment ?? "" });
-          else if (event.type === "usage") {
+          const emit = (chunk) => {
+            foldForwardOutcome(outcome, chunk);
+            onChunk?.(chunk);
+          };
+          if (event.type === "text" || event.type === "reasoning") {
+            if (typeof event.payload?.text === "string" && event.payload.text !== "") hasOutput = true;
+            emit({ type: event.type === "text" ? "text-delta" : "reasoning-delta", text: event.payload.text, index: event.payload.index ?? 0 });
+          } else if (event.type === "tool-call") {
+            hasOutput = true;
+            emit({ type: "tool-call-delta", index: event.payload.index, id: event.payload.toolId, name: event.payload.name ?? event.payload.nameFragment, argumentsDelta: event.payload.fragment ?? "" });
+          } else if (event.type === "usage") {
             Object.assign(counts, Object.fromEntries(event.usage.windows.filter((row) => row.state === "known" && row.unit === "tokens").map((row) => [row.id, row.used])));
             const usage = {};
             for (const [from, to] of [["input_tokens", "inputTokens"], ["output_tokens", "outputTokens"], ["cache_read_tokens", "cacheReadTokens"], ["cache_write_tokens", "cacheWriteTokens"], ["reasoning_tokens", "reasoningTokens"]]) if (counts[from] !== void 0) usage[to] = counts[from];
@@ -6146,13 +6200,54 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
             finished = true;
             emit({ type: "finish", reason: { kind: ["length", "max_tokens"].includes(event.reason) ? "max-tokens" : event.reason === "tool_calls" || event.reason === "tool_use" ? "tool-calls" : "stop" } });
           }
+        };
+        const shouldRetry = (error, status, code) => !hasOutput && candidates.length > 0 && !request.signal?.aborted && (error?.retryable === true || [408, 409, 425, 429, 500, 502, 503, 504].includes(status) || ["RATE_LIMIT", "RATE_LIMITED", "QUOTA_EXCEEDED", "ACCOUNT_CIRCUIT_OPEN", "AUTH_REQUIRED", "UNAUTHORIZED", "UPSTREAM_ERROR", "STREAM_CUT", "INCOMPLETE_STREAM"].includes(code));
+        while (true) {
+          attempts += 1;
+          counts = {};
+          finished = false;
+          outcome = { text: "", reasoning: "", toolCalls: [], usage: void 0, truncated: false, error: void 0 };
+          accountRef = selected.accountRef;
+          activeModel = selected.model;
+          input = structuredClone(baseInput);
+          input.model = activeModel.upstreamId ?? activeModel.id;
+          const features = modelFeatures(activeModel.extensions ?? {});
+          if (features.reasoning === false && criteria.effort !== "none") delete input.reasoning_effort;
+          if (criteria.effort === "none") input.reasoning_effort = "none";
+          hookContext.model = input.model;
+          try {
+            attempt = health.begin(binding.scope.packageId, binding.scope.providerId, accountRef.accountId, publicId(binding.scope, activeModel.id));
+            dispatched = true;
+            stream = await call(binding.scope, "request.execute", { request: { requestId, accountRef, kind: "chat", modelId: activeModel.upstreamId ?? activeModel.id, sessionId, turnId: requestId, input, extensions: { ...activeModel.wire ? { ofmModelWire: activeModel.wire } : {}, ...activeModel.extensions ? { ofmModelMetadata: structuredClone(activeModel.extensions) } : {} } } }, request.signal);
+            for await (const event of stream) await consume(event);
+            if (!finished) throw Object.assign(new Error("Native stream ended without finish"), { code: "INCOMPLETE_STREAM" });
+            if (candidate.applyHooks && !request.signal?.aborted) {
+              await candidate.applyHooks(hookEvent("response", { request: originalInput, response: { model: input.model, choices: [{ message: { role: "assistant", content: outcome.text, ...outcome.toolCalls.length ? { tool_calls: outcome.toolCalls } : {} }, finish_reason: outcome.truncated ? "length" : outcome.toolCalls.length ? "tool_calls" : "stop" }] } }), { ...hookContext, phase: "response", success: true });
+            }
+            ok = true;
+            decisionLog.push({ accountRef, ok: true, attempt: attempts });
+            return outcome;
+          } catch (error) {
+            const aborted4 = request.signal?.aborted === true || error?.code === "CANCELLED";
+            const rawCode = typeof error?.code === "string" && error.code.length > 0 ? error.code : void 0;
+            const code = aborted4 ? "ABORTED" : rawCode === "INCOMPLETE_STREAM" ? "STREAM_CUT" : rawCode;
+            const status = [error?.statusCode, error?.status].find((value) => Number.isInteger(value) && value >= 100 && value <= 599);
+            failure4 = { ...code ? { code } : {}, ...status === void 0 ? {} : { status }, aborted: aborted4 };
+            decisionLog.push({ accountRef, ok: false, ...code ? { code } : {}, ...status === void 0 ? {} : { status }, attempt: attempts });
+            attempt?.finish(failure4);
+            try {
+              await stream?.return?.();
+            } catch {
+            }
+            stream = void 0;
+            if (shouldRetry(error, status, code)) {
+              failure4 = void 0;
+              selected = candidates.shift();
+              continue;
+            }
+            throw error;
+          }
         }
-        if (!finished) throw Object.assign(new Error("Native stream ended without finish"), { code: "INCOMPLETE_STREAM" });
-        if (candidate.applyHooks && !request.signal?.aborted) {
-          await candidate.applyHooks(hookEvent("response", { request: originalInput, response: { model: input.model, choices: [{ message: { role: "assistant", content: outcome.text, ...outcome.toolCalls.length ? { tool_calls: outcome.toolCalls } : {} }, finish_reason: outcome.truncated ? "length" : outcome.toolCalls.length ? "tool_calls" : "stop" }] } }), { ...hookContext, phase: "response", success: true });
-        }
-        ok = true;
-        return outcome;
       } catch (error) {
         const aborted4 = request.signal?.aborted === true || error?.code === "CANCELLED";
         const rawCode = typeof error?.code === "string" && error.code.length > 0 ? error.code : void 0;
@@ -6167,7 +6262,24 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
         } finally {
           if (candidate.applyHooks) await candidate.applyHooks(hookEvent("response", {}), { ...hookContext, phase: "cleanup", signal: void 0, success: ok }).catch((error) => logger.warn?.(`our-free-model: native hook cleanup failed (${error.code ?? "HOOK_CLEANUP_FAILED"})`));
           if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, activeModel.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin: origin2, elapsedMs: Date.now() - started, aborted: failure4?.aborted === true || request.signal?.aborted === true, ...ok ? {} : { failure: statsFailure(failure4) } });
-          if (dispatched && stats && request.recordTurn !== false) recordTurn(stats, { at: started, model: request.model, ok, recovered: false, attempts: 1, origin: origin2 });
+          if (dispatched && stats && request.recordTurn !== false) recordTurn(stats, {
+            at: started,
+            model: request.model,
+            ok,
+            recovered: attempts > 1 && ok,
+            attempts,
+            origin: origin2,
+            route: {
+              policy: request.ofmRoutePolicy ?? request.routingPolicy ?? "smart",
+              decisions: decisionLog.slice(-8).map((row) => ({
+                accountId: row.accountRef?.accountId ?? null,
+                ok: row.ok === true,
+                ...row.code ? { code: row.code } : {},
+                ...row.status ? { status: row.status } : {},
+                attempt: row.attempt
+              }))
+            }
+          });
         }
       }
     },
@@ -8542,14 +8654,16 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     throw error;
   }
   logger.info?.(`our-free-model: prepared ${(builtinSource?.packages ?? snapshotPackages).length} native production package(s)`);
+  const selectedIds = new Set(selected.map((row) => row.id));
+  const initialRequests = builtinSource?.initialRequests.filter((row) => selectedIds.has(row.id)) ?? [];
   const installation = builtinSource && registerBuiltinUpgrade({
     catalog: builtinSource.catalog,
-    initialRequests: builtinSource.initialRequests,
+    initialRequests,
     authorize: () => true,
     signal,
-    onPhase: (row) => onPhase?.({ phase: `installation-${row.phase}`, total: builtinSource.initialRequests.length }),
+    onPhase: (row) => onPhase?.({ phase: `installation-${row.phase}`, total: initialRequests.length }),
     onStartup: onPhase
-  }, builtinSource, path13.resolve(dataDir));
+  }, { ...builtinSource, initialRequests }, path13.resolve(dataDir));
   const initialize = createProductionInitializer(initializers);
   return {
     id: `production-${process.platform}-${process.arch}`,
@@ -8637,12 +8751,12 @@ var fail11 = (code) => {
   throw Object.assign(new Error(code), { code });
 };
 var count = (value) => Number.isFinite(value) && value >= 0 ? value : 0;
-var empty = () => ({ calls: 0, errors: 0, tokens: { input: 0, output: 0, total: 0, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, costs: [], unknownCostCalls: 0 });
+var empty = () => ({ calls: 0, errors: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, costs: [], unknownCostCalls: 0 });
 var refOf2 = (value) => value && ["packageId", "providerId", "accountId"].every((key) => typeof value[key] === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value[key])) ? Object.fromEntries(["packageId", "providerId", "accountId"].map((key) => [key, value[key]])) : null;
 function totalsOf(row) {
   const calls = count(row.calls), input = count(row.input), output = count(row.output);
   const costs = Object.entries(row.costs ?? {}).filter(([currency, amount]) => /^[A-Z]{3}$/.test(currency) && Number.isFinite(amount) && amount >= 0).map(([currency, amount]) => ({ currency, amount }));
-  return { calls, errors: Math.min(calls, count(row.failed)), tokens: { input, output, total: input + output, cacheRead: count(row.cacheRead), cacheWrite: count(row.cacheWrite), unknownCalls: Math.min(calls, row.unknownTokenCalls === void 0 ? calls : count(row.unknownTokenCalls)) }, costs, unknownCostCalls: Math.min(calls, row.unknownCostCalls === void 0 ? calls : count(row.unknownCostCalls)) };
+  return { calls, errors: Math.min(calls, count(row.failed)), tokens: { input, output, reasoning: count(row.reasoning), total: input + output, cacheRead: count(row.cacheRead), cacheWrite: count(row.cacheWrite), unknownCalls: Math.min(calls, row.unknownTokenCalls === void 0 ? calls : count(row.unknownTokenCalls)) }, costs, unknownCostCalls: Math.min(calls, row.unknownCostCalls === void 0 ? calls : count(row.unknownCostCalls)) };
 }
 function add(target, row, factor = 1) {
   for (const key of ["calls", "errors", "unknownCostCalls"]) target[key] = Math.max(0, target[key] + factor * row[key]);

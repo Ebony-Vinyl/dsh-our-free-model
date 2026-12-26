@@ -38,11 +38,12 @@ import { pausedEntry, pausedRouteIds } from './eac-compat.js'
 
 export const COMBO_CHANNEL = 'combo'
 export const COMBO_PREFIX = 'combo:'
-export const COMBO_STRATEGIES = ['fallback', 'round-robin', 'smart', 'usage', 'pace']
+export const COMBO_STRATEGIES = ['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight']
 
 /** Rotation cursors, keyed by combo id. In-memory on purpose (see the header). */
 const rotation = new Map()
 const smartStarts = new Map()
+const weightStates = new Map()
 
 export function isComboEntry(entry) {
   return entry?.channel === COMBO_CHANNEL && Array.isArray(entry.combo)
@@ -95,12 +96,16 @@ export function normalizeCombos(raw) {
       .filter(value => value !== '' && value !== id))]
     if (models.length === 0) continue
     seen.add(id)
+    const weights = row.weights && typeof row.weights === 'object' && !Array.isArray(row.weights)
+      ? Object.fromEntries(Object.entries(row.weights).flatMap(([id, value]) => Number.isFinite(Number(value)) && Number(value) >= 0 ? [[id, Number(value)]] : []))
+      : {}
     out.push({
       id,
       name: String(row.name ?? '').trim() || id.slice(COMBO_PREFIX.length),
       models,
       strategy: COMBO_STRATEGIES.includes(row.strategy) ? row.strategy : 'fallback',
       stickyLimit: Number.isFinite(Number(row.stickyLimit)) && Number(row.stickyLimit) > 0 ? Math.trunc(Number(row.stickyLimit)) : 1,
+      ...(Object.keys(weights).length ? { weights } : {}),
       enabled: row.enabled !== false,
     })
   }
@@ -166,6 +171,7 @@ export function buildComboCatalog(combos, catalog, paused = pausedRouteIds(combo
     const entry = {
       id: combo.id, name: combo.name, channel: COMBO_CHANNEL,
       combo: members.map(member => member.id), strategy: combo.strategy, stickyLimit: combo.stickyLimit,
+      weights: combo.weights ?? {},
       available: members.length > 0,
       missingModels: combo.models.filter(id => !members.some(member => member.id === id)),
       vision: members.some(member => member.vision === true),
@@ -188,11 +194,11 @@ export function buildComboCatalog(combos, catalog, paused = pausedRouteIds(combo
 }
 
 /** Preview against the same nested definitions as a real request, without moving rotation cursors. */
-export function previewCombo(previous, models, strategy, state) {
+export function previewCombo(previous, models, strategy, state, weights = {}) {
   const ids = new Set(previous.map(row => row.id))
   let id = 'combo:preview'
   while (ids.has(id)) id += '-next'
-  const definitions = [...previous, { id, name: 'preview', models, strategy, stickyLimit: 1, enabled: true }]
+  const definitions = [...previous, { id, name: 'preview', models, strategy, stickyLimit: 1, weights, enabled: true }]
   const base = Array.isArray(state.catalog) ? state.catalog : []
   const catalog = [...base.filter(row => !isComboEntry(row)), ...buildComboCatalog(definitions, base)]
   const entry = catalog.find(row => row.id === id && row.available !== false)
@@ -321,8 +327,11 @@ export function comboChain(entry, catalog, options = {}) {
     const row = byId.get(id)
     return row ? isComboEntry(row) ? comboChain(row, catalog, { ...options, paused, path }) : [row] : []
   }).filter(row => { if (dedup.has(row.id)) return false; dedup.add(row.id); return true })
-  if (members.length <= 1) return members
-  if (['smart', 'usage', 'pace'].includes(entry.strategy)) {
+  // A one-member chain has nothing to reorder. Returning it even when its
+  // quota is exhausted lets the upstream report the real reason instead of a
+  // generic "no model" derived from an empty chain.
+  if (members.length === 1) return [members[0]]
+  if (['smart', 'usage', 'pace', 'weight'].includes(entry.strategy)) {
     const now = Number.isFinite(options.now) ? options.now : Date.now()
     const score = (row, index) => {
       const windows = quotaReadings(options.quota?.[row.id], now)
@@ -337,10 +346,32 @@ export function comboChain(entry, catalog, options = {}) {
       const pace = weekly && Number.isFinite(hours) && hours > 0 ? weekly.remainingPercent / Math.max(hours, 1 / 60) : null
       const use = options.usage?.[row.id]
       const usage = typeof use === 'number' && Number.isFinite(use) && use >= 0 ? use : null
-      return { row, index, exhausted, cooling, penalty, known: windows.length > 0, reset, pace, usage }
+      const weight = Number.isFinite(Number(entry.weights?.[row.id])) ? Math.max(0, Number(entry.weights[row.id]))
+        : Number.isFinite(Number(row.weight)) ? Math.max(0, Number(row.weight)) : 1
+      return { row, index, exhausted, cooling, penalty, known: windows.length > 0, reset, pace, usage, weight }
     }
-    const sorted = members.map(score).sort((left, right) => {
-      if (left.exhausted !== right.exhausted) return left.exhausted ? 1 : -1
+    const eligible = members.map(score).filter(value => !value.exhausted)
+    if (!eligible.length) return []
+    if (entry.strategy === 'weight') {
+      const ready = eligible.filter(value => !value.cooling)
+      const ordered = [...ready].sort((left, right) => left.index - right.index)
+      if (!ordered.length) return [...eligible].sort((left, right) => left.index - right.index).map(value => value.row)
+      const prior = weightStates.get(entry.id)?.weights ?? {}
+      const weights = ordered.map(value => value.weight)
+      const total = weights.reduce((sum, weight) => sum + weight, 0)
+      const steps = total > 0 ? weights : ordered.map(() => 1)
+      const denominator = total > 0 ? total : ordered.length
+      const current = ordered.map((value, index) => {
+        const previous = Number.isFinite(prior[value.row.id]) ? prior[value.row.id] : 0
+        return previous + steps[index]
+      })
+      let best = 0
+      for (let index = 1; index < current.length; index += 1) if (current[index] > current[best]) best = index
+      current[best] -= denominator
+      if (options.peek !== true) weightStates.set(entry.id, { weights: Object.fromEntries(ordered.map((value, index) => [value.row.id, current[index]])) })
+      return [ordered[best].row, ...ordered.filter((_, index) => index !== best).map(value => value.row)]
+    }
+    const sorted = eligible.sort((left, right) => {
       if (left.cooling !== right.cooling) return left.cooling ? 1 : -1
       if (entry.strategy === 'smart' && left.penalty !== right.penalty) return left.penalty - right.penalty
       if (entry.strategy === 'usage') {
@@ -354,7 +385,7 @@ export function comboChain(entry, catalog, options = {}) {
         if (left.reset !== right.reset) return left.reset - right.reset
       }
       return left.penalty - right.penalty || left.index - right.index
-    }).filter(value => !value.exhausted)
+    })
     // A healthy first choice may keep the prompt cache warm even when a
     // new reading changes the preferred order. Exhaustion and cooldown win.
     if (entry.strategy === 'smart' && entry.stickyLimit > 1 && sorted.length) {
@@ -389,10 +420,13 @@ export function pruneRotation(combos) {
   for (const key of rotation.keys()) if (!live.has(key)) rotation.delete(key)
   const sticky = new Set(combos.filter(row => row.strategy === 'smart' && row.stickyLimit > 1).map(row => row.id))
   for (const key of smartStarts.keys()) if (!sticky.has(key)) smartStarts.delete(key)
+  const weighted = new Set(combos.filter(row => row.strategy === 'weight').map(row => row.id))
+  for (const key of weightStates.keys()) if (!weighted.has(key)) weightStates.delete(key)
 }
 
 /** Test seam: the rotation map is process state. */
 export function resetRotation() {
   rotation.clear()
   smartStarts.clear()
+  weightStates.clear()
 }

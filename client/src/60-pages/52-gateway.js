@@ -8,6 +8,14 @@
       const [relay, setRelay] = useState(undefined)
       const [relayKey, setRelayKey] = useState('')
       const [relayBusy, setRelayBusy] = useState(false)
+      const [gatewayKeys, setGatewayKeys] = useState([])
+      const [gatewayKeysError, setGatewayKeysError] = useState('')
+      const [newGatewayKey, setNewGatewayKey] = useState('')
+      const [keyLabel, setKeyLabel] = useState('')
+      const [keyModels, setKeyModels] = useState('')
+      const [keyScopes, setKeyScopes] = useState(['models:read', 'chat:write'])
+      const [keyLimits, setKeyLimits] = useState({ rpm: '', tpm: '', concurrency: '' })
+      const [keyBusy, setKeyBusy] = useState(false)
       // 免费车道转发端口的接入配方。它和上面这块网关是两条独立监听：这里的地址与
       // 密钥由宿主按实际绑定的端口生成，端口没开就只给一句说明而不是一堆会骗人的
       // 配方（未启用时 /clients 回的是占位端口与占位 Key）。
@@ -20,7 +28,14 @@
       const loadRelay = useCallback(async () => {
         try { setRelay(await api('/chan-gateway')) } catch { setRelay(null) }
       }, [])
-      useEffect(() => { void loadGateway(); void loadRelay() }, [loadGateway, loadRelay])
+      const loadGatewayKeys = useCallback(async () => {
+        try {
+          const value = await api('/gateway/keys', { timeout: 20000 })
+          setGatewayKeys(Array.isArray(value.keys) ? value.keys : [])
+          setGatewayKeysError('')
+        } catch (error) { setGatewayKeysError(String(error?.message ?? error)) }
+      }, [])
+      useEffect(() => { void loadGateway(); void loadRelay(); void loadGatewayKeys() }, [loadGateway, loadRelay, loadGatewayKeys])
 
       const toggleGateway = async enabled => {
         setBusy(true); setNotice('')
@@ -32,6 +47,28 @@
       }
       const showRelayKey = async () => {
         try { setRelayKey((await api('/chan-gateway/key')).key ?? '') } catch { setRelayKey('') }
+      }
+      const createKey = async () => {
+        if (keyBusy) return
+        setGatewayKeysError('')
+        setKeyBusy(true)
+        try {
+          const modelsList = keyModels.split(/[\s,]+/).map(value => value.trim()).filter(Boolean)
+          const limits = Object.fromEntries(Object.entries(keyLimits).map(([key, value]) => [key, Number(value)])
+            .filter(([, value]) => Number.isSafeInteger(value) && value > 0))
+          const value = await post('/gateway/keys', { label: keyLabel.trim(), scopes: keyScopes, ...(modelsList.length ? { models: modelsList } : {}), ...(Object.keys(limits).length ? { limits } : {}) }, 20000)
+          setNewGatewayKey(value.key ?? '')
+          setGatewayKeys(Array.isArray(value.keys) ? value.keys : [])
+          setKeyLabel('')
+        } catch (error) { setGatewayKeysError(String(error?.message ?? error)) }
+        finally { setKeyBusy(false) }
+      }
+      const revokeKey = async id => {
+        if (!window.confirm(t('gw.keysRevokeConfirm'))) return
+        try {
+          const value = await post('/gateway/keys/revoke', { id }, 20000)
+          setGatewayKeys(Array.isArray(value.keys) ? value.keys : [])
+        } catch (error) { setGatewayKeysError(String(error?.message ?? error)) }
       }
 
       // The RPC returns structured values, not strings: `address` is
@@ -107,7 +144,7 @@
               h('div', { className: 'ofm_row' },
                 h('span', { className: 'ofm_note' }, t('gw.relayKey')),
                 h('code', { className: 'ofm_mono' }, relayKey === '' ? '••••••••••••••••' : relayKey),
-                h(Button, { kind: 'ghost', onClick: () => void showRelayKey() }, t('gw.show')),
+                h(Button, { kind: 'ghost', onClick: () => { if (relayKey === '') void showRelayKey(); else setRelayKey('') } }, relayKey === '' ? t('gw.show') : t('gw.hide')),
                 relayKey === '' ? null : h(Button, { kind: 'ghost', onClick: () => copy(relayKey, () => {}) }, t('eac.copy')),
                 h(Button, {
                   kind: 'ghost', disabled: relayBusy,
@@ -115,6 +152,31 @@
                 }, t('gw.rotate'))),
               h('p', { className: 'ofm_note' }, t('gw.relayNote')),
               h('p', { className: 'ofm_note' }, t('gw.freeLaneNote')))),
+        h(Section, { title: t('gw.keysTitle'), hint: t('gw.keysHint') },
+          h('div', { className: 'ofm_panel' },
+            gatewayKeysError !== '' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, gatewayKeysError) : null,
+            h('div', { className: 'ofm_row' },
+              h('div', { className: 'ofm_field', style: { flex: '1 1 200px' } }, h('span', null, t('gw.keysLabel')),
+                h('input', { className: 'ofm_input', value: keyLabel, maxLength: 80, placeholder: t('gw.keysLabelPlaceholder'), onChange: event => setKeyLabel(event.target.value) })),
+              h('div', { className: 'ofm_field', style: { flex: '1 1 220px' } }, h('span', null, t('gw.keysModels')),
+                h('input', { className: 'ofm_input', value: keyModels, placeholder: 'vendor/model, vendor/model-2', onChange: event => setKeyModels(event.target.value) }))),
+            h('div', { className: 'ofm_row' }, ['models:read', 'chat:write', 'responses:write', 'messages:write'].map(scope =>
+              h('label', { key: scope, className: 'ofm_note' }, h('input', { type: 'checkbox', checked: keyScopes.includes(scope), onChange: () => setKeyScopes(current => current.includes(scope) ? current.filter(value => value !== scope) : [...current, scope]) }), ` ${scope}`))),
+            h('div', { className: 'ofm_row' }, [['rpm', t('gw.keysRpm')], ['tpm', t('gw.keysTpm')], ['concurrency', t('gw.keysConcurrency')]].map(([key, label]) =>
+              h('div', { className: 'ofm_field', style: { flex: '1 1 120px' }, key }, h('span', null, label),
+                h('input', { className: 'ofm_input', inputMode: 'numeric', value: keyLimits[key], placeholder: t('gw.keysUnlimited'), onChange: event => setKeyLimits(current => ({ ...current, [key]: event.target.value.replace(/[^\d]/g, '') })) })))),
+            h('div', { className: 'ofm_row' }, h('button', { type: 'button', className: 'ofm_btn', disabled: keyBusy || keyLabel.trim() === '' || keyScopes.length === 0, onClick: () => void createKey() }, t('gw.keysCreate'))),
+            newGatewayKey !== '' ? h('div', { className: 'ofm_callout' }, h('div', null, t('gw.keysOnce')), h('code', { className: 'ofm_mono' }, newGatewayKey), h(Button, { kind: 'ghost', onClick: () => copy(newGatewayKey, () => {}) }, t('eac.copy'))) : null,
+            h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
+              h('thead', null, h('tr', null, h('th', null, t('gw.keysName')), h('th', null, t('gw.keysScopes')), h('th', null, t('gw.keysModelsColumn')), h('th', null, t('gw.keysLimits')), h('th', null, t('gw.keysUsage')), h('th', null, t('gw.keysCreated')), h('th', null, ''))),
+              h('tbody', null, gatewayKeys.map(key => h('tr', { key: key.id },
+                h('td', null, key.label, h('div', { className: 'ofm_note' }, key.prefix + '…')),
+                h('td', null, (key.scopes ?? []).join(', ')),
+                h('td', null, key.models?.length ? key.models.join(', ') : t('gw.keysAllModels')),
+                h('td', null, key.limits ? [key.limits.rpm ? `RPM ${key.limits.rpm}` : '', key.limits.tpm ? `TPM ${key.limits.tpm}` : '', key.limits.concurrency ? `${t('gw.keysConcurrency')} ${key.limits.concurrency}` : ''].filter(Boolean).join(' · ') : t('gw.keysUnlimited')),
+                h('td', null, key.usage ? `${key.usage.requests} / ${key.usage.failed} · ~${key.usage.tokens}${key.usage.estimatedTokens ? ' (est.)' : ''}` : t('gw.keysNoUsage')),
+                h('td', null, new Date(key.createdAt).toLocaleString()),
+                h('td', null, h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void revokeKey(key.id) }, t('gw.keysRevoke'))))))))))) ,
         h(Section, { title: t('gw.clientsTitle'), hint: t('gw.clientsHint') },
           clients.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : clients.status === 'error'
@@ -145,7 +207,7 @@
                     h('span', { className: 'ofm_cardname' }, snippet.name),
                     h('span', { className: 'ofm_tag' }, snippet.language)),
                   h('pre', { className: 'ofm_snippet' }, snippet.body),
-                  h('div', { className: 'ofm_row' }, h(CopyButton, { t, text: snippet.body }))))))))
+                  h('div', { className: 'ofm_row' }, h(CopyButton, { t, text: snippet.body })))))))
     }
 
     /** Shared page hero for the three gateway-console pages. The caller

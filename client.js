@@ -148,7 +148,7 @@ window.__ModuleLoader__.load({
         'perf.rateSub': '成功率排除业务拒绝，统计包含当前尚未结束的小时。',
         'perf.loading': '正在读取性能数据…',
         'perf.noSeries': '本站暂无该模型的逐小时数据。',
-        'tag.eacChannel': 'EAC 渠道 · 协付',
+        'tag.eacChannel': 'EAC 免费渠道',
         'tag.new': 'NEW',
         'tag.newTitle': '新上线的模型。',
         'tag.hot': '爆',
@@ -192,7 +192,7 @@ window.__ModuleLoader__.load({
         'eac.pillUnreachable': '网关不可达',
         'eac.regionUnavailable': '此网络连不上 EAC 网关',
         'eac.intro': 'EAC 渠道的对话在服务器侧校验授权：用 GitHub 登录，并给 {repo} 点一个 Star，即可解锁。登录在浏览器里完成，无需复制粘贴；取消 Star 后授权会自动失效。',
-        'eac.requestBodyNotice': '使用 EAC 协付渠道时，整形后的完整请求体会发送到 EAC 网关，包含提示词、上下文、工具结果与附件。网关运营方可以看到请求正文；其留存、训练使用和删除政策仍待运营方说明。',
+        'eac.requestBodyNotice': '使用 EAC 免费渠道时，整形后的完整请求体会发送到 EAC 网关，包含提示词、上下文、工具结果与附件。网关运营方可以看到请求正文；其留存、训练使用和删除政策仍待运营方说明。',
         'eac.requestBodyAck': '我理解 EAC 会看到请求正文',
         'eac.requestBodyRecorded': '已在此浏览器记录知悉；此记录不会发送到网关。',
         'eac.requestBodySaveFailed': '浏览器无法保存知悉记录，可稍后重试。',
@@ -249,7 +249,7 @@ window.__ModuleLoader__.load({
         'eac.network.invalid': '网关响应格式无效。请重试；持续失败时让管理员检查网关与反向代理。',
         'eac.error.openCurrent': '打开当前授权页',
         'eac.network.http': '网关返回 HTTP {status}。请稍后重试或打开诊断。',
-        'eac.noLane': '当前运行环境未解锁 EAC 协付车道，无法进行 GitHub 授权。',
+        'eac.noLane': '当前运行环境未解锁 EAC 免费渠道，无法进行 GitHub 授权。',
         'eac.lockedTitle': '需要 GitHub 授权并 star 仓库后使用',
         'eac.lockedNote': '未授权：点下方按钮用 GitHub 登录并 star 仓库，或到「EAC 渠道授权」区完成。',
         'eacModels.lockedTitle': 'EAC 模型需要 GitHub 登录和 Star 核验',
@@ -578,14 +578,18 @@ window.__ModuleLoader__.load({
         'updatePrompt.neverDone': '已对当前版本选择永不提醒；下次发布新版本时仍会提示。',
         'updatePrompt.snoozeNote': '提醒设置仅作用于 v{latest}；发布新版本时会重新提示。',
         'nav.tab.free': '免费模型',
-        'nav.tab.eac': 'EAC 模型',
-        'nav.tab.channels': 'EAC router',
+        'nav.tab.eac': 'EAC 免费渠道',
+        'nav.tab.channels': '渠道账号',
         'nav.tab.picks': '推荐项目',
         'nav.group.models': '模型',
         'nav.group.channels': '渠道',
         'nav.group.tuning': '调优',
         'nav.group.ops': '运维',
+        'nav.group.quota': '额度与统计',
+        'nav.group.agent': 'Agent 工作区',
+        'nav.group.extensions': '扩展中心',
         'nav.group.about': '关于',
+        'nav.quickNav': '快捷入口',
         'nav.menu': '导航',
         'nav.cmdPlaceholder': '搜索页面或分组…',
         'nav.cmdEmpty': '没有匹配的页面',
@@ -770,11 +774,32 @@ window.__ModuleLoader__.load({
         'free.tankEmpty': '免费池暂未发现模型。',
         'free.statHint': '五格状态计数相加 = 匿名免费与 Kilo 模型总数（{total}）；仅列出但未测试的模型计入「未探测」。',
         'free.sources': '匿名免费 {anonymous} · Kilo {kilo}',
-        'eac.title': 'EAC 模型',
+        'eac.title': 'EAC 免费渠道',
         'eac.sub': '桌面端协付渠道：GitHub 登录并 star 本仓库后解锁，与免费车道互不影响。',
         'eac.tankLabel': '协付池压力',
-        'chan.title': 'EAC router',
-        'chan.sub': '账号渠道',
+        'chan.title': '渠道',
+        'chan.sub': '经典渠道与原生供应商',
+        'chan.sourceClassic': '经典渠道',
+        'chan.sourceNative': '更多渠道',
+        'chan.sourceHint': '原生渠道来自锁定的扩展包，账号、模型和额度由原生宿主统一管理。',
+        'chan.filterKind': '渠道类型',
+        'chan.kindAccount': '账号渠道',
+        'chan.kindTool': '工具提供方',
+        'chan.kindAll': '全部原生渠道',
+        'chan.manageOrder': '排序与隐藏',
+        'chan.manageDone': '完成',
+        'chan.showHidden': '显示已隐藏',
+        'chan.selectedCount': '已选 {n} 个',
+        'chan.moveTop': '置顶',
+        'chan.moveUp': '上移',
+        'chan.moveDown': '下移',
+        'chan.hide': '隐藏',
+        'chan.unhide': '取消隐藏',
+        'chan.clearSelection': '清除选择',
+        'chan.select': '选择渠道',
+        'chan.manageNative': '管理原生渠道',
+        'chan.nativeAccounts': '{n} 个账号',
+        'chan.nativeAuth': '{n} 种认证方式',
         'chan.backup.title': '账号备份',
         'chan.backup.export': '导出账号备份',
         'chan.backup.import': '导入账号备份',
@@ -915,6 +940,28 @@ window.__ModuleLoader__.load({
         'chan.confirm.delete': '移除账号 {name}？该账号的凭据会一并删除。',
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
         'nav.tab.ledger': '数据看板',
+        'nav.tab.quota': '额度中心',
+        'quota.title': '额度中心',
+        'quota.sub': '按供应商和账号查看官方额度、本地消耗、重置时间与异常。不同单位不会相加。',
+        'quota.auto': '自动刷新',
+        'quota.autoOff': '自动刷新关闭',
+        'quota.auto5': '每 5 分钟',
+        'quota.auto15': '每 15 分钟',
+        'quota.auto30': '每 30 分钟',
+        'quota.auto60': '每小时',
+        'quota.refresh': '刷新全部',
+        'quota.refreshing': '刷新中',
+        'quota.providers': '供应商',
+        'quota.healthy': '正常账号',
+        'quota.near': '即将耗尽',
+        'quota.resets': '即将重置',
+        'quota.credits': '积分余额',
+        'quota.local': '本地消耗',
+        'quota.search': '搜索供应商或账号',
+        'quota.view': '额度展示方式',
+        'quota.bars': '条形',
+        'quota.rings': '环形',
+        'quota.alerts': '额度提醒',
         'nav.tab.logs': '运行日志',
         'nav.tab.gateway': '网关设置',
         'nav.tab.upgrade': '插件升级',
@@ -968,6 +1015,11 @@ window.__ModuleLoader__.load({
         'log.modelMix': '调用的模型分布',
         'log.unattributed': '未归属',
         'logs.title': '运行日志',
+        'logs.routeTitle': '路由决策',
+        'logs.routeHint': '每次请求实际尝试的账号、策略和失败原因；不包含凭据或请求正文。',
+        'logs.routeEmpty': '还没有路由决策记录。',
+        'logs.routeUnavailable': '路由决策暂时无法读取。',
+        'logs.routeAttempts': '次尝试',
         'logs.sub': '逐条请求明细：结果、耗时、首字、速度与 Token 细分；悬停失败行可看原因。',
         'logs.auto': '每 10 秒自动刷新',
         'logs.count': '共 {total} 条 · 本页 {shown} 条',
@@ -1042,6 +1094,8 @@ window.__ModuleLoader__.load({
         'chan.model.refreshKeptNoTime': '刷新未生效，沿用旧数据（原目录无刷新时间）：{reason}',
         'nav.tab.aggregate': '聚合渠道',
         'nav.tab.workspace': '模型工作台（magpie）',
+        'nav.tab.agents': 'Agent 管理',
+        'nav.tab.profiles': '配置方案',
         'engine.start': '打开工作台',
         'engine.starting': '正在启动工作台…',
         'engine.failed': '工作台启动失败',
@@ -1325,6 +1379,9 @@ window.__ModuleLoader__.load({
         'routing.strategy.smart': '智能选择',
         'routing.strategy.usage': '最少使用',
         'routing.strategy.pace': '每周额度节奏',
+        'routing.strategy.weight': '权重分配',
+        'routing.weightHint': '按权重比例分配请求；权重越高，被选中的次数越多。',
+        'routing.weight': '权重',
         'routing.stickyLimit': '粘性回合数',
         'routing.stickyHint': '轮询时同一个模型连续用多少次再换下一个。',
         'routing.members': '成员（按顺序）',
@@ -1365,10 +1422,31 @@ window.__ModuleLoader__.load({
         'routing.deleteWarn': '删除后这个模型 ID 立即从清单消失，正在引用它的客户端会拿到 404。',
         'routing.enabled': '启用',
         'routing.channel.free': '免费车道',
-        'routing.channel.eac': 'EAC 协付',
+        'routing.channel.eac': 'EAC 免费',
         'routing.channel.kilo': 'Kilo',
         'routing.channel.aggregate': '聚合',
         'routing.channel.combo': '链路',
+        'gw.keysTitle': '调用密钥',
+        'gw.keysHint': '为不同客户端签发独立 Key，限制协议范围和模型白名单；明文只在创建时显示一次。',
+        'gw.keysLabel': '用途名称',
+        'gw.keysLabelPlaceholder': '例如：笔记本 / 写作助手',
+        'gw.keysModels': '模型白名单（可选，逗号分隔）',
+        'gw.keysCreate': '创建 Key',
+        'gw.keysOnce': '请立即复制并妥善保存，此 Key 不会再显示。',
+        'gw.keysName': '名称',
+        'gw.keysScopes': '权限',
+        'gw.keysModelsColumn': '模型',
+        'gw.keysCreated': '创建时间',
+        'gw.keysAllModels': '全部模型',
+        'gw.keysRevoke': '撤销',
+        'gw.keysRevokeConfirm': '撤销后使用该 Key 的客户端会立即失效，继续？',
+        'gw.keysRpm': '每分钟请求',
+        'gw.keysTpm': '每分钟 Token',
+        'gw.keysConcurrency': '并发',
+        'gw.keysUnlimited': '不限制',
+        'gw.keysLimits': '预算',
+        'gw.keysUsage': '使用情况',
+        'gw.keysNoUsage': '尚无记录',
         'gw.clientsTitle': '接入客户端',
         'gw.clientsHint': '免费车道转发端口（在「免费模型」页的「本地转发」里开关）的接入配方：地址与 Key 按实际绑定的端口与真实密钥生成。',
         'gw.clientsOff': '转发端口未启用',
@@ -1986,14 +2064,18 @@ window.__ModuleLoader__.load({
         'updatePrompt.neverDone': 'Reminders muted for this version only. A future release will still prompt.',
         'updatePrompt.snoozeNote': 'Reminder settings apply only to v{latest}; a newer release will prompt again.',
         'nav.tab.free': 'Free models',
-        'nav.tab.eac': 'EAC models',
-        'nav.tab.channels': 'EAC router',
+        'nav.tab.eac': 'EAC free channels',
+        'nav.tab.channels': 'Channel accounts',
         'nav.tab.picks': 'Picks',
         'nav.group.models': 'Models',
         'nav.group.channels': 'Channels',
         'nav.group.tuning': 'Tuning',
         'nav.group.ops': 'Operations',
+        'nav.group.quota': 'Quota & usage',
+        'nav.group.agent': 'Agent workspace',
+        'nav.group.extensions': 'Extensions',
         'nav.group.about': 'About',
+        'nav.quickNav': 'Quick links',
         'nav.menu': 'Navigation',
         'nav.cmdPlaceholder': 'Jump to a page or group…',
         'nav.cmdEmpty': 'No matching page',
@@ -2177,11 +2259,32 @@ window.__ModuleLoader__.load({
         'free.tankEmpty': 'No models have been discovered in this free pool.',
         'free.statHint': 'The five status counts add up to all anonymous free and Kilo models ({total}); listed but untested models are counted as not probed.',
         'free.sources': 'Anonymous free {anonymous} · Kilo {kilo}',
-        'eac.title': 'EAC models',
+        'eac.title': 'EAC free channels',
         'eac.sub': 'The desktop co-paid lane: unlocked by a GitHub login plus a star, independent of the free lane.',
         'eac.tankLabel': 'Co-paid pool pressure',
-        'chan.title': 'EAC router',
-        'chan.sub': 'Account channels',
+        'chan.title': 'Channels',
+        'chan.sub': 'Classic channels and native providers',
+        'chan.sourceClassic': 'Classic channels',
+        'chan.sourceNative': 'More channels',
+        'chan.sourceHint': 'Native channels come from the locked extension bundle. Accounts, models and quota are managed by the native host.',
+        'chan.filterKind': 'Channel type',
+        'chan.kindAccount': 'Account channels',
+        'chan.kindTool': 'Tool providers',
+        'chan.kindAll': 'All native channels',
+        'chan.manageOrder': 'Reorder and hide',
+        'chan.manageDone': 'Done',
+        'chan.showHidden': 'Show hidden',
+        'chan.selectedCount': '{n} selected',
+        'chan.moveTop': 'Move to top',
+        'chan.moveUp': 'Move up',
+        'chan.moveDown': 'Move down',
+        'chan.hide': 'Hide',
+        'chan.unhide': 'Unhide',
+        'chan.clearSelection': 'Clear selection',
+        'chan.select': 'Select channel',
+        'chan.manageNative': 'Manage native channels',
+        'chan.nativeAccounts': '{n} accounts',
+        'chan.nativeAuth': '{n} auth methods',
         'chan.backup.title': 'Account backup',
         'chan.backup.export': 'Export account backup',
         'chan.backup.import': 'Import account backup',
@@ -2322,6 +2425,28 @@ window.__ModuleLoader__.load({
         'chan.confirm.delete': 'Remove account {name}? Its credential is deleted with it.',
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
         'nav.tab.ledger': 'Dashboard',
+        'nav.tab.quota': 'Quota center',
+        'quota.title': 'Quota center',
+        'quota.sub': 'Official quota, local usage, reset times and failures by provider and account. Different units are never added together.',
+        'quota.auto': 'Auto refresh',
+        'quota.autoOff': 'Auto refresh off',
+        'quota.auto5': 'Every 5 minutes',
+        'quota.auto15': 'Every 15 minutes',
+        'quota.auto30': 'Every 30 minutes',
+        'quota.auto60': 'Every hour',
+        'quota.refresh': 'Refresh all',
+        'quota.refreshing': 'Refreshing',
+        'quota.providers': 'Providers',
+        'quota.healthy': 'Healthy accounts',
+        'quota.near': 'Near exhaustion',
+        'quota.resets': 'Upcoming resets',
+        'quota.credits': 'Credit balance',
+        'quota.local': 'Local usage',
+        'quota.search': 'Search provider or account',
+        'quota.view': 'Quota view',
+        'quota.bars': 'Bars',
+        'quota.rings': 'Rings',
+        'quota.alerts': 'Quota alerts',
         'nav.tab.logs': 'Request log',
         'nav.tab.gateway': 'Gateway',
         'nav.tab.upgrade': 'Plugin upgrade',
@@ -2375,6 +2500,11 @@ window.__ModuleLoader__.load({
         'log.modelMix': 'Model mix',
         'log.unattributed': 'Unattributed',
         'logs.title': 'Request log',
+        'logs.routeTitle': 'Routing decisions',
+        'logs.routeHint': 'Accounts, policy and failure reasons actually attempted for each request. No credentials or bodies.',
+        'logs.routeEmpty': 'No routing decisions recorded yet.',
+        'logs.routeUnavailable': 'Routing decisions are temporarily unavailable.',
+        'logs.routeAttempts': 'attempts',
         'logs.sub': 'Every request in detail: result, duration, TTFT, speed and the token breakdown; hover a failed row for the reason.',
         'logs.auto': 'Refresh every 10 s',
         'logs.count': '{total} entries · {shown} on this page',
@@ -2449,6 +2579,8 @@ window.__ModuleLoader__.load({
         'chan.model.refreshKeptNoTime': 'Refresh did not apply; keeping previous data (no previous timestamp): {reason}',
         'nav.tab.aggregate': 'Aggregate',
         'nav.tab.workspace': 'Model workspace (magpie)',
+        'nav.tab.agents': 'Agents',
+        'nav.tab.profiles': 'Profiles',
         'engine.start': 'Open workspace',
         'engine.starting': 'Starting workspace…',
         'engine.failed': 'Workspace could not start',
@@ -2732,6 +2864,9 @@ window.__ModuleLoader__.load({
         'routing.strategy.smart': 'Smart selection',
         'routing.strategy.usage': 'Least used',
         'routing.strategy.pace': 'Weekly quota pace',
+        'routing.strategy.weight': 'Weighted',
+        'routing.weightHint': 'Distribute requests by weight: a higher weight serves more calls.',
+        'routing.weight': 'Weight',
         'routing.stickyLimit': 'Sticky turns',
         'routing.stickyHint': 'How many calls in a row one model serves before the rotation moves on.',
         'routing.members': 'Members (in order)',
@@ -2776,6 +2911,27 @@ window.__ModuleLoader__.load({
         'routing.channel.kilo': 'Kilo',
         'routing.channel.aggregate': 'Aggregate',
         'routing.channel.combo': 'Chain',
+        'gw.keysTitle': 'Gateway keys',
+        'gw.keysHint': 'Issue a separate key for each client with protocol scopes and an optional model allowlist. The secret is shown once.',
+        'gw.keysLabel': 'Label',
+        'gw.keysLabelPlaceholder': 'e.g. laptop / writing assistant',
+        'gw.keysModels': 'Model allowlist (optional, comma separated)',
+        'gw.keysCreate': 'Create key',
+        'gw.keysOnce': 'Copy this key now. It will not be shown again.',
+        'gw.keysName': 'Name',
+        'gw.keysScopes': 'Scopes',
+        'gw.keysModelsColumn': 'Models',
+        'gw.keysCreated': 'Created',
+        'gw.keysAllModels': 'All models',
+        'gw.keysRevoke': 'Revoke',
+        'gw.keysRevokeConfirm': 'Clients using this key stop working immediately. Continue?',
+        'gw.keysRpm': 'Requests / min',
+        'gw.keysTpm': 'Tokens / min',
+        'gw.keysConcurrency': 'Concurrency',
+        'gw.keysUnlimited': 'Unlimited',
+        'gw.keysLimits': 'Budget',
+        'gw.keysUsage': 'Usage',
+        'gw.keysNoUsage': 'No usage yet',
         'gw.clientsTitle': 'Connect a client',
         'gw.clientsHint': 'How the free lane\'s forward port (enabled under "Local forward" on the Free models page) plugs into each client: addresses and keys below are generated from the port that actually bound and the real key.',
         'gw.clientsOff': 'The forward port is off',
@@ -3401,10 +3557,14 @@ window.__ModuleLoader__.load({
         'nav.group.channels': 'Каналы',
         'nav.group.tuning': 'Настройка',
         'nav.group.ops': 'Эксплуатация',
+        'nav.group.quota': 'Квоты',
+        'nav.group.agent': 'Рабочая область агентов',
+        'nav.group.extensions': 'Расширения',
         'nav.group.about': 'О плагине',
+        'nav.quickNav': 'Быстрые ссылки',
         'nav.tab.free': 'Бесплатные модели',
-        'nav.tab.eac': 'Модели EAC',
-        'nav.tab.channels': 'Каналы EAC',
+        'nav.tab.eac': 'Бесплатные каналы EAC',
+        'nav.tab.channels': 'Аккаунты каналов',
         'nav.tab.picks': 'Подборка',
         'star.cta': 'Поставить звезду',
         'star.title': 'Поставить звезду репозиторию на GitHub',
@@ -3584,11 +3744,32 @@ window.__ModuleLoader__.load({
         'free.tankEmpty': 'В этом бесплатном пуле модели не обнаружены.',
         'free.statHint': 'Пять счётчиков статусов в сумме дают все анонимные бесплатные модели и модели Kilo ({total}); модели из списка без проверки считаются непроверенными.',
         'free.sources': 'Анонимные бесплатные {anonymous} · Kilo {kilo}',
-        'eac.title': 'Модели EAC',
+        'eac.title': 'Бесплатные каналы EAC',
         'eac.sub': 'Канал с совместной оплатой в десктопе: открывается входом через GitHub и звездой, не зависит от бесплатного канала.',
         'eac.tankLabel': 'Нагрузка пула с совместной оплатой',
-        'chan.title': 'Каналы EAC',
-        'chan.sub': 'Каналы аккаунтов',
+        'chan.title': 'Каналы',
+        'chan.sub': 'Классические каналы и нативные провайдеры',
+        'chan.sourceClassic': 'Классические каналы',
+        'chan.sourceNative': 'Больше каналов',
+        'chan.sourceHint': 'Нативные каналы берутся из закреплённого пакета расширений; аккаунтами, моделями и квотами управляет нативный хост.',
+        'chan.filterKind': 'Тип канала',
+        'chan.kindAccount': 'Каналы аккаунтов',
+        'chan.kindTool': 'Провайдеры инструментов',
+        'chan.kindAll': 'Все нативные каналы',
+        'chan.manageOrder': 'Порядок и скрытие',
+        'chan.manageDone': 'Готово',
+        'chan.showHidden': 'Показать скрытые',
+        'chan.selectedCount': 'Выбрано: {n}',
+        'chan.moveTop': 'Наверх',
+        'chan.moveUp': 'Вверх',
+        'chan.moveDown': 'Вниз',
+        'chan.hide': 'Скрыть',
+        'chan.unhide': 'Показать',
+        'chan.clearSelection': 'Сбросить выбор',
+        'chan.select': 'Выбрать канал',
+        'chan.manageNative': 'Управлять нативными каналами',
+        'chan.nativeAccounts': 'Аккаунтов: {n}',
+        'chan.nativeAuth': 'Способов входа: {n}',
         'chan.backup.title': 'Резервная копия аккаунтов',
         'chan.backup.export': 'Экспорт резервной копии',
         'chan.backup.import': 'Импорт резервной копии',
@@ -3729,6 +3910,28 @@ window.__ModuleLoader__.load({
         'chan.confirm.delete': 'Удалить аккаунт {name}? Вместе с ним удалится его ключ доступа.',
         'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
         'nav.tab.ledger': 'Панель',
+        'nav.tab.quota': 'Центр квот',
+        'quota.title': 'Центр квот',
+        'quota.sub': 'Официальные квоты, локальный расход, сбросы и ошибки по провайдерам и аккаунтам.',
+        'quota.auto': 'Автообновление',
+        'quota.autoOff': 'Выключено',
+        'quota.auto5': 'Каждые 5 минут',
+        'quota.auto15': 'Каждые 15 минут',
+        'quota.auto30': 'Каждые 30 минут',
+        'quota.auto60': 'Каждый час',
+        'quota.refresh': 'Обновить всё',
+        'quota.refreshing': 'Обновление',
+        'quota.providers': 'Провайдеры',
+        'quota.healthy': 'Нормальные',
+        'quota.near': 'Почти исчерпаны',
+        'quota.resets': 'Скоро сброс',
+        'quota.credits': 'Баланс',
+        'quota.local': 'Локальный расход',
+        'quota.search': 'Поиск',
+        'quota.view': 'Вид',
+        'quota.bars': 'Полосы',
+        'quota.rings': 'Кольца',
+        'quota.alerts': 'Оповещения',
         'nav.tab.logs': 'Журнал запросов',
         'nav.tab.gateway': 'Шлюз',
         'nav.tab.upgrade': 'Обновление плагина',
@@ -3782,6 +3985,11 @@ window.__ModuleLoader__.load({
         'log.modelMix': 'Состав моделей',
         'log.unattributed': 'Без привязки',
         'logs.title': 'Журнал запросов',
+        'logs.routeTitle': 'Маршрутизация',
+        'logs.routeHint': 'Фактические попытки аккаунтов, политика и причины ошибок.',
+        'logs.routeEmpty': 'Записей пока нет.',
+        'logs.routeUnavailable': 'Данные маршрутизации недоступны.',
+        'logs.routeAttempts': 'попыток',
         'logs.sub': 'Каждый запрос в деталях: результат, длительность, TTFT, скорость и разбивка по токенам; причина видна при наведении на неудачную строку.',
         'logs.auto': 'Обновлять каждые 10 с',
         'logs.count': '{total} записей · {shown} на этой странице',
@@ -3856,6 +4064,8 @@ window.__ModuleLoader__.load({
         'chan.model.refreshKeptNoTime': 'Обновление не применено, используются прежние данные (время неизвестно): {reason}',
         'nav.tab.aggregate': 'Агрегированный канал',
         'nav.tab.workspace': 'Рабочая область моделей (magpie)',
+        'nav.tab.agents': 'Агенты',
+        'nav.tab.profiles': 'Профили',
         'engine.start': 'Открыть рабочую область',
         'engine.starting': 'Запуск рабочей области…',
         'engine.failed': 'Не удалось запустить рабочую область',
@@ -4139,6 +4349,9 @@ window.__ModuleLoader__.load({
         'routing.strategy.smart': 'Умный выбор',
         'routing.strategy.usage': 'Наименее используемая',
         'routing.strategy.pace': 'Темп недельной квоты',
+        'routing.strategy.weight': 'По весам',
+        'routing.weightHint': 'Распределяет запросы по весам: чем выше вес, тем больше запросов.',
+        'routing.weight': 'Вес',
         'routing.stickyLimit': 'Число ходов подряд',
         'routing.stickyHint': 'Сколько запросов подряд обслуживает одна модель, прежде чем ротация перейдёт дальше.',
         'routing.members': 'Участники (по порядку)',
@@ -4183,6 +4396,27 @@ window.__ModuleLoader__.load({
         'routing.channel.kilo': 'Kilo',
         'routing.channel.aggregate': 'Агрегатор',
         'routing.channel.combo': 'Цепочка',
+        'gw.keysTitle': 'Ключи шлюза',
+        'gw.keysHint': 'Отдельный ключ для каждого клиента с ограничением протоколов и моделей.',
+        'gw.keysLabel': 'Название',
+        'gw.keysLabelPlaceholder': 'например, ноутбук',
+        'gw.keysModels': 'Список моделей (необязательно)',
+        'gw.keysCreate': 'Создать ключ',
+        'gw.keysOnce': 'Скопируйте ключ сейчас, позже он не будет показан.',
+        'gw.keysName': 'Название',
+        'gw.keysScopes': 'Права',
+        'gw.keysModelsColumn': 'Модели',
+        'gw.keysCreated': 'Создан',
+        'gw.keysAllModels': 'Все модели',
+        'gw.keysRevoke': 'Отозвать',
+        'gw.keysRevokeConfirm': 'Клиенты с этим ключом сразу перестанут работать. Продолжить?',
+        'gw.keysRpm': 'Запросов в минуту',
+        'gw.keysTpm': 'Токенов в минуту',
+        'gw.keysConcurrency': 'Параллельно',
+        'gw.keysUnlimited': 'Без ограничений',
+        'gw.keysLimits': 'Бюджет',
+        'gw.keysUsage': 'Использование',
+        'gw.keysNoUsage': 'Пока нет записей',
         'gw.clientsTitle': 'Подключить клиент',
         'gw.clientsHint': 'Как порт переадресации бесплатного канала (включается в разделе «Локальная переадресация» на странице бесплатных моделей) подключается к каждому клиенту: адреса и ключи ниже сгенерированы по фактически занятому порту и реальному ключу.',
         'gw.clientsOff': 'Порт переадресации выключен',
@@ -4339,6 +4573,16 @@ window.__ModuleLoader__.load({
 .ofm_tag.fast{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,transparent);font-weight:650}
 .ofm_card.pinned{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 42%,var(--dsw-alias-border-l2));box-shadow:inset 0 1px 0 rgb(255 255 255 / 6%),0 2px 6px color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,transparent),0 6px 18px color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
 .ofm_card.pinned:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 62%,var(--dsw-alias-border-l2))}
+.ofm_channel{gap:10px}
+.ofm_channelhead{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.ofm_channelhead>strong{min-width:0;overflow-wrap:anywhere;font-size:13px;font-weight:600}
+.ofm_chansel{flex:none;width:18px;height:18px;accent-color:var(--dsw-alias-state-business-primary)}
+.ofm_chanmanage{flex-wrap:wrap;gap:8px;padding:6px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.ofm_chanmanage label{display:inline-flex;align-items:center;gap:5px}
+.ofm_chanhide{padding:4px 8px;min-height:24px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.ofm_channel[data-hidden="true"]{opacity:.58}
+.ofm_quicknav{flex-wrap:wrap;gap:6px;padding:2px 0 6px}
+.ofm_quicknav .ofm_note{margin-right:4px}
 .ofm_metrics{display:flex;gap:12px;font-size:11px;color:var(--dsw-alias-label-tertiary);flex-wrap:wrap}
 .ofm_metrics b{color:var(--dsw-alias-label-secondary);font-weight:600;font-variant-numeric:tabular-nums}
 /* ══ 性能条（复刻站点模型广场：成功率柱 + 延迟 + 吞吐 + 详情） ═════════ */
@@ -7021,6 +7265,63 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
   .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }
+.ofm_quota .ofm_quota_metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:16px 0}
+.ofm_quota_metric{display:grid;gap:4px;padding:13px 14px;min-height:88px}
+.ofm_quota_metric span,.ofm_quota_metric small{color:var(--dsw-alias-label-secondary);font-size:12px}
+.ofm_quota_metric strong{font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ofm_quota_alerts{display:grid;gap:8px;margin:12px 0}
+.ofm_quota_sectionhead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.ofm_quota_sectionhead h3,.ofm_quota_sectionhead h4{margin:0}
+.ofm_quota_alertlist{display:flex;flex-wrap:wrap;gap:8px}
+.ofm_quota_alert{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-layer-2);font-size:12px}
+.ofm_quota_layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.ofm_quota_layout:has(.ofm_quota_detail){grid-template-columns:minmax(0,1fr) minmax(320px,.56fr)}
+.ofm_quota_grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+.ofm_quota_provider{display:grid;gap:11px;padding:16px;border-radius:16px;background:linear-gradient(180deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-3))}
+.ofm_quota_providerhead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.ofm_quota_providerhead h3{margin:0;font-size:16px}
+.ofm_quota_providerhead>div:first-child{display:grid;gap:2px;min-width:0}
+.ofm_quota_providerbadges{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.ofm_quota_worst{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;background:var(--dsw-alias-bg-layer-3);font-size:11px;color:var(--dsw-alias-label-secondary)}
+.ofm_quota_worst strong{color:var(--dsw-alias-label-primary);font-size:13px}
+.ofm_quota_accounts{display:grid;gap:9px}
+.ofm_quota_accounts .ofm_quota_card{border-radius:12px;background:var(--dsw-alias-bg-layer-2)}
+.ofm_quota_accounts .ofm_quota_cardbutton{padding:12px}
+.ofm_quota_card{padding:0;overflow:hidden;transition:border-color .18s,box-shadow .18s}
+.ofm_quota_card.is-selected{border-color:var(--dsw-alias-state-business-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary)}
+.ofm_quota_cardbutton{display:grid;gap:11px;width:100%;border:0;background:transparent;color:inherit;text-align:left;padding:15px;cursor:pointer}
+.ofm_quota_cardbutton:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--dsw-alias-state-business-primary)}
+.ofm_quota_cardhead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ofm_quota_cardhead>div{display:grid;gap:2px;min-width:0}
+.ofm_quota_cardhead strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofm_quota_state,.ofm_quota_cardfoot,.ofm_quota_windowmeta{display:flex;justify-content:space-between;gap:8px;color:var(--dsw-alias-label-secondary);font-size:12px}
+.ofm_statusdot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#2f9e6f);margin-right:5px;display:inline-block}
+.ofm_statusdot.warn{background:var(--dsw-alias-state-warning-primary,#b7791f)}
+.ofm_quota_windows{display:grid;gap:10px}
+.ofm_quota_window{display:grid;gap:6px;min-width:0}
+.ofm_quota_windowhead{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:600}
+.ofm_quota_bar{display:grid;gap:5px}
+.ofm_quota_track{height:8px;border-radius:999px;background:var(--dsw-alias-bg-layer-3);overflow:hidden}
+.ofm_quota_track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--dsw-alias-state-business-primary),var(--dsw-alias-state-success-primary,#2f9e6f));transition:width .28s var(--ease-instrument)}
+.ofm_quota_track span[data-known="false"]{width:0!important}
+.ofm_quota_barlabels{display:flex;justify-content:space-between;gap:8px;color:var(--dsw-alias-label-secondary);font-size:11px}
+.ofm_quota_ring{position:relative;display:grid;place-items:center;width:92px;height:92px;margin:2px auto;border-radius:50%;background:conic-gradient(var(--dsw-alias-state-business-primary) var(--quota-pct),var(--dsw-alias-bg-layer-3) 0)}
+.ofm_quota_ring::after{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--dsw-alias-bg-layer-2)}
+.ofm_quota_ring>span{position:relative;z-index:1;display:grid;justify-items:center;gap:1px}
+.ofm_quota_ring strong{font-size:15px;font-variant-numeric:tabular-nums}
+.ofm_quota_ring small{font-size:10px;color:var(--dsw-alias-label-secondary)}
+.ofm_quota_detail{position:sticky;top:14px;display:grid;gap:13px;padding:18px;max-height:calc(100vh - 40px);overflow:auto}
+.ofm_quota_detail h3,.ofm_quota_detail h4{margin:0}
+.ofm_quota_facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:0}
+.ofm_quota_facts>div{display:grid;gap:2px;padding:8px 9px;border-radius:9px;background:var(--dsw-alias-bg-layer-3)}
+.ofm_quota_facts dt{color:var(--dsw-alias-label-secondary);font-size:11px;margin:0}
+.ofm_quota_facts dd{margin:0;font-size:13px;overflow-wrap:anywhere}
+.ofm_quota_history{display:grid;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;overflow:hidden}
+.ofm_quota_historyrow{display:grid;grid-template-columns:130px minmax(0,1fr) 64px;gap:8px;padding:6px 8px;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;color:var(--dsw-alias-label-secondary)}
+.ofm_quota_historyrow:first-child{border-top:0}
+.ofm_quota_foot{display:flex;justify-content:space-between;gap:12px}
+@media(max-width:1180px){.ofm_quota .ofm_quota_metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.ofm_quota_layout:has(.ofm_quota_detail){grid-template-columns:minmax(0,1fr)}.ofm_quota_detail{position:static;max-height:none}}
+@media(max-width:720px){.ofm_quota .ofm_quota_metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ofm_quota_grid{grid-template-columns:minmax(0,1fr)}.ofm_quota_foot{flex-wrap:wrap}}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -11427,7 +11728,7 @@ function compareVersions(a, b) {
     }
 
     function ChannelCard(props) {
-      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false } = props
+      const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false, selectable = false, selected = false, onSelect, hidden = false, onHide } = props
       const display = channelDisplay(channel, t)
       const [open, setOpen] = useState(null)
       const [accounts, setAccounts] = useState(undefined)
@@ -11989,6 +12290,7 @@ function compareVersions(a, b) {
         style: { '--chan-accent': channel.accent },
       },
         h('div', { className: 'ofm_chanhead' },
+          selectable ? h('input', { type: 'checkbox', className: 'ofm_chansel', checked: selected, 'aria-label': t('chan.select'), onChange: () => onSelect?.(channel.id) }) : null,
           h('span', { className: 'ofm_chanlogo', 'aria-hidden': 'true' },
             CHANNEL_ICONS[channel.id] !== undefined
               ? h('img', { src: CHANNEL_ICONS[channel.id], alt: '' })
@@ -12009,7 +12311,8 @@ function compareVersions(a, b) {
             label: t('chan.providerSwitch'),
             disabled: busy !== '' || !rpc || status === undefined,
             onChange: () => void toggleProvider(),
-          })),
+          }),
+          onHide ? h('button', { type: 'button', className: 'ofm_btn ghost ofm_chanhide', onClick: () => onHide(channel.id) }, hidden ? t('chan.unhide') : t('chan.hide')) : null),
         h('p', { className: 'ofm_note' }, display.note),
         snapshotDate ? h('p', { className: 'ofm_note', 'data-model-catalog': 'static-snapshot' },
           t('chan.model.snapshot').replace('{date}', snapshotDate)) : null,
@@ -12054,6 +12357,10 @@ function compareVersions(a, b) {
           className: compact ? 'ofm_directorydetail' : undefined, id: `ofm-channel-${channel.id}`,
         },
         h('div', { className: 'ofm_chanacts' },
+          onHide ? h('button', {
+            type: 'button', className: 'ofm_btn ghost', disabled: busy !== '',
+            onClick: () => onHide(channel.id),
+          }, hidden ? t('chan.unhide') : t('chan.hide')) : null,
           channel.id === 'zcode' ? h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('chan.zcode.provider') },
             h('button', {
               type: 'button', disabled: busy !== '' || !rpc,
@@ -12494,10 +12801,81 @@ function compareVersions(a, b) {
     }
 
     function ChannelsPage(props) {
-      const { t, ctx, summary } = props
+      const { t, ctx, summary, goStudio, stats } = props
       const { available, rpc } = useChannelRpc(ctx)
       const [query, setQuery] = useState('')
       const [filter, setFilter] = useState('')
+      const [source, setSource] = useState('classic')
+      const [nativeKind, setNativeKind] = useState('account')
+      const [preferences, setPreferences] = useState({ order: [], hidden: [] })
+      const [managing, setManaging] = useState(false)
+      const [selectedKeys, setSelectedKeys] = useState([])
+      const [showHidden, setShowHidden] = useState(false)
+      const [prefsBusy, setPrefsBusy] = useState(false)
+      const prefKey = (kind, id) => `${kind}:${id}`
+      useEffect(() => {
+        let live = true
+        api('/channels/preferences').then(value => {
+          if (live && value?.preferences) setPreferences(value.preferences)
+        }).catch(() => {})
+        return () => { live = false }
+      }, [])
+      const savePreferences = async next => {
+        const previous = preferences
+        setPreferences(next); setPrefsBusy(true)
+        try {
+          const value = await post('/channels/preferences', next, 20000)
+          if (value?.preferences) setPreferences(value.preferences)
+        } catch (error) {
+          setPreferences(previous)
+          setPrefsBusy(false)
+          showToast({ title: t('chan.error').replace('{reason}', String(error?.message ?? error)).slice(0, 120), tone: 'warn' })
+          return
+        }
+        finally { setPrefsBusy(false) }
+      }
+      const usageByKey = useMemo(() => {
+        const catalog = new Map((summary?.catalog ?? []).map(row => [row.id, row]))
+        const map = new Map()
+        for (const row of stats?.models ?? []) {
+          const entry = catalog.get(row.id)
+          const key = entry?.packageId && entry?.providerId
+            ? prefKey('native', `${entry.packageId}/${entry.providerId}`)
+            : entry?.channel ? prefKey('classic', entry.channel) : ''
+          if (key) map.set(key, (map.get(key) ?? 0) + (Number(row.calls) || 0))
+        }
+        return map
+      }, [summary?.catalog, stats?.models])
+      const orderIndex = useMemo(() => new Map(preferences.order.map((key, index) => [key, index])), [preferences.order])
+      const hiddenSet = useMemo(() => new Set(preferences.hidden), [preferences.hidden])
+      const compareChannels = (kind, left, right, leftConnected, rightConnected) => {
+        const leftKey = prefKey(kind, left.id), rightKey = prefKey(kind, right.id)
+        const leftOrder = orderIndex.get(leftKey), rightOrder = orderIndex.get(rightKey)
+        if (leftOrder !== undefined || rightOrder !== undefined) return (leftOrder ?? Number.MAX_SAFE_INTEGER) - (rightOrder ?? Number.MAX_SAFE_INTEGER)
+        const leftUse = usageByKey.get(leftKey) ?? 0, rightUse = usageByKey.get(rightKey) ?? 0
+        if (leftUse !== rightUse) return rightUse - leftUse
+        if (leftConnected !== rightConnected) return rightConnected ? 1 : -1
+        return (left.name ?? '').localeCompare(right.name ?? '')
+      }
+      const toggleSelected = key => setSelectedKeys(current => current.includes(key) ? current.filter(value => value !== key) : [...current, key])
+      const applyOrder = (kind, currentRows, move) => {
+        const keys = currentRows.map(row => prefKey(kind, row.id))
+        const chosen = keys.filter(key => selectedKeys.includes(key))
+        if (!chosen.length) return
+        const rest = keys.filter(key => !selectedKeys.includes(key))
+        let nextKeys
+        if (move === 'top') nextKeys = [...chosen, ...rest]
+        else {
+          const first = keys.indexOf(chosen[0]), last = keys.lastIndexOf(chosen[chosen.length - 1])
+          const target = move === 'up'
+            ? Math.max(0, keys.slice(0, first).filter(key => !selectedKeys.includes(key)).length - 1)
+            : Math.min(rest.length, keys.slice(0, last + 1).filter(key => !selectedKeys.includes(key)).length + 1)
+          nextKeys = [...rest.slice(0, target), ...chosen, ...rest.slice(target)]
+        }
+        const sourceKeys = new Set(keys)
+        const other = preferences.order.filter(key => !sourceKeys.has(key))
+        void savePreferences({ ...preferences, order: [...other, ...nextKeys] })
+      }
       // The pack runs a daily auto check-in engine across the credit channels;
       // this page is where it is switched and watched (usage.autoCheckin).
       const [auto, setAuto] = useState(undefined)
@@ -12580,11 +12958,23 @@ function compareVersions(a, b) {
       const connected = CHANNEL_PROVIDERS.filter(row => stateOf(row) === 'connected').length
       const needle = query.trim().toLowerCase()
       const rows = CHANNEL_PROVIDERS.filter(channel => {
+        if (!showHidden && !managing && hiddenSet.has(prefKey('classic', channel.id))) return false
         const display = channelDisplay(channel, t)
         return (filter === '' || (statuses !== undefined || !available) && stateOf(channel) === filter)
           && (needle === '' || `${channel.id} ${channel.name} ${channel.org} ${display.name} ${display.org}`.toLowerCase().includes(needle))
       })
-        .sort((left, right) => Number(stateOf(right) === 'connected') - Number(stateOf(left) === 'connected'))
+        .sort((left, right) => compareChannels('classic', left, right, stateOf(left) === 'connected', stateOf(right) === 'connected'))
+      const nativeChannels = summary?.nativeChannels ?? []
+      const nativeAccountChannels = nativeChannels.filter(channel => channel.kind !== 'tool')
+      const nativeRows = nativeChannels.filter(channel => {
+        if (!showHidden && !managing && hiddenSet.has(prefKey('native', channel.id))) return false
+        if (nativeKind === 'account' && channel.kind === 'tool') return false
+        if (nativeKind === 'tool' && channel.kind !== 'tool') return false
+        const connected = channel.state !== 'disabled' && channel.accounts.enabled > 0
+        return (filter === '' || (filter === 'connected' ? connected : filter === 'closed' ? false : !connected))
+          && (needle === '' || `${channel.name} ${channel.providerId} ${channel.packageId}`.toLowerCase().includes(needle))
+      }).sort((left, right) => compareChannels('native', left, right, left.accounts.enabled > 0, right.accounts.enabled > 0))
+      const nativeConnected = nativeAccountChannels.filter(channel => channel.state !== 'disabled' && channel.accounts.enabled > 0).length
       const failed = !ready && pack.state === 'failed'
 
       return h('div', { className: 'ofm_page' },
@@ -12597,47 +12987,110 @@ function compareVersions(a, b) {
             h(EffectBadge, { t, kind: 'live' }),
               h(Pill, { strong: true, tone: ready ? 'ok' : failed ? 'err' : 'warn' },
                 ready ? `${connected}/${CHANNEL_PROVIDERS.length} ${t('chan.state.on')}` : t('chan.state.off')),
+              h(Pill, null, `${t('chan.sourceNative')} ${nativeConnected}/${nativeAccountChannels.length}`),
               h(Pill, null, `${t('chan.meta.accounts')} ${statuses === undefined ? '—' : CHANNEL_PROVIDERS.reduce((sum, row) => sum + (statuses[row.id]?.accounts?.enabled ?? 0), 0)}`))),
-          auto == null ? null : h('div', { className: 'ofm_row' },
+          source === 'classic' && auto != null ? h('div', { className: 'ofm_row' },
             h(Switch, { checked: auto.enabled === true, label: t('chan.auto.title'), onChange: () => void toggleAuto() }),
             h(Pill, { tone: auto.running === true ? 'warn' : auto.ranToday === true ? 'ok' : '' },
               auto.running === true ? t('chan.auto.running') : auto.ranToday === true ? t('chan.auto.ran') : t('chan.auto.off')),
-            typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null),
-          h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }),
-          h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }),
-          h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged })),
-        failed ? h('div', { className: 'ofm_callout ofm_error' },
-          h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
-        !available ? h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))) : null,
-        h('div', { className: 'ofm_directorytools' },
-          h('label', null, t('chan.search'),
-            h('input', {
-              className: 'ofm_input', type: 'search', value: query, placeholder: t('chan.search'),
-              onChange: event => setQuery(event.target.value),
-            })),
-          h('label', null, t('chan.filterStatus'),
-            h('select', { className: 'ofm_input', 'aria-label': t('chan.filterStatus'), value: filter, onChange: event => setFilter(event.target.value) },
-              h('option', { value: '' }, t('chan.filterAll')),
-              h('option', { value: 'connected' }, t('chan.state.on')),
-              h('option', { value: 'disconnected' }, t('chan.state.off')),
-              h('option', { value: 'closed' }, t('chan.state.closed'))))),
-        h('div', { className: 'ofm_directorycount', role: 'status' },
-          t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length))),
-        rows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
-        h('div', { className: 'ofm_directory' }, rows.map(channel => h(ChannelCard, {
-          key: channel.id,
-          channel,
-          status: available ? statuses?.[channel.id] : undefined,
-          rpc: available && ready ? rpc : null,
-          compact: true,
-          pending: available && statuses === undefined && !failed && error === '',
-          t,
-          onError,
-          onChanged,
-        }))),
-        error !== '' && !failed ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-          h('span', null, t('chan.error').replace('{reason}', error)),
-          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void loadStatus() }, t('retry'))) : null)
+            typeof auto.lastResult === 'string' && auto.lastResult !== '' ? h('span', { className: 'ofm_note', title: auto.lastResult }, t('chan.auto.last').replace('{result}', auto.lastResult.length > 60 ? `${auto.lastResult.slice(0, 60)}…` : auto.lastResult)) : null) : null,
+          source === 'classic' ? h(RateLimitSpreadControls, { t, rpc, enabled: available && ready }) : null,
+          source === 'classic' ? h(SubagentAllowlistTools, { t, rpc, enabled: available && ready }) : null,
+          source === 'classic' ? h(ChannelBackupTools, { t, rpc, enabled: available && ready, onChanged }) : null),
+        h('div', { className: 'ofm_seg', role: 'tablist', 'aria-label': t('chan.title') },
+          [['classic', t('chan.sourceClassic'), CHANNEL_PROVIDERS.length], ['native', t('chan.sourceNative'), nativeAccountChannels.length]].map(([id, label, total]) =>
+            h('button', { key: id, role: 'tab', type: 'button', 'aria-selected': source === id, 'data-on': source === id ? 'true' : 'false', onClick: () => { setSource(id); setFilter(''); setSelectedKeys([]) } },
+              label, h('span', { className: 'ofm_note' }, ` ${total}`)))),
+        h('div', { className: 'ofm_row ofm_chanmanage', 'data-busy': prefsBusy ? 'true' : undefined },
+          h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { setManaging(value => !value); setSelectedKeys([]) } },
+            managing ? t('chan.manageDone') : t('chan.manageOrder')),
+          h('label', { className: 'ofm_note' },
+            h('input', { type: 'checkbox', checked: showHidden, onChange: event => setShowHidden(event.target.checked) }),
+            ` ${t('chan.showHidden')}${preferences.hidden.length ? ` (${preferences.hidden.length})` : ''}`),
+          managing && selectedKeys.length ? [
+            h('span', { className: 'ofm_note', key: 'count' }, t('chan.selectedCount').replace('{n}', String(selectedKeys.length))),
+            h('button', { key: 'top', type: 'button', className: 'ofm_btn ghost', onClick: () => applyOrder(source, source === 'native' ? nativeRows : rows, 'top') }, t('chan.moveTop')),
+            h('button', { key: 'up', type: 'button', className: 'ofm_btn ghost', onClick: () => applyOrder(source, source === 'native' ? nativeRows : rows, 'up') }, t('chan.moveUp')),
+            h('button', { key: 'down', type: 'button', className: 'ofm_btn ghost', onClick: () => applyOrder(source, source === 'native' ? nativeRows : rows, 'down') }, t('chan.moveDown')),
+            h('button', { key: 'hide', type: 'button', className: 'ofm_btn ghost', onClick: () => void savePreferences({ ...preferences, hidden: [...new Set([...preferences.hidden, ...selectedKeys])] }) }, t('chan.hide')),
+            h('button', { key: 'unhide', type: 'button', className: 'ofm_btn ghost', onClick: () => void savePreferences({ ...preferences, hidden: preferences.hidden.filter(key => !selectedKeys.includes(key)) }) }, t('chan.unhide')),
+            h('button', { key: 'clear', type: 'button', className: 'ofm_btn ghost', onClick: () => setSelectedKeys([]) }, t('chan.clearSelection')),
+          ] : null),
+        source === 'native'
+          ? [
+              h('div', { className: 'ofm_directorytools' },
+                h('label', null, t('chan.search'),
+                  h('input', { className: 'ofm_input', type: 'search', value: query, placeholder: t('chan.search'), onChange: event => setQuery(event.target.value) })),
+                h('label', null, t('chan.filterStatus'),
+                  h('select', { className: 'ofm_input', 'aria-label': t('chan.filterStatus'), value: filter, onChange: event => setFilter(event.target.value) },
+                    h('option', { value: '' }, t('chan.filterAll')),
+                    h('option', { value: 'connected' }, t('chan.state.on')),
+                    h('option', { value: 'disconnected' }, t('chan.state.off')))),
+                h('label', null, t('chan.filterKind'),
+                  h('select', { className: 'ofm_input', 'aria-label': t('chan.filterKind'), value: nativeKind, onChange: event => setNativeKind(event.target.value) },
+                    h('option', { value: 'account' }, t('chan.kindAccount')),
+                    h('option', { value: 'tool' }, t('chan.kindTool')),
+                    h('option', { value: 'all' }, t('chan.kindAll'))))),
+              h('div', { className: 'ofm_directorycount', role: 'status' }, t('chan.sourceHint')),
+              nativeRows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
+              h('div', { className: 'ofm_directory' }, nativeRows.map(channel => h('div', { className: 'ofm_card ofm_channel', key: channel.id, 'data-native-channel': channel.id, 'data-hidden': hiddenSet.has(prefKey('native', channel.id)) ? 'true' : undefined },
+                h('div', { className: 'ofm_channelhead' },
+                  managing ? h('input', { type: 'checkbox', className: 'ofm_chansel', checked: selectedKeys.includes(prefKey('native', channel.id)), 'aria-label': t('chan.select'), onChange: () => toggleSelected(prefKey('native', channel.id)) }) : null,
+                  h('strong', null, channel.name),
+                  h(Pill, { tone: channel.state === 'ready' ? 'ok' : channel.state === 'disabled' ? 'err' : 'warn' },
+                    channel.state === 'ready' ? t('chan.state.on') : channel.state === 'disabled' ? t('chan.state.closed') : t('chan.state.off'))),
+                h('div', { className: 'ofm_row' },
+                  h('span', { className: 'ofm_note' }, `${channel.packageId} / ${channel.providerId}`),
+                  h('span', { className: 'ofm_note' }, t('chan.nativeAccounts').replace('{n}', String(channel.accounts.total))),
+                  h('span', { className: 'ofm_note' }, t('chan.nativeAuth').replace('{n}', String(channel.auth.methods)))),
+                h('div', { className: 'ofm_row' },
+                  h('button', { type: 'button', className: 'ofm_btn', onClick: () => goStudio?.('native') }, t('chan.manageNative')),
+                  h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => {
+                    const key = prefKey('native', channel.id)
+                    const hidden = hiddenSet.has(key)
+                    void savePreferences({ ...preferences, hidden: hidden ? preferences.hidden.filter(value => value !== key) : [...preferences.hidden, key] })
+                  } }, hiddenSet.has(prefKey('native', channel.id)) ? t('chan.unhide') : t('chan.hide'))))))
+            ]
+          : [
+              failed ? h('div', { className: 'ofm_callout ofm_error' },
+                h('div', null, t('chan.pack.failed').replace('{reason}', pack.error ?? ''), h('div', { className: 'ofm_note' }, t('chan.pack.hint')))) : null,
+              !available ? h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))) : null,
+              h('div', { className: 'ofm_directorytools' },
+                h('label', null, t('chan.search'),
+                  h('input', { className: 'ofm_input', type: 'search', value: query, placeholder: t('chan.search'), onChange: event => setQuery(event.target.value) })),
+                h('label', null, t('chan.filterStatus'),
+                  h('select', { className: 'ofm_input', 'aria-label': t('chan.filterStatus'), value: filter, onChange: event => setFilter(event.target.value) },
+                    h('option', { value: '' }, t('chan.filterAll')),
+                    h('option', { value: 'connected' }, t('chan.state.on')),
+                    h('option', { value: 'disconnected' }, t('chan.state.off')),
+                    h('option', { value: 'closed' }, t('chan.state.closed'))))),
+              h('div', { className: 'ofm_directorycount', role: 'status' },
+                t('chan.showing').replace('{shown}', String(rows.length)).replace('{total}', String(CHANNEL_PROVIDERS.length))),
+              rows.length === 0 ? h('p', { className: 'ofm_note' }, t('chan.filterEmpty')) : null,
+              h('div', { className: 'ofm_directory' }, rows.map(channel => h(ChannelCard, {
+                key: channel.id,
+                channel,
+                status: available ? statuses?.[channel.id] : undefined,
+                rpc: available && ready ? rpc : null,
+                compact: true,
+                pending: available && statuses === undefined && !failed && error === '',
+                t,
+                onError,
+                onChanged,
+                selectable: managing,
+                selected: selectedKeys.includes(prefKey('classic', channel.id)),
+                onSelect: () => toggleSelected(prefKey('classic', channel.id)),
+                hidden: hiddenSet.has(prefKey('classic', channel.id)),
+                onHide: id => {
+                  const key = prefKey('classic', id)
+                  const hidden = hiddenSet.has(key)
+                  void savePreferences({ ...preferences, hidden: hidden ? preferences.hidden.filter(value => value !== key) : [...preferences.hidden, key] })
+                },
+              }))),
+              error !== '' && !failed ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+                h('span', null, t('chan.error').replace('{reason}', error)),
+                h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void loadStatus() }, t('retry'))) : null
+            ])
     }
 
     // ── 数据看板 / 运行日志 / 网关设置 ────────────────────────────────────────
@@ -12646,6 +13099,246 @@ function compareVersions(a, b) {
     // pages are its reading surface, modelled on the standalone gateway
     // consoles users already know: KPI cards, an account pivot, a model
     // performance table, a paginated request log and the gateway's switches.
+    // ── 额度中心 ──────────────────────────────────────────────────────────────
+    // 插件端与独立端读取同一份 /quota DTO。官方额度、历史采样和本地账本
+    // 分开标注；查询失败保留上次有效值，不把未知画成 0。
+    const QUOTA_SOURCE_LABEL = source => source === 'official' ? '官方额度'
+      : source === 'local-ledger' ? '本地用量' : source === 'estimated' ? '估算' : '未知'
+    const QUOTA_STATE_LABEL = state => state === 'ready' ? '正常' : state === 'error' ? '异常'
+      : state === 'disabled' ? '停用' : state === 'expired' ? '已过期' : '未知'
+    const quotaTime = value => value ? new Date(value).toLocaleString() : '—'
+    const quotaNumber = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value) : '—'
+    const quotaPercent = value => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : null
+
+    function QuotaRing({ value, label }) {
+      const pct = quotaPercent(value)
+      return h('div', { className: 'ofm_quota_ring', style: { '--quota-pct': pct === null ? '0%' : `${pct}%` }, 'aria-label': `${label} ${pct === null ? '未知' : `${Math.round(pct)}%`}` },
+        h('span', null, h('strong', null, pct === null ? '—' : `${Math.round(pct)}%`), h('small', null, label)))
+    }
+
+    function QuotaMeter({ window, ring }) {
+      const pct = quotaPercent(window.remainingPercent)
+      return h('div', { className: 'ofm_quota_window' },
+        h('div', { className: 'ofm_quota_windowhead' }, h('span', null, window.label ?? window.id), h('span', { className: 'ofm_note' }, window.unit ?? '')),
+        ring ? h(QuotaRing, { value: pct, label: window.label ?? window.id })
+          : h('div', { className: 'ofm_quota_bar' },
+            h('div', { className: 'ofm_quota_track' }, h('span', { style: { width: `${pct ?? 0}%` }, 'data-known': pct !== null })),
+            h('div', { className: 'ofm_quota_barlabels' },
+              h('span', null, pct === null ? '剩余未知' : `剩余 ${Math.round(pct)}%`),
+              h('span', null, window.remaining !== null && window.remaining !== undefined ? quotaNumber(window.remaining) : window.used !== null && window.used !== undefined ? `已用 ${quotaNumber(window.used)}` : '—'))),
+        h('div', { className: 'ofm_quota_windowmeta' },
+          h('span', null, window.resetsAt ? `重置 ${quotaTime(window.resetsAt)}` : '无重置时间'),
+          h('span', null, window.state === 'known' ? '已知' : window.state ?? '未知')))
+    }
+
+    function QuotaAccountTile({ account, ring, selected, onSelect }) {
+      return h('article', { className: `ofm_card ofm_quota_card ${selected ? 'is-selected' : ''}` },
+        h('button', { type: 'button', className: 'ofm_quota_cardbutton', 'aria-pressed': selected, onClick: onSelect },
+          h('div', { className: 'ofm_quota_cardhead' },
+            h('div', null, h('strong', null, account.account?.name ?? account.account?.id), h('span', { className: 'ofm_note' }, account.account?.plan ?? account.account?.id)),
+            h('span', { className: 'ofm_note' }, account.source?.stale ? '数据过期' : QUOTA_SOURCE_LABEL(account.source?.kind))),
+          h('div', { className: 'ofm_quota_state' }, h('span', { className: `ofm_statusdot ${account.account?.state === 'ready' && account.source?.stale !== true ? 'ok' : 'warn'}` }), QUOTA_STATE_LABEL(account.account?.state), h('span', { className: 'ofm_note' }, account.observedAt ? quotaTime(account.observedAt) : '尚未刷新')),
+          h('div', { className: 'ofm_quota_windows' }, account.windows?.length
+            ? account.windows.slice(0, 3).map(window => h(QuotaMeter, { key: window.id, window, ring }))
+            : h('p', { className: 'ofm_note' }, '该账号未返回额度窗口')),
+          account.windows?.length > 3 ? h('p', { className: 'ofm_note' }, `+${account.windows.length - 3} 个额度窗口`) : null,
+          h('div', { className: 'ofm_quota_cardfoot' }, h('span', { className: 'ofm_note' }, account.usage ? `本地 ${quotaNumber(account.usage.calls)} 次 · ${quotaNumber(account.usage.total)} tokens` : '本地用量未知'))))
+    }
+
+    function QuotaProviderCard({ provider, ring, selected, onSelect }) {
+      const worst = provider.accounts.flatMap(account => (account.windows ?? []).map(window => ({ account, window })))
+        .filter(row => typeof row.window.remainingPercent === 'number')
+        .sort((left, right) => left.window.remainingPercent - right.window.remainingPercent)[0]
+      return h('section', { className: 'ofm_card ofm_quota_provider', 'data-quota-provider': provider.key },
+        h('header', { className: 'ofm_quota_providerhead' },
+          h('div', null, h('h3', null, provider.name), h('span', { className: 'ofm_note' }, `${provider.kind === 'native' ? '原生供应商' : provider.kind === 'channel' ? '经典渠道' : '订阅账户'} · ${provider.accounts.length} 个账号`)),
+          h('div', { className: 'ofm_quota_providerbadges' },
+            h('span', { className: 'ofm_note' }, provider.abnormal > 0 ? `${provider.abnormal} 个异常` : '状态正常'),
+            provider.nearExhaustion > 0 ? h('span', { className: 'ofm_note' }, `${provider.nearExhaustion} 个临近耗尽`) : null)),
+        worst ? h('div', { className: 'ofm_quota_worst' }, h('span', null, `最紧张：${worst.account.account?.name ?? worst.account.account?.id} · ${worst.window.label ?? worst.window.id}`), h('strong', null, `${Math.round(worst.window.remainingPercent)}%`)) : null,
+        h('div', { className: 'ofm_quota_accounts' }, provider.accounts.map(account => h(QuotaAccountTile, {
+          key: account.key, account, ring, selected: selected === account.key, onSelect: () => onSelect(account.key),
+        }))))
+    }
+
+    function legacyQuotaRow(provider, row, windowDays) {
+      const accountId = row?.accountId ?? row?.id
+      if (!accountId) return null
+      const balance = row?.balance && typeof row.balance === 'object' ? row.balance : null
+      const windows = (Array.isArray(balance?.packages) ? balance.packages : []).filter(item => item?.active !== false).map((item, index) => ({
+        id: `credits:${item.name ?? index}`, label: item.name ?? '积分', unit: item.unit ?? 'credits',
+        used: Number.isFinite(Number(item.used)) ? Number(item.used) : null,
+        limit: Number.isFinite(Number(item.total)) ? Number(item.total) : null,
+        remaining: Number.isFinite(Number(item.remaining)) ? Number(item.remaining) : null,
+        remainingPercent: Number.isFinite(Number(item.remaining)) && Number(item.total) > 0
+          ? Math.max(0, Math.min(100, Number(item.remaining) / Number(item.total) * 100)) : null,
+        resetsAt: item.deductionEndTime ?? null, state: 'known',
+      }))
+      return {
+        key: `channel:${provider}:${accountId}`,
+        provider: { id: provider, name: provider, kind: 'channel' },
+        account: { id: accountId, name: row.nickname ?? accountId, plan: row?.extra?.accountTier?.label ?? null, state: row.error ? 'error' : 'ready' },
+        source: { kind: balance ? 'official' : 'unknown', label: balance ? '经典渠道官方余额' : '经典渠道未返回额度', fetchedAt: Date.now(), stale: Boolean(row.error), ...(row.error ? { error: { code: 'QUOTA_UNAVAILABLE', message: String(row.error) } } : {}) },
+        windows,
+        credits: balance && Number.isFinite(Number(balance.total)) ? { amount: Number(balance.total), unit: 'credits', source: 'official', ...(windowDays ? { windowDays } : {}) } : null,
+        usage: null, observedAt: balance ? Date.now() : null, lastAttemptAt: Date.now(), history: [],
+      }
+    }
+
+    function QuotaPage({ t, ctx }) {
+      const { available, rpc } = useChannelRpc(ctx)
+      const [data, setData] = useState(undefined)
+      const [error, setError] = useState('')
+      const [refreshing, setRefreshing] = useState(false)
+      const [ring, setRing] = useState(false)
+      const [query, setQuery] = useState('')
+      const [selected, setSelected] = useState(undefined)
+      const [message, setMessage] = useState('')
+      const [thresholds, setThresholds] = useState([50, 20, 10])
+      const [legacy, setLegacy] = useState([])
+      const owner = useRef(0)
+      const load = useCallback(async (force = false) => {
+        const started = ++owner.current
+        try {
+          const value = force ? await post('/quota/refresh', {}, 180000) : await api('/quota', { timeout: 20000 })
+          if (started === owner.current) { setData(value); setThresholds(value?.settings?.thresholds ?? [50, 20, 10]); setError('') }
+          return true
+        } catch (failure) {
+          if (started === owner.current) setError(String(failure?.message ?? failure))
+          return false
+        }
+      }, [])
+      useEffect(() => {
+        void load()
+        const timer = setInterval(() => { if (!document.hidden) void load() }, 30000)
+        return () => { owner.current++; clearInterval(timer) }
+      }, [load])
+      useEffect(() => {
+        if (!available) { setLegacy([]); return }
+        let live = true
+        void Promise.allSettled(CHANNEL_PROVIDERS.map(async provider => {
+          const value = await rpc('credits.balances', { provider }, 25000)
+          const rows = (Array.isArray(value?.accounts) ? value.accounts : []).map(row => legacyQuotaRow(provider, row, value?.windowDays)).filter(Boolean)
+          if (!rows.length) return null
+          return {
+            key: `channel:${provider}`, id: provider, name: provider, kind: 'channel',
+            accounts: rows, healthy: rows.filter(row => row.account.state === 'ready').length,
+            abnormal: rows.filter(row => row.account.state !== 'ready').length,
+            nearExhaustion: rows.filter(row => row.windows.some(window => window.remainingPercent !== null && window.remainingPercent <= 20)).length,
+            upcomingResets: 0, lastObservedAt: Date.now(),
+          }
+        })).then(results => { if (live) setLegacy(results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : [])) })
+        return () => { live = false }
+      }, [available, rpc])
+      const refresh = async () => {
+        if (refreshing) return
+        setRefreshing(true); setMessage(''); setError('')
+        try {
+          const ok = await load(true)
+          setMessage(ok ? '额度已刷新' : '')
+        } finally { setRefreshing(false) }
+      }
+      const setAuto = async minutes => {
+        try {
+          const value = await post('/quota/settings', { autoRefreshMinutes: minutes }, 20000)
+          setData(value); setMessage(minutes > 0 ? `已开启自动刷新：每 ${minutes} 分钟` : '已关闭自动刷新')
+        } catch (failure) { setError(String(failure?.message ?? failure)) }
+      }
+      const toggleThreshold = async value => {
+        const next = thresholds.includes(value) ? thresholds.filter(item => item !== value) : [...thresholds, value].sort((a, b) => b - a)
+        const previous = thresholds
+        setThresholds(next)
+        try { setData(await post('/quota/settings', { thresholds: next }, 20000)); setMessage('额度提醒阈值已保存') }
+        catch (failure) { setThresholds(previous); setError(String(failure?.message ?? failure)) }
+      }
+      const needle = query.trim().toLowerCase()
+      const mergedProviders = new Map()
+      for (const provider of [...(data?.providers ?? []), ...legacy]) {
+        if (!provider?.key) continue
+        const existing = mergedProviders.get(provider.key)
+        if (!existing) {
+          mergedProviders.set(provider.key, { ...provider, accounts: [...(provider.accounts ?? [])] })
+          continue
+        }
+        const accounts = new Map(existing.accounts.map(account => [account.key, account]))
+        for (const account of provider.accounts ?? []) if (!accounts.has(account.key)) accounts.set(account.key, account)
+        existing.accounts = [...accounts.values()]
+      }
+      const providers = [...mergedProviders.values()].map(provider => {
+        const accounts = (provider.accounts ?? []).filter(account => needle === ''
+          || `${provider.name} ${provider.id} ${account.account?.name} ${account.account?.id}`.toLowerCase().includes(needle))
+        return {
+          ...provider,
+          accounts,
+          healthy: accounts.filter(account => account.account?.state === 'ready' && account.source?.stale !== true
+            && !(account.windows ?? []).some(window => window.remainingPercent !== null && window.remainingPercent !== undefined && window.remainingPercent <= 0)).length,
+          abnormal: accounts.filter(account => ['error', 'disabled', 'dead'].includes(account.account?.state) || account.source?.error).length,
+          nearExhaustion: accounts.filter(account => (account.windows ?? []).some(window => window.remainingPercent !== null && window.remainingPercent !== undefined && window.remainingPercent <= 20 && window.remainingPercent > 0)).length,
+          upcomingResets: accounts.reduce((total, account) => total + (account.windows ?? []).filter(window => window.resetsAt
+            && window.resetsAt > Date.now() && window.resetsAt - Date.now() <= 86400000).length, 0),
+        }
+      }).filter(provider => provider.accounts.length > 0)
+      const accountCount = providers.reduce((total, provider) => total + provider.accounts.length, 0)
+      const detail = providers.flatMap(provider => provider.accounts).find(account => account.key === selected)
+      const allAccounts = [...mergedProviders.values()].flatMap(provider => provider.accounts ?? [])
+      const summary = data ? {
+        ...data.summary,
+        providers: mergedProviders.size,
+        accounts: allAccounts.length,
+        healthy: allAccounts.filter(account => account.account?.state === 'ready' && account.source?.stale !== true
+          && !(account.windows ?? []).some(window => window.remainingPercent !== null && window.remainingPercent !== undefined && window.remainingPercent <= 0)).length,
+        abnormal: allAccounts.filter(account => ['error', 'disabled', 'dead'].includes(account.account?.state) || account.source?.error).length,
+        nearExhaustion: allAccounts.filter(account => (account.windows ?? []).some(window => window.remainingPercent !== null && window.remainingPercent !== undefined && window.remainingPercent <= 20 && window.remainingPercent > 0)).length,
+        upcomingResets: allAccounts.reduce((total, account) => total + (account.windows ?? []).filter(window => window.resetsAt
+          && window.resetsAt > Date.now() && window.resetsAt - Date.now() <= 86400000).length, 0),
+      } : undefined
+      return h('div', { className: 'ofm_page ofm_quota' },
+        h('header', { className: 'ofm_directoryhero' },
+          h('div', { className: 'ofm_pagehead' },
+            h('div', { className: 'ofm_pagetitle' }, h('h2', null, t('quota.title')), h('p', { className: 'ofm_pagesub' }, t('quota.sub'))),
+            h('div', { className: 'ofm_row' },
+              h('select', { className: 'ofm_input', 'aria-label': t('quota.auto'), value: data?.settings?.autoRefreshMinutes ?? 0, onChange: event => void setAuto(Number(event.target.value)) },
+                h('option', { value: 0 }, t('quota.autoOff')), h('option', { value: 5 }, t('quota.auto5')), h('option', { value: 15 }, t('quota.auto15')), h('option', { value: 30 }, t('quota.auto30')), h('option', { value: 60 }, t('quota.auto60'))),
+              h('button', { type: 'button', className: 'ofm_btn', disabled: refreshing, onClick: () => void refresh() }, refreshing ? t('quota.refreshing') : t('quota.refresh')))),
+          h('div', { className: 'ofm_quota_metrics' },
+            [
+              { key: 'providers', label: t('quota.providers'), value: summary?.providers, detail: `${summary?.accounts ?? 0} 个账号` },
+              { key: 'healthy', label: t('quota.healthy'), value: summary?.healthy, detail: `异常 ${summary?.abnormal ?? 0}` },
+              { key: 'near', label: t('quota.near'), value: summary?.nearExhaustion, detail: '阈值 20%' },
+              { key: 'resets', label: t('quota.resets'), value: summary?.upcomingResets, detail: '24 小时内' },
+              { key: 'credits', label: t('quota.credits'), value: summary?.credits?.length ? summary.credits.map(row => `${quotaNumber(row.amount)} ${row.unit}`).join(' · ') : '—', detail: '按单位分组' },
+              { key: 'local', label: t('quota.local'), value: summary?.localUsage ? quotaNumber(summary.localUsage.total) : '—', detail: `7 天 ${quotaNumber(summary?.localUsage?.week)} · 30 天 ${quotaNumber(summary?.localUsage?.month)}` },
+            ].map(metric =>
+              h('div', { className: 'ofm_card ofm_quota_metric', key: metric.key }, h('span', null, metric.label), h('strong', null, metric.value ?? '—'), h('small', null, metric.detail))))),
+        error !== '' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, h('span', null, error), h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void load() }, t('retry'))) : null,
+        message !== '' ? h('div', { className: 'ofm_note', role: 'status' }, message) : null,
+        h('div', { className: 'ofm_row' }, h('span', { className: 'ofm_note' }, '提醒阈值'),
+          [50, 20, 10].map(value => h('button', { key: value, type: 'button', className: 'ofm_btn ghost', 'aria-pressed': thresholds.includes(value), onClick: () => void toggleThreshold(value) }, `${value}%`))),
+        h('div', { className: 'ofm_directorytools' },
+          h('label', null, t('quota.search'), h('input', { className: 'ofm_input', type: 'search', value: query, placeholder: t('quota.search'), onChange: event => setQuery(event.target.value) })),
+          h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('quota.view') },
+            h('button', { type: 'button', 'aria-pressed': !ring, onClick: () => setRing(false) }, t('quota.bars')),
+            h('button', { type: 'button', 'aria-pressed': ring, onClick: () => setRing(true) }, t('quota.rings'))),
+          h('span', { className: 'ofm_note' }, `${providers.length} 个供应商 · ${accountCount} 个账号`)),
+        data?.alerts?.length ? h('section', { className: 'ofm_quota_alerts', 'aria-label': t('quota.alerts') },
+          h('div', { className: 'ofm_quota_sectionhead' }, h('h3', null, t('quota.alerts')), h('span', { className: 'ofm_note' }, `${data.alerts.length} 条`)),
+          h('div', { className: 'ofm_row ofm_quota_alertlist' }, data.alerts.slice(0, 12).map(alert => h('div', { className: 'ofm_quota_alert', key: alert.id },
+            h('span', { className: 'ofm_note' }, alert.kind), h('span', null, alert.message))))) : null,
+        h('div', { className: 'ofm_quota_layout' },
+          h('div', { className: 'ofm_quota_grid' }, providers.map(provider => h(QuotaProviderCard, {
+            key: provider.key, provider, ring, selected,
+            onSelect: key => setSelected(key === selected ? undefined : key),
+          }))),
+          detail ? h('aside', { className: 'ofm_card ofm_quota_detail' },
+            h('div', { className: 'ofm_quota_sectionhead' }, h('div', null, h('h3', null, detail.account?.name ?? detail.account?.id), h('span', { className: 'ofm_note' }, `${detail.provider?.name ?? detail.provider?.id} · ${detail.provider?.id}`)), h('span', { className: 'ofm_note' }, QUOTA_SOURCE_LABEL(detail.source?.kind))),
+            detail.source?.error ? h('p', { className: 'ofm_callout ofm_error', role: 'alert' }, detail.source.error.message) : null,
+            h('dl', { className: 'ofm_quota_facts' }, [['账号状态', QUOTA_STATE_LABEL(detail.account?.state)], ['套餐', detail.account?.plan ?? '未知'], ['最后刷新', quotaTime(detail.observedAt)], ['额度来源', detail.source?.label ?? '未知'], ['本地请求', detail.usage ? quotaNumber(detail.usage.calls) : '—'], ['本地 Token', detail.usage ? quotaNumber(detail.usage.total) : '—']].map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value)))),
+            h('h4', null, '额度窗口'), h('div', { className: 'ofm_quota_windows' }, detail.windows?.length ? detail.windows.map(window => h(QuotaMeter, { key: window.id, window, ring: false })) : h('p', { className: 'ofm_note' }, '供应商没有返回可识别的额度窗口。')),
+            h('h4', null, '历史变化'), detail.history?.length ? h('div', { className: 'ofm_quota_history' }, detail.history.slice(-20).map((point, index) => h('div', { key: `${point.at}-${index}`, className: 'ofm_quota_historyrow' },
+              h('span', null, quotaTime(point.at)), h('span', null, Object.entries(point.windows ?? {}).map(([id, value]) => `${id} ${Math.round(Number(value))}`).join(' · ') || '无窗口读数'), h('span', null, point.credits === null ? '—' : quotaNumber(point.credits))))) : h('p', { className: 'ofm_note' }, '还没有历史采样。刷新后保留最近 720 条小时级快照。'))
+            : null),
+        h('footer', { className: 'ofm_note ofm_quota_foot' }, h('span', null, '官方额度、历史快照与本地日志分开标注；查询失败保留上次有效值。'), h('span', null, data ? `更新于 ${quotaTime(data.generatedAt)}` : '')))
+    }
     const LEDGER_EMPTY = () => ({ requests: 0, reportedRequests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, errors: 0 })
 
     /** Weighted merge of tree rows: averages are re-weighted by request count
@@ -12907,6 +13600,7 @@ function compareVersions(a, b) {
     function LogsPage(props) {
       const { t, ctx } = props
       const ledger = useLedger(props)
+      const stats = useAsync(() => api('/stats'), [])
       const [pageSize, setPageSize] = useState(20)
       const [auto, setAuto] = useState(false)
       const reload = ledger.reload
@@ -12972,6 +13666,15 @@ function compareVersions(a, b) {
             h('span', { className: 'ofm_note' }, t('logs.page').replace('{page}', String(safePage)).replace('{pages}', String(pages))),
             h(Button, { kind: 'ghost', disabled: safePage >= pages, onClick: () => setPage(value => Math.min(pages, value + 1)) }, '›')) : null,
           h('p', { className: 'ofm_note' }, t('logs.windowNote'))) : null)
+        , h(Section, { title: t('logs.routeTitle'), hint: t('logs.routeHint') },
+          stats.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 120 } })
+            : stats.status === 'error' ? h('p', { className: 'ofm_note' }, t('logs.routeUnavailable'))
+              : (stats.data?.routeLog ?? []).length === 0 ? h('p', { className: 'ofm_note' }, t('logs.routeEmpty'))
+                : h('div', { className: 'ofm_directory' }, (stats.data.routeLog ?? []).slice().reverse().slice(0, 60).map((row, index) =>
+                  h('div', { className: 'ofm_card', key: `${row.at}-${index}` },
+                    h('div', { className: 'ofm_row' }, h('strong', null, row.model), h('span', { className: 'ofm_note' }, row.policy), h('span', { className: 'ofm_note' }, `${row.attempts} ${t('logs.routeAttempts')}`)),
+                    h('div', { className: 'ofm_note' }, (row.decisions ?? []).map(decision => `${decision.accountId ?? '—'}: ${decision.ok ? 'ok' : decision.code ?? decision.status ?? 'failed'}`).join(' · ')),
+                    h('div', { className: 'ofm_note' }, new Date(row.at).toLocaleString())))))
     }
 
     /** The gateway page: the pack's OpenAI endpoint plus this plugin's relay. */
@@ -12985,6 +13688,14 @@ function compareVersions(a, b) {
       const [relay, setRelay] = useState(undefined)
       const [relayKey, setRelayKey] = useState('')
       const [relayBusy, setRelayBusy] = useState(false)
+      const [gatewayKeys, setGatewayKeys] = useState([])
+      const [gatewayKeysError, setGatewayKeysError] = useState('')
+      const [newGatewayKey, setNewGatewayKey] = useState('')
+      const [keyLabel, setKeyLabel] = useState('')
+      const [keyModels, setKeyModels] = useState('')
+      const [keyScopes, setKeyScopes] = useState(['models:read', 'chat:write'])
+      const [keyLimits, setKeyLimits] = useState({ rpm: '', tpm: '', concurrency: '' })
+      const [keyBusy, setKeyBusy] = useState(false)
       // 免费车道转发端口的接入配方。它和上面这块网关是两条独立监听：这里的地址与
       // 密钥由宿主按实际绑定的端口生成，端口没开就只给一句说明而不是一堆会骗人的
       // 配方（未启用时 /clients 回的是占位端口与占位 Key）。
@@ -12997,7 +13708,14 @@ function compareVersions(a, b) {
       const loadRelay = useCallback(async () => {
         try { setRelay(await api('/chan-gateway')) } catch { setRelay(null) }
       }, [])
-      useEffect(() => { void loadGateway(); void loadRelay() }, [loadGateway, loadRelay])
+      const loadGatewayKeys = useCallback(async () => {
+        try {
+          const value = await api('/gateway/keys', { timeout: 20000 })
+          setGatewayKeys(Array.isArray(value.keys) ? value.keys : [])
+          setGatewayKeysError('')
+        } catch (error) { setGatewayKeysError(String(error?.message ?? error)) }
+      }, [])
+      useEffect(() => { void loadGateway(); void loadRelay(); void loadGatewayKeys() }, [loadGateway, loadRelay, loadGatewayKeys])
 
       const toggleGateway = async enabled => {
         setBusy(true); setNotice('')
@@ -13009,6 +13727,28 @@ function compareVersions(a, b) {
       }
       const showRelayKey = async () => {
         try { setRelayKey((await api('/chan-gateway/key')).key ?? '') } catch { setRelayKey('') }
+      }
+      const createKey = async () => {
+        if (keyBusy) return
+        setGatewayKeysError('')
+        setKeyBusy(true)
+        try {
+          const modelsList = keyModels.split(/[\s,]+/).map(value => value.trim()).filter(Boolean)
+          const limits = Object.fromEntries(Object.entries(keyLimits).map(([key, value]) => [key, Number(value)])
+            .filter(([, value]) => Number.isSafeInteger(value) && value > 0))
+          const value = await post('/gateway/keys', { label: keyLabel.trim(), scopes: keyScopes, ...(modelsList.length ? { models: modelsList } : {}), ...(Object.keys(limits).length ? { limits } : {}) }, 20000)
+          setNewGatewayKey(value.key ?? '')
+          setGatewayKeys(Array.isArray(value.keys) ? value.keys : [])
+          setKeyLabel('')
+        } catch (error) { setGatewayKeysError(String(error?.message ?? error)) }
+        finally { setKeyBusy(false) }
+      }
+      const revokeKey = async id => {
+        if (!window.confirm(t('gw.keysRevokeConfirm'))) return
+        try {
+          const value = await post('/gateway/keys/revoke', { id }, 20000)
+          setGatewayKeys(Array.isArray(value.keys) ? value.keys : [])
+        } catch (error) { setGatewayKeysError(String(error?.message ?? error)) }
       }
 
       // The RPC returns structured values, not strings: `address` is
@@ -13084,7 +13824,7 @@ function compareVersions(a, b) {
               h('div', { className: 'ofm_row' },
                 h('span', { className: 'ofm_note' }, t('gw.relayKey')),
                 h('code', { className: 'ofm_mono' }, relayKey === '' ? '••••••••••••••••' : relayKey),
-                h(Button, { kind: 'ghost', onClick: () => void showRelayKey() }, t('gw.show')),
+                h(Button, { kind: 'ghost', onClick: () => { if (relayKey === '') void showRelayKey(); else setRelayKey('') } }, relayKey === '' ? t('gw.show') : t('gw.hide')),
                 relayKey === '' ? null : h(Button, { kind: 'ghost', onClick: () => copy(relayKey, () => {}) }, t('eac.copy')),
                 h(Button, {
                   kind: 'ghost', disabled: relayBusy,
@@ -13092,6 +13832,31 @@ function compareVersions(a, b) {
                 }, t('gw.rotate'))),
               h('p', { className: 'ofm_note' }, t('gw.relayNote')),
               h('p', { className: 'ofm_note' }, t('gw.freeLaneNote')))),
+        h(Section, { title: t('gw.keysTitle'), hint: t('gw.keysHint') },
+          h('div', { className: 'ofm_panel' },
+            gatewayKeysError !== '' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' }, gatewayKeysError) : null,
+            h('div', { className: 'ofm_row' },
+              h('div', { className: 'ofm_field', style: { flex: '1 1 200px' } }, h('span', null, t('gw.keysLabel')),
+                h('input', { className: 'ofm_input', value: keyLabel, maxLength: 80, placeholder: t('gw.keysLabelPlaceholder'), onChange: event => setKeyLabel(event.target.value) })),
+              h('div', { className: 'ofm_field', style: { flex: '1 1 220px' } }, h('span', null, t('gw.keysModels')),
+                h('input', { className: 'ofm_input', value: keyModels, placeholder: 'vendor/model, vendor/model-2', onChange: event => setKeyModels(event.target.value) }))),
+            h('div', { className: 'ofm_row' }, ['models:read', 'chat:write', 'responses:write', 'messages:write'].map(scope =>
+              h('label', { key: scope, className: 'ofm_note' }, h('input', { type: 'checkbox', checked: keyScopes.includes(scope), onChange: () => setKeyScopes(current => current.includes(scope) ? current.filter(value => value !== scope) : [...current, scope]) }), ` ${scope}`))),
+            h('div', { className: 'ofm_row' }, [['rpm', t('gw.keysRpm')], ['tpm', t('gw.keysTpm')], ['concurrency', t('gw.keysConcurrency')]].map(([key, label]) =>
+              h('div', { className: 'ofm_field', style: { flex: '1 1 120px' }, key }, h('span', null, label),
+                h('input', { className: 'ofm_input', inputMode: 'numeric', value: keyLimits[key], placeholder: t('gw.keysUnlimited'), onChange: event => setKeyLimits(current => ({ ...current, [key]: event.target.value.replace(/[^\d]/g, '') })) })))),
+            h('div', { className: 'ofm_row' }, h('button', { type: 'button', className: 'ofm_btn', disabled: keyBusy || keyLabel.trim() === '' || keyScopes.length === 0, onClick: () => void createKey() }, t('gw.keysCreate'))),
+            newGatewayKey !== '' ? h('div', { className: 'ofm_callout' }, h('div', null, t('gw.keysOnce')), h('code', { className: 'ofm_mono' }, newGatewayKey), h(Button, { kind: 'ghost', onClick: () => copy(newGatewayKey, () => {}) }, t('eac.copy'))) : null,
+            h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
+              h('thead', null, h('tr', null, h('th', null, t('gw.keysName')), h('th', null, t('gw.keysScopes')), h('th', null, t('gw.keysModelsColumn')), h('th', null, t('gw.keysLimits')), h('th', null, t('gw.keysUsage')), h('th', null, t('gw.keysCreated')), h('th', null, ''))),
+              h('tbody', null, gatewayKeys.map(key => h('tr', { key: key.id },
+                h('td', null, key.label, h('div', { className: 'ofm_note' }, key.prefix + '…')),
+                h('td', null, (key.scopes ?? []).join(', ')),
+                h('td', null, key.models?.length ? key.models.join(', ') : t('gw.keysAllModels')),
+                h('td', null, key.limits ? [key.limits.rpm ? `RPM ${key.limits.rpm}` : '', key.limits.tpm ? `TPM ${key.limits.tpm}` : '', key.limits.concurrency ? `${t('gw.keysConcurrency')} ${key.limits.concurrency}` : ''].filter(Boolean).join(' · ') : t('gw.keysUnlimited')),
+                h('td', null, key.usage ? `${key.usage.requests} / ${key.usage.failed} · ~${key.usage.tokens}${key.usage.estimatedTokens ? ' (est.)' : ''}` : t('gw.keysNoUsage')),
+                h('td', null, new Date(key.createdAt).toLocaleString()),
+                h('td', null, h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => void revokeKey(key.id) }, t('gw.keysRevoke'))))))))))) ,
         h(Section, { title: t('gw.clientsTitle'), hint: t('gw.clientsHint') },
           clients.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
             : clients.status === 'error'
@@ -13122,7 +13887,7 @@ function compareVersions(a, b) {
                     h('span', { className: 'ofm_cardname' }, snippet.name),
                     h('span', { className: 'ofm_tag' }, snippet.language)),
                   h('pre', { className: 'ofm_snippet' }, snippet.body),
-                  h('div', { className: 'ofm_row' }, h(CopyButton, { t, text: snippet.body }))))))))
+                  h('div', { className: 'ofm_row' }, h(CopyButton, { t, text: snippet.body })))))))
     }
 
     /** Shared page hero for the three gateway-console pages. The caller
@@ -14194,14 +14959,16 @@ function compareVersions(a, b) {
       smart: t('routing.strategy.smart'),
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
+      weight: t('routing.strategy.weight'),
     })
-    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
-      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
-      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace'].includes(chain.strategy) ? chain.strategy : 'fallback')
+      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'].includes(chain.strategy) ? chain.strategy : 'fallback')
       const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
+      const [weights, setWeights] = useState(chain.weights && typeof chain.weights === 'object' ? chain.weights : {})
       const [enabled, setEnabled] = useState(chain.enabled !== false)
       const [members, setMembers] = useState(Array.isArray(chain.models) ? chain.models : [])
       const [picking, setPicking] = useState(false)
@@ -14211,8 +14978,8 @@ function compareVersions(a, b) {
       const lanes = LANE_LABEL(t)
       const maintenance = members.some(id => props.paused?.has(id))
       const preview = useAsync(() => !maintenance && members.length
-        ? post('/combos/preview', { models: members, strategy })
-        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy])
+        ? post('/combos/preview', { models: members, strategy, weights })
+        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy, weights])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -14234,6 +15001,7 @@ function compareVersions(a, b) {
             models: members,
             strategy,
             stickyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 1,
+            weights: strategy === 'weight' ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1])) : {},
             enabled,
           })
         } catch (failure) { setError(String(failure?.message ?? failure)) } finally { setBusy(false) }
@@ -14269,6 +15037,7 @@ function compareVersions(a, b) {
           })),
         strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
+        strategy === 'weight' ? h('p', { className: 'ofm_note' }, t('routing.weightHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
         members.length === 0
@@ -14279,6 +15048,11 @@ function compareVersions(a, b) {
               h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
+              strategy === 'weight' ? h('input', {
+                className: 'ofm_input', type: 'number', min: 0, max: 1000, style: { width: 78 },
+                'aria-label': t('routing.weight'), value: weights[id] ?? 1, disabled: busy,
+                onChange: event => setWeights(current => ({ ...current, [id]: event.target.value })),
+              }) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
@@ -14297,7 +15071,10 @@ function compareVersions(a, b) {
           : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
-        picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
+        picking ? h(ModelPicker, {
+          t, models, chosen: members,
+          onPick: id => setMembers(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]),
+        }) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
@@ -14393,11 +15170,19 @@ function compareVersions(a, b) {
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
-        const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
-        panel.reload()
-        setConfirm('')
-        showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
+        if (ioBusy !== '') return
+        setIoBusy(`remove:${id}`); setIoError('')
+        try {
+          const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
+          panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
+          panel.reload()
+          showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
+        } catch (failure) {
+          setIoError(String(failure?.message ?? failure))
+        } finally {
+          setIoBusy('')
+          setConfirm('')
+        }
       }
       const exportFile = () => {
         if (ioBusy !== '' || panel.status !== 'ready') return
@@ -14615,7 +15400,7 @@ function compareVersions(a, b) {
     // again. Keep the switch: a build without a reachable collector should be
     // able to hide the entry without deleting the implementation.
     const FEEDBACK_ENABLED = true
-    const TABS = ['free', 'guide', 'studio', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+    const TABS = ['free', 'guide', 'studio', 'eac', 'channels', 'aggregate', 'workspace', 'agents', 'profiles', 'extensions', 'saver', 'routing', 'quota', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
       .who{min-width:0}
@@ -15161,17 +15946,21 @@ function compareVersions(a, b) {
       const refresh = () => runCatalog('/refresh')
       const reprobe = () => runCatalog('/reprobe')
 
+      const nativeAccountChannels = (data.nativeChannels ?? []).filter(row => row.kind !== 'tool')
       const tabs = [
         ['free', t('nav.tab.free'), freePoolView(data).total],
         ['guide', t('guide.title'), null],
         ['studio', t('mdl.discovery.studio'), null],
         ['eac', t('nav.tab.eac'), data.catalog.filter(m => m.channel === 'eac').length],
-        ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length],
+        ['channels', t('nav.tab.channels'), CHANNEL_PROVIDERS.length + nativeAccountChannels.length],
         ['aggregate', t('nav.tab.aggregate'), data.catalog.filter(m => m.channel === 'aggregate').length],
         ['workspace', t('nav.tab.workspace'), data.catalog.filter(m => m.channel === 'subscription').length],
+        ['agents', t('nav.tab.agents'), null],
+        ['profiles', t('nav.tab.profiles'), null],
         ['extensions', t('nav.tab.extensions'), (data.extensions?.installed ?? []).length],
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
+        ['quota', t('nav.tab.quota'), null],
         ['ledger', t('nav.tab.ledger'), null],
         ['logs', t('nav.tab.logs'), null],
         ['gateway', t('nav.tab.gateway'), null],
@@ -15185,9 +15974,12 @@ function compareVersions(a, b) {
          feedback switch never leaves an empty heading behind. */
       const tabGroups = [
         ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
-        ['channels', t('nav.group.channels'), ['channels', 'aggregate', 'extensions']],
-        ['tuning', t('nav.group.tuning'), ['saver', 'routing']],
-        ['ops', t('nav.group.ops'), ['ledger', 'logs', 'gateway', 'upgrade']],
+        ['channels', t('nav.group.channels'), ['channels', 'aggregate']],
+        ['quota', t('nav.group.quota'), ['quota', 'ledger']],
+        ['agent', t('nav.group.agent'), ['agents', 'profiles']],
+        ['tuning', t('nav.group.tuning'), ['saver', 'routing', 'gateway']],
+        ['extensions', t('nav.group.extensions'), ['extensions']],
+        ['ops', t('nav.group.ops'), ['logs', 'upgrade']],
         ['about', t('nav.group.about'), ['picks', 'feedback']],
       ]
       const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
@@ -15395,6 +16187,13 @@ function compareVersions(a, b) {
         setGroupId(groupOf(id).gid)
         setDockOpen(false)
         setCmdOpen(false)
+        try {
+          requestAnimationFrame(() => {
+            const workspace = document.getElementById('ofm-workspace')
+            workspace?.scrollTo?.({ top: 0, behavior: 'auto' })
+            workspace?.parentElement?.scrollTo?.({ top: 0, behavior: 'auto' })
+          })
+        } catch { /* scrolling is a convenience, never a navigation failure */ }
       }
       const goStudio = page => {
         setStudioPage(page)
@@ -15581,17 +16380,21 @@ function compareVersions(a, b) {
 
       const page = tab === 'guide' ? h(GuidePage, { t, data, go: jumpTo, goStudio })
         : tab === 'studio' ? h(StudioPage, { t, page: studioPage, go: jumpTo, summary })
+        : tab === 'agents' ? h(StudioPage, { t, page: 'agents', go: jumpTo, summary })
+        : tab === 'profiles' ? h(StudioPage, { t, page: 'library', go: jumpTo, summary })
         : tab === 'workspace'
         ? h(WorkspacePage, { t, summary, section: workspaceSection, onSelect: setWorkspaceSection })        : tab === 'extensions'
           ? h(ExtensionsPage, { t, onChanged: summary.reload })
           : tab === 'channels'
-        ? h(ChannelsPage, { t, ctx, summary })
+        ? h(ChannelsPage, { t, ctx, summary: summary?.data, goStudio, stats: stats?.data ?? stats })
         : tab === 'aggregate'
           ? h(AggregatePage, { t, summary })
           : tab === 'saver'
             ? h(SaverPage, { t })
             : tab === 'routing'
               ? h(RoutingPage, { t })
+              : tab === 'quota'
+                ? h(QuotaPage, { t, ctx })
               : tab === 'ledger'
                 ? h(LedgerPage, { t, ctx })
                 : tab === 'logs'
@@ -15749,6 +16552,10 @@ function compareVersions(a, b) {
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
+        h('div', { className: 'ofm_row ofm_quicknav', 'aria-label': t('nav.quickNav') },
+          h('span', { className: 'ofm_note' }, t('nav.quickNav')),
+          [['quota', 'nav.tab.quota'], ['ledger', 'nav.tab.ledger'], ['routing', 'nav.tab.routing'], ['gateway', 'nav.tab.gateway'], ['agents', 'nav.tab.agents'], ['extensions', 'nav.tab.extensions']].map(([id, key]) =>
+            h('button', { key: id, type: 'button', className: 'ofm_btn ghost', onClick: () => go(id) }, t(key)))),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') },
           h('div', { className: 'ofm_row' },
             h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('section.models') },

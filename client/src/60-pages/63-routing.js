@@ -51,14 +51,16 @@
       smart: t('routing.strategy.smart'),
       usage: t('routing.strategy.usage'),
       pace: t('routing.strategy.pace'),
+      weight: t('routing.strategy.weight'),
     })
-    const chainDefinition = ({ id, name, models, strategy, stickyLimit, enabled }) =>
-      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, enabled: enabled !== false })
+    const chainDefinition = ({ id, name, models, strategy, stickyLimit, weights, enabled }) =>
+      ({ id, name, models, strategy: strategy ?? 'fallback', stickyLimit: stickyLimit ?? 1, weights: weights ?? {}, enabled: enabled !== false })
     function ChainEditor(props) {
       const { t, chain, models, onSave, onCancel } = props
       const [name, setName] = useState(chain.name ?? '')
-      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace'].includes(chain.strategy) ? chain.strategy : 'fallback')
+      const [strategy, setStrategy] = useState(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'].includes(chain.strategy) ? chain.strategy : 'fallback')
       const [stickyLimit, setStickyLimit] = useState(String(chain.stickyLimit ?? 1))
+      const [weights, setWeights] = useState(chain.weights && typeof chain.weights === 'object' ? chain.weights : {})
       const [enabled, setEnabled] = useState(chain.enabled !== false)
       const [members, setMembers] = useState(Array.isArray(chain.models) ? chain.models : [])
       const [picking, setPicking] = useState(false)
@@ -68,8 +70,8 @@
       const lanes = LANE_LABEL(t)
       const maintenance = members.some(id => props.paused?.has(id))
       const preview = useAsync(() => !maintenance && members.length
-        ? post('/combos/preview', { models: members, strategy })
-        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy])
+        ? post('/combos/preview', { models: members, strategy, weights })
+        : Promise.resolve({ capacity: null }), [members, models, maintenance, strategy, weights])
 
       const move = (index, delta) => setMembers(current => {
         const next = [...current]
@@ -91,6 +93,7 @@
             models: members,
             strategy,
             stickyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 1,
+            weights: strategy === 'weight' ? Object.fromEntries(members.map(id => [id, Number.isFinite(Number(weights[id])) && Number(weights[id]) >= 0 ? Number(weights[id]) : 1])) : {},
             enabled,
           })
         } catch (failure) { setError(String(failure?.message ?? failure)) } finally { setBusy(false) }
@@ -126,6 +129,7 @@
           })),
         strategy === 'smart' ? h('p', { className: 'ofm_note' }, t('routing.smartHint')) : null,
         strategy === 'round-robin' ? h('p', { className: 'ofm_note' }, t('routing.stickyHint')) : null,
+        strategy === 'weight' ? h('p', { className: 'ofm_note' }, t('routing.weightHint')) : null,
         h('div', { className: 'ofm_paneltitle' }, t('routing.members'),
           h('span', { className: 'ofm_sec_hint' }, t('routing.memberCount').replace('{n}', String(members.length)))),
         members.length === 0
@@ -136,6 +140,11 @@
               h('span', { className: 'ofm_id', title: eacDisplayName(id) }, eacDisplayName(row?.name ?? id)),
               h('span', { className: 'ofm_tag' }, lanes[row?.channel] ?? ''),
               row?.contextWindow > 0 ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${kilo(row.contextWindow)}`) : null,
+              strategy === 'weight' ? h('input', {
+                className: 'ofm_input', type: 'number', min: 0, max: 1000, style: { width: 78 },
+                'aria-label': t('routing.weight'), value: weights[id] ?? 1, disabled: busy,
+                onChange: event => setWeights(current => ({ ...current, [id]: event.target.value })),
+              }) : null,
               miniBtn('↑', () => move(index, -1), { disabled: busy || index === 0, title: t('routing.moveUp') }),
               miniBtn('↓', () => move(index, 1), { disabled: busy || index === members.length - 1, title: t('routing.moveDown') }),
               miniBtn(t('routing.removeMember'), () => setMembers(current => current.filter((_, at) => at !== index)), { danger: true, disabled: busy }))
@@ -154,7 +163,10 @@
           : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'ghost', disabled: busy, onClick: () => setPicking(value => !value) }, picking ? t('routing.cancel') : t('routing.addMember'))),
-        picking ? h(ModelPicker, { t, models, chosen: members, onPick: id => setMembers(current => [...current, id]) }) : null,
+        picking ? h(ModelPicker, {
+          t, models, chosen: members,
+          onPick: id => setMembers(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]),
+        }) : null,
         h('div', { className: 'ofm_row' },
           h(Button, { kind: 'primary', disabled: busy || maintenance || name.trim() === '' || members.length === 0, onClick: submit }, t('routing.save')),
           h(Button, { kind: 'ghost', disabled: busy, onClick: onCancel }, t('routing.cancel'))),
@@ -250,11 +262,19 @@
         showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
       }
       const remove = async id => {
-        const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
-        panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
-        panel.reload()
-        setConfirm('')
-        showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
+        if (ioBusy !== '') return
+        setIoBusy(`remove:${id}`); setIoError('')
+        try {
+          const answer = await post('/combos', { combos: chains.filter(chain => chain.id !== id) })
+          panel.patch({ combos: answer.combos, paused: answer.paused, usable: answer.usable })
+          panel.reload()
+          showToast({ title: t('routing.saved'), body: t('routing.savedBody'), holdMs: 3200 })
+        } catch (failure) {
+          setIoError(String(failure?.message ?? failure))
+        } finally {
+          setIoBusy('')
+          setConfirm('')
+        }
       }
       const exportFile = () => {
         if (ioBusy !== '' || panel.status !== 'ready') return

@@ -15,9 +15,33 @@
 
 /* ── KPI 行 ───────────────────────────────────────────────────────────────── */
 .dashboard > .dashboard-heading { margin-bottom: 0; }
-.ov-studio-shortcuts .card-heading { margin-bottom: 10px; }
-.ov-studio-shortcut-list { display: flex; flex-wrap: wrap; gap: 7px; }
-.ov-studio-shortcut-list .ui-button { max-width: 100%; height: auto; min-height: 30px; white-space: normal; }
+.ov-quick-nav .card-heading { margin-bottom: 10px; }
+.ov-quick-nav-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ov-quick-nav-tile {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-1);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-2) 72%, transparent);
+  color: var(--fg-1);
+  text-align: left;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease;
+}
+.ov-quick-nav-tile:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--accent) 48%, var(--line-1)); background: color-mix(in srgb, var(--accent) 6%, var(--bg-2)); }
+.ov-quick-nav-tile:active { transform: translateY(0); background: color-mix(in srgb, var(--accent) 10%, var(--bg-2)); }
+.ov-quick-nav-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ov-quick-nav-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.ov-quick-nav-tile strong { display: block; font-size: 12.5px; font-weight: 560; overflow-wrap: anywhere; }
+.ov-quick-nav-tile small { display: block; margin-top: 2px; color: var(--fg-2); font-size: 11px; overflow-wrap: anywhere; }
+.ov-quick-nav-tile > svg { color: var(--fg-2); }
+.ov-quick-nav-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-1); }
+.ov-quick-nav-foot span { color: var(--fg-3); font-size: 10.5px; }
+.ov-quick-nav-foot button { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 11px; }
+.ov-quick-nav-foot button:hover { text-decoration: underline; }
 
 .dashboard-metrics {
   display: grid;
@@ -440,8 +464,8 @@
   .ov-metric strong { font-size: 23px; }
   .ov-spark { display: none; }
   .ov-chart { height: 142px; gap: 2px; }
-  .ov-studio-shortcut-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
-  .ov-studio-shortcut-list .ui-button { min-height: 36px; }
+  .ov-quick-nav-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-quick-nav-foot { align-items: flex-start; flex-direction: column; gap: 6px; }
   .ov-source-row { padding: 9px 8px; gap: 7px; }
   .dashboard .card-heading { flex-wrap: wrap; gap: 6px; }
   .ov-chart-total { font-size: 24px; }
@@ -449,6 +473,7 @@
 
 @media (max-width: 430px) {
   .dashboard-metrics { grid-template-columns: minmax(0, 1fr); }
+  .ov-quick-nav-grid { grid-template-columns: minmax(0, 1fr); }
   .dashboard .dashboard-heading { flex-direction: column; align-items: stretch; gap: 10px; }
   .dashboard .dashboard-heading .ui-button { width: 100%; }
   .ov-chart-col > span { font-size: 9px; }

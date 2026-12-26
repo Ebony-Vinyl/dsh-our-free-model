@@ -9,8 +9,8 @@ import { readRoutingFile, routingFile } from './routing-file.mjs'
 import type { Host } from './types'
 import './routing.css'
 
-type Strategy = 'fallback' | 'round-robin' | 'smart' | 'usage' | 'pace'
-interface ImportedCombo { id?: string; name: string; models: string[]; strategy: string; stickyLimit: number; enabled: boolean }
+type Strategy = 'fallback' | 'round-robin' | 'smart' | 'usage' | 'pace' | 'weight'
+interface ImportedCombo { id?: string; name: string; models: string[]; strategy: string; stickyLimit: number; weights?: Record<string, number>; enabled: boolean }
 interface Combo extends ImportedCombo { id: string; strategy: Strategy }
 type Draft = Omit<Combo, 'id'> & { id?: string }
 interface RoutingModel { id: string; name: string; channel: string }
@@ -19,7 +19,7 @@ interface Preview {
   capacity: { contextWindow?: number | null; maxOutput?: number | null; vision?: boolean | null; reasoning?: boolean | null } | null
   order: { id: string; name: string; reason?: string }[]
 }
-const STRATEGIES = new Set<string>(['fallback', 'round-robin', 'smart', 'usage', 'pace'])
+const STRATEGIES = new Set<string>(['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'])
 const strategyName = (value: string) => STRATEGIES.has(value) ? t(`rt.strategy.${value}`) : value
 const strategyDetail = (value: string) => STRATEGIES.has(value) ? t(`rt.strategy.${value}Detail`) : t('rt.strategyNote')
 const capacityNumber = (value?: number | null) => typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -46,6 +46,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
   const [models, setModels] = useState<string[]>(combo?.models ?? [])
   const [strategy, setStrategy] = useState(combo?.strategy ?? (data.strategies.includes('fallback') ? 'fallback' : data.strategies[0] ?? 'fallback'))
   const [stickyLimit, setStickyLimit] = useState(String(combo?.stickyLimit ?? 1))
+  const [weights, setWeights] = useState<Record<string, number>>(combo?.weights ?? {})
   const [enabled, setEnabled] = useState(combo?.enabled ?? true)
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('all')
@@ -78,7 +79,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
   useEffect(() => {
     previewRequest.current?.abort()
     setPreview(undefined); setPreviewError(''); setPreviewing(false)
-  }, [models, strategy])
+  }, [models, strategy, weights])
   const validate = () => {
     if (!models.length || models.length > 100) throw new Error(t('rt.membersRange'))
     if (new Set(models).size !== models.length) throw new Error(t('rt.duplicate'))
@@ -105,7 +106,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
     previewRequest.current = request
     setPreviewing(true)
     try {
-      const value = await management<Preview>('/routing/preview', { models, strategy }, request.signal)
+      const value = await management<Preview>('/routing/preview', { models, strategy, weights }, request.signal)
       if (live.current && !request.signal.aborted) setPreview(value)
     } catch (reason) { if (live.current && !request.signal.aborted) setPreviewError(failureMessage(reason)) }
     finally { if (live.current && !request.signal.aborted) setPreviewing(false) }
@@ -121,7 +122,9 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
       saveLock.current = true; setSaving(true)
       previewRequest.current?.abort(); setPreviewing(false)
       await management('/routing/save', { combo: {
-        ...(combo?.id ? { id: combo.id } : {}), name: name.trim(), models, strategy, stickyLimit: limit, enabled,
+        ...(combo?.id ? { id: combo.id } : {}), name: name.trim(), models, strategy, stickyLimit: limit,
+        ...(strategy === 'weight' ? { weights: Object.fromEntries(models.map(id => [id, Number.isFinite(weights[id]) && weights[id] >= 0 ? weights[id] : 1])) } : {}),
+        enabled,
       } })
       if (!live.current) return
       await onSaved()
@@ -141,6 +144,7 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
         <div className="rt-enabled"><span>{t('rt.enable')}</span><Switch checked={enabled && !maintenance} aria-label={t('rt.enable')} disabled={saving || maintenance} onCheckedChange={setEnabled} /></div>
       </div>
       <div className="rt-strategy-description"><Badge tone="blue">{strategyName(strategy)}</Badge><span>{strategyDetail(strategy)}</span></div>
+      {strategy === 'weight' && <p className="rt-hint">{t('rt.strategy.weightHint')}</p>}
       <div className="rt-members-layout">
         <section className="rt-members" aria-label={t('rt.selectedOrder')}>
           <div className="rt-section-heading"><h3>{t('rt.memberOrder')}</h3><span>{models.length}</span></div>
@@ -151,6 +155,8 @@ function RoutingEditor({ combo, data, onClose, onSaved }: {
                 <span className="rt-position">{index + 1}</span>
                 <div className="rt-model-name"><strong>{displayModelName(model?.name || id)}</strong><small>{displayModelName(id)}</small>
                   {invalid ? <span className="rt-member-error">{paused.has(id) ? t('lh.eacModels.maintenance') : model ? t('rt.cycle') : t('rt.unknownMember')}</span> : groupIds.has(id) && <Badge>{t('rt.groupMember')}</Badge>}</div>
+                {strategy === 'weight' && <label className="rt-weight"><span>W</span><Input type="number" min={0} max={1000} step={1} aria-label={t('rt.strategy.weight')} value={String(weights[id] ?? 1)} disabled={saving}
+                  onChange={event => setWeights(current => ({ ...current, [id]: Number(event.target.value) }))} /></label>}
                 <div className="rt-member-actions">
                   <Button variant="ghost" disabled={saving || index === 0} aria-label={t.format('rt.moveUpMember', { name: displayModelName(model?.name || id) })} title={t('rt.moveUp')} onClick={() => move(index, -1)}><ArrowUp size={14} /></Button>
                   <Button variant="ghost" disabled={saving || index === models.length - 1} aria-label={t.format('rt.moveDownMember', { name: displayModelName(model?.name || id) })} title={t('rt.moveDown')} onClick={() => move(index, 1)}><ArrowDown size={14} /></Button>

@@ -370,8 +370,12 @@ test('a verified production bundle upgrade migrates only its pinned builtin in t
       const status = await call('packages.status')
       const trae = status.packages.find(row => row.id === 'trae')
       assert.equal(status.recoveryRequired, false)
-      assert.equal(status.packages.length, 22)
-      assert.equal((await call('channels.list')).channels.length, phase === 'previous' ? 25 : 27)
+      // Only the first phase boots the old 22-package archive; the pinned phase
+      // already proves the new 62-package bundle's additions install while the
+      // user's pin/uninstall decisions survive.
+      const oldBundle = phase === 'previous'
+      assert.equal(status.packages.length, oldBundle ? 22 : 62)
+      assert.equal((await call('channels.list')).channels.length, oldBundle ? 25 : 106)
       assert.equal(options.trustedPackages.find(row => row.packageId === 'trae').artifactDigest, trae.artifactDigest)
       const unchangedIds = new Set(['middleware-aelios', 'middleware-nowledge-mem', 'middleware-respire-memory', 'tools-search1api'])
       assert.deepEqual(status.packages.filter(row => unchangedIds.has(row.id)), otherPackages.length ? otherPackages[0] : status.packages.filter(row => unchangedIds.has(row.id)))

@@ -9,6 +9,7 @@ const usage = `Our Free Model 独立本地服务
   --data-dir <目录>   数据目录，默认 OFM_HOME 或 ~/.our-free-model
   --no-refresh        跳过启动与周期刷新；仍可手动刷新和推理
   --probe             已停用（保留兼容）：自动探测不会发送任何请求
+  --no-native         不加载原生渠道宿主（默认加载随包锁定的扩展 bundle）
   --lan               启用并保存 LAN 推理中继（独立密钥，管理页仍仅限本机）
   --no-lan            关闭并保存 LAN 推理中继
   --lan-port <端口>   保存 LAN 期望端口，默认 0；不会单独开启中继
@@ -22,6 +23,7 @@ async function main() {
     if (flag === '--help') { process.stdout.write(usage); return }
     if (flag === '--no-refresh') { options.refresh = false; continue }
     if (flag === '--probe') { options.probe = true; continue }
+    if (flag === '--no-native') { options.nativeCandidate = null; continue }
     if (flag === '--lan' || flag === '--no-lan') { options.lanEnabled = flag === '--lan'; continue }
     if (!['--port', '--data-dir', '--lan-port'].includes(flag) || !process.argv[index + 1] || process.argv[index + 1].startsWith('--')) {
       throw new Error(`未知选项或缺少参数：${flag}`)
@@ -32,7 +34,13 @@ async function main() {
       options[flag === '--port' ? 'port' : 'lanPort'] = Number(value)
     } else options.dataDir = path.resolve(value)
   }
-  const service = await startStandalone({ ...options, backgroundLocalHub: true })
+  // The locked native bundle is the product default. Embedded and test callers
+  // still opt in explicitly; the CLI mirrors the desktop host.
+  const service = await startStandalone({
+    ...options,
+    nativeCandidate: options.nativeCandidate === null ? null : 'auto',
+    backgroundLocalHub: true,
+  })
   let stopping = false
   const shutdown = () => {
     if (stopping) return

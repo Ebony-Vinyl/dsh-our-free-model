@@ -6,7 +6,7 @@ import { openSources } from './sources/index.mjs'
 import { openInstallStore } from './install/index.mjs'
 import { checkAbort } from './install/errors.mjs'
 import { verifyArtifact, artifactVerifierBinding } from './artifacts/index.mjs'
-import { BUILTIN_AUTHORITY, BUILTIN_SOURCE_ID, builtinUpgrade, builtinUpgradeCandidates, builtinUpgradeRequests, builtinUpgradeDigests } from './builtin-catalog.mjs'
+import { BUILTIN_AUTHORITY, BUILTIN_SOURCE_ID, builtinUpgrade, builtinUpgradeAdditions, builtinUpgradeCandidates, builtinUpgradeRequests, builtinUpgradeDigests } from './builtin-catalog.mjs'
 
 const request = value => {
   exactObject(value, ['id', 'version', 'sourceId', 'artifactDigest'])
@@ -40,20 +40,29 @@ export async function openCandidatePackages({ directory, runtime, configuration,
         // rollback. The builtin slot advances only when the transaction commits.
         if (installed?.origin === 'builtin' &&
             installed.provenance.sourceId === BUILTIN_SOURCE_ID && installed.provenance.authority === BUILTIN_AUTHORITY &&
+            installed.artifactDigest !== req.artifactDigest &&
             allowed?.has(installed.artifactDigest) &&
             snapshot.builtins[req.id]?.artifactDigest === installed.artifactDigest && (!pin || pin === req.version)) {
           requests.push(req)
         }
       }
+      // Packages added to the built-in profile since the first install. A
+      // `builtins` record exists even after the user uninstalls a package, so
+      // that explicit decision is preserved; only never-seen ids are added.
+      for (const req of builtinUpgradeAdditions(upgrade)) {
+        if (snapshot.active[req.id] || snapshot.builtins[req.id] || snapshot.retained[req.id]) continue
+        if (snapshot.settings[req.id]?.pin) continue
+        requests.push(req)
+      }
     }
     if (requests?.length) {
       configuration.onStartup?.({ phase: 'installation-plan', total: requests.length })
       // First-run bootstrap installs the whole built-in bundle (digest + SDK
-      // verification each). The public RPC keeps the 60s default;
-      // this trusted, one-time bootstrap gets the store's full 300s ceiling so
-      // a slow disk or antivirus scan cannot turn a valid install into
-      // INSTALL_CANCELLED before the product can boot.
-      const bootstrap = { timeoutMs: 300_000, signal }
+      // verification each). The public RPC keeps the 60s default and 300s
+      // ceiling; this trusted, one-time bootstrap gets a 900s ceiling because a
+      // wide bundle on a slow disk or an antivirus scan can exceed five minutes
+      // and would otherwise abort every boot with INSTALL_CANCELLED.
+      const bootstrap = { timeoutMs: 900_000, timeoutCeiling: 900_000, signal }
       await store.apply(await store.plan(requests, bootstrap), bootstrap)
     }
     checkAbort(signal)

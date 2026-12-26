@@ -10,6 +10,10 @@ import { toolError } from './service.mjs'
 
 const PREFIX = '/api/local-hub-agents/'
 const SERVICES = ['mouth', 'eyes', 'workflows']
+/** The agents installer owns only the speech/vision services. Other features
+ * (for example ofm-workflows) share the same revocable binding and survive an
+ * unrelated apply or rollback. */
+const AGENT_SERVICES = ['mouth', 'eyes']
 const LOOPBACK_HOSTS = ['127.0.0.1', '[::1]']
 const safeId = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,60}$/.test(value)
 const capability = () => randomBytes(32).toString('base64url')
@@ -145,9 +149,14 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
   async function activate({ agentId, services, signal } = {}) {
     if (!safeId(agentId) || !Array.isArray(services) || services.some(value => !SERVICES.includes(value)) || new Set(services).size !== services.length) throw toolError('INVALID_INPUT')
     return mutateBinding(agentId, (previous, base) => {
-      const descriptor = { ...previous, services: {} }
-      for (const service of services) descriptor.services[service] = previous.services[service] ?? { address: `${base}${PREFIX}${descriptor.instanceId}/${service}`, capability: capability() }
-      return descriptor
+      const next = {}
+      for (const [service, row] of Object.entries(previous.services)) {
+        if (!AGENT_SERVICES.includes(service) || services.includes(service)) next[service] = row
+      }
+      for (const service of services) {
+        next[service] ??= { address: `${base}${PREFIX}${previous.instanceId}/${service}`, capability: capability() }
+      }
+      return { ...previous, services: next }
     }, { signal })
   }
   async function ensureService({ agentId, service, signal } = {}) {
@@ -173,11 +182,20 @@ export function createAgentMcpMount(ctx, { origin, resolvePolicy = async () => (
     if (!result) return null
     return { ...result, changed: removed, removed }
   }
-  async function revoke({ agentId }) {
+  async function revoke({ agentId, services } = {}) {
     if (!safeId(agentId)) throw toolError('INVALID_INPUT')
+    if (services !== undefined && (!Array.isArray(services) || !services.length
+      || services.some(value => !SERVICES.includes(value)) || new Set(services).size !== services.length)) throw toolError('INVALID_INPUT')
     const loaded = await load(agentId)
     if (!loaded) return
     const { descriptor } = loaded
+    if (services && Object.keys(descriptor.services).some(service => !services.includes(service))) {
+      await mutateBinding(agentId, previous => ({
+        ...previous,
+        services: Object.fromEntries(Object.entries(previous.services).filter(([service]) => !services.includes(service))),
+      }), { create: false })
+      return
+    }
     const record = records.get(descriptor.instanceId); records.delete(descriptor.instanceId)
     if (record) {
       await Promise.allSettled([record.spoken.close(), ...[...record.services.values()].map(server => server.close())])

@@ -291,6 +291,7 @@ export const CHANNEL_PACK_CHANNELS = [
   { id: 'loomy', providerId: 'llm-loomy', name: 'Loomy' },
   { id: 'raccoon', providerId: 'llm-raccoon', name: 'Raccoon' },
   { id: 'minimax', providerId: 'llm-minimax', name: 'MiniMax' },
+  { id: 'minimaxintl', providerId: 'llm-minimaxintl', name: 'MiniMax International' },
   { id: 'zcode', providerId: 'llm-zcode', name: 'ZCode' },
   { id: 'gemini', providerId: 'llm-gemini', name: 'Gemini' },
 ]

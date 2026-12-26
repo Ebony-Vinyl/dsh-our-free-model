@@ -34,7 +34,7 @@ if (!['all', 'contributor', 'release'].includes(options.mode)) {
   process.exit(1)
 }
 const { mode, only } = options
-const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop', 'client-determinism'])
+const releaseSuites = new Set(['manifest', 'legacy-payload', 'release', 'catalog', 'legacy-upgrade', 'engine-payload', 'desktop', 'client-determinism', 'native-bundle-upgrade'])
 const contributorExcluded = new Set(['manifest', 'release', 'client-determinism'])
 
 const suites = [
@@ -171,6 +171,9 @@ const suites = [
   ...['engines-module', 'storage-jobs', 'transports', 'workflows'].map(name => [`local-hub-media-${name}`, `../packages/local-hub/media/tests/${name}.test.mjs`, []]),
   ...['core', 'providers', 'runtime', 'stream', 'templates'].map(name => [`local-hub-voice-${name}`, `../packages/local-hub/voice/tests/${name}.test.mjs`, []]),
   ['local-hub-agents', '../packages/local-hub/agents/tests/run.mjs', []],
+  ['local-hub-library-install', '../packages/local-hub/agents/tests/library-install.test.mjs', []],
+  ['local-hub-binding-scope', '../packages/local-hub/mcp/tests/binding-scope.test.mjs', []],
+  ['standalone-library-agent-bindings', '../packages/standalone/tests/library-agent-bindings.test.mjs', []],
   ['magpie-posix-launcher', '../src/magpie/tests/launcher-posix.test.mjs', []],
   ['magpie-windows-launcher', '../src/magpie/tests/launcher.test.mjs', [], 420_000, { noChildPreload: true }],
   ['workbench', 'workbench-test.mjs', []],
@@ -319,6 +322,16 @@ const suites = [
   ['native-admission', '../src/plugin-platform/tests/admission.test.mjs', []],
   ['native-extensions-integration', '../src/plugin-platform/tests/extensions-integration.test.mjs', []],
   ['native-product-models', '../src/plugin-platform/tests/product-models.test.mjs', []],
+  ['native-product-models-failover', '../src/plugin-platform/tests/product-models-failover.test.mjs', []],
+  ['native-bundle-upgrade', 'native-bundle-upgrade-test.mjs', [], 240_000],
+  ['native-channel-snapshot', '../src/plugin-platform/tests/channel-snapshot.test.mjs', []],
+  ['native-channel-preferences', '../src/plugin-platform/tests/channel-preferences.test.mjs', []],
+  ['native-quota-center', '../src/plugin-platform/tests/quota-center.test.mjs', []],
+  ['account-selector', 'account-selector-test.mjs', []],
+  ['gateway-image', 'gateway-image-test.mjs', []],
+  ['gateway-keys', 'gateway-keys-test.mjs', []],
+  ['gateway-key-forward', 'gateway-key-forward-test.mjs', []],
+  ['gateway-limits', 'gateway-limits-test.mjs', []],
   ['native-safe-remove', '../src/plugin-platform/tests/safe-remove.test.mjs', []],
   ['native-production-auth', '../src/plugin-platform/tests/production-auth.test.mjs', []],
   ['native-usage-read-model', '../src/plugin-platform/tests/usage-read-model.test.mjs', []],

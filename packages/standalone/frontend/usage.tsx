@@ -143,7 +143,9 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
     </Card>)}</div>
     <div className="usage-scope"><span>{t('use.scopeNote')}</span>
       <span>{t('use.requestFailures')} <strong data-testid="usage-request-failures"><AnimatedNumber value={displayedStats.requestFailures} active={active} /></strong></span>
-      <span>{t('use.reasoningTokens')} <strong><AnimatedNumber value={displayedStats.grand.reasoning} active={active} /></strong></span></div>
+      <span>{t('use.reasoningTokens')} <strong><AnimatedNumber value={displayedStats.grand.reasoning} active={active} /></strong></span>
+      <span>{t('use.cacheReadTokens')} <strong><AnimatedNumber value={displayedStats.grand.cacheRead ?? 0} active={active} /></strong></span>
+      <span>{t('use.cacheWriteTokens')} <strong><AnimatedNumber value={displayedStats.grand.cacheWrite ?? 0} active={active} /></strong></span></div>
     {(displayedStats.logicalEstimated || displayedStats.requestFailuresEstimated) && <p className="usage-estimated" role="note">
       <CircleAlert size={15} /><span>{t('use.estimateNote')}
         {displayedStats.logicalEstimated && t('use.estimateTurns')}
@@ -229,6 +231,21 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
             </article>
           })}
         </div>}
+    </Card>
+    <Card className="usage-samples-panel" data-testid="usage-route-log">
+      <div className="card-heading"><div><h2>{t('use.routeTitle')}</h2><p>{t('use.routeSub')}</p></div>
+        <Badge>{number(displayedStats.routeLog?.length ?? 0)}</Badge></div>
+      {(displayedStats.routeLog ?? []).length === 0
+        ? <div className="usage-empty"><Activity size={22} /><p>{t('use.routeEmpty')}</p></div>
+        : <div className="usage-sample-list">{(displayedStats.routeLog ?? []).slice().reverse().slice(0, 60).map((row, index) =>
+          <article className="usage-sample" key={`${row.at}:${row.model}:${index}`}>
+            <div className="usage-sample-head"><div><strong>{row.model}</strong><time>{Number.isFinite(row.at) ? new Date(row.at).toLocaleString(numLocale()) : '—'}</time></div>
+              <Badge tone={row.ok ? 'success' : 'warning'} dot>{row.ok ? t('use.sampleOk') : t('use.sampleFailed')}</Badge></div>
+            <div className="usage-sample-facts"><span>{row.policy}</span><span>{t.format('use.routeAttempts', { n: number(row.attempts) })}</span>
+              {row.recovered && <span>{t('use.sampleRecovered')}</span>}</div>
+            {row.decisions?.length > 0 && <div className="usage-sample-tags">{row.decisions.map((decision, at) =>
+              <span key={`${decision.accountId}:${at}`}>{decision.accountId ?? '—'} · {decision.ok ? 'ok' : (decision.code ?? decision.status ?? 'failed')}</span>)}</div>}
+          </article>)}</div>}
     </Card>
     <Card className="usage-model-panel">
       <div className="card-heading"><div><h2>{t('use.byModel')}</h2><p>{t('use.byModelSub')}</p></div>

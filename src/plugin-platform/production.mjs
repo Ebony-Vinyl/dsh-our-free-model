@@ -340,14 +340,20 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     if (snapshotPackages.length === 0 && !builtinSource) throw new Error('NATIVE_PRODUCTION_PACKAGES_EMPTY')
   } catch (error) { for (const close of cleanups.reverse()) await close().catch(() => {}); throw error }
   logger.info?.(`our-free-model: prepared ${(builtinSource?.packages ?? snapshotPackages).length} native production package(s)`)
+  // A caller that selects packages (tests, focused fixtures) must not pay for
+  // installing and verifying every package in the shipped bundle. The install
+  // store only consumes `initialRequests` on first run, so limiting them keeps
+  // the first-run install aligned with the package filter.
+  const selectedIds = new Set(selected.map(row => row.id))
+  const initialRequests = builtinSource?.initialRequests.filter(row => selectedIds.has(row.id)) ?? []
   const installation = builtinSource && registerBuiltinUpgrade({
     catalog: builtinSource.catalog,
-    initialRequests: builtinSource.initialRequests,
+    initialRequests,
     authorize: () => true,
     signal,
-    onPhase: row => onPhase?.({ phase: `installation-${row.phase}`, total: builtinSource.initialRequests.length }),
+    onPhase: row => onPhase?.({ phase: `installation-${row.phase}`, total: initialRequests.length }),
     onStartup: onPhase,
-  }, builtinSource, path.resolve(dataDir))
+  }, { ...builtinSource, initialRequests }, path.resolve(dataDir))
   const initialize = createProductionInitializer(initializers)
   return {
     id: `production-${process.platform}-${process.arch}`,

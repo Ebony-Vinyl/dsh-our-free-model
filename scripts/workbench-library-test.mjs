@@ -60,6 +60,13 @@ try {
     assert.equal(clients[0].model, 'changed')
     assert.equal(batches, 0)
     clients[5].running = false
+    const preview = library.previewProfile({ id: savedProfile.id })
+    assert.equal(preview.ok, true)
+    assert.equal(preview.changedClients, 1)
+    assert.deepEqual(preview.clients.find(row => row.id === 'codex').changes, [{ field: 'model', before: 'changed', after: 'test/model' }])
+    assert.equal(batches, 0)
+    const same = library.previewProfile({ id: savedProfile.id })
+    assert.equal(same.changedFields, 1)
     const before = structuredClone(clients)
     const diskBefore = read(path.join(dataDir, 'workbench-library.json'))
     persistFailure = true
@@ -69,6 +76,7 @@ try {
     persistFailure = false
     assert.equal(library.applyProfile({ id: savedProfile.id }).ok, true)
     assert.equal(clients[0].model, 'test/model')
+    assert.equal(library.previewProfile({ id: savedProfile.id }).changedFields, 0)
     const singleOnly = createWorkbenchLibrary({ dataDir, workbench: { clients: workbench.clients, save() { assert.fail('must never save individually') } } })
     assert.throws(() => singleOnly.applyProfile({ id: savedProfile.id }), /saveBatch/)
   })
