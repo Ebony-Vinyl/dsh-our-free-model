@@ -40,7 +40,7 @@ import { withCredentialWriteLock } from './credential-write-lock.js'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import {
   TRAE_BATCH_MODELS_PATH,
-  TRAE_CATALOG_FUNCTIONS,
+  TRAE_CATALOG_REFERER,
   TRAE_EXCHANGE_PATH,
   TRAE_REQUEST_TIMEOUT_MS,
   TRAE_USER_INFO_PATH,
@@ -54,6 +54,8 @@ import {
   parseTraeExchangeResponse,
   parseTraeUserInfoResponse,
   traeCredentialExpiresAtMs,
+  traeCatalogHosts,
+  traeCatalogRequestBody,
   traeDisplayNickname,
   traeOAuthHeaders,
   traeSOLOHeaders,
@@ -946,42 +948,39 @@ export class TraeAuth extends Service {
 
   /** 用单个凭据拉取目录；失败返回 undefined，空目录返回 []。 */
   private async fetchModelsWithCredential(credential: TraeCredential, signal?: AbortSignal): Promise<TraeRemoteModel[] | undefined> {
-    try {
-      // ⚠️ 与 `get_detail_param`（单通道）不同，`batch_get_detail_param`
-      // 的真实用途是**一次拉取全部 function 各自一套模型目录**。
-      // 真实 CN IDE（Trae CN.exe 3.3.94）传的是全部 22 个 function，
-      // 而不是只传几个聊天通道。只传聊天通道会让非聊天通道的条目
-      // 在响应里出现位置错乱，甚至被解析器跳过。
-      // 对齐真实 IDE 的做法：全部传，解析时只消费我们关心的那几条通道。
-      const bodyObj = {
-        functions: TRAE_CATALOG_FUNCTIONS,
-        agent_type: '',
-        current_config_info: { config_name: '', is_custom_model: false },
-        mode_type: 0,
-        access_type: 0,
-        ab_force_vids: '',
-        ab_autotest_advanced_mode: 0,
-        show_custom_model: true,
-      }
-      const url = `${this.product.agentHost}${TRAE_BATCH_MODELS_PATH}`
-      const timeout = AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)
-      const response = await this.fetchImpl(url, {
-        method: 'POST',
-        headers: traeSOLOHeaders(credential, this.product, false),
-        body: JSON.stringify(bodyObj),
-        signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
-      })
-      if (!response.ok) {
+    // 请求体照 3.4.38 官方抓包：11 个 function、access_type 1、无 show_custom_model。
+    const body = JSON.stringify(traeCatalogRequestBody())
+    const hosts = traeCatalogHosts(this.product)
+    for (let index = 0; index < hosts.length; index += 1) {
+      const host = hosts[index]
+      try {
+        const timeout = AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)
+        const response = await this.fetchImpl(`${host}${TRAE_BATCH_MODELS_PATH}`, {
+          method: 'POST',
+          headers: traeSOLOHeaders(credential, this.product, false, 0, TRAE_CATALOG_REFERER),
+          body,
+          signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+        })
+        if (response.ok) {
+          return readTraeBatchCatalog(await response.json() as unknown, this.product.channels)
+        }
         discardResponseBody(response)
-        // 非 2xx 是真实故障（凭据失效 / 上游异常），如实记录一次。
-        this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`)
-        return undefined
+        // 4xx 是凭据/请求问题，换域名只会掩盖；只有网络异常与 5xx 回退旧域名。
+        this.warn(`fetchModels: ${host} HTTP ${response.status} ${response.statusText}`)
+        if (response.status < 500) return undefined
+        if (index + 1 < hosts.length) {
+          this.warn(`fetchModels: ${host} 5xx，回退 ${hosts[index + 1]} 重试一次`)
+        }
+      } catch (e) {
+        if (signal?.aborted) return undefined
+        const message = e instanceof Error ? e.message : String(e)
+        this.warn(`fetchModels: ${host} ${message}`)
+        if (index + 1 < hosts.length) {
+          this.warn(`fetchModels: ${host} 网络失败，回退 ${hosts[index + 1]} 重试一次`)
+        }
       }
-      return readTraeBatchCatalog(await response.json() as unknown, this.product.channels)
-    } catch (e) {
-      this.warn(`fetchModels: ${e instanceof Error ? e.message : String(e)}`)
-      return undefined
     }
+    return undefined
   }
 
   /** 记录一条警告（经 `ctx.logger`，**仅失败路径**调用）。 */

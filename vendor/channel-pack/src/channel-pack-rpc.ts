@@ -237,6 +237,17 @@ import { createAutoCheckin, createAutoCheckinStore, checkinDate } from './auto-c
 
 /** Channel Pack RPC API 路径 */
 export const CHANNEL_PACK_API_PATH = '/api/channel-pack'
+
+/**
+ * `rateLimit.spread` 的请求 / 响应形状（#1459）。
+ *
+ * `types.ts` 不在本次改动的文件范围内，故 `primaryOnly` 扩展先与 RPC 分支
+ * 放在一起；运行时契约仍是 `{ delay, rotation, primaryOnly }`，旧调用方
+ * 只传 `delay` / `rotation` 时保持兼容。
+ */
+type RateLimitSpreadRequest = RpcRateLimitSpreadRequest & { primaryOnly?: boolean }
+type RateLimitSpreadState = RpcRateLimitSpreadResponse['rateLimitSpread'] & { primaryOnly: boolean }
+type RateLimitSpreadResponse = { rateLimitSpread: RateLimitSpreadState }
 /**
  * 内部 captcha **载体页**的 GET 路径（与 GUI 同源，故 `<webview>` 能导航过来）。
  *
@@ -4527,32 +4538,41 @@ if (provider === LOBSTERAI.id) {
       }
 
       /**
-       * 「限流打散」两个**可选**开关（读 / 写，全局）。
+       * 「限流打散」三个**可选**开关（读 / 写，全局）。
        *
-       * 两个字段都省略 = 只读；给出时必须是布尔值，非法值拒绝而不是静默回落
+       * 三个字段都省略 = 只读；给出时必须是布尔值，非法值拒绝而不是静默回落
        *（理由与 `usage.badgePreference` / `usage.autoCheckin` 一致）。
        *
-       * 两个开关**默认都关**：未显式打开时既有延迟与选号顺序完全不变。
+       * 三个开关**默认都关**：未显式打开时既有延迟与选号顺序完全不变。
        * 开启后都在问题出现前降低突发度 —— 延迟错开峰值、轮转把负载摊到多个账号。
+       *
+       * `primaryOnly` 打开时自动选号只尝试手动顺序里第一个启用账号；它不可用
+       * 就返回错误，不消耗备用账号。与 `rotation` 同时为 `true` 时
+       * `primaryOnly` 优先，且**不会**改写已保存的 `rotation` 值。
        */
       case 'rateLimit.spread': {
-        const req = (payload ?? {}) as RpcRateLimitSpreadRequest
+        const req = (payload ?? {}) as RateLimitSpreadRequest
         const invalid = (key: string) => ({
           ok: false,
           error: { code: 'bad-request', message: `${key} 必须是布尔值` },
         })
         if (req.delay !== undefined && typeof req.delay !== 'boolean') return invalid('delay')
         if (req.rotation !== undefined && typeof req.rotation !== 'boolean') return invalid('rotation')
-        if (req.delay === undefined && req.rotation === undefined) {
-          const value: RpcRateLimitSpreadResponse = { rateLimitSpread: pool.rateLimitSpread() }
+        if (req.primaryOnly !== undefined && typeof req.primaryOnly !== 'boolean') return invalid('primaryOnly')
+        if (req.delay === undefined && req.rotation === undefined && req.primaryOnly === undefined) {
+          const value: RateLimitSpreadResponse = { rateLimitSpread: pool.rateLimitSpread() }
           return { ok: true, value }
         }
         const updated = await pool.setRateLimitSpread({
           ...req.delay === undefined ? {} : { delay: req.delay },
           ...req.rotation === undefined ? {} : { rotation: req.rotation },
+          ...req.primaryOnly === undefined ? {} : { primaryOnly: req.primaryOnly },
         })
-        ctx.logger?.info?.(`[channel-pack] 限流打散开关：延迟=${String(updated.delay)}，轮转=${String(updated.rotation)}`)
-        const value: RpcRateLimitSpreadResponse = { rateLimitSpread: updated }
+        ctx.logger?.info?.(
+          `[channel-pack] 限流打散开关：延迟=${String(updated.delay)}，轮转=${String(updated.rotation)}，`
+          + `仅用主账号=${String(updated.primaryOnly)}`,
+        )
+        const value: RateLimitSpreadResponse = { rateLimitSpread: updated }
         return { ok: true, value }
       }
 

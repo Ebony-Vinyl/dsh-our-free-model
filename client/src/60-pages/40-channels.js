@@ -1330,6 +1330,7 @@
       const [failed, setFailed] = useState(false)
       const owner = useRef(null)
       const valid = data => typeof data?.delay === 'boolean' && typeof data?.rotation === 'boolean'
+        && typeof data?.primaryOnly === 'boolean'
       useEffect(() => {
         const current = { rpc, pending: false }
         owner.current = current
@@ -1363,10 +1364,19 @@
         h('span', { className: 'ofm_note' }, t('chan.spread.title')),
         h('span', { title: t('chan.spread.delayHint') },
           h(Switch, { checked: config.delay, disabled: saving, label: t('chan.spread.delay'), onChange: () => toggle('delay') })),
-        h('span', { title: t('chan.spread.rotationHint') },
-          h(Switch, { checked: config.rotation, disabled: saving, label: t('chan.spread.rotation'), onChange: () => toggle('rotation') })),
+        h('span', { title: config.primaryOnly ? t('chan.spread.primaryOnlyConflict') : t('chan.spread.rotationHint') },
+          h(Switch, {
+            checked: config.rotation, disabled: saving || config.primaryOnly,
+            label: t('chan.spread.rotation'), onChange: () => toggle('rotation'),
+          })),
+        h('span', { title: t('chan.spread.primaryOnlyHint') },
+          h(Switch, {
+            checked: config.primaryOnly, disabled: saving,
+            label: t('chan.spread.primaryOnly'), onChange: () => toggle('primaryOnly'),
+          })),
         failed ? h('span', { className: 'ofm_note', role: 'alert' }, t('chan.spread.saveFailed'))
-          : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
+          : config.primaryOnly ? h('span', { className: 'ofm_note' }, t('chan.spread.primaryOnlyConflict'))
+            : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
     }
 
     function ChannelsPage(props) {
