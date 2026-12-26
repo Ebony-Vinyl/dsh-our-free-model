@@ -46,7 +46,7 @@
 
 **[下载最新发行版](https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/latest)**　<img alt="最新发行版" src="https://img.shields.io/github/v/release/Ebony-Vinyl/dsh-our-free-model?sort=semver&label=release&color=2f6f4f&style=for-the-badge">　含校验和文件。
 
-- **Windows x64**　`Our.Free.Model_<版本>_x64-setup.exe`，自带运行时。桌面版无需 DSH。
+- **Windows x64**　`Our.Free.Model_<版本>_x64-setup.exe`，自带运行时。桌面版无需 DSH。安装时可能请求管理员授权，仅为内置服务配置[本机回环访问](docs/install.md#windows-桌面版本机连接超时)。
 - **macOS 社区构建**　`Our.Free.Model_<版本>_aarch64.dmg`，仅限 Apple Silicon，未签名。首次启动见[安装说明](docs/install.md#桌面安装包macos社区构建)。
 - **DSH 插件包**　`dsh-our-free-model-<版本>.tgz`，适用于已有的 DSH。
 

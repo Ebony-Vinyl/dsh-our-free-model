@@ -127,6 +127,14 @@ DSH_HOME= dsh --profile  --dump-config | grep our-free-model
 
 ## 常见安装报错
 
+### Windows 桌面版本机连接超时
+
+如果桌面版提示连接 `127.0.0.1` 超时，Windows 防火墙可能拦截了内置服务。请从系统托盘退出后重新打开，在 OFM 的修复提示中确认，再同意 Windows PowerShell 的管理员授权。桌面程序和后端仍以当前用户运行。若设备受组织管理或授权后仍超时，请让管理员检查阻止规则。保留原配置目录即可。
+
+安装及覆盖安装共用一条 `Our Free Model Local Backend` 入站规则，内部名称为 `com.ourfreemodel.desktop.loopback`。程序限定为本次安装目录的 `runtime\node.exe`，协议为 TCP，源地址和目标地址均为 `127.0.0.1`，适用于所有网络配置文件。服务端口可能变化，不开放局域网访问。卸载只清理内部名称和程序路径都匹配的产品规则，同名手工规则会保留。
+
+静默安装、静默升级和静默卸载不会弹出授权框。若当前权限不足，安装或升级后由启动自检按需提示修复。若卸载时未授权，规则可能保留。管理员可在 PowerShell 中用 `Get-NetFirewallRule -Name com.ourfreemodel.desktop.loopback | Get-NetFirewallApplicationFilter` 核对程序路径，确认属于已卸载的副本后再清理。
+
 ### `ARTIFACT_VERIFIER_FILE_UNSAFE`（旧版插件加载失败）
 
 如果 DSH 已列出并启用 OFM，但模型选择器里没有免费车道，先在 DSH 日志里查找
