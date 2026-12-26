@@ -175,16 +175,19 @@ try {
     settings = { ...settings, feedbackUrl: previous }
   })
 
-  await check('服务端错误码被透出但不回显正文', async () => {
-    startReply = { status: 502, body: { error: 'device_flow_disabled', secret: 'must-not-leak' } }
-    try {
-      await assert.rejects(() => feedback.start(), error => {
-        assert.match(error.message, /device_flow_disabled/)
-        assert.ok(!error.message.includes('must-not-leak'), 'response body must not leak into the message')
-        return true
-      })
-    } finally { startReply = null }
-  })
+  for (const [code, message] of [['device_flow_disabled', /未启用 Device Flow/], ['unavailable', /unavailable/]]) {
+    await check('反馈错误保留状态且不回显正文 ' + code, async () => {
+      startReply = { status: 502, body: { error: code, secret: 'must-not-leak' } }
+      try {
+        await assert.rejects(() => feedback.start(), error => {
+          assert.equal(error.upstreamStatus, 502)
+          assert.match(error.message, message)
+          assert.doesNotMatch(error.message, /must-not-leak/)
+          return true
+        })
+      } finally { startReply = null }
+    })
+  }
 
   // 线上反馈服务挂在反向代理的 /feedback/* 下（Caddy handle_path 去前缀），
   // 所以客户端必须把这一段路径带上。早期实现 return parsed.origin，把默认地址

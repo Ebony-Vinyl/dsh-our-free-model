@@ -269,7 +269,8 @@ button { font: inherit; color: inherit; }
 .console-nav-item svg { flex: none; opacity: .78; transition: opacity var(--dur-fast) ease, color var(--dur-fast) ease; }
 .console-nav-item:hover { background: var(--bg-3); color: var(--fg-0); }
 .console-nav-item:hover svg { opacity: 1; }
-.console-nav-item:active { transform: scale(.985); }
+.console-nav-item:focus-visible { outline-offset: -2px; }
+.console-nav-item:active { box-shadow: inset 0 0 0 1px var(--line-2); }
 .console-nav-item.selected {
   background: var(--bg-3);
   color: var(--fg-0);
@@ -1081,20 +1082,20 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
     overflow-x: auto;
     scrollbar-width: none;
     scroll-snap-type: x proximity;
-    /* 右缘淡出：让被裁的项"渐隐"而不是半个字硬切。
-       注意不能加 padding-right —— 那样淡出会落在空白内边距上，文字依旧被硬切。 */
+  }
+  .console-nav:not(:focus-within) {
     mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
   }
+  .console-nav::after { content: ''; flex: 0 0 20px; }
   .console-nav-glider { display: none; }
   .console-nav.has-glider .console-nav-item.selected { background: var(--bg-3); }
-  .console-nav.has-glider .console-nav-item:hover:not(.selected) { background: var(--bg-3); }
   .console-nav::-webkit-scrollbar { display: none; }
   .nav-group { display: flex; gap: 6px; margin-bottom: 0; align-items: center; flex: none; }
   .nav-group-label { display: none; }
   /* flex:none 是关键：默认 flex-shrink:1 会把文字压到互相重叠 */
-  .console-nav-item { width: auto; min-height: 44px; padding: 5px 10px; white-space: nowrap; flex: none; scroll-snap-align: center; }
-  .console-nav-item span:not(.console-nav-indicator):not(.count-badge) { display: inline; white-space: nowrap; }
+  .console-nav-item { width: auto; max-width: 80vw; min-height: 44px; padding: 5px 10px; white-space: nowrap; flex: none; scroll-snap-align: center; }
+  .console-nav-item span:not(.console-nav-indicator):not(.count-badge) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .console-nav-indicator { display: none; }
   .count-badge { display: none; }
   .console-sidebar-footer { margin-top: 0; margin-left: auto; padding: 0; border: 0; gap: 4px; flex: none; }

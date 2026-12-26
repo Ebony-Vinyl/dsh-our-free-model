@@ -265,12 +265,14 @@ const WATCH_IGNORED_DIRS = new Set([
   'our-free-model', 'ofm-data', 'data',
 ])
 const WATCH_SOURCE_DIRS = new Set([
-  'src', 'vendor', 'adapter', 'config', 'contracts', 'catalog',
+  'src', 'vendor', 'adapter', 'config', 'contracts', 'catalog', 'locale',
+  // Modules loaded by the DSH entry and the embedded Plugin Studio.
+  'packages/local-hub', 'packages/plugin-sdk', 'packages/standalone',
 ])
 const WATCH_ROOT_FILES = new Set(['index.js', 'client.js', 'package.json'])
 const WATCH_EXTENSIONS = new Set([
   '.js', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts',
-  '.json', '.wasm', '.gz', '.txt', '.md',
+  '.json', '.wasm', '.gz', '.txt', '.md', '.css', '.html',
 ])
 
 /**
@@ -290,11 +292,10 @@ export function isWatchedSourceFile(packageDir, candidatePath) {
   }
   if (name.startsWith('.') || /\.tmp$/i.test(name) || name.includes('.tmp-') || /\.build-\d+$/i.test(name)) return false
   if (/\.(log|pid|lock)$/i.test(name) || /\.(jsonl|ndjson)$/i.test(name)) return false
-  const lowerName = name.toLowerCase()
-  if (segments.length === 1) {
-    return WATCH_ROOT_FILES.has(lowerName) && !lowerName.endsWith('package-lock.json')
-  }
-  if (!WATCH_SOURCE_DIRS.has(segments[0])) return false
+  if (segments.length === 1) return WATCH_ROOT_FILES.has(name.toLowerCase())
+  const sourceDir = segments[0] === 'packages' ? segments.slice(0, 2).join('/') : segments[0]
+  if (!WATCH_SOURCE_DIRS.has(sourceDir)) return false
+  if (sourceDir === 'packages/standalone' && segments.length > 3 && segments[2] !== 'web') return false
   const dot = name.lastIndexOf('.')
   const ext = dot === -1 ? '' : name.slice(dot).toLowerCase()
   return WATCH_EXTENSIONS.has(ext)
@@ -373,10 +374,9 @@ export function watchPackage(packageDir, { onChange, logger = console, debounceM
     logger.warn?.(`our-free-model: could not watch ${packageDir} (${error?.message ?? error})`)
     return () => {}
   }
-  const onChangeEvent = filename => schedule('change', filename)
-  const onRenameEvent = filename => schedule('rename', filename)
-  watcher.on('change', onChangeEvent)
-  watcher.on('rename', onRenameEvent)
+  // FSWatcher reports both edits and renames as 'change' events with
+  // (eventType, filename). A missing filename still requires a snapshot.
+  watcher.on('change', schedule)
   watcher.on('error', error => {
     if (!paused) logger.warn?.(`our-free-model: watcher error (${error?.message ?? error})`)
   })
@@ -385,8 +385,7 @@ export function watchPackage(packageDir, { onChange, logger = console, debounceM
     paused = true
     clearTimeout(timer)
     timer = undefined
-    try { watcher.removeListener?.('change', onChangeEvent) } catch { /* best effort */ }
-    try { watcher.removeListener?.('rename', onRenameEvent) } catch { /* best effort */ }
+    try { watcher.removeListener?.('change', schedule) } catch { /* best effort */ }
     try { watcher.close() } catch { /* already closed */ }
   }
 }

@@ -435,14 +435,22 @@ export class MinimaxAdapter extends LlmAdapter {
     if (typeof activeAccountId === 'string' && activeAccountId.length > 0) triedAccounts.add(activeAccountId)
     const refreshedAccounts = new Set<string>()
     for (;;) {
+      options.signal?.throwIfAborted()
       const response = await dispatchAttempt(() => (this.options.fetchImpl ?? fetch)(`${this.product.apiHost}${MINIMAX_INFER_PATH}`, {
         method: 'POST',
         headers: minimaxInferHeaders(credential),
         body: JSON.stringify(payload),
         signal: options.signal,
       })).then(checkQueuedResponse)
+      // A response may settle in the same turn as cancellation. Do not mutate
+      // account cooldowns or rotate after the caller has already cancelled.
+      if (options.signal?.aborted) {
+        await response.body?.cancel(options.signal.reason).catch(() => {})
+        options.signal.throwIfAborted()
+      }
       if (!response.ok) {
         const text = await response.text().catch(() => '')
+        options.signal?.throwIfAborted()
         const refreshKey = activeAccountId || 'default'
         if (response.status === 401 && !refreshedAccounts.has(refreshKey)) {
           refreshedAccounts.add(refreshKey)

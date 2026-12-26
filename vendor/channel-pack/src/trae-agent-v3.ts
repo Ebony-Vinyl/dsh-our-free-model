@@ -46,6 +46,7 @@
 
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { createHash, randomBytes } from 'node:crypto'
+import { traeErrorFields } from './trae-errors.js'
 
 export const TRAE_AGENT_V3_CREATE_PATH = '/api/agent/v3/create_agent_task'
 export const TRAE_AGENT_V3_COMMIT_PATH = '/api/agent/v3/commit_toolcall_result'
@@ -83,13 +84,8 @@ export interface AgentV3TaskContext {
   toolNames: Record<string, string>
 }
 
-export interface AgentV3ToolResult {
-  toolCallId: string
-  name: string
-  content: string
-  isError: boolean
-}
-
+// Abandoned tool calls and one-shot conversations may never have a next turn.
+const MAX_PENDING_TASKS = 512
 const taskContexts = new Map<string, AgentV3TaskContext>()
 
 /** Whether the agent-v3 task transport is enabled. Opt-in for now. */
@@ -102,7 +98,10 @@ export function isTraeAgentV3Enabled(): boolean {
 
 /** Scheduled task context for the turn that will carry a tool result. */
 export function rememberAgentV3TaskContext(key: string, context: AgentV3TaskContext): void {
-  if (key !== '') taskContexts.set(key, context)
+  if (key === '') return
+  taskContexts.delete(key)
+  taskContexts.set(key, context)
+  if (taskContexts.size > MAX_PENDING_TASKS) taskContexts.delete(taskContexts.keys().next().value!)
 }
 
 export function takeAgentV3TaskContext(key: string): AgentV3TaskContext | undefined {
@@ -145,28 +144,6 @@ export function buildAgentV3Headers(identity: AgentV3Identity, hints: AgentV3Dev
     'X-Os-Version': hints.osVersion ?? 'Windows%2011%20Pro',
     'X-Uid': identity.userId,
   }
-}
-
-/** Collect the tool results a wire conversation carries (OpenAI `role: tool` messages). */
-export function collectAgentV3ToolResults(messages: unknown): AgentV3ToolResult[] {
-  const results: AgentV3ToolResult[] = []
-  if (!Array.isArray(messages)) return results
-  for (const raw of messages) {
-    const message = raw as Record<string, unknown> | null
-    if (message?.role !== 'tool') continue
-    const content = message.content
-    results.push({
-      toolCallId: typeof message.tool_call_id === 'string' ? message.tool_call_id : '',
-      name: typeof message.name === 'string' ? message.name : '',
-      content: typeof content === 'string'
-        ? content
-        : Array.isArray(content)
-          ? content.filter((part: any) => part?.type === 'text').map((part: any) => String(part.text ?? '')).join('\n')
-          : '',
-      isError: message.isError === true,
-    })
-  }
-  return results
 }
 
 /**
@@ -226,52 +203,34 @@ export function buildAgentV3ToolSpecs(tools: unknown): AgentV3ToolSpecs {
  * gateway restarted the value); otherwise it is appended.
  */
 export function mergeAgentV3ToolArguments(fragments: readonly unknown[]): Record<string, unknown> {
-  const slots = new Map<string, { string: string; raw: unknown; isString: boolean }>()
-  const order: string[] = []
+  // Some models split a single JSON string across frames. Others send a
+  // sequence of complete objects whose string fields are incremental.
+  if (fragments.length > 1 && fragments.every(fragment => typeof fragment === 'string')) {
+    try {
+      const joined = JSON.parse(fragments.join(''))
+      if (joined !== null && typeof joined === 'object' && !Array.isArray(joined)) return joined
+    } catch { /* try complete object fragments below */ }
+  }
+  const slots = new Map<string, unknown>()
   for (const fragment of fragments) {
     let object: unknown = fragment
     if (typeof fragment === 'string') {
       try {
         object = JSON.parse(fragment)
       } catch {
-        continue
+        throw new LlmError('trae: incomplete agent-v3 tool arguments', 'TOOL_ARGUMENTS_INVALID')
       }
     }
-    if (object === null || typeof object !== 'object' || Array.isArray(object)) continue
-    for (const [key, value] of Object.entries(object as Record<string, unknown>)) {
-      if (!slots.has(key)) {
-        slots.set(key, { string: '', raw: null, isString: false })
-        order.push(key)
-      }
-      const slot = slots.get(key)!
-      if (typeof value === 'string') {
-        if (value === '') continue
-        slot.isString = true
-        if (slot.string !== '' && value.startsWith(slot.string)) slot.string = value
-        else slot.string += value
-      } else {
-        slot.raw = value
-      }
+    if (object === null || typeof object !== 'object' || Array.isArray(object)) {
+      throw new LlmError('trae: expected agent-v3 tool argument object', 'TOOL_ARGUMENTS_INVALID')
+    }
+    for (const [key, value] of Object.entries(object)) {
+      const previous = slots.get(key)
+      const append = typeof previous === 'string' && typeof value === 'string' && !value.startsWith(previous)
+      slots.set(key, append ? previous + value : value)
     }
   }
-  if (order.length === 0) {
-    for (let index = fragments.length - 1; index >= 0; index -= 1) {
-      try {
-        const fragment = fragments[index]
-        const object = typeof fragment === 'string' ? JSON.parse(fragment) : fragment
-        if (object !== null && typeof object === 'object' && !Array.isArray(object)) return object as Record<string, unknown>
-      } catch {
-        // A fragment that is not complete JSON cannot be recovered.
-      }
-    }
-    return {}
-  }
-  const result: Record<string, unknown> = {}
-  for (const key of order) {
-    const slot = slots.get(key)!
-    result[key] = slot.isString ? slot.string : slot.raw
-  }
-  return result
+  return Object.fromEntries(slots)
 }
 
 /** Unwrap the `run_mcp` wrapper back into the tool the harness declared. */
@@ -309,15 +268,9 @@ export function unwrapAgentV3ToolCall(
   return { name, args }
 }
 
-/** Current-turn images: inline data URLs from the trailing user message only. */
-export function collectAgentV3CurrentImages(messages: unknown): Array<{ mime: string; data: Buffer }> {
+/** Decode the explicit image parts for a single user message or tool result. */
+export function collectAgentV3Images(content: unknown): Array<{ mime: string; data: Buffer }> {
   const images: Array<{ mime: string; data: Buffer }> = []
-  if (!Array.isArray(messages)) return images
-  let lastUser: Record<string, any> | undefined
-  for (const message of messages) {
-    if (message !== null && typeof message === 'object' && (message as any).role === 'user') lastUser = message as Record<string, any>
-  }
-  const content = lastUser?.content
   if (!Array.isArray(content)) return images
   for (const part of content) {
     const url = part?.type === 'image_url'
@@ -673,8 +626,8 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
   const encoder = new TextEncoder()
   let taskId = options.taskContext?.taskId
   let agentRunId = options.taskContext?.agentRunId
-  const slots = new Map<string, { id: string; rawName: string; fragments: unknown[]; order: number }>()
-  let order = 0
+  const slots = new Map<string, { id: string; rawName: string; fragments: unknown[] }>()
+  let lengthLimit = false
   let closed = false
   let terminal: 'completion' | 'error' | undefined
 
@@ -685,15 +638,17 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
       }
       const finish = (): void => {
         if (closed) return
-        closed = true
         const calls: Array<Record<string, unknown>> = []
         const toolNames: Record<string, string> = {}
-        for (const slot of [...slots.values()].sort((a, b) => a.order - b.order)) {
-          if (slot.rawName === '') continue
+        for (const slot of slots.values()) {
+          if (slot.rawName === '') throw new LlmError('trae: missing agent-v3 tool name', 'STREAM_CUT')
           const merged = mergeAgentV3ToolArguments(slot.fragments)
           const allowed = options.knownTools ?? new Set<string>()
           const unwrapped = unwrapAgentV3ToolCall(slot.rawName, merged, allowed)
           if (unwrapped.name === '') continue
+          if (!allowed.has(unwrapped.name)) {
+            throw new LlmError('trae: agent-v3 returned an undeclared tool', 'TOOL_ARGUMENTS_INVALID')
+          }
           const id = slot.id !== '' ? slot.id : `call_${calls.length}`
           toolNames[id] = slot.rawName
           calls.push({
@@ -715,7 +670,8 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         } else if (calls.length === 0) {
           forgetAgentV3TaskContext(options.conversationId)
         }
-        send('done', { finish_reason: calls.length > 0 ? 'tool_calls' : 'stop' })
+        send('done', { finish_reason: lengthLimit ? 'length' : calls.length > 0 ? 'tool_calls' : 'stop' })
+        closed = true
         controller.close()
       }
       const settle = (): void => {
@@ -752,6 +708,13 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
           return
         }
         if (event === 'output' || event === 'message') {
+          // Preserve refusal and usage fields for the shared SOLO parser.
+          const { code } = traeErrorFields(raw)
+          if ((code !== undefined && code !== 200) || raw.error || raw.ResponseMetadata?.Error || raw.isQueued) {
+            send(event, raw)
+            terminal = 'error'
+            return
+          }
           const response = typeof raw.response === 'string' ? raw.response
             : typeof raw.content === 'string' ? raw.content
               : typeof raw.message === 'string' ? raw.message : ''
@@ -775,7 +738,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
           const key = id !== '' ? id : `name:${name}`
           let slot = slots.get(key)
           if (slot === undefined) {
-            slot = { id, rawName: name, fragments: [], order: order++ }
+            slot = { id, rawName: name, fragments: [] }
             slots.set(key, slot)
           }
           if (name !== '') slot.rawName = name
@@ -793,6 +756,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
           return
         }
         if (event === 'turn_completion' && terminal === undefined) {
+          lengthLimit = raw.finish_reason === 'length'
           terminal = 'completion'
         }
       }
@@ -825,10 +789,10 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
                 } catch {
                   raw = undefined
                 }
-                const name = currentEvent
+                const name = currentEvent || 'message'
                 currentEvent = ''
                 currentData = ''
-                if (name !== '' && raw !== undefined) dispatch(name, raw)
+                if (raw !== undefined) dispatch(name, raw)
               }
               continue
             }
@@ -867,8 +831,12 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
       closed = true
       slots.clear()
       forgetAgentV3TaskContext(options.conversationId)
-      void reader.cancel().catch(() => {})
+      return reader.cancel().catch(() => {})
     },
   })
-  return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  const headers = new Headers(response.headers)
+  headers.set('content-type', 'text/event-stream')
+  headers.delete('content-length')
+  headers.delete('content-encoding')
+  return new Response(stream, { status: 200, headers })
 }

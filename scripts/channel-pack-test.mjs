@@ -158,6 +158,12 @@ const state = {
 fs.mkdirSync(path.join(scratch, 'channel-pack'))
 fs.writeFileSync(path.join(scratch, 'channel-pack/state.json'), JSON.stringify(state))
 try {
+  if (!process.argv.includes('--channels-only')) {
+    const { stubUpstream, chatFrames } = await import('./lib/fake-kernel.mjs')
+    const stub = await stubUpstream({ listing: ['mimo-v2.6-flash-free'], answer: () => ({ body: chatFrames('anonymous-ok') }) })
+    process.env.OUR_FREE_MODEL_BASE = stub.base
+    dispose.push(() => stub.close())
+  }
   const pack = await import(sourceMode ? '../vendor/channel-pack/src/index.ts' : '../vendor/channel-pack/pack.js')
   const { apply } = pack
   // Mount a second plugin first, using the unqualified names it owns on the same host.
@@ -732,11 +738,7 @@ try {
   // The retained OFM anonymous lane still enumerates and streams without any
   // account, independently of the disabled vendored OpenCode provider.
   if (!process.argv.includes('--channels-only')) {
-  globalThis.fetch = savedFetch
-  const { stubUpstream, chatFrames } = await import('./lib/fake-kernel.mjs')
-  const stub = await stubUpstream({ listing: ['mimo-v2.6-flash-free'], answer: () => ({ body: chatFrames('anonymous-ok') }) })
-  try {
-    process.env.OUR_FREE_MODEL_BASE = stub.base
+    globalThis.fetch = savedFetch
     const { FreeModelAdapter, ROUTE_MAIN } = await import('../src/adapter.js')
     const { buildCatalog } = await import('../src/catalog.js')
     const model = buildCatalog(['mimo-v2.6-flash-free'])[0]
@@ -755,9 +757,6 @@ try {
     })) chunks.push(chunk)
     assert.ok(JSON.stringify(chunks).includes('anonymous-ok'), 'anonymous response is delivered')
     console.log('ok  retained OFM anonymous lane: model listing and streaming with no account')
-  } finally {
-    await stub.close()
-  }
   }
   }
 } finally {

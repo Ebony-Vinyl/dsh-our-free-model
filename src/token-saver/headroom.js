@@ -310,7 +310,8 @@ function projectResponsesInput(body) {
   const messages = []
   for (const item of body.input) {
     const text = textOfOpenAiContent(item?.content) ?? ''
-    messages.push({ role: item?.role === 'assistant' ? 'assistant' : 'user', content: text })
+    const role = ['assistant', 'system', 'developer'].includes(item?.role) ? item.role : 'user'
+    messages.push({ role, content: text })
     slots.push({ kind: 'message', item })
   }
   return { messages, slots }

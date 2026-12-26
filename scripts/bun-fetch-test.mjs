@@ -42,6 +42,7 @@ await once(server, 'listening');
 const base = `http://127.0.0.1:${server.address().port}`;
 let passed = 0;
 async function test(name, fn) {
+  deadline.refresh();
   await fn();
   passed++;
   console.log(`ok ${passed} - ${name}`);

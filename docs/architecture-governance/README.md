@@ -49,6 +49,7 @@
 | 要做什么 | 权威实现 / 应用入口 | 使用边界 |
 | --- | --- | --- |
 | 反馈服务迁移 | 插件 `src/feed.js`、独立版 `packages/standalone/feedback.mjs`、服务端 `server/feedback/server.mjs` | 两端同步默认地址与证书范围，保留自建覆盖，独立于 EAC 凭据 |
+| EAC 免费模型清单 | `src/core/runtime.js` 的 `startSealedRefresh` 和 `refreshSealedLane` | 插件与独立服务在启动时启用同一套 30 分钟轮询，桌面复用独立服务。手动刷新和首次加载共用清单请求。 |
 | 判断账号是否可准备 | `src/plugin-platform/product-models.mjs` 的 `canPrepareAccount`（本批统一） | 只允许 `enabled` 且 `ready`/`expired`；不得放宽到 disabled/无凭据 |
 | 校验 candidate 读结果 | `src/plugin-platform/candidate.mjs` 的 `validateReadResult` | host 与 worker 两条读路径共用；不按调用来源放宽 |
 | 提交生产状态 | `src/plugin-platform/production.mjs` 的 `statePort` | 先 draft 后持久化，成功才替换内存；保留 version 1 格式 |

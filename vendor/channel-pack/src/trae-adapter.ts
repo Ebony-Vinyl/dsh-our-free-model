@@ -71,12 +71,10 @@ import {
   buildAgentV3Body,
   buildAgentV3Headers,
   buildAgentV3ToolSpecs,
-  collectAgentV3CurrentImages,
-  collectAgentV3ToolResults,
+  collectAgentV3Images,
   commitAgentV3ToolCallResult,
   isTraeAgentV3Enabled,
   takeAgentV3TaskContext,
-  TRAE_AGENT_V3_COMMIT_PATH,
   TRAE_AGENT_V3_CREATE_PATH,
   translateAgentV3Response,
   uploadAgentV3Image,
@@ -190,7 +188,6 @@ function resolveChunkTimeoutMs(): number {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? '', 10) || 120_000
 }
 
-/** 单次请求最多换几个账号（含首次），防雪崩。 */
 // 非 solo_ 前缀但属于 IDE 原生对话/工具的通道：带 __dev/__max 明细时走
 // llm_raw_chat（#1357/#1400 钉住的既有行为）。solo_* 通道按前缀判定，
 // code_review_summary 等 SOLO 专用 function 不在此列（#1426）。
@@ -202,6 +199,7 @@ function traeUsesRawChat(channel: string): boolean {
   return channel.startsWith('solo_') || TRAE_RAW_IDE_EXTRA_FUNCTIONS.has(channel)
 }
 
+/** 单次请求最多换几个账号（含首次），防雪崩。 */
 const TRAE_MAX_ROTATE = 3
 
 const TRAE_REFUSAL_WINDOW = 30 * 60_000
@@ -493,47 +491,12 @@ function collectImages(content: readonly unknown[], refs: Map<string, unknown>):
   }
 }
 
-/**
- * Images embedded in each tool result, keyed by tool call id (data URLs).
- *
- * agent-v3's `commit_toolcall_result` takes images per result
- * (`images: [{url, media_type}]`, where `url` is an uploaded resource id);
- * the auxiliary route instead flattens them into a following user message.
- * Only the images of the tool results committed in this round are uploaded.
- */
-function collectTraeToolResultImageUrls(
-  messages: readonly { role: string; content: unknown }[],
-  imageUrls: ReadonlyMap<string, string> | undefined,
-): Map<string, string[]> {
-  const result = new Map<string, string[]>()
-  if (imageUrls === undefined) return result
-  const normalized = normalizeHarnessMessages(messages)
-  const walk = (toolCallId: string, blocks: readonly unknown[]): void => {
-    for (const raw of blocks) {
-      if (typeof raw !== 'object' || raw === null) continue
-      const block = raw as { type?: unknown; attachment?: { attachmentId?: unknown }; content?: unknown }
-      if (block.type === 'image' && typeof block.attachment?.attachmentId === 'string') {
-        const url = imageUrls.get(block.attachment.attachmentId)
-        if (url === undefined) continue
-        const list = result.get(toolCallId) ?? []
-        list.push(url)
-        result.set(toolCallId, list)
-      } else if (block.type === 'tool-result' && Array.isArray(block.content)) {
-        walk(toolCallId, block.content)
-      }
-    }
-  }
-  for (const message of normalized) {
-    if (!Array.isArray(message.content)) continue
-    for (const raw of message.content) {
-      if (typeof raw !== 'object' || raw === null) continue
-      const block = raw as { type?: unknown; toolCallId?: unknown; content?: unknown }
-      if (block.type === 'tool-result' && Array.isArray(block.content)) {
-        walk(String(block.toolCallId ?? ''), block.content)
-      }
-    }
-  }
-  return result
+/** Keep per-result status and image parts off the legacy OpenAI wire. */
+interface TraeToolResult {
+  toolCallId: string
+  content: string
+  isError: boolean
+  parts?: Array<Record<string, unknown>>
 }
 
 /**
@@ -578,6 +541,7 @@ function collectTraeToolResultImageUrls(
 function serializeTraeMessages(
   messages: readonly { role: string; content: unknown }[],
   imageUrls?: ReadonlyMap<string, string>,
+  currentResults?: TraeToolResult[],
 ): Array<Record<string, unknown>> {
   const wire: Array<Record<string, unknown>> = []
   // ⚠️ 先归一化 DSH 0.1.7 的消息形状（见 `message-shape.ts`）：0.1.7 把工具结果
@@ -604,6 +568,7 @@ function serializeTraeMessages(
 
   for (const message of normalized) {
     if (message.role === 'assistant') {
+      if (currentResults) currentResults.length = 0
       // 存量自愈：清洗历史里已持久化的行首 `course` / `课` 泄漏
       // （见 `stripCourseLeakFromHistoryContent`）。只清 assistant ——
       // 判据只对模型自己的输出成立，清洗用户输入等于篡改用户的话。
@@ -643,7 +608,7 @@ function serializeTraeMessages(
     // user 角色：工具结果搭载在 harness 用户消息中，展开为独立的 role:'tool' 消息。
     const content = Array.isArray(message.content) ? message.content : []
     const toolResults = content.filter(
-      (block): block is { type: string; toolCallId: unknown; content: unknown } =>
+      (block): block is { type: string; toolCallId: unknown; content: unknown; isError?: unknown } =>
         typeof block === 'object' && block !== null && (block as { type?: unknown }).type === 'tool-result',
     )
     const text = contentToText(message.content)
@@ -688,12 +653,13 @@ function serializeTraeMessages(
         // user 消息里（不能就地展开，否则违反 role:'tool' 的协议约束）。
         pendingToolImages.push(...innerParts.filter((part) => part.type === 'image_url'))
       }
-      wire.push({
-        role: 'tool',
-        tool_call_id: String(result.toolCallId),
-        content: contentToText(result.content) || (innerParts !== undefined ? TOOL_RESULT_IMAGE_TEXT : '(no output)'),
-      })
+      const toolCallId = String(result.toolCallId)
+      const output = contentToText(result.content) || (innerParts !== undefined ? TOOL_RESULT_IMAGE_TEXT : '(no output)')
+      wire.push({ role: 'tool', tool_call_id: toolCallId, content: output })
+      currentResults?.push({ toolCallId, content: output, isError: result.isError === true, parts: innerParts })
     }
+    // A result-only commit would silently drop a new user instruction.
+    if (currentResults && (parts !== undefined || text.trim())) currentResults.length = 0
     // 延后的正文/图片：排在 `role:'tool'` 之后（成因见上方 `deferred` 的注释）。
     if (deferred && (parts !== undefined || text.length > 0)) {
       flushToolImages()
@@ -1578,14 +1544,15 @@ export class TraeAdapter extends LlmAdapter {
     // 传输格式（tool_calls / role:'tool' / 纯文本 content）。DSH 的
     // 原生 content 块（tool-call / tool-result / reasoning）不是 SOLO 认识的
     // 结构，原样下发会让模型看不到工具调用与工具结果（详见该函数注释）。
-    const wireMessages = serializeTraeMessages(options.messages, imageUrls)
+    const currentResults: TraeToolResult[] | undefined = isTraeAgentV3Enabled() ? [] : undefined
+    const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults)
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
     let sentBudget = 0
     const sendFor = async (active: TraeCredential, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted()
       const route = routeForAccount(active)
-      const sent = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel, imageUrls)
+      const sent = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel, currentResults)
       sentBudget = sent.maxTokens
       return sent.response
     }
@@ -1799,7 +1766,7 @@ export class TraeAdapter extends LlmAdapter {
     accountId: string,
     sessionId?: string,
     legacyChannel?: string,
-    imageUrls?: ReadonlyMap<string, string>,
+    currentResults?: readonly TraeToolResult[],
   ): Promise<{ response: Response; maxTokens: number }> {
     const openaiBody: Record<string, unknown> = {
       model: options.model,
@@ -1823,8 +1790,11 @@ export class TraeAdapter extends LlmAdapter {
       ?? Math.min(clampTraeMaxTokens(TRAE_DEFAULT_MAX_COMPLETION_TOKENS) ?? TRAE_DEFAULT_MAX_COMPLETION_TOKENS, contextWindow)
     const maxTokens = options.maxTokens !== undefined && Number.isFinite(options.maxTokens) && options.maxTokens > 0
       ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens
-    const agentV3 = await this.sendAgentV3(credential, options, wireMessages, route, accountId, sessionId, maxTokens, imageUrls)
-    if (agentV3 !== undefined) return agentV3
+    const selectedChannel = route.meta?.function || legacyChannel
+    if (currentResults && (!selectedChannel || selectedChannel === 'solo_agent')) {
+      const response = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults)
+      if (response !== undefined) return { response, maxTokens: 0 }
+    }
     openaiBody.max_tokens = maxTokens
     openaiBody.context_window_size = contextWindow
     openaiBody.prompt_max_tokens = contextWindow - maxTokens
@@ -1855,7 +1825,7 @@ export class TraeAdapter extends LlmAdapter {
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const channel = route.meta?.function || legacyChannel || this.channelFor(route.meta)
+    const channel = selectedChannel || this.channelFor(route.meta)
     const bodyObj = transformToSOLOBody(openaiBody, undefined, channel)
 
     // 旧缓存或缺档时在首次发送前选择兼容端点，不能猜模型名或失败后重放。
@@ -1863,8 +1833,8 @@ export class TraeAdapter extends LlmAdapter {
     // #1426：是否走 RAW（llm_raw_chat）取决于**通道是不是 IDE 原生对话通道**，
     // 不能只看「有没有 __dev 明细」。3.2.6 的判据 `rawModel ? channel` 把
     // `code_review_summary` 这类 SOLO 专用 function 也推到 RAW —— RAW 不回缓存
-    // 计数，同账号 SOLO 83% 命中时 RAW 恒 0。`solo_*` 与 code_review_summary 等
-    // SOLO 工具通道走 llm_utils_chat；chat_v3/builder_v3/git_ai/code_reviewer/
+    // 计数，同账号 SOLO 83% 命中时 RAW 恒 0。code_review_summary 等 SOLO 工具
+    // 通道走 llm_utils_chat；solo_* 与 chat_v3/builder_v3/git_ai/code_reviewer/
     // multimodal/system_diagnosis 是 IDE 原生通道，保留 RAW（#1357/#1400）。
     // 通道选择与 model_name/config_source 请求体改写必须同源，否则 SOLO 会收到
     // model_name=...__dev 而 404。
@@ -1913,17 +1883,12 @@ export class TraeAdapter extends LlmAdapter {
     credential: TraeCredential,
     options: GenerateOptions,
     wireMessages: ReturnType<typeof serializeTraeMessages>,
-    route: ReturnType<TraeAdapter['routeFor']>,
     accountId: string,
     sessionId: string | undefined,
-    maxTokens: number,
-    imageUrls?: ReadonlyMap<string, string>,
-  ): Promise<{ response: Response; maxTokens: number } | undefined> {
-    if (!isTraeAgentV3Enabled()) return undefined
+    toolResults: readonly TraeToolResult[],
+  ): Promise<Response | undefined> {
     const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
     if (uid === '' || credential.access_token.length === 0) return undefined
-    const channel = route.meta?.function
-    if (channel !== undefined && channel !== 'solo_agent') return undefined
 
     const identity: AgentV3Identity = {
       userId: uid,
@@ -1939,25 +1904,19 @@ export class TraeAdapter extends LlmAdapter {
     }
     const upstreamSessionId = traeConversationId(credential, sessionId)
     const conversationId = agentV3ConversationId(upstreamSessionId)
-    const knownTools = new Set<string>()
-    for (const tool of options.tools ?? []) {
-      const raw = tool as unknown as Record<string, any>
-      const name = typeof raw?.name === 'string' ? raw.name
-        : typeof raw?.function?.name === 'string' ? raw.function.name : ''
-      if (name !== '') knownTools.add(name)
-    }
+    const toolSpecs = buildAgentV3ToolSpecs(options.tools)
+    const knownTools = new Set(toolSpecs.names.client)
     const trackedFetch: typeof fetch = (input, init) => dispatchAttempt(() => {
+      options.signal?.throwIfAborted()
       const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
-      if (dispatched || accountId) options.signal?.throwIfAborted()
       if (dispatched) dispatched.id = accountId
       if (accountId) reportLedgerAccount(this.product.id, accountId)
-      return this.fetchImpl(input, init)
+      return this.fetchImpl(input, { ...init, signal: options.signal })
     }, accountId)
 
     try {
       // Phase 2: a conversation carrying tool results commits them against the
       // task the previous turn created.
-      const toolResults = collectAgentV3ToolResults(wireMessages)
       const context = takeAgentV3TaskContext(conversationId)
       if (toolResults.length > 0 && context !== undefined) {
         const pending = new Set(context.pendingToolCallIds)
@@ -1966,33 +1925,22 @@ export class TraeAdapter extends LlmAdapter {
           // Tool-result images (`read_image` 等): agent-v3 的 commit 按「每条结果」
           // 携带图片（`images: [{url, media_type}]`，`url` 为上传后的资源 id），
           // 只回传文本的话模型会答「看不到图片内容」。
-          const toolResultImages = collectTraeToolResultImageUrls(options.messages, imageUrls)
           const results: Array<Record<string, unknown>> = []
           for (const result of chosen) {
             const images: Array<{ url: string; media_type: string }> = []
-            for (const url of toolResultImages.get(result.toolCallId) ?? []) {
-              const match = /^data:([^;,]+);base64,(.*)$/s.exec(url)
-              if (match === null) continue
-              const mime = match[1].toLowerCase()
-              if (!mime.startsWith('image/')) continue
+            for (const { data, mime } of collectAgentV3Images(result.parts)) {
               try {
-                const imageId = await uploadAgentV3Image(
-                  trackedFetch,
-                  this.product.agentHost,
-                  identity,
-                  hints,
-                  Buffer.from(match[2], 'base64'),
-                  mime,
-                )
+                const imageId = await uploadAgentV3Image(trackedFetch, this.product.agentHost, identity, hints, data, mime)
                 images.push({ url: imageId, media_type: mime })
               } catch (error) {
+                options.signal?.throwIfAborted()
                 this.options.logger?.warn?.(`trae: agent-v3 tool-result image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
                 return undefined
               }
             }
             results.push({
               toolcall_id: result.toolCallId,
-              toolcall_name: context.toolNames[result.toolCallId] ?? (result.name !== '' ? result.name : 'tool'),
+              toolcall_name: context.toolNames[result.toolCallId] ?? 'tool',
               toolcall_resp: result.content,
               toolcall_status: result.isError ? 'error' : 'success',
               is_truncated: false,
@@ -2005,21 +1953,20 @@ export class TraeAdapter extends LlmAdapter {
             ...(context.agentRunId === undefined ? {} : { agentRunId: context.agentRunId }),
             results,
           })
-          return {
-            response: response.ok
-              ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
-              : response,
-            maxTokens,
-          }
+          return response.ok
+            ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
+            : response
         }
       }
 
       const imageIds: string[] = []
       try {
-        for (const image of collectAgentV3CurrentImages(wireMessages)) {
+        const lastMessage = wireMessages.at(-1)
+        for (const image of collectAgentV3Images(lastMessage?.role === 'user' ? lastMessage.content : undefined)) {
           imageIds.push(await uploadAgentV3Image(trackedFetch, this.product.agentHost, identity, hints, image.data, image.mime))
         }
       } catch (error) {
+        options.signal?.throwIfAborted()
         this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
         return undefined
       }
@@ -2028,7 +1975,7 @@ export class TraeAdapter extends LlmAdapter {
         conversationId,
         ...(upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId }),
         imageIds,
-        toolSpecs: buildAgentV3ToolSpecs(options.tools),
+        toolSpecs,
         ...(options.system === undefined ? {} : { system: options.system }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
       })
@@ -2036,12 +1983,8 @@ export class TraeAdapter extends LlmAdapter {
         method: 'POST',
         headers: buildAgentV3Headers(identity, hints),
         body: JSON.stringify(body),
-        signal: options.signal,
       })
-      return {
-        response: response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response,
-        maxTokens,
-      }
+      return response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -2701,10 +2644,10 @@ export class TraeAdapter extends LlmAdapter {
     }
     // 只有供应商明确返回 length 才能交给宿主评估剩余预算。断流、工具残片和
     // 循环保护也使用 max-tokens，但都不能证明可以续写。
-    const thinkingLimit = options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'length'
-      && !loopDetected && !droppedUnnamedCalls && blockCount > 0 && !emittedProse && toolOrder.length === 0
+    const confirmedLimit = options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'length'
+      && !loopDetected && !droppedUnnamedCalls && blockCount > 0 && toolOrder.length === 0
     yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount),
-      ...thinkingLimit && sentBudget > 0 ? { traeRequestBudget: sentBudget } : {},
+      ...confirmedLimit && sentBudget > 0 ? { traeRequestBudget: sentBudget } : {},
     }
   }
 }

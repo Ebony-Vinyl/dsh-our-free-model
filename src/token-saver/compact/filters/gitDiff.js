@@ -62,6 +62,21 @@ function pathOfHeader(row) {
   // For a quoted source, skip any spaces and literal " b/" in its name.
   const source = /^"(?:[^"\\]|\\.)*"/.exec(paths)
   const marker = paths.indexOf(' b/', source?.[0].length ?? 0)
+  if (source) return marker < 0 ? null : paths.slice(marker + 3)
+  // An unquoted path can itself contain " b/". A unique delimiter whose two
+  // sides match identifies an ordinary edit. Otherwise preserve ambiguous diffs.
+  const markers = [...paths.matchAll(/ b\//g)].map(match => match.index)
+  if (markers.length > 1) {
+    const matches = markers.filter(index => paths.slice(2, index) === paths.slice(index + 3))
+    return matches.length === 1 ? paths.slice(matches[0] + 3) : null
+  }
+  // A path such as 'my b/sub/file' contains the separator itself. For normal
+  // edits the old and new names match. Keep ambiguous renames verbatim.
+  if (marker >= 0 && paths.indexOf(' b/', marker + 3) >= 0) {
+    const middle = (paths.length - 1) / 2
+    if (!paths.startsWith(' b/', middle) || paths.slice(2, middle) !== paths.slice(middle + 3)) return null
+    return paths.slice(middle + 3)
+  }
   return marker < 0 ? 'unknown' : paths.slice(marker + 3)
 }
 
@@ -111,6 +126,8 @@ export function gitDiff(input, maxLines = 500) {
         remaining = null
         flushCounts()
         file = pathOfHeader(row)
+        if (file === null) return input
+        if (file === null) return input
         output.push(`\n${file}`)
         added = 0
         removed = 0

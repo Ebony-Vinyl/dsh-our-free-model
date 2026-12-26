@@ -422,6 +422,8 @@ check('gitDiff: a C-quoted path is unquoted, never read as "unknown"', () => {
   // space in an ASCII name unquoted, so the header is the only place to split.
   const ascii = ['diff --git a/my file.txt b/my file.txt', '@@ -1 +1 @@', '-x', '+y'].join('\n')
   assert.ok(gitDiff(ascii).includes('my file.txt'), 'an unquoted space still splits on b/')
+  const embeddedSeparator = ['diff --git a/my b/sub/file.txt b/my b/sub/file.txt', '@@ -1 +1 @@', '-x', '+y'].join('\n')
+  assert.ok(gitDiff(embeddedSeparator).startsWith('\nmy b/sub/file.txt'), 'a path containing the separator is split at the actual boundary')
   assert.equal(gitDiff('diff --git a/old "b/' + zh + '"'), '\n中文.txt')
   assert.equal(gitDiff('diff --git "a/' + zh + '" b/new file'), '\nnew file')
   assert.equal(gitDiff('diff --git a/old "b/😅\\nname"'), '\n😅\\nname')
@@ -467,6 +469,14 @@ check('gitStatus: every unmerged pair counts as a conflict, never as staged work
   assert.ok(out.includes('~ Modified: 1 files'), 'only the real worktree edit is modified')
   assert.ok(!out.includes('clean'), 'a conflicted tree is never clean')
   assert.ok(out.includes('   src/unrelated.js'), 'unrelated edits keep their sample')
+})
+
+check('gitStatus: intent-to-add and type changes never disappear as clean', () => {
+  const out = gitStatus(['## main', ' A pending.js', ' T linked-file', 'T  staged-typechange'].join('\n'))
+  assert.ok(out.includes('~ Modified: 2 files'), `intent-to-add and worktree type change are visible, got: ${out}`)
+  assert.ok(out.includes('+ Staged: 1 files'), `staged type change is visible, got: ${out}`)
+  assert.ok(out.includes('pending.js'))
+  assert.ok(!out.includes('clean'))
 })
 
 check('gitStatus: long-form untracked entries count, and never read as a clean tree', () => {

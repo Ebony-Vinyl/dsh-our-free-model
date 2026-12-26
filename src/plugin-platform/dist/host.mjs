@@ -4740,11 +4740,14 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   if (!["mechanism-fixtures", "product"].includes(options?.purpose) || !extensions?.native) throw platformError("NATIVE_CANDIDATE_NOT_READY");
   await ready;
   const runtime = extensions.native, providers = /* @__PURE__ */ new Map(), lifecycle = createCandidateLifecycle({ drainTimeoutMs: options.drainTimeoutMs });
+  const packageBindings = /* @__PURE__ */ new Map();
+  let hookPackageIds = [];
+  const hookPackagesOf = (installed) => installed.filter((item) => item.enabled && options.permissionGrants?.[item.manifest.id]?.includes("hooks") && packageBindings.get(item.manifest.id)?.artifactDigest === item.artifactDigest).map((item) => item.manifest.id);
   let authority, transport, providerState, agentServices, operationServices, packageServices;
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-ESH23QQU.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-BRGYVEEH.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -4754,7 +4757,9 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
         onChanged: async (snapshot) => {
           await authority?.reconcilePackagePurges(snapshot.credentialEpochs ?? {});
           await providerState?.reconcilePackagePurges(snapshot.credentialEpochs ?? {});
-          transport?.replaceAllowedOrigins([...new Set(runtime.listInstalled().filter((item) => item.enabled).flatMap((item) => item.manifest.permissions.network))].filter((origin2) => /^https?:/.test(origin2)));
+          const installed = runtime.listInstalled();
+          hookPackageIds = hookPackagesOf(installed);
+          transport?.replaceAllowedOrigins([...new Set(installed.filter((item) => item.enabled).flatMap((item) => item.manifest.permissions.network))].filter((origin2) => /^https?:/.test(origin2)));
         },
         initializePackage: async (packageId, artifactDigest) => {
           const result = await options.initialize?.({ packageIds: [packageId], artifactDigest, isPackageEnabled: (id) => id === packageId && runtime.describe(id).enabled });
@@ -4794,15 +4799,16 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
       }
       if (url.protocol !== "https:" || url.origin !== origin2) throw platformError("CANDIDATE_NETWORK_GRANT_INVALID");
     }
-    const origins = [...new Set(runtime.listInstalled().flatMap((item) => [...item.manifest.permissions.network, ...grantedOrigins(item.manifest.id)]))].filter((origin2) => /^https?:/.test(origin2));
+    const initialPackages = runtime.listInstalled();
+    const origins = [...new Set(initialPackages.flatMap((item) => [...item.manifest.permissions.network, ...grantedOrigins(item.manifest.id)]))].filter((origin2) => /^https?:/.test(origin2));
     const authBindings = new Map((options.trustedProviders ?? []).map((item) => [JSON.stringify([item.packageId, item.providerId]), item.artifactDigest]));
     if (authBindings.size !== (options.trustedProviders ?? []).length) throw platformError("CANDIDATE_ADAPTER_IDENTITY_MISMATCH");
-    const packageBindings = /* @__PURE__ */ new Map();
     for (const registration of options.trustedPackages ?? []) {
       const installed = runtime.describe(registration.packageId);
       if (packageBindings.has(registration.packageId) || !registration.artifactDigest || installed.artifactDigest !== registration.artifactDigest) throw platformError("CANDIDATE_ADAPTER_IDENTITY_MISMATCH");
       packageBindings.set(registration.packageId, registration);
     }
+    hookPackageIds = hookPackagesOf(initialPackages);
     const signers = { ...options.signers ?? {} }, scopedSignerIds = /* @__PURE__ */ new Map();
     for (const registration of options.trustedProviders ?? []) {
       const local = /* @__PURE__ */ new Map(), identity2 = JSON.stringify([registration.packageId, registration.providerId]);
@@ -5250,9 +5256,8 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
       return result;
     }
     const applyHooks = (event, context = {}) => lifecycle.read(async () => {
-      const packageIds = [...packageBindings.keys()].filter((id) => runtime.describe(id).enabled && (options.permissionGrants?.[id] ?? []).includes("hooks"));
-      if (!packageIds.length) return { event, cancelled: false, outcomes: [] };
-      return agentServices.hooks.dispatch(event, { scope: { packageIds, permissions: ["hooks"] }, signal: context.signal, hostContext: { ...context, hostDerived: true } });
+      if (!hookPackageIds.length) return { event, cancelled: false, outcomes: [] };
+      return agentServices.hooks.dispatch(event, { scope: { packageIds: hookPackageIds, permissions: ["hooks"] }, signal: context.signal, hostContext: { ...context, hostDerived: true } });
     });
     const providerScopes = () => runtime.listInstalled().filter((item) => item.enabled).flatMap((item) => (item.manifest.contributes.providers ?? []).map((descriptor) => ({ packageId: item.manifest.id, providerId: descriptor.id })));
     return { status, dispatch, applyHooks, providerScopes, onChanged(listener) {

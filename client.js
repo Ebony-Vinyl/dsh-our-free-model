@@ -5767,6 +5767,7 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_extorigins code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;padding:3px 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 74%,transparent);color:var(--dsw-alias-label-secondary)}
 .ofm_extdetail .ofm_anntitle{font-size:16.5px}
 .ofm_extdetail .ofm_annsub{overflow-wrap:anywhere}
+.ofm_extdetail .ofm_annfoot{flex-wrap:wrap;row-gap:8px}
 .ofm_extdetail .ofm_annfoot .ofm_badge{margin-left:0}
 /* 更新内容：详情弹层里的 newest-first 发布说明列表 */
 .ofm_changelog{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
@@ -16278,7 +16279,12 @@ function compareVersions(a, b) {
             ? acquire(t('ext.update'))
             : h('span', { className: 'ofm_badge ok' }, t('ext.installed'))
         const actions = h('div', { className: 'ofm_extfoot' },
-          h(Button, { onClick: () => setDetail(plugin) }, t('ext.detail')),
+          h(Button, { onClick: () => setDetail({
+            ...plugin,
+            nativeStoreReady,
+            nativeStoreStarting,
+            nativeStoreError: nativeStore?.error,
+          }) }, t('ext.detail')),
           action)
         if (record === undefined) {
           return h('article', {
@@ -16356,7 +16362,7 @@ function compareVersions(a, b) {
             danger: true, disabled: busy, busy,
             onClick: () => { if (window.confirm(t('ext.confirmRemove').replace('{name}', plugin.name))) act('/extensions/uninstall', { id: plugin.id }) },
           }, t('ext.uninstall')),
-          record.state !== 'ready' && record.enabled === true
+          record.state !== undefined && record.state !== 'ready' && record.enabled === true
             ? h('span', { className: 'ofm_badge throttled', title: record.error }, t('ext.notRunning'))
             : null,
           selfTest !== undefined && selfTest.busy !== true
@@ -16544,9 +16550,16 @@ function compareVersions(a, b) {
       }, [onClose])
       const origins = detail.permissions?.network ?? []
       const modelCount = detail.models?.length ?? detail.modelCount
-      const repositoryHost = (() => {
-        try { return new URL(detail.repository).host } catch { return '' }
-      })()
+      const externalUrl = value => {
+        try {
+          const url = new URL(String(value ?? ''))
+          return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : ''
+        } catch { return '' }
+      }
+      const sourceUrl = externalUrl(detail.sourceUrl)
+      const homepage = externalUrl(detail.homepage)
+      const repository = externalUrl(detail.repository)
+      const repositoryHost = repository === '' ? '' : new URL(repository).host
       const meta = [
         [t('ext.type'), detail.type === 'channel' ? t('ext.channel') : t('ext.enhancement')],
         [t('ext.license'), detail.license || '—'],
@@ -16554,7 +16567,9 @@ function compareVersions(a, b) {
         [t('ext.models'), typeof modelCount === 'number' && modelCount > 0 ? String(modelCount) : '—'],
         ...(repositoryHost !== '' ? [[t('ext.repository'), repositoryHost]] : []),
       ]
-      const canAcquire = (detail.installed !== true || detail.updateAvailable === true) && detail.installable !== false
+      const nativeStoreReady = detail.nativeArtifact === undefined || detail.nativeStoreReady === true
+      const canAcquire = (detail.installed !== true || detail.updateAvailable === true)
+        && detail.installable !== false && nativeStoreReady
       return ReactDOM.createPortal(h('div', { className: 'ofm_scrim', onClick: onClose },
         h('div', {
           className: 'ofm_ann ofm_extdetail', role: 'dialog', 'aria-modal': 'true', 'aria-label': detail.name,
@@ -16572,6 +16587,9 @@ function compareVersions(a, b) {
             detail.replaces ? h('div', { className: 'ofm_tags' }, h('span', { className: 'ofm_replacetag' }, t('ext.replaces').replace('{name}', detail.replaces))) : null,
             detail.installed !== true ? h('p', { className: 'ofm_note' }, t('ext.notInstalledHint')) : null,
             detail.installable === false ? h('p', { className: 'ofm_note' }, t('ext.requiresHost').replace('{v}', detail.minHost ?? '')) : null,
+            !nativeStoreReady ? h('p', { className: 'ofm_note' }, detail.nativeStoreStarting === true
+              ? t('ext.nativeInstallPending')
+              : t('ext.nativeStoreUnavailable').replace('{code}', detail.nativeStoreError ?? 'NATIVE_STATUS_UNAVAILABLE')) : null,
             (detail.hooks ?? []).length > 0 ? h('div', { className: 'ofm_row', style: { gap: 6, alignItems: 'center' } },
               h('span', { className: 'ofm_note' }, t('ext.hooks')),
               detail.hooks.map(hookName => h('code', { key: hookName }, hookName))) : null,
@@ -16598,9 +16616,9 @@ function compareVersions(a, b) {
           h('div', { className: 'ofm_annfoot' },
             detail.installed === true && detail.updateAvailable !== true ? h('span', { className: 'ofm_badge available' }, t('ext.installed')) : null,
             h('span', { className: 'spacer' }),
-            typeof detail.sourceUrl === 'string' && detail.sourceUrl !== '' ? h('a', { className: 'ofm_linkbtn', href: detail.sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, t('ext.viewSource')) : null,
-            detail.homepage ? h('a', { className: 'ofm_linkbtn', href: detail.homepage, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openHomepage')) : null,
-            detail.repository && detail.repository !== detail.homepage ? h('a', { className: 'ofm_linkbtn', href: detail.repository, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepository')) : null,
+            sourceUrl !== '' ? h('a', { className: 'ofm_linkbtn', href: sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, t('ext.viewSource')) : null,
+            homepage !== '' ? h('a', { className: 'ofm_linkbtn', href: homepage, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openHomepage')) : null,
+            repository !== '' && repository !== homepage ? h('a', { className: 'ofm_linkbtn', href: repository, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepository')) : null,
             canAcquire ? h(Button, {
               kind: 'primary', disabled: busy === true, busy: busy === true,
               onClick: () => onInstall?.(detail.id),

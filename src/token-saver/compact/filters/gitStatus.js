@@ -35,7 +35,7 @@
 import { STATUS_MAX_FILES, STATUS_MAX_UNTRACKED } from '../constants.js'
 
 /** Porcelain row: two status columns, a space, then the path. */
-const PORCELAIN_ROW = /^(?!  )[ MADRCU?!][ MADRCU?!] /
+const PORCELAIN_ROW = /^(?!  )[ MADRCTU?!][ MADRCTU?!] /
 
 /** Long-form row: `modified:   path` and its siblings. */
 const LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|copied|typechange):\s+(.+)$/
@@ -43,7 +43,7 @@ const LONG_FORM_CONFLICT = /^\s*(?:both (?:added|deleted|modified)|(?:added|dele
 const LONG_FORM_HEADING = /^(Changes to be committed|Changes not staged for commit|Untracked files|Unmerged paths|Ignored files):$/
 
 /** Index column letters that mean "staged". Unmerged pairs are handled apart. */
-const STAGED_LETTERS = 'MADRC'
+const STAGED_LETTERS = 'MADRCT'
 
 /**
  * The seven `XY` pairs porcelain v1 prints for an unmerged path (`git status`
@@ -112,7 +112,7 @@ export function gitStatus(input) {
       } else {
         // Column 1 is the index, column 2 the worktree; a file can be in both.
         if (STAGED_LETTERS.includes(row[0])) record(STAGED, path)
-        if (row[1] === 'M' || row[1] === 'D') record(MODIFIED, path)
+        if (row[1] === 'A' || row[1] === 'M' || row[1] === 'D' || row[1] === 'T') record(MODIFIED, path)
       }
     } else if (section !== 'Ignored files') {
       const detail = LONG_FORM_ROW.exec(row)

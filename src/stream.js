@@ -102,7 +102,7 @@ class BlockSink {
     /** Concatenated answer text, capped like the reasoning checkpoint — feeds
      * the max-tokens continuation without buffering more than one cap's worth. */
     this.answerText = ''
-    this.answerLimit = checkpointLimit
+    this.answerTruncated = false
     this.checkpointLimit = checkpointLimit
     this.checkpointTruncated = false
     this.brokenToolCall = false
@@ -164,10 +164,10 @@ class BlockSink {
   writeText(key, text) {
     if (text === '') return
     this.sawText = true
-    if (this.answerText.length < this.answerLimit) {
-      this.answerText += this.answerText.length + text.length > this.answerLimit
-        ? text.slice(0, this.answerLimit - this.answerText.length)
-        : text
+    if (!this.answerTruncated) {
+      const remaining = this.checkpointLimit - this.answerText.length
+      this.answerTruncated = text.length > remaining
+      this.answerText += this.answerTruncated ? text.slice(0, remaining) : text
     }
     const block = this.slot(key, 'text')
     block.text += text
@@ -576,6 +576,7 @@ export async function * readStream(lines, wire, renameMap, now = () => Date.now(
     nextIndex: sink.next,
     reasoningText: sink.reasoningText,
     answerText: sink.answerText,
+    answerTruncated: sink.answerTruncated,
     checkpointTruncated: sink.checkpointTruncated,
     usage: state.usage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
   })

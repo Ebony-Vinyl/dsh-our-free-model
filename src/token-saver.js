@@ -85,6 +85,17 @@ function pathOfHeader(row) {
   if (quoted >= 0 && paths.endsWith('"')) return unquotePath(paths.slice(quoted + 4, -1));
   const source = /^"(?:[^"\\]|\\.)*"/.exec(paths);
   const marker = paths.indexOf(" b/", source?.[0].length ?? 0);
+  if (source) return marker < 0 ? null : paths.slice(marker + 3);
+  const markers = [...paths.matchAll(/ b\//g)].map((match) => match.index);
+  if (markers.length > 1) {
+    const matches = markers.filter((index) => paths.slice(2, index) === paths.slice(index + 3));
+    return matches.length === 1 ? paths.slice(matches[0] + 3) : null;
+  }
+  if (marker >= 0 && paths.indexOf(" b/", marker + 3) >= 0) {
+    const middle = (paths.length - 1) / 2;
+    if (!paths.startsWith(" b/", middle) || paths.slice(2, middle) !== paths.slice(middle + 3)) return null;
+    return paths.slice(middle + 3);
+  }
   return marker < 0 ? "unknown" : paths.slice(marker + 3);
 }
 function gitDiff(input, maxLines = 500) {
@@ -121,6 +132,8 @@ function gitDiff(input, maxLines = 500) {
         remaining = null;
         flushCounts();
         file = pathOfHeader(row);
+        if (file === null) return input;
+        if (file === null) return input;
         output.push(`
 ${file}`);
         added = 0;
@@ -167,11 +180,11 @@ gitDiff.filterName = "git-diff";
  * markers are a wire format a model has been trained to read; see
  * LICENSE.
  */
-var PORCELAIN_ROW = /^(?!  )[ MADRCU?!][ MADRCU?!] /;
+var PORCELAIN_ROW = /^(?!  )[ MADRCTU?!][ MADRCTU?!] /;
 var LONG_FORM_ROW = /^\s*(modified|new file|deleted|renamed|copied|typechange):\s+(.+)$/;
 var LONG_FORM_CONFLICT = /^\s*(?:both (?:added|deleted|modified)|(?:added|deleted) by (?:us|them)):\s+\S/;
 var LONG_FORM_HEADING = /^(Changes to be committed|Changes not staged for commit|Untracked files|Unmerged paths|Ignored files):$/;
-var STAGED_LETTERS = "MADRC";
+var STAGED_LETTERS = "MADRCT";
 var UNMERGED_PAIRS = /* @__PURE__ */ new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 var STAGED = 0;
 var MODIFIED = 1;
@@ -217,7 +230,7 @@ function gitStatus(input) {
         conflicts += 1;
       } else {
         if (STAGED_LETTERS.includes(row[0])) record(STAGED, path);
-        if (row[1] === "M" || row[1] === "D") record(MODIFIED, path);
+        if (row[1] === "A" || row[1] === "M" || row[1] === "D" || row[1] === "T") record(MODIFIED, path);
       }
     } else if (section !== "Ignored files") {
       const detail = LONG_FORM_ROW.exec(row);
@@ -251,10 +264,10 @@ gitStatus.filterName = "git-status";
  * markers are a wire format a model has been trained to read; see
  * LICENSE.
  */
-var COMMIT_LINE = /^[*|/\\ ]*commit [0-9a-f]{7,40}(?: \([^\r\n]*\))?$/im;
+var COMMIT_LINE = /^(?:[|/\\ ]*\*[*|/\\ ]*)?commit [0-9a-f]{7,40}(?: \([^\r\n]*\))?$/im;
 var HEADER_LINE = /^[*|/\\ ]*(?:Author|Date):/i;
 var INDENTED_LINE = /^[*|/\\ ]*    \S/;
-var DIFFSTAT_LINE = /^\d+ file\w* changed/;
+var DIFFSTAT_LINE = /^[*|/\\ ]*\d+ files? changed/;
 var GRAPH_ONLY = /^[*|/\\ ]+$/;
 var GRAPH_SUBJECT = /^[*|/\\ ]+([0-9a-f]{7,40}\s+.+)/i;
 function gitLog(text, maxLines = GIT_LOG_MAX_LINES) {
@@ -271,7 +284,7 @@ function gitLog(text, maxLines = GIT_LOG_MAX_LINES) {
     const row = input.slice(offset, end).trimEnd();
     const trimmed = row.trim();
     let selected;
-    if (COMMIT_LINE.test(trimmed)) {
+    if (COMMIT_LINE.test(row)) {
       inCommit = true;
       subjectSeen = false;
       selected = row;
@@ -1301,7 +1314,8 @@ function projectResponsesInput(body) {
   const messages = [];
   for (const item of body.input) {
     const text = textOfOpenAiContent(item?.content) ?? "";
-    messages.push({ role: item?.role === "assistant" ? "assistant" : "user", content: text });
+    const role = ["assistant", "system", "developer"].includes(item?.role) ? item.role : "user";
+    messages.push({ role, content: text });
     slots.push({ kind: "message", item });
   }
   return { messages, slots };

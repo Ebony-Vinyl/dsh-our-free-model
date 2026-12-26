@@ -495,19 +495,22 @@ function createModelRuntime({
   let catalogRefresh = null;
   let catalogRefreshForced = false;
   let catalogRefreshProbed = false;
+  let catalogRefreshPeriodic = false;
   async function refreshCatalog(opts) {
-    const { probe = false, force = false, report = false, throttleListing = false } = opts ?? {};
+    const { probe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {};
     const result = (value) => report ? value : value.catalog;
     if (disposed) return result({ catalog, sources: {} });
     while (catalogRefresh !== null) {
       const shared = catalogRefresh;
       const sharedForced = catalogRefreshForced;
       const sharedProbed = catalogRefreshProbed;
+      const sharedPeriodic = catalogRefreshPeriodic;
       const value = await shared;
-      if (disposed || (!force || sharedForced) && (!probe || sharedProbed)) return result(value);
+      if (disposed || (!force || sharedForced) && (!probe || sharedProbed) && (periodic || !sharedPeriodic)) return result(value);
     }
-    const run = refreshCatalogOnce({ probe, force, throttleListing });
+    const run = refreshCatalogOnce({ probe, force, throttleListing, periodic });
     catalogRefresh = run;
+    catalogRefreshPeriodic = periodic;
     catalogRefreshForced = force;
     catalogRefreshProbed = probe;
     try {
@@ -522,7 +525,7 @@ function createModelRuntime({
   }
   const LISTING_MIN_INTERVAL_MS = 10 * 6e4;
   let lastListingAt = 0;
-  async function refreshCatalogOnce({ probe, force, throttleListing }) {
+  async function refreshCatalogOnce({ probe, force, throttleListing, periodic }) {
     const sources = {};
     let rows = null;
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
@@ -547,7 +550,7 @@ function createModelRuntime({
       freeCatalog = materializeCatalog(catalogStore.get().entries ?? []);
     }
     if (sources.free === void 0) sources.free = { ok: rows !== null, count: freeCatalog.length };
-    sources.sealed = await refreshSealedRoster();
+    if (!periodic) sources.sealed = await refreshSealedRoster();
     if (disposed) return { catalog, sources };
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length };
     if (disposed) return { catalog, sources };
@@ -574,25 +577,48 @@ function createModelRuntime({
     emitTopology();
     return probe ? { catalog, sources, probe: probed } : { catalog, sources };
   }
-  async function refreshSealedRoster() {
+  let sealedTimer;
+  let sealedRefresh;
+  function startSealedRefresh() {
+    if (disposed || sealedTimer !== void 0) return;
+    sealedTimer = setInterval(() => {
+      void refreshSealedLane().catch(() => {
+        if (!disposed) logger.warn?.("our-free-model: periodic EAC listing refresh failed");
+      });
+    }, 30 * 6e4);
+    sealedTimer.unref?.();
+  }
+  function refreshSealedRoster() {
     const credential = sealedCredential();
     if (credential === null) {
+      sealedRefresh = void 0;
       sealedCatalog = [];
       onSealedUnavailable();
       return { ok: true, count: 0, skipped: true };
     }
+    if (sealedRefresh && sealedRefresh.userToken === credential.userToken && sealedRefresh.base === credential.base) return sealedRefresh.promise;
+    const active = { base: credential.base, userToken: credential.userToken };
+    sealedRefresh = active;
+    active.promise = loadSealedRoster(credential, active).finally(() => {
+      if (sealedRefresh === active) sealedRefresh = void 0;
+    });
+    return active.promise;
+  }
+  async function loadSealedRoster(credential, active) {
+    const stale = () => sealedRefresh !== active || Object.hasOwn(credential, "userToken") && sealedCredential()?.userToken !== credential.userToken;
     try {
-      const rows = parseListing(await fetchSealedListing(credential, { signal: lifetime.signal }));
+      const listing = await fetchSealedListing(credential, { signal: lifetime.signal });
+      const rows = parseListing(listing);
       if (disposed) return;
-      if (Object.hasOwn(credential, "userToken") && sealedCredential()?.userToken !== credential.userToken) return { ok: false, count: sealedCatalog.length, skipped: true };
-      if (rows.length > 0) {
-        sealedCatalog = buildEacCatalog(rows);
-        catalogStore.update({ sealIds: rows });
-      }
-      return { ok: rows.length > 0, count: sealedCatalog.length };
+      if (stale()) return { ok: false, count: sealedCatalog.length, skipped: true };
+      const next = buildEacCatalog(rows);
+      if (next.length === 0 && listing.data.length !== 0) return { ok: false, count: sealedCatalog.length };
+      sealedCatalog = next;
+      catalogStore.update({ sealIds: rows });
+      return { ok: true, count: sealedCatalog.length };
     } catch (error) {
       if (disposed) return;
-      if (Object.hasOwn(credential, "userToken") && sealedCredential()?.userToken !== credential.userToken) return { ok: false, count: sealedCatalog.length, skipped: true };
+      if (stale()) return { ok: false, count: sealedCatalog.length, skipped: true };
       if (error?.code === CODE.credential) {
         sealedCatalog = [];
         catalogStore.update({ sealIds: [] });
@@ -604,6 +630,7 @@ function createModelRuntime({
     }
   }
   async function refreshSealedLane() {
+    if (disposed) return;
     await refreshSealedRoster();
     if (disposed) return;
     mergeCatalogs();
@@ -781,6 +808,7 @@ function createModelRuntime({
     adapter,
     refreshCatalog,
     refreshSealedLane,
+    startSealedRefresh,
     refreshAvailability,
     watchEgress,
     fetchListing,
@@ -836,6 +864,7 @@ function createModelRuntime({
     dispose() {
       if (disposed) return;
       disposed = true;
+      clearInterval(sealedTimer);
       lifetime.abort();
     }
   };

@@ -1504,6 +1504,7 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_extorigins code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;padding:3px 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 74%,transparent);color:var(--dsw-alias-label-secondary)}
 .ofm_extdetail .ofm_anntitle{font-size:16.5px}
 .ofm_extdetail .ofm_annsub{overflow-wrap:anywhere}
+.ofm_extdetail .ofm_annfoot{flex-wrap:wrap;row-gap:8px}
 .ofm_extdetail .ofm_annfoot .ofm_badge{margin-left:0}
 /* 更新内容：详情弹层里的 newest-first 发布说明列表 */
 .ofm_changelog{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}

@@ -78,6 +78,9 @@ const fetchImpl = async (input, init) => {
   }
   requests.push({ path: url.pathname, headers: new Headers(init?.headers), body })
   if (url.pathname === '/api/agent/v3/create_agent_task') {
+    if (mode === 'length') {
+      return new Response('event: thought\ndata: {"thought":"partial"}\n\nevent: turn_completion\ndata: {"finish_reason":"length"}\n\n')
+    }
     return new Response([
       'event: task_created',
       `data: ${JSON.stringify({ task_id: 'task-fixture', agent_run_id: 'run-fixture' })}`,
@@ -183,8 +186,22 @@ assert.equal(text2, 'It is 18C.')
 assert.equal(chunks2.filter(chunk => chunk.type === 'usage').at(-1)?.usage.totalTokens, 128, 'usage after turn_completion in the same chunk is retained')
 assert.equal(chunks2.at(-1).reason.kind, 'stop')
 
+mode = 'length'
+const partial = await collect({ provider: 'trae', model, maxTokens: 4096, messages: [userMessage] })
+assert.equal(requests.at(-1).body.max_tokens, undefined)
+assert.equal(partial.at(-1).reason.kind, 'max-tokens')
+assert.equal(partial.at(-1).traeRequestBudget, undefined, 'agent-v3 does not send a token budget')
+
 // ── module-level regressions ──────────────────────────────────────────────
 const mod = await import('../vendor/channel-pack/src/trae-agent-v3.ts')
+assert.deepEqual(mod.mergeAgentV3ToolArguments(['{"city":"Pa', 'ris"}']), { city: 'Paris' })
+assert.throws(() => mod.mergeAgentV3ToolArguments(['{"city":"Pa']), { code: 'TOOL_ARGUMENTS_INVALID' })
+await assert.rejects(
+  () => mod.translateAgentV3Response(new Response('event: tool_call\ndata: {"tool_name":"undeclared"}\n\nevent: turn_completion\ndata: {}\n\n'), {
+    conversationId: 'undeclared-tool', knownTools: new Set(['get_weather']),
+  }).text(),
+  { code: 'TOOL_ARGUMENTS_INVALID' },
+)
 assert.deepEqual(
   mod.mergeAgentV3ToolArguments(['{"file_path":"c:\\\\Users\\\\zh"}', '{"file_path":"ang\\\\.trae-cn\\\\"}', '{"file_path":"attachments\\\\a.md"}']),
   { file_path: 'c:\\Users\\zhang\\.trae-cn\\attachments\\a.md' },
@@ -271,11 +288,12 @@ assert.equal(uploadStep, 3, 'image upload is URL → PUT → commit')
 
 // ── tool-result images are uploaded and committed with the result ──────────
 const imageRequests = []
+const imageController = new AbortController()
 const imageFetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
   if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
   const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
-  imageRequests.push({ path: url.pathname, host: url.hostname, body })
+  imageRequests.push({ path: url.pathname, host: url.hostname, body, signal: init.signal })
   if (url.pathname === '/api/agent/v3/create_agent_task') {
     return new Response([
       'event: task_created',
@@ -319,7 +337,7 @@ const imgCall = { role: 'assistant', content: [{ type: 'tool-call', id: 'call_im
 const imgResult = {
   role: 'user',
   content: [{
-    type: 'tool-result', toolCallId: 'call_img',
+    type: 'tool-result', toolCallId: 'call_img', isError: true,
     content: [
       { type: 'text', text: '<path>x.png</path>' },
       { type: 'image', attachment: { attachmentId: 'sha256:tool-image', mediaType: 'image/png' } },
@@ -334,10 +352,13 @@ const imgChunks = []
 for await (const chunk of imageAdapter.stream({
   provider: 'trae', model, sessionId: 'session-image',
   messages: [imgUser, imgCall, imgResult],
+  signal: imageController.signal,
   tools: [viewImageTool],
 })) imgChunks.push(chunk)
 const commitReq = imageRequests.find(req => req.path === '/api/agent/v3/commit_toolcall_result')
 assert.ok(commitReq, 'the tool result turn commits')
+assert.equal(commitReq.body.toolcall_results[0].toolcall_status, 'error')
+assert.ok(imageRequests.slice(1).every(request => request.signal === imageController.signal), 'all upload and commit requests can be cancelled')
 assert.deepEqual(
   commitReq.body.toolcall_results[0].images,
   [{ url: 'bucket/tool.png', media_type: 'image/png' }],

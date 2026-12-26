@@ -252,7 +252,8 @@ function managementWith({ candidate, extensions }) {
   try {
     check('an empty native store is available', await read(), { available: true, revision: 0, packages: [] })
     const dispatch = candidate.dispatch
-    for (const status of [{}, { enabled: true, packages: [{}] }, undefined]) {
+    const current = { id: NATIVE_ID, version: '1.0.0', enabled: true }
+    for (const status of [{}, { enabled: true, packages: [{}] }, { enabled: true, packages: [current, current] }, undefined]) {
       candidate.dispatch = async ({ method }) => {
         assert.equal(method, 'packages.status')
         return status
@@ -265,7 +266,31 @@ function managementWith({ candidate, extensions }) {
       const answer = await post(action)
       check('an unavailable native store blocks ' + action, [answer.status, answer.body.error], [400, 'NATIVE_STATUS_UNAVAILABLE'])
     }
-    candidate.installed.push({ id: NATIVE_ID, version: '1.0.0', enabled: true })
+    candidate.dispatch = async () => ({ enabled: true, recoveryRequired: true, packages: [current] })
+    check('a store awaiting recovery is unavailable', await read(), {
+      available: false, packages: [], error: 'CANDIDATE_INSTALL_RECOVERY_NOT_READY',
+    })
+    candidate.installed.push(current)
+    candidate.dispatch = async call => {
+      if (call.method === 'packages.status' || call.method === 'packages.plan') return dispatch(call)
+      return { enabled: true, recoveryRequired: true, packages: [current] }
+    }
+    for (const action of ['install', 'toggle', 'uninstall']) {
+      const answer = await post(action)
+      check('recovery during ' + action + ' cannot report success', [answer.status, answer.body.error], [400, 'CANDIDATE_INSTALL_RECOVERY_NOT_READY'])
+    }
+    for (const [action, actual] of [
+      ['install', { ...current, version: '0.9.0' }],
+      ['install', { ...current, artifactDigest: 'b'.repeat(64) }],
+      ['toggle', { ...current, enabled: true }],
+    ]) {
+      candidate.dispatch = async call => {
+        if (call.method === 'packages.status' || call.method === 'packages.plan') return dispatch(call)
+        return { enabled: true, packages: [actual] }
+      }
+      const answer = await post(action)
+      check('an inconsistent ' + action + ' cannot report success', [answer.status, answer.body.error], [400, 'NATIVE_STATUS_UNAVAILABLE'])
+    }
     candidate.dispatch = async call => {
       if (call.method === 'packages.status' || call.method === 'packages.plan') return dispatch(call)
       return undefined

@@ -23,13 +23,27 @@ function useNavGlider(navRef: RefObject<HTMLElement | null>, page: Page, pluginC
   const gliderRef = useRef<HTMLSpanElement | null>(null)
   const mountedRef = useRef(false)
 
-  const move = useCallback((item: HTMLElement | null, instant = false) => {
+  const moveToSelected = useCallback((instant = false) => {
     const nav = navRef.current
     const glider = gliderRef.current
     if (!nav || !glider) return
+    const item = nav.querySelector<HTMLElement>('.console-nav-item.selected')
     if (!item) {
       glider.style.opacity = '0'
       return
+    }
+    const target = nav.querySelector<HTMLElement>('.console-nav-item:focus-visible') ?? item
+    const targetRect = target.getBoundingClientRect()
+    if (!glider.getClientRects().length) {
+      const navRect = nav.getBoundingClientRect()
+      nav.scrollLeft += targetRect.left - navRect.left - (nav.clientWidth - targetRect.width) / 2
+      return
+    }
+    const sidebar = nav.closest<HTMLElement>('.sidebar')
+    if (sidebar) {
+      const bounds = sidebar.getBoundingClientRect()
+      if (targetRect.top < bounds.top) sidebar.scrollTop += targetRect.top - bounds.top - 4
+      else if (targetRect.bottom > bounds.bottom) sidebar.scrollTop += targetRect.bottom - bounds.bottom + 4
     }
     const navRect = nav.getBoundingClientRect()
     const itemRect = item.getBoundingClientRect()
@@ -49,10 +63,6 @@ function useNavGlider(navRef: RefObject<HTMLElement | null>, page: Page, pluginC
     }
   }, [navRef])
 
-  const moveToSelected = useCallback((instant = false) => {
-    move(navRef.current?.querySelector<HTMLElement>('.console-nav-item.selected') ?? null, instant)
-  }, [move, navRef])
-
   useLayoutEffect(() => {
     moveToSelected(!mountedRef.current)
     mountedRef.current = true
@@ -63,9 +73,10 @@ function useNavGlider(navRef: RefObject<HTMLElement | null>, page: Page, pluginC
     if (!nav || typeof ResizeObserver !== 'function') return
     const observer = new ResizeObserver(() => moveToSelected(true))
     observer.observe(nav)
-    nav.querySelectorAll<HTMLElement>('.console-nav-item').forEach(item => observer.observe(item))
+    if (nav.parentElement) observer.observe(nav.parentElement)
+    nav.querySelectorAll('.nav-group').forEach(group => observer.observe(group))
     return () => observer.disconnect()
-  }, [page, pluginCount, moveToSelected])
+  }, [navRef, pluginCount, moveToSelected])
 
   return gliderRef
 }
@@ -249,9 +260,6 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
   // 装饰层挂到 document.body（见 motion/field.tsx 里的理由：外壳的
   // backdrop-filter 与 overflow 会成为 fixed 后代的裁剪容器）。
   useMotionField()
-  // 窄屏侧边栏是横向滚动条带：切页后把当前项滚进视野（居中）。
-  // 用 rect 差值而不是 offsetLeft —— 后者相对最近的定位祖先，
-  // 在条带布局下会算错。scrollTo 只作用于这个容器，不会顶走页面。
   const navRef = useRef<HTMLElement | null>(null)
   const gliderRef = useNavGlider(navRef, page, pluginPages.length)
   useEffect(() => {
@@ -265,6 +273,7 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
   const [roving, setRoving] = useState(page)
   useEffect(() => setRoving(page), [page])
   const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
     if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     const buttons = Array.from(navRef.current?.querySelectorAll<HTMLButtonElement>('.console-nav-item') ?? [])
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
@@ -274,26 +283,6 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
       : (current + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
     buttons[next]?.focus()
   }
-  useEffect(() => {
-    const nav = navRef.current
-    if (!nav) return
-    const scroll = () => {
-      if (nav.scrollWidth <= nav.clientWidth) return
-      const active = nav.querySelector<HTMLElement>('.console-nav-item.selected')
-      if (!active) return
-      const navRect = nav.getBoundingClientRect()
-      const activeRect = active.getBoundingClientRect()
-      const delta = activeRect.left - navRect.left - (nav.clientWidth - activeRect.width) / 2
-      // 不用 behavior:'smooth' —— 无头/低功耗环境下可能被跳过，
-      // 结果活动项留在视野外。这里直接跳到位，可靠优先。
-      nav.scrollLeft = Math.max(0, nav.scrollLeft + delta)
-    }
-    scroll()
-    // 首帧布局未稳定时再补一次；窗口尺寸变化（桌面→窄屏）也要重算。
-    const timer = window.setTimeout(scroll, 120)
-    window.addEventListener('resize', scroll)
-    return () => { window.clearTimeout(timer); window.removeEventListener('resize', scroll) }
-  }, [page])
   const groups: NavGroup[] = pluginPages.length === 0 ? CORE_NAVIGATION : [...CORE_NAVIGATION, {
     label: t('nav.pluginsGroup'),
     items: pluginPages.map(entry => ({ id: entry.id, name: entry.title, icon: pageIcon(entry.icon) })),

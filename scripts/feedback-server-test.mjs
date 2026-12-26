@@ -227,7 +227,9 @@ try {
         assert.equal(files.length, 1)
         const file = path.join(dataDir, files[0])
         assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).title, name)
-        assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+        const stat = fs.lstatSync(file)
+        assert.ok(stat.isFile())
+        if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o600)
       } finally { proxy.close() }
     })
   }

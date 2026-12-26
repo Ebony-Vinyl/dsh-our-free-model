@@ -1821,6 +1821,9 @@ async function verifyTraeHostTerminals() {
       assert.deepEqual(result.chunks.filter(row => row.type === 'usage').map(row => row.usage.outputTokens), [234])
     }
     const used = traeSse('token_usage', { prompt_tokens: 60, completion_tokens: 47 })
+    const resumed = await run(text + used + length, { direct })
+    assert.deepEqual(resumed.calls.map(body => body.max_tokens), [32_000, 8192])
+    assert.equal(resumed.end.kind, 'stop')
     for (const tail of [traeSse('error', { isQueued: true, retryAfterSeconds: 0 }), traeSse('done', { finish_reason: 'stop' }),
       traeSse('token_usage', {}) + limit]) {
       const billed = await run(used + tail, { direct })
@@ -1921,7 +1924,7 @@ async function verifyTraeHostTerminals() {
     assert.equal(recovered.samples[0].failure.code, 'OUTPUT_LIMIT')
   }
   for (const [body, settings] of [[spent + length, { maxTokens: 16_000 }], [spent + length, { maxMode: false }],
-    [spent + length, { disabled: true }], [thought + length], [spent + text + length], [spent + tool + length],
+    [spent + length, { disabled: true }], [thought + length], [text + length], [spent + text + length], [spent + tool + length],
     [spent + 'event: done\ndata: {'], [spent + traeSse('error', null)]]) {
     const result = await run(body, settings)
     assert.equal(result.calls.length, 1, 'no checkpoint replay for unsafe or exhausted turns')
@@ -2052,6 +2055,12 @@ async function verifyTraeRawChat(TraeAdapter) {
     assert.equal(large.chunks.find(row => row.type === 'usage').usage.outputTokens, 59_539)
     assert.equal(large.chunks.find(row => row.type === 'text-delta').text, 'answer')
     assert.equal(large.chunks.at(-1).reason.kind, 'stop')
+    const answerLimit = await run({ maxTokens: 131_072, stream: answer + traeSse('done', { finish_reason: 'length' }) })
+    assert.equal(answerLimit.chunks.at(-1).reason.kind, 'max-tokens')
+    assert.equal(answerLimit.chunks.at(-1).traeRequestBudget, answerLimit.body.max_tokens, '1214 length reports the capped wire budget')
+    const answerEof = await run({ stream: answer })
+    assert.equal(answerEof.chunks.at(-1).reason.kind, 'max-tokens')
+    assert.equal(answerEof.chunks.at(-1).traeRequestBudget, undefined, 'an EOF cut never claims a known token budget')
     const pascal = [dev, max].map(d => ({ ModelName: ' ' + d.model_name + ' ', MaxTokens: String(d.max_tokens) }))
     const alternate = await run({ details: pascal, sessionId: 'fixture-chat' })
     assert.equal(alternate.body.model_name, max.model_name)

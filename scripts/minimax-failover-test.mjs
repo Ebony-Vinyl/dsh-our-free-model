@@ -78,6 +78,7 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
   let failAll = false
   let rateLimitMode = false
   let rateLimitHeaders = () => ({})
+  let onReadErrorBody
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input instanceof Request ? input.url : input)
     // 模型目录：让它失败并回退兜底表，避免测试依赖远端目录形状。
@@ -86,10 +87,12 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
     calls.push(token)
     if (rateLimitMode) {
       if (failAll || token === 'fixture-token-empty') {
-        return new Response(RATE_LIMIT_BODY, {
+        const response = new Response(RATE_LIMIT_BODY, {
           status: 429,
           headers: { 'content-type': 'application/json', ...rateLimitHeaders() },
         })
+        if (onReadErrorBody) response.text = onReadErrorBody
+        return response
       }
       return new Response(SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }
@@ -99,7 +102,7 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
     return new Response(SSE, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
 
-  const collect = async () => {
+  const collect = async signal => {
     const chunks = []
     for await (const chunk of adapter.stream({
       provider: PROVIDER,
@@ -107,6 +110,7 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
       messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
       system: '',
       maxTokens: 16,
+      signal,
     })) chunks.push(chunk)
     return chunks
   }
@@ -156,6 +160,29 @@ async function checkSite(ctx, adapters, creds, PROVIDER) {
     await pool.clearModelRateLimits(accounts[0].id)
     await pool.clearModelRateLimits(accounts[1].id)
     calls.length = 0
+
+    // 429 到达时请求被取消：不能继续选取备用账号，或给后续请求留下冷却。
+    const controller = new AbortController()
+    rateLimitHeaders = () => {
+      controller.abort()
+      return {}
+    }
+    await assert.rejects(collect(controller.signal), { name: 'AbortError' })
+    assert.deepEqual(calls, [accounts[0].token], 'cancelled request does not send a second attempt')
+    assert.equal(marksOf(accounts[0].id), undefined, 'cancelled request does not persist a new cooldown')
+    calls.length = 0
+    rateLimitHeaders = () => ({})
+
+    const reading = new AbortController()
+    onReadErrorBody = async () => {
+      reading.abort()
+      throw reading.signal.reason
+    }
+    await assert.rejects(collect(reading.signal), { name: 'AbortError' })
+    assert.deepEqual(calls, [accounts[0].token])
+    assert.equal(marksOf(accounts[0].id), undefined, 'aborting the error body does not persist a cooldown')
+    calls.length = 0
+    onReadErrorBody = undefined
 
     const defaultStarted = Date.now()
     const first429 = await collect()

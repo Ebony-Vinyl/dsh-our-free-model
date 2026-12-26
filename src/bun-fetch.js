@@ -2,7 +2,7 @@ import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, mkd
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { PassThrough, Readable } from 'node:stream';
+import { PassThrough } from 'node:stream';
 import { DATA_DIR_NAME, resolveDshHome } from './store.js';
 
 /**
@@ -372,9 +372,27 @@ export async function bunFetch(url, init = {}, options = {}) {
         header = null;
         if (!empty) {
           body = new PassThrough();
-          // toWeb propagates cancel() to destroy(); destroy terminates the worker.
-          body.on('close', () => { if (!stopped) { stopped = true; stop(); } });
-          const webBody = Readable.toWeb(body, { strategy: { highWaterMark: 64 * 1024, size: chunk => chunk.byteLength } });
+          let cancelled = false;
+          const iterator = body[Symbol.asyncIterator]();
+          const webBody = new ReadableStream({
+            async pull(controller) {
+              try {
+                const { done, value } = await iterator.next();
+                if (cancelled) return;
+                if (done) controller.close();
+                else controller.enqueue(value);
+              } catch (error) {
+                if (!cancelled) controller.error(error);
+              }
+            },
+            cancel() {
+              cancelled = true;
+              stopped = true;
+              child.stdout.unpipe(body);
+              body.destroy();
+              stop();
+            },
+          }, { highWaterMark: 64 * 1024, size: chunk => chunk.byteLength });
           const response = new Response(webBody, { status: meta.status, statusText: meta.statusText, headers });
           receivedHeaders = true;
           if (rest.length) child.stdout.unshift(rest);

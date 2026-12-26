@@ -237,8 +237,11 @@ test('a package disabled at startup initializes when enabled later in the same p
     name: 'Synthetic enable fixture', description: 'Offline lifecycle fixture.', author: 'OFM', license: 'MIT',
     main: 'main.mjs', files: ['main.mjs', 'host.mjs'],
     permissions: { network: [], secrets: [], storage: false },
-    contributes: { tools: [{ id: 'state', name: 'State fixture', description: 'Synthetic lifecycle fixture.',
-      inputSchema: {}, permissions: [], accountRequired: false, idempotent: true }] },
+    contributes: {
+      tools: [{ id: 'state', name: 'State fixture', description: 'Synthetic lifecycle fixture.',
+        inputSchema: {}, permissions: [], accountRequired: false, idempotent: true }],
+      hooks: [{ id: 'state-hook', event: 'messages', priority: 0, errorPolicy: 'fail-closed', cancellable: false }],
+    },
   }
   fs.writeFileSync(path.join(sourceDirectory, 'ofm-plugin.json'), JSON.stringify(manifest))
   fs.writeFileSync(path.join(sourceDirectory, 'ofm-build.json'), JSON.stringify({ schemaVersion: 1, files, licenseFiles: ['LICENSE'], noticeFiles: [] }))
@@ -246,7 +249,7 @@ test('a package disabled at startup initializes when enabled later in the same p
   fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), 'export function createPlugin() { return {} }\n')
   fs.writeFileSync(path.join(sourceDirectory, 'host.mjs'), `const probes = globalThis.__ofmEnableInitProbe ??= new Map()
 export function createCalcHostServices({ configuration = {}, settings } = {}) {
-  return { services: {}, async initialize() {
+  return { services: { hooks: { handle: () => ({ payload: { handled: true } }) } }, async initialize() {
     const attempt = (probes.get(configuration.probe) ?? 0) + 1
     probes.set(configuration.probe, attempt)
     const saved = await settings.read()
@@ -262,6 +265,10 @@ export function createCalcHostServices({ configuration = {}, settings } = {}) {
   const { buildPackage } = await import(pathToFileURL(artifactLib).href)
   const artifactsRoot = path.join(root, 'artifacts')
   const built = buildPackage({ sourceDirectory, artifactsRoot })
+  const manifestPath = path.join(sourceDirectory, 'ofm-plugin.json')
+  fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: '2.0.0' }))
+  const upgrade = buildPackage({ sourceDirectory, artifactsRoot })
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest))
   const { buildNativeRegistry } = await import(pathToFileURL(path.join(extensionsRoot, 'scripts/artifact-lib/native-registry.mjs')).href)
   const indexFile = path.join(root, 'native-registry.json')
   buildNativeRegistry({ artifactsRoot, outputFile: indexFile })
@@ -303,6 +310,8 @@ export function createCalcHostServices({ configuration = {}, settings } = {}) {
   await stop()
 
   call = await start([2])
+  const hook = () => candidate.applyHooks({ eventId: 'hook-check', sessionId: 'hook-session', occurredAt: Date.now(), type: 'messages', payload: {} })
+  assert.deepEqual((await hook()).outcomes, [])
   const booted = await call('packages.status')
   assert.equal(booted.packages.find(row => row.id === built.id).enabled, false)
   assert.equal(booted.recoveryRequired, false)
@@ -322,6 +331,13 @@ export function createCalcHostServices({ configuration = {}, settings } = {}) {
   await call('packages.disable', { id: built.id })
   await call('packages.enable', { id: built.id })
   assert.equal(attempts(), 3, 'disabling and re-enabling keeps the initialized host')
+  assert.deepEqual((await hook()).event.payload, { handled: true })
+  await call('packages.install', { request: { id: built.id, version: upgrade.version } })
+  assert.deepEqual((await hook()).outcomes, [], 'a replacement cannot inherit hooks from the previous digest')
+  await call('packages.uninstall', { id: built.id })
+  assert.deepEqual((await hook()).event.payload, { handled: true }, 'restoring the builtin reactivates its binding')
+  await call('packages.uninstall', { id: built.id })
+  assert.deepEqual((await hook()).outcomes, [], 'removing a package leaves other requests usable')
   await stop()
 })
 

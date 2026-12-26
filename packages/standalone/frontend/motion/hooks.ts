@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { clamp, easeOutExpo, lerp, motionAllowed, onFrame, saveMotionPreference } from './index'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { clamp, easeOutExpo, lerp, motionAllowed, motionPreference, onFrame, saveMotionPreference } from './index'
 import { createMagneticDetents, type MagneticDetentController, type MagneticDetentOptions } from './gesture'
 import { subscribeMotionQuality } from './quality'
 
@@ -116,10 +116,7 @@ export function useMagneticDetents(options: MagneticDetentOptions): RefObject<Ma
 }
 
 export function useMotionSetting(): [boolean, (next: boolean) => void] {
-  const [on, setOn] = useState(() => {
-    try { return window.localStorage?.getItem('ofm-motion') !== 'off' } catch { return true }
-  })
-  const toggle = useCallback((next: boolean) => { setOn(next); saveMotionPreference(next) }, [])
-  useEffect(() => { saveMotionPreference(on) }, [on])
-  return [on, toggle]
+  const [on, setOn] = useState(motionPreference)
+  useLayoutEffect(() => subscribeMotionQuality(state => setOn(state.enabled)), [])
+  return [on, saveMotionPreference]
 }
