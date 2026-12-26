@@ -30,7 +30,7 @@ import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import { LobsteraiAdapter } from './lobsterai-adapter.js'
 import { QoderAdapter } from './qoder-adapter.js'
 import { ClineAdapter } from './cline-adapter.js'
-import { ZcodeAdapter } from './zcode-adapter.js'
+import { ZcodeAdapter, ZcodeAdmissionError } from './zcode-adapter.js'
 import { TraeAdapter } from './trae-adapter.js'
 import { isRateLimited, parseRateLimitError } from './rate-limit.js'
 import { lobsteraiProductById } from './lobsterai-product.js'
@@ -42,7 +42,11 @@ import { MinimaxAdapter } from './minimax-adapter.js'
 import { RaccoonAdapter } from './raccoon-adapter.js'
 import { LoomyAdapter } from './loomy-adapter.js'
 import { TRAE } from './trae-product.js'
-import { traeChatIdentitySeed, TRAE_CATALOG_FUNCTIONS, isTraePlanRestricted, TRAE_BATCH_MODELS_PATH, parseTraeBatchModelList, traeSOLOHeaders } from './trae.js'
+import {
+  traeChatIdentitySeed, isTraePlanRestricted, TRAE_BATCH_MODELS_PATH,
+  parseTraeBatchModelList, traeSOLOHeaders, traeCatalogHosts, traeCatalogRequestBody,
+  TRAE_CATALOG_REFERER,
+} from './trae.js'
 import { GEMINI, GEMINI_DEFAULT_PROJECT, GEMINI_SESSION_LANE_SMOKE } from './gemini.js'
 import { LOOMY } from './loomy-product.js'
 import { MINIMAX } from './minimax-product.js'
@@ -198,28 +202,36 @@ async function probeTraeCatalog(
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
 ): Promise<TraeRemoteModel[]> {
-  const response = await fetchImpl(`${TRAE.agentHost}${TRAE_BATCH_MODELS_PATH}`, {
-    method: 'POST',
-    headers: traeSOLOHeaders(credential, TRAE, false),
-    body: JSON.stringify({
-      functions: TRAE_CATALOG_FUNCTIONS,
-      agent_type: '',
-      current_config_info: { config_name: '', is_custom_model: false },
-      mode_type: 0,
-      access_type: 0,
-      ab_force_vids: '',
-      ab_autotest_advanced_mode: 0,
-      show_custom_model: true,
-    }),
-    signal,
-  })
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {})
-    throw new Error(`TRAE 目录拉取失败：HTTP ${response.status}`)
+  const hosts = traeCatalogHosts(TRAE)
+  const body = JSON.stringify(traeCatalogRequestBody())
+  let lastFailure = ''
+  for (let index = 0; index < hosts.length; index += 1) {
+    const host = hosts[index]
+    let response: Response
+    try {
+      response = await fetchImpl(`${host}${TRAE_BATCH_MODELS_PATH}`, {
+        method: 'POST',
+        headers: traeSOLOHeaders(credential, TRAE, false, 0, TRAE_CATALOG_REFERER),
+        body,
+        signal,
+      })
+    } catch (error) {
+      if (signal.aborted) throw error
+      lastFailure = `${host} ${error instanceof Error ? error.message : String(error)}`
+      continue
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
+      lastFailure = `${host} HTTP ${response.status}`
+      // 4xx 是凭据/请求问题，换域名只会掩盖；只有 5xx 才回退旧域名。
+      if (response.status < 500) throw new Error(`TRAE 目录拉取失败：HTTP ${response.status}`)
+      continue
+    }
+    const models = parseTraeBatchModelList(await response.json() as unknown, TRAE.channels)
+    if (models.length === 0) throw new Error('TRAE 目录拉取失败：响应中没有可用模型')
+    return models
   }
-  const models = parseTraeBatchModelList(await response.json() as unknown, TRAE.channels)
-  if (models.length === 0) throw new Error('TRAE 目录拉取失败：响应中没有可用模型')
-  return models
+  throw new Error(`TRAE 目录拉取失败：${lastFailure || '网络不可用'}`)
 }
 
 /** 用真实适配器对指定账号的指定模型发一次最小请求。 */
@@ -344,6 +356,7 @@ async function probeWithAdapter(
       resolveCredential: async () => credential as ZcodeCredential,
       refresh: async () => {},
       product: zcodeProduct,
+      ...(fetchImpl === undefined ? {} : { fetchImpl }),
     })
   } else if (entry.provider === LOOMY.id) {
     // Loomy（讯飞）→ LoomyAdapter。
@@ -473,7 +486,7 @@ async function probeWithAdapter(
     return { modelId, ok: true, ms: Date.now() - startedAt }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (isRateLimitFailure(error)) {
+    if (!(error instanceof ZcodeAdmissionError) && isRateLimitFailure(error)) {
 
       // 把它往后推。这里必须把它解析出来一并回传，否则调用方只能保留存储里的旧值，
       // 旧值过期后 UI 就不再渲染「限额重置」（表现为"重测说仍受限、卡片却没有"）。

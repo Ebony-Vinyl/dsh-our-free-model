@@ -6,28 +6,27 @@
  * 本模块重构自 trae-mate 的 `checkin.rs` + `credits.rs`，并已按官方
  * TRAE CN 1.107.1 客户端的签到路径校正请求形态（issue #1342）：
  *
- * - **请求头**：`Content-Type` + `Authorization` + 5 个设备头
- *   （`x-device-id` / `x-device-brand` / `x-device-type` / `x-os-version` /
- *   `x-app-version`），见 {@link traeCheckinHeaders}
+ * - **请求头**：3.4.38 官方 status 抓包的 29 个头（Market/VSCode、版本/包类型、
+ *   区域/请求 ID、渠道、设备与 TTNet 追踪头），见 {@link traeCheckinHeaders}
  * - **设备身份稳定**：每个账号的 `X-Device-Id` 基于 user_id 确定性派生 15 位数字
- * - **body 含 `req_source`**（SOLO = 2），status 与 claim 都是 POST
+ * - **body 含 `req_source`**（官方 3.4.38 = 1），status 与 claim 都是 POST
  * - **积分余额 body 含 `require_usage: true`**
  * - **错误分类与冷却**：PlanLimit/SoftRate/SessionDead 等有冷却时间
  *
  * ## 签到
  *
  * 状态查询：
- *   POST /trae/api/v2/ug/checkin_credits/status → body {"req_source": 2}
+ *   POST /trae/api/v2/ug/checkin_credits/status → body {"req_source": 1}
  *   响应: { checked_in: bool, credits: int64, enable: bool }
  *
  * 领取：
- *   POST /trae/api/v2/ug/checkin_credits/claim → body {"req_source": 2}
+ *   POST /trae/api/v2/ug/checkin_credits/claim → body {"req_source": 1}
  *   响应: { code: 0, message: "success" }
  *
  * ## 积分余额
  *
  *   POST /trae/api/v2/pay/ide_user_ent_usage
- *   body {"require_usage": true, "req_source": 2}
+ *   body {"require_usage": true, "req_source": 1}
  *   响应: { user_entitlement_pack_list: [ ... ] }
  *   remain = ∑(credits_limit - credits_amount)
  *
@@ -48,7 +47,7 @@ import {
   type TraeCredential,
 } from './trae.js'
 import type { TraeProduct } from './trae-product.js'
-import { traeErrorFields } from './trae-errors.js'
+import { TRAE_EDGE_BLOCKED_STATUS, traeErrorFields } from './trae-errors.js'
 import type { CheckinStatus, ClaimOutcome, CreditBalance, CreditPackage } from './credits.js'
 
 // ── 错误分类与冷却时间（对齐 trae-mate `cooldown.rs`）──
@@ -57,12 +56,15 @@ import type { CheckinStatus, ClaimOutcome, CreditBalance, CreditPackage } from '
  * 签到错误分类，每类对应不同冷却策略。
  */
 export interface TraeCheckinError {
-  type: string     // PlanLimit | SoftRate | SessionDead | Identity | NotFound | Server | Client | BusinessError | Unknown
+  type: string     // PlanLimit | SoftRate | SessionDead | Identity | EdgeBlocked | NotFound | Server | Client | BusinessError | Unknown
   cooldownSecs: number // -1=永久, 0=不冷却, >0=冷却秒数
 }
 
 /** 账号在签到接口被上游认证拒绝时返回的原文（#1328）。 */
 const TRAE_CHECKIN_AUTH_MARKER = 'not able to authenticate you'
+
+/** 边缘节点拒绝（HTTP 444）的有限冷却时间；不自动重试。 */
+export const TRAE_EDGE_BLOCKED_COOLDOWN_SECS = 300
 
 /**
  * 分类签到错误，返回类型与冷却时间。
@@ -73,6 +75,7 @@ const TRAE_CHECKIN_AUTH_MARKER = 'not able to authenticate you'
  * - HTTP 401 → SessionDead, 永久
  * - HTTP 404 → NotFound, 60s
  * - 5xx → Server, 600s
+ * - HTTP 444 → EdgeBlocked, 300s（边缘层拒绝，不是登录失效）
  * - 其余响应含明确认证拒绝文案 → Identity, 60s
  * - 其余 4xx → Client, 600s
  * - 业务码非0 → BusinessError, 300s
@@ -85,6 +88,9 @@ export function classifyTraeCheckinError(
 ): TraeCheckinError {
   if (httpStatus === 200 && code === 1005) {
     return { type: 'PlanLimit', cooldownSecs: 43_200 }
+  }
+  if (httpStatus === TRAE_EDGE_BLOCKED_STATUS) {
+    return { type: 'EdgeBlocked', cooldownSecs: TRAE_EDGE_BLOCKED_COOLDOWN_SECS }
   }
   if (httpStatus === 401) {
     return { type: 'SessionDead', cooldownSecs: -1 }
@@ -217,7 +223,8 @@ type TraeCheckinFailure = Extract<ClaimOutcome, { kind: 'failed' }> & { errorTyp
 
 function checkinFailure(httpStatus: number, code: number | undefined, message: string): TraeCheckinFailure {
   const { type, cooldownSecs } = classifyTraeCheckinError(httpStatus, code, message)
-  const reason = type === 'Identity' || type === 'SessionDead' ? '签到认证被拒，请在官方客户端确认登录状态'
+  const reason = type === 'EdgeBlocked' ? '上游边缘节点拒绝了签到请求（可能是协议/设备指纹或风控拦截，不是登录失效），本次不会自动重试，请稍后再试'
+    : type === 'Identity' || type === 'SessionDead' ? '签到认证被拒，请在官方客户端确认登录状态'
     : type === 'SoftRate' ? '签到过于频繁，请稍后再试'
     : type === 'PlanLimit' ? '当前套餐不支持签到'
     : code === TRAE_CHECKIN_BUSY_CODE ? '签到人数过多，请稍后再试'
@@ -267,9 +274,9 @@ export async function precheckTraeCheckin(
  * 对齐官方客户端 `_requestCheckinCredits` 的请求形态（issue #1342），
  * 相对 trae-mate 的差异：
  *
- * 1. **请求头**：只发 `Content-Type` + `Authorization` + 5 个设备头
+ * 1. **请求头**：3.4.38 官方 29 头（Market/VSCode、版本、渠道、设备、TTNet）
  * 2. **设备身份**：基于 `credential.uid` 确定性派生，每个账号独立稳定
- * 3. **Body**：`{"req_source":2}`
+ * 3. **Body**：`{"req_source":1}`
  * 4. 领取只发送一次，成功须回读当日签到状态确认。中断不能证明领取没有生效。
  * 5. **错误分类**：返回分类信息供调用方做冷却
  *
@@ -311,7 +318,7 @@ export async function claimTraeDailyCheckin(
  * 查询积分余额（对齐 trae-mate `calc_remaining_credits`）。
  *
  * 请求形态与签到相同：客户端的设备头 + 基于 user_id 的设备身份。
- * body 使用 `{"require_usage": true, "req_source": 2}`。
+ * body 使用 `{"require_usage": true, "req_source": 1}`。
  */
 export async function fetchTraeCreditBalance(
   credential: TraeCredential,

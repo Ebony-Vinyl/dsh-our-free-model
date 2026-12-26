@@ -35,11 +35,20 @@ export type TraeErrorKind =
   | 'quota-exceeded'
   /** 404 → 短冷却且不累计 errCount。 */
   | 'not-found'
+  /**
+   * HTTP 444：上游边缘节点直接拒绝（协议/设备指纹/风控），不是登录失效。
+   *
+   * 该状态不进入账号冷却、不触发换号或自动重试；调用方应如实提示用户。
+   */
+  | 'edge-blocked'
   /** 5xx 上游故障。 */
   | 'server'
   /** 其他 4xx / 业务错误。 */
   | 'client'
   | 'body-too-large'
+
+/** 上游边缘节点直接拒绝请求的 HTTP 状态码。 */
+export const TRAE_EDGE_BLOCKED_STATUS = 444
 
 export function traeEmbeddedClientStatus(message: string): number | undefined {
   if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413
@@ -102,6 +111,8 @@ function textBusinessCode(text: string): number | undefined {
 export function classifyTraeFields(status: number, { code, message = '' }: TraeErrorFields): TraeErrorKind {
   const embedded = traeEmbeddedClientStatus(message)
   if (status === 413 || (status < 500 && (embedded === 413 || code === 413))) return 'body-too-large'
+  // 444 是边缘层拒绝，优先于响应体里的业务码；不能按普通 4xx 处理成登录失效。
+  if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return 'edge-blocked'
   const businessCode = code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
   if (businessCode === 1005) return 'hard-plan'
   if (businessCode === 4008) return 'quota-exceeded'
@@ -123,10 +134,10 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
 /**
  * 该类别是否应当触发「换下一个账号」。
  *
- * 除 `none` 和 `hard-plan` 外的类别换号。
+ * 除 `none`、`hard-plan`、`body-too-large` 与 `edge-blocked` 外的类别换号。
  */
 export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
-  return kind !== 'none' && kind !== 'hard-plan' && kind !== 'body-too-large'
+  return kind !== 'none' && kind !== 'hard-plan' && kind !== 'body-too-large' && kind !== 'edge-blocked'
 }
 
 /**
@@ -138,6 +149,7 @@ export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
  * - `quota-exceeded`：配额超限（长冷却）
  *
  * `session-dead` 与 `server` / `client` 不记限流标记——它们不是限流。
+ * `edge-blocked` 也不记：换号/冷却都无法改变边缘层对当前出口的判定。
  */
 export function recordsTraeRateLimit(kind: TraeErrorKind): boolean {
   return kind === 'identity' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'

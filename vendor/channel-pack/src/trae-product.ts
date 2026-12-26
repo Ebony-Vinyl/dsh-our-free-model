@@ -7,7 +7,8 @@
  * 以及上游项目 `Sliverkiss/traework2api` 的实测结果。
  *
  * - API 端点：`trae2api/internal/upstream/constants.go`（实测可用的 SOLO 免费通道）；
- * - 客户端常量：版本号 `0.1.52` / `20261124`（上游按版本码选名册；`20260811` 只返回旧名册，缺 8 个新 config）；
+ * - 客户端常量：官方 TRAE CN 1.107.1 / appVersion `3.4.38`、版本码 `20261124`
+ *   （上游按版本码选名册；`20260811` 只返回旧名册，缺 8 个新 config）；
  * - 兜底模型表：`trae2api/internal/server/handler.go:247-280` 的 staticModels；
  * - 登录 URL 格式：`trae2api/internal/server/login.go` 的 `BuildLoginURL`。
  *
@@ -47,6 +48,14 @@ export interface TraeProduct {
   displayName: string
   /** 上游 API 基址（Agent 服务：对话 + 模型列表）。 */
   agentHost: string
+  /**
+   * 模型目录基址（`batch_get_detail_param`）；缺省回退 {@link agentHost}。
+   *
+   * 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的目录请求发往
+   * `api5-normal.mchost.guru`；网络失败或 5xx 时仍回退旧的
+   * `trae-api-cn.mchost.guru`，避免既有用户被新域名阻断。
+   */
+  catalogHost?: string
   /** 签到/积分/Ug 基址。 */
   ugHost: string
   /** OAuth/认证基址（ExchangeToken / GetUserInfo）。 */
@@ -58,13 +67,14 @@ export interface TraeProduct {
   /** App ID（请求头 X-App-Id）。 */
   appId: string
   /**
-   * IDE 版本号（控制模型可用性：0.1.52 才能用 glm-5.3）。
+   * IDE/客户端版本号（`X-Ide-Version` / `X-App-Version`）。
    *
-   * 版本号是「模型可用的准入条件」—— 上游按 `X-Ide-Version` / `X-App-Version-Code`
-   * 决定哪些模型可以返回，版本过低时 glm-5.3 等新模型会报 `4001 param is invalid`。
+   * 官方 TRAE CN 1.107.1 的 `product.json` 里 `appVersion=3.4.38`，同机抓包
+   * 的模型目录与签到请求都发送这个值。历史实现固定 `0.1.52`，与 3.4.38
+   * 官方客户端不一致（issue #1460）。
    */
   ideVersion: string
-  /** IDE 版本号代码（日期式，如 `20260811`）。 */
+  /** IDE 版本号代码（日期式；3.4.38 为 `20261124`）。 */
   ideVersionCode: string
   /** 设备品牌（请求头 X-Device-Brand）。 */
   deviceBrand: string
@@ -95,12 +105,12 @@ export interface TraeProduct {
   /**
    * **可调用通道白名单**，**顺序即优先级**。
    *
-   * 真实 CN IDE 用 `batch_get_detail_param` 一次查 22 个 function，每个
+   * 真实 CN IDE 3.4.38 用 `batch_get_detail_param` 一次查 11 个 function，每个
    * function 各自一套模型目录；同一条目在不同通道的可用性（`is_custom_model`
    * / `is_invisible_to_user` / `config_switch`）**可以不同**，而且
    * **模型只在列出它的通道里可调用**（发错通道 → 流内错误码）。
    *
-   * ⚠️ **本表是白名单，不只是排序表**（Issue IKJOZ7）：上游下发的 22 个
+   * ⚠️ **本表是白名单，不只是排序表**（Issue IKJOZ7）：上游下发的 11 个
    * function 里，**只有一部分**在本插件的推理端点
    * （`/api/agent/v3/llm_utils_chat`）下真正可调用。此前实现让 `parseTraeBatchModelList`
    * 「目录声明了什么通道就照着发什么通道」，于是 38 条目录里有 **19 条（50%）**
@@ -181,12 +191,38 @@ export interface TraeProduct {
 
 /** 上游 API 基址（Agent 服务）。 */
 export const TRAE_AGENT_HOST = 'https://trae-api-cn.mchost.guru'
+/** 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的模型目录基址。 */
+export const TRAE_CATALOG_HOST = 'https://api5-normal.mchost.guru'
+/** 官方客户端版本（`product.json` 的 `appVersion`）。 */
+export const TRAE_APP_VERSION = '3.4.38'
+/** 官方客户端版本代码（目录/签到请求头 `20261124`）。 */
+export const TRAE_APP_VERSION_CODE = '20261124'
+/** 官方包类型（`package-type`）。 */
+export const TRAE_PACKAGE_TYPE = 'stable_cn'
+/** 官方 Market/VSCode 客户端版本（签到 `x-market-client-id`）。 */
+export const TRAE_MARKET_VSCODE_VERSION = '1.107.1'
+/** 官方 LSCBD 渠道号（`x-lscbd-aid`）。 */
+export const TRAE_LSCBD_AID = '787976'
+/** 官方 LSCBD 平台（`x-lscbd-platform`）。 */
+export const TRAE_LSCBD_PLATFORM = 'windows'
 /** 签到/积分/Ug 基址。 */
 export const TRAE_UG_HOST = 'https://api.trae.cn'
 /** OAuth/认证基址。 */
 export const TRAE_OAUTH_HOST = 'https://api.trae.com.cn'
 /** 登录门户基址。 */
 export const TRAE_CONSOLE_HOST = 'https://www.trae.cn'
+
+/** 读取非空环境变量；空白值按缺省处理。 */
+function envValue(name: string, fallback: string): string {
+  const raw = process.env[name]
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  return value.length > 0 ? value : fallback
+}
+
+/** 读取基址类环境变量，去掉尾部斜杠。 */
+function envHost(name: string, fallback: string): string {
+  return envValue(name, fallback).replace(/\/+$/, '')
+}
 
 /**
  * 兜底模型目录（32 个，对齐 Go 端 staticModels）。
@@ -342,12 +378,13 @@ export const TRAE: TraeProduct = {
   id: 'trae',
   displayName: 'TRAE (字节)',
   agentHost: TRAE_AGENT_HOST,
+  catalogHost: envHost('DSH_TRAE_CATALOG_HOST', TRAE_CATALOG_HOST),
   ugHost: TRAE_UG_HOST,
   oauthHost: TRAE_OAUTH_HOST,
   consoleHost: TRAE_CONSOLE_HOST,
   clientId: 'en1oxy7wnw8j9n',
   appId: '6eefa01c-1036-4c7e-9ca5-d891f63bfcd8',
-  ideVersion: '0.1.52',
+  ideVersion: TRAE_APP_VERSION,
   /**
    * IDE 版本号代码（上游按这个数值**选模型名册**）。
    *
@@ -376,20 +413,18 @@ export const TRAE: TraeProduct = {
    *
    * 按通道的 config 数：`solo_agent` 78 → 88，`solo_agent_remote` 78 → 82。
    *
-   * 取 `20261124` 而不是官方客户端当前的 `20261217`：两者返回的名册**完全
-   * 相同**（126 个，逐名比对无差异），而 `20261124` 是 TRAE CN 3.4.38 发送的
-   * 值。
-   *
-   * ⚠️ 只改版本码、**不改 `ideVersion`** 是安全的：上游并不要求两者成对
-   * （`trae.ts` 里那条「必须成对」的实测记录针对的是把版本码改成客户端的
-   * `20260212` 而版本仍为 `0.1.52` 的**另一组**取值）。本改动保持
-   * `ideVersion` 不变，只把版本码提到 `20261124`。
+   * 3.4.38 官方客户端发送的组合是 `ideVersion=3.4.38` +
+   * `ideVersionCode=20261124`；本配置两者一起对齐（issue #1460）。
+   * 历史实现只把版本码提到 `20261124`、版本仍为 `0.1.52`，虽然目录可用，
+   * 但请求身份不是官方形态。
    */
-  ideVersionCode: '20261124',
-  deviceBrand: 'Apple',
-  osVersion: 'macOS 15.7.4',
-  deviceCpu: 'Apple',
-  deviceType: 'macos',
+  ideVersionCode: TRAE_APP_VERSION_CODE,
+  // Windows/Intel 设备档案；可用 DSH_TRAE_DEVICE_* 覆盖为宿主真实值。
+  // 不把抓包者的笔记本型号写死成唯一档案。
+  deviceBrand: envValue('DSH_TRAE_DEVICE_BRAND', 'Default string'),
+  osVersion: envValue('DSH_TRAE_OS_VERSION', 'Windows 11'),
+  deviceCpu: envValue('DSH_TRAE_DEVICE_CPU', 'Intel'),
+  deviceType: envValue('DSH_TRAE_DEVICE_TYPE', 'windows'),
   function: 'solo_work_lite',
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
@@ -398,7 +433,7 @@ export const TRAE: TraeProduct = {
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',
   defaultCredentialRef: 'TRAE_ACCESS_TOKEN',
-  userAgent: 'Trae/0.1.52',
+  userAgent: 'TraeClient/TTNet',
   // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
   // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
   imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,

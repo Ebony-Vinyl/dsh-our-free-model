@@ -1058,6 +1058,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': '免费车道（Our Free Model）自己的转发端口在「免费模型」页的「本地转发」分区。',
         'chan.credits.left': '剩余积分',
         'chan.credits.tokens': '剩余 Token',
+        'chan.credits.zcodeHint': '有余额不代表能在 OFM 中聊天。',
         'chan.credits.dollars': '剩余余额（USD）',
         'chan.credits.quota': '剩余配额',
         'chan.credits.loaded': '已查询 {count} 个账号',
@@ -1078,8 +1079,11 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': '每次真实发出请求前随机等待 50–100ms，错开突发峰值；已观测到本模型本来就很慢时不再额外增加。',
         'chan.spread.rotation': '多账号轮转分摊',
         'chan.spread.rotationHint': '在可用账号之间按序轮转，而不是总压在列表第一个账号上；手动顺序仍是起步顺序。',
+        'chan.spread.primaryOnly': '仅用主账号（不自动换号）',
+        'chan.spread.primaryOnlyHint': '只用手动顺序里第一个启用账号。主账号限流、额度不足或凭据失效时直接报错，不消耗备用账号。',
+        'chan.spread.primaryOnlyConflict': '“仅用主账号”优先于“多账号轮转”：轮转设置会保留，但本开关开启时不生效。',
         'chan.spread.saveFailed': '保存失败，请重试。',
-        'chan.spread.off': '两个开关都关闭时保持原有行为。',
+        'chan.spread.off': '三个开关都关闭时保持原有行为。',
         'chan.checkin.label': '签到',
         'chan.checkin.confirmed': '已签到',
         'chan.checkin.partial': '部分确认',
@@ -2543,6 +2547,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': 'The free lane (Our Free Model) has its own forward port under "Local forward" on the Free models page.',
         'chan.credits.left': 'Credits left',
         'chan.credits.tokens': 'Tokens left',
+        'chan.credits.zcodeHint': 'A balance does not guarantee chat access in OFM.',
         'chan.credits.dollars': 'Balance left (USD)',
         'chan.credits.quota': 'Quota left',
         'chan.credits.loaded': '{count} accounts queried',
@@ -2563,8 +2568,11 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': 'Waits a random 50–100ms before each real request to spread out bursts; adds nothing once this model is already observed to be slow.',
         'chan.spread.rotation': 'Rotate across accounts',
         'chan.spread.rotationHint': 'Takes accounts in order instead of always using the first one in the list; your manual order is still the starting order.',
+        'chan.spread.primaryOnly': 'Primary account only (no auto-switch)',
+        'chan.spread.primaryOnlyHint': 'Uses only the first enabled account in your manual order. If it is rate-limited, out of quota, or its credential is invalid, the request fails instead of consuming a backup account.',
+        'chan.spread.primaryOnlyConflict': 'Primary account only takes priority over rotation. Your rotation setting is kept but inactive while this switch is on.',
         'chan.spread.saveFailed': 'Could not save. Please retry.',
-        'chan.spread.off': 'Both switches off keeps the original behavior.',
+        'chan.spread.off': 'All three switches off keeps the original behavior.',
         'chan.checkin.label': 'Check-in',
         'chan.checkin.confirmed': 'Checked in today',
         'chan.checkin.partial': 'Partially confirmed',
@@ -4028,6 +4036,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': 'У бесплатного канала (Our Free Model) свой порт переадресации — в разделе «Локальная переадресация» на странице бесплатных моделей.',
         'chan.credits.left': 'Остаток кредитов',
         'chan.credits.tokens': 'Остаток токенов',
+        'chan.credits.zcodeHint': 'Баланс не гарантирует доступ к чату в OFM.',
         'chan.credits.dollars': 'Остаток баланса (USD)',
         'chan.credits.quota': 'Остаток квоты',
         'chan.credits.loaded': 'Опрошено аккаунтов: {count}',
@@ -4048,8 +4057,11 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': 'Перед каждым реальным запросом ждёт случайные 50–100 мс, чтобы разнести всплески; если модель уже наблюдается медленной, задержка не добавляется.',
         'chan.spread.rotation': 'Ротация между аккаунтами',
         'chan.spread.rotationHint': 'Берёт аккаунты по очереди, а не первый в списке; заданный вручную порядок остаётся стартовым.',
+        'chan.spread.primaryOnly': 'Только основной аккаунт (без автопереключения)',
+        'chan.spread.primaryOnlyHint': 'Использует только первый включённый аккаунт в заданном вручную порядке. Если он ограничен по лимиту, исчерпал квоту или его учётные данные недействительны, запрос завершается ошибкой, а резервный аккаунт не расходуется.',
+        'chan.spread.primaryOnlyConflict': '«Только основной аккаунт» имеет приоритет над ротацией. Настройка ротации сохраняется, но не действует, пока этот переключатель включён.',
         'chan.spread.saveFailed': 'Не удалось сохранить. Повторите попытку.',
-        'chan.spread.off': 'Если оба переключателя выключены, поведение остаётся прежним.',
+        'chan.spread.off': 'Если все три переключателя выключены, поведение остаётся прежним.',
         'chan.checkin.label': 'Отметка',
         'chan.checkin.confirmed': 'Отмечено сегодня',
         'chan.checkin.partial': 'Частично подтверждено',
@@ -12444,7 +12456,8 @@ function compareVersions(a, b) {
                       ? (balance.packages ?? []).map(pkg => `${pkg.name} ${pkg.remaining}%`).join(' · ') || '—'
                       : balanceText(balance.total, creditCapability, t.locale, fullBalances)
                     return h('span', { className: 'ofm_creditbadge strong', title: balanceLabel },
-                      `${balanceLabel} ${reading}`)
+                      `${balanceLabel} ${reading}`,
+                      channel.id === 'zcode' ? h('span', { className: 'ofm_note' }, t('chan.credits.zcodeHint')) : null)
                   })(),
                   h('span', { className: 'ofm_acctacts' },
                     index > 0 ? h('button', {
@@ -12761,6 +12774,7 @@ function compareVersions(a, b) {
       const [failed, setFailed] = useState(false)
       const owner = useRef(null)
       const valid = data => typeof data?.delay === 'boolean' && typeof data?.rotation === 'boolean'
+        && typeof data?.primaryOnly === 'boolean'
       useEffect(() => {
         const current = { rpc, pending: false }
         owner.current = current
@@ -12794,10 +12808,19 @@ function compareVersions(a, b) {
         h('span', { className: 'ofm_note' }, t('chan.spread.title')),
         h('span', { title: t('chan.spread.delayHint') },
           h(Switch, { checked: config.delay, disabled: saving, label: t('chan.spread.delay'), onChange: () => toggle('delay') })),
-        h('span', { title: t('chan.spread.rotationHint') },
-          h(Switch, { checked: config.rotation, disabled: saving, label: t('chan.spread.rotation'), onChange: () => toggle('rotation') })),
+        h('span', { title: config.primaryOnly ? t('chan.spread.primaryOnlyConflict') : t('chan.spread.rotationHint') },
+          h(Switch, {
+            checked: config.rotation, disabled: saving || config.primaryOnly,
+            label: t('chan.spread.rotation'), onChange: () => toggle('rotation'),
+          })),
+        h('span', { title: t('chan.spread.primaryOnlyHint') },
+          h(Switch, {
+            checked: config.primaryOnly, disabled: saving,
+            label: t('chan.spread.primaryOnly'), onChange: () => toggle('primaryOnly'),
+          })),
         failed ? h('span', { className: 'ofm_note', role: 'alert' }, t('chan.spread.saveFailed'))
-          : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
+          : config.primaryOnly ? h('span', { className: 'ofm_note' }, t('chan.spread.primaryOnlyConflict'))
+            : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
     }
 
     function ChannelsPage(props) {

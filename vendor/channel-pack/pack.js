@@ -11194,8 +11194,8 @@ var require_socks5_client = __commonJS({
           return;
         }
         if (reply2 !== REPLY_CODES.SUCCEEDED) {
-          const errorMessage4 = this.getReplyErrorMessage(reply2);
-          throw new Socks5ProxyError(`SOCKS5 connection failed: ${errorMessage4}`, `UND_ERR_SOCKS5_REPLY_${reply2}`);
+          const errorMessage5 = this.getReplyErrorMessage(reply2);
+          throw new Socks5ProxyError(`SOCKS5 connection failed: ${errorMessage5}`, `UND_ERR_SOCKS5_REPLY_${reply2}`);
         }
         let boundAddress;
         let offset = 4;
@@ -29870,14 +29870,16 @@ var RATE_LIMIT_SPREAD_FILE = "rate-limit-spread.json";
 var SCHEMA2 = "channel-pack/rate-limit-spread/v1";
 var DEFAULT_RATE_LIMIT_SPREAD = Object.freeze({
   delay: false,
-  rotation: false
+  rotation: false,
+  primaryOnly: false
 });
 function sanitizeRateLimitSpread(raw) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { ...DEFAULT_RATE_LIMIT_SPREAD };
   const record = raw;
   return {
     delay: record.delay === true,
-    rotation: record.rotation === true
+    rotation: record.rotation === true,
+    primaryOnly: record.primaryOnly === true
   };
 }
 var MemoryRateLimitSpreadStore = class {
@@ -29905,7 +29907,8 @@ var FileRateLimitSpreadStore = class {
       const record = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : void 0;
       return sanitizeRateLimitSpread(record === void 0 ? parsed : {
         delay: record.delay,
-        rotation: record.rotation
+        rotation: record.rotation,
+        primaryOnly: record.primaryOnly
       });
     } catch (error) {
       this.logger?.warn(`[channel-pack] \u8BFB\u53D6 ${this.path} \u5931\u8D25\uFF0C\u9650\u6D41\u6253\u6563\u6309\u9ED8\u8BA4\uFF08\u5168\u5173\uFF09\u5904\u7406: ${String(error)}`);
@@ -30018,6 +30021,15 @@ var RateLimitSpread = class _RateLimitSpread {
   /** B2：开关是否打开。 */
   get rotationEnabled() {
     return this.config.rotation;
+  }
+  /**
+   * 「仅用主账号」开关是否打开。
+   *
+   * 选择语义由 {@link AccountPool.getAvailableAccount} 落实：打开时即使
+   * `rotation` 也为 `true`，也只尝试手动顺序里的第一个启用账号。
+   */
+  get primaryOnlyEnabled() {
+    return this.config.primaryOnly === true;
   }
   /**
    * B2：在**已按既有规则过滤好的**候选列表里，按轮转游标挑一个。
@@ -30145,7 +30157,7 @@ var AccountPool = class {
   activeRemovals = 0;
   /** 锁定表的独立后端（权威落盘点）。 */
   lockStore;
-  /** 「限流打散」两个可选开关的独立文档后端。 */
+  /** 「限流打散」三个可选开关的独立文档后端。 */
   spreadStore;
   spreadWrite = Promise.resolve();
   /**
@@ -30851,8 +30863,16 @@ var AccountPool = class {
    *
    * 在池这一层排除（而非让调用方自己跳过）是必要的：调用方只能拿到
    * 「池认为最优的一个」，无法枚举候选自己去重。
+   *
+   * 「仅用主账号」（`primaryOnly`）打开时**只尝试**手动顺序里第一个启用
+   * 账号：它暂停 / 目标模型限流 / 被 `excludeAccountIds` 排除 / 凭据缺失或
+   * 损坏时直接返回 `null`，不会顺延到备用账号；即使「多账号轮转」也开着，
+   * 同样是本开关优先。关闭时下面的既有候选、轮转与凭据回退逻辑原样生效。
    */
   async getAvailableAccount(provider, modelId, excludeAccountIds) {
+    if (this.spread.primaryOnlyEnabled) {
+      return this.getPrimaryAccount(provider, modelId, excludeAccountIds);
+    }
     const candidates = this.readAccounts().filter((a) => a.provider === provider && a.enabled).filter((a) => (a.suspendedUntil ?? 0) <= Date.now()).filter((a) => excludeAccountIds === void 0 || !excludeAccountIds.has(a.id)).filter((a) => {
       if (modelId.length === 0) return true;
       if (!a.modelRateLimits) return true;
@@ -30897,9 +30917,48 @@ var AccountPool = class {
     return null;
   }
   /**
-   * 读取「限流打散」两个可选开关的当前值。
+   * 「仅用主账号」的唯一候选：手动顺序里第一个 `enabled` 账号。
    *
-   * 默认两者都关（`false`）—— 这是新增行为，未显式打开时不能改变现有延迟
+   * 只检查这一个账号；任何不可用条件都返回 `null`（并留下一条 warn），
+   * 刻意**不**复用 `getAvailableAccount` 的候选列表回退。备用账号仍可经
+   * {@link resolveCredentialForAccount} 用于手动测试 / 显式操作。
+   */
+  async getPrimaryAccount(provider, modelId, excludeAccountIds) {
+    const primary = this.readAccounts().find((a) => a.provider === provider && a.enabled);
+    if (primary === void 0) return null;
+    const unavailable = (reason) => {
+      this.ctx.logger?.warn?.(
+        `[channel-pack] \u4EC5\u7528\u4E3B\u8D26\u53F7\uFF1A${provider} \u7684\u4E3B\u8D26\u53F7 ${primary.id} \u4E0D\u53EF\u7528\uFF08${reason}\uFF09`
+      );
+      return null;
+    };
+    if (!((primary.suspendedUntil ?? 0) <= Date.now())) return unavailable("\u8D26\u53F7\u6682\u505C\u4E2D");
+    if (excludeAccountIds?.has(primary.id)) return unavailable("\u5DF2\u88AB\u672C\u6B21\u8C03\u7528\u6392\u9664");
+    if (modelId.length > 0 && primary.modelRateLimits) {
+      const resetAt = primary.modelRateLimits[modelId];
+      if (!(resetAt === void 0 || resetAt === 0 || Date.now() >= resetAt)) {
+        const until = Number.isFinite(resetAt) ? new Date(resetAt).toISOString() : String(resetAt);
+        return unavailable(`\u6A21\u578B ${modelId} \u9650\u6D41\u81F3 ${until}`);
+      }
+    }
+    let resolved;
+    try {
+      resolved = await this.ctx.credentials.resolve(credentialRef2(primary.credentialRef));
+    } catch (error) {
+      return unavailable(`\u8BFB\u53D6\u51ED\u636E\u5931\u8D25 (${String(error)})`);
+    }
+    if (!resolved) return unavailable("\u51ED\u636E\u672A\u914D\u7F6E");
+    try {
+      const credential = JSON.parse(resolved.value);
+      return { entry: primary, credential };
+    } catch (error) {
+      return unavailable(`\u51ED\u636E JSON \u635F\u574F (${String(error)})`);
+    }
+  }
+  /**
+   * 读取「限流打散」三个可选开关的当前值。
+   *
+   * 默认三者都关（`false`）—— 这是新增行为，未显式打开时不能改变现有延迟
    * 与选号顺序。文档缺键 / 损坏时已由 `sanitizeRateLimitSpread` 回落。
    */
   rateLimitSpread() {
@@ -30909,7 +30968,7 @@ var AccountPool = class {
    * 打开/关闭「限流打散」的任一开关并落盘。
    *
    * ⚠️ 只更新给出（`undefined` 以外）的字段：调用方可以只切一个开关而不
-   * 影响另一个。落盘失败照常抛出（与其它开关一致），不会静默假成功。
+   * 影响其它开关。落盘失败照常抛出（与其它开关一致），不会静默假成功。
    */
   async setRateLimitSpread(next) {
     const write = this.spreadWrite.then(async () => {
@@ -36202,11 +36261,12 @@ function registerQoderLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-import { createHash as createHash7, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID5 } from "node:crypto";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError9, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae-errors.ts
+var TRAE_EDGE_BLOCKED_STATUS = 444;
 function traeEmbeddedClientStatus(message) {
   if (/\bEntryTooBig\b|request entity too large|payload too large/i.test(message)) return 413;
   let first;
@@ -36255,6 +36315,7 @@ function textBusinessCode(text) {
 function classifyTraeFields(status, { code, message = "" }) {
   const embedded = traeEmbeddedClientStatus(message);
   if (status === 413 || status < 500 && (embedded === 413 || code === 413)) return "body-too-large";
+  if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return "edge-blocked";
   const businessCode = code !== void 0 && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message);
   if (businessCode === 1005) return "hard-plan";
   if (businessCode === 4008) return "quota-exceeded";
@@ -36271,7 +36332,7 @@ function classifyTraeError(status, body) {
   return classifyTraeFields(status, parseTraeErrorBody(body));
 }
 function shouldRotateTraeAccount(kind) {
-  return kind !== "none" && kind !== "hard-plan" && kind !== "body-too-large";
+  return kind !== "none" && kind !== "hard-plan" && kind !== "body-too-large" && kind !== "edge-blocked";
 }
 function recordsTraeRateLimit(kind) {
   return kind === "identity" || kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
@@ -36285,9 +36346,24 @@ import { createHash as createHash5, randomBytes as randomBytes4, randomUUID as r
 
 // vendor/channel-pack/src/trae-product.ts
 var TRAE_AGENT_HOST = "https://trae-api-cn.mchost.guru";
+var TRAE_CATALOG_HOST = "https://api5-normal.mchost.guru";
+var TRAE_APP_VERSION = "3.4.38";
+var TRAE_APP_VERSION_CODE = "20261124";
+var TRAE_PACKAGE_TYPE = "stable_cn";
+var TRAE_MARKET_VSCODE_VERSION = "1.107.1";
+var TRAE_LSCBD_AID = "787976";
+var TRAE_LSCBD_PLATFORM = "windows";
 var TRAE_UG_HOST = "https://api.trae.cn";
 var TRAE_OAUTH_HOST = "https://api.trae.com.cn";
 var TRAE_CONSOLE_HOST = "https://www.trae.cn";
+function envValue(name2, fallback) {
+  const raw = process.env[name2];
+  const value = typeof raw === "string" ? raw.trim() : "";
+  return value.length > 0 ? value : fallback;
+}
+function envHost(name2, fallback) {
+  return envValue(name2, fallback).replace(/\/+$/, "");
+}
 var TRAE_FALLBACK_MODELS = [
   { id: "qwen4-max", name: "Qwen4-Max (Pro+)", requiredPlan: "pro-plus" },
   { id: "qwen3.8-max", name: "Qwen3.8-Max" },
@@ -36401,12 +36477,13 @@ var TRAE = {
   id: "trae",
   displayName: "TRAE (\u5B57\u8282)",
   agentHost: TRAE_AGENT_HOST,
+  catalogHost: envHost("DSH_TRAE_CATALOG_HOST", TRAE_CATALOG_HOST),
   ugHost: TRAE_UG_HOST,
   oauthHost: TRAE_OAUTH_HOST,
   consoleHost: TRAE_CONSOLE_HOST,
   clientId: "en1oxy7wnw8j9n",
   appId: "6eefa01c-1036-4c7e-9ca5-d891f63bfcd8",
-  ideVersion: "0.1.52",
+  ideVersion: TRAE_APP_VERSION,
   /**
    * IDE 版本号代码（上游按这个数值**选模型名册**）。
    *
@@ -36435,20 +36512,18 @@ var TRAE = {
    *
    * 按通道的 config 数：`solo_agent` 78 → 88，`solo_agent_remote` 78 → 82。
    *
-   * 取 `20261124` 而不是官方客户端当前的 `20261217`：两者返回的名册**完全
-   * 相同**（126 个，逐名比对无差异），而 `20261124` 是 TRAE CN 3.4.38 发送的
-   * 值。
-   *
-   * ⚠️ 只改版本码、**不改 `ideVersion`** 是安全的：上游并不要求两者成对
-   * （`trae.ts` 里那条「必须成对」的实测记录针对的是把版本码改成客户端的
-   * `20260212` 而版本仍为 `0.1.52` 的**另一组**取值）。本改动保持
-   * `ideVersion` 不变，只把版本码提到 `20261124`。
+   * 3.4.38 官方客户端发送的组合是 `ideVersion=3.4.38` +
+   * `ideVersionCode=20261124`；本配置两者一起对齐（issue #1460）。
+   * 历史实现只把版本码提到 `20261124`、版本仍为 `0.1.52`，虽然目录可用，
+   * 但请求身份不是官方形态。
    */
-  ideVersionCode: "20261124",
-  deviceBrand: "Apple",
-  osVersion: "macOS 15.7.4",
-  deviceCpu: "Apple",
-  deviceType: "macos",
+  ideVersionCode: TRAE_APP_VERSION_CODE,
+  // Windows/Intel 设备档案；可用 DSH_TRAE_DEVICE_* 覆盖为宿主真实值。
+  // 不把抓包者的笔记本型号写死成唯一档案。
+  deviceBrand: envValue("DSH_TRAE_DEVICE_BRAND", "Default string"),
+  osVersion: envValue("DSH_TRAE_OS_VERSION", "Windows 11"),
+  deviceCpu: envValue("DSH_TRAE_DEVICE_CPU", "Intel"),
+  deviceType: envValue("DSH_TRAE_DEVICE_TYPE", "windows"),
   function: "solo_work_lite",
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32e3,
@@ -36459,7 +36534,7 @@ var TRAE = {
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: "2.3.62834",
   defaultCredentialRef: "TRAE_ACCESS_TOKEN",
-  userAgent: "Trae/0.1.52",
+  userAgent: "TraeClient/TTNet",
   // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
   // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
   imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,
@@ -36470,33 +36545,41 @@ var TRAE = {
 // vendor/channel-pack/src/trae.ts
 var TRAE_CHAT_PATH = "/api/agent/v3/llm_utils_chat";
 var TRAE_RAW_CHAT_PATH = "/api/ide/v2/llm_raw_chat";
-var TRAE_RAW_IDE_VERSION = "3.4.28";
-var TRAE_RAW_IDE_VERSION_CODE = "20261130";
+var TRAE_RAW_IDE_VERSION = "3.4.38";
+var TRAE_RAW_IDE_VERSION_CODE = "20261124";
 var TRAE_BATCH_MODELS_PATH = "/api/ide/v1/batch_get_detail_param";
 var TRAE_CATALOG_FUNCTIONS = [
-  "ui_builder_v2",
-  "solo_coder",
-  "chat_v3",
-  "solo_builder",
-  "builder_v3",
-  "builder",
-  "chat",
-  "inline_chat",
-  "git_ai",
-  "custom_agent_generation",
-  "utils",
-  "code_reviewer",
-  "code_review_summary",
+  "personal_assistant",
+  "assistant",
   "solo_agent",
-  "solo_agent_remote",
-  "solo_work_remote",
   "solo_agent_lite",
+  "solo_coder",
+  "solo_agent_remote",
   "solo_work_lite",
+  "solo_work_remote",
   "solo_design_lite",
   "solo_design_remote",
-  "multimodal",
-  "system_diagnosis"
+  "builder"
 ];
+var TRAE_CATALOG_ACCESS_TYPE = 1;
+function traeCatalogRequestBody() {
+  return {
+    functions: [...TRAE_CATALOG_FUNCTIONS],
+    agent_type: "",
+    current_config_info: { config_name: "", is_custom_model: false },
+    mode_type: 0,
+    access_type: TRAE_CATALOG_ACCESS_TYPE,
+    ab_force_vids: "",
+    ab_autotest_advanced_mode: 0
+  };
+}
+var TRAE_CATALOG_REFERER = "https://trae-api-cn.mchost.guru/api/ide/v1/batch_get_detail_param";
+var TRAE_CHAT_REFERER = "https://www.trae.cn/";
+function traeCatalogHosts(product) {
+  const primary = (product.catalogHost ?? product.agentHost).replace(/\/+$/, "");
+  const fallback = product.agentHost.replace(/\/+$/, "");
+  return primary === fallback ? [primary] : [primary, fallback];
+}
 var TRAE_EXCHANGE_PATH = "/cloudide/api/v3/trae/oauth/ExchangeToken";
 var TRAE_USER_INFO_PATH = "/cloudide/api/v3/trae/GetUserInfo";
 var TRAE_CHECKIN_STATUS_PATH = "/trae/api/v2/ug/checkin_credits/status";
@@ -36504,7 +36587,7 @@ var TRAE_CHECKIN_CLAIM_PATH = "/trae/api/v2/ug/checkin_credits/claim";
 var TRAE_ENT_USAGE_PATH = "/trae/api/v2/pay/ide_user_ent_usage";
 var TRAE_REQUEST_TIMEOUT_MS = 3e4;
 var TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1e3;
-var TRAE_REQ_SOURCE = 2;
+var TRAE_REQ_SOURCE = 1;
 function traeCredentialExpiresAtMs(credential) {
   const raw = credential.expires_at;
   if (typeof raw === "string" && raw.length > 0) {
@@ -36524,46 +36607,80 @@ function isTraeExpired(credential) {
 function isTraeRefreshable(credential) {
   return typeof credential.refresh_token === "string" && credential.refresh_token.length > 0;
 }
-function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0) {
-  const headers = {
+function traeTraceHeaders() {
+  const trace = randomBytes4(16).toString("hex");
+  const span = randomBytes4(8).toString("hex");
+  return {
+    "X-Tt-Trace-Id": `00-${trace}-${span}-01`,
+    Traceparent: `00-${trace}-${span}-01`,
+    "X-Custom-Trace-Id": trace,
+    "X-Flow-Traceparent": `04-${trace}-${randomBytes4(8).toString("hex")}-01`,
+    "X-Helios": randomBytes4(16).toString("hex"),
+    "X-Medusa": randomBytes4(16).toString("hex"),
+    "X-Neptune": randomBytes4(16).toString("hex")
+  };
+}
+function traeTtnetHeaders() {
+  const trace = randomBytes4(16).toString("hex");
+  return {
+    "X-Tt-Trace-Id": `00-${trace}-${randomBytes4(8).toString("hex")}-01`,
+    "X-Helios": randomBytes4(16).toString("hex"),
+    "X-Medusa": randomBytes4(16).toString("hex"),
+    "X-Neptune": randomBytes4(16).toString("hex")
+  };
+}
+function traeSOLOHeaders(credential, product, stream, machineIdGeneration = 0, referer = TRAE_CHAT_REFERER) {
+  return {
     "Content-Type": "application/json",
     Accept: stream ? "text/event-stream" : "application/json",
+    "Accept-Encoding": "gzip, deflate, br, zstd",
     "User-Agent": product.userAgent,
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
     "X-Ide-Token": credential.access_token,
     "X-App-Id": product.appId,
-    "X-App-Version": "default",
+    "X-App-Version": product.ideVersion,
+    "App-Version": product.ideVersion,
+    "X-App-Version-Code": product.ideVersionCode,
     "X-Ide-Version": product.ideVersion,
     "X-Ide-Version-Code": product.ideVersionCode,
-    "X-App-Version-Code": product.ideVersionCode,
     "X-Ide-Version-Type": "stable",
+    "Package-Type": TRAE_PACKAGE_TYPE,
+    "X-Bridge-Transport": "aha",
+    "X-Harness": "1",
+    "X-Agent-Host-Type": "0",
+    "X-Lgw-Req-Sdk-Type": "3",
+    "X-Lscbd-Aid": TRAE_LSCBD_AID,
+    "X-Lscbd-Platform": TRAE_LSCBD_PLATFORM,
     "X-Device-Cpu": product.deviceCpu,
     "X-Device-Type": product.deviceType,
     "X-OS-Version": product.osVersion,
     "X-Device-Brand": product.deviceBrand,
+    "X-Machine-Id": deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration),
+    "X-Device-Id": traeChatDeviceId(credential),
     "Request-Traffic-Type": "prod",
     "X-Plugin-Channel": "icube-ai",
     "X-User-Region": "CN",
-    "X-Request-ID": uuidV4()
+    "X-Request-ID": `req_${randomUUID3()}`,
+    Referer: referer,
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "cross-site",
+    ...traeTraceHeaders()
   };
-  headers["X-Machine-Id"] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration);
-  headers["X-Device-Id"] = traeChatDeviceId(credential);
-  return headers;
 }
 function traeRawChatHeaders(credential, product, channel, machineIdGeneration = 0) {
   const base = traeSOLOHeaders(credential, product, true, machineIdGeneration);
-  const trace = randomBytes4(16).toString("hex");
   return {
     ...base,
+    "X-App-Version": TRAE_RAW_IDE_VERSION,
+    "App-Version": TRAE_RAW_IDE_VERSION,
     "X-Ide-Version": TRAE_RAW_IDE_VERSION,
     "X-Ide-Version-Code": TRAE_RAW_IDE_VERSION_CODE,
     "X-App-Version-Code": TRAE_RAW_IDE_VERSION_CODE,
     "X-Plugin-Channel": "desktop",
     "X-App-Function": channel,
     "X-Ide-Function": channel,
-    "X-Request-Id": randomUUID3(),
-    "X-Custom-Trace-Id": trace,
-    "X-Flow-Traceparent": `04-${trace}-${randomBytes4(8).toString("hex")}-01`
+    "X-Request-ID": `req_${randomUUID3()}`
   };
 }
 var TRAE_CHAT_DEVICE_ID_PATTERN = /^\d{15}$/;
@@ -36577,6 +36694,14 @@ function traeChatMachineId(credential) {
   if (/^[0-9a-f]{64}$/.test(raw)) return raw;
   return createHash5("sha256").update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, "utf8").digest("hex");
 }
+function traeVscodeSessionId(userId) {
+  return createHash5("sha256").update(`trae-vscode-session:${userId}`, "utf8").digest("hex");
+}
+function traeMarketUserId(userId) {
+  const hex = createHash5("sha256").update(`trae-market-user:${userId}`, "utf8").digest("hex");
+  const variant = (parseInt(hex[16], 16) & 3 | 8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 function traeChatIdentitySeed(credential) {
   const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
   if (uid.length > 0) return uid;
@@ -36585,14 +36710,34 @@ function traeChatIdentitySeed(credential) {
   return JSON.stringify([machineId, deviceId]);
 }
 function traeCheckinHeaders(credential, product, userId) {
+  const identity = userId.length > 0 ? userId : traeChatIdentitySeed(credential);
   return {
-    "Content-Type": "application/json",
+    "Accept-Encoding": "gzip, deflate, br, zstd",
+    "Accept-Language": "zh-CN",
+    "App-Version": product.ideVersion,
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    "X-Device-Id": deriveDeviceId15(userId),
+    "Content-Type": "application/json",
+    "Package-Type": TRAE_PACKAGE_TYPE,
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "cross-site",
+    "User-Agent": `VSCode ${TRAE_MARKET_VSCODE_VERSION} (Trae CN)`,
+    "Vscode-Sessionid": traeVscodeSessionId(identity),
     "X-App-Version": product.ideVersion,
     "X-Device-Brand": product.deviceBrand,
+    "X-Device-Cpu": product.deviceCpu,
+    "X-Device-Id": deriveDeviceId15(identity),
     "X-Device-Type": product.deviceType,
-    "X-OS-Version": product.osVersion
+    "X-Lgw-Req-Sdk-Type": "3",
+    "X-Lscbd-Aid": TRAE_LSCBD_AID,
+    "X-Lscbd-Platform": TRAE_LSCBD_PLATFORM,
+    "X-Machine-Id": traeChatMachineId(credential),
+    "X-Market-Client-Id": `VSCode ${TRAE_MARKET_VSCODE_VERSION}`,
+    "X-Market-User-Id": traeMarketUserId(identity),
+    "X-OS-Version": product.osVersion,
+    "X-Request-Id": randomUUID3(),
+    "X-User-Region": "CN",
+    ...traeTtnetHeaders()
   };
 }
 function deriveDeviceId15(userId) {
@@ -36622,12 +36767,6 @@ function seededStream(seed, salt, nbytes) {
 function seededDigits(n, seed, salt) {
   const bs = seededStream(seed, salt, n);
   return bs.map((b) => (b % 10).toString()).join("");
-}
-function uuidV4() {
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    return (c === "x" ? r : r & 3 | 8).toString(16);
-  });
 }
 function traeOAuthHeaders(product) {
   return {
@@ -37666,6 +37805,540 @@ function usageWithCacheRead(base, cacheReadTokens) {
   };
 }
 
+// vendor/channel-pack/src/trae-remote-session.ts
+import { randomUUID as randomUUID4 } from "node:crypto";
+var TRAE_REMOTE_SESSION_DEFAULT_BASE_URL = "https://api5-normal.mchost.guru/api/remote/v1";
+var TRAE_REMOTE_SESSION_APP_VERSION = "3.4.38";
+var TRAE_REMOTE_SESSION_IDE_VERSION = TRAE_REMOTE_SESSION_APP_VERSION;
+var TRAE_REMOTE_SESSION_IDE_VERSION_CODE = "20261124";
+var TRAE_REMOTE_SESSION_PACKAGE_TYPE = "stable_cn";
+var TRAE_REMOTE_SESSION_AGENT = "solo_agent_remote";
+var TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS = 3e4;
+var TRAE_REMOTE_SESSION_TIMEOUT_MS = 3e5;
+var TRAE_REMOTE_SESSION_IDLE_TIMEOUT_MS = 6e4;
+function isTraeRemoteSessionEnabled() {
+  const raw = process.env.DSH_TRAE_REMOTE_SESSION;
+  if (raw === void 0) return false;
+  const value = raw.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+function traeRemoteSessionBaseUrl(override) {
+  const raw = override?.trim() || process.env.DSH_TRAE_REMOTE_BASE_URL?.trim() || TRAE_REMOTE_SESSION_DEFAULT_BASE_URL;
+  return raw.replace(/\/+$/, "");
+}
+function textOfContent(content) {
+  if (typeof content === "string") return content;
+  if (content === void 0 || content === null) return "";
+  if (!Array.isArray(content)) return void 0;
+  const parts = [];
+  for (const block of content) {
+    if (typeof block === "string") {
+      parts.push(block);
+      continue;
+    }
+    if (block === null || typeof block !== "object") return void 0;
+    const record = block;
+    if (record.type !== "text" || typeof record.text !== "string") return void 0;
+    parts.push(record.text);
+  }
+  return parts.join("");
+}
+function meaningfulToolCalls(value) {
+  if (value === void 0 || value === null) return false;
+  return !Array.isArray(value) || value.length > 0;
+}
+function isTraeRemoteSessionApplicable(input) {
+  if (!Array.isArray(input.messages) || input.messages.length === 0) return false;
+  if (input.tools !== void 0 && (!Array.isArray(input.tools) || input.tools.length > 0)) return false;
+  if (input.toolChoice !== void 0 && input.toolChoice !== null && input.toolChoice !== "none") return false;
+  if (input.system !== void 0 && typeof input.system !== "string") return false;
+  let hasText = typeof input.system === "string" && input.system.trim().length > 0;
+  for (const message of input.messages) {
+    if (typeof message.role !== "string") return false;
+    const role = message.role.trim().toLowerCase();
+    if (role !== "system" && role !== "developer" && role !== "user" && role !== "assistant") return false;
+    if (meaningfulToolCalls(message.tool_calls)) return false;
+    const text = textOfContent(message.content);
+    if (text === void 0) return false;
+    if (text.trim().length > 0) hasText = true;
+  }
+  return hasText;
+}
+function traeRemoteSessionIdentity(credential, overrides = {}) {
+  const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
+  const identity = {
+    ...uid.length > 0 ? { user_unique_id: uid, biz_user_id: uid } : {},
+    region: "CN",
+    scope: "marscode-cn",
+    tenant: "marscode"
+  };
+  for (const key of ["user_unique_id", "biz_user_id", "web_id", "region", "scope", "tenant"]) {
+    const value = overrides[key];
+    if (typeof value === "string" && value.trim().length > 0) identity[key] = value.trim();
+  }
+  return identity;
+}
+function buildCommonParams(credential, request) {
+  const params = {
+    quality: "stable",
+    app_version: TRAE_REMOTE_SESSION_APP_VERSION,
+    ...traeRemoteSessionIdentity(credential, request.identity),
+    is_privacy_mode: 0,
+    privacy_mode: "off",
+    solo_chat_mode: "code"
+  };
+  return JSON.stringify(params);
+}
+function buildTranscript(request) {
+  const parts = [];
+  if (typeof request.system === "string" && request.system.length > 0) {
+    parts.push(`[System]
+${request.system}`);
+  }
+  for (const message of request.messages) {
+    const text = textOfContent(message.content) ?? "";
+    if (text.length === 0) continue;
+    const role = typeof message.role === "string" ? message.role.trim().toLowerCase() : "";
+    if (role === "system" || role === "developer") parts.push(`[System]
+${text}`);
+    else if (role === "assistant") parts.push(`[Assistant]
+${text}`);
+    else parts.push(text);
+  }
+  return parts.join("\n\n");
+}
+function buildTraeRemoteSessionBody(credential, request) {
+  const configName = request.configName?.trim() || request.model;
+  return {
+    mode: "code",
+    environment_id: "default",
+    initial_message: {
+      chat_session_id: "",
+      content: [],
+      query: JSON.stringify([{ type: "text", data: { content: buildTranscript(request) } }]),
+      model_name: request.model,
+      agent_type: TRAE_REMOTE_SESSION_AGENT,
+      agent_id: TRAE_REMOTE_SESSION_AGENT,
+      model_selection_strategy: "manual",
+      custom_model: {
+        config_name: configName,
+        is_custom_model: request.isCustomModel === true,
+        ...request.customModel
+      },
+      common_params: buildCommonParams(credential, request)
+    },
+    env: "remote",
+    auto_create_project: false,
+    origin: "web"
+  };
+}
+function buildTraeRemoteSessionHeaders(credential, requestId = `req_${randomUUID4()}`) {
+  return {
+    Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
+    "x-ide-token": credential.access_token,
+    "Content-Type": "application/json",
+    Accept: "text/event-stream",
+    "x-user-region": "CN",
+    "x-device-id": traeChatDeviceId(credential),
+    "x-machine-id": traeChatMachineId(credential),
+    "x-app-version": TRAE_REMOTE_SESSION_APP_VERSION,
+    "x-ide-version": TRAE_REMOTE_SESSION_IDE_VERSION,
+    "x-ide-version-code": TRAE_REMOTE_SESSION_IDE_VERSION_CODE,
+    "package-type": TRAE_REMOTE_SESSION_PACKAGE_TYPE,
+    "x-request-id": requestId,
+    "User-Agent": "TraeClient/TTNet"
+  };
+}
+var RemoteSessionTimeout = class extends Error {
+  kind;
+  constructor(kind) {
+    super(kind === "idle" ? "trae remote session idle timeout" : "trae remote session timed out");
+    this.name = "TraeRemoteSessionTimeout";
+    this.kind = kind;
+  }
+};
+function errorMessage3(error) {
+  if (error instanceof Error && error.message.length > 0) return error.message;
+  try {
+    return String(error);
+  } catch {
+    return "unknown error";
+  }
+}
+function shortReason(error) {
+  return errorMessage3(error).replace(/Cloud-IDE-JWT\s+\S+/gi, "Cloud-IDE-JWT <redacted>").replace(/Bearer\s+\S+/gi, "Bearer <redacted>").replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "<redacted-jwt>").replace(/\s+/g, " ").slice(0, 160);
+}
+function abortReason(signal) {
+  return signal.reason ?? new DOMException("Aborted", "AbortError");
+}
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortReason(signal);
+}
+function logWarning(logger2, message) {
+  if (logger2 !== void 0) logger2.warn(message);
+  else console.warn(message);
+}
+async function createRemoteSession(credential, request, baseUrl, fetchImpl, controller, timeoutMs) {
+  const signal = request.signal;
+  const timer = setTimeout(() => controller.abort(new Error("trae remote session create timeout")), timeoutMs);
+  const combined = signal === void 0 ? controller.signal : AbortSignal.any([signal, controller.signal]);
+  try {
+    const body = JSON.stringify(buildTraeRemoteSessionBody(credential, request));
+    const response = await fetchImpl(`${baseUrl}/chat_sessions`, {
+      method: "POST",
+      headers: buildTraeRemoteSessionHeaders(credential),
+      body,
+      signal: combined
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error("invalid session response");
+    }
+    if (json === null || typeof json !== "object") throw new Error("invalid session response");
+    const envelope = json;
+    const code = envelope.code;
+    if (code !== 0 && code !== "0") {
+      const fields = parseTraeErrorBody(text);
+      throw new Error(fields.code === void 0 ? "session rejected" : `code=${fields.code}`);
+    }
+    const data = envelope.data;
+    if (data === null || typeof data !== "object") throw new Error("session response missing data");
+    const record = data;
+    const sessionId = typeof record.chat_session_id === "string" ? record.chat_session_id.trim() : "";
+    const messageId = typeof record.message_id === "string" ? record.message_id.trim() : "";
+    if (sessionId.length === 0 || messageId.length === 0) throw new Error("session response missing ids");
+    return { sessionId, messageId };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function openRemoteEvents(credential, ids, request, baseUrl, fetchImpl, controller, timeoutMs) {
+  const signal = request.signal;
+  const timer = setTimeout(() => controller.abort(new Error("trae remote session connect timeout")), timeoutMs);
+  const combined = signal === void 0 ? controller.signal : AbortSignal.any([signal, controller.signal]);
+  try {
+    const url = `${baseUrl}/chat_sessions/${encodeURIComponent(ids.sessionId)}/events?reply_to_message_id=${encodeURIComponent(ids.messageId)}`;
+    return await fetchImpl(url, {
+      method: "GET",
+      headers: buildTraeRemoteSessionHeaders(credential),
+      signal: combined
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function parseFrameData(raw) {
+  const text = raw.trim();
+  if (text.length === 0) return void 0;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return void 0;
+  }
+}
+function asRecord2(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+}
+function translateTraeRemoteSessionStream(response, options = {}) {
+  if (response.body === null) throw new Error("trae remote session: empty event stream");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const signal = options.signal;
+  const upstream = options.controller ?? new AbortController();
+  const totalTimeoutMs = options.timeoutMs ?? TRAE_REMOTE_SESSION_TIMEOUT_MS;
+  const idleTimeoutMs = options.idleTimeoutMs ?? TRAE_REMOTE_SESSION_IDLE_TIMEOUT_MS;
+  const order = [];
+  const thoughts = /* @__PURE__ */ new Map();
+  let sent = 0;
+  let buffer = "";
+  let eventName = "";
+  const dataLines = [];
+  let closed = false;
+  let cleaned = false;
+  let totalTimer;
+  let idleTimer;
+  let timeoutKind;
+  let frameCount = 0;
+  let onAbort = () => {
+  };
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (totalTimer !== void 0) clearTimeout(totalTimer);
+    if (idleTimer !== void 0) clearTimeout(idleTimer);
+    signal?.removeEventListener("abort", onAbort);
+    void reader.cancel().catch(() => {
+    });
+    try {
+      reader.releaseLock();
+    } catch {
+    }
+  };
+  const stopUpstream = (reason) => {
+    if (!upstream.signal.aborted) upstream.abort(reason);
+    void reader.cancel(reason).catch(() => {
+    });
+  };
+  onAbort = () => {
+    timeoutKind = void 0;
+    stopUpstream(signal === void 0 ? void 0 : abortReason(signal));
+  };
+  if (signal !== void 0) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
+  const armIdle = () => {
+    if (idleTimeoutMs <= 0) return;
+    if (idleTimer !== void 0) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      timeoutKind = "idle";
+      stopUpstream(new RemoteSessionTimeout("idle"));
+    }, idleTimeoutMs);
+  };
+  if (totalTimeoutMs > 0) {
+    totalTimer = setTimeout(() => {
+      timeoutKind = "total";
+      stopUpstream(new RemoteSessionTimeout("total"));
+    }, totalTimeoutMs);
+  }
+  const closeStream = (controller) => {
+    if (closed) return;
+    closed = true;
+    cleanup();
+    try {
+      controller.close();
+    } catch {
+    }
+  };
+  const failStream = (controller, message) => {
+    if (closed) return;
+    try {
+      controller.enqueue(encoder.encode(`event: error
+data: ${JSON.stringify({ message })}
+
+`));
+    } catch {
+    }
+    closeStream(controller);
+  };
+  const emitOutput = (delta) => encoder.encode(`event: output
+data: ${JSON.stringify({ response: delta })}
+
+`);
+  const dispatchFrame = (controller, frame) => {
+    if (frame.event === "plan_item") {
+      const data = asRecord2(frame.data);
+      if (data === void 0) return false;
+      const id = typeof data.id === "string" ? data.id : typeof data.id === "number" && Number.isFinite(data.id) ? String(data.id) : "";
+      const thought = typeof data.thought === "string" ? data.thought : "";
+      if (id.length === 0) return false;
+      if (!thoughts.has(id)) order.push(id);
+      const previous = thoughts.get(id) ?? "";
+      if (thought.length >= previous.length) thoughts.set(id, thought);
+      const full = order.map((item) => thoughts.get(item) ?? "").join("");
+      if (full.length > sent) {
+        controller.enqueue(emitOutput(full.slice(sent)));
+        sent = full.length;
+        frameCount += 1;
+      }
+      return false;
+    }
+    if (frame.event === "token_usage") {
+      const data = frame.data === void 0 || frame.data === null ? {} : frame.data;
+      controller.enqueue(encoder.encode(`event: token_usage
+data: ${JSON.stringify(data)}
+
+`));
+      frameCount += 1;
+      return false;
+    }
+    if (frame.event === "done") {
+      const data = frame.data === void 0 || frame.data === null ? {} : frame.data;
+      controller.enqueue(encoder.encode(`event: done
+data: ${JSON.stringify(data)}
+
+`));
+      frameCount += 1;
+      return true;
+    }
+    if (frame.event === "error") {
+      const data = asRecord2(frame.data);
+      const rawCode = data?.code ?? data?.Code;
+      const fields = data === void 0 ? {} : traeErrorFields(data);
+      const code = fields.code ?? (typeof rawCode === "string" && rawCode.trim().length > 0 ? rawCode.trim() : void 0);
+      const rawMessage = frame.raw.trim().slice(0, 500);
+      const payload = {
+        ...code === void 0 ? {} : { code },
+        message: fields.message ?? (rawMessage.length > 0 ? rawMessage : "trae remote session error")
+      };
+      controller.enqueue(encoder.encode(`event: error
+data: ${JSON.stringify(payload)}
+
+`));
+      frameCount += 1;
+      return true;
+    }
+    return false;
+  };
+  const processBuffer = (controller) => {
+    let newline;
+    while ((newline = buffer.indexOf("\n")) !== -1) {
+      let line2 = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      if (line2.endsWith("\r")) line2 = line2.slice(0, -1);
+      if (line2.length === 0) {
+        if (eventName.length === 0 && dataLines.length === 0) continue;
+        const rawData = dataLines.join("\n");
+        const frame = {
+          event: eventName.length > 0 ? eventName.trim() : "message",
+          data: parseFrameData(rawData),
+          raw: rawData
+        };
+        eventName = "";
+        dataLines.length = 0;
+        if (dispatchFrame(controller, frame)) return { terminal: true };
+        continue;
+      }
+      if (line2.startsWith(":")) continue;
+      const colon = line2.indexOf(":");
+      const field = colon === -1 ? line2 : line2.slice(0, colon);
+      let value = colon === -1 ? "" : line2.slice(colon + 1);
+      if (value.startsWith(" ")) value = value.slice(1);
+      if (field === "event") eventName = value;
+      else if (field === "data") dataLines.push(value);
+    }
+    return { terminal: false };
+  };
+  const body = new ReadableStream({
+    async pull(controller) {
+      if (closed) return;
+      try {
+        for (; ; ) {
+          if (closed) return;
+          const emittedBefore = frameCount;
+          const processed = processBuffer(controller);
+          if (processed.terminal) {
+            closeStream(controller);
+            return;
+          }
+          if (frameCount > emittedBefore) return;
+          armIdle();
+          const { value, done } = await reader.read();
+          if (idleTimer !== void 0) {
+            clearTimeout(idleTimer);
+            idleTimer = void 0;
+          }
+          if (signal?.aborted) throw abortReason(signal);
+          if (timeoutKind !== void 0) throw new RemoteSessionTimeout(timeoutKind);
+          if (done) {
+            buffer += decoder.decode();
+            buffer += "\n\n";
+            processBuffer(controller);
+            closeStream(controller);
+            return;
+          }
+          buffer += decoder.decode(value, { stream: true });
+        }
+      } catch (error) {
+        if (closed) return;
+        if (signal?.aborted) {
+          closed = true;
+          cleanup();
+          try {
+            controller.error(abortReason(signal));
+          } catch {
+          }
+          return;
+        }
+        if (timeoutKind !== void 0 || error instanceof RemoteSessionTimeout) {
+          const kind = timeoutKind ?? error.kind;
+          failStream(controller, kind === "idle" ? "trae remote session idle timeout" : "trae remote session timed out");
+          return;
+        }
+        failStream(controller, `trae remote session stream failed: ${shortReason(error)}`);
+      }
+    },
+    cancel(reason) {
+      closed = true;
+      cleanup();
+      stopUpstream(reason);
+    }
+  });
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive"
+    }
+  });
+}
+async function sendTraeRemoteSession(credential, request) {
+  if (!isTraeRemoteSessionEnabled()) return void 0;
+  if (!isTraeRemoteSessionApplicable(request)) return void 0;
+  if (typeof credential.access_token !== "string" || credential.access_token.trim().length === 0) return void 0;
+  if (typeof request.model !== "string" || request.model.trim().length === 0) return void 0;
+  const signal = request.signal;
+  throwIfAborted(signal);
+  const fetchImpl = request.fetchImpl ?? fetch;
+  const baseUrl = traeRemoteSessionBaseUrl(request.baseUrl);
+  const createController = new AbortController();
+  let ids;
+  try {
+    ids = await createRemoteSession(
+      credential,
+      request,
+      baseUrl,
+      fetchImpl,
+      createController,
+      request.createTimeoutMs ?? TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS
+    );
+  } catch (error) {
+    if (signal?.aborted) throw abortReason(signal);
+    logWarning(request.logger, `[trae-remote-session] create session failed (${shortReason(error)})`);
+    return void 0;
+  }
+  const streamController = new AbortController();
+  let upstream;
+  try {
+    upstream = await openRemoteEvents(
+      credential,
+      ids,
+      request,
+      baseUrl,
+      fetchImpl,
+      streamController,
+      request.connectTimeoutMs ?? TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS
+    );
+  } catch (error) {
+    if (signal?.aborted) throw abortReason(signal);
+    logWarning(request.logger, `[trae-remote-session] events stream failed (${shortReason(error)})`);
+    return void 0;
+  }
+  if (!upstream.ok || upstream.body === null) {
+    await upstream.body?.cancel().catch(() => {
+    });
+    logWarning(request.logger, `[trae-remote-session] events stream failed (HTTP ${upstream.status})`);
+    return void 0;
+  }
+  if (signal?.aborted) {
+    await upstream.body.cancel().catch(() => {
+    });
+    throw abortReason(signal);
+  }
+  return translateTraeRemoteSessionStream(upstream, {
+    signal,
+    controller: streamController,
+    timeoutMs: request.timeoutMs,
+    idleTimeoutMs: request.idleTimeoutMs
+  });
+}
+
 // vendor/channel-pack/src/trae-agent-v3.ts
 import { LlmError as LlmError8 } from "@deepseek-ai/dsh-llm";
 import { createHash as createHash6, randomBytes as randomBytes5 } from "node:crypto";
@@ -38433,7 +39106,7 @@ var TraeSignInExpired = class extends LlmError9 {
   }
 };
 var TRAE_MACHINE_ID_ROTATE_EVERY = 4;
-function errorMessage3(error) {
+function errorMessage4(error) {
   if (error instanceof Error) return error.message;
   try {
     return String(error);
@@ -39153,7 +39826,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       return;
     }
     const singleTurn = id.startsWith("forward:") || id.startsWith("standalone:") || this.activeBillingSessions.has(id);
-    const sessionId = singleTurn ? randomUUID4() : id;
+    const sessionId = singleTurn ? randomUUID5() : id;
     if (!singleTurn) this.activeBillingSessions.add(id);
     try {
       yield* this.streamTurn(options, { sessionId, singleTurn });
@@ -39436,6 +40109,30 @@ var TraeAdapter = class extends LlmAdapter3 {
   }
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
   async send(credential, options, wireMessages, route, accountId, sessionId, legacyChannel, currentResults) {
+    if (currentResults === void 0 || currentResults.length === 0) {
+      let remoteDispatched = false;
+      const remoteFetch = (input, init) => {
+        if (remoteDispatched) return this.fetchImpl(input, init);
+        remoteDispatched = true;
+        return dispatchAttempt(() => {
+          const dispatched = options[TRAE_DISPATCH_ACCOUNT];
+          if (dispatched) dispatched.id = accountId;
+          if (accountId) reportLedgerAccount(this.product.id, accountId);
+          return this.fetchImpl(input, init);
+        }, accountId);
+      };
+      const remote = await sendTraeRemoteSession(credential, {
+        model: route.meta?.id ?? options.model,
+        configName: route.meta?.id,
+        messages: wireMessages,
+        system: options.system,
+        tools: options.tools,
+        signal: options.signal,
+        fetchImpl: remoteFetch,
+        logger: this.options.logger
+      });
+      if (remote !== void 0) return { response: remote, maxTokens: 0 };
+    }
     const openaiBody = {
       model: options.model,
       messages: wireMessages,
@@ -39502,7 +40199,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
-        throw new LlmError9(`trae: transport error: ${errorMessage3(error)}`, "TRANSPORT", { cause: error });
+        throw new LlmError9(`trae: transport error: ${errorMessage4(error)}`, "TRANSPORT", { cause: error });
       }
       throw error;
     }
@@ -39606,7 +40303,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
-        throw new LlmError9(`trae: transport error: ${errorMessage3(error)}`, "TRANSPORT", { cause: error });
+        throw new LlmError9(`trae: transport error: ${errorMessage4(error)}`, "TRANSPORT", { cause: error });
       }
       throw error;
     }
@@ -39702,7 +40399,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (options.signal?.aborted) throw error;
           if (error instanceof LlmError9) throw error;
           if (isTransportError3(error)) {
-            throw new LlmError9(`trae: sse transport error: ${errorMessage3(error)}`, "TRANSPORT", { cause: error });
+            throw new LlmError9(`trae: sse transport error: ${errorMessage4(error)}`, "TRANSPORT", { cause: error });
           }
           throw error;
         }
@@ -41412,10 +42109,10 @@ import { LlmError as LlmError11 } from "@deepseek-ai/dsh-llm";
 import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/loomy-oauth.ts
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash8, createHmac, randomUUID as randomUUID5 } from "node:crypto";
+import { createHash as createHash8, createHmac, randomUUID as randomUUID6 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
   return createHash8("md5").update(body, "utf8").digest("base64");
@@ -41457,7 +42154,7 @@ function buildLoomySigningString(options) {
 }
 function loomyAuthHeaders(options) {
   const date = (/* @__PURE__ */ new Date()).toUTCString();
-  const nonce = randomUUID5();
+  const nonce = randomUUID6();
   const contentType = options.contentType ?? "application/json";
   const body = options.body ?? "";
   const stringToSign = buildLoomySigningString({ ...options, contentType, body, date, nonce });
@@ -41485,7 +42182,7 @@ function buildLoomyAccountBody(product, param) {
       devid: "web",
       // ⚠️ 硬编码 macOS：客户端在 Windows 上发的也是这个值，照抄不要改。
       ua: "Loomy|Desktop|Electron|macOS",
-      traceid: randomUUID6().replace(/-/g, "")
+      traceid: randomUUID7().replace(/-/g, "")
     },
     param
   };
@@ -41618,7 +42315,7 @@ async function bindLoomySkip(rcode, product, fetcher = fetch) {
 
 // vendor/channel-pack/src/loomy-wechat-login.ts
 import { createServer } from "node:http";
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-wechat.ts
 var LOOMY_WECHAT_APP_ID = "wx18d60be432287cf8";
@@ -41786,7 +42483,7 @@ async function startLoomyWechatLoginFlow(options) {
     settled = true;
     rejectResult(error);
   };
-  state.uuid = await fetchLoomyWechatUuid(randomUUID7(), fetcher);
+  state.uuid = await fetchLoomyWechatUuid(randomUUID8(), fetcher);
   const server = createServer((request, response) => {
     void handleRequest(request, response, {
       state,
@@ -43902,9 +44599,9 @@ import { credentialRef as credentialRef4 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/lobsterai-oauth.ts
 import { createServer as createServer2 } from "node:http";
-import { randomUUID as randomUUID8 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 function createLobsteraiLoginSession(nowMs = Date.now()) {
-  return { uuid: randomUUID8(), firstKeyfrom: String(nowMs) };
+  return { uuid: randomUUID9(), firstKeyfrom: String(nowMs) };
 }
 function buildLobsteraiLoginUrl(port, state, product) {
   const redirectUri = `http://127.0.0.1:${port}${LOBSTERAI_CALLBACK_PATH}`;
@@ -43973,7 +44670,7 @@ async function startLobsteraiLoginFlow(options) {
   const fetcher = options.fetcher ?? fetch;
   const { product, clientVersion } = options;
   const session = createLobsteraiLoginSession();
-  const state = randomUUID8();
+  const state = randomUUID9();
   const lifetime = new AbortController();
   let closed = false;
   let exchanging = false;
@@ -46231,35 +46928,37 @@ var TraeAuth = class _TraeAuth extends Service4 {
   }
   /** 用单个凭据拉取目录；失败返回 undefined，空目录返回 []。 */
   async fetchModelsWithCredential(credential, signal) {
-    try {
-      const bodyObj = {
-        functions: TRAE_CATALOG_FUNCTIONS,
-        agent_type: "",
-        current_config_info: { config_name: "", is_custom_model: false },
-        mode_type: 0,
-        access_type: 0,
-        ab_force_vids: "",
-        ab_autotest_advanced_mode: 0,
-        show_custom_model: true
-      };
-      const url = `${this.product.agentHost}${TRAE_BATCH_MODELS_PATH}`;
-      const timeout = AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS);
-      const response = await this.fetchImpl(url, {
-        method: "POST",
-        headers: traeSOLOHeaders(credential, this.product, false),
-        body: JSON.stringify(bodyObj),
-        signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout])
-      });
-      if (!response.ok) {
+    const body = JSON.stringify(traeCatalogRequestBody());
+    const hosts = traeCatalogHosts(this.product);
+    for (let index = 0; index < hosts.length; index += 1) {
+      const host = hosts[index];
+      try {
+        const timeout = AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS);
+        const response = await this.fetchImpl(`${host}${TRAE_BATCH_MODELS_PATH}`, {
+          method: "POST",
+          headers: traeSOLOHeaders(credential, this.product, false, 0, TRAE_CATALOG_REFERER),
+          body,
+          signal: signal === void 0 ? timeout : AbortSignal.any([signal, timeout])
+        });
+        if (response.ok) {
+          return readTraeBatchCatalog(await response.json(), this.product.channels);
+        }
         discardResponseBody(response);
-        this.warn(`fetchModels: HTTP ${response.status} ${response.statusText}`);
-        return void 0;
+        this.warn(`fetchModels: ${host} HTTP ${response.status} ${response.statusText}`);
+        if (response.status < 500) return void 0;
+        if (index + 1 < hosts.length) {
+          this.warn(`fetchModels: ${host} 5xx\uFF0C\u56DE\u9000 ${hosts[index + 1]} \u91CD\u8BD5\u4E00\u6B21`);
+        }
+      } catch (e) {
+        if (signal?.aborted) return void 0;
+        const message = e instanceof Error ? e.message : String(e);
+        this.warn(`fetchModels: ${host} ${message}`);
+        if (index + 1 < hosts.length) {
+          this.warn(`fetchModels: ${host} \u7F51\u7EDC\u5931\u8D25\uFF0C\u56DE\u9000 ${hosts[index + 1]} \u91CD\u8BD5\u4E00\u6B21`);
+        }
       }
-      return readTraeBatchCatalog(await response.json(), this.product.channels);
-    } catch (e) {
-      this.warn(`fetchModels: ${e instanceof Error ? e.message : String(e)}`);
-      return void 0;
     }
+    return void 0;
   }
   /** 记录一条警告（经 `ctx.logger`，**仅失败路径**调用）。 */
   warn(message) {
@@ -50669,7 +51368,7 @@ var SerialQueue = class {
 };
 
 // vendor/channel-pack/src/zcode-login.ts
-import { randomBytes as randomBytes8, randomUUID as randomUUID9 } from "node:crypto";
+import { randomBytes as randomBytes8, randomUUID as randomUUID10 } from "node:crypto";
 var ZCODE_ORIGIN = "https://zcode.z.ai";
 var ZCODE_OAUTH_CLI_INIT_URL = `${ZCODE_ORIGIN}/api/v1/oauth/cli/init`;
 var zcodeOauthCliPollUrl = (flowId) => `${ZCODE_ORIGIN}/api/v1/oauth/cli/poll/${encodeURIComponent(flowId)}`;
@@ -50685,7 +51384,7 @@ function generateFlowSecret() {
   return randomBytes8(32).toString("hex");
 }
 function generateDeviceMid() {
-  return randomUUID9();
+  return randomUUID10();
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   if (options.signal?.aborted) throw new ZcodeLoginError("\u767B\u5F55\u5DF2\u53D6\u6D88", "cancelled");
@@ -54351,8 +55050,8 @@ var ZcodeAdapter = class extends LlmAdapter7 {
       } catch (error) {
         if (timedOut()) throw timeoutError(error);
         if (emptyAcknowledgment && error instanceof LlmError16 && error.code === EMPTY_RESPONSE_CODE2) {
-          throw new LlmError16(
-            `zcode: \u6A21\u578B "${options.model}" \u7684\u51C6\u5165\u672A\u5B8C\u6210\uFF08\u4E0A\u6E38\u4EC5\u8FD4\u56DE code:0 \u63A5\u6536\u786E\u8BA4\uFF0C\u6CA1\u6709\u6A21\u578B\u5185\u5BB9\u6216\u8DEF\u7531\u7ED3\u679C\uFF09\u3002\u8BF7\u68C0\u67E5\u6A21\u578B\u6743\u76CA\u6216\u6539\u7528\u5176\u5B83\u6A21\u578B\u3002`,
+          throw new ZcodeAdmissionError(
+            `zcode: \u6A21\u578B "${options.model}" \u7684\u51C6\u5165\u672A\u5B8C\u6210\u3002\u4E0A\u6E38\u4EC5\u786E\u8BA4\u6536\u5230\u8BF7\u6C42\uFF08code:0\uFF09\uFF0C\u672A\u8FD4\u56DE\u6A21\u578B\u5185\u5BB9\u3002\u8D26\u53F7\u6709\u4F59\u989D\u4E0D\u4EE3\u8868\u80FD\u5728 OFM \u4E2D\u8C03\u7528\u3002\u53EF\u5C1D\u8BD5\u4F7F\u7528\u5B98\u65B9 ZCode \u5BA2\u6237\u7AEF\u3001Coding Plan \u8D44\u6E90\u5305\u6216\u5176\u4ED6\u6E20\u9053\u3002`,
             "QUOTA_EXCEEDED",
             { status: response.status, cause: error }
           );
@@ -54507,6 +55206,7 @@ function isZcodeEmptyAcknowledgment(status, body) {
     if (typeof value === "object") {
       return Object.entries(value).some(([key, child]) => {
         if (["code", "status", "success", "request_id", "requestId", "trace_id", "traceId", "timestamp"].includes(key)) return false;
+        if (value === record && ["logid", "log_id", "logId"].includes(key) && (typeof child === "string" || typeof child === "number")) return false;
         if (["msg", "message"].includes(key) && typeof child === "string") return false;
         return hasResult(child);
       });
@@ -54515,6 +55215,8 @@ function isZcodeEmptyAcknowledgment(status, body) {
   };
   return !hasResult(record);
 }
+var ZcodeAdmissionError = class extends LlmError16 {
+};
 async function defaultAdapterSleep(ms, signal) {
   if (ms <= 0) return;
   await new Promise((resolve2, reject) => {
@@ -55996,7 +56698,7 @@ function quotaRejectionHint(text) {
 }
 
 // vendor/channel-pack/src/trae-max-context.ts
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID11 } from "node:crypto";
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname2, join as join6 } from "node:path";
 function maxContextFile(ctx) {
@@ -56017,7 +56719,7 @@ function readTraeMaxContext(ctx) {
 function writeTraeMaxContext(ctx, on) {
   const file = maxContextFile(ctx);
   mkdirSync5(dirname2(file), { recursive: true });
-  const tmp = `${file}.${randomUUID10()}.tmp`;
+  const tmp = `${file}.${randomUUID11()}.tmp`;
   try {
     writeFileSync6(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
     renameSync5(tmp, file);
@@ -56757,7 +57459,7 @@ async function fetchClineUsageLimits(credential, product, fetcher = fetch, optio
 }
 
 // vendor/channel-pack/src/lobsterai-credits.ts
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 var LOBSTERAI_ACTIVITY_SLOT_PATH = "/api/client-activities/slot";
 var LOBSTERAI_ACTIVITY_CONTEXT_PATH = "/api/client-activities";
 var LOBSTERAI_PROFILE_SUMMARY_PATH = "/api/user/profile-summary";
@@ -56922,7 +57624,7 @@ async function claimLobsteraiDailyCheckin(credential, product, clientVersion, fe
     body: JSON.stringify({
       configRevision: slot2.configRevision,
       // 客户端幂等键（对齐 sigin.py:63 的 uuid4）：服务端据此去重。
-      idempotencyKey: randomUUID11(),
+      idempotencyKey: randomUUID12(),
       payload: {}
     })
   });
@@ -57008,9 +57710,13 @@ function roundCredits2(value) {
 
 // vendor/channel-pack/src/trae-credits.ts
 var TRAE_CHECKIN_AUTH_MARKER = "not able to authenticate you";
+var TRAE_EDGE_BLOCKED_COOLDOWN_SECS = 300;
 function classifyTraeCheckinError(httpStatus, code, message = "") {
   if (httpStatus === 200 && code === 1005) {
     return { type: "PlanLimit", cooldownSecs: 43200 };
+  }
+  if (httpStatus === TRAE_EDGE_BLOCKED_STATUS) {
+    return { type: "EdgeBlocked", cooldownSecs: TRAE_EDGE_BLOCKED_COOLDOWN_SECS };
   }
   if (httpStatus === 401) {
     return { type: "SessionDead", cooldownSecs: -1 };
@@ -57092,7 +57798,7 @@ async function fetchTraeCheckinStatus(credential, product, fetcher = fetch) {
 }
 function checkinFailure(httpStatus, code, message) {
   const { type, cooldownSecs } = classifyTraeCheckinError(httpStatus, code, message);
-  const reason = type === "Identity" || type === "SessionDead" ? "\u7B7E\u5230\u8BA4\u8BC1\u88AB\u62D2\uFF0C\u8BF7\u5728\u5B98\u65B9\u5BA2\u6237\u7AEF\u786E\u8BA4\u767B\u5F55\u72B6\u6001" : type === "SoftRate" ? "\u7B7E\u5230\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5" : type === "PlanLimit" ? "\u5F53\u524D\u5957\u9910\u4E0D\u652F\u6301\u7B7E\u5230" : code === TRAE_CHECKIN_BUSY_CODE ? "\u7B7E\u5230\u4EBA\u6570\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5" : httpStatus === 0 ? "\u65E0\u6CD5\u8FDE\u63A5\u7B7E\u5230\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC" : "\u7B7E\u5230\u8BF7\u6C42\u672A\u6210\u529F\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5";
+  const reason = type === "EdgeBlocked" ? "\u4E0A\u6E38\u8FB9\u7F18\u8282\u70B9\u62D2\u7EDD\u4E86\u7B7E\u5230\u8BF7\u6C42\uFF08\u53EF\u80FD\u662F\u534F\u8BAE/\u8BBE\u5907\u6307\u7EB9\u6216\u98CE\u63A7\u62E6\u622A\uFF0C\u4E0D\u662F\u767B\u5F55\u5931\u6548\uFF09\uFF0C\u672C\u6B21\u4E0D\u4F1A\u81EA\u52A8\u91CD\u8BD5\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5" : type === "Identity" || type === "SessionDead" ? "\u7B7E\u5230\u8BA4\u8BC1\u88AB\u62D2\uFF0C\u8BF7\u5728\u5B98\u65B9\u5BA2\u6237\u7AEF\u786E\u8BA4\u767B\u5F55\u72B6\u6001" : type === "SoftRate" ? "\u7B7E\u5230\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5" : type === "PlanLimit" ? "\u5F53\u524D\u5957\u9910\u4E0D\u652F\u6301\u7B7E\u5230" : code === TRAE_CHECKIN_BUSY_CODE ? "\u7B7E\u5230\u4EBA\u6570\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5" : httpStatus === 0 ? "\u65E0\u6CD5\u8FDE\u63A5\u7B7E\u5230\u670D\u52A1\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC" : "\u7B7E\u5230\u8BF7\u6C42\u672A\u6210\u529F\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5";
   const details = [httpStatus ? "HTTP " + httpStatus : "", code ? "code=" + code : ""].filter(Boolean).join("\uFF0C");
   return { kind: "failed", code: code || -1, message: details ? reason + "\uFF08" + details + "\uFF09" : reason, errorType: type, cooldownSecs };
 }
@@ -58937,29 +59643,36 @@ function isRateLimitFailure(error) {
 }
 var PROBE_TRAE_CATALOG_TIMEOUT_MS = 15e3;
 async function probeTraeCatalog(credential, signal, fetchImpl = fetch) {
-  const response = await fetchImpl(`${TRAE.agentHost}${TRAE_BATCH_MODELS_PATH}`, {
-    method: "POST",
-    headers: traeSOLOHeaders(credential, TRAE, false),
-    body: JSON.stringify({
-      functions: TRAE_CATALOG_FUNCTIONS,
-      agent_type: "",
-      current_config_info: { config_name: "", is_custom_model: false },
-      mode_type: 0,
-      access_type: 0,
-      ab_force_vids: "",
-      ab_autotest_advanced_mode: 0,
-      show_custom_model: true
-    }),
-    signal
-  });
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {
-    });
-    throw new Error(`TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1AHTTP ${response.status}`);
+  const hosts = traeCatalogHosts(TRAE);
+  const body = JSON.stringify(traeCatalogRequestBody());
+  let lastFailure = "";
+  for (let index = 0; index < hosts.length; index += 1) {
+    const host = hosts[index];
+    let response;
+    try {
+      response = await fetchImpl(`${host}${TRAE_BATCH_MODELS_PATH}`, {
+        method: "POST",
+        headers: traeSOLOHeaders(credential, TRAE, false, 0, TRAE_CATALOG_REFERER),
+        body,
+        signal
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      lastFailure = `${host} ${error instanceof Error ? error.message : String(error)}`;
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {
+      });
+      lastFailure = `${host} HTTP ${response.status}`;
+      if (response.status < 500) throw new Error(`TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1AHTTP ${response.status}`);
+      continue;
+    }
+    const models = parseTraeBatchModelList(await response.json(), TRAE.channels);
+    if (models.length === 0) throw new Error("TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1A\u54CD\u5E94\u4E2D\u6CA1\u6709\u53EF\u7528\u6A21\u578B");
+    return models;
   }
-  const models = parseTraeBatchModelList(await response.json(), TRAE.channels);
-  if (models.length === 0) throw new Error("TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1A\u54CD\u5E94\u4E2D\u6CA1\u6709\u53EF\u7528\u6A21\u578B");
-  return models;
+  throw new Error(`TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1A${lastFailure || "\u7F51\u7EDC\u4E0D\u53EF\u7528"}`);
 }
 async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl) {
   if (!isSupportedProvider(entry.provider)) throw new Error("provider-unsupported: \u4E0D\u652F\u6301\u6B64\u6E20\u9053");
@@ -59001,7 +59714,8 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fe
       resolveCredential: async () => credential,
       refresh: async () => {
       },
-      product: zcodeProduct
+      product: zcodeProduct,
+      ...fetchImpl === void 0 ? {} : { fetchImpl }
     });
   } else if (entry.provider === LOOMY.id) {
     adapter = new LoomyAdapter({
@@ -59086,7 +59800,7 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fe
     return { modelId, ok: true, ms: Date.now() - startedAt };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (isRateLimitFailure(error)) {
+    if (!(error instanceof ZcodeAdmissionError) && isRateLimitFailure(error)) {
       const parsed = parseRateLimitError(message, modelId);
       return {
         modelId,
@@ -63428,13 +64142,17 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
         return { ok: true, value };
       }
       /**
-       * 「限流打散」两个**可选**开关（读 / 写，全局）。
+       * 「限流打散」三个**可选**开关（读 / 写，全局）。
        *
-       * 两个字段都省略 = 只读；给出时必须是布尔值，非法值拒绝而不是静默回落
+       * 三个字段都省略 = 只读；给出时必须是布尔值，非法值拒绝而不是静默回落
        *（理由与 `usage.badgePreference` / `usage.autoCheckin` 一致）。
        *
-       * 两个开关**默认都关**：未显式打开时既有延迟与选号顺序完全不变。
+       * 三个开关**默认都关**：未显式打开时既有延迟与选号顺序完全不变。
        * 开启后都在问题出现前降低突发度 —— 延迟错开峰值、轮转把负载摊到多个账号。
+       *
+       * `primaryOnly` 打开时自动选号只尝试手动顺序里第一个启用账号；它不可用
+       * 就返回错误，不消耗备用账号。与 `rotation` 同时为 `true` 时
+       * `primaryOnly` 优先，且**不会**改写已保存的 `rotation` 值。
        */
       case "rateLimit.spread": {
         const req = payload ?? {};
@@ -63444,15 +64162,19 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
         });
         if (req.delay !== void 0 && typeof req.delay !== "boolean") return invalid2("delay");
         if (req.rotation !== void 0 && typeof req.rotation !== "boolean") return invalid2("rotation");
-        if (req.delay === void 0 && req.rotation === void 0) {
+        if (req.primaryOnly !== void 0 && typeof req.primaryOnly !== "boolean") return invalid2("primaryOnly");
+        if (req.delay === void 0 && req.rotation === void 0 && req.primaryOnly === void 0) {
           const value2 = { rateLimitSpread: pool.rateLimitSpread() };
           return { ok: true, value: value2 };
         }
         const updated = await pool.setRateLimitSpread({
           ...req.delay === void 0 ? {} : { delay: req.delay },
-          ...req.rotation === void 0 ? {} : { rotation: req.rotation }
+          ...req.rotation === void 0 ? {} : { rotation: req.rotation },
+          ...req.primaryOnly === void 0 ? {} : { primaryOnly: req.primaryOnly }
         });
-        ctx.logger?.info?.(`[channel-pack] \u9650\u6D41\u6253\u6563\u5F00\u5173\uFF1A\u5EF6\u8FDF=${String(updated.delay)}\uFF0C\u8F6E\u8F6C=${String(updated.rotation)}`);
+        ctx.logger?.info?.(
+          `[channel-pack] \u9650\u6D41\u6253\u6563\u5F00\u5173\uFF1A\u5EF6\u8FDF=${String(updated.delay)}\uFF0C\u8F6E\u8F6C=${String(updated.rotation)}\uFF0C\u4EC5\u7528\u4E3B\u8D26\u53F7=${String(updated.primaryOnly)}`
+        );
         const value = { rateLimitSpread: updated };
         return { ok: true, value };
       }
@@ -63529,7 +64251,7 @@ function reply(rpcId, result) {
 
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
-import { randomUUID as randomUUID15 } from "node:crypto";
+import { randomUUID as randomUUID16 } from "node:crypto";
 import { homedir as homedir4 } from "node:os";
 import { join as join11 } from "node:path";
 
@@ -63572,7 +64294,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 import { createToolResultMessage, ReasoningEffortId as ReasoningEffortId11 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -63761,7 +64483,7 @@ function gatewaySource() {
   return { kind: "plugin:dsh-openai-gateway" };
 }
 function createGatewayMessage(role, content, source) {
-  return { id: randomUUID12(), role, content, source };
+  return { id: randomUUID13(), role, content, source };
 }
 function createGatewayToolMessage(toolCallId, content, isError) {
   return createToolResultMessage({
@@ -63938,11 +64660,11 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash12, randomUUID as randomUUID14 } from "node:crypto";
+import { createHash as createHash12, randomUUID as randomUUID15 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 
 // vendor/channel-pack/src/openai-gateway/usage.ts
 function count(value) {
@@ -64088,7 +64810,7 @@ function consumeChunk(state, chunk) {
       return void 0;
   }
 }
-async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID13()}`, model, suggest) {
+async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID14()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -64142,7 +64864,7 @@ async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID13()}`, mo
     yield "data: [DONE]\n\n";
   }
 }
-async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID13()}`, model, suggest) {
+async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID14()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -64478,7 +65200,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   };
 }
 function hexId() {
-  return randomUUID14().replaceAll("-", "");
+  return randomUUID15().replaceAll("-", "");
 }
 function itemId(kind) {
   if (kind === "reasoning") return `rs_${hexId()}`;
@@ -65171,7 +65893,7 @@ function createOpenAiGateway(options) {
       });
       const stream = options.llm.stream(markGatewayChannel(generate));
       const fullId = `${route.provider}/${route.model}`;
-      const responseId = `resp_${randomUUID15().replaceAll("-", "")}`;
+      const responseId = `resp_${randomUUID16().replaceAll("-", "")}`;
       if (body.stream === true) {
         writeSseHead(response);
         for await (const event of toResponsesSse(stream, responseId, fullId, body, makeSuggestion(fullId))) {
@@ -66522,12 +67244,12 @@ function createChannelFetch(options = {}) {
         return await options.outlet.fetch(input, { ...init, redirect: "error" });
       }
       const env = options.environment ?? process.env;
-      const envValue = (name2) => env[name2.toLowerCase()] ?? env[name2];
-      const proxy = (target.protocol === "https:" ? envValue("HTTPS_PROXY") : envValue("HTTP_PROXY")) || envValue("ALL_PROXY");
+      const envValue2 = (name2) => env[name2.toLowerCase()] ?? env[name2];
+      const proxy = (target.protocol === "https:" ? envValue2("HTTPS_PROXY") : envValue2("HTTP_PROXY")) || envValue2("ALL_PROXY");
       let address;
       if (proxy) {
         route = "\u73AF\u5883\u4EE3\u7406";
-        if (!channelProxyBypassed(target, envValue("NO_PROXY") ?? "")) address = proxy;
+        if (!channelProxyBypassed(target, envValue2("NO_PROXY") ?? "")) address = proxy;
       } else if ((options.platform ?? process.platform) === "win32") {
         if (!system || Date.now() - systemAt >= 3e4) {
           systemAt = Date.now();
