@@ -29,13 +29,17 @@ for (const [name, value] of Object.entries({
   XDG_CACHE_HOME: path.join(scratch, 'native-cache'),
   XDG_DATA_HOME: path.join(scratch, 'native-data'),
   XDG_STATE_HOME: path.join(scratch, 'native-state'),
+  HTTP_PROXY: 'http://127.0.0.1:1',
+  HTTPS_PROXY: 'http://127.0.0.1:1',
+  NO_PROXY: '127.0.0.1,localhost',
 })) {
   saved.set(name, process.env[name])
   process.env[name] = value
-  fs.mkdirSync(value, { recursive: true })
+  if (path.isAbsolute(value)) fs.mkdirSync(value, { recursive: true })
 }
 
 const PACKAGE = '@magpie-community/opencode-workbuddy-auth'
+const ALLOWED_PACKAGE = '@magpie-community/opencode-zcode-auth'
 const IDS = ['workbuddy', 'workbuddy-ai']
 const engine = createMagpieEngine({ dataDir: path.join(scratch, 'data'), logger: {} })
 let checks = 0
@@ -44,14 +48,29 @@ const check = async (name, run) => {
   checks++
   console.log(`ok ${checks} - ${name}`)
 }
+const registry = http.createServer((req, res) => {
+  const { pathname, searchParams } = new URL(req.url, 'http://127.0.0.1')
+  res.setHeader('content-type', 'application/json')
+  if (pathname === '/api/plugins/search' && searchParams.get('q') === 'workbuddy') {
+    res.end(JSON.stringify({ hits: [{ package: PACKAGE }, { package: ALLOWED_PACKAGE }] }))
+  } else if (pathname === '/api/plugins/npm' && searchParams.get('names') === `${PACKAGE},${ALLOWED_PACKAGE}`) {
+    res.end(JSON.stringify({ npm: { [PACKAGE]: {}, [ALLOWED_PACKAGE]: {} } }))
+  } else {
+    res.writeHead(404)
+    res.end('{}')
+  }
+})
 const server = http.createServer((req, res) => {
   const subpath = req.url.startsWith(prefix) ? req.url.slice(prefix.length) : req.url
-  engine.proxy(req, res, subpath).catch(() => { try { res.destroy() } catch {} })
+  const options = /^api\/plugins\/(?:search|npm)\?/.test(subpath)
+    ? { connection: { origin: registryOrigin, headersFor: () => ({}) } } : {}
+  engine.proxy(req, res, subpath, options).catch(() => { try { res.destroy() } catch {} })
 })
-const listen = () => new Promise((resolve, reject) => {
+const listen = server => new Promise((resolve, reject) => {
   server.once('error', reject)
   server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`))
 })
+let registryOrigin
 const mentions = value => JSON.stringify(value).toLowerCase().includes('workbuddy')
 const denied = async (method, route, body) => {
   try {
@@ -68,8 +87,8 @@ try {
   const hasEngine = pinnedEngineEntry() !== null
   if (hasEngine) await engine.start()
   else console.log(`ok  engine-backed policy groups skipped: no pinned engine binary for ${process.platform}-${process.arch}`)
-  const origin = hasEngine ? await listen() : null
-  const base = origin === null ? null : origin + prefix
+  registryOrigin = await listen(registry)
+  const base = await listen(server) + prefix
   const read = async route => {
     const response = await fetch(base + route)
     assert.equal(response.status, 200, route)
@@ -93,12 +112,11 @@ try {
     assert(Array.isArray(market.state.plugins), 'market state stays intact')
   })
 
-  await engineCheck('npm search and metadata answers leave the package out', async () => {
+  await check('npm search and metadata answers leave the package out', async () => {
     const search = await read('api/plugins/search?q=' + encodeURIComponent('workbuddy'))
-    assert(!search.hits.some(hit => mentions(hit.package)), 'search hits must not name the package')
-    const npm = await read('api/plugins/npm?names=' + encodeURIComponent(`${PACKAGE},@magpie-community/opencode-zcode-auth`))
-    assert(!Object.keys(npm.npm).some(name => mentions(name)), 'npm metadata must not name the package')
-    assert(Object.keys(npm.npm).some(name => /zcode/i.test(name)), 'other packages still answered')
+    assert.deepEqual(search.hits.map(hit => hit.package), [ALLOWED_PACKAGE])
+    const npm = await read('api/plugins/npm?names=' + encodeURIComponent(`${PACKAGE},${ALLOWED_PACKAGE}`))
+    assert.deepEqual(Object.keys(npm.npm), [ALLOWED_PACKAGE])
     const page = await fetch(base + 'api/plugins/page?name=' + encodeURIComponent(PACKAGE))
     assert.equal(page.status, 403)
     assert.match(await page.text(), /not offered by this build/)
@@ -283,6 +301,8 @@ try {
     const unknown = { anything: 1 }
     assert.equal(filterEngineJSON('/api/settings', unknown), unknown, 'other routes pass through')
     assert.throws(() => assertEngineMutation('POST', '/api/plugins/add', { spec: PACKAGE }), /not offered/)
+    assert.throws(() => assertEngineMutation('POST', '/api/plugins/add', [{ spec: PACKAGE }]), /not offered/,
+      'an array body cannot hide a denied spec from the mutation check')
     assert.doesNotThrow(() => assertEngineMutation('GET', '/api/plugins/add', { spec: PACKAGE }))
   })
 
@@ -318,8 +338,10 @@ try {
   console.log(`magpie-policy: ${checks} checks passed`)
 } finally {
   await engine.close()
-  server.closeAllConnections()
-  await new Promise(resolve => server.close(resolve))
+  for (const listener of [server, registry]) {
+    listener.closeAllConnections()
+    await new Promise(resolve => listener.close(resolve))
+  }
   for (const [name, value] of saved) {
     if (value === undefined) delete process.env[name]
     else process.env[name] = value

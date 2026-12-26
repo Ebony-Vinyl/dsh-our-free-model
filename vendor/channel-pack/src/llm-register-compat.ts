@@ -30,15 +30,24 @@
  * 留下了追上来的窗口）。既有 10 个 provider 从没撞过，是因为它们的注册序更靠前、
  * dispose 追不上；minimax 是**第 11 个**，恰好越过了临界点。
  *
- * ## 修复语义
+ * ## 修复语义（2026-12-25，issue #1444 修订）
  *
- * `an adapter for provider … is already declared` 意味着「**同名的注册已存在**」。
- * 在重启场景下那是**上一轮同一个插件的注册**（同一代码）—— 保留它、跳过本次提交
- * 是**语义等价**的：路由同样指向等价的实现。
+ * 对 **adapter 路由**（`registerAdapter`）而言，「保留现有路由、跳过本次注册」在热重载里
+ * 是错的：上一代 fiber 的 `network.close()` / 账号池关闭后，若路由没被释放，新代跳过注册会
+ * 继续命中绑定已关闭资源的旧 adapter；若随后旧路由被释放或清理，则变成
+ * `NO_ADAPTER: no adapter registered for provider "…"`。
  *
- * ⚠ 这**不是**吞错误：非重复类失败照常抛出（配置错等必须暴露）。
- * 也没有用「先查 directory 再注册」——查与注册之间存在同样的竞态窗口，
- * 只有 try/catch 能把检查与提交做成原子。
+ * `registerAdapter` 返回的 disposer handle 由调用方持有，调用它同步删除路由。这里维护一张
+ * **跨热重载模块实例共享**的注册表（挂在 `globalThis` 上，按解包后的 `llm` 服务实例
+ * 与 provider 索引）：
+ *
+ * - 新代注册前在同一同步段内先释放表中上一代 OFM 自己的 handle，再调 `registerAdapter`
+ *   —— 两次调用之间没有 await，请求观察不到 `NO_ADAPTER` 空窗，也不会撞
+ *   `DUPLICATE_ADAPTER` 而保留旧 adapter。
+ * - 传入 `ownerCtx` 时在其 `effect` 上登记 disposer：只有该 record 尚未被释放/替换时才
+ *   调用 handle 并清理表项，保证旧 fiber 迟到的异步清理**绝不会删掉新 fiber 的路由**。
+ * - 若重复来自**非本注册表持有**的路由（例如第三方插件占用），仍只 warn 跳过，绝不强删
+ *   他人 adapter。非重复类错误照常抛出。
  *
  * ## ⚠ configurable provider 声明已**刻意停用**（2026-10-01，用户要求）
  *
@@ -98,7 +107,7 @@ const DUPLICATE_DIRECTORY = 'DUPLICATE_DIRECTORY'
 function isDuplicateRegistrationError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false
   const code = (error as { code?: unknown }).code
-  if (code === DUPLICATE_DIRECTORY) return true
+  if (code === DUPLICATE_DIRECTORY || code === 'DUPLICATE_ADAPTER') return true
   const message = (error as { message?: unknown }).message
   if (typeof message !== 'string') return false
   return /already declared|already registered|is already (?:a|an) adapter/.test(message)
@@ -121,6 +130,81 @@ export interface ConfigurableProviderEntry {
 export interface AdapterRegisterTarget {
   registerConfigurableProviders(entries: readonly ConfigurableProviderEntry[]): unknown
   registerAdapter(providers: readonly string[], adapter: unknown): unknown
+}
+
+type AdapterRegistrationHandle = (() => void) & {
+  replace?: (providers: readonly string[]) => void
+}
+
+/** 只需要 `effect` 的插件 fiber 上下文（用于把 handle 生命周期挂到属主 fiber 上）。 */
+export interface AdapterOwnerContext {
+  effect?: (execute: () => () => void, label?: string) => unknown
+}
+
+interface AdapterRegistrationRecord {
+  providers: string[]
+  handle: AdapterRegistrationHandle
+  released: boolean
+}
+
+/**
+ * 挂在 globalThis 上的跨模块实例注册表。
+ *
+ * 热重载会 purge ESM 缓存，使 `pack.js` / 本模块以**新的模块实例**重新求值；普通模块级
+ * Map 会随旧模块实例一起被丢弃，新模块实例将看不见上一代持有的 handle。用
+ * `Symbol.for` 全局键 + 按解包后的 `llm` 服务实例索引的 WeakMap，新旧两代模块实例
+ * 共享同一份记录，且不同宿主/测试 Context 之间互不串扰。
+ */
+const REGISTRY_GLOBAL_KEY = Symbol.for('our-free-model.channel-pack.adapter-registrations')
+const CORDIS_ORIGINAL_KEY = Symbol.for('cordis.original')
+
+type GlobalRegistryStore = WeakMap<object, Map<string, AdapterRegistrationRecord>>
+
+function getRegistrationMap(llm: AdapterRegisterTarget): Map<string, AdapterRegistrationRecord> {
+  const globalRef = globalThis as unknown as Record<PropertyKey, unknown>
+  let store = globalRef[REGISTRY_GLOBAL_KEY] as GlobalRegistryStore | undefined
+  if (store === undefined) {
+    store = new WeakMap()
+    globalRef[REGISTRY_GLOBAL_KEY] = store
+  }
+  let serviceKey: object = llm as unknown as object
+  try {
+    const original = (llm as unknown as Record<PropertyKey, unknown>)[CORDIS_ORIGINAL_KEY]
+    if ((typeof original === 'object' && original !== null) || typeof original === 'function') {
+      serviceKey = original as object
+    }
+  } catch {
+    // Plain test doubles may not tolerate symbol property reads; key by the target itself.
+  }
+  let map = store.get(serviceKey)
+  if (map === undefined) {
+    map = new Map()
+    store.set(serviceKey, map)
+  }
+  return map
+}
+
+/**
+ * 释放一条注册记录（幂等）。
+ *
+ * 先把 `released` 置位并从共享表摘除，再调用 dsh-llm handle。dsh-llm 的 handle
+ * 同步删除其 `owned` 集合里的 provider 路由；一旦提前置位 `released`，后续任何迟到的
+ * disposer 调用都会直接返回，不可能在 `registerAdapter` 把新路由放进 Map 之后再执行。
+ */
+function releaseRegistrationRecord(
+  record: AdapterRegistrationRecord,
+  map: Map<string, AdapterRegistrationRecord>,
+): void {
+  if (record.released) return
+  record.released = true
+  for (const provider of record.providers) {
+    if (map.get(provider) === record) map.delete(provider)
+  }
+  try {
+    record.handle()
+  } catch {
+    // 路由可能已随所属 llm fiber 卸载而释放；dsh-llm 的 handle 本身也是幂等的。
+  }
 }
 
 import { recordTokenUsage, peekLedgerAccount } from './token-ledger.js'
@@ -335,16 +419,19 @@ export async function* recordThroughStream(
 }
 
 /**
- * 幂等版的 `ctx.llm.registerAdapter`。
+ * 接管式的 `ctx.llm.registerAdapter`（保留既有函数名与参数顺序）。
  *
- * ⚠ 重复场景下的行为：保留现有 adapter 路由（重启竞态，见模块头）。
- * ⚠ 返回 dsh-llm 的 handle（含 `.replace()`）——重复分支没有 handle 可还，
- * 返回 `undefined`；调用方若需要 replace 能力应保存成功路径的返回值。
+ * - 同一 OFM 上一代留下的注册：先同步释放旧 handle，再在同一同步段注册新 adapter，
+ *   保证路由表始终指向**当前代**且闭包资源（network / accountPool）未被关闭。
+ * - 非本进程 OFM 注册表持有的同名路由（如第三方插件占用）：warn 并跳过本次注册，
+ *   返回 `undefined`；绝不删除他人路由，也不吞非重复类错误。
+ * - 成功时返回 dsh-llm 的 handle（含 `.replace()`），并在可选的 `ownerCtx.effect`
+ *   中登记受所有权保护的 disposer。
  *
  * ## 顺带做 Token 记账包装
  *
- * ⚠ 成功路径注册的是**记账包装**（`wrapAdapterWithTokenLedger`），重复分支
- * **不再包一层**（上一轮已是包装后的路由，再包会双记）。
+ * ⚠ 每次成功注册都包装**本代**的 adapter（`wrapAdapterWithTokenLedger`），只包一次，
+ * 不会叠在上一代包装之上，因此不会双记。
  *
  * ## 顺带做「已失效模型」剔除包装
  *
@@ -388,6 +475,7 @@ export function registerAdapterIdempotent(
   adapter: unknown,
   warn?: (message: string) => void,
   wrapRegistered?: (target: object, channelOf: typeof channelOfOptions) => object,
+  ownerCtx?: AdapterOwnerContext,
 ): unknown {
   // ⚠️ 顺序语义（见函数 doc）：**记账在内、剔除在外**。
   //    剔除 Proxy 调用 prepareCall 时 this 绑到它包着的记账 Proxy，
@@ -400,15 +488,47 @@ export function registerAdapterIdempotent(
       warn?.(`[llm-register] 已失效模型剔除包装失败，使用原适配器: ${String(error)}`)
     }
   }
+  const map = getRegistrationMap(llm)
+  // 同步释放表中上一代 OFM 自己持有的 handle（多 provider 共享同一 handle 时只释放一次）。
+  // 与下面的 registerAdapter 之间没有任何 await，路由释放与重建对调用方是原子衔接的。
+  const releasedPrevious = new Set<AdapterRegistrationRecord>()
+  for (const provider of providers) {
+    const previous = map.get(provider)
+    if (previous !== undefined && !releasedPrevious.has(previous)) {
+      releasedPrevious.add(previous)
+      releaseRegistrationRecord(previous, map)
+    }
+  }
+
+  let rawHandle: unknown
   try {
     // 每次物理调用都经过下架检测和用量记账，再由宿主合并为一个逻辑回合。
-    return llm.registerAdapter(providers, wrapRegistered ? wrapRegistered(target, channelOfOptions) : target)
+    rawHandle = llm.registerAdapter(providers, wrapRegistered ? wrapRegistered(target, channelOfOptions) : target)
   } catch (error) {
     if (!isDuplicateRegistrationError(error)) throw error
     warn?.(
       `[llm-register] adapter for ${providers.map((p) => `"${p}"`).join(', ')} `
-      + '已注册（插件 fiber 重启竞态），保留现有路由并跳过本次注册',
+      + '已被非 OFM 当前注册表的占用方注册，保留该路由并跳过本次注册',
     )
     return undefined
   }
+
+  if (typeof rawHandle !== 'function') return rawHandle
+  const handle = rawHandle as AdapterRegistrationHandle
+  const record: AdapterRegistrationRecord = { providers: [...providers], handle, released: false }
+  for (const provider of record.providers) map.set(provider, record)
+
+  if (ownerCtx !== undefined && typeof ownerCtx.effect === 'function') {
+    try {
+      ownerCtx.effect(
+        () => () => { releaseRegistrationRecord(record, map) },
+        'channel-pack: llm adapter registration',
+      )
+    } catch (error) {
+      // owner fiber 已失活（INACTIVE_EFFECT 等）：不能留下无属主的孤儿路由。
+      releaseRegistrationRecord(record, map)
+      throw error
+    }
+  }
+  return handle
 }

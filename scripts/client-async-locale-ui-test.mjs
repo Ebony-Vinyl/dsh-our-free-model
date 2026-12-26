@@ -128,6 +128,8 @@ root.render(h(App));
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } })
     check.after(() => page.close())
     const errors = [], unexpected = [], requests = [], downloads = []
+    const combos = [{ id: 'combo:existing', name: 'Existing', models: ['model-a'], strategy: 'fallback', stickyLimit: 1, enabled: true }]
+    const comboSnapshot = () => ({ combos, usable: combos.map(row => ({ id: row.id, models: row.models })) })
     let startRequested
     const start = new Promise(resolve => { startRequested = resolve })
     const failStart = route => route.fulfill({ status: 503, json: { error: 'Synthetic raw diagnostic 原因 <detail>' } })
@@ -149,21 +151,19 @@ root.render(h(App));
         if (mode === 'routing' && url.pathname === '/api/our-free-model/combos' && route.request().method() === 'GET') {
           requests.push(url.pathname)
           return route.fulfill({ json: {
-            combos: [{ id: 'combo:existing', name: 'Existing', models: ['model-a'], strategy: 'fallback', stickyLimit: 1, enabled: true }],
+            ...comboSnapshot(),
             models: [{ id: 'model-a', name: 'Model A', channel: 'free' }],
-            usable: [{ id: 'combo:existing', models: ['model-a'] }],
             strategies: ['fallback', 'round-robin'],
           } })
         }
-        if (mode === 'routing' && url.pathname === '/api/our-free-model/combos' && route.request().method() === 'POST') {
+        if (mode === 'routing' && url.pathname === '/api/our-free-model/combos/import' && route.request().method() === 'POST') {
           const body = JSON.parse(route.request().postData() ?? '{}')
           await page.evaluate(value => fixture.comboWrites.push(value), body)
           if (await page.evaluate(() => fixture.comboMode) === 'fail') {
             return route.fulfill({ status: 400, json: { error: 'Synthetic import refusal' } })
           }
-          return route.fulfill({ json: {
-            ok: true, combos: body.combos, usable: body.combos.map(row => ({ id: row.id, models: row.models })),
-          } })
+          for (const row of body.combos) combos.push({ ...row, id: row.id ?? 'combo:' + row.name.toLowerCase() })
+          return route.fulfill({ json: { ok: true, imported: body.combos.length, ...comboSnapshot() } })
         }
         if (mode === 'bulk' && url.pathname === '/api/our-free-model/perf') {
           return route.fulfill({ json: { figures: {}, fetchedAt: 0 } })
@@ -206,32 +206,21 @@ root.render(h(App));
           await page.evaluate(() => fixture.language('zh')); await settle()
           await failStart()
         }
-        const workspace = page.locator('.ofm_optionalmanage')
-        const notice = workspace.locator('.ofm_notice')
-        const workspaceError = notice.getByRole('alert')
-        const diagnostics = workspace.locator('details.ofm_optionaldiag')
-        const diagnostic = diagnostics.locator('code')
+        const workspace = page.locator('.ofm_engineworkspace')
+        const workspaceError = workspace.getByRole('alert')
         const raw = 'Synthetic raw diagnostic 原因 <detail>'
         const verifyLocale = async language => {
           const copy = await page.evaluate(language => {
             const dictionary = plugin.__test.DICT[language]
             return {
-              title: dictionary['engine.readFailed'], hint: dictionary['engine.readFailedHint'],
-              retry: dictionary.retry, diagnostics: dictionary['atlas.diagnostics'],
+              title: dictionary['engine.requestFailed'], refresh: dictionary['engine.refreshStatus'],
             }
           }, language)
-          await workspaceError.getByText(copy.title, { exact: true }).waitFor()
-          await workspaceError.getByText(copy.hint, { exact: true }).waitFor()
-          assert.equal((await workspaceError.innerText()).includes(raw), false)
-          assert.equal(await notice.getByRole('button', { name: copy.retry, exact: true }).isVisible(), true)
-          const disclosure = diagnostics.locator('summary')
-          assert.equal(await disclosure.innerText(), copy.diagnostics)
-          assert.equal(await diagnostic.isVisible(), false)
-          await disclosure.click()
-          await diagnostic.waitFor()
-          assert.equal(await diagnostic.innerText(), raw)
-          await disclosure.click()
-          await diagnostic.waitFor({ state: 'hidden' })
+          await workspaceError.waitFor()
+          assert.equal(await workspaceError.innerText(), [copy.title, raw].join('\n'))
+          const refresh = workspace.getByRole('button', { name: copy.refresh, exact: true })
+          await refresh.waitFor()
+          assert.equal(await refresh.isEnabled(), true)
         }
         await verifyLocale(switchWhilePending ? 'zh' : 'en')
         for (const language of ['zh', 'en']) {
@@ -301,14 +290,13 @@ root.render(h(App));
       })))
       await verify()
     })
-    await test('rendered combo JSON export and import stay scoped, validated and replace-only', { timeout: 30000 }, async check => {
+    await test('rendered combo JSON export and import stay scoped, validated and append-only', { timeout: 30000 }, async check => {
       const { page, settle, verify, requests, downloads } = await open(check, 'routing')
       await page.getByText('Existing', { exact: true }).waitFor()
-      const files = page.locator('details.ofm_catalogpool')
+      const files = page.locator('header.ofm_hero')
       const exportButton = files.getByRole('button', { name: 'Export JSON', exact: true })
-      assert.equal(await exportButton.isVisible(), false)
-      await files.getByText('Import and export', { exact: true }).click()
-      assert.match(await files.innerText(), /contains only chain definitions/)
+      await exportButton.waitFor()
+      await page.getByText(/contains only chain definitions/).waitFor()
       assert.equal(requests.filter(path => path.endsWith('/combos')).length, 1)
 
       const downloadPromise = page.waitForEvent('download')
@@ -322,9 +310,11 @@ root.render(h(App));
       })
       assert.equal(downloads.length, 1)
 
-      const chooser = page.locator('input[type=file]')
+      const chooser = files.locator('input[type=file]')
+      const choosing = page.waitForEvent('filechooser')
+      await files.getByRole('button', { name: 'Import JSON', exact: true }).click()
       const formError = page.locator('#root').getByRole('alert')
-      await chooser.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{"secret":"do-not-use","combos":"wrong"}') })
+      await (await choosing).setFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{"secret":"do-not-use","combos":"wrong"}') })
       await formError.waitFor()
       assert.match(await formError.innerText(), /does not match the required shape/)
       assert.equal(await page.evaluate(() => fixture.comboWrites.length), 0)
@@ -338,7 +328,7 @@ root.render(h(App));
       assert.equal(await page.evaluate(() => fixture.comboWrites.length), 0)
 
       page.once('dialog', async dialog => {
-        assert.match(dialog.message(), /replace all 1 current chain/)
+        assert.match(dialog.message(), /Add 1 routing groups and keep the existing groups/)
         assert.match(dialog.message(), /Accounts, secrets and other settings are not changed/)
         await dialog.accept()
       })
@@ -346,7 +336,9 @@ root.render(h(App));
         format: 'ofm-combos/v1', secret: 'must-not-be-sent',
         combos: [{ name: 'Imported', models: ['model-a'], strategy: 'round-robin', stickyLimit: 2, enabled: true }],
       })) })
-      await page.locator('.ofm_toastbody').getByText(/Imported 1 chain/).waitFor()
+      await page.locator('.ofm_toastbody').filter({ hasText: /Imported 1 chain/ }).waitFor()
+      await page.getByText('Imported', { exact: true }).waitFor()
+      await page.getByText('Existing', { exact: true }).waitFor()
       assert.deepEqual(await page.evaluate(() => fixture.comboWrites[0]), {
         combos: [{ name: 'Imported', models: ['model-a'], strategy: 'round-robin', stickyLimit: 2, enabled: true }],
       })
@@ -365,12 +357,11 @@ root.render(h(App));
     await test('rendered bulk visibility supports lane actions and an explicit allowlist', { timeout: 30000 }, async check => {
       const { page, settle, verify } = await open(check, 'bulk')
       await page.getByText('Free fixture', { exact: true }).waitFor()
-      const policy = page.locator('details.ofm_catalogpool')
+      const policy = page.getByRole('group', { name: 'Bulk visibility', exact: true })
       const freeLane = policy.locator('.ofm_lane').filter({ hasText: 'Anonymous free' })
       const hideLane = freeLane.getByRole('button', { name: 'Hide this lane', exact: true })
-      assert.equal(await hideLane.isVisible(), false)
-      await policy.locator('summary').getByText('Bulk visibility', { exact: true }).click()
       await hideLane.click()
+      await freeLane.getByRole('button', { name: 'Show this lane', exact: true }).waitFor()
       await page.waitForFunction(() => fixture.policyWrites.length === 1)
       assert.deepEqual(await page.evaluate(() => fixture.policyWrites[0]), {
         visibilityPolicy: { mode: 'blocklist', hiddenLanes: ['free'], visibleIds: [] },

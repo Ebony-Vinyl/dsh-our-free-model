@@ -1,12 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { providers } from 'ofm-provider-list'
 import { displayModelName } from '../eac-models'
-import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleCheck, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from '../system/icons'
+import { Activity, ArrowRight, ArrowUpRight, Boxes, Check, CircleAlert, CircleCheck, Clock, Copy, Handshake, Layers3, Network, RefreshCw, Terminal, Zap } from '../system/icons'
 import { Badge, Button, Card } from './ui'
 import { t, numLocale } from '../i18n.mjs'
 import { formatNumber, formatCompact } from '../format.mjs'
+import { usageDays } from '../usage-data.mjs'
 import '../usage.css'
-import { useAnimatedNumber, useHoverIntent, useReveal, useSpotlight, useTilt } from '../motion/hooks'
+import { useAnimatedNumber, useReveal } from '../motion/hooks'
 import type { Host, LocalStudioPage, Snapshot } from '../types'
 
 const number = (value: number) => formatNumber(value, numLocale())
@@ -22,17 +23,6 @@ export const AnimatedNumber = memo(function AnimatedNumber({ value, format = num
   return <span className="animated-number" ref={ref} aria-label={formatted} />
 })
 
-function useCardMotion() {
-  const tilt = useTilt<HTMLDivElement>(3, 2)
-  const spotlight = useSpotlight<HTMLDivElement>()
-  const intent = useHoverIntent<HTMLDivElement>({ delay: 100 })
-  return useCallback((node: HTMLDivElement | null) => {
-    tilt.current = node
-    spotlight.current = node
-    intent.current = node
-  }, [tilt, spotlight, intent])
-}
-
 /** 把一串数字压成一条通栏趋势带（viewBox 宽 100 高 26，preserveAspectRatio=none 拉伸）。 */
 function sparkGeometry(values: number[]): { line: string; area: string } | undefined {
   if (values.length < 2 || values.every(value => value === 0)) return undefined
@@ -42,19 +32,16 @@ function sparkGeometry(values: number[]): { line: string; area: string } | undef
     const y = 22 - (value / max) * 18
     return [x, y] as const
   })
-  return {
-    line: points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
-    area: `0,26 ${points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')} 100,26`,
-  }
+  const line = points.map(([left, top]) => `${left.toFixed(1)},${top.toFixed(1)}`).join(' ')
+  return { line, area: `0,26 ${line} 100,26` }
 }
 
 const MetricCard = memo(function MetricCard({ name, value, detail, icon: Icon, trend, format = number }: {
   name: string; value: number; detail: string; format?(value: number): string
   icon: typeof Boxes; trend: number[]
 }) {
-  const ref = useCardMotion()
   const spark = sparkGeometry(trend)
-  return <Card className="ov-metric ov-intent-card m-tilt m-spot" ref={ref}>
+  return <Card className="ov-metric">
     <div><span>{name}</span><div className="ov-metric-icon"><Icon size={17} weight="duotone" /></div></div>
     <strong><AnimatedNumber value={value} format={format} /></strong><p>{detail}</p>
     {spark ? <svg className="ov-spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">
@@ -66,28 +53,25 @@ const MetricCard = memo(function MetricCard({ name, value, detail, icon: Icon, t
 export function Overview({ summary, stats, host, openStudio }: Snapshot & { host: Host; openStudio(page: LocalStudioPage): void }) {
   const [refreshing, setRefreshing] = useState(false)
   const [copied, setCopied] = useState(false)
+  const endpoint = `${summary.baseUrl}/v1`
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
 
   const routable = summary.catalog.filter(model => model.routable).length
   const totalTokens = stats.grand.input + stats.grand.output
   const todayId = new Date().toDateString()
-  const days = useMemo(() => Array.from({ length: 7 }, (_, index) => {
-    const today = new Date(todayId)
-    const at = new Date(today); at.setDate(at.getDate() - 6 + index)
-    const id = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
-    return { id, value: stats.days.find(row => row.day === id)?.total ?? 0 }
-  }), [stats.days, todayId])
-  const dailyTrend = useMemo(() => days.map(day => day.value), [days])
-  const total = days.reduce((sum, row) => sum + row.value, 0)
-  const max = Math.max(1, ...days.map(row => row.value))
+  const days: Snapshot['stats']['days'] = useMemo(() => usageDays(stats.days, 7, new Date(todayId)), [stats.days, todayId])
+  const dailyTrend = useMemo(() => days.map(day => day.total), [days])
+  const total = dailyTrend.reduce((sum, count) => sum + count, 0)
+  const max = Math.max(1, ...dailyTrend)
+  const hasHistory = stats.requests > 0 || stats.turns > 0 || stats.models.length > 0 || stats.days.length > 0
   const failures = [...stats.samples].reverse().filter(row => row.ok === false).slice(0, 4)
+  const channelState = summary.channels.state
+  const ChannelIcon = channelState === 'ready' ? CircleCheck : channelState === 'failed' ? CircleAlert : Clock
 
-  // 趋势带只给真正有逐日数据的两张卡（用户回合、累计 Token）。
-  // 可接入模型与已恢复回合没有逐日历史——宁可不画，也不编造一条假曲线。
   const metricRows = [
     { name: t('ov.metricModels'), value: routable, icon: Boxes, detail: t('ov.metricModelsDetail'), trend: emptyTrend },
-    { name: t('ov.metricTurns'), value: stats.turns, icon: Layers3, detail: t.format('ov.metricRequests', { n: number(stats.requests) }), trend: dailyTrend },
+    { name: t('ov.metricTurns'), value: stats.turns, icon: Layers3, detail: t.format('ov.metricRequests', { n: number(stats.requests) }), trend: emptyTrend },
     { name: t('ov.metricTokens'), value: totalTokens, format: compact, icon: Zap, detail: t.format('ov.metricTokensDetail', { input: compact(stats.grand.input), output: compact(stats.grand.output) }), trend: dailyTrend },
     { name: t('ov.metricRecovered'), value: stats.recoveredTurns, icon: Activity, detail: t.format('ov.metricRecoveredDetail', { n: number(stats.failedTurns) }), trend: emptyTrend },
   ]
@@ -99,10 +83,10 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
   ]
 
   const reveal = useReveal<HTMLDivElement>(sources.length)
-  const quickRef = useCardMotion()
 
   const copyEndpoint = () => {
-    void host.copy(`${summary.baseUrl}/v1`).then(() => {
+    setCopied(false)
+    void host.copy(endpoint).then(() => {
       setCopied(true)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopied(false), 2000)
@@ -111,13 +95,13 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
 
   return <div className="dashboard" data-testid="overview-ready">
     <header className="dashboard-heading"><div><div className="heading-eyebrow">WORKSPACE / OVERVIEW</div><h1>{t('ov.heading')}</h1><p>{t('ov.sub')}</p></div>
-      <Button variant="outline" disabled={refreshing} onClick={() => {
+      <Button variant="outline" disabled={refreshing} aria-busy={refreshing} onClick={() => {
         setRefreshing(true); void host.refresh().catch(host.error).finally(() => setRefreshing(false))
       }}><RefreshCw size={14} className={refreshing ? 'spinning' : ''} />{refreshing ? t('ov.updating') : t('ov.update')}</Button></header>
 
-    <Card className="ov-studio-shortcuts" style={{ display: 'grid', gap: 10 }}>
-      <div className="card-heading"><h2>{t('lh.nav.title')}</h2><ArrowUpRight size={16} /></div>
-      <div className="ov-studio-shortcut-list" style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+    <Card className="ov-studio-shortcuts">
+      <div className="card-heading"><h2>{t('lh.nav.title')}</h2></div>
+      <div className="ov-studio-shortcut-list">
         {(['models', 'router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'] as const).map(page =>
           <Button key={page} variant="outline" size="sm" onClick={() => openStudio(page)}>{t(`lh.nav.${page}`)}</Button>)}
       </div>
@@ -129,30 +113,33 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
       <Card className="ov-chart-panel">
         <div className="card-heading"><div><h2>{t('ov.chartTitle')}</h2><p>{t('ov.chartSub')}</p></div><Badge>{t('ov.chartBadge')}</Badge></div>
         <div className="ov-chart-total">{compact(total)} <span>Token</span></div>
-        <div className="ov-chart" role="group" aria-label={t.format('ov.chartAria', { days: days.map(day => `${day.id} ${day.value}`).join('；') })}>
+        <div className="ov-chart" role="group" aria-label={t('ov.chartSub')}>
           <div className="chart-grid-lines"><span /><span /><span /><span /></div>
-          {days.map(day => <div className="ov-chart-col" key={day.id} tabIndex={0} aria-label={t.format('ov.dayTitle', { day: day.id, tokens: number(day.value) })}>
-            <div className={`ov-chart-bar ${day.value === 0 ? 'zero' : ''}`} style={{ transform: `scaleY(${Math.max(0.02, day.value / max * 0.8)})` }} />
-            <span>{day.id.slice(5).replace('-', '/')}</span>
-            <small className="chart-tooltip" aria-hidden="true">{number(day.value)} Token</small>
-          </div>)}
-          {total === 0 && <div className="ov-chart-empty"><Activity size={20} weight="duotone" /><span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small>
-            <button onClick={() => host.navigate('connection')}>{t('ov.viewConfig')} <ArrowRight size={13} /></button></div>}
+          {total > 0 ? days.map(({ day, total: tokens }) => <div className="ov-chart-col" key={day} role="img" tabIndex={0} aria-label={t.format('ov.dayTitle', { day, tokens: number(tokens) })}>
+            <div className={`ov-chart-bar ${tokens === 0 ? 'zero' : ''}`} style={{ transform: `scaleY(${Math.max(0.02, tokens / max * 0.8)})` }} />
+            <span>{day.slice(5).replace('-', '/')}</span>
+            <small className="chart-tooltip" aria-hidden="true">{number(tokens)} Token</small>
+          </div>) : <div className="ov-chart-empty">
+            <Activity size={20} weight="duotone" />
+            {hasHistory ? <span>{t('use.trendEmpty')}</span> : <>
+              <span>{t('ov.chartEmpty')}</span><small>{t('ov.chartEmptyHint')}</small>
+              <button onClick={() => host.navigate('connection')}>{t('ov.viewConfig')} <ArrowRight size={13} /></button>
+            </>}
+          </div>}
         </div>
         <div className="card-foot"><span>{t('ov.chartFoot')}</span><button onClick={() => host.navigate('usage')}>{t('ov.viewAllUsage')} <ArrowRight size={13} /></button></div>
       </Card>
 
-      <Card className="ov-quick ov-intent-card m-tilt m-spot" ref={quickRef}>
+      <Card className="ov-quick">
         <div className="ov-quick-icon"><Terminal size={19} weight="duotone" /></div>
         <h2>{t('nav.connection')}</h2><p>{t('ov.quickSub')}</p>
-        <label>API BASE URL</label>
-        <div className="ov-endpoint"><code>{summary.baseUrl}/v1</code>
-          <Button variant="ghost" aria-label={t('ov.copyApiTitle')} onClick={copyEndpoint} title={t('ov.copyApiTitle')}
+        <div className="ov-endpoint-heading">API BASE URL<span role="status">{copied && <span className="copy-feedback">{t('ov.apiCopied')}</span>}</span></div>
+        <div className="ov-endpoint"><code title={endpoint}>{endpoint}</code>
+          <Button variant="ghost" size="icon" aria-label={t('ov.copyApiTitle')} onClick={copyEndpoint} title={t('ov.copyApiTitle')}
             className={copied ? 'ov-copied' : ''}>
             {copied ? <Check size={15} /> : <Copy size={15} />}
           </Button>
         </div>
-        {copied && <span className="copy-feedback" role="status">{t('ov.apiCopied')}</span>}
         <div className="connect-steps"><span>{t('ov.stepSession')}</span><span>{t('ov.stepAuth')}</span><span>{t('ov.stepBind')}</span></div>
         <Button className="connect-button" onClick={() => host.navigate('connection')}>{t('ov.viewConfig')} <ArrowUpRight size={15} /></Button>
         <div className="connection-footnote"><span className={`status-dot ${summary.settings.enabled ? '' : 'paused'}`} />{summary.settings.enabled ? t('ov.serviceEnabled') : t('ov.servicePaused')}</div>
@@ -173,7 +160,7 @@ export function Overview({ summary, stats, host, openStudio }: Snapshot & { host
       <Card className="ov-panel">
         <div className="card-heading"><div><h2>{t('ov.checkTitle')}</h2><p>{t('ov.checkSub')}</p></div>
           <Badge tone={failures.length ? 'warning' : 'success'}>{failures.length ? t('ov.checkFailures') : t('ov.checkClean')}</Badge></div>
-        <div className="runtime-check"><CircleCheck size={16} /><span>{t('ov.checkModule')}</span><strong>{summary.channels.state === 'ready' ? t('ov.moduleReady') : summary.channels.state === 'failed' ? t('ov.moduleFailed') : t('ov.moduleInit')}</strong></div>
+        <div className="runtime-check" data-state={channelState}><ChannelIcon size={16} /><span>{t('ov.checkModule')}</span><strong>{channelState === 'ready' ? t('ov.moduleReady') : channelState === 'failed' ? t('ov.moduleFailed') : t('ov.moduleInit')}</strong></div>
         <div className="runtime-check"><RefreshCw size={16} /><span>{t('ov.checkRefresh')}</span><strong>{summary.automaticRefresh ? t.format('ov.refreshEvery', { n: summary.settings.probeIntervalMinutes }) : t('ov.refreshPaused')}</strong></div>
         {failures.length ? <div className="ov-failure-list">{failures.map((row, index) =>
           <div key={`${row.at}-${index}`} className="ov-failure-row">

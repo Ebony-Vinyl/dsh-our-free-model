@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  ReleaseAnnouncementStore, fetchReleaseIntro, releaseAnnouncementItem,
+  ReleaseAnnouncementStore, fetchFeed, fetchReleaseIntro, parseFeed, releaseAnnouncementItem,
 } from '../src/feed.js'
 import {
   RELEASE_REPOSITORY, fetchReleaseNotes, releaseNotesPubliclyAllowed, releaseNotesToHtml,
@@ -38,6 +38,39 @@ const api = `https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/tags/v3
 check('the manual announcement feed is empty', () => {
   const feed = JSON.parse(fs.readFileSync(new URL('../feed/announcements.json', import.meta.url), 'utf8'))
   assert.deepEqual(feed.announcements, [])
+})
+
+check('legacy feed items use the UTF-8 byte limit', () => {
+  const html = '内'.repeat(32 * 1024)
+  const rows = parseFeed({ announcements: [
+    { id: 'at-limit', title: 'OK', html },
+    { id: 'too-large', title: 'Large', html: html + '!' },
+  ] })
+  assert.deepEqual(rows.announcements.map(row => row.id), ['at-limit'])
+})
+
+await checkAsync('oversized legacy feed stops reading and falls back to the next source', async () => {
+  let cancelled = false
+  const large = new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from(JSON.stringify({ announcements: [], pad: '内'.repeat(200_000) })))
+    },
+    pull(controller) { controller.close() },
+    cancel() { cancelled = true; return new Promise(() => {}) },
+  }, { highWaterMark: 0 }))
+  const fetchImpl = async url => url === 'large' ? large : text('\uFEFF{"announcements":[]}')
+  const result = await fetchFeed(['large', 'small'], { fetchImpl })
+  assert.equal(result.source, 'small')
+  assert.equal(cancelled, true)
+})
+
+await checkAsync('legacy feed byte limit applies to text-only transports', async () => {
+  const prefix = '{"announcements":[],"pad":"'
+  const suffix = '"}'
+  const pad = '😀'.repeat(Math.floor((512 * 1024 - prefix.length - suffix.length) / 4))
+  const fetchImpl = async url => ({ ok: true, text: async () => prefix + pad + (url === 'large' ? '😀' : '') + suffix })
+  const result = await fetchFeed(['large', 'small'], { fetchImpl })
+  assert.equal(result.source, 'small')
 })
 
 check('release Markdown is escaped and rendered safely', () => {

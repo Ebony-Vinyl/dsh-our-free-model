@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { createRequire } from 'node:module'
+import { once } from 'node:events'
 import { loadChromium } from './lib/playwright.mjs'
 
 const chromium = loadChromium()
@@ -19,21 +19,6 @@ if (chromium === null) {
   console.log('skip feedback-e2e: playwright or its browser is not installed')
   process.exit(0)
 }
-
-// The collector entry is intentionally hidden in the shipped navigation. Mount
-// the retained real page only in this same-origin test fixture, while keeping
-// its management -> collector -> GitHub chain real and entirely local.
-const uiRequire = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
-const { build } = uiRequire('esbuild')
-const fixture = await build({
-  stdin: {
-    contents: "import React from 'react'; import { createRoot } from 'react-dom/client'; import { Feedback } from './feedback'; createRoot(document.getElementById('root')).render(React.createElement(Feedback, {version:'test',active:true}));",
-    resolveDir: fileURLToPath(new URL('../packages/standalone/frontend/', import.meta.url)),
-    loader: 'tsx',
-  },
-  bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"' },
-})
 
 // ── 假 GitHub ───────────────────────────────────────────────────────────────
 const gh = http.createServer((req, res) => {
@@ -53,7 +38,15 @@ const source = fs.readFileSync(new URL('../server/feedback/server.mjs', import.m
   .replace("'https://api.github.com/user'", `'http://127.0.0.1:${ghPort}/user'`)
 const serverFile = path.join(dataDir, 'srv.mjs')
 fs.writeFileSync(serverFile, source)
-const fbPort = 4950
+async function freePort() {
+  const probe = http.createServer()
+  probe.listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const { port } = probe.address()
+  await new Promise(resolve => probe.close(resolve))
+  return port
+}
+const fbPort = await freePort()
 const fb = spawn(process.execPath, [serverFile], {
   env: { ...process.env, PORT: String(fbPort), HOST: '127.0.0.1', FEEDBACK_DATA_DIR: dataDir, GITHUB_CLIENT_ID: 'e2e' },
   stdio: 'ignore',
@@ -68,7 +61,7 @@ for (let attempt = 0; attempt < 80; attempt++) {
 // 用户自己的数据目录。
 const serviceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-e2e-svc-'))
 fs.writeFileSync(path.join(serviceDir, 'settings.json'), JSON.stringify({ feedbackUrl: `http://127.0.0.1:${fbPort}` }, null, 2))
-const servicePort = 4960
+const servicePort = await freePort()
 const service = spawn(process.execPath, [
   fileURLToPath(new URL('../packages/standalone/cli.mjs', import.meta.url)),
   '--port', String(servicePort), '--data-dir', serviceDir, '--no-refresh',
@@ -98,20 +91,18 @@ try {
   await page.addInitScript(() => { window.open = () => null })
 
   await page.goto(`http://127.0.0.1:${servicePort}/`, { waitUntil: 'networkidle' })
-  await page.fill('#login-key', key)
-  await page.click('form button[type=submit]')
+  await page.waitForSelector('#login-key, .console-nav', { timeout: 15000 })
+  if (await page.locator('#login-key').isVisible()) {
+    await page.fill('#login-key', key)
+    await page.click('form button[type=submit]')
+  }
   await page.waitForSelector('.console-nav', { timeout: 20000 })
   // 全新数据目录会先弹赞助说明与免责声明；等它们出现再关，否则遮罩挡住导航。
   await page.waitForTimeout(3500)
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()))
   await page.waitForTimeout(700)
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close()))
-  if (await page.locator('.console-nav-item:has-text("反馈与许愿")').count()) throw new Error('retired feedback navigation must remain hidden')
-  await page.route('**/__feedback-test', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body:
-    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div><script>'
-    + fixture.outputFiles[0].text.replaceAll('</script', '<\\/script') + '</script></html>',
-  }))
-  await page.goto(`http://127.0.0.1:${servicePort}/__feedback-test`)
+  await page.locator('.console-nav-item:has-text("反馈与许愿")').click({ timeout: 10000 })
   await page.waitForSelector('.fb-gate', { timeout: 10000 })
 
   await check('未登录时显示登录门槛', async () => {
@@ -180,8 +171,13 @@ try {
 
 } finally {
   await browser?.close()
-  service.kill()
-  fb.kill()
+  await Promise.all([service, fb].map(async child => {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    const exited = once(child, 'exit')
+    child.kill()
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 5000)
+    try { await exited } finally { clearTimeout(timeout) }
+  }))
   gh.close()
   fs.rmSync(dataDir, { recursive: true, force: true })
   fs.rmSync(serviceDir, { recursive: true, force: true })

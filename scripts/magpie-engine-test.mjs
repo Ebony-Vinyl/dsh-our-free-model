@@ -19,6 +19,7 @@ const servers = []
 const fixture = String.raw`
 import http from 'node:http';
 import fs from 'node:fs';
+import { gzipSync, deflateSync, brotliCompressSync } from 'node:zlib';
 const args = process.argv.slice(2);
 const address = args[args.indexOf('--addr') + 1];
 const port = Number(address.split(':').pop());
@@ -37,6 +38,21 @@ const server = http.createServer(async (req, res) => {
       home:process.env.HOME, userProfile:process.env.USERPROFILE, appData:process.env.APPDATA,
       localAppData:process.env.LOCALAPPDATA,
       gateway:process.env.MAGPIE_ADDR, noAccountsEnv:process.env.MAGPIE_NO_ACCOUNTS || ''}));
+  } else if (url.pathname === '/api/plugins/listings') {
+    res.setHeader('content-type','application/json');
+    if (url.searchParams.has('empty')) { res.statusCode = Number(url.searchParams.get('empty')); res.end(); return }
+    const encoding = url.searchParams.get('encoding');
+    if (encoding) {
+      res.setHeader('content-encoding', encoding);
+      res.end(({ gzip: gzipSync, deflate: deflateSync, br: brotliCompressSync })[encoding](
+        JSON.stringify({ listings: [{ package: '@magpie-community/opencode-workbuddy-auth' }] })));
+      return
+    }
+    if (url.searchParams.has('broken')) { res.end(String.fromCharCode(0xFEFF) + '{"listings":[{"package":"@magpie-community/opencode-workbuddy-auth"}'); return }
+    res.end(String.fromCharCode(0xFEFF) + JSON.stringify({listings:[
+      {package:'@magpie-community/opencode-workbuddy-auth',name:'WorkBuddy',providers:['workbuddy']},
+      {package:'@magpie-community/opencode-zcode-auth',name:'ZCode',providers:['zcode']},
+    ]}));
   } else if (url.pathname === '/api/headers') {
     let body = ''; for await (const chunk of req) body += chunk;
     res.setHeader('content-type','application/json');
@@ -429,6 +445,43 @@ async function fixtureTests() {
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from([0, 255, 1, 2]))
     assert.equal(await (await fetch(url + prefix + 'download')).text(), '<a href="/raw">raw</a>')
   })
+  await check('a BOM-prefixed policy response is filtered, not forwarded raw', async () => {
+    const owned = engine({ dataDir: await makeFixture('bom-policy'), binary: process.execPath })
+    try {
+      await owned.start()
+      const response = await owned.request('GET', '/api/plugins/listings')
+      assert.equal(response.status, 200)
+      const text = await response.text()
+      assert(!text.includes('workbuddy'), 'a denied listing must not survive on any JSON body')
+      assert.deepEqual(JSON.parse(text).listings.map(row => row.package), ['@magpie-community/opencode-zcode-auth'])
+      const broken = await owned.request('GET', '/api/plugins/listings?broken=1')
+      assert.equal(broken.status, 502, 'unparsable JSON must fail closed instead of passing through')
+      assert(!(await broken.text()).includes('workbuddy'))
+      const url = await mount(owned)
+      const proxied = await fetch(url + prefix + 'api/plugins/listings')
+      assert.equal(proxied.status, 200)
+      assert(!(await proxied.text()).includes('workbuddy'), 'the proxy path filters too')
+      const proxyBroken = await fetch(url + prefix + 'api/plugins/listings?broken=1')
+      assert.equal(proxyBroken.status, 502)
+      assert(!(await proxyBroken.text()).includes('workbuddy'))
+      for (const call of [
+        (method, query) => owned.request(method, '/api/plugins/listings' + query),
+        (method, query) => fetch(url + prefix + 'api/plugins/listings' + query, { method }),
+      ]) {
+        for (const [method, status] of [['HEAD', 200], ['GET', 204], ['GET', 200]]) {
+          const empty = await call(method, '?empty=' + status)
+          assert.equal(empty.status, status)
+          assert.equal(await empty.text(), '')
+        }
+        for (const encoding of ['gzip', 'deflate', 'br']) {
+          const compressed = await call('GET', '?encoding=' + encoding)
+          assert.equal(compressed.status, 200)
+          assert.equal(compressed.headers.get('content-encoding'), null)
+          assert.deepEqual((await compressed.json()).listings, [])
+        }
+      }
+    } finally { await owned.close() }
+  })
   await check('SSE delivers before completion and disconnect cancels upstream', async () => {
     const controller = new AbortController()
     const response = await fetch(url + prefix + 'api/sse', { signal: controller.signal })
@@ -537,6 +590,19 @@ async function fixtureTests() {
       await recovered.close()
     } finally { if (parent.exitCode === null && parent.signalCode === null) { parent.kill('SIGKILL'); await exited } }
   })
+  await check('a caller abort surfaces as AbortError on an engine stream', async () => {
+    const owned = engine({ dataDir: await makeFixture('abort-name'), binary: process.execPath })
+    try {
+      await owned.start()
+      const controller = new AbortController()
+      const response = await owned.request('GET', '/api/sse', { signal: controller.signal })
+      const reader = response.body.getReader()
+      assert.equal((await reader.read()).done, false)
+      controller.abort()
+      await assert.rejects(reader.read(), error => error?.name === 'AbortError',
+        'a caller cancellation must not be rebranded as an engine failure')
+    } finally { await owned.close() }
+  })
   await check('close cancels in-flight streaming and startup without unhandled rejection', async () => {
     const dir = await makeFixture('races')
     const races = engine({ dataDir: dir, binary: process.execPath })
@@ -551,6 +617,25 @@ async function fixtureTests() {
     await early.close()
     assert((await outcome) instanceof Error)
     assert.equal(early.status().state, 'closed')
+  })
+  await check('an array body cannot slip a denied mutation past the policy', async () => {
+    const owned = engine({ dataDir: await makeFixture('array-body'), binary: process.execPath })
+    const denied = '@magpie-community/opencode-workbuddy-auth'
+    try {
+      await owned.start()
+      const refused = /not offered/
+      await assert.rejects(owned.request('POST', '/api/plugins/add', { body: { spec: denied } }), refused,
+        'the object form is refused')
+      await assert.rejects(owned.request('POST', '/api/plugins/add', { body: JSON.stringify([{ spec: denied }]) }), refused,
+        'the array form must be refused the same way')
+      for (const body of ['null', JSON.stringify(denied), Buffer.from('[{}]'), new TextEncoder().encode('[{}]'),
+        { spec: [[denied]] }, [[{ spec: denied }]]]) {
+        await assert.rejects(owned.request('POST', '/api/plugins/add', { body }), refused)
+      }
+      const url = await mount(owned)
+      const blocked = await fetch(url + prefix + 'api/plugins/add', { method: 'POST', body: '[{}]' })
+      assert.equal(blocked.status, 403)
+    } finally { await owned.close() }
   })
   await check('upgrade pause releases the owned child and keeps the optional proxy connected', async () => {
     const owned = engine({ dataDir: await makeFixture('upgrade-pause'), binary: process.execPath })

@@ -736,6 +736,34 @@ await checkAsync('non-streaming drops decoys and unexecutable calls after a cut'
   assert.equal(payload.choices[0].finish_reason, 'tool_calls')
 })
 
+await checkAsync('non-streaming does not hand a nameless tool call to the client', async () => {
+  const lane = makeLane()
+  const base = await serve(lane)
+  // The harness downgrades such a turn to max-tokens; a call that never
+  // learned a name is not executable and must not become a `tool_calls`
+  // answer the client then has to reject as `unknown tool ""`.
+  lane.script = () => ({
+    chunks: [],
+    outcome: { text: 'Here is the plan.', toolCalls: [{ slot: 0, id: 'call_bad', name: '', arguments: '{}' }] },
+  })
+  const response = await authFetch(base, '/v1/chat/completions', { model: 'mimo-v2.6-flash-free' })
+  const payload = await response.json()
+  assert.equal(payload.choices[0].message.tool_calls, undefined)
+  assert.equal(payload.choices[0].finish_reason, 'stop')
+
+  lane.script = () => ({
+    chunks: [
+      { type: 'tool-call-delta', index: 0, id: 'call_bad', name: '', argumentsDelta: '{}' },
+      { type: 'finish', reason: { kind: 'tool-calls' } },
+    ],
+    outcome: { text: 'Here is the plan.', toolCalls: [{ slot: 0, id: 'call_bad', name: '', arguments: '{}' }] },
+  })
+  const stream = await authFetch(base, '/v1/chat/completions', { model: 'mimo-v2.6-flash-free', stream: true })
+  const body = await stream.text()
+  assert.deepEqual(toolCallDeltas(body), [], `no nameless call frame may reach the stream, got ${body}`)
+  assert.ok(body.includes('"finish_reason":"stop"'), `finish reason must not report tool_calls, got ${body}`)
+})
+
 await checkAsync('a non-JSON body answers 400', async () => {
   const lane = makeLane()
   const base = await serve(lane)

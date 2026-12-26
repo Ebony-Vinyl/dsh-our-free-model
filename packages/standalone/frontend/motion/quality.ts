@@ -57,6 +57,7 @@ export function refreshMotionQuality(): Readonly<MotionState> {
   state = next
   if (typeof document !== 'undefined') {
     const root = document.documentElement
+    if (!root.dataset.motion) root.dataset.motion = next.enabled ? 'on' : 'off'
     if (root.dataset.quality !== next.quality) root.dataset.quality = next.quality
     const active = String(next.visible && next.enabled && !next.reduced)
     if (root.dataset.motionActive !== active) root.dataset.motionActive = active

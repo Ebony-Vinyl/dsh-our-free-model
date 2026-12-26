@@ -35,8 +35,50 @@ const FILE_BOUNDARY = 'diff --git'
 const HUNK_BOUNDARY = '@@'
 const TRUNCATION_NOTE = '[diff truncated by OFM; disable tool-output compression and request the diff again]'
 
-/** Where the path starts in a `diff --git a/x b/x` header. */
-const PATH_MARKER = ' b/'
+/** Decode runs of Git octal escapes together, keeping other UTF-8 text intact. */
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+function unquotePath(path) {
+  return path.replace(/(?:\\[0-3][0-7]{2})+|\\./g, escape => {
+    // Retain escaped controls such as \n so a filename stays on one line.
+    if (escape.length === 2) return escape === '\\"' || escape === '\\\\' ? escape[1] : escape
+    const bytes = Uint8Array.from(escape.split('\\').slice(1), octal => Number.parseInt(octal, 8))
+    try {
+      const text = UTF8.decode(bytes)
+      return /[\x00-\x1f\x7f]/.test(text) ? escape : text
+    } catch {
+      // A Unix filename can contain bytes outside UTF-8. Preserve their spelling.
+      return escape
+    }
+  })
+}
+
+/** Git quotes each side of a rename independently, including its a/ or b/ prefix. */
+function pathOfHeader(row) {
+  const paths = row.slice(FILE_BOUNDARY.length + 1).replace(/\r$/, '')
+  const quoted = paths.indexOf(' "b/')
+  if (quoted >= 0 && paths.endsWith('"')) return unquotePath(paths.slice(quoted + 4, -1))
+
+  // For a quoted source, skip any spaces and literal " b/" in its name.
+  const source = /^"(?:[^"\\]|\\.)*"/.exec(paths)
+  const marker = paths.indexOf(' b/', source?.[0].length ?? 0)
+  if (source) return marker < 0 ? null : paths.slice(marker + 3)
+  // An unquoted path can itself contain " b/". A unique delimiter whose two
+  // sides match identifies an ordinary edit. Otherwise preserve ambiguous diffs.
+  const markers = [...paths.matchAll(/ b\//g)].map(match => match.index)
+  if (markers.length > 1) {
+    const matches = markers.filter(index => paths.slice(2, index) === paths.slice(index + 3))
+    return matches.length === 1 ? paths.slice(matches[0] + 3) : null
+  }
+  // A path such as 'my b/sub/file' contains the separator itself. For normal
+  // edits the old and new names match. Keep ambiguous renames verbatim.
+  if (marker >= 0 && paths.indexOf(' b/', marker + 3) >= 0) {
+    const middle = (paths.length - 1) / 2
+    if (!paths.startsWith(' b/', middle) || paths.slice(2, middle) !== paths.slice(middle + 3)) return null
+    return paths.slice(middle + 3)
+  }
+  return marker < 0 ? 'unknown' : paths.slice(marker + 3)
+}
 
 /**
  * Walk the diff once, accumulating output.
@@ -51,7 +93,7 @@ export function gitDiff(input, maxLines = 500) {
   let removed = 0
   let shown = 0
   let omitted = 0
-  let inHunk = false
+  let remaining = null
   let truncated = false
 
   const flushOmitted = () => {
@@ -74,24 +116,35 @@ export function gitDiff(input, maxLines = 500) {
     if (row.startsWith(FILE_BOUNDARY) || row.startsWith(HUNK_BOUNDARY)) {
       flushOmitted()
       shown = 0
-      inHunk = row.startsWith(HUNK_BOUNDARY)
-      if (inHunk) {
+      if (row.startsWith(HUNK_BOUNDARY)) {
+        // The header counts both sides. Once they are exhausted, --- and +++
+        // may be file headers in a plain multi-file unified diff.
+        const range = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(row)
+        remaining = range ? Number(range[1] ?? 1) + Number(range[2] ?? 1) : Infinity
         output.push(`  ${row}`)
       } else {
+        remaining = null
         flushCounts()
-        const marker = row.indexOf(PATH_MARKER)
-        file = marker < 0 ? 'unknown' : row.slice(marker + PATH_MARKER.length)
+        file = pathOfHeader(row)
+        if (file === null) return input
+        if (file === null) return input
         output.push(`\n${file}`)
         added = 0
         removed = 0
       }
-    } else if (inHunk) {
-      // `+++` / `---` are file headers that appear inside a hunk, not changes.
-      const isAddition = row[0] === '+' && !row.startsWith('+++')
-      const isDeletion = row[0] === '-' && !row.startsWith('---')
-      if (isAddition) added += 1
-      if (isDeletion) removed += 1
+    } else if (remaining !== null) {
+      // Without a new Git file boundary these headers belong to another file.
+      // Keep the full patch instead of attributing its changes to the last file.
+      if (remaining <= 0 && row.startsWith('--- ')) return input
+      // Inside a hunk only the first character marks a change. The next two
+      // can be part of a SQL comment or another literal --- / +++ line.
+      const isAddition = row[0] === '+'
+      const isDeletion = row[0] === '-'
+      if (row[0] === ' ') remaining -= 2
       if (isAddition || isDeletion) {
+        remaining -= 1
+        if (isAddition) added += 1
+        else removed += 1
         if (shown < GIT_DIFF_HUNK_MAX_LINES) {
           output.push(`  ${row}`)
           shown += 1

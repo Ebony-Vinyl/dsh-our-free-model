@@ -36,7 +36,7 @@
 import { DETECT_WINDOW, READ_NUMBERED_MIN_HIT_RATIO, SMART_TRUNCATE_MIN_LINES } from './constants.js'
 import { gitDiff } from './filters/gitDiff.js'
 import { gitStatus } from './filters/gitStatus.js'
-import { gitLog } from './filters/gitLog.js'
+import { COMMIT_LINE, gitLog } from './filters/gitLog.js'
 import { buildOutput } from './filters/buildOutput.js'
 import { grep } from './filters/grep.js'
 import { find } from './filters/find.js'
@@ -50,10 +50,11 @@ import { isGrepHit, splitGrepHit, parseGrepOutput } from './hitLine.js'
 
 /** Anchored signals that identify a blob from its opening bytes alone. */
 const OPENING_SIGNALS = [
-  [/^[*|/\\ ]*commit [0-9a-f]{7,40}$/m, gitLog],
+  [COMMIT_LINE, gitLog],
   [/^(?:diff --git |@@ )/m, gitDiff],
   [/^(?:On branch |nothing to commit|Changes (?:not |to be )|Untracked files:)/m, gitStatus],
-  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished\s+|Successfully (?:installed|built))/im, buildOutput],
+  // Cargo gives a target count. A bare "Finished in ..." can end a test report.
+  [/^(?:npm (?:warn|error|ERR!)|yarn (?:warn|error)|\s*Compiling\s+\S+|\s*Downloading\s+\S+|added \d+ package|\[ERROR\]|BUILD (?:SUCCESS|FAILED)|\s*Finished .*target\(s\) in |Successfully (?:installed|built))/im, buildOutput],
   [/^ERROR:/m, buildOutput],
 ]
 

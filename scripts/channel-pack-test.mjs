@@ -158,6 +158,12 @@ const state = {
 fs.mkdirSync(path.join(scratch, 'channel-pack'))
 fs.writeFileSync(path.join(scratch, 'channel-pack/state.json'), JSON.stringify(state))
 try {
+  if (!process.argv.includes('--channels-only')) {
+    const { stubUpstream, chatFrames } = await import('./lib/fake-kernel.mjs')
+    const stub = await stubUpstream({ listing: ['mimo-v2.6-flash-free'], answer: () => ({ body: chatFrames('anonymous-ok') }) })
+    process.env.OUR_FREE_MODEL_BASE = stub.base
+    dispose.push(() => stub.close())
+  }
   const pack = await import(sourceMode ? '../vendor/channel-pack/src/index.ts' : '../vendor/channel-pack/pack.js')
   const { apply } = pack
   // Mount a second plugin first, using the unqualified names it owns on the same host.
@@ -181,6 +187,7 @@ try {
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
     await verifyTraeChatDeviceId()
     await verifyTraeHeaderAlignment()
+    await verifyTraeModelConfigNames()
     await verifyTraeRateLimitCooldowns(TraeAdapter)
     await verifyTraeBillingAdapter(TraeAdapter)
     await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
@@ -731,11 +738,7 @@ try {
   // The retained OFM anonymous lane still enumerates and streams without any
   // account, independently of the disabled vendored OpenCode provider.
   if (!process.argv.includes('--channels-only')) {
-  globalThis.fetch = savedFetch
-  const { stubUpstream, chatFrames } = await import('./lib/fake-kernel.mjs')
-  const stub = await stubUpstream({ listing: ['mimo-v2.6-flash-free'], answer: () => ({ body: chatFrames('anonymous-ok') }) })
-  try {
-    process.env.OUR_FREE_MODEL_BASE = stub.base
+    globalThis.fetch = savedFetch
     const { FreeModelAdapter, ROUTE_MAIN } = await import('../src/adapter.js')
     const { buildCatalog } = await import('../src/catalog.js')
     const model = buildCatalog(['mimo-v2.6-flash-free'])[0]
@@ -754,9 +757,6 @@ try {
     })) chunks.push(chunk)
     assert.ok(JSON.stringify(chunks).includes('anonymous-ok'), 'anonymous response is delivered')
     console.log('ok  retained OFM anonymous lane: model listing and streaming with no account')
-  } finally {
-    await stub.close()
-  }
   }
   }
 } finally {
@@ -1127,6 +1127,86 @@ async function verifyTraeHeaderAlignment() {
   console.log('ok  #1342 trae: 签到头对齐客户端 7 头、chat 去 X-Cloudide-Token/X-Uid 并补设备头、status body 带 req_source')
 }
 
+/**
+ * TRAE 的**模型名**必须是上游 `config_name`，不能是 `display_name`。
+ *
+ * 两个缺陷会互相掩盖，所以这里把两者一起钉住：
+ *
+ * 1. **版本码选名册** —— 上游按 `X-Ide-Version-Code` 的数值返回不同的模型
+ *    名册。`20260811` → 118 个唯一 `config_name`；`20261124` → 126 个，多出
+ *    `deepseek-v4.1-flash-350K/400K/450K/500K`、`Kuka-T`、`glm-5.3_advisor`、
+ *    `search_agent_dpsk_v4.1_flash`、`seed-code-20b-1210`，且旧值独有的是
+ *    **严格子集**（升级安全）。
+ *
+ * 2. **兜底表的 id 会当 `config_name` 发出去** —— 上游名册里
+ *    `deepseek-v4.1-flash` 的 `display_name` 是 `DeepSeek-V4.1-Flash`，但
+ *    `config_name` 才是前者。写成显示名时上游回答
+ *    `4001 config item is empty for config opt: {..., "ConfigName":
+ *    "DeepSeek-V4.1-Flash", ...}` —— 看着像「模型不被支持」，实际是「名字写错」。
+ *
+ * 失败链：目录请求非 2xx → `fetchModels()` 返回 undefined → 适配器回退
+ * 静态兜底表 → 兜底表的 id 又是显示名 → 表现为「模型不可用」而不是
+ * 「目录拉取失败」，排查方向被完全带偏。
+ */
+async function verifyTraeModelConfigNames() {
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+
+  // ── 版本码：必须是上游给全量名册的那个 ──────────────────────────────────
+  assert.equal(
+    TRAE.ideVersionCode,
+    '20261124',
+    '版本码必须是 20261124：上游按它选名册，20260811 会少 8 个 config（含 deepseek-v4.1-flash-350K/400K/450K/500K、Kuka-T、glm-5.3_advisor）',
+  )
+
+  // ── 兜底表的 id 必须是上游 config_name ─────────────────────────────────
+  const fallbackIds = new Set(TRAE.fallbackModels.map(model => model.id))
+
+  // 这些 id 曾经是**显示名**，上游名册里没有 → 4001 config item is empty。
+  for (const displayName of ['DeepSeek-V4.1-Flash', 'DeepSeek-V4.1-Flash-1017', 'kimi-k3.1-highspeed']) {
+    assert.equal(
+      fallbackIds.has(displayName),
+      false,
+      `兜底表不得再含显示名 ${displayName}：它是 display_name，不是上游 config_name，发出去会得到 4001 config item is empty`,
+    )
+  }
+  // 上游已下架的 config 留着只会让「测试」命中一个必然失败的模型。
+  assert.equal(fallbackIds.has('step-5'), false, '上游已下架 step-5（只剩 step-5-preview），兜底表不应再列它')
+
+  // 修正后的 id 必须真的在上游名册里（2026-12-22 实测的 solo_agent 名册）。
+  for (const id of ['deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash', 'kimi-k3.1-pro-highspeed']) {
+    assert.equal(fallbackIds.has(id), true, `兜底表应含上游真 config_name ${id}`)
+  }
+
+  // 显示名保持不变 —— 模型卡上看到的名字不该因为修了 id 而改变。
+  const byId = new Map(TRAE.fallbackModels.map(model => [model.id, model]))
+  assert.equal(byId.get('deepseek-v4.1-flash-1214').name, 'DeepSeek-V4.1-Flash-1214', '1214 的显示名不变')
+  assert.equal(byId.get('deepseek-v4.1-flash').name, 'DeepSeek-V4.1-Flash', 'flash 的显示名不变')
+  assert.equal(byId.get('kimi-k3.1-pro-highspeed').name, 'Kimi-K3.1-Highspeed', 'Kimi 显示名不变')
+
+  // ── 请求头：同一个头名不能同时用大小写两种拼写 ──────────────────────────
+  // 两种都发会让上游对**整个目录请求**回答 HTTP 400 + 空 body，插件读成
+  // 「远端目录是空的」并静默回退兜底表 —— 于是上面的错误 id 被真正用上。
+  const { traeSOLOHeaders } = await import('../vendor/channel-pack/src/trae.ts')
+  const credential = {
+    access_token: 'fixture-token', refresh_token: 'fixture-refresh', uid: '7300000000000000001',
+    machine_id: 'a'.repeat(64), device_id: '0'.repeat(32),
+  }
+  const headers = traeSOLOHeaders(credential, TRAE, false)
+  const seen = new Map()
+  for (const key of Object.keys(headers)) {
+    const lowered = key.toLowerCase()
+    assert.equal(
+      seen.has(lowered),
+      false,
+      `请求头 ${key} 与 ${seen.get(lowered)} 是同一个头名的两种拼写：上游会对整个目录请求回 HTTP 400 + 空 body，插件于是静默回退兜底表`,
+    )
+    seen.set(lowered, key)
+  }
+  assert.equal(headers['X-Ide-Version-Code'], '20261124', '目录请求带的版本码就是选名册的那个')
+
+  console.log('ok  trae: 版本码 20261124 选全量名册、兜底表 id 用上游 config_name 而非 display_name、请求头不重复大小写拼写')
+}
+
 async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   const { verifyLegacyQueueAdmission } = await import('./channel-queue-admission-test.mjs')
   await verifyLegacyQueueAdmission()
@@ -1142,6 +1222,7 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyLobsteraiClaimFailureDetail()
   await verifyTraeChatDeviceId()
   await verifyTraeHeaderAlignment()
+  await verifyTraeModelConfigNames()
   await verifyTraeRequestShape()
 
   // ── #681：探测分派表、候选链与耗时回传 ─────────────────────────────────

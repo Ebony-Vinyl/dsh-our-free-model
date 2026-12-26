@@ -817,15 +817,15 @@ export async function startStandalone({
       clearTimeout(timer)
       if (stopped || !refresh) return
       const minutes = Number(settings.get().probeIntervalMinutes)
-      timer = setTimeout(() => { void refreshModels() }, (Number.isFinite(minutes) && minutes > 0 ? Math.max(1, minutes) : 15) * 60_000)
+      timer = setTimeout(() => { void refreshModels(true) }, (Number.isFinite(minutes) && minutes > 0 ? Math.max(1, minutes) : 15) * 60_000)
       timer.unref?.()
     }
-    function refreshModels(force = false) {
+    function refreshModels(periodic = false) {
       if (refreshInFlight) return refreshInFlight
       // Automatic availability probing is disabled by owner policy: periodic and
       // boot refreshes only reload the listing. The management "probe" action
       // still asks for an explicit probe through the runtime API.
-      refreshInFlight = runtime.refreshCatalog({ probe: false, force })
+      refreshInFlight = runtime.refreshCatalog({ probe: false, force: false, periodic })
         .catch(error => {
           if (!stopped) logger.warn?.(`our-free-model standalone: catalog refresh failed (${error?.message ?? error})`)
         })
@@ -833,7 +833,8 @@ export async function startStandalone({
       return refreshInFlight
     }
     // 启动与周期刷新只更新清单，不自动探测；手动“探测可用性”仍走运行时 API。
-    const ready = Promise.all([channels.ready, refresh ? refreshModels(false) : Promise.resolve(), localHubReady])
+    if (refresh) runtime.startSealedRefresh()
+    const ready = Promise.all([channels.ready, refresh ? refreshModels() : Promise.resolve(), localHubReady])
     void ready.catch(() => {})
     return {
       product: PRODUCT, version: VERSION, dataDir,

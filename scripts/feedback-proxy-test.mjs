@@ -103,6 +103,12 @@ try {
     pollReply = { status: 'ok', token: 'local-token', login: 'octocat' }
     const value = await feedback.poll({ session: 'sess-1' })
     assert.deepEqual(value, { status: 'ok', login: 'octocat' })
+    const previous = settings
+    settings = { ...previous, feedbackUrl: '' }
+    assert.equal(feedback.status().signedIn, false)
+    settings = { ...previous, feedbackAuth: { token: 'legacy' } }
+    assert.equal(feedback.status().signedIn, false)
+    settings = previous
     assert.equal(settings.feedbackAuth.token, 'local-token')
     assert.equal(feedback.status().signedIn, true)
     assert.equal(feedback.status().login, 'octocat')
@@ -169,16 +175,19 @@ try {
     settings = { ...settings, feedbackUrl: previous }
   })
 
-  await check('服务端错误码被透出但不回显正文', async () => {
-    startReply = { status: 502, body: { error: 'device_flow_disabled', secret: 'must-not-leak' } }
-    try {
-      await assert.rejects(() => feedback.start(), error => {
-        assert.match(error.message, /device_flow_disabled/)
-        assert.ok(!error.message.includes('must-not-leak'), 'response body must not leak into the message')
-        return true
-      })
-    } finally { startReply = null }
-  })
+  for (const [code, message] of [['device_flow_disabled', /未启用 Device Flow/], ['unavailable', /unavailable/]]) {
+    await check('反馈错误保留状态且不回显正文 ' + code, async () => {
+      startReply = { status: 502, body: { error: code, secret: 'must-not-leak' } }
+      try {
+        await assert.rejects(() => feedback.start(), error => {
+          assert.equal(error.upstreamStatus, 502)
+          assert.match(error.message, message)
+          assert.doesNotMatch(error.message, /must-not-leak/)
+          return true
+        })
+      } finally { startReply = null }
+    })
+  }
 
   // 线上反馈服务挂在反向代理的 /feedback/* 下（Caddy handle_path 去前缀），
   // 所以客户端必须把这一段路径带上。早期实现 return parsed.origin，把默认地址
@@ -196,8 +205,8 @@ try {
   })
 
   await check('未配置 feedbackUrl 时回落到新网关上的收集器', () => {
-    assert.equal(baseOf(() => ({ feedbackUrl: '' })), 'https://202.189.51.40/feedback')
-    assert.equal(baseOf(() => ({})), 'https://202.189.51.40/feedback')
+    assert.equal(baseOf(() => ({ feedbackUrl: '' })), 'https://64.178.100.105/feedback')
+    assert.equal(baseOf(() => ({})), 'https://64.178.100.105/feedback')
   })
 } finally {
   stub.close()

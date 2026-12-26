@@ -122,8 +122,25 @@
         try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
       }
       const installed = state.installed ?? []
+      /* The native installation store's roster, as `/extensions` reports it.
+         `undefined` when the server did not send one (older host, or a failed
+         read) — never default it to an empty list, or a mounted store would look
+         like an unmounted one and every native card would grey out. */
+      const nativeStore = state.native
+      const nativeById = new Map(nativeStore?.available === true ? (nativeStore.packages ?? []).map(row => [row.id, row]) : [])
       const registry = state.registry
-      const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      const registryPlugins = (registry?.plugins ?? []).map(plugin => {
+        const owned = nativeById.get(plugin.id)
+        if (owned === undefined) return plugin
+        return {
+          ...plugin,
+          installed: true,
+          installedVersion: owned.version,
+          enabled: owned.enabled === true,
+          updateAvailable: !plugin.pinnedVersion && compareVersions(owned.version, plugin.version) < 0,
+        }
+      })
+      const registryById = new Map(registryPlugins.map(plugin => [plugin.id, plugin]))
       const stats = state.marketStats?.items ?? []
       const statsById = new Map(stats.map(row => [row.itemId, row]))
       const known = stats.filter(row => row.known === true)
@@ -185,11 +202,6 @@
             disabled: busyId !== '' || voting !== '' || stat.known !== true || typeof stat.liked !== 'boolean' },
             stat.liked === true ? t('plugins.stats.unlike') : t('plugins.stats.like')))
       }
-      /* The native installation store's roster, as `/extensions` reports it.
-         `undefined` when the server did not send one (older host, or a failed
-         read) — never default it to an empty list, or a mounted store would look
-         like an unmounted one and every native card would grey out. */
-      const nativeStore = state.native
       /* A native install lands in the store, not the VM lock, so the Installed
          tab — which reads that lock — never listed one. Merge the store's roster
          in: a package the user just installed has to appear where they look for
@@ -204,7 +216,7 @@
         : []
       const installedWithNative = [...installed, ...nativeInstalledRows]
       const needle = query.trim().toLowerCase()
-      const discover = (registry?.plugins ?? []).filter(plugin => {
+      const discover = registryPlugins.filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
         /* Tags ride the haystack: "kilo" should find the entry that is tagged kilo
            even when its name never says it. */
@@ -222,7 +234,7 @@
         }
         discover.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
       }
-      const indexRows = registry?.plugins ?? []
+      const indexRows = registryPlugins
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
          and an "update all" beside it, so a stale shelf never hides. */
@@ -416,7 +428,12 @@
             ? acquire(t('ext.update'))
             : h('span', { className: 'ofm_badge ok' }, t('ext.installed'))
         const actions = h('div', { className: 'ofm_extfoot' },
-          h(Button, { onClick: () => setDetail(plugin) }, t('ext.detail')),
+          h(Button, { onClick: () => setDetail({
+            ...plugin,
+            nativeStoreReady,
+            nativeStoreStarting,
+            nativeStoreError: nativeStore?.error,
+          }) }, t('ext.detail')),
           action)
         if (record === undefined) {
           return h('article', {
@@ -494,7 +511,7 @@
             danger: true, disabled: busy, busy,
             onClick: () => { if (window.confirm(t('ext.confirmRemove').replace('{name}', plugin.name))) act('/extensions/uninstall', { id: plugin.id }) },
           }, t('ext.uninstall')),
-          record.state !== 'ready' && record.enabled === true
+          record.state !== undefined && record.state !== 'ready' && record.enabled === true
             ? h('span', { className: 'ofm_badge throttled', title: record.error }, t('ext.notRunning'))
             : null,
           selfTest !== undefined && selfTest.busy !== true
@@ -682,9 +699,16 @@
       }, [onClose])
       const origins = detail.permissions?.network ?? []
       const modelCount = detail.models?.length ?? detail.modelCount
-      const repositoryHost = (() => {
-        try { return new URL(detail.repository).host } catch { return '' }
-      })()
+      const externalUrl = value => {
+        try {
+          const url = new URL(String(value ?? ''))
+          return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : ''
+        } catch { return '' }
+      }
+      const sourceUrl = externalUrl(detail.sourceUrl)
+      const homepage = externalUrl(detail.homepage)
+      const repository = externalUrl(detail.repository)
+      const repositoryHost = repository === '' ? '' : new URL(repository).host
       const meta = [
         [t('ext.type'), detail.type === 'channel' ? t('ext.channel') : t('ext.enhancement')],
         [t('ext.license'), detail.license || '—'],
@@ -692,7 +716,9 @@
         [t('ext.models'), typeof modelCount === 'number' && modelCount > 0 ? String(modelCount) : '—'],
         ...(repositoryHost !== '' ? [[t('ext.repository'), repositoryHost]] : []),
       ]
-      const canAcquire = (detail.installed !== true || detail.updateAvailable === true) && detail.installable !== false
+      const nativeStoreReady = detail.nativeArtifact === undefined || detail.nativeStoreReady === true
+      const canAcquire = (detail.installed !== true || detail.updateAvailable === true)
+        && detail.installable !== false && nativeStoreReady
       return ReactDOM.createPortal(h('div', { className: 'ofm_scrim', onClick: onClose },
         h('div', {
           className: 'ofm_ann ofm_extdetail', role: 'dialog', 'aria-modal': 'true', 'aria-label': detail.name,
@@ -710,6 +736,9 @@
             detail.replaces ? h('div', { className: 'ofm_tags' }, h('span', { className: 'ofm_replacetag' }, t('ext.replaces').replace('{name}', detail.replaces))) : null,
             detail.installed !== true ? h('p', { className: 'ofm_note' }, t('ext.notInstalledHint')) : null,
             detail.installable === false ? h('p', { className: 'ofm_note' }, t('ext.requiresHost').replace('{v}', detail.minHost ?? '')) : null,
+            !nativeStoreReady ? h('p', { className: 'ofm_note' }, detail.nativeStoreStarting === true
+              ? t('ext.nativeInstallPending')
+              : t('ext.nativeStoreUnavailable').replace('{code}', detail.nativeStoreError ?? 'NATIVE_STATUS_UNAVAILABLE')) : null,
             (detail.hooks ?? []).length > 0 ? h('div', { className: 'ofm_row', style: { gap: 6, alignItems: 'center' } },
               h('span', { className: 'ofm_note' }, t('ext.hooks')),
               detail.hooks.map(hookName => h('code', { key: hookName }, hookName))) : null,
@@ -736,9 +765,9 @@
           h('div', { className: 'ofm_annfoot' },
             detail.installed === true && detail.updateAvailable !== true ? h('span', { className: 'ofm_badge available' }, t('ext.installed')) : null,
             h('span', { className: 'spacer' }),
-            typeof detail.sourceUrl === 'string' && detail.sourceUrl !== '' ? h('a', { className: 'ofm_linkbtn', href: detail.sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, t('ext.viewSource')) : null,
-            detail.homepage ? h('a', { className: 'ofm_linkbtn', href: detail.homepage, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openHomepage')) : null,
-            detail.repository && detail.repository !== detail.homepage ? h('a', { className: 'ofm_linkbtn', href: detail.repository, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepository')) : null,
+            sourceUrl !== '' ? h('a', { className: 'ofm_linkbtn', href: sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, t('ext.viewSource')) : null,
+            homepage !== '' ? h('a', { className: 'ofm_linkbtn', href: homepage, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openHomepage')) : null,
+            repository !== '' && repository !== homepage ? h('a', { className: 'ofm_linkbtn', href: repository, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepository')) : null,
             canAcquire ? h(Button, {
               kind: 'primary', disabled: busy === true, busy: busy === true,
               onClick: () => onInstall?.(detail.id),

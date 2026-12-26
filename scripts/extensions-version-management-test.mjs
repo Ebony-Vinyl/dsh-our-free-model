@@ -34,10 +34,13 @@ const manifest = (id, version, extra = {}) => ({
   config: [{ key: 'region', type: 'text', label: 'Region', default: 'us' }], ...extra,
 })
 const file = (id, version) => {
-  const body = `export default { onRequest(ctx, body) { return { ...body, version: '${version}' } } }\n`
+  const comment = id === 'version-other' ? '// 已安装 📦\n' : ''
+  const body = `${comment}export default { onRequest(ctx, body) { return { ...body, version: '${version}' } } }\n`
   const url = `/${id}/${version}/main.mjs`
   files.set(url, body)
-  return { path: 'main.mjs', url: origin + url, size: body.length, sha256: crypto.createHash('sha256').update(body).digest('hex') }
+  // Old registries measured decoded text. Current entries use UTF-8 bytes.
+  const size = version === '2.0.0' ? Buffer.byteLength(body) : body.length
+  return { path: 'main.mjs', url: origin + url, size, sha256: crypto.createHash('sha256').update(body).digest('hex') }
 }
 const entries = ['version-demo', 'version-other'].map(id => ({
   ...manifest(id, '2.0.0'), main: file(id, '2.0.0'),
@@ -46,6 +49,8 @@ const entries = ['version-demo', 'version-other'].map(id => ({
     files: [file(id, version)], publishedAt: '2026-11-01T00:00:00Z',
   })),
 }))
+const unicodeEntry = entries.find(entry => entry.id === 'version-other')
+unicodeEntry.versions.find(entry => entry.version === '1.5.0').files[0].size += 1
 document = { schemaVersion: 1, generatedAt: '2026-11-28T00:00:00Z', plugins: entries }
 signature = crypto.sign(null, Buffer.from(stableStringify(document)), privateKey).toString('base64')
 process.env.OFM_EXTENSIONS_REGISTRY = origin + '/registry.json'
@@ -63,6 +68,18 @@ after(async () => {
   for (const value of runtimes) await value.dispose()
   await new Promise(resolve => server.close(resolve))
   fs.rmSync(dataDir, { recursive: true, force: true })
+})
+
+test('signed Unicode sources support byte-sized installs and character-sized rollback', async () => {
+  const { value, dir } = runtime('unicode')
+  const installed = version => fs.readFileSync(path.join(dir, 'extensions', 'packages', 'version-other', version, 'main.mjs'))
+  const expected = version => Buffer.from(files.get(`/version-other/${version}/main.mjs`))
+  await value.install('version-other')
+  assert.deepEqual(installed('2.0.0'), expected('2.0.0'))
+  await assert.rejects(value.rollback('version-other', '1.5.0'), /registry signed/)
+  assert.equal(value.listInstalled()[0].version, '2.0.0')
+  await value.rollback('version-other', '1.0.0')
+  assert.deepEqual(installed('1.0.0'), expected('1.0.0'))
 })
 
 test('pin blocks implicit, explicit and stale bulk installs before downloading', async () => {

@@ -94,7 +94,7 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 <img src="docs/images/rails/p-case.svg" width="21" alt="" align="middle"> **手工安装**　将可信安装包放入 `<DSH_HOME>/profiles/<profile>/vendor/`，在 profile 的 `package.json` 的 `dependencies` 中加入以下条目。
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.6.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.7.tgz"
 ```
 
 <a name="安装遇到问题"></a>把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`，安装包文件名应与仓库版本一致。详见[安装与排错](docs/install.md)。
@@ -128,6 +128,8 @@ EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经
 凭据文件只存本机，调用模型、查询额度或刷新令牌时会向所选服务商发送认证材料。详见[网络与隐私边界](docs/privacy-and-network.md)。
 
 <a name="社区与支持"></a><a name="目录"></a>
+
+**反馈与许愿**：插件和独立版已更新默认反馈地址。若旧版无法连接，请升级后在反馈页重新用 GitHub 登录。
 
 ## 开发与贡献<img src="docs/images/rails/p-tool.svg" width="26" alt="" align="middle">
 

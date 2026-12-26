@@ -102,12 +102,14 @@ class BlockSink {
     /** Concatenated answer text, capped like the reasoning checkpoint — feeds
      * the max-tokens continuation without buffering more than one cap's worth. */
     this.answerText = ''
-    this.answerLimit = checkpointLimit
+    this.answerTruncated = false
     this.checkpointLimit = checkpointLimit
     this.checkpointTruncated = false
     this.brokenToolCall = false
     this.lastToolKey = undefined
-    this.dsml = createDsmlScrubber()
+    // A possible DSML opener can be held before the first visible text of
+    // a block. Keep its state separate from the blocks already announced.
+    this.scrubbers = new Map()
   }
 
   /**
@@ -151,18 +153,21 @@ class BlockSink {
 
   text(key, delta) {
     if (delta === undefined || delta === null || delta === '') return
-    this.textKey = key
-    const scrubbed = this.dsml.push(delta)
-    this.writeText(key, scrubbed)
+    let scrubber = this.scrubbers.get(key)
+    if (!scrubber) {
+      scrubber = createDsmlScrubber()
+      this.scrubbers.set(key, scrubber)
+    }
+    this.writeText(key, scrubber.push(delta))
   }
 
   writeText(key, text) {
     if (text === '') return
     this.sawText = true
-    if (this.answerText.length < this.answerLimit) {
-      this.answerText += this.answerText.length + text.length > this.answerLimit
-        ? text.slice(0, this.answerLimit - this.answerText.length)
-        : text
+    if (!this.answerTruncated) {
+      const remaining = this.checkpointLimit - this.answerText.length
+      this.answerTruncated = text.length > remaining
+      this.answerText += this.answerTruncated ? text.slice(0, remaining) : text
     }
     const block = this.slot(key, 'text')
     block.text += text
@@ -236,8 +241,8 @@ class BlockSink {
   }
 
   closeAll() {
-    const spill = this.dsml.flush()
-    if (spill !== '') this.writeText(this.textKey, spill)
+    for (const [key, scrubber] of this.scrubbers) this.writeText(key, scrubber.flush())
+    this.scrubbers.clear()
     for (const block of this.open.values()) {
       if (block.kind === 'text' && block.text !== '') this.emit({ type: 'block-end', index: block.index, block: { type: 'text', text: block.text } })
       else if (block.kind === 'reasoning' && block.text !== '') this.emit({ type: 'block-end', index: block.index, block: { type: 'reasoning', text: block.text } })
@@ -571,6 +576,7 @@ export async function * readStream(lines, wire, renameMap, now = () => Date.now(
     nextIndex: sink.next,
     reasoningText: sink.reasoningText,
     answerText: sink.answerText,
+    answerTruncated: sink.answerTruncated,
     checkpointTruncated: sink.checkpointTruncated,
     usage: state.usage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
   })

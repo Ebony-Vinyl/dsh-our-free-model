@@ -237,8 +237,11 @@ test('a package disabled at startup initializes when enabled later in the same p
     name: 'Synthetic enable fixture', description: 'Offline lifecycle fixture.', author: 'OFM', license: 'MIT',
     main: 'main.mjs', files: ['main.mjs', 'host.mjs'],
     permissions: { network: [], secrets: [], storage: false },
-    contributes: { tools: [{ id: 'state', name: 'State fixture', description: 'Synthetic lifecycle fixture.',
-      inputSchema: {}, permissions: [], accountRequired: false, idempotent: true }] },
+    contributes: {
+      tools: [{ id: 'state', name: 'State fixture', description: 'Synthetic lifecycle fixture.',
+        inputSchema: {}, permissions: [], accountRequired: false, idempotent: true }],
+      hooks: [{ id: 'state-hook', event: 'messages', priority: 0, errorPolicy: 'fail-closed', cancellable: false }],
+    },
   }
   fs.writeFileSync(path.join(sourceDirectory, 'ofm-plugin.json'), JSON.stringify(manifest))
   fs.writeFileSync(path.join(sourceDirectory, 'ofm-build.json'), JSON.stringify({ schemaVersion: 1, files, licenseFiles: ['LICENSE'], noticeFiles: [] }))
@@ -246,7 +249,7 @@ test('a package disabled at startup initializes when enabled later in the same p
   fs.writeFileSync(path.join(sourceDirectory, 'main.mjs'), 'export function createPlugin() { return {} }\n')
   fs.writeFileSync(path.join(sourceDirectory, 'host.mjs'), `const probes = globalThis.__ofmEnableInitProbe ??= new Map()
 export function createCalcHostServices({ configuration = {}, settings } = {}) {
-  return { services: {}, async initialize() {
+  return { services: { hooks: { handle: () => ({ payload: { handled: true } }) } }, async initialize() {
     const attempt = (probes.get(configuration.probe) ?? 0) + 1
     probes.set(configuration.probe, attempt)
     const saved = await settings.read()
@@ -262,6 +265,10 @@ export function createCalcHostServices({ configuration = {}, settings } = {}) {
   const { buildPackage } = await import(pathToFileURL(artifactLib).href)
   const artifactsRoot = path.join(root, 'artifacts')
   const built = buildPackage({ sourceDirectory, artifactsRoot })
+  const manifestPath = path.join(sourceDirectory, 'ofm-plugin.json')
+  fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: '2.0.0' }))
+  const upgrade = buildPackage({ sourceDirectory, artifactsRoot })
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest))
   const { buildNativeRegistry } = await import(pathToFileURL(path.join(extensionsRoot, 'scripts/artifact-lib/native-registry.mjs')).href)
   const indexFile = path.join(root, 'native-registry.json')
   buildNativeRegistry({ artifactsRoot, outputFile: indexFile })
@@ -303,6 +310,8 @@ export function createCalcHostServices({ configuration = {}, settings } = {}) {
   await stop()
 
   call = await start([2])
+  const hook = () => candidate.applyHooks({ eventId: 'hook-check', sessionId: 'hook-session', occurredAt: Date.now(), type: 'messages', payload: {} })
+  assert.deepEqual((await hook()).outcomes, [])
   const booted = await call('packages.status')
   assert.equal(booted.packages.find(row => row.id === built.id).enabled, false)
   assert.equal(booted.recoveryRequired, false)
@@ -322,6 +331,13 @@ export function createCalcHostServices({ configuration = {}, settings } = {}) {
   await call('packages.disable', { id: built.id })
   await call('packages.enable', { id: built.id })
   assert.equal(attempts(), 3, 'disabling and re-enabling keeps the initialized host')
+  assert.deepEqual((await hook()).event.payload, { handled: true })
+  await call('packages.install', { request: { id: built.id, version: upgrade.version } })
+  assert.deepEqual((await hook()).outcomes, [], 'a replacement cannot inherit hooks from the previous digest')
+  await call('packages.uninstall', { id: built.id })
+  assert.deepEqual((await hook()).event.payload, { handled: true }, 'restoring the builtin reactivates its binding')
+  await call('packages.uninstall', { id: built.id })
+  assert.deepEqual((await hook()).outcomes, [], 'removing a package leaves other requests usable')
   await stop()
 })
 
@@ -355,10 +371,11 @@ test('a verified production bundle upgrade migrates only its pinned builtin in t
       const trae = status.packages.find(row => row.id === 'trae')
       assert.equal(status.recoveryRequired, false)
       assert.equal(status.packages.length, 22)
-      assert.equal((await call('channels.list')).channels.length, 25)
+      assert.equal((await call('channels.list')).channels.length, phase === 'previous' ? 25 : 27)
       assert.equal(options.trustedPackages.find(row => row.packageId === 'trae').artifactDigest, trae.artifactDigest)
-      assert.deepEqual(status.packages.filter(row => row.id !== 'trae'), otherPackages.length ? otherPackages[0] : status.packages.filter(row => row.id !== 'trae'))
-      if (!otherPackages.length) otherPackages.push(status.packages.filter(row => row.id !== 'trae'))
+      const unchangedIds = new Set(['middleware-aelios', 'middleware-nowledge-mem', 'middleware-respire-memory', 'tools-search1api'])
+      assert.deepEqual(status.packages.filter(row => unchangedIds.has(row.id)), otherPackages.length ? otherPackages[0] : status.packages.filter(row => unchangedIds.has(row.id)))
+      if (!otherPackages.length) otherPackages.push(status.packages.filter(row => unchangedIds.has(row.id)))
 
       if (phase === 'previous') {
         assert.equal(trae.version, '0.1.0')
@@ -368,15 +385,18 @@ test('a verified production bundle upgrade migrates only its pinned builtin in t
         assert.equal(trae.version, '0.1.0')
         assert.equal(trae.enabled, false)
         assert.equal(status.settings.trae.pin, '0.1.0')
+        assert.equal(status.packages.find(row => row.id === 'v0').version, '0.1.4')
+        assert.equal(status.packages.find(row => row.id === 'zed').version, '0.1.1')
+        assert.equal(status.packages.find(row => row.id === 'zen-free').version, '0.1.1')
         await call('packages.pin', { id: 'trae', version: null })
       } else if (phase === 'upgraded') {
-        assert.equal(trae.version, '0.1.2')
+        assert.equal(trae.version, '0.1.3')
         assert.equal(trae.enabled, false)
         assert.equal((await call('packages.history', { id: 'trae' }))[0].version, '0.1.0')
         await call('packages.enable', { id: 'trae' })
         assert.ok(candidate.providerScopes().some(scope => scope.providerId === 'trae-cn'))
       } else {
-        assert.equal(trae.version, '0.1.2')
+        assert.equal(trae.version, '0.1.3')
         assert.equal(trae.enabled, true)
         assert.equal((await call('packages.history', { id: 'trae' })).length, 1)
       }

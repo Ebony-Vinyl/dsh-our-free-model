@@ -43,6 +43,7 @@ const sourceFiles = [
   'packages/standalone/library.mjs',
   'packages/standalone/routing.mjs',
   'packages/standalone/feedback.mjs',
+  'src/feed.js',
   ...['business', 'contracts', 'credentials', 'images', 'runtime', 'worker']
     .map(name => `packages/standalone/channels/${name}.mjs`),
   'packages/standalone/web/index.html',

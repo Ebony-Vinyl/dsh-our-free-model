@@ -472,8 +472,6 @@
           event.stopImmediatePropagation()
         }
       }, true)
-      // The island's page handler reads its bounds on every emulated mousemove.
-      listen(document, 'mousemove', event => { if (event.target instanceof Element && event.target.closest('.ofm_root .ofm_island')) event.stopImmediatePropagation() }, true)
       listen(document, 'mouseover', event => { if (gesture?.dragging) event.stopImmediatePropagation() }, true)
       listen(document, 'keydown', keydown, true)
       listen(document, 'compositionstart', () => { composing = true }, true)

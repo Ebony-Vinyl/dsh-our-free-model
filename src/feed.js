@@ -39,7 +39,7 @@ import net from 'node:net'
 import path from 'node:path'
 import tls from 'node:tls'
 import { loadEacRootCa } from './eac.js'
-import { RELEASE_REPOSITORY, fetchReleaseNotes } from '../packages/standalone/release-notes.mjs'
+import { RELEASE_REPOSITORY, fetchReleaseNotes, readBounded } from '../packages/standalone/release-notes.mjs'
 
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 
@@ -150,7 +150,7 @@ function parseItem(row, now) {
   const title = typeof row.title === 'string' ? row.title.trim().slice(0, 200) : ''
   if (title === '') return undefined
   const html = typeof row.html === 'string' ? row.html : ''
-  if (html.length > MAX_HTML_BYTES) return undefined
+  if (Buffer.byteLength(html, 'utf8') > MAX_HTML_BYTES) return undefined
   const createdAt = timestamp(row.createdAt) ?? 0
   const expiresAt = timestamp(row.expiresAt)
   if (expiresAt !== undefined && expiresAt <= now) return undefined
@@ -215,9 +215,16 @@ export async function fetchFeed(sources, { timeoutMs = 15000, fetchImpl = fetch 
         failures.push(`${source} -> HTTP ${response.status}`)
         continue
       }
-      const text = await response.text()
-      if (text.length > MAX_FEED_BYTES) { failures.push(`${source} -> feed too large`); continue }
-      const feed = parseFeed(JSON.parse(text))
+      // Older injected transports expose text() only. Bound real response
+      // streams before decoding, and preserve Response.text()'s BOM handling.
+      const text = response.body?.getReader
+        ? await readBounded(response, MAX_FEED_BYTES)
+        : await response.text()
+      if (!text || Buffer.byteLength(text, 'utf8') > MAX_FEED_BYTES) {
+        failures.push(`${source} -> empty feed or feed too large`)
+        continue
+      }
+      const feed = parseFeed(JSON.parse(text.replace(/^\uFEFF/, '')))
       return { feed, source }
     } catch (error) {
       failures.push(`${source} -> ${error?.message ?? error}`)
@@ -613,19 +620,16 @@ export class ReleaseAnnouncementStore {
 // but that one is bound to the paid EAC gateway and validates a star; a change
 // made for feedback must never be able to break the paid lane.
 
-// The collector now runs on the replacement gateway host. An explicit
-// `settings.feedbackUrl` still wins (self-hosted collectors keep working); the
-// default is this host because it is the one every paid-lane user can already
-// reach, and it is the only one whose certificate this plugin can validate.
-const FEEDBACK_DEFAULT_BASE = 'https://202.189.51.40/feedback'
+// 显式 feedbackUrl 优先。旧地址仍可显式指定，保留其私有根证书校验。
+const FEEDBACK_DEFAULT_BASE = 'https://64.178.100.105/feedback'
 const FEEDBACK_MAX_TITLE = 120
 const FEEDBACK_MAX_DETAIL = 8000
 const FEEDBACK_KINDS = new Set(['bug', 'wish'])
 
 // The default collector shares the EAC gateway's private Caddy root and is an
 // IP literal, so there is no public chain to validate. Pin the embedded root
-// for this host only; a self-hosted collector keeps the public trust store.
-const FEEDBACK_PINNED_HOST = new URL(FEEDBACK_DEFAULT_BASE).hostname
+// for the two official hosts only; a self-hosted collector keeps the public trust store.
+const FEEDBACK_PINNED_HOSTS = new Set(['202.189.51.40', new URL(FEEDBACK_DEFAULT_BASE).hostname])
 let feedbackPinnedTrust
 
 function feedbackTrustList() {
@@ -675,7 +679,7 @@ function feedbackPinnedRequest(target, init) {
 function feedbackFetch(url, init = {}) {
   let target
   try { target = new URL(url) } catch { return fetch(url, init) }
-  return target.hostname === FEEDBACK_PINNED_HOST ? feedbackPinnedRequest(target, init) : fetch(url, init)
+  return FEEDBACK_PINNED_HOSTS.has(target.hostname) ? feedbackPinnedRequest(target, init) : fetch(url, init)
 }
 
 const feedbackFail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
@@ -782,6 +786,7 @@ export function createFeedback({ settings, persist, fetch: fetchImpl = feedbackF
   const call = (url, init) => feedbackCall(url, init, fetchImpl)
   const token = () => {
     const value = settings()?.feedbackAuth
+    if (!value?.base || value.base !== feedbackBaseOf(settings)) return null
     return value !== null && typeof value === 'object' && typeof value.token === 'string' && value.token !== '' ? value : null
   }
   return {
@@ -806,12 +811,13 @@ export function createFeedback({ settings, persist, fetch: fetchImpl = feedbackF
     /** Poll the authorization; on success the token is written to this machine's settings. */
     async poll({ session } = {}) {
       if (typeof session !== 'string' || session === '' || session.length > 200) throw feedbackFail(400, '登录会话无效')
-      const body = await call(`${feedbackBaseOf(settings)}/api/auth/poll`, {
+      const base = feedbackBaseOf(settings)
+      const body = await call(`${base}/api/auth/poll`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session }),
       })
       if (body.status === 'ok') {
         if (typeof body.token !== 'string' || body.token === '') throw feedbackFail(502, '反馈服务器未返回登录令牌')
-        persist({ feedbackAuth: { token: body.token, login: String(body.login ?? ''), at: Date.now() } })
+        persist({ feedbackAuth: { base, token: body.token, login: String(body.login ?? ''), at: Date.now() } })
         return { status: 'ok', login: String(body.login ?? '') }
       }
       if (body.status === 'pending') return { status: 'pending' }
