@@ -204,6 +204,9 @@ const suites = [
   ['channel-trae-probe-catalog', 'trae-probe-catalog-test.mjs', []],
   // agent-v3 任务传输（DSH_TRAE_AGENT_V3=1）：可选通道，默认关闭。
   ['channel-trae-agent-v3', 'trae-agent-v3-test.mjs', []],
+  // remote chat-session 传输（DSH_TRAE_REMOTE_SESSION=1）：可选通道，默认关闭。
+  ['channel-trae-remote-session', 'trae-remote-session-test.mjs', []],
+  ['channel-trae-remote-adapter', 'trae-remote-session-adapter-test.mjs', []],
   ['channel-trae-cline-sessions', 'trae-cline-session-race-test.mjs', []],
   ['channel-loomy-raccoon', 'loomy-raccoon-connectivity-test.mjs', []],
   ['channel-gemini', 'gemini-connectivity-isolated-test.mjs', ['--commit-race']],
@@ -217,7 +220,7 @@ const suites = [
   // 后者是静默失败的高风险面：被丢弃的一条 usage 会让该轮 token 全部不可用。
   ['trae-billing', 'trae-billing-test.mjs', []],
   ['channel-queue-admission', 'channel-queue-admission-test.mjs', []],
-  // 「限流打散」两个可选开关（请求前延迟、多账号轮转）。也由 `channel-source`
+  // 「限流打散」三个可选开关（请求前延迟、多账号轮转、仅用主账号）。也由 `channel-source`
   // 通过 `channel-pack-test.mjs` 的 source 回归间接触发；登记为独立套件便于
   // 用 `--only rate-limit-spread` 直接定位。
   ['rate-limit-spread', 'rate-limit-spread-test.mjs', []],

@@ -1380,6 +1380,7 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     [403, { code: '1001' }, 'Identity', 60],
     [200, { code: 1001 }, 'Identity', 60],
     [200, { code: 9095 }, 'BusinessError', 300],
+    [444, { message: '' }, 'EdgeBlocked', 300],
   ]) {
     let calls = 0
     const outcome = await claimTraeDailyCheckin(credential, {}, async () => {
@@ -1389,6 +1390,18 @@ async function verifyTraeCredentialRefreshPath(TraeAdapter) {
     assert.deepEqual([outcome.kind, outcome.errorType, outcome.cooldownSecs, calls],
       ['failed', errorType, cooldown, 1], 'no claim credit or follow-up request on failure')
     if (body.code) assert.equal(outcome.code, Number(body.code))
+  }
+  {
+    let calls = 0
+    const outcome = await claimTraeDailyCheckin(credential, {}, async () => {
+      calls += 1
+      return new Response('', { status: 444 })
+    })
+    assert.deepEqual([outcome.kind, outcome.errorType, outcome.cooldownSecs, calls],
+      ['failed', 'EdgeBlocked', 300, 1], '#1458 HTTP 444 is an edge rejection, not a login failure, and is never retried')
+    assert.match(outcome.message, /上游边缘节点拒绝/)
+    assert.match(outcome.message, /不是登录失效/)
+    assert.match(outcome.message, /HTTP 444/)
   }
   for (const status of [401, 429]) {
     let calls = 0
@@ -2032,8 +2045,8 @@ async function verifyTraeRawChat(TraeAdapter) {
       assert.equal(body.function, 'chat_v3')
       assert.equal(headers.get('x-app-function'), body.function)
       assert.equal(headers.get('x-ide-function'), body.function)
-      assert.equal(headers.get('x-ide-version'), '3.4.28')
-      assert.equal(headers.get('x-ide-version-code'), '20261130')
+      assert.equal(headers.get('x-ide-version'), TRAE.ideVersion)
+      assert.equal(headers.get('x-ide-version-code'), TRAE.ideVersionCode)
       assert.equal(headers.get('x-device-brand'), TRAE.deviceBrand)
     } else {
       assert.equal(path, '/api/agent/v3/llm_utils_chat')
