@@ -1,0 +1,349 @@
+suite,class,good,ci_failures,before_ms,after_ms,evidence,reason
+account-channel-model,keep,no,0,726,4644,,no failure evidence; still covers runtime behavior
+account-channel-routing,keep,no,0,7950,20140,,no failure evidence; still covers runtime behavior
+account-health,keep,no,0,251,238,,no failure evidence; still covers runtime behavior
+account-selector,keep,no,0,279,284,,no failure evidence; still covers runtime behavior
+agent-sessions,keep,no,0,5286,2077,,no failure evidence; still covers runtime behavior
+aggregate,keep,no,0,632,784,,no failure evidence; still covers runtime behavior
+aggregate-wiring,trim,yes,0,2704,5910,,deleted the “old public preview is absent” check
+anthropic,keep,no,0,265,964,,no failure evidence; still covers runtime behavior
+api-version,keep,no,0,212,271,,no failure evidence; still covers runtime behavior
+architecture-governance,trim,yes,7,7083,,CI failures: 7,removed from the required PR suite; kept as npm run test:architecture
+audio-http,keep,no,0,4278,5932,,no failure evidence; still covers runtime behavior
+auto-checkin-tick,keep,no,0,796,1447,,no failure evidence; still covers runtime behavior
+bench-integration,keep,no,0,824,1929,,no failure evidence; still covers runtime behavior
+bun-fetch,keep,yes,2,13433,11196,CI failures: 2,caught a real failure/regression in the last 30 days
+canonical-json,keep,no,0,101,103,,no failure evidence; still covers runtime behavior
+catalog,trim,yes,8,524,1862,CI failures: 8; run01 local failure,publisher version/digest alignment is release-only; contributor mode now matches its documented scope
+catalog-metadata,keep,no,0,143,149,,no failure evidence; still covers runtime behavior
+chan-relay,keep,no,0,2419,2269,,no failure evidence; still covers runtime behavior
+channel-backup-ui,keep,no,0,1008,901,,no failure evidence; still covers runtime behavior
+channel-card-status-refresh,keep,no,0,3057,2950,,no failure evidence; still covers runtime behavior
+channel-cline-community-catalog,keep,no,0,3358,3284,,no failure evidence; still covers runtime behavior
+channel-compatibility,keep,no,0,261,69,,no failure evidence; still covers runtime behavior
+channel-credits-rpc,keep,no,0,80,79,,no failure evidence; still covers runtime behavior
+channel-credits-ui,keep,no,0,79,78,,no failure evidence; still covers runtime behavior
+channel-gemini,keep,no,0,3417,1523,,no failure evidence; still covers runtime behavior
+channel-image-pricing,keep,no,0,148,63,,no failure evidence; still covers runtime behavior
+channel-lobsterai,keep,no,0,3615,1466,,no failure evidence; still covers runtime behavior
+channel-localization,keep,no,0,543,227,,no failure evidence; still covers runtime behavior
+channel-login,keep,no,0,307,233,,no failure evidence; still covers runtime behavior
+channel-loomy-raccoon,keep,no,0,3335,3138,,no failure evidence; still covers runtime behavior
+channel-minimax-contract,keep,no,0,5903,2849,,no failure evidence; still covers runtime behavior
+channel-minimax-rotation-safety,keep,no,0,2011,2305,,no failure evidence; still covers runtime behavior
+channel-model-actions,keep,no,0,81,68,,no failure evidence; still covers runtime behavior
+channel-network,keep,no,0,453,403,,no failure evidence; still covers runtime behavior
+channel-pack,keep,no,0,2724,3940,,no failure evidence; still covers runtime behavior
+channel-pack-gate,keep,no,0,3143,1888,,no failure evidence; still covers runtime behavior
+channel-pack-loader,keep,yes,1,1946,2269,CI failures: 1,caught a real failure/regression in the last 30 days
+channel-pack-response-body,keep,yes,1,3451,1701,CI failures: 1,caught a real failure/regression in the last 30 days
+channel-qoder-accounts,keep,no,0,434,431,,no failure evidence; still covers runtime behavior
+channel-qoder-community-quota,keep,no,0,1584,990,,no failure evidence; still covers runtime behavior
+channel-qoder-login,keep,no,0,672,817,,no failure evidence; still covers runtime behavior
+channel-qoder-stream,keep,no,0,1604,1460,,no failure evidence; still covers runtime behavior
+channel-queue-admission,keep,no,0,132,182,,no failure evidence; still covers runtime behavior
+channel-response-ui,keep,no,0,448,318,,no failure evidence; still covers runtime behavior
+channel-source,keep,yes,1,64405,64383,CI failures: 1,caught a real failure/regression in the last 30 days
+channel-trae-agent-v3,keep,no,0,3153,2797,,no failure evidence; still covers runtime behavior
+channel-trae-cline-auth-routing,keep,no,0,2559,1760,,no failure evidence; still covers runtime behavior
+channel-trae-cline-renewal,keep,no,0,755,1150,,no failure evidence; still covers runtime behavior
+channel-trae-cline-sessions,keep,no,0,1842,667,,no failure evidence; still covers runtime behavior
+channel-trae-community-exchange,keep,no,0,201,286,,no failure evidence; still covers runtime behavior
+channel-trae-probe-catalog,keep,no,0,4187,2978,,no failure evidence; still covers runtime behavior
+channel-trae-remote-adapter,keep,no,0,2734,2139,,no failure evidence; still covers runtime behavior
+channel-trae-remote-session,keep,no,0,4306,3941,,no failure evidence; still covers runtime behavior
+channel-zcode-business,keep,no,0,1239,1354,,no failure evidence; still covers runtime behavior
+channel-zcode-catalog,keep,no,0,1618,1444,,no failure evidence; still covers runtime behavior
+channel-zcode-project-token,keep,no,0,5644,5325,,no failure evidence; still covers runtime behavior
+client-async-locale,keep,no,0,1074,290,,no failure evidence; still covers runtime behavior
+client-async-locale-ui,keep,no,0,172,114,,no failure evidence; still covers runtime behavior
+client-build,keep,no,0,185,158,,no failure evidence; still covers runtime behavior
+client-lint,keep,yes,6,935,549,CI failures: 6,caught a real failure/regression in the last 30 days
+client-market-page,keep,no,0,1631,1341,,no failure evidence; still covers runtime behavior
+client-source,keep,no,0,274,197,,no failure evidence; still covers runtime behavior
+client-terminal,keep,no,0,2934,1229,,no failure evidence; still covers runtime behavior
+combo-advance,keep,no,0,1348,1201,,no failure evidence; still covers runtime behavior
+desktop,keep,yes,2,56053,42304,CI failures: 2,caught a real failure/regression in the last 30 days
+desktop-bootstrap,keep,no,0,2834,3601,,no failure evidence; still covers runtime behavior
+desktop-engine-resources,keep,yes,2,14113,17361,CI failures: 2,caught a real failure/regression in the last 30 days
+desktop-update,keep,no,0,35399,31529,,no failure evidence; still covers runtime behavior
+dsh-market-index,keep,no,0,151,170,,no failure evidence; still covers runtime behavior
+dynamic-model-metadata,keep,no,0,307,397,,no failure evidence; still covers runtime behavior
+eac-abort,keep,no,0,218,594,,no failure evidence; still covers runtime behavior
+eac-auth,keep,no,0,5811,6518,,no failure evidence; still covers runtime behavior
+eac-capability-catalog,keep,yes,1,10731,16935,CI failures: 1,caught a real failure/regression in the last 30 days
+eac-egress-settings,keep,no,0,2078,1038,,no failure evidence; still covers runtime behavior
+eac-login,keep,no,0,1459,3489,,no failure evidence; still covers runtime behavior
+eac-maintenance,trim,yes,1,6685,948,CI failures: 1,deleted the retired host/speech-ID absence scan
+eac-model-catalog,keep,no,0,1374,3152,,no failure evidence; still covers runtime behavior
+eac-multimodal,keep,no,0,1342,2015,,no failure evidence; still covers runtime behavior
+eac-runtime-metadata,keep,no,0,247,795,,no failure evidence; still covers runtime behavior
+eac-star-gate,keep,no,0,2215,2692,,no failure evidence; still covers runtime behavior
+effort,keep,no,0,620,806,,no failure evidence; still covers runtime behavior
+egress,keep,no,0,898,1059,,no failure evidence; still covers runtime behavior
+egress-availability,keep,no,0,3942,5983,,no failure evidence; still covers runtime behavior
+egress-settings,keep,no,0,2473,3981,,no failure evidence; still covers runtime behavior
+engine-payload,keep,no,0,1022,404,,no failure evidence; still covers runtime behavior
+engine-transport,keep,no,0,838,3740,,no failure evidence; still covers runtime behavior
+extensions,keep,no,0,16591,13095,,no failure evidence; still covers runtime behavior
+extensions-version-management,keep,no,0,12123,11263,,no failure evidence; still covers runtime behavior
+factory-contract,keep,yes,1,79267,128714,CI failures: 1,caught a real failure/regression in the last 30 days
+feed,keep,no,0,147,160,,no failure evidence; still covers runtime behavior
+feedback-e2e,keep,no,0,212,148,,no failure evidence; still covers runtime behavior
+feedback-plugin,keep,no,0,1361,1457,,no failure evidence; still covers runtime behavior
+feedback-plugin-ui,keep,no,0,1107,715,,no failure evidence; still covers runtime behavior
+feedback-proxy,keep,no,0,396,443,,no failure evidence; still covers runtime behavior
+feedback-server,trim,no,0,1793,2091,,fixed derived port collision; reserved an ephemeral port and assert the child became ready
+fingerprint,keep,no,0,207,279,,no failure evidence; still covers runtime behavior
+forward,trim,no,0,6270,6275,,accepts EACCES as Windows spelling of an occupied port; both mean the fallback path ran
+forward-boot,keep,yes,1,3552,2432,CI failures: 1,caught a real failure/regression in the last 30 days
+free-lane-compat,keep,no,0,560,830,,no failure evidence; still covers runtime behavior
+free-lane-quota,keep,no,0,2258,1383,,no failure evidence; still covers runtime behavior
+free-lane-wire,keep,no,0,2378,2430,,no failure evidence; still covers runtime behavior
+free-pool,keep,no,0,125,116,,no failure evidence; still covers runtime behavior
+free-runtime-metadata,keep,no,0,461,1182,,no failure evidence; still covers runtime behavior
+freetier-gate,keep,no,0,850,437,,no failure evidence; still covers runtime behavior
+frontend-motion,keep,no,0,1212,437,,no failure evidence; still covers runtime behavior
+gateway-disconnect,keep,no,0,291,349,,no failure evidence; still covers runtime behavior
+gateway-image,keep,no,0,454,325,,no failure evidence; still covers runtime behavior
+gateway-key-forward,keep,no,0,574,544,,no failure evidence; still covers runtime behavior
+gateway-keys,keep,no,0,311,171,,no failure evidence; still covers runtime behavior
+gateway-limits,keep,no,0,517,461,,no failure evidence; still covers runtime behavior
+gateway-session-header,keep,no,0,828,388,,no failure evidence; still covers runtime behavior
+gateway-source,keep,no,0,707,1268,,no failure evidence; still covers runtime behavior
+gemini-adapter,keep,no,0,903,1464,,no failure evidence; still covers runtime behavior
+gemini-gateway,keep,no,0,2760,3152,,no failure evidence; still covers runtime behavior
+gemini-manual-callback,keep,no,0,467,213,,no failure evidence; still covers runtime behavior
+gemini-manual-rpc,keep,no,0,146,85,,no failure evidence; still covers runtime behavior
+headroom,keep,no,0,540,764,,no failure evidence; still covers runtime behavior
+heatmap,keep,no,0,156,148,,no failure evidence; still covers runtime behavior
+kilo,keep,yes,1,20662,22530,CI failures: 1,caught a real failure/regression in the last 30 days
+lane-exit,keep,no,0,1399,660,,no failure evidence; still covers runtime behavior
+legacy-payload,keep,yes,1,989,2522,CI failures: 1,caught a real failure/regression in the last 30 days
+legacy-upgrade,keep,yes,1,126027,110053,CI failures: 1,caught a real failure/regression in the last 30 days
+llm-register-compat,keep,no,0,1361,666,,no failure evidence; still covers runtime behavior
+local-hub-agents,keep,no,0,65528,35230,,no failure evidence; still covers runtime behavior
+local-hub-bench,keep,no,0,629,166,,no failure evidence; still covers runtime behavior
+local-hub-bench-management,keep,no,0,2198,709,,no failure evidence; still covers runtime behavior
+local-hub-binding-scope,keep,no,0,953,438,,no failure evidence; still covers runtime behavior
+local-hub-capability-wiring,keep,no,0,5833,6542,,no failure evidence; still covers runtime behavior
+local-hub-catalog,keep,no,0,2667,1172,,no failure evidence; still covers runtime behavior
+local-hub-catalog-module,keep,no,0,711,300,,no failure evidence; still covers runtime behavior
+local-hub-code-review-commands,keep,no,0,1276,869,,no failure evidence; still covers runtime behavior
+local-hub-code-review-frontend-state,keep,no,0,646,114,,no failure evidence; still covers runtime behavior
+local-hub-code-review-gitlab,keep,no,0,1399,826,,no failure evidence; still covers runtime behavior
+local-hub-code-review-module,keep,no,0,674,366,,no failure evidence; still covers runtime behavior
+local-hub-code-review-reviews,keep,no,0,300,168,,no failure evidence; still covers runtime behavior
+local-hub-code-review-workspaces,trim,no,0,7191,4959,,removed the self-comparison reviewId assertion; it now checks the UUID shape
+local-hub-connectors-contracts,keep,no,0,685,472,,no failure evidence; still covers runtime behavior
+local-hub-connectors-credentials,keep,no,0,929,449,,no failure evidence; still covers runtime behavior
+local-hub-connectors-outbound,keep,no,0,553,359,,no failure evidence; still covers runtime behavior
+local-hub-connectors-policy,keep,no,0,662,320,,no failure evidence; still covers runtime behavior
+local-hub-connectors-protocol,keep,no,0,275,168,,no failure evidence; still covers runtime behavior
+local-hub-connectors-security,keep,no,0,210,243,,no failure evidence; still covers runtime behavior
+local-hub-connectors-simulator,keep,no,0,3615,3342,,no failure evidence; still covers runtime behavior
+local-hub-downloads,keep,no,0,5186,3784,,no failure evidence; still covers runtime behavior
+local-hub-eac-ports,keep,no,0,356,567,,no failure evidence; still covers runtime behavior
+local-hub-guard-module,keep,no,0,804,1422,,no failure evidence; still covers runtime behavior
+local-hub-guard-pipeline,keep,no,0,1681,2806,,no failure evidence; still covers runtime behavior
+local-hub-guard-policy,keep,no,0,244,156,,no failure evidence; still covers runtime behavior
+local-hub-guard-responses,keep,no,0,320,162,,no failure evidence; still covers runtime behavior
+local-hub-hardware,keep,no,0,211,95,,no failure evidence; still covers runtime behavior
+local-hub-integration-ports,keep,no,0,1706,1637,,no failure evidence; still covers runtime behavior
+local-hub-library-install,keep,no,0,9454,3715,,no failure evidence; still covers runtime behavior
+local-hub-llm-chat,keep,no,0,4993,2026,,no failure evidence; still covers runtime behavior
+local-hub-llm-engine,keep,no,0,8230,3469,,no failure evidence; still covers runtime behavior
+local-hub-llm-gateway,keep,no,0,618,205,,no failure evidence; still covers runtime behavior
+local-hub-llm-gguf,keep,no,0,874,622,,no failure evidence; still covers runtime behavior
+local-hub-llm-module,keep,no,0,2238,1072,,no failure evidence; still covers runtime behavior
+local-hub-llm-provider,keep,no,0,1686,848,,no failure evidence; still covers runtime behavior
+local-hub-llm-router,keep,no,0,336,231,,no failure evidence; still covers runtime behavior
+local-hub-llm-tuner,keep,no,0,343,136,,no failure evidence; still covers runtime behavior
+local-hub-market-engine,keep,no,0,628,350,,no failure evidence; still covers runtime behavior
+local-hub-market-external,keep,no,0,2371,924,,no failure evidence; still covers runtime behavior
+local-hub-market-fixtures,keep,no,0,305,151,,no failure evidence; still covers runtime behavior
+local-hub-market-hf,keep,no,0,539,217,,no failure evidence; still covers runtime behavior
+local-hub-market-imports,keep,no,0,900,536,,no failure evidence; still covers runtime behavior
+local-hub-market-module,keep,no,0,1154,673,,no failure evidence; still covers runtime behavior
+local-hub-market-normalize,keep,no,0,502,298,,no failure evidence; still covers runtime behavior
+local-hub-mcp-mount,keep,no,0,4293,4834,,no failure evidence; still covers runtime behavior
+local-hub-mcp-workflows,keep,no,0,2453,1747,,no failure evidence; still covers runtime behavior
+local-hub-media-engines-module,keep,no,0,13092,4462,,no failure evidence; still covers runtime behavior
+local-hub-media-storage-jobs,keep,no,0,1757,875,,no failure evidence; still covers runtime behavior
+local-hub-media-transports,keep,no,0,1263,1606,,no failure evidence; still covers runtime behavior
+local-hub-media-workflows,keep,no,0,842,305,,no failure evidence; still covers runtime behavior
+local-hub-memory,keep,no,0,684,364,,no failure evidence; still covers runtime behavior
+local-hub-models-ui,keep,no,0,346,192,,no failure evidence; still covers runtime behavior
+local-hub-platform,keep,no,0,28385,30010,,no failure evidence; still covers runtime behavior
+local-hub-research-content,keep,no,0,671,380,,no failure evidence; still covers runtime behavior
+local-hub-research-fetch,keep,no,0,422,325,,no failure evidence; still covers runtime behavior
+local-hub-research-module,keep,no,0,1265,1135,,no failure evidence; still covers runtime behavior
+local-hub-research-public-fetch,keep,no,0,2931,2052,,no failure evidence; still covers runtime behavior
+local-hub-retrieval-core,keep,no,0,258,301,,no failure evidence; still covers runtime behavior
+local-hub-retrieval-module,keep,no,0,9422,18994,,no failure evidence; still covers runtime behavior
+local-hub-retrieval-store,keep,no,0,14552,13377,,no failure evidence; still covers runtime behavior
+local-hub-review-judge,keep,no,0,118,173,,no failure evidence; still covers runtime behavior
+local-hub-review-module,keep,no,0,4507,3420,,no failure evidence; still covers runtime behavior
+local-hub-router-difficulty,keep,no,0,311,161,,no failure evidence; still covers runtime behavior
+local-hub-router-module,keep,no,0,1299,896,,no failure evidence; still covers runtime behavior
+local-hub-runtime-bun,keep,no,0,1798,773,,no failure evidence; still covers runtime behavior
+local-hub-runtime-ports,keep,no,0,170,221,,no failure evidence; still covers runtime behavior
+local-hub-secrets,keep,no,0,2894,3465,,no failure evidence; still covers runtime behavior
+local-hub-standalone,keep,yes,1,28973,38472,CI failures: 1,caught a real failure/regression in the last 30 days
+local-hub-structured,keep,no,0,897,803,,no failure evidence; still covers runtime behavior
+local-hub-vision-images,keep,no,0,285,167,,no failure evidence; still covers runtime behavior
+local-hub-vision-management,keep,no,0,3793,1737,,no failure evidence; still covers runtime behavior
+local-hub-vision-proxy,keep,no,0,234,103,,no failure evidence; still covers runtime behavior
+local-hub-voice-core,keep,no,0,1691,1146,,no failure evidence; still covers runtime behavior
+local-hub-voice-providers,keep,no,0,1900,1141,,no failure evidence; still covers runtime behavior
+local-hub-voice-runtime,keep,no,0,799,590,,no failure evidence; still covers runtime behavior
+local-hub-voice-stream,keep,no,0,746,415,,no failure evidence; still covers runtime behavior
+local-hub-voice-templates,keep,no,0,2228,969,,no failure evidence; still covers runtime behavior
+local-hub-workflows-activity,keep,no,0,305,274,,no failure evidence; still covers runtime behavior
+local-hub-workflows-agent-planning,keep,no,0,7050,8111,,no failure evidence; still covers runtime behavior
+local-hub-workflows-engine,keep,no,0,977,847,,no failure evidence; still covers runtime behavior
+local-hub-workflows-expression,keep,no,0,105,102,,no failure evidence; still covers runtime behavior
+local-hub-workflows-module,keep,no,0,278,291,,no failure evidence; still covers runtime behavior
+local-hub-workflows-planning,keep,no,0,225,233,,no failure evidence; still covers runtime behavior
+local-hub-workflows-sandbox,keep,no,0,1119,1207,,no failure evidence; still covers runtime behavior
+local-hub-workflows-schema,keep,no,0,134,207,,no failure evidence; still covers runtime behavior
+local-hub-workflows-store,keep,no,0,2663,3975,,no failure evidence; still covers runtime behavior
+local-models,keep,no,0,6761,8037,,no failure evidence; still covers runtime behavior
+local-optimize,keep,no,0,76,473,,no failure evidence; still covers runtime behavior
+magpie-engine,keep,no,0,18232,19502,,no failure evidence; still covers runtime behavior
+magpie-host-launcher,keep,no,0,1774,3479,,no failure evidence; still covers runtime behavior
+magpie-models,keep,no,0,139,655,,no failure evidence; still covers runtime behavior
+magpie-plugin,trim,no,0,4974,11749,,deleted the excluded Huawei/WorkBuddy/CodeBuddy preset absence checks
+magpie-policy,keep,no,0,1695,3651,,no failure evidence; still covers runtime behavior
+magpie-posix-launcher,keep,yes,2,975,362,CI failures: 2,caught a real failure/regression in the last 30 days
+magpie-product,keep,no,0,5179,5328,,no failure evidence; still covers runtime behavior
+magpie-windows-launcher,keep,yes,0,238744,157442,run01 load timeout,caught a real failure/regression in the last 30 days
+market-stats,keep,no,0,2883,1461,,no failure evidence; still covers runtime behavior
+minimax-refresh-concurrency,keep,no,0,1551,2160,,no failure evidence; still covers runtime behavior
+minimax-tool-name,keep,no,0,199,299,,no failure evidence; still covers runtime behavior
+mint-eac-seal,keep,no,0,733,1202,,no failure evidence; still covers runtime behavior
+model-discovery,keep,no,0,214,498,,no failure evidence; still covers runtime behavior
+model-guide,keep,yes,1,776,346,CI failures: 1,caught a real failure/regression in the last 30 days
+model-test,keep,no,0,1329,2557,,no failure evidence; still covers runtime behavior
+model-test-finish-integration,keep,no,0,955,2164,,no failure evidence; still covers runtime behavior
+model-test-probe-race,keep,no,0,405,1324,,no failure evidence; still covers runtime behavior
+multimodal-gateway,keep,no,0,4573,10070,,no failure evidence; still covers runtime behavior
+native-adapters,keep,no,0,415,525,,no failure evidence; still covers runtime behavior
+native-admission,keep,no,0,512,2645,,no failure evidence; still covers runtime behavior
+native-bundle-upgrade,keep,yes,5,124960,263950,CI failures: 5,caught a real failure/regression in the last 30 days
+native-candidate-installation,keep,yes,7,419862,678984,CI failures: 7,caught a real failure/regression in the last 30 days
+native-channel-preferences,keep,no,0,284,169,,no failure evidence; still covers runtime behavior
+native-channel-snapshot,keep,no,0,235,190,,no failure evidence; still covers runtime behavior
+native-extensions-integration,keep,no,0,661,3034,,no failure evidence; still covers runtime behavior
+native-market-registry,keep,no,0,605,3903,,no failure evidence; still covers runtime behavior
+native-market-route,keep,no,0,4544,5381,,no failure evidence; still covers runtime behavior
+native-market-standalone,keep,no,0,1890,2986,,no failure evidence; still covers runtime behavior
+native-product-models,keep,yes,0,307,1220,,caught a real failure/regression in the last 30 days
+native-product-models-failover,keep,no,0,295,695,,no failure evidence; still covers runtime behavior
+native-production-auth,keep,no,0,1399,928,,no failure evidence; still covers runtime behavior
+native-production-config,keep,no,0,324,275,,no failure evidence; still covers runtime behavior
+native-production-state,keep,no,0,2643,2141,,no failure evidence; still covers runtime behavior
+native-quota-center,keep,no,0,238,157,,no failure evidence; still covers runtime behavior
+native-safe-remove,keep,no,0,425,389,,no failure evidence; still covers runtime behavior
+native-stream-terminals,keep,no,0,900,659,,no failure evidence; still covers runtime behavior
+native-trae-bundle,keep,yes,1,56745,151328,CI failures: 1,caught a real failure/regression in the last 30 days
+native-usage-read-model,keep,no,0,320,169,,no failure evidence; still covers runtime behavior
+nav-dock-scroll,keep,no,0,1284,1041,,no failure evidence; still covers runtime behavior
+o2a-assets,keep,no,0,286,128,,no failure evidence; still covers runtime behavior
+offline,keep,yes,1,4377,5048,CI failures: 1,caught a real failure/regression in the last 30 days
+offline-guard,keep,no,0,1564,5468,,no failure evidence; still covers runtime behavior
+open-external,keep,no,0,892,415,,no failure evidence; still covers runtime behavior
+opencode-parity,keep,no,0,481,499,,no failure evidence; still covers runtime behavior
+picker,keep,yes,1,2742,13868,CI failures: 1,caught a real failure/regression in the last 30 days
+picks,keep,no,0,353,360,,no failure evidence; still covers runtime behavior
+picks-ui,trim,no,0,151,143,,deleted the “removed announcement feed stays empty” check
+plugin-bench-ui,keep,no,0,162,330,,no failure evidence; still covers runtime behavior
+plugin-nav-layout-ui,keep,no,0,138,101,,no failure evidence; still covers runtime behavior
+plugin-studio,trim,no,0,6645,4987,,pinned to the serial prologue because it asserts exact listener/port behavior
+plugins,keep,yes,0,5279,8952,,caught a real failure/regression in the last 30 days
+plugins-ui,keep,no,0,285,799,,no failure evidence; still covers runtime behavior
+pool-controller,keep,no,0,218,157,,no failure evidence; still covers runtime behavior
+powershell-env,keep,no,0,1862,3299,,no failure evidence; still covers runtime behavior
+private-file,keep,no,0,989,1268,,no failure evidence; still covers runtime behavior
+projection,keep,no,0,243,389,,no failure evidence; still covers runtime behavior
+prompt-saver,keep,no,0,111,573,,no failure evidence; still covers runtime behavior
+qoder-catalog,keep,no,0,5632,1982,,no failure evidence; still covers runtime behavior
+qoder-machine,keep,no,0,253,144,,no failure evidence; still covers runtime behavior
+quota-routing,keep,no,0,807,1010,,no failure evidence; still covers runtime behavior
+rate-limit-spread,keep,no,0,3235,4926,,no failure evidence; still covers runtime behavior
+reasoning-replay,keep,no,0,414,965,,no failure evidence; still covers runtime behavior
+recovery,trim,yes,0,21677,25922,after01 parallel timer flake,raised the test watchdog above parallel CPU jitter; the product deadlines under test are unchanged
+recovery-estimate,keep,no,0,70,193,,no failure evidence; still covers runtime behavior
+registry,trim,no,0,195,895,,deleted the excluded-channel absence scan from the registry test
+release-notes,keep,no,0,2591,913,,no failure evidence; still covers runtime behavior
+release-package,keep,yes,4,82285,86822,CI failures: 4; after01 caught stale generated platform bundle,caught a real failure/regression in the last 30 days
+release-preparation,keep,no,0,66814,55282,,no failure evidence; still covers runtime behavior
+reload,keep,no,0,1341,1972,,no failure evidence; still covers runtime behavior
+reload-notice,keep,yes,1,1295,1869,CI failures: 1,caught a real failure/regression in the last 30 days
+response-body-cleanup,keep,no,0,429,742,,no failure evidence; still covers runtime behavior
+responses-refusal,keep,no,0,228,273,,no failure evidence; still covers runtime behavior
+retry-safety,keep,no,0,1326,1482,,no failure evidence; still covers runtime behavior
+route,keep,no,0,443,775,,no failure evidence; still covers runtime behavior
+rtk,keep,no,0,235,475,,no failure evidence; still covers runtime behavior
+rtk-shape,keep,no,0,99,4127,,no failure evidence; still covers runtime behavior
+runner-environment,delete,no,0,268,,,framework test for the runner itself; the offline preload still blocks network access
+sanitize,keep,no,0,171,136,,no failure evidence; still covers runtime behavior
+scoped-publish,keep,no,0,3673,2684,,no failure evidence; still covers runtime behavior
+session-header,keep,no,0,348,95,,no failure evidence; still covers runtime behavior
+smart-health-routing,keep,no,0,2882,1279,,no failure evidence; still covers runtime behavior
+sniff,keep,no,0,3716,4424,,no failure evidence; still covers runtime behavior
+speed-stat,keep,no,0,1239,1877,,no failure evidence; still covers runtime behavior
+sponsor,trim,no,0,235,194,,"deleted content-shape checks (six paragraphs, exact image bytes)"
+stable-channel,keep,yes,1,1543,3178,CI failures: 1,caught a real failure/regression in the last 30 days
+stable-session,keep,no,0,197,292,,no failure evidence; still covers runtime behavior
+standalone,keep,yes,1,10895,13272,CI failures: 1,caught a real failure/regression in the last 30 days
+standalone-channel-filter,keep,no,0,295,276,,no failure evidence; still covers runtime behavior
+standalone-channels,keep,yes,1,29592,19325,CI failures: 1,caught a real failure/regression in the last 30 days
+standalone-client-regression,keep,no,0,1161,607,,no failure evidence; still covers runtime behavior
+standalone-desktop-regression,keep,no,0,451,221,,no failure evidence; still covers runtime behavior
+standalone-format,keep,no,0,424,154,,no failure evidence; still covers runtime behavior
+standalone-frontend,keep,no,0,1954,674,,no failure evidence; still covers runtime behavior
+standalone-health,keep,no,0,4850,1032,,no failure evidence; still covers runtime behavior
+standalone-lan,keep,yes,1,64279,33153,CI failures: 1,caught a real failure/regression in the last 30 days
+standalone-library-agent-bindings,keep,no,0,9912,5118,,no failure evidence; still covers runtime behavior
+standalone-login-terminal,keep,no,0,194,342,,no failure evidence; still covers runtime behavior
+standalone-management,keep,yes,1,70794,15178,CI failures: 1,caught a real failure/regression in the last 30 days
+standalone-management-transport,keep,yes,1,444,295,CI failures: 1,caught a real failure/regression in the last 30 days
+standalone-model-operation,keep,no,0,314,382,,no failure evidence; still covers runtime behavior
+standalone-multimodal-ui,keep,no,0,76,352,,no failure evidence; still covers runtime behavior
+standalone-nav,keep,no,0,77,168,,no failure evidence; still covers runtime behavior
+standalone-package,keep,yes,8,219366,210789,CI failures: 8,caught a real failure/regression in the last 30 days
+standalone-page-lifecycle,keep,no,0,514,254,,no failure evidence; still covers runtime behavior
+standalone-settings-host,keep,no,0,244,285,,no failure evidence; still covers runtime behavior
+standalone-visibility-ui,keep,yes,1,931,507,CI failures: 1,caught a real failure/regression in the last 30 days
+standalone-workflows,keep,no,0,467,150,,no failure evidence; still covers runtime behavior
+stat-bucket-ui,keep,no,0,190,161,,no failure evidence; still covers runtime behavior
+storage-acl,keep,no,0,6044,4035,,no failure evidence; still covers runtime behavior
+stream-failure,keep,no,0,3718,3386,,no failure evidence; still covers runtime behavior
+stream-toolcall,keep,no,0,289,278,,no failure evidence; still covers runtime behavior
+subagent-allowlist,keep,no,0,3963,2171,,no failure evidence; still covers runtime behavior
+subscription-completion,keep,no,0,4639,4973,,no failure evidence; still covers runtime behavior
+subscription-wiring,keep,yes,2,5446,3266,CI failures: 2,caught a real failure/regression in the last 30 days
+subscriptions,keep,no,0,8920,14470,,no failure evidence; still covers runtime behavior
+trae-billing,keep,no,0,5316,5437,,no failure evidence; still covers runtime behavior
+trae-max-context-product,keep,no,0,5854,5388,,no failure evidence; still covers runtime behavior
+trae-max-context-ui,keep,no,0,144,252,,no failure evidence; still covers runtime behavior
+transition-upgrade,keep,yes,2,314440,442758,CI failures: 2; after01 parallel timeout,caught a real failure/regression in the last 30 days
+truncation,keep,no,0,3356,3426,,no failure evidence; still covers runtime behavior
+trust,keep,no,0,97,76,,no failure evidence; still covers runtime behavior
+tui,keep,yes,2,1142,4600,CI failures: 2,caught a real failure/regression in the last 30 days
+turn-accounting,keep,no,0,496,448,,no failure evidence; still covers runtime behavior
+update-cadence,keep,no,0,148,124,,no failure evidence; still covers runtime behavior
+update-prompt,keep,no,0,434,838,,no failure evidence; still covers runtime behavior
+updater,trim,yes,5,49212,75574,CI failures: 5; run01 local failure,stale fixture assumed packages/ was not shipped; service.mjs is now a runtime asset and Rust cache remains protected
+updater-windows,keep,no,0,9386,13194,,no failure evidence; still covers runtime behavior
+upgrade-crash,keep,yes,1,43018,48046,CI failures: 1,caught a real failure/regression in the last 30 days
+upgrade-ui,keep,yes,1,141896,110943,CI failures: 1,caught a real failure/regression in the last 30 days
+usage-sanitize,keep,no,0,336,368,,no failure evidence; still covers runtime behavior
+vault,keep,yes,1,6622,11458,CI failures: 1,caught a real failure/regression in the last 30 days
+wire-tool-alias,keep,no,0,288,439,,no failure evidence; still covers runtime behavior
+workbench,keep,yes,0,6271,10659,run01 process leak under load,caught a real failure/regression in the last 30 days
+workbench-dialog-state,keep,no,0,345,85,,no failure evidence; still covers runtime behavior
+workbench-library,keep,no,0,15182,6049,,no failure evidence; still covers runtime behavior
+workbench-management,keep,yes,2,13264,8771,CI failures: 2,caught a real failure/regression in the last 30 days
+zcode-4-contract,keep,no,0,2374,1123,,no failure evidence; still covers runtime behavior

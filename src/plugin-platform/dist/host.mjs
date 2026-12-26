@@ -38,7 +38,7 @@ import {
 import {
   readIndex,
   writeAtomic
-} from "./chunk-T5A7WFP7.mjs";
+} from "./chunk-IURRWXJT.mjs";
 import {
   bounded,
   canonical,
@@ -78,7 +78,7 @@ import {
   validateNetwork,
   verifyArtifact,
   waitFor
-} from "./chunk-W55OAEI6.mjs";
+} from "./chunk-H6BO4CNE.mjs";
 import {
   WINDOWS_ADMINISTRATORS_SID,
   cleanPowerShellEnv,
@@ -4747,7 +4747,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-EZZHFSHA.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-WOXYQBUG.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,

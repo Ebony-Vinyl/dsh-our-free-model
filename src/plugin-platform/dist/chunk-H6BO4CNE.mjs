@@ -1056,12 +1056,12 @@ var cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 var sha2563 = (bytes2) => createHash3("sha256").update(bytes2).digest("hex");
 var documentBytes = (document) => Buffer.from(`${JSON.stringify(document, null, 2)}
 `);
-function project(artifactsRoot, bundle, checkCancelled) {
+function project(artifactsRoot, bundle, checkCancelled, ignored = /* @__PURE__ */ new Set()) {
   const sdk = bundle.packages[0].checked.descriptor.sdk;
   const expected = new Map(bundle.packages.map(({ id, checked }) => [`${id}/${checked.descriptor.version}`, checked.descriptor.digest]));
   const packages = [];
   for (const name of fs5.readdirSync(artifactsRoot).sort(cmp)) {
-    if (METADATA_DIRECTORIES.has(name)) continue;
+    if (METADATA_DIRECTORIES.has(name) || ignored.has(name)) continue;
     const directory = path4.join(artifactsRoot, name);
     const stat = fs5.lstatSync(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw code("NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID");
@@ -1102,17 +1102,18 @@ function project(artifactsRoot, bundle, checkCancelled) {
 function code(name) {
   return Object.assign(new Error(name), { code: name });
 }
-function copyPackages(source, target) {
+function copyPackages(source, target, allowed) {
   if (!fs5.lstatSync(source).isDirectory()) throw code("NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID");
   fs5.mkdirSync(target, { mode: 448 });
   for (const entry of fs5.readdirSync(source, { withFileTypes: true })) {
+    if (allowed && !allowed.has(entry.name)) continue;
     const from = path4.join(source, entry.name), to = path4.join(target, entry.name);
     if (entry.isDirectory()) copyPackages(from, to);
     else if (entry.isFile()) fs5.copyFileSync(from, to, fs5.constants.COPYFILE_EXCL);
     else throw code("NATIVE_BUNDLE_PATH_UNSAFE");
   }
 }
-function stage(directory, bundle, checkCancelled) {
+function stage(directory, bundle, checkCancelled, ignored = /* @__PURE__ */ new Set()) {
   const parent = path4.join(directory, "artifacts");
   fs5.mkdirSync(parent, { recursive: true, mode: 448 });
   if (!fs5.lstatSync(parent).isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
@@ -1125,7 +1126,7 @@ function stage(directory, bundle, checkCancelled) {
     if (stat && !stat.isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
     if (stat) {
       try {
-        return { artifactsRoot: marker, index: project(marker, bundle, checkCancelled) };
+        return { artifactsRoot: marker, index: project(marker, bundle, checkCancelled, ignored) };
       } catch (error) {
         if (error.syscall && error.code !== "ENOENT") throw error;
       }
@@ -1136,8 +1137,8 @@ function stage(directory, bundle, checkCancelled) {
   const staging = fs5.mkdtempSync(`${root2}.tmp-`);
   try {
     const packages = path4.join(staging, "packages");
-    copyPackages(source, packages);
-    const index = project(packages, bundle, checkCancelled);
+    copyPackages(source, packages, new Set(bundle.packages.map(({ id }) => id)));
+    const index = project(packages, bundle, checkCancelled, ignored);
     const previous = `${staging}.previous`;
     if (cached) fs5.renameSync(root2, previous);
     try {
@@ -1166,8 +1167,9 @@ function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
     const platforms = row.checked?.runtime?.manifest?.platforms ?? [];
     return !platforms.length || platforms.some((value) => value === hostPlatform || value === process.platform);
   });
+  const ignored = new Set(bundle.packages.filter((row) => !packages.includes(row)).map((row) => row.id));
   const compatible = packages.length === bundle.packages.length ? bundle : { ...bundle, packages };
-  const { artifactsRoot, index } = stage(directory, compatible, checkCancelled);
+  const { artifactsRoot, index } = stage(directory, compatible, checkCancelled, ignored);
   const indexFile = path4.join(directory, `builtin-registry-${bundle.digest}.json`);
   const temporary = `${indexFile}.${randomUUID()}.tmp`;
   try {

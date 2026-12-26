@@ -198,12 +198,15 @@ const documentBytes = document => Buffer.from(`${JSON.stringify(document, null, 
  * catalog reads. Mirrors `buildNativeRegistry` in the extensions repository, but
  * takes descriptors from `verifyArtifact` instead of re-deriving them.
  */
-function project(artifactsRoot, bundle, checkCancelled) {
+function project(artifactsRoot, bundle, checkCancelled, ignored = new Set()) {
   const sdk = bundle.packages[0].checked.descriptor.sdk
   const expected = new Map(bundle.packages.map(({ id, checked }) => [`${id}/${checked.descriptor.version}`, checked.descriptor.digest]))
   const packages = []
   for (const name of fs.readdirSync(artifactsRoot).sort(cmp)) {
-    if (METADATA_DIRECTORIES.has(name)) continue
+    // A cache created before the platform filter can still contain packages
+    // that this host cannot run. They are not part of the projected index, but
+    // their presence is not a corrupt cache.
+    if (METADATA_DIRECTORIES.has(name) || ignored.has(name)) continue
     const directory = path.join(artifactsRoot, name)
     const stat = fs.lstatSync(directory)
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw code('NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID')
@@ -252,10 +255,11 @@ function code(name) {
 // On Windows the recursive cpSync in the bundled Node 22.23.5 can abort
 // the process when the extraction path contains non-ASCII characters.
 // Keep the copy inside the existing staging transaction and refuse links.
-function copyPackages(source, target) {
+function copyPackages(source, target, allowed) {
   if (!fs.lstatSync(source).isDirectory()) throw code('NATIVE_BUILTIN_PACKAGE_DIRECTORY_INVALID')
   fs.mkdirSync(target, { mode: 0o700 })
   for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    if (allowed && !allowed.has(entry.name)) continue
     const from = path.join(source, entry.name), to = path.join(target, entry.name)
     if (entry.isDirectory()) copyPackages(from, to)
     else if (entry.isFile()) fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL)
@@ -268,7 +272,7 @@ function copyPackages(source, target) {
  * reboots. The candidate binding digest covers the catalog's absolute URLs,
  * including paths created by earlier releases.
  */
-function stage(directory, bundle, checkCancelled) {
+function stage(directory, bundle, checkCancelled, ignored = new Set()) {
   const parent = path.join(directory, 'artifacts')
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
   if (!fs.lstatSync(parent).isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
@@ -280,7 +284,7 @@ function stage(directory, bundle, checkCancelled) {
     const stat = fs.lstatSync(marker, { throwIfNoEntry: false })
     if (stat && !stat.isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
     if (stat) {
-      try { return { artifactsRoot: marker, index: project(marker, bundle, checkCancelled) } }
+      try { return { artifactsRoot: marker, index: project(marker, bundle, checkCancelled, ignored) } }
       catch (error) {
         // A transient I/O error is not evidence that the cache is corrupt.
         if (error.syscall && error.code !== 'ENOENT') throw error
@@ -292,8 +296,8 @@ function stage(directory, bundle, checkCancelled) {
   const staging = fs.mkdtempSync(`${root}.tmp-`)
   try {
     const packages = path.join(staging, 'packages')
-    copyPackages(source, packages)
-    const index = project(packages, bundle, checkCancelled)
+    copyPackages(source, packages, new Set(bundle.packages.map(({ id }) => id)))
+    const index = project(packages, bundle, checkCancelled, ignored)
     // Only replace the derived cache after the entire replacement verifies.
     // Preserve the damaged tree beside it, including any unexpected files.
     const previous = `${staging}.previous`
@@ -331,8 +335,9 @@ export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
     const platforms = row.checked?.runtime?.manifest?.platforms ?? []
     return !platforms.length || platforms.some(value => value === hostPlatform || value === process.platform)
   })
+  const ignored = new Set(bundle.packages.filter(row => !packages.includes(row)).map(row => row.id))
   const compatible = packages.length === bundle.packages.length ? bundle : { ...bundle, packages }
-  const { artifactsRoot, index } = stage(directory, compatible, checkCancelled)
+  const { artifactsRoot, index } = stage(directory, compatible, checkCancelled, ignored)
   const indexFile = path.join(directory, `builtin-registry-${bundle.digest}.json`)
   const temporary = `${indexFile}.${randomUUID()}.tmp`
   try {
