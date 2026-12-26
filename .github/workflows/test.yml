@@ -3,6 +3,9 @@ name: test
 # The required check contexts in ruleset 24626699 are literal strings, including
 # the workflow and event labels. Explicit job names must match those contexts;
 # GitHub's combined display labels do not change the names reported by each job.
+#
+# `test / offline (pull_request)` is reported by the `offline-gate` job, which
+# fails when any shard fails. Resharding therefore changes no ruleset context.
 on:
   push:
     branches: [main]
@@ -14,8 +17,18 @@ permissions:
 
 jobs:
   offline:
-    name: test / offline (pull_request)
+    # The suite is a single sequential process, so its wall time is the sum of
+    # every suite (~8m). Shards recompute the same weighted assignment
+    # (scripts/ci-suite-weights.json) from measured wall time and each runs one
+    # bucket, which puts the long suites on separate runners instead of behind
+    # each other.
+    name: test / offline shard ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       # Catalog revision checks need the history of the published files.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -25,8 +38,23 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts
-      - name: Validate candidate code on main and pull requests
-        run: node scripts/test-all.mjs --mode contributor
+      - name: Validate candidate code on main and pull requests (shard ${{ matrix.shard }}/6)
+        run: node scripts/test-all.mjs --mode contributor --shard ${{ matrix.shard }}/6
+
+  offline-gate:
+    # The required check context. `needs.<matrix job>.result` is `success` only
+    # when every shard passed and `failure` when any of them failed.
+    name: test / offline (pull_request)
+    needs: offline
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every offline shard to pass
+        env:
+          SHARD_RESULT: ${{ needs.offline.result }}
+        run: |
+          echo "offline shards: $SHARD_RESULT"
+          test "$SHARD_RESULT" = success
 
   release-readiness:
     name: test / release-readiness (pull_request)
