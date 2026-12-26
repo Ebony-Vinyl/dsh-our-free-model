@@ -109,6 +109,8 @@ async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccou
     const ack = { code: 0, msg: '', logid: 'x' }
     for (const [response, expected] of [
       [() => Response.json(ack), 'QUOTA_EXCEEDED'],
+      ...['成功', '操作成功', 'accepted', 'denied'].flatMap(text =>
+        ['msg', 'message'].map(key => [() => Response.json({ code: 0, [key]: text }), 'QUOTA_EXCEEDED'])),
       [() => Response.json({ code: 0, log_id: 'x' }), 'QUOTA_EXCEEDED'],
       [() => Response.json({ code: 3012, msg: 'unusual activity' }, { status: 405 }), 'PERMISSION'],
       [() => new Response('event: message_stop\ndata: {"type":"message_stop"}\n\n',
@@ -120,7 +122,7 @@ async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccou
       assert.deepEqual(sent, ['Bearer fixture-a'])
       assert.deepEqual(marked, [])
     }
-    for (const extra of [{ code: 3012 }, { data: { content: 'ok' } }, { error: 'denied' }, { msg: 'denied' }]) {
+    for (const extra of [{ code: 3012 }, { data: { content: 'ok' } }, { error: 'denied' }]) {
       assert.equal(isAcknowledgment(200, { ...ack, ...extra }), false)
     }
     const [row] = zcodePool([]).rows

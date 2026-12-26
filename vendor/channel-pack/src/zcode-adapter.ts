@@ -1498,7 +1498,7 @@ export function isZcodeEmptyAcknowledgment(status: number, body: unknown): boole
         if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
         if (value === record && ['logid', 'log_id', 'logId'].includes(key)
           && (typeof child === 'string' || typeof child === 'number')) return false
-        if (['msg', 'message'].includes(key) && typeof child === 'string' && /^(success|ok)?$/i.test(child.trim())) return false
+        if (['msg', 'message'].includes(key) && typeof child === 'string') return false
         return hasResult(child)
       })
     }
