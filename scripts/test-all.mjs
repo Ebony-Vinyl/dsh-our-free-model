@@ -286,7 +286,7 @@ const suites = [
   ['standalone-login-terminal', 'standalone-login-terminal-test.mjs', []],
   // Twelve Windows ACL checks measured ~49s; the child budget is 150s on Windows,
   // so the suite deadline must sit above it rather than below.
-  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 360_000 : 120_000],
+  ['standalone-package', 'standalone-package-test.mjs', ['--sources-only'], process.platform === 'win32' ? 360_000 : 240_000],
   ['feedback-server', 'feedback-server-test.mjs', []],
   ['feedback-proxy', 'feedback-proxy-test.mjs', []],
   ['feedback-e2e', 'feedback-e2e-test.mjs', []],

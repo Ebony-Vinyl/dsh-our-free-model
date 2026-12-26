@@ -6,7 +6,7 @@
 |---|---:|---:|
 | Suites in the contributor run | 348 | 346 |
 | CI offline job (median, 10 runs) | 8m25.5s | {{AFTER_CI}} |
-| Local Windows full run | 52m31s (344/348) | {{AFTER03}} |
+| Local Windows full run | 52m31s (344/348) | **30m19s (346/346)** |
 | 10x validation | 10/10 failed | {{AFTER10X}} |
 | Suites that caught a real 30-day failure | 41 | kept |
 
