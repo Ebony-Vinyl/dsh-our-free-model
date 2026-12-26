@@ -1006,6 +1006,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': '免费车道（Our Free Model）自己的转发端口在「免费模型」页的「本地转发」分区。',
         'chan.credits.left': '剩余积分',
         'chan.credits.tokens': '剩余 Token',
+        'chan.credits.zcodeHint': '有余额不代表能在 OFM 中聊天。',
         'chan.credits.dollars': '剩余余额（USD）',
         'chan.credits.quota': '剩余配额',
         'chan.credits.loaded': '已查询 {count} 个账号',
@@ -2416,6 +2417,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': 'The free lane (Our Free Model) has its own forward port under "Local forward" on the Free models page.',
         'chan.credits.left': 'Credits left',
         'chan.credits.tokens': 'Tokens left',
+        'chan.credits.zcodeHint': 'A balance does not guarantee chat access in OFM.',
         'chan.credits.dollars': 'Balance left (USD)',
         'chan.credits.quota': 'Quota left',
         'chan.credits.loaded': '{count} accounts queried',
@@ -3826,6 +3828,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': 'У бесплатного канала (Our Free Model) свой порт переадресации — в разделе «Локальная переадресация» на странице бесплатных моделей.',
         'chan.credits.left': 'Остаток кредитов',
         'chan.credits.tokens': 'Остаток токенов',
+        'chan.credits.zcodeHint': 'Баланс не гарантирует доступ к чату в OFM.',
         'chan.credits.dollars': 'Остаток баланса (USD)',
         'chan.credits.quota': 'Остаток квоты',
         'chan.credits.loaded': 'Опрошено аккаунтов: {count}',
@@ -12146,7 +12149,8 @@ function compareVersions(a, b) {
                       ? (balance.packages ?? []).map(pkg => `${pkg.name} ${pkg.remaining}%`).join(' · ') || '—'
                       : balanceText(balance.total, creditCapability, t.locale, fullBalances)
                     return h('span', { className: 'ofm_creditbadge strong', title: balanceLabel },
-                      `${balanceLabel} ${reading}`)
+                      `${balanceLabel} ${reading}`,
+                      channel.id === 'zcode' ? h('span', { className: 'ofm_note' }, t('chan.credits.zcodeHint')) : null)
                   })(),
                   h('span', { className: 'ofm_acctacts' },
                     index > 0 ? h('button', {

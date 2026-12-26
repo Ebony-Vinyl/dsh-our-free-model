@@ -1012,7 +1012,8 @@
                       ? (balance.packages ?? []).map(pkg => `${pkg.name} ${pkg.remaining}%`).join(' · ') || '—'
                       : balanceText(balance.total, creditCapability, t.locale, fullBalances)
                     return h('span', { className: 'ofm_creditbadge strong', title: balanceLabel },
-                      `${balanceLabel} ${reading}`)
+                      `${balanceLabel} ${reading}`,
+                      channel.id === 'zcode' ? h('span', { className: 'ofm_note' }, t('chan.credits.zcodeHint')) : null)
                   })(),
                   h('span', { className: 'ofm_acctacts' },
                     index > 0 ? h('button', {

@@ -30,7 +30,7 @@ import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import { LobsteraiAdapter } from './lobsterai-adapter.js'
 import { QoderAdapter } from './qoder-adapter.js'
 import { ClineAdapter } from './cline-adapter.js'
-import { ZcodeAdapter } from './zcode-adapter.js'
+import { ZcodeAdapter, ZcodeAdmissionError } from './zcode-adapter.js'
 import { TraeAdapter } from './trae-adapter.js'
 import { isRateLimited, parseRateLimitError } from './rate-limit.js'
 import { lobsteraiProductById } from './lobsterai-product.js'
@@ -356,6 +356,7 @@ async function probeWithAdapter(
       resolveCredential: async () => credential as ZcodeCredential,
       refresh: async () => {},
       product: zcodeProduct,
+      ...(fetchImpl === undefined ? {} : { fetchImpl }),
     })
   } else if (entry.provider === LOOMY.id) {
     // Loomy（讯飞）→ LoomyAdapter。
@@ -485,7 +486,7 @@ async function probeWithAdapter(
     return { modelId, ok: true, ms: Date.now() - startedAt }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (isRateLimitFailure(error)) {
+    if (!(error instanceof ZcodeAdmissionError) && isRateLimitFailure(error)) {
 
       // 把它往后推。这里必须把它解析出来一并回传，否则调用方只能保留存储里的旧值，
       // 旧值过期后 UI 就不再渲染「限额重置」（表现为"重测说仍受限、卡片却没有"）。
