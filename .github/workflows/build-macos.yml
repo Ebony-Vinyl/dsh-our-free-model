@@ -25,6 +25,13 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
+      # Tauri's release build is the long pole (~4m). Its dependency graph only
+      # changes when Cargo.lock does, so the crate builds and registry are
+      # cached instead of recompiling tauri/wry on every tag.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/desktop/src-tauri
       # The desktop build stages the model workspace's engine binary, and
       # `scripts/prepare-desktop.mjs` refuses to package an installer without one
       # for the host platform. The repository only records `win32-x64` in
@@ -37,6 +44,20 @@ jobs:
         with:
           go-version: '1.26.x'
           cache: false
+      # setup-go's cache needs a go.sum; this build has none, and it points
+      # GOCACHE/GOMODCACHE at .verify instead. Both are content-addressed, so a
+      # cache restored across engine revisions can only save compiles. The key
+      # tracks the builder and its patches; older entries are still usable
+      # through restore-keys.
+      - name: Cache the engine toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .verify/magpie-go-cache
+            .verify/magpie-go-mod
+          key: magpie-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-magpie-engine.mjs', 'scripts/magpie-engine-patches/*.patch') }}
+          restore-keys: |
+            magpie-go-${{ runner.os }}-${{ runner.arch }}-
       - name: Install dependencies
         run: |
           npm install
