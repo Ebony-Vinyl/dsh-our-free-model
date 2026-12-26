@@ -1161,7 +1161,13 @@ function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
   const bundle = readProductionBundle(bundleRoot, { cacheDirectory: path4.join(directory, "bundle-cache"), checkCancelled });
   fs5.mkdirSync(directory, { recursive: true, mode: 448 });
   if (!fs5.lstatSync(directory).isDirectory()) throw code("NATIVE_BUNDLE_PATH_UNSAFE");
-  const { artifactsRoot, index } = stage(directory, bundle, checkCancelled);
+  const hostPlatform = `${process.platform}-${process.arch}`;
+  const packages = bundle.packages.filter((row) => {
+    const platforms = row.checked?.runtime?.manifest?.platforms ?? [];
+    return !platforms.length || platforms.some((value) => value === hostPlatform || value === process.platform);
+  });
+  const compatible = packages.length === bundle.packages.length ? bundle : { ...bundle, packages };
+  const { artifactsRoot, index } = stage(directory, compatible, checkCancelled);
   const indexFile = path4.join(directory, `builtin-registry-${bundle.digest}.json`);
   const temporary = `${indexFile}.${randomUUID()}.tmp`;
   try {
@@ -1172,8 +1178,8 @@ function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
   }
   return {
     catalog: builtinSources(directory, bundle.digest, artifactsRoot),
-    initialRequests: bundle.packages.map((row) => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
-    packages: bundle.packages,
+    initialRequests: packages.map((row) => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
+    packages,
     digest: bundle.digest
   };
 }

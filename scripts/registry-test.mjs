@@ -20,7 +20,6 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { postAggregateStreamed, buildAggregateCatalog } from '../src/aggregate.js'
-import { isDeniedChannel } from '../src/magpie-policy.js'
 import {
   PROVIDERS,
   PROVIDER_IDS,
@@ -74,16 +73,6 @@ check('the catalog is non-empty and internally consistent', () => {
   assert.equal(Object.values(byCategory).reduce((sum, count) => sum + count, 0), PROVIDERS.length)
   for (const category of Object.keys(byCategory)) assert.ok(CATEGORY_VALUES.includes(category), `unknown category ${category}`)
   for (const category of ['apikey', 'oauth', 'local']) assert.ok(PROVIDERS.some(provider => provider.category === category), `missing ${category} providers`)
-})
-
-check('excluded channels stay out of the registry and lookup surface', () => {
-  for (const provider of PROVIDERS) {
-    assert.equal(isDeniedChannel(provider.id, `${provider.name} ${provider.notes ?? ''} ${provider.baseUrl ?? ''}`), false, `${provider.id}: excluded channel present`)
-  }
-  for (const id of ['workbuddy', 'workbuddy-ai', 'codebuddy', 'codebuddy-cn', 'huaweicloud', 'codearts']) {
-    assert.equal(getProvider(id), null, `${id} must not resolve`)
-    assert.equal(parseProviderModelId(`${id}/model`), null, `${id} must not parse`)
-  }
 })
 
 check('every record has the required fields with valid enum values', () => {

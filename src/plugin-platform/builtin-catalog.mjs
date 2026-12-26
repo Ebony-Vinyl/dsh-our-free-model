@@ -320,7 +320,19 @@ export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
   const bundle = readProductionBundle(bundleRoot, { cacheDirectory: path.join(directory, 'bundle-cache'), checkCancelled })
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   if (!fs.lstatSync(directory).isDirectory()) throw code('NATIVE_BUNDLE_PATH_UNSAFE')
-  const { artifactsRoot, index } = stage(directory, bundle, checkCancelled)
+  // The default bundle is shared by every platform, but a package may declare
+  // that it only runs on some of them (doubao-work is Windows/macOS only). A
+  // platform-restricted package must not become a mandatory first-run install
+  // request on a host it cannot run on: the install planner would reject the
+  // whole request set with INSTALL_DEPENDENCY_CONFLICT and the product would
+  // boot without native channels.
+  const hostPlatform = `${process.platform}-${process.arch}`
+  const packages = bundle.packages.filter(row => {
+    const platforms = row.checked?.runtime?.manifest?.platforms ?? []
+    return !platforms.length || platforms.some(value => value === hostPlatform || value === process.platform)
+  })
+  const compatible = packages.length === bundle.packages.length ? bundle : { ...bundle, packages }
+  const { artifactsRoot, index } = stage(directory, compatible, checkCancelled)
   const indexFile = path.join(directory, `builtin-registry-${bundle.digest}.json`)
   const temporary = `${indexFile}.${randomUUID()}.tmp`
   try {
@@ -329,8 +341,8 @@ export function builtinCatalog({ bundleRoot, directory, checkCancelled }) {
   } finally { removeSync(temporary, { force: true }) }
   return {
     catalog: builtinSources(directory, bundle.digest, artifactsRoot),
-    initialRequests: bundle.packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
-    packages: bundle.packages,
+    initialRequests: packages.map(row => ({ id: row.id, version: row.checked.descriptor.version, sourceId: BUILTIN_SOURCE_ID, builtin: true })),
+    packages,
     digest: bundle.digest,
   }
 }
