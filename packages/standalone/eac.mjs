@@ -2,7 +2,7 @@ import { discardResponseBody } from '../../src/response-body.js'
 import path from 'node:path'
 import { openSeal } from '../../src/vault.js'
 import { readEacUser, writeEacUser, clearEacUser, EAC_USER_FILE } from '../../src/eac-user.js'
-import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl } from '../../src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot } from '../../src/eac-login.js'
 import { directFetch, eacProxyStatus, eacStatusFailure } from '../../src/eac.js'
 import { openExternal as openSystemBrowser } from './open-external.mjs'
 
@@ -90,11 +90,9 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       const link = createEacLoginLink()
       const prepared = await poller.prepare(link)
       if (prepared.error) return prepared
-      const url = eacLoginStartUrl(lane, link, { browser: true })
-      let opened = false
-      try { opened = await openExternal(url) === true } catch {}
-      return { link, url, opened }
+      return poller.open(link, openExternal)
     },
+    open: link => poller.open(link, openExternal),
     poll: link => poller.poll(link),
     cancel: link => poller.cancel(link),
     async logout() {

@@ -776,7 +776,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     const compatibilityWriteRoutes = new Set([
       `${PREFIX}/logout`, `${PREFIX}/settings`, `${PREFIX}/channels/rpc`, `${PREFIX}/disclaimer/ack`,
       `${PREFIX}/models/refresh`, `${PREFIX}/models/test`, `${PREFIX}/eac/login/start`,
-      `${PREFIX}/eac/login/cancel`, `${PREFIX}/eac/logout`,
+      `${PREFIX}/eac/login/open`, `${PREFIX}/eac/login/cancel`, `${PREFIX}/eac/logout`,
     ])
     const compatibilityManagementRoute =
       (method === 'GET' && compatibilityReadRoutes.has(pathname))
@@ -1288,6 +1288,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       else if (method === 'POST') {
         await readBody(req)
         if (route === '/eac/login/start') result = await eac.start()
+        else if (route === '/eac/login/open') result = await eac.open(params.get('link') ?? '')
         else if (route === '/eac/login/cancel') result = eac.cancel(params.get('link') ?? '')
         else if (route === '/eac/logout') result = await eac.logout()
       }

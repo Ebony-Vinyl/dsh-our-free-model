@@ -17,7 +17,7 @@ export function externalUrl(value) {
 
 /** Await the launcher so a missing browser or process failure remains recoverable. */
 export async function openExternal(value, {
-  platform = process.platform, exec, systemRoot = process.env.SystemRoot ?? 'C:\\Windows',
+  platform = process.platform, exec, systemRoot = process.env.SystemRoot ?? 'C:\\Windows', desktopShell = false,
 } = {}) {
   const url = externalUrl(value)
   if (url === null) return false
@@ -27,7 +27,21 @@ export async function openExternal(value, {
   const runFile = exec ?? promisify(childProcess.execFile)
   try {
     if (platform === 'win32') {
-      const script = `Start-Process -FilePath '${url.replaceAll("'", "''")}' -ErrorAction Stop`
+      const literal = url.replaceAll("'", "''")
+      // DSH redirects USERPROFILE as well as APPDATA. ShellExecute inherits
+      // these values, so Electron otherwise starts a second, empty profile.
+      // Restore only this launcher's paths from the Windows logon session.
+      const script = desktopShell
+        ? `$ErrorActionPreference='Stop'
+$desktop = Get-ItemProperty -LiteralPath 'HKCU:\\Volatile Environment' -ErrorAction SilentlyContinue
+if ($desktop.USERPROFILE) {
+  foreach ($key in 'USERPROFILE','APPDATA','LOCALAPPDATA','HOMEDRIVE','HOMEPATH') {
+    if ($desktop.$key) { [Environment]::SetEnvironmentVariable($key, $desktop.$key, 'Process') }
+  }
+  $env:HOME = $desktop.USERPROFILE
+}
+(New-Object -ComObject Shell.Application).ShellExecute('${literal}', '', '', 'open', 1)`
+        : `Start-Process -FilePath '${literal}' -ErrorAction Stop`
       await runFile(path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
         { windowsHide: true, timeout: 10000 })

@@ -13,8 +13,9 @@ let launch
 assert.equal(await openExternal(address, { platform: 'win32', exec: async (...args) => { launch = args } }), true)
 assert.match(launch[0], /powershell\.exe$/)
 const script = Buffer.from(launch[1][3], 'base64').toString('utf16le')
-assert.ok(script.includes("Start-Process -FilePath 'https://github.com/"))
-assert.equal(script, `Start-Process -FilePath '${new URL(address).href.replaceAll("'", "''")}' -ErrorAction Stop`, 'URL 应作为 PowerShell 单个字面量传递')
+assert.ok(script.includes('HKCU:\\Volatile Environment'))
+assert.match(script, /'USERPROFILE','APPDATA','LOCALAPPDATA'[\s\S]+SetEnvironmentVariable\(\$key, \$desktop\.\$key, 'Process'\)[\s\S]+\$env:HOME = \$desktop\.USERPROFILE/)
+assert.equal(script.split('\n').at(-1), `(New-Object -ComObject Shell.Application).ShellExecute('${new URL(address).href.replaceAll("'", "''")}', '', '', 'open', 1)`, 'URL 应作为单个字面量交给桌面默认浏览器')
 console.log('ok  系统浏览器只接受 HTTP(S)，特殊字符不进入命令语法')
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-desktop-regression-'))
@@ -43,7 +44,29 @@ try {
   assert.match(started.link, /^s256_[A-Za-z0-9_-]{32}$/)
   assert.equal(registeredLink, 's256.' + started.link.slice(5))
   assert.equal(new URL(started.url).searchParams.get('link'), registeredLink)
+  assert.deepEqual(await eac.open(started.link), started)
+  eac.cancel(started.link)
+  assert.equal((await eac.open(started.link)).error, 'expired')
+  assert.equal((await eac.open('https://example.org')).error, 'expired')
+  assert.deepEqual(order, ['registered', 'opened', 'opened'])
   eac.dispose()
+  const github = 'https://github.com/login/oauth/authorize?client_id=fixture&state=signed-fixture'
+  let location = github
+  const launches = []
+  const direct = createStandaloneEac({
+    dataDir: directory,
+    credentialOf: () => ({ mode: 'worker', base: 'https://gateway.invalid/eac/v1' }),
+    fetch: async () => new Response(null, { status: 302, headers: { location, 'x-ofm-login-binding': 's256' } }),
+    openExternal: async url => { launches.push(url); return true },
+  })
+  const login = await direct.start()
+  assert.equal(login.url, github)
+  await direct.open(login.link)
+  for (location of [github.replace('github.com', 'github.com.invalid'), github.replace('https:', 'http:'), github.replace('authorize', 'other')]) {
+    assert.equal((await direct.start()).error, 'malformed')
+  }
+  assert.deepEqual(launches, [github, github])
+  direct.dispose()
   console.log('ok  EAC 注册完成后才打开浏览器，返回实际打开状态')
 
   const fallback = createStandaloneEac({

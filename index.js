@@ -53,7 +53,7 @@ import { CODE, UpstreamError } from './src/http.js'
 import { egressActive, egressFetch, outletLabel, readOutletSelection, startEgressRelay, normalizeSubscriptionInterval, setFreeLaneProxies, setFreeLaneMaxTries, freeLaneProxyActive, freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, providerProxy, maskProxyUrl } from './src/egress.js'
 import { directFetch, eacProxyStatus, eacStatusFailure, eacNetworkDiagnostics, setEacSettingsReader } from './src/eac.js'
 import { clearEacUser, readEacUser, writeEacUser } from './src/eac-user.js'
-import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginStartUrl, eacLoginFailure } from './src/eac-login.js'
+import { createEacLoginLink, createEacLoginPoller, eacGatewayRoot, eacLoginFailure } from './src/eac-login.js'
 import { unlockSealedLane } from './src/vault.js'
 import { DEFAULT_LEVEL, budgetLadder, hasDeclaredEffortMenu } from './src/effort.js'
 import { readPerf, readSeries, siteRootFor, modelAvailability } from './src/model-test.js'
@@ -455,13 +455,11 @@ export function apply(ctx, config) {
       const credential = sealedCredentialOf()
       if (credential === null || credential.mode !== 'worker') return { error: 'no-lane' }
       const link = createEacLoginLink()
-      const url = eacLoginStartUrl(credential, link, { browser: true })
       const prepared = await eacLoginPoller.prepare(link)
       if (prepared.error !== undefined) return prepared
-      let opened = false
-      try { opened = await openExternal(url) === true } catch {}
-      return { url, link, opened }
+      return eacAuth.open(link)
     },
+    open: link => eacLoginPoller.open(link, url => openExternal(url, { desktopShell: true })),
     /** Collect the token the browser flow just produced. */
     poll: link => eacLoginPoller.poll(link),
     cancel: link => eacLoginPoller.cancel(link),
@@ -2625,6 +2623,10 @@ export function createApiRoutes(deps) {
         if (started.error !== undefined) deps.logger?.warn?.(`our-free-model: eac login start failed (${started.error}${started.detail ? `: ${started.detail}` : ''})`)
         const failure = eacLoginFailure(started)
         return send(failure.status, failure.body)
+      }
+      if (method === 'POST' && routePath === '/eac/login/open') {
+        const result = eacLoginFailure(await deps.eacAuth.open(url.searchParams.get('link') ?? ''))
+        return send(result.status, result.body)
       }
       if (method === 'GET' && routePath === '/eac/login/poll') {
         const polled = await deps.eacAuth.poll(url.searchParams.get('link') ?? '')

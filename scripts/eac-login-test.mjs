@@ -361,7 +361,9 @@ function fireStatus(delay) {
   clock += delay
   return entry[1].callback()
 }
+let reopenCalls = 0
 const fetch = async (url, options) => {
+  if (url.includes('/login/open?link=')) { reopenCalls++; return Response.json({ opened: true }) }
   if (url.includes('/login/start')) { startCalls++; return startResult() }
   if (url.includes('/login/cancel')) { cancelCalls++; return cancelResult() }
   if (url.includes('/login/poll')) { pollCalls++; return pollResult() }
@@ -520,10 +522,10 @@ await firePoll(); login = page.render()
 assert.equal(login.pending, null); assert.equal(login.notice, 'eac.sessionExpired'); assert.equal(storage.size, 0)
 page.unmount()
 const pendingTree = EacAuth({ t, auth: { available: true }, eacLogin: { ...login, pending: { link, url: 'https://gateway.invalid/auth' } } })
-const pendingLinks = []
-const collectLinks = node => { if (!node || typeof node !== 'object') return; if (node.type === 'a') pendingLinks.push(node); for (const child of node.children ?? []) { if (Array.isArray(child)) child.forEach(collectLinks); else collectLinks(child) } }
-collectLinks(pendingTree)
-assert.ok(pendingLinks.some(node => node.props.href === 'https://gateway.invalid/auth' && node.props.target === '_blank'), '等待授权面板必须提供可点击的授权链接')
+const pendingNodes = node => Array.isArray(node) ? node.flatMap(pendingNodes)
+  : node && typeof node === 'object' ? [node, ...pendingNodes(node.children ?? [])] : []
+assert.ok(pendingNodes(pendingTree).some(node => node.props?.onClick === login.reopen && node.children.includes('eac.error.openCurrent')))
+assert.ok(!pendingNodes(pendingTree).some(node => node.props?.href === 'https://gateway.invalid/auth'), '重开授权页必须交给系统浏览器')
 const tree = EacAuth({ t, auth: { available: true, unverified: true }, eacLogin: { ...login, pending: null } })
 assert.ok(JSON.stringify(tree).includes('eac.pillUnknown'))
 assert.equal(JSON.stringify(tree).includes('eac.pillCompat'), false)
@@ -585,6 +587,11 @@ pollResult = () => new Response('{"status":"pending"}')
 cancelResult = () => { throw Error('Host offline') }
 page = mount(); login = page.render(); await login.login(); login = page.render()
 assert.equal(login.notice, 'eac.openManually')
+const beforeRetry = startCalls
+await Promise.all([login.reopen(), login.reopen()])
+assert.equal(reopenCalls, 1)
+assert.equal(startCalls, beforeRetry)
+assert.equal(page.render().notice, '')
 await firePoll(); login = page.render(); assert.ok(login.pending)
 await login.cancel(); login = page.render()
 assert.ok(login.pending); assert.equal(login.notice, 'eac.cancelFailed')
@@ -628,7 +635,7 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
   process.env.OUR_FREE_MODEL_BASE = 'http://127.0.0.1:9'
   globalThis.fetch = async () => new Response('{"data":[]}')
   childProcess.execFile = (_file, _args, _options, callback) => {
-    order.push('browser')
+    if (/(?:^|[\\/])(?:powershell\.exe|open|xdg-open)$/i.test(_file)) order.push('browser')
     queueMicrotask(() => callback(null, '', ''))
     return new EventEmitter()
   }
@@ -671,6 +678,9 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     assert.equal(new URL(started.json.url).pathname, '/eac/auth/github/start', 'the browser uses the same official mount')
     assert.equal(new URL(started.json.url).host, new URL(registrationUrls[0]).host, 'and the same host')
     const actualLink = started.json.link
+    const reopened = await callRoute(handler, 'POST', `/api/our-free-model/eac/login/open?link=${actualLink}`)
+    assert.deepEqual(reopened, started)
+    assert.deepEqual(order, ['registered', 'browser', 'browser'])
     assert.equal(new URL(registrationUrls[0]).searchParams.get('link'), actualLink.replace('s256_', 's256.'))
     const collecting = callRoute(handler, 'GET', `/api/our-free-model/eac/login/poll?link=${actualLink}`)
     await flush()
