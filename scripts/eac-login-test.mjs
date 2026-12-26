@@ -619,6 +619,7 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
   const { EventEmitter } = await import('node:events')
   const { lane } = await import('../src/eac.js')
   const { callRoute, fakeContext, until } = await import('./lib/fake-kernel.mjs')
+  const { mock } = await import('node:test')
   const previous = { home: process.env.DSH_HOME, upstream: process.env.OUR_FREE_MODEL_BASE, fetch: globalThis.fetch, execFile: childProcess.execFile, laneFetch: lane.fetch }
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-login-routes-'))
   const order = [], routeDelivery = deferred()
@@ -634,7 +635,13 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
   syncBuiltinESMExports()
   const registrationUrls = [], registrationHeaders = [], pollHeaders = []
   let statusAnswer = () => Response.json({})
+  let listedModel = 'fixture/old-eac'
+  let listings = 0
   lane.fetch = async (url, init) => {
+    if (new URL(url).pathname.endsWith('/v1/models')) {
+      listings++
+      return Response.json({ data: [{ id: listedModel }] })
+    }
     if (url.endsWith('/auth/status')) return statusAnswer()
     if (url.includes('/auth/github/start?')) { order.push('registered'); registrationUrls.push(url); registrationHeaders.push({ ...init?.headers }); return registeredReply() }
     if (url.includes('/auth/poll?')) { pollHeaders.push({ ...init?.headers }); await routeDelivery.promise; return boundOk({ ackRequired: true }) }
@@ -644,6 +651,7 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     const { apply, inject } = await import('../index.js')
     const routes = []
     ctx = fakeContext({ inject, profileContext: { name: 'desktop', home }, onRegister: route => routes.push(route) })
+    mock.timers.enable({ apis: ['setInterval'] })
     apply(ctx, {})
     await until(() => routes.some(route => route.kind === 'prefix'), { what: 'EAC Host API' })
     const handler = routes.find(route => route.kind === 'prefix').handler
@@ -676,9 +684,29 @@ console.log('ok  UI: lost cancellation acknowledgement converges; already commit
     assert.equal(readEacUser(), null, 'the actual Host cancel route prevents local persistence')
     assert.equal((await callRoute(handler, 'POST', '/api/our-free-model/eac/login/cancel?link=bad')).status, 400)
     console.log('ok  Host routes: pre-registration precedes browser launch; real cancellation endpoint blocks a late token')
+    statusAnswer = () => Response.json({ authorized: true, starred: true })
+    const login = await callRoute(handler, 'POST', '/api/our-free-model/eac/login/start')
+    const initialListings = listings
+    await callRoute(handler, 'GET', `/api/our-free-model/eac/login/poll?link=${login.json.link}`)
+    await until(() => listings > initialListings, { what: 'EAC listing after login' })
+    await callRoute(handler, 'GET', '/api/our-free-model/eac/status')
+    const picker = async () => (await ctx.__captured.adapters[0].adapter.listModels('our-free-model')).map(model => model.id)
+    assert.ok((await picker()).includes(listedModel))
+    const before = listings
+    listedModel = 'fixture/new-eac'
+    mock.timers.tick(30 * 60_000)
+    await until(() => listings > before, { what: 'scheduled EAC listing' })
+    await flush()
+    assert.equal(listings, before + 1)
+    const ids = await picker()
+    assert.ok(ids.includes(listedModel) && !ids.includes('fixture/old-eac'))
+    const summary = await callRoute(handler, 'GET', '/api/our-free-model/summary')
+    assert.deepEqual(summary.json.catalog.filter(model => model.channel === 'eac').map(model => model.id), [listedModel])
+    console.log('ok  30-minute EAC refresh replaces the old model in the Host picker and settings API')
   } finally {
     routeDelivery.resolve()
     for (const dispose of [...(ctx?.__disposers ?? [])].reverse()) await dispose()
+    mock.timers.reset()
     await flush()
     globalThis.fetch = previous.fetch; lane.fetch = previous.laneFetch
     childProcess.execFile = previous.execFile; syncBuiltinESMExports()

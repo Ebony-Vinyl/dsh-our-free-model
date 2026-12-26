@@ -45,7 +45,9 @@ import {
   traeRawChatHeaders,
   traeSessionModel,
   traeSOLOHeaders,
+  traeChatDeviceId,
   traeChatIdentitySeed,
+  traeChatMachineId,
   transformToSOLOBody,
   type TraeCredential,
   type TraeSSEEvent,
@@ -55,6 +57,7 @@ import {
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
 import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
 import { classifyTraeError, classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { sendTraeRemoteSession } from './trae-remote-session.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
 import { retryAfterMsFromResponse } from './retry-after.js'
@@ -64,6 +67,20 @@ import {
   TRAE_DISPATCH_ACCOUNT,
 } from './llm-register-compat.js'
 import { reportLedgerAccount } from './token-ledger.js'
+import {
+  agentV3ConversationId,
+  buildAgentV3Body,
+  buildAgentV3Headers,
+  buildAgentV3ToolSpecs,
+  collectAgentV3Images,
+  commitAgentV3ToolCallResult,
+  isTraeAgentV3Enabled,
+  takeAgentV3TaskContext,
+  TRAE_AGENT_V3_CREATE_PATH,
+  translateAgentV3Response,
+  uploadAgentV3Image,
+  type AgentV3Identity,
+} from './trae-agent-v3.js'
 
 /** 本适配器注册的 provider 路由名。 */
 export const PROVIDER = 'trae'
@@ -170,6 +187,17 @@ function resolveFirstTokenTimeoutMs(): number {
 }
 function resolveChunkTimeoutMs(): number {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? '', 10) || 120_000
+}
+
+// 非 solo_ 前缀但属于 IDE 原生对话/工具的通道：带 __dev/__max 明细时走
+// llm_raw_chat（#1357/#1400 钉住的既有行为）。solo_* 通道按前缀判定，
+// code_review_summary 等 SOLO 专用 function 不在此列（#1426）。
+const TRAE_RAW_IDE_EXTRA_FUNCTIONS = new Set([
+  'chat_v3', 'builder_v3', 'git_ai', 'code_reviewer',
+  'multimodal', 'system_diagnosis',
+])
+function traeUsesRawChat(channel: string): boolean {
+  return channel.startsWith('solo_') || TRAE_RAW_IDE_EXTRA_FUNCTIONS.has(channel)
 }
 
 /** 单次请求最多换几个账号（含首次），防雪崩。 */
@@ -464,6 +492,14 @@ function collectImages(content: readonly unknown[], refs: Map<string, unknown>):
   }
 }
 
+/** Keep per-result status and image parts off the legacy OpenAI wire. */
+interface TraeToolResult {
+  toolCallId: string
+  content: string
+  isError: boolean
+  parts?: Array<Record<string, unknown>>
+}
+
 /**
  * 将 harness 的 **DSH 原生消息块**序列化为 OpenAI 传输格式。
  *
@@ -506,6 +542,7 @@ function collectImages(content: readonly unknown[], refs: Map<string, unknown>):
 function serializeTraeMessages(
   messages: readonly { role: string; content: unknown }[],
   imageUrls?: ReadonlyMap<string, string>,
+  currentResults?: TraeToolResult[],
 ): Array<Record<string, unknown>> {
   const wire: Array<Record<string, unknown>> = []
   // ⚠️ 先归一化 DSH 0.1.7 的消息形状（见 `message-shape.ts`）：0.1.7 把工具结果
@@ -532,6 +569,7 @@ function serializeTraeMessages(
 
   for (const message of normalized) {
     if (message.role === 'assistant') {
+      if (currentResults) currentResults.length = 0
       // 存量自愈：清洗历史里已持久化的行首 `course` / `课` 泄漏
       // （见 `stripCourseLeakFromHistoryContent`）。只清 assistant ——
       // 判据只对模型自己的输出成立，清洗用户输入等于篡改用户的话。
@@ -571,7 +609,7 @@ function serializeTraeMessages(
     // user 角色：工具结果搭载在 harness 用户消息中，展开为独立的 role:'tool' 消息。
     const content = Array.isArray(message.content) ? message.content : []
     const toolResults = content.filter(
-      (block): block is { type: string; toolCallId: unknown; content: unknown } =>
+      (block): block is { type: string; toolCallId: unknown; content: unknown; isError?: unknown } =>
         typeof block === 'object' && block !== null && (block as { type?: unknown }).type === 'tool-result',
     )
     const text = contentToText(message.content)
@@ -616,12 +654,13 @@ function serializeTraeMessages(
         // user 消息里（不能就地展开，否则违反 role:'tool' 的协议约束）。
         pendingToolImages.push(...innerParts.filter((part) => part.type === 'image_url'))
       }
-      wire.push({
-        role: 'tool',
-        tool_call_id: String(result.toolCallId),
-        content: contentToText(result.content) || (innerParts !== undefined ? TOOL_RESULT_IMAGE_TEXT : '(no output)'),
-      })
+      const toolCallId = String(result.toolCallId)
+      const output = contentToText(result.content) || (innerParts !== undefined ? TOOL_RESULT_IMAGE_TEXT : '(no output)')
+      wire.push({ role: 'tool', tool_call_id: toolCallId, content: output })
+      currentResults?.push({ toolCallId, content: output, isError: result.isError === true, parts: innerParts })
     }
+    // A result-only commit would silently drop a new user instruction.
+    if (currentResults && (parts !== undefined || text.trim())) currentResults.length = 0
     // 延后的正文/图片：排在 `role:'tool'` 之后（成因见上方 `deferred` 的注释）。
     if (deferred && (parts !== undefined || text.length > 0)) {
       flushToolImages()
@@ -1506,14 +1545,15 @@ export class TraeAdapter extends LlmAdapter {
     // 传输格式（tool_calls / role:'tool' / 纯文本 content）。DSH 的
     // 原生 content 块（tool-call / tool-result / reasoning）不是 SOLO 认识的
     // 结构，原样下发会让模型看不到工具调用与工具结果（详见该函数注释）。
-    const wireMessages = serializeTraeMessages(options.messages, imageUrls)
+    const currentResults: TraeToolResult[] | undefined = isTraeAgentV3Enabled() ? [] : undefined
+    const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults)
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
     let sentBudget = 0
     const sendFor = async (active: TraeCredential, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted()
       const route = routeForAccount(active)
-      const sent = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel)
+      const sent = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel, currentResults)
       sentBudget = sent.maxTokens
       return sent.response
     }
@@ -1727,7 +1767,35 @@ export class TraeAdapter extends LlmAdapter {
     accountId: string,
     sessionId?: string,
     legacyChannel?: string,
+    currentResults?: readonly TraeToolResult[],
   ): Promise<{ response: Response; maxTokens: number }> {
+    // #1460：官方 3.4.38 Agent 的 remote chat-session 传输。默认关闭；
+    // 只有显式 DSH_TRAE_REMOTE_SESSION=1 且本轮是无工具/无图片的纯文本时
+    // 才启用，失败或不适用的请求原样回落到既有 llm_utils_chat/raw_chat。
+    if (currentResults === undefined || currentResults.length === 0) {
+      let remoteDispatched = false
+      const remoteFetch: typeof fetch = (input, init) => {
+        if (remoteDispatched) return this.fetchImpl(input, init)
+        remoteDispatched = true
+        return dispatchAttempt(() => {
+          const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
+          if (dispatched) dispatched.id = accountId
+          if (accountId) reportLedgerAccount(this.product.id, accountId)
+          return this.fetchImpl(input, init)
+        }, accountId)
+      }
+      const remote = await sendTraeRemoteSession(credential, {
+        model: route.meta?.id ?? options.model,
+        configName: route.meta?.id,
+        messages: wireMessages,
+        system: options.system,
+        tools: options.tools,
+        signal: options.signal,
+        fetchImpl: remoteFetch,
+        logger: this.options.logger,
+      })
+      if (remote !== undefined) return { response: remote, maxTokens: 0 }
+    }
     const openaiBody: Record<string, unknown> = {
       model: options.model,
       messages: wireMessages,
@@ -1750,6 +1818,11 @@ export class TraeAdapter extends LlmAdapter {
       ?? Math.min(clampTraeMaxTokens(TRAE_DEFAULT_MAX_COMPLETION_TOKENS) ?? TRAE_DEFAULT_MAX_COMPLETION_TOKENS, contextWindow)
     const maxTokens = options.maxTokens !== undefined && Number.isFinite(options.maxTokens) && options.maxTokens > 0
       ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens
+    const selectedChannel = route.meta?.function || legacyChannel
+    if (currentResults && (!selectedChannel || selectedChannel === 'solo_agent')) {
+      const response = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults)
+      if (response !== undefined) return { response, maxTokens: 0 }
+    }
     openaiBody.max_tokens = maxTokens
     openaiBody.context_window_size = contextWindow
     openaiBody.prompt_max_tokens = contextWindow - maxTokens
@@ -1780,13 +1853,23 @@ export class TraeAdapter extends LlmAdapter {
     // 一次性完成 OpenAI → SOLO 转换（含 messages 规范化、tools 序列化、
     // tool_choice 归一化、config_name 注入），并**按模型路由通道** ——
     // 同一模型只在列出它的通道里可调用（发错通道会得到流内 4001）。
-    const channel = route.meta?.function || legacyChannel || this.channelFor(route.meta)
+    const channel = selectedChannel || this.channelFor(route.meta)
     const bodyObj = transformToSOLOBody(openaiBody, undefined, channel)
 
     // 旧缓存或缺档时在首次发送前选择兼容端点，不能猜模型名或失败后重放。
-    const rawChannel = rawModel ? channel : undefined
+    //
+    // #1426：是否走 RAW（llm_raw_chat）取决于**通道是不是 IDE 原生对话通道**，
+    // 不能只看「有没有 __dev 明细」。3.2.6 的判据 `rawModel ? channel` 把
+    // `code_review_summary` 这类 SOLO 专用 function 也推到 RAW —— RAW 不回缓存
+    // 计数，同账号 SOLO 83% 命中时 RAW 恒 0。code_review_summary 等 SOLO 工具
+    // 通道走 llm_utils_chat；solo_* 与 chat_v3/builder_v3/git_ai/code_reviewer/
+    // multimodal/system_diagnosis 是 IDE 原生通道，保留 RAW（#1357/#1400）。
+    // 通道选择与 model_name/config_source 请求体改写必须同源，否则 SOLO 会收到
+    // model_name=...__dev 而 404。
+    const useRawChat = !!rawModel && traeUsesRawChat(channel)
+    const rawChannel = useRawChat ? channel : undefined
     const upstreamSessionId = sessionId ? traeConversationId(credential, sessionId) : undefined
-    if (rawModel) {
+    if (useRawChat) {
       bodyObj.model_name = rawModel
       bodyObj.config_source = 1
       if (upstreamSessionId) bodyObj.conversation_id = upstreamSessionId
@@ -1808,6 +1891,128 @@ export class TraeAdapter extends LlmAdapter {
         return this.fetchImpl(`${this.product.agentHost}${path}`, { method: 'POST', headers, body, signal: options.signal })
       }, accountId)
       return { response, maxTokens }
+    } catch (error) {
+      if (options.signal?.aborted) throw error
+      if (isTransportError(error)) {
+        throw new LlmError(`trae: transport error: ${errorMessage(error)}`, 'TRANSPORT', { cause: error as Error })
+      }
+      throw error
+    }
+  }
+
+  /**
+   * agent-v3 task transport (`DSH_TRAE_AGENT_V3=1`).
+   *
+   * Returns `undefined` when the path does not apply (env off, a model outside
+   * the `solo_agent` roster, or an image the resource API refused) so the
+   * caller falls back to the existing `llm_utils_chat` route unchanged.
+   */
+  private async sendAgentV3(
+    credential: TraeCredential,
+    options: GenerateOptions,
+    wireMessages: ReturnType<typeof serializeTraeMessages>,
+    accountId: string,
+    sessionId: string | undefined,
+    toolResults: readonly TraeToolResult[],
+  ): Promise<Response | undefined> {
+    const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
+    if (uid === '' || credential.access_token.length === 0) return undefined
+
+    const identity: AgentV3Identity = {
+      userId: uid,
+      deviceId: traeChatDeviceId(credential),
+      machineId: traeChatMachineId(credential),
+      accessToken: credential.access_token,
+    }
+    const hints = {
+      deviceCpu: this.product.deviceCpu,
+      deviceBrand: this.product.deviceBrand,
+      deviceType: this.product.deviceType,
+      osVersion: this.product.osVersion,
+    }
+    const upstreamSessionId = traeConversationId(credential, sessionId)
+    const conversationId = agentV3ConversationId(upstreamSessionId)
+    const toolSpecs = buildAgentV3ToolSpecs(options.tools)
+    const knownTools = new Set(toolSpecs.names.client)
+    const trackedFetch: typeof fetch = (input, init) => dispatchAttempt(() => {
+      options.signal?.throwIfAborted()
+      const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
+      if (dispatched) dispatched.id = accountId
+      if (accountId) reportLedgerAccount(this.product.id, accountId)
+      return this.fetchImpl(input, { ...init, signal: options.signal })
+    }, accountId)
+
+    try {
+      // Phase 2: a conversation carrying tool results commits them against the
+      // task the previous turn created.
+      const context = takeAgentV3TaskContext(conversationId)
+      if (toolResults.length > 0 && context !== undefined) {
+        const pending = new Set(context.pendingToolCallIds)
+        const chosen = toolResults.filter(result => pending.has(result.toolCallId))
+        if (chosen.length > 0) {
+          // Tool-result images (`read_image` 等): agent-v3 的 commit 按「每条结果」
+          // 携带图片（`images: [{url, media_type}]`，`url` 为上传后的资源 id），
+          // 只回传文本的话模型会答「看不到图片内容」。
+          const results: Array<Record<string, unknown>> = []
+          for (const result of chosen) {
+            const images: Array<{ url: string; media_type: string }> = []
+            for (const { data, mime } of collectAgentV3Images(result.parts)) {
+              try {
+                const imageId = await uploadAgentV3Image(trackedFetch, this.product.agentHost, identity, hints, data, mime)
+                images.push({ url: imageId, media_type: mime })
+              } catch (error) {
+                options.signal?.throwIfAborted()
+                this.options.logger?.warn?.(`trae: agent-v3 tool-result image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
+                return undefined
+              }
+            }
+            results.push({
+              toolcall_id: result.toolCallId,
+              toolcall_name: context.toolNames[result.toolCallId] ?? 'tool',
+              toolcall_resp: result.content,
+              toolcall_status: result.isError ? 'error' : 'success',
+              is_truncated: false,
+              ...images.length > 0 ? { images } : {},
+            })
+          }
+          const response = await commitAgentV3ToolCallResult(trackedFetch, this.product.agentHost, identity, hints, {
+            conversationId: context.conversationId || conversationId,
+            taskId: context.taskId,
+            ...(context.agentRunId === undefined ? {} : { agentRunId: context.agentRunId }),
+            results,
+          })
+          return response.ok
+            ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
+            : response
+        }
+      }
+
+      const imageIds: string[] = []
+      try {
+        const lastMessage = wireMessages.at(-1)
+        for (const image of collectAgentV3Images(lastMessage?.role === 'user' ? lastMessage.content : undefined)) {
+          imageIds.push(await uploadAgentV3Image(trackedFetch, this.product.agentHost, identity, hints, image.data, image.mime))
+        }
+      } catch (error) {
+        options.signal?.throwIfAborted()
+        this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
+        return undefined
+      }
+      const body = buildAgentV3Body(wireMessages, options.model, {
+        identity,
+        conversationId,
+        ...(upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId }),
+        imageIds,
+        toolSpecs,
+        ...(options.system === undefined ? {} : { system: options.system }),
+        ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
+      })
+      const response = await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
+        method: 'POST',
+        headers: buildAgentV3Headers(identity, hints),
+        body: JSON.stringify(body),
+      })
+      return response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -2467,10 +2672,10 @@ export class TraeAdapter extends LlmAdapter {
     }
     // 只有供应商明确返回 length 才能交给宿主评估剩余预算。断流、工具残片和
     // 循环保护也使用 max-tokens，但都不能证明可以续写。
-    const thinkingLimit = options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'length'
-      && !loopDetected && !droppedUnnamedCalls && blockCount > 0 && !emittedProse && toolOrder.length === 0
+    const confirmedLimit = options.model === 'deepseek-v4.1-flash-1214' && finishReason === 'length'
+      && !loopDetected && !droppedUnnamedCalls && blockCount > 0 && toolOrder.length === 0
     yield { type: 'finish', reason: resolveEmptyResponseReason(reason, blockCount),
-      ...thinkingLimit && sentBudget > 0 ? { traeRequestBudget: sentBudget } : {},
+      ...confirmedLimit && sentBudget > 0 ? { traeRequestBudget: sentBudget } : {},
     }
   }
 }
@@ -2565,7 +2770,7 @@ export function registerTraeLlm(ctx: Context, options: TraeAdapterOptions): Trae
   const product = options.product ?? TRAE
   const queueModelKey = (model: string) => traeSessionModel(model, product.channels)?.model ?? model
   const adapter = withQueueAccountRotation(product.id, { ...options, queueModelKey }, scoped => new TraeAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, options.wrapRegistered)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, options.wrapRegistered, ctx)
   // 返回实例：Channel Pack 的「显示列表」需要它的 `listAllModels()`（不受用户黑名单
   // 影响的全量目录，带最终展示名/倍率）。DSH 的 `ctx.llm` 不透传自定义方法，
   // 故必须由调用方持有引用。

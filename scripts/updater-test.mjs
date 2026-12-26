@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
+import { parseVersion, compareVersions, parseManifest, fileUrlOf, downloadManifest, parseUploadPackRefs, PluginUpdater, stageRelease, verifyStaged, listPackageFiles, backupPackage, restoreBackup, installStaged, verifyInstalled, isPackageManagerOwned, profileDirOf, signManifest, verifyManifestSignature, stableStringify, DEFAULT_MANIFEST_SOURCES, PINNED_MANIFEST_PUBLIC_KEY, STAGE_RETENTION_MS, packageUsesHardLinks, installationIsManaged } from '../src/updater.js'
 import { entryUrlOf, packageUrlOf, selfReload } from '../src/reload.js'
 import { stageTimeoutFor } from '../src/updater.js'
 import { stableMessage } from '../src/update-channel.js'
@@ -235,7 +235,20 @@ check('manifest base must stay manifest-relative (issue #19)', () => {
     assert.throws(() => parseManifest(manifestOf({ base })), /relative/, `base "${base}" must be refused`)
   }
   assert.equal(parseManifest(manifestOf({ base: '../' })).base, '../')
-  assert.equal(parseManifest(manifestOf()).base, '../', 'absent base falls back to ../')
+  assert.equal(parseManifest(manifestOf({ base: undefined })).base, '../', 'absent base falls back to ../')
+  assert.equal(parseManifest(manifestOf({ base: '' })).base, '../')
+  assert.equal(parseManifest(manifestOf({ base: 'bootstrap/' })).base, 'bootstrap/')
+  for (const base of ['../releases/v2', '.', '../?v=/', '../#v=/']) {
+    assert.throws(() => parseManifest(manifestOf({ base })), /manifest base/)
+  }
+})
+check('minSupported is optional and must use the updater version format', () => {
+  assert.equal('minSupported' in parseManifest(manifestOf()), false)
+  for (const minSupported of ['2.9 or later', 2, '', null]) {
+    assert.throws(() => parseManifest(manifestOf({ minSupported })), /minSupported/)
+  }
+  const minSupported = '2.9.0-rc.1+build'
+  assert.equal(parseManifest(manifestOf({ minSupported })).minSupported, minSupported)
 })
 check('fileUrlOf joins base and encodes segments', () => {
   const url = fileUrlOf('https://raw.example/main/feed/manifest.json', parseManifest(manifestOf()), 'src/adapter.js')
@@ -487,6 +500,16 @@ await checkAsync('raw failure falls back to CDN at the same SHA without re-resol
   assert.equal(fixture.calls.filter(call => call.url === resolverUrl).length, 1)
   assert.equal(fixture.calls.some(call => call.url === rawSnapshot), true)
   assert.equal(fixture.calls.some(call => call.url === rawSource || call.url === cdnSource), false)
+})
+
+await checkAsync('manifest and snapshot limits count UTF-8 bytes before parsing', async () => {
+  const notes = '备'.repeat(100_000)
+  const manifest = snapshotFetch({ manifest: { ...newManifest, notes } })
+  await assert.rejects(downloadManifest([rawSource], { fetchImpl: manifest.fetchImpl, verifyKey: TEST_PUBLIC_KEY }),
+    /manifest too large/)
+  const resolver = snapshotFetch({ resolver: { sha: SNAPSHOT, notes } })
+  await assert.rejects(downloadManifest([rawSource], { fetchImpl: resolver.fetchImpl, verifyKey: TEST_PUBLIC_KEY }),
+    /snapshot resolution response too large/)
 })
 
 // The resolver asks GitHub for the bare-SHA media type: the default JSON
@@ -1361,6 +1384,46 @@ await checkAsync('PluginUpdater.check detects the newer version', async () => {
   fs.rmSync(pkg, { recursive: true, force: true })
   fs.rmSync(data, { recursive: true, force: true })
 })
+await checkAsync('invalid versions disable a cached offer and fail before staging', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const broken = fixtureUpdater(pkg, data, 'v2.0.1')
+    await assert.rejects(broken.check(), /running version "v2.0.1"/)
+    const updater = fixtureUpdater(pkg, data, OLD + '+build')
+    assert.equal((await updater.check()).available, true)
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: '2.0' }))
+    assert.equal(updater.status().available, false)
+    await assert.rejects(updater.apply(), /installed version "2.0"/)
+    assert.match(updater.status().error, /installed version "2.0"/)
+    assert.equal(updater.status().applying, false)
+    assert.equal(fs.existsSync(updater.stageDir), false)
+    assert.equal(updaterVersion(pkg), '2.0')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+await checkAsync('a changing installed version invalidates an in-flight check', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  try {
+    const updater = new PluginUpdater({
+      pkgDir: pkg, dataDir: data, settings: () => ({}),
+      defaultSources: [rawSnapshot], manifestPublicKey: TEST_PUBLIC_KEY,
+      fetchImpl: async () => {
+        fs.writeFileSync(path.join(pkg, 'package.json'), newFiles['package.json'])
+        return Response.json(newManifest)
+      },
+    })
+    await assert.rejects(updater.check(), /installed version changed/)
+    assert.equal(updater.status().available, false)
+    assert.equal((await updater.check()).available, false)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
 await checkAsync('PluginUpdater rejects an unparsable manifest', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
@@ -2096,7 +2159,10 @@ function reloadHost(mode, pkgDir) {
     ctx: {
       fiber: { runtime: { callback: previous } },
       registry: {
-        get: callback => callback === previous ? { fibers: [fiber] } : undefined,
+        get: callback => {
+          if (mode === 'registry-failure') throw new Error('registry unavailable')
+          return callback === previous ? { fibers: [fiber] } : undefined
+        },
         delete: callback => { if (running === callback) running = undefined },
       },
       loader: {
@@ -2112,7 +2178,7 @@ function reloadHost(mode, pkgDir) {
   }
 }
 
-for (const mode of ['import-failure', 'startup-failure', 'restore-failure', 'stale-cache', 'success']) {
+for (const mode of ['registry-failure', 'import-failure', 'startup-failure', 'restore-failure', 'stale-cache', 'success']) {
   await checkAsync(`upgrade includes real hot reload outcome: ${mode}`, async () => {
     const pkg = makePackage(OLD)
     const data = makeDataDir()
@@ -2140,7 +2206,7 @@ for (const mode of ['import-failure', 'startup-failure', 'restore-failure', 'sta
         assert.equal(updater.status().lastApplied.ok, false)
         assert.equal(updater.status().recoveryRequired, true)
         assert.equal(updater.status().applying, false)
-      } else if (mode === 'import-failure' || mode === 'startup-failure') {
+      } else if (mode === 'registry-failure' || mode === 'import-failure' || mode === 'startup-failure') {
         await assert.rejects(operation, /previous files restored/)
         assert.equal(updaterVersion(pkg), OLD)
         assert.equal(host.running().version, OLD)
@@ -2347,6 +2413,41 @@ await checkAsync('a permanently denied backup rename keeps the previous verified
   }
 })
 
+await checkAsync('a double rename failure names the old backup and leaves the current install intact', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const backup = path.join(data, 'rollback')
+  const rename = fs.renameSync
+  try {
+    await backupPackage(pkg, backup)
+    fs.writeFileSync(path.join(pkg, 'index.js'), 'current install')
+    const denied = Object.assign(new Error('cannot publish'), { code: 'EIO' })
+    fs.renameSync = (from, to) => {
+      if (to !== backup) return rename(from, to)
+      if (from.includes('rollback.previous-')) throw new Error('cannot restore')
+      throw denied
+    }
+    await assert.rejects(backupPackage(pkg, backup), error => {
+      assert.equal(error.cause, denied)
+      assert.equal(error.code, denied.code)
+      assert.match(error.message, /cannot publish.*cannot restore/)
+      const [previous] = fs.readdirSync(data).filter(name => name.startsWith('rollback.previous-'))
+      assert.ok(error.message.includes(path.join(data, previous)))
+      assert.equal(fs.readFileSync(path.join(data, previous, 'index.js'), 'utf8'), oldFiles['index.js'])
+      return true
+    })
+    assert.throws(() => restoreBackup(backup, pkg), /no rollback copy/)
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), 'current install')
+    fs.renameSync = rename
+    await backupPackage(pkg, backup)
+    assert.equal(fs.readFileSync(path.join(backup, 'index.js'), 'utf8'), 'current install')
+  } finally {
+    fs.renameSync = rename
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
 await checkAsync('the retry after a failed backup skips re-downloading the verified stage (issue #475)', async () => {
   const pkg = makePackage(OLD)
   const data = makeDataDir()
@@ -2376,6 +2477,167 @@ await checkAsync('the retry after a failed backup skips re-downloading the verif
     assert.equal(fs.existsSync(updater.stageDir), false, 'a completed transaction cleans the stage')
   } finally {
     fs.renameSync = original
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+const expiredStageTime = () => new Date(Date.now() - STAGE_RETENTION_MS - 60_000)
+
+await checkAsync('startup keeps a fresh upgrade-stage for retry and removes an expired orphan', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const stage = path.join(data, 'upgrade-stage')
+  try {
+    fs.mkdirSync(path.join(stage, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), newFiles['package.json'])
+    fs.writeFileSync(path.join(stage, 'src', 'new-deep.js'), newFiles['src/new-deep.js'])
+    const first = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(fs.existsSync(stage), true, 'a fresh stage is kept so a retry can reuse verified bytes')
+    assert.equal(fs.existsSync(first.stateFile), false, 'no transaction state was invented')
+    fs.utimesSync(stage, expiredStageTime(), expiredStageTime())
+    const restarted = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(fs.existsSync(stage), false, 'an expired orphan stage is removed at startup')
+    assert.equal(restarted.status().phase, 'idle')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('reconcile removes an expired orphan stage without touching the rollback backup', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const stage = path.join(data, 'upgrade-stage')
+  const rollback = path.join(data, 'rollback')
+  try {
+    fs.mkdirSync(path.join(stage, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), newFiles['package.json'])
+    fs.mkdirSync(rollback, { recursive: true })
+    fs.writeFileSync(path.join(rollback, 'package.json'), oldFiles['package.json'])
+    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(fs.existsSync(stage), true)
+    fs.utimesSync(stage, expiredStageTime(), expiredStageTime())
+    updater.reconcileRecovery()
+    assert.equal(fs.existsSync(stage), false, 'reconcile removes the expired orphan stage')
+    assert.equal(fs.readFileSync(path.join(rollback, 'package.json'), 'utf8'), oldFiles['package.json'], 'the rollback backup is never removed')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('a rollback to a terminal state sweeps an expired stage in the same reconcile pass', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const stage = path.join(data, 'upgrade-stage')
+  try {
+    const updater = fixtureUpdater(pkg, data, OLD)
+    await backupPackage(pkg, updater.backupDir)
+    fs.mkdirSync(stage, { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), newFiles['package.json'])
+    fs.utimesSync(stage, expiredStageTime(), expiredStageTime())
+    updater.saveUpgradeState({ phase: 'awaiting-start', from: OLD, to: NEW, restartRequired: true })
+    updater.reconcileRecovery()
+    assert.equal(updater.status().phase, 'rolled-back')
+    assert.equal(fs.existsSync(stage), false, 'the terminal reconcile pass removes the expired stage')
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+for (const phase of ['installing', 'activating', 'awaiting-start', 'recovery-required']) {
+  await checkAsync(`an active ${phase} transaction keeps an expired upgrade-stage`, async () => {
+    const pkg = makePackage(OLD)
+    const data = makeDataDir()
+    const stage = path.join(data, 'upgrade-stage')
+    try {
+      fs.mkdirSync(stage, { recursive: true })
+      fs.writeFileSync(path.join(stage, 'package.json'), newFiles['package.json'])
+      fs.writeFileSync(path.join(data, 'upgrade-state.json'), JSON.stringify({ phase, from: OLD, to: NEW }))
+      fs.utimesSync(stage, expiredStageTime(), expiredStageTime())
+      const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+      assert.equal(fs.existsSync(stage), true, `stage must survive an active ${phase} transaction`)
+      assert.equal(updater.status().recoveryRequired, true)
+    } finally {
+      fs.rmSync(pkg, { recursive: true, force: true })
+      fs.rmSync(data, { recursive: true, force: true })
+    }
+  })
+}
+
+await checkAsync('a live foreign upgrade lease prevents stale stage cleanup', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const stage = path.join(data, 'upgrade-stage')
+  try {
+    fs.mkdirSync(stage, { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), newFiles['package.json'])
+    fs.utimesSync(stage, expiredStageTime(), expiredStageTime())
+    const leaseFile = path.join(data, 'upgrade-lock.json')
+    fs.writeFileSync(leaseFile, JSON.stringify({ pid: process.pid, token: 'another-host-token', startedAt: Date.now(), pkgDir: path.resolve(pkg) }))
+    const active = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(active.status().applying, true)
+    assert.equal(fs.existsSync(stage), true, 'another live host owns the staging directory')
+    fs.rmSync(leaseFile, { force: true })
+    const idle = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(fs.existsSync(stage), false, 'the stale stage is removed once no lease is held')
+    assert.equal(idle.status().applying, false)
+  } finally {
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('an active upgrade guard held by another host prevents stale stage cleanup', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const stage = path.join(data, 'upgrade-stage')
+  const lock = path.join(data, `.ofm-upgrade-lock-${process.pid}-${crypto.randomUUID()}`)
+  try {
+    fs.mkdirSync(stage, { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), newFiles['package.json'])
+    fs.utimesSync(stage, expiredStageTime(), expiredStageTime())
+    fs.mkdirSync(lock)
+    const busy = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(fs.existsSync(stage), true, 'OFM_UPGRADE_BUSY leaves the other host\'s staging directory untouched')
+    assert.equal(busy.status().phase, 'idle')
+    assert.equal(busy.status().error, '')
+    assert.deepEqual(fs.readdirSync(data).filter(name => name.startsWith('.ofm-upgrade-lock-')), [path.basename(lock)], 'the failed guard attempt withdraws its own claims')
+    fs.rmdirSync(lock)
+    const idle = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(fs.existsSync(stage), false, 'the expired stage is removed once the other host releases the guard')
+    assert.equal(idle.status().phase, 'idle')
+    assert.equal(fs.readdirSync(data).filter(name => name.startsWith('.ofm-upgrade-lock-')).length, 0, 'the guard claim is released after cleanup')
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true })
+    fs.rmSync(pkg, { recursive: true, force: true })
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+await checkAsync('an unremovable stale stage does not block startup', async () => {
+  const pkg = makePackage(OLD)
+  const data = makeDataDir()
+  const stage = path.join(data, 'upgrade-stage')
+  const unlink = fs.unlinkSync
+  const logs = []
+  try {
+    fs.mkdirSync(stage, { recursive: true })
+    fs.writeFileSync(path.join(stage, 'package.json'), newFiles['package.json'])
+    fs.utimesSync(stage, expiredStageTime(), expiredStageTime())
+    fs.unlinkSync = (target, ...args) => {
+      if (String(target).startsWith(stage + path.sep)) throw Object.assign(new Error('EBUSY: stage file in use'), { code: 'EBUSY' })
+      return unlink(target, ...args)
+    }
+    const updater = new PluginUpdater({ pkgDir: pkg, dataDir: data, runningVersion: OLD, log: message => logs.push(message), settings: () => ({}), fetchImpl: async () => { throw new Error('offline') }, manifestPublicKey: TEST_PUBLIC_KEY })
+    assert.equal(fs.existsSync(stage), true, 'the locked stage stays in place')
+    assert.equal(updater.status().phase, 'idle')
+    assert.equal(updater.status().error, '')
+    assert.ok(logs.some(message => /staging cleanup failed/.test(message)), 'cleanup failure is logged, not thrown')
+  } finally {
+    fs.unlinkSync = unlink
     fs.rmSync(pkg, { recursive: true, force: true })
     fs.rmSync(data, { recursive: true, force: true })
   }

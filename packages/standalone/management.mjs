@@ -23,7 +23,7 @@ import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, egressOutlet, outl
 import { createWorkbench } from './workbench.mjs'
 import { createAgentSessionGraph } from './agent-sessions.mjs'
 import { createProviderManagement } from './providers.mjs'
-import { createWorkbenchLibrary } from './library.mjs'
+import { createWorkbenchLibrary, resolveWorkbenchDataDir } from './library.mjs'
 import { createRoutingManagement } from './routing.mjs'
 import { createDesktopUpdater } from './desktop-update.mjs'
 import { createFeedback } from './feedback.mjs'
@@ -487,7 +487,8 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     const status = desktopUpdate.status()
     return { ...status, prompt: desktopPromptFor(status) }
   }
-  const dataDir = typeof info().dataDir === 'string' ? info().dataDir : null
+  const suppliedDir = info().dataDir
+  const dataDir = typeof suppliedDir === 'string' && runtime && suppliedDir ? resolveWorkbenchDataDir(suppliedDir) : suppliedDir
   const workbench = runtime && dataDir ? createWorkbench({
     dataDir,
     info: () => ({ ...info(), enabled: stores.settings.get().enabled !== false }),
@@ -602,7 +603,7 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
     json(res, failure.status, failure.body, failure.headers)
   }
   const routingManagement = runtime ? createRoutingManagement({ stores, runtime, persist, readAccess }) : undefined
-  const library = workbench ? createWorkbenchLibrary({ dataDir: info().dataDir, workbench }) : undefined
+  const library = workbench ? createWorkbenchLibrary({ dataDir, workbench }) : undefined
   const feedback = createFeedback({ settings: () => stores.settings.get(), persist })
   workbench?.setLibrary(library)
   const summary = req => {

@@ -80,6 +80,14 @@ export async function verifyChannelCreditsUi() {
 
   let fail = false
   const accountRows = [{ id: 'one', nickname: '账号一', enabled: true }, { id: 'two', nickname: '账号二', enabled: true }]
+  const zcodeCard = mount('zcode', async method => ({ accounts: method === 'account.list' ? accountRows
+    : method === 'credits.balances' ? [{ accountId: 'one', balance: { total: 8000000 } }] : [] }))
+  await settle()
+  zcodeCard.button('账号').props.onClick()
+  await settle()
+  assert.ok(zcodeCard.text().includes('有余额不代表能在 OFM 中聊天'))
+  zcodeCard.cleanup()
+
   let balances = [
     { accountId: 'one', balance: { total: 0 } },
     { accountId: 'two', balance: null, error: '凭据已失效，请重新登录' },

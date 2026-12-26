@@ -161,12 +161,36 @@ await checkAsync('the responses wire projects text items and writes them back', 
   const payload = { input: [
     { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'one' }] },
     { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'two' }] },
+    { type: 'message', role: 'user', content: 'three' },
+    { type: 'message', role: 'system', content: 'system instructions' },
   ] }
   const stats = await compressWithHeadroom(payload, { wire: 'responses', enabled: true, url: proxy.base, model: 'm' })
   assert.ok(stats)
   assert.equal(payload.input[0].content[0].text, 'one [compressed]')
   assert.equal(payload.input[1].content[0].type, 'output_text', 'the item keeps its own text-part type')
+  assert.equal(payload.input[2].content, 'three [compressed]', 'a string stays a string')
+  assert.equal(payload.input[3].content, 'system instructions [compressed]', 'a system item keeps its role and text')
   await proxy.close()
+})
+
+await checkAsync('a refusal block keeps even the adjacent plain text out of the proxy', async () => {
+  const proxy = await serveProxy(honest)
+  const payload = { input: [
+    { type: 'message', role: 'user', content: 'plain' },
+    { type: 'message', role: 'assistant', content: [
+      { type: 'output_text', text: 'answer' },
+      { type: 'refusal', refusal: 'no' },
+    ] },
+  ] }
+  const before = structuredClone(payload)
+  try {
+    const stats = await compressWithHeadroom(payload, { wire: 'responses', enabled: true, url: proxy.base, model: 'm' })
+    assert.equal(stats, null)
+    assert.deepEqual(payload, before)
+    assert.equal(proxy.seen.length, 0)
+  } finally {
+    await proxy.close()
+  }
 })
 
 await checkAsync('a responses payload with tool or reasoning items is skipped whole', async () => {

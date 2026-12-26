@@ -158,6 +158,12 @@ const state = {
 fs.mkdirSync(path.join(scratch, 'channel-pack'))
 fs.writeFileSync(path.join(scratch, 'channel-pack/state.json'), JSON.stringify(state))
 try {
+  if (!process.argv.includes('--channels-only')) {
+    const { stubUpstream, chatFrames } = await import('./lib/fake-kernel.mjs')
+    const stub = await stubUpstream({ listing: ['mimo-v2.6-flash-free'], answer: () => ({ body: chatFrames('anonymous-ok') }) })
+    process.env.OUR_FREE_MODEL_BASE = stub.base
+    dispose.push(() => stub.close())
+  }
   const pack = await import(sourceMode ? '../vendor/channel-pack/src/index.ts' : '../vendor/channel-pack/pack.js')
   const { apply } = pack
   // Mount a second plugin first, using the unqualified names it owns on the same host.
@@ -181,6 +187,9 @@ try {
     const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
     await verifyTraeChatDeviceId()
     await verifyTraeHeaderAlignment()
+    await verifyTraeCatalogHostFallback()
+    await verifyTraeEdgeBlocked()
+    await verifyTraeModelConfigNames()
     await verifyTraeRateLimitCooldowns(TraeAdapter)
     await verifyTraeBillingAdapter(TraeAdapter)
     await verifyTraeAccountRateLimits({ ctx, adapter: adapters.get('trae'), creds, outletState })
@@ -731,11 +740,7 @@ try {
   // The retained OFM anonymous lane still enumerates and streams without any
   // account, independently of the disabled vendored OpenCode provider.
   if (!process.argv.includes('--channels-only')) {
-  globalThis.fetch = savedFetch
-  const { stubUpstream, chatFrames } = await import('./lib/fake-kernel.mjs')
-  const stub = await stubUpstream({ listing: ['mimo-v2.6-flash-free'], answer: () => ({ body: chatFrames('anonymous-ok') }) })
-  try {
-    process.env.OUR_FREE_MODEL_BASE = stub.base
+    globalThis.fetch = savedFetch
     const { FreeModelAdapter, ROUTE_MAIN } = await import('../src/adapter.js')
     const { buildCatalog } = await import('../src/catalog.js')
     const model = buildCatalog(['mimo-v2.6-flash-free'])[0]
@@ -754,9 +759,6 @@ try {
     })) chunks.push(chunk)
     assert.ok(JSON.stringify(chunks).includes('anonymous-ok'), 'anonymous response is delivered')
     console.log('ok  retained OFM anonymous lane: model listing and streaming with no account')
-  } finally {
-    await stub.close()
-  }
   }
   }
 } finally {
@@ -1053,68 +1055,136 @@ async function verifyTraeRequestShape() {
 }
 
 /**
- * #1342：TRAE 请求头对照官方 TRAE CN 1.107.1 客户端。
+ * #1460：TRAE 目录/签到/对话请求对照官方 TRAE CN 1.107.1 / appVersion 3.4.38。
  *
- * 签到路径（`_requestCheckinCredits`）客户端只发 `Content-Type` + `Authorization`
- * 与 5 个设备头；早期实现照抄 trae-mate 发了 21 个头。A/B 实测（真实账号、
- * 交错多轮）表明这些头对结果没有影响，但它们不是官方形态，会干扰后续排查，
- * 且让「请求像官方客户端」这一目标失真。
+ * 同机抓包的关键事实：目录发 11 个 function 到 api5-normal、`access_type: 1`、
+ * 不带 `show_custom_model`；签到 status 带 29 个 Market/VSCode/设备/TTNet 头与
+ * `req_source: 1`；版本身份统一为 3.4.38 / 20261124，UA 为 TraeClient/TTNet。
  *
- * 这些断言在「把实现改回旧头集 / 去掉 req_source」时立刻失败。
+ * 这些断言在「把实现改回旧头集 / 22 个 function / access_type 0 /
+ * show_custom_model / req_source 2」时立刻失败。
  */
 async function verifyTraeHeaderAlignment() {
   const trae = await import('../vendor/channel-pack/src/trae.ts')
-  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const { TRAE, TRAE_CATALOG_HOST } = await import('../vendor/channel-pack/src/trae-product.ts')
   const credential = {
     access_token: 'fixture-token', refresh_token: 'fixture-refresh', uid: '7300000000000000001',
     machine_id: 'a'.repeat(64), device_id: '0'.repeat(32),
   }
 
-  // ── 签到：只发客户端的 7 个头 ─────────────────────────────────────────
+  // ── 目录：官方 host / 11 个 function / access_type 1 / 无 show_custom_model ──
+  assert.equal(TRAE.catalogHost, TRAE_CATALOG_HOST, '目录默认发往 3.4.38 抓包的 api5-normal')
+  assert.equal(TRAE.agentHost, 'https://trae-api-cn.mchost.guru', '旧域名保留为对话/回退入口')
+  assert.deepEqual(trae.TRAE_CATALOG_FUNCTIONS, [
+    'personal_assistant', 'assistant', 'solo_agent', 'solo_agent_lite',
+    'solo_coder', 'solo_agent_remote', 'solo_work_lite', 'solo_work_remote',
+    'solo_design_lite', 'solo_design_remote', 'builder',
+  ], '目录 functions 必须是 3.4.38 抓包的 11 个且顺序一致')
+  assert.equal(trae.TRAE_CATALOG_ACCESS_TYPE, 1, '官方目录 access_type 为 1')
+  const catalogBody = trae.traeCatalogRequestBody()
+  assert.deepEqual(catalogBody, {
+    functions: trae.TRAE_CATALOG_FUNCTIONS,
+    agent_type: '',
+    current_config_info: { config_name: '', is_custom_model: false },
+    mode_type: 0,
+    access_type: 1,
+    ab_force_vids: '',
+    ab_autotest_advanced_mode: 0,
+  }, '目录请求体必须与 3.4.38 抓包逐字段一致')
+  assert.equal('show_custom_model' in catalogBody, false, '3.4.38 目录请求没有 show_custom_model')
+  assert.equal(
+    JSON.stringify(catalogBody),
+    '{"functions":["personal_assistant","assistant","solo_agent","solo_agent_lite","solo_coder","solo_agent_remote","solo_work_lite","solo_work_remote","solo_design_lite","solo_design_remote","builder"],"agent_type":"","current_config_info":{"config_name":"","is_custom_model":false},"mode_type":0,"access_type":1,"ab_force_vids":"","ab_autotest_advanced_mode":0}',
+    '目录请求的线上字节必须与抓包同序同值',
+  )
+  assert.deepEqual(trae.traeCatalogHosts(TRAE), [TRAE_CATALOG_HOST, TRAE.agentHost],
+    '目录域名候选：api5-normal 优先，旧域名只作回退')
+
+  // ── 签到：官方 29 个头 + Market/VSCode + TTNet ────────────────────────
   const expectedCheckinKeys = [
-    'Authorization', 'Content-Type', 'X-App-Version',
-    'X-Device-Brand', 'X-Device-Id', 'X-Device-Type', 'X-OS-Version',
+    'Accept-Encoding', 'Accept-Language', 'App-Version', 'Authorization',
+    'Content-Type', 'Package-Type', 'Sec-Fetch-Dest', 'Sec-Fetch-Mode',
+    'Sec-Fetch-Site', 'User-Agent', 'Vscode-Sessionid', 'X-App-Version',
+    'X-Device-Brand', 'X-Device-Cpu', 'X-Device-Id', 'X-Device-Type',
+    'X-Helios', 'X-Lgw-Req-Sdk-Type', 'X-Lscbd-Aid', 'X-Lscbd-Platform',
+    'X-Machine-Id', 'X-Market-Client-Id', 'X-Market-User-Id', 'X-Medusa',
+    'X-Neptune', 'X-OS-Version', 'X-Request-Id', 'X-Tt-Trace-Id',
+    'X-User-Region',
   ].sort()
   for (const uid of [credential.uid, '', '7300000000000000002']) {
     const headers = trae.traeCheckinHeaders(credential, TRAE, uid)
-    assert.deepEqual(Object.keys(headers).sort(), expectedCheckinKeys, '签到头必须是客户端的那 7 个（少了/多了都会红）')
+    assert.deepEqual(Object.keys(headers).sort(), expectedCheckinKeys, '签到头必须是 3.4.38 抓包的那 29 个（少了/多了都会红）')
   }
   const checkinHeaders = trae.traeCheckinHeaders(credential, TRAE, credential.uid)
   assert.equal(checkinHeaders.Authorization, 'Cloud-IDE-JWT fixture-token', 'Authorization 仍是 Cloud-IDE-JWT 形式')
   assert.match(checkinHeaders['X-Device-Id'], /^\d{15}$/, 'X-Device-Id 仍是 15 位派生数字')
-  assert.equal(checkinHeaders['X-App-Version'], TRAE.ideVersion, 'x-app-version 发本产品的 IDE 版本')
+  assert.match(checkinHeaders['X-Machine-Id'], /^[0-9a-f]{64}$/, 'X-Machine-Id 是稳定 64 hex')
+  assert.equal(checkinHeaders['X-Machine-Id'], trae.traeChatMachineId(credential), '签到与对话共用同一机器码')
+  assert.match(checkinHeaders['Vscode-Sessionid'], /^[0-9a-f]{64}$/, 'vscode-sessionid 是 64 hex')
+  assert.notEqual(trae.traeCheckinHeaders(credential, TRAE, '7300000000000000002')['Vscode-Sessionid'],
+    checkinHeaders['Vscode-Sessionid'], 'vscode-sessionid 按账号隔离')
+  assert.equal(checkinHeaders['X-Market-Client-Id'], 'VSCode 1.107.1', 'x-market-client-id 用官方 VSCode 版本')
+  assert.match(checkinHeaders['X-Market-User-Id'], /^[0-9a-f-]{36}$/, 'x-market-user-id 是稳定 UUID 形态')
+  assert.equal(checkinHeaders['X-Market-User-Id'], trae.traeMarketUserId(credential.uid), 'x-market-user-id 按账号稳定派生')
+  assert.equal(checkinHeaders['Accept-Language'], 'zh-CN', 'accept-language 为 zh-CN')
+  assert.equal(checkinHeaders['User-Agent'], 'VSCode 1.107.1 (Trae CN)', '签到 UA 用官方 VSCode 形态')
+  assert.equal(checkinHeaders['X-App-Version'], '3.4.38', '签到 x-app-version 为 3.4.38')
+  assert.equal(checkinHeaders['App-Version'], '3.4.38', '签到 app-version 为 3.4.38')
+  assert.equal(checkinHeaders['Package-Type'], 'stable_cn', '签到 package-type 为 stable_cn')
+  assert.equal(checkinHeaders['X-User-Region'], 'CN', '签到 x-user-region 为 CN')
+  assert.match(checkinHeaders['X-Request-Id'], /^[0-9a-f-]{36}$/, '签到 x-request-id 是裸 uuid（无 req_ 前缀）')
+  assert.equal(checkinHeaders['X-Lgw-Req-Sdk-Type'], '3', '签到 x-lgw-req-sdk-type 为 3')
+  assert.equal(checkinHeaders['X-Lscbd-Aid'], '787976', '签到 x-lscbd-aid 为 787976')
+  assert.equal(checkinHeaders['X-Lscbd-Platform'], 'windows', '签到 x-lscbd-platform 为 windows')
   assert.equal(checkinHeaders['X-Device-Brand'], TRAE.deviceBrand, 'x-device-brand 取产品设备品牌')
+  assert.equal(checkinHeaders['X-Device-Cpu'], TRAE.deviceCpu, 'x-device-cpu 取产品 CPU')
   assert.equal(checkinHeaders['X-Device-Type'], TRAE.deviceType, 'x-device-type 取产品设备类型')
   assert.equal(checkinHeaders['X-OS-Version'], TRAE.osVersion, 'x-os-version 取产品系统版本')
-  // 客户端签到路径不发的头（改回旧实现会在这里炸）
-  for (const stale of [
-    'X-Market-Client-Id', 'X-Market-User-Id', 'X-Lscbd-Aid', 'X-Lscbd-Platform',
-    'X-Lgw-Req-Sdk-Type', 'Package-Type', 'X-Tt-Trace-Id', 'Vscode-Sessionid',
-    'X-Request-Id', 'Sec-Fetch-Dest', 'Sec-Fetch-Mode', 'Sec-Fetch-Site',
-    'Accept-Encoding', 'Accept-Language', 'User-Agent', 'X-User-Region',
-  ]) {
-    assert.equal(checkinHeaders[stale], undefined, `签到不应再发客户端没有的 ${stale}`)
+  for (const trace of ['X-Tt-Trace-Id', 'X-Helios', 'X-Medusa', 'X-Neptune']) {
+    assert.ok(checkinHeaders[trace]?.length > 0, `签到带 TTNet 头 ${trace}`)
   }
+  assert.equal(checkinHeaders['X-Cloudide-Token'], undefined, '签到仍不发第三份 token')
+  assert.equal(checkinHeaders['X-Uid'], undefined, '签到仍不发 X-Uid')
 
-  // ── chat：去掉不在 harness 头表里的头，补上缺的 ───────────────────────
+  // ── chat / 目录：3.4.38 身份 + TTNet + req_ request id ─────────────────
   for (const stream of [true, false]) {
     const headers = trae.traeSOLOHeaders(credential, TRAE, stream)
     assert.equal(headers['X-Cloudide-Token'], undefined, 'chat 不再发客户端没有的 X-Cloudide-Token')
     assert.equal(headers['X-Uid'], undefined, 'chat 不再发客户端没有的 X-Uid')
-    assert.equal(headers['X-Device-Cpu'], TRAE.deviceCpu, 'chat 补上客户端的 X-Device-Cpu')
-    assert.equal(headers['X-Plugin-Channel'], 'icube-ai', 'chat 补上客户端的 X-Plugin-Channel')
-    assert.equal(headers['X-User-Region'], 'CN', 'chat 补上客户端的 X-User-Region')
-    assert.match(headers['X-Request-ID'], /^[0-9a-f-]{36}$/, 'chat 带客户端同形态的 X-Request-ID')
-    assert.equal(headers['X-Device-Type'], TRAE.deviceType, 'chat 设备类型取产品字段，不再硬编码 macos')
-    // 版本三件套必须自洽：单改其中一个会被上游 4001（A/B：2/2 轮）
-    assert.equal(headers['X-Ide-Version-Code'], TRAE.ideVersionCode, 'X-Ide-Version-Code 与产品版本码一致')
-    assert.equal(headers['X-App-Version-Code'], TRAE.ideVersionCode, 'X-App-Version-Code 与产品版本码一致')
-    assert.equal(headers['X-Ide-Version'], TRAE.ideVersion, 'X-Ide-Version 与产品 IDE 版本一致')
+    assert.equal(headers['User-Agent'], 'TraeClient/TTNet', '目录/对话 UA 是 TraeClient/TTNet')
+    assert.equal(headers['X-App-Version'], '3.4.38', 'chat x-app-version 为 3.4.38（不再是 default）')
+    assert.equal(headers['App-Version'], '3.4.38', 'chat app-version 为 3.4.38')
+    assert.equal(headers['X-Ide-Version'], '3.4.38', 'chat x-ide-version 为 3.4.38')
+    assert.equal(headers['X-Device-Cpu'], TRAE.deviceCpu, 'chat 带 X-Device-Cpu')
+    assert.equal(headers['X-Plugin-Channel'], 'icube-ai', 'chat 保留 X-Plugin-Channel')
+    assert.equal(headers['X-User-Region'], 'CN', 'chat 带 X-User-Region')
+    assert.match(headers['X-Request-ID'], /^req_[0-9a-f-]{36}$/, '目录/chat 的 X-Request-ID 是 req_<uuid>')
+    assert.equal(headers['X-Device-Type'], TRAE.deviceType, 'chat 设备类型取产品字段')
+    assert.equal(headers['X-Ide-Version-Code'], '20261124', 'X-Ide-Version-Code 为 20261124')
+    assert.equal(headers['X-App-Version-Code'], '20261124', 'X-App-Version-Code 为 20261124')
+    assert.equal(headers['Package-Type'], 'stable_cn', 'chat package-type 为 stable_cn')
+    assert.equal(headers['X-Bridge-Transport'], 'aha', 'chat x-bridge-transport 为 aha')
+    assert.equal(headers['X-Harness'], '1', 'chat x-harness 为 1')
+    assert.equal(headers['X-Agent-Host-Type'], '0', 'chat x-agent-host-type 为 0')
+    assert.equal(headers['X-Lgw-Req-Sdk-Type'], '3', 'chat x-lgw-req-sdk-type 为 3')
+    assert.equal(headers['X-Lscbd-Aid'], '787976', 'chat x-lscbd-aid 为 787976')
+    assert.equal(headers['X-Lscbd-Platform'], 'windows', 'chat x-lscbd-platform 为 windows')
+    assert.match(headers['Accept-Encoding'], /gzip/, 'chat 带 accept-encoding')
+    assert.match(headers.Referer, /batch_get_detail_param|trae\.cn/, 'chat 带 referer')
+    for (const trace of ['X-Tt-Trace-Id', 'Traceparent', 'X-Custom-Trace-Id', 'X-Flow-Traceparent', 'X-Helios', 'X-Medusa', 'X-Neptune']) {
+      assert.ok(headers[trace]?.length > 0, `chat 带 TTNet 追踪头 ${trace}`)
+    }
+    for (const fetchHeader of ['Sec-Fetch-Dest', 'Sec-Fetch-Mode', 'Sec-Fetch-Site']) {
+      assert.ok(headers[fetchHeader]?.length > 0, `chat 带 ${fetchHeader}`)
+    }
   }
+  const catalogHeaders = trae.traeSOLOHeaders(credential, TRAE, false, 0, trae.TRAE_CATALOG_REFERER)
+  assert.equal(catalogHeaders.Referer, 'https://trae-api-cn.mchost.guru/api/ide/v1/batch_get_detail_param',
+    '目录 referer 用抓包值')
 
-  // ── req_source：SOLO 身份取 2，status/claim 都带 ──────────────────────
-  assert.equal(trae.TRAE_REQ_SOURCE, 2, '插件是 SOLO 身份，req_source 取 2')
-  const { fetchTraeCheckinStatus } = await import('../vendor/channel-pack/src/trae-credits.ts')
+  // ── req_source：官方 3.4.38 取 1，status/claim 都带 ──────────────────
+  assert.equal(trae.TRAE_REQ_SOURCE, 1, '官方 3.4.38 的 req_source 取 1')
+  const { claimTraeDailyCheckin, fetchTraeCheckinStatus, fetchTraeCreditBalance } = await import('../vendor/channel-pack/src/trae-credits.ts')
   const seen = []
   const fetcher = async (url, init) => {
     seen.push({ url: String(url), body: init?.body, headers: init?.headers })
@@ -1122,9 +1192,229 @@ async function verifyTraeHeaderAlignment() {
   }
   await fetchTraeCheckinStatus(credential, TRAE, fetcher)
   assert.equal(seen.length, 1, 'status 只发一次请求')
-  assert.equal(seen[0].body, JSON.stringify({ req_source: 2 }), 'status body 带 req_source')
+  assert.equal(seen[0].url, 'https://api.trae.cn/trae/api/v2/ug/checkin_credits/status', 'status 发往官方 api.trae.cn')
+  assert.equal(seen[0].body, JSON.stringify({ req_source: 1 }), 'status body 带 req_source: 1')
   assert.equal(seen[0].headers['X-Device-Id'], checkinHeaders['X-Device-Id'], 'status 实际发出的设备号与头构造函数一致')
-  console.log('ok  #1342 trae: 签到头对齐客户端 7 头、chat 去 X-Cloudide-Token/X-Uid 并补设备头、status body 带 req_source')
+  const usageSeen = []
+  await fetchTraeCreditBalance(credential, TRAE, async (url, init) => {
+    usageSeen.push({ url: String(url), body: init?.body })
+    return Response.json({ user_entitlement_pack_list: [] })
+  })
+  assert.equal(usageSeen[0].url, 'https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage', 'usage 发往官方 api.trae.cn')
+  assert.equal(usageSeen[0].body, JSON.stringify({ require_usage: true, req_source: 1 }), 'usage body 是 require_usage:true + req_source:1')
+  const claimSeen = []
+  await claimTraeDailyCheckin(credential, TRAE, async (url, init) => {
+    claimSeen.push({ url: String(url), body: init?.body })
+    return Response.json({ code: 0 }, { status: 400 })
+  })
+  assert.equal(claimSeen[0].url, 'https://api.trae.cn/trae/api/v2/ug/checkin_credits/claim', 'claim 发往官方 api.trae.cn')
+  assert.equal(claimSeen[0].body, JSON.stringify({ req_source: 1 }), 'claim body 带 req_source: 1')
+  console.log('ok  #1460 trae: 目录 host/11 functions/access_type 1、签到 29 头与 req_source 1、chat 3.4.38 身份与 TTNet 头')
+}
+
+/**
+ * #1460：目录域名可配置，且只在网络异常/5xx 时回退旧域名。
+ *
+ * 新域名 `api5-normal` 是 3.4.38 抓包值；旧 `trae-api-cn` 保留为回退，
+ * 避免新域名在部分网络不可达时让既有用户完全没有目录。4xx（凭据失效）
+ * 不得回退，否则会把真实登录问题掩盖成一次成功。
+ */
+async function verifyTraeCatalogHostFallback() {
+  const { TraeAuth } = await import('../vendor/channel-pack/src/trae-auth.ts')
+  const trae = await import('../vendor/channel-pack/src/trae.ts')
+  const { TRAE, TRAE_CATALOG_HOST } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const credential = {
+    access_token: 'fixture-token', refresh_token: '', uid: '7300000000000000001',
+    machine_id: 'a'.repeat(64), device_id: '0'.repeat(32),
+  }
+  const requests = []
+  let primaryStatus = 503
+  const makeAuth = () => new TraeAuth({
+    provide() {},
+    logger: { warn() {} },
+    credentials: { resolve: async () => ({ value: JSON.stringify(credential) }) },
+  }, {
+    product: { ...TRAE, catalogHost: TRAE_CATALOG_HOST },
+    fetcher: async (url, init) => {
+      requests.push({ url: String(url), body: init?.body, headers: new Headers(init?.headers) })
+      if (String(url).startsWith(TRAE_CATALOG_HOST)) {
+        if (primaryStatus === 0) throw new Error('fixture network down')
+        return new Response('fixture edge failure', { status: primaryStatus })
+      }
+      return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [{
+        config_name: 'glm-5', config_switch: true, usage: 'chat_completion',
+        context_window_tokens: { dev: 200_000 },
+        display_config: { display_name: 'GLM-5', is_custom_model: false, max_mode: false },
+      }] }] })
+    },
+  })
+  const auth = makeAuth()
+  try {
+    const models = await auth.fetchModels()
+    assert.deepEqual(models.map(row => row.id), ['glm-5'], '5xx 后回退旧域名仍拿到目录')
+    assert.deepEqual(requests.map(row => row.url), [
+      `${TRAE_CATALOG_HOST}/api/ide/v1/batch_get_detail_param`,
+      `${TRAE.agentHost}/api/ide/v1/batch_get_detail_param`,
+    ], 'api5-normal 5xx 后只回退一次旧域名')
+    const first = requests[0]
+    assert.deepEqual(JSON.parse(first.body), trae.traeCatalogRequestBody(), '回退前发出的目录请求体也是官方 3.4.38 形态')
+    assert.equal(first.headers.get('x-app-version'), '3.4.38', '目录 x-app-version 为 3.4.38')
+    assert.equal(first.headers.get('user-agent'), 'TraeClient/TTNet', '目录 UA 为 TraeClient/TTNet')
+    assert.match(first.headers.get('x-request-id'), /^req_[0-9a-f-]{36}$/, '目录 X-Request-ID 是 req_<uuid>')
+
+    requests.length = 0
+    primaryStatus = 0
+    const networkAuth = makeAuth()
+    try {
+      assert.deepEqual((await networkAuth.fetchModels()).map(row => row.id), ['glm-5'], '网络异常后回退旧域名')
+      assert.equal(requests.length, 2, '网络异常只回退一次')
+    } finally { networkAuth.stop() }
+
+    requests.length = 0
+    primaryStatus = 401
+    const denied = makeAuth()
+    try {
+      assert.deepEqual(await denied.fetchModels(), [], '4xx 不返回目录')
+      assert.equal(requests.length, 1, '4xx（凭据失效）不换域名掩盖真实原因')
+    } finally { denied.stop() }
+  } finally { auth.stop() }
+  console.log('ok  #1460 trae: 目录优先 api5-normal，网络/5xx 回退 trae-api-cn 一次，4xx 不回退')
+}
+
+/**
+ * #1458：HTTP 444 是上游边缘节点拒绝，不是登录失效。
+ *
+ * 预检必须返回明确失败（而不是让领取在“状态未知”时继续发一次请求），
+ * 冷却有限且不触发自动重试/换号。错误文案要让用户知道这是边缘/风控层，
+ * 而不是笼统的“签到请求未成功”。
+ */
+async function verifyTraeEdgeBlocked() {
+  const {
+    TRAE_EDGE_BLOCKED_COOLDOWN_SECS, claimTraeDailyCheckin,
+    classifyTraeCheckinError, precheckTraeCheckin,
+  } = await import('../vendor/channel-pack/src/trae-credits.ts')
+  const {
+    classifyTraeError, recordsTraeRateLimit, shouldRotateTraeAccount,
+  } = await import('../vendor/channel-pack/src/trae-errors.ts')
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+  const credential = {
+    access_token: 'fixture-token', refresh_token: '', uid: '7300000000000000001',
+    machine_id: 'a'.repeat(64), device_id: '0'.repeat(32),
+  }
+
+  assert.deepEqual(classifyTraeCheckinError(444, undefined, ''), { type: 'EdgeBlocked', cooldownSecs: 300 },
+    '签到 444 必须单独分类为 EdgeBlocked，冷却 300 秒')
+  assert.equal(TRAE_EDGE_BLOCKED_COOLDOWN_SECS, 300, '边缘拒绝的冷却是有界值')
+  assert.equal(classifyTraeError(444, ''), 'edge-blocked', '共享错误分类也识别 444')
+  assert.equal(classifyTraeError(200, 'HTTP 444'), 'edge-blocked', '流内 HTTP 444 文案同样识别')
+  assert.equal(shouldRotateTraeAccount('edge-blocked'), false, '边缘拒绝不换号（换号不能改变出口判定）')
+  assert.equal(recordsTraeRateLimit('edge-blocked'), false, '边缘拒绝不写模型限流标记')
+
+  let precheckCalls = 0
+  const precheck = await precheckTraeCheckin(credential, TRAE, async () => {
+    precheckCalls += 1
+    return new Response('', { status: 444 })
+  })
+  assert.equal(precheckCalls, 1, '预检 444 不自动重试')
+  assert.equal(precheck.kind, 'failed')
+  assert.equal(precheck.errorType, 'EdgeBlocked')
+  assert.equal(precheck.cooldownSecs, 300)
+  assert.match(precheck.message, /上游边缘节点拒绝/, '文案明确说明是边缘节点拒绝')
+  assert.match(precheck.message, /不是登录失效/, '文案不能误报成登录失效')
+  assert.match(precheck.message, /HTTP 444/, '文案保留 HTTP 444 事实')
+  assert.doesNotMatch(precheck.message, /签到认证被拒/, '444 不能复用签到认证被拒文案')
+
+  let claimCalls = 0
+  const claim = await claimTraeDailyCheckin(credential, TRAE, async () => {
+    claimCalls += 1
+    return new Response('', { status: 444 })
+  })
+  assert.equal(claimCalls, 1, '领取 444 只发一次请求，不自动重试')
+  assert.equal(claim.kind, 'failed')
+  assert.equal(claim.errorType, 'EdgeBlocked')
+  assert.equal(claim.cooldownSecs, 300)
+  assert.match(claim.message, /不是登录失效/)
+  console.log('ok  #1458 trae: HTTP 444 分类为 EdgeBlocked、300 秒有界冷却、预检返回明确失败且不自动重试')
+}
+
+/**
+ * TRAE 的**模型名**必须是上游 `config_name`，不能是 `display_name`。
+ *
+ * 两个缺陷会互相掩盖，所以这里把两者一起钉住：
+ *
+ * 1. **版本码选名册** —— 上游按 `X-Ide-Version-Code` 的数值返回不同的模型
+ *    名册。`20260811` → 118 个唯一 `config_name`；`20261124` → 126 个，多出
+ *    `deepseek-v4.1-flash-350K/400K/450K/500K`、`Kuka-T`、`glm-5.3_advisor`、
+ *    `search_agent_dpsk_v4.1_flash`、`seed-code-20b-1210`，且旧值独有的是
+ *    **严格子集**（升级安全）。
+ *
+ * 2. **兜底表的 id 会当 `config_name` 发出去** —— 上游名册里
+ *    `deepseek-v4.1-flash` 的 `display_name` 是 `DeepSeek-V4.1-Flash`，但
+ *    `config_name` 才是前者。写成显示名时上游回答
+ *    `4001 config item is empty for config opt: {..., "ConfigName":
+ *    "DeepSeek-V4.1-Flash", ...}` —— 看着像「模型不被支持」，实际是「名字写错」。
+ *
+ * 失败链：目录请求非 2xx → `fetchModels()` 返回 undefined → 适配器回退
+ * 静态兜底表 → 兜底表的 id 又是显示名 → 表现为「模型不可用」而不是
+ * 「目录拉取失败」，排查方向被完全带偏。
+ */
+async function verifyTraeModelConfigNames() {
+  const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+
+  // ── 版本码：必须是上游给全量名册的那个 ──────────────────────────────────
+  assert.equal(
+    TRAE.ideVersionCode,
+    '20261124',
+    '版本码必须是 20261124：上游按它选名册，20260811 会少 8 个 config（含 deepseek-v4.1-flash-350K/400K/450K/500K、Kuka-T、glm-5.3_advisor）',
+  )
+
+  // ── 兜底表的 id 必须是上游 config_name ─────────────────────────────────
+  const fallbackIds = new Set(TRAE.fallbackModels.map(model => model.id))
+
+  // 这些 id 曾经是**显示名**，上游名册里没有 → 4001 config item is empty。
+  for (const displayName of ['DeepSeek-V4.1-Flash', 'DeepSeek-V4.1-Flash-1017', 'kimi-k3.1-highspeed']) {
+    assert.equal(
+      fallbackIds.has(displayName),
+      false,
+      `兜底表不得再含显示名 ${displayName}：它是 display_name，不是上游 config_name，发出去会得到 4001 config item is empty`,
+    )
+  }
+  // 上游已下架的 config 留着只会让「测试」命中一个必然失败的模型。
+  assert.equal(fallbackIds.has('step-5'), false, '上游已下架 step-5（只剩 step-5-preview），兜底表不应再列它')
+
+  // 修正后的 id 必须真的在上游名册里（2026-12-22 实测的 solo_agent 名册）。
+  for (const id of ['deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash', 'kimi-k3.1-pro-highspeed']) {
+    assert.equal(fallbackIds.has(id), true, `兜底表应含上游真 config_name ${id}`)
+  }
+
+  // 显示名保持不变 —— 模型卡上看到的名字不该因为修了 id 而改变。
+  const byId = new Map(TRAE.fallbackModels.map(model => [model.id, model]))
+  assert.equal(byId.get('deepseek-v4.1-flash-1214').name, 'DeepSeek-V4.1-Flash-1214', '1214 的显示名不变')
+  assert.equal(byId.get('deepseek-v4.1-flash').name, 'DeepSeek-V4.1-Flash', 'flash 的显示名不变')
+  assert.equal(byId.get('kimi-k3.1-pro-highspeed').name, 'Kimi-K3.1-Highspeed', 'Kimi 显示名不变')
+
+  // ── 请求头：同一个头名不能同时用大小写两种拼写 ──────────────────────────
+  // 两种都发会让上游对**整个目录请求**回答 HTTP 400 + 空 body，插件读成
+  // 「远端目录是空的」并静默回退兜底表 —— 于是上面的错误 id 被真正用上。
+  const { traeSOLOHeaders } = await import('../vendor/channel-pack/src/trae.ts')
+  const credential = {
+    access_token: 'fixture-token', refresh_token: 'fixture-refresh', uid: '7300000000000000001',
+    machine_id: 'a'.repeat(64), device_id: '0'.repeat(32),
+  }
+  const headers = traeSOLOHeaders(credential, TRAE, false)
+  const seen = new Map()
+  for (const key of Object.keys(headers)) {
+    const lowered = key.toLowerCase()
+    assert.equal(
+      seen.has(lowered),
+      false,
+      `请求头 ${key} 与 ${seen.get(lowered)} 是同一个头名的两种拼写：上游会对整个目录请求回 HTTP 400 + 空 body，插件于是静默回退兜底表`,
+    )
+    seen.set(lowered, key)
+  }
+  assert.equal(headers['X-Ide-Version-Code'], '20261124', '目录请求带的版本码就是选名册的那个')
+
+  console.log('ok  trae: 版本码 20261124 选全量名册、兜底表 id 用上游 config_name 而非 display_name、请求头不重复大小写拼写')
 }
 
 async function verifySourceRegressions({ ctx, adapters, call, creds }) {
@@ -1142,6 +1432,9 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
   await verifyLobsteraiClaimFailureDetail()
   await verifyTraeChatDeviceId()
   await verifyTraeHeaderAlignment()
+  await verifyTraeCatalogHostFallback()
+  await verifyTraeEdgeBlocked()
+  await verifyTraeModelConfigNames()
   await verifyTraeRequestShape()
 
   // ── #681：探测分派表、候选链与耗时回传 ─────────────────────────────────

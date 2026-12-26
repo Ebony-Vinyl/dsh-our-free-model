@@ -191,6 +191,8 @@ test('readout labels in both locales, unknown latency, cooldown expiry and estim
       cooling: 1, cooldownUntil: now + 1000, firstP50: null, firstP95: null, totalP50: 12, totalP95: 25 }
     const view = healthView(sample, now)
     assert.deepEqual(view.breakdown.map(([name]) => name), HEALTH_KINDS.map(k => copy['health.' + k]))
+    assert.ok(copy['health.restricted'] && copy['health.restricted'] !== 'health.restricted')
+    assert.notEqual(copy['health.restricted'], copy['health.unavailable'])
     assert.equal(view.metrics[3][1], '—')
     assert.equal(view.metrics[4][1], '12 / 25 ms')
     assert.ok(view.cooling)
@@ -206,6 +208,19 @@ test('readout labels in both locales, unknown latency, cooldown expiry and estim
     assert.equal(forecastText({ ...eta, depletedAt: null }, now), copy['health.later'])
     `], { cwd: new URL('../', import.meta.url) })
   }
+})
+
+test('restricted failures are counted separately from unavailable models without active cooldowns', async () => {
+  const stats = store()
+  const id = healthId('channel', 'raccoon', 'acc-1')
+  recordAccountHealth(stats, { account: id, target: healthId('m'), at: now, kind: 'restricted', cooldownUntil: 0, enforced: false })
+  recordAccountHealth(stats, { account: id, target: healthId('m'), at: now + 1000, kind: 'restricted', cooldownUntil: 0, enforced: false })
+  recordAccountHealth(stats, { account: id, target: healthId('m'), at: now + 2000, kind: 'rate_limit', cooldownUntil: 0, enforced: false })
+  const summary = summarizeHealth(stats.get(), 7, now + 3000)
+  assert.equal(summary.calls, 3)
+  assert.deepEqual(summary.failures, { restricted: 2, rate_limit: 1 })
+  assert.equal(summary.cooling, 0)
+  assert.equal(summary.cooldownUntil, null)
 })
 
 // Mount the standalone build of the real shared account list. An anchor

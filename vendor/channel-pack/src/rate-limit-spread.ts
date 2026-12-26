@@ -1,16 +1,18 @@
 /**
- * 「限流打散」（Rate-limit spread）—— 两个**可选**开关的持久化与状态。
+ * 「限流打散」（Rate-limit spread）—— 三个**可选**开关的持久化与状态。
  *
  * ## 它做什么
  *
  * 第三方渠道在短时间窗口内对同一模型有速率限制，突发集中请求会把该模型的
  * 可用账号在一个窗口里全部打满，随后用户看到「可用账号均在短时限流中」。
- * 两个开关都在**问题出现之前**降低突发度，而不是出现后再补救：
+ * 前两个开关都在**问题出现之前**降低突发度，而不是出现后再补救：
  *
  * - `delay`：每次真实发出请求前，等待 50–100ms 的随机时长（错开峰值）。
  *   若观测到「本来就已经慢」，则**不再**额外制造延迟。
  * - `rotation`：多账号时按序轮转挑选账号（而不是永远压着列表第一个可用账号），
  *   把负载分摊到多个账号上。
+ * - `primaryOnly`：自动选号**只用主账号**（手动顺序里第一个启用账号）。
+ *   主账号限流 / 额度不足 / 凭据失效时直接失败，不自动换到备用账号。
  *
  * ## 为什么是独立文档，而不是塞进 state.json
  *
@@ -22,7 +24,7 @@
  *
  * ## 默认关闭
  *
- * 两个开关**默认都为 `false`**：这是新增行为，不能在用户没有明确打开时
+ * 三个开关**默认都为 `false`**：这是新增行为，不能在用户没有明确打开时
  * 改变既有延迟与选号顺序。缺键 / 损坏 / 非布尔一律回落 `false`。
  */
 
@@ -36,18 +38,26 @@ export const RATE_LIMIT_SPREAD_FILE = 'rate-limit-spread.json'
 
 const SCHEMA = 'channel-pack/rate-limit-spread/v1'
 
-/** 两个开关的权威取值（持久化形态）。 */
+/** 三个开关的权威取值（持久化形态）。 */
 export interface RateLimitSpreadConfig {
   /** 请求前制造 50–100ms 随机延迟。默认 `false`。 */
   delay: boolean
   /** 多账号按序轮转分摊。默认 `false`。 */
   rotation: boolean
+  /**
+   * 自动选号只用手动顺序里的第一个启用账号。默认 `false`。
+   *
+   * 与 `rotation` 同时为 `true` 时本开关优先（不会自动清掉已保存的
+   * `rotation` 值）；备用账号仍可用于显式的手动测试 / 操作。
+   */
+  primaryOnly: boolean
 }
 
-/** 缺省：两个开关都关。 */
+/** 缺省：三个开关都关。 */
 export const DEFAULT_RATE_LIMIT_SPREAD: RateLimitSpreadConfig = Object.freeze({
   delay: false,
   rotation: false,
+  primaryOnly: false,
 })
 
 /** 把磁盘上读到的任意值归一化成合法配置；非法一律回落默认。 */
@@ -57,6 +67,7 @@ export function sanitizeRateLimitSpread(raw: unknown): RateLimitSpreadConfig {
   return {
     delay: record.delay === true,
     rotation: record.rotation === true,
+    primaryOnly: record.primaryOnly === true,
   }
 }
 
@@ -110,6 +121,7 @@ class FileRateLimitSpreadStore implements RateLimitSpreadStore {
       return sanitizeRateLimitSpread(record === undefined ? parsed : {
         delay: record.delay,
         rotation: record.rotation,
+        primaryOnly: record.primaryOnly,
       })
     } catch (error) {
       // 损坏时回落默认而不是抛错：这是可逆的请求调节，读不到就按「全关」
@@ -272,6 +284,16 @@ export class RateLimitSpread {
   /** B2：开关是否打开。 */
   get rotationEnabled(): boolean {
     return this.config.rotation
+  }
+
+  /**
+   * 「仅用主账号」开关是否打开。
+   *
+   * 选择语义由 {@link AccountPool.getAvailableAccount} 落实：打开时即使
+   * `rotation` 也为 `true`，也只尝试手动顺序里的第一个启用账号。
+   */
+  get primaryOnlyEnabled(): boolean {
+    return this.config.primaryOnly === true
   }
 
   /**

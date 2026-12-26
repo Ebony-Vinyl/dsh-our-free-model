@@ -683,7 +683,12 @@ function parseInput(argumentsText) {
 export function anthropicMessage(outcome, { model, id } = {}) {
   const text = string(outcome?.text)
   const thinking = string(outcome?.thinking)
-  const calls = Array.isArray(outcome?.toolCalls) ? outcome.toolCalls : []
+  // A call that never learned a name is unexecutable; the streaming renderer
+  // already refuses to announce one. Filter it before both the content and
+  // the stop reason are derived, so a non-streaming client never receives a
+  // tool_use block it cannot run or a tool_use stop reason for an empty turn.
+  const calls = (Array.isArray(outcome?.toolCalls) ? outcome.toolCalls : [])
+    .filter(call => typeof call?.name === 'string' && call.name !== '')
   const content = []
   if (thinking !== '') content.push({ type: 'thinking', thinking })
   if (text !== '') content.push({ type: 'text', text })

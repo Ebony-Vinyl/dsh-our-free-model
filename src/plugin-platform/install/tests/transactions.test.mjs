@@ -174,6 +174,28 @@ test('builtin overlay uninstall restores locked baseline; retained overlay data 
   await assert.rejects(store.readData('fixture-package', 'value')); assert.deepEqual(store.history('fixture-package'), [])
 })
 
+test('rollback and removing an overlay preserve a package disabled after the upgrade', options, async t => {
+  const id = 'market-state'
+  const h = await fixture(t, [{ id, version: '1.0.0' }, { id, version: '2.0.0' }])
+  const { store, runtime } = await h.open()
+  await store.install({ id, version: '1.0.0', builtin: true })
+  await store.install({ id, version: '2.0.0' })
+  await store.disable(id)
+  await store.rollback(id)
+  assert.equal(active(store, id).version, '1.0.0')
+  assert.equal(active(store, id).enabled, false)
+  assert.equal(runtime.describe(id).enabled, false)
+
+  await store.install({ id, version: '2.0.0' })
+  await store.uninstall(id, { data: 'retain' })
+  assert.equal(active(store, id).origin, 'builtin')
+  assert.equal(active(store, id).enabled, false)
+  assert.equal(runtime.describe(id).enabled, false)
+  await store.close()
+  const reopened = await h.open()
+  assert.equal(reopened.runtime.describe(id).enabled, false)
+})
+
 test('all nine contribution kinds and active worker are revoked by disable/uninstall; generation always changes', options, async t => {
   const id = 'fixture-mixed', h = await fixture(t, [{ id, manifest: mixedManifest(id), main: mixedSource }]), { store, runtime } = await h.open()
   await store.install({ id }); assert.equal(runtime.registry.list().length, 9)

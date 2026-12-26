@@ -357,12 +357,77 @@ check('gitDiff: file names, hunk headers and per-file +N -M counts survive', () 
   assert.ok(out.length > 0 && out.length < GIT_DIFF.length)
 })
 
+check('gitDiff: a change whose text starts with -- or ++ is still a change', () => {
+  // Inside a hunk the first character is the marker; `--- a/x` headers live
+  // before the first `@@`. A removed SQL comment renders as `--- ...`, which the
+  // header guard used to eat, leaving an empty-looking hunk and no counts.
+  const patch = [
+    'diff --git a/q.sql b/q.sql',
+    '--- a/q.sql',
+    '+++ b/q.sql',
+    '@@ -1,3 +1,3 @@',
+    ' select 1;',
+    '--- old comment',
+    '+++ new comment',
+    ' select 2;',
+  ].join('\n')
+  const out = gitDiff(patch)
+  assert.ok(out.includes('  --- old comment'), `the removed comment survives, got: ${out}`)
+  assert.ok(out.includes('  +++ new comment'), 'the added line survives')
+  assert.ok(out.includes('  +1 -1'), 'both changes are counted, so the hunk does not read as empty')
+  const multiple = patch + '\n--- a/other\n+++ b/other\n@@ -1 +1 @@\n-x\n+y'
+  assert.equal(gitDiff(multiple), multiple, 'ambiguous file boundaries preserve the full patch')
+})
+
 check('gitDiff: a hunk over 100 lines is cut and both markers appear', () => {
   const big = `diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n@@ -1,150 +1,150 @@\n${Array.from({ length: 150 }, (_, i) => `+line ${i}`).join('\n')}\n`
   const out = gitDiff(big)
   assert.ok(out.includes('  ... (50 lines truncated)'), 'per-hunk skip count')
   assert.ok(out.includes('  +150 -0'), 'counts the whole hunk, not just the shown part')
   assert.ok(out.includes('[diff truncated by OFM; disable tool-output compression and request the diff again]'), 'the get-the-full-diff hint')
+})
+
+check('gitDiff: a C-quoted path is unquoted, never read as "unknown"', () => {
+  // `core.quotePath` is on by default, so git C-quotes any name holding a byte
+  // outside printable ASCII and escapes those bytes as octal. Such a header has
+  // no ` b/` separator to find, and every such file used to be labelled
+  // `unknown` — indistinguishable from the next one in the same patch.
+  const zh = '\\344\\270\\255\\346\\226\\207.txt'
+  const quoted = [
+    `diff --git "a/${zh}" "b/${zh}"`,
+    'index 814f4a4..879de50 100644',
+    `--- "a/${zh}"`,
+    `+++ "b/${zh}"`,
+    '@@ -1,2 +1,2 @@',
+    ' one',
+    '-two',
+    '+TWO',
+  ].join('\n')
+  const out = gitDiff(quoted)
+  assert.ok(out.includes('中文.txt'), 'the name is decoded')
+  assert.ok(!out.includes('unknown'), 'and never the placeholder')
+  assert.ok(out.includes('  +1 -1'), 'the per-file counts are unaffected')
+
+  // A quoted name may hold a space, so the quoted form is parsed by quotes
+  // rather than by the ` b/` separator an unquoted header uses.
+  const spaced = [
+    `diff --git "a/${zh.replace('.txt', ' \\347\\251\\272\\346\\240\\274.txt')}" "b/${zh.replace('.txt', ' \\347\\251\\272\\346\\240\\274.txt')}"`,
+    '@@ -1 +1 @@',
+    '-a',
+    '+b',
+  ].join('\n')
+  assert.ok(gitDiff(spaced).includes('中文 空格.txt'), 'a quoted space survives')
+
+  // The unquoted form still separates on ` b/`, spaces and all: git leaves a
+  // space in an ASCII name unquoted, so the header is the only place to split.
+  const ascii = ['diff --git a/my file.txt b/my file.txt', '@@ -1 +1 @@', '-x', '+y'].join('\n')
+  assert.ok(gitDiff(ascii).includes('my file.txt'), 'an unquoted space still splits on b/')
+  const embeddedSeparator = ['diff --git a/my b/sub/file.txt b/my b/sub/file.txt', '@@ -1 +1 @@', '-x', '+y'].join('\n')
+  assert.ok(gitDiff(embeddedSeparator).startsWith('\nmy b/sub/file.txt'), 'a path containing the separator is split at the actual boundary')
+  assert.equal(gitDiff('diff --git a/old "b/' + zh + '"'), '\n中文.txt')
+  assert.equal(gitDiff('diff --git "a/' + zh + '" b/new file'), '\nnew file')
+  assert.equal(gitDiff('diff --git a/old "b/😅\\nname"'), '\n😅\\nname')
+  assert.equal(gitDiff('diff --git a/old "b/\\377.txt"'), '\n\\377.txt')
 })
 
 check('gitStatus: porcelain groups staged/modified/untracked with counts', () => {
@@ -383,6 +448,91 @@ check('gitStatus: long form (On branch / modified:) is parsed too', () => {
   assert.ok(!out.includes('clean'), 'three modified files are not a clean tree')
 })
 
+check('gitStatus: every unmerged pair counts as a conflict, never as staged work', () => {
+  const unmerged = [
+    '## main...origin/main',
+    'UU src/both-modified.js',
+    'AA src/both-added.js',
+    'DD src/both-deleted.js',
+    'AU src/added-by-us.js',
+    'DU src/deleted-by-us.js',
+    'UD src/deleted-by-them.js',
+    'UA src/added-by-them.js',
+    ' M src/unrelated.js',
+    'A  src/ready.js',
+  ].join('\n')
+  const out = gitStatus(unmerged)
+  assert.ok(out.includes('conflicts: 7 files'), `all seven merge states are conflicts, got: ${out}`)
+  assert.ok(!out.includes('+ Staged: 7'), 'unmerged entries are not seven staged files')
+  assert.ok(out.includes('+ Staged: 1 files'), 'the one resolved entry is still staged')
+  assert.ok(!out.includes('src/both-added.js'), 'a conflicted path is not listed as a ready file')
+  assert.ok(out.includes('~ Modified: 1 files'), 'only the real worktree edit is modified')
+  assert.ok(!out.includes('clean'), 'a conflicted tree is never clean')
+  assert.ok(out.includes('   src/unrelated.js'), 'unrelated edits keep their sample')
+})
+
+check('gitStatus: intent-to-add and type changes never disappear as clean', () => {
+  const out = gitStatus(['## main', ' A pending.js', ' T linked-file', 'T  staged-typechange'].join('\n'))
+  assert.ok(out.includes('~ Modified: 2 files'), `intent-to-add and worktree type change are visible, got: ${out}`)
+  assert.ok(out.includes('+ Staged: 1 files'), `staged type change is visible, got: ${out}`)
+  assert.ok(out.includes('pending.js'))
+  assert.ok(!out.includes('clean'))
+})
+
+check('gitStatus: long-form untracked entries count, and never read as a clean tree', () => {
+  const onlyUntracked = [
+    'On branch main',
+    'Untracked files:',
+    '  (use "git add <file>..." to include in what will be committed)',
+    '\tnotes/draft.md',
+    '\tscripts/probe.mjs',
+    '',
+    'nothing added to commit but untracked files present (use "git add" to track)',
+  ].join('\n')
+  const out = gitStatus(onlyUntracked)
+  assert.ok(out.includes('? Untracked: 2 files'), 'both entries are counted')
+  assert.ok(out.includes('   notes/draft.md'))
+  assert.ok(!out.includes('clean'), 'an untracked file is not a clean tree')
+  assert.ok(!out.includes('use "git add'), 'the hint lines are not entries')
+
+  const mixed = [
+    'On branch main',
+    'Changes to be committed:',
+    '\tnew file:   src/new.js',
+    '',
+    'Untracked files:',
+    '\tREADME.md',
+  ].join('\n')
+  const both = gitStatus(mixed)
+  assert.ok(both.includes('+ Staged: 1 files'), 'the labelled section still parses')
+  assert.ok(both.includes('? Untracked: 1 files'), 'the unlabelled section does too')
+  assert.ok(!both.includes('   new file:'), 'a labelled row is not also an untracked path')
+})
+
+check('gitStatus: Windows line endings, conflicts and ignored paths stay in their own sections', () => {
+  const out = gitStatus([
+    'On branch main',
+    'Changes to be committed:',
+    '\tmodified:   tracked',
+    '',
+    'Unmerged paths:',
+    '\tboth added:   merged',
+    '\tdeleted by us:   removed',
+    '',
+    'Untracked files:',
+    '  (use "git add <file>..." to include in what will be committed)',
+    '\t(notes).md',
+    '\tmodified: draft',
+    '',
+    'Ignored files:',
+    '\tbuild/',
+  ].join('\r\n'))
+  assert.ok(out.includes('+ Staged: 1 files'))
+  assert.ok(out.includes('conflicts: 2 files'))
+  assert.ok(out.includes('? Untracked: 2 files\n   (notes).md\n   modified: draft'))
+  assert.ok(!out.includes('build/'))
+})
+
 check('gitLog: subjects and stats survive, commit-body prose does not', () => {
   const out = gitLog(GIT_LOG_SAMPLE)
   assert.ok(out.includes('Subject: fix: stop dropping tool results on the responses wire'))
@@ -390,6 +540,31 @@ check('gitLog: subjects and stats survive, commit-body prose does not', () => {
   assert.ok(out.includes('  1 file changed, 6 insertions(+), 6 deletions(-)'))
   assert.ok(!out.includes('The projector emitted'), 'body prose dropped')
   assert.ok(out.length < GIT_LOG_SAMPLE.length)
+})
+
+check('gitLog: a --decorate ref list does not stop a commit being read', () => {
+  const decorated = [
+    'commit 3f2a1b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a (HEAD -> main, origin/main, tag: v2.2.3)',
+    'Author: Jane Doe <jane@example.com>',
+    'Date:   Fri Oct 10 12:00:00 2026 +0200',
+    '',
+    '    fix: keep the subject of a decorated commit',
+    '',
+    '    A body paragraph written for a human reviewer, which this filter exists',
+    '    to drop rather than forward to the model.',
+    '',
+    ' src/messages.js | 2 +-',
+    ' 1 file changed, 1 insertion(+), 1 deletion(-)',
+  ].join('\n')
+  const out = gitLog(decorated)
+  assert.ok(out.includes('Subject: fix: keep the subject of a decorated commit'), 'the subject is read and labelled')
+  assert.ok(!out.includes('A body paragraph'), 'the body is still dropped')
+  assert.ok(out.includes('  1 file changed, 1 insertion(+), 1 deletion(-)'), 'the diffstat keeps its indent')
+  assert.ok(out.length < decorated.length)
+  assert.equal(autoDetectFilter(decorated).filterName, 'git-log', 'and a fully decorated log is still a log')
+  const graph = decorated.replace('commit ', '* commit ').replace('HEAD -> main', 'HEAD -> feature(test)')
+  assert.equal(autoDetectFilter(graph), gitLog)
+  assert.ok(!gitLog(graph).includes('A body paragraph'))
 })
 
 check('buildOutput: npm log keeps deprecation sample, warnings and summary', () => {
@@ -439,6 +614,27 @@ check('buildOutput: Python tracebacks and every exception tail survive (#981)', 
   assert.equal(buildOutput(unknown), unknown)
 })
 
+check('buildOutput: a warning keeps its span, and the span stays in the warning block', () => {
+  const out = buildOutput(CARGO_SAMPLE)
+  const warningAt = out.indexOf('warning: unused variable: `y`')
+  const spanAt = out.indexOf(' --> src/main.rs:50:9')
+  const errorAt = out.indexOf('error: could not compile')
+  assert.ok(warningAt >= 0, 'the warning header survives')
+  assert.ok(spanAt > warningAt, `the warning span follows its header, got: ${out}`)
+  assert.ok(warningAt > errorAt, 'a warning block is never parked inside the errors')
+  assert.ok(out.slice(warningAt, warningAt + 120).includes('let y = 3;'), 'the source line travels with the warning')
+})
+
+check('buildOutput: the five warning samples count diagnostics, not their lines', () => {
+  const rows = Array.from({ length: 6 }, (_, i) =>
+    'warning: sample ' + i + '\n --> file' + i + '.rs\n |\n 1 | source\n |')
+  const out = buildOutput(rows.join('\n') + '\nerror: failed\n --> main.rs')
+  assert.ok(out.startsWith('error: failed\n --> main.rs'))
+  assert.ok(out.includes(rows[4]))
+  assert.ok(!out.includes('file5.rs'))
+  assert.ok(out.includes('... +1 more warnings'))
+})
+
 check('grep: groups by file with line numbers and a per-file cap marker', () => {
   const out = grep(GREP_SAMPLE)
   assert.ok(out.startsWith('30 matches in 2F:'))
@@ -465,6 +661,27 @@ check('ls: dirs, file sizes and the extension summary; noise dirs dropped', () =
   assert.ok(!out.includes('node_modules'), 'noise directory dropped')
   assert.ok(!out.includes('.git'), 'noise directory dropped')
   assert.ok(out.length < LS_SAMPLE.length)
+})
+
+check('ls: an -h listing keeps its sizes instead of reading the link count', () => {
+  const sample = [
+    'total 48',
+    'drwxr-xr-x   5 shu  staff   160 Jan  1 12:00 src',
+    '-rw-r--r--   1 shu  staff  4.0K Jan  1 12:00 notes.md',
+    '-rw-r--r--   1 shu  staff   1.2M Jan  1 12:00 bundle.js',
+    '-rw-r--r--   1 shu  staff  12,345 Jan  1 12:00 grouped.log',
+    '-rw-r--r--.  1 root root system_u:object_r:usr_t:s0  2.0K Jan  1 12:00 ctx.conf',
+    '-rw-r--r--   1 123 456  1,2M Jan  1 12:00 comma.js',
+    '-rw-r--r--   1 123 456  ? Jan  1 12:00 unreadable',
+  ].join('\n')
+  const out = ls(sample)
+  assert.ok(out.includes('notes.md  4.0K'), 'a human-readable size is a size')
+  assert.ok(out.includes('bundle.js  1.2M'))
+  assert.ok(out.includes('grouped.log  12.1K'), 'digit grouping parses')
+  assert.ok(out.includes('ctx.conf  2.0K'), 'the SELinux context column is skipped')
+  assert.ok(out.includes('comma.js  1.2M'))
+  assert.ok(out.includes('unreadable\n'), 'an unknown size never falls back to a numeric GID')
+  assert.ok(!out.includes(' 1B\n'), 'the link count is never reported as a size')
 })
 
 check('tree: glyphs stay, the "N directories, M files" summary goes', () => {
@@ -552,6 +769,33 @@ for (const [expected, sample] of DETECT_CASES) {
 
 check('autodetect: an unstructured short blob selects nothing', () => {
   assert.equal(autoDetectFilter('just a short note with no tool shape at all'), null)
+})
+
+check('autodetect: a test report ending "Finished in …" is not a build log', () => {
+  // A test runner's timing footer alone is not a Cargo signature.
+  const report = [
+    'Randomized with seed 4211',
+    '..F..',
+    '',
+    'Failures:',
+    '',
+    '  1) Cart#total sums line items',
+    '     Failure/Error: expect(cart.total).to eq(42)',
+    '       expected: 42',
+    '            got: 41',
+    '     # ./spec/cart_spec.rb:12:in `block (2 levels)`',
+    '',
+    'Finished in 0.58216 seconds (files took 1.2 seconds to load)',
+    '5 examples, 1 failure',
+  ].join('\n')
+  const selected = autoDetectFilter(report)
+  assert.notEqual(selected?.filterName, 'build-output', 'a test report must not be read as a build')
+  assert.ok(safeApply(selected, report).includes('expected: 42'), 'the failing expectation survives')
+})
+
+check('autodetect: cargo\'s footer alone still selects build-output', () => {
+  const footer = '    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.2s\n'
+  assert.equal(autoDetectFilter(footer)?.filterName, 'build-output')
 })
 
 check('autodetect: a realistic numbered dump is claimed by dedup-log, as in the source', () => {
@@ -884,6 +1128,16 @@ check('registry resolves names and Rust aliases', () => {
   assert.equal(resolveFilter('build-output'), null, 'build-output is autodetect-only, as in the source')
   assert.equal(resolveFilter('no-such-filter'), null)
   assert.equal(Object.keys(allFilters()).length, 11)
+})
+
+check('registry: an inherited object key is not a filter', () => {
+  // Exercise both the alias table and the table of registered filters.
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    assert.equal(resolveFilter(name), null, `${name} must not resolve`)
+  }
+  assert.equal(resolveFilter(''), null)
+  assert.equal(resolveFilter(undefined), null)
+  assert.equal(Object.getPrototypeOf(allFilters()), null, 'the registry itself inherits nothing')
 })
 
 check('the module tree imports nothing but its own relative files', () => {

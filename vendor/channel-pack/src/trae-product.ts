@@ -7,7 +7,8 @@
  * 以及上游项目 `Sliverkiss/traework2api` 的实测结果。
  *
  * - API 端点：`trae2api/internal/upstream/constants.go`（实测可用的 SOLO 免费通道）；
- * - 客户端常量：同一文件，版本号 `0.1.52` / `20260811` 为实测可获取 glm-5.3 的最低版本；
+ * - 客户端常量：官方 TRAE CN 1.107.1 / appVersion `3.4.38`、版本码 `20261124`
+ *   （上游按版本码选名册；`20260811` 只返回旧名册，缺 8 个新 config）；
  * - 兜底模型表：`trae2api/internal/server/handler.go:247-280` 的 staticModels；
  * - 登录 URL 格式：`trae2api/internal/server/login.go` 的 `BuildLoginURL`。
  *
@@ -47,6 +48,14 @@ export interface TraeProduct {
   displayName: string
   /** 上游 API 基址（Agent 服务：对话 + 模型列表）。 */
   agentHost: string
+  /**
+   * 模型目录基址（`batch_get_detail_param`）；缺省回退 {@link agentHost}。
+   *
+   * 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的目录请求发往
+   * `api5-normal.mchost.guru`；网络失败或 5xx 时仍回退旧的
+   * `trae-api-cn.mchost.guru`，避免既有用户被新域名阻断。
+   */
+  catalogHost?: string
   /** 签到/积分/Ug 基址。 */
   ugHost: string
   /** OAuth/认证基址（ExchangeToken / GetUserInfo）。 */
@@ -58,13 +67,14 @@ export interface TraeProduct {
   /** App ID（请求头 X-App-Id）。 */
   appId: string
   /**
-   * IDE 版本号（控制模型可用性：0.1.52 才能用 glm-5.3）。
+   * IDE/客户端版本号（`X-Ide-Version` / `X-App-Version`）。
    *
-   * 版本号是「模型可用的准入条件」—— 上游按 `X-Ide-Version` / `X-App-Version-Code`
-   * 决定哪些模型可以返回，版本过低时 glm-5.3 等新模型会报 `4001 param is invalid`。
+   * 官方 TRAE CN 1.107.1 的 `product.json` 里 `appVersion=3.4.38`，同机抓包
+   * 的模型目录与签到请求都发送这个值。历史实现固定 `0.1.52`，与 3.4.38
+   * 官方客户端不一致（issue #1460）。
    */
   ideVersion: string
-  /** IDE 版本号代码（日期式，如 `20260811`）。 */
+  /** IDE 版本号代码（日期式；3.4.38 为 `20261124`）。 */
   ideVersionCode: string
   /** 设备品牌（请求头 X-Device-Brand）。 */
   deviceBrand: string
@@ -95,12 +105,12 @@ export interface TraeProduct {
   /**
    * **可调用通道白名单**，**顺序即优先级**。
    *
-   * 真实 CN IDE 用 `batch_get_detail_param` 一次查 22 个 function，每个
+   * 真实 CN IDE 3.4.38 用 `batch_get_detail_param` 一次查 11 个 function，每个
    * function 各自一套模型目录；同一条目在不同通道的可用性（`is_custom_model`
    * / `is_invisible_to_user` / `config_switch`）**可以不同**，而且
    * **模型只在列出它的通道里可调用**（发错通道 → 流内错误码）。
    *
-   * ⚠️ **本表是白名单，不只是排序表**（Issue IKJOZ7）：上游下发的 22 个
+   * ⚠️ **本表是白名单，不只是排序表**（Issue IKJOZ7）：上游下发的 11 个
    * function 里，**只有一部分**在本插件的推理端点
    * （`/api/agent/v3/llm_utils_chat`）下真正可调用。此前实现让 `parseTraeBatchModelList`
    * 「目录声明了什么通道就照着发什么通道」，于是 38 条目录里有 **19 条（50%）**
@@ -181,12 +191,38 @@ export interface TraeProduct {
 
 /** 上游 API 基址（Agent 服务）。 */
 export const TRAE_AGENT_HOST = 'https://trae-api-cn.mchost.guru'
+/** 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的模型目录基址。 */
+export const TRAE_CATALOG_HOST = 'https://api5-normal.mchost.guru'
+/** 官方客户端版本（`product.json` 的 `appVersion`）。 */
+export const TRAE_APP_VERSION = '3.4.38'
+/** 官方客户端版本代码（目录/签到请求头 `20261124`）。 */
+export const TRAE_APP_VERSION_CODE = '20261124'
+/** 官方包类型（`package-type`）。 */
+export const TRAE_PACKAGE_TYPE = 'stable_cn'
+/** 官方 Market/VSCode 客户端版本（签到 `x-market-client-id`）。 */
+export const TRAE_MARKET_VSCODE_VERSION = '1.107.1'
+/** 官方 LSCBD 渠道号（`x-lscbd-aid`）。 */
+export const TRAE_LSCBD_AID = '787976'
+/** 官方 LSCBD 平台（`x-lscbd-platform`）。 */
+export const TRAE_LSCBD_PLATFORM = 'windows'
 /** 签到/积分/Ug 基址。 */
 export const TRAE_UG_HOST = 'https://api.trae.cn'
 /** OAuth/认证基址。 */
 export const TRAE_OAUTH_HOST = 'https://api.trae.com.cn'
 /** 登录门户基址。 */
 export const TRAE_CONSOLE_HOST = 'https://www.trae.cn'
+
+/** 读取非空环境变量；空白值按缺省处理。 */
+function envValue(name: string, fallback: string): string {
+  const raw = process.env[name]
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  return value.length > 0 ? value : fallback
+}
+
+/** 读取基址类环境变量，去掉尾部斜杠。 */
+function envHost(name: string, fallback: string): string {
+  return envValue(name, fallback).replace(/\/+$/, '')
+}
 
 /**
  * 兜底模型目录（32 个，对齐 Go 端 staticModels）。
@@ -202,15 +238,37 @@ const TRAE_FALLBACK_MODELS: readonly TraeFallbackModel[] = [
   { id: 'glm-5.3', name: 'GLM-5.3' },
   { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash' },
   { id: 'kimi-k3.1-pro', name: 'Kimi-K3.1-Pro' },
-  { id: 'kimi-k3.1-highspeed', name: 'Kimi-K3.1-Highspeed' },
+  /**
+   * 上游把这个变体叫 `kimi-k3.1-pro-highspeed`；`kimi-k3.1-highspeed` 不在
+   * 任何通道的名册里，发出去会得到 `4001 config item is empty`。
+   */
+  { id: 'kimi-k3.1-pro-highspeed', name: 'Kimi-K3.1-Highspeed' },
   { id: 'kimi-k2.8-preview', name: 'Kimi-K2.8-Preview' },
   { id: 'mimo-v2.6-pro', name: 'MiMo-V2.6-Pro' },
   { id: 'mimo-v2.6-flash', name: 'MiMo-V2.6-Flash' },
   { id: 'minimax-m3.1-flash', name: 'MiniMax-M3.1-Flash' },
-  { id: 'step-5', name: 'Step-5' },
   { id: 'step-5-preview', name: 'Step-5-Preview' },
-  { id: 'DeepSeek-V4.1-Flash-1017', name: 'DeepSeek-V4.1-Flash-1017' },
-  { id: 'DeepSeek-V4.1-Flash', name: 'DeepSeek-V4.1-Flash' },
+  /**
+   * 兜底表的 `id` 会被当作上游 `config_name` 直接发出去（见
+   * `trae-adapter.ts` 的 `bodyObj.config_name`），所以它必须是**上游名册里的
+   * config_name**，不能是 `display_config.display_name`。
+   *
+   * 上游 `solo_agent` 名册里这两个模型是：
+   *
+   * ```jsonc
+   * { "config_name": "deepseek-v4.1-flash-1214", "display_config": { "display_name": "DeepSeek-V4.1-Flash-1214" } }
+   * { "config_name": "deepseek-v4.1-flash",     "display_config": { "display_name": "DeepSeek-V4.1-Flash" } }
+   * ```
+   *
+   * 写成显示名时，请求会带着 `ConfigName: "DeepSeek-V4.1-Flash"` 发出，上游
+   * 回答 `4001 config item is empty for config opt: {..., "ConfigName":
+   * "DeepSeek-V4.1-Flash", ...}` —— 一个看起来像「模型不被支持」、实际是
+   * 「模型名写错了」的错误。
+   *
+   * `step-5` 已从上游所有通道下架（只剩 `step-5-preview`），一并移除。
+   */
+  { id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek-V4.1-Flash-1214' },
+  { id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' },
   { id: 'DeepSeek-V4-Flash-Official', name: 'DeepSeek V4 Flash Official', contextWindow: 200_000 },
   { id: 'Doubao-Seed-2.1-Pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 200_000 },
   { id: 'seed-code-pro-0430', name: 'Seed Code Pro 0430', contextWindow: 200_000 },
@@ -320,17 +378,53 @@ export const TRAE: TraeProduct = {
   id: 'trae',
   displayName: 'TRAE (字节)',
   agentHost: TRAE_AGENT_HOST,
+  catalogHost: envHost('DSH_TRAE_CATALOG_HOST', TRAE_CATALOG_HOST),
   ugHost: TRAE_UG_HOST,
   oauthHost: TRAE_OAUTH_HOST,
   consoleHost: TRAE_CONSOLE_HOST,
   clientId: 'en1oxy7wnw8j9n',
   appId: '6eefa01c-1036-4c7e-9ca5-d891f63bfcd8',
-  ideVersion: '0.1.52',
-  ideVersionCode: '20260811',
-  deviceBrand: 'Apple',
-  osVersion: 'macOS 15.7.4',
-  deviceCpu: 'Apple',
-  deviceType: 'macos',
+  ideVersion: TRAE_APP_VERSION,
+  /**
+   * IDE 版本号代码（上游按这个数值**选模型名册**）。
+   *
+   * 上游不是返回一份固定目录，而是按 `X-Ide-Version-Code` 的值返回**不同的
+   * 名册**。同一凭据、同一请求体，只改这一个头（实测，CN 消费网关
+   * `POST /api/ide/v1/batch_get_detail_param`）：
+   *
+   * | version code | 唯一 config_name 数 |
+   * | --- | --- |
+   * | `20260811`（本值之前） | 118 |
+   * | `20261124` | 126 |
+   * | `20261217` | 126 |
+   *
+   * `20261124` 起新增 8 个 config，且**旧值独有的是严格子集**（升级安全）：
+   *
+   * ```
+   * seed-code-20b-1210                [solo_agent]
+   * search_agent_dpsk_v4.1_flash      [solo_agent]
+   * Kuka-T                            [solo_agent, solo_agent_remote]
+   * deepseek-v4.1-flash-350K          [solo_agent]
+   * deepseek-v4.1-flash-400K          [solo_agent]
+   * deepseek-v4.1-flash-450K          [solo_agent]
+   * deepseek-v4.1-flash-500K          [solo_agent]
+   * glm-5.3_advisor                   [solo_agent, solo_agent_remote]
+   * ```
+   *
+   * 按通道的 config 数：`solo_agent` 78 → 88，`solo_agent_remote` 78 → 82。
+   *
+   * 3.4.38 官方客户端发送的组合是 `ideVersion=3.4.38` +
+   * `ideVersionCode=20261124`；本配置两者一起对齐（issue #1460）。
+   * 历史实现只把版本码提到 `20261124`、版本仍为 `0.1.52`，虽然目录可用，
+   * 但请求身份不是官方形态。
+   */
+  ideVersionCode: TRAE_APP_VERSION_CODE,
+  // Windows/Intel 设备档案；可用 DSH_TRAE_DEVICE_* 覆盖为宿主真实值。
+  // 不把抓包者的笔记本型号写死成唯一档案。
+  deviceBrand: envValue('DSH_TRAE_DEVICE_BRAND', 'Default string'),
+  osVersion: envValue('DSH_TRAE_OS_VERSION', 'Windows 11'),
+  deviceCpu: envValue('DSH_TRAE_DEVICE_CPU', 'Intel'),
+  deviceType: envValue('DSH_TRAE_DEVICE_TYPE', 'windows'),
   function: 'solo_work_lite',
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
@@ -339,7 +433,7 @@ export const TRAE: TraeProduct = {
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',
   defaultCredentialRef: 'TRAE_ACCESS_TOKEN',
-  userAgent: 'Trae/0.1.52',
+  userAgent: 'TraeClient/TTNet',
   // 网关按请求体体积设限（≈30 MB 回流内 413 EntryTooBig，#1055），原图截图会很快
   // 填满；按体积受限车道的档位缩图。只限单张大小，请求总量仍由宿主负责。
   imagePixelBudget: DEFAULT_IMAGE_PIXEL_BUDGET,

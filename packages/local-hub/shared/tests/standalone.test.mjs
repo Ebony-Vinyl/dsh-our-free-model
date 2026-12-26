@@ -4,7 +4,6 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { startStandalone } from '../../../standalone/service.mjs'
 import { localHubSourceFiles, standaloneSourceFiles, repositoryRoot } from '../../../../scripts/pack-standalone.mjs'
@@ -72,17 +71,17 @@ test('unsafe model directory isolates only Local Studio, then recovers on restar
   const warnings = []
   const options = { dataDir: root, port: 0, refresh: false, nativeCandidate: false, backgroundLocalHub: true,
     logger: { warn: message => warnings.push(message), log() {} } }
-  const permissions = unsafe => {
-    if (process.platform !== 'win32') return fs.chmod(models, unsafe ? 0o755 : 0o700)
-    // Explicit grants survive /inheritance:r. Only change this private test fixture.
-    execFileSync(path.join(process.env.SystemRoot, 'System32', 'icacls.exe'),
-      [models, ...(unsafe ? ['/grant', '*S-1-5-32-544:(OI)(CI)F'] : ['/remove:g', '*S-1-5-32-544'])],
-      { windowsHide: true, stdio: 'ignore' })
-  }
   let service
   try {
-    await fs.mkdir(models, { recursive: true, mode: 0o700 })
-    await permissions(true)
+    if (process.platform === 'win32') {
+      const target = path.join(root, 'outside-studio')
+      await fs.mkdir(target)
+      await fs.mkdir(path.dirname(models))
+      await fs.symlink(target, models, 'junction')
+    } else {
+      await fs.mkdir(models, { recursive: true, mode: 0o700 })
+      await fs.chmod(models, 0o755)
+    }
     service = await startStandalone(options)
     await service.localHubReady
     assert.equal(service.localHub.code, 'LH_STORAGE_UNSAFE')
@@ -104,7 +103,8 @@ test('unsafe model directory isolates only Local Studio, then recovers on restar
       assert.equal((await result.json()).error.code, 'LH_STORAGE_UNSAFE')
     }
     await service.close()
-    await permissions(false)
+    if (process.platform === 'win32') await fs.unlink(models)
+    else await fs.chmod(models, 0o700)
     const binding = path.join(root, 'local-hub', 'agent-journal', 'bindings', 'stale', 'binding.json')
     await fs.mkdir(path.dirname(binding), { recursive: true, mode: 0o700 })
     await fs.writeFile(binding, '{broken')

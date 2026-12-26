@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { canSafelyHotReload, selfReload } from '../src/reload.js'
+import { canSafelyHotReload, selfReload, watchPackage, collectPackageSnapshot, isWatchedSourceFile } from '../src/reload.js'
 import { Context, Service } from '@deepseek-ai/cordis'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-reload-'))
@@ -100,6 +100,25 @@ export const lazy = () => import('./lazy.js')
     assert.equal(registered.apply(), 'newest')
     console.log(`ok ${++checks} repeated ${identity} reload never returns the original cached entry`)
   }
+
+  // A host registry that explodes before the purge must come back as a
+  // returned shape, not an escaped rejection: nothing has been touched yet,
+  // so `restored: true` is the truth and the caller can simply retry. An
+  // escaped rejection would instead read as "runtime state unknown" and
+  // demand a manual recovery transaction for a nothing-burger.
+  {
+    const hostile = {
+      fiber: { runtime: { callback: () => {} } },
+      registry: { get: () => { throw new Error('host registry exploded') }, delete() {} },
+      loader: { internal: {}, unwrapExports: value => value, import: async () => { throw new Error('must not be reached') } },
+    }
+    const result = await selfReload(hostile, { logger: {}, packageUrl, entryUrl: entry })
+    assert.equal(result.ok, false)
+    assert.equal(result.restored, true, result.error)
+    assert.match(result.error, /old code still running/)
+    console.log(`ok ${++checks} a registry failure before purging is a retryable result, not an escape`)
+  }
+
   const root = new Context()
   try {
     class Llm extends Service {
@@ -125,6 +144,96 @@ export const lazy = () => import('./lazy.js')
     assert.ok(current.llm)
     console.log(`ok ${++checks} real Cordis startup rollback preserves module injection metadata`)
   } finally { await root.fiber.dispose() }
+
+  {
+    const { createApiRoutes } = await import('../index.js')
+    const { callRoute } = await import('./lib/fake-kernel.mjs')
+    let current = { enabled: true, autoReloadWatch: true, combos: [], aggregate: {}, forward: { lan: {} }, egress: {} }
+    let syncCalls = 0
+    const handler = createApiRoutes({
+      settings: { get: () => current, update: patch => { current = { ...current, ...patch } }, flush() {}, writeFailed: false },
+      update: { status: () => ({ hotReloadAvailable: true }) },
+      syncWatcher: () => { syncCalls += 1 },
+      syncForward: async () => {}, syncRelay: async () => {}, syncEgress: async () => {},
+      forwardInfo: () => ({ running: false, port: 0, error: '', lan: {} }),
+      egressInfo: () => ({}),
+    })
+    const result = await callRoute(handler, 'POST', '/api/our-free-model/settings', { autoReloadWatch: false })
+    assert.equal(result.status, 200, JSON.stringify(result.json))
+    assert.equal(current.autoReloadWatch, false)
+    assert.equal(syncCalls, 1, 'saving autoReloadWatch must start/stop the watcher immediately')
+    const unchanged = await callRoute(handler, 'POST', '/api/our-free-model/settings', { probeIntervalMinutes: 20 })
+    assert.equal(unchanged.status, 200)
+    assert.equal(syncCalls, 1, 'unrelated settings do not churn the watcher')
+    console.log(`ok ${++checks} saving autoReloadWatch starts/stops the live watcher without a restart`)
+  }
+  {
+    const { EventEmitter } = await import('node:events')
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+    const dir = path.join(scratch, 'watch-fixture')
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'packages/local-hub/shared'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'packages/standalone/web'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'node_modules'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'data'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}\n')
+    fs.writeFileSync(path.join(dir, 'index.js'), 'export const x = 1\n')
+    fs.writeFileSync(path.join(dir, 'client.js'), 'export const ui = 1\n')
+    fs.writeFileSync(path.join(dir, 'src/app.mjs'), 'export const y = 1\n')
+    fs.writeFileSync(path.join(dir, 'packages/local-hub/shared/plugin-studio.mjs'), 'export const ui = 1\n')
+    fs.writeFileSync(path.join(dir, 'packages/standalone/web/studio.css'), 'body {}\n')
+    fs.writeFileSync(path.join(dir, 'node_modules/dep.js'), 'export const dep = 1\n')
+    fs.writeFileSync(path.join(dir, 'data/stats.json'), '{}\n')
+    assert.equal(isWatchedSourceFile(dir, 'index.js'), true)
+    assert.equal(isWatchedSourceFile(dir, 'client.js'), true)
+    assert.equal(isWatchedSourceFile(dir, 'src/app.mjs'), true)
+    assert.equal(isWatchedSourceFile(dir, 'packages/standalone/release-notes.mjs'), true)
+    assert.equal(isWatchedSourceFile(dir, 'packages/plugin-sdk/src/index.mjs'), true)
+    assert.equal(isWatchedSourceFile(dir, 'packages/standalone/frontend/app.tsx'), false)
+    assert.equal(isWatchedSourceFile(dir, 'packages/desktop/service-host.mjs'), false)
+    assert.equal(isWatchedSourceFile(dir, 'src/app.tmp'), false)
+    assert.equal(isWatchedSourceFile(dir, 'src/.hidden.js'), false)
+    assert.equal(isWatchedSourceFile(dir, 'node_modules/dep.js'), false)
+    assert.equal(isWatchedSourceFile(dir, 'data/stats.json'), false)
+    const snapshot = collectPackageSnapshot(dir)
+    assert.ok(snapshot.includes(path.join('src', 'app.mjs')))
+    assert.ok(snapshot.includes(path.join('packages', 'local-hub', 'shared', 'plugin-studio.mjs')))
+    assert.ok(snapshot.includes(path.join('packages', 'standalone', 'web', 'studio.css')))
+    const emitter = new EventEmitter()
+    let closed = false
+    const fakeFs = {
+      lstatSync: fs.lstatSync, readdirSync: fs.readdirSync,
+      watch() { emitter.close = () => { closed = true }; return emitter },
+    }
+    let changes = 0
+    const stop = watchPackage(dir, { debounceMs: 25, logger: {}, fsApi: fakeFs, onChange: () => { changes += 1 } })
+    emitter.emit('change', 'change', 'src/app.mjs') // phantom: no bytes changed
+    await delay(90)
+    assert.equal(changes, 0, 'a change event without a source snapshot change must not reload')
+    fs.writeFileSync(path.join(dir, 'node_modules/dep.js'), 'export const dep = 2\n')
+    emitter.emit('change', 'rename', 'node_modules/dep.js')
+    await delay(90)
+    assert.equal(changes, 0, 'dependency noise must not reload')
+    fs.writeFileSync(path.join(dir, 'src/app.mjs'), 'export const y = 22\n')
+    emitter.emit('change', 'rename', 'src/app.mjs')
+    await delay(130)
+    assert.equal(changes, 1, 'a rename-saved source edit must reload')
+    fs.writeFileSync(path.join(dir, 'client.js'), 'export const ui = 22\n')
+    emitter.emit('change', 'change', 'client.js')
+    await delay(130)
+    assert.equal(changes, 2, 'an in-place edit must reload')
+    fs.writeFileSync(path.join(dir, 'src/app.mjs'), 'export const y = 333\n')
+    emitter.emit('change', 'rename', null)
+    await delay(130)
+    assert.equal(changes, 3, 'a null-filename rename still compares the snapshot')
+    stop()
+    assert.equal(closed, true)
+    fs.writeFileSync(path.join(dir, 'src/app.mjs'), 'export const y = 4444\n')
+    emitter.emit('change', 'change', 'src/app.mjs')
+    await delay(90)
+    assert.equal(changes, 3, 'stopped watcher never fires')
+    console.log(`ok ${++checks} watcher ignores phantom/dependency noise and reacts to real rename/change edits`)
+  }
 } finally {
   fs.rmSync(scratch, { recursive: true, force: true })
 }

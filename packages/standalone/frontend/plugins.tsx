@@ -6,6 +6,8 @@ import { AlertCircle, Boxes, Check, Download, ExternalLink, Eye, Loader2, Lock, 
 import { Button } from './components/ui'
 import { t, numLocale } from './i18n.mjs'
 import { marketConnection, marketFreshness, withMarketStat } from './market-stats-data.mjs'
+import { mergeNativeRegistryEntry, presentationUrl } from './native-data.mjs'
+import { compareVersions } from '../../../src/semver.js'
 import type { Host, PluginMarketStat, PluginMarketStats, PluginPage, PluginRecord, PluginRegistryEntry, PluginUpdate, PluginVersion, RegistryMeta, Summary } from './types'
 
 interface Marketplace {
@@ -21,6 +23,45 @@ interface Marketplace {
   updates?: PluginUpdate[]
   registryMeta?: RegistryMeta
   settings: { developerPlugins: boolean; autoUpdateExtensions: boolean }
+}
+
+interface MarketMutation {
+  record?: Pick<PluginRecord, 'id' | 'version' | 'enabled' | 'pinnedVersion'>
+  installed?: PluginRecord[]
+  registry?: Marketplace['registry']
+  nativeInstall?: boolean
+  nativeToggle?: boolean
+  nativeUninstall?: boolean
+  removed?: boolean
+}
+
+function applyMarketMutation(current: Marketplace, result: MarketMutation, id: string, uninstall: boolean): Marketplace {
+  const { record } = result
+  const installed = result.installed ?? current.installed
+  const native = current.native
+  if (native && (result.nativeInstall || result.nativeToggle || result.nativeUninstall)) {
+    let packages = native.packages
+    if (result.nativeUninstall && result.removed) {
+      packages = packages.filter(row => row.id !== id)
+    } else if (record) {
+      const updated = { id: record.id, version: record.version, enabled: record.enabled }
+      packages = packages.some(row => row.id === id)
+        ? packages.map(row => row.id === id ? updated : row)
+        : [...packages, updated]
+    }
+    return { ...current, installed, native: { ...native, packages } }
+  }
+  const registry = result.registry === undefined ? current.registry : result.registry
+  if (!registry || result.registry || (!record && !uninstall)) return { ...current, installed, registry }
+  const plugins = registry.plugins.map(row => {
+    if (row.id !== id) return row
+    return {
+      ...row, installed: !!record, installedVersion: record?.version, enabled: record?.enabled === true,
+      pinnedVersion: record?.pinnedVersion,
+      updateAvailable: !!record && !record.pinnedVersion && compareVersions(record.version, row.version) < 0,
+    }
+  })
+  return { ...current, installed, registry: { ...registry, plugins } }
 }
 
 type Tab = 'installed' | 'discover' | 'builtin'
@@ -143,6 +184,7 @@ function stateLabel(state: string): string {
 
 function sourceLabel(source: string | undefined, builtin = false): string {
   if (builtin || source === 'builtin') return t('plugins.source.builtin')
+  if (source === 'native') return t('plugins.source.native')
   if (source === 'registry' || source === 'market') return t('plugins.source.registry')
   if (source === 'local') return t('plugins.source.local')
   if (source === undefined || source === '') return t('plugins.source.unknown')
@@ -364,52 +406,21 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     if (busy !== '' || mutationBusy.current) return false
     mutationBusy.current = true
     const sequence = ++actionSequence.current
-    const previous = data
-    backup.current = previous
-    const command = body as { id?: string; enabled?: boolean; version?: string }
-    const id = command.id ?? ''
+    const id = (body as { id?: string }).id ?? ''
     ++loadSequence.current // Invalidate reads started before this mutation.
     readController.current?.abort()
     setLoading(false)
     setRowErrors(current => ({ ...current, [id]: '' }))
-    if (path === '/plugins/toggle' || path === '/plugins/install') setData(current => {
-      if (!current) return current
-      const installing = path === '/plugins/install'
-      return {
-        ...current,
-        installed: current.installed.map(record => record.id !== id ? record : {
-          ...record, enabled: installing ? record.enabled : command.enabled === true,
-          state: installing ? record.state : command.enabled ? 'running' : 'stopped',
-          version: installing ? command.version ?? record.version : record.version,
-        }),
-        native: current.native ? { ...current.native, packages: current.native.packages.map(record => record.id !== id ? record : { ...record, enabled: installing ? record.enabled : command.enabled === true }) } : current.native,
-        registry: current.registry ? { ...current.registry, plugins: current.registry.plugins.map(entry => entry.id !== id ? entry : {
-          ...entry, ...(installing ? { installed: true, installedVersion: command.version ?? entry.version, updateAvailable: false } : { enabled: command.enabled === true }),
-        }) } : null,
-      }
-    })
     setBusy(key)
     setError('')
     setNotice('')
     inlineError?.('')
     try {
-      const result = await request<{ record?: PluginRecord; installed?: PluginRecord[]; registry?: Marketplace['registry'] }>(path, body, 120_000)
+      const result = await request<MarketMutation>(path, body, 120_000)
       if (sequence !== actionSequence.current) return false
       // Apply the authoritative mutation response even when the follow-up GET
       // fails. Never show an old pin/version as if the operation did not happen.
-      setData(current => current === undefined ? current : {
-        ...current,
-        installed: result.installed ?? current.installed,
-        registry: result.registry ?? (current.registry === null ? null : {
-          ...current.registry,
-          plugins: current.registry.plugins.map(row => row.id !== result.record?.id ? row : {
-            ...row, installed: true, installedVersion: result.record.version,
-            pinnedVersion: result.record.pinnedVersion,
-            updateAvailable: !result.record.pinnedVersion && result.record.version !== row.version,
-          }),
-        }),
-      })
-      backup.current = undefined
+      setData(current => current && applyMarketMutation(current, result, result.record?.id ?? id, path === '/plugins/uninstall'))
       const loaded = await load(true, true)
       if (sequence !== actionSequence.current || !activeRef.current) return false
       try { await host.refresh() } catch { if (activeRef.current && sequence === actionSequence.current) setError(t('plugins.err.navRefresh')) }
@@ -418,8 +429,6 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       return true
     } catch (reason) {
       if (sequence !== actionSequence.current || !activeRef.current) return false
-      if (previous) setData(previous)
-      backup.current = undefined
       const message = reason instanceof Error ? reason.message : t('plugins.err.action')
       setRowErrors(current => ({ ...current, [id]: message }))
       setError(message)
@@ -527,7 +536,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const nativeStore = data?.native
   const nativeById = useMemo(() => new Map((nativeStore?.packages ?? []).map(row => [row.id, row])), [nativeStore])
   const vmInstalled = useMemo(() => (data?.installed ?? []).filter(record => record.builtin !== true), [data?.installed])
-  const registryById = useMemo(() => new Map((data?.registry?.plugins ?? []).map(entry => [entry.id, entry])), [data?.registry])
+  const registryRows = useMemo(() => (data?.registry?.plugins ?? []).map(entry => mergeNativeRegistryEntry(entry, nativeById.get(entry.id))), [data?.registry, nativeById])
+  const registryById = useMemo(() => new Map(registryRows.map(entry => [entry.id, entry])), [registryRows])
   const vmIds = useMemo(() => new Set(vmInstalled.map(record => record.id)), [vmInstalled])
   const nativeInstalledRows = useMemo<PluginRecord[]>(() => (nativeStore?.packages ?? [])
     .filter(row => !vmIds.has(row.id))
@@ -541,7 +551,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         permissions: entry?.permissions ?? { network: [], secrets: [], storage: false },
         config: entry?.config ?? [], hooks: entry?.hooks ?? [], enabled: row.enabled === true,
         builtin: false, essential: false, source: 'native', verified: true, installedAt: '',
-        state: row.enabled === true ? 'running' : 'stopped', error: '', apiVersion: entry?.apiVersion ?? '3',
+        state: row.enabled === true ? 'enabled' : 'disabled', error: '', apiVersion: entry?.apiVersion ?? '3',
         requires: entry?.requires ?? [], provides: entry?.provides ?? [], selfTestAvailable: false,
         secrets: [], values: {}, pages: entry?.pages ?? [], pageCount: entry?.pages?.length ?? 0,
         fileCount: entry?.fileCount ?? 0, modelCount: entry?.models?.length, nativeOwned: true,
@@ -550,13 +560,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const installedAll = useMemo(() => [...vmInstalled, ...nativeInstalledRows], [vmInstalled, nativeInstalledRows])
   const installed = useMemo(() => installedAll.filter(matches), [installedAll, needle])
   const builtins = useMemo(() => (data?.installed ?? []).filter(record => record.builtin === true && matches(record)), [data?.installed, needle])
-  const registryRows = useMemo(() => (data?.registry?.plugins ?? []).map(entry => {
-    const owned = nativeById.get(entry.id)
-    return owned === undefined ? entry : { ...entry, installed: true, installedVersion: owned.version, enabled: owned.enabled === true }
-  }), [data?.registry, nativeById])
   const kindCounts = useMemo(() => {
     const counts: Record<KindFilter, number> = { all: registryRows.length, channel: 0, enhancement: 0, page: 0 }
-    for (const entry of registryRows) counts[kindOf(entry)] += 1
+    for (const entry of registryRows) {
+      const kind = kindOf(entry)
+      if (kind !== 'all') counts[kind] += 1
+    }
     return counts
   }, [registryRows])
   const statsById = useMemo(() => new Map((data?.marketStats?.items ?? []).map(stat => [stat.itemId, stat])), [data?.marketStats])
@@ -577,12 +586,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   const updatesById = useMemo(() => new Map((data?.updates ?? []).map(update => [update.id, update])), [data])
   const registryMeta = data?.registryMeta
-  const updateCandidates = useMemo(() => (data?.installed ?? [])
-    .filter(record => record.builtin !== true && record.nativeOwned !== true && !record.pinnedVersion)
+  const updateCandidates = useMemo(() => installedAll
+    .filter(record => record.builtin !== true && !record.pinnedVersion)
     .filter(record => {
       const entry = registryById.get(record.id)
       return entry !== undefined && !entry.pinnedVersion && entry.installed && entry.updateAvailable && entry.installable
-    }), [data?.installed, registryById])
+    }), [installedAll, registryById])
   const installChoices = installTarget === undefined ? [] : [...new Map([
     { version: installTarget.version, installable: installTarget.installable, permissions: installTarget.permissions, requires: installTarget.requires, provides: installTarget.provides, minHost: installTarget.minHost, apiVersion: installTarget.apiVersion },
     ...(installTarget.versions ?? []),
@@ -595,6 +604,9 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const selectedInstallable = installSelection?.installable === true && !installTarget?.pinnedVersion
     && !nativeStoreStarting && !nativeStoreBroken
   const installDisclosure = installSelection ?? {}
+  const sourceUrl = installTarget?.sourceUrl && presentationUrl(installTarget.sourceUrl)
+  const homepage = installTarget?.homepage && presentationUrl(installTarget.homepage)
+  const repository = installTarget?.repository && presentationUrl(installTarget.repository)
 
   const openPluginPage = (record: PluginRecord, page: PluginRecord['pages'][number]) => {
     host.navigate(`plugin:${record.id}:${page.id}`)
@@ -697,17 +709,16 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   /** 迁移助手：导出已安装清单（id、版本、启停、配置；密钥永不导出）。 */
   const exportShelf = () => {
-    const installedAll = data?.installed ?? []
     if (installedAll.length === 0) { setNotice(t('plugins.notice.nothingToExport')); return }
     const shelf = {
       version: 1,
       exportedAt: new Date().toISOString(),
       host: summary?.version ?? '',
-      plugins: installedAll.filter(record => record.builtin !== true).map(record => ({
+      plugins: installedAll.map(record => ({
         id: record.id,
         version: record.version,
         enabled: record.enabled === true,
-        config: record.values ?? {},
+        config: record.nativeOwned ? undefined : record.values ?? {},
       })),
     }
     const blob = new Blob([JSON.stringify(shelf, null, 2)], { type: 'application/json' })
@@ -746,11 +757,13 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       for (const entry of entries) {
         if (sequence !== actionSequence.current || !activeRef.current) return
         try {
-          await request('/plugins/install', { id: entry.id }, 120_000)
-          if (entry.config !== null && typeof entry.config === 'object' && !Array.isArray(entry.config)) {
+          const result = await request<MarketMutation>('/plugins/install', { id: entry.id }, 120_000)
+          if (!result.nativeInstall && entry.config !== null && typeof entry.config === 'object' && !Array.isArray(entry.config)) {
             await request('/plugins/config', { id: entry.id, values: entry.config }, 30_000)
           }
-          if (entry.enabled === true) await request('/plugins/toggle', { id: entry.id, enabled: true }, 60_000)
+          if (typeof entry.enabled === 'boolean' && result.record?.enabled !== entry.enabled) {
+            await request('/plugins/toggle', { id: entry.id, enabled: entry.enabled }, 60_000)
+          }
           restored += 1
         } catch {
           failed += 1
@@ -786,7 +799,9 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       for (const record of updateCandidates) {
         if (sequence !== actionSequence.current || !activeRef.current) return
         try {
-          await request('/plugins/install', { id: record.id }, 120_000)
+          const result = await request<MarketMutation>('/plugins/install', { id: record.id }, 120_000)
+          if (sequence !== actionSequence.current || !activeRef.current) return
+          setData(current => current && applyMarketMutation(current, result, record.id, false))
         } catch (reason) {
           failed.push(t.format('plugins.err.updateItem', { name: record.name, reason: reason instanceof Error ? reason.message : t('plugins.err.update') }))
         }
@@ -874,7 +889,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       {rowErrors[record.id] && <p className="plugin-error" role="alert">{rowErrors[record.id]}</p>}
       <div className="plugin-actions">
         {pages.map(page => <Button key={page.id} onClick={() => openPluginPage(record, page)}><ExternalLink size={14} />{t.format('plugins.action.openPage', { title: page.title })}</Button>)}
-        {!record.builtin && <Button variant={record.enabled ? 'ghost' : 'default'} onClick={() => { void act('/plugins/toggle', { id: record.id, enabled: !record.enabled }, `toggle:${record.id}`) }} disabled={busy !== ''}>
+        {!record.builtin && <Button variant={record.enabled ? 'ghost' : 'default'} onClick={() => { void act('/plugins/toggle', { id: record.id, enabled: !record.enabled }, `toggle:${record.id}`) }} disabled={busy !== ''} busy={busy === `toggle:${record.id}`}>
           {record.enabled ? t('plugins.action.disable') : t('plugins.action.enable')}
         </Button>}
         {record.nativeOwned !== true && record.config.length > 0 && <Button variant="ghost" onClick={event => { configTrigger.current = event.currentTarget; setOpenConfig(openConfig === record.id ? '' : record.id) }}>{openConfig === record.id ? t('plugins.action.hideConfig') : t('plugins.action.configure')}</Button>}
@@ -885,8 +900,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         {record.pinnedVersion ? <p className="plugin-soak">{t('plugins.pinnedHint')}</p>
           : update?.updateAvailable && <p className="plugin-soak">{(update.changelog ?? [])[0] ?? ''}{(update.changelog ?? []).length > 0 ? ' · ' : ''}{soakHint(updatesById.get(record.id))}</p>}
         {record.nativeOwned === true && <p className="plugin-soak">{t('plugins.nativeManaged')}</p>}
-        {!record.builtin && <Button variant="ghost" className="danger" onClick={() => { if (window.confirm(record.nativeOwned === true ? t.format('plugins.confirm.uninstallNative', { name: record.name }) : t.format('plugins.confirm.uninstall', { name: record.name }))) void act('/plugins/uninstall', { id: record.id }, `uninstall:${record.id}`) }} disabled={busy !== ''}>
-          <Trash2 size={14} />{t('plugins.action.uninstall')}
+        {!record.builtin && <Button variant="ghost" className="danger" onClick={() => { if (window.confirm(record.nativeOwned === true ? t.format('plugins.confirm.uninstallNative', { name: record.name }) : t.format('plugins.confirm.uninstall', { name: record.name }))) void act('/plugins/uninstall', { id: record.id }, `uninstall:${record.id}`) }} disabled={busy !== ''} busy={busy === `uninstall:${record.id}`}>
+          {busy !== `uninstall:${record.id}` && <Trash2 size={14} />}{t('plugins.action.uninstall')}
         </Button>}
       </div>
       {openConfig === record.id && renderConfig(record)}
@@ -901,9 +916,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
        mounted. "Not ready" is not "not installed": an uninstalled native row is
        absent from the roster by design. */
     const nativeRow = entry.nativeArtifact !== undefined
-    const storeReady = nativeStore?.available === true
-    const storeStarting = nativeRow && !storeReady && nativeStore?.starting === true
-    const storeBroken = nativeRow && !storeReady && !storeStarting
+    const storeStarting = nativeRow && !nativeStoreReady && nativeStore?.starting === true
+    const storeBroken = nativeRow && !nativeStoreReady && !storeStarting
     const blocked = entry.installable === false || storeStarting || storeBroken
     const blockedLabel = storeStarting ? t('plugins.native.startingLabel') : storeBroken ? t('plugins.native.brokenLabel') : t('plugins.incompatibleLabel')
     const blockedHint = storeStarting
@@ -1005,13 +1019,13 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   return <section className="plugins-page" data-testid="plugins-page" aria-busy={loading}>
     <header className="plugins-header">
-      <div><span className="eyebrow">PLUGIN CENTER</span><h1>{t('plugins.heading')}</h1>
+      <div><h1>{t('plugins.heading')}</h1>
         <p>{t('plugins.intro')}</p></div>
       <div className="plugin-actions">
-        <Button variant="ghost" onClick={() => void load()} disabled={busy !== '' || loading}><RefreshCw size={14} />{t('action.refresh')}</Button>
+        <Button variant="ghost" onClick={() => void load()} disabled={busy !== '' || loading}><RefreshCw className={showLoading ? 'spin' : undefined} size={14} />{t('action.refresh')}</Button>
         <Button variant="ghost" onClick={() => void refreshRegistry()} disabled={busy !== ''}>{busy === 'refresh' ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />}{t('plugins.refreshRegistry')}</Button>
         <label className="plugin-import" title={t('plugins.importTitle')}>
-          <input type="file" accept="application/json,.json" disabled={busy !== ''} hidden
+          <input type="file" accept="application/json,.json" disabled={busy !== ''}
             onChange={event => { const file = event.target.files?.[0]; if (file !== undefined) void importShelf(file); event.target.value = '' }} />
           <Upload size={14} />{t('plugins.import')}
         </label>
@@ -1031,7 +1045,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       </div>
     </header>
 
-    {error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
+    {data && error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
     {notice && <div className="notice" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}
     {data && stale && <div className="plugin-stale" role="status" data-state="stale">{t('plugins.stats.cached')}{showLoading && <> · {t('action.refresh')}</>}</div>}
     {data?.registryError && <div className="notice" role="status"><ShieldAlert size={16} /><span>{t.format('plugins.registryUnavailable', { error: data.registryError })}</span></div>}
@@ -1126,24 +1140,23 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     </div>, document.body)}
 
     {active && installTarget !== undefined && createPortal(<div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setInstallTarget(undefined) }}>
-      <div className="plugin-modal" role="dialog" tabIndex={-1} aria-modal="true" aria-label={t('plugins.install.aria')} onClick={event => event.stopPropagation()}>
+      <div className="plugin-modal" role="dialog" tabIndex={-1} aria-modal="true" aria-busy={busy !== ''} aria-label={t('plugins.install.aria')} onClick={event => event.stopPropagation()}>
         <header><h2>{installTarget.installed ? t.format('plugins.install.headingUpdate', { name: installTarget.name }) : t.format('plugins.install.heading', { name: installTarget.name })}</h2><button className="text-button" onClick={() => setInstallTarget(undefined)} disabled={busy !== ''} aria-label={t('action.close')}><X size={16} /></button></header>
-        {installError && <p className="plugin-error" role="alert">{installError}</p>}
         <div className="plugin-modal-band">
-          <span className={`plugin-kindchip kind-${kindOf(installTarget)}`}>{label('kind', kindOf(installTarget), '')}</span>
+          <span className={`plugin-kindchip kind-${kindOf(installTarget)}`}>{kindLabel(installTarget)}</span>
           {installTarget.cover !== undefined && <img className="plugin-modal-cover" src={`/api/management/plugins/cover?id=${encodeURIComponent(installTarget.id)}`} alt="" />}
         </div>
-        <p className="plugin-sub">{installTarget.id} · v{installTarget.version} · {installTarget.author || t('plugins.install.unknownAuthor')}</p>
+        <p className="plugin-sub">{installTarget.id} · v{installVersion} · {installTarget.author || t('plugins.install.unknownAuthor')}</p>
         {installChoices.length > 0 && <label className="plugin-field"><span>{t('plugins.install.version')}<small>{t('plugins.install.versionHint')}</small></span>
           <select aria-label={t('plugins.install.version')} value={installVersion} onChange={event => { setInstallVersion(event.target.value); setInstallError('') }} disabled={busy !== ''}>
             {installChoices.map(candidate => <option value={candidate.version} key={candidate.version} disabled={candidate.installable !== true}>{candidate.version}{candidate.version === installTarget.version ? t('plugins.install.latest') : ''}{candidate.installable !== true ? t('plugins.install.incompatibleSuffix') : ''}</option>)}
           </select>
         </label>}
         <div className="plugin-modal-facts">
-          <span className={selectedInstallable ? '' : 'plugin-provenance warning'}>{selectedInstallable ? t('plugins.install.compatible') : t('plugins.install.incompatible')}</span>
+          <span className={installSelection?.installable ? '' : 'plugin-provenance warning'}>{installSelection?.installable ? t('plugins.install.compatible') : t('plugins.install.incompatible')}</span>
           {installTarget.installedVersion && <span>{t.format('plugins.install.installedVersion', { version: installTarget.installedVersion })}</span>}
           {installTarget.pinnedVersion && <span>{t.format('plugins.pinnedVersion', { version: installTarget.pinnedVersion })}</span>}
-          {installTarget.apiVersion && <span>{t.format('plugins.install.api', { version: installTarget.apiVersion })}</span>}
+          {installSelection?.apiVersion && <span>{t.format('plugins.install.api', { version: installSelection.apiVersion })}</span>}
         </div>
         {installTarget.summary && <p>{installTarget.summary}</p>}
         {(installTarget.tags ?? []).length > 0 && <div className="plugin-meta">{(installTarget.tags ?? []).map(tag => <span className="plugin-tag" key={tag}>{tag}</span>)}</div>}
@@ -1177,12 +1190,14 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           : <p className="plugin-error" role="status">{nativeStoreStarting
             ? t('plugins.install.nativeStarting')
             : t.format('plugins.install.nativeBroken', { error: nativeStore?.error ?? 'NATIVE_STATUS_UNAVAILABLE' })}</p>)}
-        {(installTarget.homepage || installTarget.repository || installTarget.sourceUrl) && <div className="plugin-actions">
-          {installTarget.sourceUrl && <a className="plugin-link" href={installTarget.sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{t('plugins.install.viewSource')}</a>}
-          {installTarget.homepage && <a className="plugin-link" href={installTarget.homepage} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{t('plugins.install.homepage')}</a>}
-          {installTarget.repository && <a className="plugin-link" href={installTarget.repository} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{t('plugins.install.repository')}</a>}
+        {(sourceUrl || homepage || repository) && <div className="plugin-actions">
+          {sourceUrl && <a className="plugin-link" href={sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{t('plugins.install.viewSource')}</a>}
+          {homepage && homepage !== sourceUrl && <a className="plugin-link" href={homepage} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{t('plugins.install.homepage')}</a>}
+          {repository && repository !== homepage && repository !== sourceUrl && <a className="plugin-link" href={repository} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />{t('plugins.install.repository')}</a>}
         </div>}
-        <div className="plugin-actions"><Button onClick={() => { void (async () => { if (await act('/plugins/install', { id: installTarget.id, version: installVersion }, `install:${installTarget.id}`, setInstallError)) setInstallTarget(undefined) })() }} disabled={busy !== '' || !selectedInstallable}>
+        <div className="plugin-actions">
+          {installError && <p className="plugin-error" role="alert">{installError}</p>}
+          <Button onClick={() => { void (async () => { if (await act('/plugins/install', { id: installTarget.id, version: installVersion }, `install:${installTarget.id}`, setInstallError)) setInstallTarget(undefined) })() }} disabled={busy !== '' || !selectedInstallable}>
           {busy.startsWith('install:') ? <Loader2 className="spin" size={14} /> : <Download size={14} />}{installTarget.installed ? t('plugins.install.confirmUpdate') : t('plugins.install.confirm')}
         </Button><Button variant="ghost" onClick={() => setInstallTarget(undefined)} disabled={busy !== ''}>{t('action.cancel')}</Button></div>
       </div>

@@ -538,7 +538,7 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
       try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
       if (url !== listingUrl && ([400,404,405,406,422].includes(response.status) || (response.ok && !listingRows(payload)))) continue
       if (!response.ok) throw classifyFailure(response.status, payload)
-      if (!listingRows(payload)) throw new UpstreamError('Invalid model listing', CODE.server)
+      if (payload?.error || !listingRows(payload)) throw new UpstreamError('Invalid model listing', CODE.server)
       if (!Array.isArray(payload.data)) payload = { data: listingRows(payload) }
       break
     }

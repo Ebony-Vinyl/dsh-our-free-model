@@ -26,6 +26,7 @@
  */
 
 import fs from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
@@ -151,14 +152,24 @@ export function selfReload(ctx, options = {}) {
     if (previous === undefined || previous === null) {
       return { ok: false, error: 'no runtime to reload (plugin was not registered the ordinary way)', restored: false }
     }
-    const runtime = registry.get(previous)
-    const fibers = [...(runtime?.fibers ?? [])].map(fiber => {
-      const entry = fiber.entry?.fiber?.uid === fiber.uid ? fiber.entry : undefined
-      const plugin = typeof previous === 'function'
-        ? { apply: previous, inject: { ...fiber.inject }, Config: runtime.Config, name: runtime.name }
-        : previous
-      return { fiber, entry, plugin, config: entry === undefined ? fiber._config : entry.options.config }
-    })
+    let fibers
+    try {
+      const runtime = registry.get(previous)
+      fibers = [...(runtime?.fibers ?? [])].map(fiber => {
+        const entry = fiber.entry?.fiber?.uid === fiber.uid ? fiber.entry : undefined
+        const plugin = typeof previous === 'function'
+          ? { apply: previous, inject: { ...fiber.inject }, Config: runtime.Config, name: runtime.name }
+          : previous
+        return { fiber, entry, plugin, config: entry === undefined ? fiber._config : entry.options.config }
+      })
+    } catch (error) {
+      // Nothing has been touched yet — the caches are purged below — so the
+      // old code is still running and a plain retry is safe. This must stay a
+      // returned shape rather than an escaped rejection: the caller treats a
+      // result without `restored` as "runtime state unknown" and demands a
+      // manual recovery, which would be pure overkill here.
+      return { ok: false, error: `reloading did not start, old code still running (${error?.message ?? error})`, restored: true }
+    }
     if (fibers.length === 0) {
       return { ok: false, error: 'runtime has no live fibers', restored: false }
     }
@@ -247,40 +258,134 @@ export function selfReload(ctx, options = {}) {
   return inFlight.finally(() => { inFlight = null })
 }
 
+/** Directories and file suffixes that never represent plugin runtime source changes. */
+const WATCH_IGNORED_DIRS = new Set([
+  '.git', 'node_modules', '.ofm-work', '.verify', '.ofm-task-data',
+  'logs', 'log', 'tmp', 'temp', '.cache', 'cache', 'caches',
+  'our-free-model', 'ofm-data', 'data',
+])
+const WATCH_SOURCE_DIRS = new Set([
+  'src', 'vendor', 'adapter', 'config', 'contracts', 'catalog', 'locale',
+  // Modules loaded by the DSH entry and the embedded Plugin Studio.
+  'packages/local-hub', 'packages/plugin-sdk', 'packages/standalone',
+])
+const WATCH_ROOT_FILES = new Set(['index.js', 'client.js', 'package.json'])
+const WATCH_EXTENSIONS = new Set([
+  '.js', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts',
+  '.json', '.wasm', '.gz', '.txt', '.md', '.css', '.html',
+])
+
 /**
- * Watch the package directory and hot-reload on any source change.
+ * Whether an absolute path inside `packageDir` is a runtime source file worth reloading for.
+ * Ignores node_modules, .git, runtime data directories, logs, editor swap files and .tmp files.
+ */
+export function isWatchedSourceFile(packageDir, candidatePath) {
+  if (typeof candidatePath !== 'string' || candidatePath === '') return false
+  const relative = path.relative(packageDir, path.resolve(packageDir, candidatePath))
+  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) return false
+  const segments = relative.split(path.sep)
+  const name = segments[segments.length - 1]
+  for (const dir of segments.slice(0, -1)) {
+    const lower = dir.toLowerCase()
+    if (WATCH_IGNORED_DIRS.has(lower)) return false
+    if (dir.startsWith('.')) return false
+  }
+  if (name.startsWith('.') || /\.tmp$/i.test(name) || name.includes('.tmp-') || /\.build-\d+$/i.test(name)) return false
+  if (/\.(log|pid|lock)$/i.test(name) || /\.(jsonl|ndjson)$/i.test(name)) return false
+  if (segments.length === 1) return WATCH_ROOT_FILES.has(name.toLowerCase())
+  const sourceDir = segments[0] === 'packages' ? segments.slice(0, 2).join('/') : segments[0]
+  if (!WATCH_SOURCE_DIRS.has(sourceDir)) return false
+  if (sourceDir === 'packages/standalone' && segments.length > 3 && segments[2] !== 'web') return false
+  const dot = name.lastIndexOf('.')
+  const ext = dot === -1 ? '' : name.slice(dot).toLowerCase()
+  return WATCH_EXTENSIONS.has(ext)
+}
+
+/**
+ * Collect a deterministic snapshot (`mtimeMs:size`) of watched runtime source files.
+ * Uses `statSync` only (never reads file bodies — vendor alone has ~170 MB of assets).
+ * Missing or mid-write files are skipped so transient ENOENT never throws.
+ */
+export function collectPackageSnapshot(packageDir, fsApi = fs) {
+  const entries = []
+  const visit = current => {
+    let stats
+    try { stats = fsApi.lstatSync(current) } catch { return }
+    if (stats.isSymbolicLink()) return
+    if (stats.isDirectory()) {
+      const name = path.basename(current)
+      if (current !== packageDir && (WATCH_IGNORED_DIRS.has(name.toLowerCase()) || name.startsWith('.'))) return
+      let children = []
+      try { children = fsApi.readdirSync(current) } catch { return }
+      for (const child of children) visit(path.join(current, child))
+      return
+    }
+    if (!stats.isFile() || !isWatchedSourceFile(packageDir, current)) return
+    entries.push(`${path.relative(packageDir, current)}:${stats.mtimeMs}:${stats.size}`)
+  }
+  for (const rootFile of WATCH_ROOT_FILES) visit(path.join(packageDir, rootFile))
+  for (const dirName of WATCH_SOURCE_DIRS) visit(path.join(packageDir, dirName))
+  entries.sort()
+  return entries.join('|')
+}
+
+/**
+ * Watch the package directory and invoke `onChange` only when runtime source files
+ * actually change.
+ *
+ * Both `change` and `rename` events are observed (editors commonly save via atomic
+ * rename, and Windows reports `rename` with a null filename on directory changes).
+ * Events are debounced; when the debounce expires we compare the current source
+ * snapshot with the last seen one and only call `onChange` if the snapshot changed.
+ * This filters out duplicate/phantom `change` notifications, `.tmp` / log writes,
+ * and `node_modules` / `.git` noise. The initial snapshot is taken synchronously
+ * before returning.
  *
  * Off by default; a production install does not rewrite its own files, and the
- * settings page exposes an explicit reload button. Meant for development and
- * for demonstrating live edits.
+ * settings page exposes an explicit reload button.
  *
  * @returns {() => void} stop function
  */
-export function watchPackage(packageDir, { onChange, logger = console, debounceMs = 600 } = {}) {
+export function watchPackage(packageDir, { onChange, logger = console, debounceMs = 600, fsApi = fs } = {}) {
+  const resolvedDir = path.resolve(packageDir)
   let timer
   let paused = false
   let watcher
+  let lastSnapshot = collectPackageSnapshot(resolvedDir, fsApi)
+  const emitIfSourceChanged = () => {
+    timer = undefined
+    if (paused) return
+    const nextSnapshot = collectPackageSnapshot(resolvedDir, fsApi)
+    if (nextSnapshot === lastSnapshot) return
+    lastSnapshot = nextSnapshot
+    onChange?.()
+  }
+  const schedule = (eventType, filename) => {
+    if (paused) return
+    if (eventType !== undefined && eventType !== 'change' && eventType !== 'rename') return
+    if (typeof filename === 'string' && filename !== '' && !isWatchedSourceFile(resolvedDir, filename)) return
+    clearTimeout(timer)
+    timer = setTimeout(emitIfSourceChanged, debounceMs)
+    timer.unref?.()
+  }
   try {
-    watcher = fs.watch(packageDir, { recursive: true })
+    watcher = fsApi.watch(resolvedDir, { recursive: true })
   } catch (error) {
     logger.warn?.(`our-free-model: could not watch ${packageDir} (${error?.message ?? error})`)
     return () => {}
   }
-  const schedule = () => {
-    if (paused) return
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      timer = undefined
-      if (paused) return
-      onChange?.()
-    }, debounceMs)
-    timer.unref?.()
-  }
+  // FSWatcher reports both edits and renames as 'change' events with
+  // (eventType, filename). A missing filename still requires a snapshot.
   watcher.on('change', schedule)
-  watcher.on('error', error => logger.warn?.(`our-free-model: watcher error (${error?.message ?? error})`))
+  watcher.on('error', error => {
+    if (!paused) logger.warn?.(`our-free-model: watcher error (${error?.message ?? error})`)
+  })
   return () => {
+    if (paused) return
     paused = true
     clearTimeout(timer)
+    timer = undefined
+    try { watcher.removeListener?.('change', schedule) } catch { /* best effort */ }
     try { watcher.close() } catch { /* already closed */ }
   }
 }

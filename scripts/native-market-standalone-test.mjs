@@ -239,6 +239,74 @@ function managementWith({ candidate, extensions }) {
   }
 }
 
+{
+  const candidate = fakeCandidate()
+  const extensions = fakeExtensions()
+  const management = managementWith({ candidate, extensions })
+  const { server, cookie } = await open(management)
+  const path = '/api/management/plugins'
+  const read = async () => (await request(server, { path, cookie })).body.native
+  const post = action => request(server, {
+    path: path + '/' + action, method: 'POST', body: { id: NATIVE_ID, enabled: false }, cookie,
+  })
+  try {
+    check('an empty native store is available', await read(), { available: true, revision: 0, packages: [] })
+    const dispatch = candidate.dispatch
+    const current = { id: NATIVE_ID, version: '1.0.0', enabled: true }
+    for (const status of [{}, { enabled: true, packages: [{}] }, { enabled: true, packages: [current, current] }, undefined]) {
+      candidate.dispatch = async ({ method }) => {
+        assert.equal(method, 'packages.status')
+        return status
+      }
+      check('rejects incomplete store snapshot ' + JSON.stringify(status), await read(), {
+        available: false, packages: [], error: 'NATIVE_STATUS_UNAVAILABLE',
+      })
+    }
+    for (const action of ['toggle', 'uninstall']) {
+      const answer = await post(action)
+      check('an unavailable native store blocks ' + action, [answer.status, answer.body.error], [400, 'NATIVE_STATUS_UNAVAILABLE'])
+    }
+    candidate.dispatch = async () => ({ enabled: true, recoveryRequired: true, packages: [current] })
+    check('a store awaiting recovery is unavailable', await read(), {
+      available: false, packages: [], error: 'CANDIDATE_INSTALL_RECOVERY_NOT_READY',
+    })
+    candidate.installed.push(current)
+    candidate.dispatch = async call => {
+      if (call.method === 'packages.status' || call.method === 'packages.plan') return dispatch(call)
+      return { enabled: true, recoveryRequired: true, packages: [current] }
+    }
+    for (const action of ['install', 'toggle', 'uninstall']) {
+      const answer = await post(action)
+      check('recovery during ' + action + ' cannot report success', [answer.status, answer.body.error], [400, 'CANDIDATE_INSTALL_RECOVERY_NOT_READY'])
+    }
+    for (const [action, actual] of [
+      ['install', { ...current, version: '0.9.0' }],
+      ['install', { ...current, artifactDigest: 'b'.repeat(64) }],
+      ['toggle', { ...current, enabled: true }],
+    ]) {
+      candidate.dispatch = async call => {
+        if (call.method === 'packages.status' || call.method === 'packages.plan') return dispatch(call)
+        return { enabled: true, packages: [actual] }
+      }
+      const answer = await post(action)
+      check('an inconsistent ' + action + ' cannot report success', [answer.status, answer.body.error], [400, 'NATIVE_STATUS_UNAVAILABLE'])
+    }
+    candidate.dispatch = async call => {
+      if (call.method === 'packages.status' || call.method === 'packages.plan') return dispatch(call)
+      return undefined
+    }
+    for (const action of ['install', 'toggle', 'uninstall']) {
+      const answer = await post(action)
+      check('an unanswered ' + action + ' cannot report success', [answer.status, answer.body.error], [400, 'NATIVE_STATUS_UNAVAILABLE'])
+    }
+    check('native failures did not touch the legacy store', extensions.installs, [])
+  } finally {
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+    await management.dispose()
+  }
+}
+
 if (failures > 0) {
   console.error(String(failures) + ' check(s) failed')
   process.exitCode = 1

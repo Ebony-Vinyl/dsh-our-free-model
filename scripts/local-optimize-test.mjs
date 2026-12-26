@@ -410,6 +410,15 @@ check('the two-word table is case-sensitive, like the Python set', () => {
   assert.equal(extractCommandPrefix('Git status'), 'Git')
 })
 
+check('the two-word table still finds an absolute executable', () => {
+  assert.equal(extractCommandPrefix('/usr/bin/git status --short'), '/usr/bin/git status')
+  assert.equal(extractCommandPrefix('/usr/local/bin/npm run build'), '/usr/local/bin/npm run')
+  assert.equal(extractCommandPrefix('/usr/bin/git --version'), '/usr/bin/git')
+  // A flag where the operation would be leaves just the executable, as for the
+  // bare name.
+  assert.equal(extractCommandPrefix('/usr/bin/git -C repo status'), '/usr/bin/git')
+})
+
 // ── extractFilepathsFromCommand ──────────────────────────────────────────────
 const EMPTY = '<filepaths>\n</filepaths>'
 const block = (...paths) => `<filepaths>\n${paths.join('\n')}\n</filepaths>`
@@ -420,6 +429,18 @@ check('reading commands contribute their non-flag arguments', () => {
   assert.equal(extractFilepathsFromCommand('tail -f /var/log/app.log', ''), block('/var/log/app.log'))
   assert.equal(extractFilepathsFromCommand('cat -n a.txt b.txt', ''), block('a.txt', 'b.txt'))
   assert.equal(extractFilepathsFromCommand('type C:\\notes\\todo.md', ''), block('C:\\notes\\todo.md'))
+})
+
+check('a reader flag\'s value is a count, not a path', () => {
+  assert.equal(extractFilepathsFromCommand('head -n 5 src/store.js', ''), block('src/store.js'))
+  assert.equal(extractFilepathsFromCommand('tail -n 20 a.log b.log', ''), block('a.log', 'b.log'))
+  assert.equal(extractFilepathsFromCommand('head -c 512 package.json', ''), block('package.json'))
+  assert.equal(extractFilepathsFromCommand('tail -s 2 -n 100 app.log', ''), block('app.log'))
+  assert.equal(extractFilepathsFromCommand('tail --pid 41 --max-unchanged-stats 3 app.log', ''), block('app.log'))
+  assert.equal(extractFilepathsFromCommand('head -- -n notes.txt', ''), block('-n', 'notes.txt'))
+  assert.equal(extractFilepathsFromCommand('tail --lines=10 -s1 123.log', ''), block('123.log'))
+  // `cat -n` numbers the lines and takes no value, so the path after it stays.
+  assert.equal(extractFilepathsFromCommand('cat -n a.txt', ''), block('a.txt'))
 })
 
 check('listing commands extract nothing', () => {

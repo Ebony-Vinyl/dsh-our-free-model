@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Page } from '../types'
+import { pendingPage, preloadPage } from './pages'
+
+/** 目标页代码没到时先留在当前页，最多等这么久，超时再切过去显示载入提示。 */
+const PAGE_WAIT_MS = 120
 
 const urlPage = () => new URL(window.location.href).searchParams.get('page') || 'overview'
 
@@ -8,10 +12,22 @@ export function usePageRoute(allowed: Page[], ready: boolean) {
   const [visited, setVisited] = useState<Page[]>(() => [urlPage()])
   const allowedRef = useRef(allowed)
   allowedRef.current = allowed
+  const turn = useRef(0)
+  // 刷新或直达某页时，与登录检查同时下载该页代码。
+  useEffect(() => { preloadPage(urlPage()) }, [])
   const visit = useCallback((next: Page) => {
-    window.dispatchEvent(new Event('ofm:before-navigate'))
-    setPage(next)
-    setVisited(previous => previous.includes(next) ? previous : [...previous, next])
+    const current = ++turn.current
+    const show = () => {
+      if (current !== turn.current) return
+      turn.current++
+      window.dispatchEvent(new Event('ofm:before-navigate'))
+      setPage(next)
+      setVisited(previous => previous.includes(next) ? previous : [...previous, next])
+    }
+    const pending = pendingPage(next)
+    if (!pending) { show(); return }
+    const timer = window.setTimeout(show, PAGE_WAIT_MS)
+    void pending.catch(() => {}).then(() => { window.clearTimeout(timer); show() })
   }, [])
   const navigate = useCallback((next: Page) => {
     if (!allowedRef.current.includes(next)) return

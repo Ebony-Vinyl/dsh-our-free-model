@@ -14,6 +14,11 @@
 }
 
 /* ── KPI 行 ───────────────────────────────────────────────────────────────── */
+.dashboard > .dashboard-heading { margin-bottom: 0; }
+.ov-studio-shortcuts .card-heading { margin-bottom: 10px; }
+.ov-studio-shortcut-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.ov-studio-shortcut-list .ui-button { max-width: 100%; height: auto; min-height: 30px; white-space: normal; }
+
 .dashboard-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -28,28 +33,6 @@
   padding: 15px 16px 14px;
   overflow: hidden;
 }
-/* 左上角一束极淡的光，四张卡位置不同，拼起来像一条扫过的光带。
-   这些卡片同时带 .m-tilt，而 m-tilt 的镜面高光用的是同一个 ::after —— 两条规则
-   抢一个伪元素时后加载的这份会赢，倾斜高光就永远画不出来。用 :not(.m-tilt) 让位，
-   倾斜卡片的 hover 高光由 motion.css 统一负责。 */
-.ov-metric:not(.m-tilt)::after {
-  content: "";
-  position: absolute;
-  top: -40%;
-  left: -10%;
-  width: 70%;
-  height: 180%;
-  pointer-events: none;
-  background: radial-gradient(closest-side, rgb(255 255 255 / 5%), transparent);
-  opacity: 0;
-  transition: opacity var(--dur-slow) var(--ease-out-expo);
-}
-.ov-metric:not(.ov-intent-card):not(.m-tilt):hover::after { opacity: 1; }
-.dashboard .ov-intent-card:not([data-hover-intent="true"])::before,
-.dashboard .ov-intent-card:not([data-hover-intent="true"])::after { opacity: 0; }
-.dashboard .ov-intent-card:not([data-hover-intent="true"]) { transform: none; }
-.dashboard .ov-intent-card.m-tilt { will-change: auto; }
-
 .ov-metric > div:first-child {
   display: flex;
   align-items: flex-start;
@@ -75,8 +58,6 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 42%);
   transition: border-color var(--dur-base) ease, transform var(--dur-base) var(--ease-spring);
 }
-.ov-metric:hover .ov-metric-icon { border-color: var(--line-2); transform: translateY(-1px) rotate(-2deg); }
-.ov-metric:hover .ov-metric-icon .ofm-icon { transform: rotate(4deg) scale(1.07); }
 
 /* 数字用等宽 + 表格数字，滚动时不抖动 */
 .ov-metric strong {
@@ -88,7 +69,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--fg-0);
 }
-.ov-metric p { font-size: 11px; color: var(--fg-2); padding-right: 80px; }
+.ov-metric p { font-size: 11px; color: var(--fg-2); }
 
 .animated-number {
   display: inline-block;
@@ -99,7 +80,9 @@
 
 /* 卡片底部的趋势带：贴住卡片下缘、通栏、不压任何文字。
    有趋势带的卡片额外留出 34px 底内边距，曲线不会被裁掉。 */
-.ov-metric:has(.ov-spark) { padding-bottom: 36px; }
+@media (min-width: 701px) {
+  .ov-metric:has(.ov-spark) { padding-bottom: 36px; }
+}
 .ov-spark {
   position: absolute;
   left: 0;
@@ -135,8 +118,6 @@
   to   { stroke-dasharray: 700; stroke-dashoffset: 0; }
 }
 @keyframes ov-spark-fade { from { opacity: 0; } to { opacity: .18; } }
-
-.ov-metric p { padding-right: 0; }
 
 /* ── 主区：图表 + 接入卡 ──────────────────────────────────────────────────── */
 .dashboard-main-grid {
@@ -218,9 +199,9 @@
   transition: transform var(--dur-slow) var(--ease-out-expo), opacity var(--dur-fast) ease;
 }
 .ov-chart-bar.zero { background: var(--line-2); }
-.ov-chart-col:hover .ov-chart-bar { opacity: .8; }
+.ov-chart-col:is(:hover, :focus-visible) .ov-chart-bar { opacity: .8; }
 .ov-chart-col:focus-visible { outline: 2px solid var(--fg-0); outline-offset: 2px; }
-.ov-chart-col:hover .chart-tooltip,
+.ov-chart:not(:has(:focus-visible)) .ov-chart-col:hover .chart-tooltip,
 .ov-chart-col:focus-visible .chart-tooltip { opacity: 1; }
 .ov-chart-col:nth-child(2) .chart-tooltip { left: 0; transform: none; }
 .ov-chart-col:last-child .chart-tooltip { left: auto; right: 0; transform: none; }
@@ -241,7 +222,8 @@
 .ov-chart-empty svg { opacity: .45; }
 .ov-chart-empty span { font-size: 12px; color: var(--fg-1); }
 .ov-chart-empty small { font-size: 10.5px; color: var(--fg-3); }
-.ov-chart-empty button { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-0); }
+.ov-chart-empty button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; font-size: 11px; color: var(--fg-0); }
+.ov-chart-empty button:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ── API 接入卡 ───────────────────────────────────────────────────────────── */
 .ov-quick {
@@ -262,17 +244,20 @@
   box-shadow: var(--shadow-xs), inset 0 1px 0 rgb(255 255 255 / 40%);
   transition: transform var(--dur-slow) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out-expo);
 }
-.ov-quick:hover .ov-quick-icon { transform: translateY(-1px) rotate(-2deg); box-shadow: var(--shadow-sm), inset 0 1px 0 rgb(255 255 255 / 48%); }
 .ov-quick h2 { font-size: 14px; }
 .ov-quick > p { font-size: 11.5px; color: var(--fg-2); }
-.ov-quick > label {
+.ov-endpoint-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 18px;
   margin-top: 5px;
   font-family: var(--mono-font);
   font-size: 9.5px;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--fg-3);
 }
+.ov-endpoint-heading [role="status"] { font-family: inherit; letter-spacing: normal; }
 
 .ov-endpoint {
   display: flex;
@@ -285,7 +270,7 @@
   min-width: 0;
   transition: border-color var(--dur-fast) ease;
 }
-.ov-endpoint:hover { border-color: var(--line-3); }
+.ov-endpoint:is(:hover, :focus-within) { border-color: var(--line-3); }
 .ov-endpoint code {
   flex: 1;
   min-width: 0;
@@ -337,9 +322,6 @@
 }
 .dashboard-bottom-grid > .ov-panel { content-visibility: auto; contain-intrinsic-size: auto 260px; }
 
-[data-quality="low"] .dashboard .ov-intent-card { transform: none; }
-[data-quality="low"] .dashboard .ov-intent-card::before,
-[data-quality="low"] .dashboard .ov-intent-card::after { display: none; }
 [data-motion="off"] .ov-chart-bar { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .ov-chart-bar { transition: none; }
@@ -364,16 +346,15 @@
     background-color var(--dur-base) var(--ease-out-expo),
     transform var(--dur-base) var(--ease-spring);
 }
-.ov-source-row:hover {
+.ov-source-row:is(:hover, :focus-visible) {
   border-color: var(--line-2);
   background: var(--bg-3);
-  transform: translateX(2px);
 }
 .ov-source-row > span:nth-child(2) { min-width: 0; flex: 1; }
 .ov-source-row strong { display: block; font-size: 12.5px; font-weight: 560; }
 .ov-source-row small { display: block; font-size: 10.5px; color: var(--fg-2); }
 .ov-source-row > svg { flex: none; color: var(--fg-3); transition: transform var(--dur-base) var(--ease-spring), color var(--dur-base) ease; }
-.ov-source-row:hover > svg { transform: translateX(2px); color: var(--fg-1); }
+.ov-source-row:is(:hover, :focus-visible) > svg { color: var(--fg-1); }
 .ov-source-row .ui-badge { flex: none; }
 
 .ov-source-icon {
@@ -389,7 +370,15 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 40%);
   transition: transform var(--dur-base) var(--ease-spring), border-color var(--dur-fast) ease;
 }
-.ov-source-row:hover .ov-source-icon { transform: translateY(-1px) rotate(-2deg); border-color: var(--line-2); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]):not([data-quality="low"]) .ov-metric:hover .ov-metric-icon,
+  :root:not([data-motion="off"]):not([data-quality="low"]) .ov-quick:hover .ov-quick-icon,
+  :root:not([data-motion="off"]):not([data-quality="low"]) .ov-source-row:hover .ov-source-icon {
+    transform: translateY(-1px) rotate(-2deg);
+    border-color: var(--line-2);
+  }
+  :root:not([data-motion="off"]):not([data-quality="low"]) .ov-source-row:hover > svg { transform: translateX(3px); }
+}
 [data-theme="dark"] :is(.ov-metric-icon, .ov-quick-icon, .ov-source-icon) { box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%); }
 
 /* 运行检查 */
@@ -403,6 +392,8 @@
   color: var(--fg-1);
 }
 .runtime-check svg { flex: none; color: var(--fg-3); }
+.runtime-check[data-state="failed"] :is(svg, strong) { color: var(--err); }
+.runtime-check[data-state="ready"] svg { color: var(--ok); }
 .runtime-check span { flex: 1; min-width: 0; }
 .runtime-check strong { font-weight: 520; color: var(--fg-0); font-size: 11.5px; }
 
@@ -448,12 +439,19 @@
   .ov-metric { padding: 12px 13px; }
   .ov-metric strong { font-size: 23px; }
   .ov-spark { display: none; }
-  .ov-chart { height: 118px; }
+  .ov-chart { height: 142px; gap: 2px; }
+  .ov-studio-shortcut-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+  .ov-studio-shortcut-list .ui-button { min-height: 36px; }
+  .ov-source-row { padding: 9px 8px; gap: 7px; }
+  .dashboard .card-heading { flex-wrap: wrap; gap: 6px; }
   .ov-chart-total { font-size: 24px; }
 }
 
 @media (max-width: 430px) {
   .dashboard-metrics { grid-template-columns: minmax(0, 1fr); }
-  .dashboard-heading { flex-direction: column; align-items: stretch; gap: 10px; }
-  .dashboard-heading .ui-button { width: 100%; }
+  .dashboard .dashboard-heading { flex-direction: column; align-items: stretch; gap: 10px; }
+  .dashboard .dashboard-heading .ui-button { width: 100%; }
+  .ov-chart-col > span { font-size: 9px; }
+  .ov-chart-col:nth-child(3) .chart-tooltip { left: 0; transform: none; }
+  .ov-chart-col:nth-last-child(2) .chart-tooltip { left: auto; right: 0; transform: none; }
 }

@@ -95,7 +95,7 @@ const anthropicResponse = (ack = false) => new Response([
   'event: message_stop\ndata: {"type":"message_stop"}\n\n',
 ].join(''), { headers: { 'content-type': 'text/event-stream' } })
 
-async function verifyZcodeAdmission({ label, create, isAcknowledgment }) {
+async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccount }) {
   for (const payload of [{ code: 0 }, { code: '0', data: null }, { code: 0, data: {}, msg: 'success' },
     { code: 0, result: { route: null, content: [] }, request_id: 'fixture' }]) {
     assert.equal(isAcknowledgment(200, payload), true)
@@ -104,6 +104,33 @@ async function verifyZcodeAdmission({ label, create, isAcknowledgment }) {
   for (const payload of [{ code: 1005 }, { code: 0, data: { route: 'fixture-route' } },
     { code: 0, content: [{ type: 'text', text: 'ok' }] }, { code: 0, message: { content: 'ok' } }]) {
     assert.equal(isAcknowledgment(200, payload), false)
+  }
+  if (testAccount) {
+    const ack = { code: 0, msg: '', logid: 'x' }
+    for (const [response, expected] of [
+      [() => Response.json(ack), 'QUOTA_EXCEEDED'],
+      ...['成功', '操作成功', 'accepted', 'denied'].flatMap(text =>
+        ['msg', 'message'].map(key => [() => Response.json({ code: 0, [key]: text }), 'QUOTA_EXCEEDED'])),
+      [() => Response.json({ code: 0, log_id: 'x' }), 'QUOTA_EXCEEDED'],
+      [() => Response.json({ code: 3012, msg: 'unusual activity' }, { status: 405 }), 'PERMISSION'],
+      [() => new Response('event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } }), 'EMPTY_RESPONSE'],
+    ]) {
+      const sent = [], marked = []
+      const adapter = create({ response, sent, marked })
+      await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), { code: expected })
+      assert.deepEqual(sent, ['Bearer fixture-a'])
+      assert.deepEqual(marked, [])
+    }
+    for (const extra of [{ code: 3012 }, { data: { content: 'ok' } }, { error: 'denied' }]) {
+      assert.equal(isAcknowledgment(200, { ...ack, ...extra }), false)
+    }
+    const [row] = zcodePool([]).rows
+    const result = await testAccount({
+      findAccount: () => row.entry, resolveCredentialForAccount: async () => row.credential,
+    }, 'a', 'GLM-5.3', { fetchImpl: async () => Response.json(ack) })
+    assert.equal(result.ok, false)
+    assert.match(result.message, /^无法确认：.*准入未完成.*余额.*OFM.*官方 ZCode.*Coding Plan.*渠道/)
   }
   for (const response of [
     () => Response.json({ code: 0 }),
@@ -163,6 +190,7 @@ export async function verifyLegacyQueueAdmission() {
     QueuedError: signals.ModelQueuedError, checkResponse: signals.checkQueuedResponse, delay: signals.queueDelayMs,
   })
   await verifyZcodeAdmission({
+    testAccount: (await import('../vendor/channel-pack/src/account-probe.ts')).testAccount,
     label: 'legacy ZCode', isAcknowledgment: zcode.isZcodeEmptyAcknowledgment,
     create: ({ response, sent, marked }) => {
       const pool = zcodePool(marked)

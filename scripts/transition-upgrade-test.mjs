@@ -33,6 +33,7 @@ const history = [
 const linkedTarget = 'd83417d9e8662085fc9a382df2ead0ebfc5203ac'
 const linkedManifestHash = '9c5eaf13d867c0afec17b02bf9a58a52b593014f6d08d61a22868860b630a0c0'
 const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ofm-transition-'))
+const installTimeout = process.platform === 'win32' ? 120_000 : 30_000
 try {
   const head = git('rev-parse', 'HEAD').toString().trim()
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
@@ -111,7 +112,7 @@ try {
     const boot = () => execFileSync(process.execPath, ['--input-type=module', '-e',
       "import * as plugin from './index.js';import assert from 'node:assert/strict';" +
       "assert.equal(plugin.version, process.argv[1]);assert.equal(typeof plugin.apply, 'function')",
-      manifest.version], { cwd: hostDir, stdio: 'pipe', timeout: 30000 })
+      manifest.version], { cwd: hostDir, stdio: 'pipe', timeout: installTimeout })
     if (version === '3.0.5') {
       const chunk = legacy.files.find(f => f.path.endsWith('.gz')).path
       const part = path.join(pkgDir, chunk)
@@ -136,7 +137,7 @@ try {
     execFileSync(process.execPath, [fileURLToPath(new URL('./lib/transition-successor-fixture.mjs', import.meta.url))], {
       input: JSON.stringify({ pkgDir: hostDir, dataDir, verifyKey, later, pointer,
         files: [...next].map(([name, bytes]) => [name, bytes.toString('utf8')]) }),
-      stdio: ['pipe', 'pipe', 'pipe'], timeout: 30000,
+      stdio: ['pipe', 'pipe', 'pipe'], timeout: installTimeout,
     })
     const from = linked ? version + ' (link: profile)' : version
     console.log('ok', from, '→', manifest.version, ':', legacy.files.length, 'wire files →', tree.files.length, 'exact Git blobs → stable')

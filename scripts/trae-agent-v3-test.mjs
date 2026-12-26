@@ -1,0 +1,386 @@
+/**
+ * Regression: the opt-in agent-v3 task transport (`DSH_TRAE_AGENT_V3=1`).
+ *
+ * Runs the real TraeAdapter against a fixture fetch, asserting the request it
+ * builds, the SSE translation (thought / fragmented tool_call / turn_completion),
+ * and the two-phase tool round trip via commit_toolcall_result.
+ *
+ * Run alone: node scripts/trae-agent-v3-test.mjs
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { registerHooks } from 'node:module'
+import { fileURLToPath } from 'node:url'
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v3-'))
+process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
+process.env.DSH_HOME = scratch
+process.env.DSH_TRAE_AGENT_V3 = '1'
+
+const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
+const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
+const ts = (await import('typescript')).default
+const llmKernel = `data:text/javascript,${encodeURIComponent(`
+export * from ${JSON.stringify(kernel)}
+export class LlmError extends Error {
+  constructor(message, code, options) {
+    super(message, options)
+    this.code = code
+    this.status = options?.status
+    this.failure = Object.freeze({ message, code, ...(options?.status === undefined ? {} : { status: options.status }) })
+  }
+}
+export function createUserMessage(value) { return { id: 'fixture-message', ...value } }
+`)}`
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@deepseek-ai/dsh-llm') return { url: llmKernel, shortCircuit: true }
+    if (specifier.startsWith('@deepseek-ai/')) return { url: kernel, shortCircuit: true }
+    if (context.parentURL?.startsWith(sourceRoot) && specifier.endsWith('.js')) {
+      const url = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL).href
+      if (fs.existsSync(fileURLToPath(url))) return { url, shortCircuit: true }
+    }
+    return nextResolve(specifier, context)
+  },
+  load(url, context, nextLoad) {
+    if (url.startsWith(sourceRoot) && url.endsWith('.ts')) {
+      const source = fs.readFileSync(fileURLToPath(url), 'utf8')
+      return {
+        format: 'module',
+        source: ts.transpileModule(source, {
+          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+          fileName: fileURLToPath(url),
+        }).outputText,
+        shortCircuit: true,
+      }
+    }
+    return nextLoad(url, context)
+  },
+})
+
+const model = 'deepseek-v4.1-flash-1214'
+const credential = {
+  access_token: 'fixture-token', refresh_token: '', uid: 'fixture-uid-123456',
+  machine_id: 'a'.repeat(64), device_id: 'b'.repeat(32),
+}
+const requests = []
+const billingRequests = []
+let mode = 'tool'
+const fetchImpl = async (input, init) => {
+  const url = new URL(String(input instanceof Request ? input.url : input))
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+  if (url.pathname.endsWith('/get_session_usage')) {
+    billingRequests.push({ body })
+    return Response.json({})
+  }
+  requests.push({ path: url.pathname, headers: new Headers(init?.headers), body })
+  if (url.pathname === '/api/agent/v3/create_agent_task') {
+    if (mode === 'length') {
+      return new Response('event: thought\ndata: {"thought":"partial"}\n\nevent: turn_completion\ndata: {"finish_reason":"length"}\n\n')
+    }
+    return new Response([
+      'event: task_created',
+      `data: ${JSON.stringify({ task_id: 'task-fixture', agent_run_id: 'run-fixture' })}`,
+      '',
+      'event: thought',
+      `data: ${JSON.stringify({ thought: '', reasoning_content: 'checking' })}`,
+      '',
+      'event: tool_call',
+      `data: ${JSON.stringify({ toolcall_id: 'call_A', tool_name: 'run_mcp', arguments: JSON.stringify({ args: { city: 'Paris' }, server_name: 'client', tool_name: 'get_weather' }) })}`,
+      '',
+      'event: token_usage',
+      `data: ${JSON.stringify({ prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 })}`,
+      '',
+      'event: turn_completion',
+      'data: {"task_completion":false}',
+      '',
+    ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  if (url.pathname === '/api/agent/v3/commit_toolcall_result') {
+    return new Response([
+      'event: thought',
+      `data: ${JSON.stringify({ thought: 'It is 18C.', reasoning_content: '' })}`,
+      '',
+      'event: turn_completion',
+      'data: {"task_completion":true}',
+      '',
+      'event: token_usage',
+      `data: ${JSON.stringify({ prompt_tokens: 120, completion_tokens: 8, total_tokens: 128 })}`,
+      '',
+    ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  throw new Error(`unexpected agent-v3 request: ${url.pathname} (${mode})`)
+}
+
+const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+const adapter = new TraeAdapter({
+  credentialRef: 'FIXTURE',
+  resolveCredential: async () => credential,
+  refresh: async () => { throw new Error('unexpected refresh') },
+  fetchImpl,
+})
+
+const collect = async options => {
+  const chunks = []
+  for await (const chunk of adapter.stream(options)) chunks.push(chunk)
+  return chunks
+}
+
+const userMessage = { role: 'user', content: [{ type: 'text', text: 'weather in Paris?' }] }
+const tool = {
+  name: 'get_weather', description: 'Get weather',
+  parameters: { type: 'object', properties: { city: { type: 'string' } } },
+}
+
+// ── turn 1: create_agent_task ──────────────────────────────────────────────
+const chunks1 = await collect({ provider: 'trae', model, sessionId: 'session-fixture', messages: [userMessage], tools: [tool] })
+assert.equal(requests.length, 1)
+assert.equal(requests[0].path, '/api/agent/v3/create_agent_task', 'turn 1 must use the agent-v3 task transport')
+const headers = requests[0].headers
+assert.equal(headers.get('authorization'), 'Cloud-IDE-JWT fixture-token')
+assert.match(headers.get('x-device-id'), /^\d{15}$/, 'device id is the derived 15-digit shape')
+assert.match(headers.get('x-machine-id'), /^[0-9a-f]{64}$/, 'machine id is the derived 64-hex shape')
+assert.equal(headers.get('x-app-version-code'), '20261124')
+assert.equal(headers.get('x-ide-version-code'), '20261124')
+const body1 = requests[0].body
+assert.equal(billingRequests.at(-1)?.body.session_id, body1.session_id, 'billing queries the session_id sent to agent-v3')
+assert.equal(body1.function, 'solo_agent')
+assert.equal(body1.agent_type, 'solo_agent')
+assert.equal(body1.config_name, model)
+assert.match(body1.conversation_id, /^[0-9a-f]{24}$/, 'conversation id is the stable 24-hex form')
+assert.deepEqual(body1.available_tool_list, ['client_get_weather'], 'tools are declared with the client_ prefix')
+assert.equal(body1.mcp_tool_list[0].tools[0].full_label, 'client_get_weather')
+assert.deepEqual(body1.mcp_tool_name, { client: ['get_weather'] })
+assert.match(body1.user_input.messages[0].text_content, /weather in Paris/, 'prompt is in user_input.messages')
+assert.match(body1.render_context.variables, /weather in Paris/, 'prompt is also in render_context.variables')
+const toolBlock = chunks1.find(chunk => chunk.type === 'block-end' && chunk.block?.type === 'tool-call')
+assert.ok(toolBlock, 'turn 1 must emit a tool-call block')
+assert.equal(toolBlock.block.name, 'get_weather', 'run_mcp is unwrapped back to the declared tool')
+assert.deepEqual(JSON.parse(toolBlock.block.arguments), { city: 'Paris' })
+assert.equal(chunks1.at(-1).reason.kind, 'tool-calls')
+const reasoning = chunks1.find(chunk => chunk.type === 'block-end' && chunk.block?.type === 'reasoning')
+assert.equal(reasoning?.block?.text, 'checking', 'thought reasoning_content becomes a reasoning block')
+
+// ── turn 2: commit_toolcall_result ────────────────────────────────────────
+const messages2 = [
+  userMessage,
+  { role: 'assistant', content: [{ type: 'tool-call', id: 'call_A', name: 'get_weather', arguments: '{"city":"Paris"}' }] },
+  { role: 'user', content: [{ type: 'tool-result', toolCallId: 'call_A', content: [{ type: 'text', text: '{"temperature":18}' }] }] },
+]
+const chunks2 = await collect({ provider: 'trae', model, sessionId: 'session-fixture', messages: messages2, tools: [tool] })
+assert.equal(requests.length, 2)
+assert.equal(requests[1].path, '/api/agent/v3/commit_toolcall_result', 'a tool result turn must commit against the task')
+const body2 = requests[1].body
+assert.equal(body2.task_id, 'task-fixture')
+assert.equal(body2.conversation_id, body1.conversation_id, 'the commit names the same conversation')
+assert.equal(body2.toolcall_results.length, 1)
+assert.equal(body2.toolcall_results[0].toolcall_id, 'call_A')
+assert.equal(body2.toolcall_results[0].toolcall_name, 'run_mcp', 'commit uses the raw upstream tool name')
+assert.equal(body2.toolcall_results[0].agent_run_id, 'run-fixture', 'agent_run_id stays on each result')
+assert.match(body2.toolcall_results[0].toolcall_resp, /18/)
+const text2 = chunks2.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join('')
+assert.equal(text2, 'It is 18C.')
+assert.equal(chunks2.filter(chunk => chunk.type === 'usage').at(-1)?.usage.totalTokens, 128, 'usage after turn_completion in the same chunk is retained')
+assert.equal(chunks2.at(-1).reason.kind, 'stop')
+
+mode = 'length'
+const partial = await collect({ provider: 'trae', model, maxTokens: 4096, messages: [userMessage] })
+assert.equal(requests.at(-1).body.max_tokens, undefined)
+assert.equal(partial.at(-1).reason.kind, 'max-tokens')
+assert.equal(partial.at(-1).traeRequestBudget, undefined, 'agent-v3 does not send a token budget')
+
+// ── module-level regressions ──────────────────────────────────────────────
+const mod = await import('../vendor/channel-pack/src/trae-agent-v3.ts')
+assert.deepEqual(mod.mergeAgentV3ToolArguments(['{"city":"Pa', 'ris"}']), { city: 'Paris' })
+assert.throws(() => mod.mergeAgentV3ToolArguments(['{"city":"Pa']), { code: 'TOOL_ARGUMENTS_INVALID' })
+await assert.rejects(
+  () => mod.translateAgentV3Response(new Response('event: tool_call\ndata: {"tool_name":"undeclared"}\n\nevent: turn_completion\ndata: {}\n\n'), {
+    conversationId: 'undeclared-tool', knownTools: new Set(['get_weather']),
+  }).text(),
+  { code: 'TOOL_ARGUMENTS_INVALID' },
+)
+assert.deepEqual(
+  mod.mergeAgentV3ToolArguments(['{"file_path":"c:\\\\Users\\\\zh"}', '{"file_path":"ang\\\\.trae-cn\\\\"}', '{"file_path":"attachments\\\\a.md"}']),
+  { file_path: 'c:\\Users\\zhang\\.trae-cn\\attachments\\a.md' },
+  'fragmented string arguments are concatenated, not overwritten',
+)
+assert.deepEqual(
+  mod.unwrapAgentV3ToolCall('run_mcp', { args: { city: 'Paris' }, tool_name: 'get_weather' }, new Set()),
+  { name: 'get_weather', args: { city: 'Paris' } },
+)
+assert.equal(mod.inlineAgentV3LocalFiles, undefined, 'conversation paths must not trigger local file reads')
+assert.equal(mod.readTraeFileAsText, undefined, 'the local file reader is removed from the agent-v3 module')
+
+// 没有 turn_completion 的 EOF 是中断，不能伪装成正常 stop。
+const thoughtEof = [
+  'event: thought',
+  `data: ${JSON.stringify({ thought: '', reasoning_content: 'unfinished' })}`,
+  '',
+].join('\n')
+await assert.rejects(
+  () => mod.translateAgentV3Response(new Response(thoughtEof), { conversationId: 'thought-eof' }).text(),
+  { code: 'STREAM_CUT' },
+)
+
+// 半个工具调用随后 EOF：不得发空参数调用，也不得留下待提交上下文。
+const partialToolKey = 'partial-tool-eof'
+const partialToolEof = [
+  'event: task_created',
+  'data: {"task_id":"task-partial","agent_run_id":"run-partial"}',
+  '',
+  'event: tool_call',
+  `data: ${JSON.stringify({ toolcall_id: 'call_partial', tool_name: 'get_weather', arguments: '{"city":"Par' })}`,
+  '',
+].join('\n')
+await assert.rejects(
+  () => mod.translateAgentV3Response(new Response(partialToolEof), {
+    conversationId: partialToolKey,
+    knownTools: new Set(['get_weather']),
+  }).text(),
+  { code: 'STREAM_CUT' },
+)
+assert.equal(mod.takeAgentV3TaskContext(partialToolKey), undefined)
+
+// 终态后同块 usage 要保留；提前关闭翻译流时必须取消未结束的源流。
+let sourceCancels = 0
+const terminalAndUsage = [
+  'event: turn_completion',
+  'data: {"task_completion":true}',
+  '',
+  'event: token_usage',
+  'data: {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}',
+  '',
+  '',
+].join('\n')
+const neverEndingSource = new ReadableStream({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode(terminalAndUsage))
+  },
+  cancel() {
+    sourceCancels += 1
+  },
+})
+const terminalText = await mod.translateAgentV3Response(new Response(neverEndingSource), {
+  conversationId: 'terminal-usage',
+}).text()
+const usageAt = terminalText.indexOf('event: token_usage')
+const doneAt = terminalText.indexOf('event: done')
+assert.ok(usageAt >= 0 && doneAt > usageAt, 'trailing usage precedes the translated done event')
+assert.equal(sourceCancels, 1, 'an early terminal response cancels the underlying source stream')
+
+let uploadStep = 0
+const uploadFetch = async (input) => {
+  uploadStep += 1
+  const url = String(input)
+  if (url.endsWith('/get_resource_upload_url')) {
+    return Response.json({ store_infos: [{ store_uri: 'bucket/img.png', auth: 'upload-auth' }], session_key: 'session-key', upload_hosts: ['upload.example'] })
+  }
+  if (url === 'https://upload.example/bucket/img.png') return Response.json({ success: 0 })
+  if (url.endsWith('/commit_resource_upload_result')) return Response.json({})
+  throw new Error(`unexpected upload URL ${url}`)
+}
+const imageId = await mod.uploadAgentV3Image(uploadFetch, 'https://trae.example', { userId: 'u', deviceId: '1'.repeat(15), machineId: 'a'.repeat(64), accessToken: 't' }, {}, Buffer.from('png'), 'image/png')
+assert.equal(imageId, 'bucket/img.png')
+assert.equal(uploadStep, 3, 'image upload is URL → PUT → commit')
+
+// ── tool-result images are uploaded and committed with the result ──────────
+const imageRequests = []
+const imageController = new AbortController()
+const imageFetch = async (input, init) => {
+  const url = new URL(String(input instanceof Request ? input.url : input))
+  if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+  imageRequests.push({ path: url.pathname, host: url.hostname, body, signal: init.signal })
+  if (url.pathname === '/api/agent/v3/create_agent_task') {
+    return new Response([
+      'event: task_created',
+      `data: ${JSON.stringify({ task_id: 'task-image', agent_run_id: 'run-image' })}`,
+      '',
+      'event: tool_call',
+      `data: ${JSON.stringify({ toolcall_id: 'call_img', tool_name: 'run_mcp', arguments: JSON.stringify({ args: { file_path: 'x.png' }, server_name: 'client', tool_name: 'view_image' }) })}`,
+      '',
+      'event: turn_completion',
+      'data: {"task_completion":false}',
+      '',
+    ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  if (url.pathname.endsWith('/get_resource_upload_url')) {
+    return Response.json({ store_infos: [{ store_uri: 'bucket/tool.png', auth: 'upload-auth' }], session_key: 'session-key', upload_hosts: ['upload.example'] })
+  }
+  if (url.hostname === 'upload.example') return Response.json({ success: 0 })
+  if (url.pathname.endsWith('/commit_resource_upload_result')) return Response.json({})
+  if (url.pathname === '/api/agent/v3/commit_toolcall_result') {
+    return new Response([
+      'event: thought',
+      `data: ${JSON.stringify({ thought: 'It is a green square.', reasoning_content: '' })}`,
+      '',
+      'event: turn_completion',
+      'data: {"task_completion":true}',
+      '',
+    ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  throw new Error(`unexpected image probe request: ${url.pathname}`)
+}
+const imageAdapter = new TraeAdapter({
+  credentialRef: 'FIXTURE',
+  resolveCredential: async () => credential,
+  refresh: async () => { throw new Error('unexpected refresh') },
+  fetchImpl: imageFetch,
+  fetchRemoteModels: async () => [{ id: model, name: model, multimodal: true, function: 'solo_agent', contextWindow: 200_000 }],
+  readImage: async () => ({ mediaType: 'image/png', data: Buffer.from('fake-png') }),
+})
+const imgUser = { role: 'user', content: [{ type: 'text', text: 'what is in the image?' }] }
+const imgCall = { role: 'assistant', content: [{ type: 'tool-call', id: 'call_img', name: 'view_image', arguments: '{"file_path":"x.png"}' }] }
+const imgResult = {
+  role: 'user',
+  content: [{
+    type: 'tool-result', toolCallId: 'call_img', isError: true,
+    content: [
+      { type: 'text', text: '<path>x.png</path>' },
+      { type: 'image', attachment: { attachmentId: 'sha256:tool-image', mediaType: 'image/png' } },
+    ],
+  }],
+}
+const viewImageTool = { name: 'view_image', description: 'View an image', parameters: { type: 'object', properties: {} } }
+for await (const _ of imageAdapter.stream({
+  provider: 'trae', model, sessionId: 'session-image', messages: [imgUser], tools: [viewImageTool],
+})) { /* turn 1: create the task */ }
+const imgChunks = []
+for await (const chunk of imageAdapter.stream({
+  provider: 'trae', model, sessionId: 'session-image',
+  messages: [imgUser, imgCall, imgResult],
+  signal: imageController.signal,
+  tools: [viewImageTool],
+})) imgChunks.push(chunk)
+const commitReq = imageRequests.find(req => req.path === '/api/agent/v3/commit_toolcall_result')
+assert.ok(commitReq, 'the tool result turn commits')
+assert.equal(commitReq.body.toolcall_results[0].toolcall_status, 'error')
+assert.ok(imageRequests.slice(1).every(request => request.signal === imageController.signal), 'all upload and commit requests can be cancelled')
+assert.deepEqual(
+  commitReq.body.toolcall_results[0].images,
+  [{ url: 'bucket/tool.png', media_type: 'image/png' }],
+  'tool-result images are uploaded and sent with the commit result',
+)
+assert.ok(imageRequests.some(req => req.path.endsWith('/get_resource_upload_url')), 'the tool-result image goes through the resource upload API')
+assert.equal(imgChunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'It is a green square.')
+
+// ── env off keeps the legacy route ────────────────────────────────────────
+process.env.DSH_TRAE_AGENT_V3 = '0'
+let legacyPath = ''
+const legacyAdapter = new TraeAdapter({
+  credentialRef: 'FIXTURE',
+  resolveCredential: async () => credential,
+  refresh: async () => { throw new Error('unexpected refresh') },
+  fetchImpl: async (input) => {
+    legacyPath = new URL(String(input)).pathname
+    return new Response('event: output\ndata: {"response":"ok"}\n\nevent: done\ndata: {"finish_reason":"stop"}\n\n', { status: 200 })
+  },
+})
+for await (const _ of legacyAdapter.stream({ provider: 'trae', model, sessionId: 'session-fixture', messages: [userMessage] })) { /* drain */ }
+assert.equal(legacyPath, '/api/agent/v3/llm_utils_chat', 'with the switch off the existing route is unchanged')
+
+fs.rmSync(scratch, { recursive: true, force: true })
+console.log('ok  trae agent-v3: create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env-gated fallback')

@@ -28,7 +28,7 @@
   --dur-fast: 140ms;
   --dur-base: 220ms;
   --dur-slow: 380ms;
-  --dur-page: 420ms;
+  --dur-page: 240ms;
 
   /* ── 几何 ───────────────────────────────────────────────────────────────── */
   --r-xs: 4px;
@@ -87,10 +87,7 @@
   --grid-line: rgb(0 0 0 / 4.5%);
   --grid-size: 44px;
   --grain-alpha: 0.030;
-  --scan-alpha: 0;
-  --spot-alpha: 0.055;
   --halo: 0 0 0 0 transparent;
-  --sheen: rgb(255 255 255 / 70%);
 
   --glass-bg: rgb(255 255 255 / 72%);
   --glass-blur: 8px;
@@ -228,10 +225,7 @@
   --grid-line: rgb(255 255 255 / 4%);
   --grid-size: 44px;
   --grain-alpha: 0.075;
-  --scan-alpha: 0.05;
-  --spot-alpha: 0.085;
   --halo: 0 0 32px rgb(255 255 255 / 6%);
-  --sheen: rgb(255 255 255 / 14%);
 
   --glass-bg: rgb(11 11 13 / 66%);
   --glass-blur: 10px;
@@ -253,7 +247,7 @@
 
 /* 系统要求减少动效时，装饰强度再降一档（真正的动画关闭在 motion.css）。 */
 @media (prefers-reduced-motion: reduce) {
-  :root { --aurora-alpha: 0; --scan-alpha: 0; --spot-alpha: 0; --grain-alpha: 0.02; }
+  :root { --aurora-alpha: 0; --grain-alpha: 0.02; }
 }
 
 @supports (color: oklch(50% 0.1 150)) {

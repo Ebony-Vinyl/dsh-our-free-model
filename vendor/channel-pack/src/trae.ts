@@ -3,13 +3,14 @@ import { traeErrorFields } from './trae-errors.js'
 /**
  * TRAE（字节跳动 TRAE IDE）协议常量、凭据结构与请求转换。
  *
- * ## 协议速览（来源：trae2api 逆向分析）
+ * ## 协议速览
  *
  * | 用途 | 方法 | 路径 | Host | 认证 |
  * |------|------|------|------|------|
  * | 对话（有对应档位明细） | POST | `/api/ide/v2/llm_raw_chat` | trae-api-cn.mchost.guru | Cloud-IDE-JWT |
  * | 对话（旧目录兜底） | POST | `/api/agent/v3/llm_utils_chat` | trae-api-cn.mchost.guru | Cloud-IDE-JWT |
- * | 模型列表 | POST | `/api/ide/v1/get_detail_param` | (同上) | Cloud-IDE-JWT |
+ * | 模型目录 | POST | `/api/ide/v1/batch_get_detail_param` | api5-normal.mchost.guru（网络/5xx 回退 trae-api-cn） | Cloud-IDE-JWT |
+ * | 模型列表（旧版单通道） | POST | `/api/ide/v1/get_detail_param` | trae-api-cn.mchost.guru | Cloud-IDE-JWT |
  * | 换 token | POST | `/cloudide/api/v3/trae/oauth/ExchangeToken` | api.trae.com.cn | 无（用 refreshToken） |
  * | 用户信息 | POST | `/cloudide/api/v3/trae/GetUserInfo` | (同上) | Cloud-IDE-JWT |
  * | 签到状态 | POST | `/trae/api/v2/ug/checkin_credits/status` | api.trae.cn | Cloud-IDE-JWT |
@@ -32,7 +33,14 @@ import { traeErrorFields } from './trae-errors.js'
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { jwtExpiresAtMs } from './credential-expiry.js'
-import { TRAE_CHANNELS, type TraeProduct } from './trae-product.js'
+import {
+  TRAE_CHANNELS,
+  TRAE_LSCBD_AID,
+  TRAE_LSCBD_PLATFORM,
+  TRAE_MARKET_VSCODE_VERSION,
+  TRAE_PACKAGE_TYPE,
+  type TraeProduct,
+} from './trae-product.js'
 
 // ── 端点路径 ──
 
@@ -40,10 +48,10 @@ import { TRAE_CHANNELS, type TraeProduct } from './trae-product.js'
 export const TRAE_CHAT_PATH = '/api/agent/v3/llm_utils_chat'
 /** raw_chat v2 按明细模型名选择档位。 */
 export const TRAE_RAW_CHAT_PATH = '/api/ide/v2/llm_raw_chat'
-/** raw_chat v2 已验证的 IDE 协议版本。 */
-export const TRAE_RAW_IDE_VERSION = '3.4.28'
+/** raw_chat v2 的 IDE 协议版本（对齐官方 3.4.38）。 */
+export const TRAE_RAW_IDE_VERSION = '3.4.38'
 /** raw_chat v2 对应的 IDE 版本代码。 */
-export const TRAE_RAW_IDE_VERSION_CODE = '20261130'
+export const TRAE_RAW_IDE_VERSION_CODE = '20261124'
 /** 模型列表（单通道）。 */
 export const TRAE_MODELS_PATH = '/api/ide/v1/get_detail_param'
 /**
@@ -55,20 +63,62 @@ export const TRAE_MODELS_PATH = '/api/ide/v1/get_detail_param'
 export const TRAE_BATCH_MODELS_PATH = '/api/ide/v1/batch_get_detail_param'
 
 /**
- * TRAE 模型目录请求体：**必须传全部 22 个 function**，与真实 IDE 一致。
+ * 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的目录 `functions`（11 个，顺序照抓包）。
  *
- * 只传聊天通道会让 `batch_get_detail_param` 的响应里非聊天通道条目位置错乱，
- * 甚至被解析器跳过（同因见 `trae-auth.ts` 的 `fetchModelsWithCredential`）。
+ * 这是官方 `batch_get_detail_param` 请求体的原样集合，不是本插件的可调用通道
+ * 白名单（后者见 `TRAE_CHANNELS`：目录声明某通道不代表该通道在插件推理端点下
+ * 可调用）。issue #1460 的同机抓包已推翻旧实现“必须传 22 个 function”的静态结论。
  */
 export const TRAE_CATALOG_FUNCTIONS = [
-  'ui_builder_v2', 'solo_coder', 'chat_v3', 'solo_builder',
-  'builder_v3', 'builder', 'chat', 'inline_chat', 'git_ai',
-  'custom_agent_generation', 'utils', 'code_reviewer',
-  'code_review_summary', 'solo_agent', 'solo_agent_remote',
-  'solo_work_remote', 'solo_agent_lite', 'solo_work_lite',
-  'solo_design_lite', 'solo_design_remote', 'multimodal',
-  'system_diagnosis',
+  'personal_assistant',
+  'assistant',
+  'solo_agent',
+  'solo_agent_lite',
+  'solo_coder',
+  'solo_agent_remote',
+  'solo_work_lite',
+  'solo_work_remote',
+  'solo_design_lite',
+  'solo_design_remote',
+  'builder',
 ]
+
+/** 官方目录请求体的 `access_type`。 */
+export const TRAE_CATALOG_ACCESS_TYPE = 1
+
+/**
+ * 官方目录请求体（字段与顺序照 3.4.38 抓包）。
+ *
+ * 与旧实现的差异：11 个 function、`access_type: 1`、**不含**
+ * `show_custom_model`（issue #1460）。
+ */
+export function traeCatalogRequestBody(): Record<string, unknown> {
+  return {
+    functions: [...TRAE_CATALOG_FUNCTIONS],
+    agent_type: '',
+    current_config_info: { config_name: '', is_custom_model: false },
+    mode_type: 0,
+    access_type: TRAE_CATALOG_ACCESS_TYPE,
+    ab_force_vids: '',
+    ab_autotest_advanced_mode: 0,
+  }
+}
+
+/** 目录请求的官方 Referer（抓包值，即使请求发往 api5-normal 也保持该值）。 */
+export const TRAE_CATALOG_REFERER = 'https://trae-api-cn.mchost.guru/api/ide/v1/batch_get_detail_param'
+/** 对话请求的缺省 Referer；官方页面值未在本次抓包中展开，用 TRAE 控制台兜底。 */
+export const TRAE_CHAT_REFERER = 'https://www.trae.cn/'
+
+/**
+ * 目录基址候选：优先产品配置的 `catalogHost`，其次旧的 `agentHost`。
+ *
+ * 只在两者不同时返回两个候选；调用方应仅在网络异常或 5xx 时尝试第二个。
+ */
+export function traeCatalogHosts(product: TraeProduct): string[] {
+  const primary = (product.catalogHost ?? product.agentHost).replace(/\/+$/, '')
+  const fallback = product.agentHost.replace(/\/+$/, '')
+  return primary === fallback ? [primary] : [primary, fallback]
+}
 
 
 /** ExchangeToken（refreshToken 换 accessToken）。 */
@@ -92,12 +142,11 @@ export const TRAE_LOGIN_TIMEOUT_MS = 10 * 60 * 1000
 /**
  * 签到/积分请求体的 `req_source`。
  *
- * 官方客户端按产品形态取 `2`（SOLO / Lite）或 `1`（IDE），见 `out/main.js`
- * 的 `oi(product) ? 2 : 1`。插件是 SOLO 身份（`clientId` 用 SOLO stable、
- * `auth_from: 'solo'`、默认 `function: 'solo_work_lite'`），因此取 `2`；
- * 这与既有积分余额请求体的 `req_source: 2` 一致。
+ * 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的同机抓包里，签到状态、领取与
+ * 用量请求都是 `req_source: 1`（issue #1460）。旧实现按 `out/main.js` 的
+ * `oi(product)` 静态推导取 `2`，与 3.4.38 实际流量不符。
  */
-export const TRAE_REQ_SOURCE = 2
+export const TRAE_REQ_SOURCE = 1
 
 // ── 凭据结构 ──
 
@@ -219,14 +268,47 @@ export function isTraeRefreshable(credential: TraeCredential): boolean {
 // ── 请求头构造 ──
 
 /**
+ * TTNet 追踪头（目录/对话用完整集合，签到只带抓包确认的四个）。
+ *
+ * 本机抓包只记录头名、没有展开具体值（issue #1460），因此这里生成形态合理
+ * 的随机值：`x-tt-trace-id` / `traceparent` 用 W3C `00-<32hex>-<16hex>-01`
+ * 形态，`x-flow-traceparent` 用现有 RAW 分支的 `04` 形态。它们不是凭据，
+ * 每次请求重新生成。
+ */
+function traeTraceHeaders(): Record<string, string> {
+  const trace = randomBytes(16).toString('hex')
+  const span = randomBytes(8).toString('hex')
+  return {
+    'X-Tt-Trace-Id': `00-${trace}-${span}-01`,
+    Traceparent: `00-${trace}-${span}-01`,
+    'X-Custom-Trace-Id': trace,
+    'X-Flow-Traceparent': `04-${trace}-${randomBytes(8).toString('hex')}-01`,
+    'X-Helios': randomBytes(16).toString('hex'),
+    'X-Medusa': randomBytes(16).toString('hex'),
+    'X-Neptune': randomBytes(16).toString('hex'),
+  }
+}
+
+/** 签到抓包确认的 TTNet 头（不含 traceparent / custom / flow）。 */
+function traeTtnetHeaders(): Record<string, string> {
+  const trace = randomBytes(16).toString('hex')
+  return {
+    'X-Tt-Trace-Id': `00-${trace}-${randomBytes(8).toString('hex')}-01`,
+    'X-Helios': randomBytes(16).toString('hex'),
+    'X-Medusa': randomBytes(16).toString('hex'),
+    'X-Neptune': randomBytes(16).toString('hex'),
+  }
+}
+
+/**
  * 构造 SOLO 对话/模型列表请求头。
  *
- * 对齐官方 TRAE CN 1.107.1 客户端 `harness.dll` 的头字段表（`x-harness` 等
- * Rust 侧共享头）：`Authorization` / `x-ide-token` / `x-app-id` / `x-app-version`
- * / `User-Agent` / `x-device-id` / `x-machine-id` / `x-device-cpu` /
- * `x-device-brand` / `x-device-type` / `x-os-version` / `x-ide-version` /
- * `x-ide-version-code` / `x-app-version-code` / `x-ide-version-type` /
- * `Request-Traffic-Type` / `x-plugin-channel` / `x-user-region` / `X-Request-ID`。
+ * 对齐官方 TRAE CN 1.107.1 / appVersion 3.4.38 的同机抓包（issue #1460）：
+ * `x-app-version` / `x-ide-version` 都是 `3.4.38`（不再是 `default` /
+ * `0.1.52`），并补齐 `package-type`、`x-bridge-transport`、`x-harness`、
+ * `x-agent-host-type`、`x-lgw-req-sdk-type`、`x-lscbd-*`、`x-request-id`
+ * （`req_<uuid>`）、`referer`、`accept-encoding`、`sec-fetch-*` 与 TTNet
+ * 追踪头。UA 由产品配置提供（`TraeClient/TTNet`）。
  *
  * ## 与官方客户端的差异（A/B 实证，issue #1342）
  *
@@ -234,45 +316,59 @@ export function isTraeRefreshable(credential: TraeCredential): boolean {
  *   chat 与模型列表均正常（2 轮 × 2 账号）。`Authorization: Cloud-IDE-JWT`
  *   与 `x-ide-token` 已各带一次 access token，无需第三份拷贝。
  * - **不再发送 `X-Uid`**：官方头表中不存在；同上实测无影响。
- * - `x-ide-version-code` 与 `x-ide-version` 必须**成对**。实测只把
- *   `x-ide-version-code` 改成客户端的 `20260212`（版本仍为 0.1.52）会稳定
- *   返回 `4001 param is invalid`（2/2 轮），所以版本字段保持本产品的取值，
- *   不要单方面对齐。
+ * - 版本三件套（`x-app-version` / `x-ide-version` / `-code`）跟随产品配置；
+ *   3.4.38 的官方组合是 `3.4.38` + `20261124`。
  *
  * @param machineIdGeneration 机器指纹轮换代次（**默认 0 = 不轮换**）。
  *   仅当显式启用 `DSH_TRAE_ROTATE_MACHINE_ID=1` 时应为非 0，见
  *   {@link deriveRotatingMachineId} 对取舍的说明。
+ * @param referer 请求 Referer；目录调用传 {@link TRAE_CATALOG_REFERER}，
+ *   对话缺省用 {@link TRAE_CHAT_REFERER}。
  */
 export function traeSOLOHeaders(
   credential: TraeCredential,
   product: TraeProduct,
   stream: boolean,
   machineIdGeneration = 0,
+  referer: string = TRAE_CHAT_REFERER,
 ): Record<string, string> {
-  const headers: Record<string, string> = {
+  return {
     'Content-Type': 'application/json',
     Accept: stream ? 'text/event-stream' : 'application/json',
+    'Accept-Encoding': 'gzip, deflate, br, zstd',
     'User-Agent': product.userAgent,
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
     'X-Ide-Token': credential.access_token,
     'X-App-Id': product.appId,
-    'X-App-Version': 'default',
+    'X-App-Version': product.ideVersion,
+    'App-Version': product.ideVersion,
+    'X-App-Version-Code': product.ideVersionCode,
     'X-Ide-Version': product.ideVersion,
     'X-Ide-Version-Code': product.ideVersionCode,
-    'X-App-Version-Code': product.ideVersionCode,
     'X-Ide-Version-Type': 'stable',
+    'Package-Type': TRAE_PACKAGE_TYPE,
+    'X-Bridge-Transport': 'aha',
+    'X-Harness': '1',
+    'X-Agent-Host-Type': '0',
+    'X-Lgw-Req-Sdk-Type': '3',
+    'X-Lscbd-Aid': TRAE_LSCBD_AID,
+    'X-Lscbd-Platform': TRAE_LSCBD_PLATFORM,
     'X-Device-Cpu': product.deviceCpu,
     'X-Device-Type': product.deviceType,
     'X-OS-Version': product.osVersion,
     'X-Device-Brand': product.deviceBrand,
+    'X-Machine-Id': deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration),
+    'X-Device-Id': traeChatDeviceId(credential),
     'Request-Traffic-Type': 'prod',
     'X-Plugin-Channel': 'icube-ai',
     'X-User-Region': 'CN',
-    'X-Request-ID': uuidV4(),
+    'X-Request-ID': `req_${randomUUID()}`,
+    Referer: referer,
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'cross-site',
+    ...traeTraceHeaders(),
   }
-  headers['X-Machine-Id'] = deriveRotatingMachineId(traeChatMachineId(credential), machineIdGeneration)
-  headers['X-Device-Id'] = traeChatDeviceId(credential)
-  return headers
 }
 
 /**
@@ -292,18 +388,17 @@ export function traeRawChatHeaders(
   machineIdGeneration = 0,
 ): Record<string, string> {
   const base = traeSOLOHeaders(credential, product, true, machineIdGeneration)
-  const trace = randomBytes(16).toString('hex')
   return {
     ...base,
+    'X-App-Version': TRAE_RAW_IDE_VERSION,
+    'App-Version': TRAE_RAW_IDE_VERSION,
     'X-Ide-Version': TRAE_RAW_IDE_VERSION,
     'X-Ide-Version-Code': TRAE_RAW_IDE_VERSION_CODE,
     'X-App-Version-Code': TRAE_RAW_IDE_VERSION_CODE,
     'X-Plugin-Channel': 'desktop',
     'X-App-Function': channel,
     'X-Ide-Function': channel,
-    'X-Request-Id': randomUUID(),
-    'X-Custom-Trace-Id': trace,
-    'X-Flow-Traceparent': `04-${trace}-${randomBytes(8).toString('hex')}-01`,
+    'X-Request-ID': `req_${randomUUID()}`,
   }
 }
 
@@ -329,6 +424,29 @@ export function traeChatMachineId(credential: TraeCredential): string {
   const raw = typeof credential.machine_id === 'string' ? credential.machine_id.trim().toLowerCase() : ''
   if (/^[0-9a-f]{64}$/.test(raw)) return raw
   return createHash('sha256').update(`trae-chat-machine:${traeChatIdentitySeed(credential)}`, 'utf8').digest('hex')
+}
+
+/**
+ * 签到请求的 `vscode-sessionid`：按账号稳定派生的 64 位 hex。
+ *
+ * 官方客户端使用真实 VSCode 会话 ID；插件没有该会话，用账号种子派生一个
+ * 稳定值，既满足 64 hex 形态，也保证账号之间互不相同。
+ */
+export function traeVscodeSessionId(userId: string): string {
+  return createHash('sha256').update(`trae-vscode-session:${userId}`, 'utf8').digest('hex')
+}
+
+/**
+ * 签到请求的 `x-market-user-id`：官方值是 UUID 形态。
+ *
+ * 插件只有 TRAE uid，不能直接把它当 UUID 发；按账号稳定派生一个 UUID 形态
+ * 的值，既满足官方头形态，也保证同一账号跨请求一致、不同账号互不相同。
+ */
+export function traeMarketUserId(userId: string): string {
+  const hex = createHash('sha256').update(`trae-market-user:${userId}`, 'utf8').digest('hex')
+  // 固定 version=4 与 variant=8/9/a/b，避免只是一个“像 UUID”的随机串。
+  const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
 export function traeChatIdentitySeed(credential: Partial<Pick<TraeCredential, 'uid' | 'machine_id' | 'device_id'>>): string {
@@ -367,35 +485,27 @@ export function traeUgHeaders(
 }
 
 /**
- * 构造签到/积分请求头（对齐官方 TRAE CN 1.107.1 客户端 `_requestCheckinCredits`）。
+ * 构造签到/积分请求头（对齐官方 TRAE CN 1.107.1 / appVersion 3.4.38 抓包）。
  *
- * ## 官方客户端实际发送的头（`out/main.js`）
+ * ## 官方 status 请求（issue #1460）
  *
- * `_buildRequestConfig(token)` 只给出 `Content-Type` + `Authorization`，随后
- * `_applyUgDeviceHeaders()` 再补 5 个设备头（值**原样**发送，不做百分号编码）：
+ * `POST https://api.trae.cn/trae/api/v2/ug/checkin_credits/status`，body
+ * `{"req_source":1}`，带 **29 个请求头**：Market/VSCode
+ * （`x-market-client-id` / `x-market-user-id` / `vscode-sessionid` /
+ * `accept-language` / `user-agent`）、版本与包类型（`x-app-version` /
+ * `app-version` / `package-type`）、区域/请求 ID/SDK、渠道
+ * （`x-lscbd-aid` / `x-lscbd-platform`）、设备（brand/cpu/id/type/os-version）、
+ * `authorization` / `content-type` 与 TTNet 追踪头。
  *
- * | 头 | 客户端取值 |
- * |---|---|
- * | `x-device-id` | `iCubeDeviceRegisterMainService.guaranteedDeviceId` |
- * | `x-device-brand` | `device_model`（剥掉控制字符） |
- * | `x-device-type` | `os_name` |
- * | `x-os-version` | `os_version` |
- * | `x-app-version` | `app_version` |
+ * 旧实现（#1342/#1355）依据 `out/main.js` 静态推导只发 7 个头，并称官方
+ * 签到路径不发 Market/TTNet 头；3.4.38 同机抓包已推翻该结论。这里按抓包
+ * 补齐，但保留插件自己的稳定设备身份：
+ * - `X-Device-Id`：按 user_id 确定性派生的 15 位数字（#1169/#1174/#1218）；
+ * - `X-Machine-Id`：64 位 hex，稳定不随 token 轮换；
+ * - `vscode-sessionid`：64 位 hex，按账号派生（插件没有真实 VSCode 会话）。
  *
- * 早期实现照抄 trae-mate 的「完整客户端头」共 21 个，其中
- * `X-Market-*` / `X-Lscbd-*` / `X-Lgw-Req-Sdk-Type` / `Package-Type` /
- * `X-Tt-Trace-Id` / `Vscode-Sessionid` / `X-Request-Id` / `Sec-Fetch-*` /
- * `Accept-Encoding` / `Accept-Language` / `User-Agent` 在签到路径上
- * **官方客户端一个都不发**（issue #1342）。A/B 实测（3 个真实账号、
- * 交错多轮）：删掉这些头、补上 5 个设备头后响应完全一致，既没有变差
- * 也没有变好——`1001 not able to authenticate` 与头形态无关。
- *
- * `X-Device-Id` 仍用**按 uid 派生的 15 位数字**：官方客户端用设备注册号，
- * 但插件没有设备注册流程；派生值让每个账号各有独立设备号，是 #1174/#1215
- * 已验证的行为，本 issue 不改回去（参见 {@link traeChatDeviceId}）。
- *
- * `x-app-version` 发本产品的 `product.ideVersion`，与对话头的 `X-Ide-Version`
- * 保持同一身份；客户端发宿主 `appVersion`（`3.4.33`），A/B 两者都可成功。
+ * `x-app-version` / `app-version` 发 `product.ideVersion`（3.4.38），
+ * 与目录/对话头保持同一身份。
  *
  * @param userId 账号 user_id，用于确定性派生设备身份（每个账号独立）
  */
@@ -404,14 +514,34 @@ export function traeCheckinHeaders(
   product: TraeProduct,
   userId: string,
 ): Record<string, string> {
+  const identity = userId.length > 0 ? userId : traeChatIdentitySeed(credential)
   return {
-    'Content-Type': 'application/json',
+    'Accept-Encoding': 'gzip, deflate, br, zstd',
+    'Accept-Language': 'zh-CN',
+    'App-Version': product.ideVersion,
     Authorization: `Cloud-IDE-JWT ${credential.access_token}`,
-    'X-Device-Id': deriveDeviceId15(userId),
+    'Content-Type': 'application/json',
+    'Package-Type': TRAE_PACKAGE_TYPE,
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'cross-site',
+    'User-Agent': `VSCode ${TRAE_MARKET_VSCODE_VERSION} (Trae CN)`,
+    'Vscode-Sessionid': traeVscodeSessionId(identity),
     'X-App-Version': product.ideVersion,
     'X-Device-Brand': product.deviceBrand,
+    'X-Device-Cpu': product.deviceCpu,
+    'X-Device-Id': deriveDeviceId15(identity),
     'X-Device-Type': product.deviceType,
+    'X-Lgw-Req-Sdk-Type': '3',
+    'X-Lscbd-Aid': TRAE_LSCBD_AID,
+    'X-Lscbd-Platform': TRAE_LSCBD_PLATFORM,
+    'X-Machine-Id': traeChatMachineId(credential),
+    'X-Market-Client-Id': `VSCode ${TRAE_MARKET_VSCODE_VERSION}`,
+    'X-Market-User-Id': traeMarketUserId(identity),
     'X-OS-Version': product.osVersion,
+    'X-Request-Id': randomUUID(),
+    'X-User-Region': 'CN',
+    ...traeTtnetHeaders(),
   }
 }
 
@@ -461,16 +591,6 @@ function seededStream(seed: string, salt: string, nbytes: number): number[] {
 function seededDigits(n: number, seed: string, salt: string): string {
   const bs = seededStream(seed, salt, n)
   return bs.map((b) => (b % 10).toString()).join('')
-}
-
-/**
- * 生成 UUID v4（随机，非确定性）。
- */
-function uuidV4(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
-  })
 }
 
 /**
@@ -1276,7 +1396,7 @@ export function parseTraeModelList(body: unknown): TraeRemoteModel[] {
 /**
  * 解析 `batch_get_detail_param`（**多通道**）响应。
  *
- * 真实 CN IDE 用的就是这个端点：一次请求传 22 个 `functions`，响应形如
+ * 真实 CN IDE 3.4.38 用的就是这个端点：一次请求传 11 个 `functions`，响应形如
  * `{ function_configs: [{ function, config_info_list: [...] }, …] }`，
  * **每个 function 各自一套模型目录**。实测（2026-09-19，7 个对话通道）：
  *
@@ -1317,9 +1437,8 @@ export function parseTraeModelList(body: unknown): TraeRemoteModel[] {
  *
  * ⚠️ **第一条是 Issue IKJOZ7 的修复点**：`channelPriority` 此前**只用于排序**
  * （规则 2 的择优），不参与准入 —— 于是「目录声明了什么通道，就照着发什么通道」，
- * 而 22 个 function 里有一半在本插件的推理端点下不可调用（实测 `chat` →
- * `4023 the model is unknown`、`builder` → `4001 param is invalid`、
- * `inline_chat` → `3003 model service is unavailable`）。用户选中那些模型必然
+ * 而目录的 11 个 function 里仍有一部分在本插件的推理端点下不可调用（实测 `builder` →
+ * `4001 param is invalid`）。用户选中那些模型必然
  * 失败，且错误文案指向**模型**、极易被误判成「这个模型坏了」。
  * 现在它**同时是白名单**：不在表内的通道**整个丢弃**（连同其独有模型）。
  *

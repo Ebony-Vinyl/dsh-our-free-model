@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    Our Free Model · 独立端控制台 — 用量统计
 
-   六张累计指标卡（错峰入场）、每日趋势图（逐柱生长 + 悬停读数）、
+   六张累计指标卡、每日趋势图（逐柱生长 + 悬停读数）、
    按模型统计表（冻结首列 + 数字列等宽 + 行悬停）。
 
    这个文件原先 1505 行，叠了「纸面/深海」两套世界观、五层补丁和
@@ -21,16 +21,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-/* 指标卡复用概览页的 .ov-metric 骨架，这里只补错峰入场 */
-.usage-metrics .ov-metric {
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
-}
-.usage-metrics .ov-metric:nth-child(1) { animation-delay: 0ms; }
-.usage-metrics .ov-metric:nth-child(2) { animation-delay: 45ms; }
-.usage-metrics .ov-metric:nth-child(3) { animation-delay: 90ms; }
-.usage-metrics .ov-metric:nth-child(4) { animation-delay: 135ms; }
-.usage-metrics .ov-metric:nth-child(5) { animation-delay: 180ms; }
-.usage-metrics .ov-metric:nth-child(6) { animation-delay: 225ms; }
 /* 指标卡的内容节奏由 system/overview.css 的 .ov-metric 定义 ——
    用量页与概览页共用同一张卡，这里不重复声明。 */
 
@@ -46,7 +36,6 @@
   background: var(--bg-2);
   font-size: 11px;
   color: var(--fg-2);
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) 90ms both;
 }
 .usage-scope > span { display: inline-flex; align-items: center; gap: 6px; }
 .usage-scope > span + span {
@@ -91,7 +80,6 @@
 .usage-trend {
   display: flex;
   flex-direction: column;
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) 120ms both;
 }
 .usage-trend .channel-filters button {
   font-variant-numeric: tabular-nums;
@@ -223,7 +211,6 @@
   contain-intrinsic-size: auto 820px;
   display: flex;
   flex-direction: column;
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) 160ms both;
 }
 
 .usage-stale { margin: 0; color: var(--fg-2); font-size: 11.5px; }
@@ -423,10 +410,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .usage-metrics .ov-metric,
-  .usage-scope,
-  .usage-trend,
-  .usage-model-panel,
   .usage-feedback,
   .usage-day-bar,
   .usage-empty > svg {

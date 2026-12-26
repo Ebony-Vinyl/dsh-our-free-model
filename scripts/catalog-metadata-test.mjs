@@ -221,9 +221,21 @@ test('cache rows keep the effective catalog and modalities readable by the older
   assert.deepEqual(freeListingRows(cache), cache, 'projecting an already cached row preserves its exact fields')
 })
 
+test('free Chat accepts a flat effort menu and preserves the default through the cache (#1073)', () => {
+  const row = { id: 'mystery-x-free', reasoning_efforts: ['none', 'disabled', 'minimal', 'low', 'high'], default_reasoning_effort: 'low' }
+  const [entry] = buildCatalog([row])
+  assert.deepEqual(entry.efforts, ['disabled', 'minimal', 'low', 'high'])
+  assert.equal(entry.canDisableThinking, true)
+  assert.equal(defaultEffortFor(entry), 'low')
+  assert.deepEqual(buildCatalog(freeListingRows([row])), [entry])
+  assert.equal(defaultEffortFor(buildCatalog([{ ...row, default_reasoning_effort: 'none' }])[0]), 'disabled')
+  assert.equal(defaultEffortFor(buildCatalog([{ ...row, default_reasoning_effort: undefined }])[0]), 'minimal')
+  assert.equal(buildCatalog([{ ...row, id: 'muse-spark-1.3-contributor-free' }])[0].efforts, undefined)
+  assert.equal(buildCatalog([{ ...row, reasoning: false }])[0].efforts, undefined)
+  assert.deepEqual(buildCatalog([{ ...row, id: 'deepseek-v4.1-flash-free' }])[0].efforts, ['disabled', 'low', 'high', 'max'])
+})
+
 test('a flat reasoning_efforts ladder is left as it was (EAC rows)', () => {
-  // Only the models.dev ladder is completed with a patch and a default; the
-  // flat EAC field keeps its previous shape, so no new field reaches the wire.
   const caps = upstreamCapabilities({ reasoning_efforts: ['none', 'low', 'high'] })
   assert.deepEqual(caps.efforts, ['none', 'low', 'high'])
   assert.equal(caps.effortPatch, undefined)

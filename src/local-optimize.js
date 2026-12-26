@@ -38,6 +38,19 @@ const SUBCOMMAND_TAKING = new Set(['git', 'npm', 'docker', 'kubectl', 'cargo', '
 /** Commands whose non-flag arguments are all file paths. */
 const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'bat', 'type'])
 
+/**
+ * Reader flags that consume the next word as their value, per command.
+ *
+ * `head -n 5 file` and `tail -c 512 file` are the modern spellings, and the
+ * `5`/`512` beside them is a count, not a path. The table is keyed by command
+ * because the same letter means different things: `cat -n file` numbers the
+ * lines and takes no value, so a shared list would swallow the file there.
+ */
+const READER_VALUE_FLAGS = new Map([
+  ['head', new Set(['-n', '-c', '--lines', '--bytes'])],
+  ['tail', new Set(['-n', '-c', '-s', '--lines', '--bytes', '--sleep-interval', '--pid', '--max-unchanged-stats'])],
+])
+
 /** `grep` flags that consume the following word as their value rather than as a path. */
 const GREP_VALUE_FLAGS = new Set(['-e', '-f', '-m', '-A', '-B', '-C', '--regexp'])
 
@@ -110,9 +123,14 @@ function commandStart(words) {
   return index
 }
 
+/** The last path segment of an executable, exactly as it was typed. */
+function executableBase(word) {
+  return word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1)
+}
+
 /** The last path segment of an executable, lowercased, so `/usr/bin/CAT` is `cat`. */
 function executableName(word) {
-  return word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1).toLowerCase()
+  return executableBase(word).toLowerCase()
 }
 
 /**
@@ -134,7 +152,11 @@ export function extractCommandPrefix(command) {
   const second = words[start + 1]
   // An unterminated quote leaves no reliable second word, so report only the first.
   if (parsed === null) return first
-  if (SUBCOMMAND_TAKING.has(first) && second !== undefined) {
+  // `SUBCOMMAND_TAKING` is a list of command names, so it is matched against the
+  // basename — the case stays as typed, like the set itself. Matching the whole
+  // word meant `/usr/bin/git status` reported only the executable and dropped
+  // the operation, which is the half a permission prompt is asking about.
+  if (SUBCOMMAND_TAKING.has(executableBase(first)) && second !== undefined) {
     return second.startsWith('-') ? first : `${first} ${second}`
   }
   return words.slice(0, start + 1).join(' ')
@@ -157,8 +179,13 @@ export function extractFilepathsFromCommand(command, output) {
   const name = executableName(words[start])
   const paths = []
   if (FILE_READERS.has(name)) {
+    const valueFlags = READER_VALUE_FLAGS.get(name)
+    let options = true
     for (let index = start + 1; index < words.length; index += 1) {
-      if (!words[index].startsWith('-')) paths.push(words[index])
+      const word = words[index]
+      if (options && word === '--') options = false
+      else if (options && valueFlags?.has(word)) index += 1
+      else if (word !== '-' && (!options || !word.startsWith('-'))) paths.push(word)
     }
   } else if (name === 'grep') {
     let patternGiven = false

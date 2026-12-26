@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { protectDirectory, boundary, writeAtomic, managerLock, plain } from '../../src/plugin-platform/helpers/filesystem.mjs'
-import { fail, privateJson, publicJson } from './contracts.mjs'
+import { LocalHubError, fail, privateJson, publicJson } from './contracts.mjs'
 
 export async function openHubStore({ dataDir, protect = protectDirectory, signal } = {}) {
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) fail('LH_INVALID_INPUT')
@@ -71,7 +71,7 @@ export async function openHubStore({ dataDir, protect = protectDirectory, signal
       const directory = record(area, name)
       const operation = pending.then(async () => {
         if (closed) fail('LH_CLOSED', 503)
-        const file = await boundary(path.join(root, area), name)
+        const file = await boundary(directory, name)
         const stat = await plain(file, { missing: true })
         if (!stat) return false
         try {

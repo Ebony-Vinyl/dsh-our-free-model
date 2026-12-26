@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import http from 'node:http';
+import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
+import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { bunFetch, bunWorkerPath, findBunExecutable, bunExecutableCandidates } from '../src/bun-fetch.js';
 
@@ -38,6 +42,7 @@ await once(server, 'listening');
 const base = `http://127.0.0.1:${server.address().port}`;
 let passed = 0;
 async function test(name, fn) {
+  deadline.refresh();
   await fn();
   passed++;
   console.log(`ok ${passed} - ${name}`);
@@ -51,6 +56,24 @@ function nativeFixture(file, platform = process.platform) {
   const header = Buffer.alloc(128);
   header.writeUInt32BE({ win32: 0x4d5a9000, darwin: 0xcffaedfe, linux: 0x7f454c46 }[platform]);
   fs.writeFileSync(file, header, { mode: 0o755 });
+}
+function nodePreload(source) {
+  return `--import=data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
+}
+async function withNodePreload(source, fn) {
+  const previous = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = nodePreload(source);
+  try { return await fn(); } finally {
+    if (previous === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = previous;
+  }
+}
+function stderrExitPreload(text, code) {
+  return `await new Promise(resolve => process.stderr.write(${JSON.stringify(text)}, resolve));
+await new Promise(resolve => setTimeout(resolve, 20));
+process.exit(${code});`;
+}
+function throwingFetchPreload(expression) {
+  return `globalThis.fetch = async () => { throw ${expression}; };`;
 }
 const nodeOptions = { executable: process.execPath };
 const call = (path, init = {}, options = nodeOptions) => bunFetch(base + path, init, options);
@@ -245,6 +268,122 @@ try {
       });
     } finally { if (old === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = old; }
     await assert.rejects(call('/echo', {}, { executable: 'missing-bun-executable-123456' }), /Bun worker failed to start/);
+  });
+  await test('worker non-zero exit before headers reports sanitized code and never leaks stderr', async () => {
+    const secret = 'https://user:PASSWORD@example.invalid/path?token=SECRET_1428';
+    await withNodePreload(stderrExitPreload(secret + '\n', 7), async () => {
+      await assert.rejects(call('/echo'), error => {
+        assert.match(error.message, /^Bun worker failed before completing the response\./);
+        assert.match(error.message, /\(code=7\)$/);
+        assert.equal(error.message, 'Bun worker failed before completing the response. (code=7)');
+        assert.doesNotMatch(error.message, /PASSWORD|SECRET_1428|example\.invalid|https?:\/\//);
+        return true;
+      });
+    });
+  });
+  await test('worker fetch failure reports only allowlisted sanitized reason', async () => {
+    await assert.rejects(bunFetch('not a valid url?token=SECRET_URL_TOKEN', {}, nodeOptions), error => {
+      assert.match(error.message, /^Bun worker failed before completing the response\./);
+      assert.equal(error.message, 'Bun worker failed before completing the response. (code=1, reason=invalid_request)');
+      assert.doesNotMatch(error.message, /SECRET_URL_TOKEN|not a valid url/);
+      return true;
+    });
+  });
+  await test('worker sanitized reason token is parsed from bounded stderr', async () => {
+    await withNodePreload(stderrExitPreload('OFM_BUN_ERROR=tls\n', 1), async () => {
+      await assert.rejects(call('/echo'), error => {
+        assert.equal(error.message, 'Bun worker failed before completing the response. (code=1, reason=tls)');
+        return true;
+      });
+    });
+  });
+  await test('invalid or oversized worker reason tokens are ignored', async () => {
+    const cases = [
+      ['invalid characters', 'OFM_BUN_ERROR=SECRET_URL?token=1\n', /SECRET_URL|token=1/],
+      ['not allowlisted', 'OFM_BUN_ERROR=not_allowed\n', /not_allowed/],
+      ['oversized', `OFM_BUN_ERROR=${'a'.repeat(80)}\n`, /aaaaaaaa/],
+      ['extra lines', 'SECRET_LINE\nOFM_BUN_ERROR=tls\n', /SECRET_LINE|reason=/],
+    ];
+    for (const [name, stderr, forbidden] of cases) {
+      await withNodePreload(stderrExitPreload(stderr, 1), async () => {
+        await assert.rejects(call('/echo'), error => {
+          assert.equal(error.message, 'Bun worker failed before completing the response. (code=1)', name);
+          assert.doesNotMatch(error.message, forbidden, name);
+          return true;
+        });
+      });
+    }
+  });
+  await test('refused loopback port reports connect without leaking the request URL', async () => {
+    const scratch = net.createServer();
+    scratch.listen(0, '127.0.0.1');
+    await once(scratch, 'listening');
+    const port = scratch.address().port;
+    await new Promise(resolve => scratch.close(resolve));
+    await assert.rejects(bunFetch('http://127.0.0.1:' + port + '/secret-path?token=fixture-secret', {}, nodeOptions), error => {
+      assert.equal(error.message, 'Bun worker failed before completing the response. (code=1, reason=connect)');
+      assert.doesNotMatch(error.message, /secret-path|fixture-secret|127\.0\.0\.1/);
+      return true;
+    });
+  });
+  await test('network failures are classified from the cause chain, not the bare TypeError', async () => {
+    const cases = [
+      ['dns', "Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })"],
+      ['tls', "Object.assign(new TypeError('fetch failed'), { cause: { code: 'CERT_HAS_EXPIRED' } })"],
+      ['connect', "Object.assign(new TypeError('fetch failed'), { cause: new AggregateError([Object.assign(new Error('connect failed'), { code: 'ECONNREFUSED' })]) })"],
+      ['worker_error', "Object.assign(new TypeError('fetch failed'), { cause: { code: 'SOME_UNKNOWN' } })"],
+      ['invalid_request', "new TypeError('fetch failed')"],
+    ];
+    for (const [reason, expression] of cases) {
+      await withNodePreload(throwingFetchPreload(expression), async () => {
+        await assert.rejects(call('/echo'), error => {
+          assert.equal(error.message, 'Bun worker failed before completing the response. (code=1, reason=' + reason + ')', expression);
+          return true;
+        });
+      });
+    }
+  });
+  await test('cyclic cause graphs stay bounded and fall back to worker_error', async () => {
+    await withNodePreload("const error = new TypeError('fetch failed'); error.cause = error; globalThis.fetch = async () => { throw error; };", async () => {
+      await assert.rejects(call('/echo'), error => {
+        assert.equal(error.message, 'Bun worker failed before completing the response. (code=1, reason=worker_error)');
+        return true;
+      });
+    });
+  });
+  await test('worker close signal is surfaced only when allowlisted', async () => {
+    const originalSpawn = childProcess.spawn;
+    const fakeChild = exitSignal => {
+      const child = new EventEmitter();
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.exitCode = null;
+      child.signalCode = null;
+      child.kill = () => {};
+      child.stdin.once('finish', () => {
+        child.signalCode = exitSignal;
+        child.emit('close', null, exitSignal);
+      });
+      return child;
+    };
+    try {
+      childProcess.spawn = () => fakeChild('SIGTERM');
+      syncBuiltinESMExports();
+      await assert.rejects(bunFetch('http://127.0.0.1:1/', {}, { executable: process.execPath }), error => {
+        assert.equal(error.message, 'Bun worker failed before completing the response. (signal=SIGTERM)');
+        return true;
+      });
+      childProcess.spawn = () => fakeChild('SIGSECRET');
+      syncBuiltinESMExports();
+      await assert.rejects(bunFetch('http://127.0.0.1:1/', {}, { executable: process.execPath }), error => {
+        assert.equal(error.message, 'Bun worker failed before completing the response.');
+        return true;
+      });
+    } finally {
+      childProcess.spawn = originalSpawn;
+      syncBuiltinESMExports();
+    }
   });
   await test('worker survives a temp sweep: missing file is re-materialized', async () => {
     // A fresh module instance has its own memoized path, so this exercises the

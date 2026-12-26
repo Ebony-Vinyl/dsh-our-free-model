@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { mock } from 'node:test'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { createRuntimeStores, createModelRuntime } from '../src/core/runtime.js'
 import { lane } from '../src/eac.js'
 
@@ -24,7 +26,7 @@ for (const [key, value] of Object.entries(marks)) assert.equal(list(ids)[0][key]
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-eac-metadata-'))
 const logger = { warn() {}, info() {} }
 const row = { ...marks, id: 'openai/runtime-fixture', context_length: 400000, max_output: 64000, modalities: { input: ['text', 'image'] } }
-const credential = () => ({ mode: 'worker', base: 'https://fixture.invalid/eac/v1', signingSecret: 'ab'.repeat(32) })
+const credential = () => ({ mode: 'worker', base: 'https://fixture.invalid/eac/v1', signingSecret: 'ab'.repeat(32), userToken: null })
 const saved = lane.fetch
 let stores, runtime
 try {
@@ -51,7 +53,83 @@ try {
   assert.ok(runtime.catalog.some(model => model.id === 'openai/legacy-fixture'))
   assert.ok(!runtime.catalog.some(model => model.id.includes('[object ')))
   console.log('ok EAC row context/output/image metadata persists across refresh/restart; legacy ID cache remains supported')
+  runtime.dispose()
+  const interval = 30 * 60_000
+  const replacement = { ...row, id: 'openai/replacement' }
+  const published = []
+  let userToken = null
+  let calls = 0
+  let finish
+  let signal
+  lane.fetch = async (url, options) => {
+    assert.equal(new URL(url).pathname, '/eac/v1/models')
+    calls++
+    signal = options.signal
+    return new Promise(resolve => { finish = resolve })
+  }
+  mock.timers.enable({ apis: ['setInterval'] })
+  runtime = createModelRuntime({ ...stores, logger, sealedCredential: () => ({ ...credential(), userToken }),
+    onTopology: () => published.push(runtime.state().catalog.filter(model => model.channel === 'eac').map(model => model.id)),
+    accountChannelRuntime: { catalog: () => [], refresh: () => assert.fail('unexpected account refresh') },
+  })
+  runtime.startSealedRefresh()
+  runtime.startSealedRefresh()
+  mock.timers.tick(interval - 1)
+  assert.equal(calls, 0)
+  mock.timers.tick(1)
+  assert.equal(calls, 1)
+  finish(new Response('unavailable', { status: 503 }))
+  await nextTurn()
+  assert.deepEqual(published.at(-1), ['openai/legacy-fixture'])
+  mock.timers.tick(interval)
+  const concurrent = runtime.refreshSealedLane()
+  assert.equal(calls, 2)
+  finish(Response.json({ data: [replacement] }))
+  await concurrent
+  assert.deepEqual(published.at(-1), [replacement.id])
+  assert.deepEqual(stores.catalogStore.get().sealIds, [replacement])
+  assert.ok(runtime.publicModelRows().some(model => model.id === replacement.id))
+  assert.ok(!runtime.publicModelRows().some(model => model.id === 'openai/legacy-fixture'))
+  mock.timers.tick(interval)
+  assert.equal(calls, 3)
+  finish(Response.json({ data: [{}, { id: '   ' }] }))
+  await nextTurn()
+  assert.deepEqual(published.at(-1), [replacement.id])
+  const malformed = runtime.refreshSealedLane()
+  finish(Response.json({ error: { message: 'temporarily unavailable' }, models: [] }))
+  await malformed
+  assert.deepEqual(published.at(-1), [replacement.id])
+  mock.timers.tick(interval)
+  assert.equal(calls, 5)
+  finish(Response.json({ data: [] }))
+  await nextTurn()
+  assert.deepEqual(published.at(-1), [])
+  mock.timers.tick(interval)
+  assert.equal(calls, 6)
+  runtime.dispose()
+  assert.equal(signal.aborted, true)
+  finish(Response.json({ data: [row] }))
+  await nextTurn()
+  mock.timers.tick(interval)
+  assert.equal(calls, 6)
+  assert.deepEqual(stores.catalogStore.get().sealIds, [])
+  console.log('ok EAC 30-minute refresh keeps cache on failure, replaces equal-size rosters, coalesces requests and stops on disposal')
+
+  runtime = createModelRuntime({ ...stores, logger, sealedCredential: () => ({ ...credential(), userToken }) })
+  const previous = runtime.refreshSealedLane()
+  const finishPrevious = finish
+  userToken = 'fixture-new-user'
+  const current = runtime.refreshSealedLane()
+  assert.notEqual(finishPrevious, finish)
+  finish(Response.json({ data: [replacement] }))
+  await current
+  finishPrevious(Response.json({ data: [row] }))
+  await previous
+  assert.deepEqual(stores.catalogStore.get().sealIds, [replacement])
+  assert.deepEqual(runtime.catalog.filter(model => model.channel === 'eac').map(model => model.id), [replacement.id])
+  console.log('ok EAC late responses from a previous login cannot replace the new roster')
 } finally {
+  mock.timers.reset()
   runtime?.dispose(); stores?.dispose(); lane.fetch = saved
   fs.rmSync(directory, { recursive: true, force: true })
 }

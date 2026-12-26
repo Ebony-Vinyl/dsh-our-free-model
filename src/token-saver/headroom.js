@@ -310,7 +310,8 @@ function projectResponsesInput(body) {
   const messages = []
   for (const item of body.input) {
     const text = textOfOpenAiContent(item?.content) ?? ''
-    messages.push({ role: item?.role === 'assistant' ? 'assistant' : 'user', content: text })
+    const role = ['assistant', 'system', 'developer'].includes(item?.role) ? item.role : 'user'
+    messages.push({ role, content: text })
     slots.push({ kind: 'message', item })
   }
   return { messages, slots }
@@ -334,13 +335,11 @@ function applyResponsesInput(slots, compressed, diagnostics) {
       return false
     }
     const item = slots[index].item
-    updates.push({
-      item,
-      partType: typeof item.content?.[0]?.type === 'string' && item.content[0].type === 'output_text' ? 'output_text' : 'input_text',
-      text,
-    })
+    const type = item.content?.[0]?.type === 'output_text' ? 'output_text' : 'input_text'
+    const content = typeof item.content === 'string' ? text : [{ type, text }]
+    updates.push({ item, content })
   }
-  for (const update of updates) update.item.content = [{ type: update.partType, text: update.text }]
+  for (const update of updates) update.item.content = update.content
   return true
 }
 

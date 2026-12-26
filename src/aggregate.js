@@ -308,12 +308,21 @@ function stringList(value) {
 
 function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
   const row = provider.models.find(model => model.id === modelId) ?? null
-  const { id, ...fields } = menuFields({ ...meta, reasoning: meta.reasoning ?? row?.reasoning })
+  const reportedVision = evidence?.capabilities?.vision
+  const listedModalities = Array.isArray(meta.inputModalities) ? meta.inputModalities : undefined
+  // A scope-bound listing from an ordinary user-key provider is capability
+  // evidence for that exact model. Keep C10/managed-local and EAC checks on
+  // their existing trusted evidence path; a remote listing must not elevate
+  // those protected routes.
+  const userKeyListing = provider.auth.kind === 'apiKey' && provider.id !== 'eac_models' && managed === null
+    ? listedModalities : undefined
+  const { id, inputModalities, ...menu } = menuFields({ ...meta, reasoning: meta.reasoning ?? row?.reasoning })
+  const fields = userKeyListing ? { ...menu, inputModalities: userKeyListing } : menu
   const contextWindow = meta.contextWindow ?? number(row?.contextWindow)
   const label = text(evidence?.displayName) || text(row?.name) || displayModelName(modelId)
-  const reportedVision = evidence?.capabilities?.vision
-  const visionEvidence = typeof reportedVision === 'boolean' ? reportedVision :
-    typeof row?.vision === 'boolean' ? row.vision : null
+  const listedVision = userKeyListing?.includes('image')
+  const visionEvidence = listedVision ?? (typeof reportedVision === 'boolean' ? reportedVision :
+    typeof row?.vision === 'boolean' ? row.vision : null)
   return {
     id: providerModelId(provider.id, modelId),
     name: provider.id === 'eac_models' ? label.replace(/^eac\//, '') : `${provider.name} ${label}`,
@@ -325,7 +334,7 @@ function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
     c10Local: managed !== null && evidence?.scope !== 'remote',
     kind: text(row?.kind) || text(evidence?.kind) || 'chat',
     ...fields,
-    vision: meta.inputModalities?.includes('image') ?? (row?.vision === true || reportedVision === true),
+    vision: listedVision ?? (row?.vision === true || reportedVision === true),
     reasoning: meta.reasoning ?? row?.reasoning,
     contextWindow,
     maxOutput: meta.maxOutput ?? number(row?.maxOutput),
@@ -1165,7 +1174,13 @@ function chatFrames(payload, model) {
     frames.push(JSON.stringify({ ...head, choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: reasoning }, finish_reason: null }] }))
   }
   const content = typeof message.content === 'string' ? message.content
-    : Array.isArray(message.content) ? message.content.map(part => (typeof part?.text === 'string' ? part.text : '')).join('') : ''
+    // The same block-list rule `src/messages.js` uses when it reads text out
+    // of a content array: each text-bearing part keeps its own line. Joining
+    // with '' welded two blocks into "line oneline two", which is then the
+    // answer the caller sees with no way to recover the boundary.
+    : Array.isArray(message.content) ? message.content
+      .map(part => (typeof part?.text === 'string' ? part.text : ''))
+      .filter(part => part !== '').join('\n') : ''
   const refusal = typeof message.refusal === 'string' ? message.refusal : ''
   if (content !== '' && content !== refusal) {
     frames.push(JSON.stringify({ ...head, choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] }))

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Our Free Model",
-  "version": "3.2.6",
+  "version": "3.2.7",
   "identifier": "com.ourfreemodel.desktop",
   "build": {
     "frontendDist": "../splash",

@@ -50,6 +50,42 @@ const summary = () => ({ version: 'test', baseUrl, dataDir: 'isolated', networkM
   catalogSyncedAt: 0, settings: { ...settings }, channels: { state: 'ready' }, eacAuth: { local: false },
   catalog: catalog() })
 const errors = []
+async function verifyEacRosterReplacement(context) {
+  const page = await context.newPage()
+  page.on('pageerror', error => errors.push(error.message))
+  await page.clock.install()
+  let modelId = 'eac/previous-model'
+  let eacAuth = { available: true, mode: 'worker', authorized: false }
+  await page.route('**/api/management/**', async route => {
+    const endpoint = new URL(route.request().url()).pathname
+    if (endpoint === '/api/management/eac/status') {
+      eacAuth = { ...eacAuth, authorized: true, starred: true, local: true, checkedAt: await page.evaluate(() => Date.now()) }
+      return route.fulfill({ json: eacAuth })
+    }
+    if (endpoint === '/api/management/summary') {
+      const row = { id: modelId, name: modelId, channel: 'eac', visibilityLane: 'eac', availabilitySource: 'listing', routable: true }
+      return route.fulfill({ json: { ...summary(), eacAuth, catalog: eacAuth.authorized ? [row] : [] } })
+    }
+    if (endpoint === '/api/management/stats') return route.fulfill({ json: buildStats({}, []) })
+    if (endpoint === '/api/management/disclaimer') return route.fulfill({ json: { acknowledged: true } })
+    if (endpoint === '/api/management/models/test') return route.fulfill({ json: { ok: true, text: 'OK', latencyMs: 1 } })
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto(baseUrl + '/?page=models&models-channel=eac')
+  const oldRow = page.locator('[data-model-id="eac/previous-model"]')
+  await oldRow.waitFor()
+  modelId = 'eac/replacement-model'
+  await page.clock.fastForward(30_000)
+  const newRow = page.locator('[data-model-id="eac/replacement-model"]')
+  await newRow.waitFor({ timeout: 5000 })
+  assert.equal(await oldRow.count(), 0)
+  assert.equal(await page.getByRole('combobox', { name: '筛选渠道' }).inputValue(), 'eac')
+  const sent = page.waitForRequest(request => new URL(request.url()).pathname === '/api/management/models/test')
+  await newRow.getByRole('button', { name: '测试模型：replacement-model', exact: true }).click()
+  assert.equal((await sent).postDataJSON().model, modelId)
+  await page.close()
+  console.log('react UI: EAC 后台轮询等量替换模型，保留渠道筛选并按新 ID 调用')
+}
 try {
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
@@ -265,6 +301,8 @@ try {
   await recoveryPage.getByRole('alert').waitFor({ state: 'detached' })
   await recoveryPage.close()
   console.log('react UI: #1209 实际 React 错误边界在子树抛错后可重试恢复')
+  await verifyEacRosterReplacement(context)
+  assert.deepEqual(errors, [])
   console.log('react UI: 登录、导航、可见性白名单/车道批量、三种视口、设置生效时机、密钥、轮询、双语与退出通过')
 } finally {
   await browser.close(); management.dispose(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve))

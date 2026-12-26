@@ -9,6 +9,25 @@
 // standalone console (`packages/standalone/management.mjs`, `/api/management`)
 // serve this market, so the decision lives here rather than in either router.
 
+function statusUnavailable() {
+  const code = 'NATIVE_STATUS_UNAVAILABLE'
+  return Object.assign(new Error(code), { code })
+}
+
+// The store returns its snapshot on both status reads and mutations. A missing
+// roster cannot prove that an installed package is absent or was removed.
+function checkedPackages(status) {
+  if (status?.recoveryRequired === true) throw Object.assign(new Error('CANDIDATE_INSTALL_RECOVERY_NOT_READY'), { code: 'CANDIDATE_INSTALL_RECOVERY_NOT_READY' })
+  if (status?.enabled !== true || !Array.isArray(status.packages)) throw statusUnavailable()
+  const ids = new Set()
+  for (const row of status.packages) {
+    if (typeof row?.id !== 'string' || !row.id || typeof row.version !== 'string' || !row.version
+      || typeof row.enabled !== 'boolean' || ids.has(row.id)) throw statusUnavailable()
+    ids.add(row.id)
+  }
+  return status.packages
+}
+
 /**
  * The market's view of the native installation store.
  *
@@ -38,10 +57,12 @@ export async function nativeMarketStatus(candidatePromise, { timeoutMs = 5_000, 
     if (booted.pending === true) return { available: false, starting: true, packages: [] }
     if (booted.error !== undefined) throw booted.error
     const status = await booted.candidate.dispatch({ method: 'packages.status', params: {} }, { signal: AbortSignal.timeout(timeoutMs) })
+    if (status?.enabled === false) return { available: false, revision: status.revision, packages: [] }
+    const packages = checkedPackages(status)
     return {
-      available: status?.enabled !== false,
-      revision: status?.revision,
-      packages: (status?.packages ?? []).map(row => ({ id: row.id, version: row.version, enabled: row.enabled === true })),
+      available: true,
+      revision: status.revision,
+      packages: packages.map(({ id, version, enabled }) => ({ id, version, enabled })),
     }
   } catch (error) {
     // A store that cannot answer is not installable; say so rather than letting
@@ -96,16 +117,24 @@ export async function installNativeMarketRow(candidatePromise, row, { version, t
   if (typeof artifactDigest !== 'string' || !/^[0-9a-f]{64}$/.test(artifactDigest)) {
     throw Object.assign(new Error('INSTALL_NATIVE_ARTIFACT_REQUIRED'), { code: 'INSTALL_NATIVE_ARTIFACT_REQUIRED' })
   }
-  const request = { id: row.id, version: wanted, artifactDigest }
+  // Built-in packages record provenance.sourceId = 'builtin-bundle'; a market
+  // install targets the signed official native source so upgrading a built-in
+  // installs an overlay instead of re-resolving against the static bundle.
+  const sourceId = typeof row.nativeArtifact?.sourceId === 'string' && row.nativeArtifact.sourceId !== ''
+    ? row.nativeArtifact.sourceId
+    : 'official'
+  const request = { id: row.id, version: wanted, sourceId, artifactDigest }
   const plan = await candidate.dispatch({ method: 'packages.plan', params: { requests: [request] } }, { signal: AbortSignal.timeout(timeoutMs) })
   const status = await candidate.dispatch({ method: 'packages.apply', params: { planId: plan.id } }, { signal: AbortSignal.timeout(timeoutMs) })
-  const installed = (status?.packages ?? []).find(item => item.id === row.id)
+  const installed = checkedPackages(status).find(item => item.id === row.id)
+  if (!installed || installed.version !== wanted ||
+      installed.artifactDigest !== undefined && installed.artifactDigest !== artifactDigest) throw statusUnavailable()
   return {
     id: row.id,
-    version: installed?.version ?? wanted,
-    enabled: installed?.enabled === true,
-    artifactDigest: installed?.artifactDigest ?? artifactDigest,
-    state: installed?.enabled === true ? 'running' : 'stopped',
+    version: installed.version,
+    enabled: installed.enabled,
+    artifactDigest: installed.artifactDigest ?? artifactDigest,
+    state: installed.enabled ? 'running' : 'stopped',
   }
 }
 
@@ -122,7 +151,7 @@ export async function uninstallNativeMarketRow(candidatePromise, id, { timeoutMs
   if (!candidatePromise) throw Object.assign(new Error('NATIVE_CANDIDATE_NOT_ENABLED'), { code: 'NATIVE_CANDIDATE_NOT_ENABLED' })
   const candidate = await candidatePromise
   const status = await candidate.dispatch({ method: 'packages.uninstall', params: { id, data: 'retain' } }, { signal: AbortSignal.timeout(timeoutMs) })
-  return { id, removed: (status?.packages ?? []).every(row => row.id !== id) }
+  return { id, removed: checkedPackages(status).every(row => row.id !== id) }
 }
 
 /**
@@ -136,6 +165,7 @@ export async function setNativeMarketEnabled(candidatePromise, id, enabled, { ti
   if (!candidatePromise) throw Object.assign(new Error('NATIVE_CANDIDATE_NOT_ENABLED'), { code: 'NATIVE_CANDIDATE_NOT_ENABLED' })
   const candidate = await candidatePromise
   const status = await candidate.dispatch({ method: enabled === true ? 'packages.enable' : 'packages.disable', params: { id } }, { signal: AbortSignal.timeout(timeoutMs) })
-  const row = (status?.packages ?? []).find(item => item.id === id)
-  return { id, enabled: row?.enabled === true, version: row?.version }
+  const row = checkedPackages(status).find(item => item.id === id)
+  if (!row || row.enabled !== (enabled === true)) throw statusUnavailable()
+  return { id, enabled: row.enabled, version: row.version }
 }

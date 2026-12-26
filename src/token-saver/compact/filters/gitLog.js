@@ -35,8 +35,13 @@
 
 import { GIT_LOG_MAX_LINES } from '../constants.js'
 
-/** A commit line, with or without graph decoration. */
-const COMMIT_LINE = /^(?:commit [0-9a-f]{7,40}$|[*|/\\ ]+commit [0-9a-f]{7,40})/i
+/**
+ * A commit line may have graph marks before the hash and a ref list after it.
+ * Ref names can themselves contain parentheses. The detector and parser use
+ * the same expression so they agree on decorated commits.
+ */
+// A graph commit carries a star. Plain indentation can be a diff context row.
+export const COMMIT_LINE = /^(?:[|/\\ ]*\*[*|/\\ ]*)?commit [0-9a-f]{7,40}(?: \([^\r\n]*\))?$/im
 
 /** `Author:` / `Date:` lines, with or without graph decoration. */
 const HEADER_LINE = /^[*|/\\ ]*(?:Author|Date):/i
@@ -45,7 +50,7 @@ const HEADER_LINE = /^[*|/\\ ]*(?:Author|Date):/i
 const INDENTED_LINE = /^[*|/\\ ]*    \S/
 
 /** A diffstat row. */
-const DIFFSTAT_LINE = /^\d+ file\w* changed/
+const DIFFSTAT_LINE = /^[*|/\\ ]*\d+ files? changed/
 
 /** A bare graph row: decoration only, no content. */
 const GRAPH_ONLY = /^[*|/\\ ]+$/
@@ -69,7 +74,7 @@ export function gitLog(text, maxLines = GIT_LOG_MAX_LINES) {
     const trimmed = row.trim()
     let selected
 
-    if (COMMIT_LINE.test(trimmed)) {
+    if (COMMIT_LINE.test(row)) {
       inCommit = true
       subjectSeen = false
       selected = row

@@ -279,6 +279,12 @@ registryPayload.plugins.push(
       { path: 'ui/app.js', body: badScript },
     ],
   }),
+  entry({ ...badScriptManifest, id: 'fixture-template-script' }, {}, {
+    pageFiles: [
+      { path: 'ui/index.html', body: pageHtml },
+      { path: 'ui/app.js', body: 'const status = `value ${fetch("/status")}`' },
+    ],
+  }),
 )
 signature = crypto.sign(null, Buffer.from(stableStringify(registryPayload)), privateKey).toString('base64')
 
@@ -384,6 +390,8 @@ console.log('\n=== 7. hostile pages are refused before they are written ===')
   const before = extensions.listInstalled().length
   checkTrue('an external script is refused', await extensions.install('fixture-bad-page').then(() => false, error => /pre-install scan/.test(error.message)))
   checkTrue('a page fetch is refused', await extensions.install('fixture-bad-script').then(() => false, error => /pre-install scan/.test(error.message)))
+  checkTrue('template expressions follow the page script rules', await extensions.install('fixture-template-script')
+    .then(() => false, error => /pre-install scan: ui\/app\.js: page script names a forbidden API/.test(error.message)))
   check('no hostile row was installed', extensions.listInstalled().length, before)
 }
 

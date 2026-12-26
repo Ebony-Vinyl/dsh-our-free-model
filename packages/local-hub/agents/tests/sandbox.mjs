@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { after } from 'node:test'
 
-// No os.homedir/os.tmpdir fallbacks: every fixture lives in the assigned HOME.
-export const SANDBOX = fileURLToPath(new URL('../../../../../../.ofm-task-data/local-hub/sandbox-home/b5/', import.meta.url))
+const suiteRoot = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'ofm-agents-'))
+after(() => fs.rm(suiteRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
+
 export async function sandbox(name) {
-  await fs.mkdir(SANDBOX, { recursive: true })
-  const root = await fs.mkdtemp(path.join(SANDBOX, name + '-'))
+  const root = await fs.mkdtemp(path.join(suiteRoot, name + '-'))
   return { root, home: path.join(root, 'home'), journalDir: path.join(root, 'hub-private', 'agent-journal') }
 }

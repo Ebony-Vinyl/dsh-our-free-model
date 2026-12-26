@@ -22,7 +22,8 @@
 .plugins-header > div:first-child { min-width: 0; }
 .plugins-header h1 { margin: 4px 0 3px; font-size: 22px; line-height: 1.25; }
 .plugins-header p { margin: 0; max-width: 620px; font-size: 11.5px; line-height: 1.6; color: var(--fg-2); }
-.plugin-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.plugin-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.plugin-actions .ui-button { max-width: 100%; height: auto; min-height: 32px; padding-block: 5px; white-space: normal; overflow-wrap: anywhere; }
 .plugin-actions .danger { color: var(--err); }
 
 .plugins-subrow {
@@ -33,13 +34,14 @@
   padding-top: 2px;
 }
 .plugin-source {
+  max-width: 100%;
   padding: 2px 9px;
   border: 1px solid var(--line-1);
   border-radius: var(--r-pill);
   font-family: var(--mono-font);
   font-size: 10px;
   color: var(--fg-2);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .plugin-source small { margin-left: 6px; color: var(--fg-3); font-family: inherit; }
 .plugin-source.stale { border-style: dashed; color: var(--warn); }
@@ -68,6 +70,7 @@
 }
 .plugin-tabs {
   display: inline-flex;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line-1);
@@ -152,7 +155,7 @@
 /* ── 卡片网格 ─────────────────────────────────────────────────────────────── */
 .plugin-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 12px;
   align-items: start;
 }
@@ -189,6 +192,7 @@
   flex-direction: column;
   gap: 11px;
   min-width: 0;
+  overflow-wrap: anywhere;
   padding: 15px;
   border: 1px solid var(--line-1);
   border-radius: var(--r-lg);
@@ -200,10 +204,13 @@
     transform var(--dur-base) var(--ease-spring),
     border-color var(--dur-base) var(--ease-out-expo);
 }
+.plugin-card:focus-within,
 .plugin-card:hover {
-  transform: translateY(-2px);
   box-shadow: var(--shadow-md);
   border-color: var(--line-2);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) .plugin-card:hover { transform: translateY(-2px); }
 }
 /* 左缘一道 2px 竖条表达类型 —— 单色体系里用明度差而不是色相区分 */
 .plugin-card::before {
@@ -251,7 +258,7 @@
   font-size: 10px;
   color: var(--fg-2);
 }
-.plugin-state.ready { border-color: var(--ok-line); background: var(--ok-soft); color: var(--ok); }
+.plugin-state.ready, .plugin-state.enabled { border-color: var(--ok-line); background: var(--ok-soft); color: var(--ok); }
 .plugin-state.failed { border-color: var(--err-line); background: var(--err-soft); color: var(--err); }
 .plugin-state.pending { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
 
@@ -439,6 +446,8 @@
 }
 .plugin-audit li {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 9px;
   padding: 6px 9px;
@@ -456,6 +465,7 @@
   inset: 0;
   z-index: 50;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 22px;
   background: rgb(0 0 0 / 62%);
@@ -467,13 +477,25 @@
   gap: 11px;
   width: min(560px, 100%);
   max-height: 86vh;
+  max-height: min(86dvh, 100dvh - 44px);
   padding: 18px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-xl);
   background: var(--bg-1);
   box-shadow: var(--shadow-lg);
   overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   animation: m-rise var(--dur-base) var(--ease-out-expo) both;
+}
+.plugin-modal > * { flex-shrink: 0; min-width: 0; }
+.plugin-modal > .plugin-actions:last-child {
+  position: sticky;
+  bottom: -18px;
+  margin: 0 -18px -18px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line-1);
+  background: var(--bg-1);
 }
 .plugin-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .plugin-modal h2 { font-size: 16px; overflow-wrap: anywhere; }
@@ -548,7 +570,7 @@
 .plugin-version-list strong { font-family: var(--mono-font); color: var(--fg-0); }
 .plugin-version-list span { color: var(--fg-2); overflow-wrap: anywhere; }
 .plugin-version-list small { margin-left: auto; color: var(--fg-3); }
-.plugin-modal .plugin-error { overflow-wrap: anywhere; }
+.plugin-modal .plugin-actions > .plugin-error { flex-basis: 100%; max-height: 22vh; overflow-y: auto; }
 
 /* 更新内容：newest-first 发布说明 */
 .plugin-changelog {
@@ -583,6 +605,7 @@
 
 /* 导入清单：与 ghost 按钮同形的 file input */
 .plugin-import {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -595,8 +618,10 @@
   cursor: pointer;
   transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
-.plugin-import:hover { background: var(--bg-2); border-color: var(--line-3); color: var(--fg-0); }
-.plugin-import:active { transform: translateY(1px); }
+.plugin-import input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.plugin-import:has(:disabled) { cursor: not-allowed; opacity: .45; }
+.plugin-import:focus-within { outline: 2px solid var(--fg-1); outline-offset: 2px; }
+.plugin-import:hover:not(:has(:disabled)) { background: var(--bg-2); border-color: var(--line-3); color: var(--fg-0); }
 
 /* ── 响应式 ───────────────────────────────────────────────────────────────── */
 .plugin-market-connection { display: grid; gap: 5px; margin: 12px 0 18px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-1); font-size: 12px; line-height: 1.6; }
@@ -609,7 +634,12 @@
   .plugin-search { min-width: 0; width: 100%; }
   .plugins-header h1 { font-size: 19px; }
   .plugin-tabs { width: 100%; justify-content: space-between; }
-  .plugin-tabs button { flex: 1; padding: 5px 8px; }
+  .plugin-tabs button { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 5px 8px; white-space: normal; overflow-wrap: anywhere; }
+  .plugin-modal-backdrop { padding: 10px; }
+  .plugin-modal { max-height: calc(100dvh - 20px); padding: 14px; }
+  .plugin-modal > .plugin-actions:last-child { bottom: -14px; margin: 0 -14px -14px; padding: 10px 14px; }
+  .plugin-modal > .plugin-actions:last-child .ui-button { flex: 1 1 auto; min-height: 38px; }
+  .plugin-modal-cover { max-width: 44%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -619,6 +649,5 @@
   .plugin-modal,
   .plugin-modal-backdrop { animation: none !important; }
   .plugin-card { transition: none !important; }
-  .plugin-card:hover { transform: none; }
   .plugin-cover img { transition: none !important; }
 }

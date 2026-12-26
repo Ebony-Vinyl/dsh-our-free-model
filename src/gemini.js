@@ -116,7 +116,19 @@ export function fromGeminiRequest(body, model) {
     messages.push({ role: 'system', content })
   }
   const pending = []
-  const ids = new Set()
+  // Reserve even the ids that occur after an anonymous call. A parallel
+  // batch can mix calls with and without ids in either order.
+  const explicitIds = new Set()
+  for (const row of body.contents) {
+    if (!Array.isArray(row?.parts)) continue
+    for (const part of row.parts) {
+      const id = part?.functionCall?.id
+      if (id == null) continue
+      if (typeof id !== 'string' || !id || explicitIds.has(id)) invalid('functionCall id must be a unique non-empty string')
+      explicitIds.add(id)
+    }
+  }
+  let nextSuffix = 0
   for (const row of body.contents) {
     fields(row, ['role', 'parts'], 'content')
     const role = row.role ?? 'user'
@@ -146,9 +158,12 @@ export function fromGeminiRequest(body, model) {
         const call = part.functionCall
         fields(call, ['id', 'name', 'args'], 'functionCall')
         if (typeof call.name !== 'string' || !call.name || (call.args !== undefined && !object(call.args))) invalid('functionCall requires a name and object args')
-        const id = call.id ?? `gemini_call_${ids.size}`
-        if (typeof id !== 'string' || !id || ids.has(id)) invalid('functionCall id must be a unique non-empty string')
-        ids.add(id)
+        let id = call.id
+        if (id == null) {
+          while (explicitIds.has(`gemini_call_${nextSuffix}`)) nextSuffix++
+          id = `gemini_call_${nextSuffix}`
+        }
+        nextSuffix++
         pending.push({ id, name: call.name })
         content.push({ type: 'tool-call', id, name: call.name, arguments: JSON.stringify(call.args ?? {}) })
       } else {

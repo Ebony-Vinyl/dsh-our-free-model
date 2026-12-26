@@ -48,6 +48,8 @@
 
 | 要做什么 | 权威实现 / 应用入口 | 使用边界 |
 | --- | --- | --- |
+| 反馈服务迁移 | 插件 `src/feed.js`、独立版 `packages/standalone/feedback.mjs`、服务端 `server/feedback/server.mjs` | 两端同步默认地址与证书范围，保留自建覆盖，独立于 EAC 凭据 |
+| EAC 免费模型清单 | `src/core/runtime.js` 的 `startSealedRefresh` 和 `refreshSealedLane` | 插件与独立服务在启动时启用同一套 30 分钟轮询，桌面复用独立服务。手动刷新和首次加载共用清单请求。 |
 | 判断账号是否可准备 | `src/plugin-platform/product-models.mjs` 的 `canPrepareAccount`（本批统一） | 只允许 `enabled` 且 `ready`/`expired`；不得放宽到 disabled/无凭据 |
 | 校验 candidate 读结果 | `src/plugin-platform/candidate.mjs` 的 `validateReadResult` | host 与 worker 两条读路径共用；不按调用来源放宽 |
 | 提交生产状态 | `src/plugin-platform/production.mjs` 的 `statePort` | 先 draft 后持久化，成功才替换内存；保留 version 1 格式 |
@@ -73,6 +75,7 @@
 | 任务选模事实筛选与排序 | `src/model-guide.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一纯函数，只使用目录事实与本机测量，不计算模型质量分 |
 | 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/host-launcher.mjs` / `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口；Windows 延迟到显式启用时，使用宿主审阅的 Node 运行时并通过现有 Job 路径确认进程树。 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
+| 账号请求健康度 | `src/account-health.js` 分类，`src/health-stats.js` 记录，`packages/standalone/account-health.mjs` 汇总 | 账号受限与普通限流、模型不可用分开统计，切号与冷却由渠道决定。 |
 | 市场 registry 默认地址 | `src/extensions.js` 与 `src/plugin-platform/sources/config.mjs` | 同一静态 locator 数据，只保留一个来源（迁移中） |
 | 查看市场版本历史 / 回滚 | legacy：`src/extensions.js` 的 `installedHistory`/`rollback`；native：`sources.versions` + `src/plugin-platform/install/index.mjs` 的 `history`/`rollback` | 两个协议域；页面只做投影适配，不复制安装状态；native 默认未接线 |
 | 渠道启用/停用 | 待产品确认（当前 `store` 的 `hiddenModelIds`/`visibilityPolicy` 是广告展示，不是渠道开关） | 需要 `(packageId, providerId)` 级持久策略 + 单一写入口；不得在 UI 另存一份 |

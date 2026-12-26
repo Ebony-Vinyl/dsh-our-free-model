@@ -1305,8 +1305,8 @@ export class ZcodeAdapter extends LlmAdapter {
       } catch (error) {
         if (timedOut()) throw timeoutError(error)
         if (emptyAcknowledgment && error instanceof LlmError && error.code === EMPTY_RESPONSE_CODE) {
-          throw new LlmError(
-            `zcode: 模型 "${options.model}" 的准入未完成（上游仅返回 code:0 接收确认，没有模型内容或路由结果）。请检查模型权益或改用其它模型。`,
+          throw new ZcodeAdmissionError(
+            `zcode: 模型 "${options.model}" 的准入未完成。上游仅确认收到请求（code:0），未返回模型内容。账号有余额不代表能在 OFM 中调用。可尝试使用官方 ZCode 客户端、Coding Plan 资源包或其他渠道。`,
             'QUOTA_EXCEEDED',
             { status: response.status, cause: error },
           )
@@ -1496,6 +1496,8 @@ export function isZcodeEmptyAcknowledgment(status: number, body: unknown): boole
     if (typeof value === 'object') {
       return Object.entries(value).some(([key, child]) => {
         if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
+        if (value === record && ['logid', 'log_id', 'logId'].includes(key)
+          && (typeof child === 'string' || typeof child === 'number')) return false
         if (['msg', 'message'].includes(key) && typeof child === 'string') return false
         return hasResult(child)
       })
@@ -1504,6 +1506,9 @@ export function isZcodeEmptyAcknowledgment(status: number, body: unknown): boole
   }
   return !hasResult(record)
 }
+
+/** 宿主按不可重试处理，账号探针仍需区分准入未完成和真实限额。 */
+export class ZcodeAdmissionError extends LlmError {}
 
 /** 适配器默认的退避等待（可被 signal 中断）。 */
 async function defaultAdapterSleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -1787,6 +1792,6 @@ export function httpErrorCodeForZcode(status: number, body: string): string {
 export function registerZcodeLlm(ctx: Context, options: ZcodeAdapterOptions): ZcodeAdapter {
   const product = options.product ?? ZCODE
   const adapter = withQueueAccountRotation(product.id, options, scoped => new ZcodeAdapter(scoped))
-  registerAdapterIdempotent(ctx.llm, [product.id], adapter)
+  registerAdapterIdempotent(ctx.llm, [product.id], adapter, undefined, undefined, ctx)
   return adapter
 }

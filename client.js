@@ -88,7 +88,7 @@ window.__ModuleLoader__.load({
         loadFailed: '无法连接插件后端',
         retry: '重试',
         'effects.enabled': '视觉特效',
-        'effects.hint': '控制背景光晕、毛玻璃和装饰动画；鱼缸和模型功能始终保留。',
+        'effects.hint': '控制背景光晕、毛玻璃和装饰动画；鱼缸、操作反馈和模型功能始终保留。',
         'state.available': '可用',
         'state.region-blocked': '地区受限',
         'state.unavailable': '暂不可用',
@@ -1006,6 +1006,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': '免费车道（Our Free Model）自己的转发端口在「免费模型」页的「本地转发」分区。',
         'chan.credits.left': '剩余积分',
         'chan.credits.tokens': '剩余 Token',
+        'chan.credits.zcodeHint': '有余额不代表能在 OFM 中聊天。',
         'chan.credits.dollars': '剩余余额（USD）',
         'chan.credits.quota': '剩余配额',
         'chan.credits.loaded': '已查询 {count} 个账号',
@@ -1026,8 +1027,11 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': '每次真实发出请求前随机等待 50–100ms，错开突发峰值；已观测到本模型本来就很慢时不再额外增加。',
         'chan.spread.rotation': '多账号轮转分摊',
         'chan.spread.rotationHint': '在可用账号之间按序轮转，而不是总压在列表第一个账号上；手动顺序仍是起步顺序。',
+        'chan.spread.primaryOnly': '仅用主账号（不自动换号）',
+        'chan.spread.primaryOnlyHint': '只用手动顺序里第一个启用账号。主账号限流、额度不足或凭据失效时直接报错，不消耗备用账号。',
+        'chan.spread.primaryOnlyConflict': '“仅用主账号”优先于“多账号轮转”：轮转设置会保留，但本开关开启时不生效。',
         'chan.spread.saveFailed': '保存失败，请重试。',
-        'chan.spread.off': '两个开关都关闭时保持原有行为。',
+        'chan.spread.off': '三个开关都关闭时保持原有行为。',
         'chan.checkin.label': '签到',
         'chan.checkin.confirmed': '已签到',
         'chan.checkin.partial': '部分确认',
@@ -1496,7 +1500,7 @@ window.__ModuleLoader__.load({
         loadFailed: 'Cannot reach the plugin backend',
         retry: 'Retry',
         'effects.enabled': 'Visual effects',
-        'effects.hint': 'Toggle background glow, glass blur and decorative motion. The aquarium and model features stay available.',
+        'effects.hint': 'Toggle background glow, glass blur and decorative motion. The aquarium, interaction feedback and model features stay available.',
         'state.available': 'Available',
         'state.region-blocked': 'Region-limited',
         'state.unavailable': 'Unavailable',
@@ -2413,6 +2417,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': 'The free lane (Our Free Model) has its own forward port under "Local forward" on the Free models page.',
         'chan.credits.left': 'Credits left',
         'chan.credits.tokens': 'Tokens left',
+        'chan.credits.zcodeHint': 'A balance does not guarantee chat access in OFM.',
         'chan.credits.dollars': 'Balance left (USD)',
         'chan.credits.quota': 'Quota left',
         'chan.credits.loaded': '{count} accounts queried',
@@ -2433,8 +2438,11 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': 'Waits a random 50–100ms before each real request to spread out bursts; adds nothing once this model is already observed to be slow.',
         'chan.spread.rotation': 'Rotate across accounts',
         'chan.spread.rotationHint': 'Takes accounts in order instead of always using the first one in the list; your manual order is still the starting order.',
+        'chan.spread.primaryOnly': 'Primary account only (no auto-switch)',
+        'chan.spread.primaryOnlyHint': 'Uses only the first enabled account in your manual order. If it is rate-limited, out of quota, or its credential is invalid, the request fails instead of consuming a backup account.',
+        'chan.spread.primaryOnlyConflict': 'Primary account only takes priority over rotation. Your rotation setting is kept but inactive while this switch is on.',
         'chan.spread.saveFailed': 'Could not save. Please retry.',
-        'chan.spread.off': 'Both switches off keeps the original behavior.',
+        'chan.spread.off': 'All three switches off keeps the original behavior.',
         'chan.checkin.label': 'Check-in',
         'chan.checkin.confirmed': 'Checked in today',
         'chan.checkin.partial': 'Partially confirmed',
@@ -2903,7 +2911,7 @@ window.__ModuleLoader__.load({
         loadFailed: 'Нет связи с бэкендом плагина',
         retry: 'Повторить',
         'effects.enabled': 'Визуальные эффекты',
-        'effects.hint': 'Переключает фоновое свечение, размытие стекла и декоративные анимации. Аквариум и функции моделей остаются доступны.',
+        'effects.hint': 'Переключает фоновое свечение, размытие стекла и декоративные анимации. Аквариум, отклик элементов управления и функции моделей остаются доступны.',
         'state.available': 'Доступна',
         'state.region-blocked': 'Регион ограничен',
         'state.unavailable': 'Недоступна',
@@ -3820,6 +3828,7 @@ window.__ModuleLoader__.load({
         'gw.freeLaneNote': 'У бесплатного канала (Our Free Model) свой порт переадресации — в разделе «Локальная переадресация» на странице бесплатных моделей.',
         'chan.credits.left': 'Остаток кредитов',
         'chan.credits.tokens': 'Остаток токенов',
+        'chan.credits.zcodeHint': 'Баланс не гарантирует доступ к чату в OFM.',
         'chan.credits.dollars': 'Остаток баланса (USD)',
         'chan.credits.quota': 'Остаток квоты',
         'chan.credits.loaded': 'Опрошено аккаунтов: {count}',
@@ -3840,8 +3849,11 @@ window.__ModuleLoader__.load({
         'chan.spread.delayHint': 'Перед каждым реальным запросом ждёт случайные 50–100 мс, чтобы разнести всплески; если модель уже наблюдается медленной, задержка не добавляется.',
         'chan.spread.rotation': 'Ротация между аккаунтами',
         'chan.spread.rotationHint': 'Берёт аккаунты по очереди, а не первый в списке; заданный вручную порядок остаётся стартовым.',
+        'chan.spread.primaryOnly': 'Только основной аккаунт (без автопереключения)',
+        'chan.spread.primaryOnlyHint': 'Использует только первый включённый аккаунт в заданном вручную порядке. Если он ограничен по лимиту, исчерпал квоту или его учётные данные недействительны, запрос завершается ошибкой, а резервный аккаунт не расходуется.',
+        'chan.spread.primaryOnlyConflict': '«Только основной аккаунт» имеет приоритет над ротацией. Настройка ротации сохраняется, но не действует, пока этот переключатель включён.',
         'chan.spread.saveFailed': 'Не удалось сохранить. Повторите попытку.',
-        'chan.spread.off': 'Если оба переключателя выключены, поведение остаётся прежним.',
+        'chan.spread.off': 'Если все три переключателя выключены, поведение остаётся прежним.',
         'chan.checkin.label': 'Отметка',
         'chan.checkin.confirmed': 'Отмечено сегодня',
         'chan.checkin.partial': 'Частично подтверждено',
@@ -4914,8 +4926,7 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
    shell, which keeps it behind our content and above the app background without
    ever escaping into the shell's own stacking order. */
 .ofm_shell{position:relative;display:flex;flex-direction:column;gap:18px;max-width:1120px;isolation:isolate}
-@keyframes ofmdrift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(3vw,2vh,0) scale(1.09)}100%{transform:translate3d(-3vw,-2vh,0) scale(.96)}}
-.ofm_nav{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 62%,transparent);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 8px 26px rgb(0 0 0 / 10%)}
+.ofm_nav{position:sticky;top:6px;z-index:40;display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:16px;border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 82%,transparent);background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
 .ofm_navbrand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px;letter-spacing:-.2px;white-space:nowrap}
 .ofm_navmark{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;flex:none;background:linear-gradient(145deg,var(--dsw-alias-state-business-primary),color-mix(in srgb,var(--dsw-alias-state-business-primary) 42%,#3ECFA0));box-shadow:0 4px 12px color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent),inset 0 1px 0 rgb(255 255 255 / 22%)}
 .ofm_navmark svg{width:16px;height:16px;fill:#fff}
@@ -5088,9 +5099,10 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_chan[data-state="on"]{border-color:color-mix(in srgb,var(--chan-accent,var(--dsw-alias-state-business-primary)) 34%,var(--dsw-alias-border-l2))}
 .ofm_chan[data-state="idle"]::before{background:linear-gradient(90deg,var(--dsw-alias-state-warning-primary,#f0a441),transparent);opacity:.6}
 .ofm_chan[data-state="off"]::before{background:linear-gradient(90deg,var(--dsw-alias-label-tertiary),transparent);opacity:.5}
-/* 按钮：异步进行中显示内联 spinner（aria-busy 锚点，文字仍保留占位避免布局跳动） */
-.ofm_btn[aria-busy="true"]{position:relative;color:transparent !important;pointer-events:none}
-.ofm_btn[aria-busy="true"]::after{content:"";position:absolute;left:50%;top:50%;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 30%,var(--dsw-alias-label-secondary));border-top-color:var(--dsw-alias-label-primary);animation:ofm-btn-spin .7s linear infinite}
+/* 按钮：忙碌时保留文字，左侧内边距里放一个小转圈，按钮宽度不变。
+   转圈用 ::before：::after 属于扫光条，会被下面几条规则清空或强制改宽。 */
+.ofm_btn[aria-busy="true"]{position:relative;pointer-events:none}
+.ofm_btn[aria-busy="true"]::before{content:"";position:absolute;left:3px;top:50%;width:9px;height:9px;margin-top:-4.5px;box-sizing:border-box;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:ofm-btn-spin .8s linear infinite}
 @keyframes ofm-btn-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.ofm_root *,.ofm_root *::before,.ofm_root *::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}}
 /* ═══ 精密仪器精修层（世界观：原厂仪器手感）：颜色听宿主，质感在阻尼。曲线 --ease-instrument 冲得快落得稳，--ease-settle 极轻过冲。退场比进场快。 ═══ */
@@ -5606,10 +5618,32 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *)::after{
  animation:none!important;transition:none!important;filter:none!important;
 }
-.ofm_root[data-ofm-effects="off"] :is(.ofm_nav,.ofm_panel,.ofm_hero,.ofm_glass){background:var(--dsw-alias-bg-layer-2)!important}
+.ofm_root[data-ofm-effects="off"] :is(.ofm_panel,.ofm_hero,.ofm_glass){background:var(--dsw-alias-bg-layer-2)!important}
+.ofm_root[data-ofm-effects="off"] .ofm_nav{background:transparent!important}
 .ofm_root[data-ofm-effects="off"] :is(.ofm_recoglow,.ofm_recostarring){display:none!important}
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *):is(:hover,:active){transform:none!important}
 .ofm_root[data-ofm-effects="off"] :is(.ofm_btn,.ofm_starbtn)::after{content:none!important}
+/* 关掉装饰不等于关掉操作反馈：变色、按压、开关、导航滑块和加载指示照常工作，
+   统一 120–180ms、不回弹、不循环（加载除外）。系统减少动态效果或画质为 low 时不生效。 */
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(button,a,input,select,textarea,summary):not(.ofm_tank *){
+  transition:color .12s ease-out,background-color .12s ease-out,border-color .12s ease-out,box-shadow .12s ease-out,opacity .12s ease-out,transform .12s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(.ofm_btn,.ofm_minibtn,.ofm_engineicon,.ofm_navbrand,.ofm_navgroup,.ofm_tab,.ofm_cmdbtn):not(:disabled):not(.ofm_tank *):active{transform:scale(.97)!important}
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] .ofm_switch i:not(.ofm_tank *),
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] .ofm_switch i:not(.ofm_tank *)::after{
+  transition:transform .16s ease-out,background-color .16s ease-out,border-color .16s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(.ofm_groupglider,.ofm_tabglider):not(.ofm_tank *){
+  transition:transform .18s ease-out,width .18s ease-out,height .18s ease-out,opacity .12s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] .ofm_nav .ofm_tabs:not(.ofm_tank *){
+  transition:opacity .14s ease-out,transform .16s ease-out!important;
+ }
+ :root:not([data-ofm-quality="low"]) .ofm_root[data-ofm-effects="off"] :is(.ofm_btn[aria-busy="true"],.ofm_enginestarting):not(.ofm_tank *)::before{
+  animation:ofm-btn-spin .8s linear infinite!important;
+ }
+}
 .ofm_tank[data-ofm-motion="off"] *{animation-play-state:paused!important}
 .ofm_root[data-ofm-active="false"] *,
 .ofm_root[data-ofm-active="false"] *::before,
@@ -5645,9 +5679,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_workspacetab[aria-selected="true"]{background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary)}
 .ofm_workspacetab[aria-selected="true"]::after{transform:scaleX(1)}
 .ofm_workspacetab:focus-visible,.ofm_tab:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.ofm_workspaceview{min-width:0;animation:ofm_workspaceview_in .28s ease}
+.ofm_workspaceview{min-width:0}
 .ofm_workspaceview[hidden]{display:none}
-@keyframes ofm_workspaceview_in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .ofm_enginebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;min-height:32px;margin-bottom:0}
 .ofm_enginebar h2{display:flex;align-items:center;gap:9px;margin:0;font-size:18px;font-weight:650}
 .ofm_enginebar h2::before{content:"";width:9px;height:9px;border-radius:3px;flex:none;background:linear-gradient(135deg,var(--dsw-alias-state-business-primary),var(--dsw-alias-state-success-primary))}
@@ -5660,9 +5693,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_engineicon:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .ofm_engineicon svg{display:block;width:16px;height:16px;transition:transform .3s ease}
 .ofm_engineicon:hover svg{transform:rotate(12deg)}
-.ofm_engineframe{display:block;width:100%;height:min(65dvh,clamp(420px,calc(100dvh - 340px),900px));border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color-scheme:normal;animation:ofm_engineframe_in .4s ease}
-@keyframes ofm_engineframe_in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:var(--ofm-s5) var(--ofm-s4);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%);animation:ofm_workspaceview_in .3s ease}
+.ofm_engineframe{display:block;width:100%;height:min(65dvh,clamp(420px,calc(100dvh - 340px),900px));border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color-scheme:normal}
+.ofm_engineempty{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:var(--ofm-s5) var(--ofm-s4);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--ofm-r-l);background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 1px 0 rgb(255 255 255 / 4%)}
 .ofm_enginestarting{display:inline-flex;align-items:center;gap:9px}
 .ofm_enginestarting::before{content:"";width:13px;height:13px;border-radius:50%;flex:none;border:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 32%,transparent);border-top-color:var(--dsw-alias-state-business-primary);animation:ofm_engine_spin .9s linear infinite}
 @keyframes ofm_engine_spin{to{transform:rotate(360deg)}}
@@ -5747,6 +5779,7 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_extorigins code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;padding:3px 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 74%,transparent);color:var(--dsw-alias-label-secondary)}
 .ofm_extdetail .ofm_anntitle{font-size:16.5px}
 .ofm_extdetail .ofm_annsub{overflow-wrap:anywhere}
+.ofm_extdetail .ofm_annfoot{flex-wrap:wrap;row-gap:8px}
 .ofm_extdetail .ofm_annfoot .ofm_badge{margin-left:0}
 /* 更新内容：详情弹层里的 newest-first 发布说明列表 */
 .ofm_changelog{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
@@ -5991,6 +6024,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_root .ofm_btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ofm-ink-2)}
 .ofm_root .ofm_btn.ghost:hover:not(:disabled){background:var(--ofm-well);border-color:var(--ofm-hair);color:var(--ofm-ink);box-shadow:none}
 .ofm_root .ofm_btn:disabled{opacity:.38;cursor:default;box-shadow:none;transform:none}
+/* 忙碌按钮同时是 disabled，文字要读得清 */
+.ofm_root .ofm_btn[aria-busy="true"]{opacity:.72}
 /* 「连接」等渠道主动作在无 connection 时是 disabled：保持主按钮形状、只降透明度，
    免得它变成一块看不出是按钮的灰块。 */
 .ofm_root .ofm_chan .ofm_btn.primary:disabled{opacity:.5}
@@ -6367,8 +6402,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
    灵动胶囊导航 + ⌘K 快捷跳页（Dynamic Island Capsule）
    平时仅占单行悬浮胶囊（~46px）：左品牌+当前页指示、中 5 大主分组、右 ⌘K 按钮；
    鼠标悬停或点击分组时，下方居中丝滑弹射出该分组的子页签气泡条（不占文档流高度）；
-   交互动效（滑片、呼吸点、气泡弹簧展开、按钮微缩放、光晕追随）独立保留，
-   即使默认 data-ofm-effects="off" 也不被杀掉（仅跟随系统 prefers-reduced-motion）。
+   默认 data-ofm-effects="off" 时，滑片、页签条展开和按压仍有不回弹的短过渡
+   （见上方「操作反馈」规则）；呼吸点、扫影和回弹只在打开视觉特效后出现。
    ═══════════════════════════════════════════════════════════════════════ */
 @keyframes ofm-island-pulse{
   0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 60%,transparent)}
@@ -6399,10 +6434,12 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   background:transparent!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   box-shadow:none!important;overflow:visible;
+  transition:height .2s cubic-bezier(.16,1,.3,1)!important;
 }
 .ofm_root .ofm_island{
   position:relative;z-index:2;
   display:inline-flex;align-items:center;gap:6px;
+  flex:none;
   max-width:100%;min-width:0;padding:5px 7px 5px 9px;
   border-radius:999px;overflow:hidden;
   border:1px solid color-mix(in srgb,var(--dsw-alias-border-l2) 86%,transparent);
@@ -6414,15 +6451,22 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
     inset 0 1px 0 rgb(255 255 255 / 13%);
   transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .28s cubic-bezier(.34,1.56,.64,1)!important;
 }
-/* 指针追随柔光 */
-.ofm_root .ofm_island::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:radial-gradient(160px circle at var(--ofm-mx,50%) var(--ofm-my,50%),color-mix(in srgb,var(--ofm-accent,var(--dsw-alias-state-business-primary)) 22%,transparent),transparent 70%);
-  opacity:0;
-  transition:opacity .28s ease!important;
+/* 滚动离开顶部后胶囊收起，只留 12px 全透明顶部触发条；悬停、focus-within 或展开 dock 时恢复。
+   overflow:hidden 只在收起态裁剪上移的胶囊，避免遮挡下方文字；展开态与默认态保持 visible。 */
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within){
+  height:12px;min-height:12px;overflow:hidden;
+  background:transparent!important;box-shadow:none!important;border-color:transparent!important;
+  pointer-events:auto;
 }
-.ofm_root .ofm_island:hover::before,
-.ofm_root .ofm_nav[data-dock="open"] .ofm_island::before{opacity:1}
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within) .ofm_island{
+  opacity:0;transform:translateY(-120%);pointer-events:none;box-shadow:none!important;
+}
+.ofm_root .ofm_nav .ofm_island{
+  transition:border-color .24s cubic-bezier(.16,1,.3,1),box-shadow .28s cubic-bezier(.16,1,.3,1),transform .22s cubic-bezier(.16,1,.3,1),opacity .18s ease!important;
+}
+.ofm_root .ofm_nav::before{
+  content:none!important;background:transparent!important;box-shadow:none!important;
+}
 /* 胶囊顶部流光扫影 */
 .ofm_root .ofm_island::after{
   content:"";position:absolute;top:0;bottom:0;left:0;width:36%;pointer-events:none;
@@ -6693,9 +6737,8 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   .ofm_root .ofm_nav .ofm_tab{padding:5px 10px;font-size:11.5px}
   .ofm_root .ofm_cmdkbd{display:none}
 }
-/* Windows 关闭透明效果或无 backdrop-filter 支持时提高不透明度，保证清晰可读 */
+/* Windows 关闭透明效果或无 backdrop-filter 支持时提高浮层不透明度，保证清晰可读（胶囊保持轻量半透明） */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .ofm_root .ofm_island,
   .ofm_root .ofm_nav .ofm_tabs,
   .ofm_root .ofm_cmdbox{
     background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 97%,transparent)!important;
@@ -6894,10 +6937,27 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 }
 
 /* Shared rules include portals mounted outside the settings root. */
-.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_island,.ofm_nav .ofm_tabs),
+.ofm_root :is(.ofm_panel,.ofm_hero,.ofm_glass,.ofm_nav .ofm_tabs),
 .ofm_ann,.ofm_modal,.ofm_toast,.ofm_root .ofm_cmdbox{
   background:var(--dsw-alias-bg-layer-2,#202124)!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.ofm_root .ofm_island{
+  background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 86%,transparent)!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.ofm_root .ofm_nav,
+.ofm_root .ofm_nav::before,
+.ofm_root .ofm_nav::after{
+  background:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within),
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within)::before,
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within)::after{
+  background:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.ofm_root .ofm_nav[data-scroll-hidden="true"]:not([data-dock="open"]):not(:hover):not(:focus-within) .ofm_island{
+  opacity:0!important;transform:translateY(-120%)!important;pointer-events:none!important;
 }
 .ofm_scrim,.ofm_root .ofm_cmdscrim{
   background:rgb(0 0 0 / 48%)!important;
@@ -6908,7 +6968,7 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 .ofm_annbody,.ofm_modalbody,.ofm_cmdlist,.ofm_toastbody{min-height:0;overscroll-behavior:contain}
 .ofm_ann,.ofm_modal,.ofm_engineoverlay{overscroll-behavior:contain}
 @supports not (backdrop-filter:blur(1px)){
-  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_island,.ofm_nav .ofm_tabs,.ofm_cmdbox){
+  .ofm_glass,.ofm_ann,.ofm_modal,.ofm_toast,.ofm_root :is(.ofm_nav .ofm_tabs,.ofm_cmdbox){
     background:var(--dsw-alias-bg-layer-2,#202124)!important;
   }
 }
@@ -6929,7 +6989,6 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
   width:var(--ofm-glider-width,0px)!important;height:var(--ofm-glider-height,0px)!important;
   opacity:var(--ofm-glider-opacity,0)!important;will-change:auto!important;
 }
-.ofm_root .ofm_island::before{background-position:center;display:none!important}
 .ofm_root [aria-busy="true"],.ofm_scrim [aria-busy="true"],.ofm_toasts [aria-busy="true"]{cursor:progress}
 .ofm_scrim :focus-visible,.ofm_toasts :focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
 .ofm_scrim .ofm_btn[aria-busy="true"]{opacity:.65}
@@ -6956,6 +7015,7 @@ html[data-ofm-quality="low"] :is(.ofm_root,.ofm_scrim,.ofm_toasts) *::after{
 html[data-ofm-quality="low"] .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 html[data-ofm-quality="low"] .ofm_root :is(.ofm_dot.ok,.ofm_navdot),
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
+html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock],
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *,
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::before,
 html[data-ofm-quality="low"] .ofm_root .ofm_nav[data-dock] *::after,
@@ -6969,7 +7029,7 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     animation:none!important;transition:none!important;scroll-behavior:auto!important;will-change:auto!important;
   }
   .ofm_root .ofm_dot.ok,.ofm_root .ofm_navdot,.ofm_root .ofm_nav[data-dock] .ofm_tab{animation:none!important}
-  .ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
+  .ofm_root .ofm_nav[data-dock],.ofm_root .ofm_nav[data-dock] *,.ofm_root .ofm_nav[data-dock] *::before,.ofm_root .ofm_nav[data-dock] *::after,
   .ofm_root .ofm_cmdscrim,.ofm_root .ofm_cmdscrim *{animation:none!important;transition:none!important}
   .ofm_root :is(.ofm_bubble,.ofm_fish,.ofm_tankrays,.ofm_recoglow,.ofm_recostarring){display:none!important}
 }
@@ -6986,21 +7046,36 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
     })()
     const SEASON = ['#4C8DFF', '#3ECFA0', '#F2A65A', '#E36AA6', '#8B7BF0', '#39B8C4', '#D9743E', '#7BB24A']
 
+    const abortError = (message, name) => typeof DOMException === 'function'
+      ? new DOMException(message, name)
+      : Object.assign(new Error(message), { name })
+
     async function api(path, options) {
       // 8 秒超时兜底：后端路由未注册/挂起时 fetch 不再永久挂起——此前全部 api 调用
       // （onboarding /announcement、设置页 /announcements /update/status、面板 /summary /stats
       // /forward/key 等）无任何超时，一个不响应端点即可阻塞 settings.onboarding 协调流程
-      // 并长期占用同源连接池。超时按 AbortError 抛给调用方，走各自 .catch 降级路径。
+      // 并长期占用同源连接池。超时按 TimeoutError 抛给调用方，并带上明确原因，
+      // 避免浏览器/WebView 抛出「signal is aborted without reason」。
       // 慢路由按需放宽（options.timeout，毫秒）：/bench 要等一整段真实生成（本车道
       // 首帧动辄数十秒），/update/apply 要下载+校验+安装整包，/refresh /reprobe 要
       // 跑完一整轮探测——8 秒兜底套在它们身上只会“前端报失败、后端继续烧”，
       // 测速按钮因此几乎必失败而配额照付。
       const { timeout = 8000, signal, ...fetchOptions } = options ?? {}
       const ctrl = new AbortController()
-      const cancel = () => ctrl.abort()
+      let timer
+      let timedOut = false
+      const cancel = () => {
+        clearTimeout(timer)
+        ctrl.abort(signal?.reason !== undefined ? signal.reason : abortError('Aborted', 'AbortError'))
+      }
       if (signal?.aborted) cancel()
-      else signal?.addEventListener('abort', cancel, { once: true })
-      const timer = setTimeout(() => ctrl.abort(), timeout)
+      else {
+        signal?.addEventListener('abort', cancel, { once: true })
+        timer = setTimeout(() => {
+          timedOut = true
+          ctrl.abort(abortError('Request timed out', 'TimeoutError'))
+        }, timeout)
+      }
       try {
         const response = await fetch(`${API}${path}`, { ...fetchOptions, redirect: 'error', signal: ctrl.signal })
         const text = await response.text()
@@ -7013,6 +7088,16 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           gatewayStatus: Number.isInteger(payload?.gatewayStatus) ? payload.gatewayStatus : undefined,
         })
         return payload
+      } catch (error) {
+        // 旧 WebView 可能忽略 abort(reason)；兜底把超时或外部取消的原始原因还原出来。
+        if (timedOut && ctrl.signal.aborted && error?.name === 'AbortError') {
+          throw abortError('Request timed out', 'TimeoutError')
+        }
+        if (error?.name === 'AbortError' && /aborted without reason/i.test(String(error?.message ?? ''))) {
+          if (signal?.aborted && signal.reason !== undefined) throw signal.reason
+          throw abortError('Aborted', 'AbortError')
+        }
+        throw error
       } finally {
         clearTimeout(timer)
         signal?.removeEventListener('abort', cancel)
@@ -7605,8 +7690,6 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
           event.stopImmediatePropagation()
         }
       }, true)
-      // The island's page handler reads its bounds on every emulated mousemove.
-      listen(document, 'mousemove', event => { if (event.target instanceof Element && event.target.closest('.ofm_root .ofm_island')) event.stopImmediatePropagation() }, true)
       listen(document, 'mouseover', event => { if (gesture?.dragging) event.stopImmediatePropagation() }, true)
       listen(document, 'keydown', keydown, true)
       listen(document, 'compositionstart', () => { composing = true }, true)
@@ -8472,6 +8555,57 @@ function selectGuideModels(catalog, filters) {
       },
     })),
   }
+}
+/**
+ * Semver comparison shared by the self-updater and the extension platform.
+ * Lives apart from updater.js because the standalone package deliberately
+ * ships without the updater — the extension runtime still needs to compare a
+ * registry entry's minHost against the host version.
+ */
+
+/** Parse `1.2.3` / `1.2.3-rc.4` into a comparable tuple; `null` when malformed. */
+function parseVersion(value) {
+  // The pre-release charset is the semver one: [0-9A-Za-z-], dot-separated
+  // identifiers. `\w` alone missed the hyphen (`1.2.3-alpha-1` failed to parse
+  // and compareVersions fell back to byte order, which sorts a pre-release
+  // *after* its release), and it wrongly accepted `_`.
+  //
+  // Build metadata (`+sha.abc123`) is matched so a version carrying it still
+  // parses, and then dropped: semver §10 gives it no part in precedence, so
+  // `1.2.3+7` and `1.2.3` are the same version. Refusing it made a manifest
+  // version unparseable ("is not a valid semver"), and comparing it by byte
+  // order answered "newer", which defeated the updater's already-installed
+  // check for every rebuild of one version.
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(String(value ?? '').trim())
+  if (match === null) return null
+  const pre = match[4] === undefined ? null : match[4].split('.')
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), pre }
+}
+
+/** -1 | 0 | 1 in semver precedence; a pre-release sorts before its release. */
+function compareVersions(a, b) {
+  const left = parseVersion(a)
+  const right = parseVersion(b)
+  if (left === null || right === null) return a === b ? 0 : a > b ? 1 : -1
+  for (const key of ['major', 'minor', 'patch']) {
+    if (left[key] !== right[key]) return left[key] < right[key] ? -1 : 1
+  }
+  if (left.pre === null && right.pre === null) return 0
+  if (left.pre === null) return 1
+  if (right.pre === null) return -1
+  const width = Math.max(left.pre.length, right.pre.length)
+  for (let i = 0; i < width; i += 1) {
+    const x = left.pre[i]
+    const y = right.pre[i]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    const xn = /^\d+$/.test(x)
+    const yn = /^\d+$/.test(y)
+    if (xn && yn && Number(x) !== Number(y)) return Number(x) < Number(y) ? -1 : 1
+    if (xn !== yn) return xn ? -1 : 1
+    if (x !== y) return x < y ? -1 : 1
+  }
+  return 0
 }
     // The display label must never replace the routing key in requests.
     const eacDisplayName = (value, catalog = false) => typeof value === 'string'
@@ -12015,7 +12149,8 @@ function selectGuideModels(catalog, filters) {
                       ? (balance.packages ?? []).map(pkg => `${pkg.name} ${pkg.remaining}%`).join(' · ') || '—'
                       : balanceText(balance.total, creditCapability, t.locale, fullBalances)
                     return h('span', { className: 'ofm_creditbadge strong', title: balanceLabel },
-                      `${balanceLabel} ${reading}`)
+                      `${balanceLabel} ${reading}`,
+                      channel.id === 'zcode' ? h('span', { className: 'ofm_note' }, t('chan.credits.zcodeHint')) : null)
                   })(),
                   h('span', { className: 'ofm_acctacts' },
                     index > 0 ? h('button', {
@@ -12332,6 +12467,7 @@ function selectGuideModels(catalog, filters) {
       const [failed, setFailed] = useState(false)
       const owner = useRef(null)
       const valid = data => typeof data?.delay === 'boolean' && typeof data?.rotation === 'boolean'
+        && typeof data?.primaryOnly === 'boolean'
       useEffect(() => {
         const current = { rpc, pending: false }
         owner.current = current
@@ -12365,10 +12501,19 @@ function selectGuideModels(catalog, filters) {
         h('span', { className: 'ofm_note' }, t('chan.spread.title')),
         h('span', { title: t('chan.spread.delayHint') },
           h(Switch, { checked: config.delay, disabled: saving, label: t('chan.spread.delay'), onChange: () => toggle('delay') })),
-        h('span', { title: t('chan.spread.rotationHint') },
-          h(Switch, { checked: config.rotation, disabled: saving, label: t('chan.spread.rotation'), onChange: () => toggle('rotation') })),
+        h('span', { title: config.primaryOnly ? t('chan.spread.primaryOnlyConflict') : t('chan.spread.rotationHint') },
+          h(Switch, {
+            checked: config.rotation, disabled: saving || config.primaryOnly,
+            label: t('chan.spread.rotation'), onChange: () => toggle('rotation'),
+          })),
+        h('span', { title: t('chan.spread.primaryOnlyHint') },
+          h(Switch, {
+            checked: config.primaryOnly, disabled: saving,
+            label: t('chan.spread.primaryOnly'), onChange: () => toggle('primaryOnly'),
+          })),
         failed ? h('span', { className: 'ofm_note', role: 'alert' }, t('chan.spread.saveFailed'))
-          : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
+          : config.primaryOnly ? h('span', { className: 'ofm_note' }, t('chan.spread.primaryOnlyConflict'))
+            : !config.delay && !config.rotation ? h('span', { className: 'ofm_note' }, t('chan.spread.off')) : null)
     }
 
     function ChannelsPage(props) {
@@ -14457,7 +14602,7 @@ function selectGuideModels(catalog, filters) {
             .replace('{tps}', result.tokensPerSecond ?? '—').replace('{reasoning}', result.reasoningTokens ?? '—')
           finish(metrics + (result.persisted === false ? ' · ' + t('bench.notSaved') : ''))
         } catch (error) {
-          finish(error?.name === 'AbortError' ? t('bench.timeout') : String(error?.message ?? error))
+          finish(error?.name === 'AbortError' || error?.name === 'TimeoutError' ? t('bench.timeout') : String(error?.message ?? error))
         }
       }
 
@@ -15084,6 +15229,56 @@ function selectGuideModels(catalog, filters) {
       const groupOf = id => groups.find(entry => entry.items.includes(id)) ?? groups[0]
       const [groupId, setGroupId] = useState(() => groupOf(tab).gid)
       const [dockOpen, setDockOpen] = useState(false)
+      /* `data-scroll-hidden` drives the collapsed 12px transparent strip; keep
+         the nav non-sticky when scrolled away from the top unless hover/focus/dock
+         explicitly brings it back. */
+      const [scrollHidden, setScrollHidden] = useState(false)
+      const navPointerInside = useRef(false)
+      const navFocusWithin = useRef(false)
+      const scrollHiddenRef = useRef(false)
+      const dockOpenRef = useRef(dockOpen)
+      dockOpenRef.current = dockOpen
+      const lastScrollTop = useRef(0)
+      const collapseTimer = useRef(null)
+      const applyScrollHidden = next => {
+        scrollHiddenRef.current = next
+        setScrollHidden(current => (current === next ? current : next))
+      }
+      const cancelScrollCollapse = () => {
+        if (collapseTimer.current) { clearTimeout(collapseTimer.current); collapseTimer.current = null }
+      }
+      const scheduleScrollCollapse = () => {
+        cancelScrollCollapse()
+        collapseTimer.current = setTimeout(() => {
+          collapseTimer.current = null
+          if (!dockOpenRef.current && !navPointerInside.current && !navFocusWithin.current && lastScrollTop.current > 64) {
+            applyScrollHidden(true)
+          }
+        }, 180)
+      }
+      const revealNavForHover = () => {
+        navPointerInside.current = true
+        cancelDockClose()
+        cancelScrollCollapse()
+        if (scrollHiddenRef.current) applyScrollHidden(false)
+      }
+      const leaveNavHover = () => {
+        navPointerInside.current = false
+        scheduleDockClose()
+        if (!navFocusWithin.current) scheduleScrollCollapse()
+      }
+      const revealNavForFocus = () => {
+        navFocusWithin.current = true
+        cancelDockClose()
+        cancelScrollCollapse()
+        if (scrollHiddenRef.current) applyScrollHidden(false)
+      }
+      const leaveNavFocus = event => {
+        if (event?.relatedTarget && navRef.current?.contains?.(event.relatedTarget)) return
+        navFocusWithin.current = false
+        scheduleDockClose()
+        if (!navPointerInside.current) scheduleScrollCollapse()
+      }
       const [cmdOpen, setCmdOpen] = useState(false)
       const [cmdQuery, setCmdQuery] = useState('')
       const [cmdIndex, setCmdIndex] = useState(0)
@@ -15102,7 +15297,7 @@ function selectGuideModels(catalog, filters) {
           setGroupId(groupOf(tab).gid)
         }, 180)
       }
-      useEffect(() => () => cancelDockClose(), [])
+      useEffect(() => () => { cancelDockClose(); cancelScrollCollapse() }, [])
       useEffect(() => { setGroupId(groupOf(tab).gid) }, [tab])
 
       /* Global ⌘K / Ctrl+K shortcut for quick-jump palette + Escape to dismiss dock */
@@ -15137,6 +15332,43 @@ function selectGuideModels(catalog, filters) {
         document.addEventListener('pointerdown', onPointerDown)
         return () => document.removeEventListener('pointerdown', onPointerDown)
       }, [dockOpen, tab])
+
+      /* The settings section can scroll in `window` or in any ancestor overflow
+         container. Scroll does not bubble, so listen in the capture phase on
+         `window` to catch both, and ignore nested horizontal strips inside nav. */
+      useEffect(() => {
+        const readScrollTop = target => {
+          if (target && target !== window && target !== document && typeof target.scrollTop === 'number') {
+            return target.scrollTop
+          }
+          if (typeof window.scrollY === 'number') return window.scrollY
+          if (typeof window.pageYOffset === 'number') return window.pageYOffset
+          return document.scrollingElement?.scrollTop ?? document.documentElement?.scrollTop ?? 0
+        }
+        const onScroll = event => {
+          const target = event?.target
+          const nav = navRef.current
+          if (target && target !== window && target !== document) {
+            if (nav && nav.contains?.(target)) return
+            const shell = nav?.closest?.('.ofm_shell') ?? shellRef.current
+            // Ignore inner code blocks / horizontal strips; only page-like ancestors scroll the shell.
+            if (shell && !(target === shell || target.contains?.(shell))) return
+          }
+          const top = readScrollTop(target)
+          lastScrollTop.current = top
+          if (top <= 16) {
+            cancelScrollCollapse()
+            if (scrollHiddenRef.current) applyScrollHidden(false)
+            return
+          }
+          if (top > 64 && !dockOpenRef.current && !navPointerInside.current && !navFocusWithin.current) {
+            cancelScrollCollapse()
+            applyScrollHidden(true)
+          }
+        }
+        window.addEventListener('scroll', onScroll, true)
+        return () => window.removeEventListener('scroll', onScroll, true)
+      }, [])
 
       /* Row 1's glider follows the hovered/selected group inside the island. */
       useEffect(() => {
@@ -15204,18 +15436,14 @@ function selectGuideModels(catalog, filters) {
         className: 'ofm_nav',
         ref: navRef,
         'data-dock': dockOpen ? 'open' : 'closed',
-        onMouseEnter: cancelDockClose,
-        onMouseLeave: scheduleDockClose,
+        'data-scroll-hidden': scrollHidden && !dockOpen ? 'true' : 'false',
+        onMouseEnter: revealNavForHover,
+        onMouseLeave: leaveNavHover,
+        onFocus: revealNavForFocus,
+        onBlur: leaveNavFocus,
       },
         /* Floating Dynamic Island capsule: brand+active page | 5 primary groups | ⌘K quick jump */
-        h('div', {
-          className: 'ofm_island',
-          onMouseMove: event => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            event.currentTarget.style.setProperty('--ofm-mx', `${Math.round(event.clientX - rect.left)}px`)
-            event.currentTarget.style.setProperty('--ofm-my', `${Math.round(event.clientY - rect.top)}px`)
-          },
-        },
+        h('div', { className: 'ofm_island' },
           h('button', {
             type: 'button',
             className: 'ofm_navbrand',
@@ -15768,8 +15996,25 @@ function selectGuideModels(catalog, filters) {
         try { await act('/extensions/install', { id }); if (owner?.isActive()) setDetail(undefined) } catch { /* the toast already said why */ }
       }
       const installed = state.installed ?? []
+      /* The native installation store's roster, as `/extensions` reports it.
+         `undefined` when the server did not send one (older host, or a failed
+         read) — never default it to an empty list, or a mounted store would look
+         like an unmounted one and every native card would grey out. */
+      const nativeStore = state.native
+      const nativeById = new Map(nativeStore?.available === true ? (nativeStore.packages ?? []).map(row => [row.id, row]) : [])
       const registry = state.registry
-      const registryById = new Map((registry?.plugins ?? []).map(plugin => [plugin.id, plugin]))
+      const registryPlugins = (registry?.plugins ?? []).map(plugin => {
+        const owned = nativeById.get(plugin.id)
+        if (owned === undefined) return plugin
+        return {
+          ...plugin,
+          installed: true,
+          installedVersion: owned.version,
+          enabled: owned.enabled === true,
+          updateAvailable: !plugin.pinnedVersion && compareVersions(owned.version, plugin.version) < 0,
+        }
+      })
+      const registryById = new Map(registryPlugins.map(plugin => [plugin.id, plugin]))
       const stats = state.marketStats?.items ?? []
       const statsById = new Map(stats.map(row => [row.itemId, row]))
       const known = stats.filter(row => row.known === true)
@@ -15831,11 +16076,6 @@ function selectGuideModels(catalog, filters) {
             disabled: busyId !== '' || voting !== '' || stat.known !== true || typeof stat.liked !== 'boolean' },
             stat.liked === true ? t('plugins.stats.unlike') : t('plugins.stats.like')))
       }
-      /* The native installation store's roster, as `/extensions` reports it.
-         `undefined` when the server did not send one (older host, or a failed
-         read) — never default it to an empty list, or a mounted store would look
-         like an unmounted one and every native card would grey out. */
-      const nativeStore = state.native
       /* A native install lands in the store, not the VM lock, so the Installed
          tab — which reads that lock — never listed one. Merge the store's roster
          in: a package the user just installed has to appear where they look for
@@ -15850,7 +16090,7 @@ function selectGuideModels(catalog, filters) {
         : []
       const installedWithNative = [...installed, ...nativeInstalledRows]
       const needle = query.trim().toLowerCase()
-      const discover = (registry?.plugins ?? []).filter(plugin => {
+      const discover = registryPlugins.filter(plugin => {
         if (typeFilter !== 'all' && plugin.type !== typeFilter) return false
         /* Tags ride the haystack: "kilo" should find the entry that is tagged kilo
            even when its name never says it. */
@@ -15868,7 +16108,7 @@ function selectGuideModels(catalog, filters) {
         }
         discover.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
       }
-      const indexRows = registry?.plugins ?? []
+      const indexRows = registryPlugins
       const channelCount = indexRows.filter(plugin => plugin.type === 'channel').length
       /* magpie's Installed tab: what is outdated floats to the top with a count
          and an "update all" beside it, so a stale shelf never hides. */
@@ -16062,7 +16302,12 @@ function selectGuideModels(catalog, filters) {
             ? acquire(t('ext.update'))
             : h('span', { className: 'ofm_badge ok' }, t('ext.installed'))
         const actions = h('div', { className: 'ofm_extfoot' },
-          h(Button, { onClick: () => setDetail(plugin) }, t('ext.detail')),
+          h(Button, { onClick: () => setDetail({
+            ...plugin,
+            nativeStoreReady,
+            nativeStoreStarting,
+            nativeStoreError: nativeStore?.error,
+          }) }, t('ext.detail')),
           action)
         if (record === undefined) {
           return h('article', {
@@ -16140,7 +16385,7 @@ function selectGuideModels(catalog, filters) {
             danger: true, disabled: busy, busy,
             onClick: () => { if (window.confirm(t('ext.confirmRemove').replace('{name}', plugin.name))) act('/extensions/uninstall', { id: plugin.id }) },
           }, t('ext.uninstall')),
-          record.state !== 'ready' && record.enabled === true
+          record.state !== undefined && record.state !== 'ready' && record.enabled === true
             ? h('span', { className: 'ofm_badge throttled', title: record.error }, t('ext.notRunning'))
             : null,
           selfTest !== undefined && selfTest.busy !== true
@@ -16328,9 +16573,16 @@ function selectGuideModels(catalog, filters) {
       }, [onClose])
       const origins = detail.permissions?.network ?? []
       const modelCount = detail.models?.length ?? detail.modelCount
-      const repositoryHost = (() => {
-        try { return new URL(detail.repository).host } catch { return '' }
-      })()
+      const externalUrl = value => {
+        try {
+          const url = new URL(String(value ?? ''))
+          return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : ''
+        } catch { return '' }
+      }
+      const sourceUrl = externalUrl(detail.sourceUrl)
+      const homepage = externalUrl(detail.homepage)
+      const repository = externalUrl(detail.repository)
+      const repositoryHost = repository === '' ? '' : new URL(repository).host
       const meta = [
         [t('ext.type'), detail.type === 'channel' ? t('ext.channel') : t('ext.enhancement')],
         [t('ext.license'), detail.license || '—'],
@@ -16338,7 +16590,9 @@ function selectGuideModels(catalog, filters) {
         [t('ext.models'), typeof modelCount === 'number' && modelCount > 0 ? String(modelCount) : '—'],
         ...(repositoryHost !== '' ? [[t('ext.repository'), repositoryHost]] : []),
       ]
-      const canAcquire = (detail.installed !== true || detail.updateAvailable === true) && detail.installable !== false
+      const nativeStoreReady = detail.nativeArtifact === undefined || detail.nativeStoreReady === true
+      const canAcquire = (detail.installed !== true || detail.updateAvailable === true)
+        && detail.installable !== false && nativeStoreReady
       return ReactDOM.createPortal(h('div', { className: 'ofm_scrim', onClick: onClose },
         h('div', {
           className: 'ofm_ann ofm_extdetail', role: 'dialog', 'aria-modal': 'true', 'aria-label': detail.name,
@@ -16356,6 +16610,9 @@ function selectGuideModels(catalog, filters) {
             detail.replaces ? h('div', { className: 'ofm_tags' }, h('span', { className: 'ofm_replacetag' }, t('ext.replaces').replace('{name}', detail.replaces))) : null,
             detail.installed !== true ? h('p', { className: 'ofm_note' }, t('ext.notInstalledHint')) : null,
             detail.installable === false ? h('p', { className: 'ofm_note' }, t('ext.requiresHost').replace('{v}', detail.minHost ?? '')) : null,
+            !nativeStoreReady ? h('p', { className: 'ofm_note' }, detail.nativeStoreStarting === true
+              ? t('ext.nativeInstallPending')
+              : t('ext.nativeStoreUnavailable').replace('{code}', detail.nativeStoreError ?? 'NATIVE_STATUS_UNAVAILABLE')) : null,
             (detail.hooks ?? []).length > 0 ? h('div', { className: 'ofm_row', style: { gap: 6, alignItems: 'center' } },
               h('span', { className: 'ofm_note' }, t('ext.hooks')),
               detail.hooks.map(hookName => h('code', { key: hookName }, hookName))) : null,
@@ -16382,9 +16639,9 @@ function selectGuideModels(catalog, filters) {
           h('div', { className: 'ofm_annfoot' },
             detail.installed === true && detail.updateAvailable !== true ? h('span', { className: 'ofm_badge available' }, t('ext.installed')) : null,
             h('span', { className: 'spacer' }),
-            typeof detail.sourceUrl === 'string' && detail.sourceUrl !== '' ? h('a', { className: 'ofm_linkbtn', href: detail.sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, t('ext.viewSource')) : null,
-            detail.homepage ? h('a', { className: 'ofm_linkbtn', href: detail.homepage, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openHomepage')) : null,
-            detail.repository && detail.repository !== detail.homepage ? h('a', { className: 'ofm_linkbtn', href: detail.repository, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepository')) : null,
+            sourceUrl !== '' ? h('a', { className: 'ofm_linkbtn', href: sourceUrl, target: '_blank', rel: 'noopener noreferrer' }, t('ext.viewSource')) : null,
+            homepage !== '' ? h('a', { className: 'ofm_linkbtn', href: homepage, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openHomepage')) : null,
+            repository !== '' && repository !== homepage ? h('a', { className: 'ofm_linkbtn', href: repository, target: '_blank', rel: 'noopener noreferrer' }, t('ext.openRepository')) : null,
             canAcquire ? h(Button, {
               kind: 'primary', disabled: busy === true, busy: busy === true,
               onClick: () => onInstall?.(detail.id),

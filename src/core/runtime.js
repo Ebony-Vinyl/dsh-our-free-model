@@ -324,11 +324,12 @@ export function createModelRuntime({
   let catalogRefresh = null
   let catalogRefreshForced = false
   let catalogRefreshProbed = false
+  let catalogRefreshPeriodic = false
   async function refreshCatalog(opts) {
     // Automatic probing is disabled by owner policy: `probe` defaults to false
     // and every automatic caller passes false. Only an explicit user action (the
     // reprobe button or an explicit caller) asks for `probe: true`.
-    const { probe = false, force = false, report = false, throttleListing = false } = opts ?? {}
+    const { probe = false, force = false, report = false, throttleListing = false, periodic = false } = opts ?? {}
     // 管理接口按需取本轮结果，其他调用仍返回模型数组。
     const result = value => report ? value : value.catalog
     if (disposed) return result({ catalog, sources: {} })
@@ -336,11 +337,13 @@ export function createModelRuntime({
       const shared = catalogRefresh
       const sharedForced = catalogRefreshForced
       const sharedProbed = catalogRefreshProbed
+      const sharedPeriodic = catalogRefreshPeriodic
       const value = await shared
-      if (disposed || ((!force || sharedForced) && (!probe || sharedProbed))) return result(value)
+      if (disposed || ((!force || sharedForced) && (!probe || sharedProbed) && (periodic || !sharedPeriodic))) return result(value)
     }
-    const run = refreshCatalogOnce({ probe, force, throttleListing })
+    const run = refreshCatalogOnce({ probe, force, throttleListing, periodic })
     catalogRefresh = run
+    catalogRefreshPeriodic = periodic
     catalogRefreshForced = force
     catalogRefreshProbed = probe
     try { return result(await run) } finally {
@@ -355,7 +358,7 @@ export function createModelRuntime({
    * re-asking the gateway (the probe-like churn issue #708 complained about). */
   const LISTING_MIN_INTERVAL_MS = 10 * 60_000
   let lastListingAt = 0
-  async function refreshCatalogOnce({ probe, force, throttleListing }) {
+  async function refreshCatalogOnce({ probe, force, throttleListing, periodic }) {
     const sources = {}
     let rows = null
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
@@ -382,7 +385,7 @@ export function createModelRuntime({
       freeCatalog = materializeCatalog(catalogStore.get().entries ?? [])
     }
     if (sources.free === undefined) sources.free = { ok: rows !== null, count: freeCatalog.length }
-    sources.sealed = await refreshSealedRoster()
+    if (!periodic) sources.sealed = await refreshSealedRoster()
     if (disposed) return { catalog, sources }
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length }
     if (disposed) return { catalog, sources }
@@ -409,28 +412,53 @@ export function createModelRuntime({
     return probe ? { catalog, sources, probe: probed } : { catalog, sources }
   }
 
-  async function refreshSealedRoster() {
+  let sealedTimer
+  let sealedRefresh
+  function startSealedRefresh() {
+    if (disposed || sealedTimer !== undefined) return
+    sealedTimer = setInterval(() => {
+      void refreshSealedLane().catch(() => {
+        if (!disposed) logger.warn?.('our-free-model: periodic EAC listing refresh failed')
+      })
+    }, 30 * 60_000)
+    sealedTimer.unref?.()
+  }
+
+  function refreshSealedRoster() {
     const credential = sealedCredential()
     if (credential === null) {
+      sealedRefresh = undefined
       sealedCatalog = []
       onSealedUnavailable()
       return { ok: true, count: 0, skipped: true }
     }
+    if (sealedRefresh && sealedRefresh.userToken === credential.userToken && sealedRefresh.base === credential.base) return sealedRefresh.promise
+    const active = { base: credential.base, userToken: credential.userToken }
+    sealedRefresh = active
+    active.promise = loadSealedRoster(credential, active).finally(() => {
+      if (sealedRefresh === active) sealedRefresh = undefined
+    })
+    return active.promise
+  }
+
+  async function loadSealedRoster(credential, active) {
+    const stale = () => sealedRefresh !== active || (Object.hasOwn(credential, 'userToken') && sealedCredential()?.userToken !== credential.userToken)
     try {
       // Preserve per-model context/output/image metadata, including in the
       // persisted cache; reducing this to ids loses capabilities after reboot.
-      const rows = parseListing(await fetchSealedListing(credential, { signal: lifetime.signal }))
+      const listing = await fetchSealedListing(credential, { signal: lifetime.signal })
+      const rows = parseListing(listing)
       if (disposed) return
       // 独立应用授权变更时，旧账号正在返回的清单不得覆盖新状态。
-      if (Object.hasOwn(credential, 'userToken') && sealedCredential()?.userToken !== credential.userToken) return { ok: false, count: sealedCatalog.length, skipped: true }
-      if (rows.length > 0) {
-        sealedCatalog = buildEacCatalog(rows)
-        catalogStore.update({ sealIds: rows })
-      }
-      return { ok: rows.length > 0, count: sealedCatalog.length }
+      if (stale()) return { ok: false, count: sealedCatalog.length, skipped: true }
+      const next = buildEacCatalog(rows)
+      if (next.length === 0 && listing.data.length !== 0) return { ok: false, count: sealedCatalog.length }
+      sealedCatalog = next
+      catalogStore.update({ sealIds: rows })
+      return { ok: true, count: sealedCatalog.length }
     } catch (error) {
       if (disposed) return
-      if (Object.hasOwn(credential, 'userToken') && sealedCredential()?.userToken !== credential.userToken) return { ok: false, count: sealedCatalog.length, skipped: true }
+      if (stale()) return { ok: false, count: sealedCatalog.length, skipped: true }
       if (error?.code === CODE.credential) {
         sealedCatalog = []
         catalogStore.update({ sealIds: [] })
@@ -443,6 +471,7 @@ export function createModelRuntime({
   }
 
   async function refreshSealedLane() {
+    if (disposed) return
     await refreshSealedRoster()
     if (disposed) return
     // The rebuild in `mergeCatalogs` drops a stale roster on its own: a closed
@@ -655,7 +684,7 @@ export function createModelRuntime({
   }
 
   return {
-    suggestCombo, testModel, state, adapter, refreshCatalog, refreshSealedLane, refreshAvailability, watchEgress, fetchListing,
+    suggestCombo, testModel, state, adapter, refreshCatalog, refreshSealedLane, startSealedRefresh, refreshAvailability, watchEgress, fetchListing,
     laneGate, clearLaneBreaker,
     complete: createForwardCompletion({
       adapter, signal: lifetime.signal,
@@ -692,6 +721,7 @@ export function createModelRuntime({
     dispose() {
       if (disposed) return
       disposed = true
+      clearInterval(sealedTimer)
       lifetime.abort()
     },
   }
