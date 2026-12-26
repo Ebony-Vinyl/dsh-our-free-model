@@ -9,6 +9,15 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A push to a pull request supersedes the run before it: the old commit's
+# result no longer gates anything. 127 of the 291 pull_request runs in the
+# 19 days to 2026-12-27 (44%) were superseded this way, and each queued or
+# running copy holds runners the newer commit is waiting for. Main pushes keep
+# running to completion: every merged commit keeps a result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
