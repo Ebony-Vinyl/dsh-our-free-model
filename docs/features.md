@@ -57,6 +57,8 @@ DeepSeek Harness 桌面端（Electron 壳）、DSH Tauri 与 DSHM（HarmonyOS �
 
 **Qoder 中国版签到与设备身份**：每日 100 Credits 的活动由服务端按设备身份下发。插件优先调用 Qoder 中国版客户端的 `runtime-info`（0.6.x 直接放在 `~/.qoder-cn/.bin/runtime-info-*`），读不到时回退到当前会话的 `umid-cache.json`，再退回旧版 `machine_token.json`；拿到成对的 `Cosy-MachineToken` / `Cosy-MachineType` 后，活动列表才会出现每日领取项。未安装客户端时插件保守降级为不带设备头，此时该账号显示「当前没有可领取的活动」；安装并登录客户端后，自动签到会如实记录「今天已领取」，不会重复领取。
 
+**ZCode 余额与聊天准入**　账号有剩余 Token 时，聊天请求仍可能只收到上游的 `code:0` 确认，没有模型内容。此时「测试」会提示准入未完成，OFM 不会自动重试、换号或写入每日限额。可尝试官方 ZCode 客户端、Coding Plan 资源包或其他渠道。
+
 **ZCode 4.0 客户端契约**：ZCode 请求按官方 4.0 客户端形态发送（35 字符 CLI 身份前缀 + 1229 字符 stable 段、最多 3 个 system 块，调用方 system 并入 environment 块，prompt caching 断点保持在最后一个 system 块；官方 4.0 请求头包含版本/通道/agent/OS 标识）。旧 3.x 形态会得到 HTTP 200 空回执或被 405/3012 拒绝；当前请求形态已在 4.0 客户端协议下验证（实测场景含 Start Plan 的 GLM-5.4 等模型）。
 
 ---
