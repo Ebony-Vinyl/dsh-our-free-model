@@ -6,6 +6,11 @@ service. They name only commands verified against this repository's source and
 docs. Primary marketplace entry:
 [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json).
 
+## Version
+
+The `version` in both `plugin.json` files follows the root `package.json`. Bump them
+in the same release commit (`docs/RELEASING.md`, step 1).
+
 ## Install
 
 Agents marketplace (any agent that reads `.agents/plugins/marketplace.json`):

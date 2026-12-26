@@ -5,9 +5,12 @@ description: Contribute to Ebony-Vinyl/dsh-our-free-model with the repo's offlin
 
 # Contribute to Our Free Model
 
-Root `AGENTS.md` outranks `CONTRIBUTING.md`. Follow both. Do not invent a build
-step: `client.js` is a hand-written ModuleLoader bundle. Do not rename the bare
-package to a scoped name in-tree; npm scoped publishing is a scripted rename.
+Root `AGENTS.md` outranks `CONTRIBUTING.md`. Follow both. `client.js` is generated
+from `client/src/`: edit the sources, never `client.js`, then run
+`npm run build:client` and `node scripts/build-client.mjs --check`. Other generated
+files listed in `AGENTS.md` are likewise rebuilt only by their generators. Do not
+rename the bare package to a scoped name in-tree; npm scoped publishing is a
+scripted rename.
 
 ## Environment
 

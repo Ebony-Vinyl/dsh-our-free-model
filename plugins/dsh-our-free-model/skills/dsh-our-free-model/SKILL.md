@@ -51,11 +51,11 @@ Details: `docs/install.md`.
 | Free lane (OpenCode keyless) | Nothing |
 | Kilo free pool | Nothing (prompts may be logged upstream — no secrets) |
 | EAC | GitHub login + star on this repo (compatible hosts) |
-| Ten account channels | Platform accounts (LobsterAI, Qoder, Qoder CN, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini) |
-| Aggregate (77 providers) | Your own keys where required |
+| Account channels | Platform accounts (LobsterAI, Qoder, Qoder CN, TRAE, Cline, Loomy, Raccoon, MiniMax Code, ZCode, Gemini) |
+| Aggregate (third-party providers) | Your own keys where required |
 | `combo:<name>` chains | Models from any of the above |
 
-Settings live under **Settings → Our Free Model** (thirteen pages). Plugin data
+Settings live under **Settings → Our Free Model**. Plugin data
 defaults to `DSH_HOME/our-free-model/` (or `~/.dsh/our-free-model`). The local
 forward listener binds loopback only (`127.0.0.1:18899` by default) and rejects
 requests without a key. Feature detail: `docs/features.md`. Network boundaries:
