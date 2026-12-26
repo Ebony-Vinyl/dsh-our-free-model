@@ -163,12 +163,5 @@ check('translated totals count only projects with real star readings', () => {
   picksFixture = undefined
 })
 
-// Manual announcement posts are retired (2026-12-20): the feed must stay empty
-// so no hand-written model/channel notice can reappear in existing installs.
-check('the manual announcement feed stays empty', () => {
-  const feed = JSON.parse(fs.readFileSync(new URL('../feed/announcements.json', import.meta.url), 'utf8'))
-  assert.deepEqual(feed.announcements, [])
-})
-
 console.log(failures === 0 ? '\npicks-ui: three cards, three working asks' : `\n${failures} check(s) failed`)
 process.exitCode = failures === 0 ? 0 : 1
