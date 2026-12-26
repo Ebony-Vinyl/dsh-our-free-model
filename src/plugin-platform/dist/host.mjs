@@ -6261,7 +6261,7 @@ function createNativeProductModels({ candidate, snapshot, scopesOf, stats, onCha
           await stream?.return?.();
         } finally {
           if (candidate.applyHooks) await candidate.applyHooks(hookEvent("response", {}), { ...hookContext, phase: "cleanup", signal: void 0, success: ok }).catch((error) => logger.warn?.(`our-free-model: native hook cleanup failed (${error.code ?? "HOOK_CLEANUP_FAILED"})`));
-          if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, activeModel.id), accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin: origin2, elapsedMs: Date.now() - started, aborted: failure4?.aborted === true || request.signal?.aborted === true, ...ok ? {} : { failure: statsFailure(failure4) } });
+          if (dispatched && stats && request.recordUsage !== false) recordUsage(stats, { at: started, model: publicId(binding.scope, activeModel.id), channel: "extension", provider: binding.scope.providerId, accountRef, ok, input: counts.input_tokens ?? 0, output: counts.output_tokens ?? 0, reasoning: counts.reasoning_tokens ?? 0, cacheRead: counts.cache_read_tokens ?? 0, cacheWrite: counts.cache_write_tokens ?? 0, noUsage: !Object.keys(counts).length, origin: origin2, elapsedMs: Date.now() - started, aborted: failure4?.aborted === true || request.signal?.aborted === true, ...ok ? {} : { failure: statsFailure(failure4) } });
           if (dispatched && stats && request.recordTurn !== false) recordTurn(stats, {
             at: started,
             model: request.model,

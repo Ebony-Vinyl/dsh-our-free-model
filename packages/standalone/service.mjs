@@ -44,6 +44,7 @@ import { createEacAudioPort } from '../local-hub/shared/providers.mjs'
 import { createManagedAgentPorts } from '../local-hub/shared/agent-host.mjs'
 import { createHubApi, sendHubError } from '../local-hub/api.mjs'
 import { LocalHubError } from '../local-hub/contracts.mjs'
+import { createLeaderboard } from '../../src/leaderboard/service.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
@@ -211,6 +212,7 @@ export async function startStandalone({
   let localGateway
   let listener
   let management
+  let leaderboard
   let channels
   let subscriptions
   let magpieEngine
@@ -504,6 +506,8 @@ export async function startStandalone({
     }
     stores = createRuntimeStores({ dataDir, logger })
     marketStatsClient = await openMarketStats({ dataDir })
+    try { leaderboard = createLeaderboard({ dataDir, stats: stores.stats, logger }) }
+    catch (error) { logger.warn?.(`our-free-model leaderboard: disabled (${error?.code ?? 'INIT_FAILED'})`) }
     const { settings } = stores
     const savedPort = settings.get().standalonePort
     const requestedPort = port ?? (Number.isInteger(savedPort) && savedPort >= 0 && savedPort <= 65535 ? savedPort : 18900)
@@ -728,7 +732,7 @@ export async function startStandalone({
       ? startNativeChannelSnapshot(managementCandidate, { logger })
       : undefined
     management = createManagement({
-      stores, runtime, channels, eac, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient,
+      stores, runtime, channels, eac, leaderboard, readAccess, subscriptions, workbenchOptions, extensions, marketStatsClient,
       nativeCandidate: managementCandidate, nativeChannels: () => nativeChannelSnapshot?.list() ?? [],
       magpieEngine, magpieModels, optionalWorkbench, media,
       localHub: {
@@ -785,6 +789,7 @@ export async function startStandalone({
     })
     onStartupStage?.('SERVICE_FINALIZE')
     management.setPort(listener.port)
+    leaderboard?.start()
     localHubReady = localHub.start().catch(error => {
       if (stopped || (!isolateHubStorageFailure && !backgroundLocalHub)) throw error
       unavailableHub = pausedHubForStorageError(error)
@@ -886,6 +891,7 @@ export async function startStandalone({
         // Start every closer before awaiting so one failure cannot skip the rest.
         start(() => localHub.close())
         start(() => management.dispose())
+        start(() => leaderboard?.dispose())
         start(() => closeRelay())
         start(() => listener.close())
         start(() => channels.close())
@@ -933,6 +939,7 @@ export async function startStandalone({
     clearInterval(registryTimer)
     const cleanupErrors = await runCleanupSteps([
       () => management?.dispose(),
+      () => leaderboard?.dispose(),
       () => localHub?.close(),
       () => localGateway?.close(),
       () => nativeModels?.close(),

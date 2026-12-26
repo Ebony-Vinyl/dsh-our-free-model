@@ -123,6 +123,7 @@
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
         ['quota', t('nav.tab.quota'), null],
+        ['leaderboard', t('nav.tab.leaderboard'), null],
         ['ledger', t('nav.tab.ledger'), null],
         ['logs', t('nav.tab.logs'), null],
         ['gateway', t('nav.tab.gateway'), null],
@@ -137,7 +138,7 @@
       const tabGroups = [
         ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
         ['channels', t('nav.group.channels'), ['channels', 'aggregate']],
-        ['quota', t('nav.group.quota'), ['quota', 'ledger']],
+        ['quota', t('nav.group.quota'), ['quota', 'leaderboard', 'ledger']],
         ['agent', t('nav.group.agent'), ['agents', 'profiles']],
         ['tuning', t('nav.group.tuning'), ['saver', 'routing', 'gateway']],
         ['extensions', t('nav.group.extensions'), ['extensions']],
@@ -557,6 +558,8 @@
               ? h(RoutingPage, { t })
               : tab === 'quota'
                 ? h(QuotaPage, { t, ctx })
+              : tab === 'leaderboard'
+                ? h(LeaderboardPage, { t })
               : tab === 'ledger'
                 ? h(LedgerPage, { t, ctx })
                 : tab === 'logs'

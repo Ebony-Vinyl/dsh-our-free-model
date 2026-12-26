@@ -132,6 +132,9 @@ const INDIRECT = new Set([
   'plugins.market.cachedTitle', 'plugins.market.connectedTitle',
   'plugins.market.unconfiguredTitle', 'plugins.market.unknownTitle',
   'plugins.sort.likes', 'plugins.sort.downloads', 'plugins.sort.weekDownloads', 'plugins.sort.weekUses',
+  // The leaderboard's period and kind tabs are table-driven.
+  'lb.period.today', 'lb.period.yesterday', 'lb.period.week', 'lb.period.month', 'lb.period.all',
+  'lb.kind.users', 'lb.kind.models', 'lb.kind.channels',
 ])
 
 for (const language of ['zh', 'en', 'ru']) {

@@ -1,5 +1,22 @@
 # OFM 项目状态记忆
 
+## 2026-12-27 免费模型用量排行榜（本地 + 香港服务端）
+
+| 项目 | 事实 |
+| --- | --- |
+| 产品面 | 新增独立 `用量排行榜` 页：EAC Token Top 100（今日/昨日/本周/本月/全部）、Token 概览、个人排名、贡献/公开授权、昵称、删除、设备码登录；只统计 OFM EAC 免费渠道 |
+| 两端入口 | 独立端/桌面：`packages/standalone/frontend/leaderboard.*`，页面 id `leaderboard`；DSH 插件：`client/src/60-pages/43-leaderboard.js`，TABS/导航/文案/样式已接线，`client/parts.json` 已登记 |
+| 数据链路 | **客户端零上传**：EAC 网关为每个已同意 GitHub 用户懒创建独立 Sub2API key，排行榜服务只读该 key 的 `usage_logs`，按 `consent_since` 之后的 UTC+8 日汇总 input/output Token；不存模型、渠道、请求、prompt、响应或真实身份 |
+| 服务端 | `server/leaderboard/**` 已部署到香港 `64.178.100.105`，Caddy `/leaderboard/*`，Postgres 库 `ofm_leaderboard`，systemd `ofm-leaderboard.service`，每日备份 |
+| 服务端验证 | `npm test` 11/11；health 200 schema 3；正向 bridge：同意 subject → 建 Sub2 key → 真实调用 14/3 Token → `/internal/sync` 只导入该 subject → 清理；未同意 resolve=null 且不建 key；故障注入 leaderboard 不可达时 EAC auth/models 仍 200/401 无 502；生产六表全 0、api_keys 仅网关 key；feedback/EAC/sub2api/opencode2api 路由保持 200 |
+| 本地验证 | `scripts/leaderboard-test.mjs` 4/4（无上传、个人统计、登录/授权/读/删除、缓存）；`standalone-management` 28/28；`native-product-models` 47/47 + failover 3/3；usage-read-model 1/1；account-channel 9/9 + 23/23；typecheck、client build/lint、standalone UI build/check、architecture governance 20/20 |
+| 真实数据 | 生产榜当前为空：客户端不上传，服务端只在真实同意用户产生 EAC 调用后才同步其 key 的 Token |
+| 真实 GitHub 登录 | 已完成真人 device flow：`poll ok` → `/v1/me` 返回默认关闭的 profile；GitHub token 读取 `/user` 后丢弃。随后删除测试用户/会话/设备记录/全部用量，生产表计数全 0 |
+| 证据 | `docs/leaderboard/CONTRACT.md`、`LOCAL-API.md`、`ARCHITECTURE.md`、`PRIVACY.md`、`TEST-REPORT.md`、`DEPLOYMENT-SERVER.md`；截图在 `D:\tmp\ofm-lb-ui-20261227\` |
+| Git | 工作区改动未提交；`packages/standalone/web/**` 已由生成器重建；未 push、未发版 |
+
+边界：排行榜统计的是 Sub2API 服务端记录的 EAC key 用量；客户端无法提交或抬高数字。服务端信任 EAC 网关的 subject→key 绑定，损坏网关可能错误归属，属于服务器信任边界。
+
 ## 2026-12-26 发版前 review（v3.2.7 已发布；本批须按 3.2.8 处理）
 
 | 项目 | 事实 |

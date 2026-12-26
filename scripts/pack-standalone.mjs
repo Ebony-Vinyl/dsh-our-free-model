@@ -79,6 +79,8 @@ const sourceFiles = [
   'src/gateway-keys.js',
   'src/gateway-limits.js',
   'src/channel-preferences.js',
+  ...['api', 'client', 'collect', 'dimensions', 'local-store', 'service', 'time']
+    .map(name => `src/leaderboard/${name}.mjs`),
   'src/plugin-platform/windows-powershell.mjs',
   'src/plugin-platform/windows-private-acl.mjs',
   'src/plugin-platform/sources/security.mjs',

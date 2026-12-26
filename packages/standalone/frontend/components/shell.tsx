@@ -1,4 +1,4 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest } from '../system/icons'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest, Trophy } from '../system/icons'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, RefObject } from 'react'
 import { flushSync } from 'react-dom'
@@ -104,6 +104,7 @@ const CORE_NAVIGATION: NavGroup[] = [
   { label: locale() === 'en' ? 'Quota & usage' : '额度与统计', items: [
     { id: 'quota', name: locale() === 'en' ? 'Quota center' : '额度中心', icon: BarChart3 },
     { id: 'usage', name: t('nav.usage'), icon: Activity },
+    { id: 'leaderboard', name: t('lb.nav'), icon: Trophy },
   ] },
   { label: locale() === 'en' ? 'Routing & gateway' : '路由与网关', items: [
     { id: 'routing', name: t('nav.routing'), icon: Route },
