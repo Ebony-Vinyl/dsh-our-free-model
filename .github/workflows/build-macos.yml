@@ -4,6 +4,11 @@ name: build-macos
 # 手动触发，或在打 v* 标签时自动构建并上传为构件。
 on:
   workflow_dispatch:
+    inputs:
+      releaseTag:
+        description: 发布 dmg 到哪个 Release（留空仅构建构件）
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
@@ -51,10 +56,11 @@ jobs:
           path: packages/desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 7
-      - name: Publish dmg as a release asset (tag builds only)
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Publish dmg as a release asset (tag builds or dispatched releaseTag)
+        if: startsWith(github.ref, 'refs/tags/') || inputs.releaseTag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.releaseTag }}
         run: |
           set -euo pipefail
           dmg=$(ls packages/desktop/src-tauri/target/release/bundle/dmg/*.dmg | head -1)
@@ -110,14 +116,14 @@ jobs:
           } >> release-notes.md
           cp release-notes.md MACOS-COMMUNITY-NOTES.md
           release_notes="ofm-release-body.md"
-          node scripts/release-notes.mjs "$GITHUB_REF_NAME" > "$release_notes"
+          node scripts/release-notes.mjs "$RELEASE_TAG" > "$release_notes"
           # Both platform jobs use the same release-note source, so whichever
           # reaches the tag first creates the same formal Release body.
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" \
-              --title "$GITHUB_REF_NAME" \
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "$RELEASE_TAG" \
               --notes-file "$release_notes" \
               --target "$GITHUB_SHA"
           fi
-          gh release view "$GITHUB_REF_NAME" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" "$dmg" MACOS-COMMUNITY-NOTES.md --clobber
+          gh release view "$RELEASE_TAG" >/dev/null
+          gh release upload "$RELEASE_TAG" "$dmg" MACOS-COMMUNITY-NOTES.md --clobber
