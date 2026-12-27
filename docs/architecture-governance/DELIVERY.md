@@ -15,8 +15,8 @@
 | 客户端源码 | 1 个 12.5K 行单文件，构建隐式改写源 | 35 个有序片段 + `build-client --check` + GENERATED 头（`8c0968a2`/`bc51b158`） | `client-build` suite；`architecture-governance` 门 | 改一个页面只改对应片段；手改 client.js 会被拦 |
 | 跨 worktree hash 漂移 | 1 个未解释现象；旧 web 制品含重复 chunk | 两树/两种 loader 各构建两次，8/8 chunk 同名同 hash；旧 web 制品确认为陈旧并重建 | `verify-determinism` 证据 + `standalone-ui --check` | 历史漂移未复现；已重建 web 资产 |
 | 扩展制品字节 | 1 个 builder，Windows 源码 CRLF 与 LF 制品产生 digest 漂移 | 构建侧规范化 + `.gitattributes` + 锁定 vendor 例外（扩展仓 `4f9948e8`） | 4/4 边界测试；106 包严格通过 | 新构建跨平台稳定；31 个旧制品待重签 |
-| 测试 runner 环境 | 1 个 runner 继承完整 `process.env` | 白名单 `testEnvironment()` + loopback 守卫（`08143732`、`8ae979bc`） | runner 自检 6/6；offline-guard 6/6 | 代理/凭据不再进入离线套件；非 loopback 出网被拦 |
-| 治理规范 | 文档约定 0 条机器执行 | `architecture-governance-test.mjs`（`86d6cbad`/`8ac65ceb`） | 16/16 + deletion control | 生成物、权威 import、测试注册、前端边界可被机器拦截 |
+| 测试 runner 环境 | 1 个 runner 继承完整 `process.env` | 白名单 `testEnvironment()` + loopback 守卫 | offline-guard 6/6；环境白名单保持 | 代理/凭据不进入离线套件；独立 runner 自检已移出必跑套件 |
+| 治理规范 | 文档约定 0 条机器执行 | `architecture-governance-test.mjs`（`86d6cbad`/`8ac65ceb`） | 16/16 + deletion control（`npm run test:architecture`，不在 PR 必跑套件内） | 生成物、权威 import、测试注册、前端边界可被机器拦截 |
 | workbench 错误投影 | 2 个宿主各漏 `/engine/start` alias | 4xx + 稳定错误码（`e56257da`） | 10 组/23 组双宿主 | 面板显示可诊断错误 |
 | Retry-After | 4 份解析走样 | 单一 `src/retry-after.js`（`ebd49940`） | 301 向量 + 既有套件 | 同一头在 HTTP/出口/账号路径语义一致 |
 | 原生 production 配置 | 2 个入口各写一套 env 判断 | 单一 `resolveProductionMode`（`637690f2`） | 39/39 + 2 suites | 两宿主启用条件一致 |

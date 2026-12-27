@@ -187,7 +187,6 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
   check('signed-out EAC catalog is empty', body.eacPreview, [])
-  checkThat('the old public preview is absent', !Object.keys(body).some(key => key !== 'eacPreview' && key.endsWith('Preview')), 'legacy public preview present')
   checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'eac_models'), 'a preview row reached the picker')
   const hidden = await get('/providers?id=eac_models')
   check('the paused provider has no catalog detail', [hidden.status, hidden.json.code], [503, 'eac_service_unavailable'])

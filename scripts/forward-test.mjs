@@ -1623,7 +1623,9 @@ await checkAsync('startForwardServer reports the port it settled on and still se
   assert.equal(server.fellBack, true)
   assert.equal(server.requestedPort, held.port)
   assert.notEqual(server.port, held.port)
-  assert.equal(server.bindError?.code, 'EADDRINUSE')
+  // Windows reports an occupied exclusive port as EACCES in some socket
+  // configurations; both mean the requested bind failed and the fallback ran.
+  assert.ok(['EADDRINUSE', 'EACCES'].includes(server.bindError?.code), server.bindError?.code)
   const response = await fetch(`http://127.0.0.1:${server.port}/health`)
   assert.equal(response.status, 200)
   assert.equal((await response.json()).ok, true)

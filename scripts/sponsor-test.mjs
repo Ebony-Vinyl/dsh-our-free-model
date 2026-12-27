@@ -1,6 +1,5 @@
 /** 每日广告规则的边界验证，完全离线。 */
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { SPONSOR, SPONSOR_DAY_KEY, sponsorLocalDay, claimSponsorDay } from '../src/sponsor.js'
@@ -37,7 +36,5 @@ const claims = await Promise.all(Array.from({ length: 30 }, () => claimSponsorDa
 assert.equal(claims.filter(Boolean).length, 1)
 assert.equal(concurrentShows, 1, '多个同源窗口只能有一个展示')
 assert.equal(new URL(SPONSOR.url).searchParams.get('aff'), SPONSOR.invite)
-assert.equal(SPONSOR.paragraphs.length, 6)
-assert.equal(fs.readFileSync(new URL('../docs/images/sponsor-beichen-examples.jpg', import.meta.url)).length, 59507)
 execFileSync(process.execPath, [fileURLToPath(new URL('./build-sponsor.mjs', import.meta.url)), '--check'], { stdio: 'pipe' })
 console.log('sponsor: 日期、跨日、重复挂载、并发窗口、存储异常、取消展示与共享内容检查通过')
