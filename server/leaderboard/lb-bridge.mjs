@@ -52,6 +52,7 @@ export function createLbBridge(env) {
       // Legacy plaintext JSON files written before encryption was enabled; the
       // next saveKeys() rewrites them in the encrypted format.
       try {
+        if (!raw.trim().startsWith('{')) throw new Error('not a legacy plaintext JSON object');
         const parsed = JSON.parse(raw);
         return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
       } catch {

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { ApiError, SCHEMA_VERSION, SERVICE_NAME, SERVICE_VERSION, bad, unauthorized, conflict } from './config.js';
 import { MAX_BODY_BYTES, isPlainObject, limitParam, nicknameField, periodParam } from './validate.js';
 
@@ -164,5 +165,9 @@ export function createHandler(store, nowFn = Date.now) {
 
 function requireInternal(req, store) {
   const expected = store.config.internalToken;
-  if (!expected || req.headers['x-internal-token'] !== expected) throw unauthorized();
+  const provided = req.headers['x-internal-token'];
+  if (!expected || typeof provided !== 'string') throw unauthorized();
+  const expectedBytes = Buffer.from(expected);
+  const providedBytes = Buffer.from(provided);
+  if (providedBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(providedBytes, expectedBytes)) throw unauthorized();
 }

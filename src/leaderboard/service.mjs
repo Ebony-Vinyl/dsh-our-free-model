@@ -13,11 +13,21 @@ const PUBLIC_PERIODS = new Set(['today', 'yesterday', 'week', 'month', 'all'])
 const error = (code, message) => Object.assign(new Error(message), { code })
 const safeMessage = value => typeof value === 'string' ? value.slice(0, 300) : ''
 
+function safeVerificationUri(value) {
+  if (typeof value !== 'string') return 'https://github.com/login/device'
+  try {
+    const url = new URL(value)
+    const loopback = url.protocol === 'http:' && ['127.0.0.1', 'localhost', '::1'].includes(url.hostname)
+    if (url.protocol === 'https:' && (url.hostname === 'github.com' || url.hostname === 'www.github.com' || loopback)) return url.href
+  } catch {}
+  return 'https://github.com/login/device'
+}
+
 function publicDevice(device) {
   if (device === null || device === undefined) return null
   return {
     userCode: device.userCode,
-    verificationUri: device.verificationUri,
+    verificationUri: safeVerificationUri(device.verificationUri),
     expiresAt: device.expiresAt,
     interval: device.interval,
   }
@@ -91,7 +101,7 @@ export function createLeaderboard({
       store.setDevice({
         deviceCode: device.deviceCode,
         userCode: device.userCode.slice(0, 64),
-        verificationUri: typeof device.verificationUri === 'string' ? device.verificationUri.slice(0, 2048) : 'https://github.com/login/device',
+        verificationUri: safeVerificationUri(device.verificationUri),
         expiresAt: now() + Math.max(60, Number(device.expiresIn) || 900) * 1000,
         interval: Math.max(1, Math.min(60, Number(device.interval) || 5)),
       })
