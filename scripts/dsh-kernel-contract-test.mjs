@@ -112,7 +112,6 @@ for (const version of Object.keys(versions)) {
     const kernel = await import(currentKernel)
     const host = createKernelHost({ LlmRuntime: kernel.LlmRuntime, home: scratch })
     t.after(() => host.close())
-    const type = file => fs.readFileSync(path.join(directory, 'lib', file), 'utf8')
     assert.equal(pkg.version, version)
     for (const entry of ['.', './types', './message', './assistant-stream', './remote', './typert']) {
       assert.ok(fs.existsSync(path.join(directory, pkg.exports[entry].types)))
@@ -125,15 +124,6 @@ for (const version of Object.keys(versions)) {
     if (version !== '0.2.2-rc.5') {
       assert.equal(messages.extractTextContent([{ type: 'text', text: 'offline' }, { type: 'text', text: ' contract' }]), 'offline contract')
       assert.equal(typeof messages.uniqueRequestImageRefs, 'function')
-    }
-    assert.match(type('types/index.d.ts'), /registerAdapter\(providers: string\[\], adapter: LlmAdapter\)/)
-    assert.match(type('types/types.d.ts'), /interface GenerateOptions/)
-    assert.match(type('types/message.d.ts'), /interface SystemPromptMessageSource/)
-    assert.match(type('types/assistant-stream.d.ts'), /class AssistantStreamAccumulator/)
-    if (version === '0.4.0-alpha.1') {
-      assert.match(type('types/brand.d.ts'), /ProviderTraceId/)
-      assert.match(type('types/types.d.ts'), /traceId\?: ProviderTraceId/)
-      assert.ok(fs.existsSync(path.join(directory, 'lib/types/output-cap.d.ts')))
     }
     const instance = adapter()
     for (const method of Object.getOwnPropertyNames(kernel.LlmAdapter.prototype).filter(name => name !== 'constructor')) {

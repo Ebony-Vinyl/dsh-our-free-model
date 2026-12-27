@@ -7,7 +7,10 @@ import { fail } from './errors.mjs'
 
 const exec = promisify(execFile)
 const toolsUnavailable = 'MAGPIE_POSIX_TOOLS_UNAVAILABLE'
-const tools = { env: { LC_ALL: 'C', PATH: '/usr/bin:/bin' }, timeout: 2000, maxBuffer: 2 * 1024 * 1024 }
+// A busy CI host can take well over two seconds to answer a full `ps` scan.
+// The scan is a safety snapshot, not a deadline: timing it out turned a real
+// process exit into MAGPIE_LAUNCHER_NOT_READY and made cleanup look unconfirmed.
+const tools = { env: { LC_ALL: 'C', PATH: '/usr/bin:/bin' }, timeout: 5000, maxBuffer: 2 * 1024 * 1024 }
 const pidName = /^[1-9][0-9]*$/
 const gone = error => error.code === 'ENOENT' || error.code === 'ESRCH'
 

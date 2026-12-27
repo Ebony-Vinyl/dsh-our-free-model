@@ -6,6 +6,7 @@
  */
 import http from 'node:http'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -237,16 +238,26 @@ try {
   await check('未配置客户端时登录明确报错', async () => {
     const bare = path.join(dataDir, 'bare.mjs')
     fs.writeFileSync(bare, serverSource)
-    const barePort = port + 500
+    // Reserve a free port instead of deriving one from the test server. The
+    // derived port could collide with another listener (or exceed 65535) and
+    // the child would never start, which surfaced as a bare `fetch failed`.
+    const reservation = net.createServer()
+    await new Promise((resolve, reject) => reservation.once('error', reject).listen(0, '127.0.0.1', resolve))
+    const barePort = reservation.address().port
+    await new Promise(resolve => reservation.close(resolve))
     const proc = (await import('node:child_process')).spawn(process.execPath, [bare], {
       env: { ...process.env, PORT: String(barePort), HOST: '127.0.0.1', FEEDBACK_DATA_DIR: dataDir, GITHUB_CLIENT_ID: '' },
       stdio: 'ignore',
     })
     try {
+      let ready = false
       for (let attempt = 0; attempt < 60; attempt++) {
-        try { if ((await fetch(`http://127.0.0.1:${barePort}/api/health`)).ok) break } catch { /* wait */ }
+        try {
+          if ((await fetch(`http://127.0.0.1:${barePort}/api/health`)).ok) { ready = true; break }
+        } catch { /* wait */ }
         await new Promise(resolve => setTimeout(resolve, 100))
       }
+      assert.ok(ready, `bare server did not start on 127.0.0.1:${barePort}`)
       const response = await fetch(`http://127.0.0.1:${barePort}/api/auth/start`, { method: 'POST' })
       assert.equal(response.status, 503)
       assert.equal((await response.json()).error, 'unconfigured')
