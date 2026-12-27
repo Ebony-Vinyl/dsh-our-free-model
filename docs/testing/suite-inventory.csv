@@ -230,8 +230,8 @@ model-test-probe-race,keep,no,0,405,1324,,no failure evidence; still covers runt
 multimodal-gateway,keep,no,0,4573,10070,,no failure evidence; still covers runtime behavior
 native-adapters,keep,no,0,415,525,,no failure evidence; still covers runtime behavior
 native-admission,keep,no,0,512,2645,,no failure evidence; still covers runtime behavior
-native-bundle-upgrade,keep,yes,5,124960,263950,CI failures: 5,caught a real failure/regression in the last 30 days
-native-candidate-installation,keep,yes,7,419862,678984,CI failures: 7,caught a real failure/regression in the last 30 days
+native-bundle-upgrade,trim,yes,5,124960,263950,CI failures: 5,Linux expects 60 active packages because doubao-work is platform-filtered
+native-candidate-installation,trim,yes,7,419862,678984,CI failures: 7,Linux expects 61 packages / 105 channels because doubao-work is platform-filtered
 native-channel-preferences,keep,no,0,284,169,,no failure evidence; still covers runtime behavior
 native-channel-snapshot,keep,no,0,235,190,,no failure evidence; still covers runtime behavior
 native-extensions-integration,keep,no,0,661,3034,,no failure evidence; still covers runtime behavior
@@ -312,7 +312,7 @@ standalone-management-transport,keep,yes,1,444,295,CI failures: 1,caught a real 
 standalone-model-operation,keep,no,0,314,382,,no failure evidence; still covers runtime behavior
 standalone-multimodal-ui,keep,no,0,76,352,,no failure evidence; still covers runtime behavior
 standalone-nav,keep,no,0,77,168,,no failure evidence; still covers runtime behavior
-standalone-package,keep,yes,8,219366,210789,CI failures: 8,caught a real failure/regression in the last 30 days
+standalone-package,trim,yes,8,219366,210789,CI failures: 8,Linux child budget raised for the 61-package bundle; package graph assertions stay
 standalone-page-lifecycle,keep,no,0,514,254,,no failure evidence; still covers runtime behavior
 standalone-settings-host,keep,no,0,244,285,,no failure evidence; still covers runtime behavior
 standalone-visibility-ui,keep,yes,1,931,507,CI failures: 1,caught a real failure/regression in the last 30 days
