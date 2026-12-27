@@ -171,7 +171,12 @@ async function drive(model, answers, config) {
   const run = setup(model, answers, config)
   const chunks = []
   const started = Date.now()
-  const deadline = setTimeout(() => run.controller.abort(new Error('测试超时')), 1500)
+  // This suite proves deadline/cancellation behavior with real timers. A
+  // parallel test run can delay the event loop enough that the old 1.5s guard
+  // fired before a 400ms held-header answer was consumed, which looked like a
+  // missing usage record. The guard is a test watchdog, not the product
+  // deadline under test, so keep it well above the scenarios.
+  const deadline = setTimeout(() => run.controller.abort(new Error('测试超时')), 5000)
   try {
     for await (const chunk of run.stream) chunks.push(chunk)
     return { ...run, chunks, elapsedMs: Date.now() - started,

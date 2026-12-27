@@ -26,7 +26,7 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts
       - name: Validate candidate code on main and pull requests
-        run: node scripts/test-all.mjs --mode contributor
+        run: node scripts/test-all.mjs --mode contributor --concurrency 2
 
   release-readiness:
     name: test / release-readiness (pull_request)

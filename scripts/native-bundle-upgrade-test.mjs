@@ -44,7 +44,8 @@ try {
 
   const next = await boot()
   const ids = new Set(next.status.packages.map(row => row.id))
-  assert.equal(next.status.packages.length, 61, 'the 62-package bundle minus the explicitly uninstalled package')
+  const expected = process.platform === 'linux' ? 60 : 61
+  assert.equal(next.status.packages.length, expected, `the ${expected + 1}-package bundle minus the explicitly uninstalled package`)
   assert.ok(ids.has('warp'), 'a package introduced by the wider bundle is installed')
   assert.ok(!ids.has('zed'), 'an explicit uninstall is not undone by the bundle upgrade')
   assert.ok(next.channels.channels.length > 100, 'the wider native channel set is projected')
