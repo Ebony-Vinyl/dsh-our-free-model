@@ -32,6 +32,13 @@ jobs:
         with:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
+      # Tauri's release build is the long pole (~5m). Its dependency graph only
+      # changes when Cargo.lock does, so the crate builds and registry are
+      # cached instead of recompiling tauri/wry on every tag.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/desktop/src-tauri
       - name: Install dependencies
         run: |
           npm install
