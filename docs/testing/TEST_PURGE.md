@@ -8,7 +8,7 @@
 | CI offline job (median, 10 runs) | 8m25.5s | **5m37s** |
 | Local Windows full run | 52m31s (344/348) | **30m19s (346/346)** |
 | 10x validation | 10/10 failed | **10/10 passed** |
-| Suites that caught a real 30-day failure | 41 | kept |
+| CI-evidenced good suites | 41 | 41 kept |
 
 The point was not to hit a deletion quota. The 30-day data showed 41 suites
 actually caught mistakes, so deleting half blindly would have removed real
@@ -16,6 +16,10 @@ coverage. The purge removed the suites/checks that could not fail, tested the
 runner/type declarations rather than the product, or asserted that a removed
 feature was still absent. The wall-clock drop comes from removing a
 Linux-incompatible builtin install plus running suites in parallel.
+
+Classification of the 348 suites that existed before this branch: **1 delete,
+17 trim, 330 keep**. **48 suites are flagged good** (41 with CI failure
+evidence plus 7 local-only catches).
 
 ## Baseline
 
