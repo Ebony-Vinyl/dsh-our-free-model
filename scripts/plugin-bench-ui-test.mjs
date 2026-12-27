@@ -25,8 +25,8 @@ class Node {
   get firstElementChild() { return this.children[0] }
 }
 function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisibility = false } = {}) {
-  let bundle, cursor = 0, tree, dirty = true
-  const cells = [], effects = [], listeners = new Map(), frames = new Map(), timers = [], calls = [], observers = []
+  let bundle, cursor = 0, tree, dirty = true, cells = []
+  const componentCells = new WeakMap(), allCells = [], effects = [], listeners = new Map(), frames = new Map(), timers = [], calls = [], observers = []
   const html = new Node('html'), head = html.appendChild(new Node('head')), body = html.appendChild(new Node('body'))
   const matches = (node, selector) => {
     const className = selector.match(/^\.([\w-]+)/)?.[1]
@@ -60,9 +60,9 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
   const react = {
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }), Fragment: 'fragment',
     useState(initial) {
-      const index = cursor++
-      if (!(index in cells)) cells[index] = { value: typeof initial === 'function' ? initial() : initial }
-      return [cells[index].value, value => { cells[index].value = typeof value === 'function' ? value(cells[index].value) : value; dirty = true }]
+      const store = cells, index = cursor++
+      if (!(index in store)) store[index] = { value: typeof initial === 'function' ? initial() : initial }
+      return [store[index].value, value => { store[index].value = typeof value === 'function' ? value(store[index].value) : value; dirty = true }]
     },
     useRef(initial) { return cells[cursor++] ??= { current: initial } },
     useMemo(factory, deps) { const index = cursor++; if (!cells[index] || changed(cells[index].deps, deps)) cells[index] = { value: factory(), deps }; return cells[index].value },
@@ -97,6 +97,12 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
   const api = plugin.__test
   const t = Object.assign(key => api.DICT.zh[key] ?? key, { locale: 'zh-CN' })
   const draw = (component = api.SettingsPage, props = { t }) => {
+    if (!componentCells.has(component)) {
+      const created = []
+      componentCells.set(component, created)
+      allCells.push(created)
+    }
+    cells = componentCells.get(component)
     let passes = 0
     do {
       if (++passes > 30) throw new Error('hook render loop')
@@ -108,7 +114,7 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
   }
   return { api, plugin, t, draw, document, window, frames, timers, calls, storage, observers,
     root(className = 'ofm_root') { const node = new Node(); node.className = className; body.appendChild(node); return node },
-    dispose() { for (const cell of cells) cell?.cleanup?.() },
+    dispose() { for (const store of allCells) for (const cell of store) cell?.cleanup?.() },
   }
 }
 
