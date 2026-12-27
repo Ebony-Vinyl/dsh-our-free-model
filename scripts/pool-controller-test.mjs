@@ -114,7 +114,8 @@ function host(kind, read) {
       'ofm-shared-client': { shared: { ...shared, useEacLogin: () => ({ refresh() {} }) } },
       './components/channel-browser': {},
       './components/channel-error-boundary': { ChannelErrorBoundary: boundary, C: boundary, a: boundary, default: boundary },
-      './i18n.mjs': { bindT: () => translate, getLocale: () => 'zh', providerText: row => row.id },
+      './i18n.mjs': { bindT: () => translate, getLocale: () => 'zh', numLocale: () => 'zh-CN', providerText: row => row.id },
+      './format.mjs': { formatCompact: value => String(value) },
       './management-transport': { managementTransport: async () => ({}) },
       'ofm-shared-styles.css': {},
     }, globals)

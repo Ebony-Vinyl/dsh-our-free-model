@@ -236,14 +236,25 @@ button { font: inherit; color: inherit; }
 .console-nav-glider.is-instant { transition: none; }
 .nav-group { position: relative; z-index: 1; margin-bottom: 14px; }
 .nav-group-label {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
   padding: 0 10px 6px;
+  border: 0;
+  background: transparent;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--fg-3);
+  cursor: pointer;
+  text-align: left;
 }
+.nav-group-label:hover { color: var(--fg-1); }
+.nav-group-label svg { transition: transform var(--dur-fast) var(--ease-snap); }
+.nav-group-label[aria-expanded='true'] svg { transform: rotate(90deg); }
 
 .console-nav-item {
   position: relative;
@@ -265,6 +276,11 @@ button { font: inherit; color: inherit; }
     background-color var(--dur-fast) var(--ease-snap),
     color var(--dur-fast) var(--ease-snap),
     transform var(--dur-base) var(--ease-spring);
+}
+@media (max-height: 900px) and (min-width: 900px) {
+  .console-nav-item { min-height: 36px; padding: 4px 9px; }
+  .nav-group { margin-bottom: 8px; }
+  .nav-group-label { padding-bottom: 3px; }
 }
 .console-nav-item svg { flex: none; opacity: .78; transition: opacity var(--dur-fast) ease, color var(--dur-fast) ease; }
 .console-nav-item:hover { background: var(--bg-3); color: var(--fg-0); }
@@ -1153,7 +1169,12 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .skip-link:focus { transform: translateY(0); }
 .page-loading { display: flex; align-items: center; gap: 10px; min-height: 80px; color: var(--fg-2); }
 .page-error { display: grid; justify-items: start; gap: 16px; padding: 24px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
-.page-stage:focus, .page-stage h1:focus { outline: none; }
+.page-stage:focus, .page-stage:focus-visible,
+.page-stage h1:focus, .page-stage h1:focus-visible,
+.page-stage h2:focus, .page-stage h2:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
 .page-stage[hidden] { animation: none; }
 .topbar { flex-shrink: 0; }
 .console-topbar-status { margin-left: auto; }

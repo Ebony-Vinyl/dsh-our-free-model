@@ -22,6 +22,7 @@
   "src/60-pages/32-picks.js",
   "src/60-pages/33-feedback.js",
   "src/60-pages/40-channels.js",
+  "src/60-pages/42-quota.js",
   "src/60-pages/50-ledger.js",
   "src/60-pages/51-logs.js",
   "src/60-pages/52-gateway.js",

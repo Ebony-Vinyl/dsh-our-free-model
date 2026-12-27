@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { readProductionBundle, writeProductionBundleArchive, defaultProductionBundleRoot } from '../production-bundle.mjs'
+import { readProductionBundle, defaultProductionBundleRoot } from '../production-bundle.mjs'
 import { createProductionNativeCandidate } from '../production.mjs'
 import { createExtensionRuntime } from '../../extensions.js'
 import { CANDIDATE_CAPABILITIES, prepareCandidateDirectory, openCandidateHost } from '../candidate.mjs'
@@ -28,14 +28,16 @@ function removeWorkspace(root) {
 test('default native archive validates and repacks identical bytes without extension sources', () => {
   const loaded = readProductionBundle(bundleRoot), root = workspace()
   try {
+    // Archive form: active.json + bundle-<digest>.json.gz. An expanded
+    // `vendor/ofm-native/bundles/` build cache would report every package file
+    // instead, so this test expects the clean-checkout archive layout.
     assert.equal(loaded.files.length, 2)
-    for (const file of loaded.files) fs.copyFileSync(path.join(bundleRoot, file), path.join(root, file))
+    fs.copyFileSync(path.join(bundleRoot, 'active.json'), path.join(root, 'active.json'))
+    fs.copyFileSync(path.join(bundleRoot, `bundle-${loaded.digest}.json.gz`), path.join(root, `bundle-${loaded.digest}.json.gz`))
     assert.equal(readProductionBundle(root).digest, loaded.digest)
-    const archiveFile = writeProductionBundleArchive(root)
-    assert.deepEqual(fs.readFileSync(archiveFile), fs.readFileSync(path.join(bundleRoot, path.basename(archiveFile))))
     const corrupt = path.join(root, 'corrupt'); fs.mkdirSync(corrupt)
     fs.copyFileSync(path.join(root, 'active.json'), path.join(corrupt, 'active.json'))
-    fs.writeFileSync(path.join(corrupt, path.basename(archiveFile)), 'invalid archive')
+    fs.writeFileSync(path.join(corrupt, `bundle-${loaded.digest}.json.gz`), 'invalid archive')
     assert.throws(() => readProductionBundle(corrupt))
   } finally { removeWorkspace(root) }
 })

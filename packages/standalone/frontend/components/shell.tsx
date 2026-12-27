@@ -92,31 +92,40 @@ const FEEDBACK_NAV: NavItem[] = FEEDBACK_ENABLED
 const CORE_NAVIGATION: NavGroup[] = [
   { label: t('nav.workspace'), items: [
     { id: 'overview', name: t('nav.overview'), icon: LayoutDashboard },
+  ] },
+  { label: locale() === 'en' ? 'Models & providers' : '模型与供应商', items: [
+    { id: 'models', name: t('nav.models'), icon: Boxes },
+    { id: 'providers', name: t('nav.providers'), icon: PanelsTopLeft },
+    { id: 'native', name: locale() === 'en' ? 'Native accounts' : '原生账户', icon: ShieldCheck },
+    { id: 'channels', name: t('nav.channels'), icon: Network },
+    { id: 'eac', name: t('nav.eac'), icon: Handshake },
+    { id: 'guide', name: t('guide.title'), icon: BookOpen },
+  ] },
+  { label: locale() === 'en' ? 'Quota & usage' : '额度与统计', items: [
+    { id: 'quota', name: locale() === 'en' ? 'Quota center' : '额度中心', icon: BarChart3 },
+    { id: 'usage', name: t('nav.usage'), icon: Activity },
+  ] },
+  { label: locale() === 'en' ? 'Routing & gateway' : '路由与网关', items: [
+    { id: 'routing', name: t('nav.routing'), icon: Route },
+    { id: 'connection', name: t('nav.connection'), icon: Cable },
+  ] },
+  { label: locale() === 'en' ? 'Agent workspace' : 'Agent 工作区', items: [
+    { id: 'agents', name: t('nav.agents'), icon: Monitor },
     { id: 'workspace', name: t('nav.workbench'), icon: PanelsTopLeft },
     { id: 'workflows', name: locale() === 'en' ? 'Workflows' : '工作流', icon: Workflow },
     { id: 'code-review', name: locale() === 'en' ? 'Code Review' : '代码审查', icon: GitPullRequest },
     { id: 'local-hub', name: t('lh.nav.title'), icon: Waves },
-    { id: 'agents', name: t('nav.agents'), icon: Monitor },
-    { id: 'models', name: t('nav.models'), icon: Boxes },
-    { id: 'guide', name: t('guide.title'), icon: BookOpen },
-    { id: 'usage', name: t('nav.usage'), icon: Activity },
     { id: 'saver', name: t('nav.saver'), icon: Scissors },
-    { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
-  { label: t('nav.groupChannels'), items: [
-    { id: 'native', name: locale() === 'en' ? 'Native accounts' : '原生账户', icon: ShieldCheck },
-    { id: 'providers', name: t('nav.providers'), icon: PanelsTopLeft },
-    { id: 'routing', name: t('nav.routing'), icon: Route },
-    { id: 'channels', name: t('nav.channels'), icon: Network },
-    { id: 'eac', name: t('nav.eac'), icon: Handshake },
-    { id: 'connection', name: t('nav.connection'), icon: Cable },
-  ] },
-  { label: t('nav.groupManage'), items: [
+  { label: locale() === 'en' ? 'Extensions' : '扩展中心', items: [
     { id: 'plugins', name: t('nav.plugins'), icon: Puzzle },
+  ] },
+  { label: locale() === 'en' ? 'System' : '系统', items: [
     { id: 'settings', name: t('nav.settings'), icon: Settings2 },
     { id: 'updates', name: t('nav.updates'), icon: RotateCw },
+    { id: 'library', name: t('nav.library'), icon: LibraryBig },
   ] },
-  { label: t('nav.groupSponsor'), items: [
+  { label: locale() === 'en' ? 'About' : '关于', items: [
     ...FEEDBACK_NAV,
     { id: 'sponsor', name: t('nav.sponsor'), icon: Coffee },
   ] },
@@ -271,6 +280,21 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
     return () => window.removeEventListener('ofm:navigate', onNavigate)
   }, [host])
   const [roving, setRoving] = useState(page)
+  const [collapsed, setCollapsed] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ofm-nav-collapsed') ?? 'null')
+      if (Array.isArray(saved)) return saved.filter(value => typeof value === 'string')
+    } catch { /* storage unavailable: keep the default */ }
+    return CORE_NAVIGATION.slice(-3).map(group => group.label)
+  })
+  useEffect(() => {
+    try { localStorage.setItem('ofm-nav-collapsed', JSON.stringify(collapsed)) } catch { /* best-effort preference */ }
+  }, [collapsed])
+  useEffect(() => {
+    const group = CORE_NAVIGATION.find(entry => entry.items.some(item => item.id === page))
+    if (group) setCollapsed(current => current.includes(group.label) ? current.filter(value => value !== group.label) : current)
+  }, [page])
+  const toggleGroup = (label: string) => setCollapsed(current => current.includes(label) ? current.filter(value => value !== label) : [...current, label])
   useEffect(() => setRoving(page), [page])
   const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
@@ -299,9 +323,11 @@ export function Sidebar({ page, summary, host, onDisclaimer, pluginPages = [], d
     </div>
     <nav className="console-nav has-glider" aria-label={t('nav.management')} ref={navRef} onKeyDown={moveFocus}>
       <span ref={gliderRef} className="console-nav-glider" aria-hidden="true" />
-      {groups.map(group => <div className="nav-group" key={group.label}>
-      <span className="nav-group-label">{group.label}</span>
-      {group.items.filter(item => item.id !== 'updates' || hasDesktopBridge()).map(item => <button key={item.id} id={item.id === 'sponsor' ? 'ofm-sponsor-menu-desktop' : undefined} className={`console-nav-item ofm-icon-host ${item.id === 'sponsor' ? 'ofm-sponsor-nav' : ''} ${page === item.id ? 'selected' : ''}`}
+      {groups.map(group => <div className="nav-group" key={group.label} data-collapsed={collapsed.includes(group.label) ? 'true' : undefined}>
+      <button type="button" className="nav-group-label" aria-expanded={!collapsed.includes(group.label)} onClick={() => toggleGroup(group.label)}>
+        <span>{group.label}</span><ChevronRight size={12} aria-hidden="true" />
+      </button>
+      {collapsed.includes(group.label) ? null : group.items.filter(item => item.id !== 'updates' || hasDesktopBridge()).map(item => <button key={item.id} id={item.id === 'sponsor' ? 'ofm-sponsor-menu-desktop' : undefined} className={`console-nav-item ofm-icon-host ${item.id === 'sponsor' ? 'ofm-sponsor-nav' : ''} ${page === item.id ? 'selected' : ''}`}
         type="button" tabIndex={focusPage === item.id ? 0 : -1} aria-current={page === item.id ? 'page' : undefined}
         onFocus={() => { setRoving(item.id); preloadPage(item.id) }} onPointerEnter={() => preloadPage(item.id)} onClick={() => host.navigate(item.id)}>
         <item.icon size={17} weight="duotone" /><span>{item.name}</span>

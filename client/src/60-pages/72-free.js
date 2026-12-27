@@ -108,6 +108,10 @@
               h('div', { className: 'ofm_row' },
                 h(Button, { disabled: busy || catalogBusy, onClick: refresh }, catalogBusy || summary.status === 'loading' ? t('probing') : t('refresh')),
                 h(Button, { disabled: busy || catalogBusy, onClick: reprobe }, t('reprobe')))))),
+        h('div', { className: 'ofm_row ofm_quicknav', 'aria-label': t('nav.quickNav') },
+          h('span', { className: 'ofm_note' }, t('nav.quickNav')),
+          [['quota', 'nav.tab.quota'], ['ledger', 'nav.tab.ledger'], ['routing', 'nav.tab.routing'], ['gateway', 'nav.tab.gateway'], ['agents', 'nav.tab.agents'], ['extensions', 'nav.tab.extensions']].map(([id, key]) =>
+            h('button', { key: id, type: 'button', className: 'ofm_btn ghost', onClick: () => go(id) }, t(key)))),
         h(Section, { title: t('section.models'), hint: t('section.modelsHint') },
           h('div', { className: 'ofm_row' },
             h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('section.models') },

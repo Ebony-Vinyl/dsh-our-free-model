@@ -306,7 +306,7 @@ export async function openCandidateHost({ directory, options, extensions, ready,
     // Package initialization may restore private encrypted state and derive its
     // request profiles. Bind the existing authority before doing either.
     await options.initialize?.({ isPackageEnabled: packageId => runtime.describe(packageId).enabled })
-    const bindings = new Map(), registrations = new Map()
+    const bindings = new Map(), registrations = new Map(), authRegistrations = new Set()
     for (const registration of options.trustedProviders ?? []) {
       const { packageId, providerId, artifactDigest, adapter, credentialBindings, callbackUris, requirements, requestProfiles, services } = registration
       const installed = runtime.describe(packageId), provider = providers.get(JSON.stringify([packageId, providerId]))
@@ -316,6 +316,7 @@ export async function openCandidateHost({ directory, options, extensions, ready,
       if (!(installed.manifest.kind === 'tool' && adapter == null && provider.descriptor.authMethods.length === 0)) {
         requireAdmission(installed.manifest, 'authenticate', identityPolicy)
         authority.registerProvider({ packageId, providerId, methods: provider.descriptor.authMethods, adapter, callbackUris, requirements })
+        authRegistrations.add(JSON.stringify([packageId, providerId]))
       }
       bindings.set(JSON.stringify([packageId, providerId]), structuredClone(credentialBindings ?? []))
       registrations.set(JSON.stringify([packageId, providerId]), { ...registration, requestProfiles: requestProfiles ? structuredClone(requestProfiles) : undefined, signerIds: Object.fromEntries(scopedSignerIds.get(JSON.stringify([packageId, providerId])) ?? []), services })
@@ -545,7 +546,14 @@ export async function openCandidateHost({ directory, options, extensions, ready,
           const accounts = authority.accounts.list(scope)
           const snapshot = { ...scope, packageVersion: item.manifest.version, state: !item.enabled ? 'disabled' : accounts.some(row => row.enabled && row.state === 'ready') ? 'ready' : 'pending', accounts, models: [], usage: [], actions: structuredClone(descriptor.actions ?? []), dependencies: structuredClone(item.manifest.runtimeDependencies ?? []), source: structuredClone(descriptor.evidence ?? { version: item.manifest.version, source: 'OFM installed artifact', verifiedAt: null, evidenceRef: null }) }
           assertContract('ChannelSnapshot', snapshot)
-          channels.push({ ...snapshot, name: descriptor.name, authMethods: registrations.has(JSON.stringify([scope.packageId, scope.providerId])) ? authority.auth.methods(scope) : [] })
+          // A package can contribute a provider with no sign-in flow (for example
+          // an account-free tool). Only providers actually registered with the
+          // auth authority can describe methods; asking for the others would
+          // fail the whole channel list with AUTH_PROVIDER_UNKNOWN.
+          // `kind` and `name` are directory decorations the console needs, not
+          // part of the strict ChannelSnapshot contract: keep them outside the
+          // asserted snapshot so additionalProperties stays enforced.
+          channels.push({ ...snapshot, ...(typeof item.manifest.kind === 'string' ? { kind: item.manifest.kind } : {}), name: descriptor.name, authMethods: authRegistrations.has(JSON.stringify([scope.packageId, scope.providerId])) ? authority.auth.methods(scope) : [] })
         }
         return { channels }
       }

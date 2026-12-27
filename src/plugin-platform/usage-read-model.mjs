@@ -2,12 +2,12 @@ import { dayKey } from '../store.js'
 
 const fail = code => { throw Object.assign(new Error(code), { code }) }
 const count = value => Number.isFinite(value) && value >= 0 ? value : 0
-const empty = () => ({ calls: 0, errors: 0, tokens: { input: 0, output: 0, total: 0, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, costs: [], unknownCostCalls: 0 })
+const empty = () => ({ calls: 0, errors: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cacheRead: 0, cacheWrite: 0, unknownCalls: 0 }, costs: [], unknownCostCalls: 0 })
 const refOf = value => value && ['packageId', 'providerId', 'accountId'].every(key => typeof value[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value[key])) ? Object.fromEntries(['packageId', 'providerId', 'accountId'].map(key => [key, value[key]])) : null
 function totalsOf(row) {
   const calls = count(row.calls), input = count(row.input), output = count(row.output)
   const costs = Object.entries(row.costs ?? {}).filter(([currency, amount]) => /^[A-Z]{3}$/.test(currency) && Number.isFinite(amount) && amount >= 0).map(([currency, amount]) => ({ currency, amount }))
-  return { calls, errors: Math.min(calls, count(row.failed)), tokens: { input, output, total: input + output, cacheRead: count(row.cacheRead), cacheWrite: count(row.cacheWrite), unknownCalls: Math.min(calls, row.unknownTokenCalls === undefined ? calls : count(row.unknownTokenCalls)) }, costs, unknownCostCalls: Math.min(calls, row.unknownCostCalls === undefined ? calls : count(row.unknownCostCalls)) }
+  return { calls, errors: Math.min(calls, count(row.failed)), tokens: { input, output, reasoning: count(row.reasoning), total: input + output, cacheRead: count(row.cacheRead), cacheWrite: count(row.cacheWrite), unknownCalls: Math.min(calls, row.unknownTokenCalls === undefined ? calls : count(row.unknownTokenCalls)) }, costs, unknownCostCalls: Math.min(calls, row.unknownCostCalls === undefined ? calls : count(row.unknownCostCalls)) }
 }
 function add(target, row, factor = 1) {
   for (const key of ['calls', 'errors', 'unknownCostCalls']) target[key] = Math.max(0, target[key] + factor * row[key])

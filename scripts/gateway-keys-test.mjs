@@ -46,6 +46,19 @@ assert.equal(gatewayKeyAllows(principal, { scope: 'not-a-scope' }), false)
 assert.equal(gatewayKeyAllows({ scopes: ['chat:write', 'unknown'] }, { scope: 'chat:write' }), false)
 assert.equal(gatewayKeyAllows({ scopes: ['chat:write'], models: 'all' }, { scope: 'chat:write' }), false)
 
+// The vendor slash travels URL-encoded through paths and forms; both spellings
+// name the same model for storage, comparison and the returned metadata.
+const encoded = makeKey([], 'encoded', ['models:read', 'chat:write'], ['vendor%2Fmodel-b'])
+assert.deepEqual(encoded.metadata.models, ['vendor/model-b'])
+assert.equal(authenticateGatewayKey(encoded.records, encoded.key)?.models[0], 'vendor/model-b')
+assert.equal(gatewayKeyAllows(encoded.metadata, { scope: 'chat:write', model: 'vendor/model-b' }), true)
+assert.equal(gatewayKeyAllows(encoded.metadata, { scope: 'chat:write', model: 'vendor%2Fmodel-b' }), true)
+assert.equal(gatewayKeyAllows(encoded.metadata, { scope: 'chat:write', model: 'vendor/model-a' }), false)
+assert.throws(() => makeKey([], 'duplicate', ['chat:write'], ['vendor/model-b', 'vendor%2Fmodel-b']), TypeError)
+assert.throws(() => makeKey([], 'spaced', ['chat:write'], ['vendor%20model']), TypeError)
+assert.throws(() => makeKey([], 'newline', ['chat:write'], ['vendor%2Fmodel%0A']), TypeError)
+assert.throws(() => makeKey([], 'escape', ['chat:write'], ['vendor%2Fmodel%ZZ']), TypeError)
+
 const second = makeKey(first.records, 'unrestricted', GATEWAY_KEY_SCOPES)
 assert.equal(second.metadata.models, undefined)
 assert.equal(gatewayKeyAllows(second.metadata, { scope: 'messages:write', model: 'any/model' }), true)

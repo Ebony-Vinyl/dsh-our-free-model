@@ -178,14 +178,27 @@ const PLUGIN_SDK_GENERATED = 'packages/plugin-sdk/generated'
 // generated build trees cannot silently join the backup or deletion sweep.
 const PACKAGE_RUNTIME_DIRS = [
   'packages/local-hub',
+  'packages/standalone/agent-sessions',
   'packages/standalone/web',
   'packages/plugin-studio/web',
 ]
 const PACKAGE_RUNTIME_FILES = [
+  'packages/standalone/account-health.mjs',
+  'packages/standalone/agent-sessions.mjs',
+  'packages/standalone/cli.mjs',
   'packages/standalone/workbench.mjs',
   'packages/standalone/library.mjs',
+  'packages/standalone/components.json',
+  'packages/standalone/desktop-update.mjs',
+  'packages/standalone/eac.mjs',
   'packages/standalone/embeddings-forward.mjs',
+  'packages/standalone/feedback.mjs',
+  'packages/standalone/login-terminal.mjs',
+  'packages/standalone/management.mjs',
   'packages/standalone/release-notes.mjs',
+  'packages/standalone/providers.mjs',
+  'packages/standalone/routing.mjs',
+  'packages/standalone/service.mjs',
   'packages/standalone/client-terminal.mjs',
   'packages/standalone/open-external.mjs',
 ]

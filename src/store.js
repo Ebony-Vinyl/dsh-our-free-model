@@ -231,6 +231,10 @@ export const SETTINGS_INITIAL = {
    * said that exit is spent.
    */
   freeLane: { proxies: [], proxyUrl: '', maxTries: 3 },
+  /** Scoped gateway credentials. Only SHA-256 digests and public prefixes persist. */
+  gatewayKeys: [],
+  /** User-defined channel directory order and hidden entries. */
+  channelPreferences: { order: [], hidden: [] },
   /** Serve the OpenAI-compatible forward listener for other local harnesses. */
   forward: {
     enabled: false,
@@ -599,6 +603,10 @@ export const STATS_INITIAL = {
   failedRequests: 0,
   samples: [],
   logical: { turns: 0, failed: 0, recovered: 0, models: {} },
+  routeLog: [],
+  /** Exact-key gateway usage. Counters are per hashed key id and survive restarts;
+   *  token counts are marked estimated when they come from body-size admission. */
+  gatewayKeys: {},
   /** Lifetime token-saver totals; `calls` counts every request the pipeline ran
    *  on, including the ones where nothing was compressible. `headroomSaved` is
    *  the external compressor's own token estimate, in its unit, and phantom
@@ -607,6 +615,14 @@ export const STATS_INITIAL = {
   savings: {
     bytesBefore: 0, bytesAfter: 0, saved: 0, blocks: 0, calls: 0, promptCalls: 0,
     headroomSaved: 0, headroomCalls: 0, headroomPhantom: 0,
+  },
+  quotaCenter: {
+    version: 1,
+    updatedAt: 0,
+    lastRefreshAt: 0,
+    settings: { autoRefreshMinutes: 0, thresholds: [50, 20, 10], alerts: true },
+    accounts: {},
+    history: {},
   },
 }
 
@@ -690,6 +706,7 @@ export function recordUsage(stats, record) {
       const old = storedRow(accountRows[record.model])
       const row = {
         input: storedCount(old.input) + input, output: storedCount(old.output) + output,
+        reasoning: storedCount(old.reasoning) + reasoning,
         cacheRead: storedCount(old.cacheRead) + cacheRead, cacheWrite: storedCount(old.cacheWrite) + cacheWrite,
         calls: storedCount(old.calls) + 1, failed: storedCount(old.failed) + failed,
         unknownTokenCalls: storedCount(old.unknownTokenCalls, storedCount(old.calls)) + unknownTokens,
@@ -705,6 +722,7 @@ export function recordUsage(stats, record) {
       output: storedCount(lifetime.output) + output,
       reasoning: storedCount(lifetime.reasoning) + reasoning,
       cacheRead: storedCount(lifetime.cacheRead) + cacheRead,
+      cacheWrite: storedCount(lifetime.cacheWrite) + cacheWrite,
       calls: storedCount(lifetime.calls) + 1,
       failed: storedCount(lifetime.failed) + failed,
     }
@@ -857,7 +875,23 @@ export function recordTurn(stats, record) {
       turns: storedCount(row.turns) + 1,
       failed: storedCount(row.failed) + failed,
       recovered: storedCount(row.recovered) + recovered,
+      attempts: storedCount(row.attempts) + Math.max(0, Number(record.attempts) || 0),
     }
+    const route = record.route && typeof record.route === 'object' ? {
+      policy: typeof record.route.policy === 'string' ? record.route.policy.slice(0, 32) : 'smart',
+      decisions: Array.isArray(record.route.decisions) ? record.route.decisions.slice(-8).map(row => ({
+        accountId: typeof row?.accountId === 'string' ? row.accountId.slice(0, 128) : null,
+        ok: row?.ok === true,
+        ...(typeof row?.code === 'string' ? { code: row.code.slice(0, 64) } : {}),
+        ...(Number.isInteger(row?.status) && row.status >= 100 && row.status <= 599 ? { status: row.status } : {}),
+        ...(Number.isInteger(row?.attempt) && row.attempt >= 0 ? { attempt: row.attempt } : {}),
+      })) : [],
+    } : null
+    const routeLog = route ? [...(Array.isArray(state.routeLog) ? state.routeLog : []), {
+      at: storedCount(record.at), model: record.model, ok: record.ok === true,
+      attempts: Math.max(1, Number(record.attempts) || 1), recovered: record.recovered === true,
+      ...route,
+    }].slice(-500) : state.routeLog
     return {
       ...state,
       logical: {
@@ -867,7 +901,28 @@ export function recordTurn(stats, record) {
         recovered: storedCount(previous.recovered) + recovered,
         models,
       },
+      routeLog,
     }
+  })
+}
+
+export function recordGatewayUsage(stats, keyId, record = {}) {
+  if (typeof keyId !== 'string' || keyId === '' || keyId.length > 128) return
+  return stats.edit(state => {
+    const current = isStoredRow(state.gatewayKeys?.[keyId]) ? state.gatewayKeys[keyId] : {}
+    const tokens = Math.max(0, Number.isSafeInteger(record.tokens) ? record.tokens : 0)
+    const row = {
+      requests: storedCount(current.requests) + 1,
+      failed: storedCount(current.failed) + (record.status === null || record.status === undefined || record.status >= 400 ? 1 : 0),
+      tokens: storedCount(current.tokens) + tokens,
+      estimatedTokens: record.estimatedTokens === true || current.estimatedTokens === true,
+      lastAt: Math.max(storedCount(current.lastAt), Number.isSafeInteger(record.at) ? record.at : Date.now()),
+    }
+    let gatewayKeys = { ...(isStoredRow(state.gatewayKeys) ? state.gatewayKeys : {}), [keyId]: row }
+    if (Object.keys(gatewayKeys).length > 128) {
+      gatewayKeys = Object.fromEntries(Object.entries(gatewayKeys).sort((a, b) => storedCount(b[1]?.lastAt) - storedCount(a[1]?.lastAt)).slice(0, 128))
+    }
+    return { ...state, gatewayKeys }
   })
 }
 
@@ -875,7 +930,7 @@ const MODEL_COUNTERS = [
   'input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'calls', 'failed',
   'ttftMs', 'ttftSamples', 'decodeMs', 'decodeTokens', 'unknownTokenCalls', 'unknownCostCalls',
 ]
-const TURN_COUNTERS = ['turns', 'failed', 'recovered']
+const TURN_COUNTERS = ['turns', 'failed', 'recovered', 'attempts']
 
 function cleanCounters(row, fields) {
   let result = row
@@ -929,8 +984,12 @@ function repairStats(value) {
   if (Array.isArray(samples)) {
     if (samples.some(sample => !isStoredRow(sample))) samples = samples.filter(isStoredRow)
   } else if (samples !== undefined) samples = []
-  if (days === value.days && models === value.models && logical === value.logical && samples === value.samples) return value
-  return { ...value, days, models, logical, samples }
+  let routeLog = value.routeLog
+  if (Array.isArray(routeLog)) {
+    if (routeLog.length > 500 || routeLog.some(row => !isStoredRow(row))) routeLog = routeLog.filter(isStoredRow).slice(-500)
+  } else if (routeLog !== undefined) routeLog = []
+  if (days === value.days && models === value.models && logical === value.logical && samples === value.samples && routeLog === value.routeLog) return value
+  return { ...value, days, models, logical, samples, routeLog }
 }
 
 /**

@@ -270,6 +270,20 @@ function codexFragment(servers) {
 }
 
 function generatedName(resource) { return `ofm-${resource.id}` }
+// Scoped agent bindings are limited to the documented OFM resource names; they
+// are also the only rows the installer's merge/rollback plan may touch.
+const AGENT_RESOURCES = Object.freeze(['ofm-mouth', 'ofm-eyes', 'ofm-mouth-eyes-instructions', 'ofm-workflows', 'ofm-workflows-instructions'])
+const agentIdentity = row => `${row.kind}\0${row.name}`
+function agentResource(row) {
+  fields(row, ['kind', 'name', 'content'])
+  if (!AGENT_RESOURCES.includes(row.name) || !['mcp', 'prompt'].includes(row.kind)) throw error('Invalid agent resource')
+  return { kind: row.kind, name: row.name, content: row.content }
+}
+function agentRemoval(row) {
+  fields(row, ['kind', 'name'])
+  if (!AGENT_RESOURCES.includes(row.name) || !['mcp', 'prompt'].includes(row.kind)) throw error('Invalid agent resource removal')
+  return { kind: row.kind, name: row.name }
+}
 function markdown(resource, clientId) {
   const kind = resource.kind === 'agent' && clientId === 'gemini' ? 'kind: local\n' : ''
   return `---\n${kind}name: ${generatedName(resource)}\ndescription: ${JSON.stringify(resource.name)}\n---\n\n${resource.content}\n`
@@ -317,20 +331,32 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
     state = next
   }
   function list() { return clone({ profiles: state.profiles, resources: state.resources }) }
+  // Workbench state is mutable user data. A corrupt workbench.json must surface
+  // as a readable library error instead of an opaque exception, and the
+  // read-only recovery entry points (list, rollback) never read it at all.
+  function workbenchClients() {
+    let rows
+    try { rows = workbench.clients() } catch { rows = null }
+    if (!Array.isArray(rows)) throw error('Workbench configuration is unreadable; repair workbench.json before changing client resources', 409)
+    return rows
+  }
   function saveProfile(input) {
     fields(input, ['name'])
     const profile = {
       id: crypto.randomUUID(), name: nameOf(input.name),
-      clients: workbench.clients().map(({ id, mode, model, cwd, executable }) => ({ id, mode, model, cwd, executable })),
+      clients: workbenchClients().map(({ id, mode, model, cwd, executable }) => ({ id, mode, model, cwd, executable })),
     }
     commit({ ...state, profiles: [...state.profiles, profile] })
     return clone(profile)
   }
-  function applyProfile(input) {
+  function profileFor(input) {
     fields(input, ['id'])
     const profile = state.profiles.find(row => row.id === identifier(input.id))
     if (!profile) throw error('Profile not found', 404)
-    const current = new Map(workbench.clients().map(client => [client.id, client]))
+    return profile
+  }
+  function preflightProfile(profile) {
+    const current = new Map(workbenchClients().map(client => [client.id, client]))
     for (const patch of profile.clients) {
       validatePatch(patch)
       const client = current.get(patch.id)
@@ -346,6 +372,27 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
       }
       if (process.platform === 'win32' && patch.executable && !/\.(exe|cmd|bat)$/i.test(patch.executable)) throw error('Invalid Windows executable', 409)
     }
+    return current
+  }
+  function previewProfile(input) {
+    const profile = profileFor(input)
+    const current = preflightProfile(profile)
+    const clients = profile.clients.map(patch => {
+      const before = current.get(patch.id)
+      const changes = []
+      for (const field of ['mode', 'model', 'cwd', 'executable']) {
+        if (before[field] === patch[field]) continue
+        changes.push({ field, before: before[field], after: patch[field] })
+      }
+      return { id: patch.id, name: before.name, changes }
+    })
+    return { ok: true, id: profile.id, name: profile.name, clients,
+      changedClients: clients.filter(row => row.changes.length > 0).length,
+      changedFields: clients.reduce((sum, row) => sum + row.changes.length, 0) }
+  }
+  function applyProfile(input) {
+    const profile = profileFor(input)
+    preflightProfile(profile)
     if (typeof workbench.saveBatch !== 'function') throw error('Atomic profile application requires workbench.saveBatch(patches)', 409)
     const clients = workbench.saveBatch(clone(profile.clients))
     return { ok: true, id: profile.id, clients: clone(clients ?? workbench.clients()) }
@@ -485,23 +532,61 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
     }
   }
   function selectedClient(clientId) {
-    const client = Object.hasOwn(FORMATS, clientId) && workbench.clients().find(row => row.id === clientId)
+    const client = Object.hasOwn(FORMATS, clientId) && workbenchClients().find(row => row.id === clientId)
     if (!client) throw error('Client does not support library resources', 409)
     if (client.running || client.launching) throw error('Stop the selected client before changing agent resources', 409)
     return client
   }
-  function planAgentResources({ clientId, resources }) {
+  // Rollback is a recovery path: a corrupt workbench.json must not block it,
+  // but a client the readable selection says is running is still protected.
+  function recoveryClient(clientId) {
+    if (typeof clientId !== 'string' || !Object.hasOwn(FORMATS, clientId)) throw error('Client does not support library resources', 409)
+    let rows
+    try { rows = workbench.clients() } catch { return null }
+    if (!Array.isArray(rows)) return null
+    const client = rows.find(row => row.id === clientId)
+    if (client?.running || client?.launching) throw error('Stop the selected client before changing agent resources', 409)
+    return client ?? null
+  }
+  // Agent bindings are rows scoped to one client. `merge` upserts the requested
+  // rows into that client's current set and deletes only explicit `remove`
+  // entries, so enabling one feature never replaces another feature's binding.
+  // Callers that already pass the complete desired set keep the legacy
+  // full-selection behavior by leaving `merge` unset.
+  function planAgentResources({ clientId, resources, remove = [], merge = false } = {}) {
     selectedClient(clientId)
-    if (!Array.isArray(resources) || resources.length > 6) throw error('Invalid agent resources')
-    const rows = resources.map(row => {
-      fields(row, ['kind', 'name', 'content'])
-      if (!['ofm-mouth', 'ofm-eyes', 'ofm-mouth-eyes-instructions', 'ofm-workflows', 'ofm-workflows-instructions'].includes(row.name) || !['mcp', 'prompt'].includes(row.kind)) throw error('Invalid agent resource')
-      const previous = state.resources.find(item => item.clientId === clientId && item.name === row.name && item.kind === row.kind && item.content === row.content)
-      return validateResource({ ...clone(row), id: previous?.id ?? crypto.randomUUID(), enabled: true, clientId })
+    if (!Array.isArray(resources) || resources.length > 6 || typeof merge !== 'boolean') throw error('Invalid agent resources')
+    if (!Array.isArray(remove) || remove.length > 6) throw error('Invalid agent resource removal')
+    const requested = resources.map(agentResource)
+    const removals = remove.map(agentRemoval)
+    if (new Set(requested.map(agentIdentity)).size !== requested.length) throw error('Invalid agent resources')
+    if (new Set(removals.map(agentIdentity)).size !== removals.length) throw error('Invalid agent resource removal')
+    if (removals.some(row => requested.some(item => agentIdentity(item) === agentIdentity(row)))) throw error('Invalid agent resource removal')
+    const existing = state.resources.filter(row => row.clientId === clientId)
+    const previous = new Map(existing.map(row => [agentIdentity(row), row]))
+    const removed = new Set(removals.map(agentIdentity))
+    const requestedSet = new Set(requested.map(agentIdentity))
+    // Merge mode deletes only explicit removals; the legacy full selection
+    // replaces the client's set, so anything it does not list is dropped.
+    const removedRows = merge
+      ? existing.filter(row => removed.has(agentIdentity(row)))
+      : existing.filter(row => !requestedSet.has(agentIdentity(row)))
+    const rows = requested.map(row => {
+      const prior = previous.get(agentIdentity(row))
+      return validateResource({ ...clone(row), id: prior?.id ?? crypto.randomUUID(), enabled: true, clientId })
     })
-    const next = validateState({ ...state, resources: [...state.resources.filter(row => row.clientId !== clientId), ...rows] })
-    const plan = Object.freeze({ id: crypto.randomUUID() })
-    agentPlans.set(plan, { clientId, next, rows, disk: read(storeFile), baseline: json(state), createdAt: Date.now() })
+    const next = merge
+      ? [...existing.filter(row => !removed.has(agentIdentity(row)) && !requestedSet.has(agentIdentity(row))), ...rows]
+      : rows
+    const diff = requested.map(row => {
+      const prior = previous.get(agentIdentity(row))
+      return { key: `${row.name} (${row.kind})`, action: prior ? (prior.content === row.content ? 'unchanged' : 'merge') : 'add' }
+    })
+    for (const row of removedRows) diff.push({ key: `${row.name} (${row.kind})`, action: 'remove' })
+    const plan = Object.freeze({ id: crypto.randomUUID(), clientId, merge, diff })
+    agentPlans.set(plan, { clientId, next: validateState({ ...state, resources: [...state.resources.filter(row => row.clientId !== clientId), ...next] }),
+      rows, removedIds: removedRows.map(row => row.id), before: new Map(existing.map(row => [row.id, clone(row)])),
+      disk: read(storeFile), baseline: json(state), createdAt: Date.now() })
     return plan
   }
   function applyAgentResources({ clientId, plan, signal }) {
@@ -512,23 +597,44 @@ export function createWorkbenchLibrary({ dataDir, workbench }) {
     if (Buffer.byteLength(contents) > MAX_STORE) throw error('Library storage limit exceeded', 413)
     materialize({ clientId }, { renderState: record.next, extraChanges: [[storeFile, contents]] })
     state = record.next; agentPlans.delete(plan)
-    return { resourceIds: record.rows.map(row => row.id) }
+    const updated = record.rows.filter(row => record.before.has(row.id) && record.before.get(row.id)?.content !== row.content)
+    const restore = [...updated.map(row => record.before.get(row.id)), ...record.removedIds.map(id => record.before.get(id))]
+      .filter(Boolean).map(clone)
+    const addedResourceIds = record.rows.filter(row => !record.before.has(row.id)).map(row => row.id)
+    const updatedResourceIds = updated.map(row => row.id)
+    return { clientId, resourceIds: record.rows.map(row => row.id),
+      writtenResourceIds: [...addedResourceIds, ...updatedResourceIds],
+      addedResourceIds,
+      updatedResourceIds,
+      removedResourceIds: record.removedIds,
+      restore }
   }
-  function rollbackAgentResources({ clientId, resourceIds }) {
-    selectedClient(clientId)
-    if (!Array.isArray(resourceIds) || !resourceIds.length || resourceIds.length > 6 || new Set(resourceIds).size !== resourceIds.length) throw error('Invalid agent resource receipt')
+  // Undo only the rows a recorded transaction wrote. This is a recovery entry
+  // point: it never reads the mutable workbench selection, so it still works
+  // after a client switches back to native mode and when workbench.json is
+  // corrupt. Profiles are read by clients at start, so removing rows is safe.
+  function rollbackAgentResources({ clientId, resourceIds, restore = [] }) {
+    recoveryClient(clientId)
+    if (!Array.isArray(resourceIds) || resourceIds.length > 6 || new Set(resourceIds).size !== resourceIds.length) throw error('Invalid agent resource receipt')
+    if (!Array.isArray(restore) || restore.length > 6) throw error('Invalid agent resource receipt')
     resourceIds.forEach(identifier)
+    const backups = restore.map(row => validateResource(clone(row)))
+    if (backups.some(row => row.clientId !== clientId)) throw error('Resource belongs to another client', 409)
+    if (!resourceIds.length && !backups.length) throw error('Invalid agent resource receipt')
     for (const id of resourceIds) {
       const row = state.resources.find(row => row.id === id)
       if (row && row.clientId !== clientId) throw error('Resource belongs to another client', 409)
     }
     const disk = readJSON(storeFile, { version: 1, profiles: [], resources: [] })
     if (json(disk) !== json(state)) throw error('Library state changed; reload before rollback', 409)
-    const next = validateState({ ...state, resources: state.resources.filter(row => !resourceIds.includes(row.id)) })
+    const present = resourceIds.filter(id => state.resources.some(row => row.id === id))
+    const backupIds = new Set(backups.map(row => row.id))
+    if (!present.length && !backups.length) return { rolledBack: true, removed: 0 }
+    const next = validateState({ ...state, resources: [...state.resources.filter(row => !resourceIds.includes(row.id) && !backupIds.has(row.id)), ...backups] })
     materialize({ clientId }, { renderState: next, extraChanges: [[storeFile, json(next)]] })
     state = next
-    return { rolledBack: true }
+    return { rolledBack: true, removed: present.length, ...(backups.length ? { restored: backups.length } : {}) }
   }
-  return { list, saveProfile, applyProfile, removeProfile, saveResource, removeResource, materialize,
+  return { list, saveProfile, previewProfile, applyProfile, removeProfile, saveResource, removeResource, materialize,
     planAgentResources, applyAgentResources, rollbackAgentResources }
 }

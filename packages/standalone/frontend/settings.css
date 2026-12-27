@@ -867,3 +867,18 @@ label.settings-field { cursor: pointer; }
 .connection-lan-warning svg { flex: none; margin-top: 2px; color: var(--warn, var(--fg-2)); }
 .connection-lan-address, .connection-lan-key { display: grid; gap: 7px; min-width: 0; }
 .connection-lan-key .cx-danger-btn { justify-self: start; }
+.connection-key-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.connection-key-form label { display: grid; gap: 5px; font-size: 12px; color: var(--fg-2); }
+.connection-key-scopes { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 10px 0; font-size: 12px; color: var(--fg-2); }
+.connection-key-scopes label { display: inline-flex; align-items: center; gap: 5px; }
+.connection-key-limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 10px; }
+.connection-key-limits label { display: grid; gap: 5px; font-size: 11.5px; color: var(--fg-2); }
+.connection-key-once { display: grid; gap: 7px; margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-strong); }
+.connection-key-once p { margin: 0; color: var(--warn, var(--fg-2)); font-size: 12px; }
+.connection-key-once code { overflow-wrap: anywhere; font-size: 12px; }
+.connection-key-list { display: grid; gap: 6px; margin-top: 12px; }
+.connection-key-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; }
+.connection-key-row > div { display: grid; gap: 2px; min-width: 0; }
+.connection-key-row span { color: var(--fg-2); font-size: 11px; overflow-wrap: anywhere; }
+.connection-key-row .connection-key-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--fg-3); font-family: var(--mono-font); }
+@media (max-width: 720px) { .connection-key-form, .connection-key-limits { grid-template-columns: minmax(0, 1fr); } }

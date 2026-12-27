@@ -38,7 +38,7 @@ export function createRoutingManagement({ stores, runtime, persist, readAccess }
     strategies: [...COMBO_STRATEGIES],
   })
   function validateIdentity(value) {
-    if (!object(value) || Object.keys(value).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'enabled'].includes(key))) throw fail('路由组配置无效')
+    if (!object(value) || Object.keys(value).some(key => !['id', 'name', 'models', 'strategy', 'stickyLimit', 'weights', 'enabled'].includes(key))) throw fail('路由组配置无效')
     if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 120 || /[\0\r\n]/.test(value.name)) throw fail('请输入有效的路由组名称')
     if (value.id !== undefined && (typeof value.id !== 'string' || !/^combo:[a-z0-9][a-z0-9_-]{0,95}$/.test(value.id))) throw fail('路由组 ID 无效')
   }
@@ -49,9 +49,11 @@ export function createRoutingManagement({ stores, runtime, persist, readAccess }
     if (value.models.includes(id)) throw fail('路由组不能引用自身')
     if (!COMBO_STRATEGIES.includes(value.strategy)) throw fail('请选择有效的路由策略')
     if (!Number.isInteger(value.stickyLimit) || value.stickyLimit < 1 || value.stickyLimit > 100) throw fail('轮询粘滞轮数必须为 1 到 100')
+    if (value.weights !== undefined && (!object(value.weights) || Object.keys(value.weights).some(id => !value.models.includes(id))
+      || Object.values(value.weights).some(weight => !Number.isFinite(weight) || weight < 0 || weight > 1000))) throw fail('权重必须是所选模型的 0 到 1000 数值')
     if (typeof value.enabled !== 'boolean') throw fail('enabled 必须为布尔值')
     if (value.models.some(model => !known.has(model) && !oldMembers.includes(model))) throw fail('所选模型或路由组已不存在，请刷新模型清单')
-    return { id, name: value.name.trim(), models: [...value.models], strategy: value.strategy, stickyLimit: value.stickyLimit, enabled: value.enabled }
+    return { id, name: value.name.trim(), models: [...value.models], strategy: value.strategy, stickyLimit: value.stickyLimit, ...(value.weights ? { weights: { ...value.weights } } : {}), enabled: value.enabled }
   }
   function appendGroups(previous, groups) {
     if (!Array.isArray(groups) || !groups.length) throw fail('路由组配置无效')
@@ -106,7 +108,7 @@ export function createRoutingManagement({ stores, runtime, persist, readAccess }
       if (rows.some(row => row.id !== id && row.models.includes(id))) throw fail('其他路由组仍在引用此组，请先修改引用')
       return write(rows.filter(row => row.id !== id))
     },
-    preview({ models, strategy = 'fallback' } = {}) {
+    preview({ models, strategy = 'fallback', weights } = {}) {
       if (!Array.isArray(models) || models.length > 100 || models.some(id => typeof id !== 'string' || id.length > 300)
         || !COMBO_STRATEGIES.includes(strategy)) throw fail('预览参数无效')
       const state = snapshot()
@@ -114,7 +116,7 @@ export function createRoutingManagement({ stores, runtime, persist, readAccess }
       const previous = normalizeCombos(stores.settings.get().combos)
       const { entry, order } = previewCombo(previous, models, strategy, {
         ...state, catalog: state.catalog ?? runtime.catalog,
-      })
+      }, weights)
       return { capacity: capacity(entry), order }
     },
   }

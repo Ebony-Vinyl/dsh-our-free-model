@@ -12,6 +12,13 @@ const bridgeScript = fileURLToPath(new URL('../mcp/bridge.mjs', import.meta.url)
 const hookScript = fileURLToPath(new URL('./hooks/claude-stop.mjs', import.meta.url))
 const notifyScript = fileURLToPath(new URL('./hooks/codex-notify.mjs', import.meta.url))
 const toggles = ['mouth', 'eyes', 'instructions', 'provider', 'hooks']
+// Resources this installer owns inside a workbench client profile. Everything
+// else a client already binds (for example ofm-workflows) is left untouched.
+const LIBRARY_RESOURCES = Object.freeze({
+  mouth: Object.freeze({ kind: 'mcp', name: 'ofm-mouth' }),
+  eyes: Object.freeze({ kind: 'mcp', name: 'ofm-eyes' }),
+  instructions: Object.freeze({ kind: 'prompt', name: 'ofm-mouth-eyes-instructions' }),
+})
 
 /** Only fixed installation paths can enter a shell-based Claude hook. All
  * payload content arrives on stdin. Refuse shell metacharacters in paths. */
@@ -31,11 +38,21 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     if (loaded) return
     const value = await ctx.store?.read('state', 'agents.json', { schemaVersion: 1, agents: [] })
     if (value && (value.schemaVersion !== 1 || !Array.isArray(value.agents))) fail('CONFIG_RECOVERY_REQUIRED')
-    for (const row of value?.agents ?? []) history.set(row.agentId, row.receipts)
+    for (const row of value?.agents ?? []) {
+      if (!row || typeof row.agentId !== 'string' || !Array.isArray(row.receipts)) fail('CONFIG_RECOVERY_REQUIRED')
+      history.set(row.agentId, row.receipts.map(receipt => {
+        if (!receipt || typeof receipt.id !== 'string' || !/^[a-f0-9-]{36}$/.test(receipt.id)) fail('CONFIG_RECOVERY_REQUIRED')
+        const resourceIds = receipt.resourceIds ?? []
+        if (!Array.isArray(resourceIds) || resourceIds.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))) fail('CONFIG_RECOVERY_REQUIRED')
+        const clientId = typeof receipt.clientId === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(receipt.clientId) ? receipt.clientId : undefined
+        return { id: receipt.id, library: receipt.library === true, ...(clientId ? { clientId } : {}), resourceIds }
+      }))
+    }
     loaded = true
   }
   async function persist() {
-    await ctx.store?.write('state', 'agents.json', { schemaVersion: 1, agents: [...history].map(([agentId, receipts]) => ({ agentId, receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.resourceIds ? { resourceIds: row.resourceIds } : {}) })) })) })
+    await ctx.store?.write('state', 'agents.json', { schemaVersion: 1, agents: [...history].map(([agentId, receipts]) => ({ agentId,
+      receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.library && row.clientId ? { clientId: row.clientId } : {}), ...(row.library ? { resourceIds: row.resourceIds ?? [] } : {}) })) })) })
   }
   async function writerFor(target) {
     const paths = [...new Set(Object.values(target.configPaths))]
@@ -55,16 +72,27 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
       // The existing library materializes all globally enabled resources. Use
       // its own manifest/transaction rather than concurrently writing profiles.
       if (!library || !workbench || typeof library.planAgentResources !== 'function' || typeof library.applyAgentResources !== 'function' || typeof library.rollbackAgentResources !== 'function'
+        || typeof library.list !== 'function'
         || enabled.provider || enabled.hooks) fail('WORKBENCH_LIBRARY_SELECTION_REQUIRED')
       if (typeof bridge?.describeBinding !== 'function') fail('NOT_READY')
       const binding = await bridge.describeBinding({ agentId })
-      const resources = ['mouth', 'eyes'].filter(service => enabled[service]).map(service => ({ name: `ofm-${service}`, kind: 'mcp', content: JSON.stringify({ mcpServers: { [`ofm-${service}`]: server(service, binding) } }) }))
-      if (enabled.instructions) resources.push({ name: 'ofm-mouth-eyes-instructions', kind: 'prompt', content: MOUTH_INSTRUCTION })
-      const libraryPlan = await library.planAgentResources({ clientId: target.clientId, resources })
+      const resources = []
+      for (const service of ['mouth', 'eyes']) if (enabled[service]) resources.push({ ...LIBRARY_RESOURCES[service], content: JSON.stringify({ mcpServers: { [`ofm-${service}`]: server(service, binding) } }) })
+      if (enabled.instructions) resources.push({ ...LIBRARY_RESOURCES.instructions, content: MOUTH_INSTRUCTION })
+      // Merge into the selected client's current bindings instead of replacing
+      // the whole scoped set; only rows this installer owns are ever deleted.
+      const current = library.list()?.resources ?? []
+      const remove = Object.entries(LIBRARY_RESOURCES)
+        .filter(([toggle, row]) => !enabled[toggle] && current.some(item => item.clientId === target.clientId && item.kind === row.kind && item.name === row.name))
+        .map(([, row]) => ({ ...row }))
+      const libraryPlan = await library.planAgentResources({ clientId: target.clientId, resources, remove, merge: true })
       const plan = { id: randomUUID(), agentId, target, enabled, library: true, binding, libraryPlan, createdAt: (ctx.clock ?? Date.now)() }
       plans.set(plan.id, plan)
       while (plans.size > 32) plans.delete(plans.keys().next().value)
-      return { planId: plan.id, agentId, state: 'preview', experimental: true, activation: 'new-session', diff: [{ key: 'workbench library MCP + instruction resources', action: 'materialize' }], toggles: enabled }
+      const diff = Array.isArray(libraryPlan?.diff) && libraryPlan.diff.length
+        ? libraryPlan.diff.map(row => ({ key: `workbench resource ${row.key}`, action: ['add', 'merge', 'unchanged', 'remove'].includes(row.action) ? row.action : 'materialize' }))
+        : [{ key: 'workbench library MCP + instruction resources', action: 'materialize' }]
+      return { planId: plan.id, agentId, state: 'preview', experimental: true, activation: 'new-session', diff, toggles: enabled }
     }
     if (typeof bridge?.describeBinding !== 'function') fail('NOT_READY')
     const binding = await bridge.describeBinding({ agentId })
@@ -128,25 +156,38 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
     // Activation before config replace can be compensated by revocation.
     if (typeof bridge.activate !== 'function' || typeof bridge.revoke !== 'function') fail('NOT_READY')
     await bridge.activate({ agentId: plan.agentId, services: ['mouth', 'eyes'].filter(service => plan.enabled[service]), signal: job?.signal })
-    let receipt
+    let receipt, changed
     try {
       if (plan.library) {
+        if (!library) fail('NOT_READY')
         // B0's scoped adapter must reuse library materialization/manifest. The
         // legacy global resource API cannot isolate per-agent capabilities.
         const result = await library.applyAgentResources({ clientId: plan.target.clientId, plan: plan.libraryPlan, signal: job?.signal })
-        receipt = { id: plan.id, library: true, resourceIds: result.resourceIds }
-      } else receipt = await plan.writer.commit(plan.prepared, { signal: job?.signal })
+        // A receipt may only undo rows this transaction actually wrote; rows it
+        // merely kept (or another feature's rows) must survive a rollback.
+        const written = Array.isArray(result?.writtenResourceIds) ? result.writtenResourceIds
+          : [...new Set([...(Array.isArray(result?.addedResourceIds) ? result.addedResourceIds : []),
+            ...(Array.isArray(result?.updatedResourceIds) ? result.updatedResourceIds : [])])]
+        changed = written.length + (Array.isArray(result?.removedResourceIds) ? result.removedResourceIds.length : 0)
+        receipt = { id: plan.id, library: true, clientId: plan.target.clientId, resourceIds: written,
+          ...(Array.isArray(result?.restore) && result.restore.length ? { restore: result.restore } : {}) }
+      } else {
+        receipt = await plan.writer.commit(plan.prepared, { signal: job?.signal })
+        changed = receipt.changed
+      }
       const verified = await verifyPlan(plan)
       const records = history.get(plan.agentId) ?? []
-      if (receipt.changed !== 0) records.push({ ...receipt, plan })
+      if (changed !== 0) records.push(receipt)
       history.set(plan.agentId, records)
       await persist()
       plans.delete(id)
       return { ...verified, receiptId: receipt.id, experimental: true }
     } catch (error) {
-      await bridge.revoke({ agentId: plan.agentId }).catch(() => {})
+      await bridge.revoke({ agentId: plan.agentId, services: ['mouth', 'eyes'] }).catch(() => {})
       if (receipt && !plan.library) await plan.writer.rollback(receipt.id)
-      if (receipt && plan.library) await library.rollbackAgentResources({ clientId: plan.target.clientId, resourceIds: receipt.resourceIds })
+      if (receipt && plan.library && (receipt.resourceIds.length || receipt.restore?.length)) {
+        await library.rollbackAgentResources({ clientId: plan.target.clientId, resourceIds: receipt.resourceIds, restore: receipt.restore ?? [] })
+      }
       if (receipt) { history.set(plan.agentId, (history.get(plan.agentId) ?? []).filter(row => row.id !== receipt.id)); await persist().catch(() => {}) }
       throw error
     }
@@ -159,20 +200,29 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
   async function rollbackAgent(agentId, job) {
     await loadHistory()
     job?.signal?.throwIfAborted()
-    await bridge?.revoke?.({ agentId })
-    let receipts = history.get(agentId)
-    if (!receipts) {
-      const state = await ctx.store?.read('state', 'agents.json', { agents: [] })
-      receipts = state?.agents?.find(row => row.agentId === agentId)?.receipts ?? []
-    }
+    const receipts = history.get(agentId) ?? []
     if (!receipts.length) fail('CONFIG_RECEIPT_NOT_FOUND')
-    const target = await resolveTarget(agentId), writer = target.clientId ? null : await writerFor(target)
+    // Undo the recorded writes before touching the live capability. Without a
+    // receipt nothing may be revoked or rewritten, and an empty receipt is a
+    // no-op rather than a reason to delete resources it never wrote.
     for (const receipt of [...receipts].reverse()) {
+      job?.signal?.throwIfAborted()
       if (receipt.library) {
+        if (!receipt.resourceIds.length && !receipt.restore?.length) continue
         if (!library) fail('NOT_READY')
-        await library.rollbackAgentResources({ clientId: target.clientId, resourceIds: receipt.resourceIds })
-      } else await writer.rollback(receipt.id)
+        // The receipt carries the client ID so a client that was switched back
+        // to native mode (or is no longer AUTO/detected) can still be undone.
+        const clientId = receipt.clientId ?? (agentId.startsWith('workbench-') ? agentId.slice('workbench-'.length) : '')
+        if (!clientId) fail('CONFIG_RECOVERY_REQUIRED')
+        await library.rollbackAgentResources({ clientId, resourceIds: receipt.resourceIds, restore: receipt.restore ?? [] })
+        continue
+      }
+      const target = await resolveTarget(agentId)
+      await (await writerFor(target)).rollback(receipt.id)
     }
+    // Only remove the services this installer bound; a shared agent binding may
+    // still serve another feature such as ofm-workflows.
+    await bridge?.revoke?.({ agentId, services: ['mouth', 'eyes'] })
     history.delete(agentId)
     await persist()
     return { agentId, state: 'rolled-back', toolsVerified: false }

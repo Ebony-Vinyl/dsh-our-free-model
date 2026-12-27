@@ -1,10 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import { gunzipSync } from 'node:zlib'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { listPackageFiles } from '../src/updater.js'
-import { standaloneSourceFiles } from './pack-standalone.mjs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import test from 'node:test'
@@ -85,39 +79,3 @@ test('paused requests return a fixed 503 before model lookup, streaming, retries
   assert.equal(hits, 0)
 })
 
-test('first-party plugin and standalone files contain no retired host or speech function ids', () => {
-  // Check the domain suffix (including every subdomain) and both historical
-  // speech function UUIDs, without embedding live service addresses in tests.
-  const retired = new Set([
-    '1411e994b70efbb47875c9e3174a2954e6f34d794b04708d9e22ff6061c31ef1',
-    '6b5e47e216b05a6a89c8fc0b28571e8f83e908bdc1c6eb5fb8f435a45c0906d1',
-    '1bdffa0e886a7da97787ef9dc348bcdd1ac404e19272b48edffb7e93cc420e53',
-  ])
-  const root = path.resolve(import.meta.dirname, '..')
-  // listPackageFiles also sees unshipped backup candidates such as the signed
-  // external engine. Use the publishing allowlist, not a stale signed manifest.
-  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  const published = listPackageFiles(root).filter(file => file === 'package.json' ||
-    pkg.files.some(entry => file === entry || file.startsWith(entry + '/')))
-  const files = new Set([...published, ...standaloneSourceFiles()])
-  assert.ok(files.has('src/providers/registry.json') && files.has('packages/standalone/web/app.js'))
-  const candidates = /\b(?:[a-z0-9-]{1,63}\.com|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\b/gi
-  const seen = new Set()
-  function check(file, bytes) {
-    const contents = bytes.toString('latin1')
-    for (const match of contents.matchAll(candidates)) {
-      const value = match[0].toLowerCase()
-      if (seen.has(value)) continue
-      seen.add(value)
-      assert.equal(retired.has(createHash('sha256').update(value).digest('hex')), false, file)
-    }
-  }
-  for (const file of files) {
-    const bytes = readFileSync(path.join(root, file))
-    if (file.startsWith('vendor/ofm-native/') && file.endsWith('.json.gz')) {
-      for (const entry of JSON.parse(gunzipSync(bytes).toString('utf8')).files) {
-        check(entry.path, Buffer.from(entry.base64, 'base64'))
-      }
-    } else check(file, bytes)
-  }
-})

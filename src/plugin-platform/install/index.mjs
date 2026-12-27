@@ -159,10 +159,10 @@ class InstallStore {
   }
   snapshot() { return { ...clone(this.#state), closed: this.#closed, recoveryRequired: this.#faulted } }
   history(id) { packageId(id); return clone(this.#state.history[id] ?? []) }
-  async plan(requests, { signal, channel, timeoutMs } = {}) {
+  async plan(requests, { signal, channel, timeoutMs, timeoutCeiling } = {}) {
     this.#open(); if (channel !== undefined && !['stable', 'preview'].includes(channel)) fail('INSTALL_INVALID_INPUT')
     if (this.#plans.size >= 32) fail('INSTALL_PLAN_LIMIT')
-    const controller = new AbortController(), abort = () => controller.abort(), timer = setTimeout(abort, bounded(timeoutMs)); timer.unref(); signal?.addEventListener('abort', abort, { once: true }); if (signal?.aborted) abort(); this.#operations.add(controller)
+    const controller = new AbortController(), abort = () => controller.abort(), timer = setTimeout(abort, bounded(timeoutMs, 60_000, timeoutCeiling)); timer.unref(); signal?.addEventListener('abort', abort, { once: true }); if (signal?.aborted) abort(); this.#operations.add(controller)
     let plan
     try { plan = await resolvePlan({ sources: this.#sources, runtime: this.#runtime, state: clone(this.#state), requests, signal: controller.signal, channel }); this.#open(); this.#plans.set(plan.id, clone(plan)); return clone(plan) }
     catch (error) { if (plan) this.#releasePlan(plan); throw safeError(error, 'INSTALL_RESOLVE_FAILED') }
@@ -328,12 +328,12 @@ class InstallStore {
     await this.#cleanData()
     return this.snapshot()
   }
-  apply(publicPlan, { signal, timeoutMs } = {}) {
+  apply(publicPlan, { signal, timeoutMs, timeoutCeiling } = {}) {
     return this.#queue(async () => {
       const plan = this.#plans.get(publicPlan?.id)
       if (!plan || stable(plan) !== stable(publicPlan)) fail('INSTALL_PLAN_INVALID')
       if (plan.baseRevision !== this.#state.revision) { this.#releasePlan(plan); fail('INSTALL_PLAN_STALE') }
-      const controller = new AbortController(), abort = () => controller.abort(), timer = setTimeout(abort, bounded(timeoutMs)); timer.unref(); signal?.addEventListener('abort', abort, { once: true }); if (signal?.aborted) abort()
+      const controller = new AbortController(), abort = () => controller.abort(), timer = setTimeout(abort, bounded(timeoutMs, 60_000, timeoutCeiling)); timer.unref(); signal?.addEventListener('abort', abort, { once: true }); if (signal?.aborted) abort()
       this.#operations.add(controller)
       const before = clone(this.#state), after = clone(before), transaction = { transactionId: randomUUID(), kind: 'apply' }
       try {

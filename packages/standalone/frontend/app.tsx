@@ -134,7 +134,8 @@ function App() {
     summary: new Resource<Summary>({ request: signal => request('/summary', undefined, 10000, signal), interval: 30000,
       merge: (incoming, previous, changed) => ({
         ...incoming, settings: changed && previous ? previous.settings : incoming.settings,
-        catalog: incoming.catalog.filter(row => !isEacModels(row)), eacPreview: [],
+        catalog: incoming.catalog.filter(row => !isEacModels(row)),
+        eacCatalog: incoming.catalog.filter(row => isEacModels(row)), eacPreview: [],
       }) }),
     stats: new Resource<Stats>({ request: signal => request('/stats', undefined, 10000, signal), interval: 15000 }),
   }), [request])

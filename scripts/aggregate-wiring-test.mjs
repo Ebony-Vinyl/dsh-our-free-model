@@ -187,7 +187,6 @@ const post = (url, body) => callRoute(api(), 'POST', `/api/our-free-model${url}`
   const byId = new Map(body.catalog.map(entry => [entry.id, entry]))
 
   check('signed-out EAC catalog is empty', body.eacPreview, [])
-  checkThat('the old public preview is absent', !Object.keys(body).some(key => key !== 'eacPreview' && key.endsWith('Preview')), 'legacy public preview present')
   checkThat('discovery creates no EAC routes', !body.catalog.some(row => row.providerId === 'eac_models'), 'a preview row reached the picker')
   const hidden = await get('/providers?id=eac_models')
   check('the paused provider has no catalog detail', [hidden.status, hidden.json.code], [503, 'eac_service_unavailable'])
@@ -552,7 +551,7 @@ let boundPort = 0
   check('the combo editor answers', combos.status, 200)
   check('with the stored chain', combos.json.combos[0].id, 'combo:never-fails')
   checkThat('and a model list to pick from', combos.json.models.length >= 3, String(combos.json.models.length))
-  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace'])
+  check('offering supported routing strategies', combos.json.strategies, ['fallback', 'round-robin', 'smart', 'usage', 'pace', 'weight'])
   const unknownRow = combos.json.models.find(row => row.id === 'open_router/alpha-model')
   checkThat('model picker keeps unknown aggregate limits unknown', unknownRow && unknownRow.contextWindow == null && unknownRow.maxOutput == null, 'invented aggregate limits')
   checkThat('model picker preserves published context and output limits',

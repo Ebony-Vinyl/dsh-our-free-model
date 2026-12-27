@@ -1,5 +1,33 @@
 # OFM 项目状态记忆
 
+## 2026-12-26 发版前 review（v3.2.7 已发布；本批须按 3.2.8 处理）
+
+| 项目 | 事实 |
+| --- | --- |
+| 发布基线 | `origin/channels` 的 `stable.json` 已是 3.2.7、sequence 10、commit `c7f83f3e`；tag 的 `feed/manifest.json` 原始字节 SHA-256 与签名指针 `d2036179…` 一致。3.2.7 不能再发、不能移动 tag 或复用序号 |
+| 本批 | 工作区改动（62 包渠道、额度中心、路由、网关 Key、Agent 配置、导航）不属于 v3.2.7；目标应为 3.2.8 / sequence 11 |
+| 已修 | `ChannelSnapshot.kind` 契约违规；首装 bootstrap 300s→900s；TPM 累计与分块预扣；网关 Key 持久化失败回滚；额度阈值/0%/时间戳；渠道偏好去重；Agent 资源回滚恢复旧行；独立端额度页 i18n/设计令牌；原生渠道在 CLI 默认开启；路由组导入 weights；ChannelsPage `summary.data`；Key 创建防重；导航折叠与焦点框 |
+| 已验 | `native-bundle-upgrade` 75.1s/61 包；account-selector 39/39；quota-center 6/6；product-models-failover 3/3；product-models 47/47；library-agent-bindings 7/7；gateway-limits；plugins 58/58；client build/lint；两端 typecheck；Edge 截图（额度/路由/渠道/原生/API 接入） |
+| 发版阻断 | 版本号仍 3.2.7 未授权提升；`vendor/ofm-native/bundle-d997…json.gz` 未跟踪；HEAD 落后 `origin/main` 2 个提交；`release-package-test` 需先提交 bundle；main 的 `build-manifest --check` 因冻结 3.1.2 入口预期失败，应在发布分支跑完整 manifest |
+| 已知残余 | `test-all` 仍报环境/基线失败：legacy-upgrade、release-package、transition-upgrade、upgrade-ui、pool-controller、local-hub-structured、standalone-lan、aggregate-wiring；真实账号登录/额度/模型调用仍 NOT_RUN |
+
+## 2026-12-26 渠道目录、额度中心、路由/网关与导航升级（本地未提交）
+
+本轮基线 `73a4f071`。详细审计与实施报告见 [IMPLEMENTATION_REPORT.md](../.ofm-task-data/upgrade-audit-20261226/IMPLEMENTATION_REPORT.md)，渠道制品验证见 [CHANNEL_VERIFICATION.md](../.ofm-task-data/upgrade-audit-20261226/CHANNEL_VERIFICATION.md)。
+
+| 范围 | 结果 | 验证边界 |
+| --- | --- | --- |
+| 渠道目录 | 旧渠道页固定 11 项已确认；默认 bundle 现为 `d99793f7…`（22 包最新版本 + 62 包并集），投影 106 条原生 provider 记录到插件和独立端，保留经典/原生来源切换 | 62/62 制品契约测试通过；生产 owner 测试通过；d722→d997 升级实测 61 个启用包并保留卸载决定；真实账号登录/调用未验 |
+| 额度中心 | 新增统一 `quota-center`，含供应商卡片、账号子卡、官方/本地/未知来源、失败保留、历史、阈值、自动刷新；两端独立页面 | 额度单测 6/6；真实供应商额度未验 |
+| 路由 | 新增六种账号策略与平滑权重、会话粘性、冷却、耗尽、首包前故障转移和脱敏决策日志 | 选择器 39/39、故障转移 3/3、原 product-models 47/47 |
+| 网关 | 分权 Key 接入 `/v1/models` 与各推理路由；新增每 Key RPM/TPM/并发预算与按 Key 请求/失败/Token 用量；图片生成接入 Local Hub 媒体，编辑明确 501 | gateway limits 通过、按 Key 用量持久化通过；真实图片引擎未验 |
+| Agent 配置 | 安装器合并绑定、预览差异、收据回滚、损坏配置可读恢复；独立端配置方案应用前新增差异预览对话框 | Agent 绑定 12/12、workbench/library/plugin-studio 通过 |
+| 导航 | 独立端按工作台/模型/额度/路由/Agent/扩展/系统/关于重组；插件新增额度、Agent 工作区与扩展组；EAC 文案统一为“EAC 免费渠道” | 前端静态回归、typecheck、build 通过 |
+
+渠道目录补充：原生渠道默认只显示账号渠道，工具提供方单独筛选；高频渠道按真实请求量自动置前，用户可多选排序、置顶/上移/下移和隐藏，偏好持久化在 `channelPreferences`。概览页新增 6 个常用入口和一个本地工作室入口。
+
+默认 bundle 的合并与升级路径已落地：`builtin-catalog.mjs` 记录 d722 的完整包集和版本，`candidate-packages.mjs` 只补装从未出现过的内置包，用户显式卸载的包不会被重新装回。真实上游账号登录、真实额度、真实模型调用仍为 `NOT_RUN`，不能把锁定制品、契约测试或合成上游当成真实业务完成。
+
 ## 2026-12-20 工作流统一画布、实时子智能体图谱与合并 main（本地集成分支，合并进行中）
 
 当前工作树正在把本地快照 `18c26eb4` 合并到最新 `origin/main` `094f66ae`；冲突尚未全部收口，以下为本地增量源码与验证边界，不把合并前结果写成合并后的最终交付。
