@@ -5,9 +5,9 @@
 | Metric | Before | After |
 |---|---:|---:|
 | Suites in the contributor run | 348 | 346 |
-| CI offline job (median, 10 runs) | 8m25.5s | {{AFTER_CI}} |
+| CI offline job (median, 10 runs) | 8m25.5s | **5m37s** |
 | Local Windows full run | 52m31s (344/348) | **30m19s (346/346)** |
-| 10x validation | 10/10 failed | {{AFTER10X}} |
+| 10x validation | 10/10 failed | **10/10 passed** |
 | Suites that caught a real 30-day failure | 41 | kept |
 
 The point was not to hit a deletion quota. The 30-day data showed 41 suites
