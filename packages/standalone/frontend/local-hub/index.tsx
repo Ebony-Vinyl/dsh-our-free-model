@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Database, Layers, LockKeyhole, RefreshCw, X } from '../system/icons'
+import { Database, Layers, RefreshCw, X } from '../system/icons'
 import { t } from '../i18n.mjs'
 import { Badge, Button, Spinner, Tooltip } from '../components/ui'
 import type { Host, LocalStudioPage } from '../types'
 import './studio.css'
 import { StudioIcon } from './icon-map'
 import { HubProvider, useHub } from './state'
-import { Heading, Notice } from './components'
+import { Notice } from './components'
 import type { StudioProps } from './types'
 
 function StudioNavIcon({ page, size = 18 }: { page: LocalStudioPage; size?: number }) {
@@ -41,7 +41,9 @@ const navigation: StudioNavItem[] = [
 export default function LocalStudio({ host, initialPage = 'overview' }: { host: Host; initialPage?: LocalStudioPage }) {
   return <HubProvider host={host}><Studio host={host} initialPage={initialPage} /></HubProvider>
 }
-const eacPages = new Set(['router', 'review', 'guard', 'research', 'vision', 'retrieval', 'structured'])
+// Hosted-only pages whose upstream `eac_models` routes are paused have no local
+// actions; hide them from Studio navigation instead of rendering maintenance stubs.
+const pausedHostedPages = new Set<LocalStudioPage>(['review', 'research', 'vision'])
 function Studio({ host, initialPage }: { host: Host; initialPage: LocalStudioPage }) {
   const hub = useHub(), content = useRef<HTMLDivElement>(null), navigationRef = useRef<HTMLElement>(null)
   const [page, setPage] = useState<LocalStudioPage>(initialPage)
@@ -50,7 +52,7 @@ function Studio({ host, initialPage }: { host: Host; initialPage: LocalStudioPag
   // when its capability is actually present; a missing one gets no data hooks.
   const connected = (item: StudioNavItem) => (!item.module || hub.module(item.module))
     && (!item.capability || Boolean(hub.capability(item.capability)))
-  const visible = navigation.filter(item => eacPages.has(item.id) || connected(item))
+  const visible = navigation.filter(item => !pausedHostedPages.has(item.id) && connected(item))
   const selected = visible.find(item => item.id === page) ?? navigation[0]
   const safePage = selected.id, Component = pages[safePage]
   const navigate = (next: LocalStudioPage) => { if (visible.some(item => item.id === next)) { setPage(next); requestAnimationFrame(() => content.current?.focus()) } }
@@ -76,22 +78,9 @@ function Studio({ host, initialPage }: { host: Host; initialPage: LocalStudioPag
     {hub.error && <Notice error><p>{hub.error}</p><Button size="sm" variant="outline" onClick={() => void hub.refresh()}><RefreshCw size={14} />{t('lh.action.retry')}</Button></Notice>}
     {hub.connection === 'offline' && <Notice warning>{t('lh.state.offline')}</Notice>}
     {hub.connection === 'denied' && <Notice>{t('lh.state.permission')}</Notice>}
-    {(eacPages.has(safePage) || safePage === 'voice') && <div className="lh-notice lh-eac-gate" role="status">
-      <LockKeyhole size={17} aria-hidden="true" />{t('lh.eacModels.maintenance')}
-    </div>}
     <div className="lh-event-status"><span className={`lh-dot ${hub.connection === 'live' ? 'is-live' : ''}`} /><span>{t(`lh.state.${hub.connection === 'live' ? 'connected' : hub.connection === 'connecting' ? 'connecting' : 'unverified'}`)}</span></div>
     <div ref={content} id="lh-content" className="lh-content" tabIndex={-1} data-page={safePage}>
-      {safePage === 'overview' && <section className="lh-card lh-eac-preview">
-        <h2>{t('lh.eacModels.preview')}</h2>
-        <p className="lh-help">{t('lh.eacModels.maintenance')}</p>
-        <div className="lh-actions">
-          {visible.filter(item => eacPages.has(item.id)).map(({ id }) => <Button key={id} size="sm" variant="outline" onClick={() => navigate(id)}>
-            <StudioNavIcon page={id} size={14} />{t('lh.nav.' + id)}
-          </Button>)}
-        </div>
-      </section>}
-      {!connected(selected) ? <><Heading page={safePage} /><Notice>{t(hub.loading ? 'lh.state.loading' : 'lh.eacModels.notConnected')}</Notice></> :
-      <Suspense fallback={<div className="lh-loading" role="status"><Spinner />{t('lh.state.loading')}</div>}><Component {...props} /></Suspense>}
+      <Suspense fallback={<div className="lh-loading" role="status"><Spinner />{t('lh.state.loading')}</div>}><Component {...props} /></Suspense>
     </div>
     {hub.toast && <div className="lh-toast" role="alert"><span>{hub.toast}</span><Button size="icon" variant="ghost" onClick={hub.dismiss} aria-label={t('lh.action.close')}><X size={16} /></Button></div>}
   </div>

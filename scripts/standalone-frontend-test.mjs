@@ -449,4 +449,36 @@ assert.equal(clientSemver.compareVersions('0.1.2', '0.1.10'), -1)
   assert.equal(pausedOnlyView.nodes.filter(node => node.props?.className === 'ofm_card').length, 0)
   assert.ok(pausedOnlyView.text.includes('当前没有可用的 EAC 模型'))
 }
+
+// 回归：本地工坊不再渲染「EAC 模型服务升级中，暂时不可用」占位卡片或顶部维护横幅，
+// 纯托管空壳页面（review / research / vision）从导航隐藏，保留有本地能力的页面入口。
+{
+  const studioSource = fs.readFileSync(new URL('../packages/standalone/frontend/local-hub/index.tsx', import.meta.url), 'utf8')
+  const structuredSource = fs.readFileSync(new URL('../packages/standalone/frontend/local-hub/pages/structured.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(studioSource, /lh-eac-preview|lh-eac-gate|lh\.eacModels\.maintenance/,
+    '本地工坊入口不得保留 EAC 维护占位卡片或顶部横幅')
+  assert.doesNotMatch(structuredSource, /lh\.eacModels\.maintenance/,
+    '结构化校验页不得渲染 EAC 维护占位文案')
+  const navStart = studioSource.indexOf('const navigation: StudioNavItem[] =')
+  const navEnd = studioSource.indexOf('\nexport default function LocalStudio', navStart)
+  const pausedStart = studioSource.indexOf('const pausedHostedPages =')
+  const pausedEnd = studioSource.indexOf('\nfunction Studio(', pausedStart)
+  assert.ok(navStart > 0 && navEnd > navStart && pausedStart > 0 && pausedEnd > pausedStart,
+    '本地工坊导航与隐藏集合必须可定位')
+  const navCode = stripTypeScriptTypes(`${studioSource.slice(navStart, navEnd)};\n${studioSource.slice(pausedStart, pausedEnd)};\n;({ navigation, pausedHostedPages })`)
+  const { navigation, pausedHostedPages } = vm.runInNewContext(navCode, { Set })
+  const allConnected = navigation.filter(item => !pausedHostedPages.has(item.id))
+  const visibleIds = new Set(allConnected.map(item => item.id))
+  for (const hidden of ['review', 'research', 'vision']) {
+    assert.ok(!visibleIds.has(hidden), `纯托管空壳页面 ${hidden} 应从本地工坊导航隐藏`)
+  }
+  for (const kept of ['overview', 'models', 'router', 'guard', 'retrieval', 'structured', 'voice']) {
+    assert.ok(visibleIds.has(kept), `具备本地能力的页面 ${kept} 应保留在本地工坊导航中`)
+  }
+  // 校验已构建的本地工坊前端分包也不包含维护占位 DOM class 或占位文案调用。
+  const studioChunk = [...modules.values()].find(entry => entry.source.includes('data-testid":"local-studio"') || entry.source.includes('data-testid":"local-studio') || entry.source.includes('"local-studio"'))
+  assert.ok(studioChunk, '独立端构建产物应包含本地工坊主分包')
+  assert.ok(!studioChunk.source.includes('lh-eac-preview') && !studioChunk.source.includes('lh-eac-gate') && !studioChunk.source.includes('lh.eacModels.maintenance'),
+    '已编译的本地工坊产物不得残留 EAC 维护占位')
+}
 console.log('standalone-frontend: 资源登记、四页面分包、模型筛选、统计日期分页、设置校验与草稿同步、迟到摘要及退出保存检查通过')
