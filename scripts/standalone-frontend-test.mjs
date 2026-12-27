@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import vm from 'node:vm'
 import { buildStats } from '../src/core/stats.js'
+import { formatCompact } from '../packages/standalone/frontend/format.mjs'
+import { bindT, numLocale } from '../packages/standalone/frontend/i18n.mjs'
 import { filterModels } from '../packages/standalone/frontend/models-data.mjs'
 import { usageDays, usageModels, usageSamples } from '../packages/standalone/frontend/usage-data.mjs'
 import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } from '../packages/standalone/frontend/settings-data.mjs'
@@ -330,4 +333,120 @@ const clientSource = readClientSource()
 assert.ok(clientSource.parts.some(part => part.name === 'src/semver.js'), '插件端必须复用共享 semver 模块')
 const clientSemver = vm.runInNewContext(`${clientSource.parts.find(part => part.name === 'src/semver.js').bytes.toString('utf8')}\n({ compareVersions })`)
 assert.equal(clientSemver.compareVersions('0.1.2', '0.1.10'), -1)
+
+// 回归：桌面版 summary 合并与 EAC 免费渠道页必须筛选 channel === 'eac'（且排除已暂停的 eac_models/*），
+// 不能误用 isEacModels 导致授权后「渠道模型」卡片恒为空态占位。
+{
+  const eacModelsCode = stripTypeScriptTypes(
+    fs.readFileSync(new URL('../packages/standalone/frontend/eac-models.ts', import.meta.url), 'utf8'),
+  ).replace(/^export /gm, '')
+  const eacHelpers = vm.runInNewContext(
+    `${eacModelsCode}\n({ isEacModels, isEacChannelModel, filterEacChannelModels, displayModelName, needsEacModelsAuth, EAC_STATUS_MAX_AGE_MS })`,
+    { URL, Date },
+  )
+  const mergeStart = entrySource.indexOf('merge: (incoming, previous, changed) =>')
+  const mergeEnd = entrySource.indexOf('stats: new Resource<Stats>', mergeStart)
+  assert.ok(mergeStart > 0 && mergeEnd > mergeStart, 'app.tsx summary merge 必须可定位')
+  const mergeRaw = entrySource.slice(mergeStart + 'merge: '.length, mergeEnd).replace(/\s*\}\s*\)\s*,\s*$/, '')
+  const mergeExpr = stripTypeScriptTypes(`const merge = ${mergeRaw}\nmerge`)
+  const mergeSummary = vm.runInNewContext(mergeExpr, {
+    isEacModels: eacHelpers.isEacModels,
+    filterEacChannelModels: eacHelpers.filterEacChannelModels,
+  })
+  const incomingCatalog = [
+    { id: 'free/demo', name: 'Free Demo', channel: 'anonymous', routable: true },
+    { id: 'trae/demo', name: 'TRAE Demo', channel: 'trae', routable: true },
+    { id: 'openai/gpt-5.4', name: 'GPT-5.4', channel: 'eac', contextWindow: 128000, routable: true },
+    { id: 'eac-managed/flash', name: 'Flash', channel: 'eac', routable: true },
+    { id: 'eac_models/eac/paused-fixture', name: 'paused-fixture', providerId: 'eac_models', channel: 'aggregate', routable: true },
+    { id: 'eac_models/eac/paused-on-eac', name: 'paused-on-eac', providerId: 'eac_models', channel: 'eac', routable: true },
+  ]
+  const freshAuth = { available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }
+  const merged = mergeSummary({ settings: { enabled: true }, catalog: incomingCatalog, eacAuth: freshAuth }, undefined, false)
+  assert.deepEqual(Array.from(merged.catalog, row => row.id), ['free/demo', 'trae/demo', 'openai/gpt-5.4', 'eac-managed/flash'],
+    '主目录 catalog 须保留 channel === eac 供模型页/概览统计，同时排除已暂停的 eac_models/*')
+  assert.deepEqual(Array.from(merged.eacCatalog, row => row.id), ['openai/gpt-5.4', 'eac-managed/flash'],
+    'eacCatalog 须仅保留真实 EAC 免费渠道模型，不能误筛 isEacModels 或放行已暂停行')
+  assert.deepEqual(Array.from(merged.eacPreview), [])
+
+  const channelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/channels.mjs', import.meta.url), 'utf8')
+  const pageStart = channelsSource.indexOf('function EacPage(')
+  const pageEnd = channelsSource.indexOf('\nlet root', pageStart)
+  assert.ok(pageStart > 0 && pageEnd > pageStart, 'channels.mjs EacPage 必须可定位')
+  const flattenText = node => {
+    if (node == null || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(flattenText).join(' ')
+    return flattenText(node.children)
+  }
+  const collectNodes = (node, list = []) => {
+    if (!node || typeof node !== 'object') return list
+    if (Array.isArray(node)) { for (const item of node) collectNodes(item, list); return list }
+    list.push(node)
+    collectNodes(node.children, list)
+    return list
+  }
+  const renderEacPage = summary => {
+    let loginRefreshes = 0
+    let summaryReloads = 0
+    const reactStub = {
+      Fragment: 'fragment',
+      createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+      useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+      useEffect: () => {},
+    }
+    const EacPage = vm.runInNewContext(`${channelsSource.slice(pageStart, pageEnd)}\nEacPage`, {
+      React: reactStub,
+      h: reactStub.createElement,
+      t: bindT(key => key === 'tag.context' ? '上下文' : key),
+      EacAuth: 'EacAuth',
+      Tank: 'Tank',
+      useEacLogin: () => ({ refresh: () => { loginRefreshes++ } }),
+      usePool: () => ({ pool: null }),
+      poolReading: () => null,
+      capacityText: () => '',
+      numLocale,
+      formatCompact,
+      displayModelName: eacHelpers.displayModelName,
+      EAC_STATUS_MAX_AGE_MS: eacHelpers.EAC_STATUS_MAX_AGE_MS,
+      filterEacChannelModels: eacHelpers.filterEacChannelModels,
+      needsEacModelsAuth: eacHelpers.needsEacModelsAuth,
+      window: { setTimeout: () => 0, clearTimeout: () => {} },
+    })
+    const tree = EacPage({ summary: { ...summary, reload: () => { summaryReloads++ } } })
+    return { tree, text: flattenText(tree), nodes: collectNodes(tree), getCounts: () => ({ loginRefreshes, summaryReloads }) }
+  }
+
+  const authorizedView = renderEacPage(merged)
+  const cards = authorizedView.nodes.filter(node => node.props?.className === 'ofm_card')
+  assert.deepEqual(cards.map(node => node.props['data-model-id']), ['openai/gpt-5.4', 'eac-managed/flash'],
+    '授权且 Star 有效时，EAC 免费渠道页应渲染真实渠道模型卡片')
+  assert.ok(authorizedView.text.includes('GPT-5.4') && authorizedView.text.includes('gpt-5.4') && authorizedView.text.includes('128K'))
+  assert.ok(authorizedView.text.includes('Flash') && authorizedView.text.includes('flash'))
+  assert.ok(!authorizedView.text.includes('当前没有可用的 EAC 模型'), '有可用 EAC 模型时不得再显示空态占位')
+  assert.ok(!authorizedView.text.includes('paused-fixture') && !authorizedView.text.includes('paused-on-eac'))
+  const refreshButton = authorizedView.nodes.find(node => node.type === 'button' && flattenText(node) === '刷新模型')
+  assert.ok(refreshButton, '渠道模型区应保留刷新按钮')
+  refreshButton.props.onClick()
+  assert.deepEqual(authorizedView.getCounts(), { loginRefreshes: 1, summaryReloads: 1 })
+
+  for (const blockedAuth of [
+    undefined,
+    { available: true, mode: 'worker', authorized: false },
+    { available: true, mode: 'worker', authorized: true, starred: false, checkedAt: Date.now() },
+    { available: true, mode: 'worker', authorized: true, starred: true, unverified: true, checkedAt: Date.now() },
+    { available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() - 60_000 },
+  ]) {
+    const blockedView = renderEacPage({ ...merged, eacAuth: blockedAuth })
+    assert.equal(blockedView.nodes.filter(node => node.props?.className === 'ofm_card').length, 0)
+    assert.ok(blockedView.text.includes('当前没有可用的 EAC 模型'), '未授权或核验过期时应显示空态提示而非泄露模型')
+  }
+
+  const pausedOnlyView = renderEacPage({
+    ...merged,
+    eacCatalog: [{ id: 'eac_models/eac/paused-on-eac', name: 'paused-on-eac', providerId: 'eac_models', channel: 'eac' }],
+  })
+  assert.equal(pausedOnlyView.nodes.filter(node => node.props?.className === 'ofm_card').length, 0)
+  assert.ok(pausedOnlyView.text.includes('当前没有可用的 EAC 模型'))
+}
 console.log('standalone-frontend: 资源登记、四页面分包、模型筛选、统计日期分页、设置校验与草稿同步、迟到摘要及退出保存检查通过')

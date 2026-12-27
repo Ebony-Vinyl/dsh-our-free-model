@@ -3,7 +3,7 @@ import { memo, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import type { FormEvent, ReactNode } from 'react'
 import { AlertCircle } from './system/icons'
 import { Sidebar, Topbar, pageIdsFor, filterPluginPages, FEEDBACK_ENABLED } from './components/shell'
-import { isEacModels } from './eac-models'
+import { filterEacChannelModels, isEacModels } from './eac-models'
 import { Overview } from './components/overview'
 import { t, getLocale as locale, switchLocale } from './i18n.mjs'
 import { managementTransport } from './management-transport'
@@ -133,11 +133,14 @@ function App() {
   }, [])
   const resources = useMemo<RuntimeResources>(() => ({
     summary: new Resource<Summary>({ request: signal => request('/summary', undefined, 10000, signal), interval: 30000,
-      merge: (incoming, previous, changed) => ({
-        ...incoming, settings: changed && previous ? previous.settings : incoming.settings,
-        catalog: incoming.catalog.filter(row => !isEacModels(row)),
-        eacCatalog: incoming.catalog.filter(row => isEacModels(row)), eacPreview: [],
-      }) }),
+      merge: (incoming, previous, changed) => {
+        const catalog = incoming.catalog.filter(row => !isEacModels(row))
+        return {
+          ...incoming, settings: changed && previous ? previous.settings : incoming.settings,
+          catalog,
+          eacCatalog: filterEacChannelModels(catalog), eacPreview: [],
+        }
+      } }),
     stats: new Resource<Stats>({ request: signal => request('/stats', undefined, 10000, signal), interval: 15000 }),
   }), [request])
   const selectedShell = useResourceSelection(resources.summary, selectShell)

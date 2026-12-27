@@ -4,6 +4,7 @@ import { shared } from 'ofm-shared-client'
 import { ChannelBrowser } from './components/channel-browser'
 import { ChannelErrorBoundary } from './components/channel-error-boundary'
 import { bindT, getLocale, numLocale, providerText } from './i18n.mjs'
+import { displayModelName, EAC_STATUS_MAX_AGE_MS, filterEacChannelModels, needsEacModelsAuth } from './eac-models'
 import { formatCompact } from './format.mjs'
 import { managementTransport } from './management-transport'
 import 'ofm-shared-styles.css'
@@ -130,9 +131,19 @@ function ChannelConsole({ summary }) {
 
 function EacPage({ summary }) {
   const [auth, onAuth] = React.useState(summary.eacAuth)
+  const [, tick] = React.useState(0)
   const login = useEacLogin({ t, summary, onAuth })
   const { pool } = usePool()
   const reading = pool == null ? null : poolReading(pool)
+  const locked = needsEacModelsAuth(auth)
+  const checkedAt = auth?.checkedAt
+  React.useEffect(() => {
+    if (locked || checkedAt === undefined) return
+    const timer = window.setTimeout(() => tick(n => n + 1),
+      Math.max(1, checkedAt + EAC_STATUS_MAX_AGE_MS + 1 - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [checkedAt, locked])
+  const eacModels = locked ? [] : filterEacChannelModels(summary.eacCatalog ?? summary.catalog ?? [])
   return h(React.Fragment, null,
     h('header', { className: 'dashboard-heading' },
       h('div', null, h('div', { className: 'heading-eyebrow' }, 'WORKSPACE / EAC'),
@@ -144,15 +155,15 @@ function EacPage({ summary }) {
         : h(React.Fragment, null,
           h(Tank, { pct: reading.pct, level: reading.level, size: 'xl' }),
           h('p', null, t.format('eac.poolLine', { inflight: pool.inflight, active: reading.active ?? t('eac.poolUnknown'), pool: pool.pool ?? t('eac.poolUnknown') })),
-          h('p', null, capacityText(pool, t)))))
+          h('p', null, capacityText(pool, t))))
     , h('div', { className: 'ofm_hero' },
       h('div', { className: 'ofm_row' }, h('h3', null, t('eac.modelsTitle')),
-        h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => summary.reload?.() }, t('eac.modelsRefresh'))),
-      (summary.eacCatalog ?? []).length === 0
+        h('button', { type: 'button', className: 'ofm_btn ghost', onClick: () => { void login.refresh?.(); summary.reload?.() } }, t('eac.modelsRefresh'))),
+      eacModels.length === 0
         ? h('p', { className: 'ofm_note' }, t('eac.modelsEmpty'))
-        : h('div', { className: 'ofm_directory' }, (summary.eacCatalog ?? []).map(model => h('div', { className: 'ofm_card', key: model.id },
-          h('strong', null, model.name ?? model.id), h('div', { className: 'ofm_note' }, model.id),
-          model.contextWindow ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${formatCompact(model.contextWindow, numLocale())}`) : null))))
+        : h('div', { className: 'ofm_directory' }, eacModels.map(model => h('div', { className: 'ofm_card', key: model.id, 'data-model-id': model.id },
+          h('strong', null, displayModelName(model.name ?? model.id)), h('div', { className: 'ofm_note' }, displayModelName(model.id, true)),
+          model.contextWindow ? h('span', { className: 'ofm_tag' }, `${t('tag.context')} ${formatCompact(model.contextWindow, numLocale())}`) : null)))))
 }
 
 let root
