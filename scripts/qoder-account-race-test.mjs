@@ -1,27 +1,8 @@
 // In-memory Qoder accounts and deferred network responses; no user state is read.
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import { registerHooks, stripTypeScriptTypes } from 'node:module'
-import { fileURLToPath } from 'node:url'
-const root = new URL('../vendor/channel-pack/src/', import.meta.url).href
-const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
-const cordis = `data:text/javascript,${encodeURIComponent(`export * from ${JSON.stringify(kernel)}; export class Context {}`)}`
-const hooks = registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === '@deepseek-ai/cordis') return { url: cordis, shortCircuit: true }
-    if (specifier.startsWith('@deepseek-ai/')) return { url: kernel, shortCircuit: true }
-    if (context.parentURL?.startsWith(root) && specifier.endsWith('.js')) {
-      const url = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL).href
-      if (fs.existsSync(fileURLToPath(url))) return { url, shortCircuit: true }
-    }
-    return next(specifier, context)
-  },
-  load(url, context, next) {
-    if (url.startsWith(root) && url.endsWith('.ts')) return { format: 'module', shortCircuit: true,
-      source: stripTypeScriptTypes(fs.readFileSync(fileURLToPath(url), 'utf8'), { mode: 'transform' }) }
-    return next(url, context)
-  },
-})
+import { registerChannelPackTsHooks } from './lib/channel-pack-ts-hooks.mjs'
+const hooks = registerChannelPackTsHooks()
+
 try {
   const { QoderAuth } = await import('../vendor/channel-pack/src/qoder-auth.ts')
   const { QODER, QODER_CN } = await import('../vendor/channel-pack/src/qoder-product.ts')

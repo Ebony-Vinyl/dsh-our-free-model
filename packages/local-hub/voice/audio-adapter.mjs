@@ -22,6 +22,13 @@ export function createVoiceAudioAdapter({ fallback, resolve, maxDurationMs = 120
       let firstChunkTimer
       try {
         const resolved = await resolve({ model: input.model, voice: input.voice, speed, signal: ctx.signal, kind: 'tts' })
+        if (input.voice !== undefined && input.voice !== '') {
+          if (typeof input.voice !== 'string') throw audioFault('unsupported_voice', 'voice')
+          const profileId = input.model.slice('ofm_local/voice/'.length)
+          const boundVoice = resolved.request?.voice
+          const matches = input.voice === profileId || (typeof boundVoice === 'string' && boundVoice === input.voice)
+          if (!matches) throw audioFault('unsupported_voice', 'voice')
+        }
         const controller = new AbortController(), signal = AbortSignal.any([ctx.signal, controller.signal])
         firstChunkTimer = setTimeout(() => controller.abort(new DOMException('First audio deadline exceeded', 'AbortError')), resolved.provider.latency?.firstChunkBudgetMs ?? 3000)
         const blocks = []; let bytes = 0

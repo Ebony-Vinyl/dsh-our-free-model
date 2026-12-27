@@ -178,11 +178,10 @@ export function createClineAdapter(deps) {
    */
   async function listModels({ signal } = {}) {
     const token = await resolveToken()
-    const [freeIds, recommended, allIds] = await Promise.all([
-      fetchRecommended(signal),
-      fetchRecommendedExtra(signal),
-      fetchAllIds(token, signal),
-    ])
+    const recommendedPromise = fetchRecommendedDocument(signal)
+    const [recommendedDoc, allIds] = await Promise.all([recommendedPromise, fetchAllIds(token, signal)])
+    const freeIds = parseRecommendedFree(recommendedDoc)
+    const recommended = parseRecommendedExtra(recommendedDoc)
     const { mergeClineModels } = await import('./product.js')
     return mergeClineModels({ remoteFreeIds: freeIds, remoteRecommended: recommended, remoteAllIds: allIds })
   }
@@ -201,42 +200,34 @@ export function createClineAdapter(deps) {
     }
   }
 
-  /** The anonymous listing's free set. */
-  async function fetchRecommended(signal) {
+  /** The anonymous recommended document (single upstream request). */
+  async function fetchRecommendedDocument(signal) {
     try {
       const response = await fetchImpl(`${HOSTS.api}${PATHS.recommended}`, {
         headers: { accept: 'application/json', ...CLIENT_HEADERS },
         signal,
       })
-      if (!response.ok) return []
-      const body = await response.json()
-      const rows = body?.data?.free ?? body?.free
-      return Array.isArray(rows)
-        ? rows.map(row => (typeof row === 'string' ? row : row?.id)).filter(id => typeof id === 'string')
-        : []
+      if (!response.ok) return null
+      return await response.json()
     } catch (error) {
       warn(`[${PROVIDER_ID}] recommended listing failed: ${String(error)}`)
-      return []
+      return null
     }
   }
 
-  /** Recommended and pass entries that are not in the free set. */
-  async function fetchRecommendedExtra(signal) {
-    try {
-      const response = await fetchImpl(`${HOSTS.api}${PATHS.recommended}`, {
-        headers: { accept: 'application/json', ...CLIENT_HEADERS },
-        signal,
-      })
-      if (!response.ok) return []
-      const body = await response.json()
-      const rows = [
-        ...(body?.data?.recommended ?? body?.recommended ?? []),
-        ...(body?.data?.clinePass ?? body?.clinePass ?? []),
-      ]
-      return rows.map(row => (typeof row === 'string' ? row : row?.id)).filter(id => typeof id === 'string')
-    } catch {
-      return []
-    }
+  function parseRecommendedFree(body) {
+    if (body === null) return []
+    const rows = body?.data?.free ?? body?.free
+    return Array.isArray(rows) ? rows.map(row => (typeof row === 'string' ? row : row?.id)).filter(id => typeof id === 'string') : []
+  }
+
+  function parseRecommendedExtra(body) {
+    if (body === null) return []
+    const rows = [
+      ...(Array.isArray(body?.data?.recommended ?? body?.recommended) ? (body?.data?.recommended ?? body?.recommended) : []),
+      ...(Array.isArray(body?.data?.clinePass ?? body?.clinePass) ? (body?.data?.clinePass ?? body?.clinePass) : []),
+    ]
+    return rows.map(row => (typeof row === 'string' ? row : row?.id)).filter(id => typeof id === 'string')
   }
 
   /** The account-scoped id list. */

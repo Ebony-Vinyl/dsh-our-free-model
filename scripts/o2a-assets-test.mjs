@@ -17,15 +17,18 @@ import fs from 'node:fs'
 
 let passed = 0
 const failures = []
+let pendingChecks = Promise.resolve()
 function check(name, fn) {
-  try {
-    fn()
-    passed += 1
-    console.log(`  ok  ${name}`)
-  } catch (error) {
-    failures.push({ name, error })
-    console.log(`FAIL  ${name}\n       ${String(error?.message ?? error).split('\n')[0]}`)
-  }
+  pendingChecks = pendingChecks.then(async () => {
+    try {
+      await fn()
+      passed += 1
+      console.log(`  ok  ${name}`)
+    } catch (error) {
+      failures.push({ name, error })
+      console.log(`FAIL  ${name}\n       ${String(error?.message ?? error).split('\n')[0]}`)
+    }
+  })
 }
 
 const root = new URL('../', import.meta.url)
@@ -155,5 +158,6 @@ check('no asset mentions the refused client-tool prefix', () => {
   assert.equal(readAsset('ofm-tool-contracts.json').includes('clint_'), false)
 })
 
+await pendingChecks
 console.log(`\n${failures.length === 0 ? 'all o2a asset checks passed' : `${failures.length} o2a asset check(s) failed`} (${passed} passed)`)
 if (failures.length > 0) process.exitCode = 1

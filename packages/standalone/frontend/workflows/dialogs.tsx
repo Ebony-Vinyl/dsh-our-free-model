@@ -93,6 +93,7 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
   const [prompt, setPrompt] = useState('')
   const [mode, setMode] = useState<'create' | 'edit'>(defaultMode ?? (workflow ? 'edit' : 'create'))
   const [model, setModel] = useState(planModel ?? '')
+  const modelBeforeRecommendation = useRef(model)
   const [documentText, setDocumentText] = useState('')
   const [documentName, setDocumentName] = useState('')
   const [preserveModels, setPreserveModels] = useState(true)
@@ -153,7 +154,7 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
         ...(model ? { model } : {}),
         ...(workflow?.graph.settings.defaultModel ? { preferred: workflow.graph.settings.defaultModel } : {}),
       }, abort.signal)
-      if (!abort.signal.aborted) { setRecommendation(result.recommendation); setModel(result.recommendation.model) }
+      if (!abort.signal.aborted) { modelBeforeRecommendation.current = model; setRecommendation(result.recommendation); setModel(result.recommendation.model) }
     } catch (reason) { if (!abort.signal.aborted) setRecommendError(workflowError(reason)) }
     finally { if (recommendController.current === abort) { recommendController.current = undefined; setRecommending(false) } }
   }
@@ -227,7 +228,7 @@ export function AiDialog({ open, workflow, models, defaultMode, initialDocument,
           </button>
         </div>
         {recommendError && <p className="wf-form-error" role="alert"><WfIcon name="alert" size={14} />{recommendError}</p>}
-        {recommendation && <ModelRecommendationPanel recommendation={recommendation} current={model} onUse={setModel} onKeep={() => setRecommendation(undefined)} />}
+        {recommendation && <ModelRecommendationPanel recommendation={recommendation} current={model} onUse={setModel} onKeep={() => { setModel(modelBeforeRecommendation.current); setRecommendation(undefined) }} />}
         {mode === 'edit' && <label className="wf-check-line"><input type="checkbox" checked={preserveModels} onChange={event => setPreserveModels(event.target.checked)} /><span>{L('保留当前模型预设（工作流默认模型和节点已选模型）', 'Preserve current model presets (workflow default and chosen node models)')}</span></label>}
         {error && <p className="wf-form-error" role="alert"><WfIcon name="alert" size={14} />{error}</p>}
         <ModalActions>

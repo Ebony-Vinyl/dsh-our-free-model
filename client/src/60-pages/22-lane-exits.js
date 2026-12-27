@@ -1,5 +1,5 @@
     function LaneExits(props) {
-      const { summary, t, onApply, busy } = props
+      const { summary, t, onApply, busy, reloadSummary } = props
       const freeLane = summary?.freeLane ?? {}
       const exits = Array.isArray(freeLane.exits) ? freeLane.exits : []
       const configured = freeLane.proxyConfigured === true
@@ -51,7 +51,7 @@
           setNote(released
             ? t('laneLock.released')
             : t('laneExits.cleared').replace('{count}', String(payload?.exits ?? 0)))
-          summary.reload?.()
+          reloadSummary?.()
         } catch (error) {
           setNote(t('laneExits.testFail').replace('{message}', String(error?.message ?? error).slice(0, 120)))
         } finally {

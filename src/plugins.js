@@ -407,497 +407,945 @@ export function builtinDescriptors() {
 /** The marketplace snapshot shipped with the build; see readBundledRegistry. */
 export const REGISTRY_FALLBACK = {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-07T09:25:39.628Z",
+  "generatedAt": "2026-11-07T16:13:59.442Z",
   "plugins": [
-  {
-    "schemaVersion": 1,
-    "id": "anthropic-compatible",
-    "version": "1.0.0",
-    "type": "channel",
-    "name": "Anthropic-Compatible",
-    "main": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/anthropic-compatible/main.mjs",
-      "size": 2309,
-      "sha256": "138a77b64a4b5b64cfb38b3acbe1004cdab7b855ac66176791d51313ef35c3ad"
-    },
-    "description": "Point the harness at any Anthropic-compatible /v1/messages server — Anthropic itself, a gateway, or a loopback proxy. Speaks the messages wire.",
-    "author": "OFM Extensions maintainers",
-    "license": "MIT",
-    "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "icon": "",
-    "minHost": "2.8.1",
-    "permissions": {
-      "network": [
-        "https://api.anthropic.com",
-        "http://127.0.0.1:8080",
-        "http://127.0.0.1:8000",
-        "http://localhost:8080"
+    {
+      "schemaVersion": 1,
+      "id": "ai-studio",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "Google AI Studio",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/ai-studio/main.mjs",
+        "size": 998,
+        "sha256": "cbd7f2aa01474c6d0699951ea82586bcbb4e7a853c5422697c7cd743008d5299"
+      },
+      "description": "通过本机 OFM 社区桥使用 Google AI Studio 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/BUKOWSKIREAL/magpie-gemini-web",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "summary": "通过本机 OFM 社区桥使用 Google AI Studio 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "tags": [
+        "channel",
+        "community"
       ],
-      "secrets": [
-        "apiKey"
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "amd-cloud",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "AMD Radeon Cloud",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/amd-cloud/main.mjs",
+        "size": 3105,
+        "sha256": "a7aae72e6bf9a721bfc1e317e54569a0f2006f9f363ecb400c29e581bdea3fe4"
+      },
+      "description": "使用自己的 AMD Radeon Cloud API Key，动态读取可聊天模型，通过标准 Chat Completions 请求生成。额度与账号审核遵循 AMD 服务规则。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/aqiu817/magpie-amd-cloud",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "https://developer.amd.com.cn"
+        ],
+        "secrets": [
+          "apiKey"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "summary": "AMD Radeon Cloud 模型渠道：自己的 API Key、实时模型目录，过滤音频、OCR 和路由决策条目。",
+      "tags": [
+        "amd",
+        "api-key",
+        "channel",
+        "chat"
       ],
-      "storage": false
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — AMD 模型发现与 Chat Completions 渠道"
+      ]
     },
-    "cover": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/anthropic-compatible/cover.svg",
-      "size": 838,
-      "sha256": "7f3943f8aab12d08798c95db2d5a5b49c81e8d79340dc8e66e6e99167542227a"
-    },
-    "models": [
-      {
-        "id": "claude-sonnet-4-5",
-        "name": "Claude Sonnet 4.5",
-        "contextWindow": 200000,
-        "maxOutput": 64000,
-        "vision": true,
-        "reasoning": true,
-        "wire": "messages"
+    {
+      "schemaVersion": 1,
+      "id": "anthropic-compatible",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "Anthropic-Compatible",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/anthropic-compatible/main.mjs",
+        "size": 2309,
+        "sha256": "138a77b64a4b5b64cfb38b3acbe1004cdab7b855ac66176791d51313ef35c3ad"
       },
-      {
-        "id": "claude-opus-4-1",
-        "name": "Claude Opus 4.1",
-        "contextWindow": 200000,
-        "maxOutput": 32000,
-        "vision": true,
-        "reasoning": true,
-        "wire": "messages"
+      "description": "Point the harness at any Anthropic-compatible /v1/messages server — Anthropic itself, a gateway, or a loopback proxy. Speaks the messages wire.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "https://api.anthropic.com",
+          "http://127.0.0.1:8080",
+          "http://127.0.0.1:8000",
+          "http://localhost:8080"
+        ],
+        "secrets": [
+          "apiKey"
+        ],
+        "storage": false
       },
-      {
-        "id": "claude-haiku-4-5",
-        "name": "Claude Haiku 4.5",
-        "contextWindow": 200000,
-        "maxOutput": 64000,
-        "vision": true,
-        "reasoning": false,
-        "wire": "messages"
-      }
-    ],
-    "config": [
-      {
-        "key": "baseUrl",
-        "type": "text",
-        "label": "Base URL",
-        "description": "The server root — /v1/messages is appended, e.g. https://api.anthropic.com. Its origin must be one this package's permissions declare.",
-        "default": "https://api.anthropic.com"
-      }
-    ],
-    "summary": "Turns any Anthropic-compatible /v1/messages server into an OFM channel: base URL plus API key, speaking the messages wire.",
-    "tags": [
-      "anthropic",
-      "claude",
-      "messages",
-      "self-hosted"
-    ],
-    "publishedAt": "2026-11-07T00:00:00.000Z",
-    "changelog": [
-      "1.0.0 — initial release: Anthropic-compatible /v1/messages channel with a canonical Claude model shelf"
-    ]
-  },
-  {
-    "schemaVersion": 1,
-    "id": "kilo-free",
-    "version": "1.0.0",
-    "type": "channel",
-    "name": "Kilo Free",
-    "main": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/kilo-free/main.mjs",
-      "size": 4390,
-      "sha256": "954d775191d3407092eeb842e0023c4a8da7295e0efca95c232a06447bdbad13"
-    },
-    "description": "The Kilo gateway's free tier as a keyless channel. Takes the built-in Kilo lane over; no API key required.",
-    "author": "OFM Extensions maintainers",
-    "license": "MIT",
-    "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "icon": "",
-    "minHost": "2.8.1",
-    "permissions": {
-      "network": [
-        "https://ai-gateway.kilo.ai",
-        "https://api.kilo.ai"
+      "cover": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/anthropic-compatible/cover.svg",
+        "size": 838,
+        "sha256": "7f3943f8aab12d08798c95db2d5a5b49c81e8d79340dc8e66e6e99167542227a"
+      },
+      "models": [
+        {
+          "id": "claude-sonnet-4-5",
+          "name": "Claude Sonnet 4.5",
+          "contextWindow": 200000,
+          "maxOutput": 64000,
+          "vision": true,
+          "reasoning": true,
+          "wire": "messages"
+        },
+        {
+          "id": "claude-opus-4-1",
+          "name": "Claude Opus 4.1",
+          "contextWindow": 200000,
+          "maxOutput": 32000,
+          "vision": true,
+          "reasoning": true,
+          "wire": "messages"
+        },
+        {
+          "id": "claude-haiku-4-5",
+          "name": "Claude Haiku 4.5",
+          "contextWindow": 200000,
+          "maxOutput": 64000,
+          "vision": true,
+          "reasoning": false,
+          "wire": "messages"
+        }
       ],
-      "secrets": [],
-      "storage": false
-    },
-    "replaces": "kilo",
-    "cover": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/kilo-free/cover.svg",
-      "size": 838,
-      "sha256": "917288a7a7edf17fab751fe57bb3aee63178dd498c5506e68fdc97b8f5c62181"
-    },
-    "models": [
-      {
-        "id": "kilo-auto/free",
-        "name": "Kilo Auto",
-        "contextWindow": 256000,
-        "maxOutput": 32768,
-        "vision": false,
-        "reasoning": false,
-        "wire": "chat"
-      },
-      {
-        "id": "eac/nemotron-3.5-super-vl:free",
-        "name": "Nemotron 3.5 Super VL",
-        "contextWindow": 262144,
-        "maxOutput": 32768,
-        "vision": true,
-        "reasoning": false,
-        "wire": "chat"
-      },
-      {
-        "id": "reflection/beam-free",
-        "name": "Beam",
-        "contextWindow": 131072,
-        "maxOutput": 16384,
-        "vision": false,
-        "reasoning": true,
-        "wire": "chat"
-      },
-      {
-        "id": "stealth/glyph-cluster",
-        "name": "Glyph Cluster",
-        "contextWindow": 200000,
-        "maxOutput": 32768,
-        "vision": false,
-        "reasoning": true,
-        "wire": "chat"
-      },
-      {
-        "id": "stealth/crouton-alpha",
-        "name": "Crouton Alpha",
-        "contextWindow": 200000,
-        "maxOutput": 32768,
-        "vision": false,
-        "reasoning": false,
-        "wire": "chat"
-      },
-      {
-        "id": "dots-studio/dots-3-note-preview:free",
-        "name": "Dots 3 Note Preview",
-        "contextWindow": 131072,
-        "maxOutput": 16384,
-        "vision": false,
-        "reasoning": false,
-        "wire": "chat"
-      },
-      {
-        "id": "eac/nemotron-3.5-lightning:free",
-        "name": "Nemotron 3.5 Lightning",
-        "contextWindow": 262144,
-        "maxOutput": 16384,
-        "vision": false,
-        "reasoning": false,
-        "wire": "chat"
-      },
-      {
-        "id": "cohere/north-mini-code:free",
-        "name": "North Mini Code",
-        "contextWindow": 256000,
-        "maxOutput": 32768,
-        "vision": false,
-        "reasoning": false,
-        "wire": "chat"
-      },
-      {
-        "id": "eac/nemotron-3-ultra-550b-a55b:free",
-        "name": "Nemotron 3 Ultra 550B",
-        "contextWindow": 262144,
-        "maxOutput": 32768,
-        "vision": false,
-        "reasoning": true,
-        "wire": "chat"
-      },
-      {
-        "id": "eac/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "name": "Nemotron 3 Nano Omni 30B",
-        "contextWindow": 262144,
-        "maxOutput": 32768,
-        "vision": true,
-        "reasoning": true,
-        "wire": "chat"
-      },
-      {
-        "id": "openrouter/free",
-        "name": "OpenRouter Free",
-        "contextWindow": 131072,
-        "maxOutput": 16384,
-        "vision": false,
-        "reasoning": false,
-        "wire": "chat"
-      }
-    ],
-    "config": [],
-    "summary": "The Kilo gateway's free model tier as a keyless channel — takes the built-in Kilo lane over with no API key required.",
-    "tags": [
-      "free",
-      "gateway",
-      "kilo",
-      "no-key"
-    ],
-    "publishedAt": "2026-11-07T00:00:00.000Z",
-    "changelog": [
-      "1.0.0 — initial release: keyless Kilo gateway free tier, takes over the built-in kilo lane"
-    ]
-  },
-  {
-    "schemaVersion": 1,
-    "id": "model-filter",
-    "version": "1.0.0",
-    "type": "enhancement",
-    "name": "Model Filter",
-    "main": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/model-filter/main.mjs",
-      "size": 1577,
-      "sha256": "530ae8873b73252599e7e7e76082917aa239f5f1af644d921d7d38820e264479"
-    },
-    "description": "Hides catalog models whose id or name contains one of your comma-separated substrings. Reserved for the lane's model listing; request bodies pass through.",
-    "author": "OFM Extensions maintainers",
-    "license": "MIT",
-    "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "icon": "",
-    "minHost": "2.8.1",
-    "permissions": {
-      "network": [],
-      "secrets": [],
-      "storage": false
-    },
-    "cover": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/model-filter/cover.svg",
-      "size": 838,
-      "sha256": "eda4a836f67fb8ce4e38e01fba4965df14455328c491b3002a7184555ad2b118"
-    },
-    "hooks": [
-      "onRequest",
-      "onModels"
-    ],
-    "config": [
-      {
-        "key": "hide",
-        "type": "text",
-        "label": "Hide models matching",
-        "description": "Comma-separated substrings, matched case-insensitively against each model's id and name. Empty shows everything.",
-        "default": ""
-      }
-    ],
-    "summary": "Filters catalog rows whose id or name contains one of your comma-separated substrings; outgoing bodies pass through untouched.",
-    "tags": [
-      "catalog",
-      "filter",
-      "models"
-    ],
-    "publishedAt": "2026-11-07T00:00:00.000Z",
-    "changelog": [
-      "1.0.0 — initial release: catalog filtering by comma-separated substrings"
-    ]
-  },
-  {
-    "schemaVersion": 1,
-    "id": "openai-compatible",
-    "version": "1.0.0",
-    "type": "channel",
-    "name": "OpenAI-Compatible",
-    "main": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/openai-compatible/main.mjs",
-      "size": 2374,
-      "sha256": "b194b9ef5c44903db5d4aa1a5739101673ad882bc3a12cfc4b10aac70da7d233"
-    },
-    "description": "Point the harness at any OpenAI-compatible /chat/completions server — OpenAI itself, Ollama, LM Studio, llama.cpp, vLLM, or a loopback proxy.",
-    "author": "OFM Extensions maintainers",
-    "license": "MIT",
-    "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "icon": "",
-    "minHost": "2.8.1",
-    "permissions": {
-      "network": [
-        "https://api.openai.com",
-        "http://127.0.0.1:11434",
-        "http://127.0.0.1:1234",
-        "http://127.0.0.1:8080",
-        "http://127.0.0.1:8000",
-        "http://[::1]:11434"
+      "config": [
+        {
+          "key": "baseUrl",
+          "type": "text",
+          "label": "Base URL",
+          "description": "The server root — /v1/messages is appended, e.g. https://api.anthropic.com. Its origin must be one this package's permissions declare.",
+          "default": "https://api.anthropic.com"
+        }
       ],
-      "secrets": [
-        "apiKey"
+      "summary": "Turns any Anthropic-compatible /v1/messages server into an OFM channel: base URL plus API key, speaking the messages wire.",
+      "tags": [
+        "anthropic",
+        "claude",
+        "messages",
+        "self-hosted"
       ],
-      "storage": false
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — initial release: Anthropic-compatible /v1/messages channel with a canonical Claude model shelf"
+      ]
     },
-    "cover": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/openai-compatible/cover.svg",
-      "size": 838,
-      "sha256": "3aefa41e87f9f946956ac3a0173f3d76f4171bb499f1ff23a4391d2603c9c6d2"
-    },
-    "models": [
-      {
-        "id": "gpt-4o",
-        "name": "GPT-4o",
-        "contextWindow": 128000,
-        "maxOutput": 16384,
-        "vision": true,
-        "reasoning": false,
-        "wire": "chat"
+    {
+      "schemaVersion": 1,
+      "id": "context-compression",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "上下文压缩",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/context-compression/main.mjs",
+        "size": 692,
+        "sha256": "537d004fe3ef8ac15527bff83d47d0da05071fa88b65e0f7c09608bde79dbe5b"
       },
-      {
-        "id": "gpt-4o-mini",
-        "name": "GPT-4o mini",
-        "contextWindow": 128000,
-        "maxOutput": 16384,
-        "vision": true,
-        "reasoning": false,
-        "wire": "chat"
+      "description": "通过本机社区桥调用 compress-core 压缩管线；默认保护系统提示和最近一轮，关闭原文采集、LLM 压缩及无检索存储的折叠策略。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/manjughosa/magpie-compress-core",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
       },
-      {
-        "id": "gpt-4.1",
-        "name": "GPT-4.1",
-        "contextWindow": 128000,
-        "maxOutput": 32768,
-        "vision": true,
-        "reasoning": false,
-        "wire": "chat"
+      "hooks": [
+        "onRequest"
+      ],
+      "config": [],
+      "summary": "通过本机社区桥调用 compress-core 压缩管线；默认保护系统提示和最近一轮，关闭原文采集、LLM 压缩及无检索存储的折叠策略。",
+      "tags": [
+        "community",
+        "enhancement"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "context-folding",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "可恢复上下文折叠",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/context-folding/main.mjs",
+        "size": 978,
+        "sha256": "b584ecf54683189c5a4b592b01b32c8dfd562382ef479340661da37b142c818b"
       },
-      {
-        "id": "deepseek-chat",
-        "name": "DeepSeek Chat",
-        "contextWindow": 131072,
-        "maxOutput": 8192,
-        "vision": false,
-        "reasoning": false,
-        "wire": "chat"
-      }
-    ],
-    "config": [
-      {
-        "key": "baseUrl",
-        "type": "text",
-        "label": "Base URL",
-        "description": "The server root, e.g. https://api.openai.com/v1 or http://127.0.0.1:11434/v1. Its origin must be one this package's permissions declare.",
-        "default": "https://api.openai.com/v1"
-      }
-    ],
-    "summary": "Turns any OpenAI-compatible server into an OFM channel: set the base URL, optionally store an API key, and chat over the chat wire.",
-    "tags": [
-      "chat",
-      "compatible",
-      "openai",
-      "self-hosted"
-    ],
-    "publishedAt": "2026-11-07T00:00:00.000Z",
-    "changelog": [
-      "1.0.0 — initial release: OpenAI-compatible /chat/completions channel with a canonical model shelf"
-    ]
-  },
-  {
-    "schemaVersion": 1,
-    "id": "param-override",
-    "version": "1.0.0",
-    "type": "enhancement",
-    "name": "Param Override",
-    "main": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/param-override/main.mjs",
-      "size": 1544,
-      "sha256": "3ee28eda4fbc30d517d9b97ebd4c86fc4c8c809f83b2b80170cec07a5c97c86d"
-    },
-    "description": "Caps max_tokens (and max_completion_tokens) on every outgoing body and can drop temperature — for gateways that reject large or hot requests.",
-    "author": "OFM Extensions maintainers",
-    "license": "MIT",
-    "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "icon": "",
-    "minHost": "2.8.1",
-    "permissions": {
-      "network": [],
-      "secrets": [],
-      "storage": false
-    },
-    "cover": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/param-override/cover.svg",
-      "size": 838,
-      "sha256": "441c4cc182acfa8fbbc4b5870a62dff6cd7cbd70e2a8ed753a9e8ae88f05f9ec"
-    },
-    "hooks": [
-      "onRequest"
-    ],
-    "config": [
-      {
-        "key": "maxTokens",
-        "type": "number",
-        "label": "max_tokens cap",
-        "description": "Outgoing max_tokens / max_completion_tokens above this cap are lowered to it. Values the gateway already accepts are left alone.",
-        "default": 8192
+      "description": "仅折叠助手显式标记且已归档回读的长片段，延迟一个不同请求周期生效；通过社区桥 CLI 按项目和会话恢复原文。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/LIghtJUNction/magpie-context-folding",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
       },
-      {
-        "key": "dropTemperature",
-        "type": "toggle",
-        "label": "Drop temperature",
-        "description": "Remove the temperature field from every outgoing body. For servers that reject sampling options.",
-        "default": false
-      }
-    ],
-    "summary": "Caps outgoing max_tokens and optionally strips temperature from every body — fail-open when disabled.",
-    "tags": [
-      "body",
-      "parameters",
-      "rewrite"
-    ],
-    "publishedAt": "2026-11-07T00:00:00.000Z",
-    "changelog": [
-      "1.0.0 — initial release: max_tokens cap with optional temperature drop"
-    ]
-  },
-  {
-    "schemaVersion": 1,
-    "id": "system-prompt",
-    "version": "1.0.0",
-    "type": "enhancement",
-    "name": "System Prompt",
-    "main": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/system-prompt/main.mjs",
-      "size": 2589,
-      "sha256": "c11337c14c8077fcf23e4bf83af1d94774a88b3f6a95424709404d93d3fb79e8"
+      "hooks": [
+        "onRequest"
+      ],
+      "config": [
+        {
+          "key": "project",
+          "type": "text",
+          "label": "项目代号",
+          "description": "社区桥 projects 中明确授权的项目代号；不允许由请求指定任意文件路径。",
+          "default": ""
+        }
+      ],
+      "summary": "仅折叠助手显式标记且已归档回读的长片段，延迟一个不同请求周期生效；通过社区桥 CLI 按项目和会话恢复原文。",
+      "tags": [
+        "community",
+        "enhancement"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
     },
-    "description": "Prepends one system prompt to every outgoing turn — merged into the chat system message, the Claude system string, or the responses instructions field, per wire.",
-    "author": "OFM Extensions maintainers",
-    "license": "MIT",
-    "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
-    "icon": "",
-    "minHost": "2.8.1",
-    "permissions": {
-      "network": [],
-      "secrets": [],
-      "storage": false
+    {
+      "schemaVersion": 1,
+      "id": "deepai-code",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "DeepAI Code",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/deepai-code/main.mjs",
+        "size": 2920,
+        "sha256": "bb6bfb744d8cdfaf8825c26a76f482d3c14e3d6a3bb9e5c348f0ceabc6788be3"
+      },
+      "description": "直连 DeepAI Code，使用本人的 API Key 与实际设备指纹，动态区分 Chat/Responses 模型；遵循平台免费及付费额度。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/aqiu817/magpie-deepaicode",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "https://api.deepai.org"
+        ],
+        "secrets": [
+          "apiKey",
+          "machineFingerprint"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "summary": "直连 DeepAI Code，使用本人的 API Key 与实际设备指纹，动态区分 Chat/Responses 模型；遵循平台免费及付费额度。",
+      "tags": [
+        "channel",
+        "community"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
     },
-    "cover": {
-      "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/system-prompt/cover.svg",
-      "size": 838,
-      "sha256": "65ab2c703a0c5ab203464a7e77261af6cbef4412086425fd9bf11f54773b22e1"
+    {
+      "schemaVersion": 1,
+      "id": "deepseek-web",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "DeepSeek Web",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/deepseek-web/main.mjs",
+        "size": 1001,
+        "sha256": "1dede47fc2933386e6a0088210900b527cf0853eedc22a80264a5dd29235f724"
+      },
+      "description": "通过本机 OFM 社区桥使用 DeepSeek Web 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/volcanicll/magpie-deepseek-web-auth",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "summary": "通过本机 OFM 社区桥使用 DeepSeek Web 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "tags": [
+        "channel",
+        "community"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
     },
-    "hooks": [
-      "onRequest"
-    ],
-    "config": [
-      {
-        "key": "prompt",
-        "type": "text",
-        "label": "System prompt",
-        "description": "Prepended to every outgoing turn. Empty disables the enhancement. Merged with any system prompt the lane itself sets.",
-        "default": ""
-      }
-    ],
-    "summary": "Prepends one configurable system prompt to every outgoing turn, across the chat, messages and responses wires.",
-    "tags": [
-      "prompt",
-      "rewrite",
-      "system"
-    ],
-    "publishedAt": "2026-11-07T00:00:00.000Z",
-    "changelog": [
-      "1.0.0 — initial release: one system prompt prepended across the chat, messages and responses wires"
-    ]
-  }
-]
+    {
+      "schemaVersion": 1,
+      "id": "gemini-web",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "Gemini Web",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/gemini-web/main.mjs",
+        "size": 999,
+        "sha256": "72c48c974d16a816ac24c117d07aeb8f2d2c13f0d4c01aa49aa6276196078989"
+      },
+      "description": "通过本机 OFM 社区桥使用 Gemini Web 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/BUKOWSKIREAL/magpie-gemini-web",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "summary": "通过本机 OFM 社区桥使用 Gemini Web 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "tags": [
+        "channel",
+        "community"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "history-recall",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "本机历史召回",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/history-recall/main.mjs",
+        "size": 981,
+        "sha256": "e9965efa2e311283710023a35158c28eaa4bef0476b5bb38ba0e1d88a10a4454"
+      },
+      "description": "通过本机社区桥调用 deja-vu，按已授权项目检索本机会话；仅把召回内容作为不可信参考附到本轮用户消息。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/vshulcz/deja-vu",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
+      },
+      "hooks": [
+        "onRequest"
+      ],
+      "config": [
+        {
+          "key": "project",
+          "type": "text",
+          "label": "项目代号",
+          "description": "社区桥 projects 中明确授权的项目代号；不允许由请求指定任意文件路径。",
+          "default": ""
+        }
+      ],
+      "summary": "通过本机社区桥调用 deja-vu，按已授权项目检索本机会话；仅把召回内容作为不可信参考附到本轮用户消息。",
+      "tags": [
+        "community",
+        "enhancement"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "kilo-free",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "Kilo Free",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/kilo-free/main.mjs",
+        "size": 4390,
+        "sha256": "954d775191d3407092eeb842e0023c4a8da7295e0efca95c232a06447bdbad13"
+      },
+      "description": "The Kilo gateway's free tier as a keyless channel. Takes the built-in Kilo lane over; no API key required.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "https://ai-gateway.kilo.ai",
+          "https://api.kilo.ai"
+        ],
+        "secrets": [],
+        "storage": false
+      },
+      "replaces": "kilo",
+      "cover": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/kilo-free/cover.svg",
+        "size": 838,
+        "sha256": "917288a7a7edf17fab751fe57bb3aee63178dd498c5506e68fdc97b8f5c62181"
+      },
+      "models": [
+        {
+          "id": "kilo-auto/free",
+          "name": "Kilo Auto",
+          "contextWindow": 256000,
+          "maxOutput": 32768,
+          "vision": false,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-super-vl:free",
+          "name": "Nemotron 3.5 Super VL",
+          "contextWindow": 262144,
+          "maxOutput": 32768,
+          "vision": true,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "reflection/beam-free",
+          "name": "Beam",
+          "contextWindow": 131072,
+          "maxOutput": 16384,
+          "vision": false,
+          "reasoning": true,
+          "wire": "chat"
+        },
+        {
+          "id": "stealth/glyph-cluster",
+          "name": "Glyph Cluster",
+          "contextWindow": 200000,
+          "maxOutput": 32768,
+          "vision": false,
+          "reasoning": true,
+          "wire": "chat"
+        },
+        {
+          "id": "stealth/crouton-alpha",
+          "name": "Crouton Alpha",
+          "contextWindow": 200000,
+          "maxOutput": 32768,
+          "vision": false,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "dots-studio/dots-3-note-preview:free",
+          "name": "Dots 3 Note Preview",
+          "contextWindow": 131072,
+          "maxOutput": 16384,
+          "vision": false,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "nvidia/nemotron-3.5-lightning:free",
+          "name": "Nemotron 3.5 Lightning",
+          "contextWindow": 262144,
+          "maxOutput": 16384,
+          "vision": false,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "cohere/north-mini-code:free",
+          "name": "North Mini Code",
+          "contextWindow": 256000,
+          "maxOutput": 32768,
+          "vision": false,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+          "name": "Nemotron 3 Ultra 550B",
+          "contextWindow": 262144,
+          "maxOutput": 32768,
+          "vision": false,
+          "reasoning": true,
+          "wire": "chat"
+        },
+        {
+          "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+          "name": "Nemotron 3 Nano Omni 30B",
+          "contextWindow": 262144,
+          "maxOutput": 32768,
+          "vision": true,
+          "reasoning": true,
+          "wire": "chat"
+        },
+        {
+          "id": "openrouter/free",
+          "name": "OpenRouter Free",
+          "contextWindow": 131072,
+          "maxOutput": 16384,
+          "vision": false,
+          "reasoning": false,
+          "wire": "chat"
+        }
+      ],
+      "config": [],
+      "summary": "The Kilo gateway's free model tier as a keyless channel — takes the built-in Kilo lane over with no API key required.",
+      "tags": [
+        "free",
+        "gateway",
+        "kilo",
+        "no-key"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — initial release: keyless Kilo gateway free tier, takes over the built-in kilo lane"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "model-filter",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "Model Filter",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/model-filter/main.mjs",
+        "size": 1577,
+        "sha256": "530ae8873b73252599e7e7e76082917aa239f5f1af644d921d7d38820e264479"
+      },
+      "description": "Hides catalog models whose id or name contains one of your comma-separated substrings. Reserved for the lane's model listing; request bodies pass through.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [],
+        "secrets": [],
+        "storage": false
+      },
+      "cover": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/model-filter/cover.svg",
+        "size": 838,
+        "sha256": "eda4a836f67fb8ce4e38e01fba4965df14455328c491b3002a7184555ad2b118"
+      },
+      "hooks": [
+        "onRequest",
+        "onModels"
+      ],
+      "config": [
+        {
+          "key": "hide",
+          "type": "text",
+          "label": "Hide models matching",
+          "description": "Comma-separated substrings, matched case-insensitively against each model's id and name. Empty shows everything.",
+          "default": ""
+        }
+      ],
+      "summary": "Filters catalog rows whose id or name contains one of your comma-separated substrings; outgoing bodies pass through untouched.",
+      "tags": [
+        "catalog",
+        "filter",
+        "models"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — initial release: catalog filtering by comma-separated substrings"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "muse-web",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "Muse Web",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/muse-web/main.mjs",
+        "size": 997,
+        "sha256": "96c5b87cd79794dfe8b3bc274af39bb9b144eb87064471a0a8af448ee1a97309"
+      },
+      "description": "通过本机 OFM 社区桥使用 Muse Web 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/JohnWangggg/magpie-muse-web",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "summary": "通过本机 OFM 社区桥使用 Muse Web 的本人账号。浏览器、PoW 和非标准流转换由独立启动的上游插件执行；本扩展不启动程序或读取浏览器凭据。",
+      "tags": [
+        "channel",
+        "community"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "openai-compatible",
+      "version": "1.0.0",
+      "type": "channel",
+      "name": "OpenAI-Compatible",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/openai-compatible/main.mjs",
+        "size": 2374,
+        "sha256": "b194b9ef5c44903db5d4aa1a5739101673ad882bc3a12cfc4b10aac70da7d233"
+      },
+      "description": "Point the harness at any OpenAI-compatible /chat/completions server — OpenAI itself, Ollama, LM Studio, llama.cpp, vLLM, or a loopback proxy.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "https://api.openai.com",
+          "http://127.0.0.1:11434",
+          "http://127.0.0.1:1234",
+          "http://127.0.0.1:8080",
+          "http://127.0.0.1:8000",
+          "http://[::1]:11434"
+        ],
+        "secrets": [
+          "apiKey"
+        ],
+        "storage": false
+      },
+      "cover": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/openai-compatible/cover.svg",
+        "size": 838,
+        "sha256": "3aefa41e87f9f946956ac3a0173f3d76f4171bb499f1ff23a4391d2603c9c6d2"
+      },
+      "models": [
+        {
+          "id": "gpt-4o",
+          "name": "GPT-4o",
+          "contextWindow": 128000,
+          "maxOutput": 16384,
+          "vision": true,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "gpt-4o-mini",
+          "name": "GPT-4o mini",
+          "contextWindow": 128000,
+          "maxOutput": 16384,
+          "vision": true,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "gpt-4.1",
+          "name": "GPT-4.1",
+          "contextWindow": 128000,
+          "maxOutput": 32768,
+          "vision": true,
+          "reasoning": false,
+          "wire": "chat"
+        },
+        {
+          "id": "deepseek-chat",
+          "name": "DeepSeek Chat",
+          "contextWindow": 131072,
+          "maxOutput": 8192,
+          "vision": false,
+          "reasoning": false,
+          "wire": "chat"
+        }
+      ],
+      "config": [
+        {
+          "key": "baseUrl",
+          "type": "text",
+          "label": "Base URL",
+          "description": "The server root, e.g. https://api.openai.com/v1 or http://127.0.0.1:11434/v1. Its origin must be one this package's permissions declare.",
+          "default": "https://api.openai.com/v1"
+        }
+      ],
+      "summary": "Turns any OpenAI-compatible server into an OFM channel: set the base URL, optionally store an API key, and chat over the chat wire.",
+      "tags": [
+        "chat",
+        "compatible",
+        "openai",
+        "self-hosted"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — initial release: OpenAI-compatible /chat/completions channel with a canonical model shelf"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "output-cleaner",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "工具输出清理",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/output-cleaner/main.mjs",
+        "size": 1367,
+        "sha256": "e2d537de6dc5f5a8ea33212b2d0ae63d894aa51ac08cf798852d99a171fc8521"
+      },
+      "description": "仅清理工具结果中的 ANSI 控制序列和连续重复进度行，保留命令、报错、普通对话与工具调用结构。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/manjughosa/magpie-compress-core",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [],
+        "secrets": [],
+        "storage": false
+      },
+      "hooks": [
+        "onRequest"
+      ],
+      "config": [],
+      "summary": "仅清理工具结果中的 ANSI 控制序列和连续重复进度行，保留命令、报错、普通对话与工具调用结构。",
+      "tags": [
+        "community",
+        "enhancement"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "param-override",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "Param Override",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/param-override/main.mjs",
+        "size": 1544,
+        "sha256": "3ee28eda4fbc30d517d9b97ebd4c86fc4c8c809f83b2b80170cec07a5c97c86d"
+      },
+      "description": "Caps max_tokens (and max_completion_tokens) on every outgoing body and can drop temperature — for gateways that reject large or hot requests.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [],
+        "secrets": [],
+        "storage": false
+      },
+      "cover": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/param-override/cover.svg",
+        "size": 838,
+        "sha256": "441c4cc182acfa8fbbc4b5870a62dff6cd7cbd70e2a8ed753a9e8ae88f05f9ec"
+      },
+      "hooks": [
+        "onRequest"
+      ],
+      "config": [
+        {
+          "key": "maxTokens",
+          "type": "number",
+          "label": "max_tokens cap",
+          "description": "Outgoing max_tokens / max_completion_tokens above this cap are lowered to it. Values the gateway already accepts are left alone.",
+          "default": 8192
+        },
+        {
+          "key": "dropTemperature",
+          "type": "toggle",
+          "label": "Drop temperature",
+          "description": "Remove the temperature field from every outgoing body. For servers that reject sampling options.",
+          "default": false
+        }
+      ],
+      "summary": "Caps outgoing max_tokens and optionally strips temperature from every body — fail-open when disabled.",
+      "tags": [
+        "body",
+        "parameters",
+        "rewrite"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — initial release: max_tokens cap with optional temperature drop"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "system-prompt",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "System Prompt",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/system-prompt/main.mjs",
+        "size": 2589,
+        "sha256": "c11337c14c8077fcf23e4bf83af1d94774a88b3f6a95424709404d93d3fb79e8"
+      },
+      "description": "Prepends one system prompt to every outgoing turn — merged into the chat system message, the Claude system string, or the responses instructions field, per wire.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [],
+        "secrets": [],
+        "storage": false
+      },
+      "cover": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/system-prompt/cover.svg",
+        "size": 838,
+        "sha256": "65ab2c703a0c5ab203464a7e77261af6cbef4412086425fd9bf11f54773b22e1"
+      },
+      "hooks": [
+        "onRequest"
+      ],
+      "config": [
+        {
+          "key": "prompt",
+          "type": "text",
+          "label": "System prompt",
+          "description": "Prepended to every outgoing turn. Empty disables the enhancement. Merged with any system prompt the lane itself sets.",
+          "default": ""
+        }
+      ],
+      "summary": "Prepends one configurable system prompt to every outgoing turn, across the chat, messages and responses wires.",
+      "tags": [
+        "prompt",
+        "rewrite",
+        "system"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — initial release: one system prompt prepended across the chat, messages and responses wires"
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "web-search",
+      "version": "1.0.0",
+      "type": "enhancement",
+      "name": "多源网页搜索",
+      "main": {
+        "url": "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/packages/web-search/main.mjs",
+        "size": 1140,
+        "sha256": "d98112b8ff46b2e9340e21a898c7ed13042baa6b0fa94635dc87be4a44ed657e"
+      },
+      "description": "通过本机社区桥运行 magpie-websearch 的搜索通道，仅在本轮用户消息以 [search] 开头时附加结果，普通对话不会发送到搜索服务。",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "homepage": "https://github.com/guotree/magpie-websearch",
+      "repository": "https://github.com/Ebony-Vinyl/ofm-extensions",
+      "icon": "",
+      "minHost": "2.8.1",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "bridgeToken"
+        ],
+        "storage": false
+      },
+      "hooks": [
+        "onRequest"
+      ],
+      "config": [],
+      "summary": "通过本机社区桥运行 magpie-websearch 的搜索通道，仅在本轮用户消息以 [search] 开头时附加结果，普通对话不会发送到搜索服务。",
+      "tags": [
+        "community",
+        "enhancement"
+      ],
+      "publishedAt": "2026-11-07T00:00:00.000Z",
+      "changelog": [
+        "1.0.0 — 社区扩展适配"
+      ]
+    }
+  ]
 }
 
 export function pageBridgeSource() {
@@ -970,4 +1418,5 @@ export function pageBridgeSource() {
 })()
 `
 }
+
 

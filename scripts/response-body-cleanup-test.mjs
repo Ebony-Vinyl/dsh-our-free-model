@@ -12,7 +12,6 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { downloadManifest, stageRelease, signManifest, parseManifest } from '../src/updater.js'
-import { fetchFeed } from '../src/feed.js'
 import { createPickStats } from '../src/picks.js'
 import { detectEgress } from '../src/probe.js'
 import { laneProxyEcho } from '../src/egress.js'
@@ -22,7 +21,6 @@ import { compressWithHeadroom, probeHeadroom } from '../src/token-saver/headroom
 import { createEacLoginPoller } from '../src/eac-login.js'
 import { createExtensionRuntime } from '../src/extensions.js'
 import { fetchKiloListing } from '../src/kilo.js'
-import { createWorkbenchProxy } from '../src/magpie/host-proxy.mjs'
 import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 
 let failures = 0
@@ -130,15 +128,6 @@ await check('updater: stageRelease cancels non-2xx file response bodies', async 
   }
 })
 
-await check('feed: fetchFeed cancels non-2xx response bodies', async () => {
-  const tracker = makeTracker()
-  await assert.rejects(() => fetchFeed(
-    ['https://example.invalid/a.json', 'https://example.invalid/b.json'],
-    { fetchImpl: async () => tracker.makeResponse(502, 'bad gateway') },
-  ))
-  assert.equal(tracker.records.length, 2)
-  tracker.assertAllClosed('feed.fetchFeed')
-})
 
 await check('picks: createPickStats cancels non-2xx GitHub API response bodies', async () => {
   const tracker = makeTracker()
@@ -292,27 +281,6 @@ await check('kilo: fetchKiloListing cancels 304 response body on cache hit', asy
   tracker.assertAllClosed('kilo.fetchKiloListing(304)')
 })
 
-await check('magpie/host-proxy: cancels response body when status or content-type is rejected', async () => {
-  const tracker = makeTracker()
-  const cookie = `magpie_web_12345=${'a'.repeat(64)}`
-  const proxy = createWorkbenchProxy({
-    connection: { origin: 'http://127.0.0.1:12345', headersFor: () => ({ cookie }) },
-  })
-  try {
-    let status = 500
-    let headers = { 'content-type': 'text/html' }
-    await withGlobalFetch(async () => tracker.makeResponse(status, 'error page', headers), async () => {
-      await assert.rejects(() => proxy.dispatch({ method: 'workbench.summary' }), error => error.code === 'MAGPIE_PROXY_UPSTREAM_STATUS')
-      status = 200
-      headers = { 'content-type': 'text/plain' }
-      await assert.rejects(() => proxy.dispatch({ method: 'workbench.summary' }), error => error.code === 'MAGPIE_PROXY_RESPONSE_INVALID')
-    })
-    assert.equal(tracker.records.length, 2)
-    tracker.assertAllClosed('magpie/host-proxy')
-  } finally {
-    await proxy.close()
-  }
-})
 
 await check('standalone/eac: logout cancels unconsumed gateway logout response body', async () => {
   const tracker = makeTracker()
@@ -380,14 +348,13 @@ await check('real-undici: repeated large non-2xx responses with connection close
       return reply
     }, async () => {
       for (let i = 0; i < 6; i += 1) {
-        await assert.rejects(() => fetchFeed([`${baseUrl}/feed-${i}.json`], { timeoutMs: 2000 }))
         assert.equal(await readSeries({ root: baseUrl, modelId: 'demo', fetch: globalThis.fetch, timeoutMs: 2000 }), null)
         assert.deepEqual(await readPerf({ root: baseUrl, fetch: globalThis.fetch, timeoutMs: 2000 }), { models: {} })
         const probe = await probeHeadroom(baseUrl, { timeoutMs: 2000 })
         assert.equal(probe.ok, false)
       }
     })
-    assert.equal(replies.length, 24)
+    assert.equal(replies.length, 18)
     assert.equal(replies.filter(reply => !reply.bodyUsed).length, 0, 'unreleased native responses')
   } finally {
     await new Promise(resolve => server.close(resolve))

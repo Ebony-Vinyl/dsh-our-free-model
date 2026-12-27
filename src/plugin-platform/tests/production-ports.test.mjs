@@ -1,4 +1,4 @@
-// governance: not-registered Imports sibling ofm-extensions/packages/middleware-powercontext/protocol.mjs and requires absent transport/tests/fixtures/loopback-cert.pem and loopback-key.pem.
+// governance: not-registered Imports sibling ofm-extensions/packages/middleware-powercontext/protocol.mjs and exercises the current locked native bundle.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -84,8 +84,8 @@ test('production factory options keep private transport configuration out of pac
 })
 
 test('production HTTP adapter carries host TLS, proxy, and resolver settings without widening origins', async t => {
-  const cert = fs.readFileSync(new URL('../transport/tests/fixtures/loopback-cert.pem', import.meta.url))
-  const key = fs.readFileSync(new URL('../transport/tests/fixtures/loopback-key.pem', import.meta.url))
+  const cert = fs.readFileSync(new URL('../../../test-fixtures/transport/loopback-cert.pem', import.meta.url))
+  const key = fs.readFileSync(new URL('../../../test-fixtures/transport/loopback-key.pem', import.meta.url))
   const sockets = new Set(), requests = [], tunnels = []
   const maxJsonBytes = 256 * 1024
   const makeJson = byteLength => Buffer.from(JSON.stringify({ data: 'x'.repeat(byteLength - 11) }))
@@ -183,7 +183,7 @@ test('production HTTP adapter carries host TLS, proxy, and resolver settings wit
 
 test('default bundle expands immutable shipped bytes without a sibling builder', () => {
   const loaded = readProductionBundle()
-  assert.equal(loaded.packages.length, 22)
+  assert.equal(loaded.packages.length, 62)
   assert.equal(loaded.files.length, 2)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-corrupt-bundle-'))
   try {

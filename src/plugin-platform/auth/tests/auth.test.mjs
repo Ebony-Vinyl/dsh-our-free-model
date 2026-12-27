@@ -40,7 +40,7 @@ async function fixture(t, options = {}) {
   t.after(async () => {
     await authority?.close().catch(() => {})
     assert.ok(directory.startsWith(path.join(os.tmpdir(), 'ofm-auth-fixture-')) && path.dirname(directory) === os.tmpdir())
-    await fs.rm(directory, { recursive: true, force: true })
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   authority = await openAuthAuthority({ directory, policy: () => true, ...options })
   return { directory, get a() { return authority }, async reopen(extra = {}) { await authority.close(); authority = await openAuthAuthority({ directory, policy: () => true, ...options, ...extra }); return authority } }

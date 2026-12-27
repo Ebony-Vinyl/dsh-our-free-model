@@ -212,7 +212,9 @@ async function readWindowsProxy() {
       'query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
     ], { windowsHide: true, timeout: 2000, maxBuffer: 64 * 1024, encoding: 'utf8' })
     return parseWindowsProxy(stdout)
-  } catch { return null }
+  } catch (cause) {
+    throw Object.assign(new Error('Windows system proxy settings could not be read', { cause }), { code: 'EAC_SYSTEM_PROXY_UNAVAILABLE' })
+  }
 }
 
 function windowsProxyFor(target, config) {
@@ -234,7 +236,7 @@ function proxyOutlet(address) {
 function supportedProxy(address) {
   try {
     const outlet = proxyOutlet(address)
-    return outlet?.url.protocol === 'http:' || outlet?.url.protocol === 'https:' ? outlet : null
+    return ['http:', 'https:', 'socks5:', 'socks5h:'].includes(outlet?.url.protocol) ? outlet : null
   } catch { return null }
 }
 
@@ -245,7 +247,15 @@ function supportedProxy(address) {
  */
 async function proxyFor(target) {
   if (lane.proxy !== undefined) {
-    const outlet = proxyOutlet(typeof lane.proxy === 'function' ? await lane.proxy(target) : lane.proxy)
+    const raw = typeof lane.proxy === 'function' ? await lane.proxy(target) : lane.proxy
+    if (raw) {
+      const outlet = supportedProxy(raw) ?? proxyOutlet(raw)
+      if (!outlet || !['http:', 'https:', 'socks5:', 'socks5h:'].includes(outlet.url.protocol)) {
+        throw Object.assign(new Error('EAC proxy override uses an unsupported proxy address'), { code: 'EAC_EGRESS_INVALID', statusCode: 409 })
+      }
+      return { outlet, source: 'custom' }
+    }
+    const outlet = proxyOutlet(raw)
     return { outlet, source: outlet ? 'custom' : 'direct' }
   }
   const configured = [...eacSettings].at(-1)?.().egress ?? {}
@@ -262,7 +272,11 @@ async function proxyFor(target) {
   const address = (target.protocol === 'https:' ? env.HTTPS_PROXY ?? env.https_proxy : env.HTTP_PROXY ?? env.http_proxy)
     ?? env.ALL_PROXY ?? env.all_proxy
   if (address) {
-    const selected = proxyBypassed(target, env.NO_PROXY ?? env.no_proxy ?? '') ? null : supportedProxy(address)
+    if (proxyBypassed(target, env.NO_PROXY ?? env.no_proxy ?? '')) return { outlet: null, source: 'direct' }
+    const selected = supportedProxy(address)
+    if (selected === null) {
+      throw Object.assign(new Error('EAC environment proxy uses an unsupported proxy address'), { code: 'EAC_EGRESS_INVALID', statusCode: 409 })
+    }
     return { outlet: selected, source: selected ? 'environment' : 'direct' }
   }
   if (process.platform !== 'win32') return { outlet: null, source: 'direct' }
@@ -271,8 +285,13 @@ async function proxyFor(target) {
     windowsProxy = readWindowsProxy()
   }
   const config = await windowsProxy
-  const selected = config === null ? null : supportedProxy(windowsProxyFor(target, config))
-  return { outlet: selected, source: selected ? 'system' : 'direct' }
+  if (config === null) return { outlet: null, source: 'direct' }
+  const server = windowsProxyFor(target, config)
+  const selected = server === null || server === '' ? null : supportedProxy(server)
+  if (selected === null) {
+    throw Object.assign(new Error('EAC system proxy address is unsupported'), { code: 'EAC_EGRESS_INVALID', statusCode: 409 })
+  }
+  return { outlet: selected, source: 'system' }
 }
 
 export async function eacProxyStatus(url) {
@@ -280,6 +299,7 @@ export async function eacProxyStatus(url) {
     const { source, outlet } = await proxyFor(new URL(url))
     return { source, active: outlet !== null }
   } catch (error) {
+    if (error?.code === 'EAC_SYSTEM_PROXY_UNAVAILABLE') return { source: 'system', active: false, code: error.code }
     return { source: 'custom', active: false, code: error?.code === 'EAC_EGRESS_INACTIVE' ? error.code : 'EAC_EGRESS_INVALID' }
   }
 }

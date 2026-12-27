@@ -167,6 +167,11 @@ export function createQoderAdapter(deps) {
     let refreshed = false
     let lastKind = 'none'
     let lastStatus = 0
+    let lastHeaders
+    let duplicateRetried = false
+    let queueHits = 0
+    let queueingSince
+    let queueTurnHits = 0
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       signal?.throwIfAborted?.()
@@ -224,9 +229,24 @@ export function createQoderAdapter(deps) {
         const kind = classifyHttp({ status: response.status, body: body ?? text })
         lastKind = kind
         lastStatus = response.status
+        lastHeaders = response.headers
 
         if (kind === 'queue') {
-          // Wait it out rather than surfacing it; the wrapper owns the budget.
+          queueHits += 1
+          queueTurnHits += 1
+          queueingSince ??= now()
+          const delayMs = queueDelayMs(body) ?? retryAfterMsFromHeaders(response.headers)
+          const wait = Math.min(Math.max(100, delayMs ?? 1_000), QUEUE_MAX_DELAY_MS)
+          if (queueTurnHits > 30 || queueHits > QUEUE_MAX_ATTEMPTS || (queueHits > 1 && now() - queueingSince >= QUEUE_DEADLINE_MS)) {
+            throw new AccountError(`${provider}: queue retries or wait time exhausted`, ACCOUNT_ERROR_CODES.QUEUE, { status: response.status, retryAfterMs: wait })
+          }
+          // Only rotate accounts after repeated queue hits on this account.
+          if (accountPool !== undefined && resolved.entry !== undefined && (queueHits >= QUEUE_HITS_BEFORE_ROTATE || (queueHits > 1 && now() - queueingSince >= QUEUE_MS_BEFORE_ROTATE))) {
+            await accountPool.updateModelRateLimit?.(resolved.entry.id, model, now() + Math.max(wait, 5_000))
+            queueHits = 0
+            queueingSince = undefined
+            continue
+          }
           yield* waitForQueue({ delayMs: queueDelayMs(body) ?? retryAfterMsFromHeaders(response.headers), signal })
           continue
         }
@@ -235,22 +255,23 @@ export function createQoderAdapter(deps) {
           refreshed = true
           try {
             await refresh({ accountId: resolved.entry?.id })
-            attempt -= 1
             continue
           } catch (error) {
             throw new AccountError(`${provider}: authentication failed and the refresh did not help`, ACCOUNT_ERROR_CODES.AUTH, { status: response.status, cause: error })
           }
         }
 
-        if (kind === 'duplicate') {
-          // A duplicate submission is resent once; it is not an account problem.
-          attempt -= 1
+        if (kind === 'duplicate' && !duplicateRetried) {
+          // Resend a 409 duplicate at most once per turn (never reset the loop counter).
+          duplicateRetried = true
+          lastKind = 'server'
           continue
         }
 
         if (kind === 'quota-exceeded' && accountPool !== undefined && resolved.entry !== undefined) {
           await accountPool.updateModelRateLimit(resolved.entry.id, model, now() + QUOTA_COOLDOWN_MS)
-          continue
+          if (attempt + 1 < MAX_ATTEMPTS) continue
+          break
         }
 
         throw new AccountError(
@@ -273,6 +294,13 @@ export function createQoderAdapter(deps) {
 
     if (lastKind === 'quota-exceeded') {
       throw new AccountError(`${provider}: every account is limited for ${model}`, ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED, { status: lastStatus })
+    }
+    if (lastKind === 'queue') {
+      const delayMs = queueDelayMs(undefined) ?? retryAfterMsFromHeaders(lastHeaders) ?? 1_000
+      throw new AccountError(`${provider}: still queued after retries`, ACCOUNT_ERROR_CODES.QUEUE, { status: lastStatus, retryAfterMs: Math.min(delayMs, QUEUE_MAX_DELAY_MS) })
+    }
+    if (lastKind === 'soft-rate') {
+      throw new AccountError(`${provider}: rate limited (last status ${lastStatus})`, ACCOUNT_ERROR_CODES.RATE_LIMIT, { status: lastStatus })
     }
     throw new AccountError(`${provider}: no account could serve this request (last: ${lastKind})`, ACCOUNT_ERROR_CODES.AUTH, { status: lastStatus })
   }
@@ -310,6 +338,10 @@ export function createQoderAdapter(deps) {
 
     for await (const payload of frames) {
       signal?.throwIfAborted?.()
+      if (payload === '[DONE]') {
+        terminated = true
+        break
+      }
       if (payload === null || typeof payload !== 'object') continue
 
       const kind = classifyInBand(payload)

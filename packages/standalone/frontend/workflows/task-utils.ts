@@ -82,9 +82,10 @@ function layoutTasksWith(tasks: WorkflowTask[], stepX: number, stepY: number): W
 }
 
 export function taskRowsHeight(tasks: WorkflowTask[]): number {
-  const positioned = layoutTasksCompact(tasks)
-  if (positioned.length === 0) return 0
-  return Math.max(...positioned.map(task => (task.position?.y ?? 48) + TASK_CARD_HEIGHT))
+  if (tasks.length === 0) return 0
+  const laid = layoutTasksCompact(tasks)
+  const saved = new Map(tasks.map(task => [task.id, task.position]))
+  return Math.max(...laid.map(task => ((saved.get(task.id)?.y ?? task.position?.y ?? 48) + TASK_CARD_HEIGHT)))
 }
 
 /** The flow band sits below the plan band so both layers share one world without overlap. */

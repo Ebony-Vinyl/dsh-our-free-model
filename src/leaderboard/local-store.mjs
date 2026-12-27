@@ -4,6 +4,7 @@
  * server-side.
  */
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { restrictPermissions } from '../open-external.js'
@@ -73,16 +74,17 @@ export class LeaderboardLocalStore {
 
   write(next) {
     const value = normalize(next)
+    const temp = `${this.file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 })
-      const temp = `${this.file}.${process.pid}.tmp`
       fs.writeFileSync(temp, JSON.stringify(value, undefined, 2), { mode: 0o600 })
       restrictPermissions(temp)
       fs.renameSync(temp, this.file)
       this.value = value
       return value
-    } catch {
-      return null
+    } catch (cause) {
+      try { fs.rmSync(temp, { force: true }) } catch { /* best-effort cleanup */ }
+      throw Object.assign(new Error('leaderboard local store write failed', { cause }), { code: 'LEADERBOARD_STORE_WRITE_FAILED' })
     }
   }
 

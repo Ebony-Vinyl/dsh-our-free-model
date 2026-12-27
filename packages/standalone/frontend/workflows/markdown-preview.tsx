@@ -1,5 +1,6 @@
 import { Fragment } from 'react'
 import type { ReactNode } from 'react'
+import { L } from './catalog'
 
 const SAFE_URL = /^https?:\/\//i
 
@@ -40,7 +41,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
 export function MarkdownPreview({ markdown }: { markdown: string }) {
   const source = String(markdown ?? '').replace(/\r\n?/g, '\n')
-  if (!source.trim()) return <p className="wf-md-empty">这里会实时预览 Markdown 文档。</p>
+  if (!source.trim()) return <p className="wf-md-empty">{L('这里会实时预览 Markdown 文档。', 'Live preview of the Markdown document appears here.')}</p>
   const lines = source.split('\n')
   const blocks: ReactNode[] = []
   let index = 0

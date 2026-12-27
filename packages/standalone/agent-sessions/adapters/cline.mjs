@@ -238,8 +238,10 @@ function createClineAdapter({ id, name: agentName, extensions, agent }) {
             }
           }
         }
-        prompt = prompt || (typeof history?.task === 'string' ? history.task : '') || ''
-        preview = preview || (typeof history?.task === 'string' ? '' : '') || ''
+        const historyTask = typeof history?.task === 'string' ? history.task.trim() : ''
+        const summaryText = [metadata?.summary, history?.summary, metadata?.title].find(value => typeof value === 'string' && value.trim()) ?? ''
+        prompt = prompt || historyTask || ''
+        preview = preview || (summaryText && summaryText.trim() !== prompt ? summaryText.trim() : '') || (historyTask && !parsed.prompt ? historyTask : '') || ''
         const metadataModel = apiModel || modelFromMetadata(metadata)
         let model = String(metadataModel || history?.modelId || history?.model || '').trim()
         if (model && model.includes('/')) model = model

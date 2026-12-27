@@ -313,7 +313,7 @@
         link.href = url
         link.download = `ofm-extensions-${new Date().toISOString().slice(0, 10)}.json`
         link.click()
-        URL.revokeObjectURL(url)
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
         showToast({ title: t('ext.exportDone'), holdMs: 6000 })
       }
       /* 迁移助手：按清单逐个重装并恢复配置与启停；一个失败不拖累其余。 */

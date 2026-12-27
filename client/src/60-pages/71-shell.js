@@ -49,13 +49,14 @@
       const [disclaimerOpen, setDisclaimerOpen] = useState(false)
       useEffect(() => {
         let alive = true
-        api('/disclaimer')
+        const loadDisclaimer = () => api('/disclaimer')
           .then(payload => { if (alive) setDisclaimer(payload) })
-          .catch(() => { if (alive) setDisclaimer({ acknowledged: true }) })
+          .catch(() => { if (alive) setDisclaimer({ acknowledged: false, error: true }) })
+        loadDisclaimer()
         return () => { alive = false }
       }, [])
       useEffect(() => {
-        if (disclaimer === undefined) return
+        if (disclaimer === undefined || disclaimer.error === true) return
         if (disclaimer.acknowledged !== true) setDisclaimerOpen(true)
       }, [disclaimer])
       const shellRef = useRef(null)
@@ -582,10 +583,13 @@
         h('footer', { className: 'ofm_shellfoot' },
           h('button', {
             type: 'button', className: 'ofm_linkbtn',
-            onClick: () => setDisclaimerOpen(true),
+            onClick: () => {
+              if (disclaimer !== undefined && disclaimer.error !== true) { setDisclaimerOpen(true); return }
+              api('/disclaimer').then(payload => { setDisclaimer(payload); setDisclaimerOpen(true) }).catch(() => {})
+            },
           }, t('disclaimer.reopen'))),
         cmdPalette,
-        disclaimerOpen && disclaimer !== undefined
+        disclaimerOpen && disclaimer !== undefined && disclaimer.error !== true
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
     }

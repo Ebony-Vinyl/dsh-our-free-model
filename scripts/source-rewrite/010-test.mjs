@@ -214,7 +214,8 @@ await check('signature and overflow predicates match their wording', () => {
   assert.equal(looksLikeSignatureError('thought_signature is invalid'), true)
   assert.equal(looksLikeSignatureError('signature missing'), true)
   assert.equal(looksLikeSignatureError('all good'), false)
-  assert.equal(isSessionOverflow('request exceeds the maximum number of tokens'), true)
+  assert.equal(isSessionOverflow('session exceeds the maximum number of tokens'), true)
+  assert.equal(isSessionOverflow('request exceeds the maximum number of tokens'), false)
   assert.equal(isContextOverflow('exceeds the maximum number of tokens'), true)
 })
 
@@ -418,7 +419,7 @@ await check('a signature rejection drops signatures and retries once', async () 
 await check('a session overflow bumps the generation once', async () => {
   const { adapter, requests } = harness({
     responses: [
-      () => new Response('request exceeds the maximum number of tokens', { status: 400 }),
+      () => new Response('session exceeds the maximum number of tokens', { status: 400 }),
       () => sseResponse([{ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }]),
     ],
   })

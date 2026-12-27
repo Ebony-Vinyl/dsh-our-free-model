@@ -632,10 +632,33 @@ function updateErrorCode(error) {
 
 function writeUpdateRecord(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const pending = `${file}.tmp`
-  fs.writeFileSync(pending, JSON.stringify(value), { mode: 0o600 })
-  restrictPermissions(pending)
-  fs.renameSync(pending, file)
+  const pending = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  try {
+    fs.writeFileSync(pending, JSON.stringify(value), { flag: 'wx', mode: 0o600 })
+    restrictPermissions(pending)
+    fs.renameSync(pending, file)
+  } catch (error) {
+    try { removeSync(pending, { force: true }) } catch { /* Preserve the original failure. */ }
+    throw error
+  }
+}
+
+function mergeCleanupEntries(...lists) {
+  return [...new Map(lists.flat().map(file => [file.path, file])).values()]
+}
+
+function readCleanupEntries(file, pkgDir) {
+  try {
+    const receipt = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (receipt.pkgDir !== path.resolve(pkgDir) || !Array.isArray(receipt.files)
+      || receipt.files.some(file => packagePathParts(file?.path) === null || !isLegacyPayload(file.path))) {
+      throw new Error('invalid deferred cleanup receipt')
+    }
+    return receipt.files
+  } catch (error) {
+    if (error?.code === 'ENOENT') return []
+    throw error
+  }
 }
 
 function upgradeLeasePath(dataDir) {
@@ -1109,20 +1132,66 @@ export function isPackageManagerOwned(pkgDir, packageName = PACKAGE_NAME) {
   try { physical = fs.realpathSync(pkgDir) } catch { physical = path.resolve(pkgDir) }
   const physicalProfile = profileDirOf(physical)
   const segments = path.relative(physicalProfile, physical).split(path.sep)
-  if (segments[0] === 'node_modules' && segments[1] === '.pnpm'
+  const inVirtualStore = segments[0] === 'node_modules' && segments[1] === '.pnpm'
     && segments[2] && segments[3] === 'node_modules'
     && segments.slice(4).join('/') === packageName
-    && (readTextFile(path.join(physicalProfile, 'node_modules', '.modules.yaml')) !== undefined
-      || readTextFile(path.join(physicalProfile, 'node_modules', '.pnpm', 'lock.yaml')) !== undefined)) {
-    try {
-      if (JSON.parse(fs.readFileSync(path.join(physical, 'package.json'), 'utf8')).name === packageName) return true
-    } catch { /* other ownership records may still prove the install */ }
-  }
   const profileDir = profileDirOf(pkgDir)
-  const lockfile = readTextFile(path.join(profileDir, 'pnpm-lock.yaml'))
-  if (lockfile !== undefined && lockfileDeclaresPackage(lockfile, packageName)) return true
-  const modules = readTextFile(path.join(profileDir, 'node_modules', '.modules.yaml'))
-  return modules !== undefined && modulesHoistsPackage(modules, packageName)
+  const lockfile = inspectOwnershipFile(path.join(profileDir, 'pnpm-lock.yaml'), true)
+  if (ownershipReadDecision(lockfile, lockfile.text !== undefined && lockfileDeclaresPackage(lockfile.text, packageName))) {
+    return true
+  }
+  const modules = inspectOwnershipFile(path.join(profileDir, 'node_modules', '.modules.yaml'), true)
+  if (ownershipReadDecision(modules, modules.text !== undefined && modulesHoistsPackage(modules.text, packageName))) {
+    return true
+  }
+  const pnpmDir = inspectOwnershipPath(path.join(profileDir, 'node_modules', '.pnpm'))
+  if (ownershipReadDecision(pnpmDir)) return true
+  if (inVirtualStore) {
+    const physicalPnpmDir = physicalProfile === profileDir
+      ? pnpmDir
+      : inspectOwnershipPath(path.join(physicalProfile, 'node_modules', '.pnpm'))
+    if (ownershipReadDecision(physicalPnpmDir)) return true
+    const physicalModules = physicalProfile === profileDir
+      ? modules
+      : inspectOwnershipFile(path.join(physicalProfile, 'node_modules', '.modules.yaml'), true)
+    const storeLock = inspectOwnershipFile(path.join(physicalProfile, 'node_modules', '.pnpm', 'lock.yaml'), true)
+    if (ownershipReadDecision(physicalModules) || ownershipReadDecision(storeLock)) return true
+    if (physicalModules.exists || storeLock.exists) {
+      try {
+        if (JSON.parse(fs.readFileSync(path.join(physical, 'package.json'), 'utf8')).name === packageName) return true
+      } catch { /* other ownership records may still prove the install */ }
+    }
+  }
+  return false
+}
+
+function inspectOwnershipPath(file) {
+  try {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    return { exists: stat !== undefined, unreadable: false, text: undefined }
+  } catch (error) {
+    return { exists: false, unreadable: error?.code !== 'ENOENT', text: undefined }
+  }
+}
+
+function inspectOwnershipFile(file, readText) {
+  let stat
+  try { stat = fs.lstatSync(file, { throwIfNoEntry: false }) } catch (error) {
+    return { exists: false, unreadable: error?.code !== 'ENOENT', text: undefined }
+  }
+  if (stat === undefined) return { exists: false, unreadable: false, text: undefined }
+  if (!readText) return { exists: true, unreadable: false, text: undefined }
+  try {
+    return { exists: true, unreadable: false, text: fs.readFileSync(file, 'utf8') }
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { exists: false, unreadable: false, text: undefined }
+    return { exists: true, unreadable: true, text: undefined }
+  }
+}
+
+export function ownershipReadDecision(status, declaresOwner = false) {
+  if (status?.unreadable === true) return true
+  return status?.exists === true && declaresOwner
 }
 
 /**
@@ -1149,10 +1218,6 @@ export function profileDirOf(pkgDir) {
   if (outermost <= 0) return path.dirname(resolved)
   const prefix = parts.slice(0, outermost).join(path.sep)
   return prefix === path.parse(resolved).root.replace(/[\\/]$/, '') ? path.parse(resolved).root : prefix || path.sep
-}
-
-function readTextFile(file) {
-  try { return fs.readFileSync(file, 'utf8') } catch { return undefined }
 }
 
 /** True when a pnpm lockfile records a `specifier` for `name` as a dependency.
@@ -1280,15 +1345,7 @@ export class PluginUpdater {
       if (realRoot !== null && isSourceCheckout(realRoot)) return this.deferredCleanup = []
       const state = this.loadUpgradeState()
       if (['installing', 'activating', 'recovery-required'].includes(state?.phase)) return this.deferredCleanup ?? []
-      let entries = []
-      try {
-        const receipt = JSON.parse(fs.readFileSync(this.cleanupFile, 'utf8'))
-        if (receipt.pkgDir !== path.resolve(this.deps.pkgDir) || !Array.isArray(receipt.files)
-          || receipt.files.some(file => packagePathParts(file?.path) === null || !isLegacyPayload(file.path))) {
-          throw new Error('invalid deferred cleanup receipt')
-        }
-        entries = receipt.files
-      } catch (error) { if (error?.code !== 'ENOENT') throw error }
+      const entries = [...readCleanupEntries(this.cleanupFile, this.deps.pkgDir)]
       if (realRoot !== null && (migrate || entries.length > 0)) {
         const pkg = JSON.parse(fs.readFileSync(path.join(realRoot, 'package.json'), 'utf8'))
         const shipped = pkg.files
@@ -1303,21 +1360,29 @@ export class PluginUpdater {
           entries.push(...listLegacyPayloadFiles(realRoot).map(rel => ({ path: rel, code: 'pending' })))
         }
       }
-      const unique = [...new Map(entries.map(file => [file.path, file])).values()]
+      const unique = mergeCleanupEntries(entries)
       if (unique.length === 0) return this.deferredCleanup = []
-      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: unique })
+      const before = readCleanupEntries(this.cleanupFile, this.deps.pkgDir)
+      writeUpdateRecord(this.cleanupFile, {
+        pkgDir: path.resolve(this.deps.pkgDir),
+        files: mergeCleanupEntries(before, unique),
+      })
       const remaining = []
+      const deleted = new Set()
       for (const file of unique) {
         try {
           const found = realRoot === null ? null : assertSafePackageTarget(realRoot, file.path)
           if (found !== null && !found.stat.isFile()) throw new Error('deferred cleanup requires a regular file')
           if (found !== null) fs.rmSync(found.path, { force: true })
+          deleted.add(file.path)
         } catch (error) {
           remaining.push({ path: file.path, code: error?.code ?? 'UPDATE_WRITE_FAILED' })
         }
       }
+      const after = readCleanupEntries(this.cleanupFile, this.deps.pkgDir)
+      const merged = mergeCleanupEntries(after.filter(file => !deleted.has(file.path)), remaining)
       this.deferredCleanup = remaining
-      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: remaining })
+      writeUpdateRecord(this.cleanupFile, { pkgDir: path.resolve(this.deps.pkgDir), files: merged })
       return remaining
     } catch (error) {
       this.deps.log?.(`our-free-model: deferred engine cleanup pending (${error?.message ?? error}); close the host and restart to retry`)

@@ -38,7 +38,7 @@ import {
 import {
   readIndex,
   writeAtomic
-} from "./chunk-IURRWXJT.mjs";
+} from "./chunk-AN642QYS.mjs";
 import {
   bounded,
   canonical,
@@ -174,11 +174,17 @@ function systemCommand(name) {
   return path.join(root, "System32", ...name === "powershell.exe" ? ["WindowsPowerShell", "v1.0", name] : [name]);
 }
 async function currentSid() {
-  sidPromise ??= execute(systemCommand("whoami.exe"), ["/user", "/fo", "csv", "/nh"], processOptions2).then(({ stdout }) => {
-    const sid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0];
-    if (!sid) fail4("AUTH_STORAGE_UNSAFE");
-    return sid;
-  });
+  if (sidPromise === void 0) {
+    const pending = execute(systemCommand("whoami.exe"), ["/user", "/fo", "csv", "/nh"], processOptions2).then(({ stdout }) => {
+      const sid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0];
+      if (!sid) fail4("AUTH_STORAGE_UNSAFE");
+      return sid;
+    }).catch((error) => {
+      if (sidPromise === pending) sidPromise = void 0;
+      throw error;
+    });
+    sidPromise = pending;
+  }
   return sidPromise;
 }
 var isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => systemCommand("whoami.exe"), options: processOptions2 });
@@ -4747,7 +4753,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
   try {
     providerState = await openProviderState({ directory: path7.join(directory, "native-provider-state") });
     if (options.installation) {
-      const { openCandidatePackages } = await import("./candidate-packages-WOXYQBUG.mjs");
+      const { openCandidatePackages } = await import("./candidate-packages-O74QTJH3.mjs");
       packageServices = await openCandidatePackages({
         directory,
         runtime,
@@ -4813,7 +4819,7 @@ async function openCandidateHost({ directory, options, extensions, ready, hostVe
     for (const registration of options.trustedProviders ?? []) {
       const local = /* @__PURE__ */ new Map(), identity2 = JSON.stringify([registration.packageId, registration.providerId]);
       for (const [id, signer] of Object.entries(registration.signers ?? {})) {
-        if (typeof signer !== "function" || Object.hasOwn(signers, id)) throw platformError("CANDIDATE_SIGNER_IDENTITY_MISMATCH");
+        if (typeof signer !== "function") throw platformError("CANDIDATE_SIGNER_IDENTITY_MISMATCH");
         const scopedId = `ofm:${registration.packageId}:${registration.providerId}:${id}`;
         if (Object.hasOwn(signers, scopedId)) throw platformError("CANDIDATE_SIGNER_IDENTITY_MISMATCH");
         signers[scopedId] = (draft, context) => signer(draft, { ...context, packageId: registration.packageId, providerId: registration.providerId });

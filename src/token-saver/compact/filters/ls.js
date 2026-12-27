@@ -34,7 +34,11 @@
 
 import { LS_EXT_SUMMARY_TOP, LS_NOISE_DIRS } from '../constants.js'
 
-const NOISE = new Set(LS_NOISE_DIRS)
+const NOISE = new Set(LS_NOISE_DIRS.filter(entry => !entry.includes('*')))
+const NOISE_GLOBS = LS_NOISE_DIRS.filter(entry => entry.includes('*')).map(entry => new RegExp(
+  `^${entry.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`,
+))
+const isNoise = name => NOISE.has(name) || NOISE_GLOBS.some(pattern => pattern.test(name))
 
 /** The `Mon DD HH:MM` or `Mon DD YYYY` column that separates metadata from name. */
 const DATE_COLUMN = /\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+(?:\d{4}|\d{2}:\d{2})\s+/
@@ -92,7 +96,7 @@ export function ls(input) {
       const columns = row.slice(0, date.index).trim().split(/\s+/)
       // Four columns is the minimum for a permissions string, a link count, an
       // owner and a size; anything shorter is not an entry row.
-      if (columns.length >= 4 && name !== '.' && name !== '..' && !NOISE.has(name)) {
+      if (columns.length >= 4 && name !== '.' && name !== '..' && !isNoise(name)) {
         const type = columns[0][0]
         if (type === 'd') {
           directoryRows += `${name}/\n`

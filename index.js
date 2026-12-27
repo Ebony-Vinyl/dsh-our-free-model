@@ -2542,7 +2542,7 @@ export function createApiRoutes(deps) {
         return send(200, await deps.quota.view())
       }
       if (method === 'POST' && routePath === '/quota/refresh' && deps.quota) {
-        const body = await readJson(req)
+        const body = (await readJson(req)) ?? {}
         const controller = new AbortController()
         const abort = () => controller.abort()
         req.once('aborted', abort)
@@ -3252,6 +3252,7 @@ export function createApiRoutes(deps) {
         const abort = () => controller.abort(new UpstreamError('Text test cancelled', CODE.aborted))
         res.once?.('close', abort)
         try {
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { error: 'invalid body' })
           const result = await deps.testModel(String(body.model ?? ''), body.effort === undefined ? undefined : String(body.effort), { signal: controller.signal })
           if (!controller.signal.aborted) return send(200, result)
           return

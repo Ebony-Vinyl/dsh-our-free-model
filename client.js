@@ -1138,6 +1138,7 @@ window.__ModuleLoader__.load({
         'dash.cacheTokens': '缓存命中',
         'dash.successRate': '成功率',
         'dash.failed': '失败',
+        'dash.error': '数据加载失败',
         'dash.recentTitle': '总览 · 最近请求',
         'dash.recentHint': '来自渠道包的逐请求账本：时间、账号、首字延迟、生成速度与 Token 细分。',
         'dash.empty': '暂无数据——通过渠道模型发起一次对话后，这里就会开始记录。',
@@ -2768,6 +2769,7 @@ window.__ModuleLoader__.load({
         'dash.today': 'Today',
         'dash.all': 'All time',
         'dash.refresh': 'Refresh',
+        'dash.error': 'Failed to load data',
         'dash.kpiToday': 'Tokens today',
         'dash.kpiScopeAll': 'Tokens in scope',
         'dash.kpiCumulative': 'Tokens all time',
@@ -3325,159 +3327,160 @@ window.__ModuleLoader__.load({
         'guide.promptVision': 'Analyze the attached image and answer: [my question]. Describe visible facts first, then separate inferences and uncertainties. Say when text is illegible instead of guessing. Base code or action steps on what is actually visible.',
       },
       ru: {
-        'lb.account.anonymous': 'Not sharing',
-        'lb.account.confirmDelete': 'Confirm delete',
-        'lb.account.contribute': 'Count my EAC usage',
-        'lb.account.contributeHint': 'Only token totals from the EAC free channel. No models, channels, requests, prompts, or account details.',
-        'lb.account.delete': 'Delete my leaderboard data',
-        'lb.account.deleteAction': 'Delete service data',
-        'lb.account.deleteConfirm': 'Delete this data? This cannot be undone, but local usage stays intact.',
-        'lb.account.deleteHint': 'Deletes the service identity, sessions, and usage rows. Local stats.json is unchanged.',
-        'lb.account.deleted': 'Service data deleted. Local usage is preserved.',
-        'lb.account.deleting': 'Deleting',
-        'lb.account.joined': 'Joined {time}',
-        'lb.account.lastError': 'Leaderboard error: {message}',
-        'lb.account.localOnly': 'This host is running in local-only mode and will not upload to the public leaderboard.',
-        'lb.account.loggedOut': 'Signed out of the leaderboard. Local usage is preserved.',
-        'lb.account.loggingOut': 'Signing out',
-        'lb.account.logout': 'Sign out of leaderboard',
-        'lb.account.member': 'Contributor',
-        'lb.account.nickname': 'Public nickname',
-        'lb.account.nicknameFormat': 'A nickname cannot contain @, ://, www., control characters or leading/trailing spaces.',
-        'lb.account.nicknameHint': '2–24 characters. No @, ://, www. or leading/trailing spaces.',
-        'lb.account.nicknameLong': 'A nickname can be at most 24 characters.',
-        'lb.account.nicknamePlaceholder': 'e.g. night-owl',
-        'lb.account.nicknameShort': 'A nickname needs at least 2 characters.',
-        'lb.account.notConfigured': 'This host has no leaderboard service endpoint yet, so public views remain read-only.',
-        'lb.account.public': 'Publish nickname',
-        'lb.account.publicBlocked': 'Public ranking requires sharing usage and a nickname of 2–24 characters.',
-        'lb.account.publicHint': 'The public board shows only your nickname and token total.',
-        'lb.account.publicOff': 'Anonymous',
-        'lb.account.publicOn': 'Public',
-        'lb.account.save': 'Save settings',
-        'lb.account.saved': 'Sharing settings saved.',
-        'lb.account.saving': 'Saving',
-        'lb.account.sub': 'Contribution and publication are independent switches. Save or delete at any time.',
-        'lb.account.title': 'Sharing and account',
-        'lb.auth.cancel': 'Cancel sign-in',
-        'lb.auth.codeHint': 'Open the GitHub verification page, enter the code below and approve it. This page continues automatically.',
-        'lb.auth.codeLabel': 'Enter this code on GitHub',
-        'lb.auth.copy': 'After sign-in, set contribution and public nickname separately.',
-        'lb.auth.deniedHint': 'You can authorize again on GitHub or try later.',
-        'lb.auth.expiredHint': 'GitHub approval was not completed in time. Start again.',
-        'lb.auth.expires': 'Valid until {time}',
-        'lb.auth.failed': 'Sign-in did not finish',
-        'lb.auth.failedHint': 'The login state could not be read. Check the local service and retry.',
-        'lb.auth.open': 'Open verification page',
-        'lb.auth.openFallback': 'The verification address is unavailable. Check the device details from the local service.',
-        'lb.auth.security': 'The browser only sees the device code and login state. It never sees or submits a leaderboard token.',
-        'lb.auth.signIn': 'Sign in with GitHub',
-        'lb.auth.signedIn': 'Signed in',
-        'lb.auth.starting': 'Creating a sign-in code',
-        'lb.auth.sub': 'Device-code sign-in; the browser never stores the leaderboard token.',
-        'lb.auth.success': 'Signed in to the leaderboard',
-        'lb.auth.title': 'Sign in with GitHub',
-        'lb.board.count': '{n} entries',
-        'lb.board.generated': 'Generated {time}',
-        'lb.board.showing': 'Showing {n} / 100',
-        'lb.board.sub': 'Ranked by tokens.',
-        'lb.board.title': 'Top 100',
-        'lb.board.unavailable': 'The leaderboard is unavailable',
-        'lb.board.unavailableHint': 'The service returned no data. Try again shortly.',
-        'lb.board.you': 'You',
-        'lb.col.contributor': 'Contributor',
+        'dash.error': 'Не удалось загрузить данные',
+        'lb.account.anonymous': 'Не публикуется',
+        'lb.account.confirmDelete': 'Подтвердить удаление',
+        'lb.account.contribute': 'Учитывать моё использование EAC',
+        'lb.account.contributeHint': 'Учитываются только суммы токенов из бесплатного канала EAC. Без моделей, каналов, запросов, промптов и данных аккаунта.',
+        'lb.account.delete': 'Удалить мои данные рейтинга',
+        'lb.account.deleteAction': 'Удалить данные на сервере',
+        'lb.account.deleteConfirm': 'Удалить эти данные? Действие необратимо, но локальная статистика сохранится.',
+        'lb.account.deleteHint': 'Удаляет серверный профиль, сеансы и строки использования. Локальный stats.json не меняется.',
+        'lb.account.deleted': 'Серверные данные удалены. Локальное использование сохранено.',
+        'lb.account.deleting': 'Удаление',
+        'lb.account.joined': 'Участвует с {time}',
+        'lb.account.lastError': 'Ошибка рейтинга: {message}',
+        'lb.account.localOnly': 'Этот узел работает в локальном режиме и не отправляет данные в публичный рейтинг.',
+        'lb.account.loggedOut': 'Вы вышли из рейтинга. Локальное использование сохранено.',
+        'lb.account.loggingOut': 'Выход',
+        'lb.account.logout': 'Выйти из рейтинга',
+        'lb.account.member': 'Участник',
+        'lb.account.nickname': 'Публичный никнейм',
+        'lb.account.nicknameFormat': 'Никнейм не может содержать @, ://, www., управляющие символы или пробелы по краям.',
+        'lb.account.nicknameHint': '2–24 символа. Без @, ://, www. и пробелов по краям.',
+        'lb.account.nicknameLong': 'Никнейм может содержать не более 24 символов.',
+        'lb.account.nicknamePlaceholder': 'например night-owl',
+        'lb.account.nicknameShort': 'Никнейм должен содержать минимум 2 символа.',
+        'lb.account.notConfigured': 'На этом узле ещё не задан адрес сервера рейтинга, поэтому публичные страницы работают только на чтение.',
+        'lb.account.public': 'Публиковать никнейм',
+        'lb.account.publicBlocked': 'Для публичного рейтинга нужно включить отправку использования и указать никнейм из 2–24 символов.',
+        'lb.account.publicHint': 'В публичном рейтинге видны только ваш никнейм и сумма токенов.',
+        'lb.account.publicOff': 'Анонимно',
+        'lb.account.publicOn': 'Публично',
+        'lb.account.save': 'Сохранить настройки',
+        'lb.account.saved': 'Настройки отправки сохранены.',
+        'lb.account.saving': 'Сохранение',
+        'lb.account.sub': 'Участие и публикация — независимые переключатели. Можно сохранить или удалить в любой момент.',
+        'lb.account.title': 'Отправка данных и аккаунт',
+        'lb.auth.cancel': 'Отменить вход',
+        'lb.auth.codeHint': 'Откройте страницу проверки GitHub, введите код ниже и подтвердите его. Эта страница продолжит автоматически.',
+        'lb.auth.codeLabel': 'Введите этот код на GitHub',
+        'lb.auth.copy': 'После входа настройте участие и публичный никнейм отдельно.',
+        'lb.auth.deniedHint': 'Вы можете повторно авторизоваться на GitHub или попробовать позже.',
+        'lb.auth.expiredHint': 'Подтверждение GitHub не было завершено вовремя. Начните заново.',
+        'lb.auth.expires': 'Действует до {time}',
+        'lb.auth.failed': 'Вход не завершён',
+        'lb.auth.failedHint': 'Не удалось прочитать состояние входа. Проверьте локальную службу и повторите.',
+        'lb.auth.open': 'Открыть страницу проверки',
+        'lb.auth.openFallback': 'Адрес проверки недоступен. Проверьте данные устройства в локальной службе.',
+        'lb.auth.security': 'Браузер видит только код устройства и статус входа. Он никогда не видит и не отправляет токен рейтинга.',
+        'lb.auth.signIn': 'Войти через GitHub',
+        'lb.auth.signedIn': 'Вход выполнен',
+        'lb.auth.starting': 'Создание кода входа',
+        'lb.auth.sub': 'Вход по коду устройства; браузер не хранит токен рейтинга.',
+        'lb.auth.success': 'Вы вошли в рейтинг',
+        'lb.auth.title': 'Вход через GitHub',
+        'lb.board.count': 'Записей: {n}',
+        'lb.board.generated': 'Обновлено {time}',
+        'lb.board.showing': 'Показано {n} из 100',
+        'lb.board.sub': 'Рейтинг по количеству токенов.',
+        'lb.board.title': 'Топ 100',
+        'lb.board.unavailable': 'Рейтинг недоступен',
+        'lb.board.unavailableHint': 'Служба не вернула данные. Попробуйте повторить чуть позже.',
+        'lb.board.you': 'Вы',
+        'lb.col.contributor': 'Участник',
         'lb.col.rank': '#',
-        'lb.col.tokens': 'Tokens',
-        'lb.col.trend': 'Trend',
-        'lb.common.cancel': 'Cancel',
-        'lb.common.dismiss': 'Dismiss message',
-        'lb.common.retry': 'Retry',
-        'lb.common.unknown': 'Unnamed',
-        'lb.empty.usersCopy': 'Only contributors with a public nickname are listed.',
-        'lb.empty.usersTitle': 'No public contributors in this period',
-        'lb.error.authCancel': 'Could not cancel sign-in.',
-        'lb.error.authPoll': 'Could not confirm the sign-in state.',
-        'lb.error.authStart': 'Could not start sign-in.',
-        'lb.error.board': 'Could not read the leaderboard.',
-        'lb.error.consent': 'Saving sharing settings failed.',
-        'lb.error.delete': 'Delete failed.',
-        'lb.error.logout': 'Sign-out failed.',
-        'lb.error.overview': 'Could not read the usage overview.',
-        'lb.error.status': 'Could not read leaderboard status.',
-        'lb.error.timeout': 'The request timed out. Check the local service and retry.',
-        'lb.error.unavailable': 'The leaderboard service is unreachable.',
-        'lb.footnote.privacy': 'Only public nicknames are listed.',
-        'lb.footnote.ranking': 'Ranked by tokens.',
-        'lb.footnote.time': 'Calendar days use UTC+8.',
-        'lb.hero.anonymous': 'Anonymous contributors',
-        'lb.hero.contributors': 'cumulative contributors',
-        'lb.hero.generated': 'Generated {time}',
-        'lb.hero.growth30d': '30-day growth',
-        'lb.hero.growthAria': '30-day contributor growth: {from} to {to}, now {n}',
+        'lb.col.tokens': 'Токены',
+        'lb.col.trend': 'Динамика',
+        'lb.common.cancel': 'Отмена',
+        'lb.common.dismiss': 'Скрыть сообщение',
+        'lb.common.retry': 'Повторить',
+        'lb.common.unknown': 'Без имени',
+        'lb.empty.usersCopy': 'Показаны только участники с публичным никнеймом.',
+        'lb.empty.usersTitle': 'В этом периоде нет публичных участников',
+        'lb.error.authCancel': 'Не удалось отменить вход.',
+        'lb.error.authPoll': 'Не удалось подтвердить состояние входа.',
+        'lb.error.authStart': 'Не удалось начать вход.',
+        'lb.error.board': 'Не удалось загрузить рейтинг.',
+        'lb.error.consent': 'Не удалось сохранить настройки отправки.',
+        'lb.error.delete': 'Не удалось удалить данные.',
+        'lb.error.logout': 'Не удалось выйти.',
+        'lb.error.overview': 'Не удалось загрузить обзор использования.',
+        'lb.error.status': 'Не удалось получить статус рейтинга.',
+        'lb.error.timeout': 'Время ожидания ответа истекло. Проверьте локальную службу и повторите.',
+        'lb.error.unavailable': 'Служба рейтинга недоступна.',
+        'lb.footnote.privacy': 'Показаны только публичные никнеймы.',
+        'lb.footnote.ranking': 'Рейтинг по количеству токенов.',
+        'lb.footnote.time': 'Календарные сутки считаются по UTC+8.',
+        'lb.hero.anonymous': 'Анонимные участники',
+        'lb.hero.contributors': 'всего участников',
+        'lb.hero.generated': 'Обновлено {time}',
+        'lb.hero.growth30d': 'Рост за 30 дней',
+        'lb.hero.growthAria': 'Рост числа участников за 30 дней: от {from} до {to}, сейчас {n}',
         'lb.hero.growthDelta': '+{n}',
-        'lb.hero.input': 'Input',
-        'lb.hero.noData': 'No data for this period yet',
-        'lb.hero.output': 'Output',
-        'lb.hero.public': 'Public contributors',
-        'lb.hero.split': 'Input / output',
-        'lb.hero.splitSub': 'Today token mix',
-        'lb.hero.title': "Today's usage",
-        'lb.hero.todayTokens': 'Tokens today',
-        'lb.hero.tokenExact': '{n} tokens',
-        'lb.hero.trend7d': 'Tokens · 7 days',
-        'lb.hero.trendAria': '7-day token trend: {values}',
-        'lb.hero.trendTotal': 'Total {n}',
-        'lb.hero.unavailable': 'Usage data is unavailable',
-        'lb.kind.channels': 'Channels',
-        'lb.kind.models': 'Models',
-        'lb.kind.users': 'Contributors',
-        'lb.loading.board': 'Loading leaderboard',
-        'lb.period.all': 'All time',
-        'lb.period.month': 'This month',
-        'lb.period.today': 'Today',
-        'lb.period.week': 'This week',
-        'lb.period.yesterday': 'Yesterday',
-        'lb.personal.approximate': 'Some historical days only had the older local buckets, so channel and time splits are approximate.',
+        'lb.hero.input': 'Входные',
+        'lb.hero.noData': 'За этот период данных пока нет',
+        'lb.hero.output': 'Выходные',
+        'lb.hero.public': 'Публичные участники',
+        'lb.hero.split': 'Вход / выход',
+        'lb.hero.splitSub': 'Распределение токенов за сегодня',
+        'lb.hero.title': 'Использование сегодня',
+        'lb.hero.todayTokens': 'Токенов сегодня',
+        'lb.hero.tokenExact': '{n} токенов',
+        'lb.hero.trend7d': 'Токены · 7 дней',
+        'lb.hero.trendAria': 'Динамика токенов за 7 дней: {values}',
+        'lb.hero.trendTotal': 'Всего {n}',
+        'lb.hero.unavailable': 'Данные об использовании недоступны',
+        'lb.kind.channels': 'Каналы',
+        'lb.kind.models': 'Модели',
+        'lb.kind.users': 'Участники',
+        'lb.loading.board': 'Загрузка рейтинга',
+        'lb.period.all': 'За всё время',
+        'lb.period.month': 'Этот месяц',
+        'lb.period.today': 'Сегодня',
+        'lb.period.week': 'Эта неделя',
+        'lb.period.yesterday': 'Вчера',
+        'lb.personal.approximate': 'Для некоторых прошлых дней доступны только старые локальные корзины, поэтому разбивка по каналам и времени приблизительная.',
         'lb.personal.asOf': '{time} · {zone}',
-        'lb.personal.chartAria': 'Token usage over the last 30 days, {from} to {to}',
-        'lb.personal.chartEmpty': 'No token records in the last 30 days',
-        'lb.personal.chartTitle': 'Tokens · last 30 days',
-        'lb.personal.kicker': 'Your ledger',
-        'lb.personal.localOnly': 'Local · not uploaded',
-        'lb.personal.lockedTitle': 'Personal usage',
-        'lb.personal.modelsCount': '{n} models',
-        'lb.personal.modelsEmpty': 'No model records in this window',
-        'lb.personal.modelsTitle': 'Model distribution',
-        'lb.personal.noUsage': 'No usage yet',
-        'lb.personal.requests': '{n} requests',
-        'lb.personal.sub': 'Local only, includes other channels; the leaderboard counts EAC only.',
-        'lb.personal.success': 'Success rate',
-        'lb.personal.successDetail': '{calls} calls · {failed} failed',
-        'lb.personal.title': 'Local usage detail',
-        'lb.personal.topChannel': 'Top channel',
-        'lb.personal.topDetail': '{tokens} tokens · {calls} calls',
-        'lb.personal.topModel': 'Top model',
-        'lb.personal.unavailable': 'Personal usage is unavailable',
-        'lb.personal.unavailableHint': 'The service did not return your personal summary. Local usage is unaffected.',
-        'lb.personal.unknownCalls': '{n} calls had no confirmed token record.',
-        'lb.rank.kickerFor': 'My rank · {period}',
-        'lb.rank.noRank': 'No public rank yet',
-        'lb.rank.notPublic': 'Not publicly ranked',
-        'lb.rank.position': '#{rank} / {total}',
-        'lb.rank.unavailable': 'Rank unavailable',
-        'lb.refresh': 'Refresh',
-        'lb.refreshing': 'Refreshing',
-        'lb.stale.detail': 'Snapshot from {time}. Fresh data replaces it when the service recovers.',
-        'lb.stale.title': 'Showing the last successful read',
-        'lb.status.connecting': 'Connecting',
-        'lb.status.live': 'Live',
-        'lb.status.notConfigured': 'Not configured',
-        'lb.status.stale': 'Cached data',
-        'lb.status.unknown': 'Unknown',
-        'lb.sub': 'EAC free-channel token usage by day, week, and month.',
-        'lb.tabs.period': 'Period',
-        'lb.title': 'Usage leaderboard',
-        'lb.unit.tokens': 'tokens',
+        'lb.personal.chartAria': 'Использование токенов за последние 30 дней, с {from} по {to}',
+        'lb.personal.chartEmpty': 'За последние 30 дней записей о токенах нет',
+        'lb.personal.chartTitle': 'Токены · последние 30 дней',
+        'lb.personal.kicker': 'Ваш журнал',
+        'lb.personal.localOnly': 'Локально · не отправляется',
+        'lb.personal.lockedTitle': 'Личное использование',
+        'lb.personal.modelsCount': 'Моделей: {n}',
+        'lb.personal.modelsEmpty': 'В этом периоде записей о моделях нет',
+        'lb.personal.modelsTitle': 'Распределение по моделям',
+        'lb.personal.noUsage': 'Использования пока нет',
+        'lb.personal.requests': 'Запросов: {n}',
+        'lb.personal.sub': 'Только локальные данные, включая другие каналы; рейтинг учитывает только EAC.',
+        'lb.personal.success': 'Успешность',
+        'lb.personal.successDetail': 'Запросов: {calls} · ошибок: {failed}',
+        'lb.personal.title': 'Детали локального использования',
+        'lb.personal.topChannel': 'Основной канал',
+        'lb.personal.topDetail': '{tokens} токенов · {calls} запросов',
+        'lb.personal.topModel': 'Основная модель',
+        'lb.personal.unavailable': 'Личная статистика недоступна',
+        'lb.personal.unavailableHint': 'Служба не вернула вашу личную сводку. На локальное использование это не влияет.',
+        'lb.personal.unknownCalls': 'Для {n} запросов нет подтверждённой записи токенов.',
+        'lb.rank.kickerFor': 'Моё место · {period}',
+        'lb.rank.noRank': 'Публичного места пока нет',
+        'lb.rank.notPublic': 'Не участвует в публичном рейтинге',
+        'lb.rank.position': '#{rank} из {total}',
+        'lb.rank.unavailable': 'Место недоступно',
+        'lb.refresh': 'Обновить',
+        'lb.refreshing': 'Обновление',
+        'lb.stale.detail': 'Снимок от {time}. Когда служба восстановится, он будет заменён свежими данными.',
+        'lb.stale.title': 'Показано последнее успешное чтение',
+        'lb.status.connecting': 'Подключение',
+        'lb.status.live': 'Онлайн',
+        'lb.status.notConfigured': 'Не настроено',
+        'lb.status.stale': 'Кэшированные данные',
+        'lb.status.unknown': 'Неизвестно',
+        'lb.sub': 'Использование токенов бесплатного канала EAC по дням, неделям и месяцам.',
+        'lb.tabs.period': 'Период',
+        'lb.title': 'Рейтинг использования',
+        'lb.unit.tokens': 'токенов',
         'plugins.stats.counts': 'Нравится {likes} · Загрузки {downloads} · Загрузки за неделю {weekDownloads} · Использования за неделю {weekUses} · Рекомендации {recommended} · Обновления {updated} · Популярность Magpie {magpie} · {freshness}',
         'plugins.stats.cached': 'Данные из кэша',
         'plugins.stats.live': 'Актуальные данные',
@@ -10984,7 +10987,7 @@ function compareVersions(a, b) {
     function Forward(props) {
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.forward)
-      useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running])
+      useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.running, settings.forward?.actualPort, settings.forward?.error, settings.forward?.notice, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running, settings.forward?.lan?.actualPort, settings.forward?.lan?.error])
       const [key, setKey] = useState('')
       const [shown, setShown] = useState(false)
       const [copied, setCopied] = useState('')
@@ -11098,8 +11101,11 @@ function compareVersions(a, b) {
       useEffect(() => setDraft(settings.egress ?? {}), [settings.egress?.enabled, settings.egress?.mode, settings.egress?.urlLabel, settings.egress?.hasUrl, settings.egress?.active, settings.egress?.error, settings.egress?.subscriptionIntervalSeconds])
       const [urlShown, setUrlShown] = useState(false)
       const [urlValue, setUrlValue] = useState('')
+      const [urlError, setUrlError] = useState('')
       const [copied, setCopied] = useState('')
-      const readUrl = () => api('/egress/url').then(payload => String(payload?.url ?? '')).catch(() => '')
+      const readUrl = () => api('/egress/url')
+        .then(payload => { setUrlError(''); return String(payload?.url ?? '') })
+        .catch(error => { setUrlError(String(error?.message ?? error)); return '' })
       // Which node url-test is carrying traffic on, and what the last gateway
       // round trip cost. mihomo re-ranks on its own schedule, so while the outlet
       // is on this polls instead of trusting the snapshot that shipped with the
@@ -11156,7 +11162,7 @@ function compareVersions(a, b) {
         h('div', { className: 'ofm_row' },
           h('span', { className: 'ofm_note' }, t('egress.url')),
           h('code', { className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 200, letterSpacing: urlShown ? 0 : 1 } },
-            urlShown ? (urlValue === '' ? t('egress.urlNone') : urlValue) : urlMask),
+            urlError !== '' ? `${t('dash.error')}: ${urlError}` : urlShown ? (urlValue === '' ? t('egress.urlNone') : urlValue) : urlMask),
           h(Button, { kind: 'ghost', onClick: revealUrl }, urlShown ? t('forward.hide') : t('forward.show')),
           h(Button, { kind: 'ghost', onClick: copyUrl }, copied === 'egressUrl' ? t('forward.copied') : t('forward.copy')),
           // Deleting the address is still a thing the owner may want, and the
@@ -11205,7 +11211,7 @@ function compareVersions(a, b) {
      * again, which is the same trade the global outlet makes.
      */
     function LaneExits(props) {
-      const { summary, t, onApply, busy } = props
+      const { summary, t, onApply, busy, reloadSummary } = props
       const freeLane = summary?.freeLane ?? {}
       const exits = Array.isArray(freeLane.exits) ? freeLane.exits : []
       const configured = freeLane.proxyConfigured === true
@@ -11257,7 +11263,7 @@ function compareVersions(a, b) {
           setNote(released
             ? t('laneLock.released')
             : t('laneExits.cleared').replace('{count}', String(payload?.exits ?? 0)))
-          summary.reload?.()
+          reloadSummary?.()
         } catch (error) {
           setNote(t('laneExits.testFail').replace('{message}', String(error?.message ?? error).slice(0, 120)))
         } finally {
@@ -11333,7 +11339,14 @@ function compareVersions(a, b) {
       const { summary, t, onApply, busy, effects, toggleEffects } = props
       const settings = summary.settings
       const [draft, setDraft] = useState(settings)
-      useEffect(() => setDraft(settings), [summary])
+      const dirtyFields = useRef(new Set())
+      useEffect(() => {
+        setDraft(current => ({
+          ...settings,
+          ...(dirtyFields.current.has('probeIntervalMinutes') ? { probeIntervalMinutes: current.probeIntervalMinutes } : {}),
+          ...(dirtyFields.current.has('defaultMaxTokens') ? { defaultMaxTokens: current.defaultMaxTokens } : {}),
+        }))
+      }, [settings.probeIntervalMinutes, settings.defaultMaxTokens, summary.updatedAt])
       return h(Panel, null,
         h('div', { className: 'ofm_row', style: { gap: 20 } },
           h(Switch, { checked: settings.enabled !== false, label: t('pref.enabled'), onChange: () => onApply({ enabled: !(settings.enabled !== false) }) }),
@@ -11350,11 +11363,11 @@ function compareVersions(a, b) {
             h(Switch, { checked: effects === true, label: t('effects.enabled'), onChange: toggleEffects })),
           h('span', { className: 'ofm_note', style: { flex: '1 1 220px', minWidth: 0 } }, t('effects.hint'))),
         h('div', { className: 'ofm_row' },
-          field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
+          field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => { dirtyFields.current.add('probeIntervalMinutes'); setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) } })),
+          field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => { dirtyFields.current.add('defaultMaxTokens'); setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) } })),
           h(EffectBadge, { t, kind: 'nextCycle' }),
           h(EffectBadge, { t, kind: 'nextRequest' }),
-          h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens }) }, t('forward.apply'))),
+          h(Button, { kind: 'primary', disabled: busy, onClick: () => { Promise.resolve(onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens })).then(result => { if (result === true) dirtyFields.current.clear() }).catch(() => {}) } }, t('forward.apply'))),
         h('div', { className: 'ofm_row', style: { gap: 8 } },
           h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
           h('span', { className: 'ofm_pill' }, `${t('pref.probedAt')}: ${ago(summary.probedAt, t.locale)}`)))
@@ -14596,7 +14609,10 @@ function compareVersions(a, b) {
               onClick: () => setScope(key),
             }, key === 'today' ? t('dash.today') : t('dash.all')))),
           h(Button, { onClick: () => void ledger.reload() }, t('dash.refresh'))),
-        !loaded ? h('div', { className: 'ofm_chanwrap' }, [0, 1, 2].map(i => h('div', { className: 'ofm_skel', key: i, style: { minHeight: 120 } }))) : null,
+        ledger.status === 'error' ? h('div', { className: 'ofm_callout' },
+          h('div', null, `${t('dash.error')}: ${ledger.error}`),
+          h(Button, { onClick: () => void ledger.reload() }, t('dash.refresh'))) : null,
+        !loaded && ledger.status !== 'error' ? h('div', { className: 'ofm_chanwrap' }, [0, 1, 2].map(i => h('div', { className: 'ofm_skel', key: i, style: { minHeight: 120 } }))) : null,
         loaded ? h('div', { className: 'ofm_kpis' },
           h(KpiCard, { label: scope === 'today' ? t('dash.kpiToday') : t('dash.kpiScopeAll'), value: fmtInt(tokenTotal), sub: `${t('dash.input')} ${fmtInt(totals.inputTokens)} · ${t('dash.output')} ${fmtInt(totals.outputTokens)} · ${t('dash.reasoning')} ${fmtInt(totals.reasoningTokens)}` }),
           h(KpiCard, { label: t('dash.kpiCumulative'), value: fmtInt((cumulative.inputTokens ?? 0) + (cumulative.outputTokens ?? 0)), sub: `${t('dash.input')} ${fmtInt(cumulative.inputTokens)} · ${t('dash.output')} ${fmtInt(cumulative.outputTokens)} · ${t('dash.reasoning')} ${fmtInt(cumulative.reasoningTokens)}` }),
@@ -16419,10 +16435,12 @@ function compareVersions(a, b) {
         try {
           await post('/settings', patch)
           summary.reload(); stats.reload()
+          return true
         } catch (error) {
           // The route can refuse a patch — a routable forward bind, for one — and a
           // rejection nobody shows is a button that appears to do nothing.
           showToast({ title: t('settings.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          return false
         } finally { setBusy(false) }
       }
       const bench = async model => {
@@ -16977,13 +16995,14 @@ function compareVersions(a, b) {
       const [disclaimerOpen, setDisclaimerOpen] = useState(false)
       useEffect(() => {
         let alive = true
-        api('/disclaimer')
+        const loadDisclaimer = () => api('/disclaimer')
           .then(payload => { if (alive) setDisclaimer(payload) })
-          .catch(() => { if (alive) setDisclaimer({ acknowledged: true }) })
+          .catch(() => { if (alive) setDisclaimer({ acknowledged: false, error: true }) })
+        loadDisclaimer()
         return () => { alive = false }
       }, [])
       useEffect(() => {
-        if (disclaimer === undefined) return
+        if (disclaimer === undefined || disclaimer.error === true) return
         if (disclaimer.acknowledged !== true) setDisclaimerOpen(true)
       }, [disclaimer])
       const shellRef = useRef(null)
@@ -17510,10 +17529,13 @@ function compareVersions(a, b) {
         h('footer', { className: 'ofm_shellfoot' },
           h('button', {
             type: 'button', className: 'ofm_linkbtn',
-            onClick: () => setDisclaimerOpen(true),
+            onClick: () => {
+              if (disclaimer !== undefined && disclaimer.error !== true) { setDisclaimerOpen(true); return }
+              api('/disclaimer').then(payload => { setDisclaimer(payload); setDisclaimerOpen(true) }).catch(() => {})
+            },
           }, t('disclaimer.reopen'))),
         cmdPalette,
-        disclaimerOpen && disclaimer !== undefined
+        disclaimerOpen && disclaimer !== undefined && disclaimer.error !== true
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
     }
@@ -17660,7 +17682,7 @@ function compareVersions(a, b) {
             : h('p', { className: 'ofm_note' }, t('loading'))),
         h(Section, { title: t('section.forward'), hint: t('section.forwardHint') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
-        h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })),
+        h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy, reloadSummary: summary.reload })),
         h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
@@ -18064,7 +18086,7 @@ function compareVersions(a, b) {
         link.href = url
         link.download = `ofm-extensions-${new Date().toISOString().slice(0, 10)}.json`
         link.click()
-        URL.revokeObjectURL(url)
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
         showToast({ title: t('ext.exportDone'), holdMs: 6000 })
       }
       /* 迁移助手：按清单逐个重装并恢复配置与启停；一个失败不拖累其余。 */
@@ -18589,12 +18611,9 @@ function compareVersions(a, b) {
     const PAGES = ['ann.performance', 'ann.preamble', 'ann.newlane', 'ann.models', 'ann.steps', 'ann.features', 'ann.updates']
 
     function announcementPortalHost() {
-      let host = document.querySelector('[data-ofm-announcement-root]')
-      if (host === null) {
-        host = document.createElement('div')
-        host.setAttribute('data-ofm-announcement-root', 'true')
-        document.body.appendChild(host)
-      }
+      const host = document.createElement('div')
+      host.setAttribute('data-ofm-announcement-root', 'true')
+      document.body.appendChild(host)
       return host
     }
 
@@ -18610,14 +18629,14 @@ function compareVersions(a, b) {
     function Disclaimer(props) {
       const { t, onClose } = props
       const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
       const copy = props.copy
       const dismiss = async () => {
         if (busy) return
         setBusy(true)
-        try { await post('/disclaimer/ack') } catch { /* ack is best effort */ }
-        onClose()
+        try { await post('/disclaimer/ack'); onClose() } catch (reason) { setError(String(reason?.message ?? reason)); setBusy(false) }
       }
-      const host = announcementPortalHost()
+      const [host] = useState(() => announcementPortalHost())
       useEffect(() => () => {
         if (host.parentNode !== null) host.parentNode.removeChild(host)
       }, [host])
@@ -18633,6 +18652,7 @@ function compareVersions(a, b) {
               h('p', null, section.body)))),
           h('div', { className: 'ofm_annfoot' },
             h('span', { className: 'ofm_note' }, t('disclaimer.version').replace('{n}', copy.version)),
+            error ? h('span', { className: 'ofm_note' }, ` · ${t('dash.error')}: ${error}`) : null,
             h('span', { className: 'spacer' }),
             h(Button, { kind: 'primary', disabled: busy, onClick: dismiss }, busy ? t('disclaimer.saving') : copy.accept)))), host)
     }
@@ -18646,7 +18666,7 @@ function compareVersions(a, b) {
          `document.elementFromPoint` over the next-page button returned BODY — the
          dialog could not be clicked at all. The full-viewport scrim already
          swallows every pointer event aimed at the app behind it. */
-      const host = acknowledged ? null : announcementPortalHost()
+      const [host] = useState(() => (acknowledged ? null : announcementPortalHost()))
       useEffect(() => () => {
         if (host && host.parentNode !== null) host.parentNode.removeChild(host)
       }, [host])

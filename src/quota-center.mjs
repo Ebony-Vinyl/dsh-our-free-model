@@ -542,7 +542,8 @@ export function createQuotaCenter({ stores, subscriptions, nativeCandidate, chan
         return (Array.isArray(value.accounts) ? value.accounts : []).map(row => normalizeLegacy(provider, row, { now: now(), windowDays: value.windowDays })).filter(Boolean)
       } catch (error) {
         logger.warn?.(`our-free-model: classic channel quota unavailable for ${provider} (${error?.code ?? 'QUOTA_UNAVAILABLE'})`)
-        return []
+        const known = Object.values(state().accounts ?? {}).filter(account => account?.provider?.kind === 'channel' && account?.provider?.id === provider)
+        return known.map(previous => mergeError(previous, error, now()))
       }
     })).flat()
   }

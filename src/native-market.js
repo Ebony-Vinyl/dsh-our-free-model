@@ -109,11 +109,17 @@ export async function isNativeMarketInstallation(extensions, candidatePromise, i
 export async function installNativeMarketRow(candidatePromise, row, { version, timeoutMs = 120_000 } = {}) {
   if (!candidatePromise) throw Object.assign(new Error('NATIVE_CANDIDATE_NOT_ENABLED'), { code: 'NATIVE_CANDIDATE_NOT_ENABLED' })
   const candidate = await candidatePromise
-  const wanted = typeof version === 'string' && version !== '' ? version : row.version
+  const explicitVersion = typeof version === 'string' && version !== ''
+  const wanted = explicitVersion ? version : row.version
   // A historical version's digest lives on `versions[]`; the row's own digest
-  // describes only its newest release.
+  // describes only its newest release. Never pair an unlisted version string
+  // with the newest artifact digest.
   const chosen = (row.versions ?? []).find(item => item.version === wanted)
-  const artifactDigest = chosen?.sha256 ?? row.artifactDigest
+  if (explicitVersion && wanted !== row.version && chosen === undefined) {
+    const code = 'INSTALL_NATIVE_VERSION_NOT_FOUND'
+    throw Object.assign(new Error(`${code}: "${wanted}" is not offered for "${row.id}"`), { code })
+  }
+  const artifactDigest = wanted === row.version ? (row.artifactDigest ?? chosen?.sha256) : chosen?.sha256
   if (typeof artifactDigest !== 'string' || !/^[0-9a-f]{64}$/.test(artifactDigest)) {
     throw Object.assign(new Error('INSTALL_NATIVE_ARTIFACT_REQUIRED'), { code: 'INSTALL_NATIVE_ARTIFACT_REQUIRED' })
   }

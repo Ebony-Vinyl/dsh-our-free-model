@@ -493,6 +493,42 @@ async function handle(message) {
 }
 `
 
+// ── durable state ────────────────────────────────────────────────────────────
+
+/** A JSON store object from disk, never an array, null or primitive. */
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+const isLockState = value => isPlainObject(value) && isPlainObject(value.extensions)
+const isValuesState = value => isPlainObject(value) && isPlainObject(value.values)
+
+/**
+ * Read a durable JSON store, treating only "the file does not exist yet" as an
+ * empty store. A file that exists but cannot be parsed or has the wrong shape
+ * is corruption: callers that mutate state must refuse to overwrite it rather
+ * than silently resetting the user's installs, configuration or secrets.
+ */
+function readStateFile(file, fallback, validate, message = `invalid extension state file "${file}"`) {
+  let source
+  try {
+    source = fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return structuredClone(fallback)
+    throw error
+  }
+  let value
+  try {
+    value = JSON.parse(source)
+  } catch {
+    throw Object.assign(new Error(message), { code: 'EXTENSION_STATE_CORRUPT' })
+  }
+  if (typeof validate === 'function' && !validate(value)) {
+    throw Object.assign(new Error(message), { code: 'EXTENSION_STATE_CORRUPT' })
+  }
+  return value
+}
+
 // ── the runtime ──────────────────────────────────────────────────────────────
 
 /**
@@ -596,20 +632,33 @@ class ExtensionProcess {
   }
 
   reply(id, ok, result) {
-    this.worker?.postMessage({ id, ok, result, event: 'rpc-reply' })
+    if (ok) {
+      this.worker?.postMessage({ id, ok: true, result, event: 'rpc-reply' })
+      return
+    }
+    // The worker reads failures from message.error, matching the parent-side
+    // request/reply protocol above.
+    this.worker?.postMessage({ id, ok: false, error: String(result ?? 'bridge call failed'), event: 'rpc-reply' })
   }
 
   storagePath() { return this.paths?.storage }
   storageRead() {
-    try { return JSON.parse(fs.readFileSync(this.storagePath(), 'utf8')) } catch { return {} }
+    const file = this.storagePath()
+    if (file === undefined) return {}
+    return readStateFile(file, {}, isPlainObject, `invalid extension storage file "${file}"`)
   }
   storageWrite(value) {
-    if (this.storagePath() === undefined) return
-    try {
-      fs.mkdirSync(path.dirname(this.storagePath()), { recursive: true })
-      fs.writeFileSync(this.storagePath(), JSON.stringify(value, null, 1), { mode: 0o600 })
-      restrictPermissions(this.storagePath())
-    } catch { /* a full disk is logged by the next read's failure */ }
+    const file = this.storagePath()
+    if (file === undefined) return
+    // Never replace a storage file that exists but cannot be read: the silent
+    // reset would erase the extension's data. Throwing lets handleBridge report
+    // the failure instead of pretending the write succeeded.
+    readStateFile(file, {}, isPlainObject, `invalid extension storage file "${file}"`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const staged = `${file}.tmp`
+    fs.writeFileSync(staged, JSON.stringify(value, null, 1), { mode: 0o600 })
+    fs.renameSync(staged, file)
+    restrictPermissions(file)
   }
 
   onDeath(reason) {
@@ -725,6 +774,8 @@ export function createExtensionRuntime({
   let channelManifests = new Map()
   let disposed = false
   let disposing
+  /** file path -> last corrupt/unreadable state error, surfaced to the page. */
+  const stateErrors = new Map()
   const lifecycle = new AbortController()
   const activeRequests = new Set()
   function assertRunning() {
@@ -750,23 +801,53 @@ export function createExtensionRuntime({
     fs.renameSync(staged, file)
     restrictPermissions(file)
   }
-  const readLock = () => readJson(lockPath, { version: 1, extensions: {} })
-  const writeLock = lock => writeJson(lockPath, lock)
-  const readConfigStore = () => readJson(configPath, { version: 1, values: {} })
-  const readSecrets = () => readJson(secretsPath, { version: 1, values: {} })
+  function recordStateError(file, error) {
+    stateErrors.set(file, String(error?.message ?? error).slice(0, 240))
+  }
+  function stateErrorText() {
+    return [...stateErrors.values()].join('; ')
+  }
+  function readState(file, fallback, validate, message) {
+    try {
+      const value = readStateFile(file, fallback, validate, message)
+      stateErrors.delete(file)
+      return value
+    } catch (error) {
+      recordStateError(file, error)
+      throw error
+    }
+  }
+  function readStateOr(file, fallback, validate, message) {
+    try { return readState(file, fallback, validate, message) } catch { return structuredClone(fallback) }
+  }
+  function writeState(file, value, fallback, validate, message) {
+    // Re-validate the existing file immediately before replacing it so a store
+    // that became corrupt since the caller's read is preserved for recovery.
+    readState(file, fallback, validate, message)
+    writeJson(file, value)
+  }
+  const emptyLock = { version: 1, extensions: {} }
+  const emptyValues = { version: 1, values: {} }
+  const valuesMessage = file => `invalid extension values store "${file}"`
+  const readLock = () => readState(lockPath, emptyLock, isLockState)
+  const readLockSafe = () => readStateOr(lockPath, emptyLock, isLockState)
+  const writeLock = lock => writeState(lockPath, lock, emptyLock, isLockState)
+  const readConfigStore = () => readState(configPath, emptyValues, isValuesState, valuesMessage(configPath))
+  const readConfigStoreSafe = () => readStateOr(configPath, emptyValues, isValuesState, valuesMessage(configPath))
+  const writeConfigStore = store => writeState(configPath, store, emptyValues, isValuesState, valuesMessage(configPath))
+  const readSecrets = () => readState(secretsPath, emptyValues, isValuesState, valuesMessage(secretsPath))
+  const readSecretsSafe = () => readStateOr(secretsPath, emptyValues, isValuesState, valuesMessage(secretsPath))
+  const writeSecrets = store => writeState(secretsPath, store, emptyValues, isValuesState, valuesMessage(secretsPath))
   const storagePathFor = id => path.join(rootDir, 'storage', `${id}.json`)
 
   function readStorageFile(id) {
-    try { return JSON.parse(fs.readFileSync(storagePathFor(id), 'utf8')) } catch { return {} }
+    const file = storagePathFor(id)
+    return readState(file, {}, isPlainObject, `invalid extension storage file "${file}"`)
   }
 
   function writeStorageFile(id, value) {
     const file = storagePathFor(id)
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    const staged = `${file}.tmp`
-    fs.writeFileSync(staged, JSON.stringify(value, null, 1), { mode: 0o600 })
-    fs.renameSync(staged, file)
-    restrictPermissions(file)
+    writeState(file, value, {}, isPlainObject, `invalid extension storage file "${file}"`)
   }
 
   /**
@@ -857,7 +938,7 @@ export function createExtensionRuntime({
 
   /** Verify an installed package still hashes to what the registry signed. */
   function verifyInstalled(id) {
-    const record = readLock().extensions[id]
+    const record = readLockSafe().extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
     const base = path.resolve(installDir(id), record.manifest.version)
     const files = Array.isArray(record.files) && record.files.length > 0
@@ -927,8 +1008,8 @@ export function createExtensionRuntime({
   async function startExtensionImpl(record, source) {
     const { manifest } = record
     requireAdmission(record.admissionManifest ?? manifest, 'enable', admissionOptions)
-    const config = readConfigStore().values[manifest.id] ?? {}
-    const secrets = readSecrets().values[manifest.id] ?? {}
+    const config = readConfigStoreSafe().values[manifest.id] ?? {}
+    const secrets = readSecretsSafe().values[manifest.id] ?? {}
     const paths = { storage: path.join(rootDir, 'storage', `${manifest.id}.json`) }
     // Retire whatever process already holds this id before taking its slot.
     // The map keeps exactly one worker per extension, so an entry overwritten
@@ -971,7 +1052,7 @@ export function createExtensionRuntime({
   }
 
   async function restartExtensionImpl(id) {
-    const lock = readLock()
+    const lock = readLockSafe()
     const record = lock.extensions[id]
     if (record === undefined || record.enabled !== true) return
     requireAdmission(record.admissionManifest ?? record.manifest, 'enable', admissionOptions)
@@ -1221,22 +1302,11 @@ export function createExtensionRuntime({
     for (const [token, value] of pageTokens) if (value.pluginId === id) pageTokens.delete(token)
   }
 
-  function removeStoredValues(file, id) {
-    let source
-    try { source = fs.readFileSync(file, 'utf8') } catch (error) {
-      if (error?.code === 'ENOENT') return
-      throw error
-    }
-    let store
-    try { store = JSON.parse(source) } catch { throw new Error(`invalid extension values store "${file}"`) }
-    if (store === null || typeof store !== 'object' || Array.isArray(store)
-      || store.values === null || typeof store.values !== 'object' || Array.isArray(store.values)) {
-      throw new Error(`invalid extension values store "${file}"`)
-    }
+  function removeStoredValues(file, id, store) {
     if (!Object.hasOwn(store.values, id)) return
     delete store.values[id]
     if (Object.keys(store.values).length === 0) fs.rmSync(file, { force: true })
-    else writeJson(file, store)
+    else writeState(file, store, emptyValues, isValuesState, valuesMessage(file))
   }
 
   async function uninstall(id) {
@@ -1244,10 +1314,14 @@ export function createExtensionRuntime({
     if (builtins.has(id)) throw new Error(`builtin plugin "${id}" cannot be uninstalled`)
     const lock = readLock()
     if (lock.extensions[id] === undefined) throw new Error(`extension "${id}" is not installed`)
+    // Parse both value stores before stopping or deleting anything: a corrupt
+    // store aborts the uninstall with every byte still in place for recovery.
+    const configStore = readConfigStore()
+    const secretsStore = readSecrets()
     await stopExtension(id)
     invalidatePageTokens(id)
-    removeStoredValues(configPath, id)
-    removeStoredValues(secretsPath, id)
+    removeStoredValues(configPath, id, configStore)
+    removeStoredValues(secretsPath, id, secretsStore)
     fs.rmSync(storagePathFor(id), { force: true })
     removeSync(installDir(id), { recursive: true, force: true })
     delete lock.extensions[id]
@@ -1291,7 +1365,7 @@ export function createExtensionRuntime({
   }
 
   function installedHistory(id) {
-    const current = readLock().extensions[id]
+    const current = readLockSafe().extensions[id]
     if (current === undefined) throw new Error(`extension "${id}" is not installed`)
     const registry = registryCache?.view?.plugins?.find(entry => entry.manifest.id === id)
     const versions = registry ? signedVersions(registry) : []
@@ -1347,7 +1421,7 @@ export function createExtensionRuntime({
       clean[field.key] = sanitizeValue(values[field.key], field)
     }
     store.values[id] = { ...previous, ...clean }
-    writeJson(configPath, store)
+    writeConfigStore(store)
     // The worker captured its config at load; a running extension must restart
     // to see new values (a hot patch would race the module's own reads). The
     // caller awaits the restart, so the next turn already sees the new values.
@@ -1363,7 +1437,7 @@ export function createExtensionRuntime({
     if (!record.manifest.permissions.secrets.includes(key)) throw new Error(`secret "${key}" is not declared by "${id}"`)
     const store = readSecrets()
     store.values[id] = { ...(store.values[id] ?? {}), [key]: String(value ?? '') }
-    writeJson(secretsPath, store)
+    writeSecrets(store)
     audit('set-secret', id, { key })
     // Same freshness rule as saveConfig: secrets are read at load.
     await restartExtension(id)
@@ -1396,7 +1470,7 @@ export function createExtensionRuntime({
    *  ask — that is a verdict, not an error. */
   async function runSelfTest(id) {
     assertRunning()
-    const lock = readLock()
+    const lock = readLockSafe()
     const record = lock.extensions[id]
     if (record === undefined) throw new Error(`extension "${id}" is not installed`)
     if (record.enabled !== true) return { ok: false, message: 'the extension is disabled' }
@@ -1567,7 +1641,7 @@ export function createExtensionRuntime({
         new Promise(resolve => { const timer = setTimeout(resolve, waitMs); timer.unref?.() }),
       ])
     }
-    return { registry: registryView(), error: registryFailure }
+    return { registry: registryView(), error: registryFailure, stateError: stateErrorText() }
   }
 
   // ── covers ───────────────────────────────────────────────────────────────
@@ -1632,7 +1706,7 @@ export function createExtensionRuntime({
   }
 
   async function remountImpl() {
-    const lock = readLock()
+    const lock = readLockSafe()
     pending.clear()
     // Retire only the processes nobody wants any more: one whose extension was
     // removed or disabled, one whose version changed, and one that already
@@ -1740,7 +1814,7 @@ export function createExtensionRuntime({
    * body (never the model or the stream flag).
    */
   async function prepareChat(entry, payload, session) {
-    const record = readLock().extensions[entry.extensionId]
+    const record = readLockSafe().extensions[entry.extensionId]
     if (!record || record.enabled !== true) throw new Error('extension is not enabled')
     requireAdmission(record.admissionManifest ?? record.manifest, 'use', admissionOptions)
     const process_ = processes.get(entry.extensionId)
@@ -1860,7 +1934,7 @@ export function createExtensionRuntime({
 
   function recordFor(pluginId) {
     if (builtins.has(pluginId)) return { builtin: true, entry: builtins.get(pluginId), record: undefined }
-    const record = readLock().extensions[pluginId]
+    const record = readLockSafe().extensions[pluginId]
     return record === undefined ? undefined : { builtin: false, record, entry: undefined }
   }
 
@@ -1886,7 +1960,7 @@ export function createExtensionRuntime({
         })
       }
     }
-    const lock = readLock()
+    const lock = readLockSafe()
     for (const [id, record] of Object.entries(lock.extensions)) {
       if (record.enabled !== true || pending.has(id) || policyProblem(record)) continue
       for (const page of Array.isArray(record.manifest.pages) ? record.manifest.pages : []) {
@@ -1945,7 +2019,7 @@ export function createExtensionRuntime({
   }
 
   function configWithDefaults(manifest) {
-    const values = readConfigStore().values[manifest.id] ?? {}
+    const values = readConfigStoreSafe().values[manifest.id] ?? {}
     const out = {}
     for (const field of manifest.config) out[field.key] = field.default
     return { ...out, ...values }
@@ -2045,7 +2119,7 @@ export function createExtensionRuntime({
         if (Array.isArray(entry.contributions?.[key])) out[key].push(...entry.contributions[key])
       }
     }
-    const lock = readLock()
+    const lock = readLockSafe()
     for (const [id, record] of Object.entries(lock.extensions)) {
       if (record.enabled !== true || pending.has(id) || policyProblem(record)) continue
       if (manifestHasChannel(record.manifest)) out.channels.push({ id, name: record.manifest.name, kind: 'installed' })
@@ -2117,10 +2191,10 @@ export function createExtensionRuntime({
       provides: manifest.provides,
       selfTestAvailable: process_?.hooks?.includes('selfTest') === true,
       secrets: manifest.permissions.secrets.map(key => {
-        const current = (readSecrets().values[manifest.id] ?? {})[key]
+        const current = (readSecretsSafe().values[manifest.id] ?? {})[key]
         return { key, hasValue: typeof current === 'string' && current !== '', hint: typeof current === 'string' && current.length >= 4 ? MASK(current) : '' }
       }),
-      values: readConfigStore().values[manifest.id] ?? {},
+      values: readConfigStoreSafe().values[manifest.id] ?? {},
       pages: Array.isArray(manifest.pages) ? manifest.pages : [],
       pageCount: Array.isArray(manifest.pages) ? manifest.pages.length : 0,
       fileCount: Array.isArray(record.files) ? record.files.length : (record.manifest.main === '' ? 0 : 1),
@@ -2132,18 +2206,18 @@ export function createExtensionRuntime({
 
   function listInstalled() {
     const records = [...builtins.values()].map(entry => builtinRecord(entry))
-    const lock = readLock()
+    const lock = readLockSafe()
     records.push(...Object.values(lock.extensions).map(record => publicRecord(record)))
     return records
   }
 
   function installedVersions() {
-    return Object.fromEntries(Object.entries(readLock().extensions).map(([id, record]) => [id, record.manifest.version]))
+    return Object.fromEntries(Object.entries(readLockSafe().extensions).map(([id, record]) => [id, record.manifest.version]))
   }
 
   /** Registry entries joined with install state — the marketplace page's data. */
   function registryView() {
-    const lock = readLock()
+    const lock = readLockSafe()
     const view = registryCache?.view ?? null
     if (view === null) return null
     return {
@@ -2205,7 +2279,8 @@ export function createExtensionRuntime({
     assertRunning()
     const view = registryCache?.view ?? null
     if (view === null) return []
-    const lock = readLock()
+    let lock
+    try { lock = readLock() } catch { return [] }
     let changed = false
     const candidates = new Set()
     const now = Date.now()
@@ -2286,6 +2361,7 @@ export function createExtensionRuntime({
       fetchedAt: typeof registryCache?.fetchedAt === 'number' ? registryCache.fetchedAt : 0,
       generatedAt: registryCache?.view?.generatedAt ?? '',
       soakHours: AUTO_UPDATE_SOAK_MS / 3_600_000,
+      stateError: stateErrorText(),
     }
   }
 
@@ -2340,7 +2416,7 @@ export function createExtensionRuntime({
     },
     install, installLocal, uninstall, setEnabled, installedHistory, setPinnedVersion, rollback, saveConfig, saveSecret, runSelfTest,
     refreshRegistry, registryStatusSoon, coverImage, updatesAvailable, autoUpdate, registryMeta,
-    hasLegacyInstallation: id => builtins.has(id) || Object.hasOwn(readLock().extensions, id),
+    hasLegacyInstallation: id => builtins.has(id) || Object.hasOwn(readLockSafe().extensions, id),
     listInstalled, registryView, installedVersions,
     registerBuiltin, contributions, pages, pageAsset, pageRpc, auditTail, startWatching,
     // The lane surface.

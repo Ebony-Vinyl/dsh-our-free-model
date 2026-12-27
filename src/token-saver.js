@@ -594,7 +594,11 @@ dedupLog.filterName = "dedup-log";
  * markers are a wire format a model has been trained to read; see
  * LICENSE.
  */
-var NOISE = new Set(LS_NOISE_DIRS);
+var NOISE = new Set(LS_NOISE_DIRS.filter((entry) => !entry.includes("*")));
+var NOISE_GLOBS = LS_NOISE_DIRS.filter((entry) => entry.includes("*")).map((entry) => new RegExp(
+  `^${entry.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`
+));
+var isNoise = (name) => NOISE.has(name) || NOISE_GLOBS.some((pattern) => pattern.test(name));
 var DATE_COLUMN = /\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+(?:\d{4}|\d{2}:\d{2})\s+/;
 var SIZE_COLUMN = /^(\d{1,3}(?:,\d{3})+|\d+)(?:[.,](\d+))?([KMGTPE])?(?:i?B)?$/i;
 var SIZE_UNITS = { "": 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4, P: 1024 ** 5, E: 1024 ** 6 };
@@ -626,7 +630,7 @@ function ls(input) {
     if (date !== null) {
       const name = row.slice(date.index + date[0].length);
       const columns = row.slice(0, date.index).trim().split(/\s+/);
-      if (columns.length >= 4 && name !== "." && name !== ".." && !NOISE.has(name)) {
+      if (columns.length >= 4 && name !== "." && name !== ".." && !isNoise(name)) {
         const type = columns[0][0];
         if (type === "d") {
           directoryRows += `${name}/

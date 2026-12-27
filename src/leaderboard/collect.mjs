@@ -31,17 +31,7 @@ function merge(rows, row) {
   }
 }
 
-function breakdownRows(bucket) {
-  const rows = new Map()
-  for (const row of Object.values(bucket.breakdown ?? {})) {
-    if (row === null || typeof row !== 'object' || count(row.calls) === 0) continue
-    merge(rows, {
-      model: dimension(row.model), provider: dimension(row.provider), channel: dimension(row.channel),
-      input: row.input, output: row.output, calls: row.calls, failed: row.failed, unknownCalls: row.unknownCalls,
-    })
-  }
-  return rows
-}
+const unknownTokensOf = row => row.unknownTokenCalls === undefined ? count(row.calls) : count(row.unknownTokenCalls)
 
 /**
  * Older rows were written before the ledger carried a channel. Attribute the
@@ -53,7 +43,7 @@ function derivedRows(bucket) {
   const rows = new Map()
   const remaining = new Map(Object.entries(bucket.models ?? {}).map(([model, row]) => [model, {
     input: count(row.input), output: count(row.output), calls: count(row.calls),
-    failed: count(row.failed), unknownCalls: count(row.unknownTokenCalls),
+    failed: count(row.failed), unknownCalls: Math.min(count(row.calls), unknownTokensOf(row)),
   }]))
   for (const entry of Object.values(bucket.accountModels ?? {})) {
     const accountRef = entry?.accountRef
@@ -65,13 +55,13 @@ function derivedRows(bucket) {
       merge(rows, {
         model: dimension(model), provider: providerFor(model, accountRef),
         channel: channelFor(model, row.channel),
-        input: row.input, output: row.output, calls, failed: row.failed, unknownCalls: row.unknownTokenCalls,
+        input: row.input, output: row.output, calls, failed: row.failed, unknownCalls: Math.min(calls, unknownTokensOf(row)),
       })
       rest.input = Math.max(0, rest.input - count(row.input))
       rest.output = Math.max(0, rest.output - count(row.output))
       rest.calls = Math.max(0, rest.calls - calls)
       rest.failed = Math.max(0, rest.failed - count(row.failed))
-      rest.unknownCalls = Math.max(0, rest.unknownCalls - count(row.unknownTokenCalls))
+      rest.unknownCalls = Math.max(0, Math.min(rest.calls, rest.unknownCalls - unknownTokensOf(row)))
     }
   }
   for (const [model, row] of remaining) {
@@ -86,16 +76,16 @@ function derivedRows(bucket) {
 }
 
 function bucketRows(bucket) {
-  const broken = breakdownRows(bucket)
-  return broken.size > 0 ? broken : derivedRows(bucket)
+  return derivedRows(bucket)
 }
 
 export function ledgerDays(stats) {
   const local = stats?.days !== null && typeof stats?.days === 'object' ? stats.days : {}
+  const localIsUtc8 = new Date().getTimezoneOffset() === -480
   return {
     get(day) {
       const fallback = local[day]
-      return fallback === undefined ? undefined : { bucket: fallback, trusted: false }
+      return fallback === undefined ? undefined : { bucket: fallback, trusted: localIsUtc8 }
     },
   }
 }

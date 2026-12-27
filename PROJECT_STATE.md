@@ -1,5 +1,19 @@
 # OFM 项目状态记忆
 
+## 2026-12-27 LLM slop audit 优化批次（两仓本地未提交）
+
+来源报告：`D:\our free model\.slop-audit-20261227\merged\SUMMARY.md` 与 `BUGS.md`。用户范围指令：完成该报告优化，Magpie 登录掉线由用户自行解决不处理；`ofm-extensions/packages/trae/**` 为用户既有改动未触碰；`vendor/ofm-native/active.json` 锁定 bundle 未重建。
+
+| 层面 | 本轮完成与证据 |
+| --- | --- |
+| 主仓候选源码 | 修复审计确认的 10 条高危（升级清扫误删源码目录/测试、`installed.json`/`secrets.json` 损坏覆盖、Qoder 409 无限重试与 queue 误报 AUTH、MiniMax 全冷却回落默认凭据、EAC socks5/系统代理读取失败静默直连、`security.mjs` sidPromise 缓存拒绝态、code-review 漏报截断、QQ `ctx.withStateKey` 密钥白名单与 `INBOX_FULL` 重连致命化、市场内置兜底补全 17 包）及 27 中 / 6 低中的绝大多数（worker 统计今日/授权闸门、lb-bridge AES-GCM 重启解密、leaderboard 本地写盘失败抛错/UTC+8 trustedDays/老桶 unknownTokenCalls 回退、minimax/zcode `sawToolCall` 字段、cline 双请求合并、qiniu/语音 voice 校验、下载 ENOENT 映射、router `/llm/stop` modelId、zcode/cline 状态与预览、quota-center 失败 stale、EAC pool stale 标记、客户端前端表单 dirty/弹窗独立 host/导出 revoke 延迟/俄语 155 键等） |
+| 主仓新增与同步回归 | 新增/注册 `audit-root-safety-test.mjs`（15/15）、`audit-upgrade-safety-test.mjs`（7/7）、`audit-extlock-safety-test.mjs`（全过），`test-all.mjs` 已登记 `audit-*` 与 `optional-workbench-routes`；`candidate.mjs` 修复同包多 `providerId` 共享 `signers` 名称冲突并新增 `candidate-product.test.mjs` 真实宿主 signer 测试；`updater-test.mjs` 完整通过（`updater-test: OK`）；修正 `production-ports` 默认 bundle 62 包过时断言（6/6）、`source-rewrite/010-test` session overflow 测试输入（37/37）、`workbench-*` 动态数量/可执行文件与 `subscription-ui-test` `loadChromium()` 跳过 |
+| 主仓生成物 | `client.js`（build/lint/--check 通过）、`src/plugin-platform/dist/**`（`release-platform-build.mjs --check` 通过）、`src/token-saver.js`（`build-legacy-payload.mjs --check` 通过）、`packages/standalone/web/**`（`build-standalone-ui.mjs --check` 通过，67 资源）；两端 `typecheck` 通过 |
+| 扩展仓候选源码 | 修复并测试：`mail-watch` 小时上限不消耗冷却、`kiro` 多行 JSON session 导入、6 个页面包显式 `null` RPC 输入拒绝、`zen-free` `reasoning_effort`→`reasoning.effort`、`companion` `preserveDocstrings:false` 注释/docstring 清理与 `projects` 原型键绕过（含 recall/cli）、模板 `selfTest` 真实 HTTP 自检与 `new-package.mjs` 无效 delete；全部对应 `contract.test.mjs` 及 `tests/*.test.mjs`（62/62）通过 |
+| `providers-hub`（`F-E01-06-014`） | `host.mjs` 新增 `services.execute`（补齐 autoclaw 时间戳签名刷新、accio `modelCode`/`utdid`/`sg_k` 与 `body.path` token 绑定、AStudio 经 `sessionCookie` 拉 `bot/models/configs` 解析行级 `base_url`/`api_key` 并用 `astudio-key` signer 注入、允许回环测试 origin profile）；修复 `hub-astudio.chat` profile 缺 `origin` 污染全部 profile 匹配、`services.read.methods` 键名与宿主 `models.list`/`usage.read` 不匹配、`withCredential` 回调参数形状、`unwrapResult` 对裸 JSON 响应误剥 `.data`、`UsageSnapshot.fetchedAt`/`resetsAt` 整数契约、`prepareMonkeycode` 依赖请求顶层 `providerId` |
+| 验证边界 | `providers-hub` 经 `createProductionNativeCandidate` + `openCandidateHost` + 真实 vault/transport/TLS 回环完成全部 11 个 provider 的 `request.execute`、`models.list`、`usage.read` 集成测试（`src/plugin-platform/tests/providers-hub-host.test.mjs`，已登记 `test-all.mjs`）。上述扩展改动均处于候选源码层：扩展仓 `artifacts/`、`native-registry.*`、主仓 `vendor/ofm-native` 锁定 bundle 均未重建，真实上游账号仍为 `NOT_RUN` |
+| 未处理/基线说明 | `scripts/source-rewrite/001-test.mjs` 与 `015-test.mjs` 为 2026-11-22 冻结基线门（依赖本机未跟踪的 `工程控制/ORIGIN-REWRITE-01` 快照、行号锚点与已退役 `nvidia_nim` 等历史断言），未按当前 122 包目录硬改；`docs/architecture-governance/README.md` 中另一并行会话新增的 `scripts/agent-search.mjs` 引用待该会话补文件 |
+
 ## 2026-12-27 免费模型用量排行榜（本地 + 香港服务端）
 
 | 项目 | 事实 |
@@ -208,7 +222,7 @@ AGY/Grok CLI的helper仍明确NOT_READY：缺reviewed许可、平台可执行文
 
 | 字段 | 本轮记录 |
 |---|---|
-| 当前用户任务 | 用户要求完成全部交付目标到计划终态。并发上限 **8**（用户硬要求） |
+| 当前用户任务 | 用户要求完成全部交付目标到计划终态。子代理按需派发，默认 1–3 个，不追求并发数量（用户 2026-12-27 纠正） |
 | 本轮最后落盘 | **137 个 schema-3 包全部完成**（registry `IMPLEMENT` 全覆盖）：测试 + 产物 + 真实宿主加载 + 生产工厂解析。清单见 `.ofm-task-data/wave2/FINAL-137.md` |
 | 后续首个实现动作 | 真实上游验收（需专用授权账号，当前全部 `NOT_RUN`）；生产接线（普遍 `NOT_CONNECTED`） |
 | 真实外部依赖 | 专用授权账号及同条件参考、Zen可用配额、正式统计服务、reviewed Magpie信任key/launcher/runtime、CLI许可/平台SHA与跨平台环境；不读取私人凭据 |
@@ -268,7 +282,7 @@ provider 56 / agent 32 / enhancement 25 / page 16 / tool 8。
 
 - **`build-packages --check` 不能对未构建包运行**，会报 `ARTIFACT_NOT_BUILT`；先 build 再 check。
 - **同版本制品内容变了**会报 `ARTIFACT_DIGEST_MISMATCH` / `INTERRUPTED_ARTIFACT_IDENTITY_CONFLICT`。处理：`rm -rf artifacts/<包>` → 删 `artifacts/_journals/` 里 `.relative` 为该包版本的 json（删前 `cat` 确认）→ 重建。
-- **并发上限 8**（用户明确要求）。被停止/失败的任务若未落盘可原样重派；已落盘的半成品优先接续而非重写。
+- **子代理按需派发，默认 1–3 个**，不追求派满槽位（用户 2026-12-27 明确要求，取代旧「并发上限 8」规则）。被停止/失败的任务若未落盘可原样重派；已落盘的半成品优先接续而非重写。
 - **同一包不得两个执行者同时写**：用 mtime 核实活动写入者，不凭记忆推断（`aws-quick` 曾因此误判）。
 - **验收后必须冻结源码**：报告通过时注明 digest，避免「验 A 版交 B 版」错配（`devin` 曾因此失效）。
 - **真实上游验收全部 `NOT_RUN`**。79 包证明的是：能过契约门、能构建产物、能被真实宿主 vm worker 加载。**不证明渠道在真实上游可用。**

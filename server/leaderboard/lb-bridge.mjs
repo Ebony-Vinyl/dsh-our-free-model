@@ -31,11 +31,36 @@ export function createLbBridge(env) {
   let adminTokenAt = 0;
   let keys = {};
 
-  try {
-    keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
-  } catch {
-    keys = {};
+  function loadKeys() {
+    let raw;
+    try {
+      raw = fs.readFileSync(keyFile, 'utf8');
+    } catch (error) {
+      if (error?.code !== 'ENOENT') console.error(JSON.stringify({ lane: 'eac-lb', fault: `key-store read failed: ${String(error?.message ?? error).slice(0, 120)}` }));
+      return {};
+    }
+    try {
+      const buf = Buffer.from(raw.trim(), 'base64url');
+      if (buf.length < 29) throw new Error('ciphertext too short');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', aesKey, buf.subarray(0, 12));
+      decipher.setAuthTag(buf.subarray(12, 28));
+      const plaintext = Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
+      const parsed = JSON.parse(plaintext);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      return parsed;
+    } catch {
+      // Legacy plaintext JSON files written before encryption was enabled; the
+      // next saveKeys() rewrites them in the encrypted format.
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+      } catch {
+        console.error(JSON.stringify({ lane: 'eac-lb', fault: 'key-store decrypt/parse failed; starting with empty cache' }));
+        return {};
+      }
+    }
   }
+  keys = loadKeys();
 
   function saveKeys() {
     const iv = crypto.randomBytes(12);

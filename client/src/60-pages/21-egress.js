@@ -4,8 +4,11 @@
       useEffect(() => setDraft(settings.egress ?? {}), [settings.egress?.enabled, settings.egress?.mode, settings.egress?.urlLabel, settings.egress?.hasUrl, settings.egress?.active, settings.egress?.error, settings.egress?.subscriptionIntervalSeconds])
       const [urlShown, setUrlShown] = useState(false)
       const [urlValue, setUrlValue] = useState('')
+      const [urlError, setUrlError] = useState('')
       const [copied, setCopied] = useState('')
-      const readUrl = () => api('/egress/url').then(payload => String(payload?.url ?? '')).catch(() => '')
+      const readUrl = () => api('/egress/url')
+        .then(payload => { setUrlError(''); return String(payload?.url ?? '') })
+        .catch(error => { setUrlError(String(error?.message ?? error)); return '' })
       // Which node url-test is carrying traffic on, and what the last gateway
       // round trip cost. mihomo re-ranks on its own schedule, so while the outlet
       // is on this polls instead of trusting the snapshot that shipped with the
@@ -62,7 +65,7 @@
         h('div', { className: 'ofm_row' },
           h('span', { className: 'ofm_note' }, t('egress.url')),
           h('code', { className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 200, letterSpacing: urlShown ? 0 : 1 } },
-            urlShown ? (urlValue === '' ? t('egress.urlNone') : urlValue) : urlMask),
+            urlError !== '' ? `${t('dash.error')}: ${urlError}` : urlShown ? (urlValue === '' ? t('egress.urlNone') : urlValue) : urlMask),
           h(Button, { kind: 'ghost', onClick: revealUrl }, urlShown ? t('forward.hide') : t('forward.show')),
           h(Button, { kind: 'ghost', onClick: copyUrl }, copied === 'egressUrl' ? t('forward.copied') : t('forward.copy')),
           // Deleting the address is still a thing the owner may want, and the
