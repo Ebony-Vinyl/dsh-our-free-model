@@ -40,6 +40,7 @@ import { saverConfig, emptySavings, savingsPercent, describeSavingsTotal } from 
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from '../../src/token-saver/prompts.js'
 import { OPTIMIZATIONS } from '../../src/local-optimize.js'
 import { probeHeadroom } from '../../src/token-saver/headroom.js'
+import { createLeaderboardApi } from '../../src/leaderboard/api.mjs'
 
 const PREFIX = '/api/management'
 const BOOTSTRAP_MS = 10 * 60_000
@@ -397,11 +398,12 @@ function outletMask(raw) {
 }
 
 /** 管理读写要求鉴权；登录恢复仅允许同源页面触发固定本机动作。 */
-export function createManagement({ stores, runtime, channels, eac, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, nativeChannels = () => [], onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch, logger = console }) {
+export function createManagement({ stores, runtime, channels, eac, leaderboard, readAccess = () => eac?.cached?.(), subscriptions, workbenchOptions, magpieEngine, magpieModels, optionalWorkbench, extensions, marketStatsClient, nativeCandidate, nativeChannels = () => [], onEngineStarted, onSubscriptionsChanged, info, onSettingsChanged, loginTerminal = openLoginTerminal, media, localHub, desktopPlatform = process.platform, desktopArch = process.arch, logger = console }) {
   // `desktopPlatform`/`desktopArch` are threaded from the caller instead of read
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
   const desktopUpdate = createDesktopUpdater({ dataDir: info().dataDir, version: process.env.OFM_DESKTOP_VERSION, platform: desktopPlatform, arch: desktopArch })
+  const leaderboardApi = leaderboard ? createLeaderboardApi(leaderboard) : null
   let bootstrap = { token: crypto.randomBytes(32).toString('base64url'), until: Date.now() + BOOTSTRAP_MS }
   const sessions = new Map()
   const privilegedSessions = new Set()
@@ -1051,6 +1053,12 @@ export function createManagement({ stores, runtime, channels, eac, readAccess = 
       sessions.delete(cookie(req))
       privilegedSessions.delete(cookie(req))
       json(res, 200, { ok: true }, { 'set-cookie': clearCookie() })
+    } else if (pathname === `${PREFIX}/leaderboard` || pathname.startsWith(`${PREFIX}/leaderboard/`)) {
+      if (leaderboardApi === null) throw fail(503, msg(req, '排行榜服务未启用', 'Leaderboard is not enabled'))
+      const suffix = pathname.slice(`${PREFIX}/leaderboard`.length) || '/'
+      const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)
+      const result = await leaderboardApi.dispatch({ method, path: suffix, query: new URL(req.url ?? '/', 'http://localhost').searchParams, body })
+      json(res, result.status, result.body)
     } else if (pathname === `${PREFIX}/desktop-update` && method === 'GET') {
       json(res, 200, desktopStatus())
     } else if (pathname === `${PREFIX}/desktop-update/check` && method === 'POST') {

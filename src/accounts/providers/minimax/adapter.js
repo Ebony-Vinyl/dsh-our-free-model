@@ -40,6 +40,7 @@ import {
   mapStopReason,
   PATHS,
   PROVIDER_ID,
+  reasoningInfo,
   refuseReason,
   thinkingField,
 } from './product.js'
@@ -70,6 +71,7 @@ export function createMinimaxAdapter(deps) {
     now = () => Date.now(),
     warn = () => {},
   } = deps
+  let catalogModels = null
 
   /**
    * Resolve a credential, refreshing once when it looks expired.
@@ -82,6 +84,10 @@ export function createMinimaxAdapter(deps) {
       if (available !== null && available !== undefined) {
         return { entry: available.entry, credential: available.credential }
       }
+      throw new AccountError(
+        `${PROVIDER_ID}: no usable account for ${model} (every account is disabled, cooling down, or out of credit)`,
+        ACCOUNT_ERROR_CODES.QUOTA_EXCEEDED,
+      )
     }
     const stored = await credentials.resolve(credentialRef(DEFAULT_CREDENTIAL_REF))
     if (stored === undefined) {
@@ -144,7 +150,7 @@ export function createMinimaxAdapter(deps) {
    */
   async function* stream(input) {
     const { model, signal } = input
-    const entry = FALLBACK_MODELS.find(row => row.id === model)
+    const entry = catalogModels?.find(row => row.id === model) ?? FALLBACK_MODELS.find(row => row.id === model)
     const imageRefs = collectImageRefs(input.messages)
 
     // Refuse before sending: a stripped image would look like a successful turn in which the
@@ -186,7 +192,7 @@ export function createMinimaxAdapter(deps) {
     }
     const thinking = thinkingField(entry, input.reasoningEffort)
     if (thinking !== undefined) body.thinking = thinking
-    if (input.reasoningEffort !== undefined && entry?.effortOptions?.includes(input.reasoningEffort)) {
+    if (input.reasoningEffort !== undefined && reasoningInfo(entry).efforts?.includes(input.reasoningEffort) && input.reasoningEffort !== 'on' && input.reasoningEffort !== 'none') {
       body.output_config = { effort: input.reasoningEffort }
     }
 
@@ -336,7 +342,7 @@ export function createMinimaxAdapter(deps) {
       finishReason: stopReason === undefined ? undefined : mapStopReason(stopReason, sawToolUse),
       terminated,
       sawContent,
-      sawToolUse,
+      sawToolCall: sawToolUse,
     })
     yield {
       type: 'finish',
@@ -375,23 +381,33 @@ export function createMinimaxAdapter(deps) {
       const body = await response.json()
       const rows = body?.data ?? body?.models ?? body
       if (!Array.isArray(rows) || rows.length === 0) return FALLBACK_MODELS.map(row => ({ ...row }))
-      return rows.map(row => {
+      catalogModels = rows.map(row => {
         const id = typeof row?.id === 'string' ? row.id : row?.model
         if (typeof id !== 'string' || id.length === 0) return undefined
         const curated = FALLBACK_MODELS.find(model => model.id === id)
         const modalities = Array.isArray(row?.capabilities?.input_modalities) ? row.capabilities.input_modalities : undefined
+        const effortOptions = Array.isArray(row?.thinking?.effortOptions ?? row?.thinking?.effort_options ?? row?.effort_options)
+          ? (row.thinking?.effortOptions ?? row.thinking?.effort_options ?? row.effort_options).filter(item => typeof item === 'string')
+          : curated?.effortOptions
+        const defaultEffort = typeof (row?.thinking?.defaultEffort ?? row?.thinking?.default_effort ?? row?.default_effort) === 'string'
+          ? (row.thinking?.defaultEffort ?? row.thinking?.default_effort ?? row.default_effort)
+          : curated?.defaultEffort
+        const thinkingMode = row?.thinking_config?.mode ?? row?.thinking?.mode ?? curated?.thinkingMode
         return {
           id,
           name: typeof row.display_name === 'string' ? row.display_name : (curated?.name ?? id),
           contextWindow: typeof row.limit?.context === 'number' ? row.limit.context : (curated?.contextWindow ?? 1_000_000),
           maxTokens: typeof row.limit?.output === 'number' ? row.limit.output : curated?.maxTokens,
-          supportsImage: modalities === undefined
-            ? curated?.supportsImage === true
-            : modalities.includes('image'),
-          ...(curated?.thinkingMode === undefined ? {} : { thinkingMode: curated.thinkingMode }),
-          ...(curated?.effortOptions === undefined ? {} : { effortOptions: curated.effortOptions, defaultEffort: curated.defaultEffort }),
+          supportsImage: modalities === undefined ? curated?.supportsImage === true : modalities.includes('image'),
+          ...(thinkingMode === undefined ? {} : { thinkingMode }),
+          ...(effortOptions === undefined ? {} : { effortOptions }),
+          ...(defaultEffort === undefined ? {} : { defaultEffort }),
         }
       }).filter(row => row !== undefined)
+      return catalogModels.map(row => {
+        const info = reasoningInfo(row)
+        return { ...row, ...(info.efforts === undefined ? {} : { efforts: info.efforts, ...(info.defaultEffort === undefined ? {} : { defaultEffort: info.defaultEffort }) }) }
+      })
     } catch (error) {
       warn(`[${PROVIDER_ID}] model listing failed, using the static table: ${String(error)}`)
       return FALLBACK_MODELS.map(row => ({ ...row }))

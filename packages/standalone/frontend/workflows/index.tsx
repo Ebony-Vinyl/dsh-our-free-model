@@ -505,6 +505,7 @@ export default function Workflows() {
       requestedId ??= window.sessionStorage?.getItem('ofm-open-workflow') ?? undefined
       const requestedView = window.sessionStorage?.getItem('ofm-open-workflow-view')
       if (requestedView === 'documents') initial = { layer: 'all', panel: 'document' }
+      else if (requestedView === 'tasks') initial = { layer: 'plan', panel: null }
       window.sessionStorage?.removeItem('ofm-open-workflow')
       window.sessionStorage?.removeItem('ofm-open-workflow-view')
     } catch { /* Storage is optional for cross-page opening. */ }
@@ -724,7 +725,15 @@ export default function Workflows() {
   }, [applyGraph])
 
   const updateTasks = useCallback((tasks: WorkflowTask[]) => updateWorkflowGraph({ tasks }), [updateWorkflowGraph])
-  const updateDocument = useCallback((document: string) => updateWorkflowGraph({ document }), [updateWorkflowGraph])
+  const documentEditAt = useRef(0)
+  const updateDocument = useCallback((document: string) => {
+    const current = workflowRef.current
+    if (!current || (current.graph.document ?? '') === document) return
+    const nowMs = Date.now()
+    const coalesce = nowMs - documentEditAt.current < 900
+    documentEditAt.current = nowMs
+    applyGraph({ ...current.graph, document }, coalesce)
+  }, [applyGraph])
   const updateTask = useCallback((taskId: string, patch: Partial<WorkflowTask>) => {
     const current = workflowRef.current
     if (!current) return

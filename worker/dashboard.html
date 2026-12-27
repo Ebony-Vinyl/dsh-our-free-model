@@ -118,7 +118,7 @@ function renderCards(d) {
     // GitHub 授权闸门（自建形态）：已 star 的账号数 / 已知账号数，以及开关状态。
     ['已授权账号', fmt(auth.authorized ?? 0)], ['已知账号', fmt(auth.known ?? 0)],
     ['授权闸门', auth.required === true ? '强制' : auth.configured === true ? '兼容期' : '未配置'],
-  ].map(([k, v]) => '<div class="card"><span>' + k + '</span><b>' + fmt(v) + '</b></div>').join('')
+  ].map(([k, v]) => '<div class="card"><span>' + k + '</span><b>' + (typeof v === 'number' ? fmt(v) : v) + '</b></div>').join('')
 }
 
 function renderHeat(hourly) {

@@ -38,6 +38,159 @@ window.__ModuleLoader__.load({
     // ── copy ──────────────────────────────────────────────────────────────────
     const DICT = {
       zh: {
+        'lb.account.anonymous': '未共享',
+        'lb.account.confirmDelete': '确认删除',
+        'lb.account.contribute': '计入 EAC 排行榜',
+        'lb.account.contributeHint': '仅统计 EAC 免费渠道的 Token 汇总；不含模型、渠道、请求、提示词或账号信息。',
+        'lb.account.delete': '删除我的排行榜数据',
+        'lb.account.deleteAction': '删除服务端数据',
+        'lb.account.deleteConfirm': '确认删除？此操作不可撤销，但本机用量不会被删除。',
+        'lb.account.deleteHint': '删除服务端身份、会话和用量；本机 stats.json 不变。',
+        'lb.account.deleted': '服务端数据已删除，本地用量保留。',
+        'lb.account.deleting': '正在删除',
+        'lb.account.joined': '加入于 {time}',
+        'lb.account.lastError': '排行榜状态异常：{message}',
+        'lb.account.localOnly': '当前运行在仅本机模式，不会上传到公共排行榜。',
+        'lb.account.loggedOut': '已退出排行榜，本地用量保留。',
+        'lb.account.loggingOut': '正在退出',
+        'lb.account.logout': '退出排行榜',
+        'lb.account.member': '贡献者',
+        'lb.account.nickname': '公开昵称',
+        'lb.account.nicknameFormat': '昵称不能包含 @、://、www.、控制字符或首尾空格。',
+        'lb.account.nicknameHint': '2–24 个字符；不能包含 @、://、www. 或首尾空格。',
+        'lb.account.nicknameLong': '昵称最多 24 个字符。',
+        'lb.account.nicknamePlaceholder': '例如 night-owl',
+        'lb.account.nicknameShort': '昵称至少需要 2 个字符。',
+        'lb.account.notConfigured': '本机尚未配置 Leaderboard 服务地址，公共页面保持只读。',
+        'lb.account.public': '公开昵称',
+        'lb.account.publicBlocked': '开启公开需要先共享用量，并填写 2–24 个字符的昵称。',
+        'lb.account.publicHint': '公开榜只显示你的昵称和 Token 总数。',
+        'lb.account.publicOff': '匿名贡献',
+        'lb.account.publicOn': '公开',
+        'lb.account.save': '保存设置',
+        'lb.account.saved': '共享设置已保存。',
+        'lb.account.saving': '正在保存',
+        'lb.account.sub': '贡献与公开是两个独立开关；随时保存或删除。',
+        'lb.account.title': '共享与账户',
+        'lb.auth.cancel': '取消登录',
+        'lb.auth.codeHint': '打开 GitHub 的验证页，输入下面的代码并批准。此页面会自动继续。',
+        'lb.auth.codeLabel': '在 GitHub 输入此代码',
+        'lb.auth.copy': '登录后分别设置贡献与公开昵称。',
+        'lb.auth.deniedHint': '可以在 GitHub 重新授权，或稍后再试。',
+        'lb.auth.expiredHint': '没有在有效期内完成 GitHub 确认。请重新开始。',
+        'lb.auth.expires': '{time} 前有效',
+        'lb.auth.failed': '登录没有完成',
+        'lb.auth.failedHint': '无法读取登录状态。检查本地服务后重试。',
+        'lb.auth.open': '打开验证页',
+        'lb.auth.openFallback': '验证地址不可用，请检查本地服务返回的设备信息。',
+        'lb.auth.security': '浏览器只看到设备码和登录状态，不会看到或提交排行榜令牌。',
+        'lb.auth.signIn': '使用 GitHub 登录',
+        'lb.auth.signedIn': '已登录',
+        'lb.auth.starting': '正在创建登录码',
+        'lb.auth.sub': '设备码登录；浏览器不保存排行榜令牌。',
+        'lb.auth.success': '已登录 Leaderboard',
+        'lb.auth.title': '登录 GitHub',
+        'lb.board.count': '{n} 条',
+        'lb.board.generated': '生成于 {time}',
+        'lb.board.showing': '展示 {n} / 100',
+        'lb.board.sub': '按 Token 排名。',
+        'lb.board.title': 'Top 100',
+        'lb.board.unavailable': '榜单暂时不可用',
+        'lb.board.unavailableHint': '服务未返回数据，请稍后重试。',
+        'lb.board.you': '你',
+        'lb.col.contributor': '贡献者',
+        'lb.col.rank': '#',
+        'lb.col.tokens': 'Token',
+        'lb.col.trend': '变化',
+        'lb.common.cancel': '取消',
+        'lb.common.dismiss': '关闭提示',
+        'lb.common.retry': '重试',
+        'lb.common.unknown': '未命名',
+        'lb.empty.usersCopy': '公开榜只显示已公开昵称的贡献者。',
+        'lb.empty.usersTitle': '这个周期还没有公开贡献者',
+        'lb.error.authCancel': '无法取消登录。',
+        'lb.error.authPoll': '无法确认登录状态。',
+        'lb.error.authStart': '无法开始登录。',
+        'lb.error.board': '无法读取榜单。',
+        'lb.error.consent': '保存共享设置失败。',
+        'lb.error.delete': '删除失败。',
+        'lb.error.logout': '退出失败。',
+        'lb.error.overview': '无法读取用量概览。',
+        'lb.error.status': '无法读取排行榜状态。',
+        'lb.error.timeout': '请求超时，请检查本地服务后重试。',
+        'lb.error.unavailable': '排行榜服务暂时不可达。',
+        'lb.footnote.privacy': '公开榜只显示公开昵称。',
+        'lb.footnote.ranking': '按 Token 排名。',
+        'lb.footnote.time': '自然日按 UTC+8。',
+        'lb.hero.anonymous': '匿名贡献者',
+        'lb.hero.contributors': '累计贡献者',
+        'lb.hero.generated': '生成于 {time}',
+        'lb.hero.growth30d': '30 日增长',
+        'lb.hero.growthAria': '30 日贡献者增长：{from} 至 {to}，当前 {n} 人',
+        'lb.hero.growthDelta': '新增 {n}',
+        'lb.hero.input': '输入',
+        'lb.hero.noData': '这段周期还没有数据',
+        'lb.hero.output': '输出',
+        'lb.hero.public': '公开贡献者',
+        'lb.hero.split': '输入 / 输出',
+        'lb.hero.splitSub': '今日 Token 结构',
+        'lb.hero.title': '今日总用量',
+        'lb.hero.todayTokens': '今日 Token',
+        'lb.hero.tokenExact': '{n} Token',
+        'lb.hero.trend7d': '近 7 日 Token',
+        'lb.hero.trendAria': '近 7 日 Token 趋势：{values}',
+        'lb.hero.trendTotal': '合计 {n}',
+        'lb.hero.unavailable': '用量数据暂时不可用',
+        'lb.kind.channels': '渠道',
+        'lb.kind.models': '模型',
+        'lb.kind.users': '贡献者',
+        'lb.loading.board': '正在读取榜单',
+        'lb.period.all': '全部',
+        'lb.period.month': '本月',
+        'lb.period.today': '今天',
+        'lb.period.week': '本周',
+        'lb.period.yesterday': '昨天',
+        'lb.personal.approximate': '部分历史日期只能读取旧的本地分桶，渠道与时间是近似值。',
+        'lb.personal.asOf': '{time} · {zone}',
+        'lb.personal.chartAria': '近 30 日 Token，{from} 至 {to}',
+        'lb.personal.chartEmpty': '近 30 日没有 Token 记录',
+        'lb.personal.chartTitle': '近 30 日 Token',
+        'lb.personal.kicker': '你的账本',
+        'lb.personal.localOnly': '本机 · 不上传',
+        'lb.personal.lockedTitle': '个人用量',
+        'lb.personal.modelsCount': '{n} 个模型',
+        'lb.personal.modelsEmpty': '这段时间还没有模型记录',
+        'lb.personal.modelsTitle': '模型分布',
+        'lb.personal.noUsage': '暂无用量',
+        'lb.personal.requests': '{n} 次请求',
+        'lb.personal.sub': '仅本机统计，包含其它渠道；排行榜只统计 EAC。',
+        'lb.personal.success': '成功率',
+        'lb.personal.successDetail': '{calls} 次调用 · {failed} 次失败',
+        'lb.personal.title': '本地用量明细',
+        'lb.personal.topChannel': '常用渠道',
+        'lb.personal.topDetail': '{tokens} Token · {calls} 次调用',
+        'lb.personal.topModel': '常用模型',
+        'lb.personal.unavailable': '个人用量暂时不可用',
+        'lb.personal.unavailableHint': '服务没有返回个人汇总。本机用量没有受影响。',
+        'lb.personal.unknownCalls': '其中 {n} 次调用没有可确认的 Token 记录。',
+        'lb.rank.kickerFor': '我的排名 · {period}',
+        'lb.rank.noRank': '还没有公开排名',
+        'lb.rank.notPublic': '未公开排名',
+        'lb.rank.position': '#{rank} / {total}',
+        'lb.rank.unavailable': '排名暂时不可用',
+        'lb.refresh': '刷新',
+        'lb.refreshing': '正在刷新',
+        'lb.stale.detail': '{time} 的快照。服务恢复后会换回新数据。',
+        'lb.stale.title': '显示上次成功读取的数据',
+        'lb.status.connecting': '连接中',
+        'lb.status.live': '实时',
+        'lb.status.notConfigured': '未配置',
+        'lb.status.stale': '缓存数据',
+        'lb.status.unknown': '状态未知',
+        'lb.sub': '按今日、本周、本月查看 EAC 免费渠道的 Token 用量。',
+        'lb.tabs.period': '统计周期',
+        'lb.title': '用量排行榜',
+        'lb.unit.tokens': 'Token',
         'plugins.stats.counts': '喜欢 {likes} · 下载 {downloads} · 周下载 {weekDownloads} · 周使用 {weekUses} · 推荐 {recommended} · 更新 {updated} · 外部 Magpie 热度 {magpie} · {freshness}',
         'plugins.stats.cached': '缓存数据',
         'plugins.stats.live': '实时数据',
@@ -941,6 +1094,7 @@ window.__ModuleLoader__.load({
         'chan.rpc.unavailable': '宿主未提供 connection 服务，渠道操作暂不可用。',
         'nav.tab.ledger': '数据看板',
         'nav.tab.quota': '额度中心',
+        'nav.tab.leaderboard': '用量排行榜',
         'quota.title': '额度中心',
         'quota.sub': '按供应商和账号查看官方额度、本地消耗、重置时间与异常。不同单位不会相加。',
         'quota.auto': '自动刷新',
@@ -984,6 +1138,7 @@ window.__ModuleLoader__.load({
         'dash.cacheTokens': '缓存命中',
         'dash.successRate': '成功率',
         'dash.failed': '失败',
+        'dash.error': '数据加载失败',
         'dash.recentTitle': '总览 · 最近请求',
         'dash.recentHint': '来自渠道包的逐请求账本：时间、账号、首字延迟、生成速度与 Token 细分。',
         'dash.empty': '暂无数据——通过渠道模型发起一次对话后，这里就会开始记录。',
@@ -1528,6 +1683,159 @@ window.__ModuleLoader__.load({
         'guide.promptVision': '请分析附图并回答：[我的问题]。先描述可见事实，再分别列出推断和不确定处。文字看不清时说明，避免猜测。代码或操作步骤应基于图中实际可见内容。',
       },
       en: {
+        'lb.account.anonymous': 'Not sharing',
+        'lb.account.confirmDelete': 'Confirm delete',
+        'lb.account.contribute': 'Count my EAC usage',
+        'lb.account.contributeHint': 'Only token totals from the EAC free channel. No models, channels, requests, prompts, or account details.',
+        'lb.account.delete': 'Delete my leaderboard data',
+        'lb.account.deleteAction': 'Delete service data',
+        'lb.account.deleteConfirm': 'Delete this data? This cannot be undone, but local usage stays intact.',
+        'lb.account.deleteHint': 'Deletes the service identity, sessions, and usage rows. Local stats.json is unchanged.',
+        'lb.account.deleted': 'Service data deleted. Local usage is preserved.',
+        'lb.account.deleting': 'Deleting',
+        'lb.account.joined': 'Joined {time}',
+        'lb.account.lastError': 'Leaderboard error: {message}',
+        'lb.account.localOnly': 'This host is running in local-only mode and will not upload to the public leaderboard.',
+        'lb.account.loggedOut': 'Signed out of the leaderboard. Local usage is preserved.',
+        'lb.account.loggingOut': 'Signing out',
+        'lb.account.logout': 'Sign out of leaderboard',
+        'lb.account.member': 'Contributor',
+        'lb.account.nickname': 'Public nickname',
+        'lb.account.nicknameFormat': 'A nickname cannot contain @, ://, www., control characters or leading/trailing spaces.',
+        'lb.account.nicknameHint': '2–24 characters. No @, ://, www. or leading/trailing spaces.',
+        'lb.account.nicknameLong': 'A nickname can be at most 24 characters.',
+        'lb.account.nicknamePlaceholder': 'e.g. night-owl',
+        'lb.account.nicknameShort': 'A nickname needs at least 2 characters.',
+        'lb.account.notConfigured': 'This host has no leaderboard service endpoint yet, so public views remain read-only.',
+        'lb.account.public': 'Publish nickname',
+        'lb.account.publicBlocked': 'Public ranking requires sharing usage and a nickname of 2–24 characters.',
+        'lb.account.publicHint': 'The public board shows only your nickname and token total.',
+        'lb.account.publicOff': 'Anonymous',
+        'lb.account.publicOn': 'Public',
+        'lb.account.save': 'Save settings',
+        'lb.account.saved': 'Sharing settings saved.',
+        'lb.account.saving': 'Saving',
+        'lb.account.sub': 'Contribution and publication are independent switches. Save or delete at any time.',
+        'lb.account.title': 'Sharing and account',
+        'lb.auth.cancel': 'Cancel sign-in',
+        'lb.auth.codeHint': 'Open the GitHub verification page, enter the code below and approve it. This page continues automatically.',
+        'lb.auth.codeLabel': 'Enter this code on GitHub',
+        'lb.auth.copy': 'After sign-in, set contribution and public nickname separately.',
+        'lb.auth.deniedHint': 'You can authorize again on GitHub or try later.',
+        'lb.auth.expiredHint': 'GitHub approval was not completed in time. Start again.',
+        'lb.auth.expires': 'Valid until {time}',
+        'lb.auth.failed': 'Sign-in did not finish',
+        'lb.auth.failedHint': 'The login state could not be read. Check the local service and retry.',
+        'lb.auth.open': 'Open verification page',
+        'lb.auth.openFallback': 'The verification address is unavailable. Check the device details from the local service.',
+        'lb.auth.security': 'The browser only sees the device code and login state. It never sees or submits a leaderboard token.',
+        'lb.auth.signIn': 'Sign in with GitHub',
+        'lb.auth.signedIn': 'Signed in',
+        'lb.auth.starting': 'Creating a sign-in code',
+        'lb.auth.sub': 'Device-code sign-in; the browser never stores the leaderboard token.',
+        'lb.auth.success': 'Signed in to the leaderboard',
+        'lb.auth.title': 'Sign in with GitHub',
+        'lb.board.count': '{n} entries',
+        'lb.board.generated': 'Generated {time}',
+        'lb.board.showing': 'Showing {n} / 100',
+        'lb.board.sub': 'Ranked by tokens.',
+        'lb.board.title': 'Top 100',
+        'lb.board.unavailable': 'The leaderboard is unavailable',
+        'lb.board.unavailableHint': 'The service returned no data. Try again shortly.',
+        'lb.board.you': 'You',
+        'lb.col.contributor': 'Contributor',
+        'lb.col.rank': '#',
+        'lb.col.tokens': 'Tokens',
+        'lb.col.trend': 'Trend',
+        'lb.common.cancel': 'Cancel',
+        'lb.common.dismiss': 'Dismiss message',
+        'lb.common.retry': 'Retry',
+        'lb.common.unknown': 'Unnamed',
+        'lb.empty.usersCopy': 'Only contributors with a public nickname are listed.',
+        'lb.empty.usersTitle': 'No public contributors in this period',
+        'lb.error.authCancel': 'Could not cancel sign-in.',
+        'lb.error.authPoll': 'Could not confirm the sign-in state.',
+        'lb.error.authStart': 'Could not start sign-in.',
+        'lb.error.board': 'Could not read the leaderboard.',
+        'lb.error.consent': 'Saving sharing settings failed.',
+        'lb.error.delete': 'Delete failed.',
+        'lb.error.logout': 'Sign-out failed.',
+        'lb.error.overview': 'Could not read the usage overview.',
+        'lb.error.status': 'Could not read leaderboard status.',
+        'lb.error.timeout': 'The request timed out. Check the local service and retry.',
+        'lb.error.unavailable': 'The leaderboard service is unreachable.',
+        'lb.footnote.privacy': 'Only public nicknames are listed.',
+        'lb.footnote.ranking': 'Ranked by tokens.',
+        'lb.footnote.time': 'Calendar days use UTC+8.',
+        'lb.hero.anonymous': 'Anonymous contributors',
+        'lb.hero.contributors': 'cumulative contributors',
+        'lb.hero.generated': 'Generated {time}',
+        'lb.hero.growth30d': '30-day growth',
+        'lb.hero.growthAria': '30-day contributor growth: {from} to {to}, now {n}',
+        'lb.hero.growthDelta': '+{n}',
+        'lb.hero.input': 'Input',
+        'lb.hero.noData': 'No data for this period yet',
+        'lb.hero.output': 'Output',
+        'lb.hero.public': 'Public contributors',
+        'lb.hero.split': 'Input / output',
+        'lb.hero.splitSub': 'Today token mix',
+        'lb.hero.title': "Today's usage",
+        'lb.hero.todayTokens': 'Tokens today',
+        'lb.hero.tokenExact': '{n} tokens',
+        'lb.hero.trend7d': 'Tokens · 7 days',
+        'lb.hero.trendAria': '7-day token trend: {values}',
+        'lb.hero.trendTotal': 'Total {n}',
+        'lb.hero.unavailable': 'Usage data is unavailable',
+        'lb.kind.channels': 'Channels',
+        'lb.kind.models': 'Models',
+        'lb.kind.users': 'Contributors',
+        'lb.loading.board': 'Loading leaderboard',
+        'lb.period.all': 'All time',
+        'lb.period.month': 'This month',
+        'lb.period.today': 'Today',
+        'lb.period.week': 'This week',
+        'lb.period.yesterday': 'Yesterday',
+        'lb.personal.approximate': 'Some historical days only had the older local buckets, so channel and time splits are approximate.',
+        'lb.personal.asOf': '{time} · {zone}',
+        'lb.personal.chartAria': 'Token usage over the last 30 days, {from} to {to}',
+        'lb.personal.chartEmpty': 'No token records in the last 30 days',
+        'lb.personal.chartTitle': 'Tokens · last 30 days',
+        'lb.personal.kicker': 'Your ledger',
+        'lb.personal.localOnly': 'Local · not uploaded',
+        'lb.personal.lockedTitle': 'Personal usage',
+        'lb.personal.modelsCount': '{n} models',
+        'lb.personal.modelsEmpty': 'No model records in this window',
+        'lb.personal.modelsTitle': 'Model distribution',
+        'lb.personal.noUsage': 'No usage yet',
+        'lb.personal.requests': '{n} requests',
+        'lb.personal.sub': 'Local only, includes other channels; the leaderboard counts EAC only.',
+        'lb.personal.success': 'Success rate',
+        'lb.personal.successDetail': '{calls} calls · {failed} failed',
+        'lb.personal.title': 'Local usage detail',
+        'lb.personal.topChannel': 'Top channel',
+        'lb.personal.topDetail': '{tokens} tokens · {calls} calls',
+        'lb.personal.topModel': 'Top model',
+        'lb.personal.unavailable': 'Personal usage is unavailable',
+        'lb.personal.unavailableHint': 'The service did not return your personal summary. Local usage is unaffected.',
+        'lb.personal.unknownCalls': '{n} calls had no confirmed token record.',
+        'lb.rank.kickerFor': 'My rank · {period}',
+        'lb.rank.noRank': 'No public rank yet',
+        'lb.rank.notPublic': 'Not publicly ranked',
+        'lb.rank.position': '#{rank} / {total}',
+        'lb.rank.unavailable': 'Rank unavailable',
+        'lb.refresh': 'Refresh',
+        'lb.refreshing': 'Refreshing',
+        'lb.stale.detail': 'Snapshot from {time}. Fresh data replaces it when the service recovers.',
+        'lb.stale.title': 'Showing the last successful read',
+        'lb.status.connecting': 'Connecting',
+        'lb.status.live': 'Live',
+        'lb.status.notConfigured': 'Not configured',
+        'lb.status.stale': 'Cached data',
+        'lb.status.unknown': 'Unknown',
+        'lb.sub': 'EAC free-channel token usage by day, week, and month.',
+        'lb.tabs.period': 'Period',
+        'lb.title': 'Usage leaderboard',
+        'lb.unit.tokens': 'tokens',
         'plugins.stats.counts': 'Likes {likes} · Downloads {downloads} · Weekly downloads {weekDownloads} · Weekly uses {weekUses} · Recommended {recommended} · Updated {updated} · External Magpie popularity {magpie} · {freshness}',
         'plugins.stats.cached': 'Cached data',
         'plugins.stats.live': 'Live data',
@@ -2430,6 +2738,7 @@ window.__ModuleLoader__.load({
         'chan.rpc.unavailable': 'This host exposes no connection service, so channel actions are unavailable.',
         'nav.tab.ledger': 'Dashboard',
         'nav.tab.quota': 'Quota center',
+        'nav.tab.leaderboard': 'Usage leaderboard',
         'quota.title': 'Quota center',
         'quota.sub': 'Official quota, local usage, reset times and failures by provider and account. Different units are never added together.',
         'quota.auto': 'Auto refresh',
@@ -2460,6 +2769,7 @@ window.__ModuleLoader__.load({
         'dash.today': 'Today',
         'dash.all': 'All time',
         'dash.refresh': 'Refresh',
+        'dash.error': 'Failed to load data',
         'dash.kpiToday': 'Tokens today',
         'dash.kpiScopeAll': 'Tokens in scope',
         'dash.kpiCumulative': 'Tokens all time',
@@ -3017,6 +3327,160 @@ window.__ModuleLoader__.load({
         'guide.promptVision': 'Analyze the attached image and answer: [my question]. Describe visible facts first, then separate inferences and uncertainties. Say when text is illegible instead of guessing. Base code or action steps on what is actually visible.',
       },
       ru: {
+        'dash.error': 'Не удалось загрузить данные',
+        'lb.account.anonymous': 'Не публикуется',
+        'lb.account.confirmDelete': 'Подтвердить удаление',
+        'lb.account.contribute': 'Учитывать моё использование EAC',
+        'lb.account.contributeHint': 'Учитываются только суммы токенов из бесплатного канала EAC. Без моделей, каналов, запросов, промптов и данных аккаунта.',
+        'lb.account.delete': 'Удалить мои данные рейтинга',
+        'lb.account.deleteAction': 'Удалить данные на сервере',
+        'lb.account.deleteConfirm': 'Удалить эти данные? Действие необратимо, но локальная статистика сохранится.',
+        'lb.account.deleteHint': 'Удаляет серверный профиль, сеансы и строки использования. Локальный stats.json не меняется.',
+        'lb.account.deleted': 'Серверные данные удалены. Локальное использование сохранено.',
+        'lb.account.deleting': 'Удаление',
+        'lb.account.joined': 'Участвует с {time}',
+        'lb.account.lastError': 'Ошибка рейтинга: {message}',
+        'lb.account.localOnly': 'Этот узел работает в локальном режиме и не отправляет данные в публичный рейтинг.',
+        'lb.account.loggedOut': 'Вы вышли из рейтинга. Локальное использование сохранено.',
+        'lb.account.loggingOut': 'Выход',
+        'lb.account.logout': 'Выйти из рейтинга',
+        'lb.account.member': 'Участник',
+        'lb.account.nickname': 'Публичный никнейм',
+        'lb.account.nicknameFormat': 'Никнейм не может содержать @, ://, www., управляющие символы или пробелы по краям.',
+        'lb.account.nicknameHint': '2–24 символа. Без @, ://, www. и пробелов по краям.',
+        'lb.account.nicknameLong': 'Никнейм может содержать не более 24 символов.',
+        'lb.account.nicknamePlaceholder': 'например night-owl',
+        'lb.account.nicknameShort': 'Никнейм должен содержать минимум 2 символа.',
+        'lb.account.notConfigured': 'На этом узле ещё не задан адрес сервера рейтинга, поэтому публичные страницы работают только на чтение.',
+        'lb.account.public': 'Публиковать никнейм',
+        'lb.account.publicBlocked': 'Для публичного рейтинга нужно включить отправку использования и указать никнейм из 2–24 символов.',
+        'lb.account.publicHint': 'В публичном рейтинге видны только ваш никнейм и сумма токенов.',
+        'lb.account.publicOff': 'Анонимно',
+        'lb.account.publicOn': 'Публично',
+        'lb.account.save': 'Сохранить настройки',
+        'lb.account.saved': 'Настройки отправки сохранены.',
+        'lb.account.saving': 'Сохранение',
+        'lb.account.sub': 'Участие и публикация — независимые переключатели. Можно сохранить или удалить в любой момент.',
+        'lb.account.title': 'Отправка данных и аккаунт',
+        'lb.auth.cancel': 'Отменить вход',
+        'lb.auth.codeHint': 'Откройте страницу проверки GitHub, введите код ниже и подтвердите его. Эта страница продолжит автоматически.',
+        'lb.auth.codeLabel': 'Введите этот код на GitHub',
+        'lb.auth.copy': 'После входа настройте участие и публичный никнейм отдельно.',
+        'lb.auth.deniedHint': 'Вы можете повторно авторизоваться на GitHub или попробовать позже.',
+        'lb.auth.expiredHint': 'Подтверждение GitHub не было завершено вовремя. Начните заново.',
+        'lb.auth.expires': 'Действует до {time}',
+        'lb.auth.failed': 'Вход не завершён',
+        'lb.auth.failedHint': 'Не удалось прочитать состояние входа. Проверьте локальную службу и повторите.',
+        'lb.auth.open': 'Открыть страницу проверки',
+        'lb.auth.openFallback': 'Адрес проверки недоступен. Проверьте данные устройства в локальной службе.',
+        'lb.auth.security': 'Браузер видит только код устройства и статус входа. Он никогда не видит и не отправляет токен рейтинга.',
+        'lb.auth.signIn': 'Войти через GitHub',
+        'lb.auth.signedIn': 'Вход выполнен',
+        'lb.auth.starting': 'Создание кода входа',
+        'lb.auth.sub': 'Вход по коду устройства; браузер не хранит токен рейтинга.',
+        'lb.auth.success': 'Вы вошли в рейтинг',
+        'lb.auth.title': 'Вход через GitHub',
+        'lb.board.count': 'Записей: {n}',
+        'lb.board.generated': 'Обновлено {time}',
+        'lb.board.showing': 'Показано {n} из 100',
+        'lb.board.sub': 'Рейтинг по количеству токенов.',
+        'lb.board.title': 'Топ 100',
+        'lb.board.unavailable': 'Рейтинг недоступен',
+        'lb.board.unavailableHint': 'Служба не вернула данные. Попробуйте повторить чуть позже.',
+        'lb.board.you': 'Вы',
+        'lb.col.contributor': 'Участник',
+        'lb.col.rank': '#',
+        'lb.col.tokens': 'Токены',
+        'lb.col.trend': 'Динамика',
+        'lb.common.cancel': 'Отмена',
+        'lb.common.dismiss': 'Скрыть сообщение',
+        'lb.common.retry': 'Повторить',
+        'lb.common.unknown': 'Без имени',
+        'lb.empty.usersCopy': 'Показаны только участники с публичным никнеймом.',
+        'lb.empty.usersTitle': 'В этом периоде нет публичных участников',
+        'lb.error.authCancel': 'Не удалось отменить вход.',
+        'lb.error.authPoll': 'Не удалось подтвердить состояние входа.',
+        'lb.error.authStart': 'Не удалось начать вход.',
+        'lb.error.board': 'Не удалось загрузить рейтинг.',
+        'lb.error.consent': 'Не удалось сохранить настройки отправки.',
+        'lb.error.delete': 'Не удалось удалить данные.',
+        'lb.error.logout': 'Не удалось выйти.',
+        'lb.error.overview': 'Не удалось загрузить обзор использования.',
+        'lb.error.status': 'Не удалось получить статус рейтинга.',
+        'lb.error.timeout': 'Время ожидания ответа истекло. Проверьте локальную службу и повторите.',
+        'lb.error.unavailable': 'Служба рейтинга недоступна.',
+        'lb.footnote.privacy': 'Показаны только публичные никнеймы.',
+        'lb.footnote.ranking': 'Рейтинг по количеству токенов.',
+        'lb.footnote.time': 'Календарные сутки считаются по UTC+8.',
+        'lb.hero.anonymous': 'Анонимные участники',
+        'lb.hero.contributors': 'всего участников',
+        'lb.hero.generated': 'Обновлено {time}',
+        'lb.hero.growth30d': 'Рост за 30 дней',
+        'lb.hero.growthAria': 'Рост числа участников за 30 дней: от {from} до {to}, сейчас {n}',
+        'lb.hero.growthDelta': '+{n}',
+        'lb.hero.input': 'Входные',
+        'lb.hero.noData': 'За этот период данных пока нет',
+        'lb.hero.output': 'Выходные',
+        'lb.hero.public': 'Публичные участники',
+        'lb.hero.split': 'Вход / выход',
+        'lb.hero.splitSub': 'Распределение токенов за сегодня',
+        'lb.hero.title': 'Использование сегодня',
+        'lb.hero.todayTokens': 'Токенов сегодня',
+        'lb.hero.tokenExact': '{n} токенов',
+        'lb.hero.trend7d': 'Токены · 7 дней',
+        'lb.hero.trendAria': 'Динамика токенов за 7 дней: {values}',
+        'lb.hero.trendTotal': 'Всего {n}',
+        'lb.hero.unavailable': 'Данные об использовании недоступны',
+        'lb.kind.channels': 'Каналы',
+        'lb.kind.models': 'Модели',
+        'lb.kind.users': 'Участники',
+        'lb.loading.board': 'Загрузка рейтинга',
+        'lb.period.all': 'За всё время',
+        'lb.period.month': 'Этот месяц',
+        'lb.period.today': 'Сегодня',
+        'lb.period.week': 'Эта неделя',
+        'lb.period.yesterday': 'Вчера',
+        'lb.personal.approximate': 'Для некоторых прошлых дней доступны только старые локальные корзины, поэтому разбивка по каналам и времени приблизительная.',
+        'lb.personal.asOf': '{time} · {zone}',
+        'lb.personal.chartAria': 'Использование токенов за последние 30 дней, с {from} по {to}',
+        'lb.personal.chartEmpty': 'За последние 30 дней записей о токенах нет',
+        'lb.personal.chartTitle': 'Токены · последние 30 дней',
+        'lb.personal.kicker': 'Ваш журнал',
+        'lb.personal.localOnly': 'Локально · не отправляется',
+        'lb.personal.lockedTitle': 'Личное использование',
+        'lb.personal.modelsCount': 'Моделей: {n}',
+        'lb.personal.modelsEmpty': 'В этом периоде записей о моделях нет',
+        'lb.personal.modelsTitle': 'Распределение по моделям',
+        'lb.personal.noUsage': 'Использования пока нет',
+        'lb.personal.requests': 'Запросов: {n}',
+        'lb.personal.sub': 'Только локальные данные, включая другие каналы; рейтинг учитывает только EAC.',
+        'lb.personal.success': 'Успешность',
+        'lb.personal.successDetail': 'Запросов: {calls} · ошибок: {failed}',
+        'lb.personal.title': 'Детали локального использования',
+        'lb.personal.topChannel': 'Основной канал',
+        'lb.personal.topDetail': '{tokens} токенов · {calls} запросов',
+        'lb.personal.topModel': 'Основная модель',
+        'lb.personal.unavailable': 'Личная статистика недоступна',
+        'lb.personal.unavailableHint': 'Служба не вернула вашу личную сводку. На локальное использование это не влияет.',
+        'lb.personal.unknownCalls': 'Для {n} запросов нет подтверждённой записи токенов.',
+        'lb.rank.kickerFor': 'Моё место · {period}',
+        'lb.rank.noRank': 'Публичного места пока нет',
+        'lb.rank.notPublic': 'Не участвует в публичном рейтинге',
+        'lb.rank.position': '#{rank} из {total}',
+        'lb.rank.unavailable': 'Место недоступно',
+        'lb.refresh': 'Обновить',
+        'lb.refreshing': 'Обновление',
+        'lb.stale.detail': 'Снимок от {time}. Когда служба восстановится, он будет заменён свежими данными.',
+        'lb.stale.title': 'Показано последнее успешное чтение',
+        'lb.status.connecting': 'Подключение',
+        'lb.status.live': 'Онлайн',
+        'lb.status.notConfigured': 'Не настроено',
+        'lb.status.stale': 'Кэшированные данные',
+        'lb.status.unknown': 'Неизвестно',
+        'lb.sub': 'Использование токенов бесплатного канала EAC по дням, неделям и месяцам.',
+        'lb.tabs.period': 'Период',
+        'lb.title': 'Рейтинг использования',
+        'lb.unit.tokens': 'токенов',
         'plugins.stats.counts': 'Нравится {likes} · Загрузки {downloads} · Загрузки за неделю {weekDownloads} · Использования за неделю {weekUses} · Рекомендации {recommended} · Обновления {updated} · Популярность Magpie {magpie} · {freshness}',
         'plugins.stats.cached': 'Данные из кэша',
         'plugins.stats.live': 'Актуальные данные',
@@ -3919,6 +4383,7 @@ window.__ModuleLoader__.load({
         'chan.rpc.unavailable': 'Этот хост не предоставляет сервис подключений, поэтому действия с каналами недоступны.',
         'nav.tab.ledger': 'Панель',
         'nav.tab.quota': 'Центр квот',
+        'nav.tab.leaderboard': 'Рейтинг использования',
         'quota.title': 'Центр квот',
         'quota.sub': 'Официальные квоты, локальный расход, сбросы и ошибки по провайдерам и аккаунтам.',
         'quota.auto': 'Автообновление',
@@ -7334,6 +7799,85 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 .ofm_quota_foot{display:flex;justify-content:space-between;gap:12px}
 @media(max-width:1180px){.ofm_quota .ofm_quota_metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.ofm_quota_layout:has(.ofm_quota_detail){grid-template-columns:minmax(0,1fr)}.ofm_quota_detail{position:static;max-height:none}}
 @media(max-width:720px){.ofm_quota .ofm_quota_metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ofm_quota_grid{grid-template-columns:minmax(0,1fr)}.ofm_quota_foot{flex-wrap:wrap}}
+/* ── usage leaderboard ─────────────────────────────────────────────────── */
+.ofm_lb{--lb-gold:#b58a1f;--lb-silver:#7c8794;--lb-bronze:#a86a3f;--lb-soft:var(--dsw-alias-bg-layer-2)}
+.ofm_lb_layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,.78fr);gap:14px;align-items:start}
+.ofm_lb_main,.ofm_lb_side{display:grid;gap:14px;min-width:0}
+.ofm_lb_side{position:sticky;top:14px}
+.ofm_lb_board{display:grid;gap:12px;min-width:0}
+.ofm_lb_controls{flex-wrap:wrap;align-items:center}
+.ofm_lb_controls .ofm_note{margin-left:auto}
+.ofm_lb_podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;padding:8px 0 2px}
+.ofm_lb_podiumcard{position:relative;display:grid;gap:7px;padding:16px 13px 12px;min-width:0;border:1px solid var(--dsw-alias-border-l2);background:linear-gradient(180deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-1))}
+.ofm_lb_rank_1{--lb-medal:var(--lb-gold);transform:translateY(-8px);box-shadow:0 12px 28px -18px rgb(0 0 0/.45)}
+.ofm_lb_rank_2{--lb-medal:var(--lb-silver)}
+.ofm_lb_rank_3{--lb-medal:var(--lb-bronze)}
+.ofm_lb_podiumtop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ofm_lb_place{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 7px;border-radius:999px;background:color-mix(in srgb,var(--lb-medal,var(--dsw-alias-bg-layer-3)) 16%,transparent);color:var(--lb-medal,var(--dsw-alias-label-secondary));font:600 11px/1 var(--mono-font,monospace);letter-spacing:.04em}
+.ofm_lb_podiumname{margin:2px 0 0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.ofm_lb_podiumtokens{display:flex;align-items:baseline;gap:5px}
+.ofm_lb_podiumtokens b{font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums}
+.ofm_lb_you{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:999px;background:var(--dsw-alias-state-business-primary,#4566d8);color:#fff;font-size:9px;font-weight:600;letter-spacing:.03em}
+.ofm_lb_mine td{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4566d8) 7%,transparent)}
+.ofm_lb .ofm_tablewrap{overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:10px}
+.ofm_lb .ofm_table{width:100%;min-width:0;border-collapse:collapse;table-layout:fixed;font-size:11px}
+.ofm_lb .ofm_table th:nth-child(1),.ofm_lb .ofm_table td:nth-child(1){width:42px}
+.ofm_lb .ofm_table th:nth-child(3),.ofm_lb .ofm_table td:nth-child(3){width:88px;text-align:right}
+.ofm_lb .ofm_table th:nth-child(4),.ofm_lb .ofm_table td:nth-child(4){width:58px;text-align:right}
+.ofm_lb .ofm_table th{padding:7px 8px;text-align:left;color:var(--dsw-alias-label-secondary);font-weight:500;white-space:nowrap;background:var(--dsw-alias-bg-layer-2)}
+.ofm_lb .ofm_table td{padding:7px 8px;border-top:1px solid var(--dsw-alias-border-l1);vertical-align:middle;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofm_lb .ofm_table td:first-child{width:46px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.ofm_lb .ofm_table td:last-child{width:54px;text-align:right}
+.ofm_lb .ofm_num{font-variant-numeric:tabular-nums}
+.ofm_lb_side .ofm_card,.ofm_lb_side .ofm_lb_rank{padding:13px}
+.ofm_lb_cardhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ofm_lb_account{display:grid;gap:8px;min-width:0}
+.ofm_lb_rank{display:grid;gap:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.ofm_lb_rank header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ofm_lb_rank h3{margin:0;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}
+.ofm_lb_bigrank{font-size:25px;line-height:1.05;font-variant-numeric:tabular-nums}
+.ofm_lb_personal{display:grid;gap:11px}
+.ofm_lb_personal .ofm_kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ofm_lb_facts{display:grid;gap:6px;padding:9px;border-radius:9px;background:var(--dsw-alias-bg-layer-3)}
+.ofm_lb_facts>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
+.ofm_lb_facts span{color:var(--dsw-alias-label-secondary);font-size:10px}
+.ofm_lb_facts b{font-size:12px;text-align:right;overflow-wrap:anywhere}
+.ofm_lb_facts small{grid-column:1/-1;color:var(--dsw-alias-label-secondary);font-size:10px}
+.ofm_lb_chart,.ofm_lb_spark{min-width:0}
+.ofm_lb_bars .ofm_lb_bar i{transition:height .28s var(--ease-instrument)}
+.ofm_lb_split{display:grid;gap:4px;margin:6px 0 0}
+.ofm_lb_splitbar{display:flex;height:9px;border-radius:999px;overflow:hidden;background:var(--dsw-alias-bg-layer-3)}
+.ofm_lb_splitbar i{display:block;height:100%}
+.ofm_lb_splitbar i:first-child{background:var(--dsw-alias-state-business-primary,#4566d8)}
+.ofm_lb_splitbar i:last-child{background:var(--dsw-alias-state-success-primary,#2f9e6f)}
+.ofm_lb_viz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;padding:11px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.ofm_lb_viz>.ofm_lb_vizcard:first-child{grid-column:1/-1}
+.ofm_lb_vizhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ofm_lb_vizhead h4{margin:0;font-size:11px;font-weight:600}
+.ofm_lb_vizhead span{color:var(--dsw-alias-label-secondary);font-size:9px}
+.ofm_lb_share{display:grid;gap:6px}
+.ofm_lb_sharerow{display:grid;grid-template-columns:minmax(0,1fr) minmax(40px,1.4fr) 42px;gap:7px;align-items:center;font-size:10px;min-width:0}
+.ofm_lb_sharerow>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofm_lb_sharerow b{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+.ofm_lb_track{display:block;height:5px;border-radius:999px;background:var(--dsw-alias-bg-layer-3);overflow:hidden}
+.ofm_lb_track i{display:block;height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#4566d8)}
+.ofm_lb_sharegrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ofm_lb_check{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 9px;align-items:start;padding:7px 0;border-top:1px solid var(--dsw-alias-border-l1)}
+.ofm_lb_check:first-of-type{border-top:0}
+.ofm_lb_check b{display:block;font-size:11px;font-weight:600}
+.ofm_lb_check p{margin:1px 0 0;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:1.45}
+.ofm_lb_field{display:grid;gap:4px;margin:6px 0}
+.ofm_lb_field>span{font-size:10px;color:var(--dsw-alias-label-secondary)}
+.ofm_lb_field input{width:100%}
+.ofm_lb_code{display:block;padding:10px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-3);font:600 20px/1.1 var(--mono-font,monospace);letter-spacing:.16em;text-align:center;user-select:all}
+.ofm_lb_danger{display:grid;gap:6px;margin-top:4px;padding-top:9px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ofm_lb_danger b{font-size:11px;color:var(--dsw-alias-state-error-primary,#b02a37)}
+.ofm_lb_danger p{margin:2px 0 0;font-size:10px;color:var(--dsw-alias-label-secondary)}
+.ofm_lb_skeleton{display:grid;gap:8px}
+.ofm_lb_foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between}
+.ofm_lb_foot span{max-width:34ch}
+@media(max-width:1120px){.ofm_lb_layout{grid-template-columns:minmax(0,1fr)}.ofm_lb_side{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.ofm_lb_side .ofm_lb_personal{grid-column:1/-1}}
+@media(max-width:760px){.ofm_lb_podium{grid-template-columns:minmax(0,1fr);gap:8px}.ofm_lb_rank_1{transform:none}.ofm_lb_viz{grid-template-columns:minmax(0,1fr)}.ofm_lb_viz>.ofm_lb_vizcard:first-child{grid-column:auto}.ofm_lb_sharegrid{grid-template-columns:minmax(0,1fr)}.ofm_lb_side{grid-template-columns:minmax(0,1fr)}.ofm_lb_side .ofm_lb_personal{grid-column:auto}.ofm_lb .ofm_table th:nth-child(5),.ofm_lb .ofm_table td:nth-child(5),.ofm_lb .ofm_table th:nth-child(6),.ofm_lb .ofm_table td:nth-child(6){display:none}.ofm_lb_controls .ofm_note{margin-left:0}}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -10443,7 +10987,7 @@ function compareVersions(a, b) {
     function Forward(props) {
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.forward)
-      useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running])
+      useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.running, settings.forward?.actualPort, settings.forward?.error, settings.forward?.notice, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running, settings.forward?.lan?.actualPort, settings.forward?.lan?.error])
       const [key, setKey] = useState('')
       const [shown, setShown] = useState(false)
       const [copied, setCopied] = useState('')
@@ -10557,8 +11101,11 @@ function compareVersions(a, b) {
       useEffect(() => setDraft(settings.egress ?? {}), [settings.egress?.enabled, settings.egress?.mode, settings.egress?.urlLabel, settings.egress?.hasUrl, settings.egress?.active, settings.egress?.error, settings.egress?.subscriptionIntervalSeconds])
       const [urlShown, setUrlShown] = useState(false)
       const [urlValue, setUrlValue] = useState('')
+      const [urlError, setUrlError] = useState('')
       const [copied, setCopied] = useState('')
-      const readUrl = () => api('/egress/url').then(payload => String(payload?.url ?? '')).catch(() => '')
+      const readUrl = () => api('/egress/url')
+        .then(payload => { setUrlError(''); return String(payload?.url ?? '') })
+        .catch(error => { setUrlError(String(error?.message ?? error)); return '' })
       // Which node url-test is carrying traffic on, and what the last gateway
       // round trip cost. mihomo re-ranks on its own schedule, so while the outlet
       // is on this polls instead of trusting the snapshot that shipped with the
@@ -10615,7 +11162,7 @@ function compareVersions(a, b) {
         h('div', { className: 'ofm_row' },
           h('span', { className: 'ofm_note' }, t('egress.url')),
           h('code', { className: 'ofm_mono', style: { padding: '4px 8px', flex: 1, minWidth: 200, letterSpacing: urlShown ? 0 : 1 } },
-            urlShown ? (urlValue === '' ? t('egress.urlNone') : urlValue) : urlMask),
+            urlError !== '' ? `${t('dash.error')}: ${urlError}` : urlShown ? (urlValue === '' ? t('egress.urlNone') : urlValue) : urlMask),
           h(Button, { kind: 'ghost', onClick: revealUrl }, urlShown ? t('forward.hide') : t('forward.show')),
           h(Button, { kind: 'ghost', onClick: copyUrl }, copied === 'egressUrl' ? t('forward.copied') : t('forward.copy')),
           // Deleting the address is still a thing the owner may want, and the
@@ -10664,7 +11211,7 @@ function compareVersions(a, b) {
      * again, which is the same trade the global outlet makes.
      */
     function LaneExits(props) {
-      const { summary, t, onApply, busy } = props
+      const { summary, t, onApply, busy, reloadSummary } = props
       const freeLane = summary?.freeLane ?? {}
       const exits = Array.isArray(freeLane.exits) ? freeLane.exits : []
       const configured = freeLane.proxyConfigured === true
@@ -10716,7 +11263,7 @@ function compareVersions(a, b) {
           setNote(released
             ? t('laneLock.released')
             : t('laneExits.cleared').replace('{count}', String(payload?.exits ?? 0)))
-          summary.reload?.()
+          reloadSummary?.()
         } catch (error) {
           setNote(t('laneExits.testFail').replace('{message}', String(error?.message ?? error).slice(0, 120)))
         } finally {
@@ -10792,7 +11339,14 @@ function compareVersions(a, b) {
       const { summary, t, onApply, busy, effects, toggleEffects } = props
       const settings = summary.settings
       const [draft, setDraft] = useState(settings)
-      useEffect(() => setDraft(settings), [summary])
+      const dirtyFields = useRef(new Set())
+      useEffect(() => {
+        setDraft(current => ({
+          ...settings,
+          ...(dirtyFields.current.has('probeIntervalMinutes') ? { probeIntervalMinutes: current.probeIntervalMinutes } : {}),
+          ...(dirtyFields.current.has('defaultMaxTokens') ? { defaultMaxTokens: current.defaultMaxTokens } : {}),
+        }))
+      }, [settings.probeIntervalMinutes, settings.defaultMaxTokens, summary.updatedAt])
       return h(Panel, null,
         h('div', { className: 'ofm_row', style: { gap: 20 } },
           h(Switch, { checked: settings.enabled !== false, label: t('pref.enabled'), onChange: () => onApply({ enabled: !(settings.enabled !== false) }) }),
@@ -10809,11 +11363,11 @@ function compareVersions(a, b) {
             h(Switch, { checked: effects === true, label: t('effects.enabled'), onChange: toggleEffects })),
           h('span', { className: 'ofm_note', style: { flex: '1 1 220px', minWidth: 0 } }, t('effects.hint'))),
         h('div', { className: 'ofm_row' },
-          field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
-          field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) })),
+          field(t('pref.interval'), h('input', { className: 'ofm_input', style: { maxWidth: 100 }, value: draft?.probeIntervalMinutes ?? 15, onChange: e => { dirtyFields.current.add('probeIntervalMinutes'); setDraft(c => ({ ...c, probeIntervalMinutes: Number(e.target.value.replace(/\D/g, '')) || 0 })) } })),
+          field(t('pref.maxTokens'), h('input', { className: 'ofm_input', style: { maxWidth: 120 }, value: draft?.defaultMaxTokens ?? 32768, onChange: e => { dirtyFields.current.add('defaultMaxTokens'); setDraft(c => ({ ...c, defaultMaxTokens: Number(e.target.value.replace(/\D/g, '')) || 0 })) } })),
           h(EffectBadge, { t, kind: 'nextCycle' }),
           h(EffectBadge, { t, kind: 'nextRequest' }),
-          h(Button, { kind: 'primary', disabled: busy, onClick: () => onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens }) }, t('forward.apply'))),
+          h(Button, { kind: 'primary', disabled: busy, onClick: () => { Promise.resolve(onApply({ probeIntervalMinutes: draft.probeIntervalMinutes, defaultMaxTokens: draft.defaultMaxTokens })).then(result => { if (result === true) dirtyFields.current.clear() }).catch(() => {}) } }, t('forward.apply'))),
         h('div', { className: 'ofm_row', style: { gap: 8 } },
           h('span', { className: 'ofm_pill' }, `${t('pref.egress')}: ${summary.egress?.ip ?? '—'}${summary.egress?.country ? ` (${summary.egress.country})` : ''}`),
           h('span', { className: 'ofm_pill' }, `${t('pref.probedAt')}: ${ago(summary.probedAt, t.locale)}`)))
@@ -13362,6 +13916,532 @@ function compareVersions(a, b) {
             : null),
         h('footer', { className: 'ofm_note ofm_quota_foot' }, h('span', null, '官方额度、历史快照与本地日志分开标注；查询失败保留上次有效值。'), h('span', null, data ? `更新于 ${quotaTime(data.generatedAt)}` : '')))
     }
+    // ── 排行榜 ────────────────────────────────────────────────────────────────
+    // 公共榜单只读服务端 DTO；个人面板只读本机账本。两者都不把令牌带进浏览器，
+    // 也不把未知值画成 0：缺字段一律显示 —。
+    const LB_PERIODS = ['today', 'yesterday', 'week', 'month', 'all']
+    const LB_PERIOD_KEY = { today: 'lb.period.today', yesterday: 'lb.period.yesterday', week: 'lb.period.week', month: 'lb.period.month', all: 'lb.period.all' }
+    const LB_MEDAL = ['ofm_lb_rank_1', 'ofm_lb_rank_2', 'ofm_lb_rank_3']
+    const LB_EMPTY_FORM = { contribute: false, public: false, nickname: '' }
+    const lbCompact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+    const lbNumber = value => value === null || value === undefined || value === '' ? '—'
+      : Number.isFinite(Number(value)) ? lbCompact.format(Number(value)) : '—'
+    const lbExact = value => value === null || value === undefined || value === '' ? '—'
+      : Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '—'
+    const lbShare = value => Number.isFinite(Number(value)) ? `${Math.round(Number(value) * 1000) / 10}%` : '—'
+    const lbTime = value => {
+      const at = typeof value === 'number' ? value : Date.parse(String(value ?? ''))
+      return Number.isFinite(at) && at > 0 ? new Date(at).toLocaleString() : '—'
+    }
+    const lbHttpUrl = value => {
+      try {
+        const url = new URL(String(value ?? ''))
+        return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined
+      } catch { return undefined }
+    }
+    const lbFailure = (t, error, fallback) => {
+      const message = String(error?.message ?? error ?? '')
+      if (error?.name === 'TimeoutError' || /timed out/i.test(message)) return t('lb.error.timeout')
+      if (error?.status === 503 || /HTTP 503/.test(message)) return t('lb.error.unavailable')
+      if (error?.status === 401 || /HTTP 401/.test(message)) return t('lb.auth.failedHint')
+      if (/^HTTP \d{3}$/.test(message)) return fallback
+      return message || fallback
+    }
+    const lbEntryName = (entry, t) => String(entry?.nickname ?? entry?.name ?? '').trim() || t('lb.common.unknown')
+    const lbTrend = value => value === null || value === undefined ? '—' : value > 0 ? `↑${value}` : value < 0 ? `↓${Math.abs(value)}` : '·'
+    const lbNicknameIssue = value => {
+      const text = String(value ?? '')
+      const length = Array.from(text).length
+      if (length === 0) return 'short'
+      if (text !== text.trim()) return 'format'
+      if (/[\u0000-\u001f\u007f-\u009f]/u.test(text) || text.includes('@') || text.includes('://') || /www\./iu.test(text)) return 'format'
+      return length < 2 ? 'short' : length > 24 ? 'long' : null
+    }
+    const lbNicknameText = (t, issue) => issue === 'short' ? t('lb.account.nicknameShort')
+      : issue === 'long' ? t('lb.account.nicknameLong')
+        : issue === 'format' ? t('lb.account.nicknameFormat') : ''
+
+    /** 一页三份公共读 + 一份本机个人汇总。quiet 保留旧数据，首次失败才显示错误。 */
+    function useLeaderboardResource(makeLoader, deps) {
+      const loader = useRef(makeLoader)
+      loader.current = makeLoader
+      const [state, setState] = useState({ status: 'loading', data: undefined, error: undefined })
+      const owner = useRef(0)
+      const load = useCallback(async (quiet = false) => {
+        const started = ++owner.current
+        if (!quiet) setState(current => ({ ...current, status: current.data === undefined ? 'loading' : 'ready' }))
+        try {
+          const data = await loader.current()
+          if (started === owner.current) { setState({ status: 'ready', data, error: undefined }); return true }
+          return false
+        } catch (error) {
+          if (started !== owner.current) return false
+          setState(current => ({ ...current, status: current.data === undefined ? 'error' : 'ready', error }))
+          return false
+        }
+      }, deps)
+      useEffect(() => {
+        setState({ status: 'loading', data: undefined, error: undefined })
+        void load()
+        return () => { owner.current++ }
+      }, [load])
+      return { ...state, reload: load }
+    }
+
+    /** CSS bars only; no plotting dependency. */
+    function LeaderboardBars({ rows, valueOf, labelOf, title, empty }) {
+      if (!rows?.length) return h('p', { className: 'ofm_note' }, empty)
+      const peak = Math.max(1, ...rows.map(row => Number(valueOf(row)) || 0))
+      return h('div', { className: 'ofm_lb_chart', role: 'img', 'aria-label': title },
+        h('div', { className: 'ofm_lb_bars', style: { display: 'flex', alignItems: 'flex-end', gap: 5, height: 112 } },
+          rows.map((row, index) => h('div', {
+            key: `${labelOf(row)}-${index}`, className: 'ofm_lb_bar',
+            title: `${labelOf(row)} · ${lbExact(valueOf(row))}`,
+            style: { flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' },
+          },
+          h('i', { style: {
+            display: 'block', borderRadius: 4, background: 'var(--dsw-alias-state-business-primary)',
+            height: (Number(valueOf(row)) || 0) > 0 ? `${Math.max(2, 100 * (Number(valueOf(row)) || 0) / peak)}%` : '0%',
+          } }),
+          h('span', { className: 'ofm_note', style: { fontSize: 9, textAlign: 'center', whiteSpace: 'nowrap' } }, labelOf(row))))))
+    }
+
+    function LeaderboardSpark({ values, title, empty }) {
+      if (!values?.length) return h('p', { className: 'ofm_note' }, empty)
+      const width = 320
+      const height = 86
+      const pad = 5
+      const peak = Math.max(1, ...values)
+      const points = values.map((value, index) => [
+        pad + index * (width - pad * 2) / Math.max(1, values.length - 1),
+        height - pad - (Math.max(0, Number(value) || 0) / peak) * (height - pad * 2),
+      ])
+      const line = points.map(([x, y], index) => `${index ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')
+      const last = points[points.length - 1][0].toFixed(1)
+      const first = points[0][0].toFixed(1)
+      return h('svg', {
+        className: 'ofm_lb_spark', viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none',
+        role: 'img', 'aria-label': title, style: { width: '100%', height: 86 },
+      },
+      h('path', { d: `${line} L${last} ${height - pad} L${first} ${height - pad} Z`, fill: 'var(--dsw-alias-state-business-primary)', opacity: 0.12 }),
+      h('path', { d: line, fill: 'none', stroke: 'var(--dsw-alias-state-business-primary)', strokeWidth: 2, vectorEffect: 'non-scaling-stroke' }))
+    }
+
+    function LeaderboardShare({ title, hint, rows, empty }) {
+      const visible = (rows ?? []).slice(0, 9)
+      return h('div', { className: 'ofm_lb_share' },
+        h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, title), hint ? h('span', { className: 'ofm_note' }, hint) : null),
+        visible.length === 0 ? h('p', { className: 'ofm_note' }, empty)
+          : visible.map(row => h('div', { key: row.name, className: 'ofm_lb_sharerow' },
+            h('span', { title: row.name }, row.name),
+            h('span', { className: 'ofm_lb_track' }, h('i', { style: { width: `${Math.max(0, Math.min(100, Number(row.share) * 100 || 0))}%` } })),
+            h('b', null, lbShare(row.share)))))
+    }
+
+    function LeaderboardPodium({ t, entries, mine }) {
+      const order = [entries[1], entries[0], entries[2]].filter(Boolean)
+      return h('div', { className: 'ofm_lb_podium' }, order.map(entry => h('article', {
+        key: entry.rank, className: `ofm_card ofm_lb_podiumcard ${LB_MEDAL[entry.rank - 1] ?? ''}`,
+      },
+      h('div', { className: 'ofm_lb_podiumtop' },
+        h('span', { className: 'ofm_lb_place' }, `#${entry.rank}`),
+        h('span', { className: 'ofm_note', title: t('lb.col.trend') }, lbTrend(entry.trend))),
+      h('strong', { className: 'ofm_lb_podiumname' }, lbEntryName(entry, t)),
+      mine(entry) ? h('span', { className: 'ofm_lb_you' }, t('lb.board.you')) : null,
+      h('div', { className: 'ofm_lb_podiumtokens' }, h('b', null, lbNumber(entry.tokens)), h('span', { className: 'ofm_note' }, t('lb.unit.tokens'))))))
+    }
+
+    function LeaderboardRows({ t, entries, mine }) {
+      if (!entries.length) return null
+      return h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
+        h('thead', null, h('tr', null,
+          h('th', { key: 'rank' }, t('lb.col.rank')),
+          h('th', { key: 'name' }, t('lb.col.contributor')),
+          h('th', { key: 'tokens' }, t('lb.col.tokens')),
+          h('th', { key: 'trend' }, t('lb.col.trend')))),
+        h('tbody', null, entries.map(entry => h('tr', { key: entry.rank, className: mine(entry) ? 'ofm_lb_mine' : '' },
+          h('td', { className: 'ofm_num' }, `#${entry.rank}`),
+          h('td', null, lbEntryName(entry, t), mine(entry) ? h('span', { className: 'ofm_lb_you' }, t('lb.board.you')) : null),
+          h('td', { className: 'ofm_num', title: lbExact(entry.tokens) }, lbNumber(entry.tokens)),
+          h('td', { className: 'ofm_num' }, lbTrend(entry.trend)))))))
+    }
+
+    function LeaderboardOverview({ t, overview }) {
+      const data = overview.data
+      if (overview.status === 'loading' && !data) {
+        return h('div', { className: 'ofm_kpis' }, [0, 1, 2].map(index =>
+          h('div', { key: index, className: 'ofm_skel', style: { minHeight: 92 } })))
+      }
+      if (!data) {
+        return h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          h('div', { style: { flex: 1 } }, h('b', null, t('lb.hero.unavailable')), h('div', null, lbFailure(t, overview.error, t('lb.error.overview')))),
+          h(Button, { kind: 'ghost', onClick: () => void overview.reload() }, t('lb.common.retry')))
+      }
+      const today = data.today ?? {}
+      const trend = data.trend7d ?? []
+      const growth = data.growth30d ?? []
+      const split = data.split ?? { input: 0, output: 0 }
+      const trendTotal = trend.reduce((sum, row) => sum + (Number(row.tokens) || 0), 0)
+      const growthValues = growth.map(row => Number(row.contributors) || 0)
+      const growthLast = growthValues[growthValues.length - 1] ?? 0
+      const splitTotal = (Number(split.input) || 0) + (Number(split.output) || 0)
+      return h(Fragment, null,
+        h('div', { className: 'ofm_kpis' },
+          h(KpiCard, { label: t('lb.hero.todayTokens'), value: lbNumber(today.tokens), sub: t('lb.hero.tokenExact').replace('{n}', lbExact(today.tokens)) }),
+          h(KpiCard, { label: t('lb.hero.public'), value: lbExact(today.publicContributors) }),
+          h(KpiCard, { label: t('lb.hero.anonymous'), value: lbExact(today.anonymousContributors) })),
+        h('div', { className: 'ofm_lb_viz' },
+          h('div', { className: 'ofm_card ofm_lb_vizcard' },
+            h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, t('lb.hero.trend7d')), h('span', { className: 'ofm_note' }, t('lb.hero.trendTotal').replace('{n}', lbNumber(trendTotal)))),
+            h(LeaderboardBars, {
+              rows: trend, valueOf: row => row.tokens, labelOf: row => String(row.day ?? '').slice(5),
+              title: t('lb.hero.trendAria').replace('{values}', trend.map(row => `${row.day} ${lbExact(row.tokens)}`).join('; ')),
+              empty: t('lb.hero.noData'),
+            })),
+          h('div', { className: 'ofm_card ofm_lb_vizcard' },
+            h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, t('lb.hero.growth30d')), h('span', { className: 'ofm_note' }, t('lb.hero.growthDelta').replace('{n}', lbExact(Math.max(0, growthLast - (growthValues[0] ?? 0)))))),
+            h(LeaderboardSpark, {
+              values: growthValues,
+              title: t('lb.hero.growthAria').replace('{from}', growth[0]?.day ?? '—').replace('{to}', growth[growth.length - 1]?.day ?? '—').replace('{n}', lbExact(growthLast)),
+              empty: t('lb.hero.noData'),
+            }),
+            h('p', { className: 'ofm_note' }, `${t('lb.hero.contributors')} ${lbExact(growthLast)}`)),
+          h('div', { className: 'ofm_card ofm_lb_vizcard' },
+            h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, t('lb.hero.split')), h('span', { className: 'ofm_note' }, t('lb.hero.splitSub'))),
+            h('div', { className: 'ofm_lb_split' },
+              h('div', { className: 'ofm_lb_splitbar' },
+                h('i', { style: { width: splitTotal > 0 ? `${100 * Number(split.input) / splitTotal}%` : '0%' } }),
+                h('i', { style: { width: splitTotal > 0 ? `${100 * Number(split.output) / splitTotal}%` : '0%' } }))),
+            h('p', { className: 'ofm_note' }, `${t('lb.hero.input')} ${lbNumber(split.input)} · ${t('lb.hero.output')} ${lbNumber(split.output)}`))),
+        h('p', { className: 'ofm_note' }, t('lb.hero.generated').replace('{time}', lbTime(data.generatedAt))),
+        overview.error ? h('p', { className: 'ofm_note' }, lbFailure(t, overview.error, t('lb.error.overview'))) : null)
+    }
+
+    function LeaderboardRank({ t, status, me, period }) {
+      const signedIn = status.data?.signedIn === true
+      const data = me.data
+      return h('section', { className: 'ofm_card ofm_lb_rank' },
+        h('div', { className: 'ofm_lb_cardhead' },
+          h('h3', null, t('lb.rank.kickerFor').replace('{period}', t(LB_PERIOD_KEY[period])))),
+        me.status === 'loading' && !data ? h('div', { className: 'ofm_skel', style: { minHeight: 76 } })
+          : me.error && !data ? h('p', { className: 'ofm_note' }, lbFailure(t, me.error, t('lb.rank.unavailable')))
+            : !signedIn ? h('p', { className: 'ofm_note' }, t('lb.personal.lockedTitle'))
+              : data?.public !== true ? h('p', { className: 'ofm_note' }, t('lb.rank.notPublic'))
+                : data.rank === null || data.rank === undefined ? h('p', { className: 'ofm_note' }, t('lb.rank.noRank'))
+                  : h(Fragment, null,
+                    h('strong', { className: 'ofm_lb_bigrank' }, `#${data.rank}`),
+                    h('p', { className: 'ofm_note' }, t('lb.rank.position').replace('{rank}', lbExact(data.rank)).replace('{total}', lbExact(data.participants)))),
+        me.error && data ? h('p', { className: 'ofm_note' }, lbFailure(t, me.error, t('lb.rank.unavailable'))) : null)
+    }
+
+    function LeaderboardPersonal({ t, me }) {
+      const data = me.data
+      const personal = data?.personal
+      if (me.status === 'loading' && !data) {
+        return h(Section, { title: t('lb.personal.title'), hint: t('lb.personal.sub') },
+          h('div', { className: 'ofm_skel', style: { minHeight: 180 } }))
+      }
+      if (!personal) {
+        return h(Section, { title: t('lb.personal.title'), hint: t('lb.personal.sub') },
+          h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+            h('div', { style: { flex: 1 } }, h('b', null, t('lb.personal.unavailable')), h('div', null, lbFailure(t, me.error, t('lb.personal.unavailableHint')))),
+            h(Button, { kind: 'ghost', onClick: () => void me.reload() }, t('lb.common.retry'))))
+      }
+      const totals = personal.totals ?? {}
+      const days = personal.days ?? []
+      const success = personal.success ?? {}
+      const models = personal.models ?? []
+      const hasUsage = Number(totals.all?.tokens) > 0 || Number(totals.all?.requests) > 0
+      const successRate = success.rate === null || success.rate === undefined ? '—' : `${Math.round(Number(success.rate) * 1000) / 10}%`
+      return h(Section, { title: t('lb.personal.title'), hint: t('lb.personal.sub') },
+        h('div', { className: 'ofm_card ofm_lb_personal' },
+          h('div', { className: 'ofm_lb_cardhead' },
+            h('div', null, h('h3', null, t('lb.personal.kicker')), h('span', { className: 'ofm_note' }, t('lb.personal.asOf')
+              .replace('{time}', lbTime(personal.asOf)).replace('{zone}', personal.timeZone ?? 'UTC+8'))),
+            h('span', { className: 'ofm_lb_you' }, t('lb.personal.localOnly'))),
+          h('div', { className: 'ofm_kpis' }, [
+            ['today', t('lb.period.today')], ['week', t('lb.period.week')], ['month', t('lb.period.month')], ['all', t('lb.period.all')],
+          ].map(([key, label]) => h('div', { key, className: 'ofm_kpi' },
+            h('span', { className: 'ofm_kpilabel' }, label),
+            h('b', { className: 'ofm_kpivalue' }, lbNumber(totals[key]?.tokens)),
+            h('span', { className: 'ofm_kpisub' }, t('lb.personal.requests').replace('{n}', lbExact(totals[key]?.requests)))))),
+          h('div', { className: 'ofm_lb_facts' },
+            h('div', null, h('span', null, t('lb.personal.success')), h('b', null, successRate),
+              h('small', null, t('lb.personal.successDetail').replace('{calls}', lbExact(success.calls)).replace('{failed}', lbExact(success.failed)))),
+            h('div', null, h('span', null, t('lb.personal.topModel')), h('b', { title: personal.topModel?.name ?? '' }, personal.topModel?.name ?? '—'),
+              h('small', null, personal.topModel ? t('lb.personal.topDetail').replace('{tokens}', lbNumber(personal.topModel.tokens)).replace('{calls}', lbExact(personal.topModel.calls)) : t('lb.personal.noUsage'))),
+            h('div', null, h('span', null, t('lb.personal.topChannel')), h('b', { title: personal.topChannel?.name ?? '' }, personal.topChannel?.name ?? '—'),
+              h('small', null, personal.topChannel ? t('lb.personal.topDetail').replace('{tokens}', lbNumber(personal.topChannel.tokens)).replace('{calls}', lbExact(personal.topChannel.calls)) : t('lb.personal.noUsage')))),
+          personal.trustedDays === false ? h('p', { className: 'ofm_note' }, t('lb.personal.approximate')) : null,
+          Number(personal.unknownCalls) > 0 ? h('p', { className: 'ofm_note' }, t('lb.personal.unknownCalls').replace('{n}', lbExact(personal.unknownCalls))) : null,
+          h('h4', null, t('lb.personal.chartTitle')),
+          h(LeaderboardBars, {
+            rows: days, valueOf: day => day.tokens, labelOf: day => String(day.day ?? '').slice(5),
+            title: t('lb.personal.chartAria').replace('{from}', days[0]?.day ?? '—').replace('{to}', days[days.length - 1]?.day ?? '—'),
+            empty: t('lb.personal.chartEmpty'),
+          }),
+          hasUsage ? null : h('p', { className: 'ofm_note' }, t('lb.personal.chartEmpty')),
+          h('div', { className: 'ofm_lb_sharegrid' },
+            h(LeaderboardShare, { title: t('lb.personal.modelsTitle'), hint: t('lb.personal.modelsCount').replace('{n}', lbExact(models.length)), rows: models, empty: t('lb.personal.modelsEmpty') }),
+            h(LeaderboardShare, { title: t('lb.personal.topChannel'), hint: t('lb.personal.localOnly'), rows: personal.channels, empty: t('lb.personal.noUsage') }))))
+    }
+
+    function LeaderboardLogin({ t, status, device, busy, onStart, onCancel }) {
+      const configured = status.data?.configured !== false
+      const localOnly = status.data?.localOnly === true
+      const verifyUrl = device ? lbHttpUrl(device.verificationUri) : undefined
+      return h(Section, { title: t('lb.auth.title'), hint: t('lb.auth.sub') },
+        h('div', { className: 'ofm_card ofm_lb_account' },
+          status.status === 'loading' && !status.data ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
+            : status.error && !status.data ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+              h('div', { style: { flex: 1 } }, h('b', null, t('lb.auth.failed')), h('div', null, lbFailure(t, status.error, t('lb.error.status')))),
+              h(Button, { kind: 'ghost', onClick: () => void status.reload() }, t('lb.common.retry')))
+              : !configured || localOnly ? h('p', { className: 'ofm_note' }, localOnly ? t('lb.account.localOnly') : t('lb.account.notConfigured'))
+                : device ? h(Fragment, null,
+                  h('p', { className: 'ofm_note' }, t('lb.auth.codeLabel')),
+                  h('div', { className: 'ofm_lb_code' }, device.userCode),
+                  verifyUrl ? h('a', { className: 'ofm_linkbtn', href: verifyUrl, target: '_blank', rel: 'noopener noreferrer' }, t('lb.auth.open'))
+                    : h('p', { className: 'ofm_note' }, t('lb.auth.openFallback')),
+                  h('p', { className: 'ofm_note' }, t('lb.auth.codeHint')),
+                  h('div', { className: 'ofm_row' },
+                    h('span', { className: 'ofm_note' }, t('lb.auth.expires').replace('{time}', lbTime(device.expiresAt))),
+                    h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onCancel }, busy === 'cancel' ? '…' : t('lb.auth.cancel'))))
+                  : h(Fragment, null,
+                    h('p', { className: 'ofm_note' }, t('lb.auth.copy')),
+                    h(Button, { disabled: busy !== '', onClick: onStart }, busy === 'start' ? t('lb.auth.starting') : t('lb.auth.signIn')),
+                    h('p', { className: 'ofm_note' }, t('lb.auth.security')))))
+    }
+
+    function LeaderboardConsent({ t, status, form, editForm, busy, onSave, onLogout, onDelete, confirmDelete, setConfirmDelete }) {
+      const user = status.data?.user
+      const nicknameIssue = form.nickname ? lbNicknameIssue(form.nickname) : null
+      const publicBlocked = form.public && (!form.contribute || Boolean(nicknameIssue) || form.nickname.trim() === '')
+      const publicLabel = form.public ? t('lb.account.publicOn') : form.contribute ? t('lb.account.publicOff') : t('lb.account.anonymous')
+      return h(Section, { title: t('lb.account.title'), hint: t('lb.account.sub') },
+        h('div', { className: 'ofm_card ofm_lb_account' },
+          h('div', { className: 'ofm_lb_cardhead' },
+            h('div', null, h('h3', null, form.nickname.trim() || t('lb.account.member')), h('span', { className: 'ofm_note' },
+              user?.createdAt ? t('lb.account.joined').replace('{time}', lbTime(user.createdAt)) : t('lb.auth.signedIn'))),
+            h('span', { className: 'ofm_lb_you' }, publicLabel)),
+          h('label', { className: 'ofm_lb_check' },
+            h('input', { type: 'checkbox', checked: form.contribute, disabled: busy !== '', onChange: event => editForm({ contribute: event.target.checked, public: event.target.checked ? form.public : false }) }),
+            h('span', null, t('lb.account.contribute'))),
+          h('p', { className: 'ofm_note' }, t('lb.account.contributeHint')),
+          h('label', { className: 'ofm_lb_check' },
+            h('input', { type: 'checkbox', checked: form.public, disabled: busy !== '' || !form.contribute, onChange: event => editForm({ public: event.target.checked }) }),
+            h('span', null, t('lb.account.public'))),
+          h('p', { className: 'ofm_note' }, publicBlocked ? t('lb.account.publicBlocked') : t('lb.account.publicHint')),
+          h('label', { className: 'ofm_lb_field' }, h('span', null, t('lb.account.nickname')),
+            h('input', {
+              className: 'ofm_input', value: form.nickname, maxLength: 24, disabled: busy !== '',
+              placeholder: t('lb.account.nicknamePlaceholder'), 'aria-invalid': nicknameIssue ? 'true' : undefined,
+              onChange: event => editForm({ nickname: event.target.value }),
+            })),
+          nicknameIssue ? h('p', { className: 'ofm_note' }, lbNicknameText(t, nicknameIssue)) : h('p', { className: 'ofm_note' }, t('lb.account.nicknameHint')),
+          h('div', { className: 'ofm_row' },
+            h(Button, { disabled: busy !== '', onClick: onSave }, busy === 'consent' ? t('lb.account.saving') : t('lb.account.save'))),
+          status.data?.lastError ? h('p', { className: 'ofm_note' }, t('lb.account.lastError').replace('{message}', String(status.data.lastError.message ?? status.data.lastError.code ?? ''))) : null,
+          h('div', { className: 'ofm_row' },
+            h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onLogout }, busy === 'logout' ? t('lb.account.loggingOut') : t('lb.account.logout'))),
+          h('div', { className: 'ofm_lb_danger' },
+            h('div', null, h('b', null, t('lb.account.delete')), h('p', { className: 'ofm_note' }, t('lb.account.deleteHint'))),
+            confirmDelete ? h('div', { className: 'ofm_row' },
+              h('span', { className: 'ofm_note' }, t('lb.account.deleteConfirm')),
+              h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onDelete }, busy === 'delete' ? t('lb.account.deleting') : t('lb.account.confirmDelete')),
+              h(Button, { kind: 'ghost', disabled: busy !== '', onClick: () => setConfirmDelete(false) }, t('lb.common.cancel')))
+              : h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onDelete }, t('lb.account.deleteAction')))))
+    }
+
+    function LeaderboardPage(props) {
+      const { t } = props
+      const [period, setPeriod] = useState('today')
+      const status = useLeaderboardResource(() => api('/leaderboard/status', { timeout: 15000 }), [])
+      const overview = useLeaderboardResource(() => api('/leaderboard/overview', { timeout: 20000 }), [])
+      const top = useLeaderboardResource(() => api(`/leaderboard/top?period=${encodeURIComponent(period)}`, { timeout: 20000 }), [period])
+      const me = useLeaderboardResource(() => api(`/leaderboard/me?period=${encodeURIComponent(period)}`, { timeout: 20000 }), [period])
+      const [form, setForm] = useState(LB_EMPTY_FORM)
+      const [formDirty, setFormDirty] = useState(false)
+      const [device, setDevice] = useState(undefined)
+      const [deviceDismissed, setDeviceDismissed] = useState(false)
+      const [busy, setBusy] = useState('')
+      const [refreshing, setRefreshing] = useState(false)
+      const [notice, setNotice] = useState('')
+      const [actionError, setActionError] = useState('')
+      const [confirmDelete, setConfirmDelete] = useState(false)
+      const signedIn = status.data?.signedIn === true
+      const deviceNow = deviceDismissed ? undefined : device ?? status.data?.device ?? undefined
+      const myRank = me.data?.public === true && Number.isSafeInteger(me.data.rank) ? me.data.rank : null
+      const stale = Boolean(overview.data?.stale || top.data?.stale)
+      const staleTime = top.data?.stale ? top.data.fetchedAt : overview.data?.stale ? overview.data.fetchedAt : undefined
+      const entries = top.data?.entries ?? []
+      const mine = entry => myRank !== null && entry?.rank === myRank
+
+      useEffect(() => {
+        if (formDirty) return
+        const user = status.data?.user
+        setForm(user ? { contribute: user.contribute === true, public: user.public === true, nickname: user.nickname ?? '' } : LB_EMPTY_FORM)
+      }, [status.data?.user, formDirty])
+
+      // 只在设备登录挂起时轮询；页面卸载、成功或取消都会清掉这唯一一个 interval。
+      useEffect(() => {
+        if (!deviceNow) return undefined
+        let alive = true
+        let polling = false
+        const tick = async () => {
+          if (polling || document.hidden) return
+          polling = true
+          try {
+            const value = await api('/leaderboard/auth/poll', { timeout: 20000 })
+            if (!alive) return
+            if (value?.status === 'ok') {
+              setDeviceDismissed(true); setDevice(undefined); setNotice(t('lb.auth.success')); setActionError('')
+              await status.reload(true)
+              void overview.reload(true); void top.reload(true); void me.reload(true)
+            } else if (value?.status === 'idle' || value?.status === 'expired' || value?.status === 'denied') {
+              setDeviceDismissed(true); setDevice(undefined)
+              if (value.status !== 'idle') setActionError(value.status === 'expired' ? t('lb.auth.expiredHint') : t('lb.auth.deniedHint'))
+              await status.reload(true)
+            } else if (value?.status === 'pending' && Number(value.interval) > 0 && Number(value.interval) !== Number(deviceNow.interval)) {
+              setDevice({ ...deviceNow, interval: Number(value.interval) })
+            }
+          } catch (error) {
+            if (!alive) return
+            setActionError(lbFailure(t, error, t('lb.error.authPoll')))
+            if (error?.status === 401 || error?.status === 404) {
+              setDeviceDismissed(true); setDevice(undefined); await status.reload(true)
+            }
+          } finally { polling = false }
+        }
+        const timer = setInterval(() => { void tick() }, Math.max(3, Number(deviceNow.interval) || 5) * 1000)
+        return () => { alive = false; clearInterval(timer) }
+      }, [deviceNow, status.reload, overview.reload, top.reload, me.reload, t])
+
+      const refresh = async () => {
+        if (refreshing) return
+        setRefreshing(true); setNotice(''); setActionError('')
+        try {
+          await Promise.all([status.reload(true), overview.reload(true), top.reload(true), me.reload(true)])
+        } finally { setRefreshing(false) }
+      }
+
+      const act = async (name, fallback, work) => {
+        if (busy !== '') return
+        setBusy(name); setActionError(''); setNotice('')
+        try { await work() } catch (error) { setActionError(lbFailure(t, error, fallback)) } finally { setBusy('') }
+      }
+
+      const startLogin = () => act('start', t('lb.error.authStart'), async () => {
+        const value = await post('/leaderboard/auth/start', undefined, 30000)
+        setDeviceDismissed(false); setDevice(value)
+        const verifyUrl = lbHttpUrl(value?.verificationUri)
+        if (verifyUrl) try { window.open(verifyUrl, '_blank', 'noopener,noreferrer') } catch { /* 弹窗被拦时下面仍保留链接 */ }
+        void status.reload(true)
+      })
+
+      const cancelLogin = () => act('cancel', t('lb.error.authCancel'), async () => {
+        await post('/leaderboard/auth/cancel', undefined, 20000)
+        setDeviceDismissed(true); setDevice(undefined)
+        await status.reload(true)
+      })
+
+      const editForm = patch => {
+        setFormDirty(true)
+        setForm(current => ({ ...current, ...patch }))
+      }
+
+      const saveConsent = () => {
+        const nickname = form.nickname.trim()
+        const issue = form.nickname ? lbNicknameIssue(form.nickname) : null
+        if (issue) { setActionError(lbNicknameText(t, issue)); return }
+        if (form.public && (!form.contribute || nickname === '')) { setActionError(t('lb.account.publicBlocked')); return }
+        return act('consent', t('lb.error.consent'), async () => {
+          const value = await post('/leaderboard/consent', {
+            contribute: form.contribute, public: form.contribute && form.public, nickname: nickname || null,
+          }, 20000)
+          const user = value?.user
+          if (user) setForm({ contribute: user.contribute === true, public: user.public === true, nickname: user.nickname ?? '' })
+          setNotice(t('lb.account.saved'))
+          if (await status.reload(true)) setFormDirty(false)
+          void overview.reload(true); void top.reload(true); void me.reload(true)
+        })
+      }
+
+      const logout = () => act('logout', t('lb.error.logout'), async () => {
+        await post('/leaderboard/logout', undefined, 20000)
+        setDeviceDismissed(true); setDevice(undefined); setForm(LB_EMPTY_FORM); setFormDirty(false); setConfirmDelete(false)
+        setNotice(t('lb.account.loggedOut'))
+        await status.reload(true)
+        void overview.reload(true); void top.reload(true); void me.reload(true)
+      })
+
+      const removeData = () => {
+        if (!confirmDelete) { setConfirmDelete(true); setActionError(''); return }
+        return act('delete', t('lb.error.delete'), async () => {
+          await post('/leaderboard/delete', undefined, 30000)
+          setDeviceDismissed(true); setDevice(undefined); setForm(LB_EMPTY_FORM); setFormDirty(false); setConfirmDelete(false)
+          setNotice(t('lb.account.deleted'))
+          await status.reload(true)
+          void overview.reload(true); void top.reload(true); void me.reload(true)
+        })
+      }
+
+      const serviceLabel = status.status === 'loading' && !status.data ? t('lb.status.connecting')
+        : status.data?.configured === false || status.data?.localOnly === true ? t('lb.status.notConfigured')
+          : status.status === 'error' && !status.data ? t('lb.status.unknown')
+            : stale ? t('lb.status.stale') : t('lb.status.live')
+      const serviceTone = stale || status.data?.configured === false || status.data?.localOnly === true || status.status === 'error' ? 'warn' : 'ok'
+      return h('div', { className: 'ofm_page ofm_lb' },
+        h(PageHero, { title: t('lb.title'), sub: t('lb.sub') },
+          h('div', { className: 'ofm_row' },
+            h(Pill, { tone: serviceTone }, serviceLabel),
+            h(Pill, null, signedIn ? t('lb.auth.signedIn') : t('lb.auth.title')),
+            h(Button, { disabled: refreshing, onClick: () => void refresh() }, refreshing ? t('lb.refreshing') : t('lb.refresh')))),
+        actionError !== '' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          h('div', { style: { flex: 1 } }, actionError),
+          h(Button, { kind: 'ghost', onClick: () => setActionError('') }, t('lb.common.dismiss'))) : null,
+        notice !== '' ? h('div', { className: 'ofm_callout', role: 'status' }, h('div', null, notice)) : null,
+        stale ? h('div', { className: 'ofm_callout', role: 'status' },
+          h('div', { style: { flex: 1 } }, h('b', null, t('lb.stale.title')), h('div', null, t('lb.stale.detail').replace('{time}', lbTime(staleTime)))),
+          h(Button, { kind: 'ghost', onClick: () => void refresh() }, t('lb.common.retry'))) : null,
+        h(Section, { title: t('lb.hero.title') }, h(LeaderboardOverview, { t, overview })),
+        h('div', { className: 'ofm_lb_layout' },
+          h('div', { className: 'ofm_lb_main' },
+            h(Section, { title: t('lb.board.title'), hint: t('lb.board.sub') },
+              h('div', { className: 'ofm_card ofm_lb_board' },
+                h('div', { className: 'ofm_row ofm_lb_controls' },
+                  h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('lb.tabs.period') },
+                    LB_PERIODS.map(value => h('button', {
+                      key: value, type: 'button', 'aria-pressed': period === value ? 'true' : 'false',
+                      onClick: () => setPeriod(value),
+                    }, t(LB_PERIOD_KEY[value])))),
+                  h('span', { className: 'ofm_note' }, t('lb.board.count').replace('{n}', lbExact(entries.length)))),
+                top.error && top.data ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+                  h('div', { style: { flex: 1 } }, lbFailure(t, top.error, t('lb.error.board'))),
+                  h(Button, { kind: 'ghost', onClick: () => void top.reload() }, t('lb.common.retry'))) : null,
+                top.status === 'loading' && !top.data ? h('div', { className: 'ofm_lb_skeleton' }, [0, 1, 2].map(index =>
+                  h('div', { key: index, className: 'ofm_skel', style: { minHeight: 118 } })))
+                  : !top.data ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+                    h('div', { style: { flex: 1 } }, h('b', null, t('lb.board.unavailable')), h('div', null, lbFailure(t, top.error, t('lb.board.unavailableHint')))),
+                    h(Button, { kind: 'ghost', onClick: () => void top.reload() }, t('lb.common.retry')))
+                    : entries.length === 0 ? h('div', { className: 'ofm_callout' },
+                      h('div', null, h('b', null, t('lb.empty.usersTitle')), h('div', null, t('lb.empty.usersCopy'))))
+                      : h(Fragment, null,
+                        h(LeaderboardPodium, { t, entries: entries.slice(0, 3), mine }),
+                        h(LeaderboardRows, { t, entries: entries.slice(3), mine }),
+                        h('p', { className: 'ofm_note' },
+                          `${t('lb.board.showing').replace('{n}', lbExact(Math.min(100, entries.length)))} · ${t('lb.board.generated').replace('{time}', lbTime(top.data.generatedAt))}`)),
+                top.data?.stale ? h('p', { className: 'ofm_note' }, t('lb.stale.detail').replace('{time}', lbTime(top.data.fetchedAt))) : null,
+                top.status === 'loading' && top.data ? h('p', { className: 'ofm_note' }, t('lb.loading.board')) : null))),
+          h('aside', { className: 'ofm_lb_side' },
+            h(LeaderboardRank, { t, status, me, period }),
+            signedIn ? h(LeaderboardConsent, { t, status, form, editForm, busy, onSave: saveConsent, onLogout: logout, onDelete: removeData, confirmDelete, setConfirmDelete })
+              : h(LeaderboardLogin, { t, status, device: deviceNow, busy, onStart: startLogin, onCancel: cancelLogin }),
+            h(LeaderboardPersonal, { t, me }))),
+        h('footer', { className: 'ofm_note ofm_lb_foot' },
+          h('span', null, t('lb.footnote.privacy')),
+          h('span', null, t('lb.footnote.ranking')),
+          h('span', null, t('lb.footnote.time'))))
+    }
     const LEDGER_EMPTY = () => ({ requests: 0, reportedRequests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, errors: 0 })
 
     /** Weighted merge of tree rows: averages are re-weighted by request count
@@ -13529,7 +14609,10 @@ function compareVersions(a, b) {
               onClick: () => setScope(key),
             }, key === 'today' ? t('dash.today') : t('dash.all')))),
           h(Button, { onClick: () => void ledger.reload() }, t('dash.refresh'))),
-        !loaded ? h('div', { className: 'ofm_chanwrap' }, [0, 1, 2].map(i => h('div', { className: 'ofm_skel', key: i, style: { minHeight: 120 } }))) : null,
+        ledger.status === 'error' ? h('div', { className: 'ofm_callout' },
+          h('div', null, `${t('dash.error')}: ${ledger.error}`),
+          h(Button, { onClick: () => void ledger.reload() }, t('dash.refresh'))) : null,
+        !loaded && ledger.status !== 'error' ? h('div', { className: 'ofm_chanwrap' }, [0, 1, 2].map(i => h('div', { className: 'ofm_skel', key: i, style: { minHeight: 120 } }))) : null,
         loaded ? h('div', { className: 'ofm_kpis' },
           h(KpiCard, { label: scope === 'today' ? t('dash.kpiToday') : t('dash.kpiScopeAll'), value: fmtInt(tokenTotal), sub: `${t('dash.input')} ${fmtInt(totals.inputTokens)} · ${t('dash.output')} ${fmtInt(totals.outputTokens)} · ${t('dash.reasoning')} ${fmtInt(totals.reasoningTokens)}` }),
           h(KpiCard, { label: t('dash.kpiCumulative'), value: fmtInt((cumulative.inputTokens ?? 0) + (cumulative.outputTokens ?? 0)), sub: `${t('dash.input')} ${fmtInt(cumulative.inputTokens)} · ${t('dash.output')} ${fmtInt(cumulative.outputTokens)} · ${t('dash.reasoning')} ${fmtInt(cumulative.reasoningTokens)}` }),
@@ -15352,10 +16435,12 @@ function compareVersions(a, b) {
         try {
           await post('/settings', patch)
           summary.reload(); stats.reload()
+          return true
         } catch (error) {
           // The route can refuse a patch — a routable forward bind, for one — and a
           // rejection nobody shows is a button that appears to do nothing.
           showToast({ title: t('settings.failed'), body: String(error?.message ?? error), tone: 'warn' })
+          return false
         } finally { setBusy(false) }
       }
       const bench = async model => {
@@ -15423,7 +16508,7 @@ function compareVersions(a, b) {
     // again. Keep the switch: a build without a reachable collector should be
     // able to hide the entry without deleting the implementation.
     const FEEDBACK_ENABLED = true
-    const TABS = ['free', 'guide', 'studio', 'eac', 'channels', 'aggregate', 'workspace', 'agents', 'profiles', 'extensions', 'saver', 'routing', 'quota', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
+    const TABS = ['free', 'guide', 'studio', 'eac', 'channels', 'aggregate', 'workspace', 'agents', 'profiles', 'extensions', 'saver', 'routing', 'quota', 'leaderboard', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
     const WORKSPACE_CSS = `
       .who{min-width:0}
@@ -15910,13 +16995,14 @@ function compareVersions(a, b) {
       const [disclaimerOpen, setDisclaimerOpen] = useState(false)
       useEffect(() => {
         let alive = true
-        api('/disclaimer')
+        const loadDisclaimer = () => api('/disclaimer')
           .then(payload => { if (alive) setDisclaimer(payload) })
-          .catch(() => { if (alive) setDisclaimer({ acknowledged: true }) })
+          .catch(() => { if (alive) setDisclaimer({ acknowledged: false, error: true }) })
+        loadDisclaimer()
         return () => { alive = false }
       }, [])
       useEffect(() => {
-        if (disclaimer === undefined) return
+        if (disclaimer === undefined || disclaimer.error === true) return
         if (disclaimer.acknowledged !== true) setDisclaimerOpen(true)
       }, [disclaimer])
       const shellRef = useRef(null)
@@ -15984,6 +17070,7 @@ function compareVersions(a, b) {
         ['saver', t('nav.tab.saver'), null],
         ['routing', t('nav.tab.routing'), data.catalog.filter(m => m.channel === 'combo').length],
         ['quota', t('nav.tab.quota'), null],
+        ['leaderboard', t('nav.tab.leaderboard'), null],
         ['ledger', t('nav.tab.ledger'), null],
         ['logs', t('nav.tab.logs'), null],
         ['gateway', t('nav.tab.gateway'), null],
@@ -15998,7 +17085,7 @@ function compareVersions(a, b) {
       const tabGroups = [
         ['models', t('nav.group.models'), ['free', 'guide', 'studio', 'eac', 'workspace']],
         ['channels', t('nav.group.channels'), ['channels', 'aggregate']],
-        ['quota', t('nav.group.quota'), ['quota', 'ledger']],
+        ['quota', t('nav.group.quota'), ['quota', 'leaderboard', 'ledger']],
         ['agent', t('nav.group.agent'), ['agents', 'profiles']],
         ['tuning', t('nav.group.tuning'), ['saver', 'routing', 'gateway']],
         ['extensions', t('nav.group.extensions'), ['extensions']],
@@ -16418,6 +17505,8 @@ function compareVersions(a, b) {
               ? h(RoutingPage, { t })
               : tab === 'quota'
                 ? h(QuotaPage, { t, ctx })
+              : tab === 'leaderboard'
+                ? h(LeaderboardPage, { t })
               : tab === 'ledger'
                 ? h(LedgerPage, { t, ctx })
                 : tab === 'logs'
@@ -16440,10 +17529,13 @@ function compareVersions(a, b) {
         h('footer', { className: 'ofm_shellfoot' },
           h('button', {
             type: 'button', className: 'ofm_linkbtn',
-            onClick: () => setDisclaimerOpen(true),
+            onClick: () => {
+              if (disclaimer !== undefined && disclaimer.error !== true) { setDisclaimerOpen(true); return }
+              api('/disclaimer').then(payload => { setDisclaimer(payload); setDisclaimerOpen(true) }).catch(() => {})
+            },
           }, t('disclaimer.reopen'))),
         cmdPalette,
-        disclaimerOpen && disclaimer !== undefined
+        disclaimerOpen && disclaimer !== undefined && disclaimer.error !== true
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })
           : null)
     }
@@ -16590,7 +17682,7 @@ function compareVersions(a, b) {
             : h('p', { className: 'ofm_note' }, t('loading'))),
         h(Section, { title: t('section.forward'), hint: t('section.forwardHint') }, h(Forward, { settings: data.settings, t, onApply: apply, busy })),
         h(Section, { title: t('section.egress'), hint: t('section.egressHint') }, h(Egress, { settings: data.settings, t, onApply: apply, busy })),
-        h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy })),
+        h(Section, { title: t('section.laneExits'), hint: t('section.laneExitsHint') }, h(LaneExits, { summary: data, t, onApply: apply, busy, reloadSummary: summary.reload })),
         h(Section, { title: t('section.prefs'), hint: t('section.prefsHint') }, h(Preferences, { summary: data, t, onApply: apply, busy, effects, toggleEffects })),
         h(Section, { title: t('section.news'), hint: t('section.newsHint') }, h(NewsPanel, { t })))
     }
@@ -16994,7 +18086,7 @@ function compareVersions(a, b) {
         link.href = url
         link.download = `ofm-extensions-${new Date().toISOString().slice(0, 10)}.json`
         link.click()
-        URL.revokeObjectURL(url)
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
         showToast({ title: t('ext.exportDone'), holdMs: 6000 })
       }
       /* 迁移助手：按清单逐个重装并恢复配置与启停；一个失败不拖累其余。 */
@@ -17519,12 +18611,9 @@ function compareVersions(a, b) {
     const PAGES = ['ann.performance', 'ann.preamble', 'ann.newlane', 'ann.models', 'ann.steps', 'ann.features', 'ann.updates']
 
     function announcementPortalHost() {
-      let host = document.querySelector('[data-ofm-announcement-root]')
-      if (host === null) {
-        host = document.createElement('div')
-        host.setAttribute('data-ofm-announcement-root', 'true')
-        document.body.appendChild(host)
-      }
+      const host = document.createElement('div')
+      host.setAttribute('data-ofm-announcement-root', 'true')
+      document.body.appendChild(host)
       return host
     }
 
@@ -17540,14 +18629,14 @@ function compareVersions(a, b) {
     function Disclaimer(props) {
       const { t, onClose } = props
       const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
       const copy = props.copy
       const dismiss = async () => {
         if (busy) return
         setBusy(true)
-        try { await post('/disclaimer/ack') } catch { /* ack is best effort */ }
-        onClose()
+        try { await post('/disclaimer/ack'); onClose() } catch (reason) { setError(String(reason?.message ?? reason)); setBusy(false) }
       }
-      const host = announcementPortalHost()
+      const [host] = useState(() => announcementPortalHost())
       useEffect(() => () => {
         if (host.parentNode !== null) host.parentNode.removeChild(host)
       }, [host])
@@ -17563,6 +18652,7 @@ function compareVersions(a, b) {
               h('p', null, section.body)))),
           h('div', { className: 'ofm_annfoot' },
             h('span', { className: 'ofm_note' }, t('disclaimer.version').replace('{n}', copy.version)),
+            error ? h('span', { className: 'ofm_note' }, ` · ${t('dash.error')}: ${error}`) : null,
             h('span', { className: 'spacer' }),
             h(Button, { kind: 'primary', disabled: busy, onClick: dismiss }, busy ? t('disclaimer.saving') : copy.accept)))), host)
     }
@@ -17576,7 +18666,7 @@ function compareVersions(a, b) {
          `document.elementFromPoint` over the next-page button returned BODY — the
          dialog could not be clicked at all. The full-viewport scrim already
          swallows every pointer event aimed at the app behind it. */
-      const host = acknowledged ? null : announcementPortalHost()
+      const [host] = useState(() => (acknowledged ? null : announcementPortalHost()))
       useEffect(() => () => {
         if (host && host.parentNode !== null) host.parentNode.removeChild(host)
       }, [host])
@@ -17976,7 +19066,7 @@ function compareVersions(a, b) {
     exports.inject = inject
     exports.name = 'our-free-model'
     // Headless test seams use the same stub React as scripts/client-lint.mjs.
-    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until, showUpdateToast, showUpdatePrompt, updatePromptDue, dismissUpdatePrompt }
+    exports.__test = { parseSafeHtml, safeUrl, sanitizeStyle, htmlToDom, buildHeatCells, Heatmap, ChannelsPage, LeaderboardPage, SubagentAllowlistTools, UpgradePanel, useEacLogin, EacAuth, PicksPage, RecoCard, FeedbackPage, DICT, useChannelRpc, Shell, SubscriptionsPage, Disclaimer, OptionalWorkbenchPanel, NativeExtensionPagesPanel, CSS, reloadNoticePlan, announceReloadNotice, LaneLockBanner, Switch, ChannelCard, ago, until, showUpdateToast, showUpdatePrompt, updatePromptDue, dismissUpdatePrompt }
     return module.exports
   },
 })

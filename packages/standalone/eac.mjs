@@ -115,7 +115,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       return { ok: true }
     },
     async pool() {
-      if (poolCache && Date.now() - poolCache.at < 30000) return poolCache.data
+      if (poolCache && Date.now() - poolCache.at < 30000) return { ...poolCache.data, stale: false, fetchedAt: poolCache.at }
       const lane = credential()
       if (lane?.mode !== 'worker') throw Object.assign(new Error('no-lane'), { statusCode: 404 })
       try {
@@ -123,9 +123,9 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
         const data = await response.json()
         if (!response.ok || data?.ok !== true || !Number.isFinite(data.inflight)) throw new Error('gateway-status')
         poolCache = { data, at: Date.now() }
-        return data
+        return { ...data, stale: false, fetchedAt: poolCache.at }
       } catch {
-        if (poolCache && Date.now() - poolCache.at < 600000) return poolCache.data
+        if (poolCache && Date.now() - poolCache.at < 600000) return { ...poolCache.data, stale: true, fetchedAt: poolCache.at }
         throw Object.assign(new Error('unreachable'), { statusCode: 502 })
       }
     },

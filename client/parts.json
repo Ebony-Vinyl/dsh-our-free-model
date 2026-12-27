@@ -23,6 +23,7 @@
   "src/60-pages/33-feedback.js",
   "src/60-pages/40-channels.js",
   "src/60-pages/42-quota.js",
+  "src/60-pages/43-leaderboard.js",
   "src/60-pages/50-ledger.js",
   "src/60-pages/51-logs.js",
   "src/60-pages/52-gateway.js",

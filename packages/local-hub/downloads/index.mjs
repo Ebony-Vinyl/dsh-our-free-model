@@ -470,7 +470,13 @@ export async function createDownloadService({ dataDir, modelRoot = path.join(dat
     pause: digest => control(digest, 'paused'), cancel: digest => control(digest, 'cancelled'),
     async resume(digest, job) {
       check(); validateDigest(digest)
-      const row = records.get(digest) ?? validateRecord(JSON.parse(await fs.readFile(await boundary(root, `${digest}.json`), 'utf8')), digest)
+      let row = records.get(digest)
+      if (!row) {
+        const statePath = await boundary(root, `${digest}.json`)
+        let raw
+        try { raw = await fs.readFile(statePath, 'utf8') } catch (error) { if (error?.code === 'ENOENT') reject('DL_NOT_FOUND'); throw error }
+        try { row = validateRecord(JSON.parse(raw), digest) } catch (error) { if (error instanceof SyntaxError) reject('DL_STATE_INVALID'); throw error }
+      }
       if (row.external) return ensureExternal({ files: [{ name: row.name, size: row.size, sha256: row.upstreamSha256, urls: row.urls, redirectHosts: row.redirectHosts }] }, job)
       return ensure({ entryId: row.entryId, fileNames: [row.name] }, job)
     },

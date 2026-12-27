@@ -168,6 +168,7 @@ export function createGit({ exec, platform = process.platform } = {}) {
       let bytes
       try { bytes = await fs.readFile(full, signal ? { signal } : undefined) } catch {
         if (signal?.aborted) throw Object.assign(new Error('cancelled'), { code: 'CANCELLED' })
+        truncated = true
         continue
       }
       if (bytes.includes(0)) {

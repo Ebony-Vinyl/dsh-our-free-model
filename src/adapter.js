@@ -975,6 +975,8 @@ export class FreeModelAdapter {
         this.deps.recordUsage({
           at: attemptStarted,
           model: entry.id,
+          channel: sealed ? 'eac' : kilo ? 'kilo' : aggregate ? 'aggregate' : extension ? 'extension' : 'free',
+          provider: entry.providerId ?? (sealed ? 'eac' : ''),
           effort: resolveLevel(options.reasoningEffort, entry)?.id ?? '',
           ok,
           input: usage?.inputTokens ?? 0,

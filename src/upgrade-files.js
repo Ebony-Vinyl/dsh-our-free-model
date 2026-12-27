@@ -147,6 +147,16 @@ function sha256File(file) {
  * the new release dropped" would delete the pack's readiness records out from
  * under the harness's bundle validation on the first in-app upgrade.
  */
+// Directories and root files that are pure development source or repository
+// bookkeeping in this repository — never shipped plugin runtime code. A
+// zip/tar install or a checkout whose package.json#files is unreadable must
+// never back up or sweep these as "obsolete runtime files".
+const NON_RUNTIME_SOURCE_DIRS = ['client', 'contracts', 'server', 'market', 'config', 'test-fixtures', 'LICENSES', '工程控制']
+const NON_RUNTIME_ROOT_FILES = new Set(['AGENTS.md', 'PROJECT_STATE.md', 'START_NEXT_SESSION.md', 'CLAUDE.md'])
+const isNonRuntimeSourcePath = rel => {
+  const top = rel.split('/')[0]
+  return NON_RUNTIME_SOURCE_DIRS.includes(top) || NON_RUNTIME_ROOT_FILES.has(rel) || /\.test\.[^/]+$/.test(rel)
+}
 const REPOSITORY_SCAFFOLDING = ['feed', 'scripts', 'tests', 'docs', 'promo', 'node_modules', 'catalog', 'worker', 'vendor', 'packages', 'tsconfig.json']
 // Actual published runtime assets must participate in backup and rollback,
 // including when an upgrade crosses the 1.x/2.x boundary. Keep vendor source
@@ -358,14 +368,15 @@ function createAllowMatcher(realRoot, entries, { exact = [], prefixes = [], patt
  *  every shipped path to the explicit `package.json#files` entries (plus the
  *  runtime lists maintained above) so a future upgrade cannot classify tests,
  *  docs or local fixtures anywhere in the tree as obsolete. */
-function declaredRuntimeAllowlists(realRoot) {
-  if (!isSourceCheckout(realRoot)) return null
-  let entries
+function readDeclaredPackageEntries(realRoot) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(realRoot, 'package.json'), 'utf8'))
     if (!Array.isArray(pkg?.files)) return null
-    entries = pkg.files.filter(entry => typeof entry === 'string')
+    return pkg.files.filter(entry => typeof entry === 'string')
   } catch { return null }
+}
+
+function runtimeAllowlistsForEntries(realRoot, entries) {
   const includes = createAllowMatcher(realRoot, entries, {
     exact: ['package.json', ...VENDOR_RUNTIME_FILES, ...PLUGIN_SDK_RUNTIME_FILES, ...PACKAGE_RUNTIME_FILES],
     prefixes: ['packages/standalone/web/', 'packages/plugin-studio/web/', `${PLUGIN_SDK_GENERATED}/`],
@@ -389,6 +400,13 @@ function declaredRuntimeAllowlists(realRoot) {
   return { includes, dirs }
 }
 
+function declaredRuntimeAllowlists(realRoot) {
+  if (!isSourceCheckout(realRoot)) return null
+  const entries = readDeclaredPackageEntries(realRoot)
+  if (entries === null) return null
+  return runtimeAllowlistsForEntries(realRoot, entries)
+}
+
 /**
  * Walk a directory into relative file paths, skipping release scratch files and
  * anything that belongs to the repository rather than to the package.
@@ -397,11 +415,8 @@ function declaredRuntimeAllowlists(realRoot) {
  * `installStaged` must not delete the development copy's test suite or feed
  * directory as "a file the new release dropped".
  */
-function listPackageFiles(dir) {
+function listPackageFilesWithAllowlists(realRoot, runtimePlan) {
   const out = []
-  const realRoot = existingPackageRoot(dir)
-  if (realRoot === null) return out
-  const runtimePlan = declaredRuntimeAllowlists(realRoot)
   const runtimeAllowlists = runtimePlan?.dirs ?? null
   const visit = (current, rel) => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
@@ -410,8 +425,10 @@ function listPackageFiles(dir) {
       const child = path.join(current, entry.name)
       const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`
       if (LEGACY_PAYLOAD_DIRS.includes(childRel)) continue
-      if (entry.isDirectory()) visit(child, childRel)
-      else if (entry.isFile() && (!runtimePlan || runtimePlan.includes(childRel))) out.push(childRel)
+      if (entry.isDirectory()) {
+        if (rel === '' && NON_RUNTIME_SOURCE_DIRS.includes(entry.name)) continue
+        visit(child, childRel)
+      } else if (entry.isFile() && !isNonRuntimeSourcePath(childRel) && (!runtimePlan || runtimePlan.includes(childRel))) out.push(childRel)
     }
   }
   visit(realRoot, '')
@@ -429,6 +446,12 @@ function listPackageFiles(dir) {
   out.push(...listContainedRuntimeDir(realRoot, 'vendor/ofm-native', name => NATIVE_BUNDLE_ARCHIVE.test(name)))
   out.push(...listContainedRuntimeDir(realRoot, PLUGIN_SDK_GENERATED, isGeneratedSdkFile))
   return [...new Set(out)]
+}
+
+function listPackageFiles(dir) {
+  const realRoot = existingPackageRoot(dir)
+  if (realRoot === null) return []
+  return listPackageFilesWithAllowlists(realRoot, declaredRuntimeAllowlists(realRoot))
 }
 
 function listContainedRuntimeTree(realRoot, directory, allowed = null) {
@@ -474,6 +497,9 @@ function listLegacyPayloadFiles(realRoot) {
 
 function obsoletePackageFiles(realRoot, kept) {
   if (realRoot === null) return []
+  // A source checkout without a manifest allowlist carries uncommitted local
+  // work beside the runtime; refuse to sweep any ordinary file.
+  if (isSourceCheckout(realRoot) && readDeclaredPackageEntries(realRoot) === null) return []
   const obsolete = listPackageFiles(realRoot).filter(rel => !kept.has(rel))
   for (const rel of obsolete) assertSafePackageTarget(realRoot, rel)
   return obsolete
@@ -552,8 +578,8 @@ function packageSnapshot(dir) {
 
 function verifySnapshot(dir, snapshot, pendingEntry = false) {
   const realRoot = existingPackageRoot(dir)
-  const paths = realRoot === null ? [] : listPackageFiles(realRoot).sort()
-  if (paths.join('\n') !== snapshot.files.map(file => file.path).sort().join('\n')) {
+  const expected = new Set(snapshot.files.map(file => file.path))
+  if (realRoot !== null && obsoletePackageFiles(realRoot, expected).length > 0) {
     throw new Error('rollback file set mismatch')
   }
   for (const file of snapshot.files) {
@@ -825,7 +851,11 @@ async function installStagedFiles(stageDir, pkgDir, files, onStart, recovery) {
     }
   }
   const kept = new Set(files)
-  const obsolete = [...obsoletePackageFiles(realPkgRoot, kept), ...listLegacyPayloadFiles(realPkgRoot).filter(rel => !kept.has(rel))]
+  const obsolete = [
+    ...obsoletePackageFiles(realPkgRoot, kept),
+    ...listLegacyPayloadFiles(realPkgRoot).filter(rel => !kept.has(rel)),
+  ]
+  for (const rel of obsolete) assertSafePackageTarget(realPkgRoot, rel)
   // The caller records the transaction only after the read-only preflight.
   onStart?.()
   realPkgRoot ??= createPackageRoot(pkgDir)

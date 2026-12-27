@@ -18,7 +18,7 @@
     function Forward(props) {
       const { settings, t, onApply, busy } = props
       const [draft, setDraft] = useState(settings.forward)
-      useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running])
+      useEffect(() => setDraft(settings.forward), [settings.forward?.enabled, settings.forward?.host, settings.forward?.port, settings.forward?.running, settings.forward?.actualPort, settings.forward?.error, settings.forward?.notice, settings.forward?.lan?.enabled, settings.forward?.lan?.port, settings.forward?.lan?.running, settings.forward?.lan?.actualPort, settings.forward?.lan?.error])
       const [key, setKey] = useState('')
       const [shown, setShown] = useState(false)
       const [copied, setCopied] = useState('')

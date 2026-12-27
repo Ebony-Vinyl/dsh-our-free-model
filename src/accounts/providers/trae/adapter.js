@@ -162,7 +162,7 @@ export function createTraeAdapter(deps) {
     ))
 
     // The routing channel is a per-model fact; the static table is the only local source.
-    const route = FALLBACK_MODELS.find(row => row.id === model)
+    const route = modelCatalog.find(row => row.id === model) ?? FALLBACK_MODELS.find(row => row.id === model)
     const functionName = route?.function ?? DEFAULT_FUNCTION
 
     let refreshed = false
@@ -432,6 +432,7 @@ export function createTraeAdapter(deps) {
 /** @param {unknown} content */
 function flatten(content) {
   if (typeof content === 'string') return content
+  if (content !== null && typeof content === 'object' && typeof content.text === 'string') return content.text
   if (Array.isArray(content)) {
     return content.map(part => (typeof part === 'string' ? part : typeof part?.text === 'string' ? part.text : '')).join('')
   }

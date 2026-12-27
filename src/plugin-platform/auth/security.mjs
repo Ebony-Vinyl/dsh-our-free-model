@@ -20,12 +20,19 @@ function systemCommand(name) {
   return path.join(root, 'System32', ...(name === 'powershell.exe' ? ['WindowsPowerShell', 'v1.0', name] : [name]))
 }
 async function currentSid() {
-  sidPromise ??= execute(systemCommand('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], processOptions)
-    .then(({ stdout }) => {
-      const sid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0]
-      if (!sid) fail('AUTH_STORAGE_UNSAFE')
-      return sid
-    })
+  if (sidPromise === undefined) {
+    const pending = execute(systemCommand('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], processOptions)
+      .then(({ stdout }) => {
+        const sid = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0]
+        if (!sid) fail('AUTH_STORAGE_UNSAFE')
+        return sid
+      })
+      .catch(error => {
+        if (sidPromise === pending) sidPromise = undefined
+        throw error
+      })
+    sidPromise = pending
+  }
   return sidPromise
 }
 const isAdministrator = createWindowsAdministratorCheck({ execute, whoami: () => systemCommand('whoami.exe'), options: processOptions })

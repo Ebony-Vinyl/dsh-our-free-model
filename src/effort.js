@@ -111,7 +111,10 @@ function ceilingOf(entry, model) {
  * @returns {number} tokens
  */
 export function budgetFor(level, model, requested, fallback) {
-  if (model?.declaredMetadata) return Number.isFinite(usableTokens(requested)) ? Math.min(requested, model.maxOutput ?? Infinity) : undefined
+  if (model?.declaredMetadata) {
+    const capacity = declaredOutputCapacity(model)
+    return Number.isFinite(usableTokens(requested)) ? Math.min(requested, capacity ?? Infinity) : undefined
+  }
   // A ceiling that is not a positive number is *no* ceiling. Without this, the
   // settings page's own cleared input — `Number('') || 0` — reached the wire as
   // `min(model capacity, 0)`, and every turn of every model silently came back
@@ -130,6 +133,14 @@ export function budgetFor(level, model, requested, fallback) {
   const ceiling = ceilingOf(resolveLevel(level, model), model)
   if (ceiling === undefined) return Math.max(MIN_BUDGET, Math.trunc(capacity))
   return Math.max(MIN_BUDGET, Math.trunc(Math.min(ceiling, capacity)))
+}
+
+/** First positive finite output ceiling a declared-metadata row carries. */
+function declaredOutputCapacity(model) {
+  for (const candidate of [model?.maxOutput, model?.maxOutputTokens, model?.limit?.output]) {
+    if (Number.isFinite(candidate) && candidate > 0) return candidate
+  }
+  return undefined
 }
 
 /** A caller-supplied token ceiling, or "none" when it is not a positive number. */

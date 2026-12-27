@@ -142,6 +142,7 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
           const usage = outcome.usage
           recordUsage(stats, {
             model: request.model, at: Date.now(), input: usage?.prompt_tokens ?? 0, output: usage?.completion_tokens ?? 0,
+            channel: 'channel', provider: typeof request.model === 'string' ? request.model.split('/')[0] : '',
             reasoning: usage?.completion_tokens_details?.reasoning_tokens ?? 0, cacheRead: usage?.prompt_tokens_details?.cached_tokens ?? 0,
             ok, origin: 'forward', ttftMs: first ? first - started : undefined,
             decodeMs: first ? Date.now() - first : 0, decodeTokens: usage?.completion_tokens ?? 0,

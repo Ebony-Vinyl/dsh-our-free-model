@@ -1,12 +1,9 @@
     const PAGES = ['ann.performance', 'ann.preamble', 'ann.newlane', 'ann.models', 'ann.steps', 'ann.features', 'ann.updates']
 
     function announcementPortalHost() {
-      let host = document.querySelector('[data-ofm-announcement-root]')
-      if (host === null) {
-        host = document.createElement('div')
-        host.setAttribute('data-ofm-announcement-root', 'true')
-        document.body.appendChild(host)
-      }
+      const host = document.createElement('div')
+      host.setAttribute('data-ofm-announcement-root', 'true')
+      document.body.appendChild(host)
       return host
     }
 
@@ -22,14 +19,14 @@
     function Disclaimer(props) {
       const { t, onClose } = props
       const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
       const copy = props.copy
       const dismiss = async () => {
         if (busy) return
         setBusy(true)
-        try { await post('/disclaimer/ack') } catch { /* ack is best effort */ }
-        onClose()
+        try { await post('/disclaimer/ack'); onClose() } catch (reason) { setError(String(reason?.message ?? reason)); setBusy(false) }
       }
-      const host = announcementPortalHost()
+      const [host] = useState(() => announcementPortalHost())
       useEffect(() => () => {
         if (host.parentNode !== null) host.parentNode.removeChild(host)
       }, [host])
@@ -45,6 +42,7 @@
               h('p', null, section.body)))),
           h('div', { className: 'ofm_annfoot' },
             h('span', { className: 'ofm_note' }, t('disclaimer.version').replace('{n}', copy.version)),
+            error ? h('span', { className: 'ofm_note' }, ` · ${t('dash.error')}: ${error}`) : null,
             h('span', { className: 'spacer' }),
             h(Button, { kind: 'primary', disabled: busy, onClick: dismiss }, busy ? t('disclaimer.saving') : copy.accept)))), host)
     }
@@ -58,7 +56,7 @@
          `document.elementFromPoint` over the next-page button returned BODY — the
          dialog could not be clicked at all. The full-viewport scrim already
          swallows every pointer event aimed at the app behind it. */
-      const host = acknowledged ? null : announcementPortalHost()
+      const [host] = useState(() => (acknowledged ? null : announcementPortalHost()))
       useEffect(() => () => {
         if (host && host.parentNode !== null) host.parentNode.removeChild(host)
       }, [host])

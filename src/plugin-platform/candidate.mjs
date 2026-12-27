@@ -269,7 +269,9 @@ export async function openCandidateHost({ directory, options, extensions, ready,
     for (const registration of options.trustedProviders ?? []) {
       const local = new Map(), identity = JSON.stringify([registration.packageId, registration.providerId])
       for (const [id, signer] of Object.entries(registration.signers ?? {})) {
-        if (typeof signer !== 'function' || Object.hasOwn(signers, id)) throw platformError('CANDIDATE_SIGNER_IDENTITY_MISMATCH')
+        // One host factory serves every providerId in its package, so the same
+        // local signer name legitimately appears in each provider's entry.
+        if (typeof signer !== 'function') throw platformError('CANDIDATE_SIGNER_IDENTITY_MISMATCH')
         const scopedId = `ofm:${registration.packageId}:${registration.providerId}:${id}`
         if (Object.hasOwn(signers, scopedId)) throw platformError('CANDIDATE_SIGNER_IDENTITY_MISMATCH')
         signers[scopedId] = (draft, context) => signer(draft, { ...context, packageId: registration.packageId, providerId: registration.providerId })

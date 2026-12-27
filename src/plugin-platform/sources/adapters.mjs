@@ -82,7 +82,10 @@ function legacy(document, { limits, policy, source, mirror }) {
     const exclusion = admitted(raw, policy)
     if (exclusion) { exclusions.push({ ...exclusion, version: manifest.version }); continue }
     const files = []
-    if (manifest.main) files.push({ path: manifest.main, ...raw.main })
+    if (manifest.main) {
+      const mainDescriptor = typeof raw.main === 'object' && raw.main !== null && !Array.isArray(raw.main) ? raw.main : {}
+      files.push({ ...mainDescriptor, path: manifest.main })
+    }
     need(raw.ui?.files === undefined || Array.isArray(raw.ui.files), 'INVALID_LEGACY_FILES')
     files.push(...(raw.ui?.files ?? []))
     need(files.length > 0 && files.length <= limits.maxFiles, 'ARTIFACT_FILE_LIMIT'); uniquePaths(files.map(file => file.path))

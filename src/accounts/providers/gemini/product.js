@@ -283,7 +283,7 @@ export function looksLikeSignatureError(body) {
  */
 export function isSessionOverflow(body) {
   if (/context (?:window|length)/i.test(body)) return false
-  return /session[^.]{0,40}(?:exceeds|too (?:long|large))|exceeds the maximum number of tokens/i.test(body)
+  return /session[^.]{0,40}(?:exceeds|too (?:long|large))/i.test(body)
 }
 
 /** Does this body report a context-window overflow? */

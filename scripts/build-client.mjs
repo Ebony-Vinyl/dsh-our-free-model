@@ -10,6 +10,11 @@ export function readClientSource() {
   if (!Array.isArray(names) || names.length === 0 || new Set(names).size !== names.length) {
     throw new Error('client/parts.json must contain a nonempty, unique list of source fragments')
   }
+  const listed = new Set(names)
+  for (const file of fs.readdirSync(new URL('src/60-pages/', directory)).filter(name => name.endsWith('.js'))) {
+    const name = `src/60-pages/${file}`
+    if (!listed.has(name)) throw new Error(`client page fragment is not listed in parts.json: ${name}`)
+  }
   let startByte = 0
   let startLine = 1
   const parts = names.map(name => {

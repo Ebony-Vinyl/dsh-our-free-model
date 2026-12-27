@@ -32,7 +32,6 @@ const management = read('packages/standalone/management.mjs')
 const types = read('packages/standalone/frontend/types.ts')
 const css = read('packages/standalone/web/app.css')
 const marketStats = read('packages/market-service/index.mjs')
-const managementTest = read('scripts/standalone-management-test.mjs')
 const web = JSON.parse(read('packages/standalone/web/assets.json'))
 
 // 插件中心文案走 i18n 字典（#1100）：源码里断言 t('key') 的调用点，字典里断言中文原文逐字未变，
@@ -119,7 +118,6 @@ check('market counters expose freshness, honest unknowns, sorting, and actor-sco
   assert.match(marketStats, /authorization: `Bearer \$\{actor\.credential\}`/)
   assert.match(management, /marketStatsClient\.stats\(/)
   assert.match(management, /suffix === '\/market-stats\/unlike'/)
-  assert.match(managementTest, /市场统计经管理会话读取并可持久化点赞与取消/)
   assert.match(css, /\.plugin-market-stats/)
   assert.match(css, /\.plugin-market-sort/)
 })

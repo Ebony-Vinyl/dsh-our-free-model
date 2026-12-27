@@ -86,8 +86,20 @@ function filterProviders(state) {
 
 /** Vendor-status answers are keyed by provider id, so the excluded id goes too. */
 function filterUpstream(body) {
-  if (!body || typeof body !== 'object' || !body.providers || typeof body !== 'object') return body
-  for (const id of Object.keys(body.providers)) if (deniedId(id) || deniedText(id)) delete body.providers[id]
+  if (!body || typeof body !== 'object' || body.providers === null || body.providers === undefined) return body
+  const providers = body.providers
+  if (typeof providers === 'string') {
+    if (deniedId(providers) || deniedText(providers)) body.providers = []
+    return body
+  }
+  if (typeof providers !== 'object') return body
+  if (Array.isArray(providers)) {
+    body.providers = providers.filter(row => !(row !== null && typeof row === 'object'
+      ? deniedId(row.id) || deniedText(row.id) || deniedText(row.name) || deniedId(row.provider) || deniedText(row.provider)
+      : deniedId(row) || deniedText(row)))
+    return body
+  }
+  for (const id of Object.keys(providers)) if (deniedId(id) || deniedText(id)) delete providers[id]
   return body
 }
 

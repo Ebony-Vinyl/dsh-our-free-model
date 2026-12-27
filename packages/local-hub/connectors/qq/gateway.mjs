@@ -39,6 +39,19 @@ export function createGateway({ api, tokens, journal, onDispatch, onReady = () =
     if (stopped || reconnectTimer !== null) return
     detach()
     if (terminalAuth(error)) { fatal(error); return }
+    const nonTransport = ['INBOX_FULL', 'STORAGE', 'STORAGE_LOCKED'].includes(error?.code)
+    if (nonTransport) {
+      setStatus('degraded', error.code)
+      const delayMs = waitMs ?? Math.max(2000, Math.min(60_000, backoff(attempts % maxReconnects, random)))
+      attempts = Math.min(attempts + 1, maxReconnects)
+      reconnectTimer = timers.set(async () => {
+        reconnectTimer = null
+        if (stopped) return
+        try { if (invalidate) await journal.cursor(null, null); await connect() }
+        catch (cause) { reconnect(safeError(cause)) }
+      }, Math.max(1000, Math.min(3_600_000, delayMs)))
+      return
+    }
     if (readyAt && clock() - readyAt >= 60_000) attempts = 0
     readyAt = 0
     if (attempts >= maxReconnects) { fatal(new ConnectorError(error.code === 'SESSION_LIMIT' ? 'SESSION_LIMIT' : 'TRANSPORT')); return }
@@ -136,7 +149,7 @@ export function createGateway({ api, tokens, journal, onDispatch, onReady = () =
       let frame
       try { frame = JSON.parse(event.data) } catch { reconnect(new ConnectorError('GATEWAY_PROTOCOL')); return }
       if (frame.op === 11) { awaitingAck = false; return }
-      if (++queued > 64) { queued--; reconnect(new ConnectorError('INBOX_FULL')); return }
+      if (++queued > 64) { queued--; setStatus('degraded', 'INBOX_FULL'); return }
       frameTail = frameTail.then(() => handle(frame, mine)).catch(error => reconnect(safeError(error))).finally(() => { queued-- })
     })
     current.addEventListener('close', event => {

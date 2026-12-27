@@ -232,6 +232,8 @@ export function createOpenAiChatChannel(spec) {
         canRotateInBand: accountPool !== undefined && resolved.entry !== undefined,
         entry: resolved.entry,
         model,
+        accountPool,
+        cooldownMs,
         classifyInBand,
         shouldRotate,
         recordsCooldown,
@@ -290,6 +292,7 @@ export function createOpenAiChatChannel(spec) {
         // answer would be duplicated, so the failure stands.
         if (!delivered && context.canRotateInBand && context.shouldRotate(kind)) {
           if (context.recordsCooldown(kind) && context.entry !== undefined) {
+            await context.accountPool?.updateModelRateLimit(context.entry.id, context.model, now() + context.cooldownMs)
             // Surfaced as a queue error so the wrapper can rotate without losing the cause.
             throw new AccountError(`${provider}: in-band error (${kind})`, ACCOUNT_ERROR_CODES.QUEUE, { status: 200 })
           }

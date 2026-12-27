@@ -87,6 +87,7 @@
     "src/gemini.js",
     "src/http.js",
     "src/kilo.js",
+    "src/leaderboard",
     "src/local-optimize.js",
     "src/loopback-fetch.js",
     "src/magpie-engine.js",

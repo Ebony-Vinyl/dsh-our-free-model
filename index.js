@@ -97,6 +97,8 @@ import {
 import { builtinDescriptors } from './src/plugins.js'
 import { createMagpieModels, combineSubscriptionRuntimes } from './src/magpie-models.js'
 import { DISCLAIMER, DISCLAIMER_VERSION, disclaimerAcknowledged } from './src/disclaimer.js'
+import { createLeaderboard } from './src/leaderboard/service.mjs'
+import { createLeaderboardApi } from './src/leaderboard/api.mjs'
 
 export { fromOpenAiMessages } from './src/core.js'
 import { buildStats } from './src/core.js'
@@ -259,6 +261,10 @@ export function apply(ctx, config) {
       .then(options => { prepareCandidateDirectory(nativeDirectory, options); return { ...options, dataDir: nativeDirectory } })
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
+  let leaderboard
+  try { leaderboard = createLeaderboard({ dataDir, stats, logger }) }
+  catch (error) { logger.warn?.(`our-free-model leaderboard: disabled (${error?.code ?? 'INIT_FAILED'})`) }
+  leaderboard?.start()
   const previousInstalledVersion = String(settings.get().installedVersion ?? '')
   const releaseEacSettings = setEacSettingsReader(() => settings.get())
   ctx.effect(() => () => releaseEacSettings(), 'our-free-model: EAC settings')
@@ -1542,7 +1548,7 @@ export function apply(ctx, config) {
     logger.warn?.(`our-free-model: ${surface} admission rejected status=${status} source=${source} reason=${reason}`)
   }
   const api = createApiRoutes({
-    settings, stats, availability, catalog: () => modelRuntime.catalog, state, syncWatcher,
+    settings, stats, availability, leaderboard, catalog: () => modelRuntime.catalog, state, syncWatcher,
     refreshCatalog, refreshAvailability, syncForward, syncRelay, syncEgress, clearLaneBreaker, laneGate,
     extensions, marketStatsClient, nativeCandidate: managementCandidate,
     nativeChannels: () => nativeChannelSnapshot?.list() ?? [], studio: () => pluginStudio,
@@ -2055,6 +2061,7 @@ export function apply(ctx, config) {
     const closing = magpieEngine.close()
     const studioClosing = pluginStudio?.close()
     const marketClosing = marketStatsClient?.then(client => client?.close())
+    leaderboard?.dispose()
     modelRuntime.dispose()
     stores.dispose()
     return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing])
@@ -2456,6 +2463,7 @@ export function createApiRoutes(deps) {
     const studio = routePath === '/studio' || routePath.startsWith('/studio/') ? deps.studio?.() : null
     if (studio) return studio.handle(req, res, peer, deps.connection, deps.onAdmissionRejection)
     const rejection = rejectionFor(req, deps.connection, deps.onAdmissionRejection, peer)
+    const leaderboardApi = deps.leaderboard ? createLeaderboardApi(deps.leaderboard) : null
     const send = (status, payload) => {
       const body = JSON.stringify(payload)
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -2475,6 +2483,13 @@ export function createApiRoutes(deps) {
     })
     try {
       if (routePath.startsWith('/native/')) return await serveCandidateRpc(deps.nativeCandidate, req, res, routePath.slice('/native/'.length))
+      if (routePath === '/leaderboard' || routePath.startsWith('/leaderboard/')) {
+        if (leaderboardApi === null) return send(503, { error: { code: 'LEADERBOARD_UNAVAILABLE', message: 'Leaderboard is not enabled' } })
+        const suffix = routePath.slice('/leaderboard'.length) || '/'
+        const body = method === 'GET' || method === 'DELETE' ? {} : await readJson(req)
+        const result = await leaderboardApi.dispatch({ method, path: suffix, query: url.searchParams, body })
+        return send(result.status, result.body)
+      }
       if (routePath === '/engine/optional' && method === 'GET') {
         if (!deps.optionalWorkbench) return send(503, { error: 'MAGPIE_OPTIONAL_NOT_AVAILABLE' })
         return send(200, await deps.optionalWorkbench.snapshot())
@@ -2527,7 +2542,7 @@ export function createApiRoutes(deps) {
         return send(200, await deps.quota.view())
       }
       if (method === 'POST' && routePath === '/quota/refresh' && deps.quota) {
-        const body = await readJson(req)
+        const body = (await readJson(req)) ?? {}
         const controller = new AbortController()
         const abort = () => controller.abort()
         req.once('aborted', abort)
@@ -3237,6 +3252,7 @@ export function createApiRoutes(deps) {
         const abort = () => controller.abort(new UpstreamError('Text test cancelled', CODE.aborted))
         res.once?.('close', abort)
         try {
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { error: 'invalid body' })
           const result = await deps.testModel(String(body.model ?? ''), body.effort === undefined ? undefined : String(body.effort), { signal: controller.signal })
           if (!controller.signal.aborted) return send(200, result)
           return
