@@ -1566,11 +1566,14 @@ for (const rollback of [false, true]) {
   await checkAsync(`linked development installs never traverse, back up or delete desktop caches (rollback=${rollback})`, async () => {
     const pkg = makePackage(OLD)
     const data = makeDataDir()
-    const cache = path.join(pkg, 'packages')
+    // `packages/standalone/service.mjs` is a shipped runtime file, so the
+    // updater may enumerate `packages/standalone/`. The Rust build tree under
+    // `packages/desktop/src-tauri/target` is the separate product that must
+    // never be traversed, backed up or deleted.
+    const cache = path.join(pkg, 'packages', 'desktop', 'src-tauri', 'target')
     const sentinels = {
       'packages/desktop/src-tauri/target/debug/build/example/build_script_build.pdb': 'rust-cache-must-stay-on-original-drive',
       'packages/desktop/src-tauri/target/release/ofm-desktop.exe': 'desktop-program',
-      'packages/standalone/service.mjs': 'independent-product-source',
     }
     const originalReadDir = fs.readdirSync
     try {
@@ -1597,7 +1600,7 @@ for (const rollback of [false, true]) {
         await updater.apply({})
         assert.equal(updater.currentVersion(), NEW)
       }
-      assert.equal(fs.existsSync(path.join(updater.backupDir, 'packages')), false)
+      assert.equal(fs.existsSync(path.join(updater.backupDir, 'packages', 'desktop')), false)
       for (const [rel, value] of Object.entries(sentinels)) {
         assert.equal(fs.readFileSync(path.join(pkg, ...rel.split('/')), 'utf8'), value)
       }
@@ -3337,12 +3340,12 @@ await checkAsync('native bundle and plugin-sdk runtime assets are backed up, res
     'packages/standalone/embeddings-forward.mjs': Buffer.from('export const embeddings = "old";\n'),
     'packages/standalone/client-terminal.mjs': Buffer.from('export const terminal = "old";\n'),
     'packages/standalone/open-external.mjs': Buffer.from('export const external = "old";\n'),
+    'packages/standalone/service.mjs': Buffer.from('export const service = "old";\n'),
   }
   const scaffolding = {
     'vendor/ofm-native/bundles/dev/bundle.json': 'expanded dev bundle\n',
     'packages/plugin-sdk/src/vectors.mjs': 'test vectors\n',
     'packages/plugin-sdk/tests/contracts.test.mjs': 'sdk test\n',
-    'packages/standalone/service.mjs': 'standalone source\n',
     'packages/desktop/dev.txt': 'desktop source',
     'packages/plugin-sdk/scripts/local.mjs': 'sdk build script',
     'packages/local-hub/.git/config': 'git admin data',

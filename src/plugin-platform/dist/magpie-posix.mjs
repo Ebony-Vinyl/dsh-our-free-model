@@ -286,7 +286,7 @@ import { endianness } from "node:os";
 import { promisify } from "node:util";
 var exec = promisify(execFile);
 var toolsUnavailable = "MAGPIE_POSIX_TOOLS_UNAVAILABLE";
-var tools = { env: { LC_ALL: "C", PATH: "/usr/bin:/bin" }, timeout: 2e3, maxBuffer: 2 * 1024 * 1024 };
+var tools = { env: { LC_ALL: "C", PATH: "/usr/bin:/bin" }, timeout: 5e3, maxBuffer: 2 * 1024 * 1024 };
 var pidName = /^[1-9][0-9]*$/;
 var gone = (error) => error.code === "ENOENT" || error.code === "ESRCH";
 var darwinQuery = String.raw`
