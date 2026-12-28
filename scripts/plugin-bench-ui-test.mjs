@@ -61,8 +61,15 @@ function boot({ storage = new Map(), failStorage = false, fetchImpl, observeVisi
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }), Fragment: 'fragment',
     useState(initial) {
       const store = cells, index = cursor++
-      if (!(index in store)) store[index] = { value: typeof initial === 'function' ? initial() : initial }
-      return [store[index].value, value => { store[index].value = typeof value === 'function' ? value(store[index].value) : value; dirty = true }]
+      if (!(index in store)) {
+        const cell = { value: typeof initial === 'function' ? initial() : initial }
+        cell.set = value => {
+          const next = typeof value === 'function' ? value(cell.value) : value
+          if (!Object.is(next, cell.value)) { cell.value = next; dirty = true }
+        }
+        store[index] = cell
+      }
+      return [store[index].value, store[index].set]
     },
     useRef(initial) { return cells[cursor++] ??= { current: initial } },
     useMemo(factory, deps) { const index = cursor++; if (!cells[index] || changed(cells[index].deps, deps)) cells[index] = { value: factory(), deps }; return cells[index].value },
