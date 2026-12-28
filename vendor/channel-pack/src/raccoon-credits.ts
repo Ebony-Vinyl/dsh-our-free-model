@@ -46,6 +46,10 @@ interface Envelope {
   code: number
   message: string
   data: Record<string, unknown> | undefined
+  /** HTTP 状态码；网络或 JSON 解析失败时为 0。 */
+  status: number
+  /** 业务码是否明确成功：缺码兼容、数字 0 或字符串 "0" 为成功；其余（含字符串非零码）为失败。 */
+  codeOk: boolean
 }
 
 /** 解析信封；`code === 0` 为成功。 */
@@ -53,14 +57,17 @@ function parseEnvelope(payload: unknown, status: number): Envelope {
   const record = typeof payload === 'object' && payload !== null && !Array.isArray(payload)
     ? payload as Record<string, unknown>
     : {}
-  const code = typeof record.code === 'number' ? record.code : (status >= 400 ? status : 0)
+  const rawCode = record.code
+  const code = typeof rawCode === 'number' ? rawCode : (status >= 400 ? status : 0)
   const message = typeof record.message === 'string' && record.message.length > 0
     ? record.message
     : (typeof record.details === 'string' ? record.details : '')
   const data = typeof record.data === 'object' && record.data !== null && !Array.isArray(record.data)
     ? record.data as Record<string, unknown>
     : undefined
-  return { ok: code === 0, code, message, data }
+  // 缺码格式沿用历史成功兼容；显式业务码必须是数字 0 或字符串 "0"。
+  const codeOk = rawCode === undefined || rawCode === null || rawCode === 0 || rawCode === '0'
+  return { ok: code === 0, code, message, data, status, codeOk }
 }
 
 /** 读成有限数字；非法返回 undefined（**不编造 0**）。 */
@@ -99,6 +106,8 @@ async function requestJson(
       code: -1,
       message: error instanceof Error ? error.message : String(error),
       data: undefined,
+      status: 0,
+      codeOk: false,
     }
   }
 }
@@ -139,6 +148,10 @@ export async function fetchRaccoonCreditBalance(
     fetcher,
   )
   if (!envelope.ok || envelope.data === undefined) return null
+  // 余额读取额外要求 HTTP 2xx 且业务码明确成功（缺码兼容、数字 0 或字符串 "0"）。
+  // 非 2xx 即使响应体带 code:0，或 2xx 带字符串非零码（如 "200109"），
+  // 都不能把 available_points 当作有效余额展示；奖励与账单仍沿用 envelope.ok 的既有语义。
+  if (envelope.status < 200 || envelope.status >= 300 || !envelope.codeOk) return null
 
   const available = readNumber(envelope.data.available_points)
   // `available_points` 是核心字段：没有它就说明响应形状不对，不编造数字。

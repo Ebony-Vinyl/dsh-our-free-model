@@ -54,6 +54,7 @@ export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outl
     }
     assert.equal((await ctx['our-free-model:zcodeAuth'].current()).zcode_jwt, 'fixture-credits-jwt')
     assert.equal((await ctx['our-free-model:zcodeAuth'].status()).configured, true)
+    await verifyRaccoonBalanceEnvelope({ ctx, call, creds })
     creds.delete('FIXTURE_CREDITS_QODER')
     const missing = await call('credits.balances', { provider: 'qoder' })
     assert.equal(missing.value.accounts[0].balance, null)
@@ -102,6 +103,92 @@ export async function verifyChannelCreditsRpc({ ctx, call, creds, adapters, outl
     for (const provider of providers) {
       await ctx.accountPool.removeAccount(`fixture-credits-${provider}`)
       creds.delete(`FIXTURE_CREDITS_${provider.toUpperCase()}`)
+    }
+  }
+}
+
+/**
+ * #1479：商汤余额读取必须同时校验 HTTP 状态与业务码。
+ *
+ * 非 2xx 即使响应体带 code:0，或 2xx 带字符串非零码（如 "200109"），都不能
+ * 展示有效余额；保留历史缺码成功、合法 0 与正常余额，单行失败不影响同批其他行。
+ */
+async function verifyRaccoonBalanceEnvelope({ ctx, call, creds }) {
+  const originalFetch = globalThis.fetch
+  const balanceUrl = 'https://xiaohuanxiong.com/api/web/points/v1/balance'
+  const cases = [
+    ['http403-code0', 403, { code: 0, data: { available_points: 37 } }, null],
+    ['http503-code0', 503, { code: 0, data: { available_points: 37 } }, null],
+    ['http401-missing-code', 401, { data: { available_points: 37 } }, null],
+    ['http200-string-200109', 200, { code: '200109', message: 'fixture restricted', data: { available_points: 37 } }, null],
+    ['http200-string-500', 200, { code: '500', message: 'fixture failure', data: { available_points: 37 } }, null],
+    ['http200-string-nonnumeric', 200, { code: 'FIXTURE_FAIL', data: { available_points: 37 } }, null],
+    ['http200-number-200109', 200, { code: 200109, data: { available_points: 37 } }, null],
+    ['http200-missing-code', 200, { data: { available_points: 37 } }, 37],
+    ['http200-string-zero-code', 200, { code: '0', data: { available_points: 21 } }, 21],
+    ['http200-zero-balance', 200, { code: 0, data: { available_points: 0 } }, 0],
+    ['http200-normal-balance', 200, { code: 0, data: { available_points: 37, reward_points: 12, daily_points: 0, topup_points: 25 } }, 37],
+    ['http200-nonjson', 200, 'fixture-not-json', null],
+  ]
+  const fixtures = cases.map(([suffix, status, body, expectedTotal]) => {
+    const key = suffix.toUpperCase().replace(/[^A-Z0-9]/g, '_')
+    return {
+      suffix, status, body, expectedTotal,
+      accountId: `fixture-raccoon-balance-${suffix}`,
+      ref: `FIXTURE_RACCOON_BALANCE_${key}`,
+      token: `fixture-raccoon-token-${suffix}`,
+    }
+  })
+  const byToken = new Map(fixtures.map(fixture => [fixture.token, fixture]))
+  const requests = []
+  try {
+    for (const fixture of fixtures) {
+      creds.set(fixture.ref, { value: JSON.stringify({ access_token: fixture.token, token_type: 'Bearer' }) })
+      await ctx.accountPool.addAccount({
+        id: fixture.accountId, provider: 'raccoon', nickname: `隔离账号 ${fixture.suffix}`,
+        credentialRef: fixture.ref, enabled: true, refreshable: false, createdAt: 1,
+      })
+    }
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input instanceof Request ? input.url : input))
+      const headers = init.headers ?? {}
+      const auth = typeof headers.get === 'function'
+        ? headers.get('authorization')
+        : (headers.Authorization ?? headers.authorization)
+      const token = String(auth ?? '').replace(/^Bearer /, '')
+      requests.push({ url: url.href, method: init.method ?? 'GET', token })
+      if (url.href !== balanceUrl) throw new Error(`商汤余额替身收到未预期端点：${url.pathname}`)
+      const fixture = byToken.get(token)
+      if (fixture === undefined) throw new Error('商汤余额替身收到未预期凭据')
+      if (typeof fixture.body === 'string') return new Response(fixture.body, { status: fixture.status })
+      return Response.json(fixture.body, { status: fixture.status })
+    }
+    const result = await call('credits.balances', { provider: 'raccoon' })
+    assert.equal(result.ok, true)
+    const rows = new Map(result.value.accounts.map(row => [row.accountId, row]))
+    for (const fixture of fixtures) {
+      const row = rows.get(fixture.accountId)
+      assert.ok(row, `缺少 ${fixture.suffix} 的余额行`)
+      if (fixture.expectedTotal === null) {
+        assert.equal(row.balance, null, `${fixture.suffix}: 失败响应不得展示有效余额`)
+        assert.equal(row.error, '积分查询失败（凭据失效或响应异常）', `${fixture.suffix}: 失败行保留既有原因`)
+      } else {
+        assert.equal(row.balance?.total, fixture.expectedTotal, `${fixture.suffix}: 应保留有效余额或合法 0`)
+        assert.equal(row.error, undefined, `${fixture.suffix}: 成功行不应带错误`)
+      }
+    }
+    assert.equal(requests.length, fixtures.length, '每个商汤账号只应发起一次余额查询')
+    for (const request of requests) {
+      assert.equal(request.url, balanceUrl)
+      assert.equal(request.method, 'GET')
+      assert.ok(byToken.has(request.token), '余额查询应携带对应账号的 Bearer 凭据')
+    }
+    console.log('ok  #1479 Raccoon balance: non-2xx and string non-zero code rejected; missing code, zero and normal balances kept per row')
+  } finally {
+    globalThis.fetch = originalFetch
+    for (const fixture of fixtures) {
+      await ctx.accountPool.removeAccount(fixture.accountId)
+      creds.delete(fixture.ref)
     }
   }
 }

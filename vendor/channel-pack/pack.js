@@ -47647,10 +47647,12 @@ var RACCOON_LOGIN_REWARD_POINTS = 3e3;
 var RACCOON_LOGIN_REWARD_EVENT_NAME = "\u684C\u9762\u7AEF\u767B\u5F55\u5956\u52B1";
 function parseEnvelope(payload, status) {
   const record = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? payload : {};
-  const code = typeof record.code === "number" ? record.code : status >= 400 ? status : 0;
+  const rawCode = record.code;
+  const code = typeof rawCode === "number" ? rawCode : status >= 400 ? status : 0;
   const message = typeof record.message === "string" && record.message.length > 0 ? record.message : typeof record.details === "string" ? record.details : "";
   const data = typeof record.data === "object" && record.data !== null && !Array.isArray(record.data) ? record.data : void 0;
-  return { ok: code === 0, code, message, data };
+  const codeOk = rawCode === void 0 || rawCode === null || rawCode === 0 || rawCode === "0";
+  return { ok: code === 0, code, message, data, status, codeOk };
 }
 function readNumber3(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
@@ -47673,7 +47675,9 @@ async function requestJson(url, credential, product, init, fetcher) {
       ok: false,
       code: -1,
       message: error instanceof Error ? error.message : String(error),
-      data: void 0
+      data: void 0,
+      status: 0,
+      codeOk: false
     };
   }
 }
@@ -47699,6 +47703,7 @@ async function fetchRaccoonCreditBalance(product, credential, fetcher = fetch) {
     fetcher
   );
   if (!envelope.ok || envelope.data === void 0) return null;
+  if (envelope.status < 200 || envelope.status >= 300 || !envelope.codeOk) return null;
   const available2 = readNumber3(envelope.data.available_points);
   if (available2 === void 0) return null;
   const packages = [];
