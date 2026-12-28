@@ -25,7 +25,7 @@ class FakeStats {
 
 const ts = Date.parse('2026-12-27T04:00:00Z')
 
-function use(stats, model = 'local-model-1', channel = 'eac', provider = 'fixture', at = ts) {
+function use(stats, model = 'local-model-1', channel = 'eac', provider = 'fixture', at = new Date(2026, 11, 27, 12).getTime()) {
   recordUsage(stats, {
     at, model, channel, provider, ok: true, input: 100, output: 200, origin: 'harness',
     accountRef: { packageId: 'pkg', providerId: provider, accountId: 'acct' },
@@ -39,19 +39,32 @@ test('recordUsage keeps the existing local ledger only', () => {
   assert.equal('daysUtc8' in stats.value, false)
 })
 
-test('personalStats is computed locally and never uploaded', () => {
-  const stats = new FakeStats()
-  use(stats, 'local-model-1', 'eac', 'fixture', Date.parse('2026-12-26T17:00:00Z'))
-  use(stats, 'local-model-2', 'free', 'anonymous', Date.parse('2026-12-27T03:00:00Z'))
-  const value = personalStats(stats.value, ts)
-  assert.equal(value.totals.today.tokens, 600)
-  assert.equal(value.totals.all.tokens, 600)
-  assert.equal(value.days.length, 30)
-  assert.equal(value.models.length, 2)
-  assert.equal(value.channels.length, 1)
-  assert.equal(value.channels[0].name, 'unknown')
-  assert.equal(value.success.rate, 1)
-})
+// recordUsage stores local calendar days. personalStats looks up the UTC+8
+// day label, so only the local buckets with that label count toward today.
+for (const [zone, today, trusted] of [['Asia/Shanghai', 600, true], ['UTC', 300, false], ['America/Los_Angeles', 0, false]]) {
+  test(`personalStats keeps the local ledger and flags approximate days in ${zone}`, t => {
+    const previous = process.env.TZ
+    t.after(() => {
+      if (previous === undefined) delete process.env.TZ
+      else process.env.TZ = previous
+    })
+    process.env.TZ = zone
+    const stats = new FakeStats()
+    use(stats, 'local-model-1', 'eac', 'fixture', Date.parse('2026-12-26T17:00:00Z'))
+    use(stats, 'local-model-2', 'free', 'anonymous', Date.parse('2026-12-27T03:00:00Z'))
+    const value = personalStats(stats.value, ts)
+    assert.equal(value.trustedDays, trusted)
+    assert.equal(value.totals.today.tokens, today)
+    assert.equal(value.totals.all.tokens, 600)
+    assert.equal(value.days.length, 30)
+    assert.equal(value.days.at(-1).day, '2026-12-27')
+    assert.equal(value.days.at(-1).tokens, today)
+    assert.equal(value.models.length, 2)
+    assert.equal(value.channels.length, 1)
+    assert.equal(value.channels[0].name, 'unknown')
+    assert.equal(value.success.rate, 1)
+  })
+}
 
 const endpoint = 'http://127.0.0.1:4320/leaderboard'
 const token = 'session-secret-fixture'
