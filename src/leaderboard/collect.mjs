@@ -1,6 +1,7 @@
 /**
- * Local personal summary only. The leaderboard itself is counted server-side
- * from EAC/Sub2API keys; this module never uploads anything.
+ * Legacy ledger compatibility fixture for scripts/leaderboard-test.mjs.
+ * Still listed in the standalone package, with no production callers.
+ * The host reads rankings exclusively from the remote leaderboard.
  */
 
 import { channelFor, dimension, parseModelIdentity, providerFor } from './dimensions.mjs'

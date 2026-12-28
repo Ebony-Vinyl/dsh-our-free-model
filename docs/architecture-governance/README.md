@@ -74,6 +74,8 @@
 | F06 artifact canonical | 扩展仓 `scripts/artifact-lib/`；主仓 consumer 是锁定副本 | 只通过黄金向量对齐，不改生产实现 |
 | 浏览器半端共享页面 | `client.js`（生成物）与 `client/`（源码分片） | 独立端通过 `scripts/lib/standalone-shared-ui.mjs` 装配；禁止再复制一份页面实现 |
 | 任务选模事实筛选与排序 | `src/model-guide.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一纯函数，只使用目录事实与本机测量，不计算模型质量分 |
+| 排行榜页面状态、登录轮询与授权门禁 | `src/leaderboard-session.js` | 桌面直接导入；插件由 `scripts/build-client.mjs` 嵌入同一实现。只调用 `docs/leaderboard/LOCAL-API.md` 的本地接口，不含界面与文案，服务端规则仍以 `src/leaderboard/` 为准 |
+| 排行榜宿主会话、注销与数据投影 | `src/leaderboard/api.mjs` → `service.mjs`、`local-store.mjs`、`client.mjs`、`dimensions.mjs` | 两端共用宿主检查，会话库独立于扩展账号。旧 `collect.mjs` 只保留给 `scripts/leaderboard-test.mjs` 的本机账本兼容回归，独立端打包清单仍包含它，生产入口无调用。榜单和个人名次仅使用远端结果。 |
 | 启停可选 Magpie 工作台 | `src/magpie/product.mjs` → `src/magpie/host-launcher.mjs` / `src/magpie/launcher.mjs` | 两个产品入口共用；POSIX 由私有登记表确认进程和端口；Windows 延迟到显式启用时，使用宿主审阅的 Node 运行时并通过现有 Job 路径确认进程树。 |
 | 旧渠道登录/额度 | `vendor/channel-pack/src/` | 与扩展仓 API3 包不是等价副本；同名不代表同协议 |
 | 账号请求健康度 | `src/account-health.js` 分类，`src/health-stats.js` 记录，`packages/standalone/account-health.mjs` 汇总 | 账号受限与普通限流、模型不可用分开统计，切号与冷却由渠道决定。 |

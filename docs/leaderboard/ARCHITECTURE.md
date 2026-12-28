@@ -8,25 +8,27 @@ EAC free call
   → Sub2API usage_logs (input/output tokens)
   → leaderboard sync (only consented users, after consent_since)
   → Postgres daily token totals
-  → public API (rankings, overview)
+  → service API (rankings, overview)
   → host proxy (management API)
   → standalone/desktop page + DSH plugin page
 ```
 
-The leaderboard is not a second inference path. It reads the same
-`recordUsage` rows the existing usage dashboard reads, and a browser never
-submits token counts.
+The diagram describes accounting in the repository's schema 3 server.
+The host reads rankings and overview data from the service. Local
+`recordUsage` rows stay in the separate usage dashboard. The
+[host API](LOCAL-API.md) documents the newer authenticated read contract,
+including optional request counts, public models and EAC channel summaries.
 
 ## Modules
 
 | Module | Path | Responsibility |
 | --- | --- | --- |
 | Time | `src/leaderboard/time.mjs` | Fixed UTC+8 day keys, period ranges |
-| Dimensions | `src/leaderboard/dimensions.mjs` | Local personal summaries only; never uploaded |
-| Local summary | `src/leaderboard/collect.mjs` | Local personal dashboard only; never uploaded |
-| Local state | `src/leaderboard/local-store.mjs` | Session and profile; 0600 |
+| Dimensions | `src/leaderboard/dimensions.mjs` | Public projections and nickname checks |
+| Legacy local summary | `src/leaderboard/collect.mjs` | Retained for local-ledger compatibility tests and listed in standalone packaging. No production caller. |
+| Local state | `src/leaderboard/local-store.mjs` | Dedicated encrypted session vault, no stored profile |
 | Wire client | `src/leaderboard/client.mjs` | Pinned-CA HTTPS calls, DTO validation |
-| Host service | `src/leaderboard/service.mjs` | Login, consent, public-read cache, personal/rank merge |
+| Host service | `src/leaderboard/service.mjs` | Device flow, cooldown, consent, session generation checks and authenticated reads |
 | Host API | `src/leaderboard/api.mjs` | One route table for plugin and standalone |
 | EAC bridge | `server/leaderboard/lb-bridge.mjs` | Per-user Sub2API key creation/binding in the EAC gateway |
 | Standalone UI | `packages/standalone/frontend/leaderboard.*` | Desktop + standalone page |
@@ -37,7 +39,7 @@ The plugin and standalone renderers are separate because their shells are
 different; they share the host DTOs and host business logic. No ranking math
 lives in either renderer.
 
-## Server-side accounting
+## Server-side accounting (repository schema 3)
 
 The EAC gateway creates a dedicated Sub2API key for a GitHub user lazily. It
 uses that key for the user's EAC calls and registers the key binding with the
@@ -91,8 +93,8 @@ or inflate tokens.
 
 ## Extending
 
-The server contract is intentionally token-only. A future token category
-(for example reasoning tokens) needs an explicit product decision, a Sub2API
-sync field, a migration and a `SCHEMA_VERSION` bump — not a renderer-side field
-and not a silent widening of the sync query. The host API dispatcher is the only
-place that maps routes, so both clients gain a new endpoint together.
+The repository server's token-only storage is specific to schema 3. Any new
+accounting dimension needs an explicit product decision, a sync field,
+a migration and a `SCHEMA_VERSION` bump. The host API dispatcher maps routes
+for both clients. Optional fields from newer services are projected there
+without deriving values from the local ledger.

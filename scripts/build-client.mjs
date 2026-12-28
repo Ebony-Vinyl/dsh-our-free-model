@@ -18,7 +18,7 @@ export function readClientSource() {
   let startByte = 0
   let startLine = 1
   const parts = names.map(name => {
-    const shared = ['../src/model-guide.js', '../src/semver.js'].includes(name)
+    const shared = ['../src/leaderboard-session.js', '../src/model-guide.js', '../src/semver.js'].includes(name)
     if (typeof name !== 'string' || (!shared && !/^src\/(?:[\w-]+\/)*[\w-]+\.js$/.test(name))) {
       throw new Error(`Invalid client source fragment: ${name}`)
     }

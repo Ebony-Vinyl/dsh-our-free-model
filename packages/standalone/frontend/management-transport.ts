@@ -68,12 +68,13 @@ export async function managementTransport<T>(url: string, options: ManagementTra
     if (connectTimer !== undefined) clearTimeout(connectTimer)
   }
   signal.throwIfAborted()
-  const failure = (message: string, code?: string, details?: unknown) => {
+  const failure = (message: string, code?: string, details?: unknown, retrySeconds?: unknown) => {
     const error = Object.assign(new Error(redact(message, body, t('manage.redacted'))), { status: response.status })
     if (code) Object.assign(error, { code })
     if (details && typeof details === 'object' && !Array.isArray(details)) Object.assign(error, { details })
     const retryAfter = response.headers.get('Retry-After')
     if (code === 'upstream_rate_limited' && retryAfter) Object.assign(error, { retryAfter })
+    else if (Number.isSafeInteger(retrySeconds) && Number(retrySeconds) >= 0) Object.assign(error, { retryAfter: retrySeconds })
     if (response.status === 401 && options.signOutOn401 !== false
       && (!options.sessionOnly401 || code === 'management_unauthenticated' || code === undefined)) options.onUnauthorized?.(error)
     return error
@@ -96,7 +97,7 @@ export async function managementTransport<T>(url: string, options: ManagementTra
     const code = value?.code ?? value?.error?.code
     const details = value?.error?.details ?? value?.details
     throw failure(typeof reason === 'string' ? reason : t.format('manage.requestFailed', { status: response.status }),
-      typeof code === 'string' ? code : undefined, details)
+      typeof code === 'string' ? code : undefined, details, value?.error?.retryAfter)
   }
   return value as T
 }

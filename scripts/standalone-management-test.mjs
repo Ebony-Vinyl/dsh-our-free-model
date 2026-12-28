@@ -34,9 +34,30 @@ let kiloListing = kilo
 let holdNextCall = false
 let notifyCall
 let notifyClosed
+let leaderboardCalls = 0
+const leaderboardUser = { contribute: true, public: true, nickname: 'night-owl' }
 const upstream = http.createServer((req, res) => {
   req.resume()
   req.on('end', () => {
+    if (req.url.startsWith('/leaderboard/v1/')) {
+      leaderboardCalls++
+      const resource = req.url.slice('/leaderboard/v1/'.length)
+      const reply = (status, body) => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(body))
+      }
+      if (resource === 'auth/device/start') return reply(200, {
+        deviceCode: 'fixture-private', userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', expiresIn: 900, interval: 5,
+      })
+      if (resource === 'auth/device/poll') return reply(200, { status: 'ok', token: 'fixture-session', user: leaderboardUser })
+      if (req.headers.authorization !== 'Bearer fixture-session') return reply(403, {})
+      if (resource === 'me' && req.method === 'GET') return reply(200, leaderboardUser)
+      if (resource === 'me' && req.method === 'DELETE') { res.writeHead(204); res.end(); return }
+      if (resource === 'me' && req.method === 'PATCH') return reply(409, { error: { code: 'CONFLICT', message: '昵称已被使用' } })
+      if (resource === 'leaderboard?period=week&kind=users&limit=3') return reply(200, { period: 'week', entries: [] })
+      if (resource === 'me/rank?period=week') return reply(401, { error: { code: 'UNAUTHORIZED', message: 'Session expired' } })
+      return reply(404, {})
+    }
     if (req.method === 'GET') {
       const source = req.url === '/models' ? 'kilo' : 'free'
       if (failedListing === source) {
@@ -71,6 +92,7 @@ const base = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = base
 process.env.OUR_FREE_MODEL_KILO_BASE = base
 process.env.OFM_EXTENSIONS_REGISTRY = blocked
+process.env.OFM_LEADERBOARD_ENDPOINT = base + '/leaderboard'
 const marketStatsService = await createMarketStatsService({
   directory: path.join(scratch, 'market-stats'),
   secret: Buffer.alloc(32, 0x5a),
@@ -587,6 +609,49 @@ try {
     assert.equal((await request('/api/management/session', { cookie: '', body: { bootstrapToken } })).status, 401)
     const secondCookie = await login({ key })
     assert.notEqual(cookie, secondCookie)
+  })
+  await check('排行榜要求特权会话，远程 401 清除排行榜登录并保留管理会话', async () => {
+    const call = (suffix, options) => request('/api/management/leaderboard' + suffix, options)
+    const denied = await call('/status', { cookie: '' })
+    assert.equal(denied.status, 401)
+    assert.equal(typeof (await denied.json()).error, 'string')
+    assert.equal((await call('/auth/start', { cookie: '', headers: { authorization: `Bearer ${key}` }, body: {} })).status, 403)
+    assert.equal((await call('/top')).status, 401)
+    assert.equal(leaderboardCalls, 0)
+    const device = await (await call('/auth/start', { body: {} })).json()
+    assert.equal(device.userCode, 'ABCD-1234')
+    assert.equal(device.deviceCode, undefined)
+    const poll = await (await call('/auth/poll')).json()
+    const { sessionVersion } = poll
+    assert.equal(typeof sessionVersion, 'string')
+    assert.deepEqual(poll, { status: 'ok', user: leaderboardUser, sessionVersion })
+    assert.equal((await (await call('/status')).json()).sessionVersion, sessionVersion)
+    assert.equal((await call('/delete', { body: { sessionVersion: 'old' } })).status, 409)
+    assert.equal((await call('/delete?sessionVersion=old', { method: 'POST' })).status, 409)
+    assert.equal((await call('/data?sessionVersion=old', { method: 'DELETE' })).status, 409)
+    assert.equal((await call('/me', { method: 'DELETE', body: { sessionVersion: 'old' } })).status, 409)
+    assert.deepEqual(await (await call('/me')).json(), leaderboardUser)
+    const patch = await call('/me', { method: 'PATCH', body: { nickname: 'day-bird' } })
+    assert.equal(patch.status, 409)
+    assert.deepEqual(await patch.json(), { error: { code: 'CONFLICT', message: '昵称已被使用' } })
+    const top = await call('/top?period=week&limit=3')
+    assert.equal(top.status, 200)
+    assert.equal(top.headers.get('cache-control'), 'no-store')
+    assert.deepEqual((await top.json()).entries, [])
+    const rank = await call('/me/rank?period=week')
+    assert.equal(rank.status, 401)
+    assert.deepEqual(await rank.json(), { error: { code: 'UNAUTHORIZED', message: 'Session expired' } })
+    assert.equal((await (await call('/status')).json()).signedIn, false)
+    assert.equal((await call('/overview')).status, 401)
+    assert.equal(leaderboardCalls, 9)
+    assert.equal((await call('/delete', { body: { sessionVersion } })).status, 401)
+    await call('/auth/start', { body: {} })
+    const next = await (await call('/auth/poll')).json()
+    assert.notEqual(next.sessionVersion, sessionVersion)
+    assert.equal((await call('/delete', { body: { sessionVersion } })).status, 409)
+    assert.equal((await call('/me?sessionVersion=' + next.sessionVersion, { method: 'DELETE' })).status, 200)
+    assert.equal((await (await call('/status')).json()).sessionVersion, null)
+    assert.equal(leaderboardCalls, 12)
   })
   await check('渠道排序与隐藏偏好持久化并通过键名校验', async () => {
     const saved = await request('/api/management/channels/preferences', {

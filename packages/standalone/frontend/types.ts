@@ -415,119 +415,37 @@ export interface UsageModel {
   avgTtftMs?: number | null
   tps?: number | null
 }
-export type LeaderboardPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'all'
-export type LeaderboardKind = 'users'
-export interface LeaderboardProfile {
-  contribute: boolean
-  public: boolean
-  nickname: string | null
-  createdAt?: string
-  updatedAt?: string
-}
-export interface LeaderboardDevice {
-  userCode: string
-  verificationUri: string
-  expiresAt: number
-  interval: number
-}
-export interface LeaderboardStatus {
-  configured: boolean
-  endpoint: string
-  signedIn: boolean
-  user: LeaderboardProfile | null
-  device: LeaderboardDevice | null
-  lastError: { code: string; message: string } | null
-  localOnly: boolean
-  source?: string
-}
-export interface LeaderboardToday {
-  tokens: number
-  publicContributors: number
-  anonymousContributors: number
-}
-export interface LeaderboardTrendPoint {
-  day: string
-  tokens: number
-}
-export interface LeaderboardGrowthPoint {
-  day: string
-  contributors: number
-  tokens: number
-}
-export interface LeaderboardOverview {
-  generatedAt: string
-  stale?: boolean
-  fetchedAt?: number
-  today: LeaderboardToday
-  trend7d: LeaderboardTrendPoint[]
-  growth30d: LeaderboardGrowthPoint[]
-  split: { input: number; output: number }
-}
 export interface LeaderboardEntry {
   rank: number
-  nickname?: string | null
-  name?: string | null
+  nickname: string | null
   tokens: number
-  trend?: number | null
+  requests: number | null
+  topModel: string | null
+  topChannel: 'eac' | null
+  trend: number | null
 }
 export interface LeaderboardTop {
-  period: LeaderboardPeriod
-  kind: LeaderboardKind
-  generatedAt: string
-  stale?: boolean
-  fetchedAt?: number
+  period: string
+  kind: 'users'
+  generatedAt: string | null
   entries: LeaderboardEntry[]
 }
-export interface LeaderboardTotal {
-  tokens: number
-  requests: number
+export type LeaderboardRank = { public: false } | {
+  public: true
+  rank: number
+  tokens: number | null
+  requests: number | null
+  participants: number
 }
-export interface LeaderboardPersonalModel {
-  name: string
-  tokens: number
-  input: number
-  output: number
-  calls: number
-  failed: number
-  share: number
-}
-export interface LeaderboardPersonalChannel {
-  name: string
-  tokens: number
-  calls: number
-  share: number
-}
-export interface LeaderboardPersonalDay {
-  day: string
-  tokens: number
-  input: number
-  output: number
-  calls: number
-}
-export interface LeaderboardPersonal {
-  asOf: number
-  timeZone: string
-  trustedDays: boolean
-  totals: {
-    today: LeaderboardTotal
-    week: LeaderboardTotal
-    month: LeaderboardTotal
-    all: LeaderboardTotal
-  }
-  success: { calls: number; failed: number; rate: number | null }
-  topModel: { name: string; tokens: number; calls: number } | null
-  topChannel: { name: string; tokens: number; calls: number } | null
-  days: LeaderboardPersonalDay[]
-  models: LeaderboardPersonalModel[]
-  channels: LeaderboardPersonalChannel[]
-  unknownCalls: number
-}
-export interface LeaderboardMe {
-  public: boolean
-  rank: number | null
-  participants: number | null
-  rankError?: { code: string; message: string } | null
-  personal: LeaderboardPersonal
+export interface LeaderboardShare { name: string; tokens: number | null; share: number | null }
+export interface LeaderboardOverview {
+  generatedAt: string | null
+  today: { tokens: number; publicContributors: number | null; anonymousContributors: number | null }
+  trend7d: { day: string; tokens: number | null }[]
+  growth30d: { day: string; contributors: number | null; tokens: number | null }[]
+  modelShare: LeaderboardShare[]
+  channelShare: LeaderboardShare[]
+  split: { input: number | null; output: number | null }
 }
 export interface Snapshot { summary: Summary; stats: Stats }
 export interface Host {

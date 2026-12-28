@@ -1,66 +1,54 @@
-/**
- * Host-neutral HTTP dispatcher for the leaderboard. The DSH plugin and the
- * standalone service parse their own request bodies and mount their own auth
- * fences; everything after that is this one table.
- */
-
-const STATUS = Object.freeze({
-  LEADERBOARD_NOT_SIGNED_IN: 401,
-  UNAUTHORIZED: 401,
-  LEADERBOARD_NOT_CONTRIBUTING: 409,
-  LEADERBOARD_PUBLIC_REQUIRES_CONTRIBUTE: 409,
-  LEADERBOARD_NICKNAME_REQUIRED: 400,
-  LEADERBOARD_QUERY_INVALID: 400,
-  LEADERBOARD_PERIOD_INVALID: 400,
-  CONFLICT: 409,
-  RATE_LIMITED: 429,
-  LEADERBOARD_UNREACHABLE: 503,
-  LEADERBOARD_TIMEOUT: 503,
-  UNAVAILABLE: 503,
-  HTTP_401: 401,
-  HTTP_403: 403,
-  HTTP_404: 404,
-  HTTP_429: 429,
-})
+/** Shared after each host's own admission checks. Host login errors keep their
+ * existing format so a leaderboard 401 cannot sign the console out. */
+import { LeaderboardError, codeForStatus } from './client.mjs'
 
 function failure(cause) {
-  const code = typeof cause?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(cause.code)
-    ? cause.code : 'LEADERBOARD_FAILED'
-  const message = typeof cause?.message === 'string' && cause.message !== ''
-    ? cause.message.slice(0, 300) : 'Leaderboard request failed'
-  return { status: STATUS[code] ?? (cause?.status >= 400 && cause?.status <= 599 ? cause.status : 500), body: { error: { code, message } } }
+  const error = cause instanceof LeaderboardError ? cause : new LeaderboardError(codeForStatus(cause?.status))
+  const { status, code, message, retryAfter } = error
+  return { status, body: { error: { code, message, ...(retryAfter === undefined ? {} : { retryAfter }) } } }
+}
+
+const ok = body => ({ status: 200, body })
+
+function parameter(query, key, fallback) {
+  const values = query?.getAll(key) ?? []
+  if (values.length > 1) throw new LeaderboardError('INVALID')
+  return values[0] ?? fallback
 }
 
 export function createLeaderboardApi(leaderboard) {
   return {
-    async dispatch({ method = 'GET', path = '/', query, body }) {
+    async dispatch({ method = 'GET', path = '/', query, body, readBody, hasBody = true }) {
       const route = String(path || '/').replace(/\/+$/, '') || '/'
       try {
-        if (route === '/status' && method === 'GET') return { status: 200, body: await leaderboard.status() }
-        if (route === '/auth/start' && method === 'POST') return { status: 200, body: await leaderboard.startLogin() }
-        if (route === '/auth/poll' && method === 'GET') return { status: 200, body: await leaderboard.pollLogin() }
-        if (route === '/auth/cancel' && method === 'POST') return { status: 200, body: await leaderboard.cancelLogin() }
-        if (route === '/logout' && method === 'POST') return { status: 200, body: await leaderboard.logout() }
-        if (route === '/consent' && method === 'POST') {
-          if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-            return { status: 400, body: { error: { code: 'INVALID', message: 'invalid consent body' } } }
-          }
-          return { status: 200, body: await leaderboard.updateConsent(body) }
+        if (!leaderboard) throw new LeaderboardError('UNAVAILABLE')
+        const deleting = (route === '/delete' && method === 'POST') || (['/me', '/data'].includes(route) && method === 'DELETE')
+        if (readBody && (deleting ? hasBody : method === 'POST' || method === 'PATCH')) {
+          try { body = await readBody() } catch { throw new LeaderboardError('INVALID', 'Invalid request body') }
         }
-        if ((route === '/delete' && method === 'POST') || (route === '/data' && method === 'DELETE')) {
-          return { status: 200, body: await leaderboard.deleteData() }
+        if (route === '/status' && method === 'GET') return ok(await leaderboard.status())
+        if (route === '/auth/start' && method === 'POST') return ok(await leaderboard.startLogin())
+        if (route === '/auth/poll' && method === 'GET') return ok(await leaderboard.pollLogin())
+        if (route === '/auth/cancel' && method === 'POST') return ok(await leaderboard.cancelLogin())
+        if (route === '/logout' && method === 'POST') return ok(await leaderboard.logout())
+        if (route === '/me' && method === 'GET') return ok(await leaderboard.me())
+        if (route === '/me' && method === 'PATCH') return ok((await leaderboard.updateConsent(body)).user)
+        if (route === '/consent' && method === 'POST') return ok(await leaderboard.updateConsent(body))
+        if (deleting) {
+          const version = parameter(query, 'sessionVersion')
+          if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body)
+              || Object.keys(body).some(key => key !== 'sessionVersion')
+              || (version !== undefined && Object.hasOwn(body, 'sessionVersion')))) throw new LeaderboardError('INVALID')
+          return ok(await leaderboard.deleteData(version ?? body?.sessionVersion))
         }
-        if (route === '/overview' && method === 'GET') return { status: 200, body: await leaderboard.overview() }
+        if (route === '/overview' && method === 'GET') return ok(await leaderboard.overview())
         if (route === '/top' && method === 'GET') {
-          return {
-            status: 200,
-            body: await leaderboard.top(query?.get?.('period') ?? 'today'),
-          }
+          const limit = parameter(query, 'limit', '100')
+          if (!/^(?:[1-9]\d?|100)$/.test(limit)) throw new LeaderboardError('INVALID', 'Invalid leaderboard limit')
+          return ok(await leaderboard.top(parameter(query, 'period', 'today'), parameter(query, 'kind', 'users'), Number(limit)))
         }
-        if (route === '/me' && method === 'GET') {
-          return { status: 200, body: await leaderboard.personal({ period: query?.get?.('period') ?? 'all' }) }
-        }
-        return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'leaderboard route not found' } } }
+        if (route === '/me/rank' && method === 'GET') return ok(await leaderboard.rank(parameter(query, 'period', 'today')))
+        throw new LeaderboardError('NOT_FOUND')
       } catch (cause) {
         return failure(cause)
       }
