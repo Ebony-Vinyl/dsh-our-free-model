@@ -69,7 +69,7 @@ import { rejectionFor, isLoopbackHost, bindConnectionAdmission } from './src/tru
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
-import { getProvider, isUserProvider, listProviders, eacModelPreview } from './src/providers/index.js'
+import { getProvider, isUserProvider, listProviders, providerFormats, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
 import { CAVEMAN_LEVELS, PONYTAIL_LEVELS } from './src/token-saver.js'
 import { buildCompressEndpoint, probeHeadroom } from './src/token-saver/headroom.js'
@@ -3378,6 +3378,7 @@ function publicProviderRegistry() {
     baseUrl: provider.baseUrl ?? '',
     baseUrlOverrideEnv: provider.baseUrlOverrideEnv ?? '',
     format: provider.format,
+    formats: providerFormats(provider),
     website: provider.website ?? '',
     notes: provider.notes ?? '',
     local: provider.local === true,

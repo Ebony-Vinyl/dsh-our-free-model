@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { listProviders, getProvider, isUserProvider } from '../../src/providers/index.js'
+import { listProviders, getProvider, isUserProvider, providerFormats } from '../../src/providers/index.js'
 import { bindProviderLifetime, currentMetadata, discoverModels, testProvider } from '../../src/aggregate.js'
 import { canAutoRouteLocal, createLocalModels, localDefaultAfter, managedLocalAt, normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { maskProxyUrl, providerProxy } from '../../src/egress.js'
@@ -137,7 +137,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
     list() {
       return {
         registry: listProviders().filter(isUserProvider).map(provider => ({
-          id: provider.id, name: provider.name, category: provider.category, format: provider.format,
+          id: provider.id, name: provider.name, category: provider.category, format: provider.format, formats: providerFormats(provider),
           authKind: provider.auth.kind, baseUrl: provider.baseUrl ?? '', modelCount: provider.models.length,
           models: provider.models.map(model => model.id),
           modelCatalog: provider.models.map(model => ({

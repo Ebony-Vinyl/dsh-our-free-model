@@ -622,6 +622,66 @@ let boundPort = 0
   checkThat('and the real forward key', clients.json.key.length > 0 && clients.json.key !== '<forward-key>', clients.json.key)
 }
 
+// Exercise one account with both OpenAI wires, from the form to the adapter.
+{
+  const ids = ['gpt-6.3-astra', 'claude-opus-5-6', 'gemini-4-argon']
+  const calls = []
+  const gateway = http.createServer(async (req, res) => {
+    let raw = ''
+    req.setEncoding('utf8')
+    for await (const chunk of req) raw += chunk
+    const body = raw ? JSON.parse(raw) : null
+    const path = req.url.split('?')[0]
+    calls.push({ path, body, auth: req.headers.authorization })
+    res.writeHead(200, { 'content-type': 'application/json' })
+    if (req.method === 'GET') {
+      res.end(JSON.stringify({ data: ids.map(id => ({ id })) }))
+    } else {
+      const text = 'reply from ' + body.model
+      res.end(JSON.stringify(path.endsWith('/responses')
+        ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
+        : { choices: [{ message: { role: 'assistant', content: text }, finish_reason: 'stop' }] }))
+    }
+  })
+  await new Promise(resolve => gateway.listen(0, '127.0.0.1', resolve))
+  try {
+    const baseUrl = `http://127.0.0.1:${gateway.address().port}/team/v1/`
+    const providerId = 'xindu'
+    await post('/providers', { providerId, baseUrl, apiKey: '   ' })
+    await post('/providers/test', { providerId })
+    await post('/providers/discover', { providerId })
+    check('a blank credential never reaches the gateway', calls.length, 0)
+    const saved = await post('/providers', { providerId, apiKey: 'test-gateway-key', baseUrl, enabled: true })
+    const info = (await get('/providers')).json.registry.find(row => row.id === providerId)
+    check('the key link is independent of the API host', info?.credentialUrl, 'https://xindu.xyz')
+    check('the picker offers both supported protocols', info?.formats, ['openai-chat', 'openai-responses'])
+    check('the saved credential is masked', saved.json.aggregate?.providers?.xindu?.keyHint, '…-key')
+    const discovery = await post('/providers/discover', { providerId })
+    check('the account supplies the models', discovery.json.models, ids)
+    check('discovery preserves the base path', calls[0]?.path, '/team/v1/models')
+    for (const id of ids) {
+      const options = {
+        provider: 'our-free-model', model: 'xindu/' + id, sessionId: 'wiring:' + id,
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+      }
+      let answer = ''
+      for await (const chunk of adapter.stream(options, null, undefined)) {
+        if (chunk.type === 'text-delta') answer += chunk.text
+      }
+      const { path, body } = calls.at(-1) ?? {}
+      const responses = id === 'gpt-6.3-astra'
+      check(id + ' route', path, responses ? '/team/v1/responses' : '/team/v1/chat/completions')
+      check(id + ' payload uses the selected wire', Array.isArray(responses ? body?.input : body?.messages), true)
+      check(id + ' reply uses the bare model ID', answer, 'reply from ' + id)
+    }
+    check('the account key authenticates both discovery and generation', calls.every(call => call.auth === 'Bearer test-gateway-key'), true)
+    await post('/providers/remove', { providerId })
+    check('removing the account also removes its models', (await summary()).json.catalog.some(row => row.providerId === providerId), false)
+  } finally {
+    await new Promise(resolve => gateway.close(resolve))
+  }
+}
+
 // ── teardown ────────────────────────────────────────────────────────────────
 for (const disposer of ctx.__disposers.reverse()) {
   try { await disposer() } catch { /* a suite tearing down must not fail on teardown */ }

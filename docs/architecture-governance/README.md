@@ -50,6 +50,7 @@
 | --- | --- | --- |
 | DSH 可选宿主服务 | `index.js` 装配，`src/trust.js` 绑定连接鉴权，`src/reload.js` 查询加载器 | 仅硬依赖 llm。按宿主选择一个关联服务键，保留宿主拒绝结果与热重载缓存检查。 |
 | 反馈服务迁移 | 插件 `src/feed.js`、独立版 `packages/standalone/feedback.mjs`、服务端 `server/feedback/server.mjs` | 两端同步默认地址与证书范围，保留自建覆盖，独立于 EAC 凭据 |
+| 自带 Key 的聚合模型 | `src/providers/registry.json` 声明，`src/providers/index.js` 的 `modelFormat` 与 `providerFormats` 解析，`src/aggregate.js` 组装和发送 | 目录与请求取同一协议。仅内置记录可用 `responsesModels` 指定完整模型 ID。发现结果和用户设置不能改写协议或领 Key 地址。 |
 | EAC 免费模型清单 | `src/core/runtime.js` 的 `startSealedRefresh` 和 `refreshSealedLane` | 插件与独立服务在启动时启用同一套 30 分钟轮询，桌面复用独立服务。手动刷新和首次加载共用清单请求。 |
 | 判断账号是否可准备 | `src/plugin-platform/product-models.mjs` 的 `canPrepareAccount`（本批统一） | 只允许 `enabled` 且 `ready`/`expired`；不得放宽到 disabled/无凭据 |
 | 校验 candidate 读结果 | `src/plugin-platform/candidate.mjs` 的 `validateReadResult` | host 与 worker 两条读路径共用；不按调用来源放宽 |

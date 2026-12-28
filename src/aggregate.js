@@ -6,7 +6,7 @@ import { listingRows, mergeMetadata, menuFields } from './model-metadata.js'
  *
  * The other three lanes are fixed outlets — a pooled anonymous credential, a
  * co-paid relay, a keyless gateway — and each owns its own module. This lane is
- * the orthogonal one: the 76 providers of `src/providers/registry.json`, each
+ * the orthogonal one: the providers of `src/providers/registry.json`, each
  * reachable only with material the user pastes into the settings page. The
  * module therefore does three things and no more:
  *
@@ -51,7 +51,7 @@ import { CODE, UpstreamError, classifyFailure, readHead, readRemainder, readSse,
 import { egressFetch, providerProxy, proxiedFetch } from './egress.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { canAutoRouteLocal, localDirectFetch, managedLocalAt, hostLocalProvider, localStreamRequest, localUsageFrame } from './local-models.js'
-import { chatEndpoint, defaultHeaders, getProvider, modelsEndpoint, providerModelId } from './providers/index.js'
+import { chatEndpoint, defaultHeaders, getProvider, modelFormat, modelsEndpoint, providerModelId } from './providers/index.js'
 import { displayModelName } from './catalog.js'
 import { prepareChatReplay } from './messages.js'
 
@@ -169,18 +169,6 @@ const WIRE_BY_FORMAT = Object.freeze({
   'anthropic-messages': 'messages',
 })
 
-/**
- * Wire suffixes, needed only for the one record the registry gives no base URL
- * to (Azure names its endpoint per deployment, so `chatEndpoint` is null there
- * and there is no registry endpoint to read the suffix off). `registry-test`
- * pins the same three suffixes, so a drift here fails a test, not a turn.
- */
-const CHAT_SUFFIX = Object.freeze({
-  'openai-chat': '/chat/completions',
-  'openai-responses': '/responses',
-  'anthropic-messages': '/messages',
-})
-
 const SNIFF_BYTES = 4096
 const LISTING_TIMEOUT_MS = 15000
 const TURN_TIMEOUT_MS = 300000
@@ -237,24 +225,6 @@ function effectiveModelsUrl(provider, setting) {
 }
 
 /**
- * The full URL a turn is posted to, with the override applied; null when the
- * provider has no dialable endpoint (Azure without a user-supplied base URL, or
- * a base URL still carrying the registry's `{account_id}`-style placeholder).
- */
-function effectiveChatUrl(provider, setting) {
-  const override = text(setting?.baseUrl).replace(/\/+$/, '')
-  const declared = chatEndpoint(provider)
-  if (declared !== null) {
-    const registryBase = text(provider.baseUrl).replace(/\/+$/, '')
-    const url = override === '' || registryBase === '' ? declared : `${override}${declared.slice(registryBase.length)}`
-    return hasPlaceholder(url) ? null : url
-  }
-  const suffix = CHAT_SUFFIX[provider.format]
-  if (override === '' || suffix === undefined || hasPlaceholder(override)) return null
-  return `${override}${suffix}`
-}
-
-/**
  * Can this provider's row exist at all? A key is required exactly where the
  * registry declares one is: keyless and local providers are complete without
  * it, and the two credential flows the registry names but this lane cannot
@@ -308,6 +278,7 @@ function stringList(value) {
 
 function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
   const row = provider.models.find(model => model.id === modelId) ?? null
+  const format = modelFormat(provider, modelId)
   const reportedVision = evidence?.capabilities?.vision
   const listedModalities = Array.isArray(meta.inputModalities) ? meta.inputModalities : undefined
   // A scope-bound listing from an ordinary user-key provider is capability
@@ -329,7 +300,7 @@ function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
     channel: AGGREGATE_CHANNEL,
     providerId: provider.id,
     modelId,
-    format: provider.format,
+    format,
     visionEvidence,
     c10Local: managed !== null && evidence?.scope !== 'remote',
     kind: text(row?.kind) || text(evidence?.kind) || 'chat',
@@ -338,7 +309,7 @@ function entryOf(provider, modelId, source, managed, evidence, meta = {}) {
     reasoning: meta.reasoning ?? row?.reasoning,
     contextWindow,
     maxOutput: meta.maxOutput ?? number(row?.maxOutput),
-    wire: WIRE_BY_FORMAT[provider.format],
+    wire: WIRE_BY_FORMAT[format],
     source,
     canDisableThinking: fields.efforts.includes('none'),
     regionSensitive: false,
@@ -375,8 +346,9 @@ export function buildAggregateCatalog(config) {
     // A row whose endpoint cannot be composed is a picker entry that can never
     // answer; the registry's placeholder hosts and Azure-without-a-deployment
     // stay out until the user supplies a real base URL.
-    if (effectiveChatUrl(provider, setting) === null) continue
-    const managed = managedLocalAt(provider.id, setting, effectiveBaseUrl(provider, setting))
+    const baseUrl = effectiveBaseUrl(provider, setting)
+    if (!baseUrl || hasPlaceholder(baseUrl)) continue
+    const managed = managedLocalAt(provider.id, setting, baseUrl)
     const evidence = new Map(Array.isArray(managed?.catalog) ? managed.catalog.filter(isRecord).map(row => [row.modelId, row]) : [])
     const { ids, source } = modelIdsFor(provider, setting, managed)
     const metadata = new Map(currentMetadata(key, setting)?.rows.map(row => [row.id, row]))
@@ -400,9 +372,10 @@ export function isAggregateEntry(entry) {
  *
  * @param {object} config - the plugin settings' `aggregate` section
  * @param {string} providerId - a registry provider id
+ * @param {string} [modelId] - the bare model id for a routed turn
  * @returns {{providerId:string, provider:object, apiKey:string, baseUrl:string, format:string, wire:string, chatUrl:string, modelsUrl:string|null, headers:Record<string,string>, managedLocal:boolean, proxy:URL|null}}
  */
-export function resolveProvider(config, providerId) {
+export function resolveProvider(config, providerId, modelId) {
   const id = text(providerId)
   if (pausedProvider(id)) throw eacUnavailable()
   const provider = id === '' ? null : getProvider(id)
@@ -434,9 +407,10 @@ export function resolveProvider(config, providerId) {
   if (hasPlaceholder(baseUrl)) {
     throw new UpstreamError(`"${provider.name}"'s base URL still carries a registry placeholder — set the real URL in the aggregate settings`, CODE.client)
   }
-  const chatUrl = managed ? baseUrl + '/chat/completions' : effectiveChatUrl(provider, setting)
+  const format = modelFormat(provider, modelId)
+  const chatUrl = managed ? baseUrl + '/chat/completions' : chatEndpoint(provider, modelId, baseUrl)
   if (chatUrl === null) {
-    throw new UpstreamError(`"${provider.name}" has no usable ${provider.format} endpoint`, CODE.client)
+    throw new UpstreamError(`"${provider.name}" has no usable ${format} endpoint`, CODE.client)
   }
   // The provider's own declared headers first, credential last: a provider that
   // ships a `user-agent` (kimchi) or an `anthropic-beta` (minimax-cn) keeps it.
@@ -447,8 +421,8 @@ export function resolveProvider(config, providerId) {
     provider,
     apiKey,
     baseUrl,
-    format: provider.format,
-    wire: WIRE_BY_FORMAT[provider.format],
+    format,
+    wire: WIRE_BY_FORMAT[format],
     chatUrl,
     modelsUrl: managed ? baseUrl + '/models' : effectiveModelsUrl(provider, setting),
     managedLocal: !!managed,
@@ -1018,7 +992,7 @@ export async function postAggregateStreamed({ config, providerId, modelId, body,
       throw new UpstreamError('OFM Local request failed', CODE.transport)
     })
   }
-  const resolved = resolveProvider(config, providerId)
+  const resolved = resolveProvider(config, providerId, model)
   const prepared = prepareChatReplay(outbound, history, resolved.wire, resolved.chatUrl)
   const bodyText = typeof outbound === 'string' ? outbound
     : JSON.stringify({ ...prepared.body, ...(model === '' ? {} : { model }), stream: true })

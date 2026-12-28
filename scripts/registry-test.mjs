@@ -115,6 +115,10 @@ check('every model row is complete and unique inside its provider', () => {
 check('optional fields are well formed where present', () => {
   const envPattern = /^[A-Z][A-Z0-9_]*$/
   for (const provider of PROVIDERS) {
+    if (provider.responsesModels !== undefined) {
+      assert.equal(provider.format, 'openai-chat', `${provider.id}: only Chat gateways can opt models into Responses`)
+      assert.ok(Array.isArray(provider.responsesModels) && provider.responsesModels.every(nonEmpty))
+    }
     if (provider.freeModelsHint !== undefined) {
       assert.ok(Array.isArray(provider.freeModelsHint) && provider.freeModelsHint.length > 0, `${provider.id}: freeModelsHint`)
       const ids = new Set(provider.models.map(model => model.id))
@@ -170,10 +174,10 @@ check('EAC capability evidence matches the provider catalog', () => {
 check('every provider except the documented dynamic catalogs keeps at least one model id', () => {
   // Azure deployments are user-named; local servers and host-only OFM Local
   // publish their live model catalog instead of an invented static roster.
-  // A few relay presets (AIGoCode, CherryIN, yylx) expose only an account-scoped
+  // A few relay presets (AIGoCode, CherryIN, Xindu, yylx) expose only an account-scoped
   // /v1/models roster, so the picker fills them from the live listing.
   const allowedEmpty = new Set(['azure_openai', 'llamacpp', 'lmstudio', 'ollama', 'ofm_local',
-    'aigocode', 'cherryin', 'yylx', 'omlx', 'mlx-serve', 'gpustack'])
+    'aigocode', 'cherryin', 'xindu', 'yylx', 'omlx', 'mlx-serve', 'gpustack'])
   for (const provider of PROVIDERS) {
     if (allowedEmpty.has(provider.id)) continue
     assert.ok(provider.models.length > 0, `${provider.id}: empty model list`)
@@ -330,6 +334,24 @@ check('the FleetRelay gateway exposes only its live public model catalog', () =>
   assert.equal(modelsEndpoint(provider), 'https://vpn2.asigo.top:8443/v1/models')
 })
 
+check('Xindu uses the key-scoped catalog and exact model routes', () => {
+  const provider = getProvider('xindu')
+  assert.ok(provider, 'xindu is missing')
+  assert.equal(provider.category, 'apikey')
+  assert.deepEqual(provider.auth, { kind: 'apiKey', env: 'XINDU_API_KEY', url: 'https://xindu.xyz' })
+  assert.equal(modelsEndpoint(provider), 'https://xindu.xyz/v1/models')
+  assert.equal(chatEndpoint(provider, 'gpt-6.3-astra'), 'https://xindu.xyz/v1/responses')
+  assert.equal(chatEndpoint(provider, 'custom/gpt-6.3-astra'), 'https://xindu.xyz/v1/chat/completions')
+  const config = setting => ({ providers: { xindu: { enabled: true, ...setting } } })
+  const models = ['gpt-6.3-astra', 'claude-opus-5-6', 'gemini-4-argon']
+  assert.deepEqual(buildAggregateCatalog(config({ apiKey: '  ', models })), [])
+  assert.deepEqual(buildAggregateCatalog(config({ apiKey: 'fixture' })), [])
+  for (const source of [{ models }, { discovered: models }]) {
+    const entries = buildAggregateCatalog(config({ apiKey: 'fixture', ...source }))
+    assert.deepEqual(entries.map(row => row.wire), ['responses', 'chat', 'chat'])
+  }
+})
+
 check('the unapproved 0d relay is not directly configurable in OurFreeModel', () => {
   assert.equal(getProvider('third_party_0d'), null)
   assert.equal(parseProviderModelId('third_party_0d/glm-5.3'), null)
@@ -395,7 +417,7 @@ check('listProviders filters by category, format and auth kind', () => {
     assert.ok(rows.every(provider => provider.category === category), `category ${category} leaked`)
   }
   const responses = listProviders({ format: 'openai-responses' })
-  assert.deepEqual(responses.map(provider => provider.id).sort(), ['fleetrelay_t1', 'openai', 'openai_api'])
+  assert.deepEqual(responses.map(provider => provider.id).sort(), ['fleetrelay_t1', 'openai', 'openai_api', 'xindu'])
   const messages = listProviders({ format: 'anthropic-messages' })
   assert.deepEqual(messages.map(provider => provider.id).sort(), ['anthropic', 'glm', 'minimax-cn'])
   const keyless = listProviders({ authKind: 'none' })
@@ -464,13 +486,16 @@ try {
   const cases = [
     ['open_router', 'google/gemma-4-31b-it:free', '/v1/chat/completions'],
     ['openai_api', 'gpt-5.5', '/v1/responses'],
+    ['xindu', 'gpt-6.3-astra', '/v1/responses'],
+    ['xindu', 'claude-opus-5-6', '/v1/chat/completions'],
+    ['xindu', 'gemini-4-argon', '/v1/chat/completions'],
     ['anthropic', 'claude-sonnet-4-20250514', '/v1/messages'],
   ]
   for (const [providerId, modelId, expectedPath] of cases) {
     const prompt = [{ role: 'user', content: 'local routing audit' }]
     const body = {
       model: providerModelId(providerId, modelId),
-      ...(providerId === 'openai_api' ? { input: prompt, max_output_tokens: 64 } : { messages: prompt, max_tokens: 64 }),
+      ...(expectedPath === '/v1/responses' ? { input: prompt, max_output_tokens: 64 } : { messages: prompt, max_tokens: 64 }),
     }
     for (const encoding of ['object', 'json']) {
       const input = encoding === 'json' ? JSON.stringify({ ...body, stream: false }) : body
@@ -480,7 +505,7 @@ try {
           config: { providers: { [providerId]: { enabled: true, apiKey: 'synthetic-local-key', baseUrl } } },
           providerId, modelId, body: input, timeoutMs: 3000, onData: () => {},
         })
-        check(`aggregate transport sends the bare model id for ${providerId}, ${encoding} (#323)`, () => {
+        check(`aggregate transport sends the bare model id for ${providerId}/${modelId}, ${encoding} (#323)`, () => {
           const actual = received.at(-1)
           assert.equal(actual.path, expectedPath)
           assert.deepEqual(actual.body, { ...body, model: modelId, stream: true })
