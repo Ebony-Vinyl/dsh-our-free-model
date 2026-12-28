@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
         'lb.account.logout': '退出登录',
         'lb.account.member': '已登录',
         'lb.account.nickname': '昵称',
-        'lb.account.nicknameFormat': '昵称首尾不能有空格，也不能包含控制字符、@、:// 或 www.',
+        'lb.account.nicknameFormat': '昵称首尾不能有空格，也不能包含控制字符、不可见字符、@、:// 或 www.',
         'lb.account.nicknameHint': '2–24 个字符，首尾不能有空格，不能包含 @、:// 或 www.',
         'lb.account.nicknameKeep': '公开期间不能清空昵称，请先关闭公开。',
         'lb.account.nicknameLong': '昵称最多 24 个字符。',
@@ -105,6 +105,7 @@ window.__ModuleLoader__.load({
         'lb.common.retryIn': '{n} 秒后可重试',
         'lb.common.unknown': '未命名',
         'lb.delete.busy': '正在删除',
+        'lb.delete.changed': '登录会话已变化，没有删除任何数据。请核对当前账号后重新确认。',
         'lb.delete.confirm': '确认注销并删除',
         'lb.delete.copy': '服务端会删除你的排行榜账号和全部用量数据，无法恢复。OFM 本机的用量统计不受影响。',
         'lb.delete.failed': '没有删除。{reason}',
@@ -113,6 +114,7 @@ window.__ModuleLoader__.load({
         'lb.error.authCancel': '没能取消这次登录。',
         'lb.error.conflict': '登录或设置刚刚发生变化，请重试。',
         'lb.error.forbidden': '需要先开启参与才能查看。',
+        'lb.error.host': '当前应用没有允许这次请求，请重新登录 OFM 或 DSH 后再试。',
         'lb.error.invalid': '排行榜服务没有接受这次请求。',
         'lb.error.logout': '没有退出登录。',
         'lb.error.notFound': '排行榜服务没有提供这项功能。',
@@ -152,7 +154,6 @@ window.__ModuleLoader__.load({
         'lb.loading.status': '正在读取登录状态',
         'lb.notice.contributeOff': '已关闭参与。之后的用量不再计入，你会从榜上消失。',
         'lb.notice.contributeOn': '已开启参与。网关约 30 秒后识别授权，请稍等再通过 EAC 发起对话，之后的用量才会记到你名下。',
-        'lb.notice.deleteUnconfirmed': '登录已失效，没能确认账号是否已删除。请重新登录查看。',
         'lb.notice.deleted': '账号已注销，排行榜用量数据已删除。',
         'lb.notice.expired': '排行榜登录已失效，请重新登录。',
         'lb.notice.loggedOut': '已退出排行榜登录。',
@@ -160,6 +161,7 @@ window.__ModuleLoader__.load({
         'lb.notice.nicknameSaved': '昵称已保存。',
         'lb.notice.publicOff': '已改为匿名参与。',
         'lb.notice.publicOn': '昵称已公开。',
+        'lb.notice.sessionChanged': '排行榜登录已变化，未保存的修改和未完成的确认已作废。',
         'lb.notice.signedIn': '已登录排行榜。',
         'lb.period.all': '全部',
         'lb.period.month': '本月',
@@ -1705,7 +1707,7 @@ window.__ModuleLoader__.load({
         'lb.account.logout': 'Sign out',
         'lb.account.member': 'Signed in',
         'lb.account.nickname': 'Nickname',
-        'lb.account.nicknameFormat': 'Remove leading or trailing spaces, control characters, @, :// or www.',
+        'lb.account.nicknameFormat': 'Remove leading or trailing spaces, control or invisible characters, @, :// or www.',
         'lb.account.nicknameHint': '2–24 characters, no leading or trailing spaces, no @, :// or www.',
         'lb.account.nicknameKeep': 'Turn off the public nickname before clearing it.',
         'lb.account.nicknameLong': 'Use at most 24 characters.',
@@ -1765,6 +1767,7 @@ window.__ModuleLoader__.load({
         'lb.common.retryIn': 'Retry in {n}s',
         'lb.common.unknown': 'Unnamed',
         'lb.delete.busy': 'Deleting',
+        'lb.delete.changed': 'Your leaderboard sign-in changed, so nothing was deleted. Check the current account and confirm again.',
         'lb.delete.confirm': 'Delete account and data',
         'lb.delete.copy': 'The server deletes your leaderboard account and all of its usage data. This cannot be undone. Usage statistics kept by OFM on this device are not affected.',
         'lb.delete.failed': 'Nothing was deleted. {reason}',
@@ -1773,6 +1776,7 @@ window.__ModuleLoader__.load({
         'lb.error.authCancel': 'The sign-in could not be cancelled.',
         'lb.error.conflict': 'Your sign-in or settings just changed. Try again.',
         'lb.error.forbidden': 'Take part first to see this.',
+        'lb.error.host': 'This app did not allow the request. Sign in to OFM or DSH again, then retry.',
         'lb.error.invalid': 'The leaderboard service did not accept the request.',
         'lb.error.logout': 'You are still signed in.',
         'lb.error.notFound': 'The leaderboard service does not offer this.',
@@ -1812,7 +1816,6 @@ window.__ModuleLoader__.load({
         'lb.loading.status': 'Loading sign-in status',
         'lb.notice.contributeOff': 'You are no longer taking part. New usage is not counted and you will drop off the leaderboard.',
         'lb.notice.contributeOn': 'You are now taking part. The gateway needs about 30 seconds to pick this up. Wait a moment before starting an EAC chat so its usage counts toward you.',
-        'lb.notice.deleteUnconfirmed': 'Your sign-in expired, so the deletion could not be confirmed. Sign in again to check.',
         'lb.notice.deleted': 'Account deleted, along with its leaderboard usage data.',
         'lb.notice.expired': 'Your leaderboard sign-in has expired. Sign in again.',
         'lb.notice.loggedOut': 'Signed out of the leaderboard.',
@@ -1820,6 +1823,7 @@ window.__ModuleLoader__.load({
         'lb.notice.nicknameSaved': 'Nickname saved.',
         'lb.notice.publicOff': 'You are now taking part anonymously.',
         'lb.notice.publicOn': 'Your nickname is now public.',
+        'lb.notice.sessionChanged': 'Your leaderboard sign-in changed. Unsaved edits and open confirmations were discarded.',
         'lb.notice.signedIn': 'Signed in to the leaderboard.',
         'lb.period.all': 'All time',
         'lb.period.month': 'This month',
@@ -3365,7 +3369,7 @@ window.__ModuleLoader__.load({
         'lb.account.logout': 'Выйти',
         'lb.account.member': 'Вход выполнен',
         'lb.account.nickname': 'Псевдоним',
-        'lb.account.nicknameFormat': 'Уберите пробелы по краям, управляющие символы, @, :// или www.',
+        'lb.account.nicknameFormat': 'Уберите пробелы по краям, управляющие и невидимые символы, @, :// или www.',
         'lb.account.nicknameHint': '2–24 символа, без пробелов по краям и без @, :// или www.',
         'lb.account.nicknameKeep': 'Сначала отключите показ псевдонима, затем очистите его.',
         'lb.account.nicknameLong': 'Не более 24 символов.',
@@ -3425,6 +3429,7 @@ window.__ModuleLoader__.load({
         'lb.common.retryIn': 'Повтор через {n} с',
         'lb.common.unknown': 'Без имени',
         'lb.delete.busy': 'Удаление',
+        'lb.delete.changed': 'Вход в рейтинг изменился, поэтому ничего не удалено. Проверьте текущую учётную запись и подтвердите снова.',
         'lb.delete.confirm': 'Удалить запись и данные',
         'lb.delete.copy': 'Сервер удалит вашу учётную запись рейтинга и все данные об использовании. Отменить это нельзя. Статистика OFM на этом устройстве не изменится.',
         'lb.delete.failed': 'Ничего не удалено. {reason}',
@@ -3433,6 +3438,7 @@ window.__ModuleLoader__.load({
         'lb.error.authCancel': 'Не удалось отменить вход.',
         'lb.error.conflict': 'Вход или настройки только что изменились. Повторите.',
         'lb.error.forbidden': 'Сначала включите участие.',
+        'lb.error.host': 'Приложение не разрешило запрос. Войдите в OFM или DSH снова и повторите.',
         'lb.error.invalid': 'Сервис рейтинга не принял запрос.',
         'lb.error.logout': 'Выход не выполнен.',
         'lb.error.notFound': 'Сервис рейтинга это не поддерживает.',
@@ -3472,7 +3478,6 @@ window.__ModuleLoader__.load({
         'lb.loading.status': 'Загрузка состояния входа',
         'lb.notice.contributeOff': 'Участие отключено. Новое использование не учитывается, вы исчезнете из рейтинга.',
         'lb.notice.contributeOn': 'Участие включено. Шлюзу нужно около 30 секунд, чтобы это учесть. Подождите немного и начните диалог через EAC, тогда использование засчитается вам.',
-        'lb.notice.deleteUnconfirmed': 'Вход истёк, поэтому удаление не подтверждено. Войдите снова и проверьте.',
         'lb.notice.deleted': 'Учётная запись и её данные в рейтинге удалены.',
         'lb.notice.expired': 'Вход в рейтинг истёк. Войдите снова.',
         'lb.notice.loggedOut': 'Вы вышли из рейтинга.',
@@ -3480,6 +3485,7 @@ window.__ModuleLoader__.load({
         'lb.notice.nicknameSaved': 'Псевдоним сохранён.',
         'lb.notice.publicOff': 'Теперь вы участвуете анонимно.',
         'lb.notice.publicOn': 'Ваш псевдоним теперь виден всем.',
+        'lb.notice.sessionChanged': 'Вход в рейтинг изменился. Несохранённые правки и открытые подтверждения отменены.',
         'lb.notice.signedIn': 'Вы вошли в рейтинг.',
         'lb.period.all': 'За всё время',
         'lb.period.month': 'Этот месяц',
@@ -7961,10 +7967,11 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         const text = await response.text()
         let payload
         try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
-        // 排行榜把错误放在 {error:{code,message,retryAfter}}，其余接口的 error 是字符串。
-        const nested = typeof payload?.error?.message === 'string' && payload.error.message !== '' ? payload.error : undefined
+        // 只有排行榜把错误放在 {error:{code,message,retryAfter}}，三项各自读取，缺一项不影响其它。
+        const nested = /^\/leaderboard(?:[/?]|$)/.test(path) && typeof payload?.error === 'object' ? payload.error : undefined
+        const message = nested?.message ?? payload?.error
         const code = nested?.code ?? payload?.code
-        if (!response.ok) throw Object.assign(new Error(nested?.message ?? (typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`)), {
+        if (!response.ok) throw Object.assign(new Error(typeof message === 'string' && (message !== '' || !nested) ? message : `HTTP ${response.status}`), {
           status: response.status,
           code: typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : '',
           ...Number.isSafeInteger(nested?.retryAfter) && nested.retryAfter >= 0 ? { retryAfter: nested.retryAfter } : {},
@@ -9502,7 +9509,7 @@ function compareVersions(a, b) {
 /** @typedef {'idle' | 'starting' | 'waiting' | 'expired' | 'denied' | 'failed' | 'lost'} LeaderboardLoginPhase */
 /** @typedef {{ phase: LeaderboardLoginPhase, device: { userCode: string, verificationUri: string } | null, deadline: number, retryAt: number | null, error: LeaderboardFailure | null }} LeaderboardLogin */
 /** @typedef {'loading' | 'unavailable' | 'signed-out' | 'idle' | 'active'} LeaderboardView */
-/** @typedef {{ view: LeaderboardView, user: LeaderboardUser | null, loading: boolean, statusError: LeaderboardFailure | null, period: LeaderboardPeriod, top: LeaderboardPart, rank: LeaderboardPart, overview: LeaderboardPart, login: LeaderboardLogin, busy: string, notice: string, actionError: { action: string, failure: LeaderboardFailure } | null }} LeaderboardState */
+/** @typedef {{ view: LeaderboardView, user: LeaderboardUser | null, sessionVersion: string | null, deletion: { sessionVersion: string | null } | null, loading: boolean, statusError: LeaderboardFailure | null, period: LeaderboardPeriod, top: LeaderboardPart, rank: LeaderboardPart, overview: LeaderboardPart, login: LeaderboardLogin, busy: string, notice: string, actionError: { action: string, failure: LeaderboardFailure } | null }} LeaderboardState */
 
 const LEADERBOARD_PERIODS = Object.freeze(['today', 'yesterday', 'week', 'month', 'all'])
 
@@ -9511,33 +9518,44 @@ const LEADERBOARD_KINDS = {
   CONFLICT: 'conflict', RATE_LIMITED: 'rateLimited', UNAVAILABLE: 'unavailable',
 }
 const LEADERBOARD_RESERVED = ['admin', 'administrator', 'moderator', 'official', 'system', 'support', 'ofm', 'root', 'staff']
-// The remote board is cached for about 30 seconds. Returning to the window
-// sooner than that cannot show anything new.
-const LEADERBOARD_RETURN_MS = 30_000
 const LEADERBOARD_BACKOFF_MAX = 60
 
+/** A model or channel name, or a dash for anything that is not one. @param {unknown} value */
+const leaderboardName = value => typeof value === 'string' && value.trim() !== '' ? value : '—'
+
+/** @param {unknown} value @returns {any[]} */
+const leaderboardRows = value => Array.isArray(value) ? value.filter(row => row !== null && typeof row === 'object') : []
+
 /**
- * Same rules as the service. Length counts Unicode code points, not UTF-16 units.
+ * Same rules as nicknameIssue in src/leaderboard/dimensions.mjs. Length counts
+ * Unicode code points, not UTF-16 units.
  * @param {unknown} value
  * @returns {'short' | 'long' | 'format' | 'reserved' | null}
  */
 function leaderboardNicknameIssue(value) {
   const nickname = String(value ?? '')
   const length = Array.from(nickname).length
-  if (length > 0 && (nickname !== nickname.trim() || /\p{Cc}/u.test(nickname) || /@|:\/\/|www\./i.test(nickname))) return 'format'
+  // Joiners inside emoji sequences are fine. One left over after this is hidden
+  // text. No lookbehind here: older WebKit cannot parse it and would drop the
+  // whole bundle.
+  const visible = nickname
+    .replace(/(\p{Extended_Pictographic}[\ufe0e\ufe0f\p{Emoji_Modifier}]?)\u200d(?=\p{Extended_Pictographic})/gu, '$1')
+    .replace(/[\ufe0e\ufe0f]/g, '')
+  if (length > 0 && (visible === '' || visible !== visible.trim() || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(visible)
+    || /@|:\/\/|www\./i.test(visible))) return 'format'
   if (length < 2) return 'short'
   if (length > 24) return 'long'
-  return LEADERBOARD_RESERVED.includes(nickname.toLowerCase()) ? 'reserved' : null
+  return LEADERBOARD_RESERVED.includes(visible.toLowerCase()) ? 'reserved' : null
 }
 
 /**
- * Only a leaderboard error code can change leaderboard state. A host error
- * without one, such as a console 401, stays with the host.
+ * Only a leaderboard error code can end a leaderboard session. A 401 or 403
+ * without one comes from the host itself and only closes the page.
  * @param {any} error @param {number} at @returns {LeaderboardFailure}
  */
 function leaderboardFailure(error, at) {
   const kind = Object.hasOwn(LEADERBOARD_KINDS, error?.code ?? '') ? /** @type {any} */ (LEADERBOARD_KINDS)[error.code]
-    : error?.name === 'TimeoutError' ? 'timeout' : 'unknown'
+    : error?.name === 'TimeoutError' ? 'timeout' : error?.status === 401 || error?.status === 403 ? 'host' : 'unknown'
   const seconds = error?.retryAfter
   return {
     kind,
@@ -9549,12 +9567,14 @@ function leaderboardFailure(error, at) {
 /**
  * @param {{
  *   call: (path: string, body: unknown, options: { signal?: AbortSignal, timeoutMs: number }) => Promise<any>,
- *   period?: string, now?: () => number,
+ *   period?: string, limits?: Map<string, number>, now?: () => number,
  *   setTimer?: (run: () => void, delay: number) => any, clearTimer?: (timer: any) => void,
- * }} options `call` sends GET without a body and POST with one.
+ * }} options `call` sends GET without a body and POST with one. `limits` holds
+ * the retry time of every rate-limited route. A page that is created again
+ * passes the same map, so mounting it cannot reset a limit.
  */
 function createLeaderboardSession({
-  call, period, now = Date.now,
+  call, period, limits = new Map(), now = Date.now,
   setTimer = (run, delay) => setTimeout(run, delay), clearTimer = timer => clearTimeout(timer),
 }) {
   /** @returns {LeaderboardPart} */
@@ -9566,11 +9586,11 @@ function createLeaderboardSession({
   /** @type {Set<() => void>} */
   const listeners = new Set()
   let opened = false
-  /** @type {{ signedIn: boolean, user: LeaderboardUser | null } | null} */
+  /** @type {{ signedIn: boolean, user: LeaderboardUser | null, sessionVersion: string | null } | null} */
   let account = null
   /** @type {LeaderboardState} */
   let state = {
-    view: 'loading', user: null, loading: false, statusError: null,
+    view: 'loading', user: null, sessionVersion: null, deletion: null, loading: false, statusError: null,
     period: /** @type {LeaderboardPeriod} */ (LEADERBOARD_PERIODS.includes(period ?? '') ? period : 'today'),
     ...noData(), login: noLogin(), busy: '', notice: '', actionError: null,
   }
@@ -9578,10 +9598,10 @@ function createLeaderboardSession({
   let pageReads = null
   /** @type {AbortController | null} */
   let boardReads = null
-  let refreshedAt = 0
 
   let loginRun = 1
   let pollingRun = 0
+  let pollFrom = 0 // The host accepts no poll before this.
   let pollDue = 0
   let pollEvery = 5
   let pollFailures = 0
@@ -9592,10 +9612,35 @@ function createLeaderboardSession({
   function set(patch) {
     const next = { ...state, ...patch }
     next.user = account?.signedIn ? account.user : null
-    next.view = account ? !account.signedIn ? 'signed-out' : account.user?.contribute ? 'active' : 'idle'
-      : next.statusError && !next.loading ? 'unavailable' : 'loading'
+    next.sessionVersion = account?.sessionVersion ?? null
+    next.view = !opened ? 'loading' : account && !account.signedIn ? 'signed-out'
+      : next.statusError && !next.loading ? 'unavailable'
+        : !account ? 'loading' : account.user?.contribute ? 'active' : 'idle'
     state = next
     for (const listener of [...listeners]) listener()
+  }
+
+  /** @param {string} path @returns {LeaderboardFailure | null} */
+  function cooling(path) {
+    const retryAt = limits.get(path.split('?')[0]) ?? 0
+    return now() < retryAt ? { kind: 'rateLimited', message: '', retryAt } : null
+  }
+
+  /**
+   * The only way to the host. A rate-limited route stays closed until its time,
+   * whichever control, refresh or return to the page asks for it.
+   * @param {string} path @param {unknown} body @param {number} timeoutMs @param {AbortSignal} [signal]
+   * @returns {Promise<{ data: any, failure: LeaderboardFailure | null }>}
+   */
+  async function request(path, body, timeoutMs, signal) {
+    const limited = cooling(path)
+    if (limited) return { data: null, failure: limited }
+    try { return { data: await call(path, body, { signal, timeoutMs }), failure: null } }
+    catch (error) {
+      const failure = leaderboardFailure(error, now())
+      if (failure.retryAt !== null) limits.set(path.split('?')[0], failure.retryAt)
+      return { data: null, failure }
+    }
   }
 
   /** Abort reads and forget them, so a late answer cannot repopulate the page. */
@@ -9612,33 +9657,40 @@ function createLeaderboardSession({
     nickname: typeof value?.nickname === 'string' && value.nickname !== '' ? value.nickname : null,
   })
 
-  /** Every way out of a session ends here. @param {string} notice */
+  /** Every way out of a session ends here. A failed action stays readable. @param {string} notice */
   function signOut(notice) {
     dropReads()
     endLogin()
-    account = { signedIn: false, user: null }
-    set({ ...noData(), login: noLogin(), loading: false, statusError: null, notice })
+    account = { signedIn: false, user: null, sessionVersion: null }
+    set({ ...noData(), login: noLogin(), loading: false, statusError: null, deletion: null, notice })
   }
 
   /** @param {any} value */
   function adopt(value) {
-    const previous = account?.user
-    account = { signedIn: value?.signedIn === true, user: value?.signedIn === true ? userOf(value.user) : null }
-    if (account.signedIn) {
-      endLogin()
-      // A different profile may be a different person. Never carry a rank over.
-      const same = previous && account.user && previous.nickname === account.user.nickname && previous.public === account.user.public
-      set({
-        ...account.user?.contribute ? same ? {} : { rank: emptyPart() } : noData(),
-        login: noLogin(), loading: false, statusError: null,
-      })
-      return
-    }
-    set({ ...noData(), loading: false, statusError: null })
+    const previous = account
+    const signedIn = value?.signedIn === true
+    const user = signedIn ? userOf(value.user) : null
+    account = { signedIn, user, sessionVersion: signedIn && typeof value.sessionVersion === 'string' ? value.sessionVersion : null }
+    // Another session may be another person, even under the same nickname. Its
+    // page starts without the open confirmation, drafts, data or old messages.
+    const changed = previous?.signedIn === true && previous.sessionVersion !== account.sessionVersion
+    const same = previous?.user?.nickname === user?.nickname && previous?.user?.public === user?.public
+    const actionError = !changed || !signedIn || state.actionError?.failure.kind === 'conflict' ? state.actionError : null
+    if (signedIn) endLogin()
+    set({
+      ...changed || !user?.contribute ? noData() : same ? {} : { rank: emptyPart() },
+      ...changed ? { deletion: null, actionError, notice: actionError ? '' : 'sessionChanged' } : {},
+      ...signedIn ? { login: noLogin() } : {},
+      loading: false, statusError: null,
+    })
+    if (signedIn) return
     const { login } = state
     if (value?.device) {
       if (login.phase !== 'waiting' || login.device?.userCode !== value.device.userCode) showDevice(value.device)
-      else schedule(Math.max(0, pollDue - now()) / 1000)
+      else {
+        pollFrom = Math.max(pollFrom, value.device.nextPollAt ?? 0)
+        schedule(Math.max(pollDue, pollFrom))
+      }
     } else if (login.phase === 'waiting') {
       endLogin()
       set({ login: { ...noLogin(), phase: 'lost' } })
@@ -9648,32 +9700,35 @@ function createLeaderboardSession({
   // ── reads ──────────────────────────────────────────────────────────────────
 
   /**
-   * Status first, restricted data only for a contributing user.
-   * @param {{ checked?: boolean, expired?: string }} [options] `checked` marks
-   * the one re-read after a 403 or 409, so a disagreeing host cannot loop.
+   * Status first. Restricted data leaves the page until the status confirms a
+   * contributing user, and is requested only then.
+   * @param {boolean} [checked] marks the one re-read after a 403 or 409, so a
+   * disagreeing host cannot loop.
    */
-  async function refresh({ checked = false, expired = 'expired' } = {}) {
+  async function refresh(checked = false) {
     if (!opened) return
     dropReads()
     const reads = pageReads = new AbortController()
-    set({ loading: true, statusError: null })
-    let status
-    try {
-      status = await call('/status', undefined, { signal: reads.signal, timeoutMs: 15_000 })
-    } catch (error) {
-      if (reads !== pageReads) return
-      const failure = leaderboardFailure(error, now())
-      if (failure.kind === 'unauthorized') { signOut(expired); return }
-      if (failure.kind === 'conflict' && !checked) return refresh({ checked: true, expired })
-      dropReads()
-      if (state.login.phase === 'waiting') schedule(Math.max(0, pollDue - now()) / 1000)
-      set({ loading: false, statusError: failure, top: { ...state.top, loading: false }, rank: { ...state.rank, loading: false }, overview: { ...state.overview, loading: false } })
+    set({ ...noData(), loading: true, statusError: null })
+    const { data, failure } = await request('/status', undefined, 15_000, reads.signal)
+    if (reads !== pageReads) return
+    if (!failure) {
+      adopt(data)
+      await loadAll(checked)
       return
     }
-    if (reads !== pageReads) return
-    refreshedAt = now()
-    adopt(status)
-    if (state.view === 'active') await Promise.all([load('overview', reads, checked), loadBoard(checked)])
+    if (failure.kind === 'unauthorized') { signOut('expired'); return }
+    if (failure.kind === 'conflict' && !checked) return refresh(true)
+    dropReads()
+    if (state.login.phase === 'waiting') schedule(Math.max(pollDue, pollFrom))
+    set({ loading: false, statusError: failure })
+  }
+
+  /** @param {boolean} [checked] */
+  async function loadAll(checked = false) {
+    if (!opened || state.view !== 'active') return
+    const reads = pageReads = new AbortController()
+    await Promise.all([load('overview', reads, checked), loadBoard(checked)])
   }
 
   /** @param {boolean} [checked] */
@@ -9685,26 +9740,26 @@ function createLeaderboardSession({
 
   /** @param {'top' | 'rank' | 'overview'} part @param {AbortController} reads @param {boolean} checked */
   async function load(part, reads, checked) {
-    const current = () => reads === (part === 'overview' ? pageReads : boardReads)
     const route = part === 'overview' ? '/overview'
       : part === 'top' ? `/top?period=${state.period}&kind=users&limit=100` : `/me/rank?period=${state.period}`
     set({ [part]: { ...state[part], loading: true, error: null } })
-    try {
-      const data = await call(route, undefined, { signal: reads.signal, timeoutMs: 20_000 })
-      if (current()) set({ [part]: { data, loading: false, error: null } })
-    } catch (error) {
-      if (!current()) return
-      const failure = leaderboardFailure(error, now())
-      if (failure.kind === 'unauthorized') { signOut('expired'); return }
-      if (failure.kind === 'forbidden' || (failure.kind === 'conflict' && !checked)) {
-        dropReads()
-        if (failure.kind === 'forbidden') {
-          if (account?.user) account = { signedIn: true, user: { ...account.user, contribute: false, public: false } }
-          set(noData())
-        }
-        if (!checked) await refresh({ checked: true })
-        return
+    const { data, failure } = await request(route, undefined, 20_000, reads.signal)
+    if (reads !== (part === 'overview' ? pageReads : boardReads)) return
+    if (!failure) {
+      set({ [part]: { data, loading: false, error: null } })
+    } else if (failure.kind === 'unauthorized') {
+      signOut('expired')
+    } else if (failure.kind === 'host') {
+      dropReads()
+      set({ ...noData(), statusError: failure })
+    } else if (failure.kind === 'forbidden' || (failure.kind === 'conflict' && !checked)) {
+      dropReads()
+      if (failure.kind === 'forbidden') {
+        if (account?.user) account = { ...account, user: { ...account.user, contribute: false, public: false } }
+        set(noData())
       }
+      if (!checked) await refresh(true)
+    } else {
       set({ [part]: { data: part === 'rank' ? null : state[part].data, loading: false, error: failure } })
     }
   }
@@ -9738,13 +9793,14 @@ function createLeaderboardSession({
         deadline: device.expiresIn >= 0 ? now() + device.expiresIn * 1000 : device.expiresAt, retryAt: null, error: null,
       },
     })
-    schedule(pollEvery)
+    pollFrom = Math.max(now() + pollEvery * 1000, device.nextPollAt ?? 0)
+    schedule(pollFrom)
   }
 
-  /** @param {number} seconds */
-  function schedule(seconds) {
+  /** @param {number} at */
+  function schedule(at) {
     clearTimer(pollTimer)
-    pollDue = now() + seconds * 1000
+    pollDue = at
     if (opened) pollTimer = setTimer(() => { void poll() }, Math.max(0, Math.min(pollDue, state.login.deadline) - now()))
   }
 
@@ -9757,58 +9813,48 @@ function createLeaderboardSession({
   async function poll() {
     if (!opened || state.login.phase !== 'waiting' || pollingRun === loginRun) return
     if (now() >= state.login.deadline) { stopLogin('expired'); return }
+    if (now() < pollFrom) { schedule(pollFrom); return }
     const run = pollingRun = loginRun
-    const due = pollDue
     clearTimer(pollTimer)
-    let result
-    /** @type {LeaderboardFailure | null} */
-    let failure = null
-    try { result = await call('/auth/poll', undefined, { timeoutMs: 15_000 }) }
-    catch (error) { failure = leaderboardFailure(error, now()) }
+    pollFrom = now() + pollEvery * 1000
+    const { data, failure } = await request('/auth/poll', undefined, 15_000)
     if (pollingRun === run) pollingRun = 0
     if (run !== loginRun) return
     if (failure) {
       if (['unauthorized', 'forbidden', 'invalid', 'notFound'].includes(failure.kind)) {
         stopLogin('failed', failure)
         // The host may still hold the flow, which would refuse the next start.
-        call('/auth/cancel', {}, { timeoutMs: 15_000 }).catch(() => {})
+        void request('/auth/cancel', {}, 15_000)
       } else if (failure.kind === 'conflict') {
         stopLogin('lost')
         await refresh()
       } else {
         pollFailures++
-        const wait = failure.retryAt === null ? Math.min(LEADERBOARD_BACKOFF_MAX, pollEvery * 2 ** Math.min(pollFailures, 4))
-          : Math.max(pollEvery, Math.ceil((failure.retryAt - now()) / 1000))
-        set({ login: { ...state.login, error: failure, retryAt: now() + wait * 1000 } })
-        schedule(wait)
+        if (failure.retryAt !== null) pollFrom = Math.max(pollFrom, failure.retryAt)
+        const retryAt = failure.retryAt !== null ? pollFrom
+          : now() + Math.min(LEADERBOARD_BACKOFF_MAX, pollEvery * 2 ** Math.min(pollFailures, 4)) * 1000
+        set({ login: { ...state.login, error: failure, retryAt } })
+        schedule(retryAt)
       }
       return
     }
-    if (result?.status === 'pending') {
-      const early = now() < due
-      if (result.interval > 0) pollEvery = result.interval
+    if (data?.status === 'pending') {
+      if (data.interval > 0) pollEvery = data.interval
       pollFailures = 0
       if (state.login.error) set({ login: { ...state.login, error: null, retryAt: null } })
-      // An early check may not have reached GitHub, so keep the earlier turn.
-      schedule(early ? (due - now()) / 1000 : pollEvery)
-    } else if (result?.status === 'ok') {
+      pollFrom = now() + pollEvery * 1000
+      schedule(pollFrom)
+    } else if (data?.status === 'ok') {
       dropReads()
-      adopt({ signedIn: true, user: result.user })
-      refreshedAt = now()
-      set({ notice: 'signedIn' })
+      adopt({ signedIn: true, user: data.user, sessionVersion: data.sessionVersion })
+      set({ notice: 'signedIn', actionError: null })
       await loadAll()
-    } else if (result?.status === 'expired' || result?.status === 'denied') {
-      stopLogin(result.status)
+    } else if (data?.status === 'expired' || data?.status === 'denied') {
+      stopLogin(data.status)
     } else {
       stopLogin('lost')
       await refresh()
     }
-  }
-
-  async function loadAll() {
-    if (!opened || state.view !== 'active') return
-    const reads = pageReads = new AbortController()
-    await Promise.all([load('overview', reads, false), loadBoard()])
   }
 
   async function startLogin() {
@@ -9818,16 +9864,12 @@ function createLeaderboardSession({
     endLogin()
     const run = loginRun
     set({ login: { ...noLogin(), phase: 'starting' }, notice: '', actionError: null })
-    try {
-      const device = await call('/auth/start', {}, { timeoutMs: 20_000 })
-      if (run === loginRun) showDevice(device)
-    } catch (error) {
-      if (run !== loginRun) return
-      const failure = leaderboardFailure(error, now())
-      stopLogin('failed', failure)
-      // Another window may already be waiting or signed in.
-      if (failure.kind === 'conflict') await refresh()
-    }
+    const { data, failure } = await request('/auth/start', {}, 20_000)
+    if (run !== loginRun) return
+    if (!failure) { showDevice(data); return }
+    stopLogin('failed', failure)
+    // Another window may already be waiting or signed in.
+    if (failure.kind === 'conflict') await refresh()
   }
 
   async function cancelLogin() {
@@ -9836,40 +9878,45 @@ function createLeaderboardSession({
     endLogin()
     // Busy until the host lets go of the flow, or the next start would be refused.
     set({ login: noLogin(), loading: false, busy: 'cancel', actionError: null })
-    try {
-      await call('/auth/cancel', {}, { timeoutMs: 15_000 })
-      set({ busy: '' })
-    } catch (error) { set({ busy: '', actionError: { action: 'cancel', failure: leaderboardFailure(error, now()) } }) }
+    const { failure } = await request('/auth/cancel', {}, 15_000)
+    set({ busy: '', actionError: failure && { action: 'cancel', failure } })
   }
 
   // ── settings, sign-out, deletion ───────────────────────────────────────────
 
-  /** After a refused change, show what the service actually holds. @param {string} action @param {unknown} error @param {string} [expired] */
-  async function failed(action, error, expired = 'expired') {
-    const failure = leaderboardFailure(error, now())
-    if (failure.kind === 'unauthorized') {
-      signOut(expired)
-      set({ busy: '' })
-      return false
-    }
-    set({ busy: '', actionError: { action, failure } })
+  /**
+   * One operation at a time, never on a session that is being re-checked and
+   * never before a rate limit ends.
+   * @param {string} action @param {string} path
+   */
+  function ready(action, path) {
+    if (state.busy || state.loading || !account?.signedIn) return false
+    const failure = cooling(path)
+    if (failure) set({ notice: '', actionError: { action, failure } })
+    return failure === null
+  }
+
+  /** After a refused change, show what the service actually holds. @param {string} action @param {LeaderboardFailure} failure */
+  async function failed(action, failure) {
+    if (failure.kind === 'unauthorized') signOut('')
+    set({ busy: '', actionError: { action, failure }, ...failure.kind === 'conflict' ? { deletion: null } : {} })
+    if (failure.kind === 'unauthorized') return false
     // The service refused the change outright, so the known profile still holds.
     if (failure.kind === 'invalid' || failure.kind === 'rateLimited') await loadAll()
-    else await refresh({ expired })
+    else await refresh()
     return false
   }
 
   /** @param {string} action @param {Record<string, unknown>} patch @param {string} notice */
   async function update(action, patch, notice) {
-    if (state.busy || !account?.signedIn) return false
+    if (!ready(action, '/consent')) return false
     dropReads()
-    set({ busy: action, notice: '', actionError: null, loading: false })
-    try {
-      const { user } = await call('/consent', patch, { timeoutMs: 20_000 })
-      adopt({ signedIn: true, user })
-      set({ busy: '', notice })
-    } catch (error) { return failed(action, error) }
-    refreshedAt = now()
+    // Opting out takes the board away at once, before the service answers.
+    set({ ...patch.contribute === false ? noData() : {}, busy: action, notice: '', actionError: null })
+    const { data, failure } = await request('/consent', patch, 20_000)
+    if (failure) return failed(action, failure)
+    adopt({ ...account, user: data?.user })
+    set({ busy: '', notice })
     void loadAll()
     return true
   }
@@ -9892,29 +9939,36 @@ function createLeaderboardSession({
   }
 
   async function logout() {
-    if (state.busy || !account?.signedIn) return
+    if (!ready('logout', '/logout')) return
     signOut('')
     set({ busy: 'logout', actionError: null })
-    try {
-      await call('/logout', {}, { timeoutMs: 20_000 })
-      set({ busy: '', notice: 'loggedOut' })
-    } catch (error) {
-      const failure = leaderboardFailure(error, now())
-      // The host clears its own session first, so ask it instead of guessing.
-      set({ busy: '', notice: failure.kind === 'unauthorized' ? 'loggedOut' : 'logoutUnconfirmed' })
-      if (failure.kind === 'unauthorized') return
-      await refresh()
-      if (account?.signedIn) set({ notice: '', actionError: { action: 'logout', failure } })
-    }
+    const { failure } = await request('/logout', {}, 20_000)
+    const gone = failure === null || failure.kind === 'unauthorized'
+    // The host clears its own session first, so ask it instead of guessing.
+    set({ busy: '', notice: gone ? 'loggedOut' : 'logoutUnconfirmed' })
+    if (gone) return
+    await refresh()
+    if (account?.signedIn) set({ notice: '', actionError: { action: 'logout', failure } })
+  }
+
+  /** Open the confirmation for the session on screen. Only that one can be deleted. */
+  function askDelete() {
+    if (state.busy || state.loading || !account?.signedIn) return
+    set({ notice: '', actionError: null, deletion: { sessionVersion: account.sessionVersion } })
+  }
+
+  function closeDelete() {
+    if (state.busy !== 'delete') set({ deletion: null, actionError: null })
   }
 
   /** Resolves true only after the service confirmed the deletion. */
   async function deleteAccount() {
-    if (state.busy || !account?.signedIn) return false
+    const { deletion } = state
+    if (!deletion || !ready('delete', '/delete')) return false
     dropReads()
-    set({ busy: 'delete', notice: '', actionError: null, loading: false })
-    try { await call('/delete', {}, { timeoutMs: 30_000 }) }
-    catch (error) { return failed('delete', error, 'deleteUnconfirmed') }
+    set({ busy: 'delete', notice: '', actionError: null })
+    const { data, failure } = await request('/delete', { sessionVersion: deletion.sessionVersion }, 30_000)
+    if (failure || data?.ok !== true) return failed('delete', failure ?? { kind: 'unknown', message: '', retryAt: null })
     signOut('deleted')
     set({ busy: '' })
     return true
@@ -9930,29 +9984,30 @@ function createLeaderboardSession({
     open() {
       if (opened) return
       opened = true
-      if (!state.busy) void refresh()
+      // A running operation reads the status or the board when it finishes.
+      if (state.busy) set({})
+      else void refresh()
     },
     close() {
       if (!opened) return
       opened = false
       dropReads()
       clearTimer(pollTimer)
-      set({ loading: false, top: { ...state.top, loading: false }, rank: { ...state.rank, loading: false }, overview: { ...state.overview, loading: false } })
+      set({ ...noData(), loading: false, deletion: null })
     },
     /** The window is visible again, for example after approving on GitHub. */
     visible() {
       if (!opened) return
-      const { login } = state
-      if (login.phase === 'waiting') {
-        if (login.error?.kind !== 'rateLimited' || login.retryAt === null || now() >= login.retryAt) void poll()
-      } else if (login.phase !== 'starting' && !state.busy && !state.loading && now() - refreshedAt >= LEADERBOARD_RETURN_MS) void refresh()
+      if (state.busy) set(noData())
+      else if (state.login.phase === 'waiting') void poll()
+      else if (state.login.phase !== 'starting') void refresh()
     },
     refresh() {
       if (state.busy) return Promise.resolve()
       set({ notice: '', actionError: null })
       return refresh()
     },
-    setPeriod, startLogin, cancelLogin, setContribute, setPublic, saveNickname, logout, deleteAccount,
+    setPeriod, startLogin, cancelLogin, setContribute, setPublic, saveNickname, logout, askDelete, closeDelete, deleteAccount,
     dismiss() { set({ notice: '', actionError: null }) },
   }
 }
@@ -14544,6 +14599,8 @@ function createLeaderboardSession({
     // ── 排行榜 ────────────────────────────────────────────────────────────────
     // 登录、授权门禁、轮询与清空时机都在共用的 src/leaderboard-session.js，
     // 这里只负责显示。服务没给的值显示 —，不补 0，也不猜哪一行是本人。
+    // 限流时间放在页面外，重新打开页面不会提前重试。
+    const LB_LIMITS = new Map()
     const LB_PERIOD_KEY = { today: 'lb.period.today', yesterday: 'lb.period.yesterday', week: 'lb.period.week', month: 'lb.period.month', all: 'lb.period.all' }
     const LB_PLACE = ['ofm_lb_place_1', 'ofm_lb_place_2', 'ofm_lb_place_3']
     const LB_ISSUE_KEY = { short: 'lb.account.nicknameShort', long: 'lb.account.nicknameLong', format: 'lb.account.nicknameFormat', reserved: 'lb.account.nicknameReserved' }
@@ -14556,10 +14613,13 @@ function createLeaderboardSession({
       return Number.isFinite(at) ? new Date(at).toLocaleString() : '—'
     }
     const lbFailure = (t, failure) => t(`lb.error.${failure.kind}`)
-    const lbActionText = (t, { action, failure }) => action === 'logout' ? `${t('lb.error.logout')} ${lbFailure(t, failure)}`
+    // 按契约 409 表示没有删除；没收到明确答复时，结果未知。
+    const lbDeleteText = (t, failure) => failure.kind === 'conflict' ? t('lb.delete.changed')
+      : (['timeout', 'unavailable', 'unauthorized', 'unknown'].includes(failure.kind) ? t('lb.delete.unconfirmed') : t('lb.delete.failed')).replace('{reason}', lbFailure(t, failure))
+    const lbActionText = (t, { action, failure }) => action === 'delete' ? lbDeleteText(t, failure) : action === 'logout' ? `${t('lb.error.logout')} ${lbFailure(t, failure)}`
       : action === 'cancel' ? `${t('lb.error.authCancel')} ${lbFailure(t, failure)}`
         // 设置类错误原样带上服务端提示，它会指出具体违反了哪条规则。
-        : `${t('lb.error.settings')} ${failure.message !== '' && !['timeout', 'unknown'].includes(failure.kind)
+        : `${t('lb.error.settings')} ${failure.message !== '' && ['invalid', 'conflict'].includes(failure.kind)
           ? t('lb.error.server').replace('{message}', () => failure.message) : lbFailure(t, failure)}`
     const lbTrend = (t, value) => value === null ? ['—', t('lb.trend.none')]
       : value > 0 ? [`↑${value}`, t('lb.trend.up').replace('{n}', lbExact(value))]
@@ -14597,6 +14657,16 @@ function createLeaderboardSession({
         h(LeaderboardRetry, { t, failure, onRetry }))
     }
 
+    function LeaderboardActionError({ t, error, onDismiss }) {
+      const left = useLeaderboardCountdown(error.failure.retryAt)
+      return h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+        h('div', { style: { flex: 1 } }, lbActionText(t, error), left > 0 ? ` ${t('lb.common.retryIn').replace('{n}', left)}` : null),
+        h(Button, { kind: 'ghost', onClick: onDismiss }, t('lb.common.dismiss')))
+    }
+
+    /** 正在核实或修改授权时，数据已从页面撤下。 */
+    const lbChecking = state => state.loading || state.busy !== ''
+
     const LeaderboardSkeleton = ({ label, height }) => h('div', { className: 'ofm_skel', role: 'status', 'aria-label': label, style: { minHeight: height } })
 
     /** 纯 CSS 柱图。未知的一天不画柱子，0 画一条细线，两者能分清。 */
@@ -14612,10 +14682,11 @@ function createLeaderboardSession({
           .map((row, index) => h('span', { key: index }, row.day.slice(5).replace('-', '/')))))
     }
 
-    function LeaderboardShares({ title, rows, empty }) {
+    function LeaderboardShares({ title, value, empty }) {
+      const rows = leaderboardRows(value)
       return h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, title),
-        rows.length === 0 ? h('p', { className: 'ofm_note' }, empty) : rows.map(row => h('div', { key: row.name, className: 'ofm_lb_share' },
-          h('span', { title: row.name }, row.name),
+        rows.length === 0 ? h('p', { className: 'ofm_note' }, empty) : rows.map((row, index) => h('div', { key: index, className: 'ofm_lb_share' },
+          h('span', { title: leaderboardName(row.name) }, leaderboardName(row.name)),
           h('b', { title: lbExact(row.tokens) }, lbKnown(row.share) ? `${Math.round(row.share * 1000) / 10}%` : '—'),
           h('span', { className: 'ofm_lb_track' }, h('i', { style: { width: `${lbKnown(row.share) ? row.share * 100 : 0}%` } })))))
     }
@@ -14623,7 +14694,7 @@ function createLeaderboardSession({
     function LeaderboardOverview({ t, state, onRetry }) {
       const { data, loading, error } = state.overview
       if (!data) {
-        return loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.overview'), height: 180 })
+        return loading || lbChecking(state) ? h(LeaderboardSkeleton, { label: t('lb.loading.overview'), height: 180 })
           : h(LeaderboardProblem, { t, title: t('lb.hero.unavailable'), failure: error, onRetry })
       }
       const { today, trend7d, growth30d, split } = data
@@ -14644,8 +14715,8 @@ function createLeaderboardSession({
             lbKnown(latest) ? h('span', { className: 'ofm_note' }, t('lb.hero.latest').replace('{n}', lbExact(latest))) : null),
           h(LeaderboardBars, { rows: growth30d, valueOf: row => row.contributors, empty: t('lb.hero.noData'), labels: 'ends',
             title: t('lb.hero.growthAria').replace('{values}', series(growth30d, row => row.contributors)) })),
-          h(LeaderboardShares, { title: t('lb.hero.modelShare'), rows: data.modelShare, empty: t('lb.hero.noData') }),
-          h(LeaderboardShares, { title: t('lb.hero.channelShare'), rows: data.channelShare, empty: t('lb.hero.noData') }),
+          h(LeaderboardShares, { title: t('lb.hero.modelShare'), value: data.modelShare, empty: t('lb.hero.noData') }),
+          h(LeaderboardShares, { title: t('lb.hero.channelShare'), value: data.channelShare, empty: t('lb.hero.noData') }),
           h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, t('lb.hero.split')),
             total > 0 ? h('div', { className: 'ofm_lb_split', 'aria-hidden': 'true' },
               h('i', { style: { width: `${100 * split.input / total}%` } }), h('i', { style: { width: `${100 * split.output / total}%` } })) : null,
@@ -14661,7 +14732,7 @@ function createLeaderboardSession({
       const hidden = state.user?.public !== true
       return h('section', { className: 'ofm_card' },
         h('h3', null, t('lb.rank.title').replace('{period}', t(LB_PERIOD_KEY[state.period]))),
-        !data ? loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.rank'), height: 62 })
+        !data ? loading || lbChecking(state) ? h(LeaderboardSkeleton, { label: t('lb.loading.rank'), height: 62 })
           : h(LeaderboardProblem, { t, title: t('lb.rank.unavailable'), failure: error, onRetry })
           : data.public !== true ? h('div', null, h('b', null, hidden ? t('lb.rank.notPublic') : t('lb.rank.none')),
             h('p', { className: 'ofm_note' }, hidden ? t('lb.rank.notPublicHint') : t('lb.rank.noneHint')))
@@ -14674,6 +14745,7 @@ function createLeaderboardSession({
     }
 
     const lbName = (t, entry) => String(entry.nickname ?? '').trim() || t('lb.common.unknown')
+    const lbChannel = entry => leaderboardName(entry.topChannel).toUpperCase()
 
     function LeaderboardPodium({ t, entries }) {
       return h('ol', { className: 'ofm_lb_podium' }, entries.map((entry, index) => {
@@ -14685,8 +14757,8 @@ function createLeaderboardSession({
           h('div', null, h('b', { className: 'ofm_lb_tokens', title: lbExact(entry.tokens) }, lbNumber(entry.tokens)), ` ${t('lb.unit.tokens')}`),
           h('div', { className: 'ofm_lb_facts' },
             h('div', null, h('span', null, t('lb.col.requests')), h('b', null, lbExact(entry.requests))),
-            h('div', null, h('span', null, t('lb.col.topModel')), h('b', { title: entry.topModel ?? undefined }, entry.topModel ?? '—')),
-            h('div', null, h('span', null, t('lb.col.topChannel')), h('b', null, entry.topChannel?.toUpperCase() ?? '—'))))
+            h('div', null, h('span', null, t('lb.col.topModel')), h('b', { title: leaderboardName(entry.topModel) }, leaderboardName(entry.topModel))),
+            h('div', null, h('span', null, t('lb.col.topChannel')), h('b', null, lbChannel(entry)))))
       }))
     }
 
@@ -14701,15 +14773,15 @@ function createLeaderboardSession({
             h('td', { title: lbName(t, entry) }, lbName(t, entry)),
             h('td', { title: lbExact(entry.tokens) }, lbNumber(entry.tokens)),
             h('td', null, lbExact(entry.requests)),
-            h('td', { title: entry.topModel ?? undefined }, entry.topModel ?? '—'),
-            h('td', null, entry.topChannel?.toUpperCase() ?? '—'),
+            h('td', { title: leaderboardName(entry.topModel) }, leaderboardName(entry.topModel)),
+            h('td', null, lbChannel(entry)),
             h('td', { title: label }, mark))
         }))))
     }
 
     function LeaderboardBoard({ t, state, session, onRetry }) {
       const { data, loading, error } = state.top
-      const entries = data?.entries ?? []
+      const entries = leaderboardRows(data?.entries)
       const podium = entries.length >= 3 ? entries.slice(0, 3) : []
       const rest = entries.slice(podium.length)
       return h(Section, { title: t('lb.board.title'), hint: t('lb.board.sub') },
@@ -14719,7 +14791,7 @@ function createLeaderboardSession({
               key: value, type: 'button', 'aria-pressed': state.period === value ? 'true' : 'false', onClick: () => session.setPeriod(value),
             }, t(LB_PERIOD_KEY[value])))),
             data ? h('span', { className: 'ofm_note' }, t('lb.board.count').replace('{n}', lbExact(entries.length))) : null),
-          !data ? loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.board'), height: 260 })
+          !data ? loading || lbChecking(state) ? h(LeaderboardSkeleton, { label: t('lb.loading.board'), height: 260 })
             : h(LeaderboardProblem, { t, title: t('lb.board.unavailable'), failure: error, onRetry })
             : h(Fragment, null,
               error ? h(LeaderboardProblem, { t, failure: error, onRetry }) : null,
@@ -14778,11 +14850,10 @@ function createLeaderboardSession({
         h(LeaderboardScope, { t }))
     }
 
-    function LeaderboardDelete({ t, state, session, onClose }) {
+    /** 弹窗由登录会话掌管，页面上换成另一次登录时会自己关掉。 */
+    function LeaderboardDelete({ t, state, session }) {
       const dialog = useRef(null)
       const busy = state.busy === 'delete'
-      const close = useRef(onClose)
-      close.current = () => { if (!busy) onClose() }
       const failure = state.actionError?.action === 'delete' ? state.actionError.failure : null
       const left = useLeaderboardCountdown(failure?.retryAt ?? null)
       useEffect(() => {
@@ -14793,21 +14864,19 @@ function createLeaderboardSession({
           if (event.key !== 'Escape' || [...document.querySelectorAll('.ofm_scrim [aria-modal="true"]')].at(-1) !== node) return
           event.preventDefault()
           event.stopImmediatePropagation()
-          close.current()
+          session.closeDelete()
         }
         window.addEventListener('keydown', keydown, true)
         return () => window.removeEventListener('keydown', keydown, true)
       }, [])
-      const reason = failure ? lbFailure(t, failure) : ''
       return ReactDOM.createPortal(h('div', { className: 'ofm_scrim' },
         h('div', { ref: dialog, className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('lb.delete.title'), tabIndex: -1 },
           h('div', { className: 'ofm_modalhead' }, t('lb.delete.title')),
           h('div', { className: 'ofm_modalbody' }, h('p', null, t('lb.delete.copy')),
-            failure ? h('p', { className: 'ofm_lb_bad', role: 'alert' }, (['timeout', 'unavailable', 'unknown'].includes(failure.kind)
-              ? t('lb.delete.unconfirmed') : t('lb.delete.failed')).replace('{reason}', reason)) : null),
+            failure ? h('p', { className: 'ofm_lb_bad', role: 'alert' }, lbDeleteText(t, failure)) : null),
           h('div', { className: 'ofm_modalfoot' },
-            h(Button, { disabled: busy, onClick: () => close.current() }, t('lb.common.cancel')),
-            h(Button, { kind: 'ofm_lb_danger', busy, disabled: left > 0, onClick: () => session.deleteAccount() },
+            h(Button, { disabled: busy, onClick: session.closeDelete }, t('lb.common.cancel')),
+            h(Button, { kind: 'ofm_lb_danger', busy, disabled: left > 0 || state.loading, onClick: () => session.deleteAccount() },
               busy ? t('lb.delete.busy') : left > 0 ? t('lb.common.retryIn').replace('{n}', left) : t('lb.delete.confirm'))))), document.body)
     }
 
@@ -14815,9 +14884,8 @@ function createLeaderboardSession({
       const { user } = state
       const saved = user.nickname ?? ''
       const [draft, setDraft] = useState(saved)
-      const [deleting, setDeleting] = useState(false)
       useEffect(() => setDraft(saved), [saved])
-      const busy = state.busy !== ''
+      const busy = lbChecking(state)
       const issue = draft === '' ? null : leaderboardNicknameIssue(draft)
       const keep = draft === '' && user.public
       const canPublish = user.contribute && draft !== '' && issue === null
@@ -14833,7 +14901,7 @@ function createLeaderboardSession({
           h('form', { className: 'ofm_lb_field', onSubmit: event => { event.preventDefault(); if (!nicknameOff) void session.saveNickname(draft) } },
             h('label', null, h('span', null, t('lb.account.nickname')),
               h('input', {
-                className: 'ofm_input', value: draft, disabled: busy, autoComplete: 'off', spellCheck: false, placeholder: t('lb.account.nicknamePlaceholder'),
+                className: 'ofm_input', value: draft, disabled: state.busy !== '', autoComplete: 'off', spellCheck: false, placeholder: t('lb.account.nicknamePlaceholder'),
                 'aria-invalid': issue !== null || keep ? 'true' : undefined, 'aria-describedby': 'ofm-lb-nickname-hint', onChange: event => setDraft(event.target.value),
               })),
             h('p', { id: 'ofm-lb-nickname-hint', className: issue !== null || keep ? 'ofm_lb_bad' : 'ofm_note' },
@@ -14843,13 +14911,13 @@ function createLeaderboardSession({
           h('div', { className: 'ofm_lb_exit' },
             h(Button, { disabled: busy, onClick: () => session.logout() }, t('lb.account.logout')),
             h('p', { className: 'ofm_note' }, t('lb.account.deleteHint')),
-            h(Button, { kind: 'ofm_lb_dangerline', disabled: busy, onClick: () => { session.dismiss(); setDeleting(true) } }, t('lb.account.delete')))),
-        deleting ? h(LeaderboardDelete, { t, state, session, onClose: () => { session.dismiss(); setDeleting(false) } }) : null)
+            h(Button, { kind: 'ofm_lb_dangerline', disabled: busy, onClick: session.askDelete }, t('lb.account.delete')))))
     }
 
     function LeaderboardPage(props) {
       const { t } = props
       const session = useMemo(() => createLeaderboardSession({
+        limits: LB_LIMITS,
         call: (path, body, { signal, timeoutMs }) => body === undefined
           ? api(`/leaderboard${path}`, { signal, timeout: timeoutMs }) : post(`/leaderboard${path}`, body, timeoutMs),
       }), [])
@@ -14869,8 +14937,7 @@ function createLeaderboardSession({
           h('div', { className: 'ofm_lb_refresh' }, h(Button, { disabled: refreshing || busy !== '', onClick: refresh }, refreshing ? t('lb.refreshing') : t('lb.refresh')))),
         notice === '' ? null : h('div', { className: 'ofm_callout ofm_lb_notice', role: 'status' },
           h('div', { style: { flex: 1 } }, t(`lb.notice.${notice}`)), h(Button, { kind: 'ghost', onClick: session.dismiss }, t('lb.common.dismiss'))),
-        actionError === null || actionError.action === 'delete' ? null : h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-          h('div', { style: { flex: 1 } }, lbActionText(t, actionError)), h(Button, { kind: 'ghost', onClick: session.dismiss }, t('lb.common.dismiss'))),
+        actionError === null || state.deletion !== null ? null : h(LeaderboardActionError, { t, error: actionError, onDismiss: session.dismiss }),
         state.statusError ? h(LeaderboardProblem, { t, title: view === 'unavailable' ? t('lb.unavailable.title') : undefined, failure: state.statusError, onRetry: refresh }) : null,
         view === 'loading' ? h(LeaderboardSkeleton, { label: t('lb.loading.status'), height: 180 }) : null,
         view === 'signed-out' ? h(LeaderboardLogin, { t, state, session }) : null,
@@ -14878,14 +14945,15 @@ function createLeaderboardSession({
           h('div', { className: 'ofm_lb_main' }, view === 'idle'
             ? h('div', { className: 'ofm_card ofm_lb_gate' },
               h('div', { className: 'ofm_lb_gatemain' }, h('h3', null, t('lb.join.title')), h('p', null, t('lb.join.copy')),
-                h(Button, { kind: 'primary', disabled: busy !== '', busy: busy === 'contribute', onClick: () => session.setContribute(true) }, t('lb.join.action')),
+                h(Button, { kind: 'primary', disabled: lbChecking(state), busy: busy === 'contribute', onClick: () => session.setContribute(true) }, t('lb.join.action')),
                 h('p', { className: 'ofm_note' }, t('lb.join.wait'))),
               h(LeaderboardScope, { t }))
             : h(Fragment, null,
               h(LeaderboardRank, { t, state, onRetry: refresh }),
               h(Section, { title: t('lb.hero.title') }, h(LeaderboardOverview, { t, state, onRetry: refresh })),
               h(LeaderboardBoard, { t, state, session, onRetry: refresh }))),
-          h('aside', { className: 'ofm_lb_side' }, h(LeaderboardSettings, { t, state, session }))))
+          h('aside', { className: 'ofm_lb_side' }, h(LeaderboardSettings, { key: state.sessionVersion, t, state, session }))),
+        state.deletion === null ? null : h(LeaderboardDelete, { t, state, session }))
     }
     const LEDGER_EMPTY = () => ({ requests: 0, reportedRequests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, errors: 0 })
 

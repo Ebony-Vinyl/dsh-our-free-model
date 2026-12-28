@@ -10,17 +10,20 @@ import { useAnimatedNumber } from './motion/hooks'
 import { t, numLocale } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
 import { management } from './management'
-import { LEADERBOARD_PERIODS, createLeaderboardSession, leaderboardNicknameIssue } from '../../../src/leaderboard-session.js'
+import { LEADERBOARD_PERIODS, createLeaderboardSession, leaderboardName, leaderboardNicknameIssue, leaderboardRows } from '../../../src/leaderboard-session.js'
 import type { LeaderboardFailure, LeaderboardLogin, LeaderboardPart, LeaderboardPeriod, LeaderboardState } from '../../../src/leaderboard-session.js'
 import {
   avatarTone, leaderboardPeriodUrl, monogram, readLeaderboardPeriod, safeHttpUrl, seriesGeometry, sharePercent,
 } from './leaderboard-data.mjs'
-import type { Host, LeaderboardEntry, LeaderboardOverview, LeaderboardRank, LeaderboardShare, LeaderboardTop } from './types'
+import type { Host, LeaderboardEntry, LeaderboardOverview, LeaderboardRank, LeaderboardTop } from './types'
 import './leaderboard.css'
 
 type Session = ReturnType<typeof createLeaderboardSession>
 type Maybe = number | null | undefined
 type Part<T> = Omit<LeaderboardPart, 'data'> & { data: T | null }
+
+// Outlives the page, so opening it again cannot shorten a rate limit.
+const rateLimits = new Map<string, number>()
 
 const known = (value: Maybe): value is number => typeof value === 'number' && Number.isFinite(value)
 const exact = (value: Maybe) => known(value) ? formatNumber(value, numLocale()) : '—'
@@ -34,11 +37,19 @@ function when(value: string | null) {
 
 const failureText = (failure: LeaderboardFailure) => t(`lb.error.${failure.kind}`)
 
+/** By contract a 409 means nothing was deleted. Without a clear answer the outcome is unknown. */
+function deleteText(failure: LeaderboardFailure) {
+  if (failure.kind === 'conflict') return t('lb.delete.changed')
+  const unsure = ['timeout', 'unavailable', 'unauthorized', 'unknown'].includes(failure.kind)
+  return t.format(unsure ? 'lb.delete.unconfirmed' : 'lb.delete.failed', { reason: failureText(failure) })
+}
+
 /** Settings errors carry the service's own wording, which names the rule that failed. */
 function actionText({ action, failure }: NonNullable<LeaderboardState['actionError']>) {
+  if (action === 'delete') return deleteText(failure)
   if (action === 'logout') return `${t('lb.error.logout')} ${failureText(failure)}`
   if (action === 'cancel') return `${t('lb.error.authCancel')} ${failureText(failure)}`
-  const detail = failure.message && !['timeout', 'unknown'].includes(failure.kind)
+  const detail = failure.message && ['invalid', 'conflict'].includes(failure.kind)
     ? t.format('lb.error.server', { message: failure.message }) : failureText(failure)
   return `${t('lb.error.settings')} ${detail}`
 }
@@ -69,6 +80,13 @@ function RetryButton({ failure, onRetry }: { failure: LeaderboardFailure | null;
   const left = useSecondsUntil(failure?.retryAt ?? null)
   return <Button variant="outline" disabled={left > 0} onClick={onRetry}>
     <RefreshCw size={14} />{left > 0 ? t.format('lb.common.retryIn', { n: left }) : t('lb.common.retry')}</Button>
+}
+
+function ActionAlert({ error, onDismiss }: { error: NonNullable<LeaderboardState['actionError']>; onDismiss(): void }) {
+  const left = useSecondsUntil(error.failure.retryAt)
+  return <div className="lb-alert" role="alert"><CircleAlert size={16} />
+    <span>{actionText(error)}{left > 0 && ` ${t.format('lb.common.retryIn', { n: left })}`}</span>
+    <Button variant="ghost" size="icon" aria-label={t('lb.common.dismiss')} onClick={onDismiss}><X size={14} /></Button></div>
 }
 
 function Alert({ failure, onRetry }: { failure: LeaderboardFailure; onRetry(): void }) {
@@ -164,10 +182,13 @@ function SignedOut({ state, session, copy }: { state: LeaderboardState; session:
 
 // ── contributing ─────────────────────────────────────────────────────────────
 
+/** Data is off the page while access is being checked or changed. */
+const checking = (state: LeaderboardState) => state.loading || state.busy !== ''
+
 function RankCard({ state, onRetry }: { state: LeaderboardState; onRetry(): void }) {
   const { data, loading, error } = state.rank as Part<LeaderboardRank>
   let body: ReactNode
-  if (!data) body = loading || state.loading ? <Skeleton label={t('lb.loading.rank')} rows={1} />
+  if (!data) body = loading || checking(state) ? <Skeleton label={t('lb.loading.rank')} rows={1} />
     : <Unavailable title={t('lb.rank.unavailable')} failure={error} onRetry={onRetry} />
   else if (!data.public) {
     const hidden = !state.user?.public
@@ -192,11 +213,13 @@ function LineChart({ values, label }: { values: (number | null)[]; label: string
 const shortDay = (day: string) => day.slice(5).replace('-', '/')
 const shareLabel = (value: number | null) => value === null ? '—' : `${Math.round(value * 10) / 10}%`
 
-function Shares({ title, rows }: { title: string; rows: LeaderboardShare[] }) {
+function Shares({ title, value }: { title: string; value: unknown }) {
+  const rows = leaderboardRows(value)
   return <article className="lb-viz"><h3>{title}</h3>
-    {rows.length === 0 ? <p className="lb-nodata">{t('lb.hero.noData')}</p> : <ul className="lb-shares">{rows.map(row => {
+    {rows.length === 0 ? <p className="lb-nodata">{t('lb.hero.noData')}</p> : <ul className="lb-shares">{rows.map((row, index) => {
       const percent = sharePercent(row.share)
-      return <li key={row.name}><span title={row.name}>{row.name}</span><b title={`${exact(row.tokens)} ${t('lb.unit.tokens')}`}>{shareLabel(percent)}</b>
+      const name = leaderboardName(row.name)
+      return <li key={index}><span title={name}>{name}</span><b title={`${exact(row.tokens)} ${t('lb.unit.tokens')}`}>{shareLabel(percent)}</b>
         <i aria-hidden="true"><i style={{ width: `${percent ?? 0}%` }} /></i></li>
     })}</ul>}</article>
 }
@@ -213,7 +236,7 @@ function Split({ input, output }: { input: number | null; output: number | null 
 
 function Overview({ state, onRetry }: { state: LeaderboardState; onRetry(): void }) {
   const { data, loading, error } = state.overview as Part<LeaderboardOverview>
-  if (!data) return <Card className="lb-hero"><h2>{t('lb.hero.title')}</h2>{loading || state.loading
+  if (!data) return <Card className="lb-hero"><h2>{t('lb.hero.title')}</h2>{loading || checking(state)
     ? <Skeleton label={t('lb.loading.overview')} rows={3} /> : <Unavailable title={t('lb.hero.unavailable')} failure={error} onRetry={onRetry} />}</Card>
   const { today, trend7d, growth30d } = data
   const latest = growth30d[growth30d.length - 1]
@@ -232,15 +255,16 @@ function Overview({ state, onRetry }: { state: LeaderboardState; onRetry(): void
       <article className="lb-viz is-wide"><h3>{t('lb.hero.growth30d')}{latest && known(latest.contributors) && <small>{t.format('lb.hero.latest', { n: exact(latest.contributors) })}</small>}</h3>
         <LineChart values={growth30d.map(point => point.contributors)} label={t.format('lb.hero.growthAria', { values: growth30d.map(point => `${point.day} ${exact(point.contributors)}`).join('; ') })} />
         <div className="lb-axis" aria-hidden="true">{growth30d.length > 1 && [growth30d[0], latest].map(point => <span key={point.day}>{shortDay(point.day)}</span>)}</div></article>
-      <Shares title={t('lb.hero.modelShare')} rows={data.modelShare} />
-      <Shares title={t('lb.hero.channelShare')} rows={data.channelShare} />
+      <Shares title={t('lb.hero.modelShare')} value={data.modelShare} />
+      <Shares title={t('lb.hero.channelShare')} value={data.channelShare} />
       <Split input={data.split.input} output={data.split.output} />
     </div>
     <p className="lb-note">{t.format('lb.hero.generated', { time: when(data.generatedAt) })}</p>
   </Card>
 }
 
-const entryName = (entry: LeaderboardEntry) => entry.nickname?.trim() || t('lb.common.unknown')
+const entryName = (entry: LeaderboardEntry) => String(entry.nickname ?? '').trim() || t('lb.common.unknown')
+const channelName = (entry: LeaderboardEntry) => leaderboardName(entry.topChannel).toUpperCase()
 
 function PodiumCard({ entry, place }: { entry: LeaderboardEntry; place: number }) {
   const name = entryName(entry)
@@ -249,8 +273,8 @@ function PodiumCard({ entry, place }: { entry: LeaderboardEntry; place: number }
     <Avatar name={name} /><h3 title={name}>{name}</h3>
     <p className="lb-podium-tokens"><strong title={exact(entry.tokens)}>{compact(entry.tokens)}</strong> {t('lb.unit.tokens')}</p>
     <dl><div><dt>{t('lb.col.requests')}</dt><dd>{exact(entry.requests)}</dd></div>
-      <div><dt>{t('lb.col.topModel')}</dt><dd title={entry.topModel ?? undefined}>{entry.topModel ?? '—'}</dd></div>
-      <div><dt>{t('lb.col.topChannel')}</dt><dd>{entry.topChannel?.toUpperCase() ?? '—'}</dd></div></dl>
+      <div><dt>{t('lb.col.topModel')}</dt><dd title={leaderboardName(entry.topModel)}>{leaderboardName(entry.topModel)}</dd></div>
+      <div><dt>{t('lb.col.topChannel')}</dt><dd>{channelName(entry)}</dd></div></dl>
   </li>
 }
 
@@ -264,7 +288,7 @@ function BoardTable({ entries }: { entries: LeaderboardEntry[] }) {
       const cells: ReactNode[] = [
         exact(entry.rank), <><Avatar name={entryName(entry)} /><span title={entryName(entry)}>{entryName(entry)}</span></>,
         <span title={exact(entry.tokens)}>{compact(entry.tokens)}</span>, exact(entry.requests),
-        <span title={entry.topModel ?? undefined}>{entry.topModel ?? '—'}</span>, entry.topChannel?.toUpperCase() ?? '—', <Trend value={entry.trend} />,
+        <span title={leaderboardName(entry.topModel)}>{leaderboardName(entry.topModel)}</span>, channelName(entry), <Trend value={entry.trend} />,
       ]
       return <tr role="row" key={`${entry.rank}:${index}`}>{COLUMNS.map((column, cell) =>
         <td key={column} role="cell" className={`is-${column}`} data-label={t(`lb.col.${column}`)}>{cells[cell]}</td>)}</tr>
@@ -273,7 +297,7 @@ function BoardTable({ entries }: { entries: LeaderboardEntry[] }) {
 
 function Board({ state, onPeriod, onRetry }: { state: LeaderboardState; onPeriod(period: string): void; onRetry(): void }) {
   const { data, loading, error } = state.top as Part<LeaderboardTop>
-  const entries = data?.entries ?? []
+  const entries: LeaderboardEntry[] = leaderboardRows(data?.entries)
   const podium = entries.length >= 3 ? entries.slice(0, 3) : []
   const rest = entries.slice(podium.length)
   return <Card className="lb-board" aria-busy={loading || undefined}>
@@ -281,7 +305,7 @@ function Board({ state, onPeriod, onRetry }: { state: LeaderboardState; onPeriod
       {data && <Badge>{t.format('lb.board.count', { n: exact(entries.length) })}</Badge>}</div>
     <SegmentedControl className="lb-periods" aria-label={t('lb.tabs.period')} value={state.period} onValueChange={onPeriod}
       options={LEADERBOARD_PERIODS.map(value => ({ value, label: periodName(value as LeaderboardPeriod) }))} />
-    {!data ? loading || state.loading ? <Skeleton label={t('lb.loading.board')} rows={6} />
+    {!data ? loading || checking(state) ? <Skeleton label={t('lb.loading.board')} rows={6} />
       : <Unavailable title={t('lb.board.unavailable')} failure={error} onRetry={onRetry} />
       : <>
         {error && <Alert failure={error} onRetry={onRetry} />}
@@ -297,22 +321,22 @@ function Board({ state, onPeriod, onRetry }: { state: LeaderboardState; onPeriod
 
 const ISSUES = { short: 'lb.account.nicknameShort', long: 'lb.account.nicknameLong', format: 'lb.account.nicknameFormat', reserved: 'lb.account.nicknameReserved' }
 
-function DeleteDialog({ state, session, onClose }: { state: LeaderboardState; session: Session; onClose(): void }) {
+/** The session owns this dialog. It closes by itself once another login is on the page. */
+function DeleteDialog({ state, session }: { state: LeaderboardState; session: Session }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const busy = state.busy === 'delete'
-  const close = () => { if (!busy) onClose() }
+  const close = session.closeDelete
   // The trap focuses the first control, so Cancel comes before the red button.
   useModalDialog(dialog, true, close)
   const failure = state.actionError?.action === 'delete' ? state.actionError.failure : null
-  const unsure = failure && ['timeout', 'unavailable', 'unknown'].includes(failure.kind)
   const left = useSecondsUntil(failure?.retryAt ?? null)
   return <dialog ref={dialog} className="wb-dialog lb-delete" aria-modal="true" aria-labelledby="lb-delete-title" aria-describedby="lb-delete-copy" aria-busy={busy || undefined}
     onCancel={event => { event.preventDefault(); close() }}>
     <header><h2 id="lb-delete-title">{t('lb.delete.title')}</h2></header>
     <div className="lb-delete-body"><p id="lb-delete-copy">{t('lb.delete.copy')}</p>
-      {failure && <p className="lb-note is-error" role="alert">{t.format(unsure ? 'lb.delete.unconfirmed' : 'lb.delete.failed', { reason: failureText(failure) })}</p>}</div>
+      {failure && <p className="lb-note is-error" role="alert">{deleteText(failure)}</p>}</div>
     <footer><Button variant="outline" disabled={busy} onClick={close}>{t('lb.common.cancel')}</Button>
-      <Button className="lb-danger" busy={busy} disabled={left > 0} onClick={() => void session.deleteAccount()}>
+      <Button className="lb-danger" busy={busy} disabled={left > 0 || state.loading} onClick={() => void session.deleteAccount()}>
         {!busy && <Trash2 size={14} />}{busy ? t('lb.delete.busy') : left > 0 ? t.format('lb.common.retryIn', { n: left }) : t('lb.delete.confirm')}</Button></footer>
   </dialog>
 }
@@ -321,9 +345,8 @@ function Settings({ state, session }: { state: LeaderboardState; session: Sessio
   const user = state.user!
   const saved = user.nickname ?? ''
   const [draft, setDraft] = useState(saved)
-  const [deleting, setDeleting] = useState(false)
   useEffect(() => setDraft(saved), [saved])
-  const busy = state.busy !== ''
+  const busy = checking(state)
   const issue = draft === '' ? null : leaderboardNicknameIssue(draft)
   const keep = draft === '' && user.public
   const canPublish = user.contribute && draft !== '' && !issue
@@ -339,21 +362,20 @@ function Settings({ state, session }: { state: LeaderboardState; session: Sessio
       <Switch checked={user.public} disabled={busy || (!user.public && !canPublish)} aria-busy={state.busy === 'public' || undefined} aria-label={t('lb.account.public')}
         aria-describedby="lb-public-hint" onCheckedChange={next => void session.setPublic(next, draft)} /></div>
     <form className="lb-nickname" onSubmit={save}><label htmlFor="lb-nickname">{t('lb.account.nickname')}</label>
-      <div><Input id="lb-nickname" value={draft} disabled={busy} invalid={Boolean(issue) || keep} autoComplete="off" spellCheck={false}
+      <div><Input id="lb-nickname" value={draft} disabled={state.busy !== ''} invalid={Boolean(issue) || keep} autoComplete="off" spellCheck={false}
         placeholder={t('lb.account.nicknamePlaceholder')} aria-describedby="lb-nickname-hint" onChange={event => setDraft(event.target.value)} />
         <Button type="submit" variant="outline" busy={state.busy === 'nickname'} disabled={busy || Boolean(issue) || keep || draft === saved}>
           {state.busy === 'nickname' ? t('lb.account.saving') : t('lb.account.save')}</Button></div>
       <p id="lb-nickname-hint" className={`lb-note${issue || keep ? ' is-error' : ''}`}>{keep ? t('lb.account.nicknameKeep') : issue ? t(ISSUES[issue]) : t('lb.account.nicknameHint')}</p></form>
     <div className="lb-account-row"><Button variant="ghost" disabled={busy} onClick={() => void session.logout()}><LogOut size={14} />{t('lb.account.logout')}</Button></div>
     <div className="lb-account-row"><p>{t('lb.account.deleteHint')}</p>
-      <Button variant="outline" className="lb-danger-outline" disabled={busy} onClick={() => { session.dismiss(); setDeleting(true) }}><Trash2 size={14} />{t('lb.account.delete')}</Button></div>
-    {deleting && <DeleteDialog state={state} session={session} onClose={() => { session.dismiss(); setDeleting(false) }} />}
+      <Button variant="outline" className="lb-danger-outline" disabled={busy} onClick={session.askDelete}><Trash2 size={14} />{t('lb.account.delete')}</Button></div>
   </Card>
 }
 
 export function Leaderboard({ host, active }: { host: Host; active: boolean }) {
   const session = useMemo(() => createLeaderboardSession({
-    period: readLeaderboardPeriod(window.location.search),
+    period: readLeaderboardPeriod(window.location.search), limits: rateLimits,
     // A leaderboard 401 carries its own code. Only a console 401 may sign the console out.
     call: (path, body, { signal, timeoutMs }) => management(`/leaderboard${path}`, body, signal, { timeoutMs, sessionOnly401: true }),
   }), [])
@@ -388,8 +410,7 @@ export function Leaderboard({ host, active }: { host: Host; active: boolean }) {
     </header>
     {notice && <div className="lb-notice" role="status"><CircleCheck size={16} /><span>{t(`lb.notice.${notice}`)}</span>
       <Button variant="ghost" size="icon" aria-label={t('lb.common.dismiss')} onClick={session.dismiss}><X size={14} /></Button></div>}
-    {actionError && actionError.action !== 'delete' && <div className="lb-alert" role="alert"><CircleAlert size={16} /><span>{actionText(actionError)}</span>
-      <Button variant="ghost" size="icon" aria-label={t('lb.common.dismiss')} onClick={session.dismiss}><X size={14} /></Button></div>}
+    {actionError && !state.deletion && <ActionAlert error={actionError} onDismiss={session.dismiss} />}
     {state.statusError && view !== 'unavailable' && <Alert failure={state.statusError} onRetry={refresh} />}
     {view === 'loading' && <Card><Skeleton label={t('lb.loading.status')} rows={4} /></Card>}
     {view === 'unavailable' && <Card><Unavailable title={t('lb.unavailable.title')} failure={state.statusError} onRetry={refresh} /></Card>}
@@ -397,11 +418,12 @@ export function Leaderboard({ host, active }: { host: Host; active: boolean }) {
     {(view === 'idle' || view === 'active') && <div className="lb-layout">
       <div className="lb-main">{view === 'idle'
         ? <Card className="lb-gate is-join"><div className="lb-gate-main"><Trophy size={26} weight="duotone" /><h2>{t('lb.join.title')}</h2><p>{t('lb.join.copy')}</p>
-          <Button size="lg" busy={busy === 'contribute'} disabled={busy !== ''} onClick={() => void session.setContribute(true)}>{t('lb.join.action')}</Button>
+          <Button size="lg" busy={busy === 'contribute'} disabled={checking(state)} onClick={() => void session.setContribute(true)}>{t('lb.join.action')}</Button>
           <p className="lb-note">{t('lb.join.wait')}</p></div><Scope /></Card>
         : <><RankCard state={state} onRetry={refresh} /><Overview state={state} onRetry={refresh} />
           <Board state={state} onPeriod={changePeriod} onRetry={refresh} /></>}</div>
-      <aside className="lb-side"><Settings state={state} session={session} /></aside>
+      <aside className="lb-side"><Settings key={state.sessionVersion} state={state} session={session} /></aside>
     </div>}
+    {state.deletion && <DeleteDialog state={state} session={session} />}
   </div>
 }

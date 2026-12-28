@@ -30,9 +30,10 @@ const { build } = createRequire(new URL('../packages/standalone/package.json', i
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)))
 const day = offset => new Date(Date.UTC(2026, 11, 28 - offset)).toISOString().slice(0, 10)
 
-/** A leaderboard with the documented v2 shape and one switchable user. */
+/** A leaderboard with the documented v2 shape. `user` is whoever approves the next login. */
 async function remoteLeaderboard() {
-  const remote = { user: { contribute: false, public: false, nickname: null }, poll: 'ok', failing: new Map(), restricted: 0, signedIn: false }
+  const remote = { user: { contribute: false, public: false, nickname: null }, poll: 'ok', failing: new Map(), restricted: 0, deleted: [] }
+  const sessions = new Map()
   const server = http.createServer(async (req, res) => {
     const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(body === undefined ? undefined : JSON.stringify(body)) }
     let raw = ''
@@ -41,10 +42,12 @@ async function remoteLeaderboard() {
     const route = `${req.method} ${url.pathname.slice('/leaderboard/v1'.length)}`
     if (remote.failing.has(route)) { const [status, code] = remote.failing.get(route); return send(status, { error: { code, message: code } }) }
     if (route === 'POST /auth/device/start') return send(200, { deviceCode: 'private-device-code', userCode: 'WXYZ-4242', verificationUri: 'https://github.com/login/device', expiresIn: 900, interval: 1 })
-    if (route === 'POST /auth/device/poll') return send(200, remote.poll === 'ok' ? { status: 'ok', token: 'session-secret-fixture', user: remote.user } : { status: remote.poll })
-    if (req.headers.authorization !== 'Bearer session-secret-fixture') return send(401, { error: { code: 'UNAUTHORIZED', message: 'Session expired' } })
-    if (route === 'PATCH /me') Object.assign(remote.user, JSON.parse(raw))
-    if (route === 'PATCH /me' || route === 'GET /me') return send(200, remote.user)
+    if (route === 'POST /auth/device/poll') return send(200, remote.poll === 'ok' ? { status: 'ok', token: login(), user: remote.user } : { status: remote.poll })
+    const user = sessions.get(req.headers.authorization)
+    if (!user) return send(401, { error: { code: 'UNAUTHORIZED', message: 'Session expired' } })
+    if (route === 'PATCH /me') Object.assign(user, JSON.parse(raw))
+    if (route === 'PATCH /me' || route === 'GET /me') return send(200, user)
+    if (route === 'DELETE /me') remote.deleted.push(user.nickname)
     if (route === 'POST /auth/logout' || route === 'DELETE /me') return send(204)
     remote.restricted += 1
     const generatedAt = '2026-12-28T04:00:00.000Z'
@@ -65,6 +68,11 @@ async function remoteLeaderboard() {
     }
     send(404, { error: { code: 'NOT_FOUND', message: 'Not found' } })
   })
+  function login() {
+    const token = `session-secret-fixture-${sessions.size + 1}`
+    sessions.set(`Bearer ${token}`, remote.user)
+    return token
+  }
   const port = await listen(server)
   return Object.assign(remote, { endpoint: `http://127.0.0.1:${port}/leaderboard`, close: () => { server.closeAllConnections(); server.close() } })
 }
@@ -78,7 +86,7 @@ async function desktopHost(remote, dataDir) {
   const service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {} } })
   const url = new URL(service.managementUrl)
   url.searchParams.set('page', 'leaderboard')
-  return { url: url.href, page: '.lb-page', scheme: true, close: () => service.stop?.() ?? service.close?.() }
+  return { url: url.href, page: '.lb-page', api: '/api/management/leaderboard', scheme: true, close: () => service.stop?.() ?? service.close?.() }
 }
 
 async function pluginHost(remote, dataDir) {
@@ -104,7 +112,7 @@ createRoot(document.getElementById('root')).render(React.createElement(Leaderboa
     void routes(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end() })
   })
   const port = await listen(server)
-  return { url: `http://127.0.0.1:${port}/`, page: '.ofm_lb', close: async () => { server.closeAllConnections(); server.close(); await leaderboard.dispose() } }
+  return { url: `http://127.0.0.1:${port}/`, page: '.ofm_lb', api: '/api/our-free-model/leaderboard', close: async () => { server.closeAllConnections(); server.close(); await leaderboard.dispose() } }
 }
 
 async function scenario(name, browser, start) {
@@ -146,6 +154,27 @@ async function scenario(name, browser, start) {
       }
       await page.setViewportSize({ width: 1360, height: 960 })
     }
+    const comeBack = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    const dialog = page.getByRole('dialog')
+    const nickname = page.getByPlaceholder('例如 night-owl')
+    /** Another window of the same host signs out and someone else signs in. */
+    const switchLogin = async name => {
+      remote.user = { contribute: true, public: true, nickname: name }
+      assert.equal(await page.evaluate(async api => {
+        const post = route => fetch(api + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+        await post('/logout')
+        await post('/auth/start')
+        return (await (await fetch(`${api}/auth/poll`)).json()).status
+      }, host.api), 'ok')
+    }
+    /** Hold or replace one local answer, then give the route back. */
+    const intercept = async (route, handle, run) => {
+      const match = url => url.pathname === host.api + route
+      await page.route(match, handle)
+      try { await run() } finally { await page.unroute(match) }
+    }
+    const reply = (status, body) => route => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    const held = () => { let release; const gate = new Promise(done => { release = done }); return { release, handle: async route => { await gate; await route.continue() } } }
     const signIn = async () => { await button('使用 GitHub 登录').click(); await page.getByText('WXYZ-4242').waitFor() }
 
     await step('signed out: only status is read, the code stays on the page', async () => {
@@ -179,7 +208,7 @@ async function scenario(name, browser, start) {
     })
 
     await step('nickname rules count code points, and going public shows the rank', async () => {
-      const input = page.getByPlaceholder('例如 night-owl')
+      const input = nickname
       const [contribute, publish] = [0, 1].map(index => page.getByRole('switch').nth(index))
       await input.fill('🦉'.repeat(25))
       await page.getByText('昵称最多 24 个字符。').waitFor()
@@ -199,6 +228,83 @@ async function scenario(name, browser, start) {
       await shot('active')
     })
 
+    await step('coming back checks the account before the board is shown again', async () => {
+      const status = held()
+      await intercept('/status', status.handle, async () => {
+        const before = remote.restricted
+        await comeBack()
+        await page.getByText('kestrel').waitFor({ state: 'detached' })
+        assert.equal(await page.getByText('共 7 人参与排名').count(), 0)
+        assert.equal(remote.restricted, before, 'nothing restricted is read before the status answers')
+        await shot('checking')
+        status.release()
+        await page.getByText('kestrel').waitFor()
+      })
+    })
+
+    await step('opting out hides the board before the service answers', async () => {
+      const consent = held()
+      await intercept('/consent', consent.handle, async () => {
+        await page.getByRole('switch').first().click()
+        await page.getByText('kestrel').waitFor({ state: 'detached' })
+        assert.equal(remote.user.contribute, true)
+        consent.release()
+        await view('idle')
+      })
+      await button('开启参与').click()
+      await page.getByText('kestrel').waitFor()
+    })
+
+    await step('a plain refusal of the host clears every block', async () => {
+      await intercept('/top', reply(403, { error: 'forbidden' }), async () => {
+        await button('刷新').click()
+        await view('unavailable')
+        await page.getByText('当前应用没有允许这次请求').waitFor()
+        assert.equal(await page.getByText(/kestrel|共 7 人参与排名/).count(), 0)
+        await fits()
+      })
+      await button('重试').click()
+      await page.getByText('kestrel').waitFor()
+    })
+
+    await step('odd model and channel values show a dash', async () => {
+      const odd = [0, 7, '', {}, true]
+      const share = name => ({ name, tokens: null, share: name })
+      const overview = { generatedAt: null, today: { tokens: 1, publicContributors: null, anonymousContributors: null }, trend7d: [], growth30d: [], modelShare: [null, ...odd.map(share)], channelShare: 0, split: { input: null, output: null } }
+      const entries = odd.map((value, index) => ({ rank: index + 1, nickname: `odd-${index}`, tokens: 9, requests: 1, topModel: value, topChannel: value, trend: null }))
+      await intercept('/overview', reply(200, overview), () => intercept('/top', reply(200, { period: 'today', kind: 'users', generatedAt: null, entries }), async () => {
+        await button('刷新').click()
+        const row = page.locator('tr', { hasText: 'odd-4' })
+        await row.waitFor()
+        assert.equal((await row.innerText()).match(/—/g).length, 3)
+        await page.getByText('100%').waitFor({ state: 'detached' })
+        await fits()
+      }))
+    })
+
+    await step('a deletion or draft of one login never reaches the next one', async () => {
+      await nickname.fill('left-behind')
+      await button('注销账号').click()
+      await dialog.waitFor()
+      await switchLogin('second-owl')
+      await comeBack()
+      await dialog.waitFor({ state: 'detached' })
+      await page.getByText('排行榜登录已变化').waitFor()
+      assert.equal(await nickname.inputValue(), 'second-owl')
+
+      // The page has not noticed the third login yet when the button is pressed.
+      await button('注销账号').click()
+      await dialog.waitFor()
+      await switchLogin('third-owl')
+      await button('确认注销并删除').click()
+      await dialog.waitFor({ state: 'detached' })
+      await page.getByText('没有删除任何数据').waitFor()
+      await page.waitForFunction(() => document.querySelector('input[placeholder="例如 night-owl"]')?.value === 'third-owl')
+      assert.deepEqual(remote.deleted, [])
+      await fits()
+      await shot('conflict')
+    })
+
     await step('an expired leaderboard session returns to sign-in and leaves the host alone', async () => {
       remote.failing.set('GET /me', [401, 'UNAUTHORIZED'])
       await button('刷新').click()
@@ -216,7 +322,6 @@ async function scenario(name, browser, start) {
 
     await step('deleting asks first, starts on Cancel and only reports a confirmed deletion', async () => {
       await button('注销账号').click()
-      const dialog = page.getByRole('dialog')
       await dialog.waitFor()
       await page.waitForFunction(() => document.activeElement?.textContent === '取消')
       await shot('delete')
@@ -228,9 +333,34 @@ async function scenario(name, browser, start) {
       await dialog.getByText('没能确认删除是否完成').waitFor()
       assert.equal(await page.getByText('账号已注销').count(), 0)
       remote.failing.clear()
+      for (const answer of [{}, { ok: false }]) {
+        await intercept('/delete', reply(200, answer), async () => {
+          await button('确认注销并删除').click()
+          await dialog.getByText('没能确认删除是否完成').waitFor()
+          await page.waitForFunction(label => [...document.querySelectorAll('button')].some(item => item.textContent.trim() === label && !item.disabled), '确认注销并删除')
+        })
+      }
+      assert.deepEqual(remote.deleted, [])
+
+      // The login ends together with the failed deletion. The error must stay.
+      remote.failing.set('DELETE /me', [503, 'UNAVAILABLE']).set('GET /me', [401, 'UNAUTHORIZED'])
+      await button('确认注销并删除').click()
+      await view('signed-out')
+      await page.getByRole('alert').getByText('没能确认删除是否完成').waitFor()
+      assert.equal(await dialog.count(), 0)
+      assert.equal(await page.getByText('账号已注销').count(), 0)
+      await fits()
+      await shot('delete-unconfirmed')
+      remote.failing.clear()
+
+      await signIn()
+      await view('active')
+      assert.equal(await page.getByText('没能确认删除是否完成').count(), 0)
+      await button('注销账号').click()
       await button('确认注销并删除').click()
       await view('signed-out')
       await page.getByText('账号已注销').waitFor()
+      assert.deepEqual(remote.deleted, ['third-owl'])
     })
     assert.deepEqual(problems, [])
     assert.doesNotMatch(bodies.join(), /private-device-code|session-secret-fixture|127\.0\.0\.1/)

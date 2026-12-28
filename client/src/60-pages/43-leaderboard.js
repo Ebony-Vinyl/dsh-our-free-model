@@ -1,6 +1,8 @@
     // ── 排行榜 ────────────────────────────────────────────────────────────────
     // 登录、授权门禁、轮询与清空时机都在共用的 src/leaderboard-session.js，
     // 这里只负责显示。服务没给的值显示 —，不补 0，也不猜哪一行是本人。
+    // 限流时间放在页面外，重新打开页面不会提前重试。
+    const LB_LIMITS = new Map()
     const LB_PERIOD_KEY = { today: 'lb.period.today', yesterday: 'lb.period.yesterday', week: 'lb.period.week', month: 'lb.period.month', all: 'lb.period.all' }
     const LB_PLACE = ['ofm_lb_place_1', 'ofm_lb_place_2', 'ofm_lb_place_3']
     const LB_ISSUE_KEY = { short: 'lb.account.nicknameShort', long: 'lb.account.nicknameLong', format: 'lb.account.nicknameFormat', reserved: 'lb.account.nicknameReserved' }
@@ -13,10 +15,13 @@
       return Number.isFinite(at) ? new Date(at).toLocaleString() : '—'
     }
     const lbFailure = (t, failure) => t(`lb.error.${failure.kind}`)
-    const lbActionText = (t, { action, failure }) => action === 'logout' ? `${t('lb.error.logout')} ${lbFailure(t, failure)}`
+    // 按契约 409 表示没有删除；没收到明确答复时，结果未知。
+    const lbDeleteText = (t, failure) => failure.kind === 'conflict' ? t('lb.delete.changed')
+      : (['timeout', 'unavailable', 'unauthorized', 'unknown'].includes(failure.kind) ? t('lb.delete.unconfirmed') : t('lb.delete.failed')).replace('{reason}', lbFailure(t, failure))
+    const lbActionText = (t, { action, failure }) => action === 'delete' ? lbDeleteText(t, failure) : action === 'logout' ? `${t('lb.error.logout')} ${lbFailure(t, failure)}`
       : action === 'cancel' ? `${t('lb.error.authCancel')} ${lbFailure(t, failure)}`
         // 设置类错误原样带上服务端提示，它会指出具体违反了哪条规则。
-        : `${t('lb.error.settings')} ${failure.message !== '' && !['timeout', 'unknown'].includes(failure.kind)
+        : `${t('lb.error.settings')} ${failure.message !== '' && ['invalid', 'conflict'].includes(failure.kind)
           ? t('lb.error.server').replace('{message}', () => failure.message) : lbFailure(t, failure)}`
     const lbTrend = (t, value) => value === null ? ['—', t('lb.trend.none')]
       : value > 0 ? [`↑${value}`, t('lb.trend.up').replace('{n}', lbExact(value))]
@@ -54,6 +59,16 @@
         h(LeaderboardRetry, { t, failure, onRetry }))
     }
 
+    function LeaderboardActionError({ t, error, onDismiss }) {
+      const left = useLeaderboardCountdown(error.failure.retryAt)
+      return h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+        h('div', { style: { flex: 1 } }, lbActionText(t, error), left > 0 ? ` ${t('lb.common.retryIn').replace('{n}', left)}` : null),
+        h(Button, { kind: 'ghost', onClick: onDismiss }, t('lb.common.dismiss')))
+    }
+
+    /** 正在核实或修改授权时，数据已从页面撤下。 */
+    const lbChecking = state => state.loading || state.busy !== ''
+
     const LeaderboardSkeleton = ({ label, height }) => h('div', { className: 'ofm_skel', role: 'status', 'aria-label': label, style: { minHeight: height } })
 
     /** 纯 CSS 柱图。未知的一天不画柱子，0 画一条细线，两者能分清。 */
@@ -69,10 +84,11 @@
           .map((row, index) => h('span', { key: index }, row.day.slice(5).replace('-', '/')))))
     }
 
-    function LeaderboardShares({ title, rows, empty }) {
+    function LeaderboardShares({ title, value, empty }) {
+      const rows = leaderboardRows(value)
       return h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, title),
-        rows.length === 0 ? h('p', { className: 'ofm_note' }, empty) : rows.map(row => h('div', { key: row.name, className: 'ofm_lb_share' },
-          h('span', { title: row.name }, row.name),
+        rows.length === 0 ? h('p', { className: 'ofm_note' }, empty) : rows.map((row, index) => h('div', { key: index, className: 'ofm_lb_share' },
+          h('span', { title: leaderboardName(row.name) }, leaderboardName(row.name)),
           h('b', { title: lbExact(row.tokens) }, lbKnown(row.share) ? `${Math.round(row.share * 1000) / 10}%` : '—'),
           h('span', { className: 'ofm_lb_track' }, h('i', { style: { width: `${lbKnown(row.share) ? row.share * 100 : 0}%` } })))))
     }
@@ -80,7 +96,7 @@
     function LeaderboardOverview({ t, state, onRetry }) {
       const { data, loading, error } = state.overview
       if (!data) {
-        return loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.overview'), height: 180 })
+        return loading || lbChecking(state) ? h(LeaderboardSkeleton, { label: t('lb.loading.overview'), height: 180 })
           : h(LeaderboardProblem, { t, title: t('lb.hero.unavailable'), failure: error, onRetry })
       }
       const { today, trend7d, growth30d, split } = data
@@ -101,8 +117,8 @@
             lbKnown(latest) ? h('span', { className: 'ofm_note' }, t('lb.hero.latest').replace('{n}', lbExact(latest))) : null),
           h(LeaderboardBars, { rows: growth30d, valueOf: row => row.contributors, empty: t('lb.hero.noData'), labels: 'ends',
             title: t('lb.hero.growthAria').replace('{values}', series(growth30d, row => row.contributors)) })),
-          h(LeaderboardShares, { title: t('lb.hero.modelShare'), rows: data.modelShare, empty: t('lb.hero.noData') }),
-          h(LeaderboardShares, { title: t('lb.hero.channelShare'), rows: data.channelShare, empty: t('lb.hero.noData') }),
+          h(LeaderboardShares, { title: t('lb.hero.modelShare'), value: data.modelShare, empty: t('lb.hero.noData') }),
+          h(LeaderboardShares, { title: t('lb.hero.channelShare'), value: data.channelShare, empty: t('lb.hero.noData') }),
           h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, t('lb.hero.split')),
             total > 0 ? h('div', { className: 'ofm_lb_split', 'aria-hidden': 'true' },
               h('i', { style: { width: `${100 * split.input / total}%` } }), h('i', { style: { width: `${100 * split.output / total}%` } })) : null,
@@ -118,7 +134,7 @@
       const hidden = state.user?.public !== true
       return h('section', { className: 'ofm_card' },
         h('h3', null, t('lb.rank.title').replace('{period}', t(LB_PERIOD_KEY[state.period]))),
-        !data ? loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.rank'), height: 62 })
+        !data ? loading || lbChecking(state) ? h(LeaderboardSkeleton, { label: t('lb.loading.rank'), height: 62 })
           : h(LeaderboardProblem, { t, title: t('lb.rank.unavailable'), failure: error, onRetry })
           : data.public !== true ? h('div', null, h('b', null, hidden ? t('lb.rank.notPublic') : t('lb.rank.none')),
             h('p', { className: 'ofm_note' }, hidden ? t('lb.rank.notPublicHint') : t('lb.rank.noneHint')))
@@ -131,6 +147,7 @@
     }
 
     const lbName = (t, entry) => String(entry.nickname ?? '').trim() || t('lb.common.unknown')
+    const lbChannel = entry => leaderboardName(entry.topChannel).toUpperCase()
 
     function LeaderboardPodium({ t, entries }) {
       return h('ol', { className: 'ofm_lb_podium' }, entries.map((entry, index) => {
@@ -142,8 +159,8 @@
           h('div', null, h('b', { className: 'ofm_lb_tokens', title: lbExact(entry.tokens) }, lbNumber(entry.tokens)), ` ${t('lb.unit.tokens')}`),
           h('div', { className: 'ofm_lb_facts' },
             h('div', null, h('span', null, t('lb.col.requests')), h('b', null, lbExact(entry.requests))),
-            h('div', null, h('span', null, t('lb.col.topModel')), h('b', { title: entry.topModel ?? undefined }, entry.topModel ?? '—')),
-            h('div', null, h('span', null, t('lb.col.topChannel')), h('b', null, entry.topChannel?.toUpperCase() ?? '—'))))
+            h('div', null, h('span', null, t('lb.col.topModel')), h('b', { title: leaderboardName(entry.topModel) }, leaderboardName(entry.topModel))),
+            h('div', null, h('span', null, t('lb.col.topChannel')), h('b', null, lbChannel(entry)))))
       }))
     }
 
@@ -158,15 +175,15 @@
             h('td', { title: lbName(t, entry) }, lbName(t, entry)),
             h('td', { title: lbExact(entry.tokens) }, lbNumber(entry.tokens)),
             h('td', null, lbExact(entry.requests)),
-            h('td', { title: entry.topModel ?? undefined }, entry.topModel ?? '—'),
-            h('td', null, entry.topChannel?.toUpperCase() ?? '—'),
+            h('td', { title: leaderboardName(entry.topModel) }, leaderboardName(entry.topModel)),
+            h('td', null, lbChannel(entry)),
             h('td', { title: label }, mark))
         }))))
     }
 
     function LeaderboardBoard({ t, state, session, onRetry }) {
       const { data, loading, error } = state.top
-      const entries = data?.entries ?? []
+      const entries = leaderboardRows(data?.entries)
       const podium = entries.length >= 3 ? entries.slice(0, 3) : []
       const rest = entries.slice(podium.length)
       return h(Section, { title: t('lb.board.title'), hint: t('lb.board.sub') },
@@ -176,7 +193,7 @@
               key: value, type: 'button', 'aria-pressed': state.period === value ? 'true' : 'false', onClick: () => session.setPeriod(value),
             }, t(LB_PERIOD_KEY[value])))),
             data ? h('span', { className: 'ofm_note' }, t('lb.board.count').replace('{n}', lbExact(entries.length))) : null),
-          !data ? loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.board'), height: 260 })
+          !data ? loading || lbChecking(state) ? h(LeaderboardSkeleton, { label: t('lb.loading.board'), height: 260 })
             : h(LeaderboardProblem, { t, title: t('lb.board.unavailable'), failure: error, onRetry })
             : h(Fragment, null,
               error ? h(LeaderboardProblem, { t, failure: error, onRetry }) : null,
@@ -235,11 +252,10 @@
         h(LeaderboardScope, { t }))
     }
 
-    function LeaderboardDelete({ t, state, session, onClose }) {
+    /** 弹窗由登录会话掌管，页面上换成另一次登录时会自己关掉。 */
+    function LeaderboardDelete({ t, state, session }) {
       const dialog = useRef(null)
       const busy = state.busy === 'delete'
-      const close = useRef(onClose)
-      close.current = () => { if (!busy) onClose() }
       const failure = state.actionError?.action === 'delete' ? state.actionError.failure : null
       const left = useLeaderboardCountdown(failure?.retryAt ?? null)
       useEffect(() => {
@@ -250,21 +266,19 @@
           if (event.key !== 'Escape' || [...document.querySelectorAll('.ofm_scrim [aria-modal="true"]')].at(-1) !== node) return
           event.preventDefault()
           event.stopImmediatePropagation()
-          close.current()
+          session.closeDelete()
         }
         window.addEventListener('keydown', keydown, true)
         return () => window.removeEventListener('keydown', keydown, true)
       }, [])
-      const reason = failure ? lbFailure(t, failure) : ''
       return ReactDOM.createPortal(h('div', { className: 'ofm_scrim' },
         h('div', { ref: dialog, className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('lb.delete.title'), tabIndex: -1 },
           h('div', { className: 'ofm_modalhead' }, t('lb.delete.title')),
           h('div', { className: 'ofm_modalbody' }, h('p', null, t('lb.delete.copy')),
-            failure ? h('p', { className: 'ofm_lb_bad', role: 'alert' }, (['timeout', 'unavailable', 'unknown'].includes(failure.kind)
-              ? t('lb.delete.unconfirmed') : t('lb.delete.failed')).replace('{reason}', reason)) : null),
+            failure ? h('p', { className: 'ofm_lb_bad', role: 'alert' }, lbDeleteText(t, failure)) : null),
           h('div', { className: 'ofm_modalfoot' },
-            h(Button, { disabled: busy, onClick: () => close.current() }, t('lb.common.cancel')),
-            h(Button, { kind: 'ofm_lb_danger', busy, disabled: left > 0, onClick: () => session.deleteAccount() },
+            h(Button, { disabled: busy, onClick: session.closeDelete }, t('lb.common.cancel')),
+            h(Button, { kind: 'ofm_lb_danger', busy, disabled: left > 0 || state.loading, onClick: () => session.deleteAccount() },
               busy ? t('lb.delete.busy') : left > 0 ? t('lb.common.retryIn').replace('{n}', left) : t('lb.delete.confirm'))))), document.body)
     }
 
@@ -272,9 +286,8 @@
       const { user } = state
       const saved = user.nickname ?? ''
       const [draft, setDraft] = useState(saved)
-      const [deleting, setDeleting] = useState(false)
       useEffect(() => setDraft(saved), [saved])
-      const busy = state.busy !== ''
+      const busy = lbChecking(state)
       const issue = draft === '' ? null : leaderboardNicknameIssue(draft)
       const keep = draft === '' && user.public
       const canPublish = user.contribute && draft !== '' && issue === null
@@ -290,7 +303,7 @@
           h('form', { className: 'ofm_lb_field', onSubmit: event => { event.preventDefault(); if (!nicknameOff) void session.saveNickname(draft) } },
             h('label', null, h('span', null, t('lb.account.nickname')),
               h('input', {
-                className: 'ofm_input', value: draft, disabled: busy, autoComplete: 'off', spellCheck: false, placeholder: t('lb.account.nicknamePlaceholder'),
+                className: 'ofm_input', value: draft, disabled: state.busy !== '', autoComplete: 'off', spellCheck: false, placeholder: t('lb.account.nicknamePlaceholder'),
                 'aria-invalid': issue !== null || keep ? 'true' : undefined, 'aria-describedby': 'ofm-lb-nickname-hint', onChange: event => setDraft(event.target.value),
               })),
             h('p', { id: 'ofm-lb-nickname-hint', className: issue !== null || keep ? 'ofm_lb_bad' : 'ofm_note' },
@@ -300,13 +313,13 @@
           h('div', { className: 'ofm_lb_exit' },
             h(Button, { disabled: busy, onClick: () => session.logout() }, t('lb.account.logout')),
             h('p', { className: 'ofm_note' }, t('lb.account.deleteHint')),
-            h(Button, { kind: 'ofm_lb_dangerline', disabled: busy, onClick: () => { session.dismiss(); setDeleting(true) } }, t('lb.account.delete')))),
-        deleting ? h(LeaderboardDelete, { t, state, session, onClose: () => { session.dismiss(); setDeleting(false) } }) : null)
+            h(Button, { kind: 'ofm_lb_dangerline', disabled: busy, onClick: session.askDelete }, t('lb.account.delete')))))
     }
 
     function LeaderboardPage(props) {
       const { t } = props
       const session = useMemo(() => createLeaderboardSession({
+        limits: LB_LIMITS,
         call: (path, body, { signal, timeoutMs }) => body === undefined
           ? api(`/leaderboard${path}`, { signal, timeout: timeoutMs }) : post(`/leaderboard${path}`, body, timeoutMs),
       }), [])
@@ -326,8 +339,7 @@
           h('div', { className: 'ofm_lb_refresh' }, h(Button, { disabled: refreshing || busy !== '', onClick: refresh }, refreshing ? t('lb.refreshing') : t('lb.refresh')))),
         notice === '' ? null : h('div', { className: 'ofm_callout ofm_lb_notice', role: 'status' },
           h('div', { style: { flex: 1 } }, t(`lb.notice.${notice}`)), h(Button, { kind: 'ghost', onClick: session.dismiss }, t('lb.common.dismiss'))),
-        actionError === null || actionError.action === 'delete' ? null : h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-          h('div', { style: { flex: 1 } }, lbActionText(t, actionError)), h(Button, { kind: 'ghost', onClick: session.dismiss }, t('lb.common.dismiss'))),
+        actionError === null || state.deletion !== null ? null : h(LeaderboardActionError, { t, error: actionError, onDismiss: session.dismiss }),
         state.statusError ? h(LeaderboardProblem, { t, title: view === 'unavailable' ? t('lb.unavailable.title') : undefined, failure: state.statusError, onRetry: refresh }) : null,
         view === 'loading' ? h(LeaderboardSkeleton, { label: t('lb.loading.status'), height: 180 }) : null,
         view === 'signed-out' ? h(LeaderboardLogin, { t, state, session }) : null,
@@ -335,12 +347,13 @@
           h('div', { className: 'ofm_lb_main' }, view === 'idle'
             ? h('div', { className: 'ofm_card ofm_lb_gate' },
               h('div', { className: 'ofm_lb_gatemain' }, h('h3', null, t('lb.join.title')), h('p', null, t('lb.join.copy')),
-                h(Button, { kind: 'primary', disabled: busy !== '', busy: busy === 'contribute', onClick: () => session.setContribute(true) }, t('lb.join.action')),
+                h(Button, { kind: 'primary', disabled: lbChecking(state), busy: busy === 'contribute', onClick: () => session.setContribute(true) }, t('lb.join.action')),
                 h('p', { className: 'ofm_note' }, t('lb.join.wait'))),
               h(LeaderboardScope, { t }))
             : h(Fragment, null,
               h(LeaderboardRank, { t, state, onRetry: refresh }),
               h(Section, { title: t('lb.hero.title') }, h(LeaderboardOverview, { t, state, onRetry: refresh })),
               h(LeaderboardBoard, { t, state, session, onRetry: refresh }))),
-          h('aside', { className: 'ofm_lb_side' }, h(LeaderboardSettings, { t, state, session }))))
+          h('aside', { className: 'ofm_lb_side' }, h(LeaderboardSettings, { key: state.sessionVersion, t, state, session }))),
+        state.deletion === null ? null : h(LeaderboardDelete, { t, state, session }))
     }

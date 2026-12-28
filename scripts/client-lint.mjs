@@ -136,10 +136,10 @@ const INDIRECT = new Set([
   // failures and login phases are fixed enums of src/leaderboard-session.js.
   'lb.period.today', 'lb.period.yesterday', 'lb.period.week', 'lb.period.month', 'lb.period.all',
   'lb.account.nicknameShort', 'lb.account.nicknameLong', 'lb.account.nicknameFormat', 'lb.account.nicknameReserved',
-  'lb.notice.signedIn', 'lb.notice.expired', 'lb.notice.loggedOut', 'lb.notice.logoutUnconfirmed', 'lb.notice.deleted', 'lb.notice.deleteUnconfirmed',
+  'lb.notice.signedIn', 'lb.notice.expired', 'lb.notice.loggedOut', 'lb.notice.logoutUnconfirmed', 'lb.notice.deleted', 'lb.notice.sessionChanged',
   'lb.notice.contributeOn', 'lb.notice.contributeOff', 'lb.notice.publicOn', 'lb.notice.publicOff', 'lb.notice.nicknameSaved',
   'lb.error.timeout', 'lb.error.unavailable', 'lb.error.rateLimited', 'lb.error.conflict', 'lb.error.forbidden',
-  'lb.error.unauthorized', 'lb.error.notFound', 'lb.error.invalid', 'lb.error.unknown',
+  'lb.error.unauthorized', 'lb.error.notFound', 'lb.error.invalid', 'lb.error.host', 'lb.error.unknown',
   'lb.auth.expired', 'lb.auth.expiredHint', 'lb.auth.denied', 'lb.auth.deniedHint', 'lb.auth.failed', 'lb.auth.lost', 'lb.auth.lostHint',
 ])
 

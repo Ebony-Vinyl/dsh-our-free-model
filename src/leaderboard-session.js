@@ -9,7 +9,7 @@
 /** @typedef {'idle' | 'starting' | 'waiting' | 'expired' | 'denied' | 'failed' | 'lost'} LeaderboardLoginPhase */
 /** @typedef {{ phase: LeaderboardLoginPhase, device: { userCode: string, verificationUri: string } | null, deadline: number, retryAt: number | null, error: LeaderboardFailure | null }} LeaderboardLogin */
 /** @typedef {'loading' | 'unavailable' | 'signed-out' | 'idle' | 'active'} LeaderboardView */
-/** @typedef {{ view: LeaderboardView, user: LeaderboardUser | null, loading: boolean, statusError: LeaderboardFailure | null, period: LeaderboardPeriod, top: LeaderboardPart, rank: LeaderboardPart, overview: LeaderboardPart, login: LeaderboardLogin, busy: string, notice: string, actionError: { action: string, failure: LeaderboardFailure } | null }} LeaderboardState */
+/** @typedef {{ view: LeaderboardView, user: LeaderboardUser | null, sessionVersion: string | null, deletion: { sessionVersion: string | null } | null, loading: boolean, statusError: LeaderboardFailure | null, period: LeaderboardPeriod, top: LeaderboardPart, rank: LeaderboardPart, overview: LeaderboardPart, login: LeaderboardLogin, busy: string, notice: string, actionError: { action: string, failure: LeaderboardFailure } | null }} LeaderboardState */
 
 export const LEADERBOARD_PERIODS = Object.freeze(['today', 'yesterday', 'week', 'month', 'all'])
 
@@ -18,33 +18,44 @@ const LEADERBOARD_KINDS = {
   CONFLICT: 'conflict', RATE_LIMITED: 'rateLimited', UNAVAILABLE: 'unavailable',
 }
 const LEADERBOARD_RESERVED = ['admin', 'administrator', 'moderator', 'official', 'system', 'support', 'ofm', 'root', 'staff']
-// The remote board is cached for about 30 seconds. Returning to the window
-// sooner than that cannot show anything new.
-const LEADERBOARD_RETURN_MS = 30_000
 const LEADERBOARD_BACKOFF_MAX = 60
 
+/** A model or channel name, or a dash for anything that is not one. @param {unknown} value */
+export const leaderboardName = value => typeof value === 'string' && value.trim() !== '' ? value : '—'
+
+/** @param {unknown} value @returns {any[]} */
+export const leaderboardRows = value => Array.isArray(value) ? value.filter(row => row !== null && typeof row === 'object') : []
+
 /**
- * Same rules as the service. Length counts Unicode code points, not UTF-16 units.
+ * Same rules as nicknameIssue in src/leaderboard/dimensions.mjs. Length counts
+ * Unicode code points, not UTF-16 units.
  * @param {unknown} value
  * @returns {'short' | 'long' | 'format' | 'reserved' | null}
  */
 export function leaderboardNicknameIssue(value) {
   const nickname = String(value ?? '')
   const length = Array.from(nickname).length
-  if (length > 0 && (nickname !== nickname.trim() || /\p{Cc}/u.test(nickname) || /@|:\/\/|www\./i.test(nickname))) return 'format'
+  // Joiners inside emoji sequences are fine. One left over after this is hidden
+  // text. No lookbehind here: older WebKit cannot parse it and would drop the
+  // whole bundle.
+  const visible = nickname
+    .replace(/(\p{Extended_Pictographic}[\ufe0e\ufe0f\p{Emoji_Modifier}]?)\u200d(?=\p{Extended_Pictographic})/gu, '$1')
+    .replace(/[\ufe0e\ufe0f]/g, '')
+  if (length > 0 && (visible === '' || visible !== visible.trim() || /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(visible)
+    || /@|:\/\/|www\./i.test(visible))) return 'format'
   if (length < 2) return 'short'
   if (length > 24) return 'long'
-  return LEADERBOARD_RESERVED.includes(nickname.toLowerCase()) ? 'reserved' : null
+  return LEADERBOARD_RESERVED.includes(visible.toLowerCase()) ? 'reserved' : null
 }
 
 /**
- * Only a leaderboard error code can change leaderboard state. A host error
- * without one, such as a console 401, stays with the host.
+ * Only a leaderboard error code can end a leaderboard session. A 401 or 403
+ * without one comes from the host itself and only closes the page.
  * @param {any} error @param {number} at @returns {LeaderboardFailure}
  */
 export function leaderboardFailure(error, at) {
   const kind = Object.hasOwn(LEADERBOARD_KINDS, error?.code ?? '') ? /** @type {any} */ (LEADERBOARD_KINDS)[error.code]
-    : error?.name === 'TimeoutError' ? 'timeout' : 'unknown'
+    : error?.name === 'TimeoutError' ? 'timeout' : error?.status === 401 || error?.status === 403 ? 'host' : 'unknown'
   const seconds = error?.retryAfter
   return {
     kind,
@@ -56,12 +67,14 @@ export function leaderboardFailure(error, at) {
 /**
  * @param {{
  *   call: (path: string, body: unknown, options: { signal?: AbortSignal, timeoutMs: number }) => Promise<any>,
- *   period?: string, now?: () => number,
+ *   period?: string, limits?: Map<string, number>, now?: () => number,
  *   setTimer?: (run: () => void, delay: number) => any, clearTimer?: (timer: any) => void,
- * }} options `call` sends GET without a body and POST with one.
+ * }} options `call` sends GET without a body and POST with one. `limits` holds
+ * the retry time of every rate-limited route. A page that is created again
+ * passes the same map, so mounting it cannot reset a limit.
  */
 export function createLeaderboardSession({
-  call, period, now = Date.now,
+  call, period, limits = new Map(), now = Date.now,
   setTimer = (run, delay) => setTimeout(run, delay), clearTimer = timer => clearTimeout(timer),
 }) {
   /** @returns {LeaderboardPart} */
@@ -73,11 +86,11 @@ export function createLeaderboardSession({
   /** @type {Set<() => void>} */
   const listeners = new Set()
   let opened = false
-  /** @type {{ signedIn: boolean, user: LeaderboardUser | null } | null} */
+  /** @type {{ signedIn: boolean, user: LeaderboardUser | null, sessionVersion: string | null } | null} */
   let account = null
   /** @type {LeaderboardState} */
   let state = {
-    view: 'loading', user: null, loading: false, statusError: null,
+    view: 'loading', user: null, sessionVersion: null, deletion: null, loading: false, statusError: null,
     period: /** @type {LeaderboardPeriod} */ (LEADERBOARD_PERIODS.includes(period ?? '') ? period : 'today'),
     ...noData(), login: noLogin(), busy: '', notice: '', actionError: null,
   }
@@ -85,10 +98,10 @@ export function createLeaderboardSession({
   let pageReads = null
   /** @type {AbortController | null} */
   let boardReads = null
-  let refreshedAt = 0
 
   let loginRun = 1
   let pollingRun = 0
+  let pollFrom = 0 // The host accepts no poll before this.
   let pollDue = 0
   let pollEvery = 5
   let pollFailures = 0
@@ -99,10 +112,35 @@ export function createLeaderboardSession({
   function set(patch) {
     const next = { ...state, ...patch }
     next.user = account?.signedIn ? account.user : null
-    next.view = account ? !account.signedIn ? 'signed-out' : account.user?.contribute ? 'active' : 'idle'
-      : next.statusError && !next.loading ? 'unavailable' : 'loading'
+    next.sessionVersion = account?.sessionVersion ?? null
+    next.view = !opened ? 'loading' : account && !account.signedIn ? 'signed-out'
+      : next.statusError && !next.loading ? 'unavailable'
+        : !account ? 'loading' : account.user?.contribute ? 'active' : 'idle'
     state = next
     for (const listener of [...listeners]) listener()
+  }
+
+  /** @param {string} path @returns {LeaderboardFailure | null} */
+  function cooling(path) {
+    const retryAt = limits.get(path.split('?')[0]) ?? 0
+    return now() < retryAt ? { kind: 'rateLimited', message: '', retryAt } : null
+  }
+
+  /**
+   * The only way to the host. A rate-limited route stays closed until its time,
+   * whichever control, refresh or return to the page asks for it.
+   * @param {string} path @param {unknown} body @param {number} timeoutMs @param {AbortSignal} [signal]
+   * @returns {Promise<{ data: any, failure: LeaderboardFailure | null }>}
+   */
+  async function request(path, body, timeoutMs, signal) {
+    const limited = cooling(path)
+    if (limited) return { data: null, failure: limited }
+    try { return { data: await call(path, body, { signal, timeoutMs }), failure: null } }
+    catch (error) {
+      const failure = leaderboardFailure(error, now())
+      if (failure.retryAt !== null) limits.set(path.split('?')[0], failure.retryAt)
+      return { data: null, failure }
+    }
   }
 
   /** Abort reads and forget them, so a late answer cannot repopulate the page. */
@@ -119,33 +157,40 @@ export function createLeaderboardSession({
     nickname: typeof value?.nickname === 'string' && value.nickname !== '' ? value.nickname : null,
   })
 
-  /** Every way out of a session ends here. @param {string} notice */
+  /** Every way out of a session ends here. A failed action stays readable. @param {string} notice */
   function signOut(notice) {
     dropReads()
     endLogin()
-    account = { signedIn: false, user: null }
-    set({ ...noData(), login: noLogin(), loading: false, statusError: null, notice })
+    account = { signedIn: false, user: null, sessionVersion: null }
+    set({ ...noData(), login: noLogin(), loading: false, statusError: null, deletion: null, notice })
   }
 
   /** @param {any} value */
   function adopt(value) {
-    const previous = account?.user
-    account = { signedIn: value?.signedIn === true, user: value?.signedIn === true ? userOf(value.user) : null }
-    if (account.signedIn) {
-      endLogin()
-      // A different profile may be a different person. Never carry a rank over.
-      const same = previous && account.user && previous.nickname === account.user.nickname && previous.public === account.user.public
-      set({
-        ...account.user?.contribute ? same ? {} : { rank: emptyPart() } : noData(),
-        login: noLogin(), loading: false, statusError: null,
-      })
-      return
-    }
-    set({ ...noData(), loading: false, statusError: null })
+    const previous = account
+    const signedIn = value?.signedIn === true
+    const user = signedIn ? userOf(value.user) : null
+    account = { signedIn, user, sessionVersion: signedIn && typeof value.sessionVersion === 'string' ? value.sessionVersion : null }
+    // Another session may be another person, even under the same nickname. Its
+    // page starts without the open confirmation, drafts, data or old messages.
+    const changed = previous?.signedIn === true && previous.sessionVersion !== account.sessionVersion
+    const same = previous?.user?.nickname === user?.nickname && previous?.user?.public === user?.public
+    const actionError = !changed || !signedIn || state.actionError?.failure.kind === 'conflict' ? state.actionError : null
+    if (signedIn) endLogin()
+    set({
+      ...changed || !user?.contribute ? noData() : same ? {} : { rank: emptyPart() },
+      ...changed ? { deletion: null, actionError, notice: actionError ? '' : 'sessionChanged' } : {},
+      ...signedIn ? { login: noLogin() } : {},
+      loading: false, statusError: null,
+    })
+    if (signedIn) return
     const { login } = state
     if (value?.device) {
       if (login.phase !== 'waiting' || login.device?.userCode !== value.device.userCode) showDevice(value.device)
-      else schedule(Math.max(0, pollDue - now()) / 1000)
+      else {
+        pollFrom = Math.max(pollFrom, value.device.nextPollAt ?? 0)
+        schedule(Math.max(pollDue, pollFrom))
+      }
     } else if (login.phase === 'waiting') {
       endLogin()
       set({ login: { ...noLogin(), phase: 'lost' } })
@@ -155,32 +200,35 @@ export function createLeaderboardSession({
   // ── reads ──────────────────────────────────────────────────────────────────
 
   /**
-   * Status first, restricted data only for a contributing user.
-   * @param {{ checked?: boolean, expired?: string }} [options] `checked` marks
-   * the one re-read after a 403 or 409, so a disagreeing host cannot loop.
+   * Status first. Restricted data leaves the page until the status confirms a
+   * contributing user, and is requested only then.
+   * @param {boolean} [checked] marks the one re-read after a 403 or 409, so a
+   * disagreeing host cannot loop.
    */
-  async function refresh({ checked = false, expired = 'expired' } = {}) {
+  async function refresh(checked = false) {
     if (!opened) return
     dropReads()
     const reads = pageReads = new AbortController()
-    set({ loading: true, statusError: null })
-    let status
-    try {
-      status = await call('/status', undefined, { signal: reads.signal, timeoutMs: 15_000 })
-    } catch (error) {
-      if (reads !== pageReads) return
-      const failure = leaderboardFailure(error, now())
-      if (failure.kind === 'unauthorized') { signOut(expired); return }
-      if (failure.kind === 'conflict' && !checked) return refresh({ checked: true, expired })
-      dropReads()
-      if (state.login.phase === 'waiting') schedule(Math.max(0, pollDue - now()) / 1000)
-      set({ loading: false, statusError: failure, top: { ...state.top, loading: false }, rank: { ...state.rank, loading: false }, overview: { ...state.overview, loading: false } })
+    set({ ...noData(), loading: true, statusError: null })
+    const { data, failure } = await request('/status', undefined, 15_000, reads.signal)
+    if (reads !== pageReads) return
+    if (!failure) {
+      adopt(data)
+      await loadAll(checked)
       return
     }
-    if (reads !== pageReads) return
-    refreshedAt = now()
-    adopt(status)
-    if (state.view === 'active') await Promise.all([load('overview', reads, checked), loadBoard(checked)])
+    if (failure.kind === 'unauthorized') { signOut('expired'); return }
+    if (failure.kind === 'conflict' && !checked) return refresh(true)
+    dropReads()
+    if (state.login.phase === 'waiting') schedule(Math.max(pollDue, pollFrom))
+    set({ loading: false, statusError: failure })
+  }
+
+  /** @param {boolean} [checked] */
+  async function loadAll(checked = false) {
+    if (!opened || state.view !== 'active') return
+    const reads = pageReads = new AbortController()
+    await Promise.all([load('overview', reads, checked), loadBoard(checked)])
   }
 
   /** @param {boolean} [checked] */
@@ -192,26 +240,26 @@ export function createLeaderboardSession({
 
   /** @param {'top' | 'rank' | 'overview'} part @param {AbortController} reads @param {boolean} checked */
   async function load(part, reads, checked) {
-    const current = () => reads === (part === 'overview' ? pageReads : boardReads)
     const route = part === 'overview' ? '/overview'
       : part === 'top' ? `/top?period=${state.period}&kind=users&limit=100` : `/me/rank?period=${state.period}`
     set({ [part]: { ...state[part], loading: true, error: null } })
-    try {
-      const data = await call(route, undefined, { signal: reads.signal, timeoutMs: 20_000 })
-      if (current()) set({ [part]: { data, loading: false, error: null } })
-    } catch (error) {
-      if (!current()) return
-      const failure = leaderboardFailure(error, now())
-      if (failure.kind === 'unauthorized') { signOut('expired'); return }
-      if (failure.kind === 'forbidden' || (failure.kind === 'conflict' && !checked)) {
-        dropReads()
-        if (failure.kind === 'forbidden') {
-          if (account?.user) account = { signedIn: true, user: { ...account.user, contribute: false, public: false } }
-          set(noData())
-        }
-        if (!checked) await refresh({ checked: true })
-        return
+    const { data, failure } = await request(route, undefined, 20_000, reads.signal)
+    if (reads !== (part === 'overview' ? pageReads : boardReads)) return
+    if (!failure) {
+      set({ [part]: { data, loading: false, error: null } })
+    } else if (failure.kind === 'unauthorized') {
+      signOut('expired')
+    } else if (failure.kind === 'host') {
+      dropReads()
+      set({ ...noData(), statusError: failure })
+    } else if (failure.kind === 'forbidden' || (failure.kind === 'conflict' && !checked)) {
+      dropReads()
+      if (failure.kind === 'forbidden') {
+        if (account?.user) account = { ...account, user: { ...account.user, contribute: false, public: false } }
+        set(noData())
       }
+      if (!checked) await refresh(true)
+    } else {
       set({ [part]: { data: part === 'rank' ? null : state[part].data, loading: false, error: failure } })
     }
   }
@@ -245,13 +293,14 @@ export function createLeaderboardSession({
         deadline: device.expiresIn >= 0 ? now() + device.expiresIn * 1000 : device.expiresAt, retryAt: null, error: null,
       },
     })
-    schedule(pollEvery)
+    pollFrom = Math.max(now() + pollEvery * 1000, device.nextPollAt ?? 0)
+    schedule(pollFrom)
   }
 
-  /** @param {number} seconds */
-  function schedule(seconds) {
+  /** @param {number} at */
+  function schedule(at) {
     clearTimer(pollTimer)
-    pollDue = now() + seconds * 1000
+    pollDue = at
     if (opened) pollTimer = setTimer(() => { void poll() }, Math.max(0, Math.min(pollDue, state.login.deadline) - now()))
   }
 
@@ -264,58 +313,48 @@ export function createLeaderboardSession({
   async function poll() {
     if (!opened || state.login.phase !== 'waiting' || pollingRun === loginRun) return
     if (now() >= state.login.deadline) { stopLogin('expired'); return }
+    if (now() < pollFrom) { schedule(pollFrom); return }
     const run = pollingRun = loginRun
-    const due = pollDue
     clearTimer(pollTimer)
-    let result
-    /** @type {LeaderboardFailure | null} */
-    let failure = null
-    try { result = await call('/auth/poll', undefined, { timeoutMs: 15_000 }) }
-    catch (error) { failure = leaderboardFailure(error, now()) }
+    pollFrom = now() + pollEvery * 1000
+    const { data, failure } = await request('/auth/poll', undefined, 15_000)
     if (pollingRun === run) pollingRun = 0
     if (run !== loginRun) return
     if (failure) {
       if (['unauthorized', 'forbidden', 'invalid', 'notFound'].includes(failure.kind)) {
         stopLogin('failed', failure)
         // The host may still hold the flow, which would refuse the next start.
-        call('/auth/cancel', {}, { timeoutMs: 15_000 }).catch(() => {})
+        void request('/auth/cancel', {}, 15_000)
       } else if (failure.kind === 'conflict') {
         stopLogin('lost')
         await refresh()
       } else {
         pollFailures++
-        const wait = failure.retryAt === null ? Math.min(LEADERBOARD_BACKOFF_MAX, pollEvery * 2 ** Math.min(pollFailures, 4))
-          : Math.max(pollEvery, Math.ceil((failure.retryAt - now()) / 1000))
-        set({ login: { ...state.login, error: failure, retryAt: now() + wait * 1000 } })
-        schedule(wait)
+        if (failure.retryAt !== null) pollFrom = Math.max(pollFrom, failure.retryAt)
+        const retryAt = failure.retryAt !== null ? pollFrom
+          : now() + Math.min(LEADERBOARD_BACKOFF_MAX, pollEvery * 2 ** Math.min(pollFailures, 4)) * 1000
+        set({ login: { ...state.login, error: failure, retryAt } })
+        schedule(retryAt)
       }
       return
     }
-    if (result?.status === 'pending') {
-      const early = now() < due
-      if (result.interval > 0) pollEvery = result.interval
+    if (data?.status === 'pending') {
+      if (data.interval > 0) pollEvery = data.interval
       pollFailures = 0
       if (state.login.error) set({ login: { ...state.login, error: null, retryAt: null } })
-      // An early check may not have reached GitHub, so keep the earlier turn.
-      schedule(early ? (due - now()) / 1000 : pollEvery)
-    } else if (result?.status === 'ok') {
+      pollFrom = now() + pollEvery * 1000
+      schedule(pollFrom)
+    } else if (data?.status === 'ok') {
       dropReads()
-      adopt({ signedIn: true, user: result.user })
-      refreshedAt = now()
-      set({ notice: 'signedIn' })
+      adopt({ signedIn: true, user: data.user, sessionVersion: data.sessionVersion })
+      set({ notice: 'signedIn', actionError: null })
       await loadAll()
-    } else if (result?.status === 'expired' || result?.status === 'denied') {
-      stopLogin(result.status)
+    } else if (data?.status === 'expired' || data?.status === 'denied') {
+      stopLogin(data.status)
     } else {
       stopLogin('lost')
       await refresh()
     }
-  }
-
-  async function loadAll() {
-    if (!opened || state.view !== 'active') return
-    const reads = pageReads = new AbortController()
-    await Promise.all([load('overview', reads, false), loadBoard()])
   }
 
   async function startLogin() {
@@ -325,16 +364,12 @@ export function createLeaderboardSession({
     endLogin()
     const run = loginRun
     set({ login: { ...noLogin(), phase: 'starting' }, notice: '', actionError: null })
-    try {
-      const device = await call('/auth/start', {}, { timeoutMs: 20_000 })
-      if (run === loginRun) showDevice(device)
-    } catch (error) {
-      if (run !== loginRun) return
-      const failure = leaderboardFailure(error, now())
-      stopLogin('failed', failure)
-      // Another window may already be waiting or signed in.
-      if (failure.kind === 'conflict') await refresh()
-    }
+    const { data, failure } = await request('/auth/start', {}, 20_000)
+    if (run !== loginRun) return
+    if (!failure) { showDevice(data); return }
+    stopLogin('failed', failure)
+    // Another window may already be waiting or signed in.
+    if (failure.kind === 'conflict') await refresh()
   }
 
   async function cancelLogin() {
@@ -343,40 +378,45 @@ export function createLeaderboardSession({
     endLogin()
     // Busy until the host lets go of the flow, or the next start would be refused.
     set({ login: noLogin(), loading: false, busy: 'cancel', actionError: null })
-    try {
-      await call('/auth/cancel', {}, { timeoutMs: 15_000 })
-      set({ busy: '' })
-    } catch (error) { set({ busy: '', actionError: { action: 'cancel', failure: leaderboardFailure(error, now()) } }) }
+    const { failure } = await request('/auth/cancel', {}, 15_000)
+    set({ busy: '', actionError: failure && { action: 'cancel', failure } })
   }
 
   // ── settings, sign-out, deletion ───────────────────────────────────────────
 
-  /** After a refused change, show what the service actually holds. @param {string} action @param {unknown} error @param {string} [expired] */
-  async function failed(action, error, expired = 'expired') {
-    const failure = leaderboardFailure(error, now())
-    if (failure.kind === 'unauthorized') {
-      signOut(expired)
-      set({ busy: '' })
-      return false
-    }
-    set({ busy: '', actionError: { action, failure } })
+  /**
+   * One operation at a time, never on a session that is being re-checked and
+   * never before a rate limit ends.
+   * @param {string} action @param {string} path
+   */
+  function ready(action, path) {
+    if (state.busy || state.loading || !account?.signedIn) return false
+    const failure = cooling(path)
+    if (failure) set({ notice: '', actionError: { action, failure } })
+    return failure === null
+  }
+
+  /** After a refused change, show what the service actually holds. @param {string} action @param {LeaderboardFailure} failure */
+  async function failed(action, failure) {
+    if (failure.kind === 'unauthorized') signOut('')
+    set({ busy: '', actionError: { action, failure }, ...failure.kind === 'conflict' ? { deletion: null } : {} })
+    if (failure.kind === 'unauthorized') return false
     // The service refused the change outright, so the known profile still holds.
     if (failure.kind === 'invalid' || failure.kind === 'rateLimited') await loadAll()
-    else await refresh({ expired })
+    else await refresh()
     return false
   }
 
   /** @param {string} action @param {Record<string, unknown>} patch @param {string} notice */
   async function update(action, patch, notice) {
-    if (state.busy || !account?.signedIn) return false
+    if (!ready(action, '/consent')) return false
     dropReads()
-    set({ busy: action, notice: '', actionError: null, loading: false })
-    try {
-      const { user } = await call('/consent', patch, { timeoutMs: 20_000 })
-      adopt({ signedIn: true, user })
-      set({ busy: '', notice })
-    } catch (error) { return failed(action, error) }
-    refreshedAt = now()
+    // Opting out takes the board away at once, before the service answers.
+    set({ ...patch.contribute === false ? noData() : {}, busy: action, notice: '', actionError: null })
+    const { data, failure } = await request('/consent', patch, 20_000)
+    if (failure) return failed(action, failure)
+    adopt({ ...account, user: data?.user })
+    set({ busy: '', notice })
     void loadAll()
     return true
   }
@@ -399,29 +439,36 @@ export function createLeaderboardSession({
   }
 
   async function logout() {
-    if (state.busy || !account?.signedIn) return
+    if (!ready('logout', '/logout')) return
     signOut('')
     set({ busy: 'logout', actionError: null })
-    try {
-      await call('/logout', {}, { timeoutMs: 20_000 })
-      set({ busy: '', notice: 'loggedOut' })
-    } catch (error) {
-      const failure = leaderboardFailure(error, now())
-      // The host clears its own session first, so ask it instead of guessing.
-      set({ busy: '', notice: failure.kind === 'unauthorized' ? 'loggedOut' : 'logoutUnconfirmed' })
-      if (failure.kind === 'unauthorized') return
-      await refresh()
-      if (account?.signedIn) set({ notice: '', actionError: { action: 'logout', failure } })
-    }
+    const { failure } = await request('/logout', {}, 20_000)
+    const gone = failure === null || failure.kind === 'unauthorized'
+    // The host clears its own session first, so ask it instead of guessing.
+    set({ busy: '', notice: gone ? 'loggedOut' : 'logoutUnconfirmed' })
+    if (gone) return
+    await refresh()
+    if (account?.signedIn) set({ notice: '', actionError: { action: 'logout', failure } })
+  }
+
+  /** Open the confirmation for the session on screen. Only that one can be deleted. */
+  function askDelete() {
+    if (state.busy || state.loading || !account?.signedIn) return
+    set({ notice: '', actionError: null, deletion: { sessionVersion: account.sessionVersion } })
+  }
+
+  function closeDelete() {
+    if (state.busy !== 'delete') set({ deletion: null, actionError: null })
   }
 
   /** Resolves true only after the service confirmed the deletion. */
   async function deleteAccount() {
-    if (state.busy || !account?.signedIn) return false
+    const { deletion } = state
+    if (!deletion || !ready('delete', '/delete')) return false
     dropReads()
-    set({ busy: 'delete', notice: '', actionError: null, loading: false })
-    try { await call('/delete', {}, { timeoutMs: 30_000 }) }
-    catch (error) { return failed('delete', error, 'deleteUnconfirmed') }
+    set({ busy: 'delete', notice: '', actionError: null })
+    const { data, failure } = await request('/delete', { sessionVersion: deletion.sessionVersion }, 30_000)
+    if (failure || data?.ok !== true) return failed('delete', failure ?? { kind: 'unknown', message: '', retryAt: null })
     signOut('deleted')
     set({ busy: '' })
     return true
@@ -437,29 +484,30 @@ export function createLeaderboardSession({
     open() {
       if (opened) return
       opened = true
-      if (!state.busy) void refresh()
+      // A running operation reads the status or the board when it finishes.
+      if (state.busy) set({})
+      else void refresh()
     },
     close() {
       if (!opened) return
       opened = false
       dropReads()
       clearTimer(pollTimer)
-      set({ loading: false, top: { ...state.top, loading: false }, rank: { ...state.rank, loading: false }, overview: { ...state.overview, loading: false } })
+      set({ ...noData(), loading: false, deletion: null })
     },
     /** The window is visible again, for example after approving on GitHub. */
     visible() {
       if (!opened) return
-      const { login } = state
-      if (login.phase === 'waiting') {
-        if (login.error?.kind !== 'rateLimited' || login.retryAt === null || now() >= login.retryAt) void poll()
-      } else if (login.phase !== 'starting' && !state.busy && !state.loading && now() - refreshedAt >= LEADERBOARD_RETURN_MS) void refresh()
+      if (state.busy) set(noData())
+      else if (state.login.phase === 'waiting') void poll()
+      else if (state.login.phase !== 'starting') void refresh()
     },
     refresh() {
       if (state.busy) return Promise.resolve()
       set({ notice: '', actionError: null })
       return refresh()
     },
-    setPeriod, startLogin, cancelLogin, setContribute, setPublic, saveNickname, logout, deleteAccount,
+    setPeriod, startLogin, cancelLogin, setContribute, setPublic, saveNickname, logout, askDelete, closeDelete, deleteAccount,
     dismiss() { set({ notice: '', actionError: null }) },
   }
 }
