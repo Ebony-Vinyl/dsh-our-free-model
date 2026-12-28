@@ -11,6 +11,7 @@ const EN = {
   '请选择供应商': 'Select a provider',
   '此渠道不在本应用的提供范围内': 'This channel is not offered by this app',
   '未知供应商': 'Unknown provider',
+  'OFM Local 由本地工坊管理': 'OFM Local is managed by Local Studio',
   '此渠道请使用订阅账号导入': 'Import a subscription account for this channel instead',
   '不支持的供应商设置字段': 'Unsupported provider setting field',
   'enabled 必须为布尔值': 'enabled must be a boolean',
@@ -28,6 +29,16 @@ const modelsOf = value => {
     throw fail('模型清单必须为不超过 300 项的模型名称数组')
   }
   return [...new Set(value.map(id => id.trim()))]
+}
+
+// Legacy lists have no scope in modelMetadata. Compare the effective source
+// so re-saving a default URL or an empty optional field keeps a valid list.
+function staleLegacyListing(provider, before, after) {
+  if (!Array.isArray(before.discovered) || provider.id === 'ofm_local' || managedLocalAt(provider.id, before)) return false
+  const text = value => typeof value === 'string' ? value.trim() : ''
+  const base = row => (text(row.baseUrl) || provider.baseUrl || '').replace(/\/+$/, '')
+  const proxy = row => text(row.proxy).replace(/\/$/, '')
+  return base(before) !== base(after) || text(before.apiKey) !== text(after.apiKey) || proxy(before) !== proxy(after)
 }
 
 export function publicProviders(section) {
@@ -186,14 +197,19 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       // A changed endpoint or credential invalidates the old connectivity verdict.
       if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
         delete next.lastTest
-        if (next.modelMetadata) {
+        if (next.modelMetadata || staleLegacyListing(provider, previous, next)) {
           delete next.modelMetadata
           delete next.discovered
         }
       }
       return write(provider.id, next)
     },
-    remove({ providerId }) { get(providerId); return write(providerId, null) },
+    remove({ providerId }) {
+      const { id } = get(providerId)
+      // Preserve the management route's Local Studio restriction after lookup.
+      if (id === 'ofm_local') throw fail('OFM Local 由本地工坊管理', 403)
+      return write(id, null)
+    },
     async test({ providerId }, signal) {
       const { id } = get(providerId)
       const section = readAggregate()

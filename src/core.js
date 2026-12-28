@@ -528,31 +528,32 @@ function createModelRuntime({
   }
   const LISTING_MIN_INTERVAL_MS = 10 * 6e4;
   let lastListingAt = 0;
+  let lastListingOk = false;
   async function refreshCatalogOnce({ probe, force, throttleListing, periodic }) {
     const sources = {};
-    let rows = null;
     if (throttleListing === true && !force && Date.now() - lastListingAt < LISTING_MIN_INTERVAL_MS && freeCatalog.length > 0) {
-      sources.free = { ok: true, count: freeCatalog.length, skipped: "recent" };
+      sources.free = { ok: lastListingOk, count: freeCatalog.length, skipped: "recent" };
     } else {
+      let rows = [];
       try {
-        const listing = parseListing(await fetchListing());
-        if (listing.length > 0) rows = freeListingRows(listing);
+        rows = freeListingRows(parseListing(await fetchListing()));
         lastListingAt = Date.now();
       } catch (error) {
         if (!disposed) logger.warn?.(`our-free-model: model listing refresh failed (${error?.message ?? error}); keeping the cached catalog`);
       }
+      if (disposed) return { catalog, sources };
+      lastListingOk = rows.length > 0;
+      if (lastListingOk) {
+        freeCatalog = buildCatalog(rows);
+        const at = Date.now();
+        catalogStore.update({ at, entries: rows });
+        catalogStore.flush();
+        settings.update({ catalogSyncedAt: at });
+      } else {
+        freeCatalog = materializeCatalog(catalogStore.get().entries ?? []);
+      }
+      sources.free = { ok: lastListingOk, count: freeCatalog.length };
     }
-    if (disposed) return { catalog, sources };
-    if (rows !== null) {
-      freeCatalog = buildCatalog(rows);
-      const at = Date.now();
-      catalogStore.update({ at, entries: rows });
-      catalogStore.flush();
-      settings.update({ catalogSyncedAt: at });
-    } else if (sources.free === void 0) {
-      freeCatalog = materializeCatalog(catalogStore.get().entries ?? []);
-    }
-    if (sources.free === void 0) sources.free = { ok: rows !== null, count: freeCatalog.length };
     if (!periodic) sources.sealed = await refreshSealedRoster();
     if (disposed) return { catalog, sources };
     sources.kilo = { ok: await refreshKiloRoster(), count: kiloCatalog.length };

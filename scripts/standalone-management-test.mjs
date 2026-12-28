@@ -219,6 +219,26 @@ async function verifyProviderLifetimes() {
         assert.deepEqual((row.metadata ?? row.modelMetadata.rows).map(model => model.id), ['fresh'])
       }
     }
+    // Older settings stored a discovered list without a metadata snapshot.
+    const listed = id => runtime.publicModelRows().some(row => row.id === 'groq/' + id)
+    for (const patch of [{ baseUrl: baseUrl + '/new' }, { apiKey: 'other' }, { proxy: baseUrl }]) {
+      const groq = { ...config, enabled: true, discovered: ['old-only'] }
+      stores.settings.update({ aggregate: { ...settings(), providers: { groq } } })
+      await post('save', { baseUrl: baseUrl + '/', proxy: '' })
+      assert.ok(listed('old-only'))
+      await post('save', { models: ['manual'] })
+      const changed = (await post('save', patch)).configured.groq
+      assert.deepEqual(changed.discovered, [])
+      assert.deepEqual(changed.models, ['manual'])
+      assert.ok(listed('manual'))
+      await post('save', { models: [] })
+      assert.equal(listed('old-only'), false)
+      const view = await (await fetch(url + 'providers', { headers })).json()
+      assert.deepEqual(view.configured.groq.discovered, [])
+      const disk = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'))
+      assert.equal(disk.aggregate.providers.groq.discovered, undefined)
+    }
+
     for (const action of ['test', 'discover']) {
       for (const status of [200, 503]) {
         for (const change of ['save', 'remove']) {
@@ -264,6 +284,29 @@ async function verifyProviderLifetimes() {
       assert.equal(saved().lastTest.status, status)
       assert.equal(saved().lastTest.ok, verdict.ok)
       assert.equal(Object.hasOwn(settings().providers, padded.providerId), false)
+    }
+
+    // Removing by the same padded id must invalidate pending requests,
+    // even when an identical configuration is saved before they finish.
+    await reset()
+    for (const providerId of [' ', 'unknown-provider', null]) await post('remove', { providerId }, 400)
+    assert.equal(saved().baseUrl, baseUrl)
+    const removed = await post('remove', padded)
+    assert.equal(removed.configured.groq, undefined)
+    assert.equal(saved(), undefined)
+    assert.equal(settings().providers.openai_api.enabled, false)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).aggregate.providers.groq, undefined)
+    assert.equal((await (await fetch(url + 'providers', { headers })).json()).configured.groq, undefined)
+    const reserved = await post('remove', { providerId: 'ofm_local' }, 403)
+    assert.deepEqual(await post('remove', { providerId: ' ofm_local ' }, 403), reserved)
+    for (const action of ['test', 'discover']) {
+      await post('save', config)
+      const finish = await hold(() => post(action, {}, 409))
+      await post('remove', padded)
+      await post('save', config)
+      const expected = structuredClone(saved())
+      await finish('obsolete')
+      assert.deepEqual(saved(), expected)
     }
 
     for (const change of ['recreate', 'restore']) {
@@ -355,6 +398,14 @@ async function verifyProviderLifetimes() {
         }
       }
     }
+    // A managed runner uses its own binding, not the ordinary provider proxy.
+    await post('local-models/select', { ...local, modelId: 'updated:4b' })
+    runner().discovered = ['local-only']
+    await post('save', { ...local, proxy: baseUrl })
+    assert.deepEqual(runner().discovered, ['local-only'])
+    assert.equal(runner().managedLocal.catalog[0].modelId, 'updated:4b')
+    assert.equal(settings().localDefaultModelId, 'ollama/updated:4b')
+
     const stale = await hold(() => post('test', local, 409))
     await post('local-models/config', { ...local, baseUrl: baseUrl + '/new' })
     await stale()
