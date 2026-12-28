@@ -67,7 +67,7 @@ import { compareVersions } from './src/semver.js'
 import { selfReload, watchPackage, isReloading, hostLoader, canSafelyHotReload } from './src/reload.js'
 import { rejectionFor, isLoopbackHost, bindConnectionAdmission } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
-import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
+import { buildAggregateCatalog, discoverModels, invalidateProviderResults, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
 import { getProvider, isUserProvider, listProviders, providerFormats, eacModelPreview } from './src/providers/index.js'
 import { addSavings, describeSavingsTotal, emptySavings, saverConfig, savingsPercent } from './src/token-saver.js'
@@ -1595,13 +1595,7 @@ export function apply(ctx, config) {
           try { providerProxy(patch.proxy) } catch { throw httpError(400, 'proxy must be a valid http(s), socks5 or socks5h URL') }
           next.proxy = patch.proxy.trim()
         }
-        if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
-          delete next.lastTest
-          if (next.modelMetadata) {
-            delete next.modelMetadata
-            delete next.discovered
-          }
-        }
+        invalidateProviderResults(provider, previous, next)
         if (Array.isArray(patch.models)) next.models = patch.models.map(value => String(value ?? '').trim()).filter(value => value !== '').slice(0, 300)
         providers[id] = next
         settings.update({ aggregate: { ...section, providers } })

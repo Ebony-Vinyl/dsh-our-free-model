@@ -208,6 +208,25 @@ function effectiveBaseUrl(provider, setting) {
   return base.replace(/\/+$/, '')
 }
 
+// Legacy lists have no metadata scope. Re-saving the default URL or an
+// empty optional field still refers to the same connection.
+function staleLegacyListing(provider, before, after) {
+  if (!Array.isArray(before.discovered) || provider.id === 'ofm_local' || managedLocalAt(provider.id, before)) return false
+  const proxy = row => text(row.proxy).replace(/\/$/, '')
+  return effectiveBaseUrl(provider, before) !== effectiveBaseUrl(provider, after) ||
+    text(before.apiKey) !== text(after.apiKey) || proxy(before) !== proxy(after)
+}
+
+/** Drop stale probe results from a provider settings draft before saving it. */
+export function invalidateProviderResults(provider, previous, next) {
+  if (next.proxy === previous.proxy && next.baseUrl === previous.baseUrl && next.apiKey === previous.apiKey) return
+  delete next.lastTest
+  if (next.modelMetadata || staleLegacyListing(provider, previous, next)) {
+    delete next.modelMetadata
+    delete next.discovered
+  }
+}
+
 /**
  * The provider's model listing URL, moved by a `baseUrl` override when — and
  * only when — the declared listing actually lives under the registry base.

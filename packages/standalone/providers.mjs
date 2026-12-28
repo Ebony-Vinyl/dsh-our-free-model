@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { listProviders, getProvider, isUserProvider, providerFormats } from '../../src/providers/index.js'
-import { bindProviderLifetime, currentMetadata, discoverModels, testProvider } from '../../src/aggregate.js'
+import { bindProviderLifetime, currentMetadata, discoverModels, invalidateProviderResults, testProvider } from '../../src/aggregate.js'
 import { canAutoRouteLocal, createLocalModels, localDefaultAfter, managedLocalAt, normalizeLocalBaseUrl } from '../../src/local-models.js'
 import { maskProxyUrl, providerProxy } from '../../src/egress.js'
 import { isDeniedChannel } from '../../src/magpie-policy.js'
@@ -29,16 +29,6 @@ const modelsOf = value => {
     throw fail('模型清单必须为不超过 300 项的模型名称数组')
   }
   return [...new Set(value.map(id => id.trim()))]
-}
-
-// Legacy lists have no scope in modelMetadata. Compare the effective source
-// so re-saving a default URL or an empty optional field keeps a valid list.
-function staleLegacyListing(provider, before, after) {
-  if (!Array.isArray(before.discovered) || provider.id === 'ofm_local' || managedLocalAt(provider.id, before)) return false
-  const text = value => typeof value === 'string' ? value.trim() : ''
-  const base = row => (text(row.baseUrl) || provider.baseUrl || '').replace(/\/+$/, '')
-  const proxy = row => text(row.proxy).replace(/\/$/, '')
-  return base(before) !== base(after) || text(before.apiKey) !== text(after.apiKey) || proxy(before) !== proxy(after)
 }
 
 export function publicProviders(section) {
@@ -194,14 +184,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
         }
       }
       if (patch.models !== undefined) next.models = modelsOf(patch.models)
-      // A changed endpoint or credential invalidates the old connectivity verdict.
-      if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
-        delete next.lastTest
-        if (next.modelMetadata || staleLegacyListing(provider, previous, next)) {
-          delete next.modelMetadata
-          delete next.discovered
-        }
-      }
+      invalidateProviderResults(provider, previous, next)
       return write(provider.id, next)
     },
     remove({ providerId }) {

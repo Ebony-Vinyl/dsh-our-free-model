@@ -131,6 +131,13 @@ process.env.DSH_HOME = home
 const forwardPort = await freePort()
 const dataDir = path.join(home, 'our-free-model')
 fs.mkdirSync(dataDir, { recursive: true })
+// Older installs persisted discovered IDs without a scoped metadata snapshot.
+// Keep these off until the save test so the boot refresh cannot replace them.
+const legacyEdits = {
+  mistral: { apiKey: 'replacement' },
+  together: { baseUrl: refusing.base + '/new' },
+  deepseek: { proxy: refusing.base },
+}
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   enabled: true,
   probeIntervalMinutes: 15,
@@ -144,6 +151,9 @@ fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
   aggregate: {
     enabled: true,
     providers: {
+      ...Object.fromEntries(Object.keys(legacyEdits).map(id => [id, {
+        enabled: false, apiKey: 'fixture', baseUrl: refusing.base, discovered: ['old-only'],
+      }])),
       // The refusing provider: first link of the chain below.
       open_router: { enabled: true, apiKey: 'sk-or-v1-wiring-test-key', baseUrl: refusing.base, models: ['alpha-model'], addedAt: Date.now() },
       // A provider with no key and no override, to pin the "no key, no row" rule.
@@ -491,6 +501,16 @@ let boundPort = 0
   check('a managed provider has no manual configuration view', (await get('/providers?id=ofm_local')).status, 404)
   for (const endpoint of ['/providers', '/providers/remove', '/providers/test', '/providers/discover']) {
     check(`managed provider refused by ${endpoint}`, (await post(endpoint, { providerId: ' ofm_local ' })).status, 403)
+  }
+
+  for (const [providerId, patch] of Object.entries(legacyEdits)) {
+    const listed = async () => (await summary()).json.catalog.some(row => row.id === providerId + '/old-only')
+    await post('/providers', { providerId, enabled: true, baseUrl: refusing.base + '/', proxy: '' })
+    check(providerId + ' keeps a legacy listing for an equivalent connection', await listed(), true)
+    const changed = await post('/providers', { providerId, ...patch })
+    check(providerId + ' drops the old listing on a connection change', changed.json.aggregate.providers[providerId].discovered, [])
+    check(providerId + ' no longer advertises the old listing', await listed(), false)
+    await post('/providers/remove', { providerId })
   }
 
   // `groq`'s listing sits under its base URL, so the override reaches it — the
