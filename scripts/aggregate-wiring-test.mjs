@@ -639,7 +639,7 @@ let boundPort = 0
     } else {
       const text = 'reply from ' + body.model
       res.end(JSON.stringify(path.endsWith('/responses')
-        ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
+        ? { status: 'completed', error: null, output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
         : { choices: [{ message: { role: 'assistant', content: text }, finish_reason: 'stop' }] }))
     }
   })

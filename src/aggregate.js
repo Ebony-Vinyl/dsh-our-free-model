@@ -1138,7 +1138,7 @@ export async function postCompatibleStreamed({ url, headers, body, model = '', w
     }
     throw new UpstreamError(`unexpected non-stream response: ${redact(safeText, secret).slice(0, 200)}`, CODE.server, { status: response.status })
   }
-  if (payload?.error !== undefined || payload?.type === 'error') {
+  if (payload?.error != null || payload?.type === 'error') {
     throw classifyUpstream(response.status, rawText, setRetry, secret)
   }
   for (const frame of synthesisedFrames(wire, payload, model)) onData(frame)

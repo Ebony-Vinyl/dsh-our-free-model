@@ -360,6 +360,7 @@ const RESPONSES_JSON = {
   id: 'resp_1',
   object: 'response',
   status: 'completed',
+  error: null,
   model: 'gpt-5.5',
   output: [
     { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'pondering' }] },
@@ -369,7 +370,7 @@ const RESPONSES_JSON = {
   usage: { input_tokens: 14, output_tokens: 6, input_tokens_details: { cached_tokens: 2 }, output_tokens_details: { reasoning_tokens: 1 } },
 }
 
-await checkAsync('a JSON answer to a streamed responses request is synthesised into Responses events', async () => {
+await checkAsync('a JSON answer with error: null is synthesised into Responses events', async () => {
   script = (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(RESPONSES_JSON))
@@ -391,6 +392,19 @@ await checkAsync('a JSON answer to a streamed responses request is synthesised i
   assert.deepEqual(outcome.usage,
     { inputTokens: 12, outputTokens: 6, cacheReadTokens: 2, reasoningTokens: 1, totalTokens: 20 })
   assert.equal(finishReason(outcome.finish).kind, 'stop')
+})
+
+await checkAsync('a Responses JSON error rejects partial output before emitting any events', async () => {
+  script = (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ...RESPONSES_JSON, status: 'failed', error: { type: 'invalid_request_error', message: 'fixture refusal' } }))
+  }
+  const pushed = []
+  await assert.rejects(postAggregateStreamed({
+    config: liveConfig, providerId: 'openai_api', modelId: 'gpt-5.5',
+    body: { model: 'gpt-5.5', input: 'hi' }, onData: value => pushed.push(value),
+  }), { code: 'CLIENT_ERROR', status: 200 })
+  assert.deepEqual(pushed, [])
 })
 
 async function aggregateJsonTurn({ payload, providerId, modelId, wire, body }) {
