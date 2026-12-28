@@ -326,26 +326,42 @@ function laneUserToken() {
 export { laneFetch as directFetch }
 
 const EAC_CONNECTION_FAILURES = new Set([
-  'ECONNREFUSED', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND',
-  'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT',
+  'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN',
 ])
 
-function eacConnectionFailed(error, depth = 0) {
-  if (error === null || typeof error !== 'object' || depth === 4) return false
-  if (EAC_CONNECTION_FAILURES.has(error.code) || error.name === 'TimeoutError') return true
+function eacConnectionFailure(error, depth = 0) {
+  if (error === null || typeof error !== 'object' || depth === 4) return null
+  if (error.name === 'TimeoutError' || error.code === 'ETIMEDOUT' || error.code === 'UND_ERR_CONNECT_TIMEOUT') return 'timeout'
+  if (error.code === 'ECONNRESET') return 'reset'
+  if (EAC_CONNECTION_FAILURES.has(error.code)) return 'unreachable'
   if (error instanceof AggregateError && error.errors.length > 0) {
-    return error.errors.every(cause => eacConnectionFailed(cause, depth + 1))
+    const failures = error.errors.map(cause => eacConnectionFailure(cause, depth + 1))
+    if (failures.includes('reset')) return 'reset'
+    if (failures.includes(null)) return null
+    return failures.every(reason => reason === 'timeout') ? 'timeout' : 'unreachable'
   }
-  return eacConnectionFailed(error.cause, depth + 1)
+  return eacConnectionFailure(error.cause, depth + 1)
 }
 
 /** Safe diagnostics for a failed status probe. An HTTP response proves reachability. */
-export function eacStatusFailure(error, { receivedResponse, timedOut, egress }) {
-  const unreachable = !receivedResponse && (timedOut || eacConnectionFailed(error))
+export function eacStatusFailure(error, { response, receivedResponse = response != null, timedOut, egress }) {
+  const failure = timedOut ? 'timeout' : eacConnectionFailure(error)
+  // A reset can interrupt a live response and does not establish an outage.
+  const unreachable = !receivedResponse && (failure === 'timeout' || failure === 'unreachable')
   const egressCode = /^EAC_EGRESS_[A-Z_]+$/.test(error?.code ?? '') ? error.code : ''
+  // Match the login gateway codes. Never infer a status from a response body or a thrown error.
+  const status = response?.status
+  const httpFailure = !response?.ok && Number.isInteger(status) && status >= 300 && status <= 599
+  let code = 'EAC_GATEWAY_INVALID_RESPONSE'
+  if (httpFailure) {
+    code = status === 401 ? 'EAC_AUTH_REQUIRED' : status === 403 ? 'EAC_GATEWAY_FORBIDDEN' : 'EAC_GATEWAY_HTTP'
+  } else if (failure === 'timeout') code = 'EAC_GATEWAY_TIMEOUT'
+  else if (failure === 'reset') code = 'EAC_GATEWAY_FAILED'
+  else if (unreachable) code = 'EAC_GATEWAY_UNREACHABLE'
   const network = {
     gateway: receivedResponse ? 'reachable' : unreachable || error?.code === 'EAC_EGRESS_UNRESPONSIVE' ? 'unreachable' : 'unknown',
-    code: egressCode || (unreachable ? 'EAC_GATEWAY_UNREACHABLE' : 'EAC_GATEWAY_INVALID_RESPONSE'),
+    code: egressCode || code,
+    ...(httpFailure ? { gatewayStatus: status } : {}),
   }
   if (egress !== undefined) network.egress = {
     ...egress,
@@ -370,6 +386,7 @@ export function eacNetworkDiagnostics({ auth, settings = {}, egress = {} }) {
     : gateway === 'unreachable' ? 'EAC_GATEWAY_UNREACHABLE' : '')
   return {
     gateway, code, checkedAt: auth?.checkedAt ?? 0,
+    ...(Number.isInteger(auth?.network?.gatewayStatus) ? { gatewayStatus: auth.network.gatewayStatus } : {}),
     egress: {
       enabled, active, mode: enabled && ['subscription', 'client'].includes(settings.egress?.mode) ? settings.egress.mode : 'system-or-direct',
       source: selected?.source ?? (active ? 'custom' : 'direct'),

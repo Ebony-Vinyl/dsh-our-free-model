@@ -52,21 +52,21 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       if (lane === null || lane.mode !== 'worker') return { available: lane !== null, mode: lane?.mode ?? null, authorized: lane?.mode === 'direct', login: '' }
       const user = readUser()
       const base = { available: true, mode: 'worker', local: user !== null, login: user?.login ?? '', avatar: user?.avatar ?? '', savedAt: user?.savedAt ?? 0 }
-      const previous = cached
       const signal = AbortSignal.timeout(15_000)
-      let receivedResponse = false
-      let egress
+      let response, egress
       const request = hop(`${eacGatewayRoot(lane)}/auth/status`, {
         headers: { accept: 'application/json', ...user ? { 'x-ofm-user': user.token } : {} },
         signal,
       })
       const proxy = eacProxyStatus(`${eacGatewayRoot(lane)}/auth/status`)
       try {
-        let response
         ;[response, egress] = await Promise.all([request, proxy])
-        receivedResponse = true
+        if (!response.ok) {
+          discardResponseBody(response)
+          throw new Error('gateway-status')
+        }
         const data = await response.json()
-        if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
+        if (typeof data?.authorized !== 'boolean') throw new Error('bad answer')
         if (closed || started !== generation) return cached
         cached = {
           ...base, configured: data.configured === true, required: data.required === true,
@@ -83,7 +83,7 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
         if (closed || started !== generation) return cached
         cached = {
           ...base, authorized: user !== null, checkedAt: Date.now(),
-          ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress, previous }),
+          ...eacStatusFailure(error, { response, timedOut: signal.aborted, egress }),
         }
       }
       return cached
