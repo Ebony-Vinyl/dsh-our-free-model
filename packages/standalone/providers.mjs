@@ -31,6 +31,16 @@ const modelsOf = value => {
   return [...new Set(value.map(id => id.trim()))]
 }
 
+// Legacy lists have no scope in modelMetadata. Compare the effective source
+// so re-saving a default URL or an empty optional field keeps a valid list.
+function staleLegacyListing(provider, before, after) {
+  if (!Array.isArray(before.discovered) || provider.id === 'ofm_local' || managedLocalAt(provider.id, before)) return false
+  const text = value => typeof value === 'string' ? value.trim() : ''
+  const base = row => (text(row.baseUrl) || provider.baseUrl || '').replace(/\/+$/, '')
+  const proxy = row => text(row.proxy).replace(/\/$/, '')
+  return base(before) !== base(after) || text(before.apiKey) !== text(after.apiKey) || proxy(before) !== proxy(after)
+}
+
 export function publicProviders(section) {
   return Object.fromEntries(Object.entries(section?.providers ?? {})
     .filter(([id]) => isUserProvider({ id })).map(([id, value]) => [id, {
@@ -187,7 +197,7 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       // A changed endpoint or credential invalidates the old connectivity verdict.
       if (next.proxy !== previous.proxy || next.baseUrl !== previous.baseUrl || next.apiKey !== previous.apiKey) {
         delete next.lastTest
-        if (next.modelMetadata) {
+        if (next.modelMetadata || staleLegacyListing(provider, previous, next)) {
           delete next.modelMetadata
           delete next.discovered
         }
