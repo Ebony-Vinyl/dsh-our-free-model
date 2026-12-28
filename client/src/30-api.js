@@ -44,9 +44,13 @@
         const text = await response.text()
         let payload
         try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
-        if (!response.ok) throw Object.assign(new Error(typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`), {
+        // 排行榜把错误放在 {error:{code,message,retryAfter}}，其余接口的 error 是字符串。
+        const nested = typeof payload?.error?.message === 'string' && payload.error.message !== '' ? payload.error : undefined
+        const code = nested?.code ?? payload?.code
+        if (!response.ok) throw Object.assign(new Error(nested?.message ?? (typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`)), {
           status: response.status,
-          code: typeof payload?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.code) ? payload.code : '',
+          code: typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : '',
+          ...Number.isSafeInteger(nested?.retryAfter) && nested.retryAfter >= 0 ? { retryAfter: nested.retryAfter } : {},
           detail: typeof payload?.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(payload.detail) ? payload.detail : '',
           gatewayStatus: Number.isInteger(payload?.gatewayStatus) ? payload.gatewayStatus : undefined,
         })

@@ -8,6 +8,7 @@
   "src/50-ui.js",
   "../src/model-guide.js",
   "../src/semver.js",
+  "../src/leaderboard-session.js",
   "src/60-pages/00-models.js",
   "src/format/performance.js",
   "src/60-pages/01-roster.js",

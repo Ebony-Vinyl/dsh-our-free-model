@@ -38,158 +38,157 @@ window.__ModuleLoader__.load({
     // ── copy ──────────────────────────────────────────────────────────────────
     const DICT = {
       zh: {
-        'lb.account.anonymous': '未共享',
-        'lb.account.confirmDelete': '确认删除',
-        'lb.account.contribute': '计入 EAC 排行榜',
-        'lb.account.contributeHint': '仅统计 EAC 免费渠道的 Token 汇总；不含模型、渠道、请求、提示词或账号信息。',
-        'lb.account.delete': '删除我的排行榜数据',
-        'lb.account.deleteAction': '删除服务端数据',
-        'lb.account.deleteConfirm': '确认删除？此操作不可撤销，但本机用量不会被删除。',
-        'lb.account.deleteHint': '删除服务端身份、会话和用量；本机 stats.json 不变。',
-        'lb.account.deleted': '服务端数据已删除，本地用量保留。',
-        'lb.account.deleting': '正在删除',
-        'lb.account.joined': '加入于 {time}',
-        'lb.account.lastError': '排行榜状态异常：{message}',
-        'lb.account.localOnly': '当前运行在仅本机模式，不会上传到公共排行榜。',
-        'lb.account.loggedOut': '已退出排行榜，本地用量保留。',
-        'lb.account.loggingOut': '正在退出',
-        'lb.account.logout': '退出排行榜',
-        'lb.account.member': '贡献者',
-        'lb.account.nickname': '公开昵称',
-        'lb.account.nicknameFormat': '昵称不能包含 @、://、www.、控制字符或首尾空格。',
-        'lb.account.nicknameHint': '2–24 个字符；不能包含 @、://、www. 或首尾空格。',
+        'lb.account.contribute': '参与排行榜',
+        'lb.account.contributeHint': '允许服务端收集你的 EAC 用量数据用于排名。',
+        'lb.account.delete': '注销账号',
+        'lb.account.deleteHint': '注销账号并彻底删除全部排行榜用量数据。',
+        'lb.account.logout': '退出登录',
+        'lb.account.member': '已登录',
+        'lb.account.nickname': '昵称',
+        'lb.account.nicknameFormat': '昵称首尾不能有空格，也不能包含控制字符、@、:// 或 www.',
+        'lb.account.nicknameHint': '2–24 个字符，首尾不能有空格，不能包含 @、:// 或 www.',
+        'lb.account.nicknameKeep': '公开期间不能清空昵称，请先关闭公开。',
         'lb.account.nicknameLong': '昵称最多 24 个字符。',
         'lb.account.nicknamePlaceholder': '例如 night-owl',
+        'lb.account.nicknameReserved': '这个昵称是保留词，请换一个。',
         'lb.account.nicknameShort': '昵称至少需要 2 个字符。',
-        'lb.account.notConfigured': '本机尚未配置 Leaderboard 服务地址，公共页面保持只读。',
         'lb.account.public': '公开昵称',
-        'lb.account.publicBlocked': '开启公开需要先共享用量，并填写 2–24 个字符的昵称。',
-        'lb.account.publicHint': '公开榜只显示你的昵称和 Token 总数。',
-        'lb.account.publicOff': '匿名贡献',
-        'lb.account.publicOn': '公开',
-        'lb.account.save': '保存设置',
-        'lb.account.saved': '共享设置已保存。',
+        'lb.account.publicBlocked': '先开启参与，并填写可用的昵称。',
+        'lb.account.publicHint': '在榜上显示昵称和名次。关闭后匿名参与。',
+        'lb.account.save': '保存昵称',
         'lb.account.saving': '正在保存',
-        'lb.account.sub': '贡献与公开是两个独立开关；随时保存或删除。',
-        'lb.account.title': '共享与账户',
+        'lb.account.stateAnonymous': '匿名参与',
+        'lb.account.stateOff': '未参与',
+        'lb.account.statePublic': '公开参与',
+        'lb.account.title': '参与设置',
+        'lb.auth.again': '重新获取登录码',
         'lb.auth.cancel': '取消登录',
-        'lb.auth.codeHint': '打开 GitHub 的验证页，输入下面的代码并批准。此页面会自动继续。',
-        'lb.auth.codeLabel': '在 GitHub 输入此代码',
-        'lb.auth.copy': '登录后分别设置贡献与公开昵称。',
-        'lb.auth.deniedHint': '可以在 GitHub 重新授权，或稍后再试。',
-        'lb.auth.expiredHint': '没有在有效期内完成 GitHub 确认。请重新开始。',
-        'lb.auth.expires': '{time} 前有效',
+        'lb.auth.codeHint': '打开 GitHub，输入登录码并批准。回到这里后会自动继续。',
+        'lb.auth.codeLabel': '登录码',
+        'lb.auth.copied': '已复制',
+        'lb.auth.copyCode': '复制登录码',
+        'lb.auth.copyFailed': '没能复制，请手动选中登录码。',
+        'lb.auth.denied': 'GitHub 上拒绝了这次登录',
+        'lb.auth.deniedHint': '如果是误操作，可以重新获取登录码。',
+        'lb.auth.expired': '登录码已过期',
+        'lb.auth.expiredHint': '没有在有效期内完成批准，请重新获取登录码。',
         'lb.auth.failed': '登录没有完成',
-        'lb.auth.failedHint': '无法读取登录状态。检查本地服务后重试。',
-        'lb.auth.open': '打开验证页',
-        'lb.auth.openFallback': '验证地址不可用，请检查本地服务返回的设备信息。',
-        'lb.auth.security': '浏览器只看到设备码和登录状态，不会看到或提交排行榜令牌。',
+        'lb.auth.limited': '请求过于频繁，{n} 秒后自动继续。',
+        'lb.auth.lost': '登录流程已中断',
+        'lb.auth.lostHint': '等待中的登录已经结束，请重新获取登录码。',
+        'lb.auth.open': '打开 GitHub',
+        'lb.auth.openFallback': '请在浏览器打开 github.com/login/device。',
+        'lb.auth.remaining': '剩余 {time}',
+        'lb.auth.retrying': '暂时没连上，{n} 秒后自动重试。',
+        'lb.auth.sameAccount': '请用和 EAC 授权相同的 GitHub 账号登录，否则用量不会记到你名下。',
+        'lb.auth.security': '登录凭据只保存在本机服务中，不会交给页面。',
         'lb.auth.signIn': '使用 GitHub 登录',
-        'lb.auth.signedIn': '已登录',
-        'lb.auth.starting': '正在创建登录码',
-        'lb.auth.sub': '设备码登录；浏览器不保存排行榜令牌。',
-        'lb.auth.success': '已登录 Leaderboard',
-        'lb.auth.title': '登录 GitHub',
-        'lb.board.count': '{n} 条',
-        'lb.board.generated': '生成于 {time}',
-        'lb.board.showing': '展示 {n} / 100',
-        'lb.board.sub': '按 Token 排名。',
-        'lb.board.title': 'Top 100',
+        'lb.auth.starting': '正在获取登录码',
+        'lb.auth.waiting': '等待 GitHub 批准',
+        'lb.board.count': '{n} 人',
+        'lb.board.emptyCopy': '榜单只显示公开了昵称的贡献者。',
+        'lb.board.emptyTitle': '这个周期还没有公开的贡献者',
+        'lb.board.generated': '榜单生成于 {time}',
+        'lb.board.sub': '按 Token 用量排序，最多显示 100 名。',
+        'lb.board.title': '贡献者榜',
         'lb.board.unavailable': '榜单暂时不可用',
-        'lb.board.unavailableHint': '服务未返回数据，请稍后重试。',
-        'lb.board.you': '你',
         'lb.col.contributor': '贡献者',
-        'lb.col.rank': '#',
+        'lb.col.rank': '名次',
+        'lb.col.requests': '请求数',
         'lb.col.tokens': 'Token',
+        'lb.col.topChannel': '渠道',
+        'lb.col.topModel': '常用模型',
         'lb.col.trend': '变化',
         'lb.common.cancel': '取消',
         'lb.common.dismiss': '关闭提示',
         'lb.common.retry': '重试',
+        'lb.common.retryIn': '{n} 秒后可重试',
         'lb.common.unknown': '未命名',
-        'lb.empty.usersCopy': '公开榜只显示已公开昵称的贡献者。',
-        'lb.empty.usersTitle': '这个周期还没有公开贡献者',
-        'lb.error.authCancel': '无法取消登录。',
-        'lb.error.authPoll': '无法确认登录状态。',
-        'lb.error.authStart': '无法开始登录。',
-        'lb.error.board': '无法读取榜单。',
-        'lb.error.consent': '保存共享设置失败。',
-        'lb.error.delete': '删除失败。',
-        'lb.error.logout': '退出失败。',
-        'lb.error.overview': '无法读取用量概览。',
-        'lb.error.status': '无法读取排行榜状态。',
-        'lb.error.timeout': '请求超时，请检查本地服务后重试。',
-        'lb.error.unavailable': '排行榜服务暂时不可达。',
-        'lb.footnote.privacy': '公开榜只显示公开昵称。',
-        'lb.footnote.ranking': '按 Token 排名。',
-        'lb.footnote.time': '自然日按 UTC+8。',
+        'lb.delete.busy': '正在删除',
+        'lb.delete.confirm': '确认注销并删除',
+        'lb.delete.copy': '服务端会删除你的排行榜账号和全部用量数据，无法恢复。OFM 本机的用量统计不受影响。',
+        'lb.delete.failed': '没有删除。{reason}',
+        'lb.delete.title': '注销账号并彻底删除全部排行榜用量数据？',
+        'lb.delete.unconfirmed': '没能确认删除是否完成。{reason}',
+        'lb.error.authCancel': '没能取消这次登录。',
+        'lb.error.conflict': '登录或设置刚刚发生变化，请重试。',
+        'lb.error.forbidden': '需要先开启参与才能查看。',
+        'lb.error.invalid': '排行榜服务没有接受这次请求。',
+        'lb.error.logout': '没有退出登录。',
+        'lb.error.notFound': '排行榜服务没有提供这项功能。',
+        'lb.error.rateLimited': '请求过于频繁，请稍后重试。',
+        'lb.error.server': '服务返回：{message}',
+        'lb.error.settings': '设置没有保存。',
+        'lb.error.timeout': '请求超时，请稍后重试。',
+        'lb.error.unauthorized': '排行榜登录已失效，请重新登录。',
+        'lb.error.unavailable': '排行榜服务暂时不可用，请稍后重试。',
+        'lb.error.unknown': '请求没有成功，请稍后重试。',
+        'lb.gate.copy': '榜单、个人名次和用量概览只对已登录并开启参与的用户开放。',
+        'lb.gate.title': '登录后查看排行榜',
         'lb.hero.anonymous': '匿名贡献者',
-        'lb.hero.contributors': '累计贡献者',
-        'lb.hero.generated': '生成于 {time}',
-        'lb.hero.growth30d': '30 日增长',
-        'lb.hero.growthAria': '30 日贡献者增长：{from} 至 {to}，当前 {n} 人',
-        'lb.hero.growthDelta': '新增 {n}',
+        'lb.hero.channelShare': '渠道分布',
+        'lb.hero.generated': '数据生成于 {time}，自然日按 UTC+8 计算',
+        'lb.hero.growth30d': '近 30 日贡献者',
+        'lb.hero.growthAria': '近 30 日贡献者：{values}',
         'lb.hero.input': '输入',
-        'lb.hero.noData': '这段周期还没有数据',
+        'lb.hero.latest': '最近一日 {n}',
+        'lb.hero.modelShare': '模型分布',
+        'lb.hero.noData': '暂无数据',
         'lb.hero.output': '输出',
         'lb.hero.public': '公开贡献者',
-        'lb.hero.split': '输入 / 输出',
-        'lb.hero.splitSub': '今日 Token 结构',
-        'lb.hero.title': '今日总用量',
+        'lb.hero.split': '输入与输出',
+        'lb.hero.title': '用量概览',
         'lb.hero.todayTokens': '今日 Token',
-        'lb.hero.tokenExact': '{n} Token',
         'lb.hero.trend7d': '近 7 日 Token',
-        'lb.hero.trendAria': '近 7 日 Token 趋势：{values}',
-        'lb.hero.trendTotal': '合计 {n}',
-        'lb.hero.unavailable': '用量数据暂时不可用',
-        'lb.kind.channels': '渠道',
-        'lb.kind.models': '模型',
-        'lb.kind.users': '贡献者',
+        'lb.hero.trendAria': '近 7 日 Token：{values}',
+        'lb.hero.unavailable': '用量概览暂时不可用',
+        'lb.join.action': '开启参与',
+        'lb.join.copy': '开启参与后才能查看榜单、个人名次和用量概览。默认匿名，公开昵称需要另外开启。',
+        'lb.join.title': '你还没有参与排行榜',
+        'lb.join.wait': '开启后网关约 30 秒识别授权，之后通过 EAC 发起的对话才会记到你名下。',
         'lb.loading.board': '正在读取榜单',
+        'lb.loading.overview': '正在读取用量概览',
+        'lb.loading.rank': '正在读取名次',
+        'lb.loading.status': '正在读取登录状态',
+        'lb.notice.contributeOff': '已关闭参与。之后的用量不再计入，你会从榜上消失。',
+        'lb.notice.contributeOn': '已开启参与。网关约 30 秒后识别授权，请稍等再通过 EAC 发起对话，之后的用量才会记到你名下。',
+        'lb.notice.deleteUnconfirmed': '登录已失效，没能确认账号是否已删除。请重新登录查看。',
+        'lb.notice.deleted': '账号已注销，排行榜用量数据已删除。',
+        'lb.notice.expired': '排行榜登录已失效，请重新登录。',
+        'lb.notice.loggedOut': '已退出排行榜登录。',
+        'lb.notice.logoutUnconfirmed': '本机已退出，但服务端没有确认撤销这次登录。',
+        'lb.notice.nicknameSaved': '昵称已保存。',
+        'lb.notice.publicOff': '已改为匿名参与。',
+        'lb.notice.publicOn': '昵称已公开。',
+        'lb.notice.signedIn': '已登录排行榜。',
         'lb.period.all': '全部',
         'lb.period.month': '本月',
         'lb.period.today': '今天',
         'lb.period.week': '本周',
         'lb.period.yesterday': '昨天',
-        'lb.personal.approximate': '部分历史日期只能读取旧的本地分桶，渠道与时间是近似值。',
-        'lb.personal.asOf': '{time} · {zone}',
-        'lb.personal.chartAria': '近 30 日 Token，{from} 至 {to}',
-        'lb.personal.chartEmpty': '近 30 日没有 Token 记录',
-        'lb.personal.chartTitle': '近 30 日 Token',
-        'lb.personal.kicker': '你的账本',
-        'lb.personal.localOnly': '本机 · 不上传',
-        'lb.personal.lockedTitle': '个人用量',
-        'lb.personal.modelsCount': '{n} 个模型',
-        'lb.personal.modelsEmpty': '这段时间还没有模型记录',
-        'lb.personal.modelsTitle': '模型分布',
-        'lb.personal.noUsage': '暂无用量',
-        'lb.personal.requests': '{n} 次请求',
-        'lb.personal.sub': '仅本机统计，包含其它渠道；排行榜只统计 EAC。',
-        'lb.personal.success': '成功率',
-        'lb.personal.successDetail': '{calls} 次调用 · {failed} 次失败',
-        'lb.personal.title': '本地用量明细',
-        'lb.personal.topChannel': '常用渠道',
-        'lb.personal.topDetail': '{tokens} Token · {calls} 次调用',
-        'lb.personal.topModel': '常用模型',
-        'lb.personal.unavailable': '个人用量暂时不可用',
-        'lb.personal.unavailableHint': '服务没有返回个人汇总。本机用量没有受影响。',
-        'lb.personal.unknownCalls': '其中 {n} 次调用没有可确认的 Token 记录。',
-        'lb.rank.kickerFor': '我的排名 · {period}',
-        'lb.rank.noRank': '还没有公开排名',
-        'lb.rank.notPublic': '未公开排名',
-        'lb.rank.position': '#{rank} / {total}',
-        'lb.rank.unavailable': '排名暂时不可用',
+        'lb.rank.none': '本周期暂无用量或名次',
+        'lb.rank.noneHint': '开启参与后通过 EAC 发起的对话才会计入，榜单更新约有 30 秒延迟。',
+        'lb.rank.notPublic': '未公开',
+        'lb.rank.notPublicHint': '你正在匿名参与。公开昵称后才会有名次。',
+        'lb.rank.participants': '共 {n} 人参与排名',
+        'lb.rank.requests': '请求数',
+        'lb.rank.title': '我的名次 · {period}',
+        'lb.rank.unavailable': '名次暂时不可用',
         'lb.refresh': '刷新',
         'lb.refreshing': '正在刷新',
-        'lb.stale.detail': '{time} 的快照。服务恢复后会换回新数据。',
-        'lb.stale.title': '显示上次成功读取的数据',
-        'lb.status.connecting': '连接中',
-        'lb.status.live': '实时',
-        'lb.status.notConfigured': '未配置',
-        'lb.status.stale': '缓存数据',
-        'lb.status.unknown': '状态未知',
-        'lb.sub': '按今日、本周、本月查看 EAC 免费渠道的 Token 用量。',
+        'lb.scope.collect': '参与后，服务端会收集你通过 OFM 免费 EAC 渠道产生的用量数据用于排名，可以匿名。',
+        'lb.scope.leave': '关闭参与后，数据不再计入，你会从榜上消失。',
+        'lb.scope.never': '不收集其他渠道的用量，不上传本地账本或对话内容。',
+        'lb.scope.public': '公开后，榜单会显示你的昵称、Token 用量、请求数、常用公开模型、渠道和名次趋势，以服务实际返回的内容为准。',
+        'lb.scope.title': '统计范围与隐私',
+        'lb.sub': 'EAC 免费渠道的用量排行，由服务端统计。',
         'lb.tabs.period': '统计周期',
         'lb.title': '用量排行榜',
+        'lb.trend.down': '下降 {n} 位',
+        'lb.trend.flat': '名次不变',
+        'lb.trend.none': '没有可比较的数据',
+        'lb.trend.up': '上升 {n} 位',
+        'lb.unavailable.title': '暂时读不到排行榜状态',
         'lb.unit.tokens': 'Token',
         'plugins.stats.counts': '喜欢 {likes} · 下载 {downloads} · 周下载 {weekDownloads} · 周使用 {weekUses} · 推荐 {recommended} · 更新 {updated} · 外部 Magpie 热度 {magpie} · {freshness}',
         'plugins.stats.cached': '缓存数据',
@@ -1699,158 +1698,157 @@ window.__ModuleLoader__.load({
         'guide.promptVision': '请分析附图并回答：[我的问题]。先描述可见事实，再分别列出推断和不确定处。文字看不清时说明，避免猜测。代码或操作步骤应基于图中实际可见内容。',
       },
       en: {
-        'lb.account.anonymous': 'Not sharing',
-        'lb.account.confirmDelete': 'Confirm delete',
-        'lb.account.contribute': 'Count my EAC usage',
-        'lb.account.contributeHint': 'Only token totals from the EAC free channel. No models, channels, requests, prompts, or account details.',
-        'lb.account.delete': 'Delete my leaderboard data',
-        'lb.account.deleteAction': 'Delete service data',
-        'lb.account.deleteConfirm': 'Delete this data? This cannot be undone, but local usage stays intact.',
-        'lb.account.deleteHint': 'Deletes the service identity, sessions, and usage rows. Local stats.json is unchanged.',
-        'lb.account.deleted': 'Service data deleted. Local usage is preserved.',
-        'lb.account.deleting': 'Deleting',
-        'lb.account.joined': 'Joined {time}',
-        'lb.account.lastError': 'Leaderboard error: {message}',
-        'lb.account.localOnly': 'This host is running in local-only mode and will not upload to the public leaderboard.',
-        'lb.account.loggedOut': 'Signed out of the leaderboard. Local usage is preserved.',
-        'lb.account.loggingOut': 'Signing out',
-        'lb.account.logout': 'Sign out of leaderboard',
-        'lb.account.member': 'Contributor',
-        'lb.account.nickname': 'Public nickname',
-        'lb.account.nicknameFormat': 'A nickname cannot contain @, ://, www., control characters or leading/trailing spaces.',
-        'lb.account.nicknameHint': '2–24 characters. No @, ://, www. or leading/trailing spaces.',
-        'lb.account.nicknameLong': 'A nickname can be at most 24 characters.',
+        'lb.account.contribute': 'Take part in the leaderboard',
+        'lb.account.contributeHint': 'Let the server collect your EAC usage for ranking.',
+        'lb.account.delete': 'Delete account',
+        'lb.account.deleteHint': 'Delete the account and permanently erase all its leaderboard usage data.',
+        'lb.account.logout': 'Sign out',
+        'lb.account.member': 'Signed in',
+        'lb.account.nickname': 'Nickname',
+        'lb.account.nicknameFormat': 'Remove leading or trailing spaces, control characters, @, :// or www.',
+        'lb.account.nicknameHint': '2–24 characters, no leading or trailing spaces, no @, :// or www.',
+        'lb.account.nicknameKeep': 'Turn off the public nickname before clearing it.',
+        'lb.account.nicknameLong': 'Use at most 24 characters.',
         'lb.account.nicknamePlaceholder': 'e.g. night-owl',
-        'lb.account.nicknameShort': 'A nickname needs at least 2 characters.',
-        'lb.account.notConfigured': 'This host has no leaderboard service endpoint yet, so public views remain read-only.',
-        'lb.account.public': 'Publish nickname',
-        'lb.account.publicBlocked': 'Public ranking requires sharing usage and a nickname of 2–24 characters.',
-        'lb.account.publicHint': 'The public board shows only your nickname and token total.',
-        'lb.account.publicOff': 'Anonymous',
-        'lb.account.publicOn': 'Public',
-        'lb.account.save': 'Save settings',
-        'lb.account.saved': 'Sharing settings saved.',
+        'lb.account.nicknameReserved': 'That nickname is reserved. Choose another.',
+        'lb.account.nicknameShort': 'Use at least 2 characters.',
+        'lb.account.public': 'Show my nickname',
+        'lb.account.publicBlocked': 'Take part first and enter a valid nickname.',
+        'lb.account.publicHint': 'Show your nickname and rank on the leaderboard. Turn off to stay anonymous.',
+        'lb.account.save': 'Save nickname',
         'lb.account.saving': 'Saving',
-        'lb.account.sub': 'Contribution and publication are independent switches. Save or delete at any time.',
-        'lb.account.title': 'Sharing and account',
+        'lb.account.stateAnonymous': 'Anonymous',
+        'lb.account.stateOff': 'Not taking part',
+        'lb.account.statePublic': 'Public',
+        'lb.account.title': 'Participation settings',
+        'lb.auth.again': 'Get a new code',
         'lb.auth.cancel': 'Cancel sign-in',
-        'lb.auth.codeHint': 'Open the GitHub verification page, enter the code below and approve it. This page continues automatically.',
-        'lb.auth.codeLabel': 'Enter this code on GitHub',
-        'lb.auth.copy': 'After sign-in, set contribution and public nickname separately.',
-        'lb.auth.deniedHint': 'You can authorize again on GitHub or try later.',
-        'lb.auth.expiredHint': 'GitHub approval was not completed in time. Start again.',
-        'lb.auth.expires': 'Valid until {time}',
+        'lb.auth.codeHint': 'Open GitHub, enter the code and approve. This page continues on its own when you return.',
+        'lb.auth.codeLabel': 'Sign-in code',
+        'lb.auth.copied': 'Copied',
+        'lb.auth.copyCode': 'Copy code',
+        'lb.auth.copyFailed': 'Could not copy. Select the code manually.',
+        'lb.auth.denied': 'Sign-in was declined on GitHub',
+        'lb.auth.deniedHint': 'If that was a mistake, get a new code.',
+        'lb.auth.expired': 'The code has expired',
+        'lb.auth.expiredHint': 'It was not approved in time. Get a new code.',
         'lb.auth.failed': 'Sign-in did not finish',
-        'lb.auth.failedHint': 'The login state could not be read. Check the local service and retry.',
-        'lb.auth.open': 'Open verification page',
-        'lb.auth.openFallback': 'The verification address is unavailable. Check the device details from the local service.',
-        'lb.auth.security': 'The browser only sees the device code and login state. It never sees or submits a leaderboard token.',
+        'lb.auth.limited': 'Too many requests. Continuing in {n}s.',
+        'lb.auth.lost': 'Sign-in was interrupted',
+        'lb.auth.lostHint': 'The pending sign-in is gone. Get a new code.',
+        'lb.auth.open': 'Open GitHub',
+        'lb.auth.openFallback': 'Open github.com/login/device in your browser.',
+        'lb.auth.remaining': '{time} left',
+        'lb.auth.retrying': 'Connection problem. Trying again in {n}s.',
+        'lb.auth.sameAccount': 'Use the same GitHub account you authorized for EAC, or your usage will not count toward you.',
+        'lb.auth.security': 'Your sign-in is kept by the local service and never handed to this page.',
         'lb.auth.signIn': 'Sign in with GitHub',
-        'lb.auth.signedIn': 'Signed in',
-        'lb.auth.starting': 'Creating a sign-in code',
-        'lb.auth.sub': 'Device-code sign-in; the browser never stores the leaderboard token.',
-        'lb.auth.success': 'Signed in to the leaderboard',
-        'lb.auth.title': 'Sign in with GitHub',
-        'lb.board.count': '{n} entries',
-        'lb.board.generated': 'Generated {time}',
-        'lb.board.showing': 'Showing {n} / 100',
-        'lb.board.sub': 'Ranked by tokens.',
-        'lb.board.title': 'Top 100',
+        'lb.auth.starting': 'Getting a sign-in code',
+        'lb.auth.waiting': 'Waiting for approval on GitHub',
+        'lb.board.count': '{n} people',
+        'lb.board.emptyCopy': 'Only contributors with a public nickname are listed.',
+        'lb.board.emptyTitle': 'No public contributors for this period',
+        'lb.board.generated': 'Leaderboard generated {time}',
+        'lb.board.sub': 'Ranked by tokens, up to 100 people.',
+        'lb.board.title': 'Contributors',
         'lb.board.unavailable': 'The leaderboard is unavailable',
-        'lb.board.unavailableHint': 'The service returned no data. Try again shortly.',
-        'lb.board.you': 'You',
         'lb.col.contributor': 'Contributor',
-        'lb.col.rank': '#',
+        'lb.col.rank': 'Rank',
+        'lb.col.requests': 'Requests',
         'lb.col.tokens': 'Tokens',
-        'lb.col.trend': 'Trend',
+        'lb.col.topChannel': 'Channel',
+        'lb.col.topModel': 'Top model',
+        'lb.col.trend': 'Change',
         'lb.common.cancel': 'Cancel',
-        'lb.common.dismiss': 'Dismiss message',
+        'lb.common.dismiss': 'Dismiss',
         'lb.common.retry': 'Retry',
+        'lb.common.retryIn': 'Retry in {n}s',
         'lb.common.unknown': 'Unnamed',
-        'lb.empty.usersCopy': 'Only contributors with a public nickname are listed.',
-        'lb.empty.usersTitle': 'No public contributors in this period',
-        'lb.error.authCancel': 'Could not cancel sign-in.',
-        'lb.error.authPoll': 'Could not confirm the sign-in state.',
-        'lb.error.authStart': 'Could not start sign-in.',
-        'lb.error.board': 'Could not read the leaderboard.',
-        'lb.error.consent': 'Saving sharing settings failed.',
-        'lb.error.delete': 'Delete failed.',
-        'lb.error.logout': 'Sign-out failed.',
-        'lb.error.overview': 'Could not read the usage overview.',
-        'lb.error.status': 'Could not read leaderboard status.',
-        'lb.error.timeout': 'The request timed out. Check the local service and retry.',
-        'lb.error.unavailable': 'The leaderboard service is unreachable.',
-        'lb.footnote.privacy': 'Only public nicknames are listed.',
-        'lb.footnote.ranking': 'Ranked by tokens.',
-        'lb.footnote.time': 'Calendar days use UTC+8.',
+        'lb.delete.busy': 'Deleting',
+        'lb.delete.confirm': 'Delete account and data',
+        'lb.delete.copy': 'The server deletes your leaderboard account and all of its usage data. This cannot be undone. Usage statistics kept by OFM on this device are not affected.',
+        'lb.delete.failed': 'Nothing was deleted. {reason}',
+        'lb.delete.title': 'Delete the account and permanently erase all its leaderboard usage data?',
+        'lb.delete.unconfirmed': 'The deletion could not be confirmed. {reason}',
+        'lb.error.authCancel': 'The sign-in could not be cancelled.',
+        'lb.error.conflict': 'Your sign-in or settings just changed. Try again.',
+        'lb.error.forbidden': 'Take part first to see this.',
+        'lb.error.invalid': 'The leaderboard service did not accept the request.',
+        'lb.error.logout': 'You are still signed in.',
+        'lb.error.notFound': 'The leaderboard service does not offer this.',
+        'lb.error.rateLimited': 'Too many requests. Try again later.',
+        'lb.error.server': 'Service response: {message}',
+        'lb.error.settings': 'Your settings were not saved.',
+        'lb.error.timeout': 'The request timed out. Try again later.',
+        'lb.error.unauthorized': 'Your leaderboard sign-in has expired. Sign in again.',
+        'lb.error.unavailable': 'The leaderboard service is unavailable. Try again later.',
+        'lb.error.unknown': 'The request did not succeed. Try again later.',
+        'lb.gate.copy': 'The leaderboard, your rank and the overview are open to people who have signed in and take part.',
+        'lb.gate.title': 'Sign in to see the leaderboard',
         'lb.hero.anonymous': 'Anonymous contributors',
-        'lb.hero.contributors': 'cumulative contributors',
-        'lb.hero.generated': 'Generated {time}',
-        'lb.hero.growth30d': '30-day growth',
-        'lb.hero.growthAria': '30-day contributor growth: {from} to {to}, now {n}',
-        'lb.hero.growthDelta': '+{n}',
+        'lb.hero.channelShare': 'Channels',
+        'lb.hero.generated': 'Data generated {time}. Days follow UTC+8',
+        'lb.hero.growth30d': 'Contributors, last 30 days',
+        'lb.hero.growthAria': 'Contributors over the last 30 days: {values}',
         'lb.hero.input': 'Input',
-        'lb.hero.noData': 'No data for this period yet',
+        'lb.hero.latest': 'Latest day {n}',
+        'lb.hero.modelShare': 'Models',
+        'lb.hero.noData': 'No data',
         'lb.hero.output': 'Output',
         'lb.hero.public': 'Public contributors',
-        'lb.hero.split': 'Input / output',
-        'lb.hero.splitSub': 'Today token mix',
-        'lb.hero.title': "Today's usage",
+        'lb.hero.split': 'Input and output',
+        'lb.hero.title': 'Usage overview',
         'lb.hero.todayTokens': 'Tokens today',
-        'lb.hero.tokenExact': '{n} tokens',
-        'lb.hero.trend7d': 'Tokens · 7 days',
-        'lb.hero.trendAria': '7-day token trend: {values}',
-        'lb.hero.trendTotal': 'Total {n}',
-        'lb.hero.unavailable': 'Usage data is unavailable',
-        'lb.kind.channels': 'Channels',
-        'lb.kind.models': 'Models',
-        'lb.kind.users': 'Contributors',
+        'lb.hero.trend7d': 'Tokens, last 7 days',
+        'lb.hero.trendAria': 'Tokens over the last 7 days: {values}',
+        'lb.hero.unavailable': 'The usage overview is unavailable',
+        'lb.join.action': 'Take part',
+        'lb.join.copy': 'Turn on participation to see the leaderboard, your rank and the overview. You stay anonymous unless you also make your nickname public.',
+        'lb.join.title': 'You are not taking part yet',
+        'lb.join.wait': 'The gateway needs about 30 seconds to pick this up. EAC chats you start after that count toward you.',
         'lb.loading.board': 'Loading leaderboard',
+        'lb.loading.overview': 'Loading usage overview',
+        'lb.loading.rank': 'Loading your rank',
+        'lb.loading.status': 'Loading sign-in status',
+        'lb.notice.contributeOff': 'You are no longer taking part. New usage is not counted and you will drop off the leaderboard.',
+        'lb.notice.contributeOn': 'You are now taking part. The gateway needs about 30 seconds to pick this up. Wait a moment before starting an EAC chat so its usage counts toward you.',
+        'lb.notice.deleteUnconfirmed': 'Your sign-in expired, so the deletion could not be confirmed. Sign in again to check.',
+        'lb.notice.deleted': 'Account deleted, along with its leaderboard usage data.',
+        'lb.notice.expired': 'Your leaderboard sign-in has expired. Sign in again.',
+        'lb.notice.loggedOut': 'Signed out of the leaderboard.',
+        'lb.notice.logoutUnconfirmed': 'Signed out on this device, but the server did not confirm that the session was revoked.',
+        'lb.notice.nicknameSaved': 'Nickname saved.',
+        'lb.notice.publicOff': 'You are now taking part anonymously.',
+        'lb.notice.publicOn': 'Your nickname is now public.',
+        'lb.notice.signedIn': 'Signed in to the leaderboard.',
         'lb.period.all': 'All time',
         'lb.period.month': 'This month',
         'lb.period.today': 'Today',
         'lb.period.week': 'This week',
         'lb.period.yesterday': 'Yesterday',
-        'lb.personal.approximate': 'Some historical days only had the older local buckets, so channel and time splits are approximate.',
-        'lb.personal.asOf': '{time} · {zone}',
-        'lb.personal.chartAria': 'Token usage over the last 30 days, {from} to {to}',
-        'lb.personal.chartEmpty': 'No token records in the last 30 days',
-        'lb.personal.chartTitle': 'Tokens · last 30 days',
-        'lb.personal.kicker': 'Your ledger',
-        'lb.personal.localOnly': 'Local · not uploaded',
-        'lb.personal.lockedTitle': 'Personal usage',
-        'lb.personal.modelsCount': '{n} models',
-        'lb.personal.modelsEmpty': 'No model records in this window',
-        'lb.personal.modelsTitle': 'Model distribution',
-        'lb.personal.noUsage': 'No usage yet',
-        'lb.personal.requests': '{n} requests',
-        'lb.personal.sub': 'Local only, includes other channels; the leaderboard counts EAC only.',
-        'lb.personal.success': 'Success rate',
-        'lb.personal.successDetail': '{calls} calls · {failed} failed',
-        'lb.personal.title': 'Local usage detail',
-        'lb.personal.topChannel': 'Top channel',
-        'lb.personal.topDetail': '{tokens} tokens · {calls} calls',
-        'lb.personal.topModel': 'Top model',
-        'lb.personal.unavailable': 'Personal usage is unavailable',
-        'lb.personal.unavailableHint': 'The service did not return your personal summary. Local usage is unaffected.',
-        'lb.personal.unknownCalls': '{n} calls had no confirmed token record.',
-        'lb.rank.kickerFor': 'My rank · {period}',
-        'lb.rank.noRank': 'No public rank yet',
-        'lb.rank.notPublic': 'Not publicly ranked',
-        'lb.rank.position': '#{rank} / {total}',
-        'lb.rank.unavailable': 'Rank unavailable',
+        'lb.rank.none': 'No usage or rank for this period',
+        'lb.rank.noneHint': 'Only EAC chats started after you joined count. The leaderboard updates with a delay of about 30 seconds.',
+        'lb.rank.notPublic': 'Not public',
+        'lb.rank.notPublicHint': 'You are taking part anonymously. Make your nickname public to get a rank.',
+        'lb.rank.participants': 'of {n} ranked',
+        'lb.rank.requests': 'Requests',
+        'lb.rank.title': 'My rank · {period}',
+        'lb.rank.unavailable': 'Your rank is unavailable',
         'lb.refresh': 'Refresh',
         'lb.refreshing': 'Refreshing',
-        'lb.stale.detail': 'Snapshot from {time}. Fresh data replaces it when the service recovers.',
-        'lb.stale.title': 'Showing the last successful read',
-        'lb.status.connecting': 'Connecting',
-        'lb.status.live': 'Live',
-        'lb.status.notConfigured': 'Not configured',
-        'lb.status.stale': 'Cached data',
-        'lb.status.unknown': 'Unknown',
-        'lb.sub': 'EAC free-channel token usage by day, week, and month.',
+        'lb.scope.collect': 'If you take part, the server collects your usage of the OFM free EAC channel for ranking. You can stay anonymous.',
+        'lb.scope.leave': 'If you stop taking part, your data is no longer counted and you drop off the leaderboard.',
+        'lb.scope.never': 'Usage of other channels is not collected. Your local ledger and chat content are never uploaded.',
+        'lb.scope.public': 'If you go public, the leaderboard can show your nickname, tokens, requests, top public model, channel and rank trend, depending on what the service returns.',
+        'lb.scope.title': 'What is counted',
+        'lb.sub': 'EAC free-channel usage, ranked from server-side totals.',
         'lb.tabs.period': 'Period',
         'lb.title': 'Usage leaderboard',
+        'lb.trend.down': 'Down {n}',
+        'lb.trend.flat': 'No change',
+        'lb.trend.none': 'Nothing to compare',
+        'lb.trend.up': 'Up {n}',
+        'lb.unavailable.title': 'Leaderboard status is unavailable',
         'lb.unit.tokens': 'tokens',
         'plugins.stats.counts': 'Likes {likes} · Downloads {downloads} · Weekly downloads {weekDownloads} · Weekly uses {weekUses} · Recommended {recommended} · Updated {updated} · External Magpie popularity {magpie} · {freshness}',
         'plugins.stats.cached': 'Cached data',
@@ -3360,158 +3358,157 @@ window.__ModuleLoader__.load({
       },
       ru: {
         'dash.error': 'Не удалось загрузить данные',
-        'lb.account.anonymous': 'Не публикуется',
-        'lb.account.confirmDelete': 'Подтвердить удаление',
-        'lb.account.contribute': 'Учитывать моё использование EAC',
-        'lb.account.contributeHint': 'Учитываются только суммы токенов из бесплатного канала EAC. Без моделей, каналов, запросов, промптов и данных аккаунта.',
-        'lb.account.delete': 'Удалить мои данные рейтинга',
-        'lb.account.deleteAction': 'Удалить данные на сервере',
-        'lb.account.deleteConfirm': 'Удалить эти данные? Действие необратимо, но локальная статистика сохранится.',
-        'lb.account.deleteHint': 'Удаляет серверный профиль, сеансы и строки использования. Локальный stats.json не меняется.',
-        'lb.account.deleted': 'Серверные данные удалены. Локальное использование сохранено.',
-        'lb.account.deleting': 'Удаление',
-        'lb.account.joined': 'Участвует с {time}',
-        'lb.account.lastError': 'Ошибка рейтинга: {message}',
-        'lb.account.localOnly': 'Этот узел работает в локальном режиме и не отправляет данные в публичный рейтинг.',
-        'lb.account.loggedOut': 'Вы вышли из рейтинга. Локальное использование сохранено.',
-        'lb.account.loggingOut': 'Выход',
-        'lb.account.logout': 'Выйти из рейтинга',
-        'lb.account.member': 'Участник',
-        'lb.account.nickname': 'Публичный никнейм',
-        'lb.account.nicknameFormat': 'Никнейм не может содержать @, ://, www., управляющие символы или пробелы по краям.',
-        'lb.account.nicknameHint': '2–24 символа. Без @, ://, www. и пробелов по краям.',
-        'lb.account.nicknameLong': 'Никнейм может содержать не более 24 символов.',
-        'lb.account.nicknamePlaceholder': 'например night-owl',
-        'lb.account.nicknameShort': 'Никнейм должен содержать минимум 2 символа.',
-        'lb.account.notConfigured': 'На этом узле ещё не задан адрес сервера рейтинга, поэтому публичные страницы работают только на чтение.',
-        'lb.account.public': 'Публиковать никнейм',
-        'lb.account.publicBlocked': 'Для публичного рейтинга нужно включить отправку использования и указать никнейм из 2–24 символов.',
-        'lb.account.publicHint': 'В публичном рейтинге видны только ваш никнейм и сумма токенов.',
-        'lb.account.publicOff': 'Анонимно',
-        'lb.account.publicOn': 'Публично',
-        'lb.account.save': 'Сохранить настройки',
-        'lb.account.saved': 'Настройки отправки сохранены.',
+        'lb.account.contribute': 'Участвовать в рейтинге',
+        'lb.account.contributeHint': 'Разрешить серверу собирать данные об использовании EAC для рейтинга.',
+        'lb.account.delete': 'Удалить учётную запись',
+        'lb.account.deleteHint': 'Удалить учётную запись и безвозвратно стереть все её данные в рейтинге.',
+        'lb.account.logout': 'Выйти',
+        'lb.account.member': 'Вход выполнен',
+        'lb.account.nickname': 'Псевдоним',
+        'lb.account.nicknameFormat': 'Уберите пробелы по краям, управляющие символы, @, :// или www.',
+        'lb.account.nicknameHint': '2–24 символа, без пробелов по краям и без @, :// или www.',
+        'lb.account.nicknameKeep': 'Сначала отключите показ псевдонима, затем очистите его.',
+        'lb.account.nicknameLong': 'Не более 24 символов.',
+        'lb.account.nicknamePlaceholder': 'например, night-owl',
+        'lb.account.nicknameReserved': 'Этот псевдоним зарезервирован. Выберите другой.',
+        'lb.account.nicknameShort': 'Не менее 2 символов.',
+        'lb.account.public': 'Показывать псевдоним',
+        'lb.account.publicBlocked': 'Сначала включите участие и введите допустимый псевдоним.',
+        'lb.account.publicHint': 'Показывать псевдоним и место в рейтинге. Отключите, чтобы остаться анонимным.',
+        'lb.account.save': 'Сохранить псевдоним',
         'lb.account.saving': 'Сохранение',
-        'lb.account.sub': 'Участие и публикация — независимые переключатели. Можно сохранить или удалить в любой момент.',
-        'lb.account.title': 'Отправка данных и аккаунт',
+        'lb.account.stateAnonymous': 'Анонимно',
+        'lb.account.stateOff': 'Не участвует',
+        'lb.account.statePublic': 'Публично',
+        'lb.account.title': 'Настройки участия',
+        'lb.auth.again': 'Получить новый код',
         'lb.auth.cancel': 'Отменить вход',
-        'lb.auth.codeHint': 'Откройте страницу проверки GitHub, введите код ниже и подтвердите его. Эта страница продолжит автоматически.',
-        'lb.auth.codeLabel': 'Введите этот код на GitHub',
-        'lb.auth.copy': 'После входа настройте участие и публичный никнейм отдельно.',
-        'lb.auth.deniedHint': 'Вы можете повторно авторизоваться на GitHub или попробовать позже.',
-        'lb.auth.expiredHint': 'Подтверждение GitHub не было завершено вовремя. Начните заново.',
-        'lb.auth.expires': 'Действует до {time}',
+        'lb.auth.codeHint': 'Откройте GitHub, введите код и подтвердите. После возвращения страница продолжит сама.',
+        'lb.auth.codeLabel': 'Код входа',
+        'lb.auth.copied': 'Скопировано',
+        'lb.auth.copyCode': 'Скопировать код',
+        'lb.auth.copyFailed': 'Не удалось скопировать. Выделите код вручную.',
+        'lb.auth.denied': 'Вход отклонён в GitHub',
+        'lb.auth.deniedHint': 'Если это ошибка, получите новый код.',
+        'lb.auth.expired': 'Код истёк',
+        'lb.auth.expiredHint': 'Вход не подтвердили вовремя. Получите новый код.',
         'lb.auth.failed': 'Вход не завершён',
-        'lb.auth.failedHint': 'Не удалось прочитать состояние входа. Проверьте локальную службу и повторите.',
-        'lb.auth.open': 'Открыть страницу проверки',
-        'lb.auth.openFallback': 'Адрес проверки недоступен. Проверьте данные устройства в локальной службе.',
-        'lb.auth.security': 'Браузер видит только код устройства и статус входа. Он никогда не видит и не отправляет токен рейтинга.',
+        'lb.auth.limited': 'Слишком много запросов. Продолжение через {n} с.',
+        'lb.auth.lost': 'Вход прерван',
+        'lb.auth.lostHint': 'Ожидавшийся вход завершён. Получите новый код.',
+        'lb.auth.open': 'Открыть GitHub',
+        'lb.auth.openFallback': 'Откройте в браузере github.com/login/device.',
+        'lb.auth.remaining': 'Осталось {time}',
+        'lb.auth.retrying': 'Нет связи. Повтор через {n} с.',
+        'lb.auth.sameAccount': 'Войдите с той же учётной записью GitHub, что и для EAC, иначе использование не засчитается вам.',
+        'lb.auth.security': 'Данные входа хранит локальный сервис, странице они не передаются.',
         'lb.auth.signIn': 'Войти через GitHub',
-        'lb.auth.signedIn': 'Вход выполнен',
-        'lb.auth.starting': 'Создание кода входа',
-        'lb.auth.sub': 'Вход по коду устройства; браузер не хранит токен рейтинга.',
-        'lb.auth.success': 'Вы вошли в рейтинг',
-        'lb.auth.title': 'Вход через GitHub',
-        'lb.board.count': 'Записей: {n}',
-        'lb.board.generated': 'Обновлено {time}',
-        'lb.board.showing': 'Показано {n} из 100',
-        'lb.board.sub': 'Рейтинг по количеству токенов.',
-        'lb.board.title': 'Топ 100',
+        'lb.auth.starting': 'Получение кода входа',
+        'lb.auth.waiting': 'Ожидание подтверждения в GitHub',
+        'lb.board.count': '{n} чел.',
+        'lb.board.emptyCopy': 'Показаны только участники с открытым псевдонимом.',
+        'lb.board.emptyTitle': 'За этот период нет публичных участников',
+        'lb.board.generated': 'Рейтинг сформирован {time}',
+        'lb.board.sub': 'По токенам, до 100 участников.',
+        'lb.board.title': 'Участники',
         'lb.board.unavailable': 'Рейтинг недоступен',
-        'lb.board.unavailableHint': 'Служба не вернула данные. Попробуйте повторить чуть позже.',
-        'lb.board.you': 'Вы',
         'lb.col.contributor': 'Участник',
-        'lb.col.rank': '#',
+        'lb.col.rank': 'Место',
+        'lb.col.requests': 'Запросы',
         'lb.col.tokens': 'Токены',
+        'lb.col.topChannel': 'Канал',
+        'lb.col.topModel': 'Основная модель',
         'lb.col.trend': 'Динамика',
         'lb.common.cancel': 'Отмена',
         'lb.common.dismiss': 'Скрыть сообщение',
         'lb.common.retry': 'Повторить',
+        'lb.common.retryIn': 'Повтор через {n} с',
         'lb.common.unknown': 'Без имени',
-        'lb.empty.usersCopy': 'Показаны только участники с публичным никнеймом.',
-        'lb.empty.usersTitle': 'В этом периоде нет публичных участников',
+        'lb.delete.busy': 'Удаление',
+        'lb.delete.confirm': 'Удалить запись и данные',
+        'lb.delete.copy': 'Сервер удалит вашу учётную запись рейтинга и все данные об использовании. Отменить это нельзя. Статистика OFM на этом устройстве не изменится.',
+        'lb.delete.failed': 'Ничего не удалено. {reason}',
+        'lb.delete.title': 'Удалить учётную запись и безвозвратно стереть все её данные в рейтинге?',
+        'lb.delete.unconfirmed': 'Удаление не подтверждено. {reason}',
         'lb.error.authCancel': 'Не удалось отменить вход.',
-        'lb.error.authPoll': 'Не удалось подтвердить состояние входа.',
-        'lb.error.authStart': 'Не удалось начать вход.',
-        'lb.error.board': 'Не удалось загрузить рейтинг.',
-        'lb.error.consent': 'Не удалось сохранить настройки отправки.',
-        'lb.error.delete': 'Не удалось удалить данные.',
-        'lb.error.logout': 'Не удалось выйти.',
-        'lb.error.overview': 'Не удалось загрузить обзор использования.',
-        'lb.error.status': 'Не удалось получить статус рейтинга.',
-        'lb.error.timeout': 'Время ожидания ответа истекло. Проверьте локальную службу и повторите.',
-        'lb.error.unavailable': 'Служба рейтинга недоступна.',
-        'lb.footnote.privacy': 'Показаны только публичные никнеймы.',
-        'lb.footnote.ranking': 'Рейтинг по количеству токенов.',
-        'lb.footnote.time': 'Календарные сутки считаются по UTC+8.',
+        'lb.error.conflict': 'Вход или настройки только что изменились. Повторите.',
+        'lb.error.forbidden': 'Сначала включите участие.',
+        'lb.error.invalid': 'Сервис рейтинга не принял запрос.',
+        'lb.error.logout': 'Выход не выполнен.',
+        'lb.error.notFound': 'Сервис рейтинга это не поддерживает.',
+        'lb.error.rateLimited': 'Слишком много запросов. Повторите позже.',
+        'lb.error.server': 'Ответ сервиса: {message}',
+        'lb.error.settings': 'Настройки не сохранены.',
+        'lb.error.timeout': 'Время ожидания истекло. Повторите позже.',
+        'lb.error.unauthorized': 'Вход в рейтинг истёк. Войдите снова.',
+        'lb.error.unavailable': 'Сервис рейтинга недоступен. Повторите позже.',
+        'lb.error.unknown': 'Запрос не выполнен. Повторите позже.',
+        'lb.gate.copy': 'Рейтинг, ваше место и обзор доступны тем, кто вошёл и участвует.',
+        'lb.gate.title': 'Войдите, чтобы увидеть рейтинг',
         'lb.hero.anonymous': 'Анонимные участники',
-        'lb.hero.contributors': 'всего участников',
-        'lb.hero.generated': 'Обновлено {time}',
-        'lb.hero.growth30d': 'Рост за 30 дней',
-        'lb.hero.growthAria': 'Рост числа участников за 30 дней: от {from} до {to}, сейчас {n}',
-        'lb.hero.growthDelta': '+{n}',
+        'lb.hero.channelShare': 'Каналы',
+        'lb.hero.generated': 'Данные сформированы {time}. Сутки по UTC+8',
+        'lb.hero.growth30d': 'Участники за 30 дней',
+        'lb.hero.growthAria': 'Участники за 30 дней: {values}',
         'lb.hero.input': 'Входные',
-        'lb.hero.noData': 'За этот период данных пока нет',
+        'lb.hero.latest': 'Последний день: {n}',
+        'lb.hero.modelShare': 'Модели',
+        'lb.hero.noData': 'Нет данных',
         'lb.hero.output': 'Выходные',
         'lb.hero.public': 'Публичные участники',
-        'lb.hero.split': 'Вход / выход',
-        'lb.hero.splitSub': 'Распределение токенов за сегодня',
-        'lb.hero.title': 'Использование сегодня',
+        'lb.hero.split': 'Вход и выход',
+        'lb.hero.title': 'Обзор использования',
         'lb.hero.todayTokens': 'Токенов сегодня',
-        'lb.hero.tokenExact': '{n} токенов',
-        'lb.hero.trend7d': 'Токены · 7 дней',
-        'lb.hero.trendAria': 'Динамика токенов за 7 дней: {values}',
-        'lb.hero.trendTotal': 'Всего {n}',
-        'lb.hero.unavailable': 'Данные об использовании недоступны',
-        'lb.kind.channels': 'Каналы',
-        'lb.kind.models': 'Модели',
-        'lb.kind.users': 'Участники',
+        'lb.hero.trend7d': 'Токены за 7 дней',
+        'lb.hero.trendAria': 'Токены за 7 дней: {values}',
+        'lb.hero.unavailable': 'Обзор недоступен',
+        'lb.join.action': 'Участвовать',
+        'lb.join.copy': 'Включите участие, чтобы увидеть рейтинг, своё место и обзор. Вы остаётесь анонимны, пока не откроете псевдоним.',
+        'lb.join.title': 'Вы пока не участвуете',
+        'lb.join.wait': 'Шлюзу нужно около 30 секунд. Диалоги через EAC, начатые после этого, засчитываются вам.',
         'lb.loading.board': 'Загрузка рейтинга',
+        'lb.loading.overview': 'Загрузка обзора',
+        'lb.loading.rank': 'Загрузка вашего места',
+        'lb.loading.status': 'Загрузка состояния входа',
+        'lb.notice.contributeOff': 'Участие отключено. Новое использование не учитывается, вы исчезнете из рейтинга.',
+        'lb.notice.contributeOn': 'Участие включено. Шлюзу нужно около 30 секунд, чтобы это учесть. Подождите немного и начните диалог через EAC, тогда использование засчитается вам.',
+        'lb.notice.deleteUnconfirmed': 'Вход истёк, поэтому удаление не подтверждено. Войдите снова и проверьте.',
+        'lb.notice.deleted': 'Учётная запись и её данные в рейтинге удалены.',
+        'lb.notice.expired': 'Вход в рейтинг истёк. Войдите снова.',
+        'lb.notice.loggedOut': 'Вы вышли из рейтинга.',
+        'lb.notice.logoutUnconfirmed': 'На этом устройстве выход выполнен, но сервер не подтвердил отзыв сеанса.',
+        'lb.notice.nicknameSaved': 'Псевдоним сохранён.',
+        'lb.notice.publicOff': 'Теперь вы участвуете анонимно.',
+        'lb.notice.publicOn': 'Ваш псевдоним теперь виден всем.',
+        'lb.notice.signedIn': 'Вы вошли в рейтинг.',
         'lb.period.all': 'За всё время',
         'lb.period.month': 'Этот месяц',
         'lb.period.today': 'Сегодня',
         'lb.period.week': 'Эта неделя',
         'lb.period.yesterday': 'Вчера',
-        'lb.personal.approximate': 'Для некоторых прошлых дней доступны только старые локальные корзины, поэтому разбивка по каналам и времени приблизительная.',
-        'lb.personal.asOf': '{time} · {zone}',
-        'lb.personal.chartAria': 'Использование токенов за последние 30 дней, с {from} по {to}',
-        'lb.personal.chartEmpty': 'За последние 30 дней записей о токенах нет',
-        'lb.personal.chartTitle': 'Токены · последние 30 дней',
-        'lb.personal.kicker': 'Ваш журнал',
-        'lb.personal.localOnly': 'Локально · не отправляется',
-        'lb.personal.lockedTitle': 'Личное использование',
-        'lb.personal.modelsCount': 'Моделей: {n}',
-        'lb.personal.modelsEmpty': 'В этом периоде записей о моделях нет',
-        'lb.personal.modelsTitle': 'Распределение по моделям',
-        'lb.personal.noUsage': 'Использования пока нет',
-        'lb.personal.requests': 'Запросов: {n}',
-        'lb.personal.sub': 'Только локальные данные, включая другие каналы; рейтинг учитывает только EAC.',
-        'lb.personal.success': 'Успешность',
-        'lb.personal.successDetail': 'Запросов: {calls} · ошибок: {failed}',
-        'lb.personal.title': 'Детали локального использования',
-        'lb.personal.topChannel': 'Основной канал',
-        'lb.personal.topDetail': '{tokens} токенов · {calls} запросов',
-        'lb.personal.topModel': 'Основная модель',
-        'lb.personal.unavailable': 'Личная статистика недоступна',
-        'lb.personal.unavailableHint': 'Служба не вернула вашу личную сводку. На локальное использование это не влияет.',
-        'lb.personal.unknownCalls': 'Для {n} запросов нет подтверждённой записи токенов.',
-        'lb.rank.kickerFor': 'Моё место · {period}',
-        'lb.rank.noRank': 'Публичного места пока нет',
-        'lb.rank.notPublic': 'Не участвует в публичном рейтинге',
-        'lb.rank.position': '#{rank} из {total}',
-        'lb.rank.unavailable': 'Место недоступно',
+        'lb.rank.none': 'За этот период нет данных или места',
+        'lb.rank.noneHint': 'Учитываются только диалоги через EAC после включения участия. Рейтинг обновляется с задержкой около 30 секунд.',
+        'lb.rank.notPublic': 'Не показано',
+        'lb.rank.notPublicHint': 'Вы участвуете анонимно. Откройте псевдоним, чтобы получить место.',
+        'lb.rank.participants': 'из {n} участников',
+        'lb.rank.requests': 'Запросы',
+        'lb.rank.title': 'Моё место · {period}',
+        'lb.rank.unavailable': 'Ваше место недоступно',
         'lb.refresh': 'Обновить',
         'lb.refreshing': 'Обновление',
-        'lb.stale.detail': 'Снимок от {time}. Когда служба восстановится, он будет заменён свежими данными.',
-        'lb.stale.title': 'Показано последнее успешное чтение',
-        'lb.status.connecting': 'Подключение',
-        'lb.status.live': 'Онлайн',
-        'lb.status.notConfigured': 'Не настроено',
-        'lb.status.stale': 'Кэшированные данные',
-        'lb.status.unknown': 'Неизвестно',
-        'lb.sub': 'Использование токенов бесплатного канала EAC по дням, неделям и месяцам.',
+        'lb.scope.collect': 'При участии сервер собирает данные о вашем использовании бесплатного канала EAC в OFM для рейтинга. Можно остаться анонимным.',
+        'lb.scope.leave': 'Если отключить участие, данные больше не учитываются и вы исчезаете из рейтинга.',
+        'lb.scope.never': 'Использование других каналов не собирается. Локальный журнал и содержание диалогов не отправляются.',
+        'lb.scope.public': 'Если открыть профиль, рейтинг может показать псевдоним, токены, запросы, основную публичную модель, канал и динамику места, в зависимости от ответа сервиса.',
+        'lb.scope.title': 'Что учитывается',
+        'lb.sub': 'Использование бесплатного канала EAC по данным сервера.',
         'lb.tabs.period': 'Период',
         'lb.title': 'Рейтинг использования',
+        'lb.trend.down': 'Ниже на {n}',
+        'lb.trend.flat': 'Без изменений',
+        'lb.trend.none': 'Не с чем сравнить',
+        'lb.trend.up': 'Выше на {n}',
+        'lb.unavailable.title': 'Состояние рейтинга недоступно',
         'lb.unit.tokens': 'токенов',
         'plugins.stats.counts': 'Нравится {likes} · Загрузки {downloads} · Загрузки за неделю {weekDownloads} · Использования за неделю {weekUses} · Рекомендации {recommended} · Обновления {updated} · Популярность Magpie {magpie} · {freshness}',
         'plugins.stats.cached': 'Данные из кэша',
@@ -7848,84 +7845,74 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
 @media(max-width:1180px){.ofm_quota .ofm_quota_metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.ofm_quota_layout:has(.ofm_quota_detail){grid-template-columns:minmax(0,1fr)}.ofm_quota_detail{position:static;max-height:none}}
 @media(max-width:720px){.ofm_quota .ofm_quota_metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ofm_quota_grid{grid-template-columns:minmax(0,1fr)}.ofm_quota_foot{flex-wrap:wrap}}
 /* ── usage leaderboard ─────────────────────────────────────────────────── */
-.ofm_lb{--lb-gold:#b58a1f;--lb-silver:#7c8794;--lb-bronze:#a86a3f;--lb-soft:var(--dsw-alias-bg-layer-2)}
-.ofm_lb_layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,.78fr);gap:14px;align-items:start}
-.ofm_lb_main,.ofm_lb_side{display:grid;gap:14px;min-width:0}
+.ofm_lb{--lb-gold:#94701a;--lb-silver:#6d7783;--lb-bronze:#a0623a}
+.ofm_lb h3,.ofm_lb h4{margin:0;font-size:13px;font-weight:620}
+.ofm_lb p{margin:0;overflow-wrap:anywhere}
+.ofm_lb .ofm_card:hover{transform:none}
+.ofm_lb .ofm_pill{font-size:11px}
+.ofm_lb .ofm_callout{align-items:center}
+.ofm_lb_refresh{margin-left:auto}
+.ofm_lb_layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,320px);gap:14px;align-items:start}
+.ofm_lb_main,.ofm_lb_side,.ofm_lb_board{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
 .ofm_lb_side{position:sticky;top:14px}
-.ofm_lb_board{display:grid;gap:12px;min-width:0}
-.ofm_lb_controls{flex-wrap:wrap;align-items:center}
-.ofm_lb_controls .ofm_note{margin-left:auto}
-.ofm_lb_podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;padding:8px 0 2px}
-.ofm_lb_podiumcard{position:relative;display:grid;gap:7px;padding:16px 13px 12px;min-width:0;border:1px solid var(--dsw-alias-border-l2);background:linear-gradient(180deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-1))}
-.ofm_lb_rank_1{--lb-medal:var(--lb-gold);transform:translateY(-8px);box-shadow:0 12px 28px -18px rgb(0 0 0/.45)}
-.ofm_lb_rank_2{--lb-medal:var(--lb-silver)}
-.ofm_lb_rank_3{--lb-medal:var(--lb-bronze)}
-.ofm_lb_podiumtop{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ofm_lb_place{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:22px;padding:0 7px;border-radius:999px;background:color-mix(in srgb,var(--lb-medal,var(--dsw-alias-bg-layer-3)) 16%,transparent);color:var(--lb-medal,var(--dsw-alias-label-secondary));font:600 11px/1 var(--mono-font,monospace);letter-spacing:.04em}
-.ofm_lb_podiumname{margin:2px 0 0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
-.ofm_lb_podiumtokens{display:flex;align-items:baseline;gap:5px}
-.ofm_lb_podiumtokens b{font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums}
-.ofm_lb_you{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:999px;background:var(--dsw-alias-state-business-primary,#4566d8);color:#fff;font-size:9px;font-weight:600;letter-spacing:.03em}
-.ofm_lb_mine td{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4566d8) 7%,transparent)}
+.ofm_root .ofm_lb_gate{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:22px;padding:22px}
+.ofm_lb_gatemain{display:grid;justify-items:start;align-content:start;gap:12px;font-size:12.5px;line-height:1.65;color:var(--dsw-alias-label-secondary)}
+.ofm_lb_gatemain h3{font-size:17px;color:var(--dsw-alias-label-primary)}
+.ofm_lb_gatemain .ofm_callout{color:var(--dsw-alias-label-primary)}
+.ofm_lb_scope{min-width:0;font-size:12px;line-height:1.65;color:var(--dsw-alias-label-secondary)}
+.ofm_lb_scope h3{color:var(--dsw-alias-label-primary)}
+.ofm_lb_scope ul{display:grid;gap:8px;margin:10px 0 0;padding-left:17px}
+.ofm_lb_device{display:grid;gap:10px;width:100%;box-sizing:border-box;padding:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.ofm_lb_code{font:650 30px/1.15 var(--mono-font,ui-monospace,monospace);letter-spacing:.08em;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;user-select:all}
+.ofm_lb_open{text-decoration:none}
+.ofm_lb_notice{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e6f) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e6f) 9%,transparent)}
+.ofm_lb_bad{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-error-primary,#b02a37)}
+.ofm_lb_cardhead{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.ofm_lb_name{min-width:0;overflow:hidden;font-size:14px;text-overflow:ellipsis;white-space:nowrap}
+.ofm_lb_rankrow{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px 34px}
+.ofm_lb_bigrank{margin-right:9px;font-size:32px;line-height:1.05;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.ofm_lb_facts{display:grid;gap:4px;min-width:150px}
+.ofm_lb_facts>div{display:flex;justify-content:space-between;gap:14px;min-width:0;font-size:12px}
+.ofm_lb_facts span{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.ofm_lb_facts b{overflow:hidden;font-weight:600;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
+.ofm_lb_vizzes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.ofm_lb_viz{min-width:0}
+.ofm_lb_viz h4{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px}
+.ofm_lb_bars{display:flex;align-items:flex-end;gap:3px;height:92px}
+.ofm_lb_bars>span{display:flex;align-items:flex-end;flex:1;min-width:0;height:100%}
+.ofm_lb_bars i{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--dsw-alias-state-business-primary);transition:height .28s var(--ease-instrument)}
+.ofm_lb_axis{display:flex;justify-content:space-between;gap:3px;margin-top:5px;font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.ofm_lb_share{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;font-size:12px}
+.ofm_lb_share>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofm_lb_share b{font-weight:600;font-variant-numeric:tabular-nums}
+.ofm_lb_track{grid-column:1/-1;height:4px;border-radius:999px;background:var(--dsw-alias-border-l1);overflow:hidden}
+.ofm_lb_track i{display:block;height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary)}
+.ofm_lb_split{display:flex;gap:2px;height:8px;border-radius:999px;overflow:hidden;background:var(--dsw-alias-border-l1)}
+.ofm_lb_split i{background:var(--dsw-alias-state-business-primary)}
+.ofm_lb_split i+i{background:var(--dsw-alias-state-success-primary,#2f9e6f)}
+.ofm_lb_podium{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:0;padding:0;list-style:none}
+.ofm_lb_podiumcard{min-width:0;border-top:2px solid var(--lb-medal);font-size:12px}
+.ofm_lb_place_1{--lb-medal:var(--lb-gold)}
+.ofm_lb_place_2{--lb-medal:var(--lb-silver)}
+.ofm_lb_place_3{--lb-medal:var(--lb-bronze)}
+.ofm_lb_medal{font-size:13px;font-weight:680;color:color-mix(in srgb,var(--lb-medal) 78%,var(--dsw-alias-label-primary));font-variant-numeric:tabular-nums}
+.ofm_lb_tokens{font-size:20px;font-variant-numeric:tabular-nums}
 .ofm_lb .ofm_tablewrap{overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:10px}
-.ofm_lb .ofm_table{width:100%;min-width:0;border-collapse:collapse;table-layout:fixed;font-size:11px}
-.ofm_lb .ofm_table th:nth-child(1),.ofm_lb .ofm_table td:nth-child(1){width:42px}
-.ofm_lb .ofm_table th:nth-child(3),.ofm_lb .ofm_table td:nth-child(3){width:88px;text-align:right}
-.ofm_lb .ofm_table th:nth-child(4),.ofm_lb .ofm_table td:nth-child(4){width:58px;text-align:right}
-.ofm_lb .ofm_table th{padding:7px 8px;text-align:left;color:var(--dsw-alias-label-secondary);font-weight:500;white-space:nowrap;background:var(--dsw-alias-bg-layer-2)}
-.ofm_lb .ofm_table td{padding:7px 8px;border-top:1px solid var(--dsw-alias-border-l1);vertical-align:middle;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ofm_lb .ofm_table td:first-child{width:46px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
-.ofm_lb .ofm_table td:last-child{width:54px;text-align:right}
-.ofm_lb .ofm_num{font-variant-numeric:tabular-nums}
-.ofm_lb_side .ofm_card,.ofm_lb_side .ofm_lb_rank{padding:13px}
-.ofm_lb_cardhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ofm_lb_account{display:grid;gap:8px;min-width:0}
-.ofm_lb_rank{display:grid;gap:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
-.ofm_lb_rank header{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ofm_lb_rank h3{margin:0;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}
-.ofm_lb_bigrank{font-size:25px;line-height:1.05;font-variant-numeric:tabular-nums}
-.ofm_lb_personal{display:grid;gap:11px}
-.ofm_lb_personal .ofm_kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
-.ofm_lb_facts{display:grid;gap:6px;padding:9px;border-radius:9px;background:var(--dsw-alias-bg-layer-3)}
-.ofm_lb_facts>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
-.ofm_lb_facts span{color:var(--dsw-alias-label-secondary);font-size:10px}
-.ofm_lb_facts b{font-size:12px;text-align:right;overflow-wrap:anywhere}
-.ofm_lb_facts small{grid-column:1/-1;color:var(--dsw-alias-label-secondary);font-size:10px}
-.ofm_lb_chart,.ofm_lb_spark{min-width:0}
-.ofm_lb_bars .ofm_lb_bar i{transition:height .28s var(--ease-instrument)}
-.ofm_lb_split{display:grid;gap:4px;margin:6px 0 0}
-.ofm_lb_splitbar{display:flex;height:9px;border-radius:999px;overflow:hidden;background:var(--dsw-alias-bg-layer-3)}
-.ofm_lb_splitbar i{display:block;height:100%}
-.ofm_lb_splitbar i:first-child{background:var(--dsw-alias-state-business-primary,#4566d8)}
-.ofm_lb_splitbar i:last-child{background:var(--dsw-alias-state-success-primary,#2f9e6f)}
-.ofm_lb_viz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;padding:11px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
-.ofm_lb_viz>.ofm_lb_vizcard:first-child{grid-column:1/-1}
-.ofm_lb_vizhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ofm_lb_vizhead h4{margin:0;font-size:11px;font-weight:600}
-.ofm_lb_vizhead span{color:var(--dsw-alias-label-secondary);font-size:9px}
-.ofm_lb_share{display:grid;gap:6px}
-.ofm_lb_sharerow{display:grid;grid-template-columns:minmax(0,1fr) minmax(40px,1.4fr) 42px;gap:7px;align-items:center;font-size:10px;min-width:0}
-.ofm_lb_sharerow>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ofm_lb_sharerow b{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
-.ofm_lb_track{display:block;height:5px;border-radius:999px;background:var(--dsw-alias-bg-layer-3);overflow:hidden}
-.ofm_lb_track i{display:block;height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary,#4566d8)}
-.ofm_lb_sharegrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.ofm_lb_check{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 9px;align-items:start;padding:7px 0;border-top:1px solid var(--dsw-alias-border-l1)}
-.ofm_lb_check:first-of-type{border-top:0}
-.ofm_lb_check b{display:block;font-size:11px;font-weight:600}
-.ofm_lb_check p{margin:1px 0 0;color:var(--dsw-alias-label-secondary);font-size:10px;line-height:1.45}
-.ofm_lb_field{display:grid;gap:4px;margin:6px 0}
-.ofm_lb_field>span{font-size:10px;color:var(--dsw-alias-label-secondary)}
-.ofm_lb_field input{width:100%}
-.ofm_lb_code{display:block;padding:10px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-3);font:600 20px/1.1 var(--mono-font,monospace);letter-spacing:.16em;text-align:center;user-select:all}
-.ofm_lb_danger{display:grid;gap:6px;margin-top:4px;padding-top:9px;border-top:1px solid var(--dsw-alias-border-l1)}
-.ofm_lb_danger b{font-size:11px;color:var(--dsw-alias-state-error-primary,#b02a37)}
-.ofm_lb_danger p{margin:2px 0 0;font-size:10px;color:var(--dsw-alias-label-secondary)}
-.ofm_lb_skeleton{display:grid;gap:8px}
-.ofm_lb_foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between}
-.ofm_lb_foot span{max-width:34ch}
-@media(max-width:1120px){.ofm_lb_layout{grid-template-columns:minmax(0,1fr)}.ofm_lb_side{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.ofm_lb_side .ofm_lb_personal{grid-column:1/-1}}
-@media(max-width:760px){.ofm_lb_podium{grid-template-columns:minmax(0,1fr);gap:8px}.ofm_lb_rank_1{transform:none}.ofm_lb_viz{grid-template-columns:minmax(0,1fr)}.ofm_lb_viz>.ofm_lb_vizcard:first-child{grid-column:auto}.ofm_lb_sharegrid{grid-template-columns:minmax(0,1fr)}.ofm_lb_side{grid-template-columns:minmax(0,1fr)}.ofm_lb_side .ofm_lb_personal{grid-column:auto}.ofm_lb .ofm_table th:nth-child(5),.ofm_lb .ofm_table td:nth-child(5),.ofm_lb .ofm_table th:nth-child(6),.ofm_lb .ofm_table td:nth-child(6){display:none}.ofm_lb_controls .ofm_note{margin-left:0}}
+.ofm_lb .ofm_table{width:100%;min-width:620px;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.ofm_lb .ofm_table th{padding:7px 9px;font-size:11px;font-weight:500;text-align:right;white-space:nowrap;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}
+.ofm_lb .ofm_table td{max-width:190px;padding:7px 9px;overflow:hidden;border-top:1px solid var(--dsw-alias-border-l1);text-align:right;text-overflow:ellipsis;white-space:nowrap}
+.ofm_lb .ofm_table :is(th,td):nth-child(-n+2){text-align:left}
+.ofm_lb_settings{font-size:12px}
+.ofm_lb .ofm_lb_settings{gap:14px}
+.ofm_lb_field{display:grid;justify-items:start;gap:7px}
+.ofm_lb_field label{display:grid;gap:5px;width:100%;font-weight:600}
+.ofm_lb_field input{width:100%;box-sizing:border-box;font-weight:400}
+.ofm_lb_exit{display:grid;justify-items:start;gap:7px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ofm_btn.ofm_lb_danger{border-color:transparent;background:#b02a37;color:#fff}
+.ofm_btn.ofm_lb_danger:hover:not(:disabled){border-color:transparent;background:#96222e}
+.ofm_btn.ofm_lb_dangerline{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#b02a37) 45%,transparent);color:var(--dsw-alias-state-error-primary,#b02a37)}
+@media(max-width:1120px){.ofm_lb_layout{grid-template-columns:minmax(0,1fr)}.ofm_lb_side{position:static}}
+@media(prefers-reduced-motion:reduce){.ofm_lb_bars i{transition:none}}
 `
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -7974,9 +7961,13 @@ html[data-ofm-quality="low"] .ofm_root::before{content:none!important}
         const text = await response.text()
         let payload
         try { payload = text === '' ? {} : JSON.parse(text) } catch { payload = { error: text.slice(0, 200) } }
-        if (!response.ok) throw Object.assign(new Error(typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`), {
+        // 排行榜把错误放在 {error:{code,message,retryAfter}}，其余接口的 error 是字符串。
+        const nested = typeof payload?.error?.message === 'string' && payload.error.message !== '' ? payload.error : undefined
+        const code = nested?.code ?? payload?.code
+        if (!response.ok) throw Object.assign(new Error(nested?.message ?? (typeof payload?.error === 'string' ? payload.error : `HTTP ${response.status}`)), {
           status: response.status,
-          code: typeof payload?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(payload.code) ? payload.code : '',
+          code: typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : '',
+          ...Number.isSafeInteger(nested?.retryAfter) && nested.retryAfter >= 0 ? { retryAfter: nested.retryAfter } : {},
           detail: typeof payload?.detail === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(payload.detail) ? payload.detail : '',
           gatewayStatus: Number.isInteger(payload?.gatewayStatus) ? payload.gatewayStatus : undefined,
         })
@@ -9499,6 +9490,471 @@ function compareVersions(a, b) {
     if (x !== y) return x < y ? -1 : 1
   }
   return 0
+}
+// Leaderboard page state shared by the desktop page and the plugin page. The
+// plugin embeds this file through scripts/build-client.mjs, so it stays free of
+// imports and top-level names stay unique. Contract: docs/leaderboard/LOCAL-API.md.
+
+/** @typedef {'today' | 'yesterday' | 'week' | 'month' | 'all'} LeaderboardPeriod */
+/** @typedef {{ contribute: boolean, public: boolean, nickname: string | null }} LeaderboardUser */
+/** @typedef {{ kind: string, message: string, retryAt: number | null }} LeaderboardFailure */
+/** @typedef {{ data: any, loading: boolean, error: LeaderboardFailure | null }} LeaderboardPart */
+/** @typedef {'idle' | 'starting' | 'waiting' | 'expired' | 'denied' | 'failed' | 'lost'} LeaderboardLoginPhase */
+/** @typedef {{ phase: LeaderboardLoginPhase, device: { userCode: string, verificationUri: string } | null, deadline: number, retryAt: number | null, error: LeaderboardFailure | null }} LeaderboardLogin */
+/** @typedef {'loading' | 'unavailable' | 'signed-out' | 'idle' | 'active'} LeaderboardView */
+/** @typedef {{ view: LeaderboardView, user: LeaderboardUser | null, loading: boolean, statusError: LeaderboardFailure | null, period: LeaderboardPeriod, top: LeaderboardPart, rank: LeaderboardPart, overview: LeaderboardPart, login: LeaderboardLogin, busy: string, notice: string, actionError: { action: string, failure: LeaderboardFailure } | null }} LeaderboardState */
+
+const LEADERBOARD_PERIODS = Object.freeze(['today', 'yesterday', 'week', 'month', 'all'])
+
+const LEADERBOARD_KINDS = {
+  INVALID: 'invalid', UNAUTHORIZED: 'unauthorized', FORBIDDEN: 'forbidden', NOT_FOUND: 'notFound',
+  CONFLICT: 'conflict', RATE_LIMITED: 'rateLimited', UNAVAILABLE: 'unavailable',
+}
+const LEADERBOARD_RESERVED = ['admin', 'administrator', 'moderator', 'official', 'system', 'support', 'ofm', 'root', 'staff']
+// The remote board is cached for about 30 seconds. Returning to the window
+// sooner than that cannot show anything new.
+const LEADERBOARD_RETURN_MS = 30_000
+const LEADERBOARD_BACKOFF_MAX = 60
+
+/**
+ * Same rules as the service. Length counts Unicode code points, not UTF-16 units.
+ * @param {unknown} value
+ * @returns {'short' | 'long' | 'format' | 'reserved' | null}
+ */
+function leaderboardNicknameIssue(value) {
+  const nickname = String(value ?? '')
+  const length = Array.from(nickname).length
+  if (length > 0 && (nickname !== nickname.trim() || /\p{Cc}/u.test(nickname) || /@|:\/\/|www\./i.test(nickname))) return 'format'
+  if (length < 2) return 'short'
+  if (length > 24) return 'long'
+  return LEADERBOARD_RESERVED.includes(nickname.toLowerCase()) ? 'reserved' : null
+}
+
+/**
+ * Only a leaderboard error code can change leaderboard state. A host error
+ * without one, such as a console 401, stays with the host.
+ * @param {any} error @param {number} at @returns {LeaderboardFailure}
+ */
+function leaderboardFailure(error, at) {
+  const kind = Object.hasOwn(LEADERBOARD_KINDS, error?.code ?? '') ? /** @type {any} */ (LEADERBOARD_KINDS)[error.code]
+    : error?.name === 'TimeoutError' ? 'timeout' : 'unknown'
+  const seconds = error?.retryAfter
+  return {
+    kind,
+    message: typeof error?.message === 'string' ? error.message : '',
+    retryAt: kind === 'rateLimited' && Number.isSafeInteger(seconds) && seconds >= 0 ? at + seconds * 1000 : null,
+  }
+}
+
+/**
+ * @param {{
+ *   call: (path: string, body: unknown, options: { signal?: AbortSignal, timeoutMs: number }) => Promise<any>,
+ *   period?: string, now?: () => number,
+ *   setTimer?: (run: () => void, delay: number) => any, clearTimer?: (timer: any) => void,
+ * }} options `call` sends GET without a body and POST with one.
+ */
+function createLeaderboardSession({
+  call, period, now = Date.now,
+  setTimer = (run, delay) => setTimeout(run, delay), clearTimer = timer => clearTimeout(timer),
+}) {
+  /** @returns {LeaderboardPart} */
+  const emptyPart = () => ({ data: null, loading: false, error: null })
+  /** @returns {LeaderboardLogin} */
+  const noLogin = () => ({ phase: 'idle', device: null, deadline: 0, retryAt: null, error: null })
+  const noData = () => ({ top: emptyPart(), rank: emptyPart(), overview: emptyPart() })
+
+  /** @type {Set<() => void>} */
+  const listeners = new Set()
+  let opened = false
+  /** @type {{ signedIn: boolean, user: LeaderboardUser | null } | null} */
+  let account = null
+  /** @type {LeaderboardState} */
+  let state = {
+    view: 'loading', user: null, loading: false, statusError: null,
+    period: /** @type {LeaderboardPeriod} */ (LEADERBOARD_PERIODS.includes(period ?? '') ? period : 'today'),
+    ...noData(), login: noLogin(), busy: '', notice: '', actionError: null,
+  }
+  /** @type {AbortController | null} */
+  let pageReads = null
+  /** @type {AbortController | null} */
+  let boardReads = null
+  let refreshedAt = 0
+
+  let loginRun = 1
+  let pollingRun = 0
+  let pollDue = 0
+  let pollEvery = 5
+  let pollFailures = 0
+  /** @type {any} */
+  let pollTimer
+
+  /** @param {Partial<LeaderboardState>} patch */
+  function set(patch) {
+    const next = { ...state, ...patch }
+    next.user = account?.signedIn ? account.user : null
+    next.view = account ? !account.signedIn ? 'signed-out' : account.user?.contribute ? 'active' : 'idle'
+      : next.statusError && !next.loading ? 'unavailable' : 'loading'
+    state = next
+    for (const listener of [...listeners]) listener()
+  }
+
+  /** Abort reads and forget them, so a late answer cannot repopulate the page. */
+  function dropReads() {
+    pageReads?.abort()
+    boardReads?.abort()
+    pageReads = boardReads = null
+  }
+
+  /** @param {any} value @returns {LeaderboardUser} */
+  const userOf = value => ({
+    contribute: value?.contribute === true,
+    public: value?.contribute === true && value?.public === true,
+    nickname: typeof value?.nickname === 'string' && value.nickname !== '' ? value.nickname : null,
+  })
+
+  /** Every way out of a session ends here. @param {string} notice */
+  function signOut(notice) {
+    dropReads()
+    endLogin()
+    account = { signedIn: false, user: null }
+    set({ ...noData(), login: noLogin(), loading: false, statusError: null, notice })
+  }
+
+  /** @param {any} value */
+  function adopt(value) {
+    const previous = account?.user
+    account = { signedIn: value?.signedIn === true, user: value?.signedIn === true ? userOf(value.user) : null }
+    if (account.signedIn) {
+      endLogin()
+      // A different profile may be a different person. Never carry a rank over.
+      const same = previous && account.user && previous.nickname === account.user.nickname && previous.public === account.user.public
+      set({
+        ...account.user?.contribute ? same ? {} : { rank: emptyPart() } : noData(),
+        login: noLogin(), loading: false, statusError: null,
+      })
+      return
+    }
+    set({ ...noData(), loading: false, statusError: null })
+    const { login } = state
+    if (value?.device) {
+      if (login.phase !== 'waiting' || login.device?.userCode !== value.device.userCode) showDevice(value.device)
+      else schedule(Math.max(0, pollDue - now()) / 1000)
+    } else if (login.phase === 'waiting') {
+      endLogin()
+      set({ login: { ...noLogin(), phase: 'lost' } })
+    }
+  }
+
+  // ── reads ──────────────────────────────────────────────────────────────────
+
+  /**
+   * Status first, restricted data only for a contributing user.
+   * @param {{ checked?: boolean, expired?: string }} [options] `checked` marks
+   * the one re-read after a 403 or 409, so a disagreeing host cannot loop.
+   */
+  async function refresh({ checked = false, expired = 'expired' } = {}) {
+    if (!opened) return
+    dropReads()
+    const reads = pageReads = new AbortController()
+    set({ loading: true, statusError: null })
+    let status
+    try {
+      status = await call('/status', undefined, { signal: reads.signal, timeoutMs: 15_000 })
+    } catch (error) {
+      if (reads !== pageReads) return
+      const failure = leaderboardFailure(error, now())
+      if (failure.kind === 'unauthorized') { signOut(expired); return }
+      if (failure.kind === 'conflict' && !checked) return refresh({ checked: true, expired })
+      dropReads()
+      if (state.login.phase === 'waiting') schedule(Math.max(0, pollDue - now()) / 1000)
+      set({ loading: false, statusError: failure, top: { ...state.top, loading: false }, rank: { ...state.rank, loading: false }, overview: { ...state.overview, loading: false } })
+      return
+    }
+    if (reads !== pageReads) return
+    refreshedAt = now()
+    adopt(status)
+    if (state.view === 'active') await Promise.all([load('overview', reads, checked), loadBoard(checked)])
+  }
+
+  /** @param {boolean} [checked] */
+  async function loadBoard(checked = false) {
+    boardReads?.abort()
+    const reads = boardReads = new AbortController()
+    await Promise.all([load('top', reads, checked), load('rank', reads, checked)])
+  }
+
+  /** @param {'top' | 'rank' | 'overview'} part @param {AbortController} reads @param {boolean} checked */
+  async function load(part, reads, checked) {
+    const current = () => reads === (part === 'overview' ? pageReads : boardReads)
+    const route = part === 'overview' ? '/overview'
+      : part === 'top' ? `/top?period=${state.period}&kind=users&limit=100` : `/me/rank?period=${state.period}`
+    set({ [part]: { ...state[part], loading: true, error: null } })
+    try {
+      const data = await call(route, undefined, { signal: reads.signal, timeoutMs: 20_000 })
+      if (current()) set({ [part]: { data, loading: false, error: null } })
+    } catch (error) {
+      if (!current()) return
+      const failure = leaderboardFailure(error, now())
+      if (failure.kind === 'unauthorized') { signOut('expired'); return }
+      if (failure.kind === 'forbidden' || (failure.kind === 'conflict' && !checked)) {
+        dropReads()
+        if (failure.kind === 'forbidden') {
+          if (account?.user) account = { signedIn: true, user: { ...account.user, contribute: false, public: false } }
+          set(noData())
+        }
+        if (!checked) await refresh({ checked: true })
+        return
+      }
+      set({ [part]: { data: part === 'rank' ? null : state[part].data, loading: false, error: failure } })
+    }
+  }
+
+  /** @param {string} next */
+  function setPeriod(next) {
+    if (!LEADERBOARD_PERIODS.includes(next) || next === state.period) return
+    boardReads?.abort()
+    boardReads = null
+    set({ period: /** @type {LeaderboardPeriod} */ (next), top: emptyPart(), rank: emptyPart() })
+    // A pending status read loads the board itself once it has confirmed access.
+    if (opened && state.view === 'active' && !state.loading && !state.busy) void loadBoard()
+  }
+
+  // ── device login ───────────────────────────────────────────────────────────
+
+  /** Invalidate the running login, including any poll still on its way back. */
+  function endLogin() {
+    loginRun++
+    clearTimer(pollTimer)
+    pollFailures = 0
+  }
+
+  /** @param {any} device */
+  function showDevice(device) {
+    endLogin()
+    pollEvery = device.interval > 0 ? device.interval : 5
+    set({
+      login: {
+        phase: 'waiting', device: { userCode: device.userCode, verificationUri: device.verificationUri },
+        deadline: device.expiresIn >= 0 ? now() + device.expiresIn * 1000 : device.expiresAt, retryAt: null, error: null,
+      },
+    })
+    schedule(pollEvery)
+  }
+
+  /** @param {number} seconds */
+  function schedule(seconds) {
+    clearTimer(pollTimer)
+    pollDue = now() + seconds * 1000
+    if (opened) pollTimer = setTimer(() => { void poll() }, Math.max(0, Math.min(pollDue, state.login.deadline) - now()))
+  }
+
+  /** @param {LeaderboardLoginPhase} phase @param {LeaderboardFailure | null} [error] */
+  function stopLogin(phase, error = null) {
+    endLogin()
+    set({ login: { ...noLogin(), phase, error, retryAt: error?.retryAt ?? null } })
+  }
+
+  async function poll() {
+    if (!opened || state.login.phase !== 'waiting' || pollingRun === loginRun) return
+    if (now() >= state.login.deadline) { stopLogin('expired'); return }
+    const run = pollingRun = loginRun
+    const due = pollDue
+    clearTimer(pollTimer)
+    let result
+    /** @type {LeaderboardFailure | null} */
+    let failure = null
+    try { result = await call('/auth/poll', undefined, { timeoutMs: 15_000 }) }
+    catch (error) { failure = leaderboardFailure(error, now()) }
+    if (pollingRun === run) pollingRun = 0
+    if (run !== loginRun) return
+    if (failure) {
+      if (['unauthorized', 'forbidden', 'invalid', 'notFound'].includes(failure.kind)) {
+        stopLogin('failed', failure)
+        // The host may still hold the flow, which would refuse the next start.
+        call('/auth/cancel', {}, { timeoutMs: 15_000 }).catch(() => {})
+      } else if (failure.kind === 'conflict') {
+        stopLogin('lost')
+        await refresh()
+      } else {
+        pollFailures++
+        const wait = failure.retryAt === null ? Math.min(LEADERBOARD_BACKOFF_MAX, pollEvery * 2 ** Math.min(pollFailures, 4))
+          : Math.max(pollEvery, Math.ceil((failure.retryAt - now()) / 1000))
+        set({ login: { ...state.login, error: failure, retryAt: now() + wait * 1000 } })
+        schedule(wait)
+      }
+      return
+    }
+    if (result?.status === 'pending') {
+      const early = now() < due
+      if (result.interval > 0) pollEvery = result.interval
+      pollFailures = 0
+      if (state.login.error) set({ login: { ...state.login, error: null, retryAt: null } })
+      // An early check may not have reached GitHub, so keep the earlier turn.
+      schedule(early ? (due - now()) / 1000 : pollEvery)
+    } else if (result?.status === 'ok') {
+      dropReads()
+      adopt({ signedIn: true, user: result.user })
+      refreshedAt = now()
+      set({ notice: 'signedIn' })
+      await loadAll()
+    } else if (result?.status === 'expired' || result?.status === 'denied') {
+      stopLogin(result.status)
+    } else {
+      stopLogin('lost')
+      await refresh()
+    }
+  }
+
+  async function loadAll() {
+    if (!opened || state.view !== 'active') return
+    const reads = pageReads = new AbortController()
+    await Promise.all([load('overview', reads, false), loadBoard()])
+  }
+
+  async function startLogin() {
+    const { login } = state
+    if (login.phase === 'starting' || login.phase === 'waiting' || state.busy || state.view !== 'signed-out') return
+    if (login.retryAt !== null && now() < login.retryAt) return
+    endLogin()
+    const run = loginRun
+    set({ login: { ...noLogin(), phase: 'starting' }, notice: '', actionError: null })
+    try {
+      const device = await call('/auth/start', {}, { timeoutMs: 20_000 })
+      if (run === loginRun) showDevice(device)
+    } catch (error) {
+      if (run !== loginRun) return
+      const failure = leaderboardFailure(error, now())
+      stopLogin('failed', failure)
+      // Another window may already be waiting or signed in.
+      if (failure.kind === 'conflict') await refresh()
+    }
+  }
+
+  async function cancelLogin() {
+    if (state.busy) return
+    dropReads()
+    endLogin()
+    // Busy until the host lets go of the flow, or the next start would be refused.
+    set({ login: noLogin(), loading: false, busy: 'cancel', actionError: null })
+    try {
+      await call('/auth/cancel', {}, { timeoutMs: 15_000 })
+      set({ busy: '' })
+    } catch (error) { set({ busy: '', actionError: { action: 'cancel', failure: leaderboardFailure(error, now()) } }) }
+  }
+
+  // ── settings, sign-out, deletion ───────────────────────────────────────────
+
+  /** After a refused change, show what the service actually holds. @param {string} action @param {unknown} error @param {string} [expired] */
+  async function failed(action, error, expired = 'expired') {
+    const failure = leaderboardFailure(error, now())
+    if (failure.kind === 'unauthorized') {
+      signOut(expired)
+      set({ busy: '' })
+      return false
+    }
+    set({ busy: '', actionError: { action, failure } })
+    // The service refused the change outright, so the known profile still holds.
+    if (failure.kind === 'invalid' || failure.kind === 'rateLimited') await loadAll()
+    else await refresh({ expired })
+    return false
+  }
+
+  /** @param {string} action @param {Record<string, unknown>} patch @param {string} notice */
+  async function update(action, patch, notice) {
+    if (state.busy || !account?.signedIn) return false
+    dropReads()
+    set({ busy: action, notice: '', actionError: null, loading: false })
+    try {
+      const { user } = await call('/consent', patch, { timeoutMs: 20_000 })
+      adopt({ signedIn: true, user })
+      set({ busy: '', notice })
+    } catch (error) { return failed(action, error) }
+    refreshedAt = now()
+    void loadAll()
+    return true
+  }
+
+  /** Sends only the switch, so an unsaved nickname can never hold up opting out. @param {boolean} contribute */
+  const setContribute = contribute => update('contribute', { contribute }, contribute ? 'contributeOn' : 'contributeOff')
+
+  /** @param {boolean} visible @param {string} [draft] nickname typed but not saved yet */
+  function setPublic(visible, draft) {
+    if (!visible) return update('public', { public: false }, 'publicOff')
+    const nickname = draft ?? account?.user?.nickname ?? ''
+    if (!account?.user?.contribute || leaderboardNicknameIssue(nickname)) return Promise.resolve(false)
+    return update('public', { public: true, ...nickname === account.user.nickname ? {} : { nickname } }, 'publicOn')
+  }
+
+  /** @param {string} draft */
+  function saveNickname(draft) {
+    if (draft === '' ? account?.user?.public : leaderboardNicknameIssue(draft)) return Promise.resolve(false)
+    return update('nickname', { nickname: draft === '' ? null : draft }, 'nicknameSaved')
+  }
+
+  async function logout() {
+    if (state.busy || !account?.signedIn) return
+    signOut('')
+    set({ busy: 'logout', actionError: null })
+    try {
+      await call('/logout', {}, { timeoutMs: 20_000 })
+      set({ busy: '', notice: 'loggedOut' })
+    } catch (error) {
+      const failure = leaderboardFailure(error, now())
+      // The host clears its own session first, so ask it instead of guessing.
+      set({ busy: '', notice: failure.kind === 'unauthorized' ? 'loggedOut' : 'logoutUnconfirmed' })
+      if (failure.kind === 'unauthorized') return
+      await refresh()
+      if (account?.signedIn) set({ notice: '', actionError: { action: 'logout', failure } })
+    }
+  }
+
+  /** Resolves true only after the service confirmed the deletion. */
+  async function deleteAccount() {
+    if (state.busy || !account?.signedIn) return false
+    dropReads()
+    set({ busy: 'delete', notice: '', actionError: null, loading: false })
+    try { await call('/delete', {}, { timeoutMs: 30_000 }) }
+    catch (error) { return failed('delete', error, 'deleteUnconfirmed') }
+    signOut('deleted')
+    set({ busy: '' })
+    return true
+  }
+
+  return {
+    getState: () => state,
+    /** @param {() => void} listener */
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    open() {
+      if (opened) return
+      opened = true
+      if (!state.busy) void refresh()
+    },
+    close() {
+      if (!opened) return
+      opened = false
+      dropReads()
+      clearTimer(pollTimer)
+      set({ loading: false, top: { ...state.top, loading: false }, rank: { ...state.rank, loading: false }, overview: { ...state.overview, loading: false } })
+    },
+    /** The window is visible again, for example after approving on GitHub. */
+    visible() {
+      if (!opened) return
+      const { login } = state
+      if (login.phase === 'waiting') {
+        if (login.error?.kind !== 'rateLimited' || login.retryAt === null || now() >= login.retryAt) void poll()
+      } else if (login.phase !== 'starting' && !state.busy && !state.loading && now() - refreshedAt >= LEADERBOARD_RETURN_MS) void refresh()
+    },
+    refresh() {
+      if (state.busy) return Promise.resolve()
+      set({ notice: '', actionError: null })
+      return refresh()
+    },
+    setPeriod, startLogin, cancelLogin, setContribute, setPublic, saveNickname, logout, deleteAccount,
+    dismiss() { set({ notice: '', actionError: null }) },
+  }
 }
     // The display label must never replace the routing key in requests.
     const eacDisplayName = (value, catalog = false) => typeof value === 'string'
@@ -14086,530 +14542,350 @@ function compareVersions(a, b) {
         h('footer', { className: 'ofm_note ofm_quota_foot' }, h('span', null, '官方额度、历史快照与本地日志分开标注；查询失败保留上次有效值。'), h('span', null, data ? `更新于 ${quotaTime(data.generatedAt)}` : '')))
     }
     // ── 排行榜 ────────────────────────────────────────────────────────────────
-    // 公共榜单只读服务端 DTO；个人面板只读本机账本。两者都不把令牌带进浏览器，
-    // 也不把未知值画成 0：缺字段一律显示 —。
-    const LB_PERIODS = ['today', 'yesterday', 'week', 'month', 'all']
+    // 登录、授权门禁、轮询与清空时机都在共用的 src/leaderboard-session.js，
+    // 这里只负责显示。服务没给的值显示 —，不补 0，也不猜哪一行是本人。
     const LB_PERIOD_KEY = { today: 'lb.period.today', yesterday: 'lb.period.yesterday', week: 'lb.period.week', month: 'lb.period.month', all: 'lb.period.all' }
-    const LB_MEDAL = ['ofm_lb_rank_1', 'ofm_lb_rank_2', 'ofm_lb_rank_3']
-    const LB_EMPTY_FORM = { contribute: false, public: false, nickname: '' }
+    const LB_PLACE = ['ofm_lb_place_1', 'ofm_lb_place_2', 'ofm_lb_place_3']
+    const LB_ISSUE_KEY = { short: 'lb.account.nicknameShort', long: 'lb.account.nicknameLong', format: 'lb.account.nicknameFormat', reserved: 'lb.account.nicknameReserved' }
     const lbCompact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
-    const lbNumber = value => value === null || value === undefined || value === '' ? '—'
-      : Number.isFinite(Number(value)) ? lbCompact.format(Number(value)) : '—'
-    const lbExact = value => value === null || value === undefined || value === '' ? '—'
-      : Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '—'
-    const lbShare = value => Number.isFinite(Number(value)) ? `${Math.round(Number(value) * 1000) / 10}%` : '—'
+    const lbKnown = value => typeof value === 'number' && Number.isFinite(value)
+    const lbNumber = value => lbKnown(value) ? lbCompact.format(value) : '—'
+    const lbExact = value => lbKnown(value) ? value.toLocaleString() : '—'
     const lbTime = value => {
-      const at = typeof value === 'number' ? value : Date.parse(String(value ?? ''))
-      return Number.isFinite(at) && at > 0 ? new Date(at).toLocaleString() : '—'
+      const at = Date.parse(value ?? '')
+      return Number.isFinite(at) ? new Date(at).toLocaleString() : '—'
     }
-    const lbHttpUrl = value => {
+    const lbFailure = (t, failure) => t(`lb.error.${failure.kind}`)
+    const lbActionText = (t, { action, failure }) => action === 'logout' ? `${t('lb.error.logout')} ${lbFailure(t, failure)}`
+      : action === 'cancel' ? `${t('lb.error.authCancel')} ${lbFailure(t, failure)}`
+        // 设置类错误原样带上服务端提示，它会指出具体违反了哪条规则。
+        : `${t('lb.error.settings')} ${failure.message !== '' && !['timeout', 'unknown'].includes(failure.kind)
+          ? t('lb.error.server').replace('{message}', () => failure.message) : lbFailure(t, failure)}`
+    const lbTrend = (t, value) => value === null ? ['—', t('lb.trend.none')]
+      : value > 0 ? [`↑${value}`, t('lb.trend.up').replace('{n}', lbExact(value))]
+        : value < 0 ? [`↓${-value}`, t('lb.trend.down').replace('{n}', lbExact(-value))] : ['0', t('lb.trend.flat')]
+    const lbVerifyUrl = value => {
       try {
         const url = new URL(String(value ?? ''))
         return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined
       } catch { return undefined }
     }
-    const lbFailure = (t, error, fallback) => {
-      const message = String(error?.message ?? error ?? '')
-      if (error?.name === 'TimeoutError' || /timed out/i.test(message)) return t('lb.error.timeout')
-      if (error?.status === 503 || /HTTP 503/.test(message)) return t('lb.error.unavailable')
-      if (error?.status === 401 || /HTTP 401/.test(message)) return t('lb.auth.failedHint')
-      if (/^HTTP \d{3}$/.test(message)) return fallback
-      return message || fallback
-    }
-    const lbEntryName = (entry, t) => String(entry?.nickname ?? entry?.name ?? '').trim() || t('lb.common.unknown')
-    const lbTrend = value => value === null || value === undefined ? '—' : value > 0 ? `↑${value}` : value < 0 ? `↓${Math.abs(value)}` : '·'
-    const lbNicknameIssue = value => {
-      const text = String(value ?? '')
-      const length = Array.from(text).length
-      if (length === 0) return 'short'
-      if (text !== text.trim()) return 'format'
-      if (/[\u0000-\u001f\u007f-\u009f]/u.test(text) || text.includes('@') || text.includes('://') || /www\./iu.test(text)) return 'format'
-      return length < 2 ? 'short' : length > 24 ? 'long' : null
-    }
-    const lbNicknameText = (t, issue) => issue === 'short' ? t('lb.account.nicknameShort')
-      : issue === 'long' ? t('lb.account.nicknameLong')
-        : issue === 'format' ? t('lb.account.nicknameFormat') : ''
 
-    /** 一页三份公共读 + 一份本机个人汇总。quiet 保留旧数据，首次失败才显示错误。 */
-    function useLeaderboardResource(makeLoader, deps) {
-      const loader = useRef(makeLoader)
-      loader.current = makeLoader
-      const [state, setState] = useState({ status: 'loading', data: undefined, error: undefined })
-      const owner = useRef(0)
-      const load = useCallback(async (quiet = false) => {
-        const started = ++owner.current
-        if (!quiet) setState(current => ({ ...current, status: current.data === undefined ? 'loading' : 'ready' }))
-        try {
-          const data = await loader.current()
-          if (started === owner.current) { setState({ status: 'ready', data, error: undefined }); return true }
-          return false
-        } catch (error) {
-          if (started !== owner.current) return false
-          setState(current => ({ ...current, status: current.data === undefined ? 'error' : 'ready', error }))
-          return false
-        }
-      }, deps)
+    /** 到 at 为止的剩余秒数；没有可倒数的就不开计时器。 */
+    function useLeaderboardCountdown(at) {
+      const [now, setNow] = useState(() => Date.now())
       useEffect(() => {
-        setState({ status: 'loading', data: undefined, error: undefined })
-        void load()
-        return () => { owner.current++ }
-      }, [load])
-      return { ...state, reload: load }
+        if (at === null) return undefined
+        setNow(Date.now())
+        const timer = setInterval(() => {
+          setNow(Date.now())
+          if (Date.now() >= at) clearInterval(timer)
+        }, 1000)
+        return () => clearInterval(timer)
+      }, [at])
+      return at === null ? 0 : Math.max(0, Math.ceil((at - now) / 1000))
     }
 
-    /** CSS bars only; no plotting dependency. */
-    function LeaderboardBars({ rows, valueOf, labelOf, title, empty }) {
-      if (!rows?.length) return h('p', { className: 'ofm_note' }, empty)
-      const peak = Math.max(1, ...rows.map(row => Number(valueOf(row)) || 0))
-      return h('div', { className: 'ofm_lb_chart', role: 'img', 'aria-label': title },
-        h('div', { className: 'ofm_lb_bars', style: { display: 'flex', alignItems: 'flex-end', gap: 5, height: 112 } },
-          rows.map((row, index) => h('div', {
-            key: `${labelOf(row)}-${index}`, className: 'ofm_lb_bar',
-            title: `${labelOf(row)} · ${lbExact(valueOf(row))}`,
-            style: { flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' },
-          },
-          h('i', { style: {
-            display: 'block', borderRadius: 4, background: 'var(--dsw-alias-state-business-primary)',
-            height: (Number(valueOf(row)) || 0) > 0 ? `${Math.max(2, 100 * (Number(valueOf(row)) || 0) / peak)}%` : '0%',
-          } }),
-          h('span', { className: 'ofm_note', style: { fontSize: 9, textAlign: 'center', whiteSpace: 'nowrap' } }, labelOf(row))))))
+    function LeaderboardRetry({ t, failure, onRetry }) {
+      const left = useLeaderboardCountdown(failure?.retryAt ?? null)
+      return h(Button, { disabled: left > 0, onClick: onRetry }, left > 0 ? t('lb.common.retryIn').replace('{n}', left) : t('lb.common.retry'))
     }
 
-    function LeaderboardSpark({ values, title, empty }) {
-      if (!values?.length) return h('p', { className: 'ofm_note' }, empty)
-      const width = 320
-      const height = 86
-      const pad = 5
-      const peak = Math.max(1, ...values)
-      const points = values.map((value, index) => [
-        pad + index * (width - pad * 2) / Math.max(1, values.length - 1),
-        height - pad - (Math.max(0, Number(value) || 0) / peak) * (height - pad * 2),
-      ])
-      const line = points.map(([x, y], index) => `${index ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')
-      const last = points[points.length - 1][0].toFixed(1)
-      const first = points[0][0].toFixed(1)
-      return h('svg', {
-        className: 'ofm_lb_spark', viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none',
-        role: 'img', 'aria-label': title, style: { width: '100%', height: 86 },
-      },
-      h('path', { d: `${line} L${last} ${height - pad} L${first} ${height - pad} Z`, fill: 'var(--dsw-alias-state-business-primary)', opacity: 0.12 }),
-      h('path', { d: line, fill: 'none', stroke: 'var(--dsw-alias-state-business-primary)', strokeWidth: 2, vectorEffect: 'non-scaling-stroke' }))
+    function LeaderboardProblem({ t, title, failure, onRetry }) {
+      return h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+        h('div', { style: { flex: 1 } }, title === undefined ? null : h('b', null, title), failure ? h('div', null, lbFailure(t, failure)) : null),
+        h(LeaderboardRetry, { t, failure, onRetry }))
     }
 
-    function LeaderboardShare({ title, hint, rows, empty }) {
-      const visible = (rows ?? []).slice(0, 9)
-      return h('div', { className: 'ofm_lb_share' },
-        h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, title), hint ? h('span', { className: 'ofm_note' }, hint) : null),
-        visible.length === 0 ? h('p', { className: 'ofm_note' }, empty)
-          : visible.map(row => h('div', { key: row.name, className: 'ofm_lb_sharerow' },
-            h('span', { title: row.name }, row.name),
-            h('span', { className: 'ofm_lb_track' }, h('i', { style: { width: `${Math.max(0, Math.min(100, Number(row.share) * 100 || 0))}%` } })),
-            h('b', null, lbShare(row.share)))))
+    const LeaderboardSkeleton = ({ label, height }) => h('div', { className: 'ofm_skel', role: 'status', 'aria-label': label, style: { minHeight: height } })
+
+    /** 纯 CSS 柱图。未知的一天不画柱子，0 画一条细线，两者能分清。 */
+    function LeaderboardBars({ rows, valueOf, title, empty, labels }) {
+      const values = rows.map(valueOf)
+      if (!values.some(lbKnown)) return h('p', { className: 'ofm_note' }, empty)
+      const peak = Math.max(1, ...values.filter(lbKnown))
+      return h('div', null,
+        h('div', { className: 'ofm_lb_bars', role: 'img', 'aria-label': title }, rows.map((row, index) => h('span', {
+          key: row.day, title: `${row.day} · ${lbExact(values[index])}`,
+        }, lbKnown(values[index]) ? h('i', { style: { height: `${Math.max(2, 100 * values[index] / peak)}%` } }) : null))),
+        h('div', { className: 'ofm_lb_axis', 'aria-hidden': 'true' }, (labels === 'ends' ? [rows[0], rows[rows.length - 1]] : rows)
+          .map((row, index) => h('span', { key: index }, row.day.slice(5).replace('-', '/')))))
     }
 
-    function LeaderboardPodium({ t, entries, mine }) {
-      const order = [entries[1], entries[0], entries[2]].filter(Boolean)
-      return h('div', { className: 'ofm_lb_podium' }, order.map(entry => h('article', {
-        key: entry.rank, className: `ofm_card ofm_lb_podiumcard ${LB_MEDAL[entry.rank - 1] ?? ''}`,
-      },
-      h('div', { className: 'ofm_lb_podiumtop' },
-        h('span', { className: 'ofm_lb_place' }, `#${entry.rank}`),
-        h('span', { className: 'ofm_note', title: t('lb.col.trend') }, lbTrend(entry.trend))),
-      h('strong', { className: 'ofm_lb_podiumname' }, lbEntryName(entry, t)),
-      mine(entry) ? h('span', { className: 'ofm_lb_you' }, t('lb.board.you')) : null,
-      h('div', { className: 'ofm_lb_podiumtokens' }, h('b', null, lbNumber(entry.tokens)), h('span', { className: 'ofm_note' }, t('lb.unit.tokens'))))))
+    function LeaderboardShares({ title, rows, empty }) {
+      return h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, title),
+        rows.length === 0 ? h('p', { className: 'ofm_note' }, empty) : rows.map(row => h('div', { key: row.name, className: 'ofm_lb_share' },
+          h('span', { title: row.name }, row.name),
+          h('b', { title: lbExact(row.tokens) }, lbKnown(row.share) ? `${Math.round(row.share * 1000) / 10}%` : '—'),
+          h('span', { className: 'ofm_lb_track' }, h('i', { style: { width: `${lbKnown(row.share) ? row.share * 100 : 0}%` } })))))
     }
 
-    function LeaderboardRows({ t, entries, mine }) {
-      if (!entries.length) return null
-      return h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
-        h('thead', null, h('tr', null,
-          h('th', { key: 'rank' }, t('lb.col.rank')),
-          h('th', { key: 'name' }, t('lb.col.contributor')),
-          h('th', { key: 'tokens' }, t('lb.col.tokens')),
-          h('th', { key: 'trend' }, t('lb.col.trend')))),
-        h('tbody', null, entries.map(entry => h('tr', { key: entry.rank, className: mine(entry) ? 'ofm_lb_mine' : '' },
-          h('td', { className: 'ofm_num' }, `#${entry.rank}`),
-          h('td', null, lbEntryName(entry, t), mine(entry) ? h('span', { className: 'ofm_lb_you' }, t('lb.board.you')) : null),
-          h('td', { className: 'ofm_num', title: lbExact(entry.tokens) }, lbNumber(entry.tokens)),
-          h('td', { className: 'ofm_num' }, lbTrend(entry.trend)))))))
-    }
-
-    function LeaderboardOverview({ t, overview }) {
-      const data = overview.data
-      if (overview.status === 'loading' && !data) {
-        return h('div', { className: 'ofm_kpis' }, [0, 1, 2].map(index =>
-          h('div', { key: index, className: 'ofm_skel', style: { minHeight: 92 } })))
-      }
+    function LeaderboardOverview({ t, state, onRetry }) {
+      const { data, loading, error } = state.overview
       if (!data) {
-        return h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-          h('div', { style: { flex: 1 } }, h('b', null, t('lb.hero.unavailable')), h('div', null, lbFailure(t, overview.error, t('lb.error.overview')))),
-          h(Button, { kind: 'ghost', onClick: () => void overview.reload() }, t('lb.common.retry')))
+        return loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.overview'), height: 180 })
+          : h(LeaderboardProblem, { t, title: t('lb.hero.unavailable'), failure: error, onRetry })
       }
-      const today = data.today ?? {}
-      const trend = data.trend7d ?? []
-      const growth = data.growth30d ?? []
-      const split = data.split ?? { input: 0, output: 0 }
-      const trendTotal = trend.reduce((sum, row) => sum + (Number(row.tokens) || 0), 0)
-      const growthValues = growth.map(row => Number(row.contributors) || 0)
-      const growthLast = growthValues[growthValues.length - 1] ?? 0
-      const splitTotal = (Number(split.input) || 0) + (Number(split.output) || 0)
+      const { today, trend7d, growth30d, split } = data
+      const latest = growth30d[growth30d.length - 1]?.contributors
+      const total = lbKnown(split.input) && lbKnown(split.output) ? split.input + split.output : 0
+      const series = (rows, valueOf) => rows.map(row => `${row.day} ${lbExact(valueOf(row))}`).join('; ')
       return h(Fragment, null,
+        error ? h(LeaderboardProblem, { t, failure: error, onRetry }) : null,
         h('div', { className: 'ofm_kpis' },
-          h(KpiCard, { label: t('lb.hero.todayTokens'), value: lbNumber(today.tokens), sub: t('lb.hero.tokenExact').replace('{n}', lbExact(today.tokens)) }),
+          h(KpiCard, { label: t('lb.hero.todayTokens'), value: lbNumber(today.tokens), sub: `${lbExact(today.tokens)} ${t('lb.unit.tokens')}` }),
           h(KpiCard, { label: t('lb.hero.public'), value: lbExact(today.publicContributors) }),
           h(KpiCard, { label: t('lb.hero.anonymous'), value: lbExact(today.anonymousContributors) })),
-        h('div', { className: 'ofm_lb_viz' },
-          h('div', { className: 'ofm_card ofm_lb_vizcard' },
-            h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, t('lb.hero.trend7d')), h('span', { className: 'ofm_note' }, t('lb.hero.trendTotal').replace('{n}', lbNumber(trendTotal)))),
-            h(LeaderboardBars, {
-              rows: trend, valueOf: row => row.tokens, labelOf: row => String(row.day ?? '').slice(5),
-              title: t('lb.hero.trendAria').replace('{values}', trend.map(row => `${row.day} ${lbExact(row.tokens)}`).join('; ')),
-              empty: t('lb.hero.noData'),
-            })),
-          h('div', { className: 'ofm_card ofm_lb_vizcard' },
-            h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, t('lb.hero.growth30d')), h('span', { className: 'ofm_note' }, t('lb.hero.growthDelta').replace('{n}', lbExact(Math.max(0, growthLast - (growthValues[0] ?? 0)))))),
-            h(LeaderboardSpark, {
-              values: growthValues,
-              title: t('lb.hero.growthAria').replace('{from}', growth[0]?.day ?? '—').replace('{to}', growth[growth.length - 1]?.day ?? '—').replace('{n}', lbExact(growthLast)),
-              empty: t('lb.hero.noData'),
-            }),
-            h('p', { className: 'ofm_note' }, `${t('lb.hero.contributors')} ${lbExact(growthLast)}`)),
-          h('div', { className: 'ofm_card ofm_lb_vizcard' },
-            h('div', { className: 'ofm_lb_vizhead' }, h('h4', null, t('lb.hero.split')), h('span', { className: 'ofm_note' }, t('lb.hero.splitSub'))),
-            h('div', { className: 'ofm_lb_split' },
-              h('div', { className: 'ofm_lb_splitbar' },
-                h('i', { style: { width: splitTotal > 0 ? `${100 * Number(split.input) / splitTotal}%` : '0%' } }),
-                h('i', { style: { width: splitTotal > 0 ? `${100 * Number(split.output) / splitTotal}%` : '0%' } }))),
-            h('p', { className: 'ofm_note' }, `${t('lb.hero.input')} ${lbNumber(split.input)} · ${t('lb.hero.output')} ${lbNumber(split.output)}`))),
-        h('p', { className: 'ofm_note' }, t('lb.hero.generated').replace('{time}', lbTime(data.generatedAt))),
-        overview.error ? h('p', { className: 'ofm_note' }, lbFailure(t, overview.error, t('lb.error.overview'))) : null)
+        h('div', { className: 'ofm_lb_vizzes' },
+          h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, t('lb.hero.trend7d')),
+            h(LeaderboardBars, { rows: trend7d, valueOf: row => row.tokens, empty: t('lb.hero.noData'),
+              title: t('lb.hero.trendAria').replace('{values}', series(trend7d, row => row.tokens)) })),
+          h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, t('lb.hero.growth30d'),
+            lbKnown(latest) ? h('span', { className: 'ofm_note' }, t('lb.hero.latest').replace('{n}', lbExact(latest))) : null),
+          h(LeaderboardBars, { rows: growth30d, valueOf: row => row.contributors, empty: t('lb.hero.noData'), labels: 'ends',
+            title: t('lb.hero.growthAria').replace('{values}', series(growth30d, row => row.contributors)) })),
+          h(LeaderboardShares, { title: t('lb.hero.modelShare'), rows: data.modelShare, empty: t('lb.hero.noData') }),
+          h(LeaderboardShares, { title: t('lb.hero.channelShare'), rows: data.channelShare, empty: t('lb.hero.noData') }),
+          h('div', { className: 'ofm_card ofm_lb_viz' }, h('h4', null, t('lb.hero.split')),
+            total > 0 ? h('div', { className: 'ofm_lb_split', 'aria-hidden': 'true' },
+              h('i', { style: { width: `${100 * split.input / total}%` } }), h('i', { style: { width: `${100 * split.output / total}%` } })) : null,
+            split.input === null && split.output === null ? h('p', { className: 'ofm_note' }, t('lb.hero.noData'))
+              : h('div', { className: 'ofm_lb_facts' },
+                h('div', null, h('span', null, t('lb.hero.input')), h('b', { title: lbExact(split.input) }, lbNumber(split.input))),
+                h('div', null, h('span', null, t('lb.hero.output')), h('b', { title: lbExact(split.output) }, lbNumber(split.output)))))),
+        h('p', { className: 'ofm_note' }, t('lb.hero.generated').replace('{time}', lbTime(data.generatedAt))))
     }
 
-    function LeaderboardRank({ t, status, me, period }) {
-      const signedIn = status.data?.signedIn === true
-      const data = me.data
-      return h('section', { className: 'ofm_card ofm_lb_rank' },
-        h('div', { className: 'ofm_lb_cardhead' },
-          h('h3', null, t('lb.rank.kickerFor').replace('{period}', t(LB_PERIOD_KEY[period])))),
-        me.status === 'loading' && !data ? h('div', { className: 'ofm_skel', style: { minHeight: 76 } })
-          : me.error && !data ? h('p', { className: 'ofm_note' }, lbFailure(t, me.error, t('lb.rank.unavailable')))
-            : !signedIn ? h('p', { className: 'ofm_note' }, t('lb.personal.lockedTitle'))
-              : data?.public !== true ? h('p', { className: 'ofm_note' }, t('lb.rank.notPublic'))
-                : data.rank === null || data.rank === undefined ? h('p', { className: 'ofm_note' }, t('lb.rank.noRank'))
-                  : h(Fragment, null,
-                    h('strong', { className: 'ofm_lb_bigrank' }, `#${data.rank}`),
-                    h('p', { className: 'ofm_note' }, t('lb.rank.position').replace('{rank}', lbExact(data.rank)).replace('{total}', lbExact(data.participants)))),
-        me.error && data ? h('p', { className: 'ofm_note' }, lbFailure(t, me.error, t('lb.rank.unavailable'))) : null)
+    function LeaderboardRank({ t, state, onRetry }) {
+      const { data, loading, error } = state.rank
+      const hidden = state.user?.public !== true
+      return h('section', { className: 'ofm_card' },
+        h('h3', null, t('lb.rank.title').replace('{period}', t(LB_PERIOD_KEY[state.period]))),
+        !data ? loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.rank'), height: 62 })
+          : h(LeaderboardProblem, { t, title: t('lb.rank.unavailable'), failure: error, onRetry })
+          : data.public !== true ? h('div', null, h('b', null, hidden ? t('lb.rank.notPublic') : t('lb.rank.none')),
+            h('p', { className: 'ofm_note' }, hidden ? t('lb.rank.notPublicHint') : t('lb.rank.noneHint')))
+            : h('div', { className: 'ofm_lb_rankrow' },
+              h('div', null, h('strong', { className: 'ofm_lb_bigrank' }, `#${lbExact(data.rank)}`),
+                h('span', { className: 'ofm_note' }, t('lb.rank.participants').replace('{n}', lbExact(data.participants)))),
+              h('div', { className: 'ofm_lb_facts' },
+                h('div', null, h('span', null, t('lb.col.tokens')), h('b', { title: lbExact(data.tokens) }, lbNumber(data.tokens))),
+                h('div', null, h('span', null, t('lb.rank.requests')), h('b', null, lbExact(data.requests))))))
     }
 
-    function LeaderboardPersonal({ t, me }) {
-      const data = me.data
-      const personal = data?.personal
-      if (me.status === 'loading' && !data) {
-        return h(Section, { title: t('lb.personal.title'), hint: t('lb.personal.sub') },
-          h('div', { className: 'ofm_skel', style: { minHeight: 180 } }))
-      }
-      if (!personal) {
-        return h(Section, { title: t('lb.personal.title'), hint: t('lb.personal.sub') },
-          h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-            h('div', { style: { flex: 1 } }, h('b', null, t('lb.personal.unavailable')), h('div', null, lbFailure(t, me.error, t('lb.personal.unavailableHint')))),
-            h(Button, { kind: 'ghost', onClick: () => void me.reload() }, t('lb.common.retry'))))
-      }
-      const totals = personal.totals ?? {}
-      const days = personal.days ?? []
-      const success = personal.success ?? {}
-      const models = personal.models ?? []
-      const hasUsage = Number(totals.all?.tokens) > 0 || Number(totals.all?.requests) > 0
-      const successRate = success.rate === null || success.rate === undefined ? '—' : `${Math.round(Number(success.rate) * 1000) / 10}%`
-      return h(Section, { title: t('lb.personal.title'), hint: t('lb.personal.sub') },
-        h('div', { className: 'ofm_card ofm_lb_personal' },
-          h('div', { className: 'ofm_lb_cardhead' },
-            h('div', null, h('h3', null, t('lb.personal.kicker')), h('span', { className: 'ofm_note' }, t('lb.personal.asOf')
-              .replace('{time}', lbTime(personal.asOf)).replace('{zone}', personal.timeZone ?? 'UTC+8'))),
-            h('span', { className: 'ofm_lb_you' }, t('lb.personal.localOnly'))),
-          h('div', { className: 'ofm_kpis' }, [
-            ['today', t('lb.period.today')], ['week', t('lb.period.week')], ['month', t('lb.period.month')], ['all', t('lb.period.all')],
-          ].map(([key, label]) => h('div', { key, className: 'ofm_kpi' },
-            h('span', { className: 'ofm_kpilabel' }, label),
-            h('b', { className: 'ofm_kpivalue' }, lbNumber(totals[key]?.tokens)),
-            h('span', { className: 'ofm_kpisub' }, t('lb.personal.requests').replace('{n}', lbExact(totals[key]?.requests)))))),
+    const lbName = (t, entry) => String(entry.nickname ?? '').trim() || t('lb.common.unknown')
+
+    function LeaderboardPodium({ t, entries }) {
+      return h('ol', { className: 'ofm_lb_podium' }, entries.map((entry, index) => {
+        const [mark, label] = lbTrend(t, entry.trend)
+        return h('li', { key: index, className: `ofm_card ofm_lb_podiumcard ${LB_PLACE[index]}` },
+          h('div', { className: 'ofm_lb_cardhead' }, h('span', { className: 'ofm_lb_medal' }, `#${lbExact(entry.rank)}`),
+            h('span', { className: 'ofm_note', title: label, 'aria-label': label, role: 'img' }, mark)),
+          h('strong', { className: 'ofm_lb_name', title: lbName(t, entry) }, lbName(t, entry)),
+          h('div', null, h('b', { className: 'ofm_lb_tokens', title: lbExact(entry.tokens) }, lbNumber(entry.tokens)), ` ${t('lb.unit.tokens')}`),
           h('div', { className: 'ofm_lb_facts' },
-            h('div', null, h('span', null, t('lb.personal.success')), h('b', null, successRate),
-              h('small', null, t('lb.personal.successDetail').replace('{calls}', lbExact(success.calls)).replace('{failed}', lbExact(success.failed)))),
-            h('div', null, h('span', null, t('lb.personal.topModel')), h('b', { title: personal.topModel?.name ?? '' }, personal.topModel?.name ?? '—'),
-              h('small', null, personal.topModel ? t('lb.personal.topDetail').replace('{tokens}', lbNumber(personal.topModel.tokens)).replace('{calls}', lbExact(personal.topModel.calls)) : t('lb.personal.noUsage'))),
-            h('div', null, h('span', null, t('lb.personal.topChannel')), h('b', { title: personal.topChannel?.name ?? '' }, personal.topChannel?.name ?? '—'),
-              h('small', null, personal.topChannel ? t('lb.personal.topDetail').replace('{tokens}', lbNumber(personal.topChannel.tokens)).replace('{calls}', lbExact(personal.topChannel.calls)) : t('lb.personal.noUsage')))),
-          personal.trustedDays === false ? h('p', { className: 'ofm_note' }, t('lb.personal.approximate')) : null,
-          Number(personal.unknownCalls) > 0 ? h('p', { className: 'ofm_note' }, t('lb.personal.unknownCalls').replace('{n}', lbExact(personal.unknownCalls))) : null,
-          h('h4', null, t('lb.personal.chartTitle')),
-          h(LeaderboardBars, {
-            rows: days, valueOf: day => day.tokens, labelOf: day => String(day.day ?? '').slice(5),
-            title: t('lb.personal.chartAria').replace('{from}', days[0]?.day ?? '—').replace('{to}', days[days.length - 1]?.day ?? '—'),
-            empty: t('lb.personal.chartEmpty'),
-          }),
-          hasUsage ? null : h('p', { className: 'ofm_note' }, t('lb.personal.chartEmpty')),
-          h('div', { className: 'ofm_lb_sharegrid' },
-            h(LeaderboardShare, { title: t('lb.personal.modelsTitle'), hint: t('lb.personal.modelsCount').replace('{n}', lbExact(models.length)), rows: models, empty: t('lb.personal.modelsEmpty') }),
-            h(LeaderboardShare, { title: t('lb.personal.topChannel'), hint: t('lb.personal.localOnly'), rows: personal.channels, empty: t('lb.personal.noUsage') }))))
+            h('div', null, h('span', null, t('lb.col.requests')), h('b', null, lbExact(entry.requests))),
+            h('div', null, h('span', null, t('lb.col.topModel')), h('b', { title: entry.topModel ?? undefined }, entry.topModel ?? '—')),
+            h('div', null, h('span', null, t('lb.col.topChannel')), h('b', null, entry.topChannel?.toUpperCase() ?? '—'))))
+      }))
     }
 
-    function LeaderboardLogin({ t, status, device, busy, onStart, onCancel }) {
-      const configured = status.data?.configured !== false
-      const localOnly = status.data?.localOnly === true
-      const verifyUrl = device ? lbHttpUrl(device.verificationUri) : undefined
-      return h(Section, { title: t('lb.auth.title'), hint: t('lb.auth.sub') },
-        h('div', { className: 'ofm_card ofm_lb_account' },
-          status.status === 'loading' && !status.data ? h('div', { className: 'ofm_skel', style: { minHeight: 96 } })
-            : status.error && !status.data ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-              h('div', { style: { flex: 1 } }, h('b', null, t('lb.auth.failed')), h('div', null, lbFailure(t, status.error, t('lb.error.status')))),
-              h(Button, { kind: 'ghost', onClick: () => void status.reload() }, t('lb.common.retry')))
-              : !configured || localOnly ? h('p', { className: 'ofm_note' }, localOnly ? t('lb.account.localOnly') : t('lb.account.notConfigured'))
-                : device ? h(Fragment, null,
-                  h('p', { className: 'ofm_note' }, t('lb.auth.codeLabel')),
-                  h('div', { className: 'ofm_lb_code' }, device.userCode),
-                  verifyUrl ? h('a', { className: 'ofm_linkbtn', href: verifyUrl, target: '_blank', rel: 'noopener noreferrer' }, t('lb.auth.open'))
-                    : h('p', { className: 'ofm_note' }, t('lb.auth.openFallback')),
-                  h('p', { className: 'ofm_note' }, t('lb.auth.codeHint')),
-                  h('div', { className: 'ofm_row' },
-                    h('span', { className: 'ofm_note' }, t('lb.auth.expires').replace('{time}', lbTime(device.expiresAt))),
-                    h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onCancel }, busy === 'cancel' ? '…' : t('lb.auth.cancel'))))
-                  : h(Fragment, null,
-                    h('p', { className: 'ofm_note' }, t('lb.auth.copy')),
-                    h(Button, { disabled: busy !== '', onClick: onStart }, busy === 'start' ? t('lb.auth.starting') : t('lb.auth.signIn')),
-                    h('p', { className: 'ofm_note' }, t('lb.auth.security')))))
+    function LeaderboardRows({ t, entries }) {
+      return h('div', { className: 'ofm_tablewrap', tabIndex: 0, role: 'region', 'aria-label': t('lb.board.title') }, h('table', { className: 'ofm_table' },
+        h('thead', null, h('tr', null, [t('lb.col.rank'), t('lb.col.contributor'), t('lb.col.tokens'), t('lb.col.requests'), t('lb.col.topModel'), t('lb.col.topChannel'), t('lb.col.trend')]
+          .map(label => h('th', { key: label, scope: 'col' }, label)))),
+        h('tbody', null, entries.map((entry, index) => {
+          const [mark, label] = lbTrend(t, entry.trend)
+          return h('tr', { key: `${entry.rank}:${index}` },
+            h('td', null, `#${lbExact(entry.rank)}`),
+            h('td', { title: lbName(t, entry) }, lbName(t, entry)),
+            h('td', { title: lbExact(entry.tokens) }, lbNumber(entry.tokens)),
+            h('td', null, lbExact(entry.requests)),
+            h('td', { title: entry.topModel ?? undefined }, entry.topModel ?? '—'),
+            h('td', null, entry.topChannel?.toUpperCase() ?? '—'),
+            h('td', { title: label }, mark))
+        }))))
     }
 
-    function LeaderboardConsent({ t, status, form, editForm, busy, onSave, onLogout, onDelete, confirmDelete, setConfirmDelete }) {
-      const user = status.data?.user
-      const nicknameIssue = form.nickname ? lbNicknameIssue(form.nickname) : null
-      const publicBlocked = form.public && (!form.contribute || Boolean(nicknameIssue) || form.nickname.trim() === '')
-      const publicLabel = form.public ? t('lb.account.publicOn') : form.contribute ? t('lb.account.publicOff') : t('lb.account.anonymous')
-      return h(Section, { title: t('lb.account.title'), hint: t('lb.account.sub') },
-        h('div', { className: 'ofm_card ofm_lb_account' },
-          h('div', { className: 'ofm_lb_cardhead' },
-            h('div', null, h('h3', null, form.nickname.trim() || t('lb.account.member')), h('span', { className: 'ofm_note' },
-              user?.createdAt ? t('lb.account.joined').replace('{time}', lbTime(user.createdAt)) : t('lb.auth.signedIn'))),
-            h('span', { className: 'ofm_lb_you' }, publicLabel)),
-          h('label', { className: 'ofm_lb_check' },
-            h('input', { type: 'checkbox', checked: form.contribute, disabled: busy !== '', onChange: event => editForm({ contribute: event.target.checked, public: event.target.checked ? form.public : false }) }),
-            h('span', null, t('lb.account.contribute'))),
-          h('p', { className: 'ofm_note' }, t('lb.account.contributeHint')),
-          h('label', { className: 'ofm_lb_check' },
-            h('input', { type: 'checkbox', checked: form.public, disabled: busy !== '' || !form.contribute, onChange: event => editForm({ public: event.target.checked }) }),
-            h('span', null, t('lb.account.public'))),
-          h('p', { className: 'ofm_note' }, publicBlocked ? t('lb.account.publicBlocked') : t('lb.account.publicHint')),
-          h('label', { className: 'ofm_lb_field' }, h('span', null, t('lb.account.nickname')),
-            h('input', {
-              className: 'ofm_input', value: form.nickname, maxLength: 24, disabled: busy !== '',
-              placeholder: t('lb.account.nicknamePlaceholder'), 'aria-invalid': nicknameIssue ? 'true' : undefined,
-              onChange: event => editForm({ nickname: event.target.value }),
-            })),
-          nicknameIssue ? h('p', { className: 'ofm_note' }, lbNicknameText(t, nicknameIssue)) : h('p', { className: 'ofm_note' }, t('lb.account.nicknameHint')),
+    function LeaderboardBoard({ t, state, session, onRetry }) {
+      const { data, loading, error } = state.top
+      const entries = data?.entries ?? []
+      const podium = entries.length >= 3 ? entries.slice(0, 3) : []
+      const rest = entries.slice(podium.length)
+      return h(Section, { title: t('lb.board.title'), hint: t('lb.board.sub') },
+        h('div', { className: 'ofm_lb_board' },
           h('div', { className: 'ofm_row' },
-            h(Button, { disabled: busy !== '', onClick: onSave }, busy === 'consent' ? t('lb.account.saving') : t('lb.account.save'))),
-          status.data?.lastError ? h('p', { className: 'ofm_note' }, t('lb.account.lastError').replace('{message}', String(status.data.lastError.message ?? status.data.lastError.code ?? ''))) : null,
-          h('div', { className: 'ofm_row' },
-            h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onLogout }, busy === 'logout' ? t('lb.account.loggingOut') : t('lb.account.logout'))),
-          h('div', { className: 'ofm_lb_danger' },
-            h('div', null, h('b', null, t('lb.account.delete')), h('p', { className: 'ofm_note' }, t('lb.account.deleteHint'))),
-            confirmDelete ? h('div', { className: 'ofm_row' },
-              h('span', { className: 'ofm_note' }, t('lb.account.deleteConfirm')),
-              h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onDelete }, busy === 'delete' ? t('lb.account.deleting') : t('lb.account.confirmDelete')),
-              h(Button, { kind: 'ghost', disabled: busy !== '', onClick: () => setConfirmDelete(false) }, t('lb.common.cancel')))
-              : h(Button, { kind: 'ghost', disabled: busy !== '', onClick: onDelete }, t('lb.account.deleteAction')))))
+            h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('lb.tabs.period') }, LEADERBOARD_PERIODS.map(value => h('button', {
+              key: value, type: 'button', 'aria-pressed': state.period === value ? 'true' : 'false', onClick: () => session.setPeriod(value),
+            }, t(LB_PERIOD_KEY[value])))),
+            data ? h('span', { className: 'ofm_note' }, t('lb.board.count').replace('{n}', lbExact(entries.length))) : null),
+          !data ? loading || state.loading ? h(LeaderboardSkeleton, { label: t('lb.loading.board'), height: 260 })
+            : h(LeaderboardProblem, { t, title: t('lb.board.unavailable'), failure: error, onRetry })
+            : h(Fragment, null,
+              error ? h(LeaderboardProblem, { t, failure: error, onRetry }) : null,
+              entries.length === 0 ? h('div', { className: 'ofm_card' }, h('b', null, t('lb.board.emptyTitle')), h('p', { className: 'ofm_note' }, t('lb.board.emptyCopy'))) : null,
+              podium.length > 0 ? h(LeaderboardPodium, { t, entries: podium }) : null,
+              rest.length > 0 ? h(LeaderboardRows, { t, entries: rest }) : null,
+              h('p', { className: 'ofm_note' }, t('lb.board.generated').replace('{time}', lbTime(data.generatedAt))))))
+    }
+
+    const LeaderboardScope = ({ t }) => h('div', { className: 'ofm_lb_scope' }, h('h3', null, t('lb.scope.title')),
+      h('ul', null, h('li', null, t('lb.scope.collect')), h('li', null, t('lb.scope.public')), h('li', null, t('lb.scope.never')), h('li', null, t('lb.scope.leave'))))
+
+    /** 登录码留在页面上，由用户自己复制并打开 GitHub，不自动弹窗盖住它。 */
+    function LeaderboardDevice({ t, login, session }) {
+      const [copied, setCopied] = useState('')
+      const left = useLeaderboardCountdown(login.deadline)
+      const retry = useLeaderboardCountdown(login.retryAt)
+      useEffect(() => {
+        if (copied !== 'done') return undefined
+        const timer = setTimeout(() => setCopied(''), 2000)
+        return () => clearTimeout(timer)
+      }, [copied])
+      const url = lbVerifyUrl(login.device.verificationUri)
+      return h('div', { className: 'ofm_lb_device' },
+        h('span', { className: 'ofm_note' }, t('lb.auth.codeLabel')),
+        h('code', { className: 'ofm_lb_code' }, login.device.userCode),
+        h('div', { className: 'ofm_row' },
+          h(Button, { onClick: () => copy(login.device.userCode, ok => setCopied(ok ? 'done' : 'failed')) }, copied === 'done' ? t('lb.auth.copied') : t('lb.auth.copyCode')),
+          url ? h('a', { className: 'ofm_btn primary ofm_lb_open', href: url, target: '_blank', rel: 'noopener noreferrer' }, t('lb.auth.open'))
+            : h('span', { className: 'ofm_note' }, t('lb.auth.openFallback'))),
+        copied === 'failed' ? h('p', { className: 'ofm_lb_bad', role: 'alert' }, t('lb.auth.copyFailed')) : null,
+        h('p', { className: 'ofm_note' }, t('lb.auth.codeHint')),
+        h('div', { className: 'ofm_row' },
+          h('span', { className: 'ofm_note', role: 'status' }, login.error && retry > 0
+            ? (login.error.kind === 'rateLimited' ? t('lb.auth.limited') : t('lb.auth.retrying')).replace('{n}', retry) : t('lb.auth.waiting')),
+          h('span', { className: 'ofm_note' }, t('lb.auth.remaining').replace('{time}', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`)),
+          h(Button, { kind: 'ghost', onClick: () => session.cancelLogin() }, t('lb.auth.cancel'))))
+    }
+
+    function LeaderboardLogin({ t, state, session }) {
+      const { login } = state
+      const left = useLeaderboardCountdown(login.retryAt)
+      const starting = login.phase === 'starting'
+      const ended = !starting && login.phase !== 'idle' && login.phase !== 'waiting'
+      return h('div', { className: 'ofm_card ofm_lb_gate' },
+        h('div', { className: 'ofm_lb_gatemain' },
+          h('h3', null, t('lb.gate.title')), h('p', null, t('lb.gate.copy')),
+          h('div', { className: 'ofm_callout' }, t('lb.auth.sameAccount')),
+          login.phase === 'waiting' ? h(LeaderboardDevice, { key: login.device.userCode, t, login, session })
+            : h(Fragment, null,
+              ended ? h('div', { role: 'alert' }, h('b', null, t(`lb.auth.${login.phase}`)),
+                h('p', { className: 'ofm_note' }, login.error ? lbFailure(t, login.error) : t(`lb.auth.${login.phase}Hint`))) : null,
+              h(Button, { kind: 'primary', busy: starting, disabled: left > 0 || state.busy !== '', onClick: () => session.startLogin() },
+                starting ? t('lb.auth.starting') : left > 0 ? t('lb.common.retryIn').replace('{n}', left) : ended ? t('lb.auth.again') : t('lb.auth.signIn'))),
+          h('p', { className: 'ofm_note' }, t('lb.auth.security'))),
+        h(LeaderboardScope, { t }))
+    }
+
+    function LeaderboardDelete({ t, state, session, onClose }) {
+      const dialog = useRef(null)
+      const busy = state.busy === 'delete'
+      const close = useRef(onClose)
+      close.current = () => { if (!busy) onClose() }
+      const failure = state.actionError?.action === 'delete' ? state.actionError.failure : null
+      const left = useLeaderboardCountdown(failure?.retryAt ?? null)
+      useEffect(() => {
+        const node = dialog.current
+        // 取消是第一个按钮，默认焦点落在它上面。
+        node?.querySelector('button')?.focus()
+        const keydown = event => {
+          if (event.key !== 'Escape' || [...document.querySelectorAll('.ofm_scrim [aria-modal="true"]')].at(-1) !== node) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          close.current()
+        }
+        window.addEventListener('keydown', keydown, true)
+        return () => window.removeEventListener('keydown', keydown, true)
+      }, [])
+      const reason = failure ? lbFailure(t, failure) : ''
+      return ReactDOM.createPortal(h('div', { className: 'ofm_scrim' },
+        h('div', { ref: dialog, className: 'ofm_modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('lb.delete.title'), tabIndex: -1 },
+          h('div', { className: 'ofm_modalhead' }, t('lb.delete.title')),
+          h('div', { className: 'ofm_modalbody' }, h('p', null, t('lb.delete.copy')),
+            failure ? h('p', { className: 'ofm_lb_bad', role: 'alert' }, (['timeout', 'unavailable', 'unknown'].includes(failure.kind)
+              ? t('lb.delete.unconfirmed') : t('lb.delete.failed')).replace('{reason}', reason)) : null),
+          h('div', { className: 'ofm_modalfoot' },
+            h(Button, { disabled: busy, onClick: () => close.current() }, t('lb.common.cancel')),
+            h(Button, { kind: 'ofm_lb_danger', busy, disabled: left > 0, onClick: () => session.deleteAccount() },
+              busy ? t('lb.delete.busy') : left > 0 ? t('lb.common.retryIn').replace('{n}', left) : t('lb.delete.confirm'))))), document.body)
+    }
+
+    function LeaderboardSettings({ t, state, session }) {
+      const { user } = state
+      const saved = user.nickname ?? ''
+      const [draft, setDraft] = useState(saved)
+      const [deleting, setDeleting] = useState(false)
+      useEffect(() => setDraft(saved), [saved])
+      const busy = state.busy !== ''
+      const issue = draft === '' ? null : leaderboardNicknameIssue(draft)
+      const keep = draft === '' && user.public
+      const canPublish = user.contribute && draft !== '' && issue === null
+      const nicknameOff = busy || issue !== null || keep || draft === saved
+      return h(Section, { title: t('lb.account.title') },
+        h('div', { className: 'ofm_card ofm_lb_settings' },
+          h('div', { className: 'ofm_lb_cardhead' }, h('strong', { className: 'ofm_lb_name' }, saved || t('lb.account.member')),
+            h(Pill, { tone: user.contribute ? 'ok' : undefined }, user.public ? t('lb.account.statePublic') : user.contribute ? t('lb.account.stateAnonymous') : t('lb.account.stateOff'))),
+          h('div', null, h(Switch, { label: t('lb.account.contribute'), checked: user.contribute, disabled: busy, busy: state.busy === 'contribute', onChange: () => session.setContribute(!user.contribute) }),
+            h('p', { className: 'ofm_note' }, t('lb.account.contributeHint'))),
+          h('div', null, h(Switch, { label: t('lb.account.public'), checked: user.public, disabled: busy || (!user.public && !canPublish), busy: state.busy === 'public', onChange: () => session.setPublic(!user.public, draft) }),
+            h('p', { className: 'ofm_note' }, user.public || canPublish ? t('lb.account.publicHint') : t('lb.account.publicBlocked'))),
+          h('form', { className: 'ofm_lb_field', onSubmit: event => { event.preventDefault(); if (!nicknameOff) void session.saveNickname(draft) } },
+            h('label', null, h('span', null, t('lb.account.nickname')),
+              h('input', {
+                className: 'ofm_input', value: draft, disabled: busy, autoComplete: 'off', spellCheck: false, placeholder: t('lb.account.nicknamePlaceholder'),
+                'aria-invalid': issue !== null || keep ? 'true' : undefined, 'aria-describedby': 'ofm-lb-nickname-hint', onChange: event => setDraft(event.target.value),
+              })),
+            h('p', { id: 'ofm-lb-nickname-hint', className: issue !== null || keep ? 'ofm_lb_bad' : 'ofm_note' },
+              keep ? t('lb.account.nicknameKeep') : issue !== null ? t(LB_ISSUE_KEY[issue]) : t('lb.account.nicknameHint')),
+            h(Button, { disabled: nicknameOff, busy: state.busy === 'nickname', onClick: () => session.saveNickname(draft) },
+              state.busy === 'nickname' ? t('lb.account.saving') : t('lb.account.save'))),
+          h('div', { className: 'ofm_lb_exit' },
+            h(Button, { disabled: busy, onClick: () => session.logout() }, t('lb.account.logout')),
+            h('p', { className: 'ofm_note' }, t('lb.account.deleteHint')),
+            h(Button, { kind: 'ofm_lb_dangerline', disabled: busy, onClick: () => { session.dismiss(); setDeleting(true) } }, t('lb.account.delete')))),
+        deleting ? h(LeaderboardDelete, { t, state, session, onClose: () => { session.dismiss(); setDeleting(false) } }) : null)
     }
 
     function LeaderboardPage(props) {
       const { t } = props
-      const [period, setPeriod] = useState('today')
-      const status = useLeaderboardResource(() => api('/leaderboard/status', { timeout: 15000 }), [])
-      const overview = useLeaderboardResource(() => api('/leaderboard/overview', { timeout: 20000 }), [])
-      const top = useLeaderboardResource(() => api(`/leaderboard/top?period=${encodeURIComponent(period)}`, { timeout: 20000 }), [period])
-      const me = useLeaderboardResource(() => api(`/leaderboard/me?period=${encodeURIComponent(period)}`, { timeout: 20000 }), [period])
-      const [form, setForm] = useState(LB_EMPTY_FORM)
-      const [formDirty, setFormDirty] = useState(false)
-      const [device, setDevice] = useState(undefined)
-      const [deviceDismissed, setDeviceDismissed] = useState(false)
-      const [busy, setBusy] = useState('')
-      const [refreshing, setRefreshing] = useState(false)
-      const [notice, setNotice] = useState('')
-      const [actionError, setActionError] = useState('')
-      const [confirmDelete, setConfirmDelete] = useState(false)
-      const signedIn = status.data?.signedIn === true
-      const deviceNow = deviceDismissed ? undefined : device ?? status.data?.device ?? undefined
-      const myRank = me.data?.public === true && Number.isSafeInteger(me.data.rank) ? me.data.rank : null
-      const stale = Boolean(overview.data?.stale || top.data?.stale)
-      const staleTime = top.data?.stale ? top.data.fetchedAt : overview.data?.stale ? overview.data.fetchedAt : undefined
-      const entries = top.data?.entries ?? []
-      const mine = entry => myRank !== null && entry?.rank === myRank
-
+      const session = useMemo(() => createLeaderboardSession({
+        call: (path, body, { signal, timeoutMs }) => body === undefined
+          ? api(`/leaderboard${path}`, { signal, timeout: timeoutMs }) : post(`/leaderboard${path}`, body, timeoutMs),
+      }), [])
+      const [state, setState] = useState(session.getState)
       useEffect(() => {
-        if (formDirty) return
-        const user = status.data?.user
-        setForm(user ? { contribute: user.contribute === true, public: user.public === true, nickname: user.nickname ?? '' } : LB_EMPTY_FORM)
-      }, [status.data?.user, formDirty])
-
-      // 只在设备登录挂起时轮询；页面卸载、成功或取消都会清掉这唯一一个 interval。
-      useEffect(() => {
-        if (!deviceNow) return undefined
-        let alive = true
-        let polling = false
-        const tick = async () => {
-          if (polling || document.hidden) return
-          polling = true
-          try {
-            const value = await api('/leaderboard/auth/poll', { timeout: 20000 })
-            if (!alive) return
-            if (value?.status === 'ok') {
-              setDeviceDismissed(true); setDevice(undefined); setNotice(t('lb.auth.success')); setActionError('')
-              await status.reload(true)
-              void overview.reload(true); void top.reload(true); void me.reload(true)
-            } else if (value?.status === 'idle' || value?.status === 'expired' || value?.status === 'denied') {
-              setDeviceDismissed(true); setDevice(undefined)
-              if (value.status !== 'idle') setActionError(value.status === 'expired' ? t('lb.auth.expiredHint') : t('lb.auth.deniedHint'))
-              await status.reload(true)
-            } else if (value?.status === 'pending' && Number(value.interval) > 0 && Number(value.interval) !== Number(deviceNow.interval)) {
-              setDevice({ ...deviceNow, interval: Number(value.interval) })
-            }
-          } catch (error) {
-            if (!alive) return
-            setActionError(lbFailure(t, error, t('lb.error.authPoll')))
-            if (error?.status === 401 || error?.status === 404) {
-              setDeviceDismissed(true); setDevice(undefined); await status.reload(true)
-            }
-          } finally { polling = false }
-        }
-        const timer = setInterval(() => { void tick() }, Math.max(3, Number(deviceNow.interval) || 5) * 1000)
-        return () => { alive = false; clearInterval(timer) }
-      }, [deviceNow, status.reload, overview.reload, top.reload, me.reload, t])
-
-      const refresh = async () => {
-        if (refreshing) return
-        setRefreshing(true); setNotice(''); setActionError('')
-        try {
-          await Promise.all([status.reload(true), overview.reload(true), top.reload(true), me.reload(true)])
-        } finally { setRefreshing(false) }
-      }
-
-      const act = async (name, fallback, work) => {
-        if (busy !== '') return
-        setBusy(name); setActionError(''); setNotice('')
-        try { await work() } catch (error) { setActionError(lbFailure(t, error, fallback)) } finally { setBusy('') }
-      }
-
-      const startLogin = () => act('start', t('lb.error.authStart'), async () => {
-        const value = await post('/leaderboard/auth/start', undefined, 30000)
-        setDeviceDismissed(false); setDevice(value)
-        const verifyUrl = lbHttpUrl(value?.verificationUri)
-        if (verifyUrl) try { window.open(verifyUrl, '_blank', 'noopener,noreferrer') } catch { /* 弹窗被拦时下面仍保留链接 */ }
-        void status.reload(true)
-      })
-
-      const cancelLogin = () => act('cancel', t('lb.error.authCancel'), async () => {
-        await post('/leaderboard/auth/cancel', undefined, 20000)
-        setDeviceDismissed(true); setDevice(undefined)
-        await status.reload(true)
-      })
-
-      const editForm = patch => {
-        setFormDirty(true)
-        setForm(current => ({ ...current, ...patch }))
-      }
-
-      const saveConsent = () => {
-        const nickname = form.nickname.trim()
-        const issue = form.nickname ? lbNicknameIssue(form.nickname) : null
-        if (issue) { setActionError(lbNicknameText(t, issue)); return }
-        if (form.public && (!form.contribute || nickname === '')) { setActionError(t('lb.account.publicBlocked')); return }
-        return act('consent', t('lb.error.consent'), async () => {
-          const value = await post('/leaderboard/consent', {
-            contribute: form.contribute, public: form.contribute && form.public, nickname: nickname || null,
-          }, 20000)
-          const user = value?.user
-          if (user) setForm({ contribute: user.contribute === true, public: user.public === true, nickname: user.nickname ?? '' })
-          setNotice(t('lb.account.saved'))
-          if (await status.reload(true)) setFormDirty(false)
-          void overview.reload(true); void top.reload(true); void me.reload(true)
-        })
-      }
-
-      const logout = () => act('logout', t('lb.error.logout'), async () => {
-        await post('/leaderboard/logout', undefined, 20000)
-        setDeviceDismissed(true); setDevice(undefined); setForm(LB_EMPTY_FORM); setFormDirty(false); setConfirmDelete(false)
-        setNotice(t('lb.account.loggedOut'))
-        await status.reload(true)
-        void overview.reload(true); void top.reload(true); void me.reload(true)
-      })
-
-      const removeData = () => {
-        if (!confirmDelete) { setConfirmDelete(true); setActionError(''); return }
-        return act('delete', t('lb.error.delete'), async () => {
-          await post('/leaderboard/delete', undefined, 30000)
-          setDeviceDismissed(true); setDevice(undefined); setForm(LB_EMPTY_FORM); setFormDirty(false); setConfirmDelete(false)
-          setNotice(t('lb.account.deleted'))
-          await status.reload(true)
-          void overview.reload(true); void top.reload(true); void me.reload(true)
-        })
-      }
-
-      const serviceLabel = status.status === 'loading' && !status.data ? t('lb.status.connecting')
-        : status.data?.configured === false || status.data?.localOnly === true ? t('lb.status.notConfigured')
-          : status.status === 'error' && !status.data ? t('lb.status.unknown')
-            : stale ? t('lb.status.stale') : t('lb.status.live')
-      const serviceTone = stale || status.data?.configured === false || status.data?.localOnly === true || status.status === 'error' ? 'warn' : 'ok'
-      return h('div', { className: 'ofm_page ofm_lb' },
+        const stop = session.subscribe(() => setState(session.getState()))
+        const visible = () => { if (!document.hidden) session.visible() }
+        document.addEventListener('visibilitychange', visible)
+        session.open()
+        return () => { stop(); document.removeEventListener('visibilitychange', visible); session.close() }
+      }, [session])
+      const { view, busy, notice, actionError } = state
+      const refresh = () => session.refresh()
+      const refreshing = state.loading || state.top.loading || state.rank.loading || state.overview.loading
+      return h('div', { className: 'ofm_page ofm_lb', 'data-view': view },
         h(PageHero, { title: t('lb.title'), sub: t('lb.sub') },
-          h('div', { className: 'ofm_row' },
-            h(Pill, { tone: serviceTone }, serviceLabel),
-            h(Pill, null, signedIn ? t('lb.auth.signedIn') : t('lb.auth.title')),
-            h(Button, { disabled: refreshing, onClick: () => void refresh() }, refreshing ? t('lb.refreshing') : t('lb.refresh')))),
-        actionError !== '' ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-          h('div', { style: { flex: 1 } }, actionError),
-          h(Button, { kind: 'ghost', onClick: () => setActionError('') }, t('lb.common.dismiss'))) : null,
-        notice !== '' ? h('div', { className: 'ofm_callout', role: 'status' }, h('div', null, notice)) : null,
-        stale ? h('div', { className: 'ofm_callout', role: 'status' },
-          h('div', { style: { flex: 1 } }, h('b', null, t('lb.stale.title')), h('div', null, t('lb.stale.detail').replace('{time}', lbTime(staleTime)))),
-          h(Button, { kind: 'ghost', onClick: () => void refresh() }, t('lb.common.retry'))) : null,
-        h(Section, { title: t('lb.hero.title') }, h(LeaderboardOverview, { t, overview })),
-        h('div', { className: 'ofm_lb_layout' },
-          h('div', { className: 'ofm_lb_main' },
-            h(Section, { title: t('lb.board.title'), hint: t('lb.board.sub') },
-              h('div', { className: 'ofm_card ofm_lb_board' },
-                h('div', { className: 'ofm_row ofm_lb_controls' },
-                  h('div', { className: 'ofm_seg', role: 'group', 'aria-label': t('lb.tabs.period') },
-                    LB_PERIODS.map(value => h('button', {
-                      key: value, type: 'button', 'aria-pressed': period === value ? 'true' : 'false',
-                      onClick: () => setPeriod(value),
-                    }, t(LB_PERIOD_KEY[value])))),
-                  h('span', { className: 'ofm_note' }, t('lb.board.count').replace('{n}', lbExact(entries.length)))),
-                top.error && top.data ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-                  h('div', { style: { flex: 1 } }, lbFailure(t, top.error, t('lb.error.board'))),
-                  h(Button, { kind: 'ghost', onClick: () => void top.reload() }, t('lb.common.retry'))) : null,
-                top.status === 'loading' && !top.data ? h('div', { className: 'ofm_lb_skeleton' }, [0, 1, 2].map(index =>
-                  h('div', { key: index, className: 'ofm_skel', style: { minHeight: 118 } })))
-                  : !top.data ? h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
-                    h('div', { style: { flex: 1 } }, h('b', null, t('lb.board.unavailable')), h('div', null, lbFailure(t, top.error, t('lb.board.unavailableHint')))),
-                    h(Button, { kind: 'ghost', onClick: () => void top.reload() }, t('lb.common.retry')))
-                    : entries.length === 0 ? h('div', { className: 'ofm_callout' },
-                      h('div', null, h('b', null, t('lb.empty.usersTitle')), h('div', null, t('lb.empty.usersCopy'))))
-                      : h(Fragment, null,
-                        h(LeaderboardPodium, { t, entries: entries.slice(0, 3), mine }),
-                        h(LeaderboardRows, { t, entries: entries.slice(3), mine }),
-                        h('p', { className: 'ofm_note' },
-                          `${t('lb.board.showing').replace('{n}', lbExact(Math.min(100, entries.length)))} · ${t('lb.board.generated').replace('{time}', lbTime(top.data.generatedAt))}`)),
-                top.data?.stale ? h('p', { className: 'ofm_note' }, t('lb.stale.detail').replace('{time}', lbTime(top.data.fetchedAt))) : null,
-                top.status === 'loading' && top.data ? h('p', { className: 'ofm_note' }, t('lb.loading.board')) : null))),
-          h('aside', { className: 'ofm_lb_side' },
-            h(LeaderboardRank, { t, status, me, period }),
-            signedIn ? h(LeaderboardConsent, { t, status, form, editForm, busy, onSave: saveConsent, onLogout: logout, onDelete: removeData, confirmDelete, setConfirmDelete })
-              : h(LeaderboardLogin, { t, status, device: deviceNow, busy, onStart: startLogin, onCancel: cancelLogin }),
-            h(LeaderboardPersonal, { t, me }))),
-        h('footer', { className: 'ofm_note ofm_lb_foot' },
-          h('span', null, t('lb.footnote.privacy')),
-          h('span', null, t('lb.footnote.ranking')),
-          h('span', null, t('lb.footnote.time'))))
+          h('div', { className: 'ofm_lb_refresh' }, h(Button, { disabled: refreshing || busy !== '', onClick: refresh }, refreshing ? t('lb.refreshing') : t('lb.refresh')))),
+        notice === '' ? null : h('div', { className: 'ofm_callout ofm_lb_notice', role: 'status' },
+          h('div', { style: { flex: 1 } }, t(`lb.notice.${notice}`)), h(Button, { kind: 'ghost', onClick: session.dismiss }, t('lb.common.dismiss'))),
+        actionError === null || actionError.action === 'delete' ? null : h('div', { className: 'ofm_callout ofm_error', role: 'alert' },
+          h('div', { style: { flex: 1 } }, lbActionText(t, actionError)), h(Button, { kind: 'ghost', onClick: session.dismiss }, t('lb.common.dismiss'))),
+        state.statusError ? h(LeaderboardProblem, { t, title: view === 'unavailable' ? t('lb.unavailable.title') : undefined, failure: state.statusError, onRetry: refresh }) : null,
+        view === 'loading' ? h(LeaderboardSkeleton, { label: t('lb.loading.status'), height: 180 }) : null,
+        view === 'signed-out' ? h(LeaderboardLogin, { t, state, session }) : null,
+        view !== 'idle' && view !== 'active' ? null : h('div', { className: 'ofm_lb_layout' },
+          h('div', { className: 'ofm_lb_main' }, view === 'idle'
+            ? h('div', { className: 'ofm_card ofm_lb_gate' },
+              h('div', { className: 'ofm_lb_gatemain' }, h('h3', null, t('lb.join.title')), h('p', null, t('lb.join.copy')),
+                h(Button, { kind: 'primary', disabled: busy !== '', busy: busy === 'contribute', onClick: () => session.setContribute(true) }, t('lb.join.action')),
+                h('p', { className: 'ofm_note' }, t('lb.join.wait'))),
+              h(LeaderboardScope, { t }))
+            : h(Fragment, null,
+              h(LeaderboardRank, { t, state, onRetry: refresh }),
+              h(Section, { title: t('lb.hero.title') }, h(LeaderboardOverview, { t, state, onRetry: refresh })),
+              h(LeaderboardBoard, { t, state, session, onRetry: refresh }))),
+          h('aside', { className: 'ofm_lb_side' }, h(LeaderboardSettings, { t, state, session }))))
     }
     const LEDGER_EMPTY = () => ({ requests: 0, reportedRequests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, errors: 0 })
 

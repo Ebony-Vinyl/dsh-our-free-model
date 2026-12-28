@@ -1,911 +1,407 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
-  Activity, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, BarChart3, Boxes,
-  CircleAlert, CircleCheck, Clock3, ExternalLink, Info, LogIn, LogOut, Minus, Network,
-  RefreshCw, ShieldCheck, Trash2, TrendingUp, Users, UsersRound, X,
+  ArrowDown, ArrowUp, Check, CircleAlert, CircleCheck, Clock3, Copy, ExternalLink,
+  Info, LogIn, LogOut, RefreshCw, ShieldCheck, Trash2, Trophy, Users, X,
 } from './system/icons'
-import { Badge, Button, Card, Input, Switch } from './components/ui'
+import { Badge, Button, Card, Input, SegmentedControl, Switch } from './components/ui'
+import { useModalDialog } from './components/interaction/hooks'
+import { useAnimatedNumber } from './motion/hooks'
 import { t, numLocale } from './i18n.mjs'
 import { formatNumber, formatCompact } from './format.mjs'
+import { management } from './management'
+import { LEADERBOARD_PERIODS, createLeaderboardSession, leaderboardNicknameIssue } from '../../../src/leaderboard-session.js'
+import type { LeaderboardFailure, LeaderboardLogin, LeaderboardPart, LeaderboardPeriod, LeaderboardState } from '../../../src/leaderboard-session.js'
 import {
-  LEADERBOARD_PERIODS, avatarTone, leaderboardFilterUrl,
-  monogram, nicknameIssue, readLeaderboardFilters, safeHttpUrl, seriesGeometry, sharePercent,
+  avatarTone, leaderboardPeriodUrl, monogram, readLeaderboardPeriod, safeHttpUrl, seriesGeometry, sharePercent,
 } from './leaderboard-data.mjs'
-import type {
-  Host, LeaderboardDevice, LeaderboardEntry, LeaderboardMe,
-  LeaderboardOverview, LeaderboardPeriod, LeaderboardProfile,
-  LeaderboardStatus, LeaderboardTop,
-} from './types'
+import type { Host, LeaderboardEntry, LeaderboardOverview, LeaderboardRank, LeaderboardShare, LeaderboardTop } from './types'
 import './leaderboard.css'
 
-type LeaderboardFilters = { period: LeaderboardPeriod }
-type AccountForm = { contribute: boolean; public: boolean; nickname: string }
-type AuthPhase = 'idle' | 'starting' | 'pending' | 'expired' | 'denied' | 'error'
-type AuthPoll = { status: 'pending' | 'ok' | 'expired' | 'denied' | 'idle'; interval?: number; user?: LeaderboardProfile }
-type TopState = { key: string; data?: LeaderboardTop; loading: boolean; error: string }
-type MeState = { key?: string; data?: LeaderboardMe; loading: boolean; error: string }
+type Session = ReturnType<typeof createLeaderboardSession>
+type Maybe = number | null | undefined
+type Part<T> = Omit<LeaderboardPart, 'data'> & { data: T | null }
 
-const PERIODS = LEADERBOARD_PERIODS as LeaderboardPeriod[]
-const PERIOD_KEYS: Record<LeaderboardPeriod, string> = {
-  today: 'lb.period.today',
-  yesterday: 'lb.period.yesterday',
-  week: 'lb.period.week',
-  month: 'lb.period.month',
-  all: 'lb.period.all',
-}
-const DEFAULT_FILTERS: LeaderboardFilters = { period: 'today' }
-const number = (value: number) => formatNumber(value, numLocale())
-const compact = (value: number) => formatCompact(value, numLocale(), { trimTrailingZero: false })
-const finite = (value: number | null | undefined) => Number.isFinite(value) ? Number(value) : 0
-const percent = (value: number | null | undefined) => `${Math.round(finite(value) * 10) / 10}%`
-const shareLabel = (value: number | null | undefined) => `${Math.round(sharePercent(value) * 10) / 10}%`
+const known = (value: Maybe): value is number => typeof value === 'number' && Number.isFinite(value)
+const exact = (value: Maybe) => known(value) ? formatNumber(value, numLocale()) : '—'
+const compact = (value: Maybe) => known(value) ? formatCompact(value, numLocale(), { trimTrailingZero: false }) : '—'
+const periodName = (period: LeaderboardPeriod) => t(`lb.period.${period}`)
 
-function when(value?: number | string | null) {
-  if (value === null || value === undefined || value === '') return t('lb.common.never')
-  const parsed = typeof value === 'number' ? value : Date.parse(value)
-  if (!Number.isFinite(parsed)) return '—'
-  return new Date(parsed).toLocaleString(numLocale(), { dateStyle: 'medium', timeStyle: 'short' })
+function when(value: string | null) {
+  const at = Date.parse(value ?? '')
+  return Number.isFinite(at) ? new Date(at).toLocaleString(numLocale(), { dateStyle: 'medium', timeStyle: 'short' }) : '—'
 }
 
-function requestMessage(reason: unknown, fallback: string) {
-  const error = reason as { name?: string; code?: string; status?: number; message?: string } | null
-  if (error?.name === 'TimeoutError') return t('lb.error.timeout')
-  if (error?.code === 'LEADERBOARD_UNAVAILABLE' || error?.status === 503) return t('lb.error.unavailable')
-  const message = typeof error?.message === 'string' ? error.message.trim() : ''
-  return message || fallback
+const failureText = (failure: LeaderboardFailure) => t(`lb.error.${failure.kind}`)
+
+/** Settings errors carry the service's own wording, which names the rule that failed. */
+function actionText({ action, failure }: NonNullable<LeaderboardState['actionError']>) {
+  if (action === 'logout') return `${t('lb.error.logout')} ${failureText(failure)}`
+  if (action === 'cancel') return `${t('lb.error.authCancel')} ${failureText(failure)}`
+  const detail = failure.message && !['timeout', 'unknown'].includes(failure.kind)
+    ? t.format('lb.error.server', { message: failure.message }) : failureText(failure)
+  return `${t('lb.error.settings')} ${detail}`
 }
 
-function entryName(entry: LeaderboardEntry) {
-  return entry.nickname?.trim() || entry.name?.trim() || t('lb.common.unknown')
+/** Seconds until `at`, ticking only while there is something left to count. */
+function useSecondsUntil(at: number | null) {
+  const [now, setNow] = useState(Date.now)
+  const left = at === null ? 0 : Math.max(0, Math.ceil((at - now) / 1000))
+  useEffect(() => {
+    if (at === null) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => {
+      setNow(Date.now())
+      if (Date.now() >= at) window.clearInterval(timer)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [at])
+  return left
 }
 
-function entryKey(entry: LeaderboardEntry) {
-  return `${entry.rank}:${entryName(entry)}`
+function CountUp({ value }: { value: number }) {
+  const format = useCallback((next: number) => compact(Math.round(next)), [])
+  const ref = useAnimatedNumber<HTMLSpanElement>(value, { format, duration: 700 })
+  return <span ref={ref} title={exact(value)} aria-label={exact(value)} />
 }
 
-function nicknameError(issue: string | null) {
-  if (issue === 'short') return t('lb.account.nicknameShort')
-  if (issue === 'long') return t('lb.account.nicknameLong')
-  if (issue === 'format') return t('lb.account.nicknameFormat')
-  return ''
+function RetryButton({ failure, onRetry }: { failure: LeaderboardFailure | null; onRetry(): void }) {
+  const left = useSecondsUntil(failure?.retryAt ?? null)
+  return <Button variant="outline" disabled={left > 0} onClick={onRetry}>
+    <RefreshCw size={14} />{left > 0 ? t.format('lb.common.retryIn', { n: left }) : t('lb.common.retry')}</Button>
 }
 
-function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' }) {
-  return <span className={`lb-avatar lb-avatar-${size} lb-avatar-tone-${avatarTone(name)}`} aria-hidden="true">{monogram(name)}</span>
+function Alert({ failure, onRetry }: { failure: LeaderboardFailure; onRetry(): void }) {
+  return <div className="lb-alert" role="alert"><CircleAlert size={16} /><span>{failureText(failure)}</span>
+    <RetryButton failure={failure} onRetry={onRetry} /></div>
 }
 
-function Trend({ value }: { value: number | null | undefined }) {
-  if (value === null || value === undefined) return <span className="lb-trend is-none" title={t('lb.trend.noneLong')} aria-label={t('lb.trend.noneLong')}>—</span>
-  if (value > 0) return <span className="lb-trend is-up" title={t.format('lb.trend.up', { n: number(value) })} aria-label={t.format('lb.trend.up', { n: number(value) })}>
-    <ArrowUp size={11} /><span>{number(value)}</span></span>
-  if (value < 0) return <span className="lb-trend is-down" title={t.format('lb.trend.down', { n: number(Math.abs(value)) })} aria-label={t.format('lb.trend.down', { n: number(Math.abs(value)) })}>
-    <ArrowDown size={11} /><span>{number(Math.abs(value))}</span></span>
-  return <span className="lb-trend is-flat" title={t('lb.trend.flat')} aria-label={t('lb.trend.flat')}><Minus size={11} /><span>0</span></span>
+/** Nothing to show for a block: it failed, or a switch interrupted it. */
+function Unavailable({ title, failure, onRetry }: { title: string; failure: LeaderboardFailure | null; onRetry(): void }) {
+  return <div className="lb-empty" role={failure ? 'alert' : undefined}><CircleAlert size={24} /><h3>{title}</h3>
+    {failure && <p>{failureText(failure)}</p>}<RetryButton failure={failure} onRetry={onRetry} /></div>
 }
 
-function LineChart({ values, label, empty }: { values: number[]; label: string; empty: boolean }) {
-  const geometry = seriesGeometry(values)
-  return <div className={`lb-line-chart${empty ? ' is-empty' : ''}`}>
-    <svg viewBox="0 0 320 92" preserveAspectRatio="none" role="img" aria-label={label}>
-      <path className="lb-chart-grid" d="M5 69H315M5 46H315M5 23H315" />
-      {geometry ? <>
-        <path className="lb-chart-area" d={geometry.area} />
-        <path className="lb-chart-line" d={geometry.line} />
-      </> : null}
-    </svg>
-    {empty && <span className="lb-chart-empty">{t('lb.hero.noData')}</span>}
+function Skeleton({ label, rows }: { label: string; rows: number }) {
+  return <div className="lb-skeletons" role="status" aria-busy="true"><span className="lb-sr-only">{label}</span>
+    {Array.from({ length: rows }, (_, index) => <span className="lb-skeleton" key={index} />)}</div>
+}
+
+function Avatar({ name }: { name: string }) {
+  return <span className={`lb-avatar lb-avatar-tone-${avatarTone(name)}`} aria-hidden="true">{monogram(name)}</span>
+}
+
+function Trend({ value }: { value: number | null }) {
+  const label = value === null ? t('lb.trend.none') : value === 0 ? t('lb.trend.flat')
+    : t.format(value > 0 ? 'lb.trend.up' : 'lb.trend.down', { n: exact(Math.abs(value)) })
+  const tone = value === null ? 'is-none' : value > 0 ? 'is-up' : value < 0 ? 'is-down' : 'is-flat'
+  return <span className={`lb-trend ${tone}`} title={label} aria-label={label} role="img">
+    {value === null ? '—' : value === 0 ? '0' : <>{value > 0 ? <ArrowUp size={12} /> : <ArrowDown size={12} />}{exact(Math.abs(value))}</>}
+  </span>
+}
+
+// ── signed out ───────────────────────────────────────────────────────────────
+
+function Scope() {
+  return <section className="lb-scope" aria-labelledby="lb-scope-title"><h3 id="lb-scope-title"><ShieldCheck size={15} />{t('lb.scope.title')}</h3>
+    <ul><li>{t('lb.scope.collect')}</li><li>{t('lb.scope.public')}</li><li>{t('lb.scope.never')}</li><li>{t('lb.scope.leave')}</li></ul></section>
+}
+
+function LoginCode({ login, session, copy }: { login: LeaderboardLogin; session: Session; copy(value: string): Promise<void> }) {
+  const [copied, setCopied] = useState<'' | 'done' | 'failed'>('')
+  const left = useSecondsUntil(login.deadline)
+  const retry = useSecondsUntil(login.retryAt)
+  useEffect(() => {
+    if (copied !== 'done') return
+    const timer = window.setTimeout(() => setCopied(''), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  const device = login.device
+  if (!device) return null
+  const href = safeHttpUrl(device.verificationUri)
+  return <div className="lb-device">
+    <span className="lb-label" id="lb-code-label">{t('lb.auth.codeLabel')}</span>
+    <code className="lb-code" aria-labelledby="lb-code-label">{device.userCode}</code>
+    <div className="lb-actions">
+      <Button variant="outline" onClick={() => { copy(device.userCode).then(() => setCopied('done'), () => setCopied('failed')) }}>
+        {copied === 'done' ? <Check size={14} /> : <Copy size={14} />}{copied === 'done' ? t('lb.auth.copied') : t('lb.auth.copyCode')}</Button>
+      {href ? <a className="ui-button ui-button-default" href={href} target="_blank" rel="noreferrer noopener">
+        <ExternalLink size={14} />{t('lb.auth.open')}</a> : <span>{t('lb.auth.openFallback')}</span>}
+    </div>
+    {copied === 'failed' && <p className="lb-note is-error" role="alert">{t('lb.auth.copyFailed')}</p>}
+    <p className="lb-note">{t('lb.auth.codeHint')}</p>
+    <div className="lb-device-foot">
+      <span role="status">{login.error && retry > 0
+        ? t.format(login.error.kind === 'rateLimited' ? 'lb.auth.limited' : 'lb.auth.retrying', { n: retry }) : t('lb.auth.waiting')}</span>
+      <span className="lb-mono"><Clock3 size={13} />{t.format('lb.auth.remaining', { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}</span>
+      <Button variant="ghost" onClick={() => void session.cancelLogin()}>{t('lb.auth.cancel')}</Button>
+    </div>
   </div>
 }
 
-function SplitPanel({ input, output }: { input: number; output: number }) {
-  const total = input + output
-  const inputPercent = total > 0 ? (input / total) * 100 : 0
-  const outputPercent = total > 0 ? (output / total) * 100 : 0
-  return <article className="lb-viz lb-viz-split">
-    <div className="lb-viz-head"><h3>{t('lb.hero.split')}</h3><span>{t('lb.hero.splitSub')}</span></div>
-    <div className={`lb-split-bar${total === 0 ? ' is-empty' : ''}`} aria-hidden="true">
-      <span className="lb-split-input" style={{ width: `${inputPercent}%` }} />
-      <span className="lb-split-output" style={{ width: `${outputPercent}%` }} />
-    </div>
-    <div className="lb-split-legend">
-      <span><ArrowDownToLine size={12} /><small>{t('lb.hero.input')}</small><strong>{compact(input)}</strong><em>{percent(inputPercent)}</em></span>
-      <span><ArrowUpFromLine size={12} /><small>{t('lb.hero.output')}</small><strong>{compact(output)}</strong><em>{percent(outputPercent)}</em></span>
-    </div>
+function LoginEnded({ login, session }: { login: LeaderboardLogin; session: Session }) {
+  const left = useSecondsUntil(login.retryAt)
+  const hint = login.error ? failureText(login.error) : t(`lb.auth.${login.phase}Hint`)
+  return <div className="lb-ended"><div role="alert"><strong>{t(`lb.auth.${login.phase}`)}</strong><p>{hint}</p></div>
+    <Button disabled={left > 0} onClick={() => void session.startLogin()}>
+      {left > 0 ? t.format('lb.common.retryIn', { n: left }) : t('lb.auth.again')}</Button></div>
+}
+
+function SignedOut({ state, session, copy }: { state: LeaderboardState; session: Session; copy(value: string): Promise<void> }) {
+  const { login } = state
+  const starting = login.phase === 'starting'
+  return <Card className="lb-gate">
+    <div className="lb-gate-main"><Trophy size={26} weight="duotone" /><h2>{t('lb.gate.title')}</h2><p>{t('lb.gate.copy')}</p>
+      <p className="lb-callout"><Info size={15} /><span>{t('lb.auth.sameAccount')}</span></p>
+      {login.phase === 'waiting' ? <LoginCode key={login.device?.userCode} login={login} session={session} copy={copy} />
+        : login.phase === 'idle' || starting ? <Button size="lg" busy={starting} disabled={state.busy !== ''} onClick={() => void session.startLogin()}>
+          {!starting && <LogIn size={15} />}{starting ? t('lb.auth.starting') : t('lb.auth.signIn')}</Button>
+          : <LoginEnded login={login} session={session} />}
+      <p className="lb-note">{t('lb.auth.security')}</p></div>
+    <Scope />
+  </Card>
+}
+
+// ── contributing ─────────────────────────────────────────────────────────────
+
+function RankCard({ state, onRetry }: { state: LeaderboardState; onRetry(): void }) {
+  const { data, loading, error } = state.rank as Part<LeaderboardRank>
+  let body: ReactNode
+  if (!data) body = loading || state.loading ? <Skeleton label={t('lb.loading.rank')} rows={1} />
+    : <Unavailable title={t('lb.rank.unavailable')} failure={error} onRetry={onRetry} />
+  else if (!data.public) {
+    const hidden = !state.user?.public
+    body = <div className="lb-rank-none"><strong>{hidden ? t('lb.rank.notPublic') : t('lb.rank.none')}</strong>
+      <p>{hidden ? t('lb.rank.notPublicHint') : t('lb.rank.noneHint')}</p></div>
+  } else body = <dl className="lb-rank-facts">
+    <div className="lb-rank-main"><dt className="lb-sr-only">{t('lb.col.rank')}</dt><dd>#{exact(data.rank)}<small>{t.format('lb.rank.participants', { n: exact(data.participants) })}</small></dd></div>
+    <div><dt>{t('lb.col.tokens')}</dt><dd title={exact(data.tokens)}>{compact(data.tokens)}</dd></div>
+    <div><dt>{t('lb.rank.requests')}</dt><dd>{exact(data.requests)}</dd></div>
+  </dl>
+  return <Card className="lb-rank" aria-busy={loading || undefined}><h2>{t.format('lb.rank.title', { period: periodName(state.period) })}</h2>{body}</Card>
+}
+
+function LineChart({ values, label }: { values: (number | null)[]; label: string }) {
+  const geometry = seriesGeometry(values)
+  if (!geometry) return <p className="lb-nodata">{t('lb.hero.noData')}</p>
+  return <svg className="lb-chart" viewBox="0 0 320 92" preserveAspectRatio="none" role="img" aria-label={label}>
+    <path className="lb-chart-grid" d="M5 69H315M5 46H315M5 23H315" />
+    <path className="lb-chart-area" d={geometry.area} /><path className="lb-chart-line" d={geometry.line} /></svg>
+}
+
+const shortDay = (day: string) => day.slice(5).replace('-', '/')
+const shareLabel = (value: number | null) => value === null ? '—' : `${Math.round(value * 10) / 10}%`
+
+function Shares({ title, rows }: { title: string; rows: LeaderboardShare[] }) {
+  return <article className="lb-viz"><h3>{title}</h3>
+    {rows.length === 0 ? <p className="lb-nodata">{t('lb.hero.noData')}</p> : <ul className="lb-shares">{rows.map(row => {
+      const percent = sharePercent(row.share)
+      return <li key={row.name}><span title={row.name}>{row.name}</span><b title={`${exact(row.tokens)} ${t('lb.unit.tokens')}`}>{shareLabel(percent)}</b>
+        <i aria-hidden="true"><i style={{ width: `${percent ?? 0}%` }} /></i></li>
+    })}</ul>}</article>
+}
+
+function Split({ input, output }: { input: number | null; output: number | null }) {
+  const total = known(input) && known(output) ? input + output : 0
+  return <article className="lb-viz"><h3>{t('lb.hero.split')}</h3>
+    {input === null && output === null ? <p className="lb-nodata">{t('lb.hero.noData')}</p> : <>
+      <div className="lb-split" aria-hidden="true">{total > 0 && <><i style={{ width: `${(input! / total) * 100}%` }} /><i style={{ width: `${(output! / total) * 100}%` }} /></>}</div>
+      <dl className="lb-split-legend"><div><dt>{t('lb.hero.input')}</dt><dd title={exact(input)}>{compact(input)}</dd></div>
+        <div><dt>{t('lb.hero.output')}</dt><dd title={exact(output)}>{compact(output)}</dd></div></dl></>}
   </article>
 }
 
-function HeroSkeleton() {
-  return <section className="lb-hero lb-skeleton-hero" aria-busy="true">
-    <span className="lb-sr-only">{t('lb.loading.ecosystem')}</span>
-    <div className="lb-skeleton lb-skeleton-title" />
-    <div className="lb-skeleton lb-skeleton-number" />
-    <div className="lb-skeleton-grid">{Array.from({ length: 5 }, (_, index) => <span className="lb-skeleton" key={index} />)}</div>
-    <div className="lb-skeleton lb-skeleton-chart" />
-  </section>
-}
-
-function EcosystemHero({ overview, loading, error, onRetry }: {
-  overview?: LeaderboardOverview
-  loading: boolean
-  error: string
-  onRetry(): void
-}) {
-  if (loading && !overview) return <HeroSkeleton />
-  if (!overview) return <section className="lb-hero lb-hero-error" aria-labelledby="lb-hero-title">
-    <div className="lb-state-icon"><CircleAlert size={28} weight="duotone" /></div>
-    <div><span className="lb-kicker">{t('lb.hero.kicker')}</span><h2 id="lb-hero-title">{t('lb.hero.unavailable')}</h2>
-      <p>{error || t('lb.hero.unavailableHint')}</p></div>
-    <Button variant="outline" onClick={onRetry}><RefreshCw size={14} />{t('lb.common.retry')}</Button>
-  </section>
-
-  const today = overview.today
-  const trend = overview.trend7d ?? []
-  const trendValues = trend.map(point => finite(point.tokens))
-  const trendTotal = trendValues.reduce((sum, value) => sum + value, 0)
-  const growth = overview.growth30d ?? []
-  const growthValues = growth.map(point => finite(point.contributors))
-  const growthFirst = growthValues[0] ?? 0
-  const growthLast = growthValues[growthValues.length - 1] ?? 0
-  const split = overview.split ?? { input: 0, output: 0 }
-  const trendAria = t.format('lb.hero.trendAria', { values: trend.map(point => `${point.day} ${number(point.tokens)}`).join('; ') })
-  const growthAria = t.format('lb.hero.growthAria', { from: growth[0]?.day ?? '—', to: growth[growth.length - 1]?.day ?? '—', n: number(growthLast) })
-
-  return <section className="lb-hero" aria-labelledby="lb-hero-title">
-    <div className="lb-hero-pulse">
-      <span className="lb-kicker">{t('lb.hero.kicker')}</span>
-      <h2 id="lb-hero-title">{t('lb.hero.title')}</h2>
-      <div className="lb-hero-token">
-        <span>{t('lb.hero.todayTokens')}</span>
-        <strong title={number(finite(today.tokens))}>{compact(finite(today.tokens))}</strong>
-        <small>{t.format('lb.hero.tokenExact', { n: number(finite(today.tokens)) })}</small>
-      </div>
-      <dl className="lb-pulse-grid">
-        <div><dt><Users size={13} />{t('lb.hero.public')}</dt><dd>{number(finite(today.publicContributors))}</dd></div>
-        <div><dt><ShieldCheck size={13} />{t('lb.hero.anonymous')}</dt><dd>{number(finite(today.anonymousContributors))}</dd></div>
-      </dl>
-      <p className="lb-hero-stamp"><Clock3 size={12} />{t.format('lb.hero.generated', { time: when(overview.generatedAt) })}</p>
+function Overview({ state, onRetry }: { state: LeaderboardState; onRetry(): void }) {
+  const { data, loading, error } = state.overview as Part<LeaderboardOverview>
+  if (!data) return <Card className="lb-hero"><h2>{t('lb.hero.title')}</h2>{loading || state.loading
+    ? <Skeleton label={t('lb.loading.overview')} rows={3} /> : <Unavailable title={t('lb.hero.unavailable')} failure={error} onRetry={onRetry} />}</Card>
+  const { today, trend7d, growth30d } = data
+  const latest = growth30d[growth30d.length - 1]
+  return <Card className="lb-hero" aria-busy={loading || undefined}>
+    <h2>{t('lb.hero.title')}</h2>
+    {error && <Alert failure={error} onRetry={onRetry} />}
+    <dl className="lb-kpis">
+      <div className="is-main"><dt>{t('lb.hero.todayTokens')}</dt><dd><CountUp value={today.tokens} /></dd></div>
+      <div><dt>{t('lb.hero.public')}</dt><dd>{exact(today.publicContributors)}</dd></div>
+      <div><dt>{t('lb.hero.anonymous')}</dt><dd>{exact(today.anonymousContributors)}</dd></div>
+    </dl>
+    <div className="lb-vizzes">
+      <article className="lb-viz is-wide"><h3>{t('lb.hero.trend7d')}</h3>
+        <LineChart values={trend7d.map(point => point.tokens)} label={t.format('lb.hero.trendAria', { values: trend7d.map(point => `${point.day} ${exact(point.tokens)}`).join('; ') })} />
+        <div className="lb-axis" aria-hidden="true">{trend7d.map(point => <span key={point.day}>{shortDay(point.day)}</span>)}</div></article>
+      <article className="lb-viz is-wide"><h3>{t('lb.hero.growth30d')}{latest && known(latest.contributors) && <small>{t.format('lb.hero.latest', { n: exact(latest.contributors) })}</small>}</h3>
+        <LineChart values={growth30d.map(point => point.contributors)} label={t.format('lb.hero.growthAria', { values: growth30d.map(point => `${point.day} ${exact(point.contributors)}`).join('; ') })} />
+        <div className="lb-axis" aria-hidden="true">{growth30d.length > 1 && [growth30d[0], latest].map(point => <span key={point.day}>{shortDay(point.day)}</span>)}</div></article>
+      <Shares title={t('lb.hero.modelShare')} rows={data.modelShare} />
+      <Shares title={t('lb.hero.channelShare')} rows={data.channelShare} />
+      <Split input={data.split.input} output={data.split.output} />
     </div>
-    <div className="lb-hero-visuals">
-      <article className="lb-viz lb-viz-trend">
-        <div className="lb-viz-head"><h3><TrendingUp size={14} />{t('lb.hero.trend7d')}</h3>
-          <span>{t.format('lb.hero.trendTotal', { n: compact(trendTotal) })}</span></div>
-        <LineChart values={trendValues} label={trendAria} empty={trendTotal === 0} />
-        <div className="lb-chart-axis">{trend.map(point => <span key={point.day}>{point.day.slice(5).replace('-', '/')}</span>)}</div>
-      </article>
-      <SplitPanel input={finite(split.input)} output={finite(split.output)} />
-      <article className="lb-viz lb-viz-growth">
-        <div className="lb-viz-head"><h3><UsersRound size={14} />{t('lb.hero.growth30d')}</h3>
-          <span>{t.format('lb.hero.growthDelta', { n: number(Math.max(0, growthLast - growthFirst)) })}</span></div>
-        <LineChart values={growthValues} label={growthAria} empty={growthLast === 0} />
-        <div className="lb-growth-foot"><strong>{number(growthLast)}</strong><span>{t('lb.hero.contributors')}</span>
-          <small>{growth[0]?.day ?? '—'} <span aria-hidden="true">→</span> {growth[growth.length - 1]?.day ?? '—'}</small></div>
-      </article>
-    </div>
-  </section>
+    <p className="lb-note">{t.format('lb.hero.generated', { time: when(data.generatedAt) })}</p>
+  </Card>
 }
 
-function PodiumCard({ entry, mine }: { entry: LeaderboardEntry; mine: boolean }) {
-  const name = entryName(entry)
-  return <article className={`lb-podium-card lb-podium-rank-${entry.rank}`}>
-    <div className="lb-podium-top"><span className="lb-podium-place">#{number(entry.rank)}</span><Trend value={entry.trend} /></div>
-    <Avatar name={name} size="lg" />
-    <div className="lb-podium-name"><h3>{name}</h3>{mine && <span className="lb-you">{t('lb.board.you')}</span>}</div>
-    <div className="lb-podium-tokens"><strong title={number(finite(entry.tokens))}>{compact(finite(entry.tokens))}</strong><small>{t('lb.unit.tokens')}</small></div>
-  </article>
-}
+const entryName = (entry: LeaderboardEntry) => entry.nickname?.trim() || t('lb.common.unknown')
 
-function BoardRow({ entry, mine }: { entry: LeaderboardEntry; mine: boolean }) {
+function PodiumCard({ entry, place }: { entry: LeaderboardEntry; place: number }) {
   const name = entryName(entry)
-  return <li className={`lb-row${mine ? ' is-me' : ''}`}>
-    <span className="lb-row-rank" data-label={t('lb.col.rank')}>{number(entry.rank)}</span>
-    <Avatar name={name} size="sm" />
-    <div className="lb-row-name"><strong>{name}</strong>{mine && <span className="lb-you">{t('lb.board.you')}</span>}</div>
-    <span className="lb-row-tokens" data-label={t('lb.col.tokens')} title={number(finite(entry.tokens))}>{compact(finite(entry.tokens))}</span>
-    <span className="lb-row-trend" data-label={t('lb.col.trend')}><Trend value={entry.trend} /></span>
+  return <li className={`lb-podium-card is-place-${place}`}>
+    <div className="lb-podium-top"><span className="lb-medal">#{exact(entry.rank)}</span><Trend value={entry.trend} /></div>
+    <Avatar name={name} /><h3 title={name}>{name}</h3>
+    <p className="lb-podium-tokens"><strong title={exact(entry.tokens)}>{compact(entry.tokens)}</strong> {t('lb.unit.tokens')}</p>
+    <dl><div><dt>{t('lb.col.requests')}</dt><dd>{exact(entry.requests)}</dd></div>
+      <div><dt>{t('lb.col.topModel')}</dt><dd title={entry.topModel ?? undefined}>{entry.topModel ?? '—'}</dd></div>
+      <div><dt>{t('lb.col.topChannel')}</dt><dd>{entry.topChannel?.toUpperCase() ?? '—'}</dd></div></dl>
   </li>
 }
 
-function BoardSkeleton() {
-  return <div className="lb-board-skeleton" role="status" aria-busy="true">
-    <span className="lb-sr-only">{t('lb.loading.board')}</span>
-    <div className="lb-skeleton-podium">{Array.from({ length: 3 }, (_, index) => <span className="lb-skeleton" key={index} />)}</div>
-    {Array.from({ length: 7 }, (_, index) => <div className="lb-skeleton-row" key={index}><span className="lb-skeleton" /><span className="lb-skeleton" /></div>)}
-  </div>
+const COLUMNS = ['rank', 'contributor', 'tokens', 'requests', 'topModel', 'topChannel', 'trend']
+
+/** Explicit roles keep the table readable once narrow screens restack it with CSS grid. */
+function BoardTable({ entries }: { entries: LeaderboardEntry[] }) {
+  return <table className="lb-table" role="table"><thead role="rowgroup"><tr role="row">
+    {COLUMNS.map(column => <th key={column} role="columnheader" scope="col" className={`is-${column}`}>{t(`lb.col.${column}`)}</th>)}</tr></thead>
+    <tbody role="rowgroup">{entries.map((entry, index) => {
+      const cells: ReactNode[] = [
+        exact(entry.rank), <><Avatar name={entryName(entry)} /><span title={entryName(entry)}>{entryName(entry)}</span></>,
+        <span title={exact(entry.tokens)}>{compact(entry.tokens)}</span>, exact(entry.requests),
+        <span title={entry.topModel ?? undefined}>{entry.topModel ?? '—'}</span>, entry.topChannel?.toUpperCase() ?? '—', <Trend value={entry.trend} />,
+      ]
+      return <tr role="row" key={`${entry.rank}:${index}`}>{COLUMNS.map((column, cell) =>
+        <td key={column} role="cell" className={`is-${column}`} data-label={t(`lb.col.${column}`)}>{cells[cell]}</td>)}</tr>
+    })}</tbody></table>
 }
 
-function EmptyBoard({ signedIn, contribute, publiclyVisible, onAction }: {
-  signedIn: boolean
-  contribute: boolean
-  publiclyVisible: boolean
-  onAction(): void
-}) {
-  const action = !signedIn ? t('lb.empty.signIn') : !contribute ? t('lb.empty.join') : !publiclyVisible ? t('lb.empty.goPublic') : t('lb.empty.settings')
-  return <div className="lb-empty">
-    <span className="lb-empty-icon"><Users size={24} weight="duotone" /></span>
-    <h3>{t('lb.empty.usersTitle')}</h3><p>{t('lb.empty.usersCopy')}</p>
-    <Button variant="outline" onClick={onAction}>{action}</Button>
-  </div>
-}
-
-function LeaderboardBoard({ filters, top, loading, error, status, me, onFilters, onRetry, onAction }: {
-  filters: LeaderboardFilters
-  top?: LeaderboardTop
-  loading: boolean
-  error: string
-  status?: LeaderboardStatus
-  me?: LeaderboardMe
-  onFilters(patch: Partial<LeaderboardFilters>): void
-  onRetry(): void
-  onAction(): void
-}) {
-  const entries = top?.entries ?? []
-  const signedIn = status?.signedIn === true
-  const contribute = status?.user?.contribute === true
-  const publiclyVisible = status?.user?.public === true && Boolean(status?.user?.nickname)
-  const myRank = me?.public === true && Number.isSafeInteger(me.rank) ? me.rank : null
-  const mine = (entry: LeaderboardEntry) => myRank !== null && entry.rank === myRank
-  return <Card className="lb-board" aria-busy={loading}>
-    <div className="lb-board-head">
-      <div><h2>{t('lb.board.title')}</h2><p>{t('lb.board.sub')}</p></div>
-      <Badge>{t.format('lb.board.count', { n: number(entries.length) })}</Badge>
-    </div>
-    <div className="lb-board-controls">
-      <div className="lb-tabs" role="group" aria-label={t('lb.tabs.period')}>
-        {PERIODS.map(period => <button key={period} type="button" aria-pressed={filters.period === period}
-          onClick={() => onFilters({ period })}>{t(PERIOD_KEYS[period])}</button>)}
-      </div>
-    </div>
-    {error && top && <div className="lb-board-error" role="alert"><CircleAlert size={15} /><span>{error}</span>
-      <Button variant="ghost" onClick={onRetry}>{t('lb.common.retry')}</Button></div>}
-    {loading && !top ? <BoardSkeleton />
-      : !top ? <div className="lb-empty"><span className="lb-empty-icon"><CircleAlert size={24} /></span>
-        <h3>{t('lb.board.unavailable')}</h3><p>{error || t('lb.board.unavailableHint')}</p>
-        <Button variant="outline" onClick={onRetry}><RefreshCw size={14} />{t('lb.common.retry')}</Button></div>
-        : entries.length === 0 ? <EmptyBoard signedIn={signedIn} contribute={contribute}
-          publiclyVisible={publiclyVisible} onAction={onAction} />
-        : <>
-          {loading && <span className="lb-refreshing" role="status">{t('lb.loading.board')}</span>}
-          <div className="lb-podium">{entries.slice(0, 3).map(entry =>
-            <PodiumCard key={entryKey(entry)} entry={entry} mine={mine(entry)} />)}</div>
-          {entries.length > 3 && <div className="lb-list-wrap">
-            <div className="lb-list-head" aria-hidden="true">
-              <span>{t('lb.col.rank')}</span><span /><span>{t('lb.col.contributor')}</span>
-              <span>{t('lb.col.tokens')}</span><span>{t('lb.col.trend')}</span>
-            </div>
-            <ol className="lb-list">
-              {entries.slice(3).map(entry => <BoardRow key={entryKey(entry)} entry={entry} mine={mine(entry)} />)}
-            </ol>
-          </div>}
-          <div className="lb-board-foot">
-            <span>{t.format('lb.board.showing', { n: number(Math.min(100, entries.length)) })}</span>
-            <span>{t.format('lb.board.generated', { time: when(top.generatedAt) })}</span>
-            {me?.rank && me.public && <span>{t.format('lb.board.yourRank', { rank: number(me.rank), total: number(me.participants ?? 0) })}</span>}
-          </div>
-        </>}
+function Board({ state, onPeriod, onRetry }: { state: LeaderboardState; onPeriod(period: string): void; onRetry(): void }) {
+  const { data, loading, error } = state.top as Part<LeaderboardTop>
+  const entries = data?.entries ?? []
+  const podium = entries.length >= 3 ? entries.slice(0, 3) : []
+  const rest = entries.slice(podium.length)
+  return <Card className="lb-board" aria-busy={loading || undefined}>
+    <div className="lb-board-head"><div><h2>{t('lb.board.title')}</h2><p>{t('lb.board.sub')}</p></div>
+      {data && <Badge>{t.format('lb.board.count', { n: exact(entries.length) })}</Badge>}</div>
+    <SegmentedControl className="lb-periods" aria-label={t('lb.tabs.period')} value={state.period} onValueChange={onPeriod}
+      options={LEADERBOARD_PERIODS.map(value => ({ value, label: periodName(value as LeaderboardPeriod) }))} />
+    {!data ? loading || state.loading ? <Skeleton label={t('lb.loading.board')} rows={6} />
+      : <Unavailable title={t('lb.board.unavailable')} failure={error} onRetry={onRetry} />
+      : <>
+        {error && <Alert failure={error} onRetry={onRetry} />}
+        {entries.length === 0 ? <div className="lb-empty"><Users size={24} weight="duotone" /><h3>{t('lb.board.emptyTitle')}</h3><p>{t('lb.board.emptyCopy')}</p></div> : <>
+          {podium.length > 0 && <ol className="lb-podium">{podium.map((entry, index) => <PodiumCard key={index} entry={entry} place={index + 1} />)}</ol>}
+          {rest.length > 0 && <BoardTable entries={rest} />}</>}
+        <p className="lb-note">{t.format('lb.board.generated', { time: when(data.generatedAt) })}</p>
+      </>}
   </Card>
 }
 
-function PersonalSkeleton() {
-  return <Card className="lb-personal" aria-busy="true">
-    <span className="lb-sr-only">{t('lb.loading.personal')}</span>
-    <div className="lb-skeleton lb-skeleton-title" /><div className="lb-skeleton-grid">{Array.from({ length: 4 }, (_, index) => <span className="lb-skeleton" key={index} />)}</div>
-    <div className="lb-skeleton lb-skeleton-chart" />
-  </Card>
+// ── settings ─────────────────────────────────────────────────────────────────
+
+const ISSUES = { short: 'lb.account.nicknameShort', long: 'lb.account.nicknameLong', format: 'lb.account.nicknameFormat', reserved: 'lb.account.nicknameReserved' }
+
+function DeleteDialog({ state, session, onClose }: { state: LeaderboardState; session: Session; onClose(): void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const busy = state.busy === 'delete'
+  const close = () => { if (!busy) onClose() }
+  // The trap focuses the first control, so Cancel comes before the red button.
+  useModalDialog(dialog, true, close)
+  const failure = state.actionError?.action === 'delete' ? state.actionError.failure : null
+  const unsure = failure && ['timeout', 'unavailable', 'unknown'].includes(failure.kind)
+  const left = useSecondsUntil(failure?.retryAt ?? null)
+  return <dialog ref={dialog} className="wb-dialog lb-delete" aria-modal="true" aria-labelledby="lb-delete-title" aria-describedby="lb-delete-copy" aria-busy={busy || undefined}
+    onCancel={event => { event.preventDefault(); close() }}>
+    <header><h2 id="lb-delete-title">{t('lb.delete.title')}</h2></header>
+    <div className="lb-delete-body"><p id="lb-delete-copy">{t('lb.delete.copy')}</p>
+      {failure && <p className="lb-note is-error" role="alert">{t.format(unsure ? 'lb.delete.unconfirmed' : 'lb.delete.failed', { reason: failureText(failure) })}</p>}</div>
+    <footer><Button variant="outline" disabled={busy} onClick={close}>{t('lb.common.cancel')}</Button>
+      <Button className="lb-danger" busy={busy} disabled={left > 0} onClick={() => void session.deleteAccount()}>
+        {!busy && <Trash2 size={14} />}{busy ? t('lb.delete.busy') : left > 0 ? t.format('lb.common.retryIn', { n: left }) : t('lb.delete.confirm')}</Button></footer>
+  </dialog>
 }
 
-function PersonalPanel({ status, me, period, loading, error, onRetry, onSignIn }: {
-  status?: LeaderboardStatus
-  me?: LeaderboardMe
-  period: LeaderboardPeriod
-  loading: boolean
-  error: string
-  onRetry(): void
-  onSignIn(): void
-}) {
-  if (!status?.signedIn) return <Card className="lb-personal lb-personal-locked" id="lb-personal">
-    <span className="lb-empty-icon"><ShieldCheck size={24} weight="duotone" /></span>
-    <div><h2>{t('lb.personal.lockedTitle')}</h2><p>{t('lb.personal.lockedCopy')}</p></div>
-    <Button variant="outline" onClick={onSignIn}><LogIn size={14} />{t('lb.auth.signIn')}</Button>
+function Settings({ state, session }: { state: LeaderboardState; session: Session }) {
+  const user = state.user!
+  const saved = user.nickname ?? ''
+  const [draft, setDraft] = useState(saved)
+  const [deleting, setDeleting] = useState(false)
+  useEffect(() => setDraft(saved), [saved])
+  const busy = state.busy !== ''
+  const issue = draft === '' ? null : leaderboardNicknameIssue(draft)
+  const keep = draft === '' && user.public
+  const canPublish = user.contribute && draft !== '' && !issue
+  const save = (event: FormEvent) => { event.preventDefault(); void session.saveNickname(draft) }
+  return <Card className="lb-settings">
+    <div className="lb-board-head"><div><h2>{t('lb.account.title')}</h2><p>{saved || t('lb.account.member')}</p></div>
+      <Badge tone={user.public ? 'success' : user.contribute ? 'blue' : 'neutral'} dot>
+        {t(user.public ? 'lb.account.statePublic' : user.contribute ? 'lb.account.stateAnonymous' : 'lb.account.stateOff')}</Badge></div>
+    <div className="lb-switch"><div><strong>{t('lb.account.contribute')}</strong><p id="lb-contribute-hint">{t('lb.account.contributeHint')}</p></div>
+      <Switch checked={user.contribute} disabled={busy} aria-busy={state.busy === 'contribute' || undefined} aria-label={t('lb.account.contribute')}
+        aria-describedby="lb-contribute-hint" onCheckedChange={next => void session.setContribute(next)} /></div>
+    <div className="lb-switch"><div><strong>{t('lb.account.public')}</strong><p id="lb-public-hint">{user.public || canPublish ? t('lb.account.publicHint') : t('lb.account.publicBlocked')}</p></div>
+      <Switch checked={user.public} disabled={busy || (!user.public && !canPublish)} aria-busy={state.busy === 'public' || undefined} aria-label={t('lb.account.public')}
+        aria-describedby="lb-public-hint" onCheckedChange={next => void session.setPublic(next, draft)} /></div>
+    <form className="lb-nickname" onSubmit={save}><label htmlFor="lb-nickname">{t('lb.account.nickname')}</label>
+      <div><Input id="lb-nickname" value={draft} disabled={busy} invalid={Boolean(issue) || keep} autoComplete="off" spellCheck={false}
+        placeholder={t('lb.account.nicknamePlaceholder')} aria-describedby="lb-nickname-hint" onChange={event => setDraft(event.target.value)} />
+        <Button type="submit" variant="outline" busy={state.busy === 'nickname'} disabled={busy || Boolean(issue) || keep || draft === saved}>
+          {state.busy === 'nickname' ? t('lb.account.saving') : t('lb.account.save')}</Button></div>
+      <p id="lb-nickname-hint" className={`lb-note${issue || keep ? ' is-error' : ''}`}>{keep ? t('lb.account.nicknameKeep') : issue ? t(ISSUES[issue]) : t('lb.account.nicknameHint')}</p></form>
+    <div className="lb-account-row"><Button variant="ghost" disabled={busy} onClick={() => void session.logout()}><LogOut size={14} />{t('lb.account.logout')}</Button></div>
+    <div className="lb-account-row"><p>{t('lb.account.deleteHint')}</p>
+      <Button variant="outline" className="lb-danger-outline" disabled={busy} onClick={() => { session.dismiss(); setDeleting(true) }}><Trash2 size={14} />{t('lb.account.delete')}</Button></div>
+    {deleting && <DeleteDialog state={state} session={session} onClose={() => { session.dismiss(); setDeleting(false) }} />}
   </Card>
-  if (loading && !me) return <div id="lb-personal"><PersonalSkeleton /></div>
-  if (!me) return <Card className="lb-personal" id="lb-personal"><div className="lb-personal-error">
-    <CircleAlert size={18} /><div><h2>{t('lb.personal.unavailable')}</h2><p>{error || t('lb.personal.unavailableHint')}</p></div>
-    <Button variant="outline" onClick={onRetry}>{t('lb.common.retry')}</Button></div></Card>
-
-  const personal = me.personal
-  const days = personal.days ?? []
-  const dayMax = Math.max(1, ...days.map(day => finite(day.tokens)))
-  const models = [...(personal.models ?? [])].sort((left, right) => finite(right.tokens) - finite(left.tokens))
-  const success = personal.success
-  const successText = success.rate === null || success.rate === undefined ? '—' : `${Math.round(finite(success.rate) * 1000) / 10}%`
-  const hasUsage = finite(personal.totals?.all?.tokens) > 0 || finite(personal.totals?.all?.requests) > 0
-  const periodRows = [
-    { id: 'today', label: t('lb.period.today'), total: personal.totals?.today },
-    { id: 'week', label: t('lb.period.week'), total: personal.totals?.week },
-    { id: 'month', label: t('lb.period.month'), total: personal.totals?.month },
-    { id: 'all', label: t('lb.period.all'), total: personal.totals?.all },
-  ]
-
-  return <Card className="lb-personal" id="lb-personal">
-    <div className="lb-personal-head"><div><span className="lb-kicker">{t('lb.personal.kicker')}</span><h2>{t('lb.personal.title')}</h2>
-      <p>{t('lb.personal.sub')}</p></div><div className="lb-personal-badges">
-      <Badge tone={me.public ? 'success' : 'neutral'} dot>{me.public ? t('lb.account.publicOn') : t('lb.personal.notRanked')}</Badge>
-      <Badge>{t('lb.personal.localOnly')}</Badge></div></div>
-    {error && <div className="lb-inline-alert" role="alert"><CircleAlert size={15} /><span>{error}</span>
-      <Button variant="ghost" onClick={onRetry}>{t('lb.common.retry')}</Button></div>}
-    <div className="lb-personal-rank">
-      {me.public ? me.rank ? <span>{t.format('lb.personal.rankFor', { rank: number(me.rank), total: number(me.participants ?? 0), period: t(PERIOD_KEYS[period]) })}</span>
-        : <span>{me.rankError ? t('lb.rank.unavailable') : t('lb.rank.noRank')}</span>
-        : <span>{t('lb.personal.notRankedLong')}</span>}
-      <small>{t.format('lb.personal.asOf', { time: when(personal.asOf), zone: personal.timeZone || 'UTC+8' })}</small>
-    </div>
-    <div className="lb-personal-totals">
-      {periodRows.map(row => <div key={row.id}><span>{row.label}</span><strong title={number(finite(row.total?.tokens))}>{compact(finite(row.total?.tokens))}</strong>
-        <small>{t.format('lb.personal.requests', { n: number(finite(row.total?.requests)) })}</small></div>)}
-    </div>
-    <div className="lb-personal-facts">
-      <div><span>{t('lb.personal.success')}</span><strong>{successText}</strong>
-        <small>{t.format('lb.personal.successDetail', { calls: number(finite(success.calls)), failed: number(finite(success.failed)) })}</small></div>
-      <div><span>{t('lb.personal.topModel')}</span><strong title={personal.topModel?.name ?? undefined}>{personal.topModel?.name ?? '—'}</strong>
-        <small>{personal.topModel ? t.format('lb.personal.topDetail', { tokens: compact(finite(personal.topModel.tokens)), calls: number(finite(personal.topModel.calls)) }) : t('lb.personal.noUsage')}</small></div>
-      <div><span>{t('lb.personal.topChannel')}</span><strong title={personal.topChannel?.name ?? undefined}>{personal.topChannel?.name ?? '—'}</strong>
-        <small>{personal.topChannel ? t.format('lb.personal.topDetail', { tokens: compact(finite(personal.topChannel.tokens)), calls: number(finite(personal.topChannel.calls)) }) : t('lb.personal.noUsage')}</small></div>
-    </div>
-    {hasUsage && !personal.trustedDays && <p className="lb-inline-note is-warn"><Info size={14} />{t('lb.personal.approximate')}</p>}
-    {finite(personal.unknownCalls) > 0 && <p className="lb-inline-note"><Info size={14} />{t.format('lb.personal.unknownCalls', { n: number(finite(personal.unknownCalls)) })}</p>}
-    <div className="lb-personal-grid">
-      <section className="lb-personal-chart-panel" aria-labelledby="lb-personal-chart-title">
-        <div className="lb-viz-head"><h3 id="lb-personal-chart-title"><BarChart3 size={14} />{t('lb.personal.chartTitle')}</h3>
-          <span>{t.format('lb.personal.chartSub', { n: number(days.length) })}</span></div>
-        <div className="lb-personal-chart-scroll">
-          <div className="lb-personal-chart" role="group" aria-label={t.format('lb.personal.chartAria', { from: days[0]?.day ?? '—', to: days[days.length - 1]?.day ?? '—' })}>
-            {days.map((day, index) => {
-              const height = dayMax > 0 && finite(day.tokens) > 0 ? Math.max(3, (finite(day.tokens) / dayMax) * 100) : 0
-              return <div className="lb-personal-day" key={day.day} tabIndex={0} aria-label={t.format('lb.personal.dayAria', { day: day.day, tokens: number(finite(day.tokens)) })}>
-                <span className="lb-personal-track"><span className={height ? '' : 'is-zero'} style={{ height: `${height}%` }} /></span>
-                <span className="lb-personal-date">{index === 0 || index === days.length - 1 || index % 5 === 0 ? day.day.slice(5).replace('-', '/') : ''}</span>
-              </div>
-            })}
-          </div>
-        </div>
-        {days.every(day => finite(day.tokens) === 0) && <p className="lb-inline-empty">{t('lb.personal.chartEmpty')}</p>}
-      </section>
-      <section className="lb-personal-models" aria-labelledby="lb-personal-models-title">
-        <div className="lb-viz-head"><h3 id="lb-personal-models-title"><Boxes size={14} />{t('lb.personal.modelsTitle')}</h3>
-          <span>{t.format('lb.personal.modelsCount', { n: number(models.length) })}</span></div>
-        {models.length === 0 ? <p className="lb-inline-empty">{t('lb.personal.modelsEmpty')}</p>
-          : <ul className="lb-model-share">{models.map(model => <li key={model.name}>
-            <div><span className="lb-share-name" title={model.name}>{model.name}</span><span>{shareLabel(model.share)}</span></div>
-            <span className="lb-model-share-track" aria-hidden="true"><span style={{ width: `${sharePercent(finite(model.share))}%` }} /></span>
-            <small>{t.format('lb.personal.modelMeta', { tokens: compact(finite(model.tokens)), calls: number(finite(model.calls)) })}</small>
-          </li>)}</ul>}
-      </section>
-    </div>
-    {loading && <span className="lb-refreshing" role="status">{t('lb.loading.personal')}</span>}
-  </Card>
-}
-
-function DevicePanel({ phase, device, error, onCancel, onRetry }: {
-  phase: AuthPhase
-  device?: LeaderboardDevice
-  error: string
-  onCancel(): void
-  onRetry(): void
-}) {
-  if (phase === 'starting') return <div className="lb-device is-starting" role="status">
-    <span className="ui-spinner" aria-hidden="true" /><div><strong>{t('lb.auth.starting')}</strong><p>{t('lb.auth.startingHint')}</p></div></div>
-  if (phase === 'expired' || phase === 'denied') return <div className="lb-device is-ended" role="alert">
-    <CircleAlert size={18} /><div><strong>{phase === 'expired' ? t('lb.auth.expired') : t('lb.auth.denied')}</strong>
-      <p>{phase === 'expired' ? t('lb.auth.expiredHint') : t('lb.auth.deniedHint')}</p></div>
-    <Button variant="outline" onClick={onRetry}>{t('lb.auth.tryAgain')}</Button></div>
-  if (phase === 'error') return <div className="lb-device is-ended" role="alert">
-    <CircleAlert size={18} /><div><strong>{t('lb.auth.failed')}</strong><p>{error || t('lb.auth.failedHint')}</p></div>
-    <Button variant="outline" onClick={onRetry}>{t('lb.auth.tryAgain')}</Button></div>
-  if (!device) return null
-  const href = safeHttpUrl(device.verificationUri)
-  return <div className="lb-device" role="status">
-    <div className="lb-device-head"><div><span>{t('lb.auth.codeLabel')}</span><strong>{device.userCode}</strong></div>
-      <span className="lb-device-wait"><span className="status-dot" />{t('lb.auth.waiting')}</span></div>
-    <p>{t('lb.auth.codeHint')}</p>
-    {href && <code className="lb-device-url">{href}</code>}
-    <div className="lb-device-actions">
-      {href ? <a className="ui-button ui-button-outline lb-device-link" href={href} target="_blank" rel="noreferrer noopener">
-        <ExternalLink size={14} />{t('lb.auth.open')}</a> : <span className="lb-device-link-fallback">{t('lb.auth.openFallback')}</span>}
-      <span>{t.format('lb.auth.expires', { time: when(device.expiresAt) })}</span>
-      <Button variant="ghost" onClick={onCancel}>{t('lb.auth.cancel')}</Button>
-    </div>
-  </div>
-}
-
-function AccountPanel({ status, statusLoading, statusError, onRetryStatus, form, nicknameInvalid,
-  onContribute, onPublic, onNickname, onSave, saving, onLogout, loggingOut,
-  onDelete, deleting, confirmDelete, onConfirmDelete, onCancelDelete, authPhase, authDevice,
-  authError, onStartLogin, onCancelLogin, accountRef }: {
-  status?: LeaderboardStatus
-  statusLoading: boolean
-  statusError: string
-  onRetryStatus(): void
-  form: AccountForm
-  nicknameInvalid: string | null
-  onContribute(next: boolean): void
-  onPublic(next: boolean): void
-  onNickname(value: string): void
-  onSave(event: FormEvent<HTMLFormElement>): void
-  saving: boolean
-  onLogout(): void
-  loggingOut: boolean
-  onDelete(): void
-  deleting: boolean
-  confirmDelete: boolean
-  onConfirmDelete(): void
-  onCancelDelete(): void
-  authPhase: AuthPhase
-  authDevice?: LeaderboardDevice
-  authError: string
-  onStartLogin(): void
-  onCancelLogin(): void
-  accountRef: React.RefObject<HTMLDivElement | null>
-}) {
-  const signedIn = status?.signedIn === true
-  const configured = status?.configured !== false && status?.localOnly !== true
-  const nicknameMessage = nicknameError(nicknameInvalid)
-  const publicBlocked = !form.contribute || !form.nickname.trim() || Boolean(nicknameInvalid)
-  const saveDisabled = saving || (Boolean(form.nickname) && Boolean(nicknameInvalid)) || (form.public && publicBlocked)
-  const publicLabel = form.contribute ? form.public ? t('lb.account.publicOn') : t('lb.account.publicOff') : t('lb.account.anonymous')
-  return <Card className="lb-account" id="lb-account" ref={accountRef}>
-    <div className="lb-account-head"><div><span className="lb-kicker">{t('lb.account.kicker')}</span>
-      <h2>{signedIn ? t('lb.account.title') : t('lb.auth.title')}</h2>
-      <p>{signedIn ? t('lb.account.sub') : t('lb.auth.sub')}</p></div>
-      {signedIn && <Badge tone={form.contribute ? form.public ? 'success' : 'blue' : 'neutral'} dot>{publicLabel}</Badge>}</div>
-    {statusLoading && !status ? <div className="lb-account-skeleton" role="status"><span className="lb-sr-only">{t('lb.loading.account')}</span>
-      <span className="lb-skeleton" /><span className="lb-skeleton" /><span className="lb-skeleton" /></div> : null}
-    {statusError && !status && <div className="lb-inline-alert" role="alert"><CircleAlert size={15} /><span>{statusError}</span>
-      <Button variant="ghost" onClick={onRetryStatus}>{t('lb.common.retry')}</Button></div>}
-    {statusError && status && <div className="lb-inline-alert" role="alert"><CircleAlert size={15} /><span>{statusError}</span>
-      <Button variant="ghost" onClick={onRetryStatus}>{t('lb.common.retry')}</Button></div>}
-    {status?.configured === false && <p className="lb-inline-note"><Info size={14} />{t('lb.account.notConfigured')}</p>}
-    {status?.localOnly && <p className="lb-inline-note"><Info size={14} />{t('lb.account.localOnly')}</p>}
-    {!signedIn ? <div className="lb-signed-out">
-      {authPhase === 'idle' ? <div className="lb-sign-in-cta">
-        <p>{t('lb.auth.copy')}</p>
-        <Button onClick={onStartLogin} disabled={!configured}>
-          <LogIn size={15} />{t('lb.auth.signIn')}</Button>
-      </div> : null}
-      {authPhase === 'pending' && authError && <div className="lb-inline-alert" role="alert"><CircleAlert size={15} /><span>{authError}</span></div>}
-      <DevicePanel phase={authPhase} device={authDevice} error={authError} onCancel={onCancelLogin} onRetry={onStartLogin} />
-      <p className="lb-security-note"><ShieldCheck size={14} />{t('lb.auth.security')}</p>
-    </div> : <div className="lb-sharing">
-      <div className="lb-account-user"><Avatar name={form.nickname || t('lb.account.member')} />
-        <div><strong>{form.nickname || t('lb.account.member')}</strong><small>{status?.user?.createdAt ? t.format('lb.account.joined', { time: when(status.user.createdAt) }) : t('lb.auth.signedIn')}</small></div>
-        <Badge>{publicLabel}</Badge></div>
-      <form className="lb-consent-form" onSubmit={onSave}>
-        <div className="lb-switch-row">
-          <div><strong>{t('lb.account.contribute')}</strong><p id="lb-contribute-hint">{t('lb.account.contributeHint')}</p></div>
-          <Switch checked={form.contribute} disabled={saving} aria-label={t('lb.account.contribute')}
-            aria-describedby="lb-contribute-hint" onCheckedChange={onContribute} />
-        </div>
-        <div className="lb-switch-row">
-          <div><strong>{t('lb.account.public')}</strong><p id="lb-public-hint">{publicBlocked ? t('lb.account.publicBlocked') : t('lb.account.publicHint')}</p></div>
-          <Switch checked={form.public} disabled={saving || (!form.public && publicBlocked)} aria-label={t('lb.account.public')}
-            aria-describedby="lb-public-hint" onCheckedChange={onPublic} />
-        </div>
-        <label className="lb-field"><span>{t('lb.account.nickname')}</span>
-          <Input value={form.nickname} disabled={saving} autoComplete="nickname" spellCheck={false}
-            placeholder={t('lb.account.nicknamePlaceholder')} aria-invalid={Boolean(nicknameInvalid) || undefined}
-            aria-describedby="lb-nickname-hint" onChange={event => onNickname(event.target.value)} />
-          <small id="lb-nickname-hint" className={nicknameInvalid ? 'is-invalid' : undefined}>
-            {nicknameInvalid && (form.nickname || form.public) ? nicknameMessage : t('lb.account.nicknameHint')}</small>
-        </label>
-        <div className="lb-form-actions"><Button type="submit" busy={saving} disabled={saveDisabled}>
-          {saving ? t('lb.account.saving') : t('lb.account.save')}</Button>
-        </div>
-      </form>
-      {status?.lastError && <div className="lb-inline-alert" role="alert"><CircleAlert size={15} />
-        <span>{t.format('lb.account.lastError', { message: status.lastError.message })}</span></div>}
-      <div className="lb-account-actions">
-        <Button variant="ghost" onClick={onLogout} busy={loggingOut} disabled={deleting}>
-          <LogOut size={14} />{loggingOut ? t('lb.account.loggingOut') : t('lb.account.logout')}</Button>
-      </div>
-      <div className="lb-danger">
-        <div><strong>{t('lb.account.delete')}</strong><p>{t('lb.account.deleteHint')}</p></div>
-        {confirmDelete ? <div className="lb-delete-confirm" role="group" aria-labelledby="lb-delete-question">
-          <p id="lb-delete-question">{t('lb.account.deleteConfirm')}</p>
-          <div><Button variant="outline" className="lb-danger-button" busy={deleting} onClick={onConfirmDelete}>
-            <Trash2 size={14} />{deleting ? t('lb.account.deleting') : t('lb.account.confirmDelete')}</Button>
-            <Button variant="ghost" onClick={onCancelDelete} disabled={deleting}>{t('lb.common.cancel')}</Button></div>
-        </div> : <Button variant="outline" className="lb-danger-button" onClick={onDelete} disabled={deleting}>
-          <Trash2 size={14} />{t('lb.account.deleteAction')}</Button>}
-      </div>
-    </div>}
-  </Card>
-}
-
-function RankDock({ status, me, period, loading, error, onRetry, onOpen }: {
-  status?: LeaderboardStatus
-  me?: LeaderboardMe
-  period: LeaderboardPeriod
-  loading: boolean
-  error: string
-  onRetry(): void
-  onOpen(): void
-}) {
-  if (!status?.signedIn || loading) return null
-  if (me?.public && me.rank !== null && me.rank !== undefined && me.rank <= 100) return null
-  const name = status.user?.nickname?.trim() || t('lb.account.member')
-  return <aside className="lb-rank-dock" aria-live="polite">
-    <Avatar name={name} />
-    <div className="lb-rank-copy"><span>{t.format('lb.rank.kickerFor', { period: t(PERIOD_KEYS[period]) })}</span>
-      {error ? <strong>{t('lb.rank.unavailable')}</strong>
-        : !me ? <strong>{t('lb.rank.loading')}</strong>
-          : !me.public ? <strong>{t('lb.rank.notPublic')}</strong>
-            : me.rankError ? <strong>{t('lb.rank.unavailable')}</strong>
-              : me.rank === null || me.rank === undefined ? <strong>{t('lb.rank.noRank')}</strong>
-              : <strong>{t.format('lb.rank.position', { rank: number(me.rank), total: number(me.participants ?? 0) })}</strong>}
-      </div>
-    {error ? <Button variant="ghost" onClick={onRetry}>{t('lb.common.retry')}</Button> : null}
-    <Button variant="outline" onClick={onOpen}>{t('lb.rank.open')}</Button>
-  </aside>
 }
 
 export function Leaderboard({ host, active }: { host: Host; active: boolean }) {
-  const [filters, setFilters] = useState<LeaderboardFilters>(() => readLeaderboardFilters(window.location.search) as LeaderboardFilters)
-  const [reload, setReload] = useState(0)
-  const [status, setStatus] = useState<LeaderboardStatus>()
-  const [statusLoading, setStatusLoading] = useState(true)
-  const [statusError, setStatusError] = useState('')
-  const [overview, setOverview] = useState<LeaderboardOverview>()
-  const [overviewLoading, setOverviewLoading] = useState(true)
-  const [overviewError, setOverviewError] = useState('')
-  const [topState, setTopState] = useState<TopState>({ key: '', loading: true, error: '' })
-  const [meState, setMeState] = useState<MeState>({ loading: false, error: '' })
-  const [form, setForm] = useState<AccountForm>({ contribute: false, public: false, nickname: '' })
-  const [formDirty, setFormDirty] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [loggingOut, setLoggingOut] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [authPhase, setAuthPhase] = useState<AuthPhase>('idle')
-  const [authDevice, setAuthDevice] = useState<LeaderboardDevice>()
-  const [authError, setAuthError] = useState('')
-  const [message, setMessage] = useState('')
-  const [actionError, setActionError] = useState('')
-  const accountRef = useRef<HTMLDivElement>(null)
-  const topKey = filters.period
-  const meKey = filters.period
-  const signedIn = status?.signedIn === true
-  const nicknameInvalid = form.nickname ? nicknameIssue(form.nickname) : null
-
+  const session = useMemo(() => createLeaderboardSession({
+    period: readLeaderboardPeriod(window.location.search),
+    // A leaderboard 401 carries its own code. Only a console 401 may sign the console out.
+    call: (path, body, { signal, timeoutMs }) => management(`/leaderboard${path}`, body, signal, { timeoutMs, sessionOnly401: true }),
+  }), [])
+  const state = useSyncExternalStore(session.subscribe, session.getState)
   useEffect(() => {
-    const pop = () => setFilters(readLeaderboardFilters(window.location.search) as LeaderboardFilters)
+    if (!active) return
+    const visible = () => { if (!document.hidden) session.visible() }
+    session.open()
+    document.addEventListener('visibilitychange', visible)
+    return () => { document.removeEventListener('visibilitychange', visible); session.close() }
+  }, [active, session])
+  useEffect(() => {
+    const pop = () => session.setPeriod(readLeaderboardPeriod(window.location.search))
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
-  }, [])
-
-  useEffect(() => {
-    if (!active) return
-    const controller = new AbortController()
-    setStatusLoading(true)
-    host.request<LeaderboardStatus>('/leaderboard/status', undefined, 15000, controller.signal)
-      .then(value => { if (!controller.signal.aborted) { setStatus(value); setStatusError('') } })
-      .catch(reason => { if (!controller.signal.aborted) setStatusError(requestMessage(reason, t('lb.error.status'))) })
-      .finally(() => { if (!controller.signal.aborted) setStatusLoading(false) })
-    return () => controller.abort()
-  }, [active, host, reload])
-
-  useEffect(() => {
-    if (!active) return
-    const controller = new AbortController()
-    setOverviewLoading(true)
-    host.request<LeaderboardOverview>('/leaderboard/overview', undefined, 20000, controller.signal)
-      .then(value => { if (!controller.signal.aborted) { setOverview(value); setOverviewError('') } })
-      .catch(reason => { if (!controller.signal.aborted) setOverviewError(requestMessage(reason, t('lb.error.overview'))) })
-      .finally(() => { if (!controller.signal.aborted) setOverviewLoading(false) })
-    return () => controller.abort()
-  }, [active, host, reload])
-
-  useEffect(() => {
-    if (!active) return
-    const controller = new AbortController()
-    setTopState(previous => previous.key === topKey
-      ? { ...previous, loading: true, error: '' }
-      : { key: topKey, loading: true, error: '' })
-    const query = new URLSearchParams({ period: filters.period })
-    host.request<LeaderboardTop>(`/leaderboard/top?${query.toString()}`, undefined, 20000, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setTopState({ key: topKey, data: value, loading: false, error: '' }) })
-      .catch(reason => { if (!controller.signal.aborted) setTopState(previous => ({
-        key: topKey, data: previous.key === topKey ? previous.data : undefined,
-        loading: false, error: requestMessage(reason, t('lb.error.board')),
-      })) })
-    return () => controller.abort()
-  }, [active, filters.period, host, reload, topKey])
-
-  useEffect(() => {
-    if (!active || !signedIn) { setMeState({ loading: false, error: '' }); return }
-    const controller = new AbortController()
-    setMeState(previous => previous.key === meKey
-      ? { ...previous, loading: true, error: '' }
-      : { key: meKey, loading: true, error: '' })
-    const query = new URLSearchParams({ period: filters.period })
-    host.request<LeaderboardMe>(`/leaderboard/me?${query.toString()}`, undefined, 20000, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setMeState({ key: meKey, data: value, loading: false, error: '' }) })
-      .catch(reason => { if (!controller.signal.aborted) setMeState({ key: meKey, loading: false, error: requestMessage(reason, t('lb.error.personal')) }) })
-    return () => controller.abort()
-  }, [active, filters.period, host, meKey, reload, signedIn])
-
-  useEffect(() => {
-    if (!status?.signedIn) {
-      setForm({ contribute: false, public: false, nickname: '' })
-      setFormDirty(false)
-      return
-    }
-    if (!status.user || formDirty) return
-    setForm({ contribute: Boolean(status.user.contribute), public: Boolean(status.user.public), nickname: status.user.nickname ?? '' })
-  }, [status?.signedIn, status?.user?.contribute, status?.user?.public, status?.user?.nickname, formDirty])
-
-  useEffect(() => {
-    if (!status?.device) return
-    const device = status.device
-    setAuthDevice(previous => previous?.userCode === device.userCode ? { ...previous, ...device } : device)
-    setAuthPhase(previous => previous === 'idle' || previous === 'starting' ? 'pending' : previous)
-    setAuthError('')
-  }, [status?.device?.userCode, status?.device?.expiresAt, status?.device?.interval, status?.device?.verificationUri])
-
-  useEffect(() => {
-    if (!active || authPhase !== 'pending' || !authDevice) return
-    let cancelled = false
-    let timer: number | undefined
-    const wait = () => Math.max(3, Number(authDevice.interval) || 5) * 1000
-    const poll = async () => {
-      if (cancelled) return
-      if (Date.now() >= authDevice.expiresAt) {
-        setAuthDevice(undefined)
-        setAuthPhase('expired')
-        return
-      }
-      if (document.hidden) { timer = window.setTimeout(poll, wait()); return }
-      try {
-        const result = await host.request<AuthPoll>('/leaderboard/auth/poll', undefined, 15000)
-        if (cancelled) return
-        if (result.status === 'ok') {
-          setAuthDevice(undefined)
-          setAuthPhase('idle')
-          setAuthError('')
-          if (result.user) setStatus(previous => previous ? { ...previous, signedIn: true, user: result.user ?? null, device: null } : previous)
-          setMessage(t('lb.auth.success'))
-          setReload(value => value + 1)
-        } else if (result.status === 'pending') {
-          timer = window.setTimeout(poll, Math.max(3, Number(result.interval) || Number(authDevice.interval) || 5) * 1000)
-        } else {
-          setAuthDevice(undefined)
-          setAuthPhase(result.status)
-        }
-      } catch (reason) {
-        if (!cancelled) {
-          setAuthPhase('error')
-          setAuthError(requestMessage(reason, t('lb.error.authPoll')))
-        }
-      }
-    }
-    timer = window.setTimeout(poll, wait())
-    return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [active, authDevice?.expiresAt, authDevice?.interval, authDevice?.userCode, authPhase, host])
-
-  useEffect(() => {
-    if (!active) return
-    const timer = window.setInterval(() => { if (!document.hidden) setReload(value => value + 1) }, 60000)
-    return () => window.clearInterval(timer)
-  }, [active])
-
-  const changeFilters = useCallback((patch: Partial<LeaderboardFilters>) => {
-    const next = { ...filters, ...patch }
-    const url = leaderboardFilterUrl(window.location.href, next)
-    if (url.href !== window.location.href) history.replaceState(history.state, '', url)
-    startTransition(() => setFilters(next))
-  }, [filters])
-
-  const refresh = useCallback(() => {
-    setMessage('')
-    setActionError('')
-    setReload(value => value + 1)
-  }, [])
-
-  const focusAccount = useCallback((focus = true) => {
-    const target = accountRef.current
-    if (!target) return
-    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-    target.scrollIntoView({ block: 'start', behavior })
-    if (focus) window.setTimeout(() => target.querySelector<HTMLElement>('button, input')?.focus({ preventScroll: true }), 0)
-  }, [])
-
-  const startLogin = async () => {
-    if (authPhase === 'starting' || authPhase === 'pending' || status?.configured === false || status?.localOnly) return
-    setAuthPhase('starting')
-    setAuthError('')
-    setMessage('')
-    try {
-      const device = await host.request<LeaderboardDevice>('/leaderboard/auth/start', {}, 20000)
-      setAuthDevice(device)
-      setAuthPhase('pending')
-    } catch (reason) {
-      setAuthPhase('error')
-      setAuthError(requestMessage(reason, t('lb.error.authStart')))
-    }
-  }
-
-  const cancelLogin = async () => {
-    setAuthError('')
-    try {
-      await host.request('/leaderboard/auth/cancel', {}, 15000)
-      setAuthDevice(undefined)
-      setAuthPhase('idle')
-    } catch (reason) {
-      setAuthError(requestMessage(reason, t('lb.error.authCancel')))
-    }
-  }
-
-  const updateContribute = (next: boolean) => {
-    setFormDirty(true)
-    setForm(current => ({ ...current, contribute: next, public: next ? current.public : false }))
-  }
-
-  const updatePublic = (next: boolean) => {
-    setFormDirty(true)
-    setForm(current => ({ ...current, public: next }))
-  }
-
-  const updateNickname = (nickname: string) => {
-    setFormDirty(true)
-    setForm(current => ({ ...current, nickname }))
-  }
-
-  const saveConsent = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (saving) return
-    const nickname = form.nickname.trim()
-    const issue = form.nickname ? nicknameIssue(form.nickname) : null
-    if ((form.nickname && issue) || (form.public && (!form.contribute || issue || !nickname))) {
-      setActionError(nicknameError(issue) || t('lb.account.publicBlocked'))
-      return
-    }
-    setSaving(true)
-    setActionError('')
-    setMessage('')
-    try {
-      const result = await host.request<{ user: LeaderboardProfile }>('/leaderboard/consent', {
-        contribute: form.contribute,
-        public: form.contribute ? form.public : false,
-        nickname: nickname || null,
-      }, 20000)
-      setStatus(previous => previous ? { ...previous, user: result.user } : previous)
-      setForm({ contribute: Boolean(result.user.contribute), public: Boolean(result.user.public), nickname: result.user.nickname ?? '' })
-      setFormDirty(false)
-      setMessage(t('lb.account.saved'))
-      setReload(value => value + 1)
-    } catch (reason) {
-      setActionError(requestMessage(reason, t('lb.error.consent')))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const logout = async () => {
-    if (loggingOut || deleting) return
-    setLoggingOut(true)
-    setActionError('')
-    setMessage('')
-    try {
-      await host.request('/leaderboard/logout', {}, 15000)
-      setStatus(previous => previous ? { ...previous, signedIn: false, user: null, device: null } : previous)
-      setMeState({ loading: false, error: '' })
-      setAuthDevice(undefined)
-      setAuthPhase('idle')
-      setConfirmDelete(false)
-      setMessage(t('lb.account.loggedOut'))
-      setReload(value => value + 1)
-    } catch (reason) {
-      setActionError(requestMessage(reason, t('lb.error.logout')))
-    } finally {
-      setLoggingOut(false)
-    }
-  }
-
-  const deleteData = async () => {
-    if (deleting || loggingOut) return
-    setDeleting(true)
-    setActionError('')
-    setMessage('')
-    try {
-      await host.request('/leaderboard/delete', {}, 30000)
-      setStatus(previous => previous ? {
-        ...previous, signedIn: false, user: null, device: null, lastError: null,
-      } : previous)
-      setMeState({ loading: false, error: '' })
-      setAuthDevice(undefined)
-      setAuthPhase('idle')
-      setConfirmDelete(false)
-      setForm({ contribute: false, public: false, nickname: '' })
-      setFormDirty(false)
-      setMessage(t('lb.account.deleted'))
-      setReload(value => value + 1)
-    } catch (reason) {
-      setActionError(requestMessage(reason, t('lb.error.delete')))
-    } finally {
-      setDeleting(false)
-    }
-  }
-
-  const join = () => {
-    focusAccount(false)
-    if (!signedIn && status?.configured !== false && !status?.localOnly) void startLogin()
-  }
-
-  const openRank = () => {
-    if (meState.data?.public) {
-      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-      document.getElementById('lb-personal')?.scrollIntoView({ block: 'start', behavior })
-      return
-    }
-    focusAccount()
-  }
+  }, [session])
 
   if (!active) return null
-  const top = topState.key === topKey ? topState.data : undefined
-  const topError = topState.key === topKey ? topState.error : ''
-  const topLoading = topState.key !== topKey || topState.loading
-  const currentMe = meState.key === meKey ? meState : undefined
-  const me = signedIn ? currentMe?.data : undefined
-  const meLoading = signedIn && !me && (!currentMe || currentMe.loading)
-  const meError = signedIn ? currentMe?.error ?? '' : ''
-  const stale = Boolean(overview?.stale || top?.stale)
-  const publicDegraded = Boolean(overviewError || topError)
-  const publicUnavailable = Boolean((overviewError && !overview) || (topError && !top))
-  const refreshing = statusLoading || overviewLoading || topLoading || meLoading
-  const showRankDock = signedIn && !meLoading && (Boolean(meError) || !me || !me.public || me.rank === null || me.rank === undefined || me.rank > 100)
-  const staleTime = top?.fetchedAt || overview?.fetchedAt
-    || (top?.generatedAt && Date.parse(top.generatedAt)) || overview?.generatedAt
-  const serviceTone = stale || publicDegraded ? 'warning' : !status || status.configured === false ? 'neutral' : 'success'
-  const serviceLabel = stale ? t('lb.status.stale')
-    : publicUnavailable ? t('lb.status.unavailable')
-      : publicDegraded ? t('lb.status.degraded')
-        : !status ? statusError ? t('lb.status.unknown') : t('lb.status.connecting')
-          : status.configured === false ? t('lb.status.notConfigured') : t('lb.status.live')
-
-  return <div className={`lb-page${showRankDock ? ' has-rank-dock' : ''}`} data-testid="leaderboard-ready">
-    <header className="dashboard-heading lb-heading">
+  const { view, busy, notice, actionError } = state
+  const refresh = () => void session.refresh()
+  const refreshing = state.loading || state.top.loading || state.rank.loading || state.overview.loading
+  const changePeriod = (period: string) => {
+    const url = leaderboardPeriodUrl(window.location.href, period)
+    if (url.href !== window.location.href) history.replaceState(history.state, '', url)
+    session.setPeriod(period)
+  }
+  return <div className="lb-page" data-testid="leaderboard-ready" data-view={view}>
+    <header className="dashboard-heading">
       <div><div className="heading-eyebrow">{t('lb.eyebrow')}</div><h1>{t('lb.title')}</h1><p>{t('lb.sub')}</p></div>
-      <div className="lb-head-actions"><Badge tone={serviceTone} dot>{serviceLabel}</Badge>
-        <Button variant="outline" busy={refreshing} onClick={refresh}>
-          <RefreshCw size={15} className={refreshing ? 'spinning' : ''} />{refreshing ? t('lb.refreshing') : t('lb.refresh')}</Button></div>
+      <Button variant="outline" busy={refreshing} disabled={busy !== ''} onClick={refresh}>
+        {!refreshing && <RefreshCw size={15} />}{refreshing ? t('lb.refreshing') : t('lb.refresh')}</Button>
     </header>
-    {message && <p className="lb-feedback" role="status"><CircleCheck size={14} />{message}</p>}
-    {actionError && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{actionError}</span>
-      <Button variant="ghost" aria-label={t('lb.common.dismiss')} onClick={() => setActionError('')}><X size={14} /></Button></div>}
-    {stale && <div className="lb-stale-banner" role="status"><Clock3 size={18} />
-      <div><strong>{t('lb.stale.title')}</strong><p>{t.format('lb.stale.detail', { time: when(staleTime) })}</p></div>
-      <Button variant="ghost" onClick={refresh}>{t('lb.common.retry')}</Button></div>}
-    <EcosystemHero overview={overview} loading={overviewLoading} error={overviewError} onRetry={refresh} />
-    {overviewError && overview && <div className="lb-inline-alert" role="alert"><CircleAlert size={15} /><span>{overviewError}</span>
-      <Button variant="ghost" onClick={refresh}>{t('lb.common.retry')}</Button></div>}
-    <LeaderboardBoard filters={filters} top={top} loading={topLoading} error={topError} status={status} me={me}
-      onFilters={changeFilters} onRetry={refresh} onAction={join} />
-    <div className="lb-lower">
-      <PersonalPanel status={status} me={me} period={filters.period} loading={meLoading} error={meError}
-        onRetry={refresh} onSignIn={join} />
-      <AccountPanel status={status} statusLoading={statusLoading} statusError={statusError} onRetryStatus={refresh}
-        form={form} nicknameInvalid={nicknameInvalid} onContribute={updateContribute} onPublic={updatePublic}
-        onNickname={updateNickname} onSave={saveConsent} saving={saving}
-        onLogout={logout} loggingOut={loggingOut} onDelete={() => { setConfirmDelete(true); setActionError('') }}
-        deleting={deleting} confirmDelete={confirmDelete} onConfirmDelete={deleteData}
-        onCancelDelete={() => setConfirmDelete(false)} authPhase={authPhase} authDevice={authDevice} authError={authError}
-        onStartLogin={startLogin} onCancelLogin={cancelLogin} accountRef={accountRef} />
-    </div>
-    <div className="lb-footnotes">
-      <p>{t('lb.footnote.privacy')}</p>
-      <p>{t('lb.footnote.ranking')}</p>
-      <p>{t('lb.footnote.time')}</p>
-    </div>
-    <RankDock status={status} me={me} period={filters.period} loading={meLoading || !signedIn} error={meError}
-      onRetry={refresh} onOpen={openRank} />
+    {notice && <div className="lb-notice" role="status"><CircleCheck size={16} /><span>{t(`lb.notice.${notice}`)}</span>
+      <Button variant="ghost" size="icon" aria-label={t('lb.common.dismiss')} onClick={session.dismiss}><X size={14} /></Button></div>}
+    {actionError && actionError.action !== 'delete' && <div className="lb-alert" role="alert"><CircleAlert size={16} /><span>{actionText(actionError)}</span>
+      <Button variant="ghost" size="icon" aria-label={t('lb.common.dismiss')} onClick={session.dismiss}><X size={14} /></Button></div>}
+    {state.statusError && view !== 'unavailable' && <Alert failure={state.statusError} onRetry={refresh} />}
+    {view === 'loading' && <Card><Skeleton label={t('lb.loading.status')} rows={4} /></Card>}
+    {view === 'unavailable' && <Card><Unavailable title={t('lb.unavailable.title')} failure={state.statusError} onRetry={refresh} /></Card>}
+    {view === 'signed-out' && <SignedOut state={state} session={session} copy={host.copy} />}
+    {(view === 'idle' || view === 'active') && <div className="lb-layout">
+      <div className="lb-main">{view === 'idle'
+        ? <Card className="lb-gate is-join"><div className="lb-gate-main"><Trophy size={26} weight="duotone" /><h2>{t('lb.join.title')}</h2><p>{t('lb.join.copy')}</p>
+          <Button size="lg" busy={busy === 'contribute'} disabled={busy !== ''} onClick={() => void session.setContribute(true)}>{t('lb.join.action')}</Button>
+          <p className="lb-note">{t('lb.join.wait')}</p></div><Scope /></Card>
+        : <><RankCard state={state} onRetry={refresh} /><Overview state={state} onRetry={refresh} />
+          <Board state={state} onPeriod={changePeriod} onRetry={refresh} /></>}</div>
+      <aside className="lb-side"><Settings state={state} session={session} /></aside>
+    </div>}
   </div>
 }
