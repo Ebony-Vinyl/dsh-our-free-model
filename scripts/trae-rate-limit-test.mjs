@@ -112,6 +112,279 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
   console.log('ok  #1183: mounted TRAE separates limited accounts from no login and preserves refresh and legacy fallback')
 }
 
+async function verifyTraeNotFound({ adapter, accounts, pool, outletState }) {
+  const [a, b] = accounts
+  const original = Date.now
+  let now = original()
+  try {
+    Date.now = () => now
+    await pool.updateAccount(b.id, { enabled: false })
+    for (const [retry, delay] of [[undefined, 60_000], ['1200', 1_200_000], ['7200', 1_800_000], ['0', 0]]) {
+      await pool.clearModelRateLimits(a.id)
+      let sends = 0
+      outletState.respond = input => {
+        if (!new URL(input.url ?? input).pathname.endsWith('_chat')) return Response.json({ function_configs: [] })
+        if (++sends === 1) return Response.json({ message: 'not found' }, {
+          status: 404, headers: retry === undefined ? {} : { 'Retry-After': retry },
+        })
+        return new Response(traeSse('output', { response: 'back' }) + traeSse('done', { finish_reason: 'stop' }))
+      }
+      await assert.rejects(collect(adapter), err => {
+        assert.equal(err.code, 'INVALID_REQUEST')
+        assert.equal(err.failure.status, 404)
+        assert.match(err.message, /not found/)
+        return true
+      })
+      assert.equal(pool.findAccount(a.id).modelRateLimits[model], now + delay)
+      assert.equal((await pool.getAvailableAccount('trae', 'other-model')).entry.id, a.id)
+      if (delay) {
+        now += 1000
+        await assert.rejects(collect(adapter), err => {
+          assert.equal(err.code, 'INVALID_REQUEST')
+          assert.match(err.message, /404/)
+          assert.equal(err.failure.providerRetryAfterMs, delay - 1000)
+          return true
+        })
+        assert.equal(sends, 1)
+        now += delay - 1000
+      }
+      assert.match(JSON.stringify(await collect(adapter)), /back/)
+      assert.equal(sends, 2)
+    }
+  } finally {
+    Date.now = original
+    await pool.updateAccount(b.id, { enabled: true })
+  }
+}
+
+async function verifyTraePoolWait({ adapter, accounts, pool, creds, outletState }) {
+  const original = Date.now
+  const spread = pool.rateLimitSpread()
+  const extra = ['c', 'd'].map(uid => ({ ...accounts[0], nickname: uid, id: 'trae-wait-' + uid,
+    credentialRef: 'TRAE_WAIT_' + uid, modelRateLimits: {} }))
+  const [a, b] = accounts
+  const d = extra[1]
+  const sent = []
+  let now = original(), reply, missing
+  const http = (code, seconds) => Response.json({ code }, { status: code === 4011 ? 403 : 429,
+    headers: { 'Retry-After': String(seconds) } })
+  const stream = (prefix = '', seconds = 45) => new Response(prefix + traeSse('error', { code: 4011 }),
+    { headers: { 'Content-Type': 'text/event-stream', 'Retry-After': String(seconds) } })
+  const wait = (seconds, why, code = 'RATE_LIMIT', status) => assert.rejects(collect(adapter), err => {
+    assert.equal(err.code, code)
+    if (status !== undefined) assert.equal(err.failure.status, status)
+    assert.equal(err.failure.providerRetryAfterMs, seconds * 1000)
+    assert.match(err.message, new RegExp(seconds + ' 秒后可重试'))
+    assert.match(err.message, why)
+    return true
+  })
+  const reset = async () => {
+    sent.length = 0
+    for (const entry of [...accounts, ...extra]) await pool.clearModelRateLimits(entry.id)
+  }
+  try {
+    Date.now = () => now
+    for (const entry of extra) {
+      const uid = entry.nickname
+      creds.set(entry.credentialRef, { value: JSON.stringify({ ...credential, uid, access_token: 'fixture-' + uid }) })
+      await pool.addAccount(entry)
+    }
+    outletState.respond = (input, init) => {
+      const uid = new Headers(init.headers).get('authorization').replace(/^Cloud-IDE-JWT fixture-/, '')
+      if (new URL(input.url ?? input).pathname.endsWith('/batch_get_detail_param')) {
+        return Response.json({ function_configs: [{ function: 'chat_v3',
+          config_info_list: uid === missing ? [] : [{ config_name: model }] }] })
+      }
+      sent.push(uid)
+      return reply(uid)
+    }
+    // C has no such model and D is disabled. Their shorter marks cannot win.
+    missing = 'c'
+    await pool.updateAccount(d.id, { enabled: false })
+    await adapter.refreshCatalog()
+    for (const [first, last, delays, why, code] of [
+      [() => http(4011, 45), () => http(4011, 1200), [45, 1200], /4011/],
+      [() => http(4011, 1200), () => http(4011, 45), [1200, 45], /4011/],
+      [() => http(0, 45), () => http(4008, 45), [45, 3600], /受到限流/],
+      [() => http(4011, 15), () => stream(), [15, 45], /4011/],
+      [() => stream(), () => http(4011, 1200), [45, 1200], /4011/],
+      [() => new Response('not found', { status: 404 }), () => http(4008, 45), [60, 3600], /404/, 'INVALID_REQUEST'],
+    ]) {
+      await reset()
+      for (const entry of extra) await pool.updateModelRateLimit(entry.id, model, now + 5000)
+      reply = uid => uid === 'a' ? first() : last()
+      const earliest = Math.min(...delays)
+      await wait(earliest, why, code)
+      assert.deepEqual(accounts.map(row => pool.findAccount(row.id).modelRateLimits[model] - now), delays.map(s => s * 1000))
+      now += 1000
+      await wait(earliest - 1, why, code)
+      assert.deepEqual(sent, ['a', 'b'])
+    }
+    // #1328: both accounts return 4008. Keep the last refusal and the pool's earliest deadline.
+    for (const gap of [375, 0]) {
+      for (const status of [429, 404, undefined]) {
+        await reset()
+        reply = uid => {
+          if (uid === 'b') now += gap
+          const body = { code: 4008, message: 'refused-' + uid }
+          return status === undefined
+            ? new Response(traeSse('error', body), { headers: { 'Content-Type': 'text/event-stream' } })
+            : Response.json(body, { status, headers: { 'Retry-After': '15' } })
+        }
+        const earliest = 3_600_000 - gap
+        await assert.rejects(collect(adapter), err => {
+          assert.equal(err.code, 'QUOTA_EXCEEDED')
+          assert.equal(err.failure.status, status)
+          assert.match(err.message, /code=4008.*官方客户端/)
+          assert.match(err.message, /refused-b/)
+          assert.match(err.message, /3600 秒后可重试/)
+          assert.equal(err.failure.providerRetryAfterMs, earliest)
+          return true
+        })
+        assert.deepEqual(accounts.map(row => pool.findAccount(row.id).modelRateLimits[model] - now), [earliest, 3_600_000])
+        now += 1000
+        await assert.rejects(collect(adapter), err => {
+          assert.equal(err.code, 'QUOTA_EXCEEDED')
+          assert.equal(err.failure.providerRetryAfterMs, earliest - 1000)
+          return true
+        })
+        assert.deepEqual(sent, ['a', 'b'])
+      }
+    }
+    // A business code may be in the error message, even behind an HTTP wrapper code.
+    for (const [first, last, status, gap] of [
+      [{ msg: 'code=4008' }, { code: 4008 }, 404, 375],
+      [{ code: 4008 }, { code: 403, msg: 'code=4008' }, 429, 0],
+      [{ code: 4008 }, { error: { message: 'code=4008' } }, undefined, 375],
+      [{ msg: 'code=4008' }, { code: 4008 }, undefined, 0],
+    ]) {
+      await reset()
+      reply = uid => {
+        if (uid === 'a') return Response.json(first, { status: status ?? 429 })
+        now += gap
+        return status === undefined ? new Response(traeSse('error', last)) : Response.json(last, { status })
+      }
+      await assert.rejects(collect(adapter), err => {
+        assert.equal(err.code, 'QUOTA_EXCEEDED')
+        assert.equal(err.failure.status, status)
+        assert.equal(err.failure.providerRetryAfterMs, 3_600_000 - gap)
+        assert.match(err.message, /code=4008.*官方客户端/)
+        return true
+      })
+      assert.deepEqual(sent, ['a', 'b'])
+    }
+    for (const first of [{ message: 'quota', trace: 'code=4008' }, { msg: 'quota request id4008' }]) {
+      await reset()
+      reply = uid => {
+        if (uid === 'a') return Response.json(first, { status: 429 })
+        now += 375
+        return http(4008, 15)
+      }
+      await assert.rejects(collect(adapter), err => {
+        assert.equal(err.code, 'QUOTA_EXCEEDED')
+        assert.equal(err.failure.providerRetryAfterMs, 3_599_625)
+        assert.doesNotMatch(err.message, /code=4008/)
+        return true
+      })
+      assert.deepEqual(sent, ['a', 'b'])
+    }
+    // Hold both requests on A, then control the order of the two replies from B.
+    // The pool keeps the longer deadline even when a shorter refusal arrives last.
+    for (const asStream of [false, true]) {
+      for (const shortFirst of [false, true]) {
+        await reset()
+        const gates = Array.from({ length: 4 }, () => ({
+          started: Promise.withResolvers(), response: Promise.withResolvers(),
+        }))
+        reply = () => {
+          const gate = gates[sent.length - 1]
+          gate.started.resolve()
+          return gate.response.promise
+        }
+        const first = wait(shortFirst ? 15 : 45, /4011/)
+        await gates[0].started.promise
+        const second = wait(45, shortFirst ? /4011/ : /code=4011/, 'RATE_LIMIT', !shortFirst && !asStream ? 403 : undefined)
+        await gates[1].started.promise
+        gates[0].response.resolve(http(4011, 45))
+        await gates[2].started.promise
+        gates[1].response.resolve(http(4011, 45))
+        await gates[3].started.promise
+        const refusal = seconds => asStream ? stream('', seconds) : http(4011, seconds)
+        gates[2].response.resolve(refusal(shortFirst ? 15 : 1200))
+        await first
+        gates[3].response.resolve(refusal(shortFirst ? 1200 : 15))
+        await second
+        assert.deepEqual(accounts.map(row => pool.findAccount(row.id).modelRateLimits[model] - now), [45_000, 1_200_000])
+        now += 1000
+        await wait(44, /4011/)
+        assert.deepEqual(sent, ['a', 'a', 'b', 'b'])
+      }
+    }
+    await reset()
+    reply = uid => uid === 'a' ? http(4011, 1200) : new Response('not found', { status: 404 })
+    await assert.rejects(collect(adapter), err => {
+      assert.equal(err.code, 'INVALID_REQUEST')
+      assert.equal(err.failure.status, 404)
+      assert.match(err.message, /not found/)
+      assert.match(err.message, /60 秒后可重试/)
+      assert.equal(err.failure.providerRetryAfterMs, 60_000)
+      return true
+    })
+    now += 1000
+    await wait(59, /404/, 'INVALID_REQUEST')
+    assert.deepEqual(sent, ['a', 'b'])
+    await reset()
+    // A is already cooling when B is selected. Use the pool's remaining time,
+    // not the original header, and retain quota classification near expiry.
+    reply = uid => uid === 'a' ? http(4008, 45) : http(4011, 45)
+    await wait(45, /4011/)
+    now += 3_570_000
+    sent.length = 0
+    await wait(30, /额度/, 'QUOTA_EXCEEDED')
+    assert.deepEqual(sent, ['b'])
+    await reset()
+    await pool.setRateLimitSpread({ primaryOnly: true })
+    await pool.updateModelRateLimit(b.id, model, now + 5000)
+    reply = () => http(4011, 1200)
+    await assert.rejects(collect(adapter), err => {
+      assert.equal(err.failure.status, 403)
+      assert.match(err.message, /code=4011/)
+      assert.equal(err.failure.providerRetryAfterMs, 1_200_000)
+      return true
+    })
+    await wait(1200, /4011/)
+    assert.deepEqual(sent, ['a'])
+    await pool.setRateLimitSpread(spread)
+    await reset()
+    missing = undefined
+    await pool.updateAccount(d.id, { enabled: true })
+    await adapter.refreshCatalog()
+    // The rotation budget stops after C. D is still ready, so keep C's own refusal.
+    reply = uid => http(4011, uid === 'c' ? 1200 : 45)
+    await wait(1200, /code=4011/)
+    assert.deepEqual(sent, ['a', 'b', 'c'])
+    assert.equal((await pool.getAvailableAccount('trae', model)).entry.id, d.id)
+    await reset()
+    reply = () => stream(traeSse('output', { response: 'sent' }))
+    await assert.rejects(collect(adapter), { code: 'STREAM_CUT' })
+    assert.deepEqual(sent, ['a'], 'never replay after output')
+    assert.ok(!pool.findAccount(a.id).modelRateLimits?.[model])
+    await reset()
+    await pool.updateModelRateLimit(d.id, model, now + 5000)
+    await pool.updateModelRateLimit(d.id, 'another-model', now + 600_000, true)
+    reply = uid => http(4011, uid === 'a' ? 45 : 1200)
+    await wait(45, /4011/)
+    assert.deepEqual(sent, ['a', 'b', 'c'])
+  } finally {
+    Date.now = original
+    await pool.setRateLimitSpread(spread)
+    for (const entry of extra) {
+      await pool.removeAccount(entry.id)
+      creds.delete(entry.credentialRef)
+    }
+  }
+}
+
 async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outletState, auth }) {
   const enabled = process.env.DSH_TRAE_MAX_MODE
   const id = 'deepseek-v4.1-flash-1214'
@@ -271,6 +544,8 @@ async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outlet
       await assert.rejects(collect(adapter), { code: 'QUOTA_EXCEEDED' })
       assert.equal(sends, 4)
     } finally { Date.now = original }
+    await verifyTraeNotFound({ adapter, accounts, pool, outletState })
+    await verifyTraePoolWait({ adapter, accounts, pool, creds, outletState })
   } finally {
     if (enabled === undefined) delete process.env.DSH_TRAE_MAX_MODE
     else process.env.DSH_TRAE_MAX_MODE = enabled

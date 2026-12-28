@@ -56,7 +56,7 @@ import {
 } from './trae.js'
 import { TRAE, type TraeFallbackModel, type TraeProduct } from './trae-product.js'
 import { TraeBillingClient, usageWithCacheRead } from './trae-billing.js'
-import { classifyTraeError, classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { classifyTraeFields, parseTraeErrorBody, recordsTraeRateLimit, shouldRotateTraeAccount, traeBusinessCode, traeEmbeddedClientStatus, type TraeErrorFields, type TraeErrorKind } from './trae-errors.js'
 import { sendTraeRemoteSession } from './trae-remote-session.js'
 import { projectRequestImage, type ImageRequestTarget } from './image-budget.js'
 import { normalizeHarnessMessages } from './message-shape.js'
@@ -229,7 +229,7 @@ export class TraeLimitTracker {
     const sustained = continuing && now - since >= TRAE_REFUSAL_WINDOW
     const retry = retryAfterMsFromResponse(headers, now)
     // 4011 并不能证明账号已耗尽积分或凭据已失效。上游指定的等待时间优先。
-    const delay = kind === 'soft-rate' || kind === 'identity'
+    const delay = kind === 'soft-rate' || kind === 'identity' || kind === 'not-found'
       ? cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retry ?? (sustained ? TRAE_REFUSAL_WINDOW : undefined))
       : cooldownMs('trae', 'quota')
     const hold = { kind, since, observed: now, until: now + delay, sustained }
@@ -256,9 +256,9 @@ function rateLimitAdvice(hold: TraeHold | undefined): { providerRetryAfterMs?: n
   return delay > 0 ? { providerRetryAfterMs: delay } : {}
 }
 
-function limitMessage(reason: string, hold?: TraeHold): string {
-  if (hold?.kind !== 'identity' && hold?.kind !== 'soft-rate') return reason
-  const delay = Math.ceil((hold.until - hold.observed) / 1000)
+function limitMessage(reason: string, hold?: TraeHold, waitMs = rateLimitAdvice(hold).providerRetryAfterMs): string {
+  if (!hold) return reason
+  const delay = Math.ceil((waitMs ?? 0) / 1000)
   const when = delay > 0 ? `，${delay} 秒后可重试` : ''
   return hold.sustained
     ? `trae: 该账号使用此模型持续收到 4011${when}。请先检查 TRAE 服务状态或改用其他模型。`
@@ -267,7 +267,7 @@ function limitMessage(reason: string, hold?: TraeHold): string {
 
 /** 上游明确拒绝且未产生输出或用量。交给外层统一记录本次拒绝。 */
 class TraeRotatableStreamError extends Error {
-  constructor(message: string, readonly kind: 'quota-exceeded' | 'identity' | 'soft-rate') { super(message) }
+  constructor(message: string, readonly kind: 'quota-exceeded' | 'identity' | 'soft-rate', readonly fields: TraeErrorFields) { super(message) }
 }
 
 /** 只有读取器确认零事件时才允许重试。远端错误文案不能触发重发。 */
@@ -310,8 +310,8 @@ export interface TraeAdapterOptions {
   resolveCredential: (modelId?: string) => Promise<TraeCredential | undefined>
   /** 老版本的单账号登录没有池条目，只能回查同一份默认登录。 */
   resolveDefaultCredential?: () => Promise<TraeCredential | undefined>
-  /** 既有解析和续期未找到可用凭据时，检查是否是该模型的池账号全部在冷却。 */
-  throwIfAllAccountsRateLimited?: (modelId: string) => void
+  /** 多号全冷却时抛出池诊断或返回应显示的等待。仅末次为额度类拒绝时传入本次明确返回 4008 的账号。 */
+  throwIfAllAccountsRateLimited?: (modelId: string, lastUntil?: number, quota4008?: ReadonlySet<string>) => number | void
   /** 静默续期凭据。 */
   refresh: (accountId?: string, reason?: 'auth', rejected?: TraeCredential, signal?: AbortSignal) => Promise<void>
   /** 动态拉取远端模型列表；失败时回退到 `product.fallbackModels`。 */
@@ -1626,16 +1626,26 @@ export class TraeAdapter extends LlmAdapter {
     let rotateBudget = TRAE_MAX_ROTATE - 1
     let emptyRetried = false
     const limitKey = () => currentAccountId || (credential?.uid ? 'legacy:' + credential.uid : '')
-    const recordRefusal = async (kind: TraeErrorKind): Promise<TraeHold | undefined> => {
+    const quota4008 = new Set<string>()
+    const recordRefusal = async (kind: TraeErrorKind, fields: TraeErrorFields): Promise<TraeHold | undefined> => {
       options.signal?.throwIfAborted()
       noteKind(kind)
       if (!recordsTraeRateLimit(kind)) return undefined
       const hold = this.limits.refused(limitKey(), options.model, kind, response.headers)
       if (this.options.accountPool && currentAccountId) {
+        if (kind === 'quota-exceeded' && traeBusinessCode(fields) === 4008) quota4008.add(currentAccountId)
         await this.options.accountPool.updateModelRateLimit(currentAccountId, options.model, hold.until)
         options.signal?.throwIfAborted()
       }
       return hold
+    }
+    const finalAdvice = (hold?: TraeHold) => {
+      if (hold && currentAccountId) {
+        const waitMs = this.options.throwIfAllAccountsRateLimited?.(options.model, hold.until,
+          hold.kind === 'quota-exceeded' ? quota4008 : undefined)
+        if (typeof waitMs === 'number') return { providerRetryAfterMs: waitMs }
+      }
+      return rateLimitAdvice(hold)
     }
 
     for (;;) {
@@ -1650,9 +1660,10 @@ export class TraeAdapter extends LlmAdapter {
           throw new LlmError('trae: 上游拒绝时已产生输出或用量，已停止自动重试。', 'STREAM_CUT')
         }
         throwIfModelQueued(text, response.headers)
-        const kind = classifyTraeError(status, text)
+        const fields = parseTraeErrorBody(text)
+        const kind = classifyTraeFields(status, fields)
         if (kind === 'session-dead' || (status === 403 && kind === 'client')) {
-          if (parseTraeErrorBody(text).code === 1001) {
+          if (fields.code === 1001) {
             credential = await renewRejected(credential, new TraeSignInExpired())
             response = await sendFor(credential)
             continue
@@ -1675,7 +1686,7 @@ export class TraeAdapter extends LlmAdapter {
             continue
           }
         }
-        const hold = await recordRefusal(kind)
+        const hold = await recordRefusal(kind, fields)
 
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
           const next = rotateBudget > 0
@@ -1689,11 +1700,12 @@ export class TraeAdapter extends LlmAdapter {
             response = await sendFor(credential)
             continue
           }
+          const advice = finalAdvice(hold)
           throw new LlmError(
-            limitMessage(`trae: 模型 ${options.model} 暂不可用（${errorDetail(text)}）`, hold)
+            limitMessage(`trae: 模型 ${options.model} 暂不可用（${errorDetail(text)}）`, hold, advice.providerRetryAfterMs)
               + (kind === 'quota-exceeded' ? TRAE_QUOTA_ADVICE : ''),
             kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : kind === 'identity' ? 'RATE_LIMIT' : httpErrorCode(status),
-            { status, ...rateLimitAdvice(hold) },
+            { status, ...advice },
           )
         }
 
@@ -1734,13 +1746,17 @@ export class TraeAdapter extends LlmAdapter {
         }
         if (error instanceof TraeRotatableStreamError) {
           if (options.signal?.aborted) throw error
-          const hold = await recordRefusal(error.kind)
+          const hold = await recordRefusal(error.kind, error.fields)
           const next = rotateBudget > 0
             ? await this.options.accountPool?.getAvailableAccount(this.product.id, options.model, triedAccounts)
             : undefined
           if (!next || triedAccounts.has(next.entry.id)) {
-            throw new LlmError(limitMessage(error.message, hold),
-              error.kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : 'RATE_LIMIT', rateLimitAdvice(hold))
+            const advice = finalAdvice(hold)
+            // 流内只有数字字段 4008 已附核对提示。双号均确认时补齐正文码的提示。
+            const textQuota = error.kind === 'quota-exceeded' && error.fields.code !== 4008
+              && quota4008.size === 2 && advice.providerRetryAfterMs !== undefined
+            throw new LlmError(limitMessage(error.message + (textQuota ? TRAE_QUOTA_ADVICE : ''), hold, advice.providerRetryAfterMs),
+              error.kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED' : 'RATE_LIMIT', advice)
           }
           rotateBudget -= 1
           triedAccounts.add(next.entry.id)
@@ -2419,9 +2435,10 @@ export class TraeAdapter extends LlmAdapter {
       const ev = pending.refusal
       const detail = ev.errorMessage ?? '上游拒绝了请求'
       const message = traeStreamErrorMessage(ev.errorCode, detail, options.model)
-      const kind = classifyTraeFields(200, { code: ev.errorCode, message: detail })
+      const fields = { code: ev.errorCode, message: detail }
+      const kind = classifyTraeFields(200, fields)
       if (!gotAnyContent && !hasConsumption() && (kind === 'quota-exceeded' || kind === 'identity' || kind === 'soft-rate')) {
-        throw new TraeRotatableStreamError(message, kind)
+        throw new TraeRotatableStreamError(message, kind, fields)
       }
       const status = traeEmbeddedClientStatus(detail)
       if (kind === 'body-too-large') throw new LlmError(message, 'INVALID_REQUEST', { status: 413 })

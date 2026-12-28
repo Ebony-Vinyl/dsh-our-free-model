@@ -36312,11 +36312,14 @@ function textBusinessCode(text) {
   for (const match of text.trim().matchAll(pattern)) codes.add(Number(match[1]));
   return TRAE_REFUSALS.find((code) => codes.has(code));
 }
+function traeBusinessCode({ code, message = "" }) {
+  return code !== void 0 && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message);
+}
 function classifyTraeFields(status, { code, message = "" }) {
   const embedded = traeEmbeddedClientStatus(message);
   if (status === 413 || status < 500 && (embedded === 413 || code === 413)) return "body-too-large";
   if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return "edge-blocked";
-  const businessCode = code !== void 0 && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message);
+  const businessCode = traeBusinessCode({ code, message });
   if (businessCode === 1005) return "hard-plan";
   if (businessCode === 4008) return "quota-exceeded";
   if (businessCode === 4011) return "identity";
@@ -39063,7 +39066,7 @@ var TraeLimitTracker = class {
     const since = continuing ? prior.since : now;
     const sustained = continuing && now - since >= TRAE_REFUSAL_WINDOW;
     const retry = retryAfterMsFromResponse(headers, now);
-    const delay = kind === "soft-rate" || kind === "identity" ? cooldownMs("trae", kind === "identity" ? "identity" : "rate_limit", retry ?? (sustained ? TRAE_REFUSAL_WINDOW : void 0)) : cooldownMs("trae", "quota");
+    const delay = kind === "soft-rate" || kind === "identity" || kind === "not-found" ? cooldownMs("trae", kind === "identity" ? "identity" : "rate_limit", retry ?? (sustained ? TRAE_REFUSAL_WINDOW : void 0)) : cooldownMs("trae", "quota");
     const hold = { kind, since, observed: now, until: now + delay, sustained };
     if (account) {
       this.recent.delete(key);
@@ -39086,16 +39089,17 @@ function rateLimitAdvice(hold) {
   const delay = hold.until - hold.observed;
   return delay > 0 ? { providerRetryAfterMs: delay } : {};
 }
-function limitMessage(reason, hold) {
-  if (hold?.kind !== "identity" && hold?.kind !== "soft-rate") return reason;
-  const delay = Math.ceil((hold.until - hold.observed) / 1e3);
+function limitMessage(reason, hold, waitMs = rateLimitAdvice(hold).providerRetryAfterMs) {
+  if (!hold) return reason;
+  const delay = Math.ceil((waitMs ?? 0) / 1e3);
   const when = delay > 0 ? `\uFF0C${delay} \u79D2\u540E\u53EF\u91CD\u8BD5` : "";
   return hold.sustained ? `trae: \u8BE5\u8D26\u53F7\u4F7F\u7528\u6B64\u6A21\u578B\u6301\u7EED\u6536\u5230 4011${when}\u3002\u8BF7\u5148\u68C0\u67E5 TRAE \u670D\u52A1\u72B6\u6001\u6216\u6539\u7528\u5176\u4ED6\u6A21\u578B\u3002` : `${reason}${when}`;
 }
 var TraeRotatableStreamError = class extends Error {
-  constructor(message, kind) {
+  constructor(message, kind, fields) {
     super(message);
     this.kind = kind;
+    this.fields = fields;
   }
 };
 var TraeEmptyStreamError = class extends LlmError9 {
@@ -39985,16 +39989,29 @@ var TraeAdapter = class extends LlmAdapter3 {
     let rotateBudget = TRAE_MAX_ROTATE - 1;
     let emptyRetried = false;
     const limitKey = () => currentAccountId || (credential?.uid ? "legacy:" + credential.uid : "");
-    const recordRefusal = async (kind) => {
+    const quota4008 = /* @__PURE__ */ new Set();
+    const recordRefusal = async (kind, fields) => {
       options.signal?.throwIfAborted();
       noteKind(kind);
       if (!recordsTraeRateLimit(kind)) return void 0;
       const hold = this.limits.refused(limitKey(), options.model, kind, response.headers);
       if (this.options.accountPool && currentAccountId) {
+        if (kind === "quota-exceeded" && traeBusinessCode(fields) === 4008) quota4008.add(currentAccountId);
         await this.options.accountPool.updateModelRateLimit(currentAccountId, options.model, hold.until);
         options.signal?.throwIfAborted();
       }
       return hold;
+    };
+    const finalAdvice = (hold) => {
+      if (hold && currentAccountId) {
+        const waitMs = this.options.throwIfAllAccountsRateLimited?.(
+          options.model,
+          hold.until,
+          hold.kind === "quota-exceeded" ? quota4008 : void 0
+        );
+        if (typeof waitMs === "number") return { providerRetryAfterMs: waitMs };
+      }
+      return rateLimitAdvice(hold);
     };
     for (; ; ) {
       if (!response.ok) {
@@ -40008,9 +40025,10 @@ var TraeAdapter = class extends LlmAdapter3 {
           throw new LlmError9("trae: \u4E0A\u6E38\u62D2\u7EDD\u65F6\u5DF2\u4EA7\u751F\u8F93\u51FA\u6216\u7528\u91CF\uFF0C\u5DF2\u505C\u6B62\u81EA\u52A8\u91CD\u8BD5\u3002", "STREAM_CUT");
         }
         throwIfModelQueued(text, response.headers);
-        const kind = classifyTraeError(status, text);
+        const fields = parseTraeErrorBody(text);
+        const kind = classifyTraeFields(status, fields);
         if (kind === "session-dead" || status === 403 && kind === "client") {
-          if (parseTraeErrorBody(text).code === 1001) {
+          if (fields.code === 1001) {
             credential = await renewRejected(credential, new TraeSignInExpired());
             response = await sendFor(credential);
             continue;
@@ -40032,7 +40050,7 @@ var TraeAdapter = class extends LlmAdapter3 {
             continue;
           }
         }
-        const hold = await recordRefusal(kind);
+        const hold = await recordRefusal(kind, fields);
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
           const next = rotateBudget > 0 ? await this.options.accountPool.getAvailableAccount(this.product.id, options.model, triedAccounts) : null;
           if (next && !triedAccounts.has(next.entry.id)) {
@@ -40043,10 +40061,11 @@ var TraeAdapter = class extends LlmAdapter3 {
             response = await sendFor(credential);
             continue;
           }
+          const advice = finalAdvice(hold);
           throw new LlmError9(
-            limitMessage(`trae: \u6A21\u578B ${options.model} \u6682\u4E0D\u53EF\u7528\uFF08${errorDetail3(text)}\uFF09`, hold) + (kind === "quota-exceeded" ? TRAE_QUOTA_ADVICE : ""),
+            limitMessage(`trae: \u6A21\u578B ${options.model} \u6682\u4E0D\u53EF\u7528\uFF08${errorDetail3(text)}\uFF09`, hold, advice.providerRetryAfterMs) + (kind === "quota-exceeded" ? TRAE_QUOTA_ADVICE : ""),
             kind === "quota-exceeded" ? "QUOTA_EXCEEDED" : kind === "identity" ? "RATE_LIMIT" : httpErrorCode3(status),
-            { status, ...rateLimitAdvice(hold) }
+            { status, ...advice }
           );
         }
         if (kind === "quota-exceeded") {
@@ -40084,13 +40103,15 @@ var TraeAdapter = class extends LlmAdapter3 {
         }
         if (error instanceof TraeRotatableStreamError) {
           if (options.signal?.aborted) throw error;
-          const hold = await recordRefusal(error.kind);
+          const hold = await recordRefusal(error.kind, error.fields);
           const next = rotateBudget > 0 ? await this.options.accountPool?.getAvailableAccount(this.product.id, options.model, triedAccounts) : void 0;
           if (!next || triedAccounts.has(next.entry.id)) {
+            const advice = finalAdvice(hold);
+            const textQuota = error.kind === "quota-exceeded" && error.fields.code !== 4008 && quota4008.size === 2 && advice.providerRetryAfterMs !== void 0;
             throw new LlmError9(
-              limitMessage(error.message, hold),
+              limitMessage(error.message + (textQuota ? TRAE_QUOTA_ADVICE : ""), hold, advice.providerRetryAfterMs),
               error.kind === "quota-exceeded" ? "QUOTA_EXCEEDED" : "RATE_LIMIT",
-              rateLimitAdvice(hold)
+              advice
             );
           }
           rotateBudget -= 1;
@@ -40570,9 +40591,10 @@ var TraeAdapter = class extends LlmAdapter3 {
       const ev = pending.refusal;
       const detail = ev.errorMessage ?? "\u4E0A\u6E38\u62D2\u7EDD\u4E86\u8BF7\u6C42";
       const message = traeStreamErrorMessage(ev.errorCode, detail, options.model);
-      const kind = classifyTraeFields(200, { code: ev.errorCode, message: detail });
+      const fields = { code: ev.errorCode, message: detail };
+      const kind = classifyTraeFields(200, fields);
       if (!gotAnyContent && !hasConsumption() && (kind === "quota-exceeded" || kind === "identity" || kind === "soft-rate")) {
-        throw new TraeRotatableStreamError(message, kind);
+        throw new TraeRotatableStreamError(message, kind, fields);
       }
       const status = traeEmbeddedClientStatus(detail);
       if (kind === "body-too-large") throw new LlmError9(message, "INVALID_REQUEST", { status: 413 });
@@ -55055,6 +55077,7 @@ var ZcodeAdapter = class extends LlmAdapter7 {
       } catch (error) {
         if (timedOut()) throw timeoutError(error);
         if (emptyAcknowledgment && error instanceof LlmError16 && error.code === EMPTY_RESPONSE_CODE2) {
+          noteKind("hard-plan");
           throw new ZcodeAdmissionError(
             `zcode: \u6A21\u578B "${options.model}" \u7684\u51C6\u5165\u672A\u5B8C\u6210\u3002\u4E0A\u6E38\u4EC5\u786E\u8BA4\u6536\u5230\u8BF7\u6C42\uFF08code:0\uFF09\uFF0C\u672A\u8FD4\u56DE\u6A21\u578B\u5185\u5BB9\u3002\u8D26\u53F7\u6709\u4F59\u989D\u4E0D\u4EE3\u8868\u80FD\u5728 OFM \u4E2D\u8C03\u7528\u3002\u53EF\u5C1D\u8BD5\u4F7F\u7528\u5B98\u65B9 ZCode \u5BA2\u6237\u7AEF\u3001Coding Plan \u8D44\u6E90\u5305\u6216\u5176\u4ED6\u6E20\u9053\u3002`,
             "QUOTA_EXCEEDED",
@@ -69006,20 +69029,42 @@ function apply(ctx, config = {}) {
     }
   }, "token-ledger-persistence");
   const traeLimits = new TraeLimitTracker();
-  const throwIfAllAccountsRateLimited = (product, modelId, shortRateLimitMs) => {
+  const throwIfAllAccountsRateLimited = (product, modelId, shortRateLimitMs, lastUntil, quota4008) => {
     const excluded = product.id === TRAE.id && modelId ? trae.unavailableAccounts(modelId) : void 0;
-    const enabled = pool.listAccountsByProvider(product.id).filter((a) => a.enabled && !excluded?.has(a.id));
-    const limited = allAccountsRateLimitedForModel(enabled, modelId ?? "");
-    if (limited === void 0) return;
+    const accounts = pool.listAccountsByProvider(product.id).filter((a) => a.enabled);
+    const enabled = excluded ? accounts.filter((a) => !excluded.has(a.id)) : accounts;
     const now = Date.now();
+    let candidates = enabled;
+    if (excluded && modelId) {
+      const active2 = enabled.filter((a) => (!pool.spread.primaryOnlyEnabled || a === accounts[0]) && (a.suspendedUntil ?? 0) <= now);
+      if (lastUntil !== void 0) candidates = active2;
+      else if (active2.length && active2.length < enabled.length) {
+        if (!allAccountsRateLimitedForModel(enabled, modelId, now)) return;
+        candidates = active2;
+      }
+    }
+    const limited = allAccountsRateLimitedForModel(candidates, modelId ?? "", now);
+    if (limited === void 0) return;
+    const waitMs = Math.max(1, limited.resetAtMs - now);
+    if (lastUntil !== void 0) {
+      if (limited.accountCount < 2) return;
+      if (limited.accountCount === 2 && quota4008?.size === 2 && candidates.every((a) => quota4008.has(a.id))) return waitMs;
+      if (limited.resetAtMs >= lastUntil) return quota4008 ? void 0 : waitMs;
+    }
     if (shortRateLimitMs !== void 0) {
-      const waitMs = Math.max(1, limited.resetAtMs - now);
       const quotaMarker = product.id === RACCOON.id && Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1e3;
-      const earliest = product.id === TRAE.id && modelId ? enabled.find((row) => row.modelRateLimits?.[modelId] === limited.resetAtMs) : void 0;
+      const earliest = product.id === TRAE.id && modelId ? candidates.find((row) => row.modelRateLimits?.[modelId] === limited.resetAtMs) : void 0;
       const hold = earliest && modelId ? traeLimits.lookup(earliest.id, modelId, limited.resetAtMs) : void 0;
+      if (hold?.kind === "not-found") {
+        throw new LlmError23(`${product.displayName}\uFF1A\u6A21\u578B ${modelId} \u6682\u65E0\u53EF\u7528\u8D26\u53F7\uFF0C\u6700\u65E9\u53EF\u91CD\u8BD5\u7684\u8D26\u53F7\u6536\u5230 HTTP 404\uFF0C${Math.ceil(waitMs / 1e3)} \u79D2\u540E\u53EF\u91CD\u8BD5\u3002`, "INVALID_REQUEST", { status: 404, providerRetryAfterMs: waitMs });
+      }
       if (hold?.kind === "identity" || hold?.kind === "soft-rate") {
         const why = hold.kind === "identity" ? hold.sustained ? "\u6301\u7EED\u6536\u5230 4011" : "\u6536\u5230 4011" : "\u53D7\u5230\u9650\u6D41";
         throw new LlmError23(`${product.displayName}\uFF1A\u6A21\u578B ${modelId} \u6682\u65E0\u53EF\u7528\u8D26\u53F7\uFF0C\u6700\u65E9\u53EF\u91CD\u8BD5\u7684\u8D26\u53F7${why}\uFF0C${Math.ceil(waitMs / 1e3)} \u79D2\u540E\u53EF\u91CD\u8BD5\uFF08\u65E0\u9700\u91CD\u65B0\u767B\u5F55\uFF09\u3002`, "RATE_LIMIT", { status: 429, providerRetryAfterMs: waitMs });
+      }
+      if (product.id === TRAE.id && limited.accountCount > 1 && (hold?.kind === "quota-exceeded" || waitMs > shortRateLimitMs)) {
+        const why = hold ? "\u989D\u5EA6\u5DF2\u7528\u5C3D" : "\u4ECD\u5728\u51B7\u5374\u4E2D";
+        throw new LlmError23(`${product.displayName}\uFF1A\u6A21\u578B ${modelId} \u6682\u65E0\u53EF\u7528\u8D26\u53F7\uFF0C\u6700\u65E9\u53EF\u91CD\u8BD5\u7684\u8D26\u53F7${why}\uFF0C${Math.ceil(waitMs / 1e3)} \u79D2\u540E\u53EF\u91CD\u8BD5\u3002`, "QUOTA_EXCEEDED", { providerRetryAfterMs: waitMs });
       }
       if (!hold && waitMs <= shortRateLimitMs && !quotaMarker) {
         throw new LlmError23(
@@ -69195,7 +69240,7 @@ function apply(ctx, config = {}) {
       if (excluded?.size) throw new LlmError23("trae: \u5F53\u524D\u53EF\u7528\u8D26\u53F7\u7684\u76EE\u5F55\u4E2D\u6CA1\u6709\u8BE5\u6A21\u578B\uFF0C\u8BF7\u5237\u65B0\u6A21\u578B\u5217\u8868\u6216\u66F4\u6362\u6A21\u578B\u3002", "INVALID_REQUEST");
       return resolveDefaultTrae();
     },
-    throwIfAllAccountsRateLimited: (modelId) => throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 6e4),
+    throwIfAllAccountsRateLimited: (modelId, lastUntil, quota4008) => throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 6e4, lastUntil, quota4008),
     refresh: async (accountId, _reason, rejected, signal) => {
       signal?.throwIfAborted();
       if (!accountId && rejected) return trae.refresh(rejected, signal);
