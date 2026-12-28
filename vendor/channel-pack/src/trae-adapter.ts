@@ -1920,11 +1920,11 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /**
-   * agent-v3 task transport (`DSH_TRAE_AGENT_V3=1`).
+   * agent-v3 task transport (default; `DSH_TRAE_AGENT_V3=0` disables it).
    *
-   * Returns `undefined` when the path does not apply (env off, a model outside
-   * the `solo_agent` roster, or an image the resource API refused) so the
-   * caller falls back to the existing `llm_utils_chat` route unchanged.
+   * Returns `undefined` when the path does not apply (switch off, a model
+   * outside the `solo_agent` roster, or an image the resource API refused) so
+   * the caller falls back to the existing `llm_utils_chat` route unchanged.
    */
   private async sendAgentV3(
     credential: TraeCredential,

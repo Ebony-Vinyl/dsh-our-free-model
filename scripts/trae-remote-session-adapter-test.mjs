@@ -20,6 +20,8 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-remote-adapter-'
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
 process.env.DSH_TRAE_REMOTE_SESSION = '1'
+// The disabled-remote fallback must land on llm_utils_chat, not agent-v3.
+process.env.DSH_TRAE_AGENT_V3 = '0'
 
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href

@@ -1,5 +1,6 @@
 /**
- * TRAE agent-v3 task transport (opt-in via `DSH_TRAE_AGENT_V3=1`).
+ * TRAE agent-v3 task transport (enabled by default; `DSH_TRAE_AGENT_V3=0`
+ * falls back to the legacy `llm_utils_chat` route).
  *
  * ## Why
  *
@@ -93,12 +94,19 @@ export interface AgentV3TaskContext {
 const MAX_PENDING_TASKS = 512
 const taskContexts = new Map<string, AgentV3TaskContext>()
 
-/** Whether the agent-v3 task transport is enabled. Opt-in for now. */
+/**
+ * Whether the agent-v3 task transport is enabled.
+ *
+ * Enabled by default: Trae CN rejects the auxiliary `llm_utils_chat` channel
+ * with 4011 on healthy accounts while the agent task channel still answers.
+ * Set `DSH_TRAE_AGENT_V3=0` (or false/no/off) to force the legacy route.
+ */
 export function isTraeAgentV3Enabled(): boolean {
   const raw = process.env.DSH_TRAE_AGENT_V3
-  if (raw === undefined) return false
+  if (raw === undefined) return true
   const value = raw.trim().toLowerCase()
-  return value === '1' || value === 'true' || value === 'yes'
+  if (value === '') return true
+  return value !== '0' && value !== 'false' && value !== 'no' && value !== 'off'
 }
 
 /** Scheduled task context for the turn that will carry a tool result. */

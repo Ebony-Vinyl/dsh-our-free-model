@@ -1,5 +1,6 @@
 /**
- * Regression: the opt-in agent-v3 task transport (`DSH_TRAE_AGENT_V3=1`).
+ * Regression: the agent-v3 task transport (default; `DSH_TRAE_AGENT_V3=0`
+ * disables it).
  *
  * Runs the real TraeAdapter against a fixture fetch, asserting the request it
  * builds, the SSE translation (thought / fragmented tool_call / turn_completion),
@@ -17,7 +18,8 @@ import { fileURLToPath } from 'node:url'
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v3-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
-process.env.DSH_TRAE_AGENT_V3 = '1'
+// The switch is on by default: the whole main path must run without the env var.
+delete process.env.DSH_TRAE_AGENT_V3
 
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
@@ -428,4 +430,4 @@ for await (const _ of legacyAdapter.stream({ provider: 'trae', model, sessionId:
 assert.equal(legacyPath, '/api/agent/v3/llm_utils_chat', 'with the switch off the existing route is unchanged')
 
 fs.rmSync(scratch, { recursive: true, force: true })
-console.log('ok  trae agent-v3: create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env-gated fallback')
+console.log('ok  trae agent-v3: default-on create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env-off fallback')

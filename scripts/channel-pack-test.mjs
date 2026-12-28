@@ -19,6 +19,9 @@ import { verifyTraeAccountRateLimits, verifyTraeRateLimitCooldowns } from './tra
 import { verifyTraeBillingAdapter } from './trae-billing-adapter-test.mjs'
 import { verifyRaccoonRestriction } from './raccoon-restriction-test.mjs'
 
+// This suite exercises the legacy llm_utils_chat route; the agent-v3 task
+// transport is default-on and covered by trae-agent-v3-test.mjs.
+process.env.DSH_TRAE_AGENT_V3 = '0'
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channel-pack-'))
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const sourceMode = process.argv.includes('--source')
