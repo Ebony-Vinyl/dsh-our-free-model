@@ -7,6 +7,21 @@ import { once } from 'node:events'
 import { verifyLoginLaunchers, verifyLoginTerminal } from './standalone-login-terminal-test.mjs'
 import { createMarketStatsHttpHandler, createMarketStatsService } from '../packages/market-service/index.mjs'
 
+// Node can capture the proxy at startup, before this file clears the
+// environment. Replace that agent too, allowing only loopback to bypass it.
+const proxyKeys = Object.keys(process.env).filter(name => /^(?:https?|all|no|node_use_env)_proxy$/i.test(name))
+for (const name of proxyKeys) delete process.env[name]
+const blocked = 'http://127.0.0.1:1'
+const noProxy = '127.0.0.1,localhost,::1'
+if (http.setGlobalProxyFromEnv) {
+  http.setGlobalProxyFromEnv({ HTTP_PROXY: blocked, HTTPS_PROXY: blocked, NO_PROXY: noProxy })
+} else if (proxyKeys.length) {
+  // Older Node versions may have initialized fetch without exposing the setter.
+  const { EnvHttpProxyAgent, setGlobalDispatcher } = await import('undici')
+  setGlobalDispatcher(new EnvHttpProxyAgent({ httpProxy: blocked, httpsProxy: blocked, noProxy }))
+  http.globalAgent = new http.Agent({ keepAlive: true })
+}
+
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-management-'))
 const dataDir = path.join(scratch, 'data')
 const model = 'mimo-v2.6-flash-free'
@@ -55,6 +70,7 @@ await once(upstream, 'listening')
 const base = `http://127.0.0.1:${upstream.address().port}`
 process.env.OUR_FREE_MODEL_BASE = base
 process.env.OUR_FREE_MODEL_KILO_BASE = base
+process.env.OFM_EXTENSIONS_REGISTRY = blocked
 const marketStatsService = await createMarketStatsService({
   directory: path.join(scratch, 'market-stats'),
   secret: Buffer.alloc(32, 0x5a),
@@ -113,6 +129,243 @@ const login = async body => {
   assert.match(setCookie, /SameSite=Strict/)
   assert.match(setCookie, /Path=\/api\/management/)
   return setCookie.split(';')[0]
+}
+
+async function verifyProviderLifetimes() {
+  const { createModelRuntime, createRuntimeStores } = await import('../src/core/runtime.js')
+  const { createGateway } = await import('../packages/local-hub/gateway.mjs')
+  // Periodic refresh also reads these two catalogs. Check the imported
+  // constants before starting it, in case a static import captured a default.
+  assert.equal((await import('../src/upstream.js')).UPSTREAM_BASE, base)
+  assert.equal((await import('../src/kilo.js')).KILO_BASE, base)
+  const { createManagement } = await import('../packages/standalone/management.mjs')
+  const logger = { warn() {} }
+  const dir = path.join(scratch, 'provider-lifetimes')
+  const stores = createRuntimeStores({ dataDir: dir, logger })
+  stores.settings.update({ enabled: true, forwardKey: 'fixture', aggregate: { enabled: true, providers: {} } })
+  const hub = createGateway({ settings: stores.settings })
+  const runtime = createModelRuntime({ ...stores, settings: hub.runtimeSettings, logger })
+  const management = createManagement({
+    stores, runtime, info: () => ({ version: 'fixture', dataDir: dir, networkMode: 'fixture' }),
+  })
+  const server = http.createServer((req, res) => {
+    void management.handleRequest(req, res)
+    if (req.url.endsWith('/providers/discover')) req.once('end', () => setImmediate(() => server.emit('dispatched')))
+  })
+  let queries = 0
+  const mock = http.createServer((req, res) => {
+    req.resume()
+    res.setHeader('content-type', 'application/json')
+    if (req.url.endsWith('/api/ps')) return res.end('{"models":[]}')
+    if (req.url.endsWith('/api/show')) return res.end('{"capabilities":["completion"]}')
+    queries++
+    mock.emit('held', res)
+  })
+  const listen = async target => {
+    target.listen(0, '127.0.0.1')
+    await once(target, 'listening')
+    return 'http://127.0.0.1:' + target.address().port
+  }
+  try {
+    const baseUrl = await listen(mock)
+    const url = await listen(server) + '/api/management/'
+    management.setPort(server.address().port)
+    const session = await fetch(url + 'session', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrapToken: management.bootstrapFragment.slice('#login='.length) }),
+    })
+    assert.equal(session.status, 200)
+    await session.text()
+    const headers = { cookie: session.headers.get('set-cookie').split(';')[0], 'content-type': 'application/json' }
+    const post = async (action, patch = {}, status = 200) => {
+      const route = action.includes('/') ? action : 'providers/' + action
+      const response = await fetch(url + route, {
+        method: 'POST', headers, signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ providerId: 'groq', ...patch }),
+      })
+      const body = await response.json()
+      assert.equal(response.status, status, action + ': ' + response.status)
+      if (status === 409) assert.deepEqual(Object.keys(body), ['error'])
+      return body
+    }
+    // Wait for the actual listing request before mutating settings. Never
+    // release the old request just to let its replacement reach the mock.
+    const hold = async start => {
+      const arrival = once(mock, 'held', { signal: AbortSignal.timeout(4000) })
+      const result = start()
+      const [res] = await Promise.race([arrival, result.then(() => assert.fail('expected a separate upstream request'))])
+      return (id = 'fresh', status = 200) => {
+        res.writeHead(status)
+        res.end(JSON.stringify(res.req.url.endsWith('/api/tags') ? { models: [{ model: id }] } : { data: [{ id }] }))
+        return result
+      }
+    }
+    const join = async () => {
+      const entered = once(server, 'dispatched', { signal: AbortSignal.timeout(4000) })
+      const result = post('discover')
+      await entered
+      return { result }
+    }
+    const settings = () => stores.settings.get().aggregate
+    const saved = () => settings().providers.groq
+    const config = { baseUrl, apiKey: 'fixture-key' }
+    const reset = async () => { await post('remove'); await post('save', config) }
+    const periodic = () => runtime.refreshCatalog({ periodic: true, probe: false, force: false })
+    const checkFresh = async () => {
+      const view = await (await fetch(url + 'providers', { headers })).json()
+      const disk = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).aggregate.providers.groq
+      for (const row of [saved(), disk, view.configured.groq]) {
+        assert.deepEqual(row.discovered, ['fresh'])
+        assert.deepEqual((row.metadata ?? row.modelMetadata.rows).map(model => model.id), ['fresh'])
+      }
+    }
+    for (const action of ['test', 'discover']) {
+      for (const status of [200, 503]) {
+        for (const change of ['save', 'remove']) {
+          await reset()
+          const finish = await hold(() => post(action, {}, 409))
+          await post(change, change === 'save' ? { baseUrl: baseUrl + '/changed' } : {})
+          const expected = structuredClone(saved())
+          await finish('obsolete', status)
+          assert.deepEqual(saved(), expected)
+        }
+      }
+      for (const patch of [{ enabled: false }, { apiKey: 'changed' }, { proxy: baseUrl }, { models: ['manual'] }]) {
+        await reset()
+        const finish = await hold(() => post(action, {}, 409))
+        await post('save', patch)
+        await finish('obsolete')
+      }
+      await reset()
+      const finish = await hold(() => post(action))
+      await post('save', { ...config, models: [] })
+      await post('save', { providerId: 'openai_api', enabled: false })
+      await finish()
+      assert.equal(settings().providers.openai_api.enabled, false)
+    }
+
+    // Registry lookup accepts surrounding whitespace. Both the verdict
+    // and its lifetime must belong to the canonical provider record.
+    const padded = { providerId: ' groq ' }
+    for (const status of [200, 503]) {
+      for (const change of ['save', 'remove']) {
+        await reset()
+        const finish = await hold(() => post('test', padded, 409))
+        await post(change, change === 'save' ? { baseUrl: baseUrl + '/changed' } : {})
+        const expected = structuredClone(settings().providers)
+        await finish('obsolete', status)
+        assert.deepEqual(settings().providers, expected)
+      }
+      await reset()
+      const finish = await hold(() => post('test', padded))
+      const verdict = await finish('current', status)
+      assert.equal(verdict.status, status)
+      assert.equal(verdict.ok, status === 200)
+      assert.equal(saved().lastTest.status, status)
+      assert.equal(saved().lastTest.ok, verdict.ok)
+      assert.equal(Object.hasOwn(settings().providers, padded.providerId), false)
+    }
+
+    for (const change of ['recreate', 'restore']) {
+      for (const order of ['old-first', 'new-first', 'old-fails']) {
+        await reset()
+        const before = queries
+        const old = await hold(() => post('discover', {}, 409))
+        if (change === 'recreate') await post('remove')
+        else await post('save', { apiKey: 'other' })
+        await post('save', config)
+        const fresh = await hold(() => post('discover'))
+        if (order === 'new-first') {
+          assert.deepEqual((await fresh()).models, ['fresh'])
+          await old('obsolete')
+        } else {
+          await old('obsolete', order === 'old-fails' ? 503 : 200)
+          const joined = await join()
+          assert.deepEqual((await fresh()).models, ['fresh'])
+          assert.deepEqual((await joined.result).models, ['fresh'])
+        }
+        assert.equal(queries - before, 2)
+        await checkFresh()
+      }
+    }
+
+    // The obsolete success must not clear the replacement's failure backoff.
+    await reset()
+    const obsolete = await hold(() => post('discover', {}, 409))
+    await reset()
+    const failed = await hold(() => post('discover'))
+    assert.equal((await failed('busy', 503)).models, null)
+    await obsolete('obsolete')
+    const count = queries
+    assert.equal((await post('discover')).models, null)
+    assert.equal(queries, count)
+
+    for (const background of [false, true]) {
+      for (const testFirst of [true, false]) {
+        await reset()
+        if (background) {
+          const seed = await hold(() => post('discover'))
+          await seed('prior')
+          saved().modelMetadata.fetchedAt -= 360000
+        }
+        const before = queries
+        const listing = await hold(background ? periodic : () => post('discover'))
+        // In particular, exercise the background write without a second
+        // discovery that could mask a missing merge after the test finishes.
+        const joined = testFirst ? null : await join()
+        const verdict = await hold(() => post('test'))
+        if (testFirst) assert.equal((await verdict()).ok, true)
+        await listing()
+        if (joined) assert.deepEqual((await joined.result).models, ['fresh'])
+        if (!testFirst) assert.equal((await verdict()).ok, true)
+        assert.equal(queries - before, 2)
+        assert.equal(saved().lastTest.ok, true)
+        await checkFresh()
+      }
+    }
+    for (const firstFails of [true, false]) {
+      const first = await hold(() => post('test'))
+      const second = await hold(() => post('test'))
+      assert.equal((await first('one', firstFails ? 503 : 200)).ok, !firstFails)
+      assert.equal((await second('two', firstFails ? 200 : 503)).ok, firstFails)
+      assert.equal(saved().lastTest.ok, !firstFails)
+    }
+    saved().modelMetadata.fetchedAt -= 360000
+    const previous = await hold(periodic)
+    await reset()
+    const next = await hold(() => post('discover'))
+    await previous('obsolete')
+    assert.deepEqual((await next()).models, ['fresh'])
+    await checkFresh()
+
+    const local = { providerId: 'ollama' }
+    const runner = () => settings().providers.ollama
+    for (const route of ['discover', 'local-models/refresh']) {
+      for (const testFirst of [false, true]) {
+        await post('remove', local)
+        await post('local-models/config', { ...local, baseUrl, enabled: true })
+        for (const model of ['first:4b', 'first:4b', 'updated:4b']) {
+          const verdict = await hold(() => post('test', local))
+          const refresh = await hold(() => post(route, local))
+          if (testFirst) await verdict()
+          await refresh(model)
+          if (!testFirst) await verdict()
+          assert.equal(runner().lastTest.ok, true)
+          assert.equal(runner().managedLocal.catalog[0].modelId, model)
+        }
+      }
+    }
+    const stale = await hold(() => post('test', local, 409))
+    await post('local-models/config', { ...local, baseUrl: baseUrl + '/new' })
+    await stale()
+    assert.equal(runner().lastTest, undefined)
+  } finally {
+    for (const target of [server, mock]) { target.closeAllConnections(); target.close() }
+    await management.dispose()
+    runtime.dispose()
+    hub.close()
+    stores.dispose()
+  }
 }
 
 async function verifyCoreManagementSummary() {
@@ -226,6 +479,7 @@ try {
   await check('macOS 与 Windows 固定启动器安全引用路径，令牌只经 stdin 复制', verifyLoginLaunchers)
   await check('本机取令牌入口限制来源与参数，拒绝并发且不泄露密钥或创建会话', verifyLoginTerminal)
   await check('真实核心运行时与管理直接组合时摘要仍可读取', verifyCoreManagementSummary)
+  await check('供应商切换配置后隔离旧结果，同配置前后台、托管刷新与测试可并发', verifyProviderLifetimes)
   fs.mkdirSync(dataDir, { recursive: true })
   fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ combos: [] }))
   service = await startStandalone({ dataDir, port: 0, refresh: false, logger: { warn() {} } })

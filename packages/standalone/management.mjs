@@ -22,7 +22,7 @@ import {
 import { freeLaneExitSnapshot, clearLaneExits, laneProxyEcho, egressOutlet, outletLabel, normalizeSubscriptionInterval } from '../../src/egress.js'
 import { createWorkbench } from './workbench.mjs'
 import { createAgentSessionGraph } from './agent-sessions.mjs'
-import { createProviderManagement } from './providers.mjs'
+import { createProviderLifetimes, createProviderManagement } from './providers.mjs'
 import { createWorkbenchLibrary, resolveWorkbenchDataDir } from './library.mjs'
 import { createRoutingManagement } from './routing.mjs'
 import { createDesktopUpdater } from './desktop-update.mjs'
@@ -513,17 +513,19 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
   }) : undefined
   const emptyAggregate = Object.freeze({})
   const readAggregate = () => stores.settings.get().aggregate ?? emptyAggregate
+  const lifetimes = createProviderLifetimes()
   const commitAggregate = (expected, next) => {
     if (readAggregate() !== expected) return false
     try { persist({ aggregate: next }) } catch { throw c10Fault('settings_write_failed') }
+    lifetimes.committed(expected, readAggregate())
     runtime.syncAggregateCatalog()
     return true
   }
   const localModels = runtime ? createLocalModels({
-    readAggregate, commitAggregate, defaultBaseUrls: media?.defaultLocalBaseUrls,
+    readAggregate, commitAggregate, onlyTestChanged: lifetimes.onlyTestChanged, defaultBaseUrls: media?.defaultLocalBaseUrls,
     benchmark: (id, { signal }) => benchmarkLocalModel(readAggregate, id, signal),
   }) : undefined
-  const providerManagement = runtime ? createProviderManagement({ stores, runtime, persist, localModels }) : undefined
+  const providerManagement = runtime ? createProviderManagement({ stores, runtime, persist, localModels, lifetimes }) : undefined
 
   function multimodalView() {
     const { speechModels, asrModels, ...capabilities } = media.eacModels.describe()

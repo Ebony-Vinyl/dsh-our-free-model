@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, accountChannelCatalog } from '../adapter.js'
 import { buildCatalog, buildEacCatalog, buildKiloCatalog, catalogFamilyKeys, freeListingRows, isEacEntry, isKiloEntry, parseListing, reviveKiloCatalog } from '../catalog.js'
-import { discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
+import { bindProviderLifetime, discoverModels, currentMetadata, buildAggregateCatalog, isAggregateEntry } from '../aggregate.js'
 import { routingHealth } from '../health-stats.js'
 import { autoComboDraft, buildComboCatalog, isComboEntry, normalizeCombos, pruneRotation } from '../combos.js'
 import { JsonStore, SETTINGS_INITIAL, STATS_INITIAL, buildModelVisibility, migrateStats, pruneDays, recordTurn, recordUsage, isModelHidden } from '../store.js'
@@ -134,6 +134,7 @@ export function createModelRuntime({
   let egress = availability.get().egress ?? null
   let gatewayLatency = { ms: 0, at: 0 }
   let disposed = false
+  let providerLifetime
   const lifetime = new AbortController()
   let egressGeneration = 0
 
@@ -393,10 +394,14 @@ export function createModelRuntime({
     const section = settings.get().aggregate
     if (section?.enabled) await Promise.all(Object.entries(section.providers ?? {}).map(async ([id, value]) => {
       if (id === 'eac_models' || !value?.enabled || value.managedLocal || (!value.modelMetadata && !value.discovered?.length)) return
-      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force })
+      const generation = providerLifetime?.(id, value)
+      const snapshot = await discoverModels(section, id, { signal: lifetime.signal, force, lifetime: generation })
       const latest = settings.get().aggregate
-      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || latest?.providers?.[id] !== value) return
-      const updated = { ...value, discovered: snapshot.rows.map(row => row.id), modelMetadata: snapshot }
+      const current = latest?.providers?.[id]
+      if (disposed || !snapshot || snapshot === currentMetadata(id, value) || !current) return
+      if (current !== value && (!generation || providerLifetime(id, current) !== generation ||
+        current.modelMetadata !== value.modelMetadata || current.discovered !== value.discovered)) return
+      const updated = { ...current, discovered: snapshot.rows.map(row => row.id), modelMetadata: snapshot }
       settings.update({ aggregate: { ...latest, providers: { ...latest.providers, [id]: updated } } })
       settings.flush?.()
     }))
@@ -686,6 +691,7 @@ export function createModelRuntime({
   }
 
   return {
+    [bindProviderLifetime](lookup) { providerLifetime = lookup },
     suggestCombo, testModel, state, adapter, refreshCatalog, refreshSealedLane, startSealedRefresh, refreshAvailability, watchEgress, fetchListing,
     laneGate, clearLaneBreaker,
     complete: createForwardCompletion({
