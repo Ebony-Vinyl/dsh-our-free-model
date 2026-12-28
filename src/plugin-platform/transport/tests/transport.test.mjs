@@ -364,8 +364,41 @@ test('Anthropic named frames retain tool input JSON deltas and merge observed us
   assert.equal(usage.find(row => row.id === 'input_tokens').used, 10)
   assert.equal(usage.find(row => row.id === 'output_tokens').used, 3)
   assert.equal(usage.find(row => row.id === 'total_tokens').used, null)
+  assert.equal(usage.find(row => row.id === 'cache_read_tokens').used, 4)
   assert.equal(events.find(event => event.type === 'finish').reason, 'tool_use')
   assert.equal(events.filter(event => event.type === 'tool-call').at(-1).payload.fragment, '{"q":"hi"}')
+})
+
+test('Anthropic message_delta updates only reported cache counts, including zero, without adding snapshots', async t => {
+  const payloads = [
+    { type: 'message_start', message: { usage: { input_tokens: 10 } } },
+    { type: 'message_delta', usage: { cache_read_input_tokens: 4, cache_creation_input_tokens: 1 } },
+    { type: 'message_delta', usage: { cache_read_input_tokens: 7 } },
+    { type: 'message_delta', usage: { cache_read_input_tokens: 7 } },
+    { type: 'message_delta', usage: { cache_read_input_tokens: null, cache_creation_input_tokens: 0 } },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 2 } },
+    { type: 'message_stop' },
+  ]
+  const target = await server(t, (_req, res) => res.end(payloads.map(named).join('')))
+  const events = await collect(transport(t, [target.origin]).execute(plan(target.origin, { transport: 'sse' }), context([target.origin], { wire: 'anthropic-messages' })))
+  const snapshots = events.filter(event => event.type === 'usage').map(event => Object.fromEntries(event.usage.windows.map(row => [row.id, row.used])))
+  assert.deepEqual(snapshots.map(row => [row.cache_read_tokens, row.cache_write_tokens]), [
+    [null, null], [4, 1], [7, 1], [7, 1], [7, 0], [0, 2],
+  ])
+  assert.equal(snapshots.at(-1).input_tokens, 10)
+  assert.equal(snapshots.at(-1).output_tokens, 3)
+  assert.equal(snapshots.at(-1).total_tokens, null)
+  assert.deepEqual(events.filter(event => event.type === 'finish').map(event => event.reason), ['end_turn'])
+  assert.equal(events.at(-1).type, 'finish')
+})
+
+test('Anthropic message_delta rejects invalid cache counts before reporting usage or finish', async t => {
+  for (const usage of [{ cache_read_input_tokens: -1 }, { cache_creation_input_tokens: 1.5 }]) {
+    const target = await server(t, (_req, res) => res.end(named({ type: 'message_delta', usage, delta: { stop_reason: 'end_turn' } })))
+    const events = await collect(transport(t, [target.origin]).execute(plan(target.origin, { transport: 'sse' }), context([target.origin], { wire: 'anthropic-messages' })))
+    assert.deepEqual(events.map(event => event.type), ['error'])
+    assert.equal(events[0].error.code, 'INVALID_USAGE')
+  }
 })
 
 test('Gemini NDJSON supports fragmented Unicode, thoughts, structured calls and reported usage', async t => {
