@@ -71,6 +71,15 @@ const credential = {
 const requests = []
 const billingRequests = []
 let mode = 'tool'
+let exhaustedOnceFired = false
+const textStopStream = [
+  'event: output',
+  'data: {"response":"ok"}',
+  '',
+  'event: turn_completion',
+  'data: {"finish_reason":"stop"}',
+  '',
+].join('\n')
 const fetchImpl = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
   const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
@@ -88,6 +97,25 @@ const fetchImpl = async (input, init) => {
     }
     if (mode === 'u002-stream') {
       return new Response('event: error\ndata: {"code":4011,"message":"access_rejected [U002]"}\n\n',
+        { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (mode === 'text') {
+      return new Response(textStopStream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (mode === '4000105-once') {
+      if (!exhaustedOnceFired) {
+        exhaustedOnceFired = true
+        return new Response('event: error\ndata: {"code":4000105,"message":"missing history count exceeded for session fixture"}\n\n',
+          { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      }
+      return new Response(textStopStream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (mode === '4000105') {
+      return new Response('event: error\ndata: {"code":4000105,"message":"missing history count exceeded for session fixture"}\n\n',
+        { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (mode === '4000105-after-text') {
+      return new Response('event: output\ndata: {"response":"partial"}\n\nevent: error\ndata: {"code":4000105,"message":"missing history count exceeded for session fixture"}\n\n',
         { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }
     return new Response([
@@ -232,6 +260,54 @@ await assert.rejects(
   },
 )
 assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial stops without a retry')
+
+// ── agent-v3 session_id 轮次上限（4000105）──────────────────────────────
+mode = 'text'
+const rotateStart = requests.length
+for (let i = 0; i < 4; i += 1) {
+  await collect({ provider: 'trae', model, sessionId: 'session-rotate', messages: [userMessage] })
+}
+const rotated = requests.slice(rotateStart)
+assert.equal(rotated.length, 4)
+const rotatedIds = rotated.map(request => request.body.session_id)
+assert.equal(rotatedIds[0], rotatedIds[1], 'first three wire sends keep the base session_id')
+assert.equal(rotatedIds[1], rotatedIds[2])
+assert.notEqual(rotatedIds[3], rotatedIds[0], 'the fourth wire send rotates session_id')
+assert.match(rotatedIds[3], /^[0-9a-f]{24}$/, 'rotated session_id is a random 24-hex id')
+assert.equal(new Set(rotated.map(request => request.body.conversation_id)).size, 1, 'conversation_id stays stable')
+
+mode = '4000105-once'
+exhaustedOnceFired = false
+const beforeExhausted = requests.length
+const recovered = await collect({ provider: 'trae', model, sessionId: 'session-exhausted-once', messages: [userMessage] })
+const resent = requests.slice(beforeExhausted)
+assert.equal(resent.length, 2, '4000105 before any output resends once on the same account')
+assert.notEqual(resent[1].body.session_id, resent[0].body.session_id, 'the resend carries a new session_id')
+assert.equal(resent[1].body.conversation_id, resent[0].body.conversation_id, 'conversation_id is unchanged')
+assert.equal(recovered.at(-1).reason.kind, 'stop')
+
+mode = '4000105'
+const beforeExhaustedAlways = requests.length
+await assert.rejects(
+  () => collect({ provider: 'trae', model, sessionId: 'session-exhausted-always', messages: [userMessage] }),
+  error => {
+    assert.equal(error.code, 'INVALID_REQUEST')
+    assert.equal(error.status, 400)
+    return true
+  },
+)
+assert.equal(requests.length, beforeExhaustedAlways + 2, 'a second 4000105 stops after one resend')
+
+mode = '4000105-after-text'
+const beforeExhaustedAfterText = requests.length
+await assert.rejects(
+  () => collect({ provider: 'trae', model, sessionId: 'session-exhausted-after', messages: [userMessage] }),
+  error => {
+    assert.equal(error.code, 'INVALID_REQUEST')
+    return true
+  },
+)
+assert.equal(requests.length, beforeExhaustedAfterText + 1, '4000105 after output is not replayed')
 
 // ── module-level regressions ──────────────────────────────────────────────
 const errors = await import('../vendor/channel-pack/src/trae-errors.ts')

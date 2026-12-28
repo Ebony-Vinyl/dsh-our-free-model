@@ -126,6 +126,62 @@ export function forgetAgentV3TaskContext(key: string): void {
 }
 
 /**
+ * TRAE CN 把无状态 create_agent_task 调用按 `session_id` 归到同一个 project 行，
+ * 同一个 `session_id` 最多 3 轮；第 4 轮起流内返回
+ * `{"code":4000105,"message":"missing history count exceeded for session <id>"}`。
+ * 按 DSH 会话（派生出的上游 session_id）记账：前 3 次 wire send 用原值，
+ * 之后每满 3 次换一个随机 24-hex id；`conversation_id` 仍由原会话派生不变。
+ */
+export const TRAE_AGENT_V3_SESSION_MAX_USES = 3
+const MAX_TRACKED_AGENT_V3_SESSIONS = 256
+
+interface AgentV3SessionState { current: string; uses: number }
+// Map 插入序 FIFO 淘汰（不是 LRU）：只记活跃会话，上限外等同进程重启。
+const agentV3Sessions = new Map<string, AgentV3SessionState>()
+
+function freshAgentV3SessionId(): string {
+  return randomBytes(12).toString('hex')
+}
+
+function rememberAgentV3Session(key: string, state: AgentV3SessionState): void {
+  if (agentV3Sessions.size >= MAX_TRACKED_AGENT_V3_SESSIONS && !agentV3Sessions.has(key)) {
+    agentV3Sessions.delete(agentV3Sessions.keys().next().value!)
+  }
+  agentV3Sessions.set(key, state)
+}
+
+/** 取下一次 wire send 的 `session_id`；同一 DSH 会话每满 3 次换新 id。 */
+export function allocateAgentV3SessionId(baseSessionId: string): string {
+  let state = agentV3Sessions.get(baseSessionId)
+  if (state === undefined) {
+    state = { current: baseSessionId, uses: 0 }
+    rememberAgentV3Session(baseSessionId, state)
+  }
+  if (state.uses >= TRAE_AGENT_V3_SESSION_MAX_USES) {
+    state.current = freshAgentV3SessionId()
+    state.uses = 0
+  }
+  state.uses += 1
+  return state.current
+}
+
+/** 收到 4000105 后同账号换新 `session_id`（`conversation_id` 不变）；下一次 allocate 即用新 id。 */
+export function forceNextAgentV3SessionId(baseSessionId: string): void {
+  const state = agentV3Sessions.get(baseSessionId)
+  if (state === undefined) {
+    rememberAgentV3Session(baseSessionId, { current: freshAgentV3SessionId(), uses: 0 })
+    return
+  }
+  state.current = freshAgentV3SessionId()
+  state.uses = 0
+}
+
+/** 仅测试用：清空轮换记账。 */
+export function resetAgentV3SessionRotation(): void {
+  agentV3Sessions.clear()
+}
+
+/**
  * A 24-hex conversation id. The gateway groups usage and cache per conversation
  * and the commit has to name the same one the task was created in.
  */

@@ -74,6 +74,8 @@ import {
   buildAgentV3ToolSpecs,
   collectAgentV3Images,
   commitAgentV3ToolCallResult,
+  allocateAgentV3SessionId,
+  forceNextAgentV3SessionId,
   isTraeAgentV3Enabled,
   takeAgentV3TaskContext,
   TRAE_AGENT_V3_CREATE_PATH,
@@ -277,6 +279,16 @@ class TraeEmptyStreamError extends LlmError {}
 class TraeSignInExpired extends LlmError {
   constructor() {
     super('trae: 登录已失效，请在渠道页续期或重新登录（code=1001）', 'AUTH', { status: 401 })
+  }
+}
+
+/**
+ * agent-v3 的 `session_id` 轮次用尽（4000105 missing history count exceeded）。
+ * 同账号换新 session_id 重发一次，不写冷却、不换号、不 refresh。
+ */
+class TraeAgentV3SessionExhausted extends LlmError {
+  constructor(message: string) {
+    super(message, 'INVALID_REQUEST', { status: 400 })
   }
 }
 
@@ -1625,6 +1637,8 @@ export class TraeAdapter extends LlmAdapter {
     // !gotAnyContent 把关，已吐出的内容永远不会被重放。
     let rotateBudget = TRAE_MAX_ROTATE - 1
     let emptyRetried = false
+    // 4000105 的换 session_id 重发每流只允许一次，避免无限重发。
+    let sessionExhaustedRetried = false
     const limitKey = () => currentAccountId || (credential?.uid ? 'legacy:' + credential.uid : '')
     const quota4008 = new Set<string>()
     const recordRefusal = async (kind: TraeErrorKind, fields: TraeErrorFields): Promise<TraeHold | undefined> => {
@@ -1685,6 +1699,16 @@ export class TraeAdapter extends LlmAdapter {
             response = await sendFor(credential)
             continue
           }
+        }
+        if (fields.code === 4000105) {
+          const base = traeConversationId(credential, billing?.sessionId)
+          if (!sessionExhaustedRetried && base !== undefined && isTraeAgentV3Enabled()) {
+            sessionExhaustedRetried = true
+            forceNextAgentV3SessionId(base)
+            response = await sendFor(credential)
+            continue
+          }
+          throw new LlmError(`trae: ${errorDetail(text)}`, 'INVALID_REQUEST', { status: 400 })
         }
         const hold = await recordRefusal(kind, fields)
 
@@ -1769,6 +1793,17 @@ export class TraeAdapter extends LlmAdapter {
           continue
         }
 
+        if (error instanceof TraeAgentV3SessionExhausted) {
+          if (options.signal?.aborted) throw error
+          const base = traeConversationId(credential, billing?.sessionId)
+          if (!sessionExhaustedRetried && base !== undefined && isTraeAgentV3Enabled()) {
+            sessionExhaustedRetried = true
+            forceNextAgentV3SessionId(base)
+            response = await sendFor(credential)
+            continue
+          }
+          throw error
+        }
         if (!(error instanceof TraeEmptyStreamError) || emptyRetried || options.signal?.aborted) throw error
         emptyRetried = true
         noteKind('server')
@@ -2017,10 +2052,12 @@ export class TraeAdapter extends LlmAdapter {
         this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
         return undefined
       }
+      const wireSessionId = upstreamSessionId === undefined
+        ? undefined : allocateAgentV3SessionId(upstreamSessionId)
       const body = buildAgentV3Body(wireMessages, options.model, {
         identity,
         conversationId,
-        ...(upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId }),
+        ...(wireSessionId === undefined ? {} : { sessionId: wireSessionId }),
         imageIds,
         toolSpecs,
         ...(options.system === undefined ? {} : { system: options.system }),
@@ -2449,6 +2486,11 @@ export class TraeAdapter extends LlmAdapter {
         throw new TraeSignInExpired()
       }
       if (hasConsumption() && !gotAnyContent) throw new LlmError(message, 'STREAM_CUT')
+      if (Number(ev.errorCode) === 4000105) {
+        // 零输出零用量：同账号换新 session_id 重发一次；已产出内容后不重放。
+        if (!gotAnyContent && !hasConsumption()) throw new TraeAgentV3SessionExhausted(message)
+        throw new LlmError(message, 'INVALID_REQUEST', { status: 400 })
+      }
       if (kind === 'access-rejected') throw new LlmError(message, 'PERMISSION_DENIED', { status: 403 })
       if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
       if (kind === 'hard-plan') throw new LlmError(message, 'PERMISSION_DENIED')
