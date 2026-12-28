@@ -29,6 +29,11 @@ export type TraeErrorKind =
   | 'soft-rate'
   /** 4011 设备或身份校验，不单凭业务码推断额度。 */
   | 'identity'
+  /**
+   * 4011 + `access_rejected [U002]`：上游明确拒绝本次访问。
+   * 不换号、不写模型限流、不重试，直接终止本次请求。
+   */
+  | 'access-rejected'
   /** 会话终止：refresh_token / access_token 失效 → 需重新登录。 */
   | 'session-dead'
   /** 配额超限（4008：ide_credits 耗尽）→ 等每日重置或签到。 */
@@ -113,6 +118,13 @@ export function traeBusinessCode({ code, message = '' }: TraeErrorFields): numbe
   return code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
 }
 
+const TRAE_ACCESS_REJECTED = /(?:^|[\s,;])access_rejected\s*\[U002\](?=$|[\s,;])/i
+
+/** 4011 里唯一能区分「明确访问拒绝」与「限流/身份校验」的文案。 */
+export function isTraeAccessRejected({ code, message = '' }: TraeErrorFields): boolean {
+  return traeBusinessCode({ code, message }) === 4011 && TRAE_ACCESS_REJECTED.test(message)
+}
+
 export function classifyTraeFields(status: number, { code, message = '' }: TraeErrorFields): TraeErrorKind {
   const embedded = traeEmbeddedClientStatus(message)
   if (status === 413 || (status < 500 && (embedded === 413 || code === 413))) return 'body-too-large'
@@ -121,7 +133,7 @@ export function classifyTraeFields(status: number, { code, message = '' }: TraeE
   const businessCode = traeBusinessCode({ code, message })
   if (businessCode === 1005) return 'hard-plan'
   if (businessCode === 4008) return 'quota-exceeded'
-  if (businessCode === 4011) return 'identity'
+  if (businessCode === 4011) return isTraeAccessRejected({ code, message }) ? 'access-rejected' : 'identity'
   // 5xx 的网关错误页可能只是在提及额度服务，不能由此锁定账号一小时。
   if (status < 500 && /quota/i.test(message)) return 'quota-exceeded'
   if (status === 401) return 'session-dead'
@@ -139,10 +151,11 @@ export function classifyTraeError(status: number, body: string): TraeErrorKind {
 /**
  * 该类别是否应当触发「换下一个账号」。
  *
- * 除 `none`、`hard-plan`、`body-too-large` 与 `edge-blocked` 外的类别换号。
+ * 除 `none`、`hard-plan`、`body-too-large`、`edge-blocked` 与 `access-rejected` 外的类别换号。
  */
 export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
-  return kind !== 'none' && kind !== 'hard-plan' && kind !== 'body-too-large' && kind !== 'edge-blocked'
+  return kind !== 'none' && kind !== 'hard-plan' && kind !== 'body-too-large'
+    && kind !== 'edge-blocked' && kind !== 'access-rejected'
 }
 
 /**
@@ -155,6 +168,7 @@ export function shouldRotateTraeAccount(kind: TraeErrorKind): boolean {
  *
  * `session-dead` 与 `server` / `client` 不记限流标记——它们不是限流。
  * `edge-blocked` 也不记：换号/冷却都无法改变边缘层对当前出口的判定。
+ * `access-rejected` 也不记：明确的访问拒绝不是限流。
  */
 export function recordsTraeRateLimit(kind: TraeErrorKind): boolean {
   return kind === 'identity' || kind === 'soft-rate' || kind === 'not-found' || kind === 'quota-exceeded'

@@ -81,6 +81,13 @@ const fetchImpl = async (input, init) => {
     if (mode === 'length') {
       return new Response('event: thought\ndata: {"thought":"partial"}\n\nevent: turn_completion\ndata: {"finish_reason":"length"}\n\n')
     }
+    if (mode === 'u002') {
+      return Response.json({ code: 4011, message: 'access_rejected [U002]' }, { status: 403 })
+    }
+    if (mode === 'u002-stream') {
+      return new Response('event: error\ndata: {"code":4011,"message":"access_rejected [U002]"}\n\n',
+        { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
     return new Response([
       'event: task_created',
       `data: ${JSON.stringify({ task_id: 'task-fixture', agent_run_id: 'run-fixture' })}`,
@@ -145,13 +152,18 @@ assert.match(headers.get('x-device-id'), /^\d{15}$/, 'device id is the derived 1
 assert.match(headers.get('x-machine-id'), /^[0-9a-f]{64}$/, 'machine id is the derived 64-hex shape')
 assert.equal(headers.get('x-app-version-code'), '20261124')
 assert.equal(headers.get('x-ide-version-code'), '20261124')
+assert.ok(headers.get('x-helios'), 'X-Helios satisfies the agent-v3 admission check')
+assert.match(headers.get('x-medusa'), /^m[0-9a-f]{16}$/, 'X-Medusa is sent on agent-v3 requests')
 const body1 = requests[0].body
 assert.equal(billingRequests.at(-1)?.body.session_id, body1.session_id, 'billing queries the session_id sent to agent-v3')
 assert.equal(body1.function, 'solo_agent')
 assert.equal(body1.agent_type, 'solo_agent')
 assert.equal(body1.config_name, model)
 assert.match(body1.conversation_id, /^[0-9a-f]{24}$/, 'conversation id is the stable 24-hex form')
-assert.deepEqual(body1.available_tool_list, ['client_get_weather'], 'tools are declared with the client_ prefix')
+assert.equal(body1.available_tool_list.length, 16, 'available_tool_list meets the admission threshold')
+assert.equal(body1.available_tool_list[0], 'client_get_weather', 'tools are declared with the client_ prefix')
+assert.ok(body1.available_tool_list.slice(1).every(name => name.startsWith('__trae_client_tool_slot_')),
+  'the remaining slots are placeholders')
 assert.equal(body1.mcp_tool_list[0].tools[0].full_label, 'client_get_weather')
 assert.deepEqual(body1.mcp_tool_name, { client: ['get_weather'] })
 assert.match(body1.user_input.messages[0].text_content, /weather in Paris/, 'prompt is in user_input.messages')
@@ -191,8 +203,41 @@ const partial = await collect({ provider: 'trae', model, maxTokens: 4096, messag
 assert.equal(requests.at(-1).body.max_tokens, undefined)
 assert.equal(partial.at(-1).reason.kind, 'max-tokens')
 assert.equal(partial.at(-1).traeRequestBudget, undefined, 'agent-v3 does not send a token budget')
+assert.equal(requests.at(-1).body.available_tool_list.length, 16, 'a tool-less turn also meets the admission threshold')
+assert.ok(requests.at(-1).body.available_tool_list.every(name => name.startsWith('__trae_client_tool_slot_')))
+
+// ── explicit access rejection (4011 + access_rejected [U002]) ──────────────
+mode = 'u002'
+const beforeU002 = requests.length
+await assert.rejects(
+  () => collect({ provider: 'trae', model, sessionId: 'session-u002', messages: [userMessage] }),
+  error => {
+    assert.equal(error.code, 'PERMISSION_DENIED')
+    assert.equal(error.status, 403)
+    return true
+  },
+)
+assert.equal(requests.length, beforeU002 + 1, 'an explicit U002 denial stops without a retry')
+
+mode = 'u002-stream'
+const beforeU002Stream = requests.length
+await assert.rejects(
+  () => collect({ provider: 'trae', model, sessionId: 'session-u002-stream', messages: [userMessage] }),
+  error => {
+    assert.equal(error.code, 'PERMISSION_DENIED')
+    assert.equal(error.status, 403)
+    return true
+  },
+)
+assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial stops without a retry')
 
 // ── module-level regressions ──────────────────────────────────────────────
+const errors = await import('../vendor/channel-pack/src/trae-errors.ts')
+assert.equal(errors.classifyTraeError(403, '{"code":4011,"message":"access_rejected [U002]"}'), 'access-rejected')
+assert.equal(errors.classifyTraeError(200, '{"code":4011,"message":"slow down"}'), 'identity',
+  'a plain 4011 stays an identity/rate-limit refusal')
+assert.equal(errors.shouldRotateTraeAccount('access-rejected'), false, 'an explicit denial does not rotate accounts')
+assert.equal(errors.recordsTraeRateLimit('access-rejected'), false, 'an explicit denial does not cool down the model')
 const mod = await import('../vendor/channel-pack/src/trae-agent-v3.ts')
 assert.deepEqual(mod.mergeAgentV3ToolArguments(['{"city":"Pa', 'ris"}']), { city: 'Paris' })
 assert.throws(() => mod.mergeAgentV3ToolArguments(['{"city":"Pa']), { code: 'TOOL_ARGUMENTS_INVALID' })

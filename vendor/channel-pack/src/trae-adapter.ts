@@ -1709,6 +1709,9 @@ export class TraeAdapter extends LlmAdapter {
           )
         }
 
+        if (kind === 'access-rejected') {
+          throw new LlmError(`trae: 上游明确拒绝访问（${errorDetail(text)}）`, 'PERMISSION_DENIED', { status })
+        }
         if (kind === 'quota-exceeded') {
           throw new LlmError(
             `trae: 积分不足（${errorDetail(text)}）${TRAE_QUOTA_ADVICE}`,
@@ -2446,6 +2449,7 @@ export class TraeAdapter extends LlmAdapter {
         throw new TraeSignInExpired()
       }
       if (hasConsumption() && !gotAnyContent) throw new LlmError(message, 'STREAM_CUT')
+      if (kind === 'access-rejected') throw new LlmError(message, 'PERMISSION_DENIED', { status: 403 })
       if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
       if (kind === 'hard-plan') throw new LlmError(message, 'PERMISSION_DENIED')
       if (kind === 'identity') throw new LlmError(message, 'STREAM_CUT')

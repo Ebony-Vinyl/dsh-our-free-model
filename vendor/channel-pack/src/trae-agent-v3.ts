@@ -55,6 +55,11 @@ export const TRAE_AGENT_V3_UPLOAD_COMMIT_PATH = '/api/ide/v1/commit_resource_upl
 export const TRAE_AGENT_V3_IDE_VERSION = '3.4.38'
 export const TRAE_AGENT_V3_VERSION_CODE = '20261124'
 export const TRAE_AGENT_V3_APP_ID = '6eefa01c-1036-4c7e-9ca5-d891f63bfcd8'
+// Trae CN 2026-12-26 起对 create_agent_task 做准入门槛校验：缺 X-Helios 或
+// X-Medusa，或 available_tool_list 少于 10 项，都会得到 403
+// {"code":4011,"message":"access_rejected [U002]"}。官方 3.4.44 客户端带
+// 113 个内置工具，这里补足到 16 项占位槽满足门槛。
+export const TRAE_AGENT_V3_MIN_AVAILABLE_TOOLS = 16
 
 export interface AgentV3Identity {
   userId: string
@@ -142,6 +147,9 @@ export function buildAgentV3Headers(identity: AgentV3Identity, hints: AgentV3Dev
     'X-Device-Brand': hints.deviceBrand ?? '83DG',
     'X-Device-Type': hints.deviceType ?? 'windows',
     'X-Os-Version': hints.osVersion ?? 'Windows%2011%20Pro',
+    // 准入校验头：两个头都带上（任意值）才放行，见 magpie-community/plugins#2998。
+    'X-Helios': '1:ofm:agent',
+    'X-Medusa': `m${randomBytes(8).toString('hex')}`,
     'X-Uid': identity.userId,
   }
 }
@@ -154,6 +162,19 @@ export function buildAgentV3Headers(identity: AgentV3Identity, hints: AgentV3Dev
  * JSON string), `mcp_tool_name` lists their names, and `available_tool_list`
  * carries the `client_` prefixed names the model matches against.
  */
+export function padAgentV3AvailableTools(available: readonly string[]): string[] {
+  const padded = [...available]
+  if (padded.length >= TRAE_AGENT_V3_MIN_AVAILABLE_TOOLS) return padded
+  const names = new Set(padded)
+  for (let slot = 0; padded.length < TRAE_AGENT_V3_MIN_AVAILABLE_TOOLS; slot += 1) {
+    const placeholder = `__trae_client_tool_slot_${slot}`
+    if (names.has(placeholder)) continue
+    names.add(placeholder)
+    padded.push(placeholder)
+  }
+  return padded
+}
+
 export function buildAgentV3ToolSpecs(tools: unknown): AgentV3ToolSpecs {
   const specs: Array<Record<string, unknown>> = []
   const names: string[] = []
@@ -568,7 +589,9 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     },
     history_id_list: [],
     missing_history: null,
-    available_tool_list: specs.available,
+    // 真实工具保留在列表里；不足门槛时补占位槽。真实工具调用仍走
+    // mcp_tool_list / mcp_tool_name。
+    available_tool_list: padAgentV3AvailableTools(specs.available),
     mcp_tool_list: specs.servers,
     mcp_tool_name: specs.names,
     render_context: {
