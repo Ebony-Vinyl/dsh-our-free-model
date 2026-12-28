@@ -714,6 +714,11 @@ function listingResponse(resolved, signal) {
   })
 }
 
+// A 2xx error envelope can still carry partial rows. Some valid listings use error: null.
+function isListingError(payload) {
+  return Boolean(payload?.error) || payload?.type === 'error'
+}
+
 // Snapshot data persists with settings. Failed requests and in-flight work
 // stay process-local. Never use a raw credential or endpoint as a cache key.
 // The standalone host binds its own configuration lifetimes to the core.
@@ -769,8 +774,10 @@ export async function discoverModels(config, providerId, { signal, timeoutMs = L
       }
       const safe = redactJsonText(await readAggregateJson(response), resolved.apiKey)
       if (safe === null) return null
-      let rows
-      try { rows = listingRows(JSON.parse(safe)) } catch {}
+      let payload
+      try { payload = JSON.parse(safe) } catch { continue }
+      if (isListingError(payload)) continue
+      const rows = listingRows(payload)
       const parsed = rows && mergeMetadata(rows.slice(0, 300), prior?.rows)
       if (!parsed) continue
       const tag = response.headers.get('etag')
@@ -838,6 +845,9 @@ export async function testProvider(config, providerId, { signal, timeoutMs = LIS
     const safe = redactJsonText(body, resolved.apiKey)
     let payload
     try { payload = safe === null ? null : JSON.parse(safe) } catch { payload = null }
+    if (isListingError(payload)) {
+      return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} with an error` }
+    }
     const ids = modelIdsFrom(payload)
     if (ids === null) {
       return { ok: false, status: response.status, message: `the listing answered HTTP ${response.status} but its shape was not recognised` }
