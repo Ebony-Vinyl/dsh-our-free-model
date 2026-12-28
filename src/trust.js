@@ -39,6 +39,30 @@ export function isLoopbackHost(value) {
 }
 
 /**
+ * Cordis resolves connection.authentication in the caller's scope. Declare
+ * exactly one spelling. Cordis 4.2.2-alpha.3 already normalizes dots to
+ * colons (P19). Before publication, wait on the colon key with 4.3's
+ * namespace() API, otherwise use the legacy spelling (also accepted by P19).
+ */
+export function bindConnectionAdmission(ctx) {
+  const current = 'connection:authentication'
+  const legacy = 'connection.authentication'
+  const key = ctx.get?.(current) !== undefined ? current
+    : ctx.get?.(legacy) !== undefined ? legacy
+    : typeof ctx.reflect?.namespace === 'function' ? current : legacy
+  let connection
+  ctx.inject(['connection', key], scoped => {
+    scoped.effect(() => {
+      connection = scoped.get('connection')
+      return () => { connection = undefined }
+    }, 'our-free-model: connection trust')
+  })
+  // Keep consulting the mounted Host even before its auth fiber is active.
+  // Only a missing connection may fall through to the structural fence.
+  return connectionAdmissionView(() => connection ?? ctx.get?.('connection'))
+}
+
+/**
  * The fence's view of one connection service, keyed under `admit` (issue #89).
  *
  * The composition may publish `connection` long after plugins have loaded, so

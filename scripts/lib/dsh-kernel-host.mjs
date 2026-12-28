@@ -1,9 +1,9 @@
 // Minimal Cordis composition for the offline kernel contract test. This models
 // injection, effects and events; it does not implement Cordis or Typert IPC.
-export function createKernelHost({ LlmRuntime, home, plugin = false }) {
+export function createKernelHost({ LlmRuntime, home, plugin = false, namespaced = false }) {
   const services = new Map([['profileContext', { name: 'kernel-contract', home }]])
-  const listeners = new Map(), waiting = [], disposers = [], logs = []
-  const serviceNames = new Set(['llm', 'commands', 'credentials', 'webServer', 'accountPool', 'connection', 'attachments', 'timer', 'profileContext'])
+  const listeners = new Map(), waiting = [], disposers = [], logs = [], injections = []
+  const serviceNames = new Set(['llm', 'commands', 'credentials', 'webServer', 'loader', 'accountPool', 'connection', 'attachments', 'timer', 'profileContext'])
   const activePluginEffects = new Set([
     'our-free-model: account channel bridge', 'our-free-model: channel pack',
     'our-free-model: api routes', 'our-free-model: events stream',
@@ -30,6 +30,7 @@ export function createKernelHost({ LlmRuntime, home, plugin = false }) {
     }
   }
   const base = {
+    reflect: namespaced ? { namespace() {} } : {},
     logger: Object.fromEntries(['warn', 'info', 'error', 'debug'].map(level => [level, value => logs.push(`${level}: ${String(value)}`)])),
     fiber: { entry: { options: { id: 'our-free-model' } } },
     get: name => services.get(name), provide: mount, emit,
@@ -54,6 +55,7 @@ export function createKernelHost({ LlmRuntime, home, plugin = false }) {
       return once(() => {})
     },
     inject(names, callback) {
+      injections.push(names)
       const fiber = { names, callback }
       if (names.every(name => services.has(name))) callback(scoped(names))
       else waiting.push(fiber)
@@ -77,7 +79,7 @@ export function createKernelHost({ LlmRuntime, home, plugin = false }) {
   })
   services.set('llm', llm)
   return {
-    ctx, llm, logs, services, listeners, mount,
+    ctx, llm, logs, services, listeners, injections, mount,
     async close() {
       for (const dispose of disposers.splice(0).reverse()) await dispose()
     },

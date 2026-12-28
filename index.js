@@ -64,8 +64,8 @@ import { releaseNotesPubliclyAllowed } from './packages/standalone/release-notes
 import { createPickStats } from './src/picks.js'
 import { PluginUpdater, installationIsManaged } from './src/updater.js'
 import { compareVersions } from './src/semver.js'
-import { selfReload, watchPackage, isReloading, canSafelyHotReload } from './src/reload.js'
-import { rejectionFor, isLoopbackHost, connectionAdmissionView } from './src/trust.js'
+import { selfReload, watchPackage, isReloading, hostLoader, canSafelyHotReload } from './src/reload.js'
+import { rejectionFor, isLoopbackHost, bindConnectionAdmission } from './src/trust.js'
 import { resolveAttributionUserAgent } from './adapter/kernel.js'
 import { buildAggregateCatalog, discoverModels, isAggregateEntry, setEacAccessReader, testProvider, freshEacAuthorization, visibleModelRows } from './src/aggregate.js'
 import { comboSettingsView, COMBO_STRATEGIES, hasComboCycle, isComboEntry, normalizeCombos, previewCombo } from './src/combos.js'
@@ -589,7 +589,7 @@ export function apply(ctx, config) {
   }
   /** The status payload, including the per-version prompt gate the browser uses. */
   function updateView() {
-    const hotReloadAvailable = canSafelyHotReload(ctx.loader, PKG_URL.href)
+    const hotReloadAvailable = canSafelyHotReload(hostLoader(ctx), PKG_URL.href)
     const status = {
       ...updater.status(),
       hotReloadAvailable,
@@ -1389,7 +1389,7 @@ export function apply(ctx, config) {
     const status = updater.status()
     if (status.applying) throw new Error('an upgrade is already running')
     if (status.recoveryRequired) throw new Error('restore the retained upgrade backup before reloading')
-    if (status.restartRequired || !canSafelyHotReload(ctx.loader, PKG_URL.href)) {
+    if (status.restartRequired || !canSafelyHotReload(hostLoader(ctx), PKG_URL.href)) {
       return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
     }
     const result = await selfReload(ctx, { logger, packageUrl: PKG_URL.href, entryUrl: ENTRY_URL })
@@ -1411,7 +1411,7 @@ export function apply(ctx, config) {
         // keep using the proxy while the owned legacy process releases its image.
         beforeInstall: async () => { resumeEngine = await magpieEngine.pauseForUpgrade() },
         activate: async (installed, candidateUrl) => {
-          if (!canSafelyHotReload(ctx.loader, PKG_URL.href)) {
+          if (!canSafelyHotReload(hostLoader(ctx), PKG_URL.href)) {
             return { ok: false, error: 'safe hot reload is unavailable in this host; restart the host to load installed files', restored: true, restartRequired: true }
           }
           pending = { version: installed.version }
@@ -1448,7 +1448,7 @@ export function apply(ctx, config) {
    */
   let watcher = undefined
   function syncWatcher() {
-    const safeReload = canSafelyHotReload(ctx.loader, PKG_URL.href)
+    const safeReload = canSafelyHotReload(hostLoader(ctx), PKG_URL.href)
     if (!managed && settings.get().autoReloadWatch === true && !safeReload) {
       settings.update({ autoReloadWatch: false })
       settings.flush()
@@ -1483,24 +1483,7 @@ export function apply(ctx, config) {
    * the `ctx.inject` at the end of this section).
    */
   const optional = service => (typeof ctx.get === 'function' ? ctx.get(service) : undefined)
-  /**
-   * The trust fence's view of the connection service, looked up per request.
-   *
-   * The browser half publishes `connection` after plugins have loaded, so reading
-   * it once here would freeze in "absent" and leave every request on the replica
-   * fence for the life of the process. The view takes the service *thunk* rather
-   * than the service, and its `admit` answers `undefined` — not a no-op function
-   * — while the service is missing, which is what makes the fence fall through to
-   * its own structural check instead of reading as "admitted".
-   */
-  let admittedConnection
-  ctx.inject(['connection', 'connection.authentication'], scoped => {
-    scoped.effect(() => {
-      admittedConnection = typeof scoped.get === 'function' ? scoped.get('connection') : undefined
-      return () => { admittedConnection = undefined }
-    }, 'our-free-model: connection trust')
-  })
-  const fenceConnection = connectionAdmissionView(() => admittedConnection ?? optional('connection'))
+  const fenceConnection = bindConnectionAdmission(ctx)
   // ── the absorbed free-channel pack ──────────────────────────────────────────
   /**
    * The 白嫖 channels — LobsterAI

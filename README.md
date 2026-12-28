@@ -95,6 +95,8 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 
 <a name="安装遇到问题"></a>把 `dsh-our-free-model` 追加到 `dsh.profile.bundles`，安装包文件名应与仓库版本一致。详见[安装与排错](docs/install.md)。
 
+DSH 宿主没有提供加载器时，仍可查看插件状态。更新后请重启宿主使新代码生效。
+
 <a name="这是什么"></a><a name="模型从哪里来"></a><a name="界面"></a><a name="功能详解"></a>
 
 ## 核心能力<img src="docs/images/rails/p-fish.svg" width="26" alt="" align="middle">
