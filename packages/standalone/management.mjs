@@ -403,7 +403,7 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
   // from `process` so the Windows-only update flow stays exercisable on a test
   // runner that is neither (`desktop-update.mjs` already takes them this way).
   const desktopUpdate = createDesktopUpdater({ dataDir: info().dataDir, version: process.env.OFM_DESKTOP_VERSION, platform: desktopPlatform, arch: desktopArch })
-  const leaderboardApi = leaderboard ? createLeaderboardApi(leaderboard) : null
+  const leaderboardApi = createLeaderboardApi(leaderboard)
   let bootstrap = { token: crypto.randomBytes(32).toString('base64url'), until: Date.now() + BOOTSTRAP_MS }
   const sessions = new Map()
   const privilegedSessions = new Set()
@@ -1056,10 +1056,8 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       privilegedSessions.delete(cookie(req))
       json(res, 200, { ok: true }, { 'set-cookie': clearCookie() })
     } else if (pathname === `${PREFIX}/leaderboard` || pathname.startsWith(`${PREFIX}/leaderboard/`)) {
-      if (leaderboardApi === null) throw fail(503, msg(req, '排行榜服务未启用', 'Leaderboard is not enabled'))
       const suffix = pathname.slice(`${PREFIX}/leaderboard`.length) || '/'
-      const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)
-      const result = await leaderboardApi.dispatch({ method, path: suffix, query: new URL(req.url ?? '/', 'http://localhost').searchParams, body })
+      const result = await leaderboardApi.dispatch({ method, path: suffix, query: new URL(req.url ?? '/', 'http://localhost').searchParams, readBody: () => readBody(req) })
       json(res, result.status, result.body)
     } else if (pathname === `${PREFIX}/desktop-update` && method === 'GET') {
       json(res, 200, desktopStatus())

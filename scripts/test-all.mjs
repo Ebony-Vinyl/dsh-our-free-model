@@ -276,6 +276,7 @@ const suites = [
   ['desktop-update', 'desktop-update-test.mjs', []],
   ['standalone-desktop-regression', 'standalone-desktop-regression-test.mjs', []],
   ['standalone-page-lifecycle', 'standalone-page-lifecycle-test.mjs', []],
+  ['leaderboard', 'leaderboard-test.mjs', []],
   ['standalone-management', 'standalone-management-test.mjs', []],
   ['standalone-management-transport', 'standalone-management-transport-test.mjs', []],
   ['market-stats', '../packages/market-service/tests/market-stats.test.mjs', []],

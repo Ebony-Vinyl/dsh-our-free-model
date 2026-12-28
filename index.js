@@ -262,9 +262,8 @@ export function apply(ctx, config) {
     : (explicitCandidate !== undefined ? Promise.resolve(explicitCandidate) : undefined)
   const { settings, stats, availability } = stores
   let leaderboard
-  try { leaderboard = createLeaderboard({ dataDir, stats, logger }) }
-  catch (error) { logger.warn?.(`our-free-model leaderboard: disabled (${error?.code ?? 'INIT_FAILED'})`) }
-  leaderboard?.start()
+  try { leaderboard = createLeaderboard({ dataDir }) }
+  catch { logger.warn?.('our-free-model leaderboard: disabled') }
   const previousInstalledVersion = String(settings.get().installedVersion ?? '')
   const releaseEacSettings = setEacSettingsReader(() => settings.get())
   ctx.effect(() => () => releaseEacSettings(), 'our-free-model: EAC settings')
@@ -2051,10 +2050,10 @@ export function apply(ctx, config) {
     const closing = magpieEngine.close()
     const studioClosing = pluginStudio?.close()
     const marketClosing = marketStatsClient?.then(client => client?.close())
-    leaderboard?.dispose()
+    const leaderboardClosing = leaderboard?.dispose()
     modelRuntime.dispose()
     stores.dispose()
-    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing])
+    return Promise.all([closing, optionalWorkbench.close(), extensionsClosing, nativeClosing, studioClosing, marketClosing, leaderboardClosing])
       .finally(() => localGateway.close())
   }, 'our-free-model: stores')
 
@@ -2443,6 +2442,7 @@ async function readMarketStats(client, registry) {
 }
 
 export function createApiRoutes(deps) {
+  const leaderboardApi = createLeaderboardApi(deps.leaderboard)
   return async function handler(req, res, peer) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const marker = '/api/our-free-model'
@@ -2453,7 +2453,6 @@ export function createApiRoutes(deps) {
     const studio = routePath === '/studio' || routePath.startsWith('/studio/') ? deps.studio?.() : null
     if (studio) return studio.handle(req, res, peer, deps.connection, deps.onAdmissionRejection)
     const rejection = rejectionFor(req, deps.connection, deps.onAdmissionRejection, peer)
-    const leaderboardApi = deps.leaderboard ? createLeaderboardApi(deps.leaderboard) : null
     const send = (status, payload) => {
       const body = JSON.stringify(payload)
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -2474,10 +2473,8 @@ export function createApiRoutes(deps) {
     try {
       if (routePath.startsWith('/native/')) return await serveCandidateRpc(deps.nativeCandidate, req, res, routePath.slice('/native/'.length))
       if (routePath === '/leaderboard' || routePath.startsWith('/leaderboard/')) {
-        if (leaderboardApi === null) return send(503, { error: { code: 'LEADERBOARD_UNAVAILABLE', message: 'Leaderboard is not enabled' } })
         const suffix = routePath.slice('/leaderboard'.length) || '/'
-        const body = method === 'GET' || method === 'DELETE' ? {} : await readJson(req)
-        const result = await leaderboardApi.dispatch({ method, path: suffix, query: url.searchParams, body })
+        const result = await leaderboardApi.dispatch({ method, path: suffix, query: url.searchParams, readBody: () => readJson(req) })
         return send(result.status, result.body)
       }
       if (routePath === '/engine/optional' && method === 'GET') {
