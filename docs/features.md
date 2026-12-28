@@ -95,7 +95,11 @@ DeepSeek Bridge 连接本机的 OpenAI 兼容端点，使用桥接服务自己�
 
 设置页的**聚合渠道**一页把第三方端点接进同一条模型清单。提供商注册表（`src/providers/registry.json`，分类为 `free | free-tier | apikey | oauth | local`）覆盖国内外主流与本地提供商，包括 OpenRouter、Groq、Cerebras、SambaNova、Gemini、DeepSeek、Mistral、Together、Fireworks、SiliconFlow、Nebius、Chutes、Hugging Face、Cloudflare、Z.ai、Kimi、MiniMax、QwenCloud/Alibaba、Bedrock、Vertex、Vercel AI Gateway、Azure OpenAI、FleetRelay Gateway，以及本机、无需账号的 Ollama、LM Studio、llama.cpp；EAC 模型目录沿用独立的 GitHub 授权与 Star 门禁，未通过探测的条目只保留为记录。注册表使用供应商官方资料、models.dev、9router 及 OFM 维护的记录。曾参考 free-claude-code 的历史配置按原 ID 保留，详见[兼容限制](./provider-compatibility.md)。FleetRelay Gateway 当前公开 `deepseek-v4.1-flash-free` 与 `gpt-6-astra`；其第三方 T1 候选池尚未获分发授权，因此保持禁用。
 
-写入 Key（本机免账号的提供商不需要）后，该提供商的每个模型以 `provider/model` 成为清单行：在选择器里可选，也可经本地网关调用。三种线协议按提供商各自声明：OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages（后两者用于只提供这两种协议的上游）。
+配置后，可以在模型选择器和本地网关中使用 `provider/model`。聚合渠道支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages。同一家网关可以按模型使用不同协议。按协议筛选时，支持多种协议的网关会出现在每个对应的列表里。
+
+独立端的模型目录和连接表单会显示提供商的「获取 API Key」链接。更改 API 地址不会改变领 Key 的地址。若上游在 HTTP 200 响应中同时返回错误和部分模型，连接测试会显示失败。刷新未取得有效结果时，同一连接仍保留上次成功读取的目录。
+
+以星渡 Xindu 为例，[获取 API Key](https://xindu.xyz) 后在聚合渠道选择 Xindu，保存密钥并点击「发现模型」。默认地址为 `https://xindu.xyz/v1`，模型清单以当前密钥的 `/models` 结果为准。选择 `xindu/gpt-6.3-astra` 时使用 Responses，其他模型（如 `xindu/claude-opus-5-6` 和 `xindu/gemini-4-argon`）使用 Chat Completions。该渠道不属于免费池。使用前请查看[数据归档说明](https://xindu.xyz/legal/data-archive)。
 
 Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页面只显示 `hasKey` 与 `…abcd` 指纹；字段缺省表示保留已存 Key，空字符串表示清除。每家提供商提供：启用/停用、测试、发现模型、Base URL 覆盖（Azure / Cloudflare / Vertex 没有可用默认值，必须覆盖）、模型清单覆盖与移除。测试按钮是**列表探测**：它用提供商的模型列表验证 Key，不花一次生成；提供商声明没有列表接口时，按钮如实说明。OAuth 与 ADC（Google ADC）认证的提供商照常列出并标注「不可驱动」——本车道无法替它们完成交互式登录或云侧凭据流程。OpenCode 的免密免费池**不在此注册表内**：它要求每请求一枚铸造形状的会话 id、v2 客户端 User-Agent 与一组官方工具声明，本车道的通用传输没有地方承载这些，硬列进来只会是一个点不通的选择器行——这 10 个模型本来就由本插件自己的免费车道原生提供（见「免费车道」）。
 

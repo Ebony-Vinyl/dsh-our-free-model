@@ -53,12 +53,13 @@
 .provider-discovery-models code { color: var(--fg-3); font: 10px var(--mono-font); overflow-wrap: anywhere; }
 .provider-discovery-meta,
 .provider-discovery-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--fg-3); font-size: 10px; }
+.provider-discovery-meta { color: var(--fg-1); }
+.provider-discovery-meta > span + span { padding-inline-start: 5px; border-inline-start: 1px solid var(--line-3); }
 .provider-discovery-models { min-width: 0; border-top: 1px solid var(--line-1); padding-top: 8px; }
 .provider-discovery-models summary { width: fit-content; color: var(--fg-2); font-size: 10.5px; cursor: pointer; }
 .provider-discovery-models ul { display: grid; gap: 7px; max-height: 240px; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
 .provider-discovery-models li { display: grid; gap: 4px; min-width: 0; padding: 0 0 7px; border-bottom: 1px solid var(--line-1); font-size: 10.5px; }
 .provider-discovery-models li > span:first-child { overflow-wrap: anywhere; }
-.provider-discovery-card-actions a { color: var(--fg-2); font-size: 10.5px; }
 .provider-discovery-card-actions .ui-button { margin-left: auto; }
 .provider-discovery-error { color: var(--err); font-size: 11px; }
 .provider-discovery-empty { color: var(--fg-2); font-size: 11px; }

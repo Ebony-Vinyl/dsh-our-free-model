@@ -1,3 +1,5 @@
+import { presentationUrl } from './native-data.mjs'
+
 /** 账号渠道测试使用带来源的 ID，允许同名模型并列显示。 */
 export const testModelIdFor = model => model.testModelId ?? model.id
 
@@ -36,12 +38,29 @@ export function filterModels(catalog, { search = '', channel = 'all', capability
     && `${model.name} ${model.id}`.toLocaleLowerCase().includes(query))
 }
 
+/** Only the built-in registry supplies a key page. Never fall back to an editable endpoint. */
+export function providerCredentialUrl(provider) {
+  if (provider.authKind !== 'apiKey' || provider.local || provider.category === 'local' || provider.id === 'eac_models') return null
+  const url = provider.credentialUrl
+  return presentationUrl(url)?.startsWith('https://') ? url : null
+}
+
+/** Older management hosts only publish the primary format.
+ * @param {{ format?: string, formats?: string[] }} provider
+ */
+export function directoryFormats(provider) {
+  if (provider.formats?.length) return provider.formats
+  return provider.format ? [provider.format] : []
+}
+
+export const providerAuthLabel = kind => kind === 'apiKey' || kind === 'apikey' ? 'API Key' : kind
+
 /** Match the public provider/model directory without adding rows to the call roster. */
 export function filterProviderDirectory(registry, query = '') {
   const needle = query.trim().toLocaleLowerCase()
   return registry.flatMap(provider => {
     const models = (provider.modelCatalog ?? provider.models ?? []).map(model => typeof model === 'string' ? { id: model, name: model } : model)
-    const providerText = `${provider.name ?? ''} ${provider.id ?? ''} ${provider.category ?? ''} ${provider.format ?? ''}`.toLocaleLowerCase()
+    const providerText = `${provider.name ?? ''} ${provider.id ?? ''} ${provider.category ?? ''} ${directoryFormats(provider).join(' ')}`.toLocaleLowerCase()
     if (!needle || providerText.includes(needle)) return [{ provider, models }]
     const matching = models.filter(model => `${model.name ?? ''} ${model.id}`.toLocaleLowerCase().includes(needle))
     return matching.length ? [{ provider, models: matching }] : []

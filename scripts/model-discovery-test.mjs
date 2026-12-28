@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { createProviderManagement } from '../packages/standalone/providers.mjs'
-import { discoveryAccessStatus, filterProviderDirectory, providerDirectoryState } from '../packages/standalone/frontend/models-data.mjs'
+import { discoveryAccessStatus, filterProviderDirectory, providerCredentialUrl, providerDirectoryState } from '../packages/standalone/frontend/models-data.mjs'
 
 const storesFor = settings => ({ settings: { get: () => settings } })
 
@@ -72,12 +72,32 @@ test('provider directory projection includes static model facts and never return
   const provider = view.registry.find(row => row.id === 'groq')
 
   assert.ok(provider)
+  assert.deepEqual(provider.formats, [provider.format])
+  const xindu = view.registry.find(row => row.id === 'xindu')
+  assert.deepEqual(xindu.formats, ['openai-chat', 'openai-responses'])
+  assert.equal(providerCredentialUrl(xindu), 'https://xindu.xyz')
   assert.ok(provider.modelCatalog.length > 0)
   assert.deepEqual(Object.keys(provider.modelCatalog[0]).sort(), ['contextWindow', 'id', 'name', 'reasoning', 'vision'])
   assert.equal(provider.models[0], provider.modelCatalog[0].id, 'existing string ids remain compatible')
   assert.equal(view.configured.groq.hasKey, true)
   assert.equal(JSON.stringify(view.registry).includes(secret), false)
   assert.equal(JSON.stringify(view).includes(secret), false)
+})
+
+test('API key links use the registry credential page only, never an editable endpoint', () => {
+  const provider = { id: 'example', authKind: 'apiKey', credentialUrl: 'https://console.example.org/keys',
+    baseUrl: 'https://edited.example.org/v1', website: 'https://www.example.org/' }
+  assert.equal(providerCredentialUrl(provider), provider.credentialUrl)
+  const home = 'https://provider.example'
+  assert.equal(providerCredentialUrl({ ...provider, credentialUrl: home }), home)
+  for (const credentialUrl of [undefined, '', 'not a URL', '/keys', 'javascript:alert(1)', 'http://localhost/keys',
+    'http://example.org/keys', 'https://user:password@example.org/keys']) {
+    assert.equal(providerCredentialUrl({ ...provider, credentialUrl }), null)
+  }
+  for (const overrides of [{ authKind: 'none' }, { authKind: 'oauth' }, { authKind: 'adc' },
+    { local: true }, { category: 'local' }, { id: 'eac_models' }]) {
+    assert.equal(providerCredentialUrl({ ...provider, ...overrides }), null)
+  }
 })
 
 test('provider discovery filters provider names and model ids without changing the source registry', () => {
@@ -94,6 +114,18 @@ test('provider discovery filters provider names and model ids without changing t
   assert.equal(filterProviderDirectory(legacy)[0].models.length, 5)
   assert.deepEqual(filterProviderDirectory(legacy, 'FIVE')[0].models, [{ id: 'five', name: 'five' }])
   assert.equal(registry[0].models.length, 1)
+})
+
+test('directory search covers secondary protocols and legacy single-format rows', () => {
+  const registry = [
+    { id: 'dual', format: 'openai-chat', formats: ['openai-chat', 'openai-responses'] },
+    { id: 'legacy', format: 'openai-chat' },
+    { id: 'other', format: 'anthropic-messages' },
+  ]
+  const matches = query => filterProviderDirectory(registry, query).map(row => row.provider.id)
+  assert.deepEqual(matches('RESPONSES'), ['dual'])
+  assert.deepEqual(matches('openai-chat'), ['dual', 'legacy'])
+  assert.deepEqual(matches('anthropic-messages'), ['other'])
 })
 
 test('provider availability stays distinct from configuration and Star authorization', () => {

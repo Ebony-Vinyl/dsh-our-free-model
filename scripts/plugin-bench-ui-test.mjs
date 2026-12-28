@@ -4,7 +4,7 @@ import vm from 'node:vm'
 import { readClientSource } from './build-client.mjs'
 
 const source = readClientSource().bytes.toString('utf8')
-  .replace('exports.__test = {', 'exports.__test = { SettingsPage, FreePage, ModelCard, Roster, Tank, useCountUp, Preferences,')
+  .replace('exports.__test = {', 'exports.__test = { SettingsPage, FreePage, ModelCard, Roster, Tank, useCountUp, Preferences, ProviderPicker, ProviderCard, ProviderEditor,')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 let checks = 0
 async function check(name, run) { await run(); checks++; console.log('  ok  ' + name) }
@@ -167,6 +167,37 @@ await check('a failed benchmark releases its busy state, keeps the error and ref
   const result = draw().props.benches.fixture
   assert.equal(result.running, false); assert.equal(result.result, 'No visible text')
   assert.ok(app.calls.filter(call => call.endpoint === '/summary').length >= 2); app.dispose()
+})
+
+await check('aggregate picker includes a mixed gateway under both protocols and keeps single-format rows', () => {
+  const app = boot(), { ProviderPicker, ProviderCard, ProviderEditor } = app.api
+  const legacy = { id: 'legacy', name: 'Legacy', category: 'apikey', authKind: 'apiKey', format: 'openai-chat' }
+  const gateway = { ...legacy, id: 'mixed', name: 'Mixed', formats: ['openai-chat', 'openai-responses'] }
+  const registry = [legacy, ...Array.from({ length: 48 }, (_, i) => ({ ...legacy, id: 'other-' + i })), gateway]
+  const draw = () => flatten(app.draw(ProviderPicker, { t: app.t, registry }))
+  const initial = draw()
+  const menu = value => initial.find(node => node?.type === 'select' && flatten(node).some(option => option?.props?.value === value))
+  assert.equal(initial.filter(node => node?.props?.className === 'ofm_pickhead').length, 48)
+  const filter = menu(legacy.format)
+  assert.ok(flatten(filter).includes('openai-responses'), 'offer the secondary protocol even without a dedicated provider')
+  for (const [control, value] of [[menu(legacy.category), legacy.category], [menu(legacy.authKind), legacy.authKind],
+    [initial.find(node => node?.type === 'input'), 'e']]) {
+    control.props.onChange({ target: { value } })
+    assert.ok(draw().includes(gateway.name), 'active filter must reach rows beyond the preview: ' + value)
+    control.props.onChange({ target: { value: '' } })
+  }
+  for (const format of gateway.formats) {
+    filter.props.onChange({ target: { value: format } })
+    const nodes = draw()
+    assert.ok(nodes.includes(gateway.name), 'missing mixed gateway for ' + format)
+    assert.equal(nodes.includes(legacy.name), format === legacy.format)
+  }
+  for (const view of [draw(), ...[ProviderCard, ProviderEditor].map(component =>
+    flatten(app.draw(component, { t: app.t, provider: gateway, contributions: 0 })))]) {
+    const tags = view.filter(node => node?.props?.className === 'ofm_tag').flatMap(node => node.children)
+    for (const format of gateway.formats) assert.ok(tags.includes(format))
+  }
+  app.dispose()
 })
 
 await check('all models shows connected channels, searches and toggles a hidden aggregate model', () => {

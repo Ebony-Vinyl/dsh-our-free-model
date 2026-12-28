@@ -105,6 +105,8 @@ DSH 宿主没有提供加载器时，仍可查看插件状态。更新后请重�
 
 <img src="docs/images/rails/p-chat.svg" width="21" alt="" align="middle"> **接入模型**　[免费车道](docs/features.md#免费车道)和 Kilo 免费池无需账号或 Key。也可以用[已有账号](docs/features.md#账号渠道与-eac)、[自己的 Key 或本地端点](docs/features.md#聚合渠道)。
 
+在聚合渠道中，OpenRouter、Groq、Xindu 等提供商的配置页提供「获取 API Key」链接。部分网关按密钥返回模型，保存后点击「发现模型」。
+
 ZCode 余额仅表示账号权益。请在账号列表中点「测试」，确认所选模型能否在 OFM 中使用。
 
 TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号的数量和缓存状态。[签到、限流与输出上限](docs/features.md#账号渠道与-eac)
