@@ -175,7 +175,7 @@ async function checkDirectoryAccess(plugin) {
         { id: 'sample', kind: 'vision', x_ofm_badge: 'new' },
         { id: 'mimo-chat', kind: 'chat' },
         { id: 'generator', kind: 'image' },
-        { id: 'bad/id', kind: 'vision' },
+        { id: '/bad-id', kind: 'vision' },
       ] })
     }
     if (route.endsWith('/v1/models')) {

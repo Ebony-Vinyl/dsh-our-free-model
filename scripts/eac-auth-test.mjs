@@ -183,6 +183,28 @@ const chatBody = JSON.stringify({ model: MODEL, messages: [{ role: 'user', conte
   await postSealedStreamed({ credential, body: { model: listing.data[0].id, stream: true }, onData() {} })
   check('managed chat only uses the authenticated gateway', requests.at(-1), [credential.base + '/eac/chat/completions', 'POST', 'sample'])
 
+  const aliases = [
+    { id: 'bad/id', kind: 'vision' }, { id: 'Org/Model:V2', kind: 'chat' },
+    ...[160, 161, 200].map(length => ({ id: 'a'.repeat(length), kind: 'chat' })),
+  ]
+  const invalid = ['', '/bad-id', ':bad', 'x y', 'x?', 'x'.repeat(201), 7].map(id => ({ id, kind: 'chat' }))
+  const directory = [
+    ...aliases.map(row => ({ ...row, privateField: 1 })), ...invalid,
+    ...['image', 'embedding', 'safety'].map(kind => ({ id: kind, kind })),
+  ]
+  const send = lane.fetch
+  lane.fetch = async (url, init) => url.endsWith('/eac/models') ? Response.json({ data: directory })
+    : url.endsWith('/models?format=codex') ? Response.json({ data: [{ id: MODEL }] }, { headers: { 'x-ofm-model-directory': '1' } })
+    : send(url, init)
+  const rows = (await fetchSealedListing(credential)).data
+  check('only public chat and vision aliases up to 200 characters join the shared listing', rows,
+    [{ id: MODEL }, ...aliases.map(({ id, kind }) => ({ id: 'eac-managed/' + id, vision: kind === 'vision' }))])
+  for (const { id } of rows.slice(1)) {
+    await postSealedStreamed({ credential, body: { model: id, stream: true }, onData() {} })
+    check('the gateway receives the complete alias ' + id, requests.at(-1),
+      [credential.base + '/eac/chat/completions', 'POST', id.slice('eac-managed/'.length)])
+  }
+
   const { STAR_REQUIRED_MESSAGE, carryFailure, forwardFailure } = await import('../src/http.js')
   const refusal = { error: { code: 'star_required', message: 'gateway detail' } }
   const denied = () => Response.json(refusal, { status: 403, headers: { 'retry-after': '7' } })
