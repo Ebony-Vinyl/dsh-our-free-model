@@ -29,7 +29,8 @@ const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-picks-'))
 /** A GitHub stand-in: one answer per repo, per call, with a call log. */
 function stubGitHub(answers) {
   const calls = []
-  const fetchImpl = async url => {
+  const fetchImpl = async (url, options) => {
+    assert.equal(options.redirect, 'error')
     calls.push(url)
     const repo = String(url).replace('https://api.github.com/repos/', '')
     const answer = answers[repo]
@@ -44,6 +45,7 @@ const ANSWER = {
   'Ebony-Vinyl/EAC-Desktop': { stargazers_count: 2034, forks_count: 74, pushed_at: '2026-10-14T02:48:05Z' },
   'Ebony-Vinyl/EAC-Pack': { stargazers_count: 47, forks_count: 1, pushed_at: '2026-10-09T08:58:09Z' },
   'Ebony-Vinyl/EAC-design-world': { stargazers_count: 7, forks_count: 0, pushed_at: '2026-10-17T06:58:22Z' },
+  'zixin947/ajk': { stargazers_count: 13, forks_count: 0, pushed_at: '2026-12-27T03:42:59Z' },
 }
 
 await checkAsync('a good answer becomes the numbers the page shows', async () => {
@@ -58,6 +60,11 @@ await checkAsync('a good answer becomes the numbers the page shows', async () =>
   assert.equal(desktop.forks, 74)
   assert.equal(desktop.pushedAt, Date.parse('2026-10-14T02:48:05Z'))
   assert.equal(desktop.stale, false)
+  assert.deepEqual(view.repos.map(row => row.repo), Object.keys(ANSWER))
+  assert.deepEqual(view.repos.at(-1), {
+    id: 'ajk', repo: 'zixin947/ajk', stars: 13, forks: 0,
+    pushedAt: Date.parse('2026-12-27T03:42:59Z'), stale: false,
+  })
 })
 
 await checkAsync('a fresh copy is reused without asking GitHub again', async () => {
@@ -156,10 +163,12 @@ await checkAsync('the last good answer survives a restart on disk', async () => 
 await checkAsync('a cache written for a different roster is ignored', async () => {
   const dir = temp()
   const cacheFile = path.join(dir, 'picks.json')
-  fs.writeFileSync(cacheFile, JSON.stringify({ at: 9_000, repos: [{ id: 'other', repo: 'someone/other', stars: 1 }] }))
+  const previous = PICK_REPOS.slice(0, 3).map(row => ({ ...row, stars: 1 }))
+  fs.writeFileSync(cacheFile, JSON.stringify({ at: 9_000, repos: previous }))
   const picks = createPickStats({ fetchImpl: stubGitHub(ANSWER).fetchImpl, cacheFile, now: () => 9_500 })
   const view = await picks.view()
   assert.equal(view.repos.length, PICK_REPOS.length)
+  assert.equal(view.repos.at(-1).stars, 13)
   assert.equal(view.repos.find(row => row.id === 'eac-desktop').stars, 2034)
 })
 

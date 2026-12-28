@@ -2,10 +2,12 @@
       desktop: { repo: 'https://github.com/Ebony-Vinyl/EAC-Desktop', extra: 'https://github.com/Ebony-Vinyl/EAC-Desktop/releases' },
       pack: { repo: 'https://github.com/Ebony-Vinyl/EAC-Pack', extra: 'https://github.com/Ebony-Vinyl/EAC-Pack#git-安装' },
       designWorld: { repo: 'https://github.com/Ebony-Vinyl/EAC-design-world', extra: 'https://github.com/Ebony-Vinyl/EAC-design-world#安装' },
+      ajk: { repo: 'https://github.com/zixin947/ajk', extra: 'https://github.com/zixin947/ajk#安装' },
     }
     const RECO_DESKTOP_MARK = 'M1.4 3.1h13.2a.7.7 0 01.7.7v6a.7.7 0 01-.7.7H1.4a.7.7 0 01-.7-.7v-6a.7.7 0 01.7-.7zM5.6 12h4.8v1.4H5.6z'
     const RECO_PACK_MARK = 'M8 1.2l6.3 3.2L8 7.6 1.7 4.4 8 1.2zM12.9 7.3l1.4.7L8 11.2 1.7 8l1.4-.7L8 9.8l4.9-2.5zM12.9 10.6l1.4.7L8 14.5 1.7 11.3l1.4-.7L8 13.1l4.9-2.5z'
     const RECO_DESIGN_MARK = 'M2.6 1.6h7.1l3.7 3.7v7.1a2 2 0 01-2 2H2.6a2 2 0 01-2-2V3.6a2 2 0 012-2zm.9 1.9v7.6h9V6.1h-2.5a1 1 0 01-1-1V3.5H3.5zm8.7 2.1h.6v-1.4l-.6-.6v2zM4.2 7.1h7.6a.7.7 0 010 1.4H4.2a.7.7 0 010-1.4zm0 3h5.2a.7.7 0 010 1.4H4.2a.7.7 0 010-1.4z'
+    const RECO_AJK_MARK = 'M6 1h4l1 1.5h3a.75.75 0 010 1.5H2a.75.75 0 010-1.5h3L6 1zM3 5h10l-.8 8.4a1.5 1.5 0 01-1.5 1.4H5.3a1.5 1.5 0 01-1.5-1.4L3 5zm3 1.5v6h1.2v-6H6zm2.8 0v6H10v-6H8.8z'
     const RECO_EXT_MARK = 'M3.75 2A1.75 1.75 0 002 3.75v8.5C2 13.216 2.784 14 3.75 14h8.5A1.75 1.75 0 0014 12.25v-4.5a.75.75 0 00-1.5 0v4.5a.25.25 0 01-.25.25h-8.5a.25.25 0 01-.25-.25v-8.5a.25.25 0 01.25-.25h4.5a.75.75 0 000-1.5h-4.5zM9.5 2a.75.75 0 000 1.5h2.19L7.22 7.97a.75.75 0 101.06 1.06l4.47-4.47v2.19a.75.75 0 001.5 0v-4a.75.75 0 00-.75-.75h-4z'
 
     /** 2,034 — a star count is read, not computed, so it keeps its separators. */
@@ -134,6 +136,15 @@
             body: t('picks.design.body'),
             chips: [t('picks.design.tag1'), t('picks.design.tag2'), t('picks.design.tag3'), t('picks.design.tag4')],
             repoUrl: RECO_LINKS.designWorld.repo, extraUrl: RECO_LINKS.designWorld.extra, extraLabel: t('picks.getDesign'),
+          }),
+          h(RecoCard, {
+            t, effects: props.effects, index: 3, stat: statOf('ajk'), mark: RECO_AJK_MARK,
+            name: 'AJK', repo: 'zixin947/ajk',
+            badge: t('picks.ajk.badge'),
+            tagline: t('picks.ajk.tagline'),
+            body: t('picks.ajk.body'),
+            chips: [t('picks.ajk.tag1'), t('picks.ajk.tag2'), t('picks.ajk.tag3'), t('picks.ajk.tag4')],
+            repoUrl: RECO_LINKS.ajk.repo, extraUrl: RECO_LINKS.ajk.extra, extraLabel: t('picks.getAjk'),
           })),
         picks.status === 'error' ? h('p', { className: 'ofm_reconote' }, t('picks.liveFailed')) : null,
         h('p', { className: 'ofm_reconote' }, t('picks.foot')))

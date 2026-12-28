@@ -12,6 +12,7 @@
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { PICK_REPOS } from '../src/picks.js'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 let record
@@ -121,26 +122,42 @@ check('a repo whose numbers never arrived still renders its card', () => {
   assert.equal(withClass(tree, 'ofm_recostar').length, 1)
 })
 
-check('the page renders all three projects and the ask', () => {
+check('cards and safe links follow the host roster with AJK last', () => {
   const tree = PicksPage({ t: zh })
-  assert.equal(withClass(tree, 'ofm_recocard').length, 3)
-  assert.equal(withClass(tree, 'ofm_recostar').length, 3)
-  const hrefs = withClass(tree, 'ofm_recostar').map(node => node.props.href)
-  assert.deepEqual(hrefs, ['https://github.com/Ebony-Vinyl/EAC-Desktop', 'https://github.com/Ebony-Vinyl/EAC-Pack', 'https://github.com/Ebony-Vinyl/EAC-design-world'])
-  assert.equal(text(tree).includes('picks.foot'), true)
+  assert.deepEqual(withClass(tree, 'ofm_reconame').map(text), ['EAC-Desktop', 'EAC-Pack', 'EAC-design-world', 'AJK'])
+  assert.deepEqual(withClass(tree, 'ofm_recorepo').map(text), PICK_REPOS.map(row => row.repo))
+  assert.deepEqual(withClass(tree, 'ofm_recostar').map(node => node.props.href), PICK_REPOS.map(row => `https://github.com/${row.repo}`))
+  const ajk = withClass(tree, 'ofm_recocard').at(-1)
+  assert.equal(withClass(ajk, 'ofm_recochip').length, 4)
+  assert.equal(withClass(ajk, 'ofm_recogo')[0].props.href, 'https://github.com/zixin947/ajk#安装')
+  for (const link of nodes(ajk).filter(node => node.type === 'a')) {
+    assert.equal(link.props.target, '_blank')
+    assert.equal(link.props.rel, 'noreferrer noopener')
+  }
+  assert.ok(text(tree).includes('picks.foot'))
 })
 
-check('the three projects are the ones the page names', () => {
-  const tree = PicksPage({ t: zh })
-  const page = text(tree)
-  for (const name of ['EAC-Desktop', 'EAC-Pack', 'EAC-design-world']) assert.equal(page.includes(name), true, `${name} is on the page`)
+check('AJK displays its own readings and localized copy in every language', () => {
+  picksFixture = [{ id: 'ajk', stars: 13, forks: 0, pushedAt: STAT.pushedAt }]
+  for (const locale of ['zh', 'en', 'ru']) {
+    const t = Object.assign(key => DICT[locale][key] ?? key, { locale })
+    const card = withClass(PicksPage({ t }), 'ofm_recocard').at(-1)
+    assert.ok(text(card).includes('Agent Junk Killer'))
+    assert.ok(!text(card).includes('picks.'))
+    const facts = withClass(card, 'ofm_recofact').map(text)
+    assert.equal(facts.length, 3)
+    assert.equal(facts[0], `13 ${t('picks.stars')}`)
+    assert.equal(facts[1], `0 ${t('picks.forks')}`)
+    assert.ok(facts[2].includes(t('picks.updated')))
+  }
+  picksFixture = undefined
 })
 
 check('translated totals count only projects with real star readings', () => {
-  for (const locale of ['zh', 'en']) {
+  for (const locale of ['zh', 'en', 'ru']) {
     const t = Object.assign(key => DICT[locale][key] ?? key, { locale })
     for (const [repos, count, total] of [
-      [[{ id: 'eac-desktop', stars: 2056 }, { id: 'eac-pack', stars: 57 }, { id: 'eac-design-world', stars: 10 }], 3, 2123],
+      [[{ id: 'eac-desktop', stars: 2056 }, { id: 'eac-pack', stars: 57 }, { id: 'eac-design-world', stars: 10 }, { id: 'ajk', stars: 13 }], 4, 2136],
       [[{ id: 'eac-desktop', stars: 2056 }, { id: 'eac-pack', stars: 57 }, { id: 'eac-design-world' }], 2, 2113],
       [[{ id: 'eac-desktop', stars: 12 }, { id: 'eac-pack', stars: 0 }, { id: 'eac-design-world', stars: NaN }], 2, 12],
     ]) {
@@ -153,15 +170,15 @@ check('translated totals count only projects with real star readings', () => {
     for (const repos of [[], [{ id: 'eac-desktop' }], [{ id: 'eac-desktop', stars: 0 }]]) {
       picksFixture = repos
       const page = text(PicksPage({ t }))
-      assert.ok(!page.includes(locale === 'zh' ? '个推荐项目共' : 'stars across'))
-      assert.equal(withClass(PicksPage({ t }), 'ofm_recocard').length, 3)
+      assert.ok(!page.includes(t('picks.totalStars').split(/{[cn]}/)[1]))
+      assert.equal(withClass(PicksPage({ t }), 'ofm_recocard').length, PICK_REPOS.length)
     }
     for (const key of ['picks.sub', 'picks.foot', 'picks.totalStars']) {
-      assert.ok(!/两个|两张|\bboth\b|\btwo\b/i.test(DICT[locale][key]))
+      assert.ok(!/同一作者|same author|одного автора|两个|两张|\bboth\b|\btwo\b/i.test(DICT[locale][key]))
     }
   }
   picksFixture = undefined
 })
 
-console.log(failures === 0 ? '\npicks-ui: three cards, three working asks' : `\n${failures} check(s) failed`)
+console.log(failures === 0 ? '\npicks-ui: four cards with working links' : `\n${failures} check(s) failed`)
 process.exitCode = failures === 0 ? 0 : 1
