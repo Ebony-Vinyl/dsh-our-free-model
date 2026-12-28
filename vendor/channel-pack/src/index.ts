@@ -330,20 +330,41 @@ export function apply(ctx: Context, config: {
     product: { id: string; displayName: string },
     modelId?: string,
     shortRateLimitMs?: number,
-  ): void => {
+    lastUntil?: number,
+    quota4008?: ReadonlySet<string>,
+  ): number | undefined => {
     const excluded = product.id === TRAE.id && modelId ? trae.unavailableAccounts(modelId) : undefined
-    const enabled = pool.listAccountsByProvider(product.id).filter(a => a.enabled && !excluded?.has(a.id))
-    const limited = allAccountsRateLimitedForModel(enabled, modelId ?? '')
-    if (limited === undefined) return
+    const accounts = pool.listAccountsByProvider(product.id).filter(a => a.enabled)
+    const enabled = excluded ? accounts.filter(a => !excluded.has(a.id)) : accounts
     const now = Date.now()
+    let candidates = enabled
+    if (excluded && modelId) {
+      // 只在诊断时排除暂停账号和仅主号模式下的备用账号，不改变既有单凭据回退条件。
+      const active = enabled.filter(a => (!pool.spread.primaryOnlyEnabled || a === accounts[0])
+        && (a.suspendedUntil ?? 0) <= now)
+      if (lastUntil !== undefined) candidates = active
+      else if (active.length && active.length < enabled.length) {
+        if (!allAccountsRateLimitedForModel(enabled, modelId, now)) return
+        candidates = active
+      }
+    }
+    const limited = allAccountsRateLimitedForModel(candidates, modelId ?? '', now)
+    if (limited === undefined) return
+    const waitMs = Math.max(1, limited.resetAtMs - now)
+    if (lastUntil !== undefined) {
+      if (limited.accountCount < 2) return
+      // 两个适用账号本轮均明确返回 4008。沿用末次拒绝的原文与状态，等待以池内最早截止为准。
+      if (limited.accountCount === 2 && quota4008?.size === 2 && candidates.every(a => quota4008.has(a.id))) return waitMs
+      // 并发写入可能保留了更长的冷却。若没有更早的账号，保留末次拒绝原文，只校准等待。
+      if (limited.resetAtMs >= lastUntil) return quota4008 ? undefined : waitMs
+    }
     if (shortRateLimitMs !== undefined) {
-      const waitMs = Math.max(1, limited.resetAtMs - now)
       // TRAE 优先匹配当前进程记下的拒绝原因。只有时间戳时再按剩余时长估计。
       // RACCOON 的 402 约定写 UTC+8 次日零点。
       const quotaMarker = product.id === RACCOON.id
         && Math.abs(limited.resetAtMs - nextUtc8DayStartMs(now)) < 1_000
       const earliest = product.id === TRAE.id && modelId
-        ? enabled.find(row => row.modelRateLimits?.[modelId] === limited.resetAtMs) : undefined
+        ? candidates.find(row => row.modelRateLimits?.[modelId] === limited.resetAtMs) : undefined
       const hold = earliest && modelId ? traeLimits.lookup(earliest.id, modelId, limited.resetAtMs) : undefined
       if (hold?.kind === 'not-found') {
         throw new LlmError(`${product.displayName}：模型 ${modelId} 暂无可用账号，最早可重试的账号收到 HTTP 404，`
@@ -353,6 +374,11 @@ export function apply(ctx: Context, config: {
         const why = hold.kind === 'identity' ? (hold.sustained ? '持续收到 4011' : '收到 4011') : '受到限流'
         throw new LlmError(`${product.displayName}：模型 ${modelId} 暂无可用账号，最早可重试的账号${why}，`
           + `${Math.ceil(waitMs / 1000)} 秒后可重试（无需重新登录）。`, 'RATE_LIMIT', { status: 429, providerRetryAfterMs: waitMs })
+      }
+      if (product.id === TRAE.id && limited.accountCount > 1 && (hold?.kind === 'quota-exceeded' || waitMs > shortRateLimitMs)) {
+        const why = hold ? '额度已用尽' : '仍在冷却中'
+        throw new LlmError(`${product.displayName}：模型 ${modelId} 暂无可用账号，最早可重试的账号${why}，`
+          + `${Math.ceil(waitMs / 1000)} 秒后可重试。`, 'QUOTA_EXCEEDED', { providerRetryAfterMs: waitMs })
       }
       if (!hold && waitMs <= shortRateLimitMs && !quotaMarker) {
         throw new LlmError(
@@ -622,7 +648,8 @@ export function apply(ctx: Context, config: {
       if (excluded?.size) throw new LlmError('trae: 当前可用账号的目录中没有该模型，请刷新模型列表或更换模型。', 'INVALID_REQUEST')
       return resolveDefaultTrae()
     },
-    throwIfAllAccountsRateLimited: modelId => throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000),
+    throwIfAllAccountsRateLimited: (modelId, lastUntil, quota4008) =>
+      throwIfAllAccountsRateLimited(TRAE, modelId, 15 * 60_000, lastUntil, quota4008),
     refresh: async (accountId, _reason, rejected, signal) => {
       signal?.throwIfAborted()
       if (!accountId && rejected) return trae.refresh(rejected, signal)

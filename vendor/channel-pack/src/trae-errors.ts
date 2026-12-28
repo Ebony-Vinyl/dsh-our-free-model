@@ -108,12 +108,17 @@ function textBusinessCode(text: string): number | undefined {
   return TRAE_REFUSALS.find(code => codes.has(code))
 }
 
+/** 分类与账号轮换共用同一判据，明确的业务码字段优先于错误正文。 */
+export function traeBusinessCode({ code, message = '' }: TraeErrorFields): number | undefined {
+  return code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
+}
+
 export function classifyTraeFields(status: number, { code, message = '' }: TraeErrorFields): TraeErrorKind {
   const embedded = traeEmbeddedClientStatus(message)
   if (status === 413 || (status < 500 && (embedded === 413 || code === 413))) return 'body-too-large'
   // 444 是边缘层拒绝，优先于响应体里的业务码；不能按普通 4xx 处理成登录失效。
   if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return 'edge-blocked'
-  const businessCode = code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
+  const businessCode = traeBusinessCode({ code, message })
   if (businessCode === 1005) return 'hard-plan'
   if (businessCode === 4008) return 'quota-exceeded'
   if (businessCode === 4011) return 'identity'
