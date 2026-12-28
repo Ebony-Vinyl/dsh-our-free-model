@@ -635,6 +635,7 @@ try {
     const managed = await singleFailure(before)
     assert.equal(managed.code, 'CLIENT_ERROR')
     assert.equal(managed.status, 422)
+    assert.equal(managed.aborted, undefined)
     const prior = await readStats()
     const reply = await api('/v1/chat/completions', { model, ...openAi })
     assert.equal(reply.response.status, 422)
@@ -643,7 +644,20 @@ try {
     assert.equal(row.code, 'CLIENT_ERROR')
     assert.equal(row.status, 422)
     assert.equal(row.detail, 'The upstream service rejected the request.')
+    assert.equal(row.aborted, undefined)
   })
+  for (const [scenario, code, input, output] of [['empty', 'EMPTY_RESPONSE', 3, 1], ['partial', 'STREAM_CUT', 0, 0]]) {
+    await checkLoomy(scenario, '管理测试收到失败结束帧不算主动取消 ' + scenario, async () => {
+      const before = await readStats()
+      const from = requests.length
+      const tested = await api('/api/management/models/test', { model: 'account:' + model })
+      assert.equal(tested.response.status, 502)
+      assert.equal(requests.slice(from).filter(row => row.pathname.endsWith('/chat/completions')).length, 1)
+      const row = await singleFailure(before)
+      assert.deepEqual([row.code, row.status, row.input, row.output], [code, undefined, input, output])
+      assert.equal(row.aborted, undefined)
+    })
+  }
   await checkLoomy('reject', 'recordUsage:false 不重复记请求和轮次，worker 原错误继续抛出', async () => {
     const before = await readStats()
     await assert.rejects(service.channels.complete({ model, openAi, recordUsage: false }), { code: 'CLIENT_ERROR', statusCode: 422 })
