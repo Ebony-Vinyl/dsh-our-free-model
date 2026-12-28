@@ -61,6 +61,12 @@ export function packageCacheKeys(loadCache, packageUrl) {
   return keys
 }
 
+// A scoped Cordis context throws on direct access to undeclared services.
+// Embedded hosts may instead supply the loader as an own data property.
+export function hostLoader(ctx) {
+  return ctx.get?.('loader') ?? Object.getOwnPropertyDescriptor(ctx, 'loader')?.value
+}
+
 /**
  * A host is considered reload-capable only when it exposes entries for this
  * package in the cache that `purgeCaches` can safely back up and restore.
@@ -141,7 +147,7 @@ export function selfReload(ctx, options = {}) {
     const logger = options.logger ?? console
     const packageUrl = options.packageUrl ?? packageUrlOf(import.meta.url)
     const entryUrl = options.entryUrl ?? entryUrlOf(import.meta.url)
-    const loader = ctx.loader
+    const loader = hostLoader(ctx)
     const registry = ctx.registry
     if (loader === undefined || registry === undefined) {
       return { ok: false, error: 'no loader/registry on this context', restored: false }

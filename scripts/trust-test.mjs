@@ -8,7 +8,7 @@
  * Run: node scripts/trust-test.mjs
  */
 import assert from 'node:assert/strict'
-import { isLoopbackHost, rejectionFor, structuralRejection, connectionAdmissionView } from '../src/trust.js'
+import { isLoopbackHost, rejectionFor, structuralRejection, bindConnectionAdmission, connectionAdmissionView } from '../src/trust.js'
 
 let failures = 0
 const check = (name, fn) => {
@@ -17,6 +17,45 @@ const check = (name, fn) => {
 }
 
 const req = headers => ({ headers })
+
+// A second inject would run twice on Cordis 4.3, which aliases both names.
+const modern = 'connection:authentication', legacy = 'connection.authentication'
+for (const [keys, expected] of [
+  [[modern], modern], [[legacy], legacy], [[legacy, modern], modern], [[], undefined],
+]) {
+  check(`scoped admission with ${keys.join(' + ') || 'neither authentication key'}`, () => {
+    const services = new Map(keys.map(key => [key, {}]))
+    const loopback = req({ host: 'localhost' })
+    let injections = 0, dispose, admissions = 0
+    const view = bindConnectionAdmission({
+      get: key => services.get(key),
+      inject(names, activate) {
+        injections++
+        if (!expected) return
+        assert.deepEqual(names, ['connection', expected])
+        activate({
+          get(key) {
+            assert.equal(key, 'connection')
+            return { admit() { admissions++; return { rejection: 401 } } }
+          },
+          effect(fn) { dispose = fn() },
+        })
+      },
+    })
+    assert.equal(injections, 1)
+    if (expected) {
+      assert.equal(rejectionFor(loopback, view), 401)
+      assert.equal(admissions, 1)
+      dispose()
+    }
+    assert.equal(rejectionFor(req({ host: 'evil.example' }), view), 403)
+    assert.equal(rejectionFor(loopback, view), undefined)
+    services.set('connection', { admit() { throw new Error('authentication unavailable') } })
+    assert.equal(rejectionFor(loopback, view), 503)
+    services.set('connection', { requestRejection: () => 401 })
+    assert.equal(rejectionFor(loopback, view), 401)
+  })
+}
 
 // ── the bind-host check ──────────────────────────────────────────────────────
 // The listener's bind guard accepts every spelling a loopback address has,

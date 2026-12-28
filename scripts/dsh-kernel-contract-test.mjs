@@ -1,7 +1,7 @@
 /**
- * Offline matrix against the three real npm archives, never npm install.
+ * Offline matrix against four real npm archives, never npm install.
  * node --test scripts/dsh-kernel-contract-test.mjs
- * Archives: .verify/dsh-kernel/dsh-llm-{0.2.2-rc.5,0.3.0-rc.1,0.4.0-alpha.1}.tgz
+ * Archives: .verify/dsh-kernel/dsh-llm-{0.2.2-rc.5,0.3.0-rc.1,0.4.0-alpha.1,0.4.0-rc.1}.tgz
  * Cordis effects/IPC and dsh-error are minimal host contracts; see architecture.md.
  */
 import assert from 'node:assert/strict'
@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { FreeModelAdapter, ROUTE_MAIN, ROUTE_REGION, createAccountChannelBridge } from '../src/adapter.js'
+import { callRoute } from './lib/fake-kernel.mjs'
 import { createKernelHost } from './lib/dsh-kernel-host.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -23,8 +24,8 @@ const versions = {
   '0.2.2-rc.5': '3ec97fce9c4f53404277cedcc192c8dc0205c94fcb4d8a87672f44f1b56e13f7',
   '0.3.0-rc.1': 'c613d628ee856e580518ddfd750849dea909c47fbc5c80416e5eeb24b586adae',
   '0.4.0-alpha.1': '031e2e4ce3ec168aad3f75a888e8984e6b3aea468db156d03ae216f5e7b38e4d',
+  '0.4.0-rc.1': '69a4e858268bcc602545144f3fdebb0982248585beacabe36468e7b38b513b6e',
 }
-const archivesPresent = Object.keys(versions).every(version => fs.existsSync(path.join(archiveRoot, `dsh-llm-${version}.tgz`)))
 const originalFetch = globalThis.fetch
 globalThis.fetch = async () => { throw new Error('kernel contract tests prohibit network access') }
 const environmentNames = ['DSH_HOME', 'DSH_CHANNEL_PACK_STATE_DIR', 'DSH_OPENAI_GATEWAY_ENABLED', 'QODER_MACHINE_TOKEN_PATH', 'QODER_RUNTIME_INFO']
@@ -95,6 +96,11 @@ test('peer metadata keeps legacy pins and accepts all supported kernel lines', (
     assert.ok(pkg.peerDependencies[key].includes('^0.4.0-alpha.1'))
     assert.equal(lock.packages[''].peerDependencies[key], pkg.peerDependencies[key])
   }
+  for (const [name, range] of [['cordis', '^4.0.2'], ['schemastery', '^3.18.4']]) {
+    const key = `@deepseek-ai/${name}`
+    assert.equal(pkg.peerDependencies[key], range)
+    assert.equal(lock.packages[''].peerDependencies[key], range)
+  }
   assert.equal(pkg.devDependencies['dsh-llm-legacy'], 'npm:@deepseek-ai/dsh-llm@0.1.5-rc.2')
   assert.equal(lock.packages[''].devDependencies['dsh-llm-legacy'], pkg.devDependencies['dsh-llm-legacy'])
   assert.deepEqual(pkg.overrides['dsh-llm-legacy'], {
@@ -105,7 +111,9 @@ test('peer metadata keeps legacy pins and accepts all supported kernel lines', (
 })
 
 for (const version of Object.keys(versions)) {
-  test(`${version}: real package contracts and structural adapter lifecycle`, { skip: archivesPresent ? false : 'offline kernel archives are absent' }, async t => {
+  const archive = `dsh-llm-${version}.tgz`
+  const skip = fs.existsSync(path.join(archiveRoot, archive)) ? false : `missing ${archive}`
+  test(`${version}: real package contracts and structural adapter lifecycle`, { skip }, async t => {
     const directory = unpack(version)
     const pkg = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'))
     currentKernel = pathToFileURL(path.join(directory, 'lib', 'index.js')).href
@@ -124,6 +132,14 @@ for (const version of Object.keys(versions)) {
     if (version !== '0.2.2-rc.5') {
       assert.equal(messages.extractTextContent([{ type: 'text', text: 'offline' }, { type: 'text', text: ' contract' }]), 'offline contract')
       assert.equal(typeof messages.uniqueRequestImageRefs, 'function')
+    }
+    if (version === '0.4.0-rc.1') {
+      assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.3.0')
+      assert.equal(pkg.dependencies['@deepseek-ai/schemastery'], '~3.21.0')
+      const types = fs.readFileSync(path.join(directory, pkg.exports['./types'].types), 'utf8')
+      assert.match(types, /export type .*ContextFormed.*SystemMessage/)
+      assert.match(types, /export type .*LlmCallConfig/)
+      assert.equal((await import(pathToFileURL(path.join(directory, pkg.exports['./types'].default)).href)).LlmRuntime, undefined)
     }
     const instance = adapter()
     for (const method of Object.getOwnPropertyNames(kernel.LlmAdapter.prototype).filter(name => name !== 'constructor')) {
@@ -169,7 +185,7 @@ for (const version of Object.keys(versions)) {
     assert.throws(() => registration.replace([ROUTE_MAIN]), { code: 'REGISTRATION_DISPOSED' })
   })
 
-  test(`${version}: plugin loads with scoped services, delayed web/commands/credentials and the real channel pack`, { skip: archivesPresent ? false : 'offline kernel archives are absent' }, async t => {
+  test(`${version}: plugin loads with scoped services, delayed web/commands/credentials and the real channel pack`, { skip }, async t => {
     const directory = path.join(scratch, version, 'package')
     currentKernel = pathToFileURL(path.join(directory, 'lib', 'index.js')).href
     const kernel = await import(currentKernel)
@@ -181,7 +197,7 @@ for (const version of Object.keys(versions)) {
     process.env.DSH_OPENAI_GATEWAY_ENABLED = '0'
     process.env.QODER_MACHINE_TOKEN_PATH = path.join(home, 'fixture-machine-token.json')
     process.env.QODER_RUNTIME_INFO = path.join(home, 'missing-runtime.exe')
-    const host = createKernelHost({ LlmRuntime: kernel.LlmRuntime, home, plugin: true })
+    const host = createKernelHost({ LlmRuntime: kernel.LlmRuntime, home, plugin: true, namespaced: version === '0.4.0-rc.1' })
     t.after(() => host.close())
     const { apply, inject } = await import('../index.js')
     assert.deepEqual(inject, ['llm'])
@@ -191,6 +207,15 @@ for (const version of Object.keys(versions)) {
     host.mount('webServer', { register(route) { webRoutes.push(route); return () => webRoutes.splice(webRoutes.indexOf(route), 1) } })
     assert.equal(webRoutes.length, 2)
     assert.throws(() => host.ctx.webServer, /without inject/)
+    assert.throws(() => host.ctx.loader, /without inject/)
+    const api = webRoutes.find(route => route.kind === 'prefix')
+    const summary = () => callRoute(api.handler, 'GET', '/api/our-free-model/summary')
+    assert.equal((await summary()).status, 200, 'missing optional loader must not break the settings API')
+    const key = version === '0.4.0-rc.1' ? 'connection:authentication' : 'connection.authentication'
+    assert.deepEqual(host.injections.filter(names => names.includes('connection')), [['connection', key]])
+    host.mount(key, {})
+    host.mount('connection', { admit: () => ({ rejection: 401 }) })
+    assert.equal((await summary()).status, 401)
     const commands = new Map(), credentialReads = []
     host.mount('commands', { register(definition) {
       commands.set(definition.name, definition)
