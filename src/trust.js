@@ -40,8 +40,9 @@ export function isLoopbackHost(value) {
 
 /**
  * Cordis resolves connection.authentication in the caller's scope. Declare
- * exactly one spelling: 4.3 normalizes both to the same service. Before the
- * browser publishes either key, namespace() identifies the colon-based API.
+ * exactly one spelling. Cordis 4.2.2-alpha.3 already normalizes dots to
+ * colons (P19). Before publication, wait on the colon key with 4.3's
+ * namespace() API, otherwise use the legacy spelling (also accepted by P19).
  */
 export function bindConnectionAdmission(ctx) {
   const current = 'connection:authentication'

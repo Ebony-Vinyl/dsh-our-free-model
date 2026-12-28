@@ -199,6 +199,10 @@ for (const version of Object.keys(versions)) {
     process.env.QODER_RUNTIME_INFO = path.join(home, 'missing-runtime.exe')
     const host = createKernelHost({ LlmRuntime: kernel.LlmRuntime, home, plugin: true, namespaced: version === '0.4.0-rc.1' })
     t.after(() => host.close())
+    // Cordis 4.2.2-alpha.3 already used colons but lacked reflect.namespace.
+    // Cover its published key here and the RC's delayed publication below.
+    const key = version.startsWith('0.4.0-') ? 'connection:authentication' : 'connection.authentication'
+    if (version === '0.4.0-alpha.1') host.mount(key, {})
     const { apply, inject } = await import('../index.js')
     assert.deepEqual(inject, ['llm'])
     apply(host.ctx, { distribution: 'managed' })
@@ -211,9 +215,8 @@ for (const version of Object.keys(versions)) {
     const api = webRoutes.find(route => route.kind === 'prefix')
     const summary = () => callRoute(api.handler, 'GET', '/api/our-free-model/summary')
     assert.equal((await summary()).status, 200, 'missing optional loader must not break the settings API')
-    const key = version === '0.4.0-rc.1' ? 'connection:authentication' : 'connection.authentication'
     assert.deepEqual(host.injections.filter(names => names.includes('connection')), [['connection', key]])
-    host.mount(key, {})
+    if (!host.services.has(key)) host.mount(key, {})
     host.mount('connection', { admit: () => ({ rejection: 401 }) })
     assert.equal((await summary()).status, 401)
     const commands = new Map(), credentialReads = []

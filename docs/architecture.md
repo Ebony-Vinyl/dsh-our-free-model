@@ -78,14 +78,14 @@ RC 的 `dsh-app-boot.evaluatePluginCompatibility()` 优先检查 `engines.dsh`�
 | `lib/types/brand.d.ts`、`index.d.ts`、`types.d.ts` | **新增（兼容）**：`ProviderTraceId` 品牌类型、`LlmFailure.traceId`、`LlmErrorOptions.traceId`、finish 的 `requestId` / `traceId`、`max-tokens` 的 `maxTokens`，并新增 `output-cap` 子模块 | 均为可选字段，OFM 按 `reason.kind` 判断终止原因，不依赖新字段；`ProviderTraceId` 仅导出类型，没有构造器 |
 | `LlmRuntime.adapterStream()` | **行为新增**：请求声明 `maxTokens` 且模型声明 `contextWindow` 时，按估算输入把发给适配器的 `maxTokens` 下调（留出四分之一余量、上限 32,768、下限 1,024），并在 `max-tokens` 终止原因上标注实际下调值 | 结构化适配器读取 `options.maxTokens` 与上下文窗口，兼容该行为，不按版本号分支 |
 
-0.4.0-alpha.1 → 0.4.0-rc.1 的接入要点
+0.4.0-rc.1 的接入要点与旧版兼容性
 
 | 接口 | RC 契约 | OFM 接入 |
 | --- | --- | --- |
 | `dsh-llm/types` | 类型重导出增加 `ContextFormed`、`SystemMessage`、`LlmCallConfig` 等，运行时没有 `LlmRuntime` | 结构化适配器不依赖该子路径，渠道包继续从根模块读取运行时符号 |
-| Cordis 4.3 关联服务 | `connection:authentication` 是正式键，P19 将点号键归一到同一服务 | `src/trust.js` 优先选新键，只有旧键时选旧键。都未发布时，按 `reflect.namespace` 能力选择等待的键。始终只注册一个鉴权 fiber，随宿主服务释放和重绑 |
+| Cordis 关联服务 | DSH 0.4.0-alpha.1 配套的 Cordis 4.2.2-alpha.3 已采用 `connection:authentication` 并通过 P19 归一点号键，4.3.0 延续此行为 | `src/trust.js` 优先选新键，只有旧键时选旧键。都未发布时，有 `reflect.namespace` 则等待冒号键，否则等待点号键。始终只注册一个鉴权 fiber，随宿主服务释放和重绑 |
 | HTTP 准入 | `connection.admit()` 在调用方的作用域读取关联服务 | 有连接时遵守宿主决定，鉴权异常返回 503。缺少连接时保留结构检查，已由宿主授权的路由仍校验 owner 与取消信号 |
-| 可选 `loader` | 直接读取未声明的 `ctx.loader` 会抛错 | 状态查询、启动监听和热重载统一通过 `hostLoader()` 按需读取。无安全缓存时仍须重启 |
+| 可选 `loader` | 未挂载加载器时，DSH 0.2.2、0.3.0 与 0.4.0-rc.1 的插件作用域直读 `ctx.loader` 都可能抛错。RC 挂载真实加载器时可正常读取 | 状态查询、启动监听和热重载统一通过 `hostLoader()` 按需读取。无安全缓存时仍须重启 |
 | 事件与计时器 | `on` / `once` 的第三参数为选项对象，计时器使用 `std:timer` 命名空间 | 入口监听器只传事件与回调，后台定时器沿用原生 `setTimeout` 和 effect 释放，不新增依赖 |
 
 宿主接线仍只强依赖 `llm`。`webServer` 和 `credentials` / `commands` / `llm` 分别由
