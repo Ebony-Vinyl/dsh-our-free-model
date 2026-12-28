@@ -95,7 +95,7 @@ const anthropicResponse = (ack = false) => new Response([
   'event: message_stop\ndata: {"type":"message_stop"}\n\n',
 ].join(''), { headers: { 'content-type': 'text/event-stream' } })
 
-async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccount }) {
+async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccount, rejectionCode, activityCode }) {
   for (const payload of [{ code: 0 }, { code: '0', data: null }, { code: 0, data: {}, msg: 'success' },
     { code: 0, result: { route: null, content: [] }, request_id: 'fixture' }]) {
     assert.equal(isAcknowledgment(200, payload), true)
@@ -132,6 +132,35 @@ async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccou
     assert.equal(result.ok, false)
     assert.match(result.message, /^无法确认：.*准入未完成.*余额.*OFM.*官方 ZCode.*Coding Plan.*渠道/)
   }
+  const unsupported = 'Unsupported client. Please use the official ZCode client.'
+  const clientHint = /405.*3012.*(?:官方 ZCode 客户端|official ZCode client)/
+  for (const [status, body, code, message] of [
+    [405, { code: 3012, msg: unsupported, logid: 'fixture-private' }, rejectionCode, clientHint],
+    [405, { code: '3012', msg: unsupported }, rejectionCode, clientHint],
+    [405, { code: 3012, msg: 'unusual activity' }, activityCode, /unusual activity/],
+    [405, { code: 3012, msg: 'unknown reason', logid: unsupported }, rejectionCode, /unknown reason/],
+    [405, { code: 13012, msg: unsupported }, 'SERVER', /Unsupported client\./],
+    [503, { code: 3012, msg: unsupported }, rejectionCode, /Unsupported client\./],
+    [405, 'upstream unavailable', 'SERVER', /upstream unavailable/],
+  ]) {
+    const sent = [], marked = []
+    const response = () => typeof body === 'string' ? new Response(body, { status }) : Response.json(body, { status })
+    const adapter = create({ response, sent, marked })
+    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), error => {
+      assert.equal(error.status, status)
+      assert.equal(error.code, code)
+      assert.match(error.message, message)
+      if (message === clientHint) {
+        assert.doesNotMatch(error.message, /unusual activity|风控|logid|fixture-private|[{}]/i)
+      } else {
+        assert.doesNotMatch(error.message, clientHint)
+      }
+      return true
+    })
+    assert.deepEqual(sent, ['Bearer fixture-a'])
+    assert.deepEqual(marked, [])
+  }
+  console.log(`ok  ${label}: HTTP 405 client rejection, unchanged error codes, no log ID, retry or cooldown`)
   for (const response of [
     () => Response.json({ code: 0 }),
     () => Response.json({ code: 0, data: {}, msg: 'success' }),
@@ -192,6 +221,7 @@ export async function verifyLegacyQueueAdmission() {
   await verifyZcodeAdmission({
     testAccount: (await import('../vendor/channel-pack/src/account-probe.ts')).testAccount,
     label: 'legacy ZCode', isAcknowledgment: zcode.isZcodeEmptyAcknowledgment,
+    rejectionCode: 'PERMISSION', activityCode: 'PERMISSION',
     create: ({ response, sent, marked }) => {
       const pool = zcodePool(marked)
       return new zcode.ZcodeAdapter({
@@ -245,6 +275,7 @@ export async function verifyNativeQueueAdmission() {
   console.log('ok  native Qoder HTTP: body/header Retry-After 60s/180s/near 30min, 30min cap, queue status before sleep, second dispatch after wait')
   await verifyZcodeAdmission({
     label: 'native ZCode', isAcknowledgment: zcodeProduct.isEmptyAcknowledgment,
+    rejectionCode: 'SERVER', activityCode: 'PERMISSION_DENIED',
     create: ({ response, sent, marked }) => zcode.createZcodeAdapter({
       credentials: {}, credentialRef: ref => ref, accountPool: zcodePool(marked),
       fetch: async (_url, init) => {

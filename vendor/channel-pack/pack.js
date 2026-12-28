@@ -55278,6 +55278,9 @@ function describeUpstreamError(status, body, diagnostic) {
   try {
     const parsed = JSON.parse(trimmed);
     code = parsed.code;
+    if (status === 405 && isZcodeUnusualActivityCode(code) && parsed.msg === "Unsupported client. Please use the official ZCode client.") {
+      return "\u4E0A\u6E38\u4E0D\u652F\u6301\u5F53\u524D\u5BA2\u6237\u7AEF\uFF08HTTP 405\uFF0C\u9519\u8BEF\u7801 3012\uFF09\u3002\u8BF7\u4F7F\u7528\u5B98\u65B9 ZCode \u5BA2\u6237\u7AEF\u3002";
+    }
     message = parsed.msg ?? parsed.message;
   } catch {
   }

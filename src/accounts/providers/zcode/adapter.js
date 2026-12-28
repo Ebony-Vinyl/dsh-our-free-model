@@ -51,6 +51,18 @@ import {
   TUNING,
 } from './product.js'
 
+function describeHttpError(status, text, kind) {
+  if (status === 405) {
+    let payload
+    try { payload = JSON.parse(text) } catch {}
+    const unsupported = 'Unsupported client. Please use the official ZCode client.'
+    if ((payload?.code === 3012 || payload?.code === '3012') && payload.msg === unsupported) {
+      return `HTTP 405 (3012): ${unsupported}`
+    }
+  }
+  return `${text.trim().slice(0, 400) || `HTTP ${status}`} (${status}/${kind})`
+}
+
 /**
  * Create the adapter.
  *
@@ -262,7 +274,7 @@ export function createZcodeAdapter(deps) {
         }
 
         throw new AccountError(
-          `${PROVIDER_ID}: ${text.trim().slice(0, 400) || `HTTP ${response.status}`} (${response.status}/${kind})`,
+          `${PROVIDER_ID}: ${describeHttpError(response.status, text, kind)}`,
           mapErrorCode(response.status, text, kind),
           { status: response.status },
         )
