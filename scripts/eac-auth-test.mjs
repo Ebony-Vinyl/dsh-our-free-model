@@ -182,6 +182,64 @@ const chatBody = JSON.stringify({ model: MODEL, messages: [{ role: 'user', conte
   check('managed model directory is scoped', listing.data[0].id, 'eac-managed/sample')
   await postSealedStreamed({ credential, body: { model: listing.data[0].id, stream: true }, onData() {} })
   check('managed chat only uses the authenticated gateway', requests.at(-1), [credential.base + '/eac/chat/completions', 'POST', 'sample'])
+
+  const { STAR_REQUIRED_MESSAGE, carryFailure, forwardFailure } = await import('../src/http.js')
+  const refusal = { error: { code: 'star_required', message: 'gateway detail' } }
+  const denied = () => Response.json(refusal, { status: 403, headers: { 'retry-after': '7' } })
+  const shared = () => Response.json({ data: [{ id: MODEL }] }, { headers: { 'x-ofm-model-directory': '1' } })
+  const errorOf = promise => promise.then(() => ({}), error => error)
+  check('the Star code has no special meaning outside EAC', classifyFailure(403, refusal).code, CODE.credential)
+  for (const mode of ['worker', 'direct']) {
+    const current = mode === 'worker' ? credential : { mode, base: credential.base, apiKey: 'fixture' }
+    let attempts = 0, frames = 0
+    lane.fetch = async () => { attempts++; return denied() }
+    const main = await errorOf(fetchSealedListing(current))
+    const chat = await errorOf(postSealedStreamed({ credential: current, body: { model: MODEL }, onData() { frames++ } }))
+    check(mode + ' refuses both requests once without output', [main.code, chat.code, attempts, frames], [CODE.starRequired, CODE.starRequired, 2, 0])
+    const result = forwardFailure({ failure: carryFailure(chat) })
+    check(mode + ' forwards a fixed Star refusal without retry delay',
+      [result.status, result.error.type, result.error.code, result.error.message, result.retryAfterMs],
+      [403, 'permission_error', 'star_required', STAR_REQUIRED_MESSAGE, undefined])
+  }
+  for (const [status, payload, expected] of [
+    [401, refusal, CODE.credential], [403, { code: 'star_required' }, CODE.credential],
+    [403, { error: { code: 'STAR_REQUIRED' } }, CODE.credential], [403, { error: { code: 'star_required ' } }, CODE.credential],
+    [403, { error: { type: 'permission_error' } }, CODE.permission], [503, refusal, CODE.server], [200, refusal, CODE.server],
+  ]) {
+    lane.fetch = async () => Response.json(payload, { status })
+    const main = await errorOf(fetchSealedListing(credential))
+    const chat = await errorOf(postSealedStreamed({ credential, body: { model: MODEL }, onData() {} }))
+    check('other EAC failures retain their classification ' + status, [main.code, chat.code], [expected, expected])
+  }
+  const paths = []
+  lane.fetch = async url => {
+    paths.push(url.slice(credential.base.length))
+    return paths.length === 1 ? new Response(null, { status: 406 }) : denied()
+  }
+  check('format fallback still enforces the verdict', [(await errorOf(fetchSealedListing(credential))).code, paths],
+    [CODE.starRequired, ['/models?format=codex', '/models']])
+  const cancelled = await errorOf(fetchSealedListing(credential, { signal: AbortSignal.abort() }))
+  check('a pre-cancelled listing makes no further requests', [cancelled.code, paths.length], [CODE.aborted, 2])
+  for (const [name, response] of [
+    ['401', () => Response.json(refusal, { status: 401 })],
+    ['ordinary 403', () => Response.json({ code: 'star_required' }, { status: 403 })],
+    ['HTML', () => new Response('<html>blocked</html>', { status: 403 })],
+    ['503', () => Response.json(refusal, { status: 503 })],
+    ['offline', () => { throw new Error('offline') }],
+  ]) {
+    lane.fetch = async url => url.endsWith('/eac/models') ? response() : shared()
+    check('optional directory degrades on ' + name, (await fetchSealedListing(credential)).data, [{ id: MODEL }])
+  }
+  for (const path of ['/models?format=codex', '/eac/models']) {
+    const controller = new AbortController()
+    lane.fetch = async url => {
+      if (!url.endsWith(path)) return shared()
+      controller.abort()
+      return denied()
+    }
+    check('caller cancellation wins over a late refusal on ' + path,
+      (await errorOf(fetchSealedListing(credential, { signal: controller.signal }))).code, CODE.aborted)
+  }
   lane.fetch = async (url, init) => { captured.push({ url, headers: init.headers }); return Response.json({ data: [] }) }
   laneUser.token = null
   await fetchSealedListing(credential)

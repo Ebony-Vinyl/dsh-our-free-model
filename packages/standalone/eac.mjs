@@ -42,6 +42,10 @@ export function createStandaloneEac({ dataDir, onSaved = () => {}, credentialOf 
       return lane === null ? null : { ...lane, flavor: 'standalone', userToken: user?.token ?? null }
     },
     cached: () => cached,
+    invalidateVerification() {
+      generation++
+      cached = { ...cached, unverified: true }
+    },
     async status() {
       const started = generation
       const lane = credential()

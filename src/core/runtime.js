@@ -99,6 +99,7 @@ export function createModelRuntime({
   resolveImage,
   sealedCredential = () => null,
   onSealedUnavailable = () => {},
+  onSealedStarRequired = () => {},
   onTopology = () => {},
   eacAccess = null,
   readCatalogAccess,
@@ -459,6 +460,7 @@ export function createModelRuntime({
     } catch (error) {
       if (disposed) return
       if (stale()) return { ok: false, count: sealedCatalog.length, skipped: true }
+      if (error?.code === CODE.starRequired) onSealedStarRequired()
       if (error?.code === CODE.credential) {
         sealedCatalog = []
         catalogStore.update({ sealIds: [] })
