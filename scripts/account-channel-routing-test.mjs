@@ -232,6 +232,27 @@ try {
   assert.equal(early.stats.get().logical.models['combo:accounts'].turns, 1)
   console.log('ok consumer return closes the child and records one physical request and logical turn')
 
+  // An error may already be known while the adapter is still yielding usage.
+  // A real cancellation there or at the finish must keep the original failure.
+  for (const stop of ['usage', 'signal']) {
+    const controller = new AbortController()
+    const refused = setup(async (_request, emit) => {
+      emit({ type: 'usage', usage: { inputTokens: 7, outputTokens: 2 } })
+      emit({ type: 'finish', reason: { kind: 'error', failure: { code: 'CLIENT_ERROR', status: 422 } } })
+    })
+    const stream = refused.runtime.adapter.stream(input('account:qoder/model-a', controller.signal))
+    assert.equal((await stream.next()).value.type, 'usage')
+    if (stop === 'signal') {
+      assert.equal((await stream.next()).value.reason.kind, 'error')
+      controller.abort()
+    }
+    await stream.return()
+    assert.deepEqual(refused.stats.get().samples.map(row => [row.code, row.status, row.aborted, row.input, row.output]),
+      [['CLIENT_ERROR', 422, true, 7, 2]])
+    assert.equal(refused.stats.get().logical.turns, 1)
+  }
+  console.log('ok early return and external cancellation preserve usage and the original failure')
+
   // #1339: an account turn that thinks and then stops without an answer gets
   // the same one continuation from its checkpoint as the free lane.
   const thinkOnly = (emit, ending = { kind: 'stop' }) => {

@@ -31,8 +31,15 @@ export const MODEL_TEST_TIMEOUT_MS = 300_000
  */
 const BUN_MISSING_DETAIL_PREFIX = 'OpenCode 免费车道推理需要本机 Bun'
 
+// Throwing on an error finish closes the iterator. Keep the test's own signal
+// separate from the adapter's return() signal, without annotating stream data.
+const rejectedFinishes = new WeakMap()
+export function isModelTestFailureCleanup(finish) {
+  return rejectedFinishes.get(finish)?.aborted === false
+}
+
 /** Only a nonempty, normally finished tool-free answer establishes a successful text test. */
-export async function measureModelTest(stream, now = Date.now) {
+export async function measureModelTest(stream, now = Date.now, signal) {
   const started = now()
   let firstFrame
   let sawReasoning = false
@@ -54,6 +61,7 @@ export async function measureModelTest(stream, now = Date.now) {
       throw new UpstreamError('Text test returned an unexpected tool call', CODE.server)
     if (chunk.type === 'usage') usage = chunk.usage
     if (chunk.type === 'finish') {
+      if (chunk.reason?.kind === 'error' && signal) rejectedFinishes.set(chunk, signal)
       if (chunk.upstreamFinish !== undefined && !['stop', 'end_turn', 'stop_sequence'].includes(chunk.upstreamFinish))
         throw new UpstreamError('Text test did not finish normally: ' + String(chunk.upstreamFinish), CODE.server)
       if (chunk.reason?.kind !== 'stop')
@@ -91,7 +99,7 @@ export async function runModelTest(createStream, { signal, timeoutMs = MODEL_TES
     })
     timer = setTimeout(() => controller.abort(new UpstreamError('Text test exceeded its total time budget', CODE.timeout)), timeoutMs)
     iterator = createStream(controller.signal)
-    return await Promise.race([measureModelTest(iterator, now), aborted])
+    return await Promise.race([measureModelTest(iterator, now, controller.signal), aborted])
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', forwardAbort)

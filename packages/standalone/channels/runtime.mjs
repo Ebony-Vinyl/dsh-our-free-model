@@ -74,14 +74,16 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
     if (!entry) return
     if (message.type === 'chunk') {
       try { entry.onChunk?.(message.chunk) } catch (error) { entry.reject(error); worker.postMessage({ type: 'cancel', id: message.id }) }
-    } else if (message.type === 'error') entry.reject(Object.assign(new Error(message.message), {
-      statusCode: message.statusCode, ...typeof message.code === 'string' ? { code: message.code } : {},
-      ...Number.isFinite(message.providerRetryAfterMs) && message.providerRetryAfterMs > 0
-        ? { providerRetryAfterMs: message.providerRetryAfterMs } : {},
-    }))
-    else entry.resolve(message.value)
+    } else if (message.type === 'error') {
+      entry.onWorkerError?.(message.code, message.statusCode)
+      entry.reject(Object.assign(new Error(message.message), {
+        statusCode: message.statusCode, ...typeof message.code === 'string' ? { code: message.code } : {},
+        ...Number.isFinite(message.providerRetryAfterMs) && message.providerRetryAfterMs > 0
+          ? { providerRetryAfterMs: message.providerRetryAfterMs } : {},
+      }))
+    } else entry.resolve(message.value)
   })
-  function call(type, payload = {}, signal, onChunk, timeoutMs = 120000) {
+  function call(type, payload = {}, signal, onChunk, timeoutMs = 120000, onWorkerError) {
     if (closed || failed) return Promise.reject(failed ?? new Error('渠道已停止'))
     if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('请求已取消'))
     const id = ++sequence
@@ -93,7 +95,7 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
       }
       const timer = setTimeout(abort, timeoutMs)
       timer.unref?.()
-      const entry = { resolve: finish(resolve), reject: finish(reject), onChunk }
+      const entry = { resolve: finish(resolve), reject: finish(reject), onChunk, onWorkerError }
       pending.set(id, entry)
       signal?.addEventListener('abort', abort, { once: true })
       worker.postMessage({ type, id, ...payload })
@@ -128,23 +130,29 @@ export async function createChannelRuntime({ dataDir, logger = console, stats, o
       const started = Date.now()
       let first = 0
       let ok = false
+      let workerFailure
       try {
         const { signal, ...wire } = request
         await call('complete', { request: wire }, signal, chunk => {
           if (!first) first = Date.now()
           foldForwardOutcome(outcome, chunk)
           onChunk?.(chunk)
-        }, 30 * 60000)
+        }, 30 * 60000, (code, status) => {
+          // Only worker errors carry provider metadata. A caller's onChunk can throw arbitrary values.
+          workerFailure = { code, status }
+        })
         ok = outcome.error === undefined
         return outcome
       } finally {
         if (!closed && stats && request.recordUsage !== false) {
           const usage = outcome.usage
+          const failure = request.signal?.aborted ? { code: 'ABORTED' } : outcome.failure ?? workerFailure
           recordUsage(stats, {
             model: request.model, at: Date.now(), input: usage?.prompt_tokens ?? 0, output: usage?.completion_tokens ?? 0,
             channel: 'channel', provider: typeof request.model === 'string' ? request.model.split('/')[0] : '',
             reasoning: usage?.completion_tokens_details?.reasoning_tokens ?? 0, cacheRead: usage?.prompt_tokens_details?.cached_tokens ?? 0,
             ok, origin: 'forward', ttftMs: first ? first - started : undefined,
+            ...ok ? {} : { failure: { code: failure?.code, status: failure?.status } },
             decodeMs: first ? Date.now() - first : 0, decodeTokens: usage?.completion_tokens ?? 0,
             noUsage: usage === undefined, elapsedMs: Date.now() - started, aborted: request.signal?.aborted === true,
           })

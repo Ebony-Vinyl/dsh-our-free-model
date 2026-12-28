@@ -35,6 +35,7 @@ import { isComboEntry, comboChain } from './combos.js'
 import { applyTokenSavers, saverConfig } from './token-saver.js'
 import { classifyFailure, describeVerdict, shouldAdvance } from './route/classify.js'
 import { isSubscriptionEntry, subscriptionChunks } from './subscription-adapter.js'
+import { isModelTestFailureCleanup } from './model-test.js'
 
 /**
  * How long a combo candidate may stay silent before the chain counts the try as
@@ -1258,6 +1259,7 @@ export class FreeModelAdapter {
         let scheduled = false
         let stream
         let failure
+        let failureFinish
         let upstreamCode
         let reasoning = ''
         let answer = ''
@@ -1426,7 +1428,8 @@ export class FreeModelAdapter {
             yield chunk
           }
           yield * settledUsage()
-          yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
+          failureFinish = { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure } }
+          yield failureFinish
           return { ok: false, advance: plan.allowAdvance === true && !aborted && !answered && failure.code !== 'STREAM_CUT' && shouldAdvance(verdict), verdict }
         } finally {
           await stream?.return()
@@ -1443,7 +1446,8 @@ export class FreeModelAdapter {
             ttftMs: first === undefined ? undefined : first - attemptStarted,
             decodeMs: first === undefined ? 0 : Date.now() - first,
             decodeTokens: succeeded ? windowTokens(usage, false) : 0,
-            noUsage: usage === undefined, aborted: failure?.code === CODE.aborted || options.signal?.aborted === true,
+            noUsage: usage === undefined,
+            aborted: failure?.code === CODE.aborted || (options.signal?.aborted === true && !isModelTestFailureCleanup(failureFinish)),
             ...recoveryId === undefined ? {} : { recoveryId, attempt },
             ...scheduled ? { truncated: true, recoveryScheduled: true } : {},
             ...recovering ? { recoveryAttempt: true } : {},
