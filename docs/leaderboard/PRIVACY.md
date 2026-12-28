@@ -1,72 +1,65 @@
 # OFM Usage Leaderboard — privacy
 
-## What is collected
+## What participants can see
 
-Only after the user enables `contribute`, the leaderboard service imports from
-the EAC gateway's dedicated Sub2API key:
+Both `contribute` and `public` default to false. The host checks sign-in and
+contribution before requesting the board, personal rank or overview. “Public”
+means visible to other participants. The host does not offer anonymous access
+to these views.
 
-- UTC+8 day.
-- Input token and output token totals for EAC calls.
+- **Contribution only** lets the service count eligible EAC usage from the
+  consent window in aggregate statistics. The overview can show token totals,
+  input/output split, contributor counts, trends and shares by public model
+  and EAC channel. An anonymous contributor has no individual board entry.
+- **Public listing** also requires a valid nickname. Other participants may
+  see rank, nickname, total tokens, request count, most-used public model,
+  channel (`eac`) and rank trend. A nickname you reuse elsewhere may identify you.
+- **Personal rank** may include your rank, token total, request count and
+  participant count. The leaderboard does not merge local usage history into
+  this response. The separate local usage dashboard remains independent.
 
-No client upload exists. The host does not send model, channel, request,
-prompt, response or account data.
+Some fields may be unavailable. The host drops private model routes, provider
+identifiers, credentials and unsafe nicknames from display. Filtering a
+nickname leaves the remote public setting unchanged. A hidden nickname does
+not imply that you have opted out.
 
-Only after the user enables `public`:
+## Data flow
 
-- The user's chosen nickname.
+The EAC gateway associates eligible usage with a dedicated server-side key.
+The service derives statistics from its usage records. The client has no
+usage upload endpoint. It sends device login requests, authenticated reads,
+settings you submit (including a nickname even when listing is off), logout
+and deletion requests. It sends no local ledger, prompts, responses, tool
+arguments, attachments, local account credentials or per-call details to
+the leaderboard.
 
-The service also stores a one-way GitHub subject
-(`HMAC-SHA256(pepper, github_id)`), a hashed session token and a hashed device
-login record. It does not store the raw GitHub numeric id.
+The repository's schema 3 service uses a one-way GitHub subject, hashed
+session and device login records, and UTC+8 daily input/output token totals.
+The GitHub access token is discarded after the identity lookup. The host
+exposes no GitHub ID, email, avatar, private device code, provider route or
+session token to the page. A device's user-facing verification code is
+shown only for sign-in.
 
-## What is never collected
+The host stores an encrypted, endpoint-bound session in a private OS user
+directory. The device flow and random `sessionVersion` stay in process memory.
+The version helps detect a change of account during deletion. It contains no
+account identifier and cannot authenticate a request.
 
-- Prompt text, model responses, tool arguments or attachments.
-- GitHub access/refresh tokens, login, avatar or email.
-- API keys, account credentials or local file paths.
-- Raw IP addresses in the leaderboard database. Device-start rate limiting uses
-  a short-lived in-process counter; it is not persisted as a user record.
-- Model/channel/request/failure detail. Those stay in the local usage dashboard
-  and are never sent to the leaderboard.
-- A browser- or host-submitted token count. The server reads Sub2API usage for
-  the user's dedicated EAC key.
+## Revocation and retention
 
-## Defaults and revocation
+- Turn off public listing to hide your row while continuing to contribute.
+- Turn off contribution to stop collection and remove your leaderboard
+  rollups under the service contract. Renewing consent starts a new window.
+- Signing out clears the local session and requests remote revocation.
+  If the service is unreachable or the encrypted session cannot be read,
+  remote revocation cannot be confirmed.
+- Deleting your leaderboard account requests removal of the service identity,
+  sessions, binding and usage rows. A stale confirmation is rejected locally.
+  Neither logout nor deletion removes the separate local `stats.json`.
 
-- `contribute` defaults to false.
-- `public` defaults to false.
-- Public requires contribution and a nickname.
-- Setting `public=false` removes the user from the public board immediately;
-  the service cache is invalidated in the same request.
-- Setting `contribute=false` deletes the user's leaderboard day rows and clears
-  `consent_since`; no future Sub2API usage is imported. Re-consenting starts a
-  new window and never backfills old usage.
-- `DELETE /v1/me` (UI: “删除我的排行榜数据”) removes the service identity,
-  sessions and every usage row. Local `stats.json` is not touched.
-
-## Public output
-
-The public board returns rank, nickname, token total and trend. No public
-response contains a subject, GitHub id, login, avatar, email, session, request
-detail, model, channel or usage row keyed to an anonymous contributor.
-
-## Personal data
-
-The personal panel is computed from the local ledger on the user's machine. It
-is available whether or not the user contributes, and viewing it never uploads
-anything. The hosted service only returns the user's own public rank.
-
-## Retention and backups
-
-Daily rollups remain until the user deletes the account or revokes
-contribution. The deployment keeps 14 daily `pg_dump` backups; backup files are
-0600 and are not exposed by the service. A deleted account disappears from the
-live database immediately; backups age out on the 14-day schedule and are not
-used to restore that account.
-
-## Known boundary
-
-The leaderboard relies on Sub2API's usage ledger and the EAC gateway's
-subject→key binding. A compromised server process could mis-attribute a call;
-that is a server trust boundary, not a client submission. Clients cannot submit
-or inflate token counts.
+The [deployment record](DEPLOYMENT-SERVER.md) documents 14 days of restricted
+daily backups for schema 3. Deletion from live tables does not immediately
+erase backup copies. The [host contract](LOCAL-API.md) documents the newer
+v2/schema 4 service and its optional display fields. The repository snapshot
+does not establish that deployment's exact storage, deletion timing, field
+availability or backup retention.

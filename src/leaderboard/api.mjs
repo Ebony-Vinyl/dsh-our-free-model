@@ -18,11 +18,12 @@ function parameter(query, key, fallback) {
 
 export function createLeaderboardApi(leaderboard) {
   return {
-    async dispatch({ method = 'GET', path = '/', query, body, readBody }) {
+    async dispatch({ method = 'GET', path = '/', query, body, readBody, hasBody = true }) {
       const route = String(path || '/').replace(/\/+$/, '') || '/'
       try {
         if (!leaderboard) throw new LeaderboardError('UNAVAILABLE')
-        if (readBody && (method === 'POST' || method === 'PATCH')) {
+        const deleting = (route === '/delete' && method === 'POST') || (['/me', '/data'].includes(route) && method === 'DELETE')
+        if (readBody && (deleting ? hasBody : method === 'POST' || method === 'PATCH')) {
           try { body = await readBody() } catch { throw new LeaderboardError('INVALID', 'Invalid request body') }
         }
         if (route === '/status' && method === 'GET') return ok(await leaderboard.status())
@@ -33,8 +34,12 @@ export function createLeaderboardApi(leaderboard) {
         if (route === '/me' && method === 'GET') return ok(await leaderboard.me())
         if (route === '/me' && method === 'PATCH') return ok((await leaderboard.updateConsent(body)).user)
         if (route === '/consent' && method === 'POST') return ok(await leaderboard.updateConsent(body))
-        if ((route === '/delete' && method === 'POST') || (['/me', '/data'].includes(route) && method === 'DELETE')) {
-          return ok(await leaderboard.deleteData())
+        if (deleting) {
+          const version = parameter(query, 'sessionVersion')
+          if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body)
+              || Object.keys(body).some(key => key !== 'sessionVersion')
+              || (version !== undefined && Object.hasOwn(body, 'sessionVersion')))) throw new LeaderboardError('INVALID')
+          return ok(await leaderboard.deleteData(version ?? body?.sessionVersion))
         }
         if (route === '/overview' && method === 'GET') return ok(await leaderboard.overview())
         if (route === '/top' && method === 'GET') {

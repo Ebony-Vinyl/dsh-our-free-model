@@ -1057,7 +1057,11 @@ export function createManagement({ stores, runtime, channels, eac, leaderboard, 
       json(res, 200, { ok: true }, { 'set-cookie': clearCookie() })
     } else if (pathname === `${PREFIX}/leaderboard` || pathname.startsWith(`${PREFIX}/leaderboard/`)) {
       const suffix = pathname.slice(`${PREFIX}/leaderboard`.length) || '/'
-      const result = await leaderboardApi.dispatch({ method, path: suffix, query: new URL(req.url ?? '/', 'http://localhost').searchParams, readBody: () => readBody(req) })
+      const result = await leaderboardApi.dispatch({
+        method, path: suffix, query: new URL(req.url ?? '/', 'http://localhost').searchParams,
+        hasBody: !!req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0,
+        readBody: () => readBody(req),
+      })
       json(res, result.status, result.body)
     } else if (pathname === `${PREFIX}/desktop-update` && method === 'GET') {
       json(res, 200, desktopStatus())

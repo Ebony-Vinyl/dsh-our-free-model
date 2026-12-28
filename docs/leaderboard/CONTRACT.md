@@ -1,21 +1,20 @@
 # OFM Usage Leaderboard — service contract
 
-Status: implementation contract for the first production cut. The local host is
-the only writer; the service is the only public reader.
+This document distinguishes the repository's v1/schema 3 server from the
+current [host API](LOCAL-API.md). The latter records a v2/schema 4 service
+probe and supports additional optional display fields. The schema 3 examples
+and deployment details do not verify the newer database or populated fields.
 
 ## 1. Trust boundary
 
 The EAC gateway is the accounting point: it uses a dedicated Sub2API key for each
-consented GitHub user, and the leaderboard service reads Sub2API `usage_logs`.
-There is no client usage upload. Only input/output token totals are imported,
-after `consent_since`, and no model, channel, request, prompt, response or
-identity detail enters the leaderboard database.
-
-The service validates shape, day range, monotonic revisions, plausible ceilings
-and idempotency. It cannot cryptographically prove that a modified host reports
-truthful counts; that is a documented, bounded trust assumption. It never stores
-prompts, responses, model output, GitHub tokens, logins, avatars, emails or raw
-GitHub numeric ids.
+consented GitHub user, and the leaderboard service reads Sub2API `usage_logs`
+after `consent_since`. Accounting relies on the gateway's user-to-key binding.
+There is no client usage upload. The host never sends local counts, per-call
+records, prompts, responses or account details to the leaderboard. Public
+projections exclude credentials, GitHub identity, private routes and provider
+names. The server may supply aggregate request counts, public model names
+and channel statistics alongside token totals.
 
 ## 2. Identity
 
@@ -36,8 +35,8 @@ Two independent flags, both default `false`:
 
 | Flag | Meaning |
 | --- | --- |
-| `contribute` | Allow the server to import this user's EAC Sub2API key token totals into the leaderboard. Enables personal rank + aggregate stats. |
-| `public` | Include the user's custom nickname in public leaderboards. Requires `contribute=true` and a valid nickname. |
+| `contribute` | Allow the service to count eligible EAC usage in aggregate statistics. Required for host access to the board, overview and personal rank. |
+| `public` | List the user's nickname, rank, tokens, request count, most-used public model, EAC channel and trend when available. Requires `contribute=true` and a valid nickname. |
 
 A user may contribute anonymously (`contribute=true`, `public=false`). Before
 consent, the service does not create a `lb_day_total` row for that user, even if
@@ -49,11 +48,12 @@ the binding and all rows in the same transaction.
 ## 4. HTTP API
 
 Base path is deployment-defined, e.g. `https://<host>/leaderboard`.
-JSON only. Errors: `{ "error": { "code": "...", "message": "..." } }`.
+JSON only. Errors may contain an optional `retryAfter` in seconds.
+`{ "error": { "code": "...", "message": "...", "retryAfter": 60 } }`.
 Codes: `INVALID`, `UNAUTHORIZED`, `FORBIDDEN`, `CONFLICT`, `RATE_LIMITED`,
 `NOT_FOUND`, `UNAVAILABLE`.
 
-### 4.1 Health
+### 4.1 Health (repository server)
 
 `GET /health` →
 ```json
@@ -80,8 +80,11 @@ to the browser. Limit: 10 starts per IP per hour, 200 live device sessions.
 - 200 `{ "status": "ok", "token": "<opaque session>", "user": { ... } }`
 - 200 `{ "status": "expired" }` or `{ "status": "denied" }`
 
-The service respects GitHub's `interval` and `slow_down`. Session TTL is 30
-days, sliding on use.
+The service respects GitHub's `interval` and `slow_down`. The host enforces
+the device's cooldown on HTTP 429 with `retryAfter` or `Retry-After`. Early
+local polls return pending with the remaining interval. The session has a
+sliding 30-day lifetime. The host persists renewals at most daily after a
+successful write. A failed renewal does not change a successful PATCH result.
 
 `POST /v1/auth/logout` (Bearer) → 204, revokes the session.
 
@@ -107,6 +110,10 @@ nickname (2–24 Unicode code points, no control characters, `@`, `://`, `www.`,
 leading/trailing space or reserved name). Returns the updated profile.
 
 `DELETE /v1/me` (Bearer) → 204. Deletes the user, sessions and every usage row.
+The three local deletion routes require the host's random `sessionVersion`
+captured when opening the confirmation dialog. Missing or stale versions
+return 409 for a signed-in user. A signed-out caller receives 401. This local
+guard is never forwarded to the remote API.
 
 ### 4.4 Server-side EAC usage
 
@@ -122,10 +129,10 @@ loopback:
 `GET /internal/consent?subject=<HMAC>` returns
 `{ "contribute": true, "consentSince": "..." }`.
 
-A 60-second sync reads Sub2API `usage_logs` for bound keys, restricted to
+In schema 3, a 60-second sync reads Sub2API `usage_logs` for bound keys, restricted to
 `contribute=true` users and `created_at >= consent_since`, groups input/output
-tokens by UTC+8 day, and upserts `lb_day_total`. It never imports models,
-channels, requests, prompts, responses, IPs or GitHub identity.
+tokens by UTC+8 day, and upserts `lb_day_total`. This implementation supplies
+token totals only. Optional public fields below describe what the host accepts.
 
 Revoking `contribute` deletes the user's leaderboard day rows and clears
 `consent_since`; re-consenting starts a new window. Deleting the user removes
@@ -133,12 +140,12 @@ the binding and all leaderboard rows.
 
 ### 4.5 Public leaderboard
 
-`GET /v1/leaderboard?period=today|yesterday|week|month|all&limit=100`
+`GET /v1/leaderboard?period=today|yesterday|week|month|all&kind=users&limit=100` (Bearer)
 
 `limit` is clamped to 1–100. `period` defaults to `today`. Only users are
 ranked; `kind=models` or `kind=channels` is rejected.
 
-Only `contribute=true AND public=true` users are ranked:
+Only users with both flags enabled are ranked. Example with optional fields
 ```json
 {
   "period": "week",
@@ -148,11 +155,17 @@ Only `contribute=true AND public=true` users are ranked:
       "rank": 1,
       "nickname": "night-owl",
       "tokens": 1234567,
+      "requests": 42,
+      "topModel": "Model-2",
+      "topChannel": "eac",
       "trend": 2
     }
   ]
 }
 ```
+The host maps missing or invalid request counts, public models and channels
+to `null`. Zero requests remains zero. Only `eac` is a public channel.
+An unsafe nickname becomes `null` without changing the user's public flag.
 `trend` is `previousRank - currentRank` (positive = moved up), or `null` for
 `all` and for entries absent from the previous period. The previous period is
 yesterday / previous week / previous month; for `today` it is yesterday.
@@ -161,7 +174,7 @@ Tie-break: tokens desc, nickname/name asc, user id asc. Ranking is deterministic
 
 ### 4.6 Ecosystem overview
 
-`GET /v1/overview` →
+`GET /v1/overview` (Bearer) →
 ```json
 {
   "generatedAt": "2026-12-27T08:00:00.000Z",
@@ -172,31 +185,36 @@ Tie-break: tokens desc, nickname/name asc, user id asc. Ranking is deterministic
   },
   "trend7d": [ { "day": "2026-12-21", "tokens": 0 } ],
   "growth30d": [ { "day": "2026-11-28", "contributors": 12, "tokens": 0 } ],
+  "modelShare": [ { "name": "Model-2", "tokens": 100, "share": 0.5 } ],
+  "channelShare": [ { "name": "eac", "tokens": 200, "share": 1 } ],
   "split": { "input": 100, "output": 200 }
 }
 ```
 `growth30d.contributors` is cumulative distinct contributors with any usage up
-to and including that day. No model/channel/request detail is returned.
+to and including that day. Optional shares range from 0 to 1 and use only
+public names. The host drops unsafe names and returns empty arrays when the
+service omits these series. No per-request records are exposed.
 
 ### 4.7 Personal rank
 
 `GET /v1/me/rank?period=today|yesterday|week|month|all` (Bearer) →
 - `{ "public": false }` when the user is not public, or has no usage in range.
-- `{ "public": true, "rank": 137, "tokens": 1234, "participants": 900 }`
+- `{ "public": true, "rank": 137, "tokens": 1234, "requests": 12, "participants": 900 }`
 
-Personal usage history is computed by the local host from `stats.json`; the
-service does not expose a second personal ledger.
+The request count is optional. The host uses only this remote response for
+rank and keeps the local usage dashboard separate.
 
 ## 5. Time and caching
 
 - All day boundaries are UTC+8, fixed offset, no DST.
-- Public reads are cacheable: `cache-control: public, max-age=30,
-  stale-while-revalidate=60`.
-- Authenticated responses are `no-store`.
-- Server cache TTL is 30 seconds and is invalidated on consent changes and
-  account deletion.
+- The host sends a Bearer token for the board, overview and personal rank.
+  Its local responses are `no-store`. Each restricted read checks contribution.
+- The repository's schema 3 server has legacy unauthenticated board and
+  overview routes with a 30-second in-process cache. Consent changes and
+  account deletion invalidate that cache. The newer service probe returned
+  401 on those routes without credentials.
 
-## 6. Storage
+## 6. Storage (repository schema 3)
 
 PostgreSQL 15+. One schema, versioned migrations. Required indexes:
 
@@ -214,10 +232,10 @@ period reads the same table. A 30-second in-process cache fronts all public
 reads; the service runs single-writer or with a shared Postgres and is safe to
 run more than one replica because writes are transactional.
 
-The former `lb_day_model` table is removed by migration `002_token_only.sql`;
-model/channel dimensions are never stored by this service.
+Migration `002_token_only.sql` removed the former `lb_day_model` table in this
+snapshot. The v2/schema 4 storage implementation is outside this snapshot.
 
-## 7. Deployment contract
+## 7. Deployment contract (schema 3 reference)
 
 - Listener binds `127.0.0.1:4320`.
 - Reverse proxy mounts `/leaderboard/` and strips the prefix.
@@ -225,6 +243,6 @@ model/channel dimensions are never stored by this service.
 - `DATABASE_URL`, `READER_URL`, `INTERNAL_TOKEN`, `IDENTITY_PEPPER` (32+
   random bytes), `GITHUB_CLIENT_ID`, `SUB2API_ADMIN_URL`, `SUB2API_DB_URL`,
   `PUBLIC_ORIGIN`, `PORT`, `HOST` come from a 0600 environment file.
-- `GET /health` is the only unauthenticated probe.
+- `GET /health` is the unauthenticated health probe.
 - Backups: daily `pg_dump` of the leaderboard database, retained 14 days.
 - No service secret is written to a repository, log or chat message.

@@ -1,5 +1,6 @@
 /** Only the host speaks to the leaderboard. Never forward transport errors. */
 import https from 'node:https'
+import { parseRetryAfterMs } from '../accounts/core/upstream-signals.js'
 import { loadEacRootCa } from '../eac.js'
 import { isPreviousEngine, isPreviousProvider } from '../eac-compat.js'
 import { LEADERBOARD_PERIODS } from './time.mjs'
@@ -20,7 +21,7 @@ const ERRORS = Object.freeze({
 export class LeaderboardError extends Error {
   constructor(code, message) {
     const [status, fallback] = ERRORS[code]
-    super(message || fallback)
+    super(code === 'UNAVAILABLE' ? fallback : message || fallback)
     this.code = code
     this.status = status
   }
@@ -34,31 +35,37 @@ export function codeForStatus(status) {
 
 const address = /[a-z][\w+.-]*:\/\/|(?:\d{1,3}\.){3}\d{1,3}|::|\b[\w.-]+\.(?:internal|local|lan|com|net|org|io)\b|[\w.-]+:\d{2,5}\b/i
 const diagnostic = /\b(?:localhost|proxy|socks\d*|authorization|bearer|upstream|provider|endpoint|econn\w*)\b|(?:token|device[_ -]?code|github[_ -]?id|avatar|email)\s*[:=]/i
+const credential = /(?:^|[^a-z0-9])sk-|gh[pousr]_|github_pat_|bearer\s/i
+const internalName = /sub2api|openrouter|^(?:deepseek|openai|anthropic|google|groq|siliconflow)$/i
 
 export function sensitiveText(text, ...secrets) {
+  if (typeof text !== 'string' || text.length > 1024) return true
+  text = text.replace(/[\u200d\ufe0e\ufe0f]/g, '')
+  if (/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(text)) return true
   if (secrets.some(secret => secret && text.includes(secret))) return true
-  if (address.test(text) || /\p{Cc}|[\w.+-]+@[\w.-]+|[A-Za-z0-9_-]{32,}/u.test(text)) return true
+  if (credential.test(text) || internalName.test(text.trim()) || address.test(text) || /[\w.+-]+@[\w.-]+/.test(text)) return true
   return text.toLowerCase().split(/[^a-z0-9]+/).some(isPreviousEngine) || isPreviousProvider(text.toLowerCase())
 }
 
 function retrySeconds(payload, headers) {
   const header = headers?.get?.('retry-after') ?? headers?.['retry-after']
-  const value = payload?.error?.retryAfter ?? payload?.retryAfter ?? header
-  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value
-  if (typeof value === 'string' && /^\d{1,9}$/.test(value)) return Number(value)
-  if (typeof header === 'string' && Number.isFinite(Date.parse(header))) {
-    return Math.max(0, Math.ceil((Date.parse(header) - Date.now()) / 1000))
+  let delay = parseRetryAfterMs(header)
+  for (const value of [payload?.error?.retryAfter, payload?.retryAfter]) {
+    if (typeof value !== 'number' && !(typeof value === 'string' && /^\d{1,9}$/.test(value))) continue
+    const ms = parseRetryAfterMs(value)
+    if (ms !== undefined) delay = Math.max(delay ?? 0, ms)
   }
+  return delay === undefined ? undefined : Math.ceil(delay / 1000)
 }
 
 function failure(payload, status, token, deviceCode, headers) {
   const error = payload?.error
   const recognized = typeof error?.code === 'string' && Object.hasOwn(ERRORS, error.code)
-  const code = status === 401 ? 'UNAUTHORIZED' : recognized ? error.code : codeForStatus(status)
+  const code = status === 401 || status === 429 ? codeForStatus(status) : recognized ? error.code : codeForStatus(status)
   const message = error?.message
   // Only intentional API messages are displayable, never raw bodies or diagnostics.
-  const safe = recognized && error.code === code && typeof message === 'string' && message.length <= 1024
-    && !diagnostic.test(message) && !sensitiveText(message, token, deviceCode)
+  const safe = code !== 'UNAVAILABLE' && recognized && error.code === code && typeof message === 'string' && message.length <= 1024
+    && !diagnostic.test(message) && !/[A-Za-z0-9_-]{32,}/.test(message) && !sensitiveText(message, token, deviceCode)
   const result = new LeaderboardError(code, safe ? message : undefined)
   if (code === 'RATE_LIMITED') result.retryAfter = retrySeconds(payload, headers)
   return result
@@ -111,7 +118,7 @@ export function normalizeEndpoint(value) {
 }
 
 export function validToken(token) {
-  return typeof token === 'string' && /^[A-Za-z0-9._~+/-]{1,4096}=*$/.test(token) && token.length <= 4096
+  return typeof token === 'string' && token.length <= 4096 && /^[A-Za-z0-9._~+/-]{1,4096}=*$/.test(token)
 }
 
 export function validateQuery(period, kind = 'users', limit = 100) {
@@ -146,6 +153,9 @@ export function createLeaderboardClient({ endpoint, fetch = leaderboardFetch, ti
       const text = await response.text()
       if (text) payload = JSON.parse(text)
     } catch { /* An unreadable 401 still revokes the session. */ }
+    if (response.status === 429 && retrySeconds(payload, response.headers) !== undefined) {
+      throw failure(payload, 429, token, body?.deviceCode, response.headers)
+    }
     if (response.status === 401 || payload?.error?.code === 'UNAUTHORIZED') {
       throw failure(payload, 401, token, body?.deviceCode)
     }

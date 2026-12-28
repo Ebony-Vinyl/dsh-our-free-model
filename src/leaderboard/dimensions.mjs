@@ -53,9 +53,17 @@ const RESERVED_NAMES = new Set(['admin', 'administrator', 'moderator', 'official
 
 export function nicknameIssue(value) {
   if (typeof value !== 'string') return 'invalid nickname'
+  if (value.length > 48) return 'invalid nickname length'
   const length = Array.from(value).length
   if (length < 2 || length > 24) return 'invalid nickname length'
-  if (/\p{Cc}/u.test(value)) return 'invalid nickname control character'
+  // ZWJ is meaningful inside emoji sequences. Reject invisible format and
+  // direction controls elsewhere, including attempts to disguise a name.
+  if (/(?<!\p{Extended_Pictographic}[\ufe0e\ufe0f\p{Emoji_Modifier}]?)\u200d|\u200d(?!\p{Extended_Pictographic})/u.test(value)) {
+    return 'invalid nickname control character'
+  }
+  value = value.replace(/[\u200d\ufe0e\ufe0f]/g, '')
+  if (/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(value)) return 'invalid nickname control character'
+  if (!value) return 'invalid nickname'
   if (value !== value.trim()) return 'invalid nickname whitespace'
   if (/@|:\/\/|www\./i.test(value)) return 'invalid nickname'
   if (RESERVED_NAMES.has(value.toLowerCase())) return 'reserved nickname'
@@ -69,7 +77,8 @@ const list = value => Array.isArray(value) ? value : []
 const channelName = value => value === 'eac' ? 'eac' : null
 
 function modelName(value, sensitive) {
-  if (typeof value !== 'string' || sensitive(value) || !/^[\p{L}\p{N}][\p{L}\p{N}._+ ()-]{0,95}$/u.test(value)) return null
+  if (typeof value !== 'string' || value.length > 192 || !/^[\p{L}\p{N}][\p{L}\p{N}._+ ()-]{0,95}$/u.test(value)) return null
+  if (sensitive(value)) return null
   return value
 }
 
