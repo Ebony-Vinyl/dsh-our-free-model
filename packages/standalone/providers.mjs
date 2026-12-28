@@ -11,6 +11,7 @@ const EN = {
   '请选择供应商': 'Select a provider',
   '此渠道不在本应用的提供范围内': 'This channel is not offered by this app',
   '未知供应商': 'Unknown provider',
+  'OFM Local 由本地工坊管理': 'OFM Local is managed by Local Studio',
   '此渠道请使用订阅账号导入': 'Import a subscription account for this channel instead',
   '不支持的供应商设置字段': 'Unsupported provider setting field',
   'enabled 必须为布尔值': 'enabled must be a boolean',
@@ -193,7 +194,12 @@ export function createProviderManagement({ stores, runtime, persist, localModels
       }
       return write(provider.id, next)
     },
-    remove({ providerId }) { get(providerId); return write(providerId, null) },
+    remove({ providerId }) {
+      const { id } = get(providerId)
+      // Preserve the management route's Local Studio restriction after lookup.
+      if (id === 'ofm_local') throw fail('OFM Local 由本地工坊管理', 403)
+      return write(id, null)
+    },
     async test({ providerId }, signal) {
       const { id } = get(providerId)
       const section = readAggregate()

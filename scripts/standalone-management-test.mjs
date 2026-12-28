@@ -266,6 +266,29 @@ async function verifyProviderLifetimes() {
       assert.equal(Object.hasOwn(settings().providers, padded.providerId), false)
     }
 
+    // Removing by the same padded id must invalidate pending requests,
+    // even when an identical configuration is saved before they finish.
+    await reset()
+    for (const providerId of [' ', 'unknown-provider', null]) await post('remove', { providerId }, 400)
+    assert.equal(saved().baseUrl, baseUrl)
+    const removed = await post('remove', padded)
+    assert.equal(removed.configured.groq, undefined)
+    assert.equal(saved(), undefined)
+    assert.equal(settings().providers.openai_api.enabled, false)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).aggregate.providers.groq, undefined)
+    assert.equal((await (await fetch(url + 'providers', { headers })).json()).configured.groq, undefined)
+    const reserved = await post('remove', { providerId: 'ofm_local' }, 403)
+    assert.deepEqual(await post('remove', { providerId: ' ofm_local ' }, 403), reserved)
+    for (const action of ['test', 'discover']) {
+      await post('save', config)
+      const finish = await hold(() => post(action, {}, 409))
+      await post('remove', padded)
+      await post('save', config)
+      const expected = structuredClone(saved())
+      await finish('obsolete')
+      assert.deepEqual(saved(), expected)
+    }
+
     for (const change of ['recreate', 'restore']) {
       for (const order of ['old-first', 'new-first', 'old-fails']) {
         await reset()
