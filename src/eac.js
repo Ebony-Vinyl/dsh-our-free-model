@@ -667,7 +667,17 @@ export async function postSealedStreamed({ credential, body, signal, onData, tim
     const text = await response.text().catch(() => '')
     if (signal?.aborted === true) throw new UpstreamError('request aborted', CODE.aborted)
     let payload
-    try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
+    try { payload = JSON.parse(text) } catch {
+      throw classifyFailure(response.status, { error: { message: errorPageMessage(text, response.status) } }, setRetry)
+    }
+    // The worker's two pre-relay model denials carry only error.message.
+    // Match the route as well, leaving typed errors and other 403s alone.
+    const unavailable = managed ? 'model unavailable' : 'model is not available on this lane'
+    if (credential.mode === 'worker' && response.status === 403 && payload?.error?.message === unavailable
+      && Object.keys(payload).length === 1 && Object.keys(payload.error).length === 1
+      && !response.headers.get('proxy-authenticate')) {
+      throw new UpstreamError(unavailable, CODE.permission, { status: 403, type: 'permission_error' })
+    }
     throw starRefusal(response.status, payload) ?? classifyFailure(response.status, payload, setRetry)
   }
   if (response.body === null) throw new UpstreamError('model stream returned no body', CODE.empty)
