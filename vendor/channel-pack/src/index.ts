@@ -345,6 +345,10 @@ export function apply(ctx: Context, config: {
       const earliest = product.id === TRAE.id && modelId
         ? enabled.find(row => row.modelRateLimits?.[modelId] === limited.resetAtMs) : undefined
       const hold = earliest && modelId ? traeLimits.lookup(earliest.id, modelId, limited.resetAtMs) : undefined
+      if (hold?.kind === 'not-found') {
+        throw new LlmError(`${product.displayName}：模型 ${modelId} 暂无可用账号，最早可重试的账号收到 HTTP 404，`
+          + `${Math.ceil(waitMs / 1000)} 秒后可重试。`, 'INVALID_REQUEST', { status: 404, providerRetryAfterMs: waitMs })
+      }
       if (hold?.kind === 'identity' || hold?.kind === 'soft-rate') {
         const why = hold.kind === 'identity' ? (hold.sustained ? '持续收到 4011' : '收到 4011') : '受到限流'
         throw new LlmError(`${product.displayName}：模型 ${modelId} 暂无可用账号，最早可重试的账号${why}，`

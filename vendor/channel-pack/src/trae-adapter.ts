@@ -229,7 +229,7 @@ export class TraeLimitTracker {
     const sustained = continuing && now - since >= TRAE_REFUSAL_WINDOW
     const retry = retryAfterMsFromResponse(headers, now)
     // 4011 并不能证明账号已耗尽积分或凭据已失效。上游指定的等待时间优先。
-    const delay = kind === 'soft-rate' || kind === 'identity'
+    const delay = kind === 'soft-rate' || kind === 'identity' || kind === 'not-found'
       ? cooldownMs('trae', kind === 'identity' ? 'identity' : 'rate_limit', retry ?? (sustained ? TRAE_REFUSAL_WINDOW : undefined))
       : cooldownMs('trae', 'quota')
     const hold = { kind, since, observed: now, until: now + delay, sustained }

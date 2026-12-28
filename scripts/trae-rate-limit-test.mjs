@@ -112,6 +112,51 @@ export async function verifyTraeAccountRateLimits({ ctx, adapter, creds, outletS
   console.log('ok  #1183: mounted TRAE separates limited accounts from no login and preserves refresh and legacy fallback')
 }
 
+async function verifyTraeNotFound({ adapter, accounts, pool, outletState }) {
+  const [a, b] = accounts
+  const original = Date.now
+  let now = original()
+  try {
+    Date.now = () => now
+    await pool.updateAccount(b.id, { enabled: false })
+    for (const [retry, delay] of [[undefined, 60_000], ['1200', 1_200_000], ['7200', 1_800_000], ['0', 0]]) {
+      await pool.clearModelRateLimits(a.id)
+      let sends = 0
+      outletState.respond = input => {
+        if (!new URL(input.url ?? input).pathname.endsWith('_chat')) return Response.json({ function_configs: [] })
+        if (++sends === 1) return Response.json({ message: 'not found' }, {
+          status: 404, headers: retry === undefined ? {} : { 'Retry-After': retry },
+        })
+        return new Response(traeSse('output', { response: 'back' }) + traeSse('done', { finish_reason: 'stop' }))
+      }
+      await assert.rejects(collect(adapter), err => {
+        assert.equal(err.code, 'INVALID_REQUEST')
+        assert.equal(err.failure.status, 404)
+        assert.match(err.message, /not found/)
+        return true
+      })
+      assert.equal(pool.findAccount(a.id).modelRateLimits[model], now + delay)
+      assert.equal((await pool.getAvailableAccount('trae', 'other-model')).entry.id, a.id)
+      if (delay) {
+        now += 1000
+        await assert.rejects(collect(adapter), err => {
+          assert.equal(err.code, 'INVALID_REQUEST')
+          assert.match(err.message, /404/)
+          assert.equal(err.failure.providerRetryAfterMs, delay - 1000)
+          return true
+        })
+        assert.equal(sends, 1)
+        now += delay - 1000
+      }
+      assert.match(JSON.stringify(await collect(adapter)), /back/)
+      assert.equal(sends, 2)
+    }
+  } finally {
+    Date.now = original
+    await pool.updateAccount(b.id, { enabled: true })
+  }
+}
+
 async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outletState, auth }) {
   const enabled = process.env.DSH_TRAE_MAX_MODE
   const id = 'deepseek-v4.1-flash-1214'
@@ -271,6 +316,7 @@ async function verifyTraeAccountDetails({ adapter, accounts, pool, creds, outlet
       await assert.rejects(collect(adapter), { code: 'QUOTA_EXCEEDED' })
       assert.equal(sends, 4)
     } finally { Date.now = original }
+    await verifyTraeNotFound({ adapter, accounts, pool, outletState })
   } finally {
     if (enabled === undefined) delete process.env.DSH_TRAE_MAX_MODE
     else process.env.DSH_TRAE_MAX_MODE = enabled
