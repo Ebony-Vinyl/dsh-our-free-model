@@ -1094,6 +1094,11 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextEnv': '当前设置由环境变量 DSH_TRAE_MAX_MODE 控制。',
         'chan.model.maxContextReadFailed': '无法读取 Max 设置。请重新打开模型设置后重试。',
         'chan.model.maxContextWriteFailed': '无法保存 Max 设置。请重试。',
+        'chan.model.agentV3': '新版任务通道（Agent v3）',
+        'chan.model.agentV3Hint': '开启后 TRAE 对话改走官方 create_agent_task 任务通道；旧通道返回 4011 时仍可用。默认关闭。',
+        'chan.model.agentV3Env': '当前设置由环境变量 DSH_TRAE_AGENT_V3 控制。',
+        'chan.model.agentV3ReadFailed': '无法读取任务通道设置。请重新打开模型设置后重试。',
+        'chan.model.agentV3WriteFailed': '无法保存任务通道设置。请重试。',
         'chan.model.allScope': '仅操作当前渠道的全部模型',
         'chan.model.snapshot': '模型来源：静态目录快照（{date}）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。',
         'chan.model.refreshUnavailable': '远端目录刷新暂不可用。当前显示的是历史快照，请在 Qoder 官方客户端核对模型和价格。',
@@ -2755,6 +2760,11 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextEnv': 'The DSH_TRAE_MAX_MODE environment variable controls this setting.',
         'chan.model.maxContextReadFailed': 'Could not load the Max setting. Reopen model settings to try again.',
         'chan.model.maxContextWriteFailed': 'Could not save the Max setting. Try again.',
+        'chan.model.agentV3': 'New task transport (Agent v3)',
+        'chan.model.agentV3Hint': 'Turn on to send TRAE chats through the official create_agent_task task transport, which keeps working when the legacy transport returns 4011. Off by default.',
+        'chan.model.agentV3Env': 'The DSH_TRAE_AGENT_V3 environment variable controls this setting.',
+        'chan.model.agentV3ReadFailed': 'Could not load the task transport setting. Reopen model settings to try again.',
+        'chan.model.agentV3WriteFailed': 'Could not save the task transport setting. Try again.',
         'chan.model.allScope': 'Apply to all models in this channel only',
         'chan.model.snapshot': 'Model source: static catalog snapshot ({date}). Models, multipliers and free status may be outdated; reference only, not current prices or actual charges.',
         'chan.model.refreshUnavailable': 'Remote catalog refresh is unavailable. Check current models and pricing in the official Qoder client.',
@@ -4417,6 +4427,11 @@ window.__ModuleLoader__.load({
         'chan.model.maxContextEnv': 'Эта настройка управляется переменной среды DSH_TRAE_MAX_MODE.',
         'chan.model.maxContextReadFailed': 'Не удалось загрузить настройку Max. Откройте настройки моделей заново.',
         'chan.model.maxContextWriteFailed': 'Не удалось сохранить настройку Max. Повторите попытку.',
+        'chan.model.agentV3': 'Новый транспорт задач (Agent v3)',
+        'chan.model.agentV3Hint': 'Включает отправку запросов TRAE через официальный транспорт create_agent_task, который работает, когда старый транспорт возвращает 4011. По умолчанию выключено.',
+        'chan.model.agentV3Env': 'Эта настройка управляется переменной среды DSH_TRAE_AGENT_V3.',
+        'chan.model.agentV3ReadFailed': 'Не удалось загрузить настройку транспорта задач. Откройте настройки моделей заново.',
+        'chan.model.agentV3WriteFailed': 'Не удалось сохранить настройку транспорта задач. Повторите попытку.',
         'chan.model.allScope': 'Применить ко всем моделям этого канала',
         'chan.model.snapshot': 'Источник моделей: статический снимок каталога ({date}). Модели, множители и бесплатный статус могли устареть — это справка, а не текущие цены и не фактические списания.',
         'chan.model.refreshUnavailable': 'Обновление сейчас недоступно. Проверьте модели и цены в официальном клиенте Qoder.',
@@ -12973,6 +12988,56 @@ function createLeaderboardSession({
           failure === 'read' ? t('chan.model.maxContextReadFailed') : t('chan.model.maxContextWriteFailed')) : null)
     }
 
+    function TraeAgentV3Control({ rpc, t, disabled }) {
+      const [preference, setPreference] = useState(null)
+      const [saving, setSaving] = useState(false)
+      const [failure, setFailure] = useState('')
+      const current = useRef(null)
+      const accept = value => {
+        if (typeof value?.on !== 'boolean' || typeof value.overriddenByEnv !== 'boolean') throw new Error('bad-answer')
+        setPreference(value)
+      }
+
+      useEffect(() => {
+        const owner = { rpc, pending: false }
+        current.current = owner
+        setPreference(null); setSaving(false); setFailure('')
+        if (rpc) {
+          void rpc('model.getAgentV3', { provider: 'trae' }).then(value => {
+            if (current.current === owner) accept(value)
+          }).catch(() => {
+            if (current.current === owner) setFailure('read')
+          })
+        }
+        return () => { current.current = null }
+      }, [rpc])
+
+      const unavailable = disabled || !rpc || current.current?.rpc !== rpc || !preference || preference.overriddenByEnv
+      const toggle = async () => {
+        const owner = current.current
+        if (unavailable || owner?.rpc !== rpc || owner.pending) return
+        const next = !preference.on
+        owner.pending = true
+        setPreference({ ...preference, on: next }); setSaving(true); setFailure('')
+        try {
+          const value = await rpc('model.setAgentV3', { provider: 'trae', on: next })
+          if (current.current === owner) accept(value)
+        } catch {
+          if (current.current === owner) { setPreference(preference); setFailure('write') }
+        } finally {
+          owner.pending = false
+          if (current.current === owner) setSaving(false)
+        }
+      }
+
+      return h('div', null,
+        h(Switch, { checked: preference?.on === true, disabled: unavailable || saving, label: t('chan.model.agentV3'), onChange: toggle }),
+        h('p', { className: 'ofm_note' }, t('chan.model.agentV3Hint')),
+        preference?.overriddenByEnv ? h('p', { className: 'ofm_note' }, t('chan.model.agentV3Env')) : null,
+        failure ? h('p', { className: 'ofm_note', role: 'alert' },
+          failure === 'read' ? t('chan.model.agentV3ReadFailed') : t('chan.model.agentV3WriteFailed')) : null)
+    }
+
     function ChannelCard(props) {
       const { channel, status, rpc, t, onError, onChanged, compact = false, pending = false, selectable = false, selected = false, onSelect, hidden = false, onHide } = props
       const display = channelDisplay(channel, t)
@@ -13742,6 +13807,7 @@ function createLeaderboardSession({
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
+          channel.id === 'trae' ? h(TraeAgentV3Control, { rpc, t, disabled: busy !== '' }) : null,
           snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
             : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
               cachedCatalog ? t('chan.model.cachedNote') : t('chan.model.liveNote'))

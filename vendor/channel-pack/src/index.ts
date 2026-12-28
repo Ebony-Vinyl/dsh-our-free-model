@@ -40,6 +40,7 @@ import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
 import { readTraeMaxContext } from './trae-max-context.js'
+import { readTraeAgentV3Preference } from './trae-agent-v3-preference.js'
 import { CLINE } from './cline-product.js'
 import { configureDeadModelStore, withDeadModelPruning } from './dead-model-store.js'
 import type { LobsteraiCredential } from './lobsterai.js'
@@ -670,7 +671,11 @@ export function apply(ctx: Context, config: {
     // 图片缩放桥接，与其他按体积设限的渠道一致（#1055）。
     readImageRequest: makeReadImageRequest(ctx),
     accountPool: pool,
-    product: { ...TRAE, get maxMode() { return readTraeMaxContext(ctx).on } },
+    product: {
+      ...TRAE,
+      get maxMode() { return readTraeMaxContext(ctx).on },
+      get agentV3() { return readTraeAgentV3Preference(ctx).on },
+    },
   })
 
   // ===== Cline（Cline 桌面端 / Cline API）服务 =====

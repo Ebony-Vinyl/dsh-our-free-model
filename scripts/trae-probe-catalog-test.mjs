@@ -19,6 +19,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
+// This suite exercises the legacy llm_utils_chat route; the agent-v3 task
+// transport defaults to off and is covered by trae-agent-v3-test.mjs.
+process.env.DSH_TRAE_AGENT_V3 = '0'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-probe-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch

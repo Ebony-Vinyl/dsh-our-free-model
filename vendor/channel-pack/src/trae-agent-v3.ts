@@ -1,6 +1,7 @@
 /**
- * TRAE agent-v3 task transport (enabled by default; `DSH_TRAE_AGENT_V3=0`
- * falls back to the legacy `llm_utils_chat` route).
+ * TRAE agent-v3 task transport (off by default; `DSH_TRAE_AGENT_V3=1` or the
+ * plugin's TRAE switch turns it on, otherwise the legacy `llm_utils_chat`
+ * route is used).
  *
  * ## Why
  *
@@ -94,20 +95,9 @@ export interface AgentV3TaskContext {
 const MAX_PENDING_TASKS = 512
 const taskContexts = new Map<string, AgentV3TaskContext>()
 
-/**
- * Whether the agent-v3 task transport is enabled.
- *
- * Enabled by default: Trae CN rejects the auxiliary `llm_utils_chat` channel
- * with 4011 on healthy accounts while the agent task channel still answers.
- * Set `DSH_TRAE_AGENT_V3=0` (or false/no/off) to force the legacy route.
- */
-export function isTraeAgentV3Enabled(): boolean {
-  const raw = process.env.DSH_TRAE_AGENT_V3
-  if (raw === undefined) return true
-  const value = raw.trim().toLowerCase()
-  if (value === '') return true
-  return value !== '0' && value !== 'false' && value !== 'no' && value !== 'off'
-}
+// 开关的权威实现在 trae-product.ts（`TRAE.agentV3` 的默认 getter 也用它），
+// 这里保留导出以兼容既有引用。
+export { isTraeAgentV3Enabled } from './trae-product.js'
 
 /** Scheduled task context for the turn that will carry a tool result. */
 export function rememberAgentV3TaskContext(key: string, context: AgentV3TaskContext): void {

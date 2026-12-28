@@ -249,6 +249,7 @@ const suites = [
   ['channel-card-status-refresh', 'channel-card-status-refresh-test.mjs', []],
   ['trae-max-context-ui', 'trae-max-context-ui-test.mjs', []],
   ['trae-max-context-product', 'trae-max-context-product-test.mjs', []],
+  ['trae-agent-v3-ui', 'trae-agent-v3-ui-test.mjs', []],
   ['channel-login', 'channel-login-test.mjs', []],
   ['channel-response-ui', 'channel-response-ui-test.mjs', []],
   ['channel-backup-ui', 'channel-backup-ui-test.mjs', []],

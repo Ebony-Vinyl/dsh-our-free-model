@@ -68,6 +68,7 @@ import { LOBSTERAI } from './lobsterai-product.js'
 import { QODER, QODER_CN, qoderCatalogInfo, type QoderProduct } from './qoder-product.js'
 import { TRAE } from './trae-product.js'
 import { readTraeMaxContext, writeTraeMaxContext } from './trae-max-context.js'
+import { readTraeAgentV3Preference, writeTraeAgentV3Preference } from './trae-agent-v3-preference.js'
 import { CLINE } from './cline-product.js'
 import {
   isLobsteraiRefreshable,
@@ -3788,6 +3789,21 @@ if (provider === LOBSTERAI.id) {
         writeTraeMaxContext(ctx, request.on)
         broadcastCatalogChanged(ctx)
         return { ok: true, value: readTraeMaxContext(ctx) }
+      }
+
+      case 'model.getAgentV3': {
+        if (request?.provider !== TRAE.id) {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae' } }
+        }
+        return { ok: true, value: readTraeAgentV3Preference(ctx) }
+      }
+
+      case 'model.setAgentV3': {
+        if (request?.provider !== TRAE.id || typeof request.on !== 'boolean') {
+          return { ok: false, error: { code: 'bad-request', message: 'provider 必须为 trae，on 必须为布尔值' } }
+        }
+        writeTraeAgentV3Preference(ctx, request.on)
+        return { ok: true, value: readTraeAgentV3Preference(ctx) }
       }
 
       // 打开/关闭某个模型。写入后**不重建适配器**：适配器的 listModels 每次

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'
+// This suite exercises the legacy llm_utils_chat route; the agent-v3 task
+// transport defaults to off and is covered by trae-agent-v3-test.mjs.
+process.env.DSH_TRAE_AGENT_V3 = '0'
 
 const require = createRequire(import.meta.url)
 async function load(channel, suffix = 'auth') {

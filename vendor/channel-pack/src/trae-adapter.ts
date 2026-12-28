@@ -76,7 +76,6 @@ import {
   commitAgentV3ToolCallResult,
   allocateAgentV3SessionId,
   forceNextAgentV3SessionId,
-  isTraeAgentV3Enabled,
   takeAgentV3TaskContext,
   TRAE_AGENT_V3_CREATE_PATH,
   translateAgentV3Response,
@@ -1087,6 +1086,14 @@ export class TraeAdapter extends LlmAdapter {
   private readonly limits: TraeLimitTracker
   private readonly activeBillingSessions = new Set<string>()
 
+  /**
+   * agent-v3 任务通道开关。每次发送时读取产品配置（挂载时可绑定到渠道偏好），
+   * 因此界面上的开关保存后对下一次请求立即生效。
+   */
+  private get agentV3Enabled(): boolean {
+    return this.product.agentV3 === true
+  }
+
   constructor(private readonly options: TraeAdapterOptions) {
     super()
     this.product = options.product ?? TRAE
@@ -1557,7 +1564,7 @@ export class TraeAdapter extends LlmAdapter {
     // 传输格式（tool_calls / role:'tool' / 纯文本 content）。DSH 的
     // 原生 content 块（tool-call / tool-result / reasoning）不是 SOLO 认识的
     // 结构，原样下发会让模型看不到工具调用与工具结果（详见该函数注释）。
-    const currentResults: TraeToolResult[] | undefined = isTraeAgentV3Enabled() ? [] : undefined
+    const currentResults: TraeToolResult[] | undefined = this.agentV3Enabled ? [] : undefined
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults)
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
@@ -1702,7 +1709,7 @@ export class TraeAdapter extends LlmAdapter {
         }
         if (fields.code === 4000105) {
           const base = traeConversationId(credential, billing?.sessionId)
-          if (!sessionExhaustedRetried && base !== undefined && isTraeAgentV3Enabled()) {
+          if (!sessionExhaustedRetried && base !== undefined && this.agentV3Enabled) {
             sessionExhaustedRetried = true
             forceNextAgentV3SessionId(base)
             response = await sendFor(credential)
@@ -1796,7 +1803,7 @@ export class TraeAdapter extends LlmAdapter {
         if (error instanceof TraeAgentV3SessionExhausted) {
           if (options.signal?.aborted) throw error
           const base = traeConversationId(credential, billing?.sessionId)
-          if (!sessionExhaustedRetried && base !== undefined && isTraeAgentV3Enabled()) {
+          if (!sessionExhaustedRetried && base !== undefined && this.agentV3Enabled) {
             sessionExhaustedRetried = true
             forceNextAgentV3SessionId(base)
             response = await sendFor(credential)

@@ -1,6 +1,6 @@
 /**
- * Regression: the agent-v3 task transport (default; `DSH_TRAE_AGENT_V3=0`
- * disables it).
+ * Regression: the agent-v3 task transport (off by default; the TRAE product
+ * switch or `DSH_TRAE_AGENT_V3=1` enables it).
  *
  * Runs the real TraeAdapter against a fixture fetch, asserting the request it
  * builds, the SSE translation (thought / fragmented tool_call / turn_completion),
@@ -153,11 +153,14 @@ const fetchImpl = async (input, init) => {
 }
 
 const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
+const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+const agentV3Product = { ...TRAE, agentV3: true }
 const adapter = new TraeAdapter({
   credentialRef: 'FIXTURE',
   resolveCredential: async () => credential,
   refresh: async () => { throw new Error('unexpected refresh') },
   fetchImpl,
+  product: agentV3Product,
 })
 
 const collect = async options => {
@@ -454,6 +457,7 @@ const imageAdapter = new TraeAdapter({
   fetchImpl: imageFetch,
   fetchRemoteModels: async () => [{ id: model, name: model, multimodal: true, function: 'solo_agent', contextWindow: 200_000 }],
   readImage: async () => ({ mediaType: 'image/png', data: Buffer.from('fake-png') }),
+  product: agentV3Product,
 })
 const imgUser = { role: 'user', content: [{ type: 'text', text: 'what is in the image?' }] }
 const imgCall = { role: 'assistant', content: [{ type: 'tool-call', id: 'call_img', name: 'view_image', arguments: '{"file_path":"x.png"}' }] }
@@ -506,20 +510,40 @@ assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= 460 * 1024, 'prompt stays with
 assert.match(bigPrompt, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
 assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept')
 
-// ── env off keeps the legacy route ────────────────────────────────────────
-process.env.DSH_TRAE_AGENT_V3 = '0'
-let legacyPath = ''
-const legacyAdapter = new TraeAdapter({
+// ── default off, env flag and product switch ──────────────────────────────
+const routePaths = []
+const routingFetch = async (input) => {
+  const path = new URL(String(input instanceof Request ? input.url : input)).pathname
+  routePaths.push(path)
+  if (path === '/api/agent/v3/create_agent_task') {
+    return new Response(textStopStream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+  if (path === '/api/agent/v3/llm_utils_chat') {
+    return new Response('event: output\ndata: {"response":"ok"}\n\nevent: done\ndata: {"finish_reason":"stop"}\n\n', { status: 200 })
+  }
+  throw new Error(`unexpected routing request: ${path}`)
+}
+const routingAdapter = product => new TraeAdapter({
   credentialRef: 'FIXTURE',
   resolveCredential: async () => credential,
   refresh: async () => { throw new Error('unexpected refresh') },
-  fetchImpl: async (input) => {
-    legacyPath = new URL(String(input)).pathname
-    return new Response('event: output\ndata: {"response":"ok"}\n\nevent: done\ndata: {"finish_reason":"stop"}\n\n', { status: 200 })
-  },
+  fetchImpl: routingFetch,
+  ...product === undefined ? {} : { product },
 })
-for await (const _ of legacyAdapter.stream({ provider: 'trae', model, sessionId: 'session-fixture', messages: [userMessage] })) { /* drain */ }
-assert.equal(legacyPath, '/api/agent/v3/llm_utils_chat', 'with the switch off the existing route is unchanged')
+delete process.env.DSH_TRAE_AGENT_V3
+for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-default-off', messages: [userMessage] })) { /* drain */ }
+assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'agent-v3 is off by default')
+process.env.DSH_TRAE_AGENT_V3 = '1'
+for await (const _ of routingAdapter().stream({ provider: 'trae', model, sessionId: 'session-env-on', messages: [userMessage] })) { /* drain */ }
+assert.equal(routePaths.at(-1), '/api/agent/v3/create_agent_task', 'the env flag enables agent-v3')
+process.env.DSH_TRAE_AGENT_V3 = '0'
+// 挂载时的 product 用 getter 读偏好（见 channel-pack 的 index.ts），环境变量优先于文件。
+const envGetterProduct = { ...TRAE, get agentV3() { return TRAE.agentV3 } }
+for await (const _ of routingAdapter(envGetterProduct).stream({ provider: 'trae', model, sessionId: 'session-env-off', messages: [userMessage] })) { /* drain */ }
+assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'an explicit env off turns the mounted product switch off')
+for await (const _ of routingAdapter({ ...TRAE, agentV3: false }).stream({ provider: 'trae', model, sessionId: 'session-product-off', messages: [userMessage] })) { /* drain */ }
+assert.equal(routePaths.at(-1), '/api/agent/v3/llm_utils_chat', 'the product switch off keeps the legacy route')
+delete process.env.DSH_TRAE_AGENT_V3
 
 fs.rmSync(scratch, { recursive: true, force: true })
-console.log('ok  trae agent-v3: default-on create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env-off fallback')
+console.log('ok  trae agent-v3: default-off create_agent_task body/tools, SSE translation, tool-call commit round trip, image upload, env/product switches')
