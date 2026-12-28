@@ -113,6 +113,7 @@ import {
   formatZcodeDiagnostic,
   formatZcodeUnusualActivityMessage,
   hasZcodeUnusualActivity,
+  isZcodeUnusualActivityCode,
   noteZcodeRequestFailed,
   noteZcodeRequestOk,
   noteZcodeRequestSent,
@@ -1663,9 +1664,9 @@ export function withToolCacheBreakpoint<T extends object>(
  *
  * ## 两个业务码要单独说清，因为它们的**处理方式完全不同**：
  * - `3007` = captcha 校验失败（**可重试**：换个新 param 即可）
- * - `3012` = 风控拦截（**不要重试**：有账号冷却惩罚，重复触发会升级封禁）
+ * - `3012` = 上游拒绝。明确要求官方客户端时单独提示，其余保留原风控说明。
  *
- * ## `3012` 会附带一行**可观测诊断**（Gitee issue IKJI0Y）
+ * ## `3012` 风控提示会附带一行**可观测诊断**（Gitee issue IKJI0Y）
  *
  * 3012 是唯一一个「用户什么都做不了、又完全看不出原因」的错误：冷却惩罚
  * 不可逆，而既有文案只有固定句 + 原始响应。issue 的原话是
@@ -1688,6 +1689,10 @@ export function describeUpstreamError(
   try {
     const parsed = JSON.parse(trimmed) as { code?: unknown; msg?: unknown; message?: unknown }
     code = parsed.code
+    if (status === 405 && isZcodeUnusualActivityCode(code)
+      && parsed.msg === 'Unsupported client. Please use the official ZCode client.') {
+      return '上游不支持当前客户端（HTTP 405，错误码 3012）。请使用官方 ZCode 客户端。'
+    }
     message = parsed.msg ?? parsed.message
   } catch {
     // 非 JSON：原样截断。
