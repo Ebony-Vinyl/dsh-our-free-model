@@ -802,6 +802,10 @@ export function apply(ctx, config) {
       const lane = sealedCredentialOf()
       return lane?.mode === 'worker' ? { ...lane, userToken: readEacUser()?.token ?? null } : lane
     },
+    onSealedStarRequired: () => {
+      statusGeneration++
+      publishAccess({ ...eacAuthCache.data, unverified: true })
+    },
     onSealedUnavailable: () => logger.warn?.('our-free-model: the sealed lane is not available in this composition (no recognized host profile); its models stay hidden'),
     onTopology: () => emitTopology(),
   })

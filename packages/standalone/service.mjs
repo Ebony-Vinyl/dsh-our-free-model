@@ -609,6 +609,7 @@ export async function startStandalone({
     runtime = createModelRuntime({
       ...stores, settings: localGateway.runtimeSettings, logger, attributionUserAgent: `${PRODUCT}/${VERSION}`,
       sealedCredential: eac.credential,
+      onSealedStarRequired: eac.invalidateVerification,
       subscriptionRuntime: combinedSubscriptionRuntime,
       extensionRuntime: extensions,
       eacAccess,

@@ -1,15 +1,27 @@
 /** EAC model metadata survives a listing refresh and a real cache restart (#825). */
+import './lib/offline-preload.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { mock } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { createRuntimeStores, createModelRuntime } from '../src/core/runtime.js'
-import { lane } from '../src/eac.js'
+import { get as httpGet } from 'node:http'
+import { json } from 'node:stream/consumers'
 
-import { buildEacCatalog } from '../src/catalog.js'
-import { publicModelRows } from '../src/core/completion.js'
+// The runtime snapshots lane URLs on import. Static siblings can run while
+// fake-kernel is still awaiting its loopback ports, so load the product last.
+const localBase = 'http://127.0.0.1:9'
+for (const key of ['OUR_FREE_MODEL_BASE', 'OUR_FREE_MODEL_KILO_BASE', 'OFM_EXTENSIONS_REGISTRY', 'OFM_MARKET_STATS_ENDPOINT']) {
+  process.env[key] = localBase
+}
+const { callRoute, fakeContext, until } = await import('./lib/fake-kernel.mjs')
+const { createRuntimeStores, createModelRuntime } = await import('../src/core/runtime.js')
+const { lane } = await import('../src/eac.js')
+const { EAC_USER_FILE, writeEacUser } = await import('../src/eac-user.js')
+const { buildEacCatalog } = await import('../src/catalog.js')
+const { publicModelRows } = await import('../src/core/completion.js')
+assert.equal((await import('../src/upstream.js')).UPSTREAM_BASE, localBase)
 
 const marks = { x_ofm_recommended: true, x_ofm_popular: true, x_ofm_badge: 'hot', x_ofm_sort_weight: 0 }
 const ids = ['opencode/glm-5.3-flash-free', 'test/b', 'test/c', 'test/d']
@@ -133,3 +145,158 @@ try {
   runtime?.dispose(); stores?.dispose(); lane.fetch = saved
   fs.rmSync(directory, { recursive: true, force: true })
 }
+
+/** Drive the host caches and their actual readers, including the legacy plugin bundle. */
+async function checkDirectoryAccess(plugin) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-eac-visibility-'))
+  const dataDir = plugin ? path.join(home, 'our-free-model') : home
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  const proxy = lane.proxy
+  const managed = { id: 'eac-managed/sample', vision: true, x_ofm_badge: 'new' }
+  const expected = [row, managed]
+  const verified = () => Response.json({ authorized: true, starred: true })
+  const uncertain = () => Response.json({ authorized: true, starred: true, unverified: true })
+  const denied = () => Response.json({ error: { code: 'star_required' } }, { status: 403 })
+  let reply = uncertain, rejectAt, read, models, adapter, refresh, close
+  const calls = { main: 0, extra: 0, status: 0 }
+  lane.proxy = null
+  lane.fetch = async url => {
+    const route = new URL(url).pathname
+    if (route.endsWith('/auth/status')) { calls.status++; return reply() }
+    if (route.endsWith('/v1/eac/models')) {
+      calls.extra++
+      return rejectAt === 'extra' ? denied() : Response.json({ data: [{ id: 'sample', kind: 'vision', x_ofm_badge: 'new' }] })
+    }
+    if (route.endsWith('/v1/models')) {
+      calls.main++
+      return rejectAt === 'main' ? denied() : Response.json({ data: [row] }, { headers: { 'x-ofm-model-directory': '1' } })
+    }
+    return Response.json({ data: [] })
+  }
+  try {
+    assert.ok(writeEacUser({ token: 'offline-user' }, path.join(dataDir, EAC_USER_FILE)))
+    if (plugin) {
+      const { PluginUpdater } = await import('../src/updater.js')
+      // An unpacked test tree is never an upgrade target.
+      mock.method(PluginUpdater.prototype, 'retryDeferredCleanup', () => [])
+      mock.method(globalThis, 'fetch', async () => Response.json({ data: [] }))
+      const { apply, inject } = await import('../index.js')
+      const ctx = fakeContext({ inject, profileContext: { name: 'desktop', home } })
+      close = async () => { for (const dispose of [...ctx.__disposers].reverse()) await dispose() }
+      mock.timers.enable({ apis: ['setInterval'] })
+      apply(ctx, {})
+      const prefix = () => ctx.__captured.serverRoutes.find(route => route.kind === 'prefix')
+      await until(() => calls.extra === 1 && !!prefix())
+      await nextTurn()
+      read = async route => {
+        const result = await callRoute(prefix().handler, 'GET', '/api/our-free-model/' + route)
+        assert.equal(result.status, 200)
+        return result.json
+      }
+      adapter = ctx.__captured.adapters[0].adapter
+      refresh = async () => { mock.timers.tick(30 * 60_000); await nextTurn() }
+    } else {
+      const { startStandalone } = await import('../packages/standalone/service.mjs')
+      const forwardKey = 'offline-only-'.repeat(4)
+      fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ forwardKey, managementKey: 'offline-management-'.repeat(3) }))
+      const service = await startStandalone({ dataDir, port: 0, refresh: false, nativeCandidate: false, logger })
+      close = () => service.close()
+      assert.equal(new URL(service.url).hostname, '127.0.0.1')
+      const get = async route => {
+        // Keep loopback management requests direct even with Node's global proxy enabled.
+        const result = await new Promise((resolve, reject) => {
+          httpGet(service.url + route, {
+            agent: false, headers: { authorization: 'Bearer ' + forwardKey, connection: 'close' },
+            signal: AbortSignal.timeout(8000),
+          }, resolve).on('error', reject)
+        })
+        assert.equal(result.statusCode, 200)
+        return json(result)
+      }
+      read = route => get('/api/management/' + route)
+      models = async () => (await get('/v1/models')).data
+      adapter = service.runtime.adapter
+      refresh = () => service.runtime.refreshSealedLane()
+      await refresh()
+    }
+    const status = () => read('eac/status')
+    const inspect = async (visible, includePicker = true) => {
+      const before = calls.status
+      const check = rows => {
+        for (const { id } of expected) assert.equal(rows.some(model => model.id === id), visible, id)
+      }
+      check((await read('summary')).catalog)
+      if (models) check(await models())
+      assert.equal(calls.status, before)
+      if (!includePicker) return
+      // Only the plugin picker may initiate a new verification when the cache is stale.
+      const picker = await adapter.listModels('our-free-model')
+      check(picker)
+      if (!plugin || visible) assert.equal(calls.status, before)
+      if (visible) {
+        const shared = picker.find(model => model.id === row.id)
+        assert.deepEqual([shared.contextWindow, shared.maxOutput], [row.context_length, row.max_output])
+        assert.ok(shared.inputModalities.includes('image'))
+      }
+    }
+    await inspect(false)
+    reply = verified
+    await status()
+    await inspect(true)
+    for (const part of ['main', 'extra']) for (const recoverFirst of [false, true]) {
+      const late = Promise.withResolvers()
+      const before = { ...calls }
+      reply = () => late.promise
+      const pending = status()
+      await until(() => calls.status > before.status)
+      reply = uncertain
+      rejectAt = part
+      await refresh()
+      assert.equal(calls.status, before.status + 1)
+      // Read synchronous lists first. A plugin picker refresh would supersede the pending status.
+      await inspect(false, !plugin)
+      if (recoverFirst) {
+        await inspect(false)
+        reply = verified
+        await status()
+        late.resolve(new Response(null, { status: 503 }))
+        assert.equal((await pending).starred, true)
+      } else {
+        late.resolve(verified())
+        assert.equal((await pending).unverified, true)
+        await inspect(false)
+        reply = () => new Response(null, { status: 503 })
+        assert.equal((await status()).unverified, true)
+        await inspect(false)
+        reply = verified
+        await status()
+      }
+      await inspect(true)
+      assert.deepEqual([calls.main - before.main, calls.extra - before.extra], [1, part === 'extra' ? 1 : 0])
+      console.log('ok', plugin ? 'plugin' : 'standalone', part, recoverFirst ? 'recovery before old failure' : 'old success before recovery')
+    }
+    await close()
+    close = undefined
+    const reopened = createRuntimeStores({ dataDir, logger })
+    const restored = createModelRuntime({ ...reopened, logger, sealedCredential: credential })
+    try {
+      assert.deepEqual(reopened.catalogStore.get().sealIds, expected)
+      assert.deepEqual(restored.catalog.filter(model => model.channel === 'eac'), buildEacCatalog(expected))
+      const picker = await restored.adapter.listModels('our-free-model')
+      assert.ok(expected.every(entry => !picker.some(model => model.id === entry.id)))
+    } finally { restored.dispose(); reopened.dispose() }
+  } finally {
+    await close?.()
+    mock.timers.reset()
+    mock.restoreAll()
+    lane.fetch = saved
+    lane.proxy = proxy
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+}
+
+await checkDirectoryAccess(false)
+await checkDirectoryAccess(true)

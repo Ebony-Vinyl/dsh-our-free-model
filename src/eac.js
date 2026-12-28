@@ -34,7 +34,7 @@ import { Readable } from 'node:stream'
 // Web-stream adapter: http.js's readHead/readSse speak getReader(), so the
 // node:http response is converted into a proper WHATWG ReadableStream.
 import { ReadableStream } from 'node:stream/web'
-import { CODE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
+import { CODE, STAR_REQUIRED_MESSAGE, UpstreamError, classifyFailure, classifyStreamFailure, readHead, readSse, replayStream, sniffBody, transportCause } from './http.js'
 import { readEacUser } from './eac-user.js'
 import { parseRetryAfterMs } from './accounts/core/upstream-signals.js'
 import { egressOutlet, openTunnel } from './egress.js'
@@ -541,8 +541,16 @@ function errorPageMessage(text, status) {
   return head.slice(0, 300) || `HTTP ${status}`
 }
 
+// The gateway checks Star access separately for each directory and chat request.
+function starRefusal(status, payload) {
+  if (status === 403 && payload?.error?.code === 'star_required') {
+    return new UpstreamError(STAR_REQUIRED_MESSAGE, CODE.starRequired, { status: 403, statusCode: 403 })
+  }
+}
+
 /** One listing round: `GET {base}/models`. Returns the parsed JSON document. */
 export async function fetchSealedListing(credential, { signal, timeoutMs = LISTING_TIMEOUT_MS } = {}) {
+  if (signal?.aborted) throw new UpstreamError('request aborted', CODE.aborted)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   timer.unref?.()
@@ -557,7 +565,8 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
       const text = await response.text()
       try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
       if (url !== listingUrl && ([400,404,405,406,422].includes(response.status) || (response.ok && !listingRows(payload)))) continue
-      if (!response.ok) throw classifyFailure(response.status, payload)
+      if (callerAborted) throw new UpstreamError('request aborted', CODE.aborted)
+      if (!response.ok) throw starRefusal(response.status, payload) ?? classifyFailure(response.status, payload)
       if (payload?.error || !listingRows(payload)) throw new UpstreamError('Invalid model listing', CODE.server)
       if (!Array.isArray(payload.data)) payload = { data: listingRows(payload) }
       break
@@ -567,9 +576,11 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
     if (credential.mode === 'worker' && response.headers?.get?.('x-ofm-model-directory') === '1'
       && Array.isArray(payload?.data) && new URL(listingUrl).protocol === 'https:') {
       const url = credential.base + '/eac/models'
+      let refusal
       try {
         const extra = await laneFetch(url, { headers: headersFor(credential, 'GET', url, ''), signal: controller.signal })
-        if (!extra.ok) await extra.body?.cancel()
+        if (extra.status === 403) refusal = starRefusal(extra.status, JSON.parse(await extra.text()))
+        else if (!extra.ok) await extra.body?.cancel()
         else {
           const directory = JSON.parse(await extra.text())
           for (const row of Array.isArray(directory?.data) ? directory.data : []) {
@@ -584,6 +595,9 @@ export async function fetchSealedListing(credential, { signal, timeoutMs = LISTI
       } catch (error) {
         if (callerAborted || signal?.aborted) throw error
       }
+      // A verification refusal invalidates the whole listing, even if the shared rows succeeded.
+      if (callerAborted) throw new UpstreamError('request aborted', CODE.aborted)
+      if (refusal) throw refusal
     }
     return payload
   } catch (error) {
@@ -637,7 +651,7 @@ export async function postSealedStreamed({ credential, body, signal, onData, tim
     if (signal?.aborted === true) throw new UpstreamError('request aborted', CODE.aborted)
     let payload
     try { payload = JSON.parse(text) } catch { payload = { error: { message: errorPageMessage(text, response.status) } } }
-    throw classifyFailure(response.status, payload, setRetry)
+    throw starRefusal(response.status, payload) ?? classifyFailure(response.status, payload, setRetry)
   }
   if (response.body === null) throw new UpstreamError('model stream returned no body', CODE.empty)
 

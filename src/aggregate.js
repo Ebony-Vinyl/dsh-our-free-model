@@ -716,8 +716,19 @@ function listingResponse(resolved, signal) {
 
 // Snapshot data persists with settings. Failed requests and in-flight work
 // stay process-local. Never use a raw credential or endpoint as a cache key.
-const pending = new Map()
-const failures = new Map()
+// The standalone host binds its own configuration lifetimes to the core.
+// Other callers keep sharing by connection scope alone.
+export const bindProviderLifetime = Symbol('bindProviderLifetime')
+const discoveryState = () => ({ pending: new Map(), failures: new Map() })
+const sharedDiscovery = discoveryState()
+const byLifetime = new WeakMap()
+
+function discoveryFor(lifetime) {
+  if (!lifetime) return sharedDiscovery
+  if (!byLifetime.has(lifetime)) byLifetime.set(lifetime, discoveryState())
+  return byLifetime.get(lifetime)
+}
+
 const scopeFor = (id, setting) => createHash('sha256').update(JSON.stringify([
   id, effectiveBaseUrl(getProvider(id) ?? {}, setting), getProvider(id)?.modelsUrl,
   setting?.apiKey, setting?.accountId, setting?.proxy,
@@ -728,7 +739,7 @@ export function currentMetadata(id, setting) {
   return snapshot && snapshot.scope === scopeFor(id, setting) && Array.isArray(snapshot.rows) ? snapshot : undefined
 }
 
-export async function discoverModels(config, providerId, { signal, timeoutMs = LISTING_TIMEOUT_MS, force = false } = {}) {
+export async function discoverModels(config, providerId, { signal, timeoutMs = LISTING_TIMEOUT_MS, force = false, lifetime } = {}) {
   if (pausedProvider(text(providerId))) throw eacUnavailable()
   let resolved
   try { resolved = resolveProvider(config, providerId) } catch { return null }
@@ -737,6 +748,7 @@ export async function discoverModels(config, providerId, { signal, timeoutMs = L
   const scope = scopeFor(providerId, setting)
   const prior = currentMetadata(providerId, setting)
   if (!force && prior && Date.now() - prior.fetchedAt < 300000) return prior
+  const { pending, failures } = discoveryFor(lifetime)
   const failure = failures.get(scope)
   if (failure?.until > Date.now()) return null
   if (pending.has(scope)) return pending.get(scope)
