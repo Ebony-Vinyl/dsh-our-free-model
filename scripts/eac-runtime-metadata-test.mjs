@@ -154,7 +154,12 @@ async function checkDirectoryAccess(plugin) {
   process.env.DSH_HOME = home
   const proxy = lane.proxy
   const managed = { id: 'eac-managed/sample', vision: true, x_ofm_badge: 'new' }
-  const expected = [row, managed]
+  const chat = { id: 'eac-managed/mimo-chat', vision: false }
+  const expected = [row, managed, chat]
+  const checkInputs = picker => {
+    assert.deepEqual(picker.find(model => model.id === managed.id)?.inputModalities, ['text', 'image'])
+    assert.deepEqual(picker.find(model => model.id === chat.id)?.inputModalities, ['text'])
+  }
   const verified = () => Response.json({ authorized: true, starred: true })
   const uncertain = () => Response.json({ authorized: true, starred: true, unverified: true })
   const denied = () => Response.json({ error: { code: 'star_required' } }, { status: 403 })
@@ -166,7 +171,12 @@ async function checkDirectoryAccess(plugin) {
     if (route.endsWith('/auth/status')) { calls.status++; return reply() }
     if (route.endsWith('/v1/eac/models')) {
       calls.extra++
-      return rejectAt === 'extra' ? denied() : Response.json({ data: [{ id: 'sample', kind: 'vision', x_ofm_badge: 'new' }] })
+      return rejectAt === 'extra' ? denied() : Response.json({ data: [
+        { id: 'sample', kind: 'vision', x_ofm_badge: 'new' },
+        { id: 'mimo-chat', kind: 'chat' },
+        { id: 'generator', kind: 'image' },
+        { id: '/bad-id', kind: 'vision' },
+      ] })
     }
     if (route.endsWith('/v1/models')) {
       calls.main++
@@ -238,6 +248,8 @@ async function checkDirectoryAccess(plugin) {
         const shared = picker.find(model => model.id === row.id)
         assert.deepEqual([shared.contextWindow, shared.maxOutput], [row.context_length, row.max_output])
         assert.ok(shared.inputModalities.includes('image'))
+        checkInputs(picker)
+        assert.deepEqual((await adapter.resolveModel('our-free-model', managed.id)).inputModalities, ['text', 'image'])
       }
     }
     await inspect(false)
@@ -279,12 +291,15 @@ async function checkDirectoryAccess(plugin) {
     await close()
     close = undefined
     const reopened = createRuntimeStores({ dataDir, logger })
-    const restored = createModelRuntime({ ...reopened, logger, sealedCredential: credential })
+    let access
+    const restored = createModelRuntime({ ...reopened, logger, sealedCredential: credential, readCatalogAccess: () => access })
     try {
       assert.deepEqual(reopened.catalogStore.get().sealIds, expected)
       assert.deepEqual(restored.catalog.filter(model => model.channel === 'eac'), buildEacCatalog(expected))
       const picker = await restored.adapter.listModels('our-free-model')
       assert.ok(expected.every(entry => !picker.some(model => model.id === entry.id)))
+      access = { available: true, mode: 'worker', authorized: true, starred: true, checkedAt: Date.now() }
+      checkInputs(await restored.adapter.listModels('our-free-model'))
     } finally { restored.dispose(); reopened.dispose() }
   } finally {
     await close?.()

@@ -183,11 +183,64 @@ const chatBody = JSON.stringify({ model: MODEL, messages: [{ role: 'user', conte
   await postSealedStreamed({ credential, body: { model: listing.data[0].id, stream: true }, onData() {} })
   check('managed chat only uses the authenticated gateway', requests.at(-1), [credential.base + '/eac/chat/completions', 'POST', 'sample'])
 
+  const aliases = [
+    { id: 'bad/id', kind: 'vision' }, { id: 'Org/Model:V2', kind: 'chat' },
+    ...[160, 161, 200].map(length => ({ id: 'a'.repeat(length), kind: 'chat' })),
+  ]
+  const invalid = ['', '/bad-id', ':bad', 'x y', 'x?', 'x'.repeat(201), 7].map(id => ({ id, kind: 'chat' }))
+  const directory = [
+    ...aliases.map(row => ({ ...row, privateField: 1 })), ...invalid,
+    ...['image', 'embedding', 'safety'].map(kind => ({ id: kind, kind })),
+  ]
+  const send = lane.fetch
+  lane.fetch = async (url, init) => url.endsWith('/eac/models') ? Response.json({ data: directory })
+    : url.endsWith('/models?format=codex') ? Response.json({ data: [{ id: MODEL }] }, { headers: { 'x-ofm-model-directory': '1' } })
+    : send(url, init)
+  const rows = (await fetchSealedListing(credential)).data
+  check('only public chat and vision aliases up to 200 characters join the shared listing', rows,
+    [{ id: MODEL }, ...aliases.map(({ id, kind }) => ({ id: 'eac-managed/' + id, vision: kind === 'vision' }))])
+  for (const { id } of rows.slice(1)) {
+    await postSealedStreamed({ credential, body: { model: id, stream: true }, onData() {} })
+    check('the gateway receives the complete alias ' + id, requests.at(-1),
+      [credential.base + '/eac/chat/completions', 'POST', id.slice('eac-managed/'.length)])
+  }
+
   const { STAR_REQUIRED_MESSAGE, carryFailure, forwardFailure } = await import('../src/http.js')
   const refusal = { error: { code: 'star_required', message: 'gateway detail' } }
   const denied = () => Response.json(refusal, { status: 403, headers: { 'retry-after': '7' } })
   const shared = () => Response.json({ data: [{ id: MODEL }] }, { headers: { 'x-ofm-model-directory': '1' } })
   const errorOf = promise => promise.then(() => ({}), error => error)
+  const unavailable = 'model is not available on this lane'
+  const retired = 'model unavailable'
+  for (const [model, message, other] of [[MODEL, unavailable, retired], ['eac-managed/retired', retired, unavailable]]) {
+    const payload = { error: { message } }
+    let attempts = 0, frames = 0
+    lane.fetch = async () => { attempts++; return Response.json(payload, { status: 403, headers: { 'retry-after': '7' } }) }
+    const chat = current => errorOf(postSealedStreamed({ credential: current, body: { model, stream: true }, onData() { frames++ } }))
+    const failure = await chat(credential)
+    const wire = forwardFailure({ failure: carryFailure(failure) })
+    check(model + ' worker model refusal stays a single 403 with no output or retry',
+      [failure.code, wire.status, wire.error.type, wire.error.message, wire.retryAfterMs, attempts, frames],
+      [CODE.permission, 403, 'permission_error', message, undefined, 1, 0])
+    check(model + ' does not change listing failures', (await errorOf(fetchSealedListing(credential))).code, CODE.credential)
+    lane.fetch = async () => Response.json(payload, { status: 403, headers: { 'proxy-authenticate': 'Basic' } })
+    check(model + ' keeps proxy challenges separate', (await chat(credential)).code, CODE.credential)
+    if (model === MODEL) {
+      lane.fetch = async () => Response.json(payload, { status: 403 })
+      check('direct relay denial retains its classification',
+        (await chat({ mode: 'direct', base: credential.base, apiKey: 'fixture' })).code, CODE.credential)
+    }
+    for (const [status, body, expected] of [
+      [401, payload, CODE.credential], [429, payload, CODE.quota], [503, payload, CODE.server],
+      [403, { error: { message: other } }, CODE.credential], [403, { error: { message: message + ' ' } }, CODE.credential],
+      [403, { error: { message, code: 'star_required' } }, CODE.starRequired],
+      [403, { error: { message, type: 'authentication_error' } }, CODE.credential],
+      [403, message, CODE.credential], [403, '<html>' + message + '</html>', CODE.client],
+    ]) {
+      lane.fetch = async () => typeof body === 'string' ? new Response(body, { status }) : Response.json(body, { status })
+      check(model + ' keeps ' + status + ' ' + JSON.stringify(body), (await chat(credential)).code, expected)
+    }
+  }
   check('the Star code has no special meaning outside EAC', classifyFailure(403, refusal).code, CODE.credential)
   for (const mode of ['worker', 'direct']) {
     const current = mode === 'worker' ? credential : { mode, base: credential.base, apiKey: 'fixture' }

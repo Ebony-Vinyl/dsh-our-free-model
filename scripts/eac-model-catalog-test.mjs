@@ -5,7 +5,7 @@ import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { buildEacCatalog } from '../src/catalog.js'
+import { buildCatalog, buildEacCatalog } from '../src/catalog.js'
 import * as nativeTrae from '../src/accounts/providers/trae/product.js'
 import { FALLBACK_MODELS as nativeZcode } from '../src/accounts/providers/zcode/product.js'
 import { FALLBACK_MODELS as nativeGemini } from '../src/accounts/providers/gemini/product.js'
@@ -222,6 +222,21 @@ try {
     assert.equal(sourceRequests, 2)
     assert.equal(sourceRotations, 0)
     assert.equal(sourceCooldowns, 0)
+  })
+
+  await check('managed EAC vision flags outrank name guesses but never explicit input modalities', () => {
+    const id = 'eac-managed/sample'
+    const vision = fields => buildEacCatalog([{ id, ...fields }])[0].vision
+    assert.equal(vision({ vision: true }), true)
+    assert.equal(vision({ id: 'eac-managed/mimo-chat', vision: false }), false)
+    assert.equal(vision({ vision: true, modalities: { input: ['text'], output: ['image'] } }), false)
+    assert.equal(vision({ vision: false, metadata: { input_modalities: ['image/png'] } }), true)
+    assert.equal(vision({ vision: true, input_modalities: ['text'] }), false)
+    assert.equal(vision({ vision: false, input_modalities: ['text', 'image'] }), true)
+    assert.equal(vision({ modalities: { output: ['image'] } }), false)
+    assert.equal(vision({ vision: 'true' }), false)
+    assert.equal(vision({ id: 'other/sample', vision: true }), false)
+    assert.equal(buildCatalog([{ id: 'sample-free', vision: true }])[0].vision, false)
   })
 
   await check('EAC dynamic serving metadata stays authoritative; public Gemini does not enter OAuth', () => {

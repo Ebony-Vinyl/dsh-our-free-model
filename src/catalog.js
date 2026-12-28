@@ -934,7 +934,12 @@ function eacCapabilitiesFor(modelId, row) {
   // `mimo-v2.6-flash-free` while the bare default said 131,072 — #825). Its
   // numbers win where they exist; a curated menu still outranks the listing's
   // coarser ladder, exactly like `capabilitiesFor`.
-  const fromWire = upstreamCapabilities(row, { wire: 'chat', free: false })
+  let fromWire = upstreamCapabilities(row, { wire: 'chat', free: false })
+  // fetchSealedListing stores the managed directory's kind as a boolean,
+  // including in cached rows. Explicit input modalities still take precedence.
+  if (modelId.startsWith('eac-managed/') && typeof row?.vision === 'boolean' && fromWire?.vision === undefined) {
+    fromWire = { ...fromWire, vision: row.vision }
+  }
   if (fromWire?.declaredMetadata) return fromWire
   if (fromWire === null) return base
   const merged = { ...base, ...fromWire }

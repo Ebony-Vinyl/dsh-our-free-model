@@ -413,15 +413,18 @@ export function apply(ctx, config) {
     }
     const egress = await eacProxyStatus(`${eacGatewayRoot(credential)}/auth/status`)
     const signal = AbortSignal.timeout(15_000)
-    let receivedResponse = false
+    let response
     try {
-      const response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
+      response = await directFetch(`${eacGatewayRoot(credential)}/auth/status`, {
         headers: { accept: 'application/json', ...(local === null ? {} : { 'x-ofm-user': local.token }) },
         signal,
       })
-      receivedResponse = true
-      const data = await response.json().catch(() => null)
-      if (!response.ok || typeof data?.authorized !== 'boolean') throw new Error('bad answer')
+      if (!response.ok) {
+        discardResponseBody(response)
+        throw new Error('gateway-status')
+      }
+      const data = await response.json()
+      if (typeof data?.authorized !== 'boolean') throw new Error('bad answer')
       const result = {
         ...base,
         configured: data.configured === true,
@@ -440,7 +443,7 @@ export function apply(ctx, config) {
     } catch (error) {
       const fallback = {
         ...base, authorized: local !== null, checkedAt: Date.now(),
-        ...eacStatusFailure(error, { receivedResponse, timedOut: signal.aborted, egress }),
+        ...eacStatusFailure(error, { response, timedOut: signal.aborted, egress }),
       }
       return generation === statusGeneration ? publishAccess(fallback) : eacAuthCache.data
     }
