@@ -10,6 +10,7 @@ const issue = input => { const value = createGatewayKey(records, input); records
 const rpmKey = issue({ label: 'rpm', scopes: ['chat:write'], limits: { rpm: 2 } })
 const tpmKey = issue({ label: 'tpm', scopes: ['chat:write'], limits: { tpm: 10 } })
 const chunkKey = issue({ label: 'chunked', scopes: ['chat:write'], limits: { tpm: 1024 } })
+const listKey = issue({ label: 'models-list', scopes: ['models:read', 'chat:write'], limits: { tpm: 500 } })
 const concurrentKey = issue({ label: 'concurrency', scopes: ['chat:write'], limits: { concurrency: 1 } })
 const rootKey = 'root-key'
 const usage = []
@@ -59,6 +60,15 @@ try {
   const small = await call(tpmKey.key, { model: 'm', messages: [] })
   assert.equal(small.status, 200, 'a small request fits the remaining budget')
 
+  // A bodyless GET carries no Content-Length and spends no tokens. It must not
+  // reserve the chunked-upload floor or consume the minute's token budget.
+  const listed = await fetch(base + '/v1/models', { headers: { authorization: `Bearer ${listKey.key}` } })
+  assert.equal(listed.status, 200, 'GET /v1/models must not be refused by a TPM floor')
+  assert.equal((await listed.json()).data.length, 1)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(limiter.snapshot(listKey.metadata.id)?.tokensLastMinute ?? 0, 0, 'listing models spends no tokens')
+  assert.equal((await call(listKey.key)).status, 200, 'the listing leaves the token budget for completions')
+
   // Chunked uploads carry no Content-Length. They must reserve the TPM floor,
   // otherwise a caller can spend an unlimited budget by omitting the header.
   assert.equal((await chunkedCall(chunkKey.key)).status, 200)
@@ -79,7 +89,8 @@ try {
   assert.equal((await call(rootKey)).status, 200, 'the full-access key bypasses per-key budgets')
   await new Promise(resolve => setTimeout(resolve, 50))
   assert.ok(usage.length >= 4)
-  assert.ok(usage.every(event => event.principal?.id && event.tokens > 0 && event.estimatedTokens === true))
+  assert.ok(usage.every(event => event.principal?.id && Number.isSafeInteger(event.tokens) && event.tokens >= 0 && event.estimatedTokens === true))
+  assert.ok(usage.filter(event => event.path === '/v1/chat/completions').every(event => event.tokens > 0))
   assert.equal(usage.some(event => event.principal.id === rpmKey.metadata.id), true)
 } finally { await server.close() }
 
