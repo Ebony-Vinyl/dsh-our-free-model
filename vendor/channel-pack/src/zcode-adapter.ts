@@ -1306,6 +1306,8 @@ export class ZcodeAdapter extends LlmAdapter {
       } catch (error) {
         if (timedOut()) throw timeoutError(error)
         if (emptyAcknowledgment && error instanceof LlmError && error.code === EMPTY_RESPONSE_CODE) {
+          // 宿主沿用不可重试的错误码，健康统计只记准入未完成，不能据此判定额度耗尽。
+          noteKind('hard-plan')
           throw new ZcodeAdmissionError(
             `zcode: 模型 "${options.model}" 的准入未完成。上游仅确认收到请求（code:0），未返回模型内容。账号有余额不代表能在 OFM 中调用。可尝试使用官方 ZCode 客户端、Coding Plan 资源包或其他渠道。`,
             'QUOTA_EXCEEDED',

@@ -197,6 +197,57 @@ async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccou
   console.log(`ok  ${label}: code:0 JSON/raw/SSE admission failure, no account switch/day lock, real 1005/1113 rotation, ack followed by content`)
 }
 
+async function verifyZcodeHealth(queue, zcode) {
+  const { createAccountHealth } = await import('../src/account-health.js')
+  const { recordAccountHealth } = await import('../src/health-stats.js')
+  const { summarizeHealth } = await import('../packages/standalone/account-health.mjs')
+  const samples = [], sent = [], marked = []
+  const now = Date.now()
+  const pool = zcodePool(marked)
+  pool.findAccountIdByIdentityField = async () => 'a'
+  pool.listAccountsByProvider = () => pool.rows.map(row => row.entry)
+  const replies = [
+    Response.json({ code: 0 }),
+    new Response('data: {"code":0}\n\n', { headers: { 'content-type': 'text/event-stream' } }),
+    Response.json({ code: 3012, msg: 'unusual activity' }, { status: 405 }),
+    anthropicResponse(true),
+    Response.json({ code: 1113, msg: '余额不足' }, { status: 429 }),
+    anthropicResponse(),
+  ]
+  const adapter = queue.withQueueAccountRotation('zcode', {
+    health: createAccountHealth({ now: () => now, emit: sample => samples.push(sample) }),
+    accountPool: pool, currentAccountId: () => 'a',
+    credentialRef: 'fixture', resolveCredential: async () => pool.rows[0].credential,
+    gate: { run: async (_model, task) => task() },
+    fetchImpl: async (_url, init) => {
+      sent.push(new Headers(init.headers).get('authorization'))
+      return replies.shift()
+    },
+  }, options => new zcode.ZcodeAdapter(options))
+  const run = () => collect(adapter.stream({ model: 'GLM-5.3', messages: [] }))
+  let stats = { days: {} }
+  for (const count of [1, 2]) {
+    await assert.rejects(run(), { code: 'QUOTA_EXCEEDED', status: 200 })
+    assert.equal(sent.length, count)
+    assert.equal(samples.length, count)
+    const sample = samples.at(-1)
+    assert.equal(sample.kind, 'unavailable')
+    assert.equal(sample.cooldownUntil, 0)
+    assert.equal(sample.enforced, false)
+    recordAccountHealth({ edit: update => { stats = update(stats) } }, sample)
+  }
+  assert.deepEqual(summarizeHealth(stats, 1, now).failures, { unavailable: 2 })
+  await assert.rejects(run(), { code: 'PERMISSION', status: 405 })
+  assert.deepEqual((await run()).filter(chunk => chunk.text).map(chunk => chunk.text), ['ok'])
+  assert.deepEqual(sent, Array(4).fill('Bearer fixture-a'))
+  assert.deepEqual(marked, [])
+  assert.ok((await run()).some(chunk => chunk.text === 'ok'))
+  assert.deepEqual(sent.slice(4), ['Bearer fixture-a', 'Bearer fixture-b'])
+  assert.deepEqual(samples.map(sample => sample.kind), ['unavailable', 'unavailable', 'client', 'ok', 'quota', 'ok'])
+  assert.equal(marked.length, 1)
+  console.log('ok  ZCode health: empty admissions, 405, content and real 1113 remain distinct')
+}
+
 function zcodePool(marked) {
   const rows = ['a', 'b'].map(id => ({
     entry: { id, provider: 'zcode', enabled: true, modelRateLimits: {} },
@@ -213,6 +264,7 @@ export async function verifyLegacyQueueAdmission() {
   const queue = await import('../vendor/channel-pack/src/queue-rotation.ts')
   const signals = await import('../vendor/channel-pack/src/model-queue.ts')
   const zcode = await import('../vendor/channel-pack/src/zcode-adapter.ts')
+  await verifyZcodeHealth(queue, zcode)
   await verifyQueueWaits({
     label: 'legacy queue',
     wrap: (options, create, timing) => queue.withQueueAccountRotation('fixture', options, create, timing),
