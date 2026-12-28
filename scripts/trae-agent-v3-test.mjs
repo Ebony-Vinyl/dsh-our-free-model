@@ -490,6 +490,22 @@ assert.deepEqual(
 assert.ok(imageRequests.some(req => req.path.endsWith('/get_resource_upload_url')), 'the tool-result image goes through the resource upload API')
 assert.equal(imgChunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), 'It is a green square.')
 
+// ── oversize transcript is compressed under the upstream prompt byte limit ──
+mode = 'text'
+const bigParts = []
+for (let i = 0; i < 12; i += 1) {
+  bigParts.push({
+    role: i % 2 === 0 ? 'user' : 'assistant',
+    content: [{ type: 'text', text: `回合 ${i} ` + '喵'.repeat(40000) }],
+  })
+}
+const bigMessages = [...bigParts, { role: 'user', content: [{ type: 'text', text: '最后一条必须保留' }] }]
+await collect({ provider: 'trae', model, sessionId: 'session-oversize', messages: bigMessages, tools: [tool] })
+const bigPrompt = requests.at(-1).body.user_input.messages[0].text_content
+assert.ok(Buffer.byteLength(bigPrompt, 'utf8') <= 460 * 1024, 'prompt stays within the upstream byte limit')
+assert.match(bigPrompt, /earlier message\(s\) omitted/, 'old messages are folded into an omission marker')
+assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept')
+
 // ── env off keeps the legacy route ────────────────────────────────────────
 process.env.DSH_TRAE_AGENT_V3 = '0'
 let legacyPath = ''

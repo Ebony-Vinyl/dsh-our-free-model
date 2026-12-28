@@ -41956,6 +41956,56 @@ function contentText(content) {
   if (!Array.isArray(content)) return "";
   return content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n");
 }
+var TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024;
+var AGENT_V3_TRANSCRIPT_HEADER = "## Conversation Transcript\n\n";
+var AGENT_V3_TRANSCRIPT_SEP = "\n\n";
+var AGENT_V3_OMITTED_LINE = "[... {n} earlier message(s) omitted to stay under the upstream prompt size limit ...]";
+function utf8Bytes(text) {
+  return Buffer.byteLength(text, "utf8");
+}
+function truncateUtf8(text, maxBytes) {
+  if (maxBytes <= 0) return "";
+  if (utf8Bytes(text) <= maxBytes) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (utf8Bytes(text.slice(0, mid)) <= maxBytes) lo = mid;
+    else hi = mid - 1;
+  }
+  return text.slice(0, lo);
+}
+function omittedLine(count2) {
+  return AGENT_V3_OMITTED_LINE.replace("{n}", String(count2));
+}
+function fitAgentV3Transcript(parts, maxBytes) {
+  if (parts.length === 0) return "";
+  const sepBytes = utf8Bytes(AGENT_V3_TRANSCRIPT_SEP);
+  if (utf8Bytes(parts.join(AGENT_V3_TRANSCRIPT_SEP)) <= maxBytes) return parts.join(AGENT_V3_TRANSCRIPT_SEP);
+  const kept = [];
+  let used = 0;
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i];
+    const partBytes = utf8Bytes(part);
+    const omittedBefore = i;
+    const markerBytes = omittedBefore > 0 ? utf8Bytes(omittedLine(omittedBefore)) + sepBytes : 0;
+    const extra = partBytes + (kept.length > 0 ? sepBytes : 0);
+    if (used + extra + markerBytes > maxBytes) {
+      if (kept.length === 0) {
+        const room = maxBytes - markerBytes;
+        const tail = truncateUtf8(part, room);
+        if (tail !== "") kept.unshift(tail);
+      }
+      break;
+    }
+    kept.unshift(part);
+    used += extra;
+  }
+  const omitted = parts.length - kept.length;
+  const pieces = omitted > 0 ? [omittedLine(omitted), ...kept] : kept;
+  const text = pieces.join(AGENT_V3_TRANSCRIPT_SEP);
+  return utf8Bytes(text) <= maxBytes ? text : truncateUtf8(text, maxBytes);
+}
 function formatTranscript(messages) {
   const formatted = [];
   for (const message of messages) {
@@ -41983,7 +42033,7 @@ function formatTranscript(messages) {
       formatted.push(`${role || "user"}: ${text}`);
     }
   }
-  return formatted.filter((part) => part.length > 0).join("\n\n");
+  return formatted.filter((part) => part.length > 0);
 }
 function buildAgentV3Body(messages, model, options) {
   const list = Array.isArray(messages) ? messages : [];
@@ -41997,10 +42047,11 @@ function buildAgentV3Body(messages, model, options) {
     }
   }
   const systemPrompt = systemParts.join("\n\n");
-  const transcript = formatTranscript(list);
-  const prompt = `## Conversation Transcript
-
-${transcript}`;
+  const transcript = fitAgentV3Transcript(
+    formatTranscript(list),
+    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER))
+  );
+  const prompt = `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`;
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : [];
   const userMessages = [{ type: "text", text_content: prompt }];
   const queryItems = [{ type: "text", data: { content: prompt } }];

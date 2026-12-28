@@ -526,7 +526,76 @@ function contentText(content: unknown): string {
     .join('\n')
 }
 
-function formatTranscript(messages: readonly Record<string, any>[]): string {
+/**
+ * 上游对 create_agent_task 的 prompt 文本有约 500.8 KB 的 UTF-8 字节硬上限：
+ * 超过即返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`，
+ * 与 session_id / 账号无关（实测 500,797 B 通过、500,847 B 被拒）。这里留出余量，
+ * 按 460 KiB 预算从最新消息往前保留，超出的旧消息折叠成省略标记。
+ */
+export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024
+
+const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
+const AGENT_V3_TRANSCRIPT_SEP = '\n\n'
+const AGENT_V3_OMITTED_LINE = '[... {n} earlier message(s) omitted to stay under the upstream prompt size limit ...]'
+
+function utf8Bytes(text: string): number {
+  return Buffer.byteLength(text, 'utf8')
+}
+
+/** 按 UTF-8 字节截断，不切碎多字节字符。 */
+function truncateUtf8(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return ''
+  if (utf8Bytes(text) <= maxBytes) return text
+  let lo = 0
+  let hi = text.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (utf8Bytes(text.slice(0, mid)) <= maxBytes) lo = mid
+    else hi = mid - 1
+  }
+  return text.slice(0, lo)
+}
+
+function omittedLine(count: number): string {
+  return AGENT_V3_OMITTED_LINE.replace('{n}', String(count))
+}
+
+/**
+ * 把 transcript 各条压进 `maxBytes` 的 UTF-8 预算：从最新消息往前保留，
+ * 被丢掉的旧消息用一行省略标记代替；最新一条本身就超预算时按字节截断它。
+ */
+export function fitAgentV3Transcript(parts: readonly string[], maxBytes: number): string {
+  if (parts.length === 0) return ''
+  const sepBytes = utf8Bytes(AGENT_V3_TRANSCRIPT_SEP)
+  if (utf8Bytes(parts.join(AGENT_V3_TRANSCRIPT_SEP)) <= maxBytes) return parts.join(AGENT_V3_TRANSCRIPT_SEP)
+
+  const kept: string[] = []
+  let used = 0
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i]
+    const partBytes = utf8Bytes(part)
+    const omittedBefore = i
+    const markerBytes = omittedBefore > 0 ? utf8Bytes(omittedLine(omittedBefore)) + sepBytes : 0
+    const extra = partBytes + (kept.length > 0 ? sepBytes : 0)
+    if (used + extra + markerBytes > maxBytes) {
+      if (kept.length === 0) {
+        const room = maxBytes - markerBytes
+        const tail = truncateUtf8(part, room)
+        if (tail !== '') kept.unshift(tail)
+      }
+      break
+    }
+    kept.unshift(part)
+    used += extra
+  }
+
+  const omitted = parts.length - kept.length
+  const pieces = omitted > 0 ? [omittedLine(omitted), ...kept] : kept
+  const text = pieces.join(AGENT_V3_TRANSCRIPT_SEP)
+  return utf8Bytes(text) <= maxBytes ? text : truncateUtf8(text, maxBytes)
+}
+
+function formatTranscript(messages: readonly Record<string, any>[]): string[] {
   const formatted: string[] = []
   for (const message of messages) {
     const role = String(message?.role ?? '').trim().toLowerCase()
@@ -555,7 +624,7 @@ function formatTranscript(messages: readonly Record<string, any>[]): string {
       formatted.push(`${role || 'user'}: ${text}`)
     }
   }
-  return formatted.filter(part => part.length > 0).join('\n\n')
+  return formatted.filter(part => part.length > 0)
 }
 
 export interface AgentV3BodyOptions {
@@ -581,8 +650,11 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     }
   }
   const systemPrompt = systemParts.join('\n\n')
-  const transcript = formatTranscript(list)
-  const prompt = `## Conversation Transcript\n\n${transcript}`
+  const transcript = fitAgentV3Transcript(
+    formatTranscript(list),
+    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER)),
+  )
+  const prompt = `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
   const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
   const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
