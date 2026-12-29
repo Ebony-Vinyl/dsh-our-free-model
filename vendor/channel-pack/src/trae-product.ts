@@ -158,6 +158,24 @@ export interface TraeProduct {
    */
   maxMode?: boolean
   /**
+   * 是否启用 agent-v3 任务通道（`create_agent_task`）。默认关闭；开启后
+   * TRAE 对话走官方任务通道，旧 `llm_utils_chat` 通道被上游拒绝时仍可用。
+   * 挂载时绑定到渠道偏好，`DSH_TRAE_AGENT_V3` 优先。
+   */
+  agentV3?: boolean
+  /**
+   * 是否启用原生 agent-v5 通道（`/api/agent/v5/generate`）。默认关闭；开启后
+   * 优先走 v5，失败时回退 agent-v3（若开启）或旧通道。挂载时绑定到渠道偏好，
+   * `DSH_TRAE_AGENT_V5` 优先。
+   */
+  agentV5?: boolean
+  /**
+   * 是否启用 agent-v3 历史快照增量续接（实验性）。默认关闭；开启后纯文本
+   * 连续轮次只发新增消息并带 `history_id_list`，减少积分消耗、加快回复，
+   * 并避开全量重发的 `4000105`；测试样本小，遇到不匹配会自动换新会话全量重建。
+   */
+  agentIncremental?: boolean
+  /**
    * Max 模式白名单（逗号分隔，`DSH_TRAE_MAX_MODELS`）。留空 = 所有
    * `max_mode=true` 的模型都生效；含 `*` 亦表示全部。
    *
@@ -360,6 +378,29 @@ export function isTruthyFlag(raw: string | undefined): boolean {
 }
 
 /**
+ * agent-v3 任务通道的环境变量兜底开关（默认关闭）。
+ * 渠道挂载时 `TRAE.agentV3` 被偏好文件的 getter 覆盖，且 `DSH_TRAE_AGENT_V3`
+ * 始终优先于界面开关。
+ */
+export function isTraeAgentV3Enabled(): boolean {
+  return isTruthyFlag(process.env.DSH_TRAE_AGENT_V3)
+}
+
+/**
+ * 原生 agent-v5 通道的环境变量兜底开关（默认关闭）。
+ * 渠道挂载时 `TRAE.agentV5` 被偏好文件的 getter 覆盖，且 `DSH_TRAE_AGENT_V5`
+ * 始终优先于界面开关。
+ */
+export function isTraeAgentV5Enabled(): boolean {
+  return isTruthyFlag(process.env.DSH_TRAE_AGENT_V5)
+}
+
+/** agent-v3 历史快照增量续接开关（实验性，默认关闭）。 */
+export function isTraeAgentIncrementalEnabled(): boolean {
+  return isTruthyFlag(process.env.DSH_TRAE_AGENT_INCREMENTAL)
+}
+
+/**
  * 解析 `DSH_TRAE_MAX_MODELS` 白名单。
  *
  * 留空返回 `undefined`（而非空数组）：空数组在下游是「白名单存在但什么都不匹配」
@@ -429,6 +470,9 @@ export const TRAE: TraeProduct = {
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
   get maxMode() { return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE) },
+  get agentV3() { return isTraeAgentV3Enabled() },
+  get agentV5() { return isTraeAgentV5Enabled() },
+  get agentIncremental() { return isTraeAgentIncrementalEnabled() },
   maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',
