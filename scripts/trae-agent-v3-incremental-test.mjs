@@ -339,6 +339,30 @@ for (const why of ['throw', 'eof', 'transport', 'abandoned', 'length', 'refusal'
   assert.deepEqual(last().history_id_list, [])
 }
 
+// #1490 bbb4ba36 / 5ccef97c: a live compactor can replace the previous
+// assistant turn with a summary. Never anchor to the remaining first question.
+{
+  const adapter = makeIsolated()
+  const start = diagnostics.length
+  await submit(adapter, first)
+  await submit(adapter, next)
+  const prior = last()
+  assert.equal(prior.history_id_list.length, 1)
+  const compacted = [user('one'), user('Spine extract: PRIVATE-SUMMARY'), user('question after compaction')]
+  await submit(adapter, compacted)
+  fresh(prior, 'compaction requires a full baseline')
+  assert.match(last().query, /one/)
+  assert.match(last().query, /PRIVATE-SUMMARY/)
+  assert.match(last().query, /question after compaction/)
+  await submit(adapter, [user('one'), user('replacement'), user('later')])
+  const mismatch = diagnostics.slice(start).filter(line => line.includes('历史已重建'))
+  assert.equal(mismatch.length, 1, 'mismatch diagnostics are rate limited')
+  assert.match(mismatch[0], /第 2 条/)
+  for (const sensitive of ['PRIVATE-SUMMARY', 'question after compaction', 'fixture-token', prior.session_id, prior.conversation_id]) {
+    assert.ok(!diagnostics.slice(start).join('').includes(sensitive))
+  }
+}
+
 // A stale history limit gets just one same-account full rebuild with new keys.
 {
   const adapter = makeIsolated()

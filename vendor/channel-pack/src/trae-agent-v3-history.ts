@@ -8,6 +8,7 @@ import type { AgentV3TaskContext } from './trae-agent-v3.js'
 
 const TTL = 30 * 60_000
 const MAX_SESSIONS = 512
+const MAX_DIAGNOSTIC_MESSAGES = 128
 const freshId = () => randomBytes(12).toString('hex')
 type Message = Record<string, unknown>
 
@@ -39,6 +40,7 @@ interface Snapshot {
   prefix: string
   conversation: string
   logged: boolean
+  diagnostics: string[]
 }
 
 interface Session {
@@ -46,6 +48,7 @@ interface Session {
   sessionId: string
   uses: number
   updated: number
+  lastMismatchAt?: number
   snapshot?: Snapshot
   task?: AgentV3TaskContext
 }
@@ -57,6 +60,12 @@ interface Reservation {
 
 function fingerprint(messages: readonly Message[], semantics: string): string {
   return createHash('sha256').update(semantics).update(JSON.stringify(messages)).digest('hex')
+}
+
+// #1490: bounded in-memory per-message digests are useful for identifying
+// compaction. They never authorize reusing a partial or rewritten prefix.
+function messageDigest(message: Message): string {
+  return createHash('sha256').update(JSON.stringify(message)).digest('hex')
 }
 
 export class AgentV3History {
@@ -113,6 +122,14 @@ export function planAgentV3Turn(options: AgentV3PlanOptions) {
   const baseIds = ids.values()
   const state: Session = {
     account, sessionId, uses: task ? previous!.uses : rotate ? 1 : (previous?.uses ?? 0) + 1, updated: Date.now(),
+    lastMismatchAt: previous?.lastMismatchAt,
+  }
+  if (snapshot && !resume && (state.lastMismatchAt === undefined || state.updated - state.lastMismatchAt >= TTL)) {
+    state.lastMismatchAt = state.updated
+    const mismatch = snapshot.diagnostics.findIndex((digest, index) =>
+      index >= messages.length || messageDigest(messages[index]!) !== digest)
+    const reason = mismatch < 0 ? '基线或新增消息不匹配' : `首处差异在第 ${mismatch + 1} 条`
+    options.warn?.(`trae: agent-v3 历史已重建（${reason}，原消息数=${snapshot.covered}）`)
   }
   // Keep wire rotation accounting even on failure, but never retain a failed snapshot/task.
   if (reusable) lease.current = state
@@ -150,10 +167,12 @@ export function planAgentV3Turn(options: AgentV3PlanOptions) {
       if (!incremental || !pureText || task || pending || !textOnly || !answer.trim() || kind !== 'stop') return
       const merged = ids.values()
       if (!ids.valid || merged.length <= baseIds.length) return
+      const baseline = [...messages, { role: 'assistant', content: answer }]
       state.snapshot = {
         ids: merged,
-        covered: messages.length + 1,
-        prefix: fingerprint([...messages, { role: 'assistant', content: answer }], semantics),
+        covered: baseline.length,
+        prefix: fingerprint(baseline, semantics),
+        diagnostics: baseline.slice(0, MAX_DIAGNOSTIC_MESSAGES).map(messageDigest),
         conversation: conversationId,
         logged: !!resume,
       }

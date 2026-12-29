@@ -42393,6 +42393,7 @@ import { LlmError as LlmError9 } from "@deepseek-ai/dsh-llm";
 import { createHash as createHash7, randomBytes as randomBytes6 } from "node:crypto";
 var TTL = 30 * 6e4;
 var MAX_SESSIONS = 512;
+var MAX_DIAGNOSTIC_MESSAGES = 128;
 var freshId = () => randomBytes6(12).toString("hex");
 var AgentHistoryIds = class {
   ids = /* @__PURE__ */ new Set();
@@ -42417,6 +42418,9 @@ var AgentHistoryIds = class {
 };
 function fingerprint(messages, semantics) {
   return createHash7("sha256").update(semantics).update(JSON.stringify(messages)).digest("hex");
+}
+function messageDigest(message) {
+  return createHash7("sha256").update(JSON.stringify(message)).digest("hex");
 }
 var AgentV3History = class {
   sessions = /* @__PURE__ */ new Map();
@@ -42453,8 +42457,15 @@ function planAgentV3Turn(options) {
     account,
     sessionId,
     uses: task ? previous.uses : rotate ? 1 : (previous?.uses ?? 0) + 1,
-    updated: Date.now()
+    updated: Date.now(),
+    lastMismatchAt: previous?.lastMismatchAt
   };
+  if (snapshot && !resume && (state.lastMismatchAt === void 0 || state.updated - state.lastMismatchAt >= TTL)) {
+    state.lastMismatchAt = state.updated;
+    const mismatch = snapshot.diagnostics.findIndex((digest, index) => index >= messages.length || messageDigest(messages[index]) !== digest);
+    const reason = mismatch < 0 ? "\u57FA\u7EBF\u6216\u65B0\u589E\u6D88\u606F\u4E0D\u5339\u914D" : `\u9996\u5904\u5DEE\u5F02\u5728\u7B2C ${mismatch + 1} \u6761`;
+    options.warn?.(`trae: agent-v3 \u5386\u53F2\u5DF2\u91CD\u5EFA\uFF08${reason}\uFF0C\u539F\u6D88\u606F\u6570=${snapshot.covered}\uFF09`);
+  }
   if (reusable) lease.current = state;
   let complete = false;
   let pending;
@@ -42492,10 +42503,12 @@ function planAgentV3Turn(options) {
       if (!incremental || !pureText || task || pending || !textOnly || !answer.trim() || kind !== "stop") return;
       const merged = ids.values();
       if (!ids.valid || merged.length <= baseIds.length) return;
+      const baseline = [...messages, { role: "assistant", content: answer }];
       state.snapshot = {
         ids: merged,
-        covered: messages.length + 1,
-        prefix: fingerprint([...messages, { role: "assistant", content: answer }], semantics),
+        covered: baseline.length,
+        prefix: fingerprint(baseline, semantics),
+        diagnostics: baseline.slice(0, MAX_DIAGNOSTIC_MESSAGES).map(messageDigest),
         conversation: conversationId,
         logged: !!resume
       };
