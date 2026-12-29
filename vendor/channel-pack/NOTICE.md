@@ -136,12 +136,18 @@ SOFTWARE.
 
 ## Trae agent-v5 reference
 
-Source: https://github.com/magpie-community/opencode-trae-auth (`v5bridge.mjs`、
-`v5template.json`，经 dsh-connect-trae PR #162 整理)。
+Sources:
+- https://github.com/magpie-community/plugins/tree/main/packages/trae (`v5bridge.mjs`, `v5template.json`)
+- https://github.com/dingminhua/dsh-connect-trae/pull/162 (agent-v5 integration)
+
+OFM adapts the request template and tool discovery flow in
+`src/trae-agent-v5-template.ts` and `src/trae-agent-v5.ts`. Both upstream
+projects distribute their contributions under the MIT License below.
 
 MIT License
 
 Copyright (c) 2026 magpie-community contributors
+Copyright (c) 2026 LaoDing
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
