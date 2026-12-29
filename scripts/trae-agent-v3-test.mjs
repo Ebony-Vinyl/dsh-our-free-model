@@ -18,8 +18,10 @@ import { fileURLToPath } from 'node:url'
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v3-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
 process.env.DSH_HOME = scratch
-// The switch is on by default: the whole main path must run without the env var.
+// Keep the default-off contract independent of the caller's profile.
 delete process.env.DSH_TRAE_AGENT_V3
+delete process.env.DSH_TRAE_AGENT_V5
+delete process.env.DSH_TRAE_AGENT_INCREMENTAL
 
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const sourceRoot = new URL('../vendor/channel-pack/src/', import.meta.url).href
@@ -92,6 +94,9 @@ const fetchImpl = async (input, init) => {
   }
   requests.push({ path: url.pathname, headers: new Headers(init?.headers), body })
   if (url.pathname === '/api/agent/v3/create_agent_task') {
+    if (mode === 'placeholder') {
+      return new Response('event: tool_call\ndata: {"toolcall_id":"fake","tool_name":"client___trae_client_tool_slot_1","arguments":"{}"}\n\nevent: turn_completion\ndata: {}\n\n')
+    }
     if (mode === 'length') {
       return new Response('event: thought\ndata: {"thought":"partial"}\n\nevent: turn_completion\ndata: {"finish_reason":"length"}\n\n')
     }
@@ -226,6 +231,7 @@ const chunks2 = await collect({ provider: 'trae', model, sessionId: 'session-fix
 assert.equal(requests.length, 2)
 assert.equal(requests[1].path, '/api/agent/v3/commit_toolcall_result', 'a tool result turn must commit against the task')
 const body2 = requests[1].body
+assert.equal(billingRequests.at(-1).body.session_id, body1.session_id)
 assert.equal(body2.task_id, 'task-fixture')
 assert.equal(body2.conversation_id, body1.conversation_id, 'the commit names the same conversation')
 assert.equal(body2.toolcall_results.length, 1)
@@ -327,6 +333,10 @@ await assert.rejects(
 )
 assert.equal(requests.length, beforeExhaustedAfterText + 1, '4000105 after output is not replayed')
 
+mode = 'placeholder'
+await assert.rejects(() => collect({ provider: 'trae', model, sessionId: 'slot-test', messages: [userMessage], tools: [tool] }),
+  { code: 'TOOL_ARGUMENTS_INVALID' })
+
 // ── module-level regressions ──────────────────────────────────────────────
 const errors = await import('../vendor/channel-pack/src/trae-errors.ts')
 assert.equal(errors.classifyTraeError(403, '{"code":4011,"message":"access_rejected [U002]"}'), 'access-rejected')
@@ -352,6 +362,15 @@ assert.deepEqual(
   mod.unwrapAgentV3ToolCall('run_mcp', { args: { city: 'Paris' }, tool_name: 'get_weather' }, new Set()),
   { name: 'get_weather', args: { city: 'Paris' } },
 )
+for (const name of ['__trae_client_tool_slot_0', 'client___trae_client_tool_slot_1']) {
+  const specs = mod.buildAgentV3ToolSpecs([tool])
+  assert.ok(!specs.known.includes(name))
+  await assert.rejects(() => mod.translateAgentV3Response(new Response(
+    'event: tool_call\ndata: {"toolcall_id":"valid","tool_name":"client_get_weather","arguments":"{}"}\n\n' +
+    'event: tool_call\ndata: ' + JSON.stringify({ toolcall_id: 'placeholder', tool_name: name, arguments: '{}' }) +
+    '\n\nevent: turn_completion\ndata: {}\n\n',
+  ), { conversationId: 'placeholder', knownTools: new Set(specs.known) }).text(), { code: 'TOOL_ARGUMENTS_INVALID' })
+}
 assert.equal(mod.inlineAgentV3LocalFiles, undefined, 'conversation paths must not trigger local file reads')
 assert.equal(mod.readTraeFileAsText, undefined, 'the local file reader is removed from the agent-v3 module')
 
@@ -367,6 +386,7 @@ await assert.rejects(
 )
 
 // 半个工具调用随后 EOF：不得发空参数调用，也不得留下待提交上下文。
+let partialAccepted = false
 const partialToolKey = 'partial-tool-eof'
 const partialToolEof = [
   'event: task_created',
@@ -378,12 +398,17 @@ const partialToolEof = [
 ].join('\n')
 await assert.rejects(
   () => mod.translateAgentV3Response(new Response(partialToolEof), {
-    conversationId: partialToolKey,
+    conversationId: partialToolKey, onComplete: () => { partialAccepted = true },
     knownTools: new Set(['get_weather']),
   }).text(),
   { code: 'STREAM_CUT' },
 )
-assert.equal(mod.takeAgentV3TaskContext(partialToolKey), undefined)
+assert.equal(partialAccepted, false)
+let errorCount = 0
+await assert.rejects(() => mod.translateAgentV3Response(new Response(new ReadableStream({
+  start(controller) { controller.error(new Error('fixture read error')) },
+})), { conversationId: 'read-failure', onError: () => { errorCount++ } }).text(), /fixture read error/)
+assert.equal(errorCount, 1, 'reader exceptions invalidate the pending plan')
 
 // 终态后同块 usage 要保留；提前关闭翻译流时必须取消未结束的源流。
 let sourceCancels = 0
@@ -413,19 +438,31 @@ assert.ok(usageAt >= 0 && doneAt > usageAt, 'trailing usage precedes the transla
 assert.equal(sourceCancels, 1, 'an early terminal response cancels the underlying source stream')
 
 let uploadStep = 0
-const uploadFetch = async (input) => {
+const uploadFetch = async (input, init) => {
+  assert.equal(init.redirect, 'manual')
   uploadStep += 1
   const url = String(input)
   if (url.endsWith('/get_resource_upload_url')) {
-    return Response.json({ store_infos: [{ store_uri: 'bucket/img.png', auth: 'upload-auth' }], session_key: 'session-key', upload_hosts: ['upload.example'] })
+    return Response.json({ store_infos: [{ store_uri: 'bucket/img.png', auth: 'upload-auth' }], session_key: 'session-key', upload_hosts: ['upload.trae.cn'] })
   }
-  if (url === 'https://upload.example/bucket/img.png') return Response.json({ success: 0 })
+  if (url === 'https://upload.trae.cn/bucket/img.png') return Response.json({ success: 0 })
   if (url.endsWith('/commit_resource_upload_result')) return Response.json({})
   throw new Error(`unexpected upload URL ${url}`)
 }
 const imageId = await mod.uploadAgentV3Image(uploadFetch, 'https://trae.example', { userId: 'u', deviceId: '1'.repeat(15), machineId: 'a'.repeat(64), accessToken: 't' }, {}, Buffer.from('png'), 'image/png')
 assert.equal(imageId, 'bucket/img.png')
 assert.equal(uploadStep, 3, 'image upload is URL → PUT → commit')
+
+for (const store_uri of ['https://127.0.0.1/object', 'http://upload.trae.cn/object', 'https://upload.trae.cn.evil.test/image',
+  '//10.0.1.2/', 'https://[::1]/', 'https://u@upload.trae.cn/image', 'https://upload.trae.cn:8080/a']) {
+  let calls = 0
+  await assert.rejects(() => mod.uploadAgentV3Image(async () => {
+    calls++
+    return Response.json({ store_infos: [{ store_uri, auth: 'fixture' }], upload_hosts: ['upload.trae.cn'] })
+  }, 'https://trae.example', { userId: 'u', deviceId: '1', machineId: 'm', accessToken: 't' }, {}, Buffer.from('png'), 'image/png'),
+  /untrusted image upload URL/)
+  assert.equal(calls, 1, 'untrusted metadata never reaches PUT')
+}
 
 // ── tool-result images are uploaded and committed with the result ──────────
 const imageRequests = []
@@ -449,9 +486,9 @@ const imageFetch = async (input, init) => {
     ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
   if (url.pathname.endsWith('/get_resource_upload_url')) {
-    return Response.json({ store_infos: [{ store_uri: 'bucket/tool.png', auth: 'upload-auth' }], session_key: 'session-key', upload_hosts: ['upload.example'] })
+    return Response.json({ store_infos: [{ store_uri: 'bucket/tool.png', auth: 'upload-auth' }], session_key: 'session-key', upload_hosts: ['upload.trae.cn'] })
   }
-  if (url.hostname === 'upload.example') return Response.json({ success: 0 })
+  if (url.hostname === 'upload.trae.cn') return Response.json({ success: 0 })
   if (url.pathname.endsWith('/commit_resource_upload_result')) return Response.json({})
   if (url.pathname === '/api/agent/v3/commit_toolcall_result') {
     return new Response([

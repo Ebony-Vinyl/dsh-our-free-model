@@ -48,6 +48,7 @@
 
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { createHash, randomBytes } from 'node:crypto'
+import { traeUploadUrl } from './trae-product.js'
 import { traeErrorFields } from './trae-errors.js'
 
 export const TRAE_AGENT_V3_CREATE_PATH = '/api/agent/v3/create_agent_task'
@@ -89,89 +90,12 @@ export interface AgentV3TaskContext {
   taskId: string
   agentRunId?: string
   conversationId: string
+  sessionId?: string
   pendingToolCallIds: string[]
   toolNames: Record<string, string>
 }
 
-// Abandoned tool calls and one-shot conversations may never have a next turn.
-const MAX_PENDING_TASKS = 512
-const taskContexts = new Map<string, AgentV3TaskContext>()
-
-// 开关的权威实现在 trae-product.ts（`TRAE.agentV3` 的默认 getter 也用它），
-// 这里保留导出以兼容既有引用。
 export { isTraeAgentV3Enabled } from './trae-product.js'
-
-/** Scheduled task context for the turn that will carry a tool result. */
-export function rememberAgentV3TaskContext(key: string, context: AgentV3TaskContext): void {
-  if (key === '') return
-  taskContexts.delete(key)
-  taskContexts.set(key, context)
-  if (taskContexts.size > MAX_PENDING_TASKS) taskContexts.delete(taskContexts.keys().next().value!)
-}
-
-export function takeAgentV3TaskContext(key: string): AgentV3TaskContext | undefined {
-  return key === '' ? undefined : taskContexts.get(key)
-}
-
-export function forgetAgentV3TaskContext(key: string): void {
-  if (key !== '') taskContexts.delete(key)
-}
-
-/**
- * TRAE CN 把无状态 create_agent_task 调用按 `session_id` 归到同一个 project 行，
- * 同一个 `session_id` 最多 3 轮；第 4 轮起流内返回
- * `{"code":4000105,"message":"missing history count exceeded for session <id>"}`。
- * 按 DSH 会话（派生出的上游 session_id）记账：前 3 次 wire send 用原值，
- * 之后每满 3 次换一个随机 24-hex id；`conversation_id` 仍由原会话派生不变。
- */
-export const TRAE_AGENT_V3_SESSION_MAX_USES = 3
-const MAX_TRACKED_AGENT_V3_SESSIONS = 256
-
-interface AgentV3SessionState { current: string; uses: number }
-// Map 插入序 FIFO 淘汰（不是 LRU）：只记活跃会话，上限外等同进程重启。
-const agentV3Sessions = new Map<string, AgentV3SessionState>()
-
-function freshAgentV3SessionId(): string {
-  return randomBytes(12).toString('hex')
-}
-
-function rememberAgentV3Session(key: string, state: AgentV3SessionState): void {
-  if (agentV3Sessions.size >= MAX_TRACKED_AGENT_V3_SESSIONS && !agentV3Sessions.has(key)) {
-    agentV3Sessions.delete(agentV3Sessions.keys().next().value!)
-  }
-  agentV3Sessions.set(key, state)
-}
-
-/** 取下一次 wire send 的 `session_id`；同一 DSH 会话每满 3 次换新 id。 */
-export function allocateAgentV3SessionId(baseSessionId: string): string {
-  let state = agentV3Sessions.get(baseSessionId)
-  if (state === undefined) {
-    state = { current: baseSessionId, uses: 0 }
-    rememberAgentV3Session(baseSessionId, state)
-  }
-  if (state.uses >= TRAE_AGENT_V3_SESSION_MAX_USES) {
-    state.current = freshAgentV3SessionId()
-    state.uses = 0
-  }
-  state.uses += 1
-  return state.current
-}
-
-/** 收到 4000105 后同账号换新 `session_id`（`conversation_id` 不变）；下一次 allocate 即用新 id。 */
-export function forceNextAgentV3SessionId(baseSessionId: string): void {
-  const state = agentV3Sessions.get(baseSessionId)
-  if (state === undefined) {
-    rememberAgentV3Session(baseSessionId, { current: freshAgentV3SessionId(), uses: 0 })
-    return
-  }
-  state.current = freshAgentV3SessionId()
-  state.uses = 0
-}
-
-/** 仅测试用：清空轮换记账。 */
-export function resetAgentV3SessionRotation(): void {
-  agentV3Sessions.clear()
-}
 
 /**
  * A 24-hex conversation id. The gateway groups usage and cache per conversation
@@ -403,6 +327,7 @@ export async function uploadAgentV3Image(
   const filename = `${randomBytes(12).toString('hex')}.${extension}`
 
   const metaResponse = await fetchImpl(`${origin}${TRAE_AGENT_V3_UPLOAD_URL_PATH}`, {
+    redirect: 'manual',
     method: 'POST',
     headers,
     body: JSON.stringify({ targets: [filename], biz_type: 'image' }),
@@ -421,11 +346,10 @@ export async function uploadAgentV3Image(
   const hosts = info?.upload_hosts ?? info?.uploadHosts ?? []
   const host = Array.isArray(hosts) ? String(hosts[0] ?? '') : String(hosts ?? '')
   if (storeUri === '') throw new Error('image upload URL response has no store_uri')
-  const putUrl = storeUri.startsWith('http')
-    ? storeUri
-    : `https://${host.replace(/\/$/, '')}/${storeUri.replace(/^\//, '')}`
+  const putUrl = traeUploadUrl(host, storeUri)
 
   const putResponse = await fetchImpl(putUrl, {
+    redirect: 'manual',
     method: 'PUT',
     headers: {
       Authorization: auth,
@@ -443,6 +367,7 @@ export async function uploadAgentV3Image(
   let override = ''
   try {
     const commitResponse = await fetchImpl(`${origin}${TRAE_AGENT_V3_UPLOAD_COMMIT_PATH}`, {
+      redirect: 'manual',
       method: 'POST',
       headers,
       body: JSON.stringify({ oids: [storeUri], success_oids: [storeUri], session_key: sessionKey, biz_type: 'image' }),
@@ -510,6 +435,7 @@ export async function commitAgentV3ToolCallResult(
     biz_context: { window_type: 'Agent' },
   }
   return fetchImpl(`${origin}${TRAE_AGENT_V3_COMMIT_PATH}`, {
+    redirect: 'manual',
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -636,7 +562,6 @@ export interface AgentV3BodyOptions {
   reasoningEffort?: string
   /** 增量续接：上游历史 ID 列表与只含新增消息的 transcript。 */
   historyIds?: readonly string[]
-  transcriptMessages?: readonly unknown[]
 }
 
 /** Build the `POST /api/agent/v3/create_agent_task` request body. */
@@ -652,14 +577,11 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     }
   }
   const systemPrompt = systemParts.join('\n\n')
-  const transcriptList = Array.isArray(options.transcriptMessages)
-    ? options.transcriptMessages as Record<string, any>[]
-    : list
   const transcript = fitAgentV3Transcript(
-    formatTranscript(transcriptList),
+    formatTranscript(list),
     Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER)),
   )
-  const prompt = `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
+  const prompt = options.historyIds?.length ? transcript : `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
   const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
   const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
@@ -776,9 +698,8 @@ export interface AgentV3TranslateOptions {
   conversationId: string
   knownTools?: ReadonlySet<string>
   taskContext?: AgentV3TaskContext
-  /** 响应中的 history 帧会追加到这里，供增量续接快照保存。 */
-  historyIds?: string[]
-  onComplete?: (info: { hasCalls: boolean }) => void
+  onHistory?: (id: unknown) => void
+  onComplete?: (task?: AgentV3TaskContext) => void
   onError?: () => void
 }
 
@@ -807,7 +728,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
       const finish = (): void => {
         if (closed) return
         const calls: Array<Record<string, unknown>> = []
-        const toolNames: Record<string, string> = {}
+        const toolNames: Record<string, string> = Object.create(null)
         for (const slot of slots.values()) {
           if (slot.rawName === '') throw new LlmError('trae: missing agent-v3 tool name', 'STREAM_CUT')
           const merged = mergeAgentV3ToolArguments(slot.fragments)
@@ -827,20 +748,17 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
           })
         }
         if (calls.length > 0) send('output', { tool_calls: calls })
-        if (calls.length > 0 && taskId !== undefined) {
-          rememberAgentV3TaskContext(options.conversationId, {
-            taskId,
-            ...(agentRunId === undefined ? {} : { agentRunId }),
-            conversationId: options.conversationId,
-            pendingToolCallIds: calls.map(call => String(call.id)),
-            toolNames,
-          })
-        } else if (calls.length === 0) {
-          forgetAgentV3TaskContext(options.conversationId)
-        }
+        const task = calls.length && taskId ? {
+          taskId,
+          ...(agentRunId === undefined ? {} : { agentRunId }),
+          conversationId: options.conversationId,
+          pendingToolCallIds: calls.map(call => String(call.id)),
+          toolNames,
+        } : undefined
         send('done', { finish_reason: lengthLimit ? 'length' : calls.length > 0 ? 'tool_calls' : 'stop' })
         closed = true
-        options.onComplete?.({ hasCalls: calls.length > 0 })
+        if (lengthLimit) options.onError?.()
+        else options.onComplete?.(task)
         controller.close()
       }
       const settle = (): void => {
@@ -851,7 +769,6 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         }
         closed = true
         slots.clear()
-        forgetAgentV3TaskContext(options.conversationId)
         options.onError?.()
         if (terminal === 'error') {
           controller.close()
@@ -862,10 +779,8 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
 
       const dispatch = (event: string, raw: Record<string, any>): void => {
         if (event === 'history') {
-          const hid = raw?.history_data?.history_id ?? raw?.history?.history_id
-          if (typeof hid === 'string' && hid !== '' && Array.isArray(options.historyIds) && !options.historyIds.includes(hid)) {
-            options.historyIds.push(hid)
-          }
+          options.onHistory?.(raw.history_data?.history_id ?? raw.history?.history_id
+            ?? raw.history_id ?? raw.data?.history_id)
           return
         }
         if (event === 'task_created') {
@@ -918,6 +833,9 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
             slot = { id, rawName: name, fragments: [] }
             slots.set(key, slot)
           }
+          if (name && slot.rawName && slot.rawName !== name) {
+            throw new LlmError('trae: conflicting agent-v3 tool call names', 'TOOL_ARGUMENTS_INVALID')
+          }
           if (name !== '') slot.rawName = name
           const args = raw.arguments ?? raw.args
           if (args !== undefined && args !== null && args !== '') slot.fragments.push(args)
@@ -933,6 +851,13 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
           return
         }
         if (event === 'turn_completion' && terminal === undefined) {
+          if ((raw.status && raw.status !== 'completed') ||
+            (raw.finish_reason && !['length', 'stop', 'tool_calls'].includes(raw.finish_reason))) {
+            throw new LlmError('trae: unsuccessful agent-v3 completion', 'STREAM_CUT')
+          }
+          if ((raw.task_completion === false || raw.finish_reason === 'tool_calls') && !slots.size) {
+            throw new LlmError('trae: missing agent-v3 tool call', 'TOOL_ARGUMENTS_INVALID')
+          }
           lengthLimit = raw.finish_reason === 'length'
           terminal = 'completion'
         }
@@ -976,7 +901,11 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
             const trimmed = line.trim()
             if (trimmed.startsWith('event:')) currentEvent = trimmed.slice(6).trim()
             else if (trimmed.startsWith('data:')) currentData += trimmed.slice(5)
+            if (currentData.length > 1_048_576 || currentEvent.length > 256) {
+              throw new LlmError('trae: agent-v3 frame too large', 'STREAM_CUT')
+            }
           }
+          if (Buffer.byteLength(buffer) > 1_048_576) throw new LlmError('trae: agent-v3 frame too large', 'STREAM_CUT')
           // A terminal event does not authorize dropping later frames in the
           // same chunk: usage is allowed to follow turn_completion. Drain all
           // complete frames, and only finish once no partial SSE frame remains.
@@ -994,7 +923,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         if (!closed) {
           closed = true
           slots.clear()
-          forgetAgentV3TaskContext(options.conversationId)
+          options.onError?.()
           controller.error(error)
         }
       } finally {
@@ -1007,7 +936,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
     cancel() {
       closed = true
       slots.clear()
-      forgetAgentV3TaskContext(options.conversationId)
+      options.onError?.()
       return reader.cancel().catch(() => {})
     },
   })

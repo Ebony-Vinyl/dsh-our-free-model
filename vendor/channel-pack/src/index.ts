@@ -5,6 +5,7 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import Schema from '@deepseek-ai/schemastery'
 import { registerLobsteraiLlm } from './lobsterai-adapter.js'
 import { registerQoderLlm } from './qoder-adapter.js'
+import { resolveChannelPackHome } from './channel-pack-store.js'
 import { registerTraeLlm, TraeLimitTracker, type TraeAdapterOptions } from './trae-adapter.js'
 import { registerClineLlm } from './cline-adapter.js'
 import { registerLoomyLlm, parseLoomyRemoteModels } from './loomy-adapter.js'
@@ -636,6 +637,7 @@ export function apply(ctx: Context, config: {
   }
   const traeAdapter = registerTraeLlm(ctx, {
     limitTracker: traeLimits,
+    historyProfile: () => resolveChannelPackHome(ctx),
     wrapRegistered: config.wrapTrae,
     fetchImpl: network.fetch,
     ...ctx.logger === undefined ? {} : { logger: ctx.logger },

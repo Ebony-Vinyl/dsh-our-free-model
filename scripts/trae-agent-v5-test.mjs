@@ -180,7 +180,9 @@ assert.match(body.turn.agent_run_id, /^arun_[0-9a-f]{20}$/)
 assert.match(body.turn.user_message_id, /^[0-9a-f]{24}$/)
 const prompt0 = body.input.user_message.messages[0].text_content
 assert.ok(prompt0.startsWith('be concise\n\nUser: hello v5'), 'the flattened transcript keeps system + user text')
-assert.ok(prompt0.includes('DeferExecuteTool'), 'the bridge note tells the model to use DeferExecuteTool')
+assert.doesNotMatch(prompt0, /DeferExecuteTool|ToolSearch/)
+assert.doesNotMatch(JSON.stringify(body), /PLACEHOLDER_/)
+assert.equal(JSON.parse(JSON.parse(body.run_context.base_render_context.render_context.variables).external_memory_context).requestId, body.turn.user_message_id)
 assert.deepEqual(body.run_context.capabilities.available_tool_list, [])
 assert.equal(body.history_id_list.length, 0)
 const vars = JSON.parse(body.run_context.base_render_context.render_context.variables)
@@ -196,6 +198,7 @@ mode = 'tool-search'
 const toolStart = requests.length
 const chunks1 = await collect(v5Adapter, { provider: 'trae', model, sessionId: 'session-v5-tools', messages: [userMessage], tools: [tool] })
 const toolRequests = requests.slice(toolStart)
+assert.match(toolRequests[0].body.input.user_message.messages[0].text_content, /DeferExecuteTool/)
 assert.equal(toolRequests.length, 2, 'ToolSearch is answered by one internal follow-up round')
 assert.equal(toolRequests[0].body.run_context.capabilities.available_tool_list.length, 2)
 assert.equal(toolRequests[0].body.run_context.capabilities.mcp_tool_names.client[0], 'get_weather')
@@ -270,4 +273,315 @@ await assert.rejects(
 )
 assert.equal(requests.length - u002Start, 1, 'U002 on v5 is not retried or sent to agent-v3')
 
-console.log('ok  TRAE Agent v5: template, plaintext body, ToolSearch bridge, 4026 budget retry, v3 fallback and U002 no-retry')
+// The adapter, rather than just isolated parser helpers, is the execution boundary.
+const v5path = '/api/agent/v5/generate'
+const v3path = '/api/agent/v3/create_agent_task'
+const jsonStream = events => new Response(sse(events), { headers: { 'content-type': 'text/event-stream' } })
+const completion = ['request_completion', { status: 'completed', finish_reason: 'tool_calls' }]
+const call = (name, args, id = 'call1') => ['tool_call_delta', { tool_call_id: id, tool_name: name, arguments_delta: args }]
+const invoke = call('get_weather', '{"city":"Paris"}')
+const search = (ctx = 'fresh', history = 'h-new', id = 'search1') => jsonStream([
+  ['context_config', { context_id: ctx }], ['history', { history: { history_id: history } }],
+  call('ToolSearch', '{"names":["get_weather"]}', id), completion,
+])
+const ok = () => new Response(textStream)
+const v3ok = () => jsonStream([['output', { response: 'via v3' }], ['token_usage', { prompt_tokens: 45, completion_tokens: 3 }],
+  ['turn_completion', { finish_reason: 'stop' }]])
+const usageRow = { prompt_tokens: 22, completion_tokens: 5, cache_read_input_tokens: 9 }
+const baseOptions = { provider: 'trae', model, sessionId: 'v5-safety', messages: [userMessage], tools: [tool] }
+
+async function scenario(responses, overrides = {}, product = {}) {
+  const sent = [], bills = [], output = [], limited = [], switches = []
+  const adapter = new TraeAdapter({
+    credentialRef: 'fixture', product: { ...TRAE, agentV3: true, agentV5: true, ...product },
+    resolveCredential: async () => credential,
+    refresh: async () => switches.push('refresh'),
+    accountPool: {
+      findAccountIdByCredential: async () => 'A',
+      updateModelRateLimit: async (...args) => limited.push(args),
+      getAvailableAccount: async () => {
+        switches.push('B')
+        return { entry: { id: 'B' }, credential: { ...credential, uid: 'fixture-b', access_token: 'second' } }
+      },
+    },
+    fetchImpl: async (input, init) => {
+      const pathname = new URL(input).pathname
+      const body = JSON.parse(init.body)
+      if (pathname.endsWith('/get_session_usage')) { bills.push(body.session_id); return Response.json({}) }
+      sent.push({ pathname, body, signal: init.signal, redirect: init.redirect, auth: new Headers(init.headers).get('authorization') })
+      const next = responses[sent.length - 1]
+      if (!next) throw new Error('unexpected dispatch')
+      return typeof next === 'function' ? next() : next
+    },
+  })
+  let error
+  try { for await (const part of adapter.stream({ ...baseOptions, ...overrides })) output.push(part) }
+  catch (e) { error = e }
+  assert.ok(sent.every(r => r.signal instanceof AbortSignal || r.pathname !== v5path), 'missing v5 signal')
+  assert.ok(sent.every(r => r.redirect === 'manual'), 'authenticated POST followed redirects')
+  return { sent, bills, output, error, limited, switches, calls: output.filter(x => x.block?.type === 'tool-call') }
+}
+
+for (const [why, events, tools = [tool]] of [
+  ['no tools', [invoke], []],
+  ['undeclared', [call('bash', '{}')]],
+  ['case collision', [call('GET_WEATHER', '{}')]],
+  ['undeclared deferred', [call('DeferExecuteTool', '{"toolName":"bash","params":{}}')]],
+  ['ambiguous alias', [call('client_get_weather', '{}')], [tool, { ...tool, name: 'client_get_weather' }]],
+  ['internal name', [call('DeferExecuteTool', '{"toolName":"ToolSearch","params":{}}')], [tool, { name: 'ToolSearch' }]],
+  ['mixed batch', [invoke, call('bash', '{}', 'later')]],
+  ['duplicate frame name', [['tool_call_delta', '{"tool_call_id":"id","tool_name":"bad","tool_name":"get_weather","arguments_delta":"{}"}']]],
+  ['conflicting id', [invoke, call('also_declared', '', 'call1')], [tool, { name: 'also_declared' }]],
+  ['missing id', [call('get_weather', '{}', '')]],
+  ['missing arguments', [call('get_weather', '')]],
+  ['truncated', [call('get_weather', '{"city":"Par')]],
+  ['malformed nested', [call('DeferExecuteTool', '{"toolName":"get_weather","params":"{"}')]],
+  ['ambiguous nested', [call('DeferExecuteTool', '{"toolName":"get_weather","name":"bash","params":{}}')]],
+  ['duplicate key', [call('get_weather', '{"city":"a","c\\u0069ty":"b"}')]],
+  ['conflicting fragments', [invoke, call('', '{"city":"Rome"}')]],
+  ['prototype', [call('get_weather', '{"a":[{"__proto__":{"polluted":true}}]}')]],
+  ['constructor', [call('get_weather', '{"x":{"constructor":{}}}')]],
+  ['prototype key', [call('get_weather', '{"prototype":true}')]],
+  ['excessive depth', [call('get_weather', '{"x":'.repeat(36) + '1' + '}'.repeat(36))]],
+  ['excessive bytes', [call('get_weather', JSON.stringify({ x: '测'.repeat(100_000) }))]],
+  ['aggregate bytes', ['first', 'second'].map(id => call('get_weather', JSON.stringify({ x: '测'.repeat(50_000) }), id))],
+]) {
+  const result = await scenario([jsonStream([...events, completion])], { tools })
+  assert.equal(result.error?.code, 'TOOL_ARGUMENTS_INVALID', why)
+  assert.deepEqual(result.calls, [], why)
+  assert.equal(result.sent.length, 1, why)
+  assert.equal({}.polluted, undefined)
+}
+for (const terminal of [
+  [], [['error', { code: 500 }]], [['request_completion', { status: 'cancelled', finish_reason: 'tool_calls' }]],
+  [['request_completion', { status: 'failed', finish_reason: 'tool_calls' }]],
+  [['request_completion', { status: 'completed', finish_reason: 'content_filter' }]],
+  [['request_completion', { finish_reason: 'tool_calls', stop_reason: 'content_filter' }]],
+  [['request_completion', { finish_reason: 'length' }]], [['request_completion', { finish_reason: 'stop' }]],
+]) {
+  const result = await scenario([jsonStream([invoke, ...terminal])])
+  assert.ok(result.error)
+  assert.deepEqual(result.calls, [])
+  assert.equal(result.output.some(p => p.blockType === 'tool-call'), false)
+}
+const split = await scenario([new Response(sse([call('client_get_weather', '{"city":"Pa'), call('', 'ris"}'), completion]).trimEnd())])
+assert.ifError(split.error)
+assert.equal(split.calls[0].block.name, tool.name)
+assert.deepEqual(JSON.parse(split.calls[0].block.arguments), { city: 'Paris' })
+
+const denied = () => Response.json({ error: { Code: '4011', Message: 'access_rejected [U002]: https://sensitive.invalid/?signature=secret' } }, { status: 403 })
+for (const chain of [[denied], [() => search(), denied], [() => search(), () => jsonStream([['error', { code: 4011, message: 'U002' }]])]]) {
+  const result = await scenario(chain)
+  assert.equal(result.error?.code, 'PERMISSION_DENIED')
+  assert.doesNotMatch(result.error.message, /secret|sensitive/)
+  assert.deepEqual(result.limited, [])
+  assert.deepEqual(result.switches, [])
+  assert.equal(result.sent.length, chain.length)
+}
+for (const status of [401, 403, 500]) {
+  const result = await scenario([Response.json({ code: status === 500 ? 500 : 5900000 }, { status })])
+  assert.equal(result.sent.length, 1)
+  assert.ok(result.error)
+  assert.deepEqual(result.switches, [])
+}
+for (const chain of [[], [() => search()]]) {
+  const now = Date.now()
+  const rate = await scenario([...chain, Response.json({ code: 4026 }, { status: 429, headers: { 'retry-after': '135' } })])
+  assert.equal(rate.error?.code, 'RATE_LIMIT')
+  assert.equal(rate.sent.length, chain.length + 1)
+  assert.deepEqual(rate.switches, [])
+  assert.equal(rate.limited.length, 1)
+  assert.equal(rate.limited[0][0], 'A')
+  assert.ok(rate.limited[0][2] >= now + 134_000 && rate.limited[0][2] <= Date.now() + 136_000)
+}
+
+for (const chain of [
+  [Response.json({ code: 5900000, usage: usageRow }, { status: 500 })],
+  [Response.json({ code: 4026, usage: usageRow }, { status: 400 })],
+  [jsonStream([['token_usage', usageRow], ['error', { code: 4026 }]])],
+  [jsonStream([['token_usage', usageRow], ['error', { code: 5900000 }]])],
+  [jsonStream([['token_usage', usageRow], ['error', { code: 4011, message: 'access_rejected [U002]' }]])],
+  [jsonStream([['token_usage', usageRow], ['context_config', { context_id: 'paid' }], call('ToolSearch', '{}'), completion]), denied],
+]) {
+  const result = await scenario(chain)
+  assert.ok(result.error)
+  assert.deepEqual(result.switches, [])
+  assert.equal(result.sent.length, chain.length)
+  assert.deepEqual(result.bills, [])
+  assert.deepEqual(result.output.filter(x => x.type === 'usage').map(x => x.usage), [
+    { inputTokens: 13, outputTokens: 5, totalTokens: 27, cacheReadTokens: 9 },
+  ])
+}
+for (const first of [['output_text_delta', { delta: 'visible' }], ['reasoning_delta', { delta: 'thought' }], invoke]) {
+  const result = await scenario([jsonStream([first, ['error', { code: 4026 }]])])
+  assert.equal(result.sent.length, 1)
+  assert.deepEqual(result.calls, [])
+  assert.ok(result.error)
+}
+for (const first of [Response.json({ code: 5900000 }, { status: 400 }), Response.json({ code: 5900000 }),
+  jsonStream([['error', { code: 5900000 }]]), Response.json({ code: 5900000 }, { status: 500 })]) {
+  const result = await scenario([first, v3ok])
+  assert.ifError(result.error)
+  assert.deepEqual(result.sent.map(r => r.pathname), [v5path, v3path])
+  assert.deepEqual(result.bills, [result.sent[1].body.session_id])
+}
+const viaLegacy = await scenario([
+  Response.json({ code: 5900000 }),
+  jsonStream([['output', { response: 'legacy' }], ['token_usage', { prompt_tokens: 30, completion_tokens: 3 }], ['done', { finish_reason: 'stop' }]]),
+], {}, { agentV3: false })
+assert.ifError(viaLegacy.error)
+assert.equal(viaLegacy.sent.length, 2)
+assert.match(viaLegacy.sent[1].pathname, /llm_(utils|raw)_chat$/)
+assert.ok(viaLegacy.sent[1].body.session_id)
+assert.deepEqual(viaLegacy.bills, [viaLegacy.sent[1].body.session_id])
+const paid = await scenario([
+  jsonStream([['context_config', { context_id: 'one' }], ['token_usage', usageRow], ['token_usage', usageRow],
+    call('ToolSearch', '{}'), completion]),
+  jsonStream([['output_text_delta', { delta: 'ok' }], ['token_usage', { prompt_tokens: 10, completion_tokens: 2, cache_read_input_tokens: 4 }],
+    ['request_completion', { status: 'completed' }]]),
+])
+assert.ifError(paid.error)
+assert.deepEqual(paid.output.find(x => x.type === 'usage').usage,
+  { inputTokens: 19, outputTokens: 7, totalTokens: 39, cacheReadTokens: 13 })
+assert.deepEqual(paid.bills, [])
+const noBill = await scenario([ok])
+assert.ifError(noBill.error)
+assert.deepEqual(noBill.bills, [], 'v5 never looks up the legacy derived key')
+
+const budgetError = () => jsonStream([['error', { code: 4026 }]])
+const httpBudgetError = () => Response.json({ code: 4026 }, { status: 400 })
+for (const chain of [[httpBudgetError, budgetError], [budgetError, httpBudgetError], [budgetError, denied]]) {
+  const result = await scenario(chain)
+  assert.equal(result.sent.length, 2)
+  assert.equal(result.error?.code, chain[1] === denied ? 'PERMISSION_DENIED' : 'INVALID_REQUEST')
+}
+const reset = await scenario([
+  jsonStream([['context_config', { context_id: 'stale' }], ['history', { history: { history_id: 'old' } }], ['error', { code: 4026 }]]),
+  () => search(), ok,
+], { system: 'KEEP-ME', messages: [{ role: 'user', content: [{ type: 'text', text: '测'.repeat(400_000) }] }] })
+assert.ifError(reset.error)
+assert.equal(reset.sent.length, 3)
+const [original, reduced, continued] = reset.sent.map(r => r.body)
+assert.notEqual(reduced.turn.conversation_id, original.turn.conversation_id)
+assert.match(reduced.input.user_message.messages[0].text_content, /^KEEP-ME/)
+assert.deepEqual(continued.turn, reduced.turn)
+assert.equal(continued.context_id, 'fresh')
+assert.deepEqual(continued.history_id_list, ['h-new'])
+assert.equal(reset.output.find(x => x.type === 'usage').usage.totalTokens, 120)
+const rounds = await scenario(Array.from({ length: 11 }, (_, i) => () => search('ctx', 'history-' + i, 's' + i)))
+assert.ok(rounds.error)
+assert.equal(rounds.sent.length, 10)
+
+// Cancellation while suspended between frames must reach the live upstream
+// reader and block the queued ToolSearch round. The same is true for loop guard.
+const bytes = new TextEncoder()
+const openBody = (data, cancel) => new Response(new ReadableStream({
+  start(c) { c.enqueue(bytes.encode(data)) },
+  cancel,
+}))
+const bounded = async promise => {
+  let timer
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('upstream did not stop')), 2000)
+    })])
+  } finally { clearTimeout(timer) }
+}
+for (const source of ['consumer', 'caller', 'loop']) {
+  const abort = new AbortController()
+  const dispatched = []
+  let cancelled = 0
+  const adapter = new TraeAdapter({
+    credentialRef: 'fixture', product: { ...TRAE, agentV5: true }, resolveCredential: async () => credential,
+    refresh: assert.fail,
+    fetchImpl: async (_, init) => {
+      dispatched.push(init.signal)
+      return openBody(sse([
+        ['reasoning_delta', { delta: source === 'loop' ? 'repeating reasoning without progress\n'.repeat(200) : 'thinking' }],
+        ['context_config', { context_id: 'queued' }], call('ToolSearch', '{}'), completion,
+      ]), () => { cancelled++ })
+    },
+  })
+  const output = []
+  await bounded((async () => {
+    try {
+      for await (const part of adapter.stream({ ...baseOptions, ...(source === 'caller' ? { signal: abort.signal } : {}) })) {
+        output.push(part)
+        if (source === 'consumer') break
+        if (source === 'caller') abort.abort()
+      }
+    } catch (e) {
+      assert.equal(source, 'caller')
+      assert.equal(e.name, 'AbortError')
+    }
+  })())
+  assert.equal(dispatched.length, 1, source)
+  assert.ok(dispatched[0].aborted, source)
+  assert.equal(cancelled, 1, source)
+  assert.equal(output.some(x => x.block?.type === 'tool-call'), false)
+  if (source === 'loop') assert.equal(output.at(-1).reason.failure.code, 'REASONING_LOOP')
+}
+let terminalCancels = 0
+const promptStop = await bounded(scenario([openBody(textStream, () => terminalCancels++)]))
+assert.ifError(promptStop.error)
+assert.equal(terminalCancels, 1)
+for (const response of [
+  new Response('event: history\ndata: ' + 'x'.repeat(1_048_577)),
+  jsonStream([['history', { history: { history_id: 'h'.repeat(257) } }], invoke, completion]),
+  new Response('x'.repeat(65_537), { status: 404 }),
+]) {
+  const limited = await scenario([response])
+  assert.ok(limited.error)
+  assert.equal(limited.sent.length, 1)
+  assert.deepEqual(limited.calls, [])
+}
+
+const { buildAgentV5Body, declaredAgentV5Tools, estimateAgentV5Tokens } = await import('../vendor/channel-pack/src/trae-agent-v5.ts')
+const budgetTools = declaredAgentV5Tools([{ ...tool, description: '测'.repeat(60_000) }])
+const budgetBody = buildAgentV5Body({
+  identity: { deviceId: 'fixture' }, model, system: 'important'.repeat(30_000),
+  messages: [{ role: 'user', content: '测'.repeat(350_000) + 'end' }],
+}, budgetTools)
+const trimmed = budgetBody.input.user_message.messages[0].text_content
+assert.ok(trimmed.startsWith('important'.repeat(30_000)))
+assert.match(trimmed, /end\n\n\[System note:/)
+assert.ok(estimateAgentV5Tokens(trimmed) + estimateAgentV5Tokens(JSON.stringify(budgetBody.run_context.capabilities)) <= 180_000)
+
+// Actual cross-origin redirect with loopback fixtures only. A 307 would forward
+// X-Ide-Token, X-Cloudide-Token and the POST body if default fetch were used.
+const { createServer } = await import('node:http')
+const listen = async server => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  return 'http://127.0.0.1:' + server.address().port
+}
+const leaks = [], origins = []
+const sink = createServer((req, res) => {
+  leaks.push(req.headers)
+  req.resume()
+  res.end('unexpected target')
+})
+const target = await listen(sink)
+const gateway = createServer((req, res) => {
+  origins.push(req.headers)
+  req.resume()
+  res.writeHead(307, { Location: target + '/foreign' })
+  res.end()
+})
+try {
+  const agentHost = await listen(gateway)
+  for (const agentV5 of [true, false]) {
+    const adapter = new TraeAdapter({
+      credentialRef: 'fixture', product: { ...TRAE, agentHost, agentV3: true, agentV5 },
+      resolveCredential: async () => credential, refresh: assert.fail,
+    })
+    await assert.rejects(() => collect(adapter, baseOptions), { code: 'PERMISSION_DENIED', status: 307 })
+  }
+  assert.equal(origins.length, 2)
+  assert.ok(origins.every(h => h['x-ide-token'] === credential.access_token))
+  assert.deepEqual(leaks, [])
+} finally {
+  gateway.close()
+  sink.close()
+}
+fs.rmSync(scratch, { recursive: true, force: true })
+console.log('ok  TRAE v5: strict tools, refusal/usage, retry isolation, loop/cancel, limits, 307 and billing')

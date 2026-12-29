@@ -2,28 +2,32 @@
  * Trae CN 3.4.44 agent-v5 原生对话通道（`POST /api/agent/v5/generate`）。
  *
  * 协议归因：请求模板、事件格式与 ToolSearch / DeferExecuteTool 工具发现循环
- * 移植自 MIT 许可的 `@magpie-community/opencode-trae-auth`（经 PR #162 整理），
+ * 移植自 MIT 许可的 `magpie-community/plugins` 的 `packages/trae`（经 dsh-connect-trae PR #162 整理），
  * 并复用本项目 `trae-agent-v3.ts` 的身份头与工具解包约定。请求体以明文 JSON
  * 发送（网关同时接受明文与官方客户端密文；实测 CN 网关明文返回 HTTP 200）。
  *
  * 与 `trae-agent-v3.ts` 一样直接产出 SOLO 命名的 SSE 事件（`output` /
- * `token_usage` / `done` / `error`），因此 `TraeAdapter.consumeSse` 无需改动。
+ * `token_usage` / `done`）。失败通过类型化错误向适配器传递，避免暴露上游原文。
  */
 import { randomBytes } from 'node:crypto'
+import { LlmError } from '@deepseek-ai/dsh-llm'
+import { readWithIdleTimeout } from './sse.js'
+import { observeTraePayload } from './trae.js'
+import { classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
+import { AgentHistoryIds } from './trae-agent-v3-history.js'
 import { buildAgentV3Headers, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
 import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
 export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 180_000
-const TRAE_AGENT_V5_MIN_BUDGET = 4_000
 const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10
 const TRAE_AGENT_V5_STALL_MS = 120_000
 const TOOL_DISCOVERY = new Set(['ToolSearch', 'DeferExecuteTool'])
 /**
  * v5 只允许直接调用 ToolSearch / DeferExecuteTool。扁平化的 DSH 历史里若
  * 出现过 bash/read 等直接调用，模型会模仿并调用未声明工具，上游静默丢弃
- * tool_call，只剩思考内容或回复“没有任务”。结尾固定附桥接说明。
+ * tool_call，只剩思考内容或回复“没有任务”。仅有工具时在结尾附桥接说明。
  */
 const V5_BRIDGE_NOTE = '\n\n[System note: This is a flattened transcript of an ongoing IDE session. Continue from the last message. If you need a tool, call ToolSearch first, then call DeferExecuteTool with {"toolName":"<name>","params":{...}}; never call tools such as bash/read/write directly by name. Do not reply with a generic request for a task; continue the user\'s work.]'
 
@@ -51,7 +55,6 @@ export interface AgentV5RequestOptions {
   reasoningEffort?: unknown
   imageIds?: readonly string[]
   signal?: AbortSignal | undefined
-  logger?: { warn?: (message: string) => void } | undefined
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -68,8 +71,9 @@ export function declaredAgentV5Tools(tools: unknown): Map<string, AgentV5Tool> {
     const record = asRecord(raw)
     if (record === undefined) continue
     const fn = asRecord(record['function']) ?? record
-    const name = String(fn['name'] ?? '').trim()
-    if (name === '' || out.has(name)) continue
+    const name = fn['name']
+    if (typeof name !== 'string' || !name || name.trim() !== name || TOOL_DISCOVERY.has(name)) continue
+    if (out.has(name)) invalidTool()
     const params = fn['parameters']
     out.set(name, {
       name,
@@ -80,24 +84,16 @@ export function declaredAgentV5Tools(tools: unknown): Map<string, AgentV5Tool> {
   return out
 }
 
-const normName = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+function invalidTool(): never {
+  throw new LlmError('trae: 无法确认工具声明、调用编号或完整参数。', 'TOOL_ARGUMENTS_INVALID')
+}
 
-function resolveDeclared(tools: Map<string, AgentV5Tool>, raw: string, loose = false): AgentV5Tool | undefined {
-  const key = raw.trim()
-  if (key === '') return undefined
-  const hit = tools.get(key) ?? [...tools.values()].find(t => t.name.toLowerCase() === key.toLowerCase())
-  if (hit !== undefined) return hit
-  if (loose) {
-    const n = normName(key)
-    if (n.length >= 2) {
-      const near = [...tools.values()].filter(t => {
-        const xn = normName(t.name)
-        return xn.includes(n) || n.includes(xn)
-      })
-      if (near.length === 1) return near[0]
-    }
-  }
-  return undefined
+/** The sole alias is the protocol's client_ prefix. Ambiguity fails closed. */
+function resolveDeclared(tools: Map<string, AgentV5Tool>, raw: string): AgentV5Tool | undefined {
+  const exact = tools.get(raw)
+  const alias = raw.startsWith('client_') ? tools.get(raw.slice(7)) : undefined
+  if (exact && alias) invalidTool()
+  return exact ?? alias
 }
 
 function textOfContent(content: unknown): string {
@@ -197,9 +193,7 @@ export function flattenAgentV5Messages(messages: readonly unknown[]): string {
  * 占位提示替换；仍超限再截断尾部，避免 v5 因无历史前缀可压缩而回 4026。
  */
 export function fitAgentV5Prompt(messages: readonly unknown[], prompt: string, budget: number): string {
-  if (estimateAgentV5Tokens(prompt) <= budget || messages.length <= 1) {
-    return estimateAgentV5Tokens(prompt) <= budget ? prompt : tailWithinBudget(prompt, budget)
-  }
+  if (estimateAgentV5Tokens(prompt) <= budget) return prompt
   const sys: unknown[] = []
   const rest: unknown[] = []
   for (const m of messages) {
@@ -228,11 +222,9 @@ export function fitAgentV5Prompt(messages: readonly unknown[], prompt: string, b
   }
   if (estimateAgentV5Tokens(out) <= budget) return out
   const sysText = flattenAgentV5Messages(sys)
-  const sysTokens = estimateAgentV5Tokens(sysText)
-  if (sysText !== '' && sysTokens <= budget / 2) {
-    return `${sysText}\n\n${tailWithinBudget(out, budget - sysTokens - 20)}`
-  }
-  return tailWithinBudget(out, budget)
+  const leftForTail = budget - estimateAgentV5Tokens(sysText) - 2
+  if (leftForTail < 1) throw new LlmError('trae: system 指令超过 v5 输入预算。', 'INVALID_REQUEST')
+  return sysText + tailWithinBudget(flattenAgentV5Messages(rest), leftForTail)
 }
 
 function effortLevel(effort: unknown): string {
@@ -245,7 +237,7 @@ function effortLevel(effort: unknown): string {
 
 function normalizeV5Model(model: string): string {
   const raw = model.trim().replace(/^trae-cn\//i, '')
-  const cfg = V5_MODEL_ALIAS[raw] ?? raw
+  const cfg = Object.hasOwn(V5_MODEL_ALIAS, raw) ? V5_MODEL_ALIAS[raw]! : raw
   return cfg === '' ? TRAE_AGENT_V5_DEFAULT_MODEL : cfg
 }
 
@@ -270,17 +262,8 @@ export function buildAgentV5Body(
   const rawMessages = system === ''
     ? options.messages
     : [{ role: 'system', content: system }, ...options.messages]
-  let toolChars = 0
-  for (const fn of tools.values()) toolChars += fn.name.length + fn.description.length + fn.parameters.length
-  let budget = TRAE_AGENT_V5_INPUT_TOKEN_BUDGET - Math.ceil(toolChars * 0.35) - 200
-  if (scale !== 1) budget = Math.round(Math.max(budget, TRAE_AGENT_V5_MIN_BUDGET) * scale)
-  budget = Math.max(budget, TRAE_AGENT_V5_MIN_BUDGET)
-  const noteTokens = estimateAgentV5Tokens(V5_BRIDGE_NOTE)
-  const fitBudget = budget > noteTokens + 1000 ? budget - noteTokens : budget
-  const prompt = fitAgentV5Prompt(rawMessages, flattenAgentV5Messages(rawMessages), fitBudget) + V5_BRIDGE_NOTE
-
-  const t = JSON.parse(TRAE_AGENT_V5_TEMPLATE_JSON) as Record<string, any>
   const umid = randomBytes(12).toString('hex')
+  const t = JSON.parse(TRAE_AGENT_V5_TEMPLATE_JSON.replaceAll('PLACEHOLDER_USER_MESSAGE_ID', umid)) as Record<string, any>
   t['turn'] = {
     user_message_id: umid,
     conversation_id: randomBytes(32).toString('hex'),
@@ -291,23 +274,6 @@ export function buildAgentV5Body(
   agent['model_name'] = model
   agent['config_name'] = model
   t['options']['reasoning_effort_level'] = effortLevel(options.reasoningEffort)
-
-  const um = t['input']['user_message']
-  um['messages'] = [
-    { type: 'text', text_content: prompt },
-    ...(options.imageIds ?? []).map(image_id => ({ type: 'image', image_id })),
-  ]
-  t['history_id_list'] = []
-
-  const rc = t['run_context']['base_render_context']['render_context']
-  const variables = JSON.parse(String(rc['variables'])) as Record<string, unknown>
-  const clock = beijingClock()
-  variables['input'] = prompt
-  variables['raw_input'] = prompt
-  variables['unique_user_id'] = options.identity.deviceId
-  variables['date'] = clock.date
-  variables['current_time'] = clock.stamp
-  rc['variables'] = JSON.stringify(variables)
 
   const cap = t['run_context']['capabilities']
   if (tools.size > 0) {
@@ -331,6 +297,29 @@ export function buildAgentV5Body(
     cap['mcp_tool_names'] = {}
     cap['mcp_tools'] = []
   }
+
+  const note = tools.size ? V5_BRIDGE_NOTE : ''
+  const budget = Math.floor(TRAE_AGENT_V5_INPUT_TOKEN_BUDGET * scale) - 200
+    - estimateAgentV5Tokens(JSON.stringify(cap)) - estimateAgentV5Tokens(note)
+  if (budget < 1) throw new LlmError('trae: 工具声明超过 v5 输入预算。', 'INVALID_REQUEST')
+  const prompt = fitAgentV5Prompt(rawMessages, flattenAgentV5Messages(rawMessages), budget) + note
+  const um = t['input']['user_message']
+  um['messages'] = [
+    { type: 'text', text_content: prompt },
+    ...(options.imageIds ?? []).map(image_id => ({ type: 'image', image_id })),
+  ]
+  t['history_id_list'] = []
+
+  const rc = t['run_context']['base_render_context']['render_context']
+  const variables = JSON.parse(String(rc['variables'])) as Record<string, unknown>
+  const clock = beijingClock()
+  variables['input'] = prompt
+  variables['raw_input'] = prompt
+  variables['unique_user_id'] = options.identity.deviceId
+  variables['date'] = clock.date
+  variables['current_time'] = clock.stamp
+  rc['variables'] = JSON.stringify(variables)
+
   return t
 }
 
@@ -339,7 +328,7 @@ function toolSearchResultText(names: unknown, tools: Map<string, AgentV5Tool>): 
   const items: string[] = []
   const seen = new Set<string>()
   for (const rawName of list) {
-    const fn = resolveDeclared(tools, String(rawName ?? ''), true)
+    const fn = resolveDeclared(tools, String(rawName ?? ''))
     if (fn === undefined || seen.has(fn.name)) continue
     seen.add(fn.name)
     let pretty = fn.parameters
@@ -357,435 +346,425 @@ function toolSearchResultText(names: unknown, tools: Map<string, AgentV5Tool>): 
   return `Found ${items.length} tool(s). Use DeferExecuteTool to invoke them.\n\n` + items.join('\n\n')
 }
 
-function mergeDeep(dst: Record<string, unknown>, src: Record<string, unknown>): Record<string, unknown> {
-  for (const [k, v] of Object.entries(src)) {
-    const cur = dst[k]
-    if (typeof v === 'string') dst[k] = typeof cur === 'string' && cur !== '' ? (v.startsWith(cur) ? v : cur + v) : v
-    else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-      dst[k] = mergeDeep(cur !== null && typeof cur === 'object' && !Array.isArray(cur) ? cur as Record<string, unknown> : {}, v as Record<string, unknown>)
-    } else dst[k] = v
-  }
-  return dst
+const MAX_ARGS_BYTES = 256 * 1024
+const MAX_FRAME_BYTES = 1024 * 1024
+const MAX_ERROR_BYTES = 64 * 1024
+const MAX_CALLS = 128
+
+// Parse only the reassembled object. JSON.parse accepts duplicate keys, so
+// additionally check the original key tokens (including escaped spellings).
+// No property assignment or recursive merge of untrusted objects is needed.
+function toolArguments(json: string): Record<string, unknown> {
+  if (Buffer.byteLength(json) > MAX_ARGS_BYTES) invalidTool()
+  let value: Record<string, unknown> | undefined
+  try { value = asRecord(JSON.parse(json)) } catch { invalidTool() }
+  if (!value) invalidTool()
+  validateToolKeys(json)
+  return value
 }
 
-function mergeToolArgs(pieces: readonly string[]): Record<string, unknown> {
-  try {
-    const whole = JSON.parse(pieces.join('')) as unknown
-    if (whole !== null && typeof whole === 'object' && !Array.isArray(whole)) return whole as Record<string, unknown>
-  } catch { /* streamed fragments */ }
-  let out: Record<string, unknown> = {}
-  for (const p of pieces) {
-    try {
-      const o = JSON.parse(p) as unknown
-      if (o !== null && typeof o === 'object' && !Array.isArray(o)) out = mergeDeep(out, o as Record<string, unknown>)
-    } catch { /* partial fragment */ }
+function validateToolKeys(json: string): void {
+  const keys: Set<string>[] = []
+  for (const match of json.matchAll(/"(?:\\.|[^"\\])*"\s*:?|[{}\[\]]/g)) {
+    const token = match[0]
+    if (token === '{' || token === '[') {
+      if (keys.length >= 32) invalidTool()
+      keys.push(new Set())
+    } else if (token === '}' || token === ']') {
+      keys.pop()
+    } else if (token.endsWith(':')) {
+      const key: string = JSON.parse(token.slice(0, -1))
+      const current = keys.at(-1)!
+      if (current.has(key) || key === '__proto__' || key === 'constructor' || key === 'prototype') invalidTool()
+      current.add(key)
+    }
   }
-  return out
 }
 
-interface ParsedCall {
+interface Slot {
   id: string
   name: string
-  args: Record<string, unknown>
+  pieces: string[]
 }
 
-function unwrapCalls(
-  parsed: readonly ParsedCall[],
-  tools: Map<string, AgentV5Tool>,
-): { real: Array<{ index: number, id: string, type: 'function', function: { name: string, arguments: string } }>, searches: ParsedCall[] } {
-  const realCalls: Array<{ index: number, id: string, type: 'function', function: { name: string, arguments: string } }> = []
-  const searches: ParsedCall[] = []
-  for (const c of parsed) {
-    if (c.name === 'ToolSearch') {
-      searches.push(c)
+function oneField(args: Record<string, unknown>, names: string[]): unknown {
+  const keys = names.filter(key => Object.hasOwn(args, key))
+  if (keys.length !== 1) invalidTool()
+  return args[keys[0]!]
+}
+
+/** Validate the entire batch before emitting even one executable call. */
+function unwrapCalls(slots: Map<string, Slot>, tools: Map<string, AgentV5Tool>) {
+  const real: Array<{ index: number; id: string; type: 'function'; function: { name: string; arguments: string } }> = []
+  const searches: Array<{ id: string; args: Record<string, unknown> }> = []
+  if (!slots.size || !tools.size) invalidTool()
+  for (const { id, name, pieces } of slots.values()) {
+    let args = toolArguments(pieces.join(''))
+    if (name === 'ToolSearch') {
+      searches.push({ id, args })
       continue
     }
-    if (c.name === 'DeferExecuteTool') {
-      const tn = String(c.args['toolName'] ?? c.args['tool_name'] ?? c.args['name'] ?? '').trim()
-      let params: unknown = c.args['params'] ?? c.args['arguments'] ?? c.args['input'] ?? c.args['args'] ?? {}
-      if (typeof params === 'string') {
-        try { params = JSON.parse(params) as unknown } catch { params = { input: params } }
-      }
-      const declared = resolveDeclared(tools, tn)
-      const resolvedName = declared?.name ?? tn.replace(/^client_/, '')
-      if (resolvedName === '' || TOOL_DISCOVERY.has(resolvedName)) continue
-      const resolvedArgs = params !== null && typeof params === 'object' && !Array.isArray(params)
-        ? params as Record<string, unknown>
-        : {}
-      realCalls.push({
-        index: realCalls.length,
-        id: c.id || `call_${randomBytes(8).toString('hex')}`,
-        type: 'function',
-        function: { name: resolvedName, arguments: JSON.stringify(resolvedArgs) },
-      })
-      continue
+    let target: unknown = name
+    if (name === 'DeferExecuteTool') {
+      target = oneField(args, ['toolName', 'tool_name', 'name'])
+      const params = oneField(args, ['params', 'arguments', 'input', 'args'])
+      args = typeof params === 'string' ? toolArguments(params) : asRecord(params) ?? invalidTool()
     }
-    const declared = resolveDeclared(tools, c.name)
-    const resolvedName = declared?.name ?? (c.name.startsWith('client_') ? c.name.slice(7) : c.name)
-    realCalls.push({
-      index: realCalls.length,
-      id: c.id || `call_${randomBytes(8).toString('hex')}`,
-      type: 'function',
-      function: { name: resolvedName, arguments: JSON.stringify(c.args) },
-    })
+    if (typeof target !== 'string' || TOOL_DISCOVERY.has(target)) invalidTool()
+    const declared = resolveDeclared(tools, target) ?? invalidTool()
+    real.push({ index: real.length, id, type: 'function',
+      function: { name: declared.name, arguments: JSON.stringify(args) } })
   }
-  return { real: realCalls, searches }
+  if (searches.length && real.length) invalidTool()
+  return { real, searches }
 }
 
-function shouldFallbackV5(status: number, body: string): boolean {
-  if (status === 429 || /4011|access_rejected/i.test(body)) return false
-  if (status === 400 || status === 404 || status >= 500 || status === 401 || status === 403) return true
-  return /"code"\s*:\s*"?5900000"?|5900000/.test(body)
-}
-
-function usageNumber(row: Record<string, unknown>, keys: readonly string[]): number {
-  for (const key of keys) {
-    const value = Number(row[key])
-    if (Number.isFinite(value) && value > 0) return value
+function toolContinuation(
+  base: Record<string, unknown>, contextId: string, history: AgentHistoryIds,
+  searches: Array<{ id: string; args: Record<string, unknown> }>, tools: Map<string, AgentV5Tool>,
+) {
+  if (!contextId || !history.valid) throw new LlmError('trae: 缺少可用的 v5 工具上下文。', 'STREAM_CUT')
+  let bytes = 0
+  const results = searches.map(({ id, args }) => {
+    const content = toolSearchResultText(args.tool_names ?? args.names ?? args.tool_name ?? args.query ?? [], tools)
+    bytes += Buffer.byteLength(content)
+    if (bytes > MAX_FRAME_BYTES) invalidTool()
+    return { tool_call_id: id, tool_name: 'ToolSearch', status: 'success', content, is_truncated: false }
+  })
+  return {
+    context_id: contextId,
+    history_id_list: history.values(),
+    input: { tool_results: { results, materials: { goal: { reason: 4 }, session_initial_items: null } } },
+    turn_context: base.turn_context,
+    options: base.options,
+    render_state: base.render_state,
+    turn: base.turn,
+    biz_context: base.biz_context,
+    compaction_capabilities: base.compaction_capabilities,
+    output_length_recovery_supported: true,
+    trustlayer_context: {},
   }
-  return 0
 }
 
-interface V5StreamContext {
-  url: string
-  identity: AgentV3Identity
-  hints: AgentV3DeviceHints
-  tools: Map<string, AgentV5Tool>
-  baseTurn: Record<string, any>
-  signal: AbortSignal | undefined
-  fetchImpl: typeof fetch
-  modelLabel: string
-  logger?: { warn?: (message: string) => void } | undefined
-  retrySmallerBudget?: (() => Promise<Response | undefined>) | undefined
+type V5Frame = { event: string; row: Record<string, unknown> }
+const malformed = () => new LlmError('trae: v5 响应不完整或超出协议限制。', 'STREAM_CUT')
+
+function parseFrame(part: string, httpError: boolean): V5Frame | undefined {
+  if (!part.trim()) return
+  let event = ''
+  let data = ''
+  if (part.trimStart().startsWith('{')) {
+    data = part
+    event = 'error'
+  } else {
+    for (const line of part.split(/\r?\n/)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim()
+      if (line.startsWith('data:')) data += line.slice(5).trimStart()
+    }
+    if (!data && !event && part.trimStart().startsWith(':')) return
+    if (!data && httpError) return { event: 'error', row: { message: part } }
+  }
+  if (!data && !event) return
+  if ((httpError || event === 'error') && Buffer.byteLength(part) > MAX_ERROR_BYTES) throw malformed()
+  let row: Record<string, unknown> | undefined
+  try { row = asRecord(JSON.parse(data)) } catch {
+    if (event === 'tool_call_delta') invalidTool()
+    throw malformed()
+  }
+  if (!row) throw malformed()
+  event ||= String(row.event ?? row.type ?? '')
+  if (event === 'tool_call_delta' || event === 'request_completion') validateToolKeys(data)
+  return { event, row }
 }
 
-function errorCodeOf(value: unknown): number | string | undefined {
-  if (typeof value === 'number' || typeof value === 'string') return value
-  return undefined
-}
-
-function parseErrorCode(text: string): number | string | undefined {
+/** Drain complete frames already received alongside a terminal (notably usage),
+ * then cancel the body immediately, even on a persistent connection. */
+async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGenerator<V5Frame> {
+  const reader = response.body?.getReader()
+  if (!reader) {
+    if (response.ok) throw malformed()
+    return
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let pending = ''
+  let received = 0
+  let terminal = false
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener('abort', cancel, { once: true })
   try {
-    const row = asRecord(JSON.parse(text))
-    if (row !== undefined) return errorCodeOf(row['code'])
-  } catch { /* non-json */ }
-  return undefined
+    const errorBody = !response.ok || /application\/json/i.test(response.headers.get('content-type') ?? '')
+    const deadline = Date.now() + 5000
+    while (!terminal) {
+      const timeout = errorBody || pending.trimStart().startsWith('{') ? deadline - Date.now() : TRAE_AGENT_V5_STALL_MS
+      if (timeout <= 0) throw malformed()
+      const result = await readWithIdleTimeout(reader, timeout, 'trae-v5', signal)
+      received += result.value?.byteLength ?? 0
+      if (errorBody && received > MAX_ERROR_BYTES) throw malformed()
+      pending += decoder.decode(result.value, { stream: !result.done })
+      const json = pending.trimStart().startsWith('{')
+      if (json && Buffer.byteLength(pending) > MAX_ERROR_BYTES) throw malformed()
+      if (json) {
+        if (!pending.trimEnd().endsWith('}') && !result.done) continue
+        let row: Record<string, unknown> | undefined
+        try { row = asRecord(JSON.parse(pending)) } catch {
+          if (!result.done) continue // A chunk may end at a nested closing brace.
+        }
+        if (!row) throw malformed()
+        yield { event: 'error', row }
+        break
+      }
+      if (result.done) pending += '\n\n'
+      let offset = 0
+      for (const sep of pending.matchAll(/\r?\n[ \t]*\r?\n/g)) {
+        const part = pending.slice(offset, sep.index)
+        offset = sep.index! + sep[0].length
+        if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed()
+        const frame = parseFrame(part, !response.ok)
+        if (!frame) continue
+        const code = Number(frame.row.code ?? frame.row.Code ?? asRecord(frame.row.data)?.code)
+        if (frame.event === 'request_completion' || frame.event === 'error' || frame.row.error
+          || asRecord(frame.row.ResponseMetadata)?.Error || (code > 0 && code !== 200)) {
+          terminal = true
+        }
+        yield frame
+      }
+      pending = pending.slice(offset)
+      if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed()
+      if (terminal && pending.trim()) {
+        const tail = parseFrame(pending, !response.ok)
+        if (tail) yield tail
+      }
+      if (result.done) break
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    cancel()
+    reader.releaseLock()
+  }
 }
 
-/**
- * 把 v5 响应流（含内部 ToolSearch 续轮）转成本项目消费的 SOLO 命名 SSE。
- */
-function translateV5Response(initial: Response, context: V5StreamContext): Response {
-  const encoder = new TextEncoder()
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      let closed = false
-      let emittedVisible = false
-      const emit = (event: string, data: unknown): void => {
-        if (closed) return
-        if (event === 'output') emittedVisible = true
-        try {
-          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
-        } catch { closed = true }
-      }
-      const emitError = (message: string, code?: unknown): void => {
-        const normalized = errorCodeOf(code)
-        emit('error', { ...(normalized === undefined ? {} : { code: normalized }), message })
-      }
-
-      try {
-        let resp = initial
-        let ctxId = ''
-        const historyIds: string[] = []
-        let aggUsage: Record<string, number> | undefined
-        const addUsage = (u: Record<string, unknown>): void => {
-          const prompt = usageNumber(u, ['prompt_tokens', 'input_tokens', 'promptTokens', 'inputTokens'])
-          const completion = usageNumber(u, ['completion_tokens', 'output_tokens', 'completionTokens', 'outputTokens'])
-          const reasoning = usageNumber(u, ['reasoning_tokens', 'reasoningTokens'])
-          if (aggUsage === undefined) {
-            aggUsage = { prompt_tokens: prompt, completion_tokens: completion, reasoning_tokens: reasoning }
-          } else {
-            aggUsage['completion_tokens']! += completion
-            aggUsage['reasoning_tokens']! += reasoning
-            aggUsage['prompt_tokens'] = Math.max(aggUsage['prompt_tokens']!, prompt)
-          }
-          aggUsage['total_tokens'] = aggUsage['prompt_tokens']! + aggUsage['completion_tokens']!
-        }
-
-        for (let round = 0; round < TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS; round += 1) {
-          const reader = resp.body?.getReader()
-          if (reader === undefined) {
-            emitError('Trae v5 returned an empty stream body')
-            closed = true
-            controller.close()
-            return
-          }
-          const decoder = new TextDecoder()
-          let buf = ''
-          let eventName = ''
-          let dataLines: string[] = []
-          const slots = new Map<string, { id: string, name: string, pieces: string[] }>()
-          let finishReason = ''
-          let streamErr: { code?: unknown, message: string } | undefined
-          let lastProgress = Date.now()
-          let stalled = false
-
-          const handleFrame = (): void => {
-            if (dataLines.length === 0) { eventName = ''; return }
-            const raw = dataLines.join('\n')
-            dataLines = []
-            let d: Record<string, unknown> = {}
-            try {
-              const parsed = JSON.parse(raw) as unknown
-              if (asRecord(parsed) !== undefined) d = parsed as Record<string, unknown>
-            } catch { eventName = ''; return }
-            const ev = eventName || String(d['event'] ?? d['type'] ?? '')
-            eventName = ''
-            lastProgress = Date.now()
-            if (ev === 'error') {
-              streamErr = { code: d['code'], message: String(d['message'] ?? d['msg'] ?? 'Trae v5 returned an error') }
-            } else if (ev === 'context_config') {
-              if (ctxId === '' && d['context_id']) ctxId = String(d['context_id'])
-            } else if (ev === 'history') {
-              const hid = asRecord(d['history'])?.['history_id']
-              if (hid !== undefined && !historyIds.includes(String(hid))) historyIds.push(String(hid))
-            } else if (ev === 'reasoning_delta') {
-              const delta = String(d['delta'] ?? '')
-              if (delta !== '') emit('output', { reasoning_content: delta })
-            } else if (ev === 'output_text_delta') {
-              const delta = String(d['delta'] ?? '')
-              if (delta !== '') emit('output', { response: delta })
-            } else if (ev === 'tool_call_delta') {
-              const id = String(d['tool_call_id'] ?? d['id'] ?? '')
-              const slot = slots.get(id) ?? { id, name: '', pieces: [] as string[] }
-              slots.set(id, slot)
-              if (d['tool_name']) slot.name = String(d['tool_name'])
-              if (typeof d['arguments_delta'] === 'string') slot.pieces.push(d['arguments_delta'])
-            } else if (ev === 'token_usage') {
-              addUsage(d)
-            } else if (ev === 'request_completion') {
-              const status = String(d['status'] ?? 'completed')
-              finishReason = String(d['finish_reason'] ?? d['stop_reason'] ?? (status === 'completed' ? 'stop' : ''))
-            }
-          }
-
-          try {
-            for (;;) {
-              let timer: ReturnType<typeof setTimeout> | undefined
-              const next = await Promise.race([
-                reader.read(),
-                new Promise<never>((_, reject) => {
-                  timer = setTimeout(() => reject(new Error('v5-idle-timeout')), Math.max(1_000, TRAE_AGENT_V5_STALL_MS - (Date.now() - lastProgress)))
-                }),
-              ]).finally(() => { if (timer !== undefined) clearTimeout(timer) }).catch((error: unknown) => {
-                if (error instanceof Error && error.message === 'v5-idle-timeout') return { done: true as const, value: undefined }
-                throw error
-              })
-              if (next.done) { stalled = finishReason === '' && streamErr === undefined; break }
-              buf += decoder.decode(next.value, { stream: true })
-              let idx = buf.indexOf('\n')
-              while (idx >= 0) {
-                const line = buf.slice(0, idx).replace(/\r$/, '')
-                buf = buf.slice(idx + 1)
-                idx = buf.indexOf('\n')
-                if (line === '') handleFrame()
-                else if (!line.startsWith(':')) {
-                  if (line.startsWith('event:')) eventName = line.slice(6).trim()
-                  else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''))
-                }
-              }
-              if (streamErr !== undefined) break
-            }
-            if (buf !== '') {
-              const line = buf.replace(/\r$/, '')
-              buf = ''
-              if (line === '') handleFrame()
-              else if (!line.startsWith(':')) {
-                if (line.startsWith('event:')) eventName = line.slice(6).trim()
-                else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''))
-              }
-            }
-            if (!stalled) handleFrame()
-          } finally {
-            try { await reader.cancel() } catch { /* already closed */ }
-          }
-
-          if (streamErr !== undefined) {
-            const is4026 = String(streamErr.code ?? '') === '4026'
-            if (is4026 && !emittedVisible && context.retrySmallerBudget !== undefined) {
-              const retryFn = context.retrySmallerBudget
-              context.retrySmallerBudget = undefined
-              const retried = await retryFn()
-              if (retried !== undefined && retried.ok) {
-                resp = retried
-                round = -1
-                continue
-              }
-            }
-            emitError(streamErr.message, streamErr.code)
-            closed = true
-            controller.close()
-            return
-          }
-          if (stalled || finishReason === '') {
-            emitError(`Trae v5 模型未在限定时间内给出有效回复（${context.modelLabel}）`, 'V5_STALL')
-            closed = true
-            controller.close()
-            return
-          }
-
-          const parsedCalls: ParsedCall[] = [...slots.values()]
-            .filter(s => s.name !== '')
-            .map(s => ({ id: s.id, name: s.name, args: mergeToolArgs(s.pieces) }))
-          const { real, searches } = unwrapCalls(parsedCalls, context.tools)
-
-          if (finishReason === 'tool_calls' && searches.length > 0 && real.length === 0) {
-            if (ctxId === '') {
-              emitError('Trae v5 未返回用于续轮的 context_id')
-              closed = true
-              controller.close()
-              return
-            }
-            const results = searches.map(c => {
-              const a = c.args
-              const names = Array.isArray(a['tool_names']) ? a['tool_names']
-                : Array.isArray(a['names']) ? a['names']
-                : a['tool_name'] !== undefined ? [a['tool_name']]
-                : a['query'] !== undefined ? [a['query']] : []
-              return {
-                tool_call_id: c.id || `call_${randomBytes(8).toString('hex')}`,
-                tool_name: 'ToolSearch',
-                status: 'success',
-                content: toolSearchResultText(names, context.tools),
-                is_truncated: false,
-              }
-            })
-            const base = context.baseTurn
-            const payload = {
-              context_id: ctxId,
-              history_id_list: [...historyIds],
-              input: { tool_results: { results, materials: { goal: { reason: 4 }, session_initial_items: null } } },
-              turn_context: base['turn_context'],
-              options: base['options'],
-              render_state: base['render_state'],
-              turn: base['turn'],
-              biz_context: base['biz_context'],
-              compaction_capabilities: base['compaction_capabilities'],
-              output_length_recovery_supported: true,
-              trustlayer_context: {},
-            }
-            let nextRes: Response
-            try {
-              nextRes = await context.fetchImpl(context.url, {
-                method: 'POST',
-                headers: buildAgentV3Headers(context.identity, context.hints),
-                body: JSON.stringify(payload),
-                signal: context.signal ?? AbortSignal.timeout(180_000),
-              })
-            } catch (error) {
-              emitError(`Trae v5 工具发现续轮失败：${error instanceof Error ? error.message : String(error)}`)
-              closed = true
-              controller.close()
-              return
-            }
-            if (!nextRes.ok) {
-              const text = (await nextRes.text().catch(() => '')).slice(0, 1024)
-              emitError(text || `HTTP ${nextRes.status}`, parseErrorCode(text))
-              closed = true
-              controller.close()
-              return
-            }
-            resp = nextRes
-            continue
-          }
-
-          if (real.length > 0) {
-            emit('output', { tool_calls: real })
-            if (aggUsage !== undefined) emit('token_usage', aggUsage)
-            emit('done', { finish_reason: finishReason === 'length' || finishReason === 'content_filter' ? finishReason : 'tool_calls' })
-          } else {
-            if (aggUsage !== undefined) emit('token_usage', aggUsage)
-            emit('done', { finish_reason: finishReason || 'stop' })
-          }
-          closed = true
-          controller.close()
-          return
-        }
-        emitError('Trae v5 工具发现轮次超出上限')
-      } catch (error) {
-        emitError(`Trae v5 流读取错误：${error instanceof Error ? error.message : String(error)}`)
-      } finally {
-        if (!closed) {
-          closed = true
-          try { controller.close() } catch { /* closed */ }
-        }
-      }
-    },
-  })
-  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+/** Carries only classified metadata across the adapter boundary. Raw upstream
+ * messages, signed URLs, request headers and credentials never leave this parser. */
+export class AgentV5Refusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: number | undefined,
+    readonly kind: TraeErrorKind,
+    readonly retryAfter: string | null,
+    readonly action: 'stop' | 'fallback' | 'reduce',
+    readonly committed: boolean,
+  ) {
+    super('trae: agent-v5 ' + (kind === 'access-rejected' ? 'access_rejected [U002]' : kind)
+      + ' (HTTP ' + status + (code === undefined ? '' : ', code=' + code) + ')')
+  }
 }
 
-/**
- * 发送一次 v5 对话。返回：
- * - `Response`：v5 成功（已翻译为 SOLO SSE）或需要原样交给上层分类的错误响应；
- * - `undefined`：v5 路由/模型不可用，调用方应回退 agent-v3 或旧通道。
- */
-export async function runAgentV5(options: AgentV5RequestOptions): Promise<Response | undefined> {
-  const url = `${options.origin}${TRAE_AGENT_V5_PATH}`
+function refusal(response: Response, row: Record<string, unknown>, committed: boolean): AgentV5Refusal {
+  const fields = traeErrorFields(row)
+  const { code, message = '' } = fields
+  const nested = asRecord(row.error) ?? asRecord(asRecord(row.ResponseMetadata)?.Error)
+  const embedded = Number(nested?.status ?? nested?.status_code ?? row.status_code ?? row.statusCode
+    ?? (Number.isInteger(Number(row.status)) ? row.status : undefined) ?? traeEmbeddedClientStatus(message) ?? code)
+  const status = ![401, 403, 429].includes(response.status) && Number.isInteger(embedded) && embedded >= 400 && embedded < 600
+    ? embedded : response.status
+  const kind = classifyTraeFields(status, fields)
+  const retry = response.headers.get('retry-after') ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? '')
+  const retryAfter = /^\d{1,9}$/.test(retry) || (retry.length < 64 && Number.isFinite(Date.parse(retry))) ? retry : null
+  let action: AgentV5Refusal['action'] = 'stop'
+  // A specific unsupported route or budget error is required. HTTP 401/403,
+  // quota, explicit rejection and rate limits always take priority.
+  if (!committed && (status < 300 || [400, 404, 405, 422, 501].includes(status) || (status >= 500 && code === 5900000))
+    && ['none', 'client', 'not-found', 'server'].includes(kind) && code !== 1001
+    && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
+    if (code === 4026) action = 'reduce'
+    else if (code === 5900000 || ([404, 405, 501].includes(status) && (code === undefined || code === status))) action = 'fallback'
+  }
+  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed)
+}
+
+const encoder = new TextEncoder()
+const eventBytes = (event: string, data: unknown) =>
+  encoder.encode('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n')
+
+const usageKeys = ['prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cache_read_input_tokens', 'total_tokens'] as const
+type Counts = Record<string, number>
+
+/** Each upstream generation reports cumulative values. Send cumulative totals
+ * to SOLO immediately so cancellation or a later error still settles the turn. */
+function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, previous: Counts, current: Counts, mark: () => void) {
+  let updated = false
+  observeTraePayload(row, tokenEvent, usage => {
+    for (const key of usageKeys) {
+      const n = Number(usage[key])
+      if (Number.isSafeInteger(n) && n > (current[key] ?? 0)) {
+        current[key] = n
+        updated = true
+        mark()
+      }
+    }
+  }, mark)
+  if (!updated) return
+  const total: Counts = {}
+  for (const key of usageKeys) total[key] = (previous[key] ?? 0) + (current[key] ?? 0)
+  total.total_tokens = Math.max(total.total_tokens!, total.prompt_tokens! + total.completion_tokens!)
+  return total
+}
+
+async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal): AsyncGenerator<Uint8Array> {
   const tools = declaredAgentV5Tools(options.tools)
-  const sendWithScale = async (scale: number): Promise<{ response: Response, body: Record<string, unknown> }> => {
-    const body = buildAgentV5Body(options, tools, scale)
-    const response = await options.fetchImpl(url, {
-      method: 'POST',
-      headers: buildAgentV3Headers(options.identity, options.hints),
-      body: JSON.stringify(body),
-      signal: options.signal ?? AbortSignal.timeout(180_000),
-    })
-    return { response, body }
-  }
-
-  let sent = await sendWithScale(1)
-  if (!sent.response.ok) {
-    let text = await sent.response.text().catch(() => '')
-    if (/\b4026\b/.test(text) || /"code"\s*:\s*"?4026"?/.test(text)) {
-      try {
-        const retried = await sendWithScale(0.5)
-        sent = retried
-        if (!retried.response.ok) text = await retried.response.text().catch(() => '')
-      } catch { /* keep original error */ }
-    }
-    if (!sent.response.ok) {
-      if (shouldFallbackV5(sent.response.status, text)) return undefined
-      const headers = new Headers(sent.response.headers)
-      headers.delete('content-encoding')
-      headers.delete('content-length')
-      headers.delete('transfer-encoding')
-      if (!headers.has('content-type')) headers.set('content-type', 'application/json')
-      return new Response(text, {
-        status: sent.response.status,
-        statusText: sent.response.statusText,
-        headers,
+  let committed = false
+  const mark = () => { committed = true }
+  // A budget retry is a completely new conversation. It shares only the
+  // request-wide dispatch limit, deadline and the one retry allowance.
+  let dispatches = 0
+  for (const scale of [1, 0.5]) {
+    const base = buildAgentV5Body(options, tools, scale)
+    let payload = base
+    let contextId = ''
+    const history = new AgentHistoryIds()
+    const seenIds = new Set<string>()
+    let previous: Counts = {}
+    for (;;) {
+      signal.throwIfAborted()
+      if (++dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed()
+      const response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
+        method: 'POST', redirect: 'manual', signal,
+        headers: buildAgentV3Headers(options.identity, options.hints),
+        body: JSON.stringify(payload),
       })
+      if (signal.aborted || (response.status >= 300 && response.status < 400)) {
+        void response.body?.cancel().catch(() => {})
+        signal.throwIfAborted()
+        throw new LlmError('trae: 拒绝 v5 重定向。', 'PERMISSION_DENIED', { status: response.status })
+      }
+      const slots = new Map<string, Slot>()
+      let bytes = 0
+      let completion: Record<string, unknown> | undefined
+      let rejected: Record<string, unknown> | undefined
+      const current: Counts = {}
+      let aggregate = previous
+      for await (const { event, row } of readV5Frames(response, signal)) {
+        signal.throwIfAborted()
+        const usage = collectV5Usage(row, event === 'token_usage', previous, current, mark)
+        if (usage) {
+          aggregate = usage
+          yield eventBytes('token_usage', aggregate)
+        }
+        if (event === 'token_usage' && !row.error && !row.code && !row.ResponseMetadata) continue
+        const data = asRecord(row.data)
+        const envelope = data && (data.error || data.code || data.Code) ? data : row
+        const { code } = traeErrorFields(envelope)
+        if (event === 'error' || envelope.error || asRecord(envelope.ResponseMetadata)?.Error || (code && code !== 200)) {
+          if (row.delta || row.content || envelope.delta || envelope.content || event === 'tool_call_delta') mark()
+          if (!rejected || (refusal(response, rejected, committed).kind !== 'access-rejected'
+            && refusal(response, envelope, committed).action === 'stop')) rejected = envelope
+          continue
+        }
+        if (rejected || !response.ok) {
+          if (row.delta || event === 'tool_call_delta') mark()
+          rejected ??= row
+          continue
+        }
+        if (completion) throw malformed()
+        switch (event) {
+          case 'context_config':
+            if (typeof row.context_id !== 'string' || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed()
+            if (contextId && contextId !== row.context_id) throw malformed()
+            contextId = row.context_id
+            break
+          case 'history':
+            history.add(asRecord(row.history)?.history_id ?? asRecord(row.history_data)?.history_id ?? row.history_id)
+            if (!history.valid) throw malformed()
+            break
+          case 'reasoning_delta':
+          case 'output_text_delta':
+            if (typeof row.delta !== 'string') throw malformed()
+            if (row.delta) {
+              mark()
+              yield eventBytes('output', event === 'reasoning_delta' ? { reasoning_content: row.delta } : { response: row.delta })
+            }
+            break
+          case 'tool_call_delta': {
+            const id = row.tool_call_id ?? row.id
+            if (typeof id !== 'string' || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size
+              || (row.id !== undefined && row.id !== id) || seenIds.has(id)) invalidTool()
+            const slot = slots.get(id) ?? { id, name: '', pieces: [] as string[] }
+            const name = row.tool_name
+            if (name !== undefined && name !== '') {
+              if (typeof name !== 'string' || name.length > 256 || (slot.name && slot.name !== name)) invalidTool()
+              slot.name = name
+              // ToolSearch is internal, read-only discovery. Never replay a
+              // real/deferred call even if the server rejects the same round.
+              if (name !== 'ToolSearch') mark()
+            }
+            if (row.arguments_delta !== undefined) {
+              if (typeof row.arguments_delta !== 'string') invalidTool()
+              bytes += Buffer.byteLength(row.arguments_delta)
+              if (bytes > MAX_ARGS_BYTES || slot.pieces.length >= 8192) invalidTool()
+              if (row.arguments_delta) slot.pieces.push(row.arguments_delta)
+            }
+            slots.set(id, slot)
+            if (slots.size > MAX_CALLS) invalidTool()
+            break
+          }
+          case 'request_completion':
+            completion = row
+            break
+        }
+      }
+      signal.throwIfAborted()
+      if (rejected || !response.ok) {
+        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0)
+        if (failure.action === 'reduce' && scale === 1) break
+        throw failure
+      }
+      if (!completion || (completion.status !== undefined && completion.status !== 'completed')) throw malformed()
+      if (completion.finish_reason !== undefined && completion.stop_reason !== undefined
+        && completion.finish_reason !== completion.stop_reason) throw malformed()
+      const reason = completion.finish_reason ?? completion.stop_reason ?? (completion.status === 'completed' ? 'stop' : '')
+      if (reason === 'content_filter') throw new LlmError('trae: v5 内容受限。', 'PERMISSION_DENIED')
+      if (reason === 'tool_calls') {
+        const { real, searches } = unwrapCalls(slots, tools)
+        if (searches.length) {
+          for (const { id } of searches) seenIds.add(id)
+          payload = toolContinuation(base, contextId, history, searches, tools)
+          previous = aggregate
+          continue
+        }
+        yield eventBytes('output', { tool_calls: real })
+      } else {
+        if (slots.size) invalidTool()
+        if (reason !== 'stop' && reason !== 'length') throw malformed()
+      }
+      yield eventBytes('done', { finish_reason: reason })
+      return
     }
   }
+}
 
-  return translateV5Response(sent.response, {
-    url,
-    identity: options.identity,
-    hints: options.hints,
-    tools,
-    baseTurn: sent.body,
-    signal: options.signal,
-    fetchImpl: options.fetchImpl,
-    modelLabel: options.model,
-    ...(options.logger === undefined ? {} : { logger: options.logger }),
-    retrySmallerBudget: async () => {
+/** Pull one translated event at a time. No discovery requests can run ahead
+ * of the consumer (including the reasoning loop guard). */
+export async function runAgentV5(options: AgentV5RequestOptions): Promise<Response> {
+  const local = new AbortController()
+  const signal = AbortSignal.any([local.signal, AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])])
+  const events = generateV5(options, signal)
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
       try {
-        const retried = await sendWithScale(0.5)
-        return retried.response.ok ? retried.response : undefined
-      } catch {
-        return undefined
+        const next = await events.next()
+        signal.throwIfAborted()
+        if (next.done) controller.close()
+        else controller.enqueue(next.value)
+      } catch (error) {
+        local.abort()
+        if (error instanceof AgentV5Refusal || error instanceof LlmError) controller.error(error)
+        else controller.error(new LlmError('trae: v5 连接中断。', 'STREAM_CUT'))
       }
     },
-  })
+    cancel() {
+      local.abort()
+      void events.return(undefined).catch(() => {})
+    },
+  }, { highWaterMark: 0 })
+  return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
 }

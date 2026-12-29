@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 // This suite exercises the legacy llm_utils_chat route; the agent-v3 task
 // transport defaults to off and is covered by trae-agent-v3-test.mjs.
 process.env.DSH_TRAE_AGENT_V3 = '0'
+process.env.DSH_TRAE_AGENT_V5 = '0'
 const require = createRequire(import.meta.url)
 async function load(channel, kind = 'adapter') {
   const result = await build({ entryPoints: [`vendor/channel-pack/src/${channel}-${kind}.ts`], bundle: true, platform: 'node', format: 'cjs', write: false, packages: 'external', plugins: [{ name: 'test-host', setup(b) {
@@ -68,6 +69,17 @@ for (const channel of (process.env.FIXTURE_CHANNEL ? [process.env.FIXTURE_CHANNE
 
 {
   const createChannelFetch = await loadNetwork()
+  const redirects = []
+  const direct = createChannelFetch({ environment: {}, fetchImpl: async (_, init) => {
+    redirects.push(init.redirect)
+    return new Response(null, { status: 307 })
+  } })
+  try {
+    await direct.fetch(new Request('https://example.invalid', { headers: { 'X-Ide-Token': 'fixture' } }))
+    await direct.fetch('http://127.0.0.1', { redirect: 'follow', headers: { 'X-Cloudide-Token': 'fixture' } })
+    await direct.fetch('https://example.invalid', { dispatcher: {}, headers: { Authorization: 'fixture' } })
+    assert.deepEqual(redirects, ['manual', 'manual', 'manual'])
+  } finally { await direct.close() }
   for (const channel of ['cline', 'trae']) {
     const Adapter = await load(channel), Auth = await load(channel, 'auth')
     const seen = []

@@ -74,23 +74,20 @@ import {
   buildAgentV3ToolSpecs,
   collectAgentV3Images,
   commitAgentV3ToolCallResult,
-  allocateAgentV3SessionId,
-  forceNextAgentV3SessionId,
-  takeAgentV3TaskContext,
   TRAE_AGENT_V3_CREATE_PATH,
   translateAgentV3Response,
   uploadAgentV3Image,
   type AgentV3Identity,
 } from './trae-agent-v3.js'
-import { runAgentV5 } from './trae-agent-v5.js'
-import {
-  forgetAgentV3History,
-  hasAgentV3History,
-  planAgentV3History,
-  rememberAgentV3History,
-  resolveAgentV3ConversationId,
-  rotateAgentV3ConversationId,
-} from './trae-agent-v3-history.js'
+import { AgentV5Refusal, runAgentV5 } from './trae-agent-v5.js'
+import { AgentV3History, planAgentV3Turn, type AgentV3Lease, type AgentV3Plan } from './trae-agent-v3-history.js'
+
+interface TraeSendResult {
+  response: Response
+  maxTokens: number
+  billingSessionId?: string
+  v3?: AgentV3Plan
+}
 
 /** 本适配器注册的 provider 路由名。 */
 export const PROVIDER = 'trae'
@@ -312,6 +309,7 @@ const TRAE_MACHINE_ID_ROTATE_EVERY = 4
  * TRAE 适配器选项。
  */
 export interface TraeAdapterOptions {
+  historyProfile?: () => string | undefined
   limitTracker?: TraeLimitTracker
   credentialRef: CredentialRef
   wrapRegistered?: Parameters<typeof registerAdapterIdempotent>[4]
@@ -1093,7 +1091,9 @@ export class TraeAdapter extends LlmAdapter {
   private sendCount = 0
   private readonly billing: TraeBillingClient
   private readonly limits: TraeLimitTracker
-  private readonly activeBillingSessions = new Set<string>()
+  private readonly activeBillingSessions = new Map<string, number>()
+  // 适配器随宿主 profile 注册；不跨实例、profile 或账号记录共享历史、任务和计费轮换。
+  private readonly agentHistory = new AgentV3History()
 
   /**
    * agent-v3 任务通道开关。每次发送时读取产品配置（挂载时可绑定到渠道偏好），
@@ -1425,19 +1425,25 @@ export class TraeAdapter extends LlmAdapter {
       yield* this.streamTurn(options)
       return
     }
-    const singleTurn = id.startsWith('forward:') || id.startsWith('standalone:') || this.activeBillingSessions.has(id)
+    const shared = id.startsWith('forward:') || id.startsWith('standalone:')
+    const active = this.activeBillingSessions.get(id) ?? 0
+    const singleTurn = shared || active > 0
     const sessionId = singleTurn ? randomUUID() : id
-    if (!singleTurn) this.activeBillingSessions.add(id)
+    const lease = shared ? undefined : this.agentHistory.open(id, active > 0)
+    this.activeBillingSessions.set(id, active + 1)
     try {
-      yield* this.streamTurn(options, { sessionId, singleTurn })
+      yield* this.streamTurn(options, { sessionId, singleTurn }, lease)
     } finally {
-      if (!singleTurn) this.activeBillingSessions.delete(id)
+      const remaining = this.activeBillingSessions.get(id)! - 1
+      if (remaining) this.activeBillingSessions.set(id, remaining)
+      else this.activeBillingSessions.delete(id)
     }
   }
 
   private async *streamTurn(
     options: GenerateOptions,
     billing?: Pick<TraeBillingContext, 'sessionId' | 'singleTurn'>,
+    lease?: AgentV3Lease,
   ): AsyncIterable<StreamChunk> {
     // 0. 确保远端目录已加载 —— 发送时要用它决定该模型走哪个通道
     //    （`channelFor`）。`prepareCall` 通常已通过 `resolveModel` 触发过，
@@ -1589,21 +1595,22 @@ export class TraeAdapter extends LlmAdapter {
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults)
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
-    let sentBudget = 0
+    let dispatched!: TraeSendResult
+    let sessionExhaustedRetried = false
+    let skipV5 = false
     const sendFor = async (active: TraeCredential, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted()
       const route = routeForAccount(active)
-      const sent = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel, currentResults)
-      sentBudget = sent.maxTokens
-      return sent.response
+      dispatched = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId,
+        legacy?.channel, currentResults, lease, sessionExhaustedRetried, skipV5)
+      return dispatched.response
     }
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
     const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
-      if (!billing || !active.uid || !active.access_token) return undefined
-      const upstreamSessionId = traeConversationId(active, billing.sessionId)
+      if (!billing || !active.uid || !active.access_token || !dispatched.billingSessionId) return undefined
       return {
         ...billing,
-        ...upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId },
+        sessionId: dispatched.billingSessionId,
         base: this.product.agentHost,
         uid: active.uid,
         accessToken: active.access_token,
@@ -1665,8 +1672,6 @@ export class TraeAdapter extends LlmAdapter {
     // !gotAnyContent 把关，已吐出的内容永远不会被重放。
     let rotateBudget = TRAE_MAX_ROTATE - 1
     let emptyRetried = false
-    // 4000105 的换 session_id 重发每流只允许一次，避免无限重发。
-    let sessionExhaustedRetried = false
     const limitKey = () => currentAccountId || (credential?.uid ? 'legacy:' + credential.uid : '')
     const quota4008 = new Set<string>()
     const recordRefusal = async (kind: TraeErrorKind, fields: TraeErrorFields): Promise<TraeHold | undefined> => {
@@ -1693,6 +1698,10 @@ export class TraeAdapter extends LlmAdapter {
     for (;;) {
       if (!response.ok) {
         const status = response.status
+        if (status >= 300 && status < 400) {
+          void response.body?.cancel().catch(() => {})
+          throw new LlmError('trae: 拒绝上游重定向。', 'PERMISSION_DENIED', { status })
+        }
         const { text, usage, committed, interrupted } = await readTraeRefusal(response, options)
         const measured = hasTraeUsage(usage)
         if (measured) yield usageWithCacheRead(usage, usage.cacheReadTokens)
@@ -1729,10 +1738,9 @@ export class TraeAdapter extends LlmAdapter {
           }
         }
         if (fields.code === 4000105) {
-          const base = traeConversationId(credential, billing?.sessionId)
-          if (!sessionExhaustedRetried && base !== undefined && this.agentV3Enabled) {
+          if (!sessionExhaustedRetried && dispatched.v3 && !dispatched.v3.task && billing) {
             sessionExhaustedRetried = true
-            forceNextAgentV3SessionId(base)
+            skipV5 = true
             response = await sendFor(credential)
             continue
           }
@@ -1762,7 +1770,7 @@ export class TraeAdapter extends LlmAdapter {
         }
 
         if (kind === 'access-rejected') {
-          throw new LlmError(`trae: 上游明确拒绝访问（${errorDetail(text)}）`, 'PERMISSION_DENIED', { status })
+          throw new LlmError('trae: 上游明确拒绝访问（access_rejected [U002]）', 'PERMISSION_DENIED', { status })
         }
         if (kind === 'quota-exceeded') {
           throw new LlmError(
@@ -1781,9 +1789,11 @@ export class TraeAdapter extends LlmAdapter {
       }
 
       try {
-        for await (const chunk of this.consumeSse(response, options, billingContextFor(credential), sentBudget)) {
+        for await (const chunk of this.consumeSse(response, options, billingContextFor(credential), dispatched.maxTokens)) {
           // 消费者也可能在两个分片之间取消。只允许结算已知用量，不再交付工具或成功结束。
           if (signal?.aborted && chunk.type !== 'usage') continue
+          if (chunk.type === 'block-end') dispatched.v3?.block(chunk.block)
+          if (chunk.type === 'finish') dispatched.v3?.accept(chunk.reason.kind)
           if (chunk.type === 'finish' && (chunk.reason.kind === 'stop' || chunk.reason.kind === 'tool-calls')) {
             this.limits.answered(limitKey(), options.model)
           }
@@ -1794,6 +1804,29 @@ export class TraeAdapter extends LlmAdapter {
         checkTraeCancellation(signal)
         return
       } catch (error) {
+        if (error instanceof AgentV5Refusal) {
+          checkTraeCancellation(signal)
+          if (error.action === 'fallback' && !skipV5) {
+            skipV5 = true
+            response = await sendFor(credential)
+            continue
+          }
+          const { kind, status } = error
+          if (kind === 'access-rejected' || kind === 'hard-plan') {
+            throw new LlmError(error.message, 'PERMISSION_DENIED', { status: 403 })
+          }
+          if (error.committed) throw new LlmError(error.message, 'STREAM_CUT', { status })
+          // One v5 refusal per user request. Persist an actual limit and
+          // Retry-After, never replay A or silently dispatch to B on 429.
+          if (error.retryAfter) response.headers.set('retry-after', error.retryAfter)
+          const hold = await recordRefusal(kind, { code: error.code })
+          const code = kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED'
+            : kind === 'identity' || kind === 'soft-rate' ? 'RATE_LIMIT'
+              : status === 401 || error.code === 1001 ? 'AUTH'
+                : status === 403 ? 'PERMISSION_DENIED'
+                  : status >= 500 ? 'SERVER' : 'INVALID_REQUEST'
+          throw new LlmError(error.message, code, { status, ...rateLimitAdvice(hold) })
+        }
         if (error instanceof TraeSignInExpired) {
           credential = await renewRejected(credential, error)
           response = await sendFor(credential)
@@ -1823,10 +1856,9 @@ export class TraeAdapter extends LlmAdapter {
 
         if (error instanceof TraeAgentV3SessionExhausted) {
           if (options.signal?.aborted) throw error
-          const base = traeConversationId(credential, billing?.sessionId)
-          if (!sessionExhaustedRetried && base !== undefined && this.agentV3Enabled) {
+          if (!sessionExhaustedRetried && dispatched.v3 && !dispatched.v3.task && billing) {
             sessionExhaustedRetried = true
-            forceNextAgentV3SessionId(base)
+            skipV5 = true
             response = await sendFor(credential)
             continue
           }
@@ -1850,11 +1882,14 @@ export class TraeAdapter extends LlmAdapter {
     sessionId?: string,
     legacyChannel?: string,
     currentResults?: readonly TraeToolResult[],
-  ): Promise<{ response: Response; maxTokens: number }> {
+    lease?: AgentV3Lease,
+    retryV3 = false,
+    skipV5 = false,
+  ): Promise<TraeSendResult> {
     // #1460：官方 3.4.38 Agent 的 remote chat-session 传输。默认关闭；
     // 只有显式 DSH_TRAE_REMOTE_SESSION=1 且本轮是无工具/无图片的纯文本时
     // 才启用，失败或不适用的请求原样回落到既有 llm_utils_chat/raw_chat。
-    if (currentResults === undefined || currentResults.length === 0) {
+    if (!skipV5 && !retryV3 && (currentResults === undefined || currentResults.length === 0)) {
       let remoteDispatched = false
       const remoteFetch: typeof fetch = (input, init) => {
         if (remoteDispatched) return this.fetchImpl(input, init)
@@ -1902,13 +1937,13 @@ export class TraeAdapter extends LlmAdapter {
       ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens
     const selectedChannel = route.meta?.function || legacyChannel
     if (currentResults && (!selectedChannel || selectedChannel === 'solo_agent')) {
-      if (this.agentV5Enabled) {
+      if (this.agentV5Enabled && !skipV5) {
         const response = await this.sendAgentV5(credential, options, wireMessages, accountId)
         if (response !== undefined) return { response, maxTokens: 0 }
       }
       if (this.agentV3Enabled) {
-        const response = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults)
-        if (response !== undefined) return { response, maxTokens: 0 }
+        const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3)
+        if (sent !== undefined) return sent
       }
     }
     openaiBody.max_tokens = maxTokens
@@ -1976,9 +2011,9 @@ export class TraeAdapter extends LlmAdapter {
         if (dispatched || accountId) options.signal?.throwIfAborted()
         if (dispatched) dispatched.id = accountId
         if (accountId) reportLedgerAccount(this.product.id, accountId)
-        return this.fetchImpl(`${this.product.agentHost}${path}`, { method: 'POST', headers, body, signal: options.signal })
+        return this.fetchImpl(`${this.product.agentHost}${path}`, { method: 'POST', headers, body, signal: options.signal, redirect: 'manual' })
       }, accountId)
-      return { response, maxTokens }
+      return { response, maxTokens, billingSessionId: upstreamSessionId }
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -1991,7 +2026,7 @@ export class TraeAdapter extends LlmAdapter {
   /**
    * 原生 agent-v5 通道：把完整对话（含工具结果）扁平化后发给
    * `/api/agent/v5/generate`，返回已翻译为 SOLO SSE 的 Response；
-   * 返回 undefined 表示应回退 agent-v3 或旧通道。
+   * 仅缺失必要身份时跳过。发出请求后的回退由 AgentV5Refusal 统一裁决。
    */
   private async sendAgentV5(
     credential: TraeCredential,
@@ -2019,7 +2054,7 @@ export class TraeAdapter extends LlmAdapter {
       const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
       if (dispatched) dispatched.id = accountId
       if (accountId) reportLedgerAccount(this.product.id, accountId)
-      return this.fetchImpl(input, { ...init, signal: options.signal })
+      return this.fetchImpl(input, { ...init, redirect: 'manual', signal: init?.signal ?? options.signal })
     }, accountId)
 
     try {
@@ -2031,8 +2066,7 @@ export class TraeAdapter extends LlmAdapter {
         }
       } catch (error) {
         options.signal?.throwIfAborted()
-        this.options.logger?.warn?.(`trae: agent-v5 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to agent-v3/SOLO`)
-        return undefined
+        throw new LlmError('trae: agent-v5 image upload failed', 'UNSUPPORTED_CONTENT')
       }
       return await runAgentV5({
         origin: this.product.agentHost,
@@ -2046,7 +2080,6 @@ export class TraeAdapter extends LlmAdapter {
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
         imageIds,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
-        ...(this.options.logger === undefined ? {} : { logger: this.options.logger }),
       })
     } catch (error) {
       if (options.signal?.aborted) throw error
@@ -2058,10 +2091,10 @@ export class TraeAdapter extends LlmAdapter {
   }
 
   /**
-   * agent-v3 task transport (default; `DSH_TRAE_AGENT_V3=0` disables it).
+   * agent-v3 task transport (off by default; `DSH_TRAE_AGENT_V3=1` enables it).
    *
    * Returns `undefined` when the path does not apply (switch off, a model
-   * outside the `solo_agent` roster, or an image the resource API refused) so
+   * outside the `solo_agent` roster) so
    * the caller falls back to the existing `llm_utils_chat` route unchanged.
    */
   private async sendAgentV3(
@@ -2071,7 +2104,9 @@ export class TraeAdapter extends LlmAdapter {
     accountId: string,
     sessionId: string | undefined,
     toolResults: readonly TraeToolResult[],
-  ): Promise<Response | undefined> {
+    lease: AgentV3Lease,
+    retry: boolean,
+  ): Promise<TraeSendResult | undefined> {
     const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
     if (uid === '' || credential.access_token.length === 0) return undefined
 
@@ -2088,11 +2123,24 @@ export class TraeAdapter extends LlmAdapter {
       osVersion: this.product.osVersion,
     }
     const upstreamSessionId = traeConversationId(credential, sessionId)
-    const baseConversationId = agentV3ConversationId(upstreamSessionId)
-    const incrementalEnabled = this.agentIncrementalEnabled
-    let conversationId = incrementalEnabled
-      ? resolveAgentV3ConversationId(uid, baseConversationId)
-      : baseConversationId
+    const account = this.options.accountPool && !accountId ? ''
+      : createHash('sha256').update(JSON.stringify([
+        this.product.id, this.product.agentHost, this.options.historyProfile?.(), accountId,
+        this.options.accountPool?.findAccount?.(accountId)?.credentialRef ?? this.options.credentialRef, uid,
+      ])).digest('hex')
+    const pureText = options.messages.length === wireMessages.length
+      && options.messages.every(m => ['system', 'developer', 'assistant', 'user'].includes(m.role)
+        && (typeof m.content === 'string' || (Array.isArray(m.content) && m.content.every(b => b.type === 'text'))))
+      && wireMessages.every(m => typeof m.content === 'string' && !m.tool_calls)
+      && wireMessages.at(-1)?.role === 'user'
+    const plan = planAgentV3Turn({
+      lease, account, baseSession: upstreamSessionId, baseConversation: agentV3ConversationId(upstreamSessionId),
+      incremental: this.agentIncrementalEnabled, messages: wireMessages, pureText,
+      semantics: JSON.stringify([options.system, options.model, options.tools, options.toolHistory, options.reasoningEffort]),
+      toolResults, retry,
+      warn: message => this.options.logger?.warn?.(message),
+    })
+    const { conversationId } = plan
     const toolSpecs = buildAgentV3ToolSpecs(options.tools)
     const knownTools = new Set(toolSpecs.known)
     const trackedFetch: typeof fetch = (input, init) => dispatchAttempt(() => {
@@ -2100,13 +2148,19 @@ export class TraeAdapter extends LlmAdapter {
       const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
       if (dispatched) dispatched.id = accountId
       if (accountId) reportLedgerAccount(this.product.id, accountId)
-      return this.fetchImpl(input, { ...init, signal: options.signal })
+      return this.fetchImpl(input, { ...init, redirect: 'manual', signal: init?.signal ?? options.signal })
     }, accountId)
 
     try {
       // Phase 2: a conversation carrying tool results commits them against the
       // task the previous turn created.
-      const context = takeAgentV3TaskContext(conversationId)
+      const context = plan.task
+      const result = (response: Response): TraeSendResult => ({
+        response: response.ok
+          ? translateAgentV3Response(response, { ...plan.translate, knownTools, taskContext: context })
+          : response,
+        maxTokens: 0, billingSessionId: plan.sessionId, v3: plan,
+      })
       if (toolResults.length > 0 && context !== undefined) {
         const pending = new Set(context.pendingToolCallIds)
         const chosen = toolResults.filter(result => pending.has(result.toolCallId))
@@ -2123,8 +2177,7 @@ export class TraeAdapter extends LlmAdapter {
                 images.push({ url: imageId, media_type: mime })
               } catch (error) {
                 options.signal?.throwIfAborted()
-                this.options.logger?.warn?.(`trae: agent-v3 tool-result image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
-                return undefined
+                throw new LlmError('trae: agent-v3 tool-result image upload failed', 'UNSUPPORTED_CONTENT')
               }
             }
             results.push({
@@ -2142,9 +2195,7 @@ export class TraeAdapter extends LlmAdapter {
             ...(context.agentRunId === undefined ? {} : { agentRunId: context.agentRunId }),
             results,
           })
-          return response.ok
-            ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
-            : response
+          return result(response)
         }
       }
 
@@ -2156,66 +2207,18 @@ export class TraeAdapter extends LlmAdapter {
         }
       } catch (error) {
         options.signal?.throwIfAborted()
-        this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
-        return undefined
+        throw new LlmError('trae: agent-v3 image upload failed', 'UNSUPPORTED_CONTENT')
       }
-      let historyPlan: ReturnType<typeof planAgentV3History>
-      if (incrementalEnabled) {
-        historyPlan = planAgentV3History(uid, conversationId, wireMessages)
-        if (historyPlan === undefined && hasAgentV3History(uid, conversationId)) {
-          // 有旧快照但本轮无法安全续接（前缀变化/工具轮等）：换新会话全量重建，
-          // 避免同会话清空 history_id_list 触发 4000105。
-          conversationId = rotateAgentV3ConversationId(uid, baseConversationId)
-        }
-      }
-      const wireSessionId = historyPlan !== undefined || upstreamSessionId === undefined
-        ? undefined : allocateAgentV3SessionId(upstreamSessionId)
-      const body = buildAgentV3Body(wireMessages, options.model, {
-        identity,
-        conversationId,
-        ...(wireSessionId === undefined ? {} : { sessionId: wireSessionId }),
-        ...(historyPlan === undefined ? {} : { historyIds: historyPlan.historyIds, transcriptMessages: historyPlan.messages }),
-        imageIds,
-        toolSpecs,
-        ...(options.system === undefined ? {} : { system: options.system }),
+      const body = buildAgentV3Body(plan.messages, options.model, {
+        identity, conversationId, sessionId: plan.sessionId, historyIds: plan.historyIds, imageIds, toolSpecs,
+        ...(options.system === undefined || plan.historyIds.length ? {} : { system: options.system }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
       })
-      const response = await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
-        method: 'POST',
+      return result(await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
+        method: 'POST', redirect: 'manual',
         headers: buildAgentV3Headers(identity, hints),
         body: JSON.stringify(body),
-      })
-      if (!response.ok) {
-        if (incrementalEnabled && historyPlan !== undefined) {
-          forgetAgentV3History(uid, conversationId)
-          rotateAgentV3ConversationId(uid, baseConversationId)
-        }
-        return response
-      }
-      if (!incrementalEnabled) return translateAgentV3Response(response, { conversationId, knownTools })
-      const historyIds: string[] = []
-      return translateAgentV3Response(response, {
-        conversationId,
-        knownTools,
-        historyIds,
-        onComplete: ({ hasCalls }) => {
-          if (hasCalls) {
-            // 工具轮结束不续接文本快照；保留快照让下一轮 create 走轮换全量重建，
-            // 同时不影响本会话尚未提交的 tool commit 上下文。
-            return
-          }
-          if (historyIds.length === 0) {
-            forgetAgentV3History(uid, conversationId)
-            if (historyPlan !== undefined) rotateAgentV3ConversationId(uid, baseConversationId)
-            return
-          }
-          rememberAgentV3History(uid, conversationId, wireMessages, historyIds, historyPlan !== undefined)
-        },
-        onError: () => {
-          forgetAgentV3History(uid, conversationId)
-          if (historyPlan !== undefined) rotateAgentV3ConversationId(uid, baseConversationId)
-        },
-      })
+      }))
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
@@ -2367,6 +2370,11 @@ export class TraeAdapter extends LlmAdapter {
           result = await readWithIdleTimeout(reader, timeoutMs, 'trae', options.signal, phase)
           if (!result.done) firstTokenReceived = true
         } catch (error) {
+          if (error instanceof AgentV5Refusal || (error instanceof LlmError && error.code === 'TOOL_ARGUMENTS_INVALID')) {
+            if (usageFact && hasTraeUsage(usageFact)) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
+            checkTraeCancellation(options.signal)
+            throw error
+          }
           if (pending || gotAnyContent || hasConsumption()) {
             if (usageFact && hasTraeUsage(usageFact)) yield usageWithCacheRead(usageFact, usageFact.cacheReadTokens)
             checkTraeCancellation(options.signal)

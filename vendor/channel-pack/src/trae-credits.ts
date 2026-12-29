@@ -178,6 +178,7 @@ async function postJson(
   let httpStatus = 0
   try {
     const response = await fetcher(`https://api.trae.cn${path}`, {
+      redirect: 'manual',
       method: 'POST',
       headers: traeCheckinHeaders(credential, product, uid),
       body,

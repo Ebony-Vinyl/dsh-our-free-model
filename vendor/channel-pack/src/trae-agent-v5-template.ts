@@ -1,8 +1,8 @@
 /**
  * Trae CN 3.4.44 `/api/agent/v5/generate` 请求模板。
  *
- * 模板取自 MIT 许可的 `@magpie-community/opencode-trae-auth`（`v5template.json`，
- * 经 PR #162 整理）；每次请求深拷贝后再替换动态字段，避免并发共享可变状态。
+ * 模板取自 MIT 许可的 `magpie-community/plugins` 的 `packages/trae`（`v5template.json`，
+ * 经 dsh-connect-trae PR #162 整理）；每次请求深拷贝后再替换动态字段，避免并发共享可变状态。
  */
 export const TRAE_AGENT_V5_TEMPLATE_JSON = String.raw`
 {

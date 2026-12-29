@@ -209,6 +209,25 @@ export interface TraeProduct {
 
 /** 上游 API 基址（Agent 服务）。 */
 export const TRAE_AGENT_HOST = 'https://trae-api-cn.mchost.guru'
+
+// Resource metadata is untrusted. Only exact HTTPS service endpoints may
+// receive image bytes or the per-object upload credential (never the IDE JWT).
+const TRAE_UPLOAD_HOSTS = new Set([
+  'upload.trae.cn', 'upload.trae.com.cn',
+  'tos-cn-beijing.volces.com', 'tos-cn-shanghai.volces.com',
+])
+
+export function traeUploadUrl(host: string, uri: string): string {
+  try {
+    const absolute = /^https:\/\//i.test(uri)
+    if (!absolute && (/^[a-z][\w+.-]*:/i.test(uri) || uri.startsWith('//') || uri.includes('\\'))) throw new Error()
+    const base = host.includes('://') ? host : `https://${host}`
+    const url = absolute ? new URL(uri) : new URL(uri, base)
+    if (url.protocol === 'https:' && !url.port && !url.username && !url.password && !url.hash
+      && TRAE_UPLOAD_HOSTS.has(url.hostname)) return url.href
+  } catch { /* Never include a signed URL in diagnostics. */ }
+  throw new Error('trae: untrusted image upload URL')
+}
 /** 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的模型目录基址。 */
 export const TRAE_CATALOG_HOST = 'https://api5-normal.mchost.guru'
 /** 官方客户端版本（`product.json` 的 `appVersion`）。 */
