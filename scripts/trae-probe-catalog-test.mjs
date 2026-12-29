@@ -165,6 +165,37 @@ await regression('retest marks', async () => {
   assert.equal(result.stillLimited.length, 2)
   assert.equal(paths.length, 1)
 })
+await regression('agent-v3 channel', async () => {
+  paths.length = 0
+  catalogMode = 'ok'
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input))
+    paths.push(url.pathname)
+    if (url.pathname.endsWith('/batch_get_detail_param')) {
+      return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [{
+        config_name: modelId, config_switch: true, usage: 'chat_completion',
+        context_window_tokens: { dev: 200_000 },
+        display_config: { display_name: modelId, is_custom_model: false, max_mode: false },
+        model_detail_list: [{ model_name: `${modelId}__dev`, max_tokens: 64_000 }],
+      }] }] })
+    }
+    if (url.pathname === '/api/agent/v3/create_agent_task') {
+      return new Response('event: thought\ndata: {"thought":"ok"}\n\nevent: turn_completion\ndata: {"finish_reason":"stop"}\n\n', {
+        status: 200, headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    throw new Error(`unexpected probe request: ${url.pathname}`)
+  }
+  try {
+    const result = await probe.testAccount(pool, entry.id, modelId, { timeoutMs: 5000, traeAgentV3: true })
+    assert.equal(result.ok, true, `agent-v3 probe must succeed: ${result.message ?? ''}`)
+    assert.deepEqual(paths, ['/api/ide/v1/batch_get_detail_param', '/api/agent/v3/create_agent_task'],
+      'TRAE probe follows the enabled agent-v3 channel instead of the legacy route')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
 await regression('deadline', async () => {
   const result = await probe.testAccount(pool, entry.id, modelId, { timeoutMs: 30,
     fetchImpl: async (_, { signal }) => new Promise((_, reject) => {

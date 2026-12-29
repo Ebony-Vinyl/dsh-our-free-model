@@ -41671,6 +41671,9 @@ function allocateAgentV3SessionId(baseSessionId) {
   state.uses += 1;
   return state.current;
 }
+function currentAgentV3SessionId(baseSessionId) {
+  return agentV3Sessions.get(baseSessionId)?.current;
+}
 function forceNextAgentV3SessionId(baseSessionId) {
   const state = agentV3Sessions.get(baseSessionId);
   if (state === void 0) {
@@ -43321,16 +43324,20 @@ var TraeAdapter = class extends LlmAdapter3 {
     const currentResults = this.agentV3Enabled ? [] : void 0;
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults);
     let sentBudget = 0;
+    let wireBillingSession;
     const sendFor = async (active2, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted();
       const route = routeForAccount(active2);
       const sent = await this.send(active2, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel, currentResults);
       sentBudget = sent.maxTokens;
+      if (sent.billingSessionId !== void 0) {
+        wireBillingSession = { uid: active2.uid ?? "", sessionId: sent.billingSessionId };
+      }
       return sent.response;
     };
     const billingContextFor = (active2) => {
       if (!billing || !active2.uid || !active2.access_token) return void 0;
-      const upstreamSessionId = traeConversationId(active2, billing.sessionId);
+      const upstreamSessionId = wireBillingSession !== void 0 && wireBillingSession.uid === active2.uid ? wireBillingSession.sessionId : traeConversationId(active2, billing.sessionId);
       return {
         ...billing,
         ...upstreamSessionId === void 0 ? {} : { sessionId: upstreamSessionId },
@@ -43588,8 +43595,10 @@ var TraeAdapter = class extends LlmAdapter3 {
     const maxTokens = options.maxTokens !== void 0 && Number.isFinite(options.maxTokens) && options.maxTokens > 0 ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens;
     const selectedChannel = route.meta?.function || legacyChannel;
     if (currentResults && (!selectedChannel || selectedChannel === "solo_agent")) {
-      const response = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults);
-      if (response !== void 0) return { response, maxTokens: 0 };
+      const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults);
+      if (sent !== void 0) {
+        return { response: sent.response, maxTokens: 0, ...sent.sessionId === void 0 ? {} : { billingSessionId: sent.sessionId } };
+      }
     }
     openaiBody.max_tokens = maxTokens;
     openaiBody.context_window_size = contextWindow;
@@ -43705,7 +43714,11 @@ var TraeAdapter = class extends LlmAdapter3 {
             ...context.agentRunId === void 0 ? {} : { agentRunId: context.agentRunId },
             results
           });
-          return response2.ok ? translateAgentV3Response(response2, { conversationId, knownTools, taskContext: context }) : response2;
+          const commitSessionId = (upstreamSessionId === void 0 ? void 0 : currentAgentV3SessionId(upstreamSessionId)) ?? upstreamSessionId;
+          return {
+            response: response2.ok ? translateAgentV3Response(response2, { conversationId, knownTools, taskContext: context }) : response2,
+            ...commitSessionId === void 0 ? {} : { sessionId: commitSessionId }
+          };
         }
       }
       const imageIds = [];
@@ -43734,7 +43747,10 @@ var TraeAdapter = class extends LlmAdapter3 {
         headers: buildAgentV3Headers(identity, hints),
         body: JSON.stringify(body)
       });
-      return response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response;
+      return {
+        response: response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response,
+        ...wireSessionId === void 0 ? {} : { sessionId: wireSessionId }
+      };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
@@ -63159,7 +63175,7 @@ async function probeTraeCatalog(credential, signal, fetchImpl = fetch) {
   }
   throw new Error(`TRAE \u76EE\u5F55\u62C9\u53D6\u5931\u8D25\uFF1A${lastFailure || "\u7F51\u7EDC\u4E0D\u53EF\u7528"}`);
 }
-async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl) {
+async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl, traeAgentV3 = false) {
   if (!isSupportedProvider(entry.provider)) throw new Error("provider-unsupported: \u4E0D\u652F\u6301\u6B64\u6E20\u9053");
   const startedAt = Date.now();
   let signal = AbortSignal.timeout(timeoutMs);
@@ -63239,7 +63255,8 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fe
       refresh: async () => {
       },
       ...fetchImpl === void 0 ? {} : { fetchImpl },
-      fetchRemoteModels: async () => catalog
+      fetchRemoteModels: async () => catalog,
+      product: { ...TRAE, agentV3: traeAgentV3 }
     });
   } else if (entry.provider === GEMINI.id) {
     adapter = new GeminiAdapter({
@@ -63298,13 +63315,13 @@ async function probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fe
     return { modelId, ok: false, message: `\u65E0\u6CD5\u786E\u8BA4\uFF1A${message}`, ms: Date.now() - startedAt };
   }
 }
-function makeDefaultProbe(pool, timeoutMs, fetchImpl, scope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) }) {
+function makeDefaultProbe(pool, timeoutMs, fetchImpl, scope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) }, traeAgentV3) {
   return async (entry, modelId) => {
     const credential = await pool.resolveCredentialForAccount(entry.id);
     if (credential === void 0) {
       return { modelId, ok: false, message: "\u65E0\u6CD5\u786E\u8BA4\uFF1A\u51ED\u636E\u4E0D\u53EF\u7528" };
     }
-    return probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl);
+    return probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl, traeAgentV3 === true);
   };
 }
 async function retestAccount(pool, accountId, deps = {}) {
@@ -63321,7 +63338,7 @@ async function retestAccount(pool, accountId, deps = {}) {
     stillLimited: []
   };
   if (modelIds.length === 0) return result;
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl);
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl, void 0, deps.traeAgentV3);
   for (const modelId of modelIds) {
     const outcome = await probe(entry, modelId);
     if (outcome.ok) result.cleared.push(modelId);
@@ -63368,7 +63385,7 @@ async function testAccountCandidates(pool, accountId, modelIds, deps = {}) {
     const remaining = PROBE_TOTAL_BUDGET_MS - (Date.now() - startedAt);
     if (remaining <= 0) break;
     const timeoutMs = index === modelIds.length - 1 ? remaining : Math.min(remaining, PROBE_ATTEMPT_TIMEOUT_MS);
-    const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope);
+    const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope, deps.traeAgentV3);
     const outcome = await testAccount(pool, accountId, modelId, { ...deps, probe });
     tried.push({ modelId: outcome.modelId, ok: outcome.ok, ...outcome.message === void 0 ? {} : { message: outcome.message } });
     value ??= outcome;
@@ -63388,7 +63405,7 @@ async function testAccount(pool, accountId, modelId, deps = {}) {
   if (entry === void 0) {
     return { accountId, modelId, ok: false, message: `\u8D26\u53F7 ${accountId} \u4E0D\u5B58\u5728` };
   }
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl);
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl, void 0, deps.traeAgentV3);
   let outcome;
   try {
     outcome = await probe(entry, modelId);
@@ -66309,7 +66326,10 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       // 重测发一次最小对话请求：正常返回才清除标记，仍受限则保留并回报原因。
       case "account.retest": {
         const req = payload;
-        const account2 = await retestAccount(pool, req.accountId, { ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher } });
+        const account2 = await retestAccount(pool, req.accountId, {
+          ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher },
+          traeAgentV3: readTraeAgentV3Preference(ctx).on
+        });
         return {
           ok: true,
           value: { accounts: [account2], clearedCount: account2.cleared.length }
@@ -66319,7 +66339,10 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
       // 停用账号也能重测（停用只影响自动选择，不影响手动排查）。
       case "account.retestAll": {
         const req = payload;
-        const value = await retestAllAccounts(pool, req.provider, { ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher } });
+        const value = await retestAllAccounts(pool, req.provider, {
+          ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher },
+          traeAgentV3: readTraeAgentV3Preference(ctx).on
+        });
         return { ok: true, value };
       }
       // ── 限流标记：测试（**无条件**发一次真实请求）──
@@ -66361,7 +66384,10 @@ function registerChannelPackEndpoints(ctx, pool, lobsterai, qoder, qoderCn, trae
             error: { code: "bad-request", message: `${entry.provider} \u6CA1\u6709\u53EF\u6D4B\u8BD5\u7684\u6A21\u578B` }
           };
         }
-        const value = await testAccountCandidates(pool, accountId, candidates, { ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher } });
+        const value = await testAccountCandidates(pool, accountId, candidates, {
+          ...config.fetcher === void 0 ? {} : { fetchImpl: config.fetcher },
+          traeAgentV3: readTraeAgentV3Preference(ctx).on
+        });
         return { ok: true, value };
       }
       // ── 限流标记：重置（不发请求，直接清除）──

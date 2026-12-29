@@ -75,6 +75,7 @@ import {
   collectAgentV3Images,
   commitAgentV3ToolCallResult,
   allocateAgentV3SessionId,
+  currentAgentV3SessionId,
   forceNextAgentV3SessionId,
   takeAgentV3TaskContext,
   TRAE_AGENT_V3_CREATE_PATH,
@@ -1569,17 +1570,25 @@ export class TraeAdapter extends LlmAdapter {
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
     let sentBudget = 0
+    // agent-v3 的 wire session_id 可能按轮次轮换（每 3 轮或 4000105 后换新），
+    // 计费账单按 wire 值聚合，回查键必须跟着实际发送值走（含账号 uid 防换号串账）。
+    let wireBillingSession: { uid: string; sessionId: string } | undefined
     const sendFor = async (active: TraeCredential, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted()
       const route = routeForAccount(active)
       const sent = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId, legacy?.channel, currentResults)
       sentBudget = sent.maxTokens
+      if (sent.billingSessionId !== undefined) {
+        wireBillingSession = { uid: active.uid ?? '', sessionId: sent.billingSessionId }
+      }
       return sent.response
     }
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
     const billingContextFor = (active: TraeCredential): TraeBillingContext | undefined => {
       if (!billing || !active.uid || !active.access_token) return undefined
-      const upstreamSessionId = traeConversationId(active, billing.sessionId)
+      const upstreamSessionId = wireBillingSession !== undefined && wireBillingSession.uid === active.uid
+        ? wireBillingSession.sessionId
+        : traeConversationId(active, billing.sessionId)
       return {
         ...billing,
         ...upstreamSessionId === undefined ? {} : { sessionId: upstreamSessionId },
@@ -1829,7 +1838,7 @@ export class TraeAdapter extends LlmAdapter {
     sessionId?: string,
     legacyChannel?: string,
     currentResults?: readonly TraeToolResult[],
-  ): Promise<{ response: Response; maxTokens: number }> {
+  ): Promise<{ response: Response; maxTokens: number; billingSessionId?: string }> {
     // #1460：官方 3.4.38 Agent 的 remote chat-session 传输。默认关闭；
     // 只有显式 DSH_TRAE_REMOTE_SESSION=1 且本轮是无工具/无图片的纯文本时
     // 才启用，失败或不适用的请求原样回落到既有 llm_utils_chat/raw_chat。
@@ -1881,8 +1890,10 @@ export class TraeAdapter extends LlmAdapter {
       ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens
     const selectedChannel = route.meta?.function || legacyChannel
     if (currentResults && (!selectedChannel || selectedChannel === 'solo_agent')) {
-      const response = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults)
-      if (response !== undefined) return { response, maxTokens: 0 }
+      const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults)
+      if (sent !== undefined) {
+        return { response: sent.response, maxTokens: 0, ...(sent.sessionId === undefined ? {} : { billingSessionId: sent.sessionId }) }
+      }
     }
     openaiBody.max_tokens = maxTokens
     openaiBody.context_window_size = contextWindow
@@ -1975,7 +1986,7 @@ export class TraeAdapter extends LlmAdapter {
     accountId: string,
     sessionId: string | undefined,
     toolResults: readonly TraeToolResult[],
-  ): Promise<Response | undefined> {
+  ): Promise<{ response: Response; sessionId?: string } | undefined> {
     const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
     if (uid === '' || credential.access_token.length === 0) return undefined
 
@@ -2042,9 +2053,13 @@ export class TraeAdapter extends LlmAdapter {
             ...(context.agentRunId === undefined ? {} : { agentRunId: context.agentRunId }),
             results,
           })
-          return response.ok
-            ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
-            : response
+          const commitSessionId = (upstreamSessionId === undefined ? undefined : currentAgentV3SessionId(upstreamSessionId)) ?? upstreamSessionId
+          return {
+            response: response.ok
+              ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
+              : response,
+            ...(commitSessionId === undefined ? {} : { sessionId: commitSessionId }),
+          }
         }
       }
 
@@ -2075,7 +2090,10 @@ export class TraeAdapter extends LlmAdapter {
         headers: buildAgentV3Headers(identity, hints),
         body: JSON.stringify(body),
       })
-      return response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response
+      return {
+        response: response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response,
+        ...(wireSessionId === undefined ? {} : { sessionId: wireSessionId }),
+      }
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {

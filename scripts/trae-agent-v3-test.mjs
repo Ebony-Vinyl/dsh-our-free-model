@@ -76,6 +76,9 @@ const textStopStream = [
   'event: output',
   'data: {"response":"ok"}',
   '',
+  'event: token_usage',
+  'data: {"prompt_tokens":100,"completion_tokens":5,"total_tokens":105}',
+  '',
   'event: turn_completion',
   'data: {"finish_reason":"stop"}',
   '',
@@ -267,6 +270,7 @@ assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial st
 // ── agent-v3 session_id 轮次上限（4000105）──────────────────────────────
 mode = 'text'
 const rotateStart = requests.length
+const rotateBillingStart = billingRequests.length
 for (let i = 0; i < 4; i += 1) {
   await collect({ provider: 'trae', model, sessionId: 'session-rotate', messages: [userMessage] })
 }
@@ -278,6 +282,11 @@ assert.equal(rotatedIds[1], rotatedIds[2])
 assert.notEqual(rotatedIds[3], rotatedIds[0], 'the fourth wire send rotates session_id')
 assert.match(rotatedIds[3], /^[0-9a-f]{24}$/, 'rotated session_id is a random 24-hex id')
 assert.equal(new Set(rotated.map(request => request.body.conversation_id)).size, 1, 'conversation_id stays stable')
+assert.deepEqual(
+  billingRequests.slice(rotateBillingStart).map(request => request.body.session_id),
+  rotatedIds,
+  'billing lookup follows the rotated wire session_id instead of the original conversation UUID',
+)
 
 mode = '4000105-once'
 exhaustedOnceFired = false
@@ -514,6 +523,7 @@ assert.match(bigPrompt, /最后一条必须保留/, 'the newest message is kept'
 const routePaths = []
 const routingFetch = async (input) => {
   const path = new URL(String(input instanceof Request ? input.url : input)).pathname
+  if (path === '/api/v1/commercial/get_session_usage') return Response.json({})
   routePaths.push(path)
   if (path === '/api/agent/v3/create_agent_task') {
     return new Response(textStopStream, { status: 200, headers: { 'content-type': 'text/event-stream' } })

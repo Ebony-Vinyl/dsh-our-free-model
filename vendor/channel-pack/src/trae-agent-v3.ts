@@ -155,6 +155,15 @@ export function allocateAgentV3SessionId(baseSessionId: string): string {
   return state.current
 }
 
+/**
+ * 取该会话当前正在使用的 wire `session_id`（尚未发送过时返回 undefined）。
+ * `commit_toolcall_result` 轮次沿用创建任务时的 id，账单也按它聚合，
+ * 因此计费回查必须用这里返回的值而不是请求体外部的会话 UUID。
+ */
+export function currentAgentV3SessionId(baseSessionId: string): string | undefined {
+  return agentV3Sessions.get(baseSessionId)?.current
+}
+
 /** 收到 4000105 后同账号换新 `session_id`（`conversation_id` 不变）；下一次 allocate 即用新 id。 */
 export function forceNextAgentV3SessionId(baseSessionId: string): void {
   const state = agentV3Sessions.get(baseSessionId)
