@@ -44,15 +44,25 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
         if (!receipt || typeof receipt.id !== 'string' || !/^[a-f0-9-]{36}$/.test(receipt.id)) fail('CONFIG_RECOVERY_REQUIRED')
         const resourceIds = receipt.resourceIds ?? []
         if (!Array.isArray(resourceIds) || resourceIds.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))) fail('CONFIG_RECOVERY_REQUIRED')
+        const restore = receipt.restore ?? []
+        if (!Array.isArray(restore) || restore.length > 6) fail('CONFIG_RECOVERY_REQUIRED')
+        const restored = restore.map(row => {
+          if (!row || typeof row !== 'object' || Array.isArray(row)
+            || typeof row.id !== 'string' || !/^[a-f0-9-]{36}$/.test(row.id)
+            || typeof row.clientId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(row.clientId)
+            || !['mcp', 'prompt'].includes(row.kind) || typeof row.name !== 'string' || typeof row.content !== 'string'
+            || typeof row.enabled !== 'boolean') fail('CONFIG_RECOVERY_REQUIRED')
+          return structuredClone(row)
+        })
         const clientId = typeof receipt.clientId === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(receipt.clientId) ? receipt.clientId : undefined
-        return { id: receipt.id, library: receipt.library === true, ...(clientId ? { clientId } : {}), resourceIds }
+        return { id: receipt.id, library: receipt.library === true, ...(clientId ? { clientId } : {}), resourceIds, ...(restored.length ? { restore: restored } : {}) }
       }))
     }
     loaded = true
   }
   async function persist() {
     await ctx.store?.write('state', 'agents.json', { schemaVersion: 1, agents: [...history].map(([agentId, receipts]) => ({ agentId,
-      receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.library && row.clientId ? { clientId: row.clientId } : {}), ...(row.library ? { resourceIds: row.resourceIds ?? [] } : {}) })) })) })
+      receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.library && row.clientId ? { clientId: row.clientId } : {}), ...(row.library ? { resourceIds: row.resourceIds ?? [], ...(Array.isArray(row.restore) && row.restore.length ? { restore: row.restore } : {}) } : {}) })) })) })
   }
   async function writerFor(target) {
     const paths = [...new Set(Object.values(target.configPaths))]

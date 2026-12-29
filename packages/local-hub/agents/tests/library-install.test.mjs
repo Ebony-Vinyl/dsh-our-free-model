@@ -118,6 +118,52 @@ test('rollback still works after the client switches back to native mode', async
   assert.equal((await h.installer.journal()).length, 0)
 })
 
+test('rollback restores removed rows from a receipt persisted before a restart', async () => {
+  const h = await harness('library-install-reload')
+  await seedWorkflows(h)
+  // A row that existed before this receipt history (for example from an older
+  // install) is removed by the disable apply and must be restored on rollback.
+  const seeded = h.library.planAgentResources({ clientId: 'codex', merge: true,
+    resources: [mcpResource('ofm-mouth', h.binding)] })
+  h.library.applyAgentResources({ clientId: 'codex', plan: seeded })
+
+  const preview = await h.installer.preview('workbench-codex', { mouth: false, eyes: false, instructions: false })
+  assert.deepEqual(preview.diff, [{ key: 'workbench resource ofm-mouth (mcp)', action: 'remove' }])
+  await h.installer.apply(preview.planId, {})
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows'])
+
+  // A fresh installer instance only sees agents.json, like after a restart.
+  const store = { read: async (area, file, fallback) => h.stored.has(file) ? structuredClone(h.stored.get(file)) : structuredClone(fallback),
+    write: async (area, file, value) => { h.stored.set(file, structuredClone(value)) } }
+  const restarted = createAgentInstaller({ dataDir: h.dataDir, store },
+    { resolveTarget: h.ports.resolveTarget, bridge: h.bridge, workbench: h.ports.workbench, library: h.ports.library })
+  const rolled = await restarted.rollback('workbench-codex', {})
+  assert.equal(rolled.state, 'rolled-back')
+  assert.deepEqual(scopedNames(h.library), ['ofm-workflows', 'ofm-mouth'])
+  assert.deepEqual(await restarted.journal(), [])
+})
+
+test('rollback restores an updated row from a receipt persisted before a restart', async () => {
+  const h = await harness('library-install-update-reload')
+  await seedWorkflows(h)
+  const stale = mcpResource('ofm-mouth', '/stale/binding')
+  const seeded = h.library.planAgentResources({ clientId: 'codex', merge: true, resources: [stale] })
+  h.library.applyAgentResources({ clientId: 'codex', plan: seeded })
+
+  const preview = await h.installer.preview('workbench-codex', { mouth: true, eyes: false, instructions: false })
+  assert.deepEqual(preview.diff, [{ key: 'workbench resource ofm-mouth (mcp)', action: 'merge' }])
+  await h.installer.apply(preview.planId, {})
+  assert.notEqual(h.library.list().resources.find(row => row.name === 'ofm-mouth')?.content, stale.content)
+
+  const store = { read: async (area, file, fallback) => h.stored.has(file) ? structuredClone(h.stored.get(file)) : structuredClone(fallback),
+    write: async (area, file, value) => { h.stored.set(file, structuredClone(value)) } }
+  const restarted = createAgentInstaller({ dataDir: h.dataDir, store },
+    { resolveTarget: h.ports.resolveTarget, bridge: h.bridge, workbench: h.ports.workbench, library: h.ports.library })
+  await restarted.rollback('workbench-codex', {})
+  const mouth = h.library.list().resources.find(row => row.name === 'ofm-mouth')
+  assert.equal(mouth?.content, stale.content)
+})
+
 test('a missing receipt never revokes first, and an empty receipt deletes nothing', async () => {
   const h = await harness('library-install-receipts')
   await seedWorkflows(h)
