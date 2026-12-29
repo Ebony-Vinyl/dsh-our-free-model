@@ -42630,6 +42630,7 @@ data: ${JSON.stringify(data)}
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
+var incrementalLogged = /* @__PURE__ */ new Set();
 var TRAE_EFFORT_NAMES = {
   light: "Light",
   minimal: "Minimal",
@@ -44063,6 +44064,10 @@ var TraeAdapter = class extends LlmAdapter3 {
       }
       const response = peeked.response;
       const finalHistoryIds = [...activeHistoryIds];
+      if (response.ok && useIncremental && historyKey !== "" && !incrementalLogged.has(historyKey)) {
+        incrementalLogged.add(historyKey);
+        this.options.logger?.warn?.(`trae: agent-v3 \u589E\u91CF\u7EED\u4F20\u5DF2\u751F\u6548\uFF08history_ids=${finalHistoryIds.length}\uFF0C\u672C\u6B21\u53EA\u53D1 ${wireMessages.length - coveredBefore} \u6761\u6D88\u606F\uFF0Csession=${activeSessionId ?? ""}\uFF09`);
+      }
       return {
         response: response.ok ? translateAgentV3Response(response, {
           conversationId,

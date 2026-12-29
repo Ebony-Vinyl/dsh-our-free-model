@@ -95,6 +95,9 @@ import {
 /** 本适配器注册的 provider 路由名。 */
 export const PROVIDER = 'trae'
 
+// 增量续传一次性诊断：每个 (账号, conversation) 每个进程只记一条，验证时看日志。
+const incrementalLogged = new Set<string>()
+
 /**
  * 推理档位 wire 值 → 展示名。
  *
@@ -2171,6 +2174,10 @@ export class TraeAdapter extends LlmAdapter {
       }
       const response = peeked.response
       const finalHistoryIds = [...activeHistoryIds]
+      if (response.ok && useIncremental && historyKey !== '' && !incrementalLogged.has(historyKey)) {
+        incrementalLogged.add(historyKey)
+        this.options.logger?.warn?.(`trae: agent-v3 增量续传已生效（history_ids=${finalHistoryIds.length}，本次只发 ${wireMessages.length - coveredBefore} 条消息，session=${activeSessionId ?? ''}）`)
+      }
       return {
         response: response.ok
           ? translateAgentV3Response(response, {
