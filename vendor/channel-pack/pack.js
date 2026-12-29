@@ -39531,6 +39531,7 @@ function registerQoderLlm(ctx, options) {
 
 // vendor/channel-pack/src/trae-adapter.ts
 import { createHash as createHash7, randomUUID as randomUUID5 } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError9, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
@@ -41672,7 +41673,8 @@ function rememberAgentV3HistorySnapshot(key, snapshot) {
     covered: snapshot.covered,
     prefixHash: snapshot.prefixHash,
     partial: snapshot.partial === true,
-    updatedAt: Number.isFinite(snapshot.updatedAt) ? snapshot.updatedAt : Date.now()
+    updatedAt: Number.isFinite(snapshot.updatedAt) ? snapshot.updatedAt : Date.now(),
+    ...Array.isArray(snapshot.digests) ? { digests: snapshot.digests.map((entry) => ({ ...entry })) } : {}
   };
   historySnapshots.delete(key);
   historySnapshots.set(key, normalized);
@@ -41712,6 +41714,61 @@ function canAgentV3ContinueIncrementally(snapshot, messages, system) {
   const firstRole = String(firstMeaningful?.role ?? "").trim().toLowerCase();
   if (firstRole === "tool" || firstRole === "function") return false;
   return true;
+}
+function agentV3MessageDigest(message) {
+  const record = message;
+  const role = String(record?.role ?? "").trim().toLowerCase();
+  const raw = JSON.stringify(message ?? null);
+  return { h: createHash6("sha256").update(raw).digest("hex").slice(0, 16), r: role, n: raw.length };
+}
+function agentV3IncrementalBlockReason(snapshot, messages, system) {
+  if (snapshot === void 0) return "no-snapshot";
+  if (snapshot.partial) return "partial";
+  if (snapshot.historyIds.length === 0) return "no-history-ids";
+  if (snapshot.covered <= 0) return "covered-zero";
+  if (!Array.isArray(messages) || messages.length <= snapshot.covered) return "len-not-greater";
+  if (agentV3PrefixHash(messages, system, snapshot.covered) !== snapshot.prefixHash) return "prefix-mismatch";
+  const tail = messages.slice(snapshot.covered);
+  const firstMeaningful = tail.find((message) => {
+    const role = String(message?.role ?? "").trim().toLowerCase();
+    return role !== "system" && role !== "developer";
+  });
+  if (firstMeaningful === void 0) return "empty-tail";
+  const firstRole = String(firstMeaningful?.role ?? "").trim().toLowerCase();
+  if (firstRole === "tool" || firstRole === "function") return "tail-tool";
+  return "ok";
+}
+function diffAgentV3Prefix(snapshot, messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  const covered = snapshot?.covered ?? 0;
+  const digests = snapshot?.digests ?? [];
+  const compared = Math.min(covered, list.length, digests.length);
+  let firstMismatch = -1;
+  for (let index = 0; index < compared; index += 1) {
+    if (agentV3MessageDigest(list[index]).h !== digests[index].h) {
+      firstMismatch = index;
+      break;
+    }
+  }
+  const base = {
+    snapshotCovered: covered,
+    snapshotDigests: digests.length,
+    currentMessages: list.length,
+    firstMismatch
+  };
+  if (firstMismatch === -1) {
+    if (digests.length === 0 || compared < Math.min(covered, list.length)) {
+      return base;
+    }
+    return base;
+  }
+  const raw = JSON.stringify(list[firstMismatch] ?? null);
+  return {
+    ...base,
+    oldDigest: digests[firstMismatch],
+    newDigest: agentV3MessageDigest(list[firstMismatch]),
+    currentSnippet: raw.slice(0, 160)
+  };
 }
 function isAgentV3HistoryLimitFields(raw) {
   if (raw === null || typeof raw !== "object") return false;
@@ -43947,8 +44004,19 @@ var TraeAdapter = class extends LlmAdapter3 {
         covered,
         prefixHash: agentV3PrefixHash(wireMessages, options.system, covered),
         partial: info.hasToolCalls,
-        updatedAt: Date.now()
+        updatedAt: Date.now(),
+        digests: wireMessages.slice(0, covered).map(agentV3MessageDigest)
       });
+      try {
+        appendFileSync("/tmp/trae-incr-diag.log", JSON.stringify({
+          at: (/* @__PURE__ */ new Date()).toISOString(),
+          phase: "remember",
+          covered,
+          partial: info.hasToolCalls,
+          historyIds: mergedIds.length
+        }) + "\n");
+      } catch {
+      }
     };
     try {
       const context = takeAgentV3TaskContext(taskKey);
@@ -44022,6 +44090,24 @@ var TraeAdapter = class extends LlmAdapter3 {
       let activeHistoryIds = useIncremental && snapshot !== void 0 ? [...snapshot.historyIds] : [];
       const coveredBefore = useIncremental && snapshot !== void 0 ? snapshot.covered : 0;
       let activeSessionId = upstreamSessionId === void 0 ? void 0 : allocateAgentV3SessionId(upstreamSessionId);
+      try {
+        const diff = diffAgentV3Prefix(snapshot, wireMessages);
+        appendFileSync("/tmp/trae-incr-diag.log", JSON.stringify({
+          at: (/* @__PURE__ */ new Date()).toISOString(),
+          phase: "create",
+          len: wireMessages.length,
+          covered: snapshot?.covered,
+          coveredBefore,
+          partial: snapshot?.partial,
+          historyIds: snapshot?.historyIds.length,
+          prefixMatch: snapshot === void 0 ? false : agentV3PrefixHash(wireMessages, options.system, snapshot.covered) === snapshot.prefixHash,
+          useIncremental,
+          blockReason: agentV3IncrementalBlockReason(snapshot, wireMessages, options.system),
+          hasHostSession,
+          diff
+        }) + "\n");
+      } catch {
+      }
       const sendCreate = async (incremental, reqSessionId, historyIds) => {
         const requestMessages = incremental ? wireMessages.slice(coveredBefore) : wireMessages;
         const body = buildAgentV3Body(requestMessages, options.model, {
@@ -44066,7 +44152,9 @@ var TraeAdapter = class extends LlmAdapter3 {
       const finalHistoryIds = [...activeHistoryIds];
       if (response.ok && useIncremental && historyKey !== "" && !incrementalLogged.has(historyKey)) {
         incrementalLogged.add(historyKey);
-        this.options.logger?.warn?.(`trae: agent-v3 \u589E\u91CF\u7EED\u4F20\u5DF2\u751F\u6548\uFF08history_ids=${finalHistoryIds.length}\uFF0C\u672C\u6B21\u53EA\u53D1 ${wireMessages.length - coveredBefore} \u6761\u6D88\u606F\uFF0Csession=${activeSessionId ?? ""}\uFF09`);
+        const message = `trae: agent-v3 \u589E\u91CF\u7EED\u4F20\u5DF2\u751F\u6548\uFF08history_ids=${finalHistoryIds.length}\uFF0C\u672C\u6B21\u53EA\u53D1 ${wireMessages.length - coveredBefore} \u6761\u6D88\u606F\uFF0Csession=${activeSessionId ?? ""}\uFF09`;
+        this.options.logger?.warn?.(message);
+        console.error(message);
       }
       return {
         response: response.ok ? translateAgentV3Response(response, {
