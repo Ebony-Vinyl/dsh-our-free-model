@@ -25,6 +25,23 @@
 .fb-gate p { max-width: 46ch; margin: 0; font-size: 12px; line-height: 1.7; color: var(--fg-2); }
 .fb-gate .ui-button { margin-top: 6px; }
 
+.fb-community {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+  color: var(--fg-1);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-community:hover { background: var(--bg-2); }
+.fb-community span { flex: 1; display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
+.fb-community strong { font-size: 13px; font-weight: 580; }
+.fb-community small { color: var(--fg-2); font-size: 12px; }
+
 /* ── 验证码 ──────────────────────────────────────────────────────────────── */
 .fb-code {
   display: flex;

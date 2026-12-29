@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 const root = new URL('../', import.meta.url)
@@ -18,13 +19,21 @@ export function readClientSource() {
   let startByte = 0
   let startLine = 1
   const parts = names.map(name => {
-    const shared = ['../src/leaderboard-session.js', '../src/model-guide.js', '../src/semver.js'].includes(name)
+    const qr = name === '../vendor/channel-pack/src/raccoon-qr.ts'
+    const shared = qr || ['../src/community.js', '../src/leaderboard-session.js', '../src/model-guide.js', '../src/semver.js'].includes(name)
     if (typeof name !== 'string' || (!shared && !/^src\/(?:[\w-]+\/)*[\w-]+\.js$/.test(name))) {
       throw new Error(`Invalid client source fragment: ${name}`)
     }
     let bytes = fs.readFileSync(new URL(name, directory))
     if (bytes.includes(13)) throw new Error(`client/${name} must use LF line endings`)
     if (shared) bytes = Buffer.from(bytes.toString('utf8').replace(/^export (?=(?:const|function) )/gm, ''))
+    if (qr) {
+      // Keep the existing encoder private to the fragment. Node's built-in
+      // type stripping also works on the dependency-free signing runner.
+      // Node 22 uses Unicode whitespace for erased non-ASCII comments.
+      const js = stripTypeScriptTypes(bytes.toString('utf8')).replace(/[^\S\n]+$/gm, '')
+      bytes = Buffer.from(`    const communityEncoder = (() => {\n${js}\n      return buildQrMatrix\n    })()\n`)
+    }
     const lines = bytes.toString('utf8').split('\n').length - 1
     const part = { name: shared ? name.slice(3) : `client/${name}`, bytes, startByte, startLine }
     startByte += bytes.length

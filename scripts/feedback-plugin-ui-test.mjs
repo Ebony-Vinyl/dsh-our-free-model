@@ -17,14 +17,16 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { createApiRoutes } from '../index.js'
+import { snapshot, verifyCommunity } from './lib/community-ui.mjs'
 import { createFeedback } from '../src/feed.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const uiRequire = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
-import { loadChromium } from './lib/playwright.mjs'
+import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
-const chromium = loadChromium()
-if (chromium === null) {
+const executablePath = process.env.OFM_BROWSER_PATH
+const chromium = executablePath ? loadPlaywright()?.chromium : loadChromium()
+if (!chromium) {
   console.log('skip feedback-plugin-ui: playwright or its browser is not installed')
   process.exit(0)
 }
@@ -78,7 +80,8 @@ body{margin:0;padding:20px;box-sizing:border-box;background:var(--dsw-alias-bg-l
 </style></head><body><div id="root"></div><script src="/react.js"></script><script>window.__ModuleLoader__={load:r=>window.plugin=r.factory(name=>name==='react-dom'?window.testReactDOM:window.testReact)};</script><script src="/client.js"></script><script>
 const {CSS,DICT,Shell,FeedbackPage}=plugin.__test;
 document.head.append(Object.assign(document.createElement('style'),{textContent:CSS}));
-const t=key=>DICT.zh[key]??key;t.locale='zh-CN';
+const locale=new URLSearchParams(location.search).get('lang')||'zh';
+const t=key=>DICT[locale][key]??key;t.locale=locale;
 const data={settings:{},catalog:[],version:'2.8.4'};
 const mount=window.createRoot(document.getElementById('root'));
 if(new URLSearchParams(location.search).get('view')==='feedback'){
@@ -113,7 +116,7 @@ try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const origin = `http://127.0.0.1:${server.address().port}`
   const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
-  browser = await chromium.launch({ headless: true, ...(fs.existsSync(edge) ? { executablePath: edge } : {}) })
+  browser = await chromium.launch({ headless: true, executablePath: executablePath || (fs.existsSync(edge) ? edge : undefined) })
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
   page.setDefaultTimeout(30_000)
   const pageErrors = []
@@ -125,20 +128,45 @@ try {
   await page.locator('.ofm_shell').waitFor()
 
   await check('反馈标签页重新出现在「关于」分组里', async () => {
-    // The collector runs on the replacement gateway host again, so the entry is
-    // advertised. The page strip only lists the selected group, so the reachable
-    // set is the union over the five groups — fourteen pages with feedback back.
-    const reachable = new Set()
-    for (const index of [0, 1, 2, 3, 4]) {
-      await page.locator('.ofm_navgroup').nth(index).click()
-      for (const text of await page.locator('.ofm_tabs [role="tab"]').allTextContents()) reachable.add(text.trim())
-    }
-    assert.equal(reachable.size, 14, `reachable pages: ${[...reachable].join(' | ')}`)
+    const groups = page.locator('.ofm_navgroup')
+    const pages = await groups.evaluateAll(nodes => nodes.flatMap(node => node.dataset.pages.split(',')))
+    assert.equal(new Set(pages).size, 21, `reachable pages: ${pages.join(' | ')}`)
     await page.locator('.ofm_navgroup', { hasText: '关于' }).first().click()
+    assert.deepEqual(await page.locator('.ofm_tabs [role="tab"]').allTextContents(), ['推荐项目', '反馈与许愿', '交流群'])
     assert.equal(await page.locator('#ofm-tab-feedback').count(), 1, 'the feedback page has a navigation entry')
   })
 
-  // 页面实现仍保留在开关后面：直接挂载时可以继续验证 device flow 与提交。
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+  for (const locale of ['zh', 'en', 'ru']) {
+    await check(`${locale} 交流群入口、反馈卡、页脚与命令面板`, async () => {
+      await page.goto(`${origin}?lang=${locale}`)
+      await page.locator('#ofm-group-about').hover()
+      await page.locator('#ofm-tab-community').click()
+      await verifyCommunity(page, '.ofm_community', locale, 'plugin-' + locale)
+      const feedback = async () => {
+        await page.locator('#ofm-group-about').hover()
+        await page.locator('#ofm-tab-feedback').click()
+        await page.locator('.ofm_fbgate + .ofm_community_card').waitFor()
+      }
+      await feedback()
+      await snapshot(page, 'plugin-' + locale + '-feedback')
+      await page.locator('.ofm_community_card').click()
+      await page.locator('.ofm_community').waitFor()
+      await feedback()
+      await page.locator('.ofm_shellfoot button').last().click()
+      await page.locator('.ofm_community').waitFor()
+      await feedback()
+      await page.keyboard.press('Meta+k')
+      await page.locator('.ofm_cmdinput').fill('community')
+      await page.locator('.ofm_cmdinput').press('Enter')
+      await page.locator('.ofm_community').waitFor()
+      await page.setViewportSize({ width: 390, height: 800 })
+      await verifyCommunity(page, '.ofm_community', locale, 'plugin-' + locale + '-mobile')
+      await page.setViewportSize({ width: 1280, height: 1000 })
+    })
+  }
+
+  // Direct mount isolates the GitHub device flow and submission checks.
   await page.goto(`${origin}?view=feedback`)
   await page.locator('.ofm_fbgate').waitFor()
 

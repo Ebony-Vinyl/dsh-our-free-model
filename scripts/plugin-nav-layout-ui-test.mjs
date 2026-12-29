@@ -4,11 +4,12 @@ import fs from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { loadChromium } from './lib/playwright.mjs'
+import { loadChromium, loadPlaywright } from './lib/playwright.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const standaloneRequire = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
-const chromium = loadChromium()
+const executablePath = process.env.OFM_BROWSER_PATH
+const chromium = executablePath ? loadPlaywright()?.chromium : loadChromium()
 let esbuild
 try { esbuild = standaloneRequire('esbuild') } catch {}
 if (!chromium || !esbuild) {
@@ -52,7 +53,7 @@ const server = http.createServer((req, res) => {
 let browser
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  browser = await chromium.launch({ headless: true })
+  browser = await chromium.launch({ headless: true, executablePath })
   const page = await browser.newPage({ viewport: { width: 440, height: 900 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -75,30 +76,31 @@ try {
       pagesOfFirstGroup: [...document.querySelectorAll('.ofm_tabs [role=tab]')].map(node => node.textContent.trim()),
     }
   })
-  assert.equal(layout.groupCount, 5, `expected five groups, got ${layout.groupCount} (${layout.groupText.join(' | ')})`)
+  assert.equal(layout.groupCount, 8, `expected eight groups, got ${layout.groupCount} (${layout.groupText.join(' | ')})`)
   assert.equal(layout.rowCount, 2)
   assert.deepEqual(layout.vertical, [])
   // One row of buttons inside a 3px-padded track is ~34px; anything much taller
   // means it wrapped.
   for (const height of layout.rowHeights) assert.ok(height <= 44, `a navigation row wrapped: ${height}px tall`)
-  for (const label of ['模型', '渠道', '调优', '运维', '关于']) {
+  for (const label of ['模型', '渠道', '额度与统计', 'Agent 工作区', '调优', '扩展中心', '运维', '关于']) {
     assert.ok(layout.groupText.some(text => text.includes(label)), `missing navigation group: ${label}`)
   }
   // The first group is the default, so its pages are the ones on screen.
-  for (const label of ['免费模型', 'EAC 模型', '工作台']) {
+  for (const label of ['免费模型', 'EAC 免费渠道', '工作台']) {
     assert.ok(layout.pagesOfFirstGroup.some(text => text.includes(label)), `missing page in the first group: ${label}`)
   }
   // Every page is reachable: selecting a group lists exactly its pages.
   const reach = []
-  for (const index of [0, 1, 2, 3, 4]) {
+  for (let index = 0; index < layout.groupCount; index++) {
     await page.locator('.ofm_navgroup').nth(index).click()
     await page.waitForTimeout(120)
     reach.push(await page.locator('.ofm_tabs [role=tab]').allTextContents())
   }
   const all = reach.flat().map(text => text.trim())
-  for (const label of ['免费模型', '路由', '省 Token', 'EAC 模型', 'EAC router', '聚合渠道', '工作台', 'OFM 渠道扩展', '网关设置', '推荐项目', '数据看板', '运行日志', '插件升级']) {
+  for (const label of ['免费模型', '路由', '省 Token', 'EAC 免费渠道', '渠道账号', '聚合渠道', '工作台', 'OFM 渠道扩展', '网关设置', '推荐项目', '反馈与许愿', '交流群', '数据看板', '运行日志', '插件升级']) {
     assert.ok(all.some(text => text.includes(label)), `unreachable navigation page: ${label}`)
   }
+  assert.equal(all.length, 21)
   assert.equal(new Set(all).size, all.length, `a page appears in two groups: ${all.join(' | ')}`)
   await page.setViewportSize({ width: 390, height: 900 })
   await page.locator('.ofm_navgroup').first().click()

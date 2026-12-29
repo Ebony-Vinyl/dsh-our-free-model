@@ -186,6 +186,14 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 
 ---
 
+## 加入交流群
+
+- 桌面版和独立版可点击顶栏的「交流群」图标，也可以按 ⌘K 或 Ctrl+K，输入 `QQ` 后按回车。[查看加群弹窗](images/community-desktop.png)
+- DSH 插件可打开「关于 → 交流群」，也可点击页脚的「交流群」。[查看插件页面](images/community-plugin.png)
+- 两端的「反馈与许愿」页都有「加群聊聊」入口，无需先登录 GitHub。
+
+用手机 QQ 扫码，或点击「打开 QQ 加群」。窄屏上不显示二维码，仍可复制群号到 QQ 中搜索。二维码在本地生成，打开页面不会访问 QQ。也可以前往 [GitHub Discussions](https://github.com/Ebony-Vinyl/dsh-our-free-model/discussions) 讨论。
+
 ## 反馈与许愿
 
 插件和独立版使用新的默认反馈服务。升级后，旧登录记录若没有服务地址，需要在反馈页重新用 GitHub 登录。自建服务仍优先使用 `feedbackUrl`。切换地址后，客户端不会向新地址发送原服务的令牌。请重新登录再提交，并以返回的单号确认成功。

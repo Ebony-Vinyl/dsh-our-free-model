@@ -764,6 +764,17 @@ window.__ModuleLoader__.load({
         'picks.foot': '如果某个项目帮到了你，欢迎去它的 GitHub 仓库点个 Star，支持开发者。',
         // ── 反馈与许愿 ────────────────────────────────────────────────────────
         'nav.tab.feedback': '反馈与许愿',
+        'nav.tab.community': '交流群',
+        'community.title': '加入 OFM 交流群',
+        'community.group': 'QQ 群',
+        'community.copy': '复制群号',
+        'community.copied': '群号已复制',
+        'community.manual': '请选中群号手动复制',
+        'community.open': '打开 QQ 加群',
+        'community.scan': '用 QQ 扫码加群',
+        'community.hint': '可在 QQ 中搜索群号。群满后会在这里换新群。',
+        'community.chat': '加群聊聊',
+        'community.invite': '和其他 OFM 用户交流使用心得',
         'fb.title': '反馈与许愿',
         'fb.sub': '报告一个问题，或告诉我们你想要什么功能',
         'fb.signIn': '使用 GitHub 登录',
@@ -2442,6 +2453,17 @@ window.__ModuleLoader__.load({
         'picks.sub': 'Open-source tools for working with agents, managing plugins, working on video and design projects locally, and freeing up disk space.',
         'picks.foot': 'If a project helps you, give it a star on GitHub to support its developers.',
         'nav.tab.feedback': 'Feedback',
+        'nav.tab.community': 'Community',
+        'community.title': 'Join OFM Community',
+        'community.group': 'QQ Group (Chinese)',
+        'community.copy': 'Copy group ID',
+        'community.copied': 'Group ID copied',
+        'community.manual': 'Select the group ID and copy it manually.',
+        'community.open': 'Join in QQ',
+        'community.scan': 'Scan with QQ to join',
+        'community.hint': 'You can also search for the group ID in QQ. When the group fills up, we’ll post a new ID here.',
+        'community.chat': 'Join the chat',
+        'community.invite': 'Share tips with other OFM users',
         'fb.title': 'Feedback & wishes',
         'fb.sub': 'Report a problem, or tell us what you want to see',
         'fb.signIn': 'Sign in with GitHub',
@@ -4121,6 +4143,17 @@ window.__ModuleLoader__.load({
         'picks.sub': 'Инструменты с открытым кодом для работы с агентами, управления плагинами, локального монтажа видео, дизайна и очистки диска.',
         'picks.foot': 'Если проект вам пригодился, поддержите разработчиков звёздочкой на GitHub.',
         'nav.tab.feedback': 'Обратная связь',
+        'nav.tab.community': 'Сообщество',
+        'community.title': 'Присоединиться к сообществу OFM',
+        'community.group': 'QQ Group (Chinese)',
+        'community.copy': 'Скопировать номер',
+        'community.copied': 'Номер скопирован',
+        'community.manual': 'Выделите и скопируйте номер вручную.',
+        'community.open': 'Открыть в QQ',
+        'community.scan': 'Отсканируйте код в QQ',
+        'community.hint': 'Группу также можно найти в QQ по номеру. Когда она заполнится, здесь появится новый номер.',
+        'community.chat': 'Вступить в чат',
+        'community.invite': 'Обсудите OFM с другими пользователями',
         'fb.title': 'Обратная связь и пожелания',
         'fb.sub': 'Сообщить о проблеме или рассказать, что хотелось бы видеть',
         'fb.signIn': 'Войти через GitHub',
@@ -5325,7 +5358,7 @@ window.__ModuleLoader__.load({
 .ofm_disclaimersec:first-of-type{border-top:0;padding-top:0}
 .ofm_disclaimersec h3{margin:0;font-size:13px;font-weight:660;color:var(--dsw-alias-label-primary)}
 .ofm_disclaimer{width:min(640px,92vw)}
-.ofm_shellfoot{display:flex;justify-content:center;padding:6px 0 2px}
+.ofm_shellfoot{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:6px 0 2px}
 .ofm_linkbtn{appearance:none;background:none;border:0;padding:2px 6px;font:inherit;font-size:11.5px;color:var(--dsw-alias-label-tertiary);cursor:pointer;border-radius:6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
 .ofm_linkbtn:hover{color:var(--dsw-alias-label-secondary)}
 .ofm_kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
@@ -6627,6 +6660,21 @@ html[data-ofm-quality="low"] .ofm_updateprompt *::after{animation:none!important
 /* 设备码：等宽大字号 + 字距，用户要照着念到另一个窗口里 */
 .ofm_fbcode{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .ofm_fbcodeval{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:26px;font-weight:700;letter-spacing:.16em;line-height:1.2;padding:10px 16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);color:var(--dsw-alias-label-primary);user-select:all}
+.ofm_community_card{appearance:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:14px 16px;font:inherit;text-align:left;cursor:pointer;border-radius:12px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.ofm_community_card:hover{background:var(--dsw-alias-bg-layer-3)}
+.ofm_community_card span:first-of-type{flex:1 1 160px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.ofm_root .ofm_community{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;max-width:640px}
+.ofm_community_info{display:flex;flex-direction:column;align-items:flex-start;gap:10px;flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.ofm_community_info strong{font-size:18px}
+.ofm_community_info code{font-size:16px;user-select:all}
+.ofm_community_info [role=status]{font-size:12px}
+.ofm_community_info [role=status]:empty{display:none}
+.ofm_community_info a.ofm_btn{text-decoration:none}
+.ofm_root .ofm_community_info a.ofm_btn.primary{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);border-color:transparent}
+.ofm_community_info a:not(.ofm_btn){color:var(--dsw-alias-state-business-primary);font-size:12px}
+.ofm_community figure{margin:0 auto;text-align:center}
+.ofm_community figure svg{display:block;border-radius:10px;margin-bottom:6px}
+@media(max-width:560px){.ofm_community figure{display:none}}
 .ofm_fbgate{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .ofm_fbgate h3{margin:0;font-size:15px;font-weight:650;color:var(--dsw-alias-label-primary)}
 .ofm_fbform{display:flex;flex-direction:column;gap:12px}
@@ -10063,6 +10111,593 @@ function createLeaderboardSession({
     dismiss() { set({ notice: '', actionError: null }) },
   }
 }
+// Shared by the standalone app and the DSH client fragment build.
+const COMMUNITY = Object.freeze({
+  name: 'OFM技术交流[6群]',
+  number: '756199839',
+  join: 'https://qm.qq.com/q/m75in12MzC',
+  discussions: 'https://github.com/Ebony-Vinyl/dsh-our-free-model/discussions',
+})
+
+// Render native SVG nodes in both hosts, without an HTML sink or a remote image.
+/** @param {(url: string) => {size: number, modules: boolean[][]}} encode */
+function communityQr(encode) {
+  const { size, modules } = encode(COMMUNITY.join)
+  const margin = 4
+  const paths = []
+  for (const [y, row] of modules.entries()) {
+    for (const [x, dark] of row.entries()) {
+      if (dark) paths.push(`M${x + margin},${y + margin}h1v1h-1z`)
+    }
+  }
+  return { size: size + 2 * margin, path: paths.join('') }
+}
+    const communityEncoder = (() => {
+/**
+ * 二维码生成（零依赖，供本地登录页使用）。
+ *
+ * ## 为什么要自己实现
+ *
+ * 仓库**没有任何 QR 依赖**（已核实 `node_modules` 与 DSH 的 `node_modules`）。
+ * 客户端用的是 `qrcode.react`（内部 `qrcode-generator`），但那不能直接复用：
+ * 我们的登录页是宿主侧渲染的 HTML，而 `qrcode.react` 是 React 组件。
+ *
+ * ## 为什么放在宿主侧而不是浏览器端
+ *
+ * 二维码内容（`https://…/login/mp?code=<32位hex>&appname=…`）由**宿主侧**
+ * 在登录会话开始时生成，之后**不再变化** —— 页面只需把它画出来。
+ * 故宿主侧直接产出 SVG 字符串内联进 HTML 即可，浏览器端**不需要**任何 QR 逻辑。
+ * 这消除了「两份实现漂移」的风险（计划里曾考虑宿主 + 浏览器两份实现 + parity 测试）。
+ *
+ * ## 实现范围（刻意最小）
+ *
+ * - **byte 模式**（UTF-8 字节）
+ * - **纠错等级 M**
+ * - **版本 1–10**（内容上限 213 字节，够编码约 145 字节的登录 URL）
+ *
+ * 不做数字/字母数字模式、不做更高纠错等级、不做版本 11+ —— 本插件的用途是
+ * 编码一个固定形态的短 URL。超出容量时**抛错**（由调用方缩短内容），
+ * 而不是静默产出扫不出来的坏码。
+ *
+ * 算法依据 ISO/IEC 18004。结构与 Nayuki 的参考实现一致（MIT），
+ * 但按本项目的注释与命名习惯重写。
+ */
+
+/** 生成结果。 */
+
+
+
+
+
+
+
+/** 各版本（1–10）纠错等级 M 的**数据码字**总数。 */
+const DATA_CODEWORDS                    = [0, 16, 28, 44, 64, 86, 108, 124, 154, 182, 216]
+
+/** 纠错块结构。 */
+
+
+
+
+
+
+
+/** 各版本（1–10）纠错等级 M 的块结构。 */
+const EC_BLOCKS_M                                    = [
+  undefined,
+  { ecPerBlock: 10, groups: [[1, 16]] },
+  { ecPerBlock: 16, groups: [[1, 28]] },
+  { ecPerBlock: 26, groups: [[1, 44]] },
+  { ecPerBlock: 18, groups: [[2, 32]] },
+  { ecPerBlock: 24, groups: [[2, 43]] },
+  { ecPerBlock: 16, groups: [[4, 27]] },
+  { ecPerBlock: 18, groups: [[4, 31]] },
+  { ecPerBlock: 22, groups: [[2, 38], [2, 39]] },
+  { ecPerBlock: 22, groups: [[3, 36], [2, 37]] },
+  { ecPerBlock: 26, groups: [[4, 43], [1, 44]] },
+]
+
+// ── GF(256) 运算（本原多项式 0x11D） ──────────────────────────────
+
+const GF_EXP = new Uint8Array(512)
+const GF_LOG = new Uint8Array(256)
+
+{
+  let x = 1
+  for (let i = 0; i < 255; i++) {
+    GF_EXP[i] = x
+    GF_LOG[x] = i
+    x <<= 1
+    if ((x & 0x100) !== 0) x ^= 0x11d
+  }
+  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255] ?? 0
+}
+
+/** GF(256) 乘法。 */
+function gfMul(a        , b        )         {
+  if (a === 0 || b === 0) return 0
+  return GF_EXP[(GF_LOG[a] ?? 0) + (GF_LOG[b] ?? 0)] ?? 0
+}
+
+/** 多项式乘法（最高次在前）。 */
+function polyMul(a                   , b                   )           {
+  const result = new Array        (a.length + b.length - 1).fill(0)
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      result[i + j] ^= gfMul(a[i] ?? 0, b[j] ?? 0)
+    }
+  }
+  return result
+}
+
+/** 生成 `degree` 次 Reed-Solomon 生成多项式（最高次在前）。 */
+function rsGeneratorPoly(degree        )           {
+  let poly           = [1]
+  for (let i = 0; i < degree; i++) {
+    poly = polyMul(poly, [1, GF_EXP[i] ?? 0])
+  }
+  return poly
+}
+
+/** 计算 Reed-Solomon 纠错码字（综合除法取余）。 */
+function rsEncode(data                   , ecCount        )           {
+  const gen = rsGeneratorPoly(ecCount)
+  const buf = [...data, ...new Array        (ecCount).fill(0)]
+  for (let i = 0; i < data.length; i++) {
+    const coef = buf[i] ?? 0
+    if (coef === 0) continue
+    for (let j = 0; j < gen.length; j++) {
+      buf[i + j] ^= gfMul(gen[j] ?? 0, coef)
+    }
+  }
+  return buf.slice(data.length)
+}
+
+// ── 数据编码 ──────────────────────────────────────────────────────
+
+/** 选能容纳 `byteLength` 字节的最小版本；都装不下返回 undefined。 */
+function pickVersion(byteLength        )                     {
+  for (let version = 1; version <= 10; version++) {
+    const capacityBits = (DATA_CODEWORDS[version] ?? 0) * 8
+    // 模式指示符 4 位 + 字符计数（版本 1–9 是 8 位，10 起是 16 位）
+    const overheadBits = 4 + (version <= 9 ? 8 : 16)
+    if (overheadBits + byteLength * 8 <= capacityBits) return version
+  }
+  return undefined
+}
+
+/**
+ * 把字节编码成**交织前**的完整码字序列（数据 + 纠错，按块交织）。
+ */
+function buildCodewords(bytes                   , version        )           {
+  const blocks = EC_BLOCKS_M[version]
+  if (blocks === undefined) throw new Error(`raccoon: 不支持的二维码版本 ${version}`)
+
+  const totalDataCodewords = DATA_CODEWORDS[version] ?? 0
+  const capacityBits = totalDataCodewords * 8
+
+  // 1) 位流：模式 + 计数 + 数据 + 终止符 + 补齐
+  const bits           = []
+  const pushBits = (value        , length        )       => {
+    for (let i = length - 1; i >= 0; i--) bits.push((value >> i) & 1)
+  }
+  pushBits(0b0100, 4) // byte 模式
+  pushBits(bytes.length, version <= 9 ? 8 : 16)
+  for (const byte of bytes) pushBits(byte, 8)
+
+  // 终止符最多 4 位（容量刚好时可以为 0 位）
+  const terminator = Math.min(4, capacityBits - bits.length)
+  pushBits(0, terminator)
+  // 补齐到字节边界
+  while (bits.length % 8 !== 0) bits.push(0)
+  // 交替填充字节
+  const PAD_BYTES = [0xec, 0x11]
+  for (let i = 0; bits.length < capacityBits; i++) {
+    pushBits(PAD_BYTES[i % 2] ?? 0, 8)
+  }
+
+  // 2) 位流 → 数据码字
+  const dataCodewords           = []
+  for (let i = 0; i < bits.length; i += 8) {
+    let byte = 0
+    for (let j = 0; j < 8; j++) byte = (byte << 1) | (bits[i + j] ?? 0)
+    dataCodewords.push(byte)
+  }
+
+  // 3) 切块 + 逐块算纠错
+  const dataBlocks             = []
+  const ecBlocks             = []
+  let offset = 0
+  for (const [count, dataPerBlock] of blocks.groups) {
+    for (let b = 0; b < count; b++) {
+      const block = dataCodewords.slice(offset, offset + dataPerBlock)
+      offset += dataPerBlock
+      dataBlocks.push(block)
+      ecBlocks.push(rsEncode(block, blocks.ecPerBlock))
+    }
+  }
+
+  // 4) 交织：先按序取各块的数据码字，再按序取各块的纠错码字
+  const result           = []
+  const maxDataLen = Math.max(...dataBlocks.map((b) => b.length))
+  for (let i = 0; i < maxDataLen; i++) {
+    for (const block of dataBlocks) {
+      if (i < block.length) result.push(block[i] ?? 0)
+    }
+  }
+  for (let i = 0; i < blocks.ecPerBlock; i++) {
+    for (const block of ecBlocks) {
+      result.push(block[i] ?? 0)
+    }
+  }
+  return result
+}
+
+// ── 矩阵构造 ──────────────────────────────────────────────────────
+
+/** 对齐图案中心坐标（版本 1 无）。 */
+function alignmentPositions(version        , size        )           {
+  if (version === 1) return []
+  const numAlign = Math.floor(version / 7) + 2
+  const step = Math.ceil((version * 4 + 4) / (numAlign * 2 - 2)) * 2
+  const result = [6]
+  for (let pos = size - 7; result.length < numAlign; pos -= step) {
+    result.splice(1, 0, pos)
+  }
+  return result
+}
+
+/** 画 finder pattern（含分隔符，`x`/`y` 是中心）。 */
+function drawFinderPattern(
+  modules             , isFunction             , size        , x        , y        ,
+)       {
+  for (let dy = -4; dy <= 4; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      const xx = x + dx
+      const yy = y + dy
+      if (xx < 0 || xx >= size || yy < 0 || yy >= size) continue
+      const dist = Math.max(Math.abs(dx), Math.abs(dy))
+      // dist 4 = 分隔符（浅色），2 = 内圈（浅色），其余深色
+      const dark = dist !== 2 && dist !== 4
+      modules[yy] [xx] = dark
+      isFunction[yy] [xx] = true
+    }
+  }
+}
+
+/** 画 alignment pattern（`x`/`y` 是中心）。 */
+function drawAlignmentPattern(
+  modules             , isFunction             , x        , y        ,
+)       {
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const dark = Math.max(Math.abs(dx), Math.abs(dy)) !== 1
+      modules[y + dy] [x + dx] = dark
+      isFunction[y + dy] [x + dx] = true
+    }
+  }
+}
+
+/** 画全部功能图案（timing / finder / alignment / 版本信息）。 */
+function drawFunctionPatterns(
+  modules             , isFunction             , size        , version        ,
+)       {
+  // timing pattern
+  for (let i = 0; i < size; i++) {
+    const dark = i % 2 === 0
+    modules[6] [i] = dark
+    isFunction[6] [i] = true
+    modules[i] [6] = dark
+    isFunction[i] [6] = true
+  }
+
+  // 三个 finder（会覆盖部分 timing，符合规范）
+  drawFinderPattern(modules, isFunction, size, 3, 3)
+  drawFinderPattern(modules, isFunction, size, size - 4, 3)
+  drawFinderPattern(modules, isFunction, size, 3, size - 4)
+
+  // alignment
+  const positions = alignmentPositions(version, size)
+  const n = positions.length
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      // 跳过三个 finder 角落
+      const isCorner = (i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)
+      if (isCorner) continue
+      drawAlignmentPattern(modules, isFunction, positions[i] ?? 0, positions[j] ?? 0)
+    }
+  }
+
+  // 预留格式信息区（稍后写入真实值）
+  drawFormatBits(modules, isFunction, size, 0)
+
+  // 版本信息（版本 >= 7）
+  if (version >= 7) {
+    let rem = version
+    for (let i = 0; i < 12; i++) {
+      rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25)
+    }
+    const bits = (version << 12) | rem
+    for (let i = 0; i < 18; i++) {
+      const dark = ((bits >> i) & 1) === 1
+      const a = size - 11 + (i % 3)
+      const b = Math.floor(i / 3)
+      modules[b] [a] = dark
+      isFunction[b] [a] = true
+      modules[a] [b] = dark
+      isFunction[a] [b] = true
+    }
+  }
+}
+
+/**
+ * 写入格式信息（纠错等级 + 掩码号），两份拷贝。
+ *
+ * 纠错等级 M 的 `formatBits` 是 `0b00`。
+ */
+function drawFormatBits(
+  modules             , isFunction             , size        , mask        ,
+)       {
+  const data = (0b00 << 3) | mask
+  let rem = data
+  for (let i = 0; i < 10; i++) {
+    rem = (rem << 1) ^ ((rem >>> 9) * 0x537)
+  }
+  const bits = ((data << 10) | rem) ^ 0x5412
+
+  const set = (x        , y        , dark         )       => {
+    modules[y] [x] = dark
+    isFunction[y] [x] = true
+  }
+  const bit = (i        )          => ((bits >> i) & 1) === 1
+
+  // 第一份：第 8 列（行 0..5、7、8）+ 第 8 行（列 8、7、5..0）
+  for (let i = 0; i <= 5; i++) set(8, i, bit(i))
+  set(8, 7, bit(6))
+  set(8, 8, bit(7))
+  set(7, 8, bit(8))
+  for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i))
+
+  // 第二份：第 8 行右侧 8 列（bits 0..7）+ 第 8 列底部 **7 行**（bits 8..14）
+  //
+  // ⚠️ 底部 7 格是 **`size-7` 到 `size-1`**（版本 1 即 y=14..20），
+  // 不是 `size-15+i`（那会写到 y=6..12，把 timing 行与数据格一起污染）。
+  // `(8, size-8)` 是固定的深色模块，不承载格式位。
+  for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i))
+  for (let i = 8; i < 15; i++) set(8, size - 7 + (i - 8), bit(i))
+
+  // 固定的深色模块
+  set(8, size - 8, true)
+}
+
+/** 按 zigzag 从右下向上填充数据位。 */
+function drawCodewords(
+  modules             , isFunction             , size        , codewords                   ,
+)       {
+  let i = 0
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5 // 跳过 timing 列
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j
+        const upward = ((right + 1) & 2) === 0
+        const y = upward ? size - 1 - vert : vert
+        if (isFunction[y] [x] !== true && i < codewords.length * 8) {
+          const byte = codewords[i >>> 3] ?? 0
+          modules[y] [x] = ((byte >> (7 - (i & 7))) & 1) === 1
+          i++
+        }
+        // 剩余位（0–7 个）保持构造时的浅色，符合规范
+      }
+    }
+  }
+}
+
+/** 应用掩码（XOR，自逆）。 */
+function applyMask(
+  modules             , isFunction             , size        , mask        ,
+)       {
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (isFunction[y] [x] === true) continue
+      let invert
+      switch (mask) {
+        case 0: invert = (x + y) % 2 === 0; break
+        case 1: invert = y % 2 === 0; break
+        case 2: invert = x % 3 === 0; break
+        case 3: invert = (x + y) % 3 === 0; break
+        case 4: invert = (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0; break
+        case 5: invert = ((x * y) % 2) + ((x * y) % 3) === 0; break
+        case 6: invert = (((x * y) % 2) + ((x * y) % 3)) % 2 === 0; break
+        default: invert = (((x + y) % 2) + ((x * y) % 3)) % 2 === 0; break
+      }
+      if (invert) modules[y] [x] = !modules[y] [x]
+    }
+  }
+}
+
+/**
+ * 按规范的 4 条规则计算掩码惩罚分（越小越好）。
+ *
+ * - N1 = 3：同色连续 5 个以上，每多一个 +1
+ * - N2 = 3：2×2 同色块
+ * - N3 = 40：出现 finder-like 图案（`1011101` 前后带 4 个浅色）
+ * - N4 = 10：深浅比例偏离 50%（每 5% 一档）
+ */
+function computePenalty(modules             , size        )         {
+  const N1 = 3
+  const N2 = 3
+  const N3 = 40
+  const N4 = 10
+  let result = 0
+
+  // 规则 1 + 3：逐行
+  for (let y = 0; y < size; y++) {
+    const row = modules[y]
+    result += penaltyForLine(row, size, N1, N3)
+  }
+  // 规则 1 + 3：逐列
+  for (let x = 0; x < size; x++) {
+    const col            = []
+    for (let y = 0; y < size; y++) col.push(modules[y] [x] === true)
+    result += penaltyForLine(col, size, N1, N3)
+  }
+
+  // 规则 2：2×2 同色块
+  for (let y = 0; y < size - 1; y++) {
+    for (let x = 0; x < size - 1; x++) {
+      const c = modules[y] [x]
+      if (c === modules[y] [x + 1] && c === modules[y + 1] [x] && c === modules[y + 1] [x + 1]) {
+        result += N2
+      }
+    }
+  }
+
+  // 规则 4：深浅比例
+  let dark = 0
+  for (const row of modules) {
+    for (const cell of row) if (cell) dark++
+  }
+  const total = size * size
+  const k = Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1
+  result += Math.max(0, k) * N4
+
+  return result
+}
+
+/** 单行/单列的规则 1 与规则 3 惩罚。 */
+function penaltyForLine(
+  line                    , size        , N1        , N3        ,
+)         {
+  let result = 0
+
+  // 规则 1：连续同色
+  let runLength = 1
+  for (let i = 1; i < size; i++) {
+    if (line[i] === line[i - 1]) {
+      runLength++
+    } else {
+      if (runLength >= 5) result += N1 + (runLength - 5)
+      runLength = 1
+    }
+  }
+  if (runLength >= 5) result += N1 + (runLength - 5)
+
+  // 规则 3：finder-like 图案（两个方向的 11 位窗口）
+  const PATTERN_A = [true, false, true, true, true, false, true, false, false, false, false]
+  const PATTERN_B = [false, false, false, false, true, false, true, true, true, false, true]
+  for (let i = 0; i + 11 <= size; i++) {
+    let matchA = true
+    let matchB = true
+    for (let j = 0; j < 11; j++) {
+      if (line[i + j] !== PATTERN_A[j]) matchA = false
+      if (line[i + j] !== PATTERN_B[j]) matchB = false
+      if (!matchA && !matchB) break
+    }
+    if (matchA) result += N3
+    if (matchB) result += N3
+  }
+
+  return result
+}
+
+/**
+ * 生成 QR 模块矩阵。
+ *
+ * ⚠️ 只实现 byte 模式 + 纠错等级 M + 版本 1–10 —— 本插件的用途是编码一个
+ * 约 145 字节的固定形态 URL。超出容量时**抛错**，由调用方缩短内容，
+ * 而不是静默产出扫不出来的坏码。
+ */
+function buildQrMatrix(
+  text        ,
+  options                                                             = {},
+)           {
+  const level = options.errorCorrection ?? 'M'
+  if (level !== 'M') {
+    throw new Error(`raccoon: 二维码目前只支持纠错等级 M（收到 ${level}）`)
+  }
+  const forcedMask = options.mask
+  if (forcedMask !== undefined && (!Number.isInteger(forcedMask) || forcedMask < 0 || forcedMask > 7)) {
+    throw new Error(`raccoon: 掩码必须是 0..7 的整数（收到 ${String(forcedMask)}）`)
+  }
+
+  const bytes = Array.from(new TextEncoder().encode(text))
+  const version = pickVersion(bytes.length)
+  if (version === undefined) {
+    throw new Error(
+      `raccoon: 二维码内容过长（${bytes.length} 字节，上限 213 字节），请缩短内容`,
+    )
+  }
+
+  const size = version * 4 + 17
+  const modules              = Array.from({ length: size }, () => new Array         (size).fill(false))
+  const isFunction              = Array.from({ length: size }, () => new Array         (size).fill(false))
+
+  drawFunctionPatterns(modules, isFunction, size, version)
+  drawCodewords(modules, isFunction, size, buildCodewords(bytes, version))
+
+  // 选惩罚分最低的掩码。
+  //
+  // `options.mask` 用于**诊断与交叉验证**（与独立实现逐掩码对齐），
+  // 生产路径不传，走自动评分。
+  let bestMask = 0
+  if (forcedMask !== undefined) {
+    bestMask = forcedMask
+  } else {
+    let bestPenalty = Number.POSITIVE_INFINITY
+    for (let mask = 0; mask < 8; mask++) {
+      applyMask(modules, isFunction, size, mask)
+      drawFormatBits(modules, isFunction, size, mask)
+      const penalty = computePenalty(modules, size)
+      if (penalty < bestPenalty) {
+        bestPenalty = penalty
+        bestMask = mask
+      }
+      applyMask(modules, isFunction, size, mask) // XOR 自逆，撤销
+    }
+  }
+  applyMask(modules, isFunction, size, bestMask)
+  drawFormatBits(modules, isFunction, size, bestMask)
+
+  return { size, modules }
+}
+
+/**
+ * 把矩阵渲染成内联 SVG 字符串。
+ *
+ * 用 SVG 而非 canvas：登录页直接把它插进 DOM 即可，无需任何 JS 绘图调用，
+ * 且在任意缩放下都清晰（`shape-rendering: crispEdges` 保证模块边缘锐利）。
+ */
+function renderQrSvg(
+  text        ,
+  options                                                                    = {},
+)         {
+  const px = options.size ?? 158
+  const margin = options.margin ?? 4
+  const dark = options.dark ?? '#000000'
+  const light = options.light ?? '#ffffff'
+
+  const { size, modules } = buildQrMatrix(text)
+  const dim = size + margin * 2
+
+  const segments           = []
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (modules[y]?.[x] === true) {
+        segments.push(`M${x + margin},${y + margin}h1v1h-1z`)
+      }
+    }
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" `
+    + `viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img">`
+    + `<rect width="${dim}" height="${dim}" fill="${light}"/>`
+    + `<path d="${segments.join('')}" fill="${dark}"/>`
+    + '</svg>'
+}
+
+      return buildQrMatrix
+    })()
     // The display label must never replace the routing key in requests.
     const eacDisplayName = (value, catalog = false) => typeof value === 'string'
       ? (catalog === true || value.startsWith('eac_models/') || value.startsWith('eac/') || /\/nemotron-/i.test(value)
@@ -12680,6 +13315,11 @@ function createLeaderboardSession({
           h('p', { className: 'ofm_note' }, t('fb.gateBody')),
           h(Button, { onClick: () => void signIn(), disabled: busy !== '' }, t('fb.signIn'))) : null,
 
+        h('button', { className: 'ofm_community_card', type: 'button', onClick: props.onCommunity },
+          h('strong', null, t('community.chat')),
+          h('span', null, t('community.invite')),
+          h('span', { 'aria-hidden': true }, '→')),
+
         auth.signedIn ? h(Section, { title: t('fb.title'), hint: t('fb.note') },
           h('div', { className: 'ofm_panel ofm_fbform' },
             h('div', { className: 'ofm_row ofm_fbsegments', role: 'group', 'aria-label': t('fb.title') },
@@ -12715,6 +13355,29 @@ function createLeaderboardSession({
             h('div', { className: 'ofm_row' },
               h(Button, { onClick: () => void submit(), disabled: !canSubmit },
                 busy === 'submit' ? '…' : t('fb.submit'))))) : null)
+    }
+    function CommunityPage({ t }) {
+      const [copied, setCopied] = useState(null)
+      const qr = useMemo(() => communityQr(communityEncoder), [])
+      const external = { target: '_blank', rel: 'noopener noreferrer' }
+      return h('div', { className: 'ofm_page' },
+        h(PageHero, { title: t('community.title') }),
+        h('section', { className: 'ofm_panel ofm_community' },
+          h('div', { className: 'ofm_community_info' },
+            h('span', { className: 'ofm_note' }, t('community.group')),
+            h('strong', null, COMMUNITY.name),
+            h('div', { className: 'ofm_row' },
+              h('code', null, COMMUNITY.number),
+              h(Button, { onClick: () => copy(COMMUNITY.number, setCopied) }, t('community.copy'))),
+            h('span', { role: 'status' }, copied === null ? '' : copied ? t('community.copied') : t('community.manual')),
+            h('a', { ...external, href: COMMUNITY.join, className: 'ofm_btn primary' }, t('community.open')),
+            h('span', { className: 'ofm_note' }, t('community.hint')),
+            !/^zh/i.test(t.locale) && h('a', { ...external, href: COMMUNITY.discussions }, 'GitHub Discussions')),
+          h('figure', null,
+            h('svg', { width: 185, height: 185, viewBox: `0 0 ${qr.size} ${qr.size}`, shapeRendering: 'crispEdges', role: 'img', 'aria-label': t('community.scan') },
+              h('rect', { width: qr.size, height: qr.size, fill: '#fff' }),
+              h('path', { d: qr.path, fill: '#000' })),
+            h('figcaption', { className: 'ofm_note' }, t('community.scan')))))
     }
 
     // ── EAC router ────────────────────────────────────────────────────────
@@ -17161,6 +17824,7 @@ function createLeaderboardSession({
     const FEEDBACK_ENABLED = true
     const TABS = ['free', 'guide', 'studio', 'eac', 'channels', 'aggregate', 'workspace', 'agents', 'profiles', 'extensions', 'saver', 'routing', 'quota', 'leaderboard', 'ledger', 'logs', 'gateway', 'upgrade', 'picks']
     if (FEEDBACK_ENABLED) TABS.push('feedback')
+    TABS.push('community')
     const WORKSPACE_CSS = `
       .who{min-width:0}
       .who .name,.nm .n,.lib-path{white-space:normal!important;overflow-wrap:anywhere;overflow:visible!important;text-overflow:clip!important}
@@ -17728,8 +18392,9 @@ function createLeaderboardSession({
         ['upgrade', t('nav.tab.upgrade'), null],
         ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
+        ['community', t('nav.tab.community'), null],
       ]
-      /* Five groups, each holding the pages a user reaches together. The first
+      /* Navigation groups, each holding the pages a user reaches together. The first
          group is the models themselves; the rest are the machinery behind them.
          A group is drawn only when it has at least one visible page, so the
          feedback switch never leaves an empty heading behind. */
@@ -17741,7 +18406,7 @@ function createLeaderboardSession({
         ['tuning', t('nav.group.tuning'), ['saver', 'routing', 'gateway']],
         ['extensions', t('nav.group.extensions'), ['extensions']],
         ['ops', t('nav.group.ops'), ['logs', 'upgrade']],
-        ['about', t('nav.group.about'), ['picks', 'feedback']],
+        ['about', t('nav.group.about'), ['picks', 'feedback', 'community']],
       ]
       const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
       const tabLabel = Object.fromEntries(tabs.map(([id, label]) => [id, label]))
@@ -17752,7 +18417,7 @@ function createLeaderboardSession({
         }))
         .filter(group => group.items.length > 0)
       const flatIds = groups.flatMap(group => group.items)
-      /* Two rows. The top row is the five groups; the bottom row is every page
+      /* Two rows. The top row is the group list; the bottom row is every page
          of the group the user is in. `groupId` is its own piece of state, so
          the top row can move independently of the page — it only follows `tab`
          when the page itself lands in a different group. */
@@ -18016,7 +18681,7 @@ function createLeaderboardSession({
               'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
               'data-current': group.items.includes(tab) ? 'true' : 'false',
               /* The pages this group lists, so a driver can find a page's group
-                 without clicking through all five. */
+                 without clicking through every group. */
               'data-pages': group.items.join(','),
               tabIndex: group.gid === activeGroup.gid ? 0 : -1,
               ref: node => { groupRefs.current[group.gid] = node },
@@ -18169,7 +18834,9 @@ function createLeaderboardSession({
                     : tab === 'picks'
                       ? h(PicksPage, { t, effects })
                     : tab === 'feedback' && FEEDBACK_ENABLED
-                      ? h(FeedbackPage, { t, version: data.version })
+                      ? h(FeedbackPage, { t, version: data.version, onCommunity: () => jumpTo('community') })
+                    : tab === 'community'
+                      ? h(CommunityPage, { t })
                     : tab === 'eac'
                       ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
                       : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go: jumpTo, goStudio })
@@ -18184,7 +18851,8 @@ function createLeaderboardSession({
               if (disclaimer !== undefined && disclaimer.error !== true) { setDisclaimerOpen(true); return }
               api('/disclaimer').then(payload => { setDisclaimer(payload); setDisclaimerOpen(true) }).catch(() => {})
             },
-          }, t('disclaimer.reopen'))),
+          }, t('disclaimer.reopen')),
+          h('button', { type: 'button', className: 'ofm_linkbtn', onClick: () => jumpTo('community') }, t('nav.tab.community'))),
         cmdPalette,
         disclaimerOpen && disclaimer !== undefined && disclaimer.error !== true
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })

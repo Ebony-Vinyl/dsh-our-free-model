@@ -15,7 +15,7 @@ const matches = (haystack: string, needle: string) => {
   return index === needle.length
 }
 
-export function CommandPalette({ host, pageIds, pluginPages, onDisclaimer }: { host: Host; pageIds: Page[]; pluginPages: PluginPage[]; onDisclaimer(): void }) {
+export function CommandPalette({ host, pageIds, pluginPages, onCommunity, onDisclaimer }: { host: Host; pageIds: Page[]; pluginPages: PluginPage[]; onCommunity(): void; onDisclaimer(): void }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
@@ -31,10 +31,13 @@ export function CommandPalette({ host, pageIds, pluginPages, onDisclaimer }: { h
       if (stage && !stage.hidden) (stage.querySelector<HTMLElement>('h1') ?? stage).focus({ preventScroll: true })
     } })),
     { id: 'action:refresh', label: text('刷新数据', 'Refresh data'), keywords: 'reload refresh sync 刷新 同步', action: host.refresh },
+    { id: 'action:community', label: t('community.join'), keywords: 'qq community 交流群 加群', action: onCommunity },
     { id: 'action:disclaimer', label: t('nav.disclaimer'), keywords: 'help disclaimer 帮助 声明', action: onDisclaimer },
-  ], [pageIds, pluginPages, host, onDisclaimer])
+  ], [pageIds, pluginPages, host, onCommunity, onDisclaimer])
   const results = useMemo(() => {
     const needle = normalize(query)
+    // Otherwise the two Qs in “Quota center quota” win the fuzzy match.
+    if (needle === 'qq') return commands.filter(command => command.id === 'action:community')
     return needle ? commands.filter(command => matches(normalize(`${command.label} ${command.keywords}`), needle)) : commands
   }, [commands, query])
   const noResults = results.length === 0
