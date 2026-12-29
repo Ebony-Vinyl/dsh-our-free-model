@@ -16,6 +16,7 @@
  * 不是那个类型。
  */
 
+import { isIP } from 'node:net'
 import { DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES, DEFAULT_IMAGE_PIXEL_BUDGET } from './image-budget.js'
 
 /**
@@ -158,6 +159,24 @@ export interface TraeProduct {
    */
   maxMode?: boolean
   /**
+   * 是否启用 agent-v3 任务通道（`create_agent_task`）。默认关闭；开启后
+   * TRAE 对话走官方任务通道，旧 `llm_utils_chat` 通道被上游拒绝时仍可用。
+   * 挂载时绑定到渠道偏好，`DSH_TRAE_AGENT_V3` 优先。
+   */
+  agentV3?: boolean
+  /**
+   * 是否启用原生 agent-v5 通道（`/api/agent/v5/generate`）。默认关闭；开启后
+   * 优先走 v5，失败时回退 agent-v3（若开启）或旧通道。挂载时绑定到渠道偏好，
+   * `DSH_TRAE_AGENT_V5` 优先。
+   */
+  agentV5?: boolean
+  /**
+   * 是否启用 agent-v3 历史快照增量续接（实验性）。默认关闭；开启后纯文本
+   * 连续轮次只发新增消息并带 `history_id_list`，减少积分消耗、加快回复，
+   * 并避开全量重发的 `4000105`；测试样本小，遇到不匹配会自动换新会话全量重建。
+   */
+  agentIncremental?: boolean
+  /**
    * Max 模式白名单（逗号分隔，`DSH_TRAE_MAX_MODELS`）。留空 = 所有
    * `max_mode=true` 的模型都生效；含 `*` 亦表示全部。
    *
@@ -191,6 +210,32 @@ export interface TraeProduct {
 
 /** 上游 API 基址（Agent 服务）。 */
 export const TRAE_AGENT_HOST = 'https://trae-api-cn.mchost.guru'
+
+// TOS/CDN endpoints vary by region. Check the raw authority and object path
+// before URL normalization can erase credentials, slashes or traversal.
+export function traeUploadUrl(host: string, uri: string): string {
+  try {
+    const absolute = /^https:\/\//i.test(uri)
+    const base = absolute ? '' : /^(?:https:\/\/)?([a-z0-9.-]+(?::443)?)\/?$/i.exec(host)?.[1]
+    if (!absolute && (!base || /^[a-z][\w+.-]*:/i.test(uri))) throw new Error()
+    const target = absolute ? uri : 'https://' + base + '/' + uri.replace(/^\//, '')
+    if (/[\s\x00-\x1f\x7f\\#]/u.test(target)) throw new Error()
+    const path = /^https:\/\/[a-z0-9.-]+(?::443)?(\/[^?]*)/i.exec(target)?.[1]
+    if (!path) throw new Error()
+    // Inspect only path segments; signed query parameters may contain %2F.
+    for (const segment of path.slice(1).split('/')) {
+      const part = decodeURIComponent(segment)
+      if (!part || part === '.' || part === '..' || /[/\\\x00-\x1f\x7f]|%(?:25|2e|2f|5c)/i.test(part)) throw new Error()
+    }
+    const url = new URL(target)
+    const name = url.hostname
+    if (url.protocol !== 'https:' || url.port || url.username || url.password || isIP(name)
+      || name.length > 253 || !name.includes('.') || /\.(?:localhost|local|localdomain|internal|lan|home|corp|test|invalid|onion|arpa|example)$/.test(name)
+      || name.split('.').some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) throw new Error()
+    return url.href
+  } catch { /* Never include a signed URL in diagnostics. */ }
+  throw new Error('trae: untrusted image upload URL')
+}
 /** 官方 TRAE CN 1.107.1 / appVersion 3.4.38 的模型目录基址。 */
 export const TRAE_CATALOG_HOST = 'https://api5-normal.mchost.guru'
 /** 官方客户端版本（`product.json` 的 `appVersion`）。 */
@@ -360,6 +405,29 @@ export function isTruthyFlag(raw: string | undefined): boolean {
 }
 
 /**
+ * agent-v3 任务通道的环境变量兜底开关（默认关闭）。
+ * 渠道挂载时 `TRAE.agentV3` 被偏好文件的 getter 覆盖，且 `DSH_TRAE_AGENT_V3`
+ * 始终优先于界面开关。
+ */
+export function isTraeAgentV3Enabled(): boolean {
+  return isTruthyFlag(process.env.DSH_TRAE_AGENT_V3)
+}
+
+/**
+ * 原生 agent-v5 通道的环境变量兜底开关（默认关闭）。
+ * 渠道挂载时 `TRAE.agentV5` 被偏好文件的 getter 覆盖，且 `DSH_TRAE_AGENT_V5`
+ * 始终优先于界面开关。
+ */
+export function isTraeAgentV5Enabled(): boolean {
+  return isTruthyFlag(process.env.DSH_TRAE_AGENT_V5)
+}
+
+/** agent-v3 历史快照增量续接开关（实验性，默认关闭）。 */
+export function isTraeAgentIncrementalEnabled(): boolean {
+  return isTruthyFlag(process.env.DSH_TRAE_AGENT_INCREMENTAL)
+}
+
+/**
  * 解析 `DSH_TRAE_MAX_MODELS` 白名单。
  *
  * 留空返回 `undefined`（而非空数组）：空数组在下游是「白名单存在但什么都不匹配」
@@ -429,6 +497,9 @@ export const TRAE: TraeProduct = {
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
   get maxMode() { return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE) },
+  get agentV3() { return isTraeAgentV3Enabled() },
+  get agentV5() { return isTraeAgentV5Enabled() },
+  get agentIncremental() { return isTraeAgentIncrementalEnabled() },
   maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',

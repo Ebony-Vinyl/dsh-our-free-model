@@ -1,6 +1,6 @@
 [package]
 name = "ofm-desktop"
-version = "3.2.8"
+version = "3.2.9"
 description = "Our Free Model Desktop"
 authors = ["Ebony-Vinyl"]
 license = "MIT"
