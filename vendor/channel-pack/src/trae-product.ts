@@ -158,6 +158,12 @@ export interface TraeProduct {
    */
   maxMode?: boolean
   /**
+   * 是否启用 agent-v3 任务通道（`create_agent_task`）。默认关闭；开启后
+   * TRAE 对话走官方任务通道，旧 `llm_utils_chat` 通道被上游拒绝时仍可用。
+   * 挂载时绑定到渠道偏好，`DSH_TRAE_AGENT_V3` 优先。
+   */
+  agentV3?: boolean
+  /**
    * Max 模式白名单（逗号分隔，`DSH_TRAE_MAX_MODELS`）。留空 = 所有
    * `max_mode=true` 的模型都生效；含 `*` 亦表示全部。
    *
@@ -360,6 +366,15 @@ export function isTruthyFlag(raw: string | undefined): boolean {
 }
 
 /**
+ * agent-v3 任务通道的环境变量兜底开关（默认关闭）。
+ * 渠道挂载时 `TRAE.agentV3` 被偏好文件的 getter 覆盖，且 `DSH_TRAE_AGENT_V3`
+ * 始终优先于界面开关。
+ */
+export function isTraeAgentV3Enabled(): boolean {
+  return isTruthyFlag(process.env.DSH_TRAE_AGENT_V3)
+}
+
+/**
  * 解析 `DSH_TRAE_MAX_MODELS` 白名单。
  *
  * 留空返回 `undefined`（而非空数组）：空数组在下游是「白名单存在但什么都不匹配」
@@ -429,6 +444,7 @@ export const TRAE: TraeProduct = {
   channels: TRAE_CHANNELS,
   fallbackMaxOutputTokens: 32_000,
   get maxMode() { return isTruthyFlag(process.env.DSH_TRAE_MAX_MODE) },
+  get agentV3() { return isTraeAgentV3Enabled() },
   maxModeModels: resolveMaxModeModels(process.env.DSH_TRAE_MAX_MODELS),
   hideInternalModels: isTruthyFlag(process.env.DSH_TRAE_HIDE_INTERNAL),
   pluginVersion: '2.3.62834',

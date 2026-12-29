@@ -258,7 +258,7 @@ const PRIVILEGED_SETTINGS_KEYS = new Set([
 const COMPATIBILITY_CHANNEL_METHODS = new Set([
   'account.list', 'backup.status', 'captcha.carrierUrl', 'captcha.demand', 'checkin.status',
   'cline.quota', 'cline.requestLog', 'credits.balances', 'credits.status', 'gateway.getEnabled',
-  'model.getMaxContext', 'model.list', 'onboarding.status', 'provider.getOrder', 'provider.status',
+  'model.getAgentV3', 'model.getMaxContext', 'model.list', 'onboarding.status', 'provider.getOrder', 'provider.status',
   'usage.badge', 'usage.tokenLedger', 'usage.tokenLedgerHistory',
 ])
 
