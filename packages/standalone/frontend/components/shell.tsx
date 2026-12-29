@@ -1,4 +1,4 @@
-import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest, Trophy } from '../system/icons'
+import { Coffee, Activity, BarChart3, BookOpen, Boxes, Cable, ChevronRight, Globe, Handshake, Image, LayoutDashboard, LogOut, MessageSquareWarning, Moon, Network, Palette, PanelsTopLeft, Puzzle, Route, RotateCw, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Terminal, Monitor, LibraryBig, Wrench, Waves, Server, Workflow, GitPullRequest, Trophy, UsersRound } from '../system/icons'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ComponentType, KeyboardEvent, RefObject } from 'react'
 import { flushSync } from 'react-dom'
@@ -360,7 +360,10 @@ function TopbarAgentBadge({ page }: { page: Page }) {
   </button>
 }
 
-export function Topbar({ page, summary, pluginPages = [] }: { page: Page; summary?: Summary; pluginPages?: PluginPage[] }) {
+export function Topbar({ page, summary, pluginPages = [], onCommunity }: { onCommunity(): void; page: Page; summary?: Summary; pluginPages?: PluginPage[] }) {
   return <><div className="console-breadcrumb"><span>{t('nav.workspace')}</span><ChevronRight size={13} /><strong key={page} className="console-breadcrumb-current">{pageLabel(page, pluginPages)}</strong></div>
-    <div className="console-topbar-status"><TopbarAgentBadge page={page} /><span className="status-dot" /><span>{summary?.settings.enabled === false ? t('nav.paused') : t('nav.localService')}</span><span className="topbar-divider" /><span>LOCAL</span></div></>
+    <div className="console-topbar-status"><TopbarAgentBadge page={page} /><span className="status-dot" /><span>{summary?.settings.enabled === false ? t('nav.paused') : t('nav.localService')}</span><span className="topbar-divider" /><span>LOCAL</span></div>
+    <button type="button" className="community-trigger" aria-haspopup="dialog" title={t('community.title')} aria-label={t('nav.community')} onClick={onCommunity}>
+      <UsersRound size={15} aria-hidden="true" /><span>{t('nav.community')}</span>
+    </button></>
 }
