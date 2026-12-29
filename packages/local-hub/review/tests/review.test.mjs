@@ -186,13 +186,25 @@ test('invalid judge JSON and upstream failures remain operation errors', async c
   assert.deepEqual((await hub.request('/review/history')).body.entries, [])
 })
 
+async function fillHistory(hub, bodyAt) {
+  // The two loopback servers share one event loop. On macOS a burst of 200
+  // new connections overflows the default listen backlog (128) before accept.
+  const batchSize = process.platform === 'darwin' ? 100 : 200
+  const responses = []
+  for (let start = 0; start < 200; start += batchSize) {
+    responses.push(...await Promise.all(Array.from({ length: batchSize }, (_, i) =>
+      hub.request('/review/run', bodyAt(start + i)))))
+  }
+  assert.equal(responses.length, 200)
+  assert.ok(responses.every(response => response.status === 200))
+}
+
 test('history retains only 200 entries and the first 200 answer characters', async context => {
   const upstream = await modelService(context)
   const hub = await managementService(context, upstream.ports)
   const first = await hub.request('/review/run', runBody('first'))
   const answer = 'x'.repeat(250) + 'ANSWER_FULLTEXT_TAIL'
-  const responses = await Promise.all(Array.from({ length: 200 }, (_, index) => hub.request('/review/run', runBody(`task-${index}`, answer))))
-  assert.ok(responses.every(response => response.status === 200))
+  await fillHistory(hub, index => runBody(`task-${index}`, answer))
   const history = (await hub.request('/review/history')).body.entries
   assert.equal(history.length, 200)
   assert.ok(history.every(entry => entry.answer === answer.slice(0, 200)))
@@ -205,8 +217,7 @@ test('history retains only 200 entries and the first 200 answer characters', asy
 test('large Unicode history stays within the shared management response budget', async context => {
   const upstream = await modelService(context)
   const hub = await managementService(context, upstream.ports)
-  const responses = await Promise.all(Array.from({ length: 200 }, (_, index) => hub.request('/review/run', runBody(`${'题'.repeat(200)}${index}`, '答'.repeat(250)))))
-  assert.ok(responses.every(response => response.status === 200))
+  await fillHistory(hub, index => runBody(`${'题'.repeat(200)}${index}`, '答'.repeat(250)))
   const response = await hub.request('/review/history')
   assert.equal(response.status, 200)
   assert.ok(response.body.entries.length > 0 && response.body.entries.length < 200)
