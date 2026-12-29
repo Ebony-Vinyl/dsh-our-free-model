@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 // This suite exercises the legacy llm_utils_chat route; the agent-v3 task
 // transport defaults to off and is covered by trae-agent-v3-test.mjs.
 process.env.DSH_TRAE_AGENT_V3 = '0'
+process.env.DSH_TRAE_AGENT_V5 = '0'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-probe-'))
 process.env.DSH_CHANNEL_PACK_STATE_DIR = scratch
@@ -180,6 +181,10 @@ await regression('agent-v3 channel', async () => {
         model_detail_list: [{ model_name: `${modelId}__dev`, max_tokens: 64_000 }],
       }] }] })
     }
+    if (url.pathname === '/api/agent/v5/generate') {
+      assert.equal(init.redirect, 'manual')
+      return new Response('event: output_text_delta\ndata: {"delta":"ok"}\n\nevent: request_completion\ndata: {"status":"completed"}\n\n')
+    }
     if (url.pathname === '/api/agent/v3/create_agent_task') {
       return new Response('event: thought\ndata: {"thought":"ok"}\n\nevent: turn_completion\ndata: {"finish_reason":"stop"}\n\n', {
         status: 200, headers: { 'content-type': 'text/event-stream' },
@@ -192,6 +197,20 @@ await regression('agent-v3 channel', async () => {
     assert.equal(result.ok, true, `agent-v3 probe must succeed: ${result.message ?? ''}`)
     assert.deepEqual(paths, ['/api/ide/v1/batch_get_detail_param', '/api/agent/v3/create_agent_task'],
       'TRAE probe follows the enabled agent-v3 channel instead of the legacy route')
+    for (const v3 of [false, true]) {
+      const deps = { timeoutMs: 5000, traeAgentV3: v3, traeAgentV5: true }
+      paths.length = 0
+      const tested = await probe.testAccountCandidates(pool, entry.id, [modelId], deps)
+      assert.equal(tested.ok, true, tested.message)
+      assert.deepEqual(paths, ['/api/ide/v1/batch_get_detail_param', '/api/agent/v5/generate'])
+      paths.length = 0
+      const retested = await probe.retestAccount({ ...pool,
+        findAccount: () => ({ ...entry, modelRateLimits: { [modelId]: 1 } }),
+        clearModelRateLimits: async () => {}, updateModelRateLimit: async () => {},
+      }, entry.id, deps)
+      assert.deepEqual(retested.cleared, [modelId])
+      assert.deepEqual(paths, ['/api/ide/v1/batch_get_detail_param', '/api/agent/v5/generate'])
+    }
   } finally {
     globalThis.fetch = originalFetch
   }

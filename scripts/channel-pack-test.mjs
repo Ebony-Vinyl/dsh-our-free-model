@@ -23,6 +23,7 @@ import { verifyRaccoonRestriction } from './raccoon-restriction-test.mjs'
 // This suite exercises the legacy llm_utils_chat route; the agent-v3 task
 // transport defaults to off and is covered by trae-agent-v3-test.mjs.
 process.env.DSH_TRAE_AGENT_V3 = '0'
+process.env.DSH_TRAE_AGENT_V5 = '0'
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channel-pack-'))
 const kernel = new URL('./lib/channel-pack-kernel.mjs', import.meta.url).href
 const sourceMode = process.argv.includes('--source')
@@ -656,6 +657,51 @@ try {
   await verifyTraeAgentV3Rpc({ call, scratch, adapters })
   await verifyTraeAgentV5Rpc({ call, scratch, adapters })
   await verifyTraeAgentIncrementalRpc({ call, scratch, adapters })
+  // Use only the mounted RPC and its configured outlet. A fixture at the
+  // ProbeDeps layer alone would miss a dropped preference in an RPC branch.
+  {
+    const provider = 'trae', accountId = 'agent-probe', ref = 'PROBE_TRAE_AGENT'
+    const modelId = 'deepseek-v4.1-flash-1214', paths = []
+    const savedOutlet = { ...outletState }
+    const env = ['DSH_TRAE_AGENT_V3', 'DSH_TRAE_AGENT_V5'].map(k => [k, process.env[k]])
+    for (const [k] of env) delete process.env[k]
+    creds.set(ref, { value: JSON.stringify({ uid: 'agent-test', access_token: 'fixture-agent', machine_id: 'a'.repeat(64), device_id: 'd'.repeat(32) }) })
+    await ctx.accountPool.addAccount({ id: accountId, provider, nickname: 'Test', credentialRef: ref, enabled: true, refreshable: false, createdAt: 1 })
+    try {
+      outletState.active = true
+      outletState.respond = async input => {
+        const route = new URL(input).pathname
+        paths.push(route)
+        if (route.endsWith('/batch_get_detail_param')) return Response.json({ function_configs: [{ function: 'solo_agent', config_info_list: [{
+          config_name: modelId, config_switch: true, usage: 'chat_completion',
+          display_config: { display_name: modelId, max_mode: false }, context_window_tokens: { dev: 200_000 },
+          model_detail_list: [{ model_name: modelId + '__dev', max_tokens: 64_000 }],
+        }] }] })
+        if (route.endsWith('/v5/generate')) return new Response('event: output_text_delta\ndata: {"delta":"ok"}\n\nevent: request_completion\ndata: {"status":"completed"}\n\n')
+        if (route.endsWith('/v3/create_agent_task')) return new Response('event: output\ndata: {"response":"ok"}\n\nevent: turn_completion\ndata: {"finish_reason":"stop"}\n\n')
+        throw new Error('unexpected probe route')
+      }
+      assert.equal((await call('model.setAgentV3', { provider, on: true })).ok, true)
+      for (const on of [true, false]) {
+        assert.equal((await call('model.setAgentV5', { provider, on })).ok, true)
+        for (const rpc of ['account.test', 'account.retest', 'account.retestAll']) {
+          if (rpc !== 'account.test') await ctx.accountPool.updateModelRateLimit(accountId, modelId, Date.now() + 60_000)
+          paths.length = 0
+          const result = await call(rpc, rpc === 'account.retestAll' ? { provider } : { accountId, modelId })
+          assert.equal(result.ok, true, rpc)
+          assert.equal(rpc === 'account.test' ? result.value.ok : result.value.clearedCount === 1, true, JSON.stringify(result))
+          assert.deepEqual(paths, ['/api/ide/v1/batch_get_detail_param', on ? '/api/agent/v5/generate' : '/api/agent/v3/create_agent_task'], rpc)
+        }
+      }
+    } finally {
+      Object.assign(outletState, savedOutlet)
+      await ctx.accountPool.removeAccount(accountId)
+      creds.delete(ref)
+      for (const [k, v] of env) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+      for (const file of ['trae-agent-v3.json', 'trae-agent-v5.json']) fs.rmSync(path.join(scratch, 'channel-pack', file), { force: true })
+    }
+    console.log('ok  TRAE RPC test/retest/retestAll follow v5 and v3 preferences')
+  }
   await verifyChannelCreditsRpc({ ctx, call, creds, adapters, outletState })
   await verifyMinimaxFailover({ ctx, adapters, creds })
   console.log('ok  实际渠道 RPC：七渠道仅账号池凭据即可查余额，ZCode 账号池回退及缺凭据反馈')

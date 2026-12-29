@@ -12,6 +12,7 @@ import { attachments } from '../packages/standalone/channels/images.mjs'
 // This suite exercises the legacy llm_utils_chat route; the agent-v3 task
 // transport defaults to off and is covered by trae-agent-v3-test.mjs.
 process.env.DSH_TRAE_AGENT_V3 = '0'
+process.env.DSH_TRAE_AGENT_V5 = '0'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channels-'))
 const dataDir = path.join(scratch, 'app')
@@ -600,6 +601,11 @@ try {
     assert.equal((await api('/api/management/channels/rpc', { method: 'backup.export', payload: {} })).response.status, 403)
     assert.equal((await api('/api/management/channels/rpc', { method: 'account.update', payload: { accountId: 'cline-fixture', patch: { nickname: 'denied' } } })).response.status, 403)
     assert.equal((await api('/api/management/channels/rpc', { method: 'model.getMaxContext', payload: { provider: 'trae' } })).response.status, 200)
+    for (const key of ['AgentV3', 'AgentV5', 'AgentIncremental']) {
+      const call = method => api('/api/management/channels/rpc', { method, payload: { provider: 'trae', on: true } })
+      assert.equal((await call('model.get' + key)).response.status, 200)
+      assert.equal((await call('model.set' + key)).response.status, 403)
+    }
   })
   await check('真实 Cline / Loomy 适配器非流式、SSE、Responses、工具及用量链路', async () => {
     const before = (await api('/api/management/stats')).value

@@ -2940,6 +2940,7 @@ if (provider === LOBSTERAI.id) {
         const account = await retestAccount(pool, req.accountId, {
           ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }),
           traeAgentV3: readTraeAgentV3Preference(ctx).on,
+          traeAgentV5: readTraeAgentV5Preference(ctx).on,
         })
         return {
           ok: true,
@@ -2954,6 +2955,7 @@ if (provider === LOBSTERAI.id) {
         const value = await retestAllAccounts(pool, req.provider, {
           ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }),
           traeAgentV3: readTraeAgentV3Preference(ctx).on,
+          traeAgentV5: readTraeAgentV5Preference(ctx).on,
         })
         return { ok: true, value }
       }
@@ -3012,6 +3014,7 @@ if (provider === LOBSTERAI.id) {
         const value: RpcTestAccountResponse = await testAccountCandidates(pool, accountId, candidates, {
           ...(config.fetcher === undefined ? {} : { fetchImpl: config.fetcher }),
           traeAgentV3: readTraeAgentV3Preference(ctx).on,
+          traeAgentV5: readTraeAgentV5Preference(ctx).on,
         })
         return { ok: true, value }
       }
