@@ -161,7 +161,7 @@ const fetchImpl = async (input, init) => {
 }
 
 const { TraeAdapter } = await import('../vendor/channel-pack/src/trae-adapter.ts')
-const { TRAE } = await import('../vendor/channel-pack/src/trae-product.ts')
+const { TRAE, traeUploadUrl } = await import('../vendor/channel-pack/src/trae-product.ts')
 const agentV3Product = { ...TRAE, agentV3: true }
 const adapter = new TraeAdapter({
   credentialRef: 'FIXTURE',
@@ -414,7 +414,7 @@ assert.equal(errorCount, 1, 'reader exceptions invalidate the pending plan')
 let sourceCancels = 0
 const terminalAndUsage = [
   'event: turn_completion',
-  'data: {"task_completion":true}',
+  'data: {"task_completion":true,"status":"success"}',
   '',
   'event: token_usage',
   'data: {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}',
@@ -436,6 +436,8 @@ const usageAt = terminalText.indexOf('event: token_usage')
 const doneAt = terminalText.indexOf('event: done')
 assert.ok(usageAt >= 0 && doneAt > usageAt, 'trailing usage precedes the translated done event')
 assert.equal(sourceCancels, 1, 'an early terminal response cancels the underlying source stream')
+await assert.rejects(() => mod.translateAgentV3Response(new Response(terminalAndUsage.replace('success', 'failed')),
+  { conversationId: 'failed' }).text(), { code: 'STREAM_CUT' })
 
 let uploadStep = 0
 const uploadFetch = async (input, init) => {
@@ -453,8 +455,43 @@ const imageId = await mod.uploadAgentV3Image(uploadFetch, 'https://trae.example'
 assert.equal(imageId, 'bucket/img.png')
 assert.equal(uploadStep, 3, 'image upload is URL → PUT → commit')
 
-for (const store_uri of ['https://127.0.0.1/object', 'http://upload.trae.cn/object', 'https://upload.trae.cn.evil.test/image',
-  '//10.0.1.2/', 'https://[::1]/', 'https://u@upload.trae.cn/image', 'https://upload.trae.cn:8080/a']) {
+const uploadIdentity = { userId: 'u', deviceId: '1', machineId: 'm', accessToken: 'fixture-login-jwt' }
+const signed = 'https://assets-cdn.example.com/files/photo.png?signature=a%2Fb%3D'
+for (const [host, uri, expected] of [
+  ['bucket.tos-cn-guangzhou.volces.com', 'path/image.png', 'https://bucket.tos-cn-guangzhou.volces.com/path/image.png'],
+  ['https://upload-cdn.example.com:443/', '/bucket/p.png', 'https://upload-cdn.example.com/bucket/p.png'],
+  ['', signed, signed],
+]) {
+  const uploads = []
+  await mod.uploadAgentV3Image(async (input, init) => {
+    if (init.method === 'PUT') {
+      uploads.push({ input, init })
+      return new Response(null, { status: 200 })
+    }
+    if (input.endsWith('/commit_resource_upload_result')) return Response.json({})
+    return Response.json({ store_infos: [{ store_uri: uri, auth: 'per-object' }], upload_hosts: [host] })
+  }, 'https://trae.example', uploadIdentity, {}, Buffer.from('photo'), 'image/png')
+  assert.equal(uploads.length, 1)
+  const { input, init } = uploads[0]
+  assert.equal(input, expected)
+  assert.equal(init.redirect, 'manual')
+  assert.equal(init.credentials, 'omit')
+  const headers = new Headers(init.headers)
+  assert.equal(headers.get('authorization'), 'per-object')
+  assert.deepEqual([...headers.keys()].sort(), ['authorization', 'content-crc32', 'content-type'])
+  assert.doesNotMatch(JSON.stringify([...headers]), /fixture-login-jwt/)
+}
+
+for (const store_uri of [
+  'https://127.0.0.1/object', 'http://upload.trae.cn/object', 'https://upload.trae.cn.evil.test/image',
+  '//10.0.1.2/', 'https://[::1]/', 'https://u@upload.trae.cn/image', 'https://upload.trae.cn:8080/a',
+  'https://8.8.8.8/file', 'https://[2001:db8::42]/file', 'https://[::ffff:127.0.0.1]/file',
+  'https://127.1/x', 'https://0x7f000001/x', 'https://2130706433/x', 'https://localhost/x',
+  'https://foo.localhost/x', 'https://host.LOCAL./x', 'https://host.internal/x', 'https://metadata/x',
+  'https://@cdn.example.com/x', 'https://cdn.example.com/#fragment', 'https:///cdn.example.com/x',
+  'https://cdn.example.com\\@example.com/file', 'https://cdn.example.com/a/../b',
+  '../private', '/a/%2e%2e/private', '/%2f%2fhost/object', 'https:malformed', 'data:image/png,invalid',
+]) {
   let calls = 0
   await assert.rejects(() => mod.uploadAgentV3Image(async () => {
     calls++
@@ -462,6 +499,20 @@ for (const store_uri of ['https://127.0.0.1/object', 'http://upload.trae.cn/obje
   }, 'https://trae.example', { userId: 'u', deviceId: '1', machineId: 'm', accessToken: 't' }, {}, Buffer.from('png'), 'image/png'),
   /untrusted image upload URL/)
   assert.equal(calls, 1, 'untrusted metadata never reaches PUT')
+}
+for (const host of ['localhost', 'node.internal', '10.0.0.1', 'https://cdn.example.com:8443', 'https://cdn.example.com/base',
+  'https://cdn.example.com?next=', 'cdn.example.com@public.example.com', 'http://cdn.example.com']) {
+  assert.throws(() => traeUploadUrl(host, 'file.png'), /untrusted image upload URL/)
+}
+for (const auth of ['per-object', uploadIdentity.accessToken, 'Cloud-IDE-JWT ' + uploadIdentity.accessToken,
+  'Bearer\t' + uploadIdentity.accessToken]) {
+  const requests = []
+  await assert.rejects(() => mod.uploadAgentV3Image(async (url, init) => {
+    requests.push(init.method)
+    if (init.method === 'PUT') return new Response(null, { status: 307, headers: { location: 'https://other.example.com/private' } })
+    return Response.json({ store_infos: [{ store_uri: signed, auth }] })
+  }, 'https://trae.example', uploadIdentity, {}, Buffer.from('photo'), 'image/png'), /image upload/i)
+  assert.deepEqual(requests, auth === 'per-object' ? ['POST', 'PUT'] : ['POST'])
 }
 
 // ── tool-result images are uploaded and committed with the result ──────────

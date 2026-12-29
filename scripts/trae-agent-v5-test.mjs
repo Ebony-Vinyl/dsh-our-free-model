@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { registerHooks } from 'node:module'
+import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-trae-agent-v5-'))
@@ -31,7 +32,7 @@ export class LlmError extends Error {
     super(message, options)
     this.code = code
     this.status = options?.status
-    this.failure = Object.freeze({ message, code, ...(options?.status === undefined ? {} : { status: options.status }) })
+    this.failure = Object.freeze({ message, code, status: options?.status, providerRetryAfterMs: options?.providerRetryAfterMs })
   }
 }
 export function createUserMessage(value) { return { id: 'fixture-message', ...value } }
@@ -290,14 +291,17 @@ const v3ok = () => jsonStream([['output', { response: 'via v3' }], ['token_usage
 const usageRow = { prompt_tokens: 22, completion_tokens: 5, cache_read_input_tokens: 9 }
 const baseOptions = { provider: 'trae', model, sessionId: 'v5-safety', messages: [userMessage], tools: [tool] }
 
-async function scenario(responses, overrides = {}, product = {}) {
+async function scenario(responses, overrides = {}, product = {}, renewable = true) {
   const sent = [], bills = [], output = [], limited = [], switches = []
+  const active = { ...credential, refresh_token: renewable ? 'refresh-a' : '', expires_at: String(Date.now() + 3_600_000) }
   const adapter = new TraeAdapter({
     credentialRef: 'fixture', product: { ...TRAE, agentV3: true, agentV5: true, ...product },
-    resolveCredential: async () => credential,
-    refresh: async () => switches.push('refresh'),
+    resolveCredential: async () => active,
+    refresh: async (id, reason, rejected) => switches.push([id, reason, rejected?.access_token]),
     accountPool: {
       findAccountIdByCredential: async () => 'A',
+      findAccount: id => id === 'A' ? { provider: 'trae', enabled: true, credentialRef: 'slot-a' } : undefined,
+      resolveCredentialForAccount: async id => id === 'A' ? { ...active, access_token: 'renewed-a' } : undefined,
       updateModelRateLimit: async (...args) => limited.push(args),
       getAvailableAccount: async () => {
         switches.push('B')
@@ -357,6 +361,8 @@ for (const terminal of [
   [['request_completion', { status: 'failed', finish_reason: 'tool_calls' }]],
   [['request_completion', { status: 'completed', finish_reason: 'content_filter' }]],
   [['request_completion', { finish_reason: 'tool_calls', stop_reason: 'content_filter' }]],
+  [completion, ['request_completion', { status: 'failed' }]],
+  [completion, ['request_completion', { finish_reason: 'content_filter' }]],
   [['request_completion', { finish_reason: 'length' }]], [['request_completion', { finish_reason: 'stop' }]],
 ]) {
   const result = await scenario([jsonStream([invoke, ...terminal])])
@@ -369,8 +375,34 @@ assert.ifError(split.error)
 assert.equal(split.calls[0].block.name, tool.name)
 assert.deepEqual(JSON.parse(split.calls[0].block.arguments), { city: 'Paris' })
 
-const denied = () => Response.json({ error: { Code: '4011', Message: 'access_rejected [U002]: https://sensitive.invalid/?signature=secret' } }, { status: 403 })
-for (const chain of [[denied], [() => search(), denied], [() => search(), () => jsonStream([['error', { code: 4011, message: 'U002' }]])]]) {
+// The server may omit the reason when status alone confirms completion.
+const completed = ['request_completion', { status: 'completed' }]
+const implicit = await scenario([
+  jsonStream([['context_config', { context_id: 'found' }], call('ToolSearch', '{}', 'search'), completed]),
+  jsonStream([invoke, completed]),
+])
+assert.ifError(implicit.error)
+assert.equal(implicit.sent.length, 2)
+assert.deepEqual(implicit.calls.map(c => c.block.name), ['get_weather'])
+assert.equal(implicit.output.at(-1).reason.kind, 'tool-calls')
+for (const bad of [call('get_weather', '{"city":'), call('unknown', '{}')]) {
+  const result = await scenario([jsonStream([bad, completed])])
+  assert.equal(result.error?.code, 'TOOL_ARGUMENTS_INVALID')
+  assert.deepEqual(result.calls, [])
+}
+
+// Drain trailing accounting, but do not process new content after completion.
+const trailing = await scenario([new Response(sse([
+  ['output_text_delta', { delta: 'done' }], completed, ['heartbeat', {}],
+  ['token_usage', usageRow], ['output_text_delta', { delta: 'ignored' }],
+]) + 'data: [DONE]\n\n')])
+assert.ifError(trailing.error)
+assert.equal(trailing.output.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'done')
+assert.equal(trailing.output.find(c => c.type === 'usage').usage.cacheReadTokens, 9)
+assert.equal(trailing.output.at(-1).reason.kind, 'stop')
+
+const denied = (status = 403) => Response.json({ error: { Code: '4011', Message: 'access_rejected [U002]: https://sensitive.invalid/?signature=secret' } }, { status })
+for (const chain of [[denied], [() => denied(401)], [() => search(), denied], [() => search(), () => jsonStream([['error', { code: 4011, message: 'U002' }]])]]) {
   const result = await scenario(chain)
   assert.equal(result.error?.code, 'PERMISSION_DENIED')
   assert.doesNotMatch(result.error.message, /secret|sensitive/)
@@ -378,10 +410,50 @@ for (const chain of [[denied], [() => search(), denied], [() => search(), () => 
   assert.deepEqual(result.switches, [])
   assert.equal(result.sent.length, chain.length)
 }
-for (const status of [401, 403, 500]) {
+for (const status of [403, 500]) {
   const result = await scenario([Response.json({ code: status === 500 ? 500 : 5900000 }, { status })])
   assert.equal(result.sent.length, 1)
   assert.ok(result.error)
+  assert.deepEqual(result.switches, [])
+}
+const expired = () => Response.json({ code: 1001 }, { status: 401 })
+const renewal = [['A', 'auth', credential.access_token]]
+for (const first of [
+  [expired], [new Response(null, { status: 401 })], [Response.json({ code: 1001 }, { status: 403 })],
+  [Response.json({ code: 1001 })], [jsonStream([['error', { code: '1001' }]])], [() => search(), expired],
+]) {
+  const result = await scenario([...first, ok])
+  assert.ifError(result.error)
+  assert.deepEqual(result.switches, renewal)
+  assert.equal(result.sent.length, first.length + 1)
+  assert.ok(result.sent.every(r => r.pathname === v5path))
+  assert.equal(result.sent[0].auth, 'Cloud-IDE-JWT fixture-token')
+  assert.equal(result.sent.at(-1).auth, 'Cloud-IDE-JWT renewed-a')
+  assert.equal(result.output.at(-1).reason.kind, 'stop')
+}
+for (const renewable of [false, true]) {
+  const result = await scenario([expired, expired], {}, {}, renewable)
+  assert.equal(result.error?.code, 'AUTH')
+  assert.deepEqual(result.switches, renewable ? renewal : [])
+  assert.equal(result.sent.length, renewable ? 2 : 1)
+  assert.ok(result.sent.every(r => r.pathname === v5path))
+}
+for (const prior of [['token_usage', usageRow], ['output_text_delta', { delta: 'partial' }], invoke]) {
+  const result = await scenario([jsonStream([prior, ['error', { code: 1001 }]])])
+  assert.equal(result.error?.code, 'STREAM_CUT')
+  assert.equal(result.sent.length, 1)
+  assert.deepEqual(result.switches, [])
+  assert.deepEqual(result.calls, [])
+}
+for (const failure of [
+  () => { throw new TypeError('fetch failed https://sensitive.invalid/?signature=secret') },
+  () => { throw Object.assign(new Error('network unavailable'), { code: 'TRANSPORT' }) },
+  () => new Response(new ReadableStream({ start(c) { c.error(new Error('connection reset')) } })),
+]) {
+  const result = await scenario([failure])
+  assert.equal(result.error?.code, 'TRANSPORT')
+  assert.doesNotMatch(result.error.message, /secret|sensitive/)
+  assert.equal(result.sent.length, 1)
   assert.deepEqual(result.switches, [])
 }
 for (const chain of [[], [() => search()]]) {
@@ -394,6 +466,19 @@ for (const chain of [[], [() => search()]]) {
   assert.equal(rate.limited[0][0], 'A')
   assert.ok(rate.limited[0][2] >= now + 134_000 && rate.limited[0][2] <= Date.now() + 136_000)
 }
+const chargedSearch = () => jsonStream([['token_usage', usageRow], ['context_config', { context_id: 'paid' }], call('ToolSearch', '{}'), completion])
+const chargedAt = Date.now()
+const paidLimit = await scenario([chargedSearch, Response.json({ code: 4026 }, { status: 429, headers: { 'retry-after': '135' } })])
+assert.equal(paidLimit.error?.code, 'STREAM_CUT', 'never replay a charged generation')
+assert.equal(paidLimit.error?.failure.providerRetryAfterMs, 135_000)
+assert.equal(paidLimit.sent.length, 2)
+assert.deepEqual(paidLimit.switches, [])
+assert.deepEqual(paidLimit.limited.map(([id, modelId]) => [id, modelId]), [['A', model]])
+assert.ok(paidLimit.limited[0][2] >= chargedAt + 135_000 && paidLimit.limited[0][2] <= Date.now() + 135_000)
+assert.equal(paidLimit.output.find(c => c.type === 'usage').usage.totalTokens, 27)
+const paidDisconnect = await scenario([chargedSearch, () => { throw new TypeError('fetch failed') }])
+assert.equal(paidDisconnect.error?.code, 'STREAM_CUT')
+assert.equal(paidDisconnect.output.find(c => c.type === 'usage').usage.totalTokens, 27)
 
 for (const chain of [
   [Response.json({ code: 5900000, usage: usageRow }, { status: 500 })],
@@ -450,6 +535,10 @@ assert.deepEqual(noBill.bills, [], 'v5 never looks up the legacy derived key')
 
 const budgetError = () => jsonStream([['error', { code: 4026 }]])
 const httpBudgetError = () => Response.json({ code: 4026 }, { status: 400 })
+const renewedBudget = await scenario([budgetError, expired, budgetError, ok])
+assert.equal(renewedBudget.error?.code, 'INVALID_REQUEST')
+assert.deepEqual(renewedBudget.switches, renewal)
+assert.equal(renewedBudget.sent.length, 3, 'renewal must not replenish the budget retry')
 for (const chain of [[httpBudgetError, budgetError], [budgetError, httpBudgetError], [budgetError, denied]]) {
   const result = await scenario(chain)
   assert.equal(result.sent.length, 2)
@@ -471,10 +560,50 @@ assert.equal(reset.output.find(x => x.type === 'usage').usage.totalTokens, 120)
 const rounds = await scenario(Array.from({ length: 11 }, (_, i) => () => search('ctx', 'history-' + i, 's' + i)))
 assert.ok(rounds.error)
 assert.equal(rounds.sent.length, 10)
+const renewedRounds = await scenario([expired, ...Array.from({ length: 10 }, (_, i) => () => search('ctx', 'h' + i, 's' + i))])
+assert.deepEqual(renewedRounds.switches, renewal)
+assert.equal(renewedRounds.sent.length, 10, 'refresh cannot reset the request-wide dispatch limit')
+assert.ok(renewedRounds.error)
 
 // Cancellation while suspended between frames must reach the live upstream
 // reader and block the queued ToolSearch round. The same is true for loop guard.
 const bytes = new TextEncoder()
+// AbortSignal.timeout uses Node's internal timers. Route it through the same
+// fake clock as readWithIdleTimeout to simulate >180 seconds without sleeping.
+{
+  const start = Date.now()
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const timeout = mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(new DOMException('timeout', 'TimeoutError')), ms)
+    return controller.signal
+  })
+  try {
+    const frames = ['one', 'two', 'three'].map(delta => ['output_text_delta', { delta }])
+    frames.push(completed)
+    const long = await scenario([() => new Response(new ReadableStream({
+      pull(controller) {
+        mock.timers.tick(65_000)
+        controller.enqueue(bytes.encode(sse([frames.shift()])))
+        if (!frames.length) controller.close()
+      },
+    }, { highWaterMark: 0 }))])
+    assert.ifError(long.error)
+    assert.equal(Date.now() - start, 260_000)
+    assert.equal(long.output.filter(x => x.type === 'text-delta').map(x => x.text).join(''), 'onetwothree')
+    assert.equal(long.output.at(-1).reason.kind, 'stop')
+    let cancelled = false
+    const idle = await scenario([() => new Response(new ReadableStream({
+      pull() { queueMicrotask(() => mock.timers.tick(120_001)) },
+      cancel() { cancelled = true },
+    }, { highWaterMark: 0 }))])
+    assert.equal(idle.error?.code, 'TIMEOUT')
+    assert.equal(cancelled, true)
+  } finally {
+    timeout.mock.restore()
+    mock.timers.reset()
+  }
+}
 const openBody = (data, cancel) => new Response(new ReadableStream({
   start(c) { c.enqueue(bytes.encode(data)) },
   cancel,

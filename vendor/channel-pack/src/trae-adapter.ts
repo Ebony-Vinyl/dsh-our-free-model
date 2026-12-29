@@ -87,6 +87,7 @@ interface TraeSendResult {
   maxTokens: number
   billingSessionId?: string
   v3?: AgentV3Plan
+  retryV5?: (renewed: TraeCredential) => Promise<Response>
 }
 
 /** 本适配器注册的 provider 路由名。 */
@@ -1815,11 +1816,19 @@ export class TraeAdapter extends LlmAdapter {
           if (kind === 'access-rejected' || kind === 'hard-plan') {
             throw new LlmError(error.message, 'PERMISSION_DENIED', { status: 403 })
           }
-          if (error.committed) throw new LlmError(error.message, 'STREAM_CUT', { status })
-          // One v5 refusal per user request. Persist an actual limit and
-          // Retry-After, never replay A or silently dispatch to B on 429.
+          const expired = kind === 'session-dead'
+            || (error.code === 1001 && (kind === 'none' || kind === 'client' || kind === 'server'))
+          if (expired && !error.committed && dispatched.retryV5) {
+            credential = await renewRejected(credential, new TraeSignInExpired())
+            response = await dispatched.retryV5(credential)
+            continue
+          }
+          // A continuation can be throttled after a paid first response.
+          // Persist the hold even though that turn must not be replayed.
           if (error.retryAfter) response.headers.set('retry-after', error.retryAfter)
-          const hold = await recordRefusal(kind, { code: error.code })
+          const hold = !error.committed || status === 429 || kind === 'soft-rate'
+            ? await recordRefusal(kind, { code: error.code }) : undefined
+          if (error.committed) throw new LlmError(error.message, 'STREAM_CUT', { status, ...rateLimitAdvice(hold) })
           const code = kind === 'quota-exceeded' ? 'QUOTA_EXCEEDED'
             : kind === 'identity' || kind === 'soft-rate' ? 'RATE_LIMIT'
               : status === 401 || error.code === 1001 ? 'AUTH'
@@ -1938,8 +1947,8 @@ export class TraeAdapter extends LlmAdapter {
     const selectedChannel = route.meta?.function || legacyChannel
     if (currentResults && (!selectedChannel || selectedChannel === 'solo_agent')) {
       if (this.agentV5Enabled && !skipV5) {
-        const response = await this.sendAgentV5(credential, options, wireMessages, accountId)
-        if (response !== undefined) return { response, maxTokens: 0 }
+        const sent = await this.sendAgentV5(credential, options, wireMessages, accountId)
+        if (sent !== undefined) return sent
       }
       if (this.agentV3Enabled) {
         const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3)
@@ -2033,7 +2042,7 @@ export class TraeAdapter extends LlmAdapter {
     options: GenerateOptions,
     wireMessages: ReturnType<typeof serializeTraeMessages>,
     accountId: string,
-  ): Promise<Response | undefined> {
+  ): Promise<TraeSendResult | undefined> {
     const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
     if (uid === '' || credential.access_token.length === 0) return undefined
 
@@ -2068,9 +2077,12 @@ export class TraeAdapter extends LlmAdapter {
         options.signal?.throwIfAborted()
         throw new LlmError('trae: agent-v5 image upload failed', 'UNSUPPORTED_CONTENT')
       }
-      return await runAgentV5({
+      // Keep the original route, account and uploaded images across the one
+      // permitted credential renewal. Only the login token changes.
+      const budget = { dispatches: 0, reduced: false }
+      const send = (active: TraeCredential) => runAgentV5({
         origin: this.product.agentHost,
-        identity,
+        identity: { ...identity, accessToken: active.access_token },
         hints,
         fetchImpl: trackedFetch,
         model: options.model,
@@ -2080,7 +2092,8 @@ export class TraeAdapter extends LlmAdapter {
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: options.reasoningEffort }),
         imageIds,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
-      })
+      }, budget)
+      return { response: await send(credential), maxTokens: 0, retryV5: send }
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {

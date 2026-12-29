@@ -340,19 +340,23 @@ export async function uploadAgentV3Image(
   const info = meta?.Result ?? meta?.result ?? meta
   const stores = Array.isArray(info?.store_infos) ? info.store_infos : []
   const store = stores[0] ?? {}
-  const storeUri = String(store.store_uri ?? store.storeUri ?? '').trim()
+  const storeUri = String(store.store_uri ?? store.storeUri ?? '')
   const auth = String(store.auth ?? store.Authorization ?? '').trim()
   const sessionKey = String(info?.session_key ?? info?.sessionKey ?? '').trim()
   const hosts = info?.upload_hosts ?? info?.uploadHosts ?? []
   const host = Array.isArray(hosts) ? String(hosts[0] ?? '') : String(hosts ?? '')
   if (storeUri === '') throw new Error('image upload URL response has no store_uri')
   const putUrl = traeUploadUrl(host, storeUri)
+  if (auth && (/^Cloud-IDE-JWT\b/i.test(auth) || auth.split(/\s+/).includes(identity.accessToken))) {
+    throw new Error('invalid image upload authorization')
+  }
 
   const putResponse = await fetchImpl(putUrl, {
     redirect: 'manual',
+    credentials: 'omit',
     method: 'PUT',
     headers: {
-      Authorization: auth,
+      ...(auth ? { Authorization: auth } : {}),
       'Content-CRC32': crc32(data).toString(16).padStart(8, '0'),
       'Content-Type': mime,
     },
@@ -851,7 +855,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
           return
         }
         if (event === 'turn_completion' && terminal === undefined) {
-          if ((raw.status && raw.status !== 'completed') ||
+          if ((raw.status && raw.status !== 'completed' && raw.status !== 'success') ||
             (raw.finish_reason && !['length', 'stop', 'tool_calls'].includes(raw.finish_reason))) {
             throw new LlmError('trae: unsuccessful agent-v3 completion', 'STREAM_CUT')
           }

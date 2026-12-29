@@ -449,7 +449,7 @@ function toolContinuation(
 type V5Frame = { event: string; row: Record<string, unknown> }
 const malformed = () => new LlmError('trae: v5 响应不完整或超出协议限制。', 'STREAM_CUT')
 
-function parseFrame(part: string, httpError: boolean): V5Frame | undefined {
+function parseFrame(part: string, httpError: boolean, terminal = false): V5Frame | undefined {
   if (!part.trim()) return
   let event = ''
   let data = ''
@@ -462,15 +462,20 @@ function parseFrame(part: string, httpError: boolean): V5Frame | undefined {
       if (line.startsWith('data:')) data += line.slice(5).trimStart()
     }
     if (!data && !event && part.trimStart().startsWith(':')) return
-    if (!data && httpError) return { event: 'error', row: { message: part } }
+    if (!data && httpError && !terminal) return { event: 'error', row: { message: part } }
   }
   if (!data && !event) return
+  // A completed SSE response may share its final chunk with a heartbeat,
+  // [DONE] or a partial keepalive. Still read accounting and explicit errors.
+  const trailer = terminal && event !== 'token_usage' && event !== 'error' && event !== 'request_completion'
   if ((httpError || event === 'error') && Buffer.byteLength(part) > MAX_ERROR_BYTES) throw malformed()
   let row: Record<string, unknown> | undefined
   try { row = asRecord(JSON.parse(data)) } catch {
+    if (trailer) return
     if (event === 'tool_call_delta') invalidTool()
     throw malformed()
   }
+  if (!row && trailer) return
   if (!row) throw malformed()
   event ||= String(row.event ?? row.type ?? '')
   if (event === 'tool_call_delta' || event === 'request_completion') validateToolKeys(data)
@@ -497,7 +502,10 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
     while (!terminal) {
       const timeout = errorBody || pending.trimStart().startsWith('{') ? deadline - Date.now() : TRAE_AGENT_V5_STALL_MS
       if (timeout <= 0) throw malformed()
-      const result = await readWithIdleTimeout(reader, timeout, 'trae-v5', signal)
+      const result = await readWithIdleTimeout(reader, timeout, 'trae-v5', signal).catch(error => {
+        if (received > 0) throw error
+        throw v5NetworkFailure(error, signal)
+      })
       received += result.value?.byteLength ?? 0
       if (errorBody && received > MAX_ERROR_BYTES) throw malformed()
       pending += decoder.decode(result.value, { stream: !result.done })
@@ -519,7 +527,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
         const part = pending.slice(offset, sep.index)
         offset = sep.index! + sep[0].length
         if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed()
-        const frame = parseFrame(part, !response.ok)
+        const frame = parseFrame(part, !response.ok, terminal)
         if (!frame) continue
         const code = Number(frame.row.code ?? frame.row.Code ?? asRecord(frame.row.data)?.code)
         if (frame.event === 'request_completion' || frame.event === 'error' || frame.row.error
@@ -531,7 +539,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
       pending = pending.slice(offset)
       if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed()
       if (terminal && pending.trim()) {
-        const tail = parseFrame(pending, !response.ok)
+        const tail = parseFrame(pending, !response.ok, true)
         if (tail) yield tail
       }
       if (result.done) break
@@ -610,15 +618,37 @@ function collectV5Usage(row: Record<string, unknown>, tokenEvent: boolean, previ
   return total
 }
 
-async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+// Only classify failures at the network boundary, never JSON/protocol failures.
+// The adapter converts errors after delivered text or usage to STREAM_CUT.
+function v5NetworkFailure(error: unknown, signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (error instanceof LlmError) return error
+  if (error instanceof Error && error.name === 'AbortError') return new LlmError('trae: v5 请求已取消。', 'ABORTED')
+  const timeout = (error instanceof Error && error.name === 'TimeoutError') || asRecord(error)?.code === 'TIMEOUT'
+  return new LlmError('trae: v5 网络传输失败。', timeout ? 'TIMEOUT' : 'TRANSPORT')
+}
+
+// An empty reason means an invalid terminal. Defer rejection until trailing
+// accounting in the same chunk has been collected.
+function v5FinishReason(frame: Record<string, unknown>, hasCalls: boolean): string {
+  const { status, finish_reason: finish, stop_reason: stop } = frame
+  if (status !== undefined && status !== 'completed') return ''
+  if (finish !== undefined && stop !== undefined && finish !== stop) return ''
+  if (status === 'completed' && finish === undefined && stop === undefined) return hasCalls ? 'tool_calls' : 'stop'
+  const reason = finish ?? stop
+  return typeof reason === 'string' ? reason : ''
+}
+
+interface V5Budget { dispatches: number; reduced: boolean }
+
+async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, budget: V5Budget): AsyncGenerator<Uint8Array> {
   const tools = declaredAgentV5Tools(options.tools)
   let committed = false
   const mark = () => { committed = true }
-  // A budget retry is a completely new conversation. It shares only the
-  // request-wide dispatch limit, deadline and the one retry allowance.
-  let dispatches = 0
-  for (const scale of [1, 0.5]) {
-    const base = buildAgentV5Body(options, tools, scale)
+  // Budget reduction and login renewal both start a fresh conversation,
+  // sharing the one reduction allowance and the request-wide dispatch limit.
+  for (;;) {
+    const base = buildAgentV5Body(options, tools, budget.reduced ? 0.5 : 1)
     let payload = base
     let contextId = ''
     const history = new AgentHistoryIds()
@@ -626,12 +656,17 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal):
     let previous: Counts = {}
     for (;;) {
       signal.throwIfAborted()
-      if (++dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed()
-      const response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
-        method: 'POST', redirect: 'manual', signal,
-        headers: buildAgentV3Headers(options.identity, options.hints),
-        body: JSON.stringify(payload),
-      })
+      if (++budget.dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed()
+      const body = JSON.stringify(payload)
+      let response: Response
+      try {
+        response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
+          method: 'POST', redirect: 'manual', signal,
+          headers: buildAgentV3Headers(options.identity, options.hints), body,
+        })
+      } catch (error) {
+        throw v5NetworkFailure(error, signal)
+      }
       if (signal.aborted || (response.status >= 300 && response.status < 400)) {
         void response.body?.cancel().catch(() => {})
         signal.throwIfAborted()
@@ -639,7 +674,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal):
       }
       const slots = new Map<string, Slot>()
       let bytes = 0
-      let completion: Record<string, unknown> | undefined
+      let reason: string | undefined
       let rejected: Record<string, unknown> | undefined
       const current: Counts = {}
       let aggregate = previous
@@ -665,7 +700,11 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal):
           rejected ??= row
           continue
         }
-        if (completion) throw malformed()
+        if (event === 'request_completion') {
+          const next = v5FinishReason(row, slots.size > 0)
+          reason = reason === undefined || reason === next ? next : ''
+        }
+        if (reason !== undefined) continue
         switch (event) {
           case 'context_config':
             if (typeof row.context_id !== 'string' || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed()
@@ -707,21 +746,18 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal):
             if (slots.size > MAX_CALLS) invalidTool()
             break
           }
-          case 'request_completion':
-            completion = row
-            break
         }
       }
       signal.throwIfAborted()
       if (rejected || !response.ok) {
         const failure = refusal(response, rejected ?? {}, committed || slots.size > 0)
-        if (failure.action === 'reduce' && scale === 1) break
+        if (failure.action === 'reduce' && !budget.reduced) {
+          budget.reduced = true
+          break
+        }
         throw failure
       }
-      if (!completion || (completion.status !== undefined && completion.status !== 'completed')) throw malformed()
-      if (completion.finish_reason !== undefined && completion.stop_reason !== undefined
-        && completion.finish_reason !== completion.stop_reason) throw malformed()
-      const reason = completion.finish_reason ?? completion.stop_reason ?? (completion.status === 'completed' ? 'stop' : '')
+      if (!reason) throw malformed()
       if (reason === 'content_filter') throw new LlmError('trae: v5 内容受限。', 'PERMISSION_DENIED')
       if (reason === 'tool_calls') {
         const { real, searches } = unwrapCalls(slots, tools)
@@ -744,10 +780,10 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal):
 
 /** Pull one translated event at a time. No discovery requests can run ahead
  * of the consumer (including the reasoning loop guard). */
-export async function runAgentV5(options: AgentV5RequestOptions): Promise<Response> {
+export async function runAgentV5(options: AgentV5RequestOptions, budget: V5Budget = { dispatches: 0, reduced: false }): Promise<Response> {
   const local = new AbortController()
-  const signal = AbortSignal.any([local.signal, AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])])
-  const events = generateV5(options, signal)
+  const signal = options.signal ? AbortSignal.any([local.signal, options.signal]) : local.signal
+  const events = generateV5(options, signal, budget)
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {

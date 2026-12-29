@@ -19429,7 +19429,7 @@ var require_dump = __commonJS({
 var require_dns = __commonJS({
   "node_modules/undici/lib/interceptor/dns.js"(exports, module) {
     "use strict";
-    var { isIP } = __require("node:net");
+    var { isIP: isIP2 } = __require("node:net");
     var { lookup } = __require("node:dns");
     var DecoratorHandler = require_decorator_handler();
     var { InvalidArgumentError, InformationalError } = require_errors();
@@ -19846,7 +19846,7 @@ var require_dns = __commonJS({
             return dispatch(origDispatchOpts, handler);
           }
           const origin = origDispatchOpts.origin.constructor === URL ? origDispatchOpts.origin : new URL(origDispatchOpts.origin);
-          if (isIP(origin.hostname) !== 0) {
+          if (isIP2(origin.hostname) !== 0) {
             return dispatch(origDispatchOpts, handler);
           }
           instance.runLookup(origin, origDispatchOpts, (err, newOrigin) => {
@@ -39622,20 +39622,25 @@ function isTraeTerminalError(kind) {
 import { createHash as createHash5, randomBytes as randomBytes4, randomUUID as randomUUID3 } from "node:crypto";
 
 // vendor/channel-pack/src/trae-product.ts
+import { isIP } from "node:net";
 var TRAE_AGENT_HOST = "https://trae-api-cn.mchost.guru";
-var TRAE_UPLOAD_HOSTS = /* @__PURE__ */ new Set([
-  "upload.trae.cn",
-  "upload.trae.com.cn",
-  "tos-cn-beijing.volces.com",
-  "tos-cn-shanghai.volces.com"
-]);
 function traeUploadUrl(host, uri) {
   try {
     const absolute = /^https:\/\//i.test(uri);
-    if (!absolute && (/^[a-z][\w+.-]*:/i.test(uri) || uri.startsWith("//") || uri.includes("\\"))) throw new Error();
-    const base = host.includes("://") ? host : `https://${host}`;
-    const url = absolute ? new URL(uri) : new URL(uri, base);
-    if (url.protocol === "https:" && !url.port && !url.username && !url.password && !url.hash && TRAE_UPLOAD_HOSTS.has(url.hostname)) return url.href;
+    const base = absolute ? "" : /^(?:https:\/\/)?([a-z0-9.-]+(?::443)?)\/?$/i.exec(host)?.[1];
+    if (!absolute && (!base || /^[a-z][\w+.-]*:/i.test(uri))) throw new Error();
+    const target = absolute ? uri : "https://" + base + "/" + uri.replace(/^\//, "");
+    if (/[\s\x00-\x1f\x7f\\#]/u.test(target)) throw new Error();
+    const path2 = /^https:\/\/[a-z0-9.-]+(?::443)?(\/[^?]*)/i.exec(target)?.[1];
+    if (!path2) throw new Error();
+    for (const segment of path2.slice(1).split("/")) {
+      const part = decodeURIComponent(segment);
+      if (!part || part === "." || part === ".." || /[/\\\x00-\x1f\x7f]|%(?:25|2e|2f|5c)/i.test(part)) throw new Error();
+    }
+    const url = new URL(target);
+    const name2 = url.hostname;
+    if (url.protocol !== "https:" || url.port || url.username || url.password || isIP(name2) || name2.length > 253 || !name2.includes(".") || /\.(?:localhost|local|localdomain|internal|lan|home|corp|test|invalid|onion|arpa|example)$/.test(name2) || name2.split(".").some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) throw new Error();
+    return url.href;
   } catch {
   }
   throw new Error("trae: untrusted image upload URL");
@@ -41855,18 +41860,22 @@ async function uploadAgentV3Image(fetchImpl, origin, identity, hints, data, mime
   const info = meta?.Result ?? meta?.result ?? meta;
   const stores2 = Array.isArray(info?.store_infos) ? info.store_infos : [];
   const store2 = stores2[0] ?? {};
-  const storeUri = String(store2.store_uri ?? store2.storeUri ?? "").trim();
+  const storeUri = String(store2.store_uri ?? store2.storeUri ?? "");
   const auth = String(store2.auth ?? store2.Authorization ?? "").trim();
   const sessionKey = String(info?.session_key ?? info?.sessionKey ?? "").trim();
   const hosts = info?.upload_hosts ?? info?.uploadHosts ?? [];
   const host = Array.isArray(hosts) ? String(hosts[0] ?? "") : String(hosts ?? "");
   if (storeUri === "") throw new Error("image upload URL response has no store_uri");
   const putUrl = traeUploadUrl(host, storeUri);
+  if (auth && (/^Cloud-IDE-JWT\b/i.test(auth) || auth.split(/\s+/).includes(identity.accessToken))) {
+    throw new Error("invalid image upload authorization");
+  }
   const putResponse = await fetchImpl(putUrl, {
     redirect: "manual",
+    credentials: "omit",
     method: "PUT",
     headers: {
-      Authorization: auth,
+      ...auth ? { Authorization: auth } : {},
       "Content-CRC32": crc32(data).toString(16).padStart(8, "0"),
       "Content-Type": mime
     },
@@ -42288,7 +42297,7 @@ data: ${JSON.stringify(data)}
           return;
         }
         if (event === "turn_completion" && terminal === void 0) {
-          if (raw.status && raw.status !== "completed" || raw.finish_reason && !["length", "stop", "tool_calls"].includes(raw.finish_reason)) {
+          if (raw.status && raw.status !== "completed" && raw.status !== "success" || raw.finish_reason && !["length", "stop", "tool_calls"].includes(raw.finish_reason)) {
             throw new LlmError8("trae: unsuccessful agent-v3 completion", "STREAM_CUT");
           }
           if ((raw.task_completion === false || raw.finish_reason === "tool_calls") && !slots.size) {
@@ -43049,7 +43058,7 @@ function toolContinuation(base, contextId, history2, searches, tools) {
   };
 }
 var malformed = () => new LlmError9("trae: v5 \u54CD\u5E94\u4E0D\u5B8C\u6574\u6216\u8D85\u51FA\u534F\u8BAE\u9650\u5236\u3002", "STREAM_CUT");
-function parseFrame(part, httpError) {
+function parseFrame(part, httpError, terminal = false) {
   if (!part.trim()) return;
   let event = "";
   let data = "";
@@ -43062,17 +43071,20 @@ function parseFrame(part, httpError) {
       if (line2.startsWith("data:")) data += line2.slice(5).trimStart();
     }
     if (!data && !event && part.trimStart().startsWith(":")) return;
-    if (!data && httpError) return { event: "error", row: { message: part } };
+    if (!data && httpError && !terminal) return { event: "error", row: { message: part } };
   }
   if (!data && !event) return;
+  const trailer = terminal && event !== "token_usage" && event !== "error" && event !== "request_completion";
   if ((httpError || event === "error") && Buffer.byteLength(part) > MAX_ERROR_BYTES) throw malformed();
   let row;
   try {
     row = asRecord3(JSON.parse(data));
   } catch {
+    if (trailer) return;
     if (event === "tool_call_delta") invalidTool();
     throw malformed();
   }
+  if (!row && trailer) return;
   if (!row) throw malformed();
   event ||= String(row.event ?? row.type ?? "");
   if (event === "tool_call_delta" || event === "request_completion") validateToolKeys(data);
@@ -43099,7 +43111,10 @@ async function* readV5Frames(response, signal) {
     while (!terminal) {
       const timeout = errorBody || pending.trimStart().startsWith("{") ? deadline - Date.now() : TRAE_AGENT_V5_STALL_MS;
       if (timeout <= 0) throw malformed();
-      const result = await readWithIdleTimeout(reader, timeout, "trae-v5", signal);
+      const result = await readWithIdleTimeout(reader, timeout, "trae-v5", signal).catch((error) => {
+        if (received > 0) throw error;
+        throw v5NetworkFailure(error, signal);
+      });
       received += result.value?.byteLength ?? 0;
       if (errorBody && received > MAX_ERROR_BYTES) throw malformed();
       pending += decoder.decode(result.value, { stream: !result.done });
@@ -43123,7 +43138,7 @@ async function* readV5Frames(response, signal) {
         const part = pending.slice(offset, sep.index);
         offset = sep.index + sep[0].length;
         if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed();
-        const frame = parseFrame(part, !response.ok);
+        const frame = parseFrame(part, !response.ok, terminal);
         if (!frame) continue;
         const code = Number(frame.row.code ?? frame.row.Code ?? asRecord3(frame.row.data)?.code);
         if (frame.event === "request_completion" || frame.event === "error" || frame.row.error || asRecord3(frame.row.ResponseMetadata)?.Error || code > 0 && code !== 200) {
@@ -43134,7 +43149,7 @@ async function* readV5Frames(response, signal) {
       pending = pending.slice(offset);
       if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed();
       if (terminal && pending.trim()) {
-        const tail = parseFrame(pending, !response.ok);
+        const tail = parseFrame(pending, !response.ok, true);
         if (tail) yield tail;
       }
       if (result.done) break;
@@ -43193,15 +43208,29 @@ function collectV5Usage(row, tokenEvent, previous, current, mark) {
   total.total_tokens = Math.max(total.total_tokens, total.prompt_tokens + total.completion_tokens);
   return total;
 }
-async function* generateV5(options, signal) {
+function v5NetworkFailure(error, signal) {
+  signal.throwIfAborted();
+  if (error instanceof LlmError9) return error;
+  if (error instanceof Error && error.name === "AbortError") return new LlmError9("trae: v5 \u8BF7\u6C42\u5DF2\u53D6\u6D88\u3002", "ABORTED");
+  const timeout = error instanceof Error && error.name === "TimeoutError" || asRecord3(error)?.code === "TIMEOUT";
+  return new LlmError9("trae: v5 \u7F51\u7EDC\u4F20\u8F93\u5931\u8D25\u3002", timeout ? "TIMEOUT" : "TRANSPORT");
+}
+function v5FinishReason(frame, hasCalls) {
+  const { status, finish_reason: finish, stop_reason: stop } = frame;
+  if (status !== void 0 && status !== "completed") return "";
+  if (finish !== void 0 && stop !== void 0 && finish !== stop) return "";
+  if (status === "completed" && finish === void 0 && stop === void 0) return hasCalls ? "tool_calls" : "stop";
+  const reason = finish ?? stop;
+  return typeof reason === "string" ? reason : "";
+}
+async function* generateV5(options, signal, budget) {
   const tools = declaredAgentV5Tools(options.tools);
   let committed = false;
   const mark = () => {
     committed = true;
   };
-  let dispatches = 0;
-  for (const scale of [1, 0.5]) {
-    const base = buildAgentV5Body(options, tools, scale);
+  for (; ; ) {
+    const base = buildAgentV5Body(options, tools, budget.reduced ? 0.5 : 1);
     let payload = base;
     let contextId = "";
     const history2 = new AgentHistoryIds();
@@ -43209,14 +43238,20 @@ async function* generateV5(options, signal) {
     let previous = {};
     for (; ; ) {
       signal.throwIfAborted();
-      if (++dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed();
-      const response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
-        method: "POST",
-        redirect: "manual",
-        signal,
-        headers: buildAgentV3Headers(options.identity, options.hints),
-        body: JSON.stringify(payload)
-      });
+      if (++budget.dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed();
+      const body = JSON.stringify(payload);
+      let response;
+      try {
+        response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
+          method: "POST",
+          redirect: "manual",
+          signal,
+          headers: buildAgentV3Headers(options.identity, options.hints),
+          body
+        });
+      } catch (error) {
+        throw v5NetworkFailure(error, signal);
+      }
       if (signal.aborted || response.status >= 300 && response.status < 400) {
         void response.body?.cancel().catch(() => {
         });
@@ -43225,7 +43260,7 @@ async function* generateV5(options, signal) {
       }
       const slots = /* @__PURE__ */ new Map();
       let bytes = 0;
-      let completion;
+      let reason;
       let rejected;
       const current = {};
       let aggregate = previous;
@@ -43250,7 +43285,11 @@ async function* generateV5(options, signal) {
           rejected ??= row;
           continue;
         }
-        if (completion) throw malformed();
+        if (event === "request_completion") {
+          const next = v5FinishReason(row, slots.size > 0);
+          reason = reason === void 0 || reason === next ? next : "";
+        }
+        if (reason !== void 0) continue;
         switch (event) {
           case "context_config":
             if (typeof row.context_id !== "string" || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed();
@@ -43289,20 +43328,18 @@ async function* generateV5(options, signal) {
             if (slots.size > MAX_CALLS) invalidTool();
             break;
           }
-          case "request_completion":
-            completion = row;
-            break;
         }
       }
       signal.throwIfAborted();
       if (rejected || !response.ok) {
         const failure = refusal(response, rejected ?? {}, committed || slots.size > 0);
-        if (failure.action === "reduce" && scale === 1) break;
+        if (failure.action === "reduce" && !budget.reduced) {
+          budget.reduced = true;
+          break;
+        }
         throw failure;
       }
-      if (!completion || completion.status !== void 0 && completion.status !== "completed") throw malformed();
-      if (completion.finish_reason !== void 0 && completion.stop_reason !== void 0 && completion.finish_reason !== completion.stop_reason) throw malformed();
-      const reason = completion.finish_reason ?? completion.stop_reason ?? (completion.status === "completed" ? "stop" : "");
+      if (!reason) throw malformed();
       if (reason === "content_filter") throw new LlmError9("trae: v5 \u5185\u5BB9\u53D7\u9650\u3002", "PERMISSION_DENIED");
       if (reason === "tool_calls") {
         const { real, searches } = unwrapCalls(slots, tools);
@@ -43322,10 +43359,10 @@ async function* generateV5(options, signal) {
     }
   }
 }
-async function runAgentV5(options) {
+async function runAgentV5(options, budget = { dispatches: 0, reduced: false }) {
   const local = new AbortController();
-  const signal = AbortSignal.any([local.signal, AbortSignal.timeout(18e4), ...options.signal ? [options.signal] : []]);
-  const events = generateV5(options, signal);
+  const signal = options.signal ? AbortSignal.any([local.signal, options.signal]) : local.signal;
+  const events = generateV5(options, signal, budget);
   const stream = new ReadableStream({
     async pull(controller) {
       try {
@@ -44513,9 +44550,15 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (kind === "access-rejected" || kind === "hard-plan") {
             throw new LlmError10(error.message, "PERMISSION_DENIED", { status: 403 });
           }
-          if (error.committed) throw new LlmError10(error.message, "STREAM_CUT", { status });
+          const expired = kind === "session-dead" || error.code === 1001 && (kind === "none" || kind === "client" || kind === "server");
+          if (expired && !error.committed && dispatched.retryV5) {
+            credential = await renewRejected(credential, new TraeSignInExpired());
+            response = await dispatched.retryV5(credential);
+            continue;
+          }
           if (error.retryAfter) response.headers.set("retry-after", error.retryAfter);
-          const hold = await recordRefusal(kind, { code: error.code });
+          const hold = !error.committed || status === 429 || kind === "soft-rate" ? await recordRefusal(kind, { code: error.code }) : void 0;
+          if (error.committed) throw new LlmError10(error.message, "STREAM_CUT", { status, ...rateLimitAdvice(hold) });
           const code = kind === "quota-exceeded" ? "QUOTA_EXCEEDED" : kind === "identity" || kind === "soft-rate" ? "RATE_LIMIT" : status === 401 || error.code === 1001 ? "AUTH" : status === 403 ? "PERMISSION_DENIED" : status >= 500 ? "SERVER" : "INVALID_REQUEST";
           throw new LlmError10(error.message, code, { status, ...rateLimitAdvice(hold) });
         }
@@ -44609,8 +44652,8 @@ var TraeAdapter = class extends LlmAdapter3 {
     const selectedChannel = route.meta?.function || legacyChannel;
     if (currentResults && (!selectedChannel || selectedChannel === "solo_agent")) {
       if (this.agentV5Enabled && !skipV5) {
-        const response = await this.sendAgentV5(credential, options, wireMessages, accountId);
-        if (response !== void 0) return { response, maxTokens: 0 };
+        const sent = await this.sendAgentV5(credential, options, wireMessages, accountId);
+        if (sent !== void 0) return sent;
       }
       if (this.agentV3Enabled) {
         const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3);
@@ -44702,9 +44745,10 @@ var TraeAdapter = class extends LlmAdapter3 {
         options.signal?.throwIfAborted();
         throw new LlmError10("trae: agent-v5 image upload failed", "UNSUPPORTED_CONTENT");
       }
-      return await runAgentV5({
+      const budget = { dispatches: 0, reduced: false };
+      const send = (active2) => runAgentV5({
         origin: this.product.agentHost,
-        identity,
+        identity: { ...identity, accessToken: active2.access_token },
         hints,
         fetchImpl: trackedFetch,
         model: options.model,
@@ -44714,7 +44758,8 @@ var TraeAdapter = class extends LlmAdapter3 {
         ...options.reasoningEffort === void 0 ? {} : { reasoningEffort: options.reasoningEffort },
         imageIds,
         ...options.signal === void 0 ? {} : { signal: options.signal }
-      });
+      }, budget);
+      return { response: await send(credential), maxTokens: 0, retryV5: send };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {

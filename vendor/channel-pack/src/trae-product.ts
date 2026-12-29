@@ -16,6 +16,7 @@
  * 不是那个类型。
  */
 
+import { isIP } from 'node:net'
 import { DEFAULT_BODY_LIMITED_IMAGE_MAX_BYTES, DEFAULT_IMAGE_PIXEL_BUDGET } from './image-budget.js'
 
 /**
@@ -210,21 +211,28 @@ export interface TraeProduct {
 /** 上游 API 基址（Agent 服务）。 */
 export const TRAE_AGENT_HOST = 'https://trae-api-cn.mchost.guru'
 
-// Resource metadata is untrusted. Only exact HTTPS service endpoints may
-// receive image bytes or the per-object upload credential (never the IDE JWT).
-const TRAE_UPLOAD_HOSTS = new Set([
-  'upload.trae.cn', 'upload.trae.com.cn',
-  'tos-cn-beijing.volces.com', 'tos-cn-shanghai.volces.com',
-])
-
+// TOS/CDN endpoints vary by region. Check the raw authority and object path
+// before URL normalization can erase credentials, slashes or traversal.
 export function traeUploadUrl(host: string, uri: string): string {
   try {
     const absolute = /^https:\/\//i.test(uri)
-    if (!absolute && (/^[a-z][\w+.-]*:/i.test(uri) || uri.startsWith('//') || uri.includes('\\'))) throw new Error()
-    const base = host.includes('://') ? host : `https://${host}`
-    const url = absolute ? new URL(uri) : new URL(uri, base)
-    if (url.protocol === 'https:' && !url.port && !url.username && !url.password && !url.hash
-      && TRAE_UPLOAD_HOSTS.has(url.hostname)) return url.href
+    const base = absolute ? '' : /^(?:https:\/\/)?([a-z0-9.-]+(?::443)?)\/?$/i.exec(host)?.[1]
+    if (!absolute && (!base || /^[a-z][\w+.-]*:/i.test(uri))) throw new Error()
+    const target = absolute ? uri : 'https://' + base + '/' + uri.replace(/^\//, '')
+    if (/[\s\x00-\x1f\x7f\\#]/u.test(target)) throw new Error()
+    const path = /^https:\/\/[a-z0-9.-]+(?::443)?(\/[^?]*)/i.exec(target)?.[1]
+    if (!path) throw new Error()
+    // Inspect only path segments; signed query parameters may contain %2F.
+    for (const segment of path.slice(1).split('/')) {
+      const part = decodeURIComponent(segment)
+      if (!part || part === '.' || part === '..' || /[/\\\x00-\x1f\x7f]|%(?:25|2e|2f|5c)/i.test(part)) throw new Error()
+    }
+    const url = new URL(target)
+    const name = url.hostname
+    if (url.protocol !== 'https:' || url.port || url.username || url.password || isIP(name)
+      || name.length > 253 || !name.includes('.') || /\.(?:localhost|local|localdomain|internal|lan|home|corp|test|invalid|onion|arpa|example)$/.test(name)
+      || name.split('.').some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) throw new Error()
+    return url.href
   } catch { /* Never include a signed URL in diagnostics. */ }
   throw new Error('trae: untrusted image upload URL')
 }
