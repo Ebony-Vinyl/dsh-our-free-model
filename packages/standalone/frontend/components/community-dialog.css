@@ -1,0 +1,17 @@
+.wb-dialog.community-dialog { width: min(560px, calc(100% - 28px)); }
+.community-body { display: flex; align-items: center; gap: 24px; padding: 22px; }
+.community-info { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.community-info strong { font-size: 18px; font-weight: 600; }
+.community-info small, .community-body figcaption { color: var(--fg-2); font-size: 12px; line-height: 1.6; }
+.community-number { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.community-number code { font: 16px var(--mono-font); user-select: all; }
+.community-info [role="status"] { font-size: 12px; }
+.community-info [role="status"]:empty { display: none; }
+.community-info .ui-button { text-decoration: none; }
+.community-info a:not(.ui-button) { color: var(--fg-1); font-size: 12px; text-underline-offset: 3px; }
+.community-body figure { margin: 0; text-align: center; }
+.community-body figure svg { display: block; margin-bottom: 6px; border-radius: 10px; }
+@media (max-width: 560px) {
+  .community-body figure { display: none; }
+  .community-body { padding: 18px; }
+}

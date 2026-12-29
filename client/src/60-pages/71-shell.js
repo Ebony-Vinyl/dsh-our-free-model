@@ -131,8 +131,9 @@
         ['upgrade', t('nav.tab.upgrade'), null],
         ['picks', t('nav.tab.picks'), null],
         ...(FEEDBACK_ENABLED ? [['feedback', t('nav.tab.feedback'), null]] : []),
+        ['community', t('nav.tab.community'), null],
       ]
-      /* Five groups, each holding the pages a user reaches together. The first
+      /* Navigation groups, each holding the pages a user reaches together. The first
          group is the models themselves; the rest are the machinery behind them.
          A group is drawn only when it has at least one visible page, so the
          feedback switch never leaves an empty heading behind. */
@@ -144,7 +145,7 @@
         ['tuning', t('nav.group.tuning'), ['saver', 'routing', 'gateway']],
         ['extensions', t('nav.group.extensions'), ['extensions']],
         ['ops', t('nav.group.ops'), ['logs', 'upgrade']],
-        ['about', t('nav.group.about'), ['picks', 'feedback']],
+        ['about', t('nav.group.about'), ['picks', 'feedback', 'community']],
       ]
       const tabCount = Object.fromEntries(tabs.map(([id, , num]) => [id, num]))
       const tabLabel = Object.fromEntries(tabs.map(([id, label]) => [id, label]))
@@ -155,7 +156,7 @@
         }))
         .filter(group => group.items.length > 0)
       const flatIds = groups.flatMap(group => group.items)
-      /* Two rows. The top row is the five groups; the bottom row is every page
+      /* Two rows. The top row is the group list; the bottom row is every page
          of the group the user is in. `groupId` is its own piece of state, so
          the top row can move independently of the page — it only follows `tab`
          when the page itself lands in a different group. */
@@ -419,7 +420,7 @@
               'data-on': group.gid === activeGroup.gid ? 'true' : 'false',
               'data-current': group.items.includes(tab) ? 'true' : 'false',
               /* The pages this group lists, so a driver can find a page's group
-                 without clicking through all five. */
+                 without clicking through every group. */
               'data-pages': group.items.join(','),
               tabIndex: group.gid === activeGroup.gid ? 0 : -1,
               ref: node => { groupRefs.current[group.gid] = node },
@@ -572,7 +573,9 @@
                     : tab === 'picks'
                       ? h(PicksPage, { t, effects })
                     : tab === 'feedback' && FEEDBACK_ENABLED
-                      ? h(FeedbackPage, { t, version: data.version })
+                      ? h(FeedbackPage, { t, version: data.version, onCommunity: () => jumpTo('community') })
+                    : tab === 'community'
+                      ? h(CommunityPage, { t })
                     : tab === 'eac'
                       ? h(EacPage, { t, data, counts, summary, stats, eacAuth, setEacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe })
                       : h(FreePage, { t, data, counts, summary, stats, eacAuth, eacLogin, busy, catalogBusy, apply, bench, benches, refresh, reprobe, effects, toggleEffects, go: jumpTo, goStudio })
@@ -587,7 +590,8 @@
               if (disclaimer !== undefined && disclaimer.error !== true) { setDisclaimerOpen(true); return }
               api('/disclaimer').then(payload => { setDisclaimer(payload); setDisclaimerOpen(true) }).catch(() => {})
             },
-          }, t('disclaimer.reopen'))),
+          }, t('disclaimer.reopen')),
+          h('button', { type: 'button', className: 'ofm_linkbtn', onClick: () => jumpTo('community') }, t('nav.tab.community'))),
         cmdPalette,
         disclaimerOpen && disclaimer !== undefined && disclaimer.error !== true
           ? h(Disclaimer, { t, copy: disclaimer, onClose: () => setDisclaimerOpen(false) })

@@ -307,6 +307,8 @@ const suites = [
   ['feedback-proxy', 'feedback-proxy-test.mjs', []],
   ['feedback-e2e', 'feedback-e2e-test.mjs', []],
   ['feedback-plugin', 'feedback-plugin-test.mjs', []],
+  ['community', 'community-test.mjs', []],
+  ['community-ui', 'community-ui-test.mjs', []],
   ['feedback-plugin-ui', 'feedback-plugin-ui-test.mjs', []],
   ['bun-fetch', 'bun-fetch-test.mjs', []],
   ['free-lane-compat', 'free-lane-compat-test.mjs', []],

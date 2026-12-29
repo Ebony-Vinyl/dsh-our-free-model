@@ -69,7 +69,7 @@ const BIG_DIFF = [
   '',
 ].join('\n')
 
-const TABS = ['free', 'eac', 'channels', 'aggregate', 'workspace', 'extensions', 'saver', 'routing', 'ledger', 'logs', 'gateway', 'upgrade', 'picks', 'feedback']
+const TABS = ['free', 'guide', 'studio', 'eac', 'workspace', 'channels', 'aggregate', 'quota', 'leaderboard', 'ledger', 'agents', 'profiles', 'saver', 'routing', 'gateway', 'extensions', 'logs', 'upgrade', 'picks', 'feedback', 'community']
 
 // ── module resolution ────────────────────────────────────────────────────────
 /**
@@ -639,10 +639,10 @@ async function shoot({ variant, width, height, scale, dark = false, locale = 'zh
   }
 
   // The page strip lists one group at a time, so every tab is counted by walking
-  // the five groups rather than by reading the strip once. This has to run after
+  // all groups rather than by reading the strip once. This has to run after
   // the first-visit dialog is gone: clicking the groups under the scrim times out.
   const labels = []
-  for (const index of [0, 1, 2, 3, 4]) {
+  for (let index = 0; index < await page.locator('.ofm_navgroup').count(); index++) {
     await page.locator('.ofm_navgroup').nth(index).click()
     for (const text of await page.locator('.ofm_tabs .ofm_tab').allTextContents()) {
       const clean = text.replace(/\s+/g, ' ').trim()

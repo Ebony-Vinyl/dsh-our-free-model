@@ -1179,7 +1179,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .topbar { flex-shrink: 0; }
 .console-topbar-status { margin-left: auto; }
 
-.command-trigger {
+.community-trigger, .command-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1194,7 +1194,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
   cursor: pointer;
   font-size: 11px;
 }
-.command-trigger:hover { background: var(--bg-3); color: var(--fg-0); }
+.community-trigger:hover, .command-trigger:hover { background: var(--bg-3); color: var(--fg-0); }
 .command-trigger kbd { padding: 1px 5px; border: 1px solid var(--line-2); border-radius: var(--r-xs); font-size: 10px; }
 .command-dialog {
   position: fixed;
@@ -1226,10 +1226,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--f
 .command-hint { padding: 10px 20px; border-top: 1px solid var(--line-1); font-size: 11px; color: var(--fg-3); }
 
 @media (max-width: 1000px) {
-  .command-trigger > span, .command-trigger > kbd { display: none; }
+  .community-trigger > span, .command-trigger > span, .command-trigger > kbd { display: none; }
 }
 @media (max-width: 700px) {
   .topbar { gap: 8px; }
+  .console-topbar-status:has(.topbar-agent-badge) > span { display: none; }
   .console-topbar-status { margin-left: auto; }
   .command-dialog { inset-block-start: 28px; }
 }

@@ -81,7 +81,18 @@ check('the feedback entry is behind its switch and not in the core sidebar', () 
   assert.equal(block[1].includes("id: 'feedback'"), false, 'feedback must not be in the core sidebar')
   assert.match(shell, /export const FEEDBACK_ENABLED = true/)
   assert.match(shell, /FEEDBACK_ENABLED\s*\?\s*\[\{ id: 'feedback'/) // page stays behind the switch
-  assert.match(app, /name === 'feedback' && !FEEDBACK_ENABLED/) // route cannot outlive the entry
+  assert.match(app, /name === 'feedback'.*content = FEEDBACK_ENABLED \? <Component .* : null/) // route cannot outlive the entry
+})
+
+check('the top bar, feedback card and palette share one community dialog outside the sidebar', () => {
+  assert.doesNotMatch(shell, /id: 'community'/)
+  assert.match(shell, /className="community-trigger".*onClick=\{onCommunity\}/)
+  for (const component of ['Topbar', 'CommandPalette', 'PageStage']) {
+    assert.match(app, new RegExp('<' + component + ' .*?onCommunity=\\{openCommunity\\}'))
+  }
+  assert.match(app, /communityOpen && <CommunityDialog/)
+  assert.match(read('feedback.tsx'), /className="fb-community" onClick=\{onCommunity\}/)
+  assert.match(read('runtime/command-palette.tsx'), /id: 'action:community'.*action: onCommunity/)
 })
 
 console.log(`\nok ${checks}/${checks} navigation invariants hold`)

@@ -120,6 +120,11 @@
           h('p', { className: 'ofm_note' }, t('fb.gateBody')),
           h(Button, { onClick: () => void signIn(), disabled: busy !== '' }, t('fb.signIn'))) : null,
 
+        h('button', { className: 'ofm_community_card', type: 'button', onClick: props.onCommunity },
+          h('strong', null, t('community.chat')),
+          h('span', null, t('community.invite')),
+          h('span', { 'aria-hidden': true }, '→')),
+
         auth.signedIn ? h(Section, { title: t('fb.title'), hint: t('fb.note') },
           h('div', { className: 'ofm_panel ofm_fbform' },
             h('div', { className: 'ofm_row ofm_fbsegments', role: 'group', 'aria-label': t('fb.title') },
@@ -156,9 +161,3 @@
               h(Button, { onClick: () => void submit(), disabled: !canSubmit },
                 busy === 'submit' ? '…' : t('fb.submit'))))) : null)
     }
-
-    // ── EAC router ────────────────────────────────────────────────────────
-    // Real channel logos carried over from the upstream Channel Pack client (see
-    // vendor/channel-pack/NOTICE.md) — the same artwork users know from those
-    // products, embedded so no network fetch is involved. Channels without an
-    // entry fall back to their two-letter tile.

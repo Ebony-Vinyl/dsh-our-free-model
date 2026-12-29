@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, CircleAlert, ExternalLink, Lightbulb, LogOut, MessageSquareWarning, RefreshCw } from './system/icons'
+import { t } from './i18n.mjs'
+import { UsersRound, ChevronRight, Check, CircleAlert, ExternalLink, Lightbulb, LogOut, MessageSquareWarning, RefreshCw } from './system/icons'
 import { Badge, Button, Input } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { failureMessage, management } from './management'
@@ -18,7 +19,7 @@ const POLL_MS = 3000
  * 令牌全程留在本地服务里（见 packages/standalone/feedback.mjs），
  * 页面只拿得到 login 字符串 —— 即便页面被注入脚本也偷不走凭据。
  */
-export function Feedback({ version, active }: { version: string; active: boolean }) {
+export function Feedback({ version, active, onCommunity }: { version: string; active: boolean; onCommunity(): void }) {
   const [auth, setAuth] = useState<Auth>({ signedIn: false, login: '' })
   const [login, setLogin] = useState<Start>()
   const [kind, setKind] = useState<'bug' | 'wish'>('bug')
@@ -132,6 +133,12 @@ export function Feedback({ version, active }: { version: string; active: boolean
       <p>登录只用于确认这条反馈来自谁，方便我们在修好后回来找你。只索取 GitHub 的公开身份，不请求任何仓库权限，也不会发布到公开的 issue 列表。</p>
       <Button disabled={!!busy} busy={busy === 'signin'} onClick={() => void signIn()}><ProviderIcon id="github" name="GitHub" size={15} />使用 GitHub 登录</Button>
     </section>}
+
+    <button type="button" className="fb-community" onClick={onCommunity} aria-haspopup="dialog">
+      <UsersRound size={19} aria-hidden="true" />
+      <span><strong>{t('community.chat')}</strong><small>{t('community.invite')}</small></span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>
 
     {auth.signedIn && <form className="fb-form" onSubmit={event => { event.preventDefault(); void submit() }}>
       <div className="wb-segments" aria-label="反馈类型">

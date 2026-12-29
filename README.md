@@ -131,6 +131,8 @@ EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经
 
 <a name="社区与支持"></a><a name="目录"></a>
 
+想和其他用户聊聊？在桌面版或独立版点顶栏的「交流群」，在 DSH 插件中打开「关于 → 交流群」。两端都可以在反馈页点「加群聊聊」，无需登录 GitHub。[查看加群方式](docs/features.md#加入交流群)
+
 **反馈与许愿**：插件和独立版已更新默认反馈地址。若旧版无法连接，请升级后在反馈页重新用 GitHub 登录。
 
 ## 开发与贡献<img src="docs/images/rails/p-tool.svg" width="26" alt="" align="middle">
