@@ -37,7 +37,7 @@
  * - Tokens, full headers and request bodies are never logged.
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { parseTraeErrorBody, traeErrorFields } from './trae-errors.js'
 import { traeChatDeviceId, traeChatMachineId, type TraeCredential } from './trae.js'
 
@@ -59,6 +59,71 @@ export const TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS = 30_000
 export const TRAE_REMOTE_SESSION_TIMEOUT_MS = 300_000
 /** Maximum gap between upstream stream chunks before the turn is failed. */
 export const TRAE_REMOTE_SESSION_IDLE_TIMEOUT_MS = 60_000
+/** Default TTL for remote chat-session incremental snapshots. */
+export const TRAE_REMOTE_SESSION_DEFAULT_HISTORY_TTL_MS = 30 * 60_000
+const MAX_REMOTE_SNAPSHOTS = 512
+
+export interface TraeRemoteSessionSnapshot {
+  chatSessionId: string
+  messageId: string
+  covered: number
+  prefixHash: string
+  updatedAt: number
+}
+
+const remoteSnapshots = new Map<string, TraeRemoteSessionSnapshot>()
+
+function remoteSnapshotTtlMs(): number {
+  const raw = process.env.DSH_TRAE_REMOTE_SESSION_TTL_MS
+  if (raw !== undefined) {
+    const parsed = Number(raw.trim())
+    if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed)
+  }
+  return TRAE_REMOTE_SESSION_DEFAULT_HISTORY_TTL_MS
+}
+
+function remoteSnapshotKey(credential: Pick<TraeCredential, 'uid'>, sessionId: string | undefined): string {
+  const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
+  const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+  if (uid === '' || sid === '') return ''
+  return `${uid}:${sid}`
+}
+
+function remotePrefixHash(messages: readonly TraeRemoteSessionMessage[], system: string | undefined, covered: number): string {
+  return createHash('sha256')
+    .update(JSON.stringify({ system: system ?? '', messages: messages.slice(0, covered) }))
+    .digest('hex')
+}
+
+export function rememberTraeRemoteSessionSnapshot(key: string, snapshot: TraeRemoteSessionSnapshot): void {
+  if (key === '') return
+  remoteSnapshots.delete(key)
+  remoteSnapshots.set(key, { ...snapshot })
+  if (remoteSnapshots.size > MAX_REMOTE_SNAPSHOTS) remoteSnapshots.delete(remoteSnapshots.keys().next().value!)
+}
+
+export function takeTraeRemoteSessionSnapshot(
+  key: string,
+  now = Date.now(),
+  ttlMs = remoteSnapshotTtlMs(),
+): TraeRemoteSessionSnapshot | undefined {
+  if (key === '') return undefined
+  const snapshot = remoteSnapshots.get(key)
+  if (snapshot === undefined) return undefined
+  if (now - snapshot.updatedAt > ttlMs) {
+    remoteSnapshots.delete(key)
+    return undefined
+  }
+  return { ...snapshot }
+}
+
+export function forgetTraeRemoteSessionSnapshot(key: string): void {
+  if (key !== '') remoteSnapshots.delete(key)
+}
+
+export function resetTraeRemoteSessionSnapshots(): void {
+  remoteSnapshots.clear()
+}
 
 /**
  * `common_params` identity values. Only fields with a real source are emitted;
@@ -105,6 +170,8 @@ export interface TraeRemoteSessionRequest extends TraeRemoteSessionApplicableInp
   customModel?: Record<string, unknown>
   /** Overrides for the derived `common_params` identity fields. */
   identity?: TraeRemoteSessionIdentity
+  /** Host session id used to reuse the remote chat session incrementally. */
+  sessionId?: string
   signal?: AbortSignal
   fetchImpl?: typeof fetch
   /** Base URL override; defaults to `DSH_TRAE_REMOTE_BASE_URL` or the CN base. */
@@ -346,6 +413,79 @@ function logWarning(logger: TraeRemoteSessionLogger | undefined, message: string
   else console.warn(message)
 }
 
+/** Build `POST /chat_sessions/{id}/messages` body containing only new messages. */
+export function buildTraeRemoteMessageBody(
+  credential: Pick<TraeCredential, 'uid'>,
+  request: TraeRemoteSessionRequest,
+  chatSessionId: string,
+  newMessages: readonly TraeRemoteSessionMessage[],
+): Record<string, unknown> {
+  const configName = request.configName?.trim() || request.model
+  const query = JSON.stringify([{ type: 'text', data: { content: buildTranscript({ ...request, system: undefined, messages: newMessages }) } }])
+  return {
+    chat_session_id: chatSessionId,
+    content: [],
+    query,
+    model_name: request.model,
+    agent_type: TRAE_REMOTE_SESSION_AGENT,
+    agent_id: TRAE_REMOTE_SESSION_AGENT,
+    model_selection_strategy: 'manual',
+    custom_model: {
+      config_name: configName,
+      is_custom_model: request.isCustomModel === true,
+      ...request.customModel,
+    },
+    common_params: buildCommonParams(credential, request),
+  }
+}
+
+async function appendRemoteMessage(
+  credential: TraeCredential,
+  request: TraeRemoteSessionRequest,
+  chatSessionId: string,
+  newMessages: readonly TraeRemoteSessionMessage[],
+  baseUrl: string,
+  fetchImpl: typeof fetch,
+  controller: AbortController,
+  timeoutMs: number,
+): Promise<RemoteSessionIds> {
+  const signal = request.signal
+  const timer = setTimeout(() => controller.abort(new Error('trae remote session message timeout')), timeoutMs)
+  const combined = signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal])
+  try {
+    const body = JSON.stringify(buildTraeRemoteMessageBody(credential, request, chatSessionId, newMessages))
+    const response = await fetchImpl(`${baseUrl}/chat_sessions/${encodeURIComponent(chatSessionId)}/messages`, {
+      method: 'POST',
+      headers: buildTraeRemoteSessionHeaders(credential),
+      body,
+      signal: combined,
+    })
+    const text = await response.text()
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    let json: unknown
+    try {
+      json = JSON.parse(text)
+    } catch {
+      throw new Error('invalid message response')
+    }
+    if (json === null || typeof json !== 'object') throw new Error('invalid message response')
+    const envelope = json as Record<string, unknown>
+    const code = envelope.code
+    if (code !== 0 && code !== '0') {
+      const fields = parseTraeErrorBody(text)
+      throw new Error(fields.code === undefined ? 'message rejected' : `code=${fields.code}`)
+    }
+    const data = envelope.data
+    if (data === null || typeof data !== 'object') throw new Error('message response missing data')
+    const record = data as Record<string, unknown>
+    const messageId = typeof record.message_id === 'string' ? record.message_id.trim() : ''
+    if (messageId.length === 0) throw new Error('message response missing id')
+    return { sessionId: chatSessionId, messageId }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function createRemoteSession(
   credential: TraeCredential,
   request: TraeRemoteSessionRequest,
@@ -462,6 +602,7 @@ export function translateTraeRemoteSessionStream(
     controller?: AbortController
     timeoutMs?: number
     idleTimeoutMs?: number
+    onDone?: () => void
   } = {},
 ): Response {
   if (response.body === null) throw new Error('trae remote session: empty event stream')
@@ -590,6 +731,7 @@ export function translateTraeRemoteSessionStream(
     }
     if (frame.event === 'done') {
       const data = frame.data === undefined || frame.data === null ? {} : frame.data
+      options.onDone?.()
       controller.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify(data)}\n\n`))
       frameCount += 1
       return true
@@ -737,56 +879,95 @@ export async function sendTraeRemoteSession(
   throwIfAborted(signal)
   const fetchImpl = request.fetchImpl ?? fetch
   const baseUrl = traeRemoteSessionBaseUrl(request.baseUrl)
-  const createController = new AbortController()
+  const snapshotKey = remoteSnapshotKey(credential, request.sessionId)
+  const snapshot = snapshotKey !== '' ? takeTraeRemoteSessionSnapshot(snapshotKey) : undefined
+  const canContinue = snapshot !== undefined
+    && snapshot.covered > 0
+    && request.messages.length > snapshot.covered
+    && remotePrefixHash(request.messages, request.system, snapshot.covered) === snapshot.prefixHash
+  const timeoutMs = request.createTimeoutMs ?? TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS
+  const connectTimeoutMs = request.connectTimeoutMs ?? TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS
 
-  let ids: RemoteSessionIds
-  try {
-    ids = await createRemoteSession(
-      credential,
-      request,
-      baseUrl,
-      fetchImpl,
-      createController,
-      request.createTimeoutMs ?? TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS,
-    )
-  } catch (error) {
-    if (signal?.aborted) throw abortReason(signal)
-    logWarning(request.logger, `[trae-remote-session] create session failed (${shortReason(error)})`)
-    return undefined
+  const openForIds = async (ids: RemoteSessionIds): Promise<{ upstream: Response; streamController: AbortController } | undefined> => {
+    const streamController = new AbortController()
+    let upstream: Response
+    try {
+      upstream = await openRemoteEvents(credential, ids, request, baseUrl, fetchImpl, streamController, connectTimeoutMs)
+    } catch (error) {
+      if (signal?.aborted) throw abortReason(signal)
+      logWarning(request.logger, `[trae-remote-session] events stream failed (${shortReason(error)})`)
+      return undefined
+    }
+    if (!upstream.ok || upstream.body === null) {
+      await upstream.body?.cancel().catch(() => {})
+      logWarning(request.logger, `[trae-remote-session] events stream failed (HTTP ${upstream.status})`)
+      return undefined
+    }
+    if (signal?.aborted) {
+      await upstream.body.cancel().catch(() => {})
+      throw abortReason(signal)
+    }
+    return { upstream, streamController }
   }
 
-  const streamController = new AbortController()
-  let upstream: Response
-  try {
-    upstream = await openRemoteEvents(
-      credential,
-      ids,
-      request,
-      baseUrl,
-      fetchImpl,
-      streamController,
-      request.connectTimeoutMs ?? TRAE_REMOTE_SESSION_CREATE_TIMEOUT_MS,
-    )
-  } catch (error) {
-    if (signal?.aborted) throw abortReason(signal)
-    logWarning(request.logger, `[trae-remote-session] events stream failed (${shortReason(error)})`)
-    return undefined
+  let ids: RemoteSessionIds | undefined
+  let opened: { upstream: Response; streamController: AbortController } | undefined
+  if (canContinue && snapshot !== undefined) {
+    try {
+      ids = await appendRemoteMessage(
+        credential,
+        request,
+        snapshot.chatSessionId,
+        request.messages.slice(snapshot.covered),
+        baseUrl,
+        fetchImpl,
+        new AbortController(),
+        timeoutMs,
+      )
+      opened = await openForIds(ids)
+    } catch (error) {
+      if (signal?.aborted) throw abortReason(signal)
+      logWarning(request.logger, `[trae-remote-session] continue session failed (${shortReason(error)}); recreating`)
+      ids = undefined
+      opened = undefined
+    }
+    if (opened === undefined) forgetTraeRemoteSessionSnapshot(snapshotKey)
   }
 
-  if (!upstream.ok || upstream.body === null) {
-    await upstream.body?.cancel().catch(() => {})
-    logWarning(request.logger, `[trae-remote-session] events stream failed (HTTP ${upstream.status})`)
-    return undefined
-  }
-  if (signal?.aborted) {
-    await upstream.body.cancel().catch(() => {})
-    throw abortReason(signal)
+  if (ids === undefined || opened === undefined) {
+    try {
+      ids = await createRemoteSession(
+        credential,
+        request,
+        baseUrl,
+        fetchImpl,
+        new AbortController(),
+        timeoutMs,
+      )
+    } catch (error) {
+      if (signal?.aborted) throw abortReason(signal)
+      logWarning(request.logger, `[trae-remote-session] create session failed (${shortReason(error)})`)
+      return undefined
+    }
+    opened = await openForIds(ids)
+    if (opened === undefined) return undefined
   }
 
-  return translateTraeRemoteSessionStream(upstream, {
+  const finalIds = ids
+  return translateTraeRemoteSessionStream(opened.upstream, {
     signal,
-    controller: streamController,
+    controller: opened.streamController,
     timeoutMs: request.timeoutMs,
     idleTimeoutMs: request.idleTimeoutMs,
+    onDone: () => {
+      if (snapshotKey === '') return
+      rememberTraeRemoteSessionSnapshot(snapshotKey, {
+        chatSessionId: finalIds.sessionId,
+        messageId: finalIds.messageId,
+        covered: request.messages.length,
+        prefixHash: remotePrefixHash(request.messages, request.system, request.messages.length),
+        updatedAt: Date.now(),
+      })
+    },
   })
 }
