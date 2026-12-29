@@ -218,6 +218,7 @@ const suites = [
   ['channel-trae-probe-catalog', 'trae-probe-catalog-test.mjs', []],
   // agent-v3 任务传输（DSH_TRAE_AGENT_V3=1）：可选通道，默认关闭。
   ['channel-trae-agent-v3', 'trae-agent-v3-test.mjs', []],
+  ['channel-trae-incremental', 'trae-incremental-test.mjs', []],
   // remote chat-session 传输（DSH_TRAE_REMOTE_SESSION=1）：可选通道，默认关闭。
   ['channel-trae-remote-session', 'trae-remote-session-test.mjs', []],
   ['channel-trae-remote-adapter', 'trae-remote-session-adapter-test.mjs', []],

@@ -55,6 +55,8 @@ export const TRAE_AGENT_V3_UPLOAD_COMMIT_PATH = '/api/ide/v1/commit_resource_upl
 export const TRAE_AGENT_V3_IDE_VERSION = '3.4.38'
 export const TRAE_AGENT_V3_VERSION_CODE = '20261124'
 export const TRAE_AGENT_V3_APP_ID = '6eefa01c-1036-4c7e-9ca5-d891f63bfcd8'
+export const TRAE_AGENT_V3_HISTORY_LIMIT_CODE = 4000105
+export const TRAE_AGENT_V3_DEFAULT_HISTORY_TTL_MS = 30 * 60_000
 
 export interface AgentV3Identity {
   userId: string
@@ -80,13 +82,29 @@ export interface AgentV3TaskContext {
   taskId: string
   agentRunId?: string
   conversationId: string
+  sessionId?: string
   pendingToolCallIds: string[]
   toolNames: Record<string, string>
 }
 
+export interface AgentV3HistorySnapshot {
+  conversationId: string
+  sessionId: string
+  historyIds: string[]
+  covered: number
+  prefixHash: string
+  incrTurns: number
+  partial: boolean
+  updatedAt: number
+}
+
 // Abandoned tool calls and one-shot conversations may never have a next turn.
 const MAX_PENDING_TASKS = 512
+const MAX_HISTORY_SNAPSHOTS = 512
+const MAX_HISTORY_LIMIT_SCOPES = 512
 const taskContexts = new Map<string, AgentV3TaskContext>()
+const historySnapshots = new Map<string, AgentV3HistorySnapshot>()
+const historyLimits = new Map<string, number>()
 
 /** Whether the agent-v3 task transport is enabled. Opt-in for now. */
 export function isTraeAgentV3Enabled(): boolean {
@@ -94,6 +112,24 @@ export function isTraeAgentV3Enabled(): boolean {
   if (raw === undefined) return false
   const value = raw.trim().toLowerCase()
   return value === '1' || value === 'true' || value === 'yes'
+}
+
+/** TTL for agent-v3 incremental history snapshots. */
+export function agentV3HistoryTtlMs(): number {
+  const raw = process.env.DSH_TRAE_AGENT_V3_HISTORY_TTL_MS
+  if (raw !== undefined) {
+    const parsed = Number(raw.trim())
+    if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed)
+  }
+  return TRAE_AGENT_V3_DEFAULT_HISTORY_TTL_MS
+}
+
+/** Account- and conversation-scoped key (never shared across accounts). */
+export function agentV3HistoryKey(userId: string, conversationId: string, sourceId = 'trae-agent-v3'): string {
+  const uid = userId.trim()
+  const conv = conversationId.trim()
+  if (uid === '' || conv === '') return ''
+  return `${sourceId}:${uid}:${conv}`
 }
 
 /** Scheduled task context for the turn that will carry a tool result. */
@@ -110,6 +146,247 @@ export function takeAgentV3TaskContext(key: string): AgentV3TaskContext | undefi
 
 export function forgetAgentV3TaskContext(key: string): void {
   if (key !== '') taskContexts.delete(key)
+}
+
+/** Save an incremental history snapshot with LRU eviction. */
+export function rememberAgentV3HistorySnapshot(key: string, snapshot: AgentV3HistorySnapshot): void {
+  if (key === '') return
+  const normalized: AgentV3HistorySnapshot = {
+    conversationId: snapshot.conversationId,
+    sessionId: snapshot.sessionId,
+    historyIds: [...new Set(snapshot.historyIds.filter(id => typeof id === 'string' && id.trim() !== ''))],
+    covered: snapshot.covered,
+    prefixHash: snapshot.prefixHash,
+    incrTurns: Math.max(0, Math.floor(snapshot.incrTurns)),
+    partial: snapshot.partial === true,
+    updatedAt: Number.isFinite(snapshot.updatedAt) ? snapshot.updatedAt : Date.now(),
+  }
+  historySnapshots.delete(key)
+  historySnapshots.set(key, normalized)
+  if (historySnapshots.size > MAX_HISTORY_SNAPSHOTS) historySnapshots.delete(historySnapshots.keys().next().value!)
+}
+
+/** Read a non-expired incremental history snapshot. */
+export function takeAgentV3HistorySnapshot(
+  key: string,
+  now = Date.now(),
+  ttlMs = agentV3HistoryTtlMs(),
+): AgentV3HistorySnapshot | undefined {
+  if (key === '') return undefined
+  const snapshot = historySnapshots.get(key)
+  if (snapshot === undefined) return undefined
+  if (now - snapshot.updatedAt > ttlMs) {
+    historySnapshots.delete(key)
+    return undefined
+  }
+  return { ...snapshot, historyIds: [...snapshot.historyIds] }
+}
+
+export function forgetAgentV3HistorySnapshot(key: string): void {
+  if (key !== '') historySnapshots.delete(key)
+}
+
+/** Record the learned consecutive-increment limit for an account/source scope. */
+export function learnAgentV3HistoryLimit(scope: string, limit: number): void {
+  const key = scope.trim()
+  if (key === '' || !Number.isFinite(limit) || limit <= 0) return
+  historyLimits.delete(key)
+  historyLimits.set(key, Math.floor(limit))
+  if (historyLimits.size > MAX_HISTORY_LIMIT_SCOPES) historyLimits.delete(historyLimits.keys().next().value!)
+}
+
+export function getAgentV3HistoryLimit(scope: string): number | undefined {
+  const key = scope.trim()
+  return key === '' ? undefined : historyLimits.get(key)
+}
+
+/** Clear all in-memory history snapshots and learned limits (used by tests). */
+export function resetAgentV3HistoryState(): void {
+  historySnapshots.clear()
+  historyLimits.clear()
+}
+
+/** Hash `system` plus `messages[0..covered)` to detect any prefix mutation. */
+export function agentV3PrefixHash(messages: unknown, system: string | undefined, covered: number): string {
+  const list = Array.isArray(messages) ? messages : []
+  const slice = covered <= 0 ? [] : list.slice(0, Math.min(covered, list.length))
+  return createHash('sha256')
+    .update(JSON.stringify({ system: system ?? '', messages: slice }))
+    .digest('hex')
+}
+
+/** Check whether a saved snapshot can safely continue `messages` incrementally. */
+export function canAgentV3ContinueIncrementally(
+  snapshot: AgentV3HistorySnapshot | undefined,
+  messages: unknown,
+  system: string | undefined,
+): snapshot is AgentV3HistorySnapshot {
+  if (snapshot === undefined) return false
+  if (snapshot.partial) return false
+  if (snapshot.historyIds.length === 0) return false
+  if (snapshot.covered <= 0) return false
+  if (!Array.isArray(messages) || messages.length <= snapshot.covered) return false
+  if (agentV3PrefixHash(messages, system, snapshot.covered) !== snapshot.prefixHash) return false
+  const tail = messages.slice(snapshot.covered) as Array<Record<string, any>>
+  const firstMeaningful = tail.find(message => {
+    const role = String(message?.role ?? '').trim().toLowerCase()
+    return role !== 'system' && role !== 'developer'
+  })
+  if (firstMeaningful === undefined) return false
+  const firstRole = String(firstMeaningful?.role ?? '').trim().toLowerCase()
+  if (firstRole === 'tool' || firstRole === 'function') return false
+  return true
+}
+
+/** True when a parsed error envelope represents upstream `4000105` (history incremental limit). */
+export function isAgentV3HistoryLimitFields(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object') return false
+  const record = raw as Record<string, any>
+  const { code, message } = traeErrorFields(record)
+  if (code === TRAE_AGENT_V3_HISTORY_LIMIT_CODE) return true
+  const candidates = [
+    record.code,
+    record.Code,
+    record.error?.code,
+    record.error?.Code,
+    record.ResponseMetadata?.Error?.Code,
+    record.ResponseMetadata?.Error?.code,
+  ]
+  for (const candidate of candidates) {
+    if (candidate === TRAE_AGENT_V3_HISTORY_LIMIT_CODE || candidate === String(TRAE_AGENT_V3_HISTORY_LIMIT_CODE)) return true
+  }
+  return typeof message === 'string' && /(?:^|\b(?:error\s+)?code["']?\s*[:=]\s*["']?)4000105(?![\w.-])/i.test(message)
+}
+
+/** True when an HTTP error response body reports upstream `4000105`. */
+export function isAgentV3HistoryLimitError(status: number, body: string): boolean {
+  if (status < 400) return false
+  try {
+    const parsed = JSON.parse(body)
+    if (isAgentV3HistoryLimitFields(parsed)) return true
+  } catch { /* fall through to text check */ }
+  return /(?:^|\b(?:error\s+)?code["']?\s*[:=]\s*["']?)4000105(?![\w.-])/i.test(body)
+}
+
+function extractHistoryId(raw: Record<string, any>): string | undefined {
+  const candidates = [raw.history_data?.history_id, raw.history_id, raw.data?.history_id]
+  for (const value of candidates) {
+    if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value !== 0) return String(value)
+  }
+  return undefined
+}
+
+const PEEK_LIMIT_MAX_BYTES = 64 * 1024
+
+/**
+ * Inspect whether an agent-v3 response fails immediately with `4000105`
+ * without consuming non-matching responses.
+ */
+export async function peekAgentV3HistoryLimit(
+  response: Response,
+): Promise<{ limited: true } | { limited: false; response: Response }> {
+  if (!response.ok) {
+    let text = ''
+    try {
+      text = await response.clone().text()
+    } catch {
+      return { limited: false, response }
+    }
+    if (isAgentV3HistoryLimitError(response.status, text)) {
+      void response.body?.cancel().catch(() => {})
+      return { limited: true }
+    }
+    return { limited: false, response }
+  }
+  if (response.body === null) return { limited: false, response }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  const buffered: Uint8Array[] = []
+  let bufferedBytes = 0
+  let text = ''
+  let hitLimit = false
+  let done = false
+
+  try {
+    let scanOffset = 0
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) {
+        done = true
+        text += decoder.decode() + '\n\n'
+      } else {
+        buffered.push(chunk.value)
+        bufferedBytes += chunk.value.byteLength
+        text += decoder.decode(chunk.value, { stream: true })
+      }
+      let stopScanning = false
+      while (scanOffset < text.length) {
+        const rest = text.slice(scanOffset)
+        const sepMatch = /\r?\n\r?\n/.exec(rest)
+        if (sepMatch === null) break
+        const frame = rest.slice(0, sepMatch.index)
+        scanOffset += sepMatch.index + sepMatch[0].length
+        let eventName = 'message'
+        let dataStr = ''
+        for (const line of frame.split(/\r?\n/)) {
+          const trimmed = line.trim()
+          if (trimmed.startsWith('event:')) eventName = trimmed.slice(6).trim()
+          else if (trimmed.startsWith('data:')) dataStr += trimmed.slice(5)
+        }
+        if (eventName === 'error' || eventName === 'output' || eventName === 'message') {
+          try {
+            const parsed = JSON.parse(dataStr.trim())
+            if (isAgentV3HistoryLimitFields(parsed)) hitLimit = true
+          } catch { /* ignore unparseable frame */ }
+          stopScanning = true
+          break
+        }
+        if (eventName !== 'task_created' && eventName !== 'history') {
+          stopScanning = true
+          break
+        }
+      }
+      if (done || stopScanning || bufferedBytes >= PEEK_LIMIT_MAX_BYTES) break
+    }
+  } catch (error) {
+    try { reader.releaseLock() } catch { /* ignore */ }
+    throw error
+  }
+
+  if (hitLimit) {
+    try { await reader.cancel().catch(() => {}) } catch { /* ignore */ }
+    try { reader.releaseLock() } catch { /* ignore */ }
+    return { limited: true }
+  }
+
+  const replay = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of buffered) controller.enqueue(chunk)
+      if (done) {
+        try { reader.releaseLock() } catch { /* ignore */ }
+        controller.close()
+      }
+    },
+    async pull(controller) {
+      try {
+        const next = await reader.read()
+        if (next.done) {
+          try { reader.releaseLock() } catch { /* ignore */ }
+          controller.close()
+        } else {
+          controller.enqueue(next.value)
+        }
+      } catch (error) {
+        try { reader.releaseLock() } catch { /* ignore */ }
+        controller.error(error)
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason).catch(() => {})
+    },
+  })
+  return { limited: false, response: new Response(replay, { status: response.status, headers: response.headers }) }
 }
 
 /**
@@ -481,23 +758,31 @@ export interface AgentV3BodyOptions {
   toolSpecs?: AgentV3ToolSpecs
   system?: string
   reasoningEffort?: string
+  historyIdList?: string[]
+  incremental?: boolean
 }
 
 /** Build the `POST /api/agent/v3/create_agent_task` request body. */
 export function buildAgentV3Body(messages: unknown, model: string, options: AgentV3BodyOptions): Record<string, unknown> {
   const list = Array.isArray(messages) ? messages as Record<string, any>[] : []
+  const incremental = options.incremental === true
   const systemParts: string[] = []
-  if (typeof options.system === 'string' && options.system.length > 0) systemParts.push(options.system)
-  for (const message of list) {
-    const role = String(message?.role ?? '').trim().toLowerCase()
-    if (role === 'system' || role === 'developer') {
-      const text = contentText(message?.content)
-      if (text.length > 0) systemParts.push(text)
+  if (!incremental) {
+    if (typeof options.system === 'string' && options.system.length > 0) systemParts.push(options.system)
+    for (const message of list) {
+      const role = String(message?.role ?? '').trim().toLowerCase()
+      if (role === 'system' || role === 'developer') {
+        const text = contentText(message?.content)
+        if (text.length > 0) systemParts.push(text)
+      }
     }
   }
   const systemPrompt = systemParts.join('\n\n')
   const transcript = formatTranscript(list)
-  const prompt = `## Conversation Transcript\n\n${transcript}`
+  const prompt = incremental ? transcript : `## Conversation Transcript\n\n${transcript}`
+  const historyIdList = Array.isArray(options.historyIdList)
+    ? [...new Set(options.historyIdList.filter(id => typeof id === 'string' && id.trim() !== ''))]
+    : []
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
   const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
   const queryItems: Array<Record<string, unknown>> = [{ type: 'text', data: { content: prompt } }]
@@ -566,7 +851,7 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
       messages: userMessages,
       query,
     },
-    history_id_list: [],
+    history_id_list: historyIdList,
     missing_history: null,
     available_tool_list: specs.available,
     mcp_tool_list: specs.servers,
@@ -608,10 +893,20 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
   return body
 }
 
+export interface AgentV3TurnCompletion {
+  historyIds: string[]
+  hasToolCalls: boolean
+  taskId?: string
+  agentRunId?: string
+}
+
 export interface AgentV3TranslateOptions {
   conversationId: string
+  taskKey?: string
+  sessionId?: string
   knownTools?: ReadonlySet<string>
   taskContext?: AgentV3TaskContext
+  onTurnComplete?: (info: AgentV3TurnCompletion) => void
 }
 
 /**
@@ -624,9 +919,13 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   const encoder = new TextEncoder()
+  const taskKey = options.taskKey ?? options.conversationId
+  const sessionId = options.sessionId ?? options.taskContext?.sessionId
   let taskId = options.taskContext?.taskId
   let agentRunId = options.taskContext?.agentRunId
   const slots = new Map<string, { id: string; rawName: string; fragments: unknown[] }>()
+  const collectedHistoryIds: string[] = []
+  const seenHistoryIds = new Set<string>()
   let lengthLimit = false
   let closed = false
   let terminal: 'completion' | 'error' | undefined
@@ -660,16 +959,23 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         }
         if (calls.length > 0) send('output', { tool_calls: calls })
         if (calls.length > 0 && taskId !== undefined) {
-          rememberAgentV3TaskContext(options.conversationId, {
+          rememberAgentV3TaskContext(taskKey, {
             taskId,
             ...(agentRunId === undefined ? {} : { agentRunId }),
             conversationId: options.conversationId,
+            ...(sessionId === undefined ? {} : { sessionId }),
             pendingToolCallIds: calls.map(call => String(call.id)),
             toolNames,
           })
         } else if (calls.length === 0) {
-          forgetAgentV3TaskContext(options.conversationId)
+          forgetAgentV3TaskContext(taskKey)
         }
+        options.onTurnComplete?.({
+          historyIds: [...collectedHistoryIds],
+          hasToolCalls: calls.length > 0,
+          ...(taskId === undefined ? {} : { taskId }),
+          ...(agentRunId === undefined ? {} : { agentRunId }),
+        })
         send('done', { finish_reason: lengthLimit ? 'length' : calls.length > 0 ? 'tool_calls' : 'stop' })
         closed = true
         controller.close()
@@ -682,7 +988,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         }
         closed = true
         slots.clear()
-        forgetAgentV3TaskContext(options.conversationId)
+        forgetAgentV3TaskContext(taskKey)
         if (terminal === 'error') {
           controller.close()
           return
@@ -694,6 +1000,14 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         if (event === 'task_created') {
           if (typeof raw.task_id === 'string') taskId = raw.task_id
           if (typeof raw.agent_run_id === 'string') agentRunId = raw.agent_run_id
+          return
+        }
+        if (event === 'history') {
+          const historyId = extractHistoryId(raw)
+          if (historyId !== undefined && !seenHistoryIds.has(historyId)) {
+            seenHistoryIds.add(historyId)
+            collectedHistoryIds.push(historyId)
+          }
           return
         }
         if (event === 'thought') {
@@ -817,7 +1131,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
         if (!closed) {
           closed = true
           slots.clear()
-          forgetAgentV3TaskContext(options.conversationId)
+          forgetAgentV3TaskContext(taskKey)
           controller.error(error)
         }
       } finally {
@@ -830,7 +1144,7 @@ export function translateAgentV3Response(response: Response, options: AgentV3Tra
     cancel() {
       closed = true
       slots.clear()
-      forgetAgentV3TaskContext(options.conversationId)
+      forgetAgentV3TaskContext(taskKey)
       return reader.cancel().catch(() => {})
     },
   })
