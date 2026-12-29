@@ -155,6 +155,13 @@ export interface ProbeDeps {
   /** 单次探测超时；默认 {@link PROBE_TIMEOUT_MS}。 */
   timeoutMs?: number
   /**
+   * TRAE 的 agent-v3 / agent-v5 通道开关（RPC 层读用户偏好/环境变量后传入）。
+   * 探测必须与真实对话走同一条上游通道：旧 `llm_utils_chat` 被上游 403 U002
+   * 拒绝时，用旧通道探测会把可用账号一律报成「测试失败」。
+   */
+  traeAgentV3?: boolean
+  traeAgentV5?: boolean
+  /**
    * 出网实现（渠道的 `network.fetch`，含插件出口代理）。
    *
    * 探测同样属于面板触发的网络请求，裸 `fetch` 会绕开出口代理（#762 同因）。
@@ -210,6 +217,7 @@ async function probeTraeCatalog(
     let response: Response
     try {
       response = await fetchImpl(`${host}${TRAE_BATCH_MODELS_PATH}`, {
+        redirect: 'manual',
         method: 'POST',
         headers: traeSOLOHeaders(credential, TRAE, false, 0, TRAE_CATALOG_REFERER),
         body,
@@ -242,6 +250,7 @@ async function probeWithAdapter(
   timeoutMs: number,
   scope: ProbeScope,
   fetchImpl?: typeof fetch,
+  preferences: Pick<ProbeDeps, 'traeAgentV3' | 'traeAgentV5'> = {},
 ): Promise<ProbeModelResult> {
   if (!isSupportedProvider(entry.provider)) throw new Error('provider-unsupported: 不支持此渠道')
   // 客户端要显示耗时，而它此前一直读 `value.ms` —— 服务端从没返回过这个字段，
@@ -413,6 +422,10 @@ async function probeWithAdapter(
       refresh: async () => {},
       ...(fetchImpl === undefined ? {} : { fetchImpl }),
       fetchRemoteModels: async () => catalog,
+      product: {
+        ...TRAE, agentV3: preferences.traeAgentV3 ?? TRAE.agentV3,
+        agentV5: preferences.traeAgentV5 ?? TRAE.agentV5, agentIncremental: false,
+      },
     })
   } else if (entry.provider === GEMINI.id) {
     // Gemini（Cloud Code Assist）→ GeminiAdapter。
@@ -512,13 +525,14 @@ interface ProbeScope {
 }
 
 function makeDefaultProbe(pool: ProbePool, timeoutMs: number, fetchImpl?: typeof fetch,
-  scope: ProbeScope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) }) {
+  scope: ProbeScope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) },
+  preferences: Pick<ProbeDeps, 'traeAgentV3' | 'traeAgentV5'> = {}) {
   return async (entry: ProviderAccountEntry, modelId: string): Promise<ProbeModelResult> => {
     const credential = await pool.resolveCredentialForAccount(entry.id)
     if (credential === undefined) {
       return { modelId, ok: false, message: '无法确认：凭据不可用' }
     }
-    return probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl)
+    return probeWithAdapter(entry, credential, modelId, timeoutMs, scope, fetchImpl, preferences)
   }
 }
 
@@ -546,7 +560,7 @@ export async function retestAccount(
   }
   if (modelIds.length === 0) return result
 
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl)
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl, undefined, deps)
   for (const modelId of modelIds) {
     const outcome = await probe(entry, modelId)
     if (outcome.ok) result.cleared.push(modelId)
@@ -672,7 +686,7 @@ export async function testAccountCandidates(
     if (remaining <= 0) break
     // 最后一个候选拿走剩余预算：只有一个候选时不该被 20s 截断。
     const timeoutMs = index === modelIds.length - 1 ? remaining : Math.min(remaining, PROBE_ATTEMPT_TIMEOUT_MS)
-    const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope)
+    const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope, deps)
     const outcome = await testAccount(pool, accountId, modelId, { ...deps, probe })
     tried.push({ modelId: outcome.modelId, ok: outcome.ok, ...outcome.message === undefined ? {} : { message: outcome.message } })
     value ??= outcome
@@ -716,7 +730,7 @@ export async function testAccount(
     return { accountId, modelId, ok: false, message: `账号 ${accountId} 不存在` }
   }
 
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl)
+  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl, undefined, deps)
   let outcome: ProbeModelResult
   try {
     outcome = await probe(entry, modelId)

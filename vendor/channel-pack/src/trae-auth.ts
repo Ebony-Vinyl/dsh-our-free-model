@@ -567,6 +567,7 @@ export class TraeAuth extends Service {
     let response: Response
     try {
       response = await this.fetchImpl(`${host}${TRAE_EXCHANGE_PATH}`, {
+        redirect: 'manual',
         method: 'POST',
         headers: traeOAuthHeaders(this.product),
         body: JSON.stringify(exchangeBody),
@@ -760,6 +761,7 @@ export class TraeAuth extends Service {
       const headers = traeOAuthHeaders(this.product)
       headers['X-Cloudide-Token'] = credential.access_token
       const response = await this.fetchImpl(`${host}${TRAE_USER_INFO_PATH}`, {
+        redirect: 'manual',
         method: 'POST',
         headers,
         body: JSON.stringify({ ReqSource: 'IDE', IDEVersion: this.product.ideVersion }),
@@ -956,6 +958,7 @@ export class TraeAuth extends Service {
       try {
         const timeout = AbortSignal.timeout(TRAE_REQUEST_TIMEOUT_MS)
         const response = await this.fetchImpl(`${host}${TRAE_BATCH_MODELS_PATH}`, {
+          redirect: 'manual',
           method: 'POST',
           headers: traeSOLOHeaders(credential, this.product, false, 0, TRAE_CATALOG_REFERER),
           body,

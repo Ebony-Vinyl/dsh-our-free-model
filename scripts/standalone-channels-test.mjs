@@ -9,6 +9,10 @@ import { signSealedRequest, lane } from '../src/eac.js'
 import { createStandaloneEac } from '../packages/standalone/eac.mjs'
 import { createCredentials } from '../packages/standalone/channels/credentials.mjs'
 import { attachments } from '../packages/standalone/channels/images.mjs'
+// This suite exercises the legacy llm_utils_chat route; the agent-v3 task
+// transport defaults to off and is covered by trae-agent-v3-test.mjs.
+process.env.DSH_TRAE_AGENT_V3 = '0'
+process.env.DSH_TRAE_AGENT_V5 = '0'
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-channels-'))
 const dataDir = path.join(scratch, 'app')
@@ -319,6 +323,26 @@ try {
     assert.deepEqual(await set(false), { on: false, overriddenByEnv: false })
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: false })
   })
+  await check('TRAE Agent v3 使用独立渠道数据目录，设置立即可读', async () => {
+    const file = path.join(dataDir, 'channel-pack/trae-agent-v3.json')
+    const hostFile = path.join(dshHome, 'channel-pack/trae-agent-v3.json')
+    const provider = { provider: 'trae' }
+    const get = () => rpc('model.getAgentV3', provider)
+    const set = on => rpc('model.setAgentV3', { ...provider, on })
+    try {
+      // 渠道在 worker 线程里跑，worker 继承的是启动时的环境变量快照，
+      // 主线程 delete 不会影响它，所以这里验证环境变量优先与文件落盘。
+      assert.deepEqual(await get(), { on: false, overriddenByEnv: true })
+      assert.equal(fs.existsSync(file), false)
+      assert.deepEqual(await set(true), { on: false, overriddenByEnv: true })
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: true })
+      assert.equal(fs.existsSync(hostFile), false)
+      assert.deepEqual(await set(false), { on: false, overriddenByEnv: true })
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { on: false })
+    } finally {
+      fs.rmSync(file, { force: true })
+    }
+  })
   await check('OAuth 全部失效公开 needsReauth 且退出路由，部分可用恢复路由 (#716)', async () => {
     const read = async () => {
       await service.channels.refresh()
@@ -577,6 +601,11 @@ try {
     assert.equal((await api('/api/management/channels/rpc', { method: 'backup.export', payload: {} })).response.status, 403)
     assert.equal((await api('/api/management/channels/rpc', { method: 'account.update', payload: { accountId: 'cline-fixture', patch: { nickname: 'denied' } } })).response.status, 403)
     assert.equal((await api('/api/management/channels/rpc', { method: 'model.getMaxContext', payload: { provider: 'trae' } })).response.status, 200)
+    for (const key of ['AgentV3', 'AgentV5', 'AgentIncremental']) {
+      const call = method => api('/api/management/channels/rpc', { method, payload: { provider: 'trae', on: true } })
+      assert.equal((await call('model.get' + key)).response.status, 200)
+      assert.equal((await call('model.set' + key)).response.status, 403)
+    }
   })
   await check('真实 Cline / Loomy 适配器非流式、SSE、Responses、工具及用量链路', async () => {
     const before = (await api('/api/management/stats')).value

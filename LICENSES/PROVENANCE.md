@@ -14,6 +14,7 @@
 | `src/engine-parts/*.part` | `yetone/magpie`，上游声明 MIT；Go 依赖条款单列 | `vendor/magpie/engine.json` 指定 upstream、revision、构建参数、补丁与二进制/分片哈希；`scripts/build-magpie-engine.mjs` 给出构建路径；`vendor/magpie/LICENSE` 与 `NOTICE.md` 保留条款 | 当前上游源码入口已知，不应再标成「未提供/未知」；本次没有重建或验证 Windows 数字签名 |
 | 本地 Magpie guard patch | OFM 对钉住 Magpie revision 的本地修改 | `scripts/magpie-engine-patches/0001-agent-sync-skip-an-empty-catalog.patch` 的完整原始字节也嵌入已随包分发的 `vendor/magpie/NOTICE.md`；SHA-256 与 `engine.json` 一致 | 补丁可审计不等同于已独立复现整份二进制 |
 | `vendor/channel-pack/` | dsh-providers-hub（MIT）及其中单独记录的来源 | `vendor/channel-pack/LICENSE` 与 `NOTICE.md`；Qoder auth WASM 的未决分发依据另见根 `LICENSE` | 不从渠道包整体许可推断每个未决二进制的许可已经解决 |
+| `vendor/channel-pack/src/trae-agent-v5.ts`、`trae-agent-v5-template.ts` 及对应渠道生成物 | [magpie-community/plugins 的 packages/trae](https://github.com/magpie-community/plugins/tree/main/packages/trae) 与 [dingminhua/dsh-connect-trae #162](https://github.com/dingminhua/dsh-connect-trae/pull/162)，均为 MIT | `v5bridge.mjs`、`v5template.json` 的模板和工具发现流程，版权声明与许可全文随 `vendor/channel-pack/NOTICE.md` 分发 | OFM 在适配器中另行校验工具声明、终态、预算与回退条件，未引入上游插件运行依赖 |
 
 ## 许可证文本如何随包提供
 

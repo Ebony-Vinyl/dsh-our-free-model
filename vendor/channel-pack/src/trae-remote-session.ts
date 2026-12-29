@@ -360,6 +360,7 @@ async function createRemoteSession(
   try {
     const body = JSON.stringify(buildTraeRemoteSessionBody(credential, request))
     const response = await fetchImpl(`${baseUrl}/chat_sessions`, {
+      redirect: 'manual',
       method: 'POST',
       headers: buildTraeRemoteSessionHeaders(credential),
       body,
@@ -408,6 +409,7 @@ async function openRemoteEvents(
     const url = `${baseUrl}/chat_sessions/${encodeURIComponent(ids.sessionId)}/events`
       + `?reply_to_message_id=${encodeURIComponent(ids.messageId)}`
     return await fetchImpl(url, {
+      redirect: 'manual',
       method: 'GET',
       headers: buildTraeRemoteSessionHeaders(credential),
       signal: combined,
