@@ -1,7 +1,6 @@
 import { cooldownMs } from '../../../src/account-health.js'
 import { dispatchAttempt, noteKind } from './account-health.js'
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFileSync } from 'node:fs'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { throwIfModelQueued } from './model-queue.js'
 import { deadModelIdsFor } from './dead-model-store.js'
@@ -72,11 +71,9 @@ import {
   agentV3ConversationId,
   agentV3HistoryKey,
   agentV3IncrementalPlan,
-  agentV3IncrementalBlockReason,
   agentV3MessageDigest,
   agentV3PrefixHash,
   buildAgentV3Body,
-  diffAgentV3Prefix,
   buildAgentV3Headers,
   buildAgentV3ToolSpecs,
   collectAgentV3Images,
@@ -2059,11 +2056,6 @@ export class TraeAdapter extends LlmAdapter {
         digests: wireMessages.slice(0, covered).map(agentV3MessageDigest),
         segments,
       })
-      try {
-        appendFileSync('/tmp/trae-incr-diag.log', JSON.stringify({
-          at: new Date().toISOString(), phase: 'remember', covered, partial: info.hasToolCalls, historyIds: mergedIds.length,
-        }) + '\n')
-      } catch { /* diag only */ }
     }
 
     try {
@@ -2153,23 +2145,6 @@ export class TraeAdapter extends LlmAdapter {
       const activeHistoryIds = plan === undefined ? [] : [...plan.historyIds]
       const coveredBefore = plan === undefined ? 0 : plan.covered
       let activeSessionId = upstreamSessionId === undefined ? undefined : allocateAgentV3SessionId(upstreamSessionId)
-      try {
-        const diff = diffAgentV3Prefix(snapshot, wireMessages)
-        appendFileSync('/tmp/trae-incr-diag.log', JSON.stringify({
-          at: new Date().toISOString(),
-          phase: 'create',
-          len: wireMessages.length,
-          covered: snapshot?.covered,
-          coveredBefore,
-          partial: snapshot?.partial,
-          historyIds: snapshot?.historyIds.length,
-          prefixMatch: snapshot === undefined ? false : agentV3PrefixHash(wireMessages, options.system, snapshot.covered) === snapshot.prefixHash,
-          useIncremental,
-          blockReason: agentV3IncrementalBlockReason(snapshot, wireMessages, options.system),
-          hasHostSession,
-          diff,
-        }) + '\n')
-      } catch { /* diag only */ }
 
       const sendCreate = async (incremental: boolean, reqSessionId: string | undefined, historyIds: string[]): Promise<Response> => {
         const requestMessages = incremental ? wireMessages.slice(coveredBefore) : wireMessages
@@ -2218,9 +2193,7 @@ export class TraeAdapter extends LlmAdapter {
       const finalHistoryIds = [...activeHistoryIds]
       if (response.ok && useIncremental && historyKey !== '' && !incrementalLogged.has(historyKey)) {
         incrementalLogged.add(historyKey)
-        const message = `trae: agent-v3 增量续传已生效（history_ids=${finalHistoryIds.length}，本次只发 ${wireMessages.length - coveredBefore} 条消息，session=${activeSessionId ?? ''}）`
-        this.options.logger?.warn?.(message)
-        console.error(message)
+        this.options.logger?.warn?.(`trae: agent-v3 增量续传已生效（history_ids=${finalHistoryIds.length}，本次只发 ${wireMessages.length - coveredBefore} 条消息，session=${activeSessionId ?? ''}）`)
       }
       return {
         response: response.ok

@@ -324,86 +324,12 @@ export function canAgentV3ContinueIncrementally(
   return agentV3IncrementalPlan(snapshot, messages, system) !== undefined
 }
 
-/** 单条消息的紧凑摘要（诊断用）。 */
+/** 单条消息的紧凑摘要（前缀对齐比较用）。 */
 export function agentV3MessageDigest(message: unknown): AgentV3MessageDigest {
   const record = message as Record<string, any> | null | undefined
   const role = String(record?.role ?? '').trim().toLowerCase()
   const raw = JSON.stringify(message ?? null)
   return { h: createHash('sha256').update(raw).digest('hex').slice(0, 16), r: role, n: raw.length }
-}
-
-/** 增量快照不可用的原因；`'ok'` 表示可以走增量。 */
-export function agentV3IncrementalBlockReason(
-  snapshot: AgentV3HistorySnapshot | undefined,
-  messages: unknown,
-  system: string | undefined,
-): string {
-  if (snapshot === undefined) return 'no-snapshot'
-  if (snapshot.partial) return 'partial'
-  if (snapshot.historyIds.length === 0) return 'no-history-ids'
-  if (snapshot.covered <= 0) return 'covered-zero'
-  const plan = agentV3IncrementalPlan(snapshot, messages, system)
-  if (plan !== undefined) return plan.exactPrefix ? 'ok' : 'prefix-rebased'
-  if (!Array.isArray(messages) || messages.length <= snapshot.covered) return 'len-not-greater'
-  if (agentV3PrefixHash(messages, system, snapshot.covered) !== snapshot.prefixHash) return 'prefix-mismatch'
-  const tail = messages.slice(snapshot.covered) as Array<Record<string, any>>
-  const firstMeaningful = tail.find(message => {
-    const role = String(message?.role ?? '').trim().toLowerCase()
-    return role !== 'system' && role !== 'developer'
-  })
-  if (firstMeaningful === undefined) return 'empty-tail'
-  const firstRole = String(firstMeaningful?.role ?? '').trim().toLowerCase()
-  if (firstRole === 'tool' || firstRole === 'function') return 'tail-tool'
-  return 'ok'
-}
-
-export interface AgentV3PrefixDiff {
-  snapshotCovered: number
-  snapshotDigests: number
-  currentMessages: number
-  /** 第一个不同的下标；-1 表示比较范围内全部一致。 */
-  firstMismatch: number
-  oldDigest?: AgentV3MessageDigest
-  newDigest?: AgentV3MessageDigest
-  currentSnippet?: string
-}
-
-/** 逐条比较快照记录的摘要与当前消息，定位第一个不同的位置。 */
-export function diffAgentV3Prefix(
-  snapshot: AgentV3HistorySnapshot | undefined,
-  messages: unknown,
-): AgentV3PrefixDiff {
-  const list = Array.isArray(messages) ? messages : []
-  const covered = snapshot?.covered ?? 0
-  const digests = snapshot?.digests ?? []
-  const compared = Math.min(covered, list.length, digests.length)
-  let firstMismatch = -1
-  for (let index = 0; index < compared; index += 1) {
-    if (agentV3MessageDigest(list[index]).h !== digests[index].h) {
-      firstMismatch = index
-      break
-    }
-  }
-  const base: AgentV3PrefixDiff = {
-    snapshotCovered: covered,
-    snapshotDigests: digests.length,
-    currentMessages: list.length,
-    firstMismatch,
-  }
-  if (firstMismatch === -1) {
-    if (digests.length === 0 || compared < Math.min(covered, list.length)) {
-      // 没有摘要可比较（旧快照或覆盖条数不足），退化为只报告长度信息。
-      return base
-    }
-    return base
-  }
-  const raw = JSON.stringify(list[firstMismatch] ?? null)
-  return {
-    ...base,
-    oldDigest: digests[firstMismatch],
-    newDigest: agentV3MessageDigest(list[firstMismatch]),
-    currentSnippet: raw.slice(0, 160),
-  }
 }
 
 /** True when a parsed error envelope represents upstream `4000105` (history incremental limit). */
