@@ -345,38 +345,41 @@
       return { preference, saving, failure, unavailable, toggle }
     }
 
-    function TraeAgentSwitchView({ state, label, hint, envText, readFailed, writeFailed }) {
+    function TraeAgentSwitchView({ state, label, notes, locked = false, envText, readFailed, writeFailed }) {
       const { preference, saving, failure, unavailable, toggle } = state
-      return h('div', null,
+      return h('div', { className: locked ? 'ofm_switchlocked' : undefined },
         h(Switch, { checked: preference?.on === true, disabled: unavailable || saving, label, onChange: toggle }),
-        h('p', { className: 'ofm_note' }, hint),
+        notes.map((note, index) => h('p', { key: index, className: 'ofm_note' }, note)),
         preference?.overriddenByEnv ? h('p', { className: 'ofm_note' }, envText) : null,
         failure ? h('p', { className: 'ofm_note', role: 'alert' },
           failure === 'read' ? readFailed : writeFailed) : null)
     }
 
-    function TraeAgentV3Control({ rpc, t, disabled }) {
-      return TraeAgentSwitchView({
-        state: useTraeAgentSwitch(rpc, disabled, 'AgentV3'),
-        label: t('chan.model.agentV3'), hint: t('chan.model.agentV3Hint'), envText: t('chan.model.agentV3Env'),
-        readFailed: t('chan.model.agentV3ReadFailed'), writeFailed: t('chan.model.agentV3WriteFailed'),
-      })
-    }
-
-    function TraeAgentV5Control({ rpc, t, disabled }) {
-      return TraeAgentSwitchView({
-        state: useTraeAgentSwitch(rpc, disabled, 'AgentV5'),
-        label: t('chan.model.agentV5'), hint: t('chan.model.agentV5Hint'), envText: t('chan.model.agentV5Env'),
-        readFailed: t('chan.model.agentV5ReadFailed'), writeFailed: t('chan.model.agentV5WriteFailed'),
-      })
-    }
-
-    function TraeAgentIncrementalControl({ rpc, t, disabled }) {
-      return TraeAgentSwitchView({
-        state: useTraeAgentSwitch(rpc, disabled, 'AgentIncremental'),
-        label: t('chan.model.agentIncremental'), hint: t('chan.model.agentIncrementalHint'), envText: t('chan.model.agentIncrementalEnv'),
-        readFailed: t('chan.model.agentIncrementalReadFailed'), writeFailed: t('chan.model.agentIncrementalWriteFailed'),
-      })
+    /** TRAE 的三个实验通道开关。增量发送只作用于 Agent v3，所以由同一个组件持有三者的状态。 */
+    function TraeAgentControls({ rpc, t, disabled }) {
+      const v3 = useTraeAgentSwitch(rpc, disabled, 'AgentV3')
+      const v5 = useTraeAgentSwitch(rpc, disabled, 'AgentV5')
+      // v3 尚未读到、读取失败或正在保存时都按未开启处理，确认保存成功后才放开。
+      const locked = v3.preference?.on !== true || v3.saving
+      const incremental = useTraeAgentSwitch(rpc, disabled || locked, 'AgentIncremental')
+      return h(Fragment, null,
+        h(TraeAgentSwitchView, {
+          state: v3, label: t('chan.model.agentV3'), notes: [t('chan.model.agentV3Hint')], envText: t('chan.model.agentV3Env'),
+          readFailed: t('chan.model.agentV3ReadFailed'), writeFailed: t('chan.model.agentV3WriteFailed'),
+        }),
+        h(TraeAgentSwitchView, {
+          state: v5, label: t('chan.model.agentV5'), notes: [t('chan.model.agentV5Hint')], envText: t('chan.model.agentV5Env'),
+          readFailed: t('chan.model.agentV5ReadFailed'), writeFailed: t('chan.model.agentV5WriteFailed'),
+        }),
+        h(TraeAgentSwitchView, {
+          state: incremental, locked, label: t('chan.model.agentIncremental'),
+          notes: [
+            t('chan.model.agentIncrementalHint'), t('chan.model.agentIncrementalScope'),
+            ...v3.preference?.on === false ? [t('chan.model.agentIncrementalNeedsV3')] : [],
+          ],
+          envText: t('chan.model.agentIncrementalEnv'),
+          readFailed: t('chan.model.agentIncrementalReadFailed'), writeFailed: t('chan.model.agentIncrementalWriteFailed'),
+        }))
     }
 
     function ChannelCard(props) {
@@ -1148,9 +1151,7 @@
               }))) : null,
         open === 'models' ? h('div', { className: 'ofm_chanfold' },
           channel.id === 'trae' ? h(TraeMaxContextControl, { rpc, t, disabled: busy !== '' }) : null,
-          channel.id === 'trae' ? h(TraeAgentV3Control, { rpc, t, disabled: busy !== '' }) : null,
-          channel.id === 'trae' ? h(TraeAgentV5Control, { rpc, t, disabled: busy !== '' }) : null,
-          channel.id === 'trae' ? h(TraeAgentIncrementalControl, { rpc, t, disabled: busy !== '' }) : null,
+          channel.id === 'trae' ? h(TraeAgentControls, { rpc, t, disabled: busy !== '' }) : null,
           snapshotDate && !canRefresh ? h('p', { className: 'ofm_note', role: 'status' }, t('chan.model.refreshUnavailable'))
             : liveCatalog ? h('p', { className: 'ofm_note', role: 'status', 'data-model-catalog': cachedCatalog ? 'cached' : 'live' },
               cachedCatalog ? t('chan.model.cachedNote') : t('chan.model.liveNote'))
