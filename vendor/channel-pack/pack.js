@@ -41674,7 +41674,13 @@ function rememberAgentV3HistorySnapshot(key, snapshot) {
     prefixHash: snapshot.prefixHash,
     partial: snapshot.partial === true,
     updatedAt: Number.isFinite(snapshot.updatedAt) ? snapshot.updatedAt : Date.now(),
-    ...Array.isArray(snapshot.digests) ? { digests: snapshot.digests.map((entry) => ({ ...entry })) } : {}
+    ...Array.isArray(snapshot.digests) ? { digests: snapshot.digests.map((entry) => ({ ...entry })) } : {},
+    ...Array.isArray(snapshot.segments) ? {
+      segments: snapshot.segments.filter((seg) => seg !== null && typeof seg === "object" && Number.isFinite(seg.after) && seg.after >= 0).map((seg) => ({
+        after: Math.floor(seg.after),
+        ids: [...new Set((seg.ids ?? []).filter((id) => typeof id === "string" && id.trim() !== ""))]
+      }))
+    } : {}
   };
   historySnapshots.delete(key);
   historySnapshots.set(key, normalized);
@@ -41688,7 +41694,11 @@ function takeAgentV3HistorySnapshot(key, now = Date.now(), ttlMs2 = agentV3Histo
     historySnapshots.delete(key);
     return void 0;
   }
-  return { ...snapshot, historyIds: [...snapshot.historyIds] };
+  return {
+    ...snapshot,
+    historyIds: [...snapshot.historyIds],
+    ...snapshot.segments === void 0 ? {} : { segments: snapshot.segments.map((seg) => ({ after: seg.after, ids: [...seg.ids] })) }
+  };
 }
 function forgetAgentV3HistorySnapshot(key) {
   if (key !== "") historySnapshots.delete(key);
@@ -41698,22 +41708,56 @@ function agentV3PrefixHash(messages, system, covered) {
   const slice = covered <= 0 ? [] : list.slice(0, Math.min(covered, list.length));
   return createHash6("sha256").update(JSON.stringify({ system: system ?? "", messages: slice })).digest("hex");
 }
-function canAgentV3ContinueIncrementally(snapshot, messages, system) {
-  if (snapshot === void 0) return false;
-  if (snapshot.partial) return false;
-  if (snapshot.historyIds.length === 0) return false;
-  if (snapshot.covered <= 0) return false;
-  if (!Array.isArray(messages) || messages.length <= snapshot.covered) return false;
-  if (agentV3PrefixHash(messages, system, snapshot.covered) !== snapshot.prefixHash) return false;
-  const tail = messages.slice(snapshot.covered);
+function tailStartsNonTool(messages, from) {
+  const tail = messages.slice(from);
   const firstMeaningful = tail.find((message) => {
     const role = String(message?.role ?? "").trim().toLowerCase();
     return role !== "system" && role !== "developer";
   });
   if (firstMeaningful === void 0) return false;
   const firstRole = String(firstMeaningful?.role ?? "").trim().toLowerCase();
-  if (firstRole === "tool" || firstRole === "function") return false;
-  return true;
+  return firstRole !== "tool" && firstRole !== "function";
+}
+function agentV3IncrementalPlan(snapshot, messages, system) {
+  if (snapshot === void 0) return void 0;
+  if (snapshot.partial) return void 0;
+  if (snapshot.historyIds.length === 0) return void 0;
+  if (snapshot.covered <= 0) return void 0;
+  if (!Array.isArray(messages)) return void 0;
+  const list = messages;
+  const digests = snapshot.digests ?? [];
+  let matched = 0;
+  const limit = Math.min(digests.length, list.length);
+  while (matched < limit && agentV3MessageDigest(list[matched]).h === digests[matched].h) matched += 1;
+  const prefixHashOk = agentV3PrefixHash(list, system, snapshot.covered) === snapshot.prefixHash;
+  const strict = list.length > snapshot.covered && prefixHashOk && (digests.length === 0 || matched >= snapshot.covered) && tailStartsNonTool(list, snapshot.covered);
+  if (strict) {
+    return {
+      covered: snapshot.covered,
+      historyIds: [...snapshot.historyIds],
+      segments: (snapshot.segments ?? []).map((seg) => ({ after: seg.after, ids: [...seg.ids] })),
+      exactPrefix: true
+    };
+  }
+  if (matched <= 0) return void 0;
+  const segments = snapshot.segments ?? [];
+  let pick;
+  for (const seg of segments) {
+    if (seg.after > matched) break;
+    pick = seg;
+  }
+  if (pick === void 0 || pick.after <= 0) return void 0;
+  if (list.length <= pick.after) return void 0;
+  if (!tailStartsNonTool(list, pick.after)) return void 0;
+  const historyIds = [];
+  const kept = [];
+  for (const seg of segments) {
+    if (seg.after > pick.after) break;
+    kept.push({ after: seg.after, ids: [...seg.ids] });
+    for (const id of seg.ids) if (!historyIds.includes(id)) historyIds.push(id);
+  }
+  if (historyIds.length === 0) return void 0;
+  return { covered: pick.after, historyIds, segments: kept, exactPrefix: false };
 }
 function agentV3MessageDigest(message) {
   const record = message;
@@ -41726,6 +41770,8 @@ function agentV3IncrementalBlockReason(snapshot, messages, system) {
   if (snapshot.partial) return "partial";
   if (snapshot.historyIds.length === 0) return "no-history-ids";
   if (snapshot.covered <= 0) return "covered-zero";
+  const plan = agentV3IncrementalPlan(snapshot, messages, system);
+  if (plan !== void 0) return plan.exactPrefix ? "ok" : "prefix-rebased";
   if (!Array.isArray(messages) || messages.length <= snapshot.covered) return "len-not-greater";
   if (agentV3PrefixHash(messages, system, snapshot.covered) !== snapshot.prefixHash) return "prefix-mismatch";
   const tail = messages.slice(snapshot.covered);
@@ -43994,10 +44040,14 @@ var TraeAdapter = class extends LlmAdapter3 {
         return this.fetchImpl(input, { ...init, signal: options.signal });
       }, accountId);
     };
-    const rememberTurn = (baseHistoryIds, info, covered) => {
+    const rememberTurn = (base, info, covered) => {
       if (historyKey === "") return;
-      const mergedIds = [...baseHistoryIds, ...info.historyIds];
+      const mergedIds = [...base?.historyIds ?? [], ...info.historyIds];
       if (mergedIds.length === 0) return;
+      const segments = [
+        ...(base?.segments ?? []).map((seg) => ({ after: seg.after, ids: [...seg.ids] })),
+        { after: covered, ids: [...info.historyIds] }
+      ];
       rememberAgentV3HistorySnapshot(historyKey, {
         conversationId,
         historyIds: mergedIds,
@@ -44005,7 +44055,8 @@ var TraeAdapter = class extends LlmAdapter3 {
         prefixHash: agentV3PrefixHash(wireMessages, options.system, covered),
         partial: info.hasToolCalls,
         updatedAt: Date.now(),
-        digests: wireMessages.slice(0, covered).map(agentV3MessageDigest)
+        digests: wireMessages.slice(0, covered).map(agentV3MessageDigest),
+        segments
       });
       try {
         appendFileSync("/tmp/trae-incr-diag.log", JSON.stringify({
@@ -44062,7 +44113,11 @@ var TraeAdapter = class extends LlmAdapter3 {
               taskContext: context,
               onTurnComplete: (info) => {
                 const prev = takeAgentV3HistorySnapshot(historyKey);
-                rememberTurn(prev?.historyIds ?? [], info, wireMessages.length);
+                rememberTurn(
+                  prev === void 0 ? void 0 : { historyIds: prev.historyIds, segments: prev.segments },
+                  info,
+                  wireMessages.length
+                );
               }
             }) : response2,
             ...commitSessionId === void 0 ? {} : { sessionId: commitSessionId }
@@ -44086,9 +44141,10 @@ var TraeAdapter = class extends LlmAdapter3 {
         return allocateAgentV3SessionId(upstreamSessionId);
       };
       const snapshot = hasHostSession ? takeAgentV3HistorySnapshot(historyKey) : void 0;
-      let useIncremental = hasHostSession && canAgentV3ContinueIncrementally(snapshot, wireMessages, options.system);
-      let activeHistoryIds = useIncremental && snapshot !== void 0 ? [...snapshot.historyIds] : [];
-      const coveredBefore = useIncremental && snapshot !== void 0 ? snapshot.covered : 0;
+      const plan = hasHostSession ? agentV3IncrementalPlan(snapshot, wireMessages, options.system) : void 0;
+      let useIncremental = plan !== void 0;
+      const activeHistoryIds = plan === void 0 ? [] : [...plan.historyIds];
+      const coveredBefore = plan === void 0 ? 0 : plan.covered;
       let activeSessionId = upstreamSessionId === void 0 ? void 0 : allocateAgentV3SessionId(upstreamSessionId);
       try {
         const diff = diffAgentV3Prefix(snapshot, wireMessages);
@@ -44139,7 +44195,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         if (peeked.limited) {
           if (useIncremental) forgetAgentV3HistorySnapshot(historyKey);
           useIncremental = false;
-          activeHistoryIds = [];
+          activeHistoryIds.length = 0;
           activeSessionId = rotateSessionId(activeSessionId);
           rawResponse = await sendCreate(false, activeSessionId, []);
           peeked = await peekAgentV3HistoryLimit(rawResponse);
@@ -44162,7 +44218,11 @@ var TraeAdapter = class extends LlmAdapter3 {
           taskKey,
           ...activeSessionId === void 0 ? {} : { sessionId: activeSessionId },
           knownTools,
-          onTurnComplete: (info) => rememberTurn(useIncremental ? finalHistoryIds : [], info, wireMessages.length)
+          onTurnComplete: (info) => rememberTurn(
+            useIncremental && plan !== void 0 ? { historyIds: plan.historyIds, segments: plan.segments } : void 0,
+            info,
+            wireMessages.length
+          )
         }) : response,
         ...activeSessionId === void 0 ? {} : { sessionId: activeSessionId }
       };

@@ -103,12 +103,33 @@ export interface AgentV3HistorySnapshot {
   partial: boolean
   /** 每条已覆盖消息的紧凑摘要，仅用于前缀失配时定位第一个差异。 */
   digests?: AgentV3MessageDigest[]
+  /**
+   * 每个 turn 完成时的（已覆盖消息数, 该轮新增 historyIds）分段。
+   * 历史前缀被重写（live-compact 等）时，用于回退到仍与上游 history 对齐的断点。
+   */
+  segments?: AgentV3HistorySegment[]
 }
 
 export interface AgentV3MessageDigest {
   h: string
   r: string
   n: number
+}
+
+export interface AgentV3HistorySegment {
+  /** 该轮完成后消息列表被覆盖到的条数。 */
+  after: number
+  ids: string[]
+}
+
+export interface AgentV3IncrementalPlan {
+  /** 本次增量从哪条消息开始发送（`messages.slice(covered)`）。 */
+  covered: number
+  historyIds: string[]
+  /** 截至 covered 的有效分段，供本轮完成后继续追加。 */
+  segments: AgentV3HistorySegment[]
+  /** true = 严格前缀未变；false = 前缀被重写后回退到更早的 history 断点。 */
+  exactPrefix: boolean
 }
 
 // Abandoned tool calls and one-shot conversations may never have a next turn.
@@ -166,6 +187,16 @@ export function rememberAgentV3HistorySnapshot(key: string, snapshot: AgentV3His
     partial: snapshot.partial === true,
     updatedAt: Number.isFinite(snapshot.updatedAt) ? snapshot.updatedAt : Date.now(),
     ...(Array.isArray(snapshot.digests) ? { digests: snapshot.digests.map(entry => ({ ...entry })) } : {}),
+    ...(Array.isArray(snapshot.segments)
+      ? {
+          segments: snapshot.segments
+            .filter(seg => seg !== null && typeof seg === 'object' && Number.isFinite(seg.after) && seg.after >= 0)
+            .map(seg => ({
+              after: Math.floor(seg.after),
+              ids: [...new Set((seg.ids ?? []).filter((id): id is string => typeof id === 'string' && id.trim() !== ''))],
+            })),
+        }
+      : {}),
   }
   historySnapshots.delete(key)
   historySnapshots.set(key, normalized)
@@ -185,7 +216,13 @@ export function takeAgentV3HistorySnapshot(
     historySnapshots.delete(key)
     return undefined
   }
-  return { ...snapshot, historyIds: [...snapshot.historyIds] }
+  return {
+    ...snapshot,
+    historyIds: [...snapshot.historyIds],
+    ...(snapshot.segments === undefined
+      ? {}
+      : { segments: snapshot.segments.map(seg => ({ after: seg.after, ids: [...seg.ids] })) }),
+  }
 }
 
 export function forgetAgentV3HistorySnapshot(key: string): void {
@@ -206,27 +243,85 @@ export function agentV3PrefixHash(messages: unknown, system: string | undefined,
     .digest('hex')
 }
 
-/** Check whether a saved snapshot can safely continue `messages` incrementally. */
-export function canAgentV3ContinueIncrementally(
-  snapshot: AgentV3HistorySnapshot | undefined,
-  messages: unknown,
-  system: string | undefined,
-): snapshot is AgentV3HistorySnapshot {
-  if (snapshot === undefined) return false
-  if (snapshot.partial) return false
-  if (snapshot.historyIds.length === 0) return false
-  if (snapshot.covered <= 0) return false
-  if (!Array.isArray(messages) || messages.length <= snapshot.covered) return false
-  if (agentV3PrefixHash(messages, system, snapshot.covered) !== snapshot.prefixHash) return false
-  const tail = messages.slice(snapshot.covered) as Array<Record<string, any>>
+/** 尾部第一条非 system 消息必须是发起新轮次的普通消息（不能是 tool 结果）。 */
+function tailStartsNonTool(messages: unknown[], from: number): boolean {
+  const tail = messages.slice(from) as Array<Record<string, any>>
   const firstMeaningful = tail.find(message => {
     const role = String(message?.role ?? '').trim().toLowerCase()
     return role !== 'system' && role !== 'developer'
   })
   if (firstMeaningful === undefined) return false
   const firstRole = String(firstMeaningful?.role ?? '').trim().toLowerCase()
-  if (firstRole === 'tool' || firstRole === 'function') return false
-  return true
+  return firstRole !== 'tool' && firstRole !== 'function'
+}
+
+/**
+ * 计算本次可否走增量续传，以及从哪条消息开始发、带哪些 history id。
+ *
+ * 两条路径：
+ * 1. 严格路径：快照覆盖范围内消息逐条一致（前缀哈希相等），从 `snapshot.covered` 续发；
+ * 2. 前缀被重写（live-compact 把旧尾部压成摘要等）：找出当前列表与快照摘要仍一致的
+ *    最长前缀 `matched`，回退到 `after <= matched` 的最后一个 history 分段，从该断点
+ *    重发被重写部分。断点之后的内容（摘要 + 新消息）都会出现在本次 query 里。
+ */
+export function agentV3IncrementalPlan(
+  snapshot: AgentV3HistorySnapshot | undefined,
+  messages: unknown,
+  system: string | undefined,
+): AgentV3IncrementalPlan | undefined {
+  if (snapshot === undefined) return undefined
+  if (snapshot.partial) return undefined
+  if (snapshot.historyIds.length === 0) return undefined
+  if (snapshot.covered <= 0) return undefined
+  if (!Array.isArray(messages)) return undefined
+  const list = messages as unknown[]
+  const digests = snapshot.digests ?? []
+  let matched = 0
+  const limit = Math.min(digests.length, list.length)
+  while (matched < limit && agentV3MessageDigest(list[matched]).h === digests[matched].h) matched += 1
+
+  const prefixHashOk = agentV3PrefixHash(list, system, snapshot.covered) === snapshot.prefixHash
+  const strict = list.length > snapshot.covered
+    && prefixHashOk
+    && (digests.length === 0 || matched >= snapshot.covered)
+    && tailStartsNonTool(list, snapshot.covered)
+  if (strict) {
+    return {
+      covered: snapshot.covered,
+      historyIds: [...snapshot.historyIds],
+      segments: (snapshot.segments ?? []).map(seg => ({ after: seg.after, ids: [...seg.ids] })),
+      exactPrefix: true,
+    }
+  }
+
+  if (matched <= 0) return undefined
+  const segments = snapshot.segments ?? []
+  let pick: AgentV3HistorySegment | undefined
+  for (const seg of segments) {
+    if (seg.after > matched) break
+    pick = seg
+  }
+  if (pick === undefined || pick.after <= 0) return undefined
+  if (list.length <= pick.after) return undefined
+  if (!tailStartsNonTool(list, pick.after)) return undefined
+  const historyIds: string[] = []
+  const kept: AgentV3HistorySegment[] = []
+  for (const seg of segments) {
+    if (seg.after > pick.after) break
+    kept.push({ after: seg.after, ids: [...seg.ids] })
+    for (const id of seg.ids) if (!historyIds.includes(id)) historyIds.push(id)
+  }
+  if (historyIds.length === 0) return undefined
+  return { covered: pick.after, historyIds, segments: kept, exactPrefix: false }
+}
+
+/** Check whether a saved snapshot can safely continue `messages` incrementally. */
+export function canAgentV3ContinueIncrementally(
+  snapshot: AgentV3HistorySnapshot | undefined,
+  messages: unknown,
+  system: string | undefined,
+): snapshot is AgentV3HistorySnapshot {
+  return agentV3IncrementalPlan(snapshot, messages, system) !== undefined
 }
 
 /** 单条消息的紧凑摘要（诊断用）。 */
@@ -247,6 +342,8 @@ export function agentV3IncrementalBlockReason(
   if (snapshot.partial) return 'partial'
   if (snapshot.historyIds.length === 0) return 'no-history-ids'
   if (snapshot.covered <= 0) return 'covered-zero'
+  const plan = agentV3IncrementalPlan(snapshot, messages, system)
+  if (plan !== undefined) return plan.exactPrefix ? 'ok' : 'prefix-rebased'
   if (!Array.isArray(messages) || messages.length <= snapshot.covered) return 'len-not-greater'
   if (agentV3PrefixHash(messages, system, snapshot.covered) !== snapshot.prefixHash) return 'prefix-mismatch'
   const tail = messages.slice(snapshot.covered) as Array<Record<string, any>>

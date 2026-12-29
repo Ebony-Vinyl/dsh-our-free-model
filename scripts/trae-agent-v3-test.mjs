@@ -366,6 +366,36 @@ assert.deepEqual(incrementalRequests[2].body.history_id_list, ['hist-1', 'hist-2
 assert.equal(new Set(incrementalRequests.map(request => request.body.conversation_id)).size, 1,
   'conversation_id stays stable across incremental turns')
 
+// ── 前缀被重写（live-compact）时回退到仍对齐的 history 断点 ───────────────
+incrementalCounter = 0
+const compactStart = requests.length
+const compactSession = 'session-incremental-compact'
+const compactTurn1 = [{ role: 'user', content: [{ type: 'text', text: 'origin question' }] }]
+await collect({ provider: 'trae', model, sessionId: compactSession, messages: compactTurn1 })
+const compactTurn2 = [
+  ...compactTurn1,
+  { role: 'assistant', content: [{ type: 'text', text: 'answer one' }] },
+  { role: 'user', content: [{ type: 'text', text: 'follow-up question' }] },
+]
+await collect({ provider: 'trae', model, sessionId: compactSession, messages: compactTurn2 })
+// live-compact 把中间 2 条压成一条摘要，并接上新用户消息：前缀只到 [0] 保持一致。
+const compactedMessages = [
+  compactTurn1[0],
+  { role: 'user', content: [{ type: 'text', text: 'Spine extract: condensed history' }] },
+  { role: 'user', content: [{ type: 'text', text: 'new question after compaction' }] },
+]
+const compactedChunks = await collect({ provider: 'trae', model, sessionId: compactSession, messages: compactedMessages })
+assert.equal(compactedChunks.at(-1).reason.kind, 'stop', 'the turn after compaction still finishes normally')
+const compactRequests = requests.slice(compactStart)
+assert.equal(compactRequests.length, 3)
+assert.deepEqual(compactRequests[0].body.history_id_list, [], 'no ids before the first turn')
+assert.deepEqual(compactRequests[1].body.history_id_list, ['hist-1'])
+assert.deepEqual(compactRequests[2].body.history_id_list, ['hist-1'],
+  'after a rewritten prefix the plan falls back to the last aligned history segment')
+assert.match(compactRequests[2].body.query, /condensed history/, 'the rewritten tail is sent as the new content')
+assert.match(compactRequests[2].body.query, /new question after compaction/)
+assert.ok(!compactRequests[2].body.query.includes('answer one'), 'messages before the fallback point are not resent')
+
 // ── module-level regressions ──────────────────────────────────────────────
 const errors = await import('../vendor/channel-pack/src/trae-errors.ts')
 assert.equal(errors.classifyTraeError(403, '{"code":4011,"message":"access_rejected [U002]"}'), 'access-rejected')

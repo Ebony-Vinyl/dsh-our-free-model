@@ -71,6 +71,7 @@ import { reportLedgerAccount } from './token-ledger.js'
 import {
   agentV3ConversationId,
   agentV3HistoryKey,
+  agentV3IncrementalPlan,
   agentV3IncrementalBlockReason,
   agentV3MessageDigest,
   agentV3PrefixHash,
@@ -78,7 +79,6 @@ import {
   diffAgentV3Prefix,
   buildAgentV3Headers,
   buildAgentV3ToolSpecs,
-  canAgentV3ContinueIncrementally,
   collectAgentV3Images,
   commitAgentV3ToolCallResult,
   allocateAgentV3SessionId,
@@ -93,6 +93,7 @@ import {
   translateAgentV3Response,
   uploadAgentV3Image,
   type AgentV3Identity,
+  type AgentV3HistorySegment,
   type AgentV3TurnCompletion,
 } from './trae-agent-v3.js'
 
@@ -2036,10 +2037,18 @@ export class TraeAdapter extends LlmAdapter {
         return this.fetchImpl(input, { ...init, signal: options.signal })
       }, accountId)
     }
-    const rememberTurn = (baseHistoryIds: readonly string[], info: AgentV3TurnCompletion, covered: number): void => {
+    const rememberTurn = (
+      base: { historyIds: readonly string[]; segments?: readonly AgentV3HistorySegment[] } | undefined,
+      info: AgentV3TurnCompletion,
+      covered: number,
+    ): void => {
       if (historyKey === '') return
-      const mergedIds = [...baseHistoryIds, ...info.historyIds]
+      const mergedIds = [...(base?.historyIds ?? []), ...info.historyIds]
       if (mergedIds.length === 0) return
+      const segments: AgentV3HistorySegment[] = [
+        ...(base?.segments ?? []).map(seg => ({ after: seg.after, ids: [...seg.ids] })),
+        { after: covered, ids: [...info.historyIds] },
+      ]
       rememberAgentV3HistorySnapshot(historyKey, {
         conversationId,
         historyIds: mergedIds,
@@ -2048,6 +2057,7 @@ export class TraeAdapter extends LlmAdapter {
         partial: info.hasToolCalls,
         updatedAt: Date.now(),
         digests: wireMessages.slice(0, covered).map(agentV3MessageDigest),
+        segments,
       })
       try {
         appendFileSync('/tmp/trae-incr-diag.log', JSON.stringify({
@@ -2108,7 +2118,11 @@ export class TraeAdapter extends LlmAdapter {
                 taskContext: context,
                 onTurnComplete: info => {
                   const prev = takeAgentV3HistorySnapshot(historyKey)
-                  rememberTurn(prev?.historyIds ?? [], info, wireMessages.length)
+                  rememberTurn(
+                    prev === undefined ? undefined : { historyIds: prev.historyIds, segments: prev.segments },
+                    info,
+                    wireMessages.length,
+                  )
                 },
               })
               : response,
@@ -2134,9 +2148,10 @@ export class TraeAdapter extends LlmAdapter {
         return allocateAgentV3SessionId(upstreamSessionId)
       }
       const snapshot = hasHostSession ? takeAgentV3HistorySnapshot(historyKey) : undefined
-      let useIncremental = hasHostSession && canAgentV3ContinueIncrementally(snapshot, wireMessages, options.system)
-      let activeHistoryIds = useIncremental && snapshot !== undefined ? [...snapshot.historyIds] : []
-      const coveredBefore = useIncremental && snapshot !== undefined ? snapshot.covered : 0
+      const plan = hasHostSession ? agentV3IncrementalPlan(snapshot, wireMessages, options.system) : undefined
+      let useIncremental = plan !== undefined
+      const activeHistoryIds = plan === undefined ? [] : [...plan.historyIds]
+      const coveredBefore = plan === undefined ? 0 : plan.covered
       let activeSessionId = upstreamSessionId === undefined ? undefined : allocateAgentV3SessionId(upstreamSessionId)
       try {
         const diff = diffAgentV3Prefix(snapshot, wireMessages)
@@ -2190,7 +2205,7 @@ export class TraeAdapter extends LlmAdapter {
           // 续传仍被拒：丢弃快照，用全新 session 发一次全量 transcript。
           if (useIncremental) forgetAgentV3HistorySnapshot(historyKey)
           useIncremental = false
-          activeHistoryIds = []
+          activeHistoryIds.length = 0
           activeSessionId = rotateSessionId(activeSessionId)
           rawResponse = await sendCreate(false, activeSessionId, [])
           peeked = await peekAgentV3HistoryLimit(rawResponse)
@@ -2214,7 +2229,11 @@ export class TraeAdapter extends LlmAdapter {
             taskKey,
             ...(activeSessionId === undefined ? {} : { sessionId: activeSessionId }),
             knownTools,
-            onTurnComplete: info => rememberTurn(useIncremental ? finalHistoryIds : [], info, wireMessages.length),
+            onTurnComplete: info => rememberTurn(
+              useIncremental && plan !== undefined ? { historyIds: plan.historyIds, segments: plan.segments } : undefined,
+              info,
+              wireMessages.length,
+            ),
           })
           : response,
         ...(activeSessionId === undefined ? {} : { sessionId: activeSessionId }),
