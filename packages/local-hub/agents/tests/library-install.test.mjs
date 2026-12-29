@@ -208,3 +208,27 @@ test('a corrupt workbench.json keeps journal and rollback usable with a readable
   assert.deepEqual(scopedNames(broken), ['ofm-workflows'])
   assert.equal(await fs.readFile(h.binding, 'utf8').then(value => JSON.parse(value).services.mouth), undefined)
 })
+
+test('private receipt store round-trips Windows MCP paths without publishing them', async t => {
+  const { openHubStore } = await import('../../store.mjs')
+  const h = await harness('library-install-private')
+  const store = await openHubStore({ dataDir: h.dataDir, protect: fastProtect })
+  t.after(() => store.close())
+  const create = () => createAgentInstaller({ dataDir: h.dataDir, store },
+    { resolveTarget: h.ports.resolveTarget, bridge: h.bridge, workbench: h.ports.workbench, library: h.ports.library })
+  const clientId = 'codex'
+  const plan = h.library.planAgentResources({ clientId, merge: true,
+    resources: [mcpResource('ofm-mouth', 'C:\\Users\\example\\binding')] })
+  h.library.applyAgentResources({ clientId, plan })
+  const before = h.library.list().resources
+  const installer = create()
+  const preview = await installer.preview('workbench-codex', { mouth: false, eyes: false, instructions: false })
+  await installer.apply(preview.planId, {})
+  const restarted = create()
+  const journal = await restarted.journal()
+  assert.equal(journal.length, 1)
+  assert.deepEqual(Object.keys(journal[0]).sort(), ['agentId', 'experimental', 'receiptId', 'state'])
+  await restarted.rollback('workbench-codex', {})
+  assert.deepEqual(h.library.list().resources, before)
+  await assert.rejects(async () => store.write('state', 'other.json', before), { code: 'LH_PUBLIC_DATA_UNSAFE' })
+})

@@ -13,11 +13,14 @@ export async function openHubStore({ dataDir, protect = protectDirectory, signal
   // Retrieval keeps document text and chunk rows, so it needs its own budget;
   // memory and workflows are private content stores rather than public DTO
   // projections, so they get their own budgets too.
-  const budget = area => area === 'retrieval' ? 16 * 1024 * 1024
+  // Agent rollback snapshots contain private library content, including
+  // Windows executable paths. Keep other state files on the public contract.
+  const agentHistory = (area, name) => area === 'state' && name === 'agents.json'
+  const budget = (area, name) => agentHistory(area, name) || area === 'retrieval' ? 16 * 1024 * 1024
     : area === 'memory' ? 16 * 1024 * 1024
       : area === 'workflows' || area === 'code-review' ? 8 * 1024 * 1024
         : 1024 * 1024
-  const privateArea = area => area === 'workflows' || area === 'memory' || area === 'code-review'
+  const privateRecord = (area, name) => agentHistory(area, name) || area === 'workflows' || area === 'memory' || area === 'code-review'
   // The private content areas store user documents, prompts, diffs and code
   // that may legitimately mention local paths or URLs. They share the bounded
   // privateJson contract used by privileged module responses.
@@ -41,9 +44,9 @@ export async function openHubStore({ dataDir, protect = protectDirectory, signal
         const file = await boundary(directory, name)
         const stat = await plain(file, { missing: true })
         if (!stat) return structuredClone(fallback)
-        if (stat.size > budget(area)) fail('LH_STORAGE_UNSAFE', 500)
+        if (stat.size > budget(area, name)) fail('LH_STORAGE_UNSAFE', 500)
         const parsed = JSON.parse(await fs.readFile(file, 'utf8'))
-        return privateArea(area) ? privateJson(parsed, { maxBytes: budget(area) }) : publicJson(parsed, { maxBytes: budget(area) })
+        return privateRecord(area, name) ? privateJson(parsed, { maxBytes: budget(area, name) }) : publicJson(parsed, { maxBytes: budget(area, name) })
       } catch (error) {
         if (error?.code?.startsWith('LH_')) throw error
         if (error instanceof SyntaxError || ['HELPER_FILE_BOUNDARY', 'HELPER_STORAGE_UNSAFE'].includes(error?.code)) fail('LH_STORAGE_UNSAFE', 500)
@@ -52,7 +55,7 @@ export async function openHubStore({ dataDir, protect = protectDirectory, signal
     },
     write(area, name, value) {
       const directory = record(area, name)
-      const dto = privateArea(area) ? privateJson(value, { maxBytes: budget(area) }) : publicJson(value, { maxBytes: budget(area) })
+      const dto = privateRecord(area, name) ? privateJson(value, { maxBytes: budget(area, name) }) : publicJson(value, { maxBytes: budget(area, name) })
       const operation = pending.then(() => writeAtomic(directory, name, dto)).catch(() => fail('LH_STORAGE_FAILED', 500))
       pending = operation.catch(() => {})
       return operation
