@@ -72,6 +72,7 @@ const requests = []
 const billingRequests = []
 let mode = 'tool'
 let exhaustedOnceFired = false
+let incrementalCounter = 0
 const textStopStream = [
   'event: output',
   'data: {"response":"ok"}',
@@ -104,6 +105,26 @@ const fetchImpl = async (input, init) => {
     }
     if (mode === 'text') {
       return new Response(textStopStream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (mode === 'incremental') {
+      incrementalCounter += 1
+      return new Response([
+        'event: task_created',
+        `data: ${JSON.stringify({ task_id: 'task-fixture', agent_run_id: 'run-fixture' })}`,
+        '',
+        'event: history',
+        `data: ${JSON.stringify({ history_id: `hist-${incrementalCounter}` })}`,
+        '',
+        'event: output',
+        'data: {"response":"ok"}',
+        '',
+        'event: token_usage',
+        'data: {"prompt_tokens":100,"completion_tokens":5,"total_tokens":105}',
+        '',
+        'event: turn_completion',
+        'data: {"finish_reason":"stop"}',
+        '',
+      ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
     }
     if (mode === '4000105-once') {
       if (!exhaustedOnceFired) {
@@ -320,6 +341,30 @@ await assert.rejects(
   },
 )
 assert.equal(requests.length, beforeExhaustedAfterText + 1, '4000105 after output is not replayed')
+
+// ── agent-v3 incremental continuation (history_id_list) ───────────────────
+mode = 'incremental'
+incrementalCounter = 0
+const incrementalStart = requests.length
+const incrementalSession = 'session-incremental'
+const incrementalMessages = [userMessage]
+for (let i = 1; i <= 3; i += 1) {
+  const chunks = await collect({ provider: 'trae', model, sessionId: incrementalSession, messages: incrementalMessages })
+  assert.equal(chunks.at(-1).reason.kind, 'stop', `incremental turn ${i} finishes normally`)
+  incrementalMessages.push({ role: 'assistant', content: [{ type: 'text', text: `ok${i}` }] })
+  incrementalMessages.push({ role: 'user', content: [{ type: 'text', text: `follow-up ${i}` }] })
+}
+const incrementalRequests = requests.slice(incrementalStart)
+assert.equal(incrementalRequests.length, 3)
+assert.deepEqual(incrementalRequests[0].body.history_id_list, [], 'the first turn sends no history ids')
+assert.match(incrementalRequests[0].body.query, /## Conversation Transcript/, 'the first turn sends the full transcript')
+assert.deepEqual(incrementalRequests[1].body.history_id_list, ['hist-1'], 'the second turn continues from the history id')
+assert.ok(!incrementalRequests[1].body.query.includes('## Conversation Transcript'), 'incremental prompts omit the transcript header')
+assert.match(incrementalRequests[1].body.query, /follow-up 1/, 'incremental prompts carry the new tail messages')
+assert.ok(!incrementalRequests[1].body.query.includes('weather in Paris'), 'incremental prompts drop the already-covered prefix')
+assert.deepEqual(incrementalRequests[2].body.history_id_list, ['hist-1', 'hist-2'], 'history ids accumulate across turns')
+assert.equal(new Set(incrementalRequests.map(request => request.body.conversation_id)).size, 1,
+  'conversation_id stays stable across incremental turns')
 
 // ── module-level regressions ──────────────────────────────────────────────
 const errors = await import('../vendor/channel-pack/src/trae-errors.ts')

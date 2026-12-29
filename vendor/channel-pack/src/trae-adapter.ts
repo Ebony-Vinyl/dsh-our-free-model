@@ -69,19 +69,27 @@ import {
 import { reportLedgerAccount } from './token-ledger.js'
 import {
   agentV3ConversationId,
+  agentV3HistoryKey,
+  agentV3PrefixHash,
   buildAgentV3Body,
   buildAgentV3Headers,
   buildAgentV3ToolSpecs,
+  canAgentV3ContinueIncrementally,
   collectAgentV3Images,
   commitAgentV3ToolCallResult,
   allocateAgentV3SessionId,
   currentAgentV3SessionId,
+  forgetAgentV3HistorySnapshot,
   forceNextAgentV3SessionId,
+  peekAgentV3HistoryLimit,
+  rememberAgentV3HistorySnapshot,
+  takeAgentV3HistorySnapshot,
   takeAgentV3TaskContext,
   TRAE_AGENT_V3_CREATE_PATH,
   translateAgentV3Response,
   uploadAgentV3Image,
   type AgentV3Identity,
+  type AgentV3TurnCompletion,
 } from './trae-agent-v3.js'
 
 /** 本适配器注册的 provider 路由名。 */
@@ -2002,22 +2010,43 @@ export class TraeAdapter extends LlmAdapter {
       deviceType: this.product.deviceType,
       osVersion: this.product.osVersion,
     }
-    const upstreamSessionId = traeConversationId(credential, sessionId)
+    const hasHostSession = typeof sessionId === 'string' && sessionId.trim().length > 0
+    const upstreamSessionId = hasHostSession ? traeConversationId(credential, sessionId) : undefined
     const conversationId = agentV3ConversationId(upstreamSessionId)
+    const historyKey = hasHostSession ? agentV3HistoryKey(uid, conversationId) : ''
+    const taskKey = historyKey !== '' ? historyKey : conversationId
     const toolSpecs = buildAgentV3ToolSpecs(options.tools)
     const knownTools = new Set(toolSpecs.names.client)
-    const trackedFetch: typeof fetch = (input, init) => dispatchAttempt(() => {
-      options.signal?.throwIfAborted()
-      const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
-      if (dispatched) dispatched.id = accountId
-      if (accountId) reportLedgerAccount(this.product.id, accountId)
-      return this.fetchImpl(input, { ...init, signal: options.signal })
-    }, accountId)
+    let agentV3Dispatched = false
+    const trackedFetch: typeof fetch = (input, init) => {
+      if (agentV3Dispatched) return this.fetchImpl(input, { ...init, signal: options.signal })
+      agentV3Dispatched = true
+      return dispatchAttempt(() => {
+        options.signal?.throwIfAborted()
+        const dispatched = (options as GenerateOptions & { [TRAE_DISPATCH_ACCOUNT]?: { id: string } })[TRAE_DISPATCH_ACCOUNT]
+        if (dispatched) dispatched.id = accountId
+        if (accountId) reportLedgerAccount(this.product.id, accountId)
+        return this.fetchImpl(input, { ...init, signal: options.signal })
+      }, accountId)
+    }
+    const rememberTurn = (baseHistoryIds: readonly string[], info: AgentV3TurnCompletion, covered: number): void => {
+      if (historyKey === '') return
+      const mergedIds = [...baseHistoryIds, ...info.historyIds]
+      if (mergedIds.length === 0) return
+      rememberAgentV3HistorySnapshot(historyKey, {
+        conversationId,
+        historyIds: mergedIds,
+        covered,
+        prefixHash: agentV3PrefixHash(wireMessages, options.system, covered),
+        partial: info.hasToolCalls,
+        updatedAt: Date.now(),
+      })
+    }
 
     try {
       // Phase 2: a conversation carrying tool results commits them against the
       // task the previous turn created.
-      const context = takeAgentV3TaskContext(conversationId)
+      const context = takeAgentV3TaskContext(taskKey)
       if (toolResults.length > 0 && context !== undefined) {
         const pending = new Set(context.pendingToolCallIds)
         const chosen = toolResults.filter(result => pending.has(result.toolCallId))
@@ -2047,16 +2076,28 @@ export class TraeAdapter extends LlmAdapter {
               ...images.length > 0 ? { images } : {},
             })
           }
+          const commitSessionId = context.sessionId
+            ?? (upstreamSessionId === undefined ? undefined : currentAgentV3SessionId(upstreamSessionId))
+            ?? upstreamSessionId
           const response = await commitAgentV3ToolCallResult(trackedFetch, this.product.agentHost, identity, hints, {
             conversationId: context.conversationId || conversationId,
             taskId: context.taskId,
             ...(context.agentRunId === undefined ? {} : { agentRunId: context.agentRunId }),
             results,
           })
-          const commitSessionId = (upstreamSessionId === undefined ? undefined : currentAgentV3SessionId(upstreamSessionId)) ?? upstreamSessionId
           return {
             response: response.ok
-              ? translateAgentV3Response(response, { conversationId, knownTools, taskContext: context })
+              ? translateAgentV3Response(response, {
+                conversationId,
+                taskKey,
+                ...(commitSessionId === undefined ? {} : { sessionId: commitSessionId }),
+                knownTools,
+                taskContext: context,
+                onTurnComplete: info => {
+                  const prev = takeAgentV3HistorySnapshot(historyKey)
+                  rememberTurn(prev?.historyIds ?? [], info, wireMessages.length)
+                },
+              })
               : response,
             ...(commitSessionId === undefined ? {} : { sessionId: commitSessionId }),
           }
@@ -2074,25 +2115,73 @@ export class TraeAdapter extends LlmAdapter {
         this.options.logger?.warn?.(`trae: agent-v3 image upload failed (${error instanceof Error ? error.message : String(error)}); falling back to the SOLO route`)
         return undefined
       }
-      const wireSessionId = upstreamSessionId === undefined
-        ? undefined : allocateAgentV3SessionId(upstreamSessionId)
-      const body = buildAgentV3Body(wireMessages, options.model, {
-        identity,
-        conversationId,
-        ...(wireSessionId === undefined ? {} : { sessionId: wireSessionId }),
-        imageIds,
-        toolSpecs,
-        ...(options.system === undefined ? {} : { system: options.system }),
-        ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
-      })
-      const response = await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
-        method: 'POST',
-        headers: buildAgentV3Headers(identity, hints),
-        body: JSON.stringify(body),
-      })
+      const rotateSessionId = (fallback: string | undefined): string | undefined => {
+        if (upstreamSessionId === undefined) return fallback
+        forceNextAgentV3SessionId(upstreamSessionId)
+        return allocateAgentV3SessionId(upstreamSessionId)
+      }
+      const snapshot = hasHostSession ? takeAgentV3HistorySnapshot(historyKey) : undefined
+      let useIncremental = hasHostSession && canAgentV3ContinueIncrementally(snapshot, wireMessages, options.system)
+      let activeHistoryIds = useIncremental && snapshot !== undefined ? [...snapshot.historyIds] : []
+      const coveredBefore = useIncremental && snapshot !== undefined ? snapshot.covered : 0
+      let activeSessionId = upstreamSessionId === undefined ? undefined : allocateAgentV3SessionId(upstreamSessionId)
+
+      const sendCreate = async (incremental: boolean, reqSessionId: string | undefined, historyIds: string[]): Promise<Response> => {
+        const requestMessages = incremental ? wireMessages.slice(coveredBefore) : wireMessages
+        const body = buildAgentV3Body(requestMessages, options.model, {
+          identity,
+          conversationId,
+          ...(reqSessionId === undefined ? {} : { sessionId: reqSessionId }),
+          imageIds,
+          toolSpecs,
+          historyIdList: incremental ? historyIds : [],
+          incremental,
+          ...(options.system === undefined ? {} : { system: options.system }),
+          ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
+        })
+        return trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
+          method: 'POST',
+          headers: buildAgentV3Headers(identity, hints),
+          body: JSON.stringify(body),
+        })
+      }
+
+      let rawResponse = await sendCreate(useIncremental, activeSessionId, activeHistoryIds)
+      let peeked = await peekAgentV3HistoryLimit(rawResponse)
+      if (peeked.limited) {
+        options.signal?.throwIfAborted()
+        if (useIncremental) {
+          // 4000105：先把同一条 history 续传换到新 session 上重试一次。
+          activeSessionId = rotateSessionId(activeSessionId)
+          rawResponse = await sendCreate(true, activeSessionId, activeHistoryIds)
+          peeked = await peekAgentV3HistoryLimit(rawResponse)
+        }
+        if (peeked.limited) {
+          // 续传仍被拒：丢弃快照，用全新 session 发一次全量 transcript。
+          if (useIncremental) forgetAgentV3HistorySnapshot(historyKey)
+          useIncremental = false
+          activeHistoryIds = []
+          activeSessionId = rotateSessionId(activeSessionId)
+          rawResponse = await sendCreate(false, activeSessionId, [])
+          peeked = await peekAgentV3HistoryLimit(rawResponse)
+        }
+        if (peeked.limited) {
+          throw new LlmError('trae: agent-v3 history incremental limit exceeded (code=4000105)', 'INVALID_REQUEST', { status: 400 })
+        }
+      }
+      const response = peeked.response
+      const finalHistoryIds = [...activeHistoryIds]
       return {
-        response: response.ok ? translateAgentV3Response(response, { conversationId, knownTools }) : response,
-        ...(wireSessionId === undefined ? {} : { sessionId: wireSessionId }),
+        response: response.ok
+          ? translateAgentV3Response(response, {
+            conversationId,
+            taskKey,
+            ...(activeSessionId === undefined ? {} : { sessionId: activeSessionId }),
+            knownTools,
+            onTurnComplete: info => rememberTurn(useIncremental ? finalHistoryIds : [], info, wireMessages.length),
+          })
+          : response,
+        ...(activeSessionId === undefined ? {} : { sessionId: activeSessionId }),
       }
     } catch (error) {
       if (options.signal?.aborted) throw error
