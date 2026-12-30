@@ -60279,10 +60279,20 @@ function minimaxHeaders(credential) {
   return headers;
 }
 var MINIMAX_SIGN_SECRET = "I*7Cf%WZ#S&%1RlZJ&C2";
+var MINIMAX_WEB_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
 var MINIMAX_CHECKIN_QUERY = Object.freeze({
   device_platform: "web",
   is_desktop: "1",
-  desktop_version: "0.6.12"
+  desktop_version: "0.6.12",
+  client: "web",
+  os_name: "macOS",
+  browser_name: "Chrome",
+  device_memory: "16",
+  cpu_core_num: "4",
+  browser_language: "zh-CN",
+  browser_platform: "MacIntel",
+  screen_width: "1680",
+  screen_height: "1050"
 });
 function md5Hex(value) {
   return createHash11("md5").update(value, "utf8").digest("hex");
@@ -60298,7 +60308,6 @@ function buildMinimaxSignedRequest(options) {
     biz_id: "3",
     app_id: "3001",
     version_code: "22201",
-    ...options.query ?? {},
     unix: String(nowMs),
     timezone_offset: String(timezoneOffsetSec),
     sys_language: lang,
@@ -60309,6 +60318,18 @@ function buildMinimaxSignedRequest(options) {
     user_id: (options.userId ?? "").trim() || "0",
     client: "mcode"
   });
+  const checkin = options.method === "GET" && options.path === MINIMAX_SIGNIN_STATUS_PATH || options.method === "POST" && options.path === MINIMAX_SIGNIN_CLAIM_PATH;
+  if (checkin) {
+    for (const [key, value] of Object.entries(MINIMAX_CHECKIN_QUERY)) params.set(key, value);
+    const userId = params.get("user_id");
+    const identity = userId && userId !== "0" ? `user:${userId}` : `token:${options.accessToken}`;
+    const digest = createHash11("sha256").update(`minimax-checkin:${options.product.id}:${identity}`).digest();
+    digest.writeUInt8(digest.readUInt8(6) & 15 | 128, 6);
+    digest.writeUInt8(digest.readUInt8(8) & 63 | 128, 8);
+    const hex = digest.toString("hex", 0, 16);
+    params.set("uuid", [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-"));
+    params.set("device_id", String(1e7 + digest.readUInt32BE(16) % 9e7));
+  }
   if (options.timezoneId !== void 0) params.set("timezone_id", options.timezoneId);
   const url = new URL(`${options.product.apiHost}${options.path}`);
   url.search = params.toString();
@@ -60317,7 +60338,7 @@ function buildMinimaxSignedRequest(options) {
   const headers = new Headers();
   headers.set("Accept", "application/json");
   headers.set("Content-Type", "application/json");
-  headers.set("User-Agent", "MiniMaxCode");
+  headers.set("User-Agent", checkin ? MINIMAX_WEB_USER_AGENT : "MiniMaxCode");
   headers.set("Authorization", `Bearer ${options.accessToken}`);
   headers.set("yy", md5Hex(`${encodeURIComponent(pathAndQuery)}_${bodyForDigest}${md5Hex(String(nowMs))}ooui`));
   headers.set("x-timestamp", String(timestamp));
@@ -60575,6 +60596,7 @@ async function sendMinimaxRequest(url, headers, init, fetcher) {
   try {
     const response = await fetcher(url, {
       method: init.method,
+      redirect: init.redirect,
       headers,
       ...init.body === void 0 ? {} : { body: init.body },
       signal: AbortSignal.timeout(MINIMAX_REQUEST_TIMEOUT_MS)
@@ -60672,7 +60694,6 @@ async function requestSignedMinimaxEnvelope(credential, product, fetcher, init) 
     path: init.path,
     method: init.method,
     body: init.body,
-    query: MINIMAX_CHECKIN_QUERY,
     userId: init.userId,
     timezoneId: init.timezoneId
   });
@@ -60681,6 +60702,8 @@ async function requestSignedMinimaxEnvelope(credential, product, fetcher, init) 
     request.headers,
     {
       method: init.method,
+      // 签名绑定原始路径，不能向跳转目标重放。
+      redirect: "manual",
       ...request.body === void 0 ? {} : { body: request.body }
     },
     fetcher
@@ -60816,7 +60839,7 @@ function minimaxSiteFetch(fetcher) {
     for (let hops = 0; ; hops++) {
       const response = await fetcher(url.toString(), { ...init, method, body, headers, redirect: "manual" });
       const location = [301, 302, 303, 307, 308].includes(response.status) ? response.headers.get("location") : null;
-      if (!location) return response;
+      if (!location || init?.redirect === "manual") return response;
       let next;
       try {
         next = new URL(location, url);
