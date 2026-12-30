@@ -65016,8 +65016,15 @@ function readAllowedModels(raw, path2) {
   return raw.map((entry, index) => readRoute(entry, `${path2}[${index}]`));
 }
 function readConfig(raw, path2) {
+  if (isPlainRecord(raw) && Object.hasOwn(raw, "allowParentModel") && raw.allowParentModel === void 0) {
+    const { allowParentModel, ...rest } = raw;
+    raw = rest;
+  }
   const cloned = cloneJsonValue(raw, path2);
   if (!isPlainRecord(cloned)) invalid(`${path2} must be an object`);
+  if (Object.hasOwn(cloned, "allowParentModel") && typeof cloned.allowParentModel !== "boolean") {
+    invalid(`${path2}.allowParentModel must be a boolean`);
+  }
   if (Object.hasOwn(cloned, "enabled") && typeof cloned.enabled !== "boolean") {
     invalid(`${path2}.enabled must be a boolean`);
   }
@@ -65046,7 +65053,7 @@ function validateSubagentAllowlistConfig(raw) {
     if (seen.has(key)) invalid(`config.allowedModels[${index}] duplicates ${route.provider}/${route.model}`);
     seen.add(key);
   }
-  if (config.enabled === true && allowedModels.length === 0) {
+  if (config.enabled === true && config.allowParentModel === void 0 && allowedModels.length === 0) {
     invalid("config.enabled cannot be true with an empty allowedModels");
   }
   return { ...config, allowedModels };
@@ -70888,6 +70895,9 @@ function createLoopResumeController(options) {
     }
   };
 }
+function isFiberDisposed(fiber) {
+  return fiber?.isDisposed ?? fiber?.uid === null;
+}
 function installLoopResume(ctx) {
   const policy2 = resolveLoopResumePolicy();
   if (!policy2.enabled || policy2.maxResumes === 0) {
@@ -70944,7 +70954,7 @@ function installLoopResume(ctx) {
       const token = Symbol();
       scheduled.set(agent, token);
       queueMicrotask(() => {
-        if (!active2 || ctx.fiber?.uid === null || scope.fiber?.uid === null || disposed.has(agent) || scheduled.get(agent) !== token) return;
+        if (!active2 || isFiberDisposed(ctx.fiber) || isFiberDisposed(scope.fiber) || disposed.has(agent) || scheduled.get(agent) !== token) return;
         scheduled.delete(agent);
         if (live.get(agent.id) !== agent) return;
         controller.observeIdle(agent);

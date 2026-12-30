@@ -57,6 +57,26 @@ try {
     validateSubagentAllowlistConfig,
   } = allowlist
 
+  const fixed = { provider: 'trae', model: 'auto' }
+  for (const enabled of [true, false]) {
+    for (const flag of [{}, { allowParentModel: undefined }, { allowParentModel: true }, { allowParentModel: false }]) {
+      for (const defaults of [{}, { defaultModel: fixed }]) {
+        for (const allowedModels of [[], [fixed]]) {
+          const input = { enabled, ...flag, ...defaults, allowedModels }
+          const validate = () => validateSubagentAllowlistConfig(input)
+          if (enabled && flag.allowParentModel === undefined && !allowedModels.length) {
+            assert.throws(validate, /empty allowedModels/)
+          } else {
+            assert.deepEqual(validate(), JSON.parse(JSON.stringify(input)))
+          }
+        }
+      }
+    }
+  }
+  for (const allowParentModel of [null, 0, 'false']) {
+    assert.throws(() => validateSubagentAllowlistConfig({ enabled: true, allowParentModel, allowedModels: [] }), /boolean/)
+  }
+
   {
     const calls = []
     const llm = {

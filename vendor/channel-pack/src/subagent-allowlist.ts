@@ -70,6 +70,7 @@ export interface SubagentAllowedRoute {
 
 export interface SubagentAllowlistConfig {
   enabled?: boolean
+  allowParentModel?: boolean
   allowedModels?: SubagentAllowedRoute[]
   [key: string]: unknown
 }
@@ -183,8 +184,16 @@ function readAllowedModels(raw: unknown, path: string): SubagentAllowedRoute[] {
 }
 
 function readConfig(raw: unknown, path: string): { config: SubagentAllowlistConfig; allowedModels: SubagentAllowedRoute[] } {
+  // Volatile settings may expose an omitted optional flag as undefined.
+  if (isPlainRecord(raw) && Object.hasOwn(raw, 'allowParentModel') && raw.allowParentModel === undefined) {
+    const { allowParentModel, ...rest } = raw
+    raw = rest
+  }
   const cloned = cloneJsonValue(raw, path)
   if (!isPlainRecord(cloned)) invalid(`${path} must be an object`)
+  if (Object.hasOwn(cloned, 'allowParentModel') && typeof cloned.allowParentModel !== 'boolean') {
+    invalid(`${path}.allowParentModel must be a boolean`)
+  }
   if (Object.hasOwn(cloned, 'enabled') && typeof cloned.enabled !== 'boolean') {
     invalid(`${path}.enabled must be a boolean`)
   }
@@ -220,7 +229,7 @@ export function validateSubagentAllowlistConfig(raw: unknown): SubagentAllowlist
     if (seen.has(key)) invalid(`config.allowedModels[${index}] duplicates ${route.provider}/${route.model}`)
     seen.add(key)
   }
-  if (config.enabled === true && allowedModels.length === 0) {
+  if (config.enabled === true && config.allowParentModel === undefined && allowedModels.length === 0) {
     invalid('config.enabled cannot be true with an empty allowedModels')
   }
   return { ...config, allowedModels } as SubagentAllowlistConfig & { allowedModels: SubagentAllowedRoute[] }
