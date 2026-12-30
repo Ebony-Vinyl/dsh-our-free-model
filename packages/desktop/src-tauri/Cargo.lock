@@ -2376,7 +2376,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-desktop"
-version = "3.2.9"
+version = "3.2.10"
 dependencies = [
  "dirs 5.0.1",
  "semver",

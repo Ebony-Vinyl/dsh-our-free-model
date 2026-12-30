@@ -325,6 +325,10 @@ export function createLoopResumeController(
   }
 }
 
+export function isFiberDisposed(fiber?: { isDisposed?: boolean; uid?: number | null }): boolean {
+  return fiber?.isDisposed ?? (fiber?.uid === null)
+}
+
 /**
  * 装上自动续跑（在插件 `apply()` 里调用一次）。
  *
@@ -388,7 +392,7 @@ export function installLoopResume(ctx: Context): void {
       scheduled.set(agent, token)
       // Let every subscriber observe this idle transition before followup can emit running.
       queueMicrotask(() => {
-        if (!active || ctx.fiber?.uid === null || scope.fiber?.uid === null
+        if (!active || isFiberDisposed(ctx.fiber) || isFiberDisposed(scope.fiber)
           || disposed.has(agent) || scheduled.get(agent) !== token) return
         scheduled.delete(agent)
         if (live.get(agent.id) !== agent) return

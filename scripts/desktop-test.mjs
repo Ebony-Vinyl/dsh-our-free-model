@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { stageDesktopService, repositoryRoot } from './prepare-desktop.mjs'
@@ -112,6 +112,154 @@ try {
       }
     `)
     await expectFailure({ entry, directory }, 'START_FAILED')
+  })
+  await check('SERVICE_STORAGE 失败只透传闭集原因，未知错误码和私密文本不出管道', async () => {
+    const directory = path.join(scratch, 'storage-stage')
+    const entry = path.join(directory, 'desktop/service-host.mjs')
+    fs.mkdirSync(path.dirname(entry), { recursive: true })
+    fs.copyFileSync(path.join(serviceRoot, 'packages/desktop/service-host.mjs'), entry)
+    fs.mkdirSync(path.join(directory, 'standalone'))
+    const failWith = code => fs.writeFileSync(path.join(directory, 'standalone/service.mjs'), [
+      'export async function startStandalone({ onStartupStage }) {',
+      "  onStartupStage('SERVICE_STORAGE')",
+      "  throw Object.assign(new Error('PRIVATE_SENTINEL'), { code: " + JSON.stringify(code) + ' })',
+      '}',
+      '',
+    ].join('\n'))
+    for (const cause of ['EINVAL', 'EXDEV', 'UNKNOWN', 'SETTINGS_WRITE_FAILED']) {
+      failWith(cause)
+      await expectFailure({ entry, directory }, 'SERVICE_STORAGE_FAILED', cause)
+    }
+    for (const code of ['PRIVATE_SENTINEL', 'EACCES_PRIVATE', 'SETTINGS_PRIVATE_FAILED']) {
+      failWith(code)
+      await expectFailure({ entry, directory }, 'SERVICE_STORAGE_FAILED')
+    }
+    fs.writeFileSync(path.join(directory, 'standalone/service.mjs'), [
+      'export async function startStandalone({ onStartupStage }) {',
+      "  onStartupStage('SERVICE_STORAGE')",
+      "  throw new Error('PRIVATE_SENTINEL')",
+      '}',
+      '',
+    ].join('\n'))
+    await expectFailure({ entry, directory }, 'SERVICE_STORAGE_FAILED')
+  })
+  await check('服务配置保存失败时保留系统错误码，不再只报阶段码，并释放服务锁', async () => {
+    const directory = fs.mkdtempSync(path.join(scratch, 'storage-write-'))
+    const blocked = path.join(directory, 'settings.json')
+    fs.mkdirSync(blocked)
+    let cause
+    try { fs.copyFileSync(blocked, path.join(scratch, 'probe-copy')) }
+    catch (error) { cause = error.code }
+    assert.ok(['EPERM', 'EISDIR', 'EACCES'].includes(cause), 'unexpected copy code ' + cause)
+    await expectFailure({ directory }, 'SERVICE_STORAGE_FAILED', cause)
+  })
+  await check('存储写入失败没有系统错误码时使用固定安全原因，不泄漏原始错误文本', async () => {
+    const setup = path.join(scratch, 'storage-no-code.mjs')
+    fs.writeFileSync(setup, [
+      "import fs from 'node:fs'",
+      'const originalFetch = globalThis.fetch',
+      'globalThis.fetch = (input, init) => {',
+      '  const u = new URL(input instanceof Request ? input.url : String(input))',
+      "  return u.hostname === '127.0.0.1' || u.hostname === 'localhost' ? originalFetch(input, init) : Promise.resolve(Response.json({ data: [] }))",
+      '}',
+      'const renameSync = fs.renameSync',
+      'fs.renameSync = (from, to) => {',
+      "  if (typeof to === 'string' && to.endsWith('settings.json')) throw new Error('storage write failed without a code')",
+      '  return renameSync(from, to)',
+      '}',
+      '',
+    ].join('\n'))
+    await expectFailure({ directory: path.join(scratch, 'storage-no-code'), setup }, 'SERVICE_STORAGE_FAILED', 'SETTINGS_WRITE_FAILED')
+  })
+  await check('真实设置写入失败只把白名单系统码交给独立服务异常对象，未知码收口为固定原因', () => {
+    const preloadPath = path.join(scratch, 'storage-rename-code.mjs')
+    fs.writeFileSync(preloadPath, [
+      "import fs from 'node:fs'",
+      'const renameSync = fs.renameSync',
+      'fs.renameSync = (from, to) => {',
+      "  if (typeof to === 'string' && to.endsWith('settings.json')) {",
+      "    const error = new Error('PRIVATE_SENTINEL')",
+      "    const code = process.env.OFM_TEST_RENAME_CODE",
+      "    if (code !== '__NO_CODE__') error.code = code",
+      '    throw error',
+      '  }',
+      '  return renameSync(from, to)',
+      '}',
+      '',
+    ].join('\n'))
+    const probe = path.join(scratch, 'storage-code-probe.mjs')
+    fs.writeFileSync(probe, [
+      "import path from 'node:path'",
+      'import { startStandalone } from ' + JSON.stringify(pathToFileURL(path.join(serviceRoot, 'packages/standalone/service.mjs')).href),
+      "const dataDir = path.join(process.env.OFM_TEST_SCRATCH, 'storage-code-' + process.env.OFM_TEST_RENAME_CODE.replace(/[^A-Za-z0-9]/g, '_'))",
+      'try {',
+      "  await startStandalone({ dataDir, port: 0, refresh: false, nativeCandidate: false, logger: { warn() {} } })",
+      "  process.stdout.write(JSON.stringify({ ok: true }))",
+      '} catch (error) {',
+      "  process.stdout.write(JSON.stringify({ code: error?.code, message: error?.message }))",
+      '}',
+      '',
+    ].join('\n'))
+    const run = code => {
+      const result = spawnSync(process.execPath, ['--import', pathToFileURL(preloadPath).href, probe], {
+        cwd: scratch, encoding: 'utf8', windowsHide: true, timeout: 30000,
+        env: { ...process.env, OFM_TEST_RENAME_CODE: code, OFM_TEST_SCRATCH: scratch },
+      })
+      assert.equal(result.status, 0, result.stderr)
+      return JSON.parse(result.stdout)
+    }
+    for (const code of ['EACCES', 'EPERM', 'EBUSY', 'EEXIST', 'ENOENT', 'ENOTDIR', 'EISDIR', 'ENOSPC', 'EROFS', 'EIO', 'EMFILE', 'ENFILE', 'EINVAL', 'EXDEV', 'UNKNOWN']) {
+      const result = run(code)
+      assert.equal(result.code, code)
+      assert.ok(!result.message.includes('PRIVATE_SENTINEL'))
+    }
+    for (const code of ['FAKE_PATH/PRIVATE_SENTINEL', 'EACCES/PRIVATE_SENTINEL', 'PRIVATE_SENTINEL', '__NO_CODE__']) {
+      const result = run(code)
+      assert.equal(result.code, 'SETTINGS_WRITE_FAILED', code)
+      assert.ok(!result.message.includes('PRIVATE_SENTINEL'))
+    }
+    assert.ok(!fs.existsSync(path.join(scratch, 'storage-code-FAKE_PATH_PRIVATE_SENTINEL', 'service.lock')))
+  })
+  await check('配置保存的 EEXIST 不被 CLI 误报为锁冲突，桌面握手保留 SERVICE_STORAGE_FAILED / EEXIST', async () => {
+    const setup = path.join(scratch, 'storage-eexist.mjs')
+    fs.writeFileSync(setup, [
+      "import fs from 'node:fs'",
+      'const originalFetch = globalThis.fetch',
+      'globalThis.fetch = (input, init) => {',
+      '  const u = new URL(input instanceof Request ? input.url : String(input))',
+      "  return u.hostname === '127.0.0.1' || u.hostname === 'localhost' ? originalFetch(input, init) : Promise.resolve(Response.json({ data: [] }))",
+      '}',
+      'const renameSync = fs.renameSync',
+      'fs.renameSync = (from, to) => {',
+      "  if (typeof to === 'string' && to.endsWith('settings.json')) throw Object.assign(new Error('fixture settings rename conflict'), { code: 'EEXIST' })",
+      '  return renameSync(from, to)',
+      '}',
+      '',
+    ].join('\n'))
+    await expectFailure({ directory: path.join(scratch, 'storage-eexist-desktop'), setup }, 'SERVICE_STORAGE_FAILED', 'EEXIST')
+    const cliDirectory = path.join(scratch, 'storage-eexist-cli')
+    const cli = spawnSync(process.execPath, ['--import', pathToFileURL(setup).href,
+      path.join(serviceRoot, 'packages/standalone/cli.mjs'),
+      '--data-dir', cliDirectory, '--port', '0', '--no-refresh', '--no-native'], {
+      cwd: scratch, encoding: 'utf8', windowsHide: true, timeout: 30000,
+      env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
+    })
+    assert.equal(cli.status, 1, cli.stderr)
+    assert.ok(cli.stderr.includes('无法打开或保存服务配置'), cli.stderr)
+    assert.ok(cli.stderr.includes('EEXIST'), cli.stderr)
+    assert.ok(!cli.stderr.includes('数据目录已有服务运行'), cli.stderr)
+    assert.ok(!cli.stderr.includes('service.lock'), cli.stderr)
+    assert.equal(fs.existsSync(path.join(cliDirectory, 'service.lock')), false)
+    const lockedDirectory = fs.mkdtempSync(path.join(scratch, 'storage-lock-conflict-'))
+    fs.writeFileSync(path.join(lockedDirectory, 'service.lock'), JSON.stringify({ pid: process.pid, product: 'our-free-model-standalone' }))
+    const locked = spawnSync(process.execPath, [path.join(serviceRoot, 'packages/standalone/cli.mjs'),
+      '--data-dir', lockedDirectory, '--port', '0', '--no-refresh', '--no-native'], {
+      cwd: scratch, encoding: 'utf8', windowsHide: true, timeout: 30000,
+      env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
+    })
+    assert.equal(locked.status, 1, locked.stderr)
+    assert.ok(locked.stderr.includes('数据目录已有服务运行'), locked.stderr)
+    assert.equal(fs.existsSync(path.join(lockedDirectory, 'service.lock')), true)
   })
   await check('主数据目录不可用仍拒绝启动，不误报为服务锁冲突', async () => {
     const directory = path.join(scratch, 'blocked')
@@ -408,6 +556,24 @@ try {
     assert.ok(!css.startsWith('\uFEFF'), '注入的 CSS 不得带 BOM，否则第一个选择器失效')
     const hooks = fs.readFileSync(path.join(repositoryRoot, 'packages/desktop/src-tauri/install-hooks.nsh'), 'utf8')
     assert.ok(!/taskkill|Delete |FileWrite/.test(hooks))
+  })
+  await check('桌面宿主与 Rust 壳的启动错误原因闭集严格一致', () => {
+    const host = fs.readFileSync(path.join(repositoryRoot, 'packages/desktop/service-host.mjs'), 'utf8')
+    const rust = fs.readFileSync(path.join(repositoryRoot, 'packages/desktop/src-tauri/src/service.rs'), 'utf8')
+    const hostBlock = host.match(/const causes = new Set\(\[([\s\S]*?)\]\)/)?.[1]
+    assert.ok(hostBlock, '未找到 service-host 原因闭集')
+    const rustBlock = rust.match(/match cause \{([\s\S]*?)=> \{/)?.[1]
+    assert.ok(rustBlock, '未找到 Rust 原因闭集')
+    const hostCauses = [...hostBlock.matchAll(/'([^']+)'/g)].map(match => match[1])
+    const rustCauses = [...rustBlock.matchAll(/"([^"]+)"/g)].map(match => match[1])
+    assert.ok(hostCauses.length > 0 && new Set(hostCauses).size === hostCauses.length, '宿主原因闭集为空或重复')
+    assert.ok(rustCauses.length > 0 && new Set(rustCauses).size === rustCauses.length, 'Rust 原因闭集为空或重复')
+    assert.deepEqual(new Set(rustCauses), new Set(hostCauses))
+    for (const cause of ['EINVAL', 'EXDEV', 'UNKNOWN', 'SETTINGS_WRITE_FAILED']) {
+      assert.ok(hostCauses.includes(cause), '原因闭集缺少 ' + cause)
+    }
+    const guidance = rust.match(/"SERVICE_STORAGE_FAILED"\s*=>\s*"([^"]+)"/)?.[1] ?? ''
+    assert.ok(guidance.includes('权限') && guidance.includes('安全软件') && guidance.includes('损坏') && guidance.includes('占用'), guidance)
   })
   console.log(`${checks}/${checks} 桌面回归检查通过`)
 } finally {

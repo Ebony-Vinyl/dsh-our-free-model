@@ -144,7 +144,7 @@ The bare name `dsh-our-free-model` on npm is packaged by a third party and does 
 When the host restricts `link:` dependencies or junctions, install a tarball built from audited source into the profile: put the package in `<DSH_HOME>/profiles/<profile>/vendor/`, point the profile's `package.json` dependencies at it, and append `dsh-our-free-model` to `dsh.profile.bundles`.
 
 ```json
-"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.9.tgz"
+"dsh-our-free-model": "file:./vendor/dsh-our-free-model-3.2.10.tgz"
 ```
 
 The filename version follows this repository's `package.json`; do not substitute a same-named npm registry version. Full steps and caveats are in the [install notes](docs/install.md#手工安装本地-tarball).
@@ -293,7 +293,7 @@ Per-component provenance and credit records are in [acknowledgements](docs/ackno
 
 To join the Chinese-language QQ group, select **Community** in the desktop or standalone toolbar, or **About → Community** in the DSH plugin. You can also [ask questions on GitHub Discussions](https://github.com/Ebony-Vinyl/dsh-our-free-model/discussions).
 
-Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
+Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; see [SECURITY.md](SECURITY.md) for private reporting guidance.
 
 ## Contributors <img src="docs/images/rails/p-heart.svg" width="26" alt="" align="middle">
 

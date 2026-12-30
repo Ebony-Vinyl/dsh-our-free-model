@@ -61,6 +61,8 @@ export class JsonStore {
     this.migrate = migrate
     this.backupBeforeWrite = false
     this.writeFailed = false
+    // Raw error.code from the last failed flush; callers must filter before exposing.
+    this.writeErrorCode = undefined
     this.load()
   }
 
@@ -134,6 +136,7 @@ export class JsonStore {
       restrictPermissions(temp)
       fs.renameSync(temp, this.file)
       this.writeFailed = false
+      this.writeErrorCode = undefined
     } catch (error) {
       // fail-soft: the next mutation retries, and nothing downstream depends on
       // it — but a home that cannot be written to loses every statistic and
@@ -144,6 +147,7 @@ export class JsonStore {
       // final flush would otherwise skip a write that never landed and drop
       // the session's last changes silently.
       this.dirty = true
+      this.writeErrorCode = typeof error?.code === 'string' ? error.code : undefined
       if (!this.writeFailed) {
         this.writeFailed = true
         this.log?.(`our-free-model: could not persist ${path.basename(this.file)} (${error?.message ?? error}); changes are kept in memory only`)

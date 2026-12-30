@@ -48,6 +48,12 @@ import { createLeaderboard } from '../../src/leaderboard/service.mjs'
 
 const PRODUCT = 'our-free-model-standalone'
 const VERSION = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+// File-system codes that a failed settings flush may legitimately surface.
+// Keep this aligned with the storage subset of the desktop causes allowlist.
+const STORAGE_WRITE_ERROR_CODES = new Set([
+  'EACCES', 'EPERM', 'EBUSY', 'EEXIST', 'ENOENT', 'ENOTDIR', 'EISDIR', 'ENOSPC', 'EROFS',
+  'EIO', 'EMFILE', 'ENFILE', 'EINVAL', 'EXDEV', 'UNKNOWN',
+])
 
 function localOptimizeConfig(section) {
   const config = section ?? {}
@@ -523,7 +529,11 @@ export async function startStandalone({
       ...probe === undefined ? {} : { standaloneProbe: probe === true },
     })
     settings.flush()
-    if (settings.writeFailed) throw new Error('could not persist the standalone API key')
+    if (settings.writeFailed) {
+      throw Object.assign(new Error('could not persist the standalone API key'), {
+        code: STORAGE_WRITE_ERROR_CODES.has(settings.writeErrorCode) ? settings.writeErrorCode : 'SETTINGS_WRITE_FAILED',
+      })
+    }
     releaseEacSettings = setEacSettingsReader(() => settings.get())
     onStartupStage?.('RUNTIME_INIT')
     eac = createStandaloneEac({
