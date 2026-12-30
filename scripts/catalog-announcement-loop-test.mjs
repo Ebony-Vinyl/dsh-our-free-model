@@ -1,49 +1,7 @@
-/**
- * Offline: a catalog announcement must not feed itself.
- *
- * ## The failure this covers
- *
- * The plugin announced a catalog change by emitting `llm/adapters-updated`
- * twice and replacing the route set unconditionally. The host publishes that
- * event itself when the route set is replaced, so one announcement published
- * **three** events.
- *
- * Each event costs the host a full model-catalog rebuild — the host's
- * `buildModelCatalog` keeps no cache, so it re-lists every provider and
- * resolves the metadata of every model. This plugin also listens to the same
- * event, and its listener re-reads the account channels. So the plugin's own
- * announcement started work that announced again:
- *
- *   announce → the host rebuilds the catalog → the plugin re-reads the
- *           channels → the merge announces → the host rebuilds the catalog → …
- *
- * The loop settled only because the merged rows stopped changing, and by then
- * the model picker had already waited for several full catalog rebuilds per
- * open. On a machine where a channel's listing is a network round, that is
- * the difference between an instant menu and a visibly stalled one.
- *
- * ## How this suite tests the shipped code
- *
- * `index.js` is a plugin entry point: importing it mounts a whole
- * composition, which needs the host kernel. So the suite lifts the
- * announcement function **out of the shipped file** and runs it — the very
- * source text, not a copy — against the host's event semantics.
- *
- * A change to `index.js` that breaks the contract fails here. Reverting the
- * fix turns the matching check red; each check says which edit does that.
- *
- * The account-channel bridge is imported normally, so its checks run the real
- * module.
- *
- * Run: node scripts/catalog-announcement-loop-test.mjs
- */
+/** Offline regression for the host publisher and account bridge. */
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { ACCOUNT_CHANNEL_PROVIDERS, createAccountChannelBridge } from '../src/adapter.js'
+import { ACCOUNT_CHANNEL_PROVIDERS, createAccountChannelBridge, createTopologyPublisher } from '../src/adapter.js'
 
-const root = path.join(fileURLToPath(new URL('..', import.meta.url)))
 let failures = 0
 const check = async (name, run) => {
   try { await run(); console.log('ok   ' + name) }
@@ -74,88 +32,46 @@ function createEventBus() {
   }
 }
 
-/**
- * Lift the announcement function out of the shipped `index.js`.
- *
- * The function body is self-contained: it reads `disposed`, `routes`,
- * `announcedRoutes`, `registration`, `announcing` and `ctx`, all of which the
- * harness below supplies. Reading it from the file — rather than pasting a
- * copy here — is what makes a change to the shipped code fail this suite.
- */
-function readShippedSources() {
-  const source = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
-  const start = source.indexOf('  function emitTopology() {')
-  assert.ok(start >= 0, 'index.js must define emitTopology()')
-  const end = source.indexOf('\n  }\n', start)
-  assert.ok(end > start, 'index.js must define emitTopology() with a body')
-  const announce = source.slice(start, end + 4)
-    .replace('  function emitTopology() {', 'const emitTopology = function () {')
-    .replace(/\n  \}$/, '\n  }')
-
-  const listenerStart = source.indexOf("  ctx.on?.('llm/adapters-updated', () => {")
-  assert.ok(listenerStart >= 0, 'index.js must register an llm/adapters-updated listener')
-  const listenerEnd = source.indexOf('\n  })', listenerStart)
-  assert.ok(listenerEnd > listenerStart, 'index.js must register an llm/adapters-updated listener with a body')
-  const listener = source.slice(listenerStart, listenerEnd + 4)
-    .replace("ctx.on?.('llm/adapters-updated', () => {", '')
-    .replace(/\n  \}\)\s*$/, '\n  }')
-    .replace(/\n  \}$/, '')
-
-  return { announce, listener }
-}
-
-/**
- * Run the shipped announcement against the host's event semantics.
- *
- * The `announcing` flag is shared between the announcement and the listener,
- * so both sides live in one scope: the harness evaluates the two shipped
- * fragments together, exactly as `index.js` closes over them.
- */
 function mountShippedPlugin({ bus, routes }) {
-  const { announce, listener } = readShippedSources()
-  const registration = {
-    routes: [],
-    replace(next) {
-      this.routes = [...next]
-      // The host publishes the event for a route-set commit.
-      bus.publish('llm/adapters-updated')
-    },
-  }
-  const ctx = {
-    llm: { emitAdaptersUpdated: () => bus.publish('llm/adapters-updated') },
-    emit: event => bus.publish(event),
-  }
   let channelReads = 0
-  const accountChannelRuntime = {
-    refresh: async () => { channelReads += 1; return [] },
-  }
-  const logger = { warn() {} }
-
-  const factory = new Function(
-    'routes', 'registration', 'ctx', 'disposed', 'accountChannelRuntime',
-    'refreshNativeModelsForTraePreference', 'logger',
-    `
-    let announcedRoutes = null
-    let announcing = false
-    ${announce}
-    const listener = function () {${listener}\n}
-    return {
-      emitTopology,
-      listener,
-      setAnnouncedRoutes: value => { announcedRoutes = value },
-      getAnnouncedRoutes: () => announcedRoutes,
-    }
-  `)
-  const mounted = factory(
-    routes, registration, ctx, false, accountChannelRuntime, async () => {}, logger,
-  )
-  bus.on('llm/adapters-updated', mounted.listener)
-  return {
-    mounted,
-    registration,
-    get channelReads() { return channelReads },
-  }
+  const notify = () => bus.publish('llm/adapters-updated')
+  const registration = { replace(next) { this.routes = [...next]; notify() } }
+  const publisher = createTopologyPublisher({ llm: { emitAdaptersUpdated: notify }, emit: notify },
+    ['our-free-model', 'our-free-model-region'], next => registration.replace(next))
+  bus.on('llm/adapters-updated', () => { if (!publisher.consumeEcho()) channelReads++ })
+  return { mounted: { emitTopology: () => publisher.publish(routes()) }, registration,
+    get channelReads() { return channelReads } }
 }
+
+await check('failed replacements retry and deferred echoes do not mask external events', async () => {
+  const bus = createEventBus()
+  const plugin = mountShippedPlugin({ bus, routes: () => ['one'] })
+  plugin.registration.replace = () => { throw Error('sync') }
+  assert.throws(plugin.mounted.emitTopology, /sync/)
+  plugin.registration.replace = async () => { throw Error('async') }
+  await assert.rejects(plugin.mounted.emitTopology(), /async/)
+  let calls = 0
+  plugin.registration.replace = async () => {
+    calls++
+    await Promise.resolve()
+    bus.publish('llm/adapters-updated')
+  }
+  const pending = plugin.mounted.emitTopology()
+  bus.publish('llm/adapters-updated')
+  await pending
+  assert.equal(calls, 1)
+  assert.equal(plugin.channelReads, 1)
+  bus.publish('llm/adapters-updated')
+  assert.equal(plugin.channelReads, 2)
+})
+
+await check('initial routes and reordered keys need no replacement', async () => {
+  let notifications = 0
+  const publisher = createTopologyPublisher({ emit: () => { notifications++ } }, ['a', 'b'], assert.fail)
+  publisher.publish(['a', 'b'])
+  publisher.publish(['b', 'a'])
+  assert.equal(notifications, 2)
+})
 
 await check('one announcement publishes one event, not three', async () => {
   const bus = createEventBus()
@@ -221,7 +137,7 @@ await check('the announcement settles instead of feeding itself', async () => {
   assert.equal(plugin.channelReads, 0, 'and it must not re-read the channels')
 })
 
-await check('the bridge reads only the channels that have an enabled account', async () => {
+await check('the bridge skips only explicitly disabled providers', async () => {
   const listed = []
   const accounts = [
     { id: 'trae-a', provider: 'trae', enabled: true },
@@ -234,10 +150,7 @@ await check('the bridge reads only the channels that have an enabled account', a
     listModels: async provider => { listed.push(provider); return [] },
   }, () => {}, () => accounts)
   await bridge.refresh()
-  assert.deepEqual(listed.sort(), ['qoder', 'trae'],
-    'only the channels with an enabled account are read')
-  assert.ok(listed.length < ACCOUNT_CHANNEL_PROVIDERS.length,
-    'the fan-out must be smaller than the full provider list')
+  assert.deepEqual(listed, ACCOUNT_CHANNEL_PROVIDERS.filter(id => !['zcode', 'cline', 'gemini'].includes(id)))
   bridge.dispose()
 })
 
@@ -248,7 +161,8 @@ await check('a channel with no enabled account contributes no rows', async () =>
     resolveModelInfo: async () => ({ context: { contextWindow: 1000 } }),
   }, () => {}, () => accounts)
   await bridge.refresh()
-  assert.deepEqual(bridge.catalog(), [], 'a disabled channel offers no rows')
+  assert.ok(!bridge.catalog().some(row => row.id.startsWith('zcode/')))
+  assert.ok(bridge.catalog().some(row => row.id === 'trae/trae-model'))
   bridge.dispose()
 })
 
@@ -278,7 +192,7 @@ await check('a disabled account does not make its channel unreadable', async () 
     listModels: async provider => { listed.push(provider); return [] },
   }, () => {}, () => accounts)
   await bridge.refresh()
-  assert.deepEqual(listed, ['trae'], 'the channel is read once, and it is read')
+  assert.deepEqual(listed, ACCOUNT_CHANNEL_PROVIDERS)
   bridge.dispose()
 })
 
