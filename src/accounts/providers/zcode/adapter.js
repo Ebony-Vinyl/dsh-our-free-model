@@ -41,6 +41,7 @@ import {
   isConcurrencyLimited,
   isEmptyAcknowledgment,
   isQuotaExhausted,
+  isStartPlanSuspended,
   mapErrorCode,
   mapStopReason,
   PATHS,
@@ -59,6 +60,9 @@ function describeHttpError(status, text, kind) {
     if ((payload?.code === 3012 || payload?.code === '3012') && payload.msg === unsupported) {
       return `HTTP 405 (3012): ${unsupported}`
     }
+  }
+  if (isStartPlanSuspended(status, text)) {
+    return `HTTP ${status} (3012): Start Plan is suspended. Do not keep retrying; contact ZCode support, re-sign in, or switch to a Coding Plan API key / another channel.`
   }
   return `${text.trim().slice(0, 400) || `HTTP ${status}`} (${status}/${kind})`
 }
@@ -231,6 +235,14 @@ export function createZcodeAdapter(deps) {
       const startedAt = now()
       if (!response.ok) {
         const text = await response.text().catch(() => '')
+
+        if (isStartPlanSuspended(response.status, text)) {
+          throw new AccountError(
+            `${PROVIDER_ID}: ${describeHttpError(response.status, text, 'permission')}`,
+            mapErrorCode(response.status, text, 'permission'),
+            { status: response.status },
+          )
+        }
 
         if (isCaptchaRejected(text)) {
           // Record the requirement and retry with a fresh captcha, bounded.

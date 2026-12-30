@@ -50,6 +50,7 @@
 import { resolveZcodeAppVersion, type ZcodeCredential } from './zcode.js'
 import { createHash } from 'node:crypto'
 import { discardResponseBody } from '../../../src/response-body.js'
+import { readZcodeErrorBody } from '../../../src/accounts/providers/zcode/upstream-error.js'
 import { buildZcodeHeaders, zcodeMessagesUrl } from './zcode-upstream.js'
 
 /** ZCode 的两条上游通道。 */
@@ -486,5 +487,6 @@ export async function fetchCodingPlanApiKey(
  */
 export function shouldFallbackToOtherChannel(status: number, body: string): boolean {
   if (status !== 429) return false
-  return body.includes('1005') || body.includes('1113')
+  const { codes } = readZcodeErrorBody(body)
+  return codes.has('1005') || codes.has('1113')
 }
