@@ -14,7 +14,7 @@ export function minimaxSiteFetch(fetcher: typeof fetch): typeof fetch {
     for (let hops = 0; ; hops++) {
       const response = await fetcher(url.toString(), { ...init, method, body, headers, redirect: 'manual' })
       const location = [301, 302, 303, 307, 308].includes(response.status) ? response.headers.get('location') : null
-      if (!location) return response
+      if (!location || init?.redirect === 'manual') return response
       let next: URL
       try { next = new URL(location, url) } catch { return response }
       if (next.origin !== url.origin) {
