@@ -43187,7 +43187,7 @@ var AgentV5Refusal = class extends Error {
     this.committed = committed;
   }
 };
-function refusal(response, row, committed) {
+function refusal(response, row, committed, fallbackLocked = false) {
   const fields = traeErrorFields(row);
   const { code, message = "" } = fields;
   const nested = asRecord3(row.error) ?? asRecord3(asRecord3(row.ResponseMetadata)?.Error);
@@ -43199,8 +43199,10 @@ function refusal(response, row, committed) {
   let action = "stop";
   if (!committed && (status < 300 || [400, 404, 405, 422, 501].includes(status) || status >= 500 && code === 59e5) && ["none", "client", "not-found", "server"].includes(kind) && code !== 1001 && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
     if (code === 4026) action = "reduce";
-    else if (response.status === 400 && status === 400 && code === 4001 && (!message.trim() || /^(?:invalid request(?: body)?|invalid envelope)(?:[.!]?$|[,;:]|\s+(?:bearer |token[=:]|https?:))/i.test(message.trim())) && !/U002|too long|too large|exceed|parameter|argument|context length/i.test(message)) action = "fallback";
-    else if (code === 59e5 || [404, 405, 501].includes(status) && (code === void 0 || code === status)) action = "fallback";
+    else if (!fallbackLocked) {
+      const envelopeRejected = response.status === 400 && status === 400 && code === 4001 && /^(?:invalid request(?: body)?|invalid envelope)$/i.test(message.trim());
+      if (envelopeRejected || code === 59e5 || [404, 405, 501].includes(status) && (code === void 0 || code === status)) action = "fallback";
+    }
   }
   const detail = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(message.trim())?.[1] ?? "";
   return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, detail);
@@ -43376,6 +43378,7 @@ async function* generateV5(options, signal, budget) {
             rejected ??= row;
             continue;
           }
+          budget.fallbackLocked = true;
           if (event === "request_completion") {
             const next = v5FinishReason(row, slots.size > 0);
             reason = reason === void 0 || reason === next ? next : "";
@@ -43426,7 +43429,7 @@ async function* generateV5(options, signal, budget) {
       }
       signal.throwIfAborted();
       if (rejected || !response.ok) {
-        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0);
+        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0, budget.fallbackLocked);
         if (failure.action === "reduce" && !budget.reduced) {
           budget.reduced = true;
           break;

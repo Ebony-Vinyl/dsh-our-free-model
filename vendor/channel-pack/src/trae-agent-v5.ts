@@ -568,7 +568,7 @@ export class AgentV5Refusal extends Error {
   }
 }
 
-function refusal(response: Response, row: Record<string, unknown>, committed: boolean): AgentV5Refusal {
+function refusal(response: Response, row: Record<string, unknown>, committed: boolean, fallbackLocked = false): AgentV5Refusal {
   const fields = traeErrorFields(row)
   const { code, message = '' } = fields
   const nested = asRecord(row.error) ?? asRecord(asRecord(row.ResponseMetadata)?.Error)
@@ -588,10 +588,12 @@ function refusal(response: Response, row: Record<string, unknown>, committed: bo
     && ['none', 'client', 'not-found', 'server'].includes(kind) && code !== 1001
     && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
     if (code === 4026) action = 'reduce'
-    else if (response.status === 400 && status === 400 && code === 4001
-      && (!message.trim() || /^(?:invalid request(?: body)?|invalid envelope)(?:[.!]?$|[,;:]|\s+(?:bearer |token[=:]|https?:))/i.test(message.trim()))
-      && !/U002|too long|too large|exceed|parameter|argument|context length/i.test(message)) action = 'fallback'
-    else if (code === 5900000 || ([404, 405, 501].includes(status) && (code === undefined || code === status))) action = 'fallback'
+    else if (!fallbackLocked) {
+      const envelopeRejected = response.status === 400 && status === 400 && code === 4001
+        && /^(?:invalid request(?: body)?|invalid envelope)$/i.test(message.trim())
+      if (envelopeRejected || code === 5900000
+        || ([404, 405, 501].includes(status) && (code === undefined || code === status))) action = 'fallback'
+    }
   }
   // Only echo known diagnostic phrases, never arbitrary upstream text.
   const detail = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(message.trim())?.[1] ?? ''
@@ -647,7 +649,7 @@ function v5FinishReason(frame: Record<string, unknown>, hasCalls: boolean): stri
   return typeof reason === 'string' ? reason : ''
 }
 
-interface V5Budget { dispatches: number; reduced: boolean }
+interface V5Budget { dispatches: number; reduced: boolean; fallbackLocked?: boolean }
 
 // Public wire constant from magpie-community/plugins packages/trae/v5bridge.mjs.
 function sealV5({ identity, hints }: AgentV5RequestOptions, payload: Record<string, unknown>) {
@@ -782,6 +784,9 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             rejected ??= row
             continue
           }
+          // Keep the cross-channel replay guard across discovery, renewal and
+          // budget retries without treating internal events as paid output.
+          budget.fallbackLocked = true
           if (event === 'request_completion') {
             const next = v5FinishReason(row, slots.size > 0)
             reason = reason === undefined || reason === next ? next : ''
@@ -835,7 +840,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
       }
       signal.throwIfAborted()
       if (rejected || !response.ok) {
-        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0)
+        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0, budget.fallbackLocked)
         if (failure.action === 'reduce' && !budget.reduced) {
           budget.reduced = true
           break

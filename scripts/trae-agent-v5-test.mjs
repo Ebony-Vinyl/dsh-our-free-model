@@ -81,6 +81,7 @@ const textStream = sse([
   ['token_usage', { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 }],
   ['request_completion', { status: 'completed' }],
 ])
+const pins = new Set(), nonces = new Set()
 function decodeBody(pathname, init) {
   if (!pathname.startsWith('/api/agent/v5/')) return JSON.parse(init.body)
   const h = new Headers(init.headers)
@@ -99,6 +100,11 @@ function decodeBody(pathname, init) {
   salt.forEach((v, i) => { key[i] ^= v })
   const sealed = Buffer.from(init.body, 'base64')
   assert.equal(sealed.toString('base64'), init.body)
+  const nonce = sealed.subarray(0, 12).toString('hex')
+  assert.ok(!pins.has(h.get('x-request-pin')), 'reused v5 salt')
+  assert.ok(!nonces.has(nonce), 'reused GCM nonce')
+  pins.add(h.get('x-request-pin'))
+  nonces.add(nonce)
   const d = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12))
   d.setAAD(Buffer.from(at, 'ascii'))
   d.setAuthTag(sealed.subarray(-16))
@@ -526,6 +532,19 @@ for (const first of [['output_text_delta', { delta: 'visible' }], ['reasoning_de
   assert.equal(result.sent.length, 1)
   assert.deepEqual(result.calls, [])
   assert.ok(result.error)
+}
+const envelopeError = () => Response.json({ code: 4001, message: 'invalid request' }, { status: 400 })
+for (const message of ['invalid request: model is required', 'invalid request: temperature must be positive', '']) {
+  const result = await scenario([Response.json({ code: 4001, message }, { status: 400 }), v3ok])
+  assert.deepEqual(result.sent.map(r => r.pathname), [v5path])
+  assert.equal(result.error?.code, 'INVALID_REQUEST')
+}
+for (const agentV3 of [true, false]) {
+  for (const chain of [[search, envelopeError], [search, expired, envelopeError], [search, () => Response.json({ code: 5900000 }, { status: 500 })]]) {
+    const result = await scenario([...chain, v3ok], {}, { agentV3 })
+    assert.deepEqual(result.sent.map(r => r.pathname), chain.map(() => v5path))
+    assert.ok(result.error)
+  }
 }
 for (const message of ['invalid parameter', 'input too long', 'invalid request: invalid parameter', 'invalid request: U002']) {
   const result = await scenario([Response.json({ code: 4001, message: message + ', token=secret https://internal.invalid' }, { status: 400 })])
