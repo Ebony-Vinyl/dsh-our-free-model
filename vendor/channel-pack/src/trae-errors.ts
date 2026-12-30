@@ -118,12 +118,8 @@ export function traeBusinessCode({ code, message = '' }: TraeErrorFields): numbe
   return code !== undefined && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message)
 }
 
-const TRAE_ACCESS_REJECTED = /\baccess_rejected\b/i
-
-/** 4011 里唯一能区分「明确访问拒绝」与「限流/身份校验」的文案。 */
 export function isTraeAccessRejected({ code, message = '' }: TraeErrorFields): boolean {
-  return TRAE_ACCESS_REJECTED.test(message)
-    || (traeBusinessCode({ code, message }) === 4011 && /\bU002\b/i.test(message))
+  return code === 4011 && /^access_rejected\s+\[U002\]$/i.test(message.trim())
 }
 
 export function classifyTraeFields(status: number, { code, message = '' }: TraeErrorFields): TraeErrorKind {
@@ -131,7 +127,14 @@ export function classifyTraeFields(status: number, { code, message = '' }: TraeE
   if (status === 413 || (status < 500 && (embedded === 413 || code === 413))) return 'body-too-large'
   // 444 是边缘层拒绝，优先于响应体里的业务码；不能按普通 4xx 处理成登录失效。
   if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return 'edge-blocked'
-  if (isTraeAccessRejected({ code, message })) return 'access-rejected'
+  if (code === 4011 && /\bU002\b/i.test(message)) {
+    if (status === 401) return 'session-dead'
+    if (status === 429) return 'soft-rate'
+  }
+  if (isTraeAccessRejected({ code, message })) {
+    if (status === 403 || status === 200) return 'access-rejected'
+    if (status >= 500) return 'server'
+  }
   const businessCode = traeBusinessCode({ code, message })
   if (businessCode === 1005) return 'hard-plan'
   if (businessCode === 4008) return 'quota-exceeded'

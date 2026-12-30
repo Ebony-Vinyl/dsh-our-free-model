@@ -39584,15 +39584,21 @@ function textBusinessCode(text) {
 function traeBusinessCode({ code, message = "" }) {
   return code !== void 0 && TRAE_REFUSALS.includes(code) ? code : textBusinessCode(message);
 }
-var TRAE_ACCESS_REJECTED = /\baccess_rejected\b/i;
 function isTraeAccessRejected({ code, message = "" }) {
-  return TRAE_ACCESS_REJECTED.test(message) || traeBusinessCode({ code, message }) === 4011 && /\bU002\b/i.test(message);
+  return code === 4011 && /^access_rejected\s+\[U002\]$/i.test(message.trim());
 }
 function classifyTraeFields(status, { code, message = "" }) {
   const embedded = traeEmbeddedClientStatus(message);
   if (status === 413 || status < 500 && (embedded === 413 || code === 413)) return "body-too-large";
   if (status === TRAE_EDGE_BLOCKED_STATUS || embedded === TRAE_EDGE_BLOCKED_STATUS) return "edge-blocked";
-  if (isTraeAccessRejected({ code, message })) return "access-rejected";
+  if (code === 4011 && /\bU002\b/i.test(message)) {
+    if (status === 401) return "session-dead";
+    if (status === 429) return "soft-rate";
+  }
+  if (isTraeAccessRejected({ code, message })) {
+    if (status === 403 || status === 200) return "access-rejected";
+    if (status >= 500) return "server";
+  }
   const businessCode = traeBusinessCode({ code, message });
   if (businessCode === 1005) return "hard-plan";
   if (businessCode === 4008) return "quota-exceeded";
@@ -43187,7 +43193,7 @@ function refusal(response, row, committed) {
   const nested = asRecord3(row.error) ?? asRecord3(asRecord3(row.ResponseMetadata)?.Error);
   const embedded = Number(nested?.status ?? nested?.status_code ?? row.status_code ?? row.statusCode ?? (Number.isInteger(Number(row.status)) ? row.status : void 0) ?? traeEmbeddedClientStatus(message) ?? code);
   const status = ![401, 403, 429].includes(response.status) && Number.isInteger(embedded) && embedded >= 400 && embedded < 600 ? embedded : response.status;
-  const kind = classifyTraeFields(status, fields);
+  const kind = code === 4011 && /^(?:U002|access_rejected\s+\[U002\](?::.*)?)$/i.test(message.trim()) && ![413, 444].includes(status) ? "access-rejected" : classifyTraeFields(status, fields);
   const retry = response.headers.get("retry-after") ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? "");
   const retryAfter = /^\d{1,9}$/.test(retry) || retry.length < 64 && Number.isFinite(Date.parse(retry)) ? retry : null;
   let action = "stop";
@@ -43505,6 +43511,11 @@ var TraeSignInExpired = class extends LlmError10 {
 var TraeAgentV3SessionExhausted = class extends LlmError10 {
   constructor(message) {
     super(message, "INVALID_REQUEST", { status: 400 });
+  }
+};
+var TraeAccessRejected = class extends LlmError10 {
+  constructor(message) {
+    super(message, "PERMISSION_DENIED", { status: 403 });
   }
 };
 var TRAE_MACHINE_ID_ROTATE_EVERY = 4;
@@ -44352,8 +44363,15 @@ var TraeAdapter = class extends LlmAdapter3 {
         imageUrls.set(id, `data:${image.mediaType};base64,${Buffer.from(image.data).toString("base64")}`);
       }
     }
-    const currentResults = this.agentV3Enabled || this.agentV5Enabled ? [] : void 0;
+    const currentResults = [];
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults);
+    let legacyRefusal;
+    let delivered = false;
+    const armFallback = (error) => {
+      if (delivered) throw new LlmError10(error.message, "STREAM_CUT");
+      if (!dispatched.legacy || legacyRefusal) throw legacyRefusal ?? error;
+      legacyRefusal = error;
+    };
     let dispatched;
     let sessionExhaustedRetried = false;
     let skipV5 = false;
@@ -44371,7 +44389,8 @@ var TraeAdapter = class extends LlmAdapter3 {
         currentResults,
         lease,
         sessionExhaustedRetried,
-        skipV5
+        skipV5,
+        legacyRefusal
       );
       return dispatched.response;
     };
@@ -44498,6 +44517,11 @@ var TraeAdapter = class extends LlmAdapter3 {
           }
           throw new LlmError10(`trae: ${errorDetail3(text)}`, "INVALID_REQUEST", { status: 400 });
         }
+        if (kind === "access-rejected") {
+          armFallback(new TraeAccessRejected(`trae: ${errorDetail3(text)}`));
+          response = await sendFor(credential);
+          continue;
+        }
         const hold = await recordRefusal(kind, fields);
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
           const next = rotateBudget > 0 ? await this.options.accountPool.getAvailableAccount(this.product.id, options.model, triedAccounts) : null;
@@ -44515,9 +44539,6 @@ var TraeAdapter = class extends LlmAdapter3 {
             kind === "quota-exceeded" ? "QUOTA_EXCEEDED" : kind === "identity" ? "RATE_LIMIT" : httpErrorCode3(status),
             { status, ...advice }
           );
-        }
-        if (kind === "access-rejected") {
-          throw new LlmError10("trae: \u4E0A\u6E38\u660E\u786E\u62D2\u7EDD\u8BBF\u95EE\uFF08access_rejected [U002]\uFF09", "PERMISSION_DENIED", { status });
         }
         if (kind === "quota-exceeded") {
           throw new LlmError10(
@@ -44543,6 +44564,7 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (chunk.type === "finish" && (chunk.reason.kind === "stop" || chunk.reason.kind === "tool-calls")) {
             this.limits.answered(limitKey(), options.model);
           }
+          delivered = true;
           yield chunk;
           if (chunk.type === "finish") return;
         }
@@ -44571,6 +44593,11 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (error.committed) throw new LlmError10(error.message, "STREAM_CUT", { status, ...rateLimitAdvice(hold) });
           const code = kind === "quota-exceeded" ? "QUOTA_EXCEEDED" : kind === "identity" || kind === "soft-rate" ? "RATE_LIMIT" : status === 401 || error.code === 1001 ? "AUTH" : status === 403 ? "PERMISSION_DENIED" : status >= 500 ? "SERVER" : "INVALID_REQUEST";
           throw new LlmError10(error.message, code, { status, ...rateLimitAdvice(hold) });
+        }
+        if (error instanceof TraeAccessRejected) {
+          armFallback(error);
+          response = await sendFor(credential);
+          continue;
         }
         if (error instanceof TraeSignInExpired) {
           credential = await renewRejected(credential, error);
@@ -44615,7 +44642,12 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
-  async send(credential, options, wireMessages, route, accountId, sessionId, legacyChannel, currentResults, lease, retryV3 = false, skipV5 = false) {
+  async send(credential, options, wireMessages, route, accountId, sessionId, legacyChannel, currentResults, lease, retryV3 = false, skipV5 = false, legacyRefusal) {
+    if (legacyRefusal) {
+      const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults ?? [], lease, retryV3, route.meta?.id);
+      if (!sent) throw legacyRefusal;
+      return sent;
+    }
     if (!skipV5 && !retryV3 && (currentResults === void 0 || currentResults.length === 0)) {
       let remoteDispatched = false;
       const remoteFetch = (input, init) => {
@@ -44708,7 +44740,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         if (accountId) reportLedgerAccount(this.product.id, accountId);
         return this.fetchImpl(`${this.product.agentHost}${path2}`, { method: "POST", headers, body, signal: options.signal, redirect: "manual" });
       }, accountId);
-      return { response, maxTokens, billingSessionId: upstreamSessionId };
+      return { legacy: true, response, maxTokens, billingSessionId: upstreamSessionId };
     } catch (error) {
       if (options.signal?.aborted) throw error;
       if (isTransportError3(error)) {
@@ -44785,7 +44817,7 @@ var TraeAdapter = class extends LlmAdapter3 {
    * outside the `solo_agent` roster) so
    * the caller falls back to the existing `llm_utils_chat` route unchanged.
    */
-  async sendAgentV3(credential, options, wireMessages, accountId, sessionId, toolResults, lease, retry) {
+  async sendAgentV3(credential, options, wireMessages, accountId, sessionId, toolResults, lease, retry, model = options.model) {
     const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
     if (uid === "" || credential.access_token.length === 0) return void 0;
     const identity = {
@@ -44818,7 +44850,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       incremental: this.agentIncrementalEnabled,
       messages: wireMessages,
       pureText,
-      semantics: JSON.stringify([options.system, options.model, options.tools, options.toolHistory, options.reasoningEffort]),
+      semantics: JSON.stringify([options.system, model, options.tools, options.toolHistory, options.reasoningEffort]),
       toolResults,
       retry,
       warn: (message) => this.options.logger?.warn?.(message)
@@ -44885,7 +44917,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         options.signal?.throwIfAborted();
         throw new LlmError10("trae: agent-v3 image upload failed", "UNSUPPORTED_CONTENT");
       }
-      const body = buildAgentV3Body(plan.messages, options.model, {
+      const body = buildAgentV3Body(plan.messages, model, {
         identity,
         conversationId,
         sessionId: plan.sessionId,
@@ -45062,6 +45094,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                 if (ev.event === "done") streamEnded = true;
                 continue;
               }
+              const isFirstUpstreamEvent = !sawAnyUpstreamEvent;
               sawAnyUpstreamEvent = true;
               switch (ev.event) {
                 case "output": {
@@ -45129,7 +45162,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                   streamEnded = true;
                   break;
                 case "error":
-                  if (ev.errorCode !== void 0 || ev.errorMessage !== void 0) pending = { refusal: ev };
+                  if (ev.errorCode !== void 0 || ev.errorMessage !== void 0) pending = { refusal: ev, isFirstUpstreamEvent };
                   break;
               }
             }
@@ -45191,7 +45224,10 @@ var TraeAdapter = class extends LlmAdapter3 {
         if (!gotAnyContent && !hasConsumption()) throw new TraeAgentV3SessionExhausted(message);
         throw new LlmError10(message, "INVALID_REQUEST", { status: 400 });
       }
-      if (kind === "access-rejected") throw new LlmError10(message, "PERMISSION_DENIED", { status: 403 });
+      if (kind === "access-rejected") {
+        if (!pending.isFirstUpstreamEvent || gotAnyContent || hasConsumption()) throw new LlmError10(message, "STREAM_CUT");
+        throw new TraeAccessRejected(message);
+      }
       if (kind === "quota-exceeded") throw new LlmError10(message, "QUOTA_EXCEEDED");
       if (kind === "hard-plan") throw new LlmError10(message, "PERMISSION_DENIED");
       if (kind === "identity") throw new LlmError10(message, "STREAM_CUT");
