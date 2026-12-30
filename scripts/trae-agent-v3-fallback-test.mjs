@@ -234,6 +234,12 @@ for (const [status, code, message, kind] of [
 ]) assert.equal(classifyTraeFields(status, { code, message }), kind)
 
 const refusedFrame = sse('error', JSON.parse(accessRejectedBody))
+for (const prefix of [sse('done', { finish_reason: 'stop' }), sse('metadata', { session_id: 'abc' })]) {
+  const f = fixture(route => route === legacy ? stream(prefix + refusedFrame) : stream(agentV3Stream), true)
+  await assert.rejects(f.run(), { code: 'STREAM_CUT' }, prefix)
+  assert.deepEqual(f.calls.map(c => c.route), [legacy])
+  assert.deepEqual(f.output, [])
+}
 for (const prefix of [sse('output', { response: 'first' }), sse('output', { reasoning_content: 'first' })]) {
   const f = fixture(route => route === legacy ? stream(prefix + refusedFrame) : stream(agentV3Stream), true)
   await assert.rejects(f.run(), { code: 'STREAM_CUT' })

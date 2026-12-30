@@ -45084,6 +45084,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                 if (ev.event === "done") streamEnded = true;
                 continue;
               }
+              const isFirstUpstreamEvent = !sawAnyUpstreamEvent;
               sawAnyUpstreamEvent = true;
               switch (ev.event) {
                 case "output": {
@@ -45151,7 +45152,7 @@ var TraeAdapter = class extends LlmAdapter3 {
                   streamEnded = true;
                   break;
                 case "error":
-                  if (ev.errorCode !== void 0 || ev.errorMessage !== void 0) pending = { refusal: ev };
+                  if (ev.errorCode !== void 0 || ev.errorMessage !== void 0) pending = { refusal: ev, isFirstUpstreamEvent };
                   break;
               }
             }
@@ -45214,7 +45215,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         throw new LlmError10(message, "INVALID_REQUEST", { status: 400 });
       }
       if (kind === "access-rejected") {
-        if (gotAnyContent || hasConsumption()) throw new LlmError10(message, "STREAM_CUT");
+        if (!pending.isFirstUpstreamEvent || gotAnyContent || hasConsumption()) throw new LlmError10(message, "STREAM_CUT");
         throw new TraeAccessRejected(message);
       }
       if (kind === "quota-exceeded") throw new LlmError10(message, "QUOTA_EXCEEDED");

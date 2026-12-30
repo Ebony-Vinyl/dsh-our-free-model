@@ -2415,7 +2415,7 @@ export class TraeAdapter extends LlmAdapter {
      * 因此本标记只在「一个事件都没收到」时才让调用方重试。
      */
     let sawAnyUpstreamEvent = false
-    let pending: { refusal: TraeSSEEvent } | { error: unknown } | undefined
+    let pending: { refusal: TraeSSEEvent; isFirstUpstreamEvent: boolean } | { error: unknown } | undefined
     let mixedOutput = false
     let jsonResponse = false
     let refusalTimer: ReturnType<typeof setTimeout> | undefined
@@ -2531,6 +2531,7 @@ export class TraeAdapter extends LlmAdapter {
               }
               // 任何**可解析**的上游事件（含 metadata / timing_cost）都算
               // 「上游确实开工了」——此后绝不重放请求（见 sawAnyUpstreamEvent）。
+              const isFirstUpstreamEvent = !sawAnyUpstreamEvent
               sawAnyUpstreamEvent = true
 
               // 分发事件
@@ -2631,7 +2632,7 @@ export class TraeAdapter extends LlmAdapter {
                   streamEnded = true
                   break
                 case 'error':
-                  if (ev.errorCode !== undefined || ev.errorMessage !== undefined) pending = { refusal: ev }
+                  if (ev.errorCode !== undefined || ev.errorMessage !== undefined) pending = { refusal: ev, isFirstUpstreamEvent }
                   break
               }
             }
@@ -2712,7 +2713,7 @@ export class TraeAdapter extends LlmAdapter {
         throw new LlmError(message, 'INVALID_REQUEST', { status: 400 })
       }
       if (kind === 'access-rejected') {
-        if (gotAnyContent || hasConsumption()) throw new LlmError(message, 'STREAM_CUT')
+        if (!pending.isFirstUpstreamEvent || gotAnyContent || hasConsumption()) throw new LlmError(message, 'STREAM_CUT')
         throw new TraeAccessRejected(message)
       }
       if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
