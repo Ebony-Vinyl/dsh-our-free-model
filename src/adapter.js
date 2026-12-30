@@ -283,7 +283,28 @@ export function createAccountChannelBridge(llm, onCatalogChanged = () => {}, acc
       if (stopped || typeof llm?.listModels !== 'function') return rows
       if (refreshing) return refreshing
       refreshing = (async () => {
-        const groups = await Promise.all(ACCOUNT_CHANNEL_PROVIDERS.map(async provider => {
+        // Only channels that can actually answer need their catalog read.
+        //
+        // The bridge used to walk every account provider on every catalog
+        // event. A provider whose accounts are all disabled has no catalog to
+        // offer, and reading it anyway costs a full listing round — for the
+        // channels that reach upstream, that round is a network round with its
+        // own timeout. The catalog is rebuilt whenever any event arrives, so
+        // this fan-out was the dominant cost of a catalog refresh.
+        //
+        // An **empty** account list means the account pool is not mounted (the
+        // channel-pack fiber is optional); there the full provider list stays
+        // in use, because the bridge cannot tell which channels exist. An
+        // account list that holds only disabled accounts is not that case:
+        // those channels are known, and none of them can answer.
+        const known = await accounts()
+        const usable = new Set(known
+          .filter(account => account && account.enabled !== false && typeof account.provider === 'string')
+          .map(account => account.provider))
+        const providers = known.length > 0
+          ? ACCOUNT_CHANNEL_PROVIDERS.filter(provider => usable.has(provider))
+          : ACCOUNT_CHANNEL_PROVIDERS
+        const groups = await Promise.all(providers.map(async provider => {
           try {
             const listed = await llm.listModels(provider)
             return await Promise.all(listed.map(async model => {
