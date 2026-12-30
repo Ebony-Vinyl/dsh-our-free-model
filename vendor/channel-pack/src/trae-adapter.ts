@@ -2132,6 +2132,7 @@ export class TraeAdapter extends LlmAdapter {
       // permitted credential renewal. Only the login token changes.
       const budget = { dispatches: 0, reduced: false }
       const send = (active: TraeCredential) => runAgentV5({
+        stopFetch: (input, init) => this.fetchImpl(input, init),
         origin: this.product.agentHost,
         identity: { ...identity, accessToken: active.access_token },
         hints,
