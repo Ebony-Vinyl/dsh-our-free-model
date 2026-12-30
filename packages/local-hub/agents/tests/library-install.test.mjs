@@ -232,3 +232,39 @@ test('private receipt store round-trips Windows MCP paths without publishing the
   assert.deepEqual(h.library.list().resources, before)
   await assert.rejects(async () => store.write('state', 'other.json', before), { code: 'LH_PUBLIC_DATA_UNSAFE' })
 })
+
+test('a receipt cannot target another client or replace an unrelated resource by ID', async () => {
+  const h = await harness('library-install-ownership')
+  await seedWorkflows(h)
+  const before = h.library.list().resources
+  const workflow = before.find(row => row.name === 'ofm-workflows')
+  const mouth = { ...workflow, ...mcpResource('ofm-mouth', h.binding) }
+  for (const fields of [{ clientId: 'other' }, { restore: [workflow] }, { restore: [mouth] }, { resourceIds: [workflow.id] }]) {
+    const receipt = { id: randomUUID(), library: true, clientId: 'codex', resourceIds: [], ...fields }
+    const store = { read: async () => ({ schemaVersion: 1, agents: [{ agentId: 'workbench-codex', receipts: [receipt] }] }) }
+    const installer = createAgentInstaller({ dataDir: h.dataDir, store }, { ...h.ports, bridge: h.bridge })
+    await assert.rejects(installer.rollback('workbench-codex', {}), { code: 'CONFIG_RECOVERY_REQUIRED' })
+    assert.deepEqual(h.library.list().resources, before)
+    assert.deepEqual(h.revocations, [])
+  }
+})
+
+test('private history rejects oversized replacements and symlinks without changing prior bytes', async t => {
+  const { openHubStore } = await import('../../store.mjs')
+  const h = await harness('library-install-budget')
+  const store = await openHubStore({ dataDir: h.dataDir, protect: fastProtect })
+  t.after(() => store.close())
+  const file = path.join(store.dataDir, 'state', 'agents.json')
+  await store.write('state', 'agents.json', { schemaVersion: 1, agents: [] })
+  const original = await fs.readFile(file)
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600)
+  const oversized = Array(4).fill('x'.repeat(4 * 1024 * 1024))
+  await assert.rejects(async () => store.write('state', 'agents.json', oversized), { code: 'LH_PUBLIC_DATA_UNSAFE' })
+  assert.deepEqual(await fs.readFile(file), original)
+  if (process.platform === 'win32') return
+  await fs.rename(file, file + '.prior')
+  await fs.symlink(file + '.prior', file)
+  await assert.rejects(store.read('state', 'agents.json'), { code: 'LH_STORAGE_UNSAFE' })
+  await assert.rejects(store.write('state', 'agents.json', {}), { code: 'LH_STORAGE_FAILED' })
+  assert.deepEqual(await fs.readFile(file + '.prior'), original)
+})
