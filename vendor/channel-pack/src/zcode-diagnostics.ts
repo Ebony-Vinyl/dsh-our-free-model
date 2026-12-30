@@ -41,17 +41,41 @@
  * 两条路径**引用同一份**。改文案只需改这里，不会再漂移。
  */
 
+import { readZcodeErrorBody } from '../../../src/accounts/providers/zcode/upstream-error.js'
+export { isZcodeStartPlanSuspended } from '../../../src/accounts/providers/zcode/upstream-error.js'
+
 /**
  * 上游 `3012`（unusual activity）的**判据**之一：业务码精确命中。
  *
  * ⚠ 上游把码给成数字 `3012`，但**字符串 `"3012"` 也在线上出现过**
  * （`{"code":"3012"}` 这类把数字写成字符串的响应），故两者都认。
- * 与 `httpErrorCodeForZcode` 同口径（那边用的是 `body.includes('3012')`）。
  */
 export function isZcodeUnusualActivityCode(code: unknown): boolean {
   if (code === 3012) return true
   if (typeof code !== 'string') return false
   return code.trim() === '3012'
+}
+
+function formatLocalTimestamp(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Start Plan 暂停的统一固定提示文案（不回显上游自由文本、logid 或凭据）。 */
+export function formatZcodeStartPlanSuspendedMessage(options: {
+  status?: number
+  untilMs?: number
+} = {}): string {
+  const status = options.status ?? 405
+  const until = options.untilMs !== undefined && Number.isFinite(options.untilMs)
+    ? `本进程已暂停向 Start Plan 发送请求至 ${formatLocalTimestamp(options.untilMs)}（重新登录后自动解除），`
+    : ''
+  return (
+    `上游已暂停该账号的 Start Plan（HTTP ${status}，错误码 3012）。`
+    + `OFM 无法解除该暂停，${until}请勿连续重试；可联系 ZCode 官方支持申诉、重新登录，或改用 Coding Plan API Key / 其他渠道。`
+    + `（仅 Start Plan 受影响，Coding Plan 通道不受此限制。）`
+  )
 }
 
 /**
@@ -148,14 +172,7 @@ export function mentionsZcodeUnusualActivity(body: string): boolean {
 
 /** 从响应正文里读出业务码（认 `number` 与纯数字字符串）。 */
 export function readZcodeBusinessCodeFromBody(body: string): number | undefined {
-  try {
-    const parsed = JSON.parse(body.trim()) as { code?: unknown } | null
-    if (parsed === null || typeof parsed !== 'object') return undefined
-    return parseZcodeBusinessCode(parsed.code)
-  } catch {
-    // 非 JSON（网关 HTML / 纯文本）⇒ 无码可读，由调用方决定是否看正文。
-    return undefined
-  }
+  return parseZcodeBusinessCode(readZcodeErrorBody(body).code)
 }
 
 /**
@@ -175,7 +192,7 @@ export function readZcodeBusinessCodeFromBody(body: string): number | undefined 
 export function hasZcodeUnusualActivity(body: string): boolean {
   const code = readZcodeBusinessCodeFromBody(body)
   if (code !== undefined) return isZcodeUnusualActivityCode(code)
-  return mentionsZcodeUnusualActivity(body)
+  return readZcodeErrorBody(body).messages.some(mentionsZcodeUnusualActivity)
 }
 
 /**
