@@ -255,6 +255,13 @@ assert.equal(requests.at(-1).body.mcp_tool_list[0].tools.length, 16, 'a tool-les
 assert.equal(requests.at(-1).body.mcp_tool_name.client.length, 16)
 
 // ── explicit access rejection (4011 + access_rejected [U002]) ──────────────
+//
+// A U002 refusal does not rotate the account: it says nothing about the
+// account, and every account of that provider is refused the same way.
+//
+// With agent-v3 enabled the turn already runs on agent-v3, so the refusal
+// ends the turn without another request: repeating it would only repeat the
+// refusal.
 mode = 'u002'
 const beforeU002 = requests.length
 await assert.rejects(
@@ -265,7 +272,12 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002 + 1, 'an explicit U002 denial stops without a retry')
+assert.equal(requests.length, beforeU002 + 1, 'a U002 denial on agent-v3 stops without a retry')
+assert.equal(
+  requests.at(-1).path,
+  '/api/agent/v3/create_agent_task',
+  'the refusal came from the agent-v3 route',
+)
 
 mode = 'u002-stream'
 const beforeU002Stream = requests.length
@@ -277,7 +289,7 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial stops without a retry')
+assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial on agent-v3 stops without a retry')
 
 // ── agent-v3 session_id 轮次上限（4000105）──────────────────────────────
 mode = 'text'
