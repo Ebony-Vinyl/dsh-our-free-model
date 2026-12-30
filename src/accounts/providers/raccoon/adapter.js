@@ -34,6 +34,7 @@ import {
   shouldRotate,
   thinkingType,
 } from './product.js'
+import { normalizeRaccoonToolParameters } from './protocol.js'
 
 function throwIfAccountRestricted(payload, status) {
   if (payload instanceof AccountError && payload.code === 'ACCOUNT_RESTRICTED') throw payload
@@ -47,6 +48,16 @@ const CLIENT_HEADERS = Object.freeze({
   'X-Raccoon-Language': 'zh',
   'X-Client-Platform': 'desktop',
 })
+
+function normalizeTools(tools) {
+  if (!Array.isArray(tools)) return tools
+  return tools.map(tool => {
+    if (tool === null || typeof tool !== 'object') return tool
+    if (tool.inputSchema !== undefined) return { ...tool, inputSchema: normalizeRaccoonToolParameters(tool.inputSchema) }
+    if (tool.parameters !== undefined) return { ...tool, parameters: normalizeRaccoonToolParameters(tool.parameters) }
+    return tool
+  })
+}
 
 /**
  * Create the adapter.
@@ -155,6 +166,7 @@ export function createRaccoonAdapter(deps) {
     const thinking = input.thinking ?? DEFAULT_THINKING
     yield* channel.stream({
       ...input,
+      ...(input.tools === undefined ? {} : { tools: normalizeTools(input.tools) }),
       extra: { ...(input.extra ?? {}), extra_body: { thinking: { type: thinkingType(thinking) } } },
     })
   }
