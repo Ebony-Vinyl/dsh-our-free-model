@@ -34,7 +34,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { externalUrl, openExternal } from './src/open-external.js'
 import { findBunExecutable } from './src/bun-fetch.js'
-import { ROUTE_LABELS, ROUTE_MAIN, ROUTE_REGION, createAccountChannelBridge } from './src/adapter.js'
+import { ROUTE_LABELS, ROUTE_MAIN, ROUTE_REGION, createAccountChannelBridge, createTopologyPublisher } from './src/adapter.js'
 import {
   DATA_DIR_NAME, resolveDshHome, publicModelVisibility, validateModelVisibility,
   visibilityLaneOf, isModelHiddenByGroup, isModelHiddenByLane, isModelHiddenByAllowlist,
@@ -827,7 +827,10 @@ export function apply(ctx, config) {
     openAiModelRows: () => visibleModelRows(openAiMediaRows(publicModelRows(), state(), eacModels), eacAuth.cached(), state().catalog),
   }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
+  const initialRoutes = [ROUTE_MAIN, ROUTE_REGION]
+  const topology = createTopologyPublisher(ctx, initialRoutes, next => registration.replace(next))
   ctx.on?.('llm/adapters-updated', () => {
+    if (disposed || topology.consumeEcho()) return
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
     void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model: native TRAE model catalog refresh failed (${error.code ?? 'CATALOG_FAILED'})`))
   })
@@ -846,7 +849,7 @@ export function apply(ctx, config) {
 
   // ── registration ────────────────────────────────────────────────────────────
   const routes = () => Object.keys(state().membership)
-  const registration = ctx.llm.registerAdapter([ROUTE_MAIN, ROUTE_REGION], adapter)
+  const registration = ctx.llm.registerAdapter(initialRoutes, adapter)
   ctx.llm.registerConfigurableProviders?.([
     { provider: ROUTE_MAIN, displayName: ROUTE_LABELS[ROUTE_MAIN], settingsNs: ctx.fiber?.entry?.options?.id ?? name, settingsPath: [] },
   ])
@@ -871,9 +874,7 @@ export function apply(ctx, config) {
       }))
   })
 
-  ctx.on?.('loader/volatile-update', () => {
-    registration.replace(routes())
-  })
+  ctx.on?.('loader/volatile-update', emitTopology)
 
   /**
    * A freshly started outlet needs a moment before its nodes carry traffic: the
@@ -2248,11 +2249,9 @@ export function apply(ctx, config) {
   if (!managed && releaseAnnouncements.pendingVersion !== '') void releaseAnnouncements.refresh()
 
   function emitTopology() {
-    // The composer refreshes on the host LLM service's own notification.
-    // `ctx.emit` from this plugin fiber is not that notification.
-    try { ctx.llm?.emitAdaptersUpdated?.() } catch { /* composition has no llm method */ }
-    try { ctx.emit?.('llm/adapters-updated') } catch { /* no listener surface */ }
-    registration.replace(routes())
+    if (disposed) return
+    const warn = error => logger.warn?.(`our-free-model: catalog notification failed (${error?.message ?? error})`)
+    try { topology.publish(routes())?.catch?.(warn) } catch (error) { warn(error) }
   }
 }
 

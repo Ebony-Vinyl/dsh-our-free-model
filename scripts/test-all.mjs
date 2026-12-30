@@ -397,6 +397,7 @@ const suites = [
   ['combo-advance', 'combo-advance-test.mjs', []],
   ['account-channel-routing', 'account-channel-routing-test.mjs', []],
   ['account-channel-model', 'account-channel-model-test.mjs', []],
+  ['catalog-announcement-loop', 'catalog-announcement-loop-test.mjs', []],
   ['prompt-saver', 'prompt-saver-test.mjs', []],
   ['anthropic', 'anthropic-test.mjs', []],
   ['eac-multimodal', 'eac-multimodal-test.mjs', []],

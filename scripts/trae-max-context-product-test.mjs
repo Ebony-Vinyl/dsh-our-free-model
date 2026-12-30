@@ -117,7 +117,14 @@ async function mountProduct(t, candidate) {
   ctx.on = (name, listener) => { if (name === event) host.notify = listener }
   // Bound feedback on a broken implementation so it cannot starve the test runner.
   const echo = () => { if (++echoes < 16) host.notify() }
-  ctx.llm.emitAdaptersUpdated = echo
+  const register = ctx.llm.registerAdapter
+  ctx.llm.registerAdapter = (...args) => {
+    const handle = register(...args)
+    const replace = handle.replace
+    handle.replace = next => { replace(next); ctx.llm.emitAdaptersUpdated() }
+    return handle
+  }
+  ctx.llm.emitAdaptersUpdated = () => ctx.emit(event)
   ctx.emit = name => {
     if (name !== event) return
     host.broadcasts += 1
