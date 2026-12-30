@@ -47,10 +47,10 @@ const LANE_QUOTA_DEFAULT_MS = 6 * 60 * 60 * 1000
  */
 const LANE_QUOTA_MAX_MS = 30 * 60 * 1000
 
-/** Clamp an upstream-requested window into `(0, LANE_QUOTA_MAX_MS]`. */
+/** Clamp a quota cooldown window (including the default) into `(0, LANE_QUOTA_MAX_MS]`. */
 function laneWindowFor(retryAfterMs) {
   const asked = Number(retryAfterMs)
-  if (!Number.isFinite(asked) || asked <= 0) return LANE_QUOTA_DEFAULT_MS
+  if (!Number.isFinite(asked) || asked <= 0) return Math.min(LANE_QUOTA_DEFAULT_MS, LANE_QUOTA_MAX_MS)
   return Math.min(Math.trunc(asked), LANE_QUOTA_MAX_MS)
 }
 
