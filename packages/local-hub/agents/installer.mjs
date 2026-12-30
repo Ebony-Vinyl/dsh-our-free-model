@@ -20,6 +20,8 @@ const LIBRARY_RESOURCES = Object.freeze({
   instructions: Object.freeze({ kind: 'prompt', name: 'ofm-mouth-eyes-instructions' }),
 })
 
+const ownsResource = row => Object.values(LIBRARY_RESOURCES).some(item => item.kind === row.kind && item.name === row.name)
+
 /** Only fixed installation paths can enter a shell-based Claude hook. All
  * payload content arrives on stdin. Refuse shell metacharacters in paths. */
 function hookCommand(argv, platform) {
@@ -43,16 +45,31 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
       history.set(row.agentId, row.receipts.map(receipt => {
         if (!receipt || typeof receipt.id !== 'string' || !/^[a-f0-9-]{36}$/.test(receipt.id)) fail('CONFIG_RECOVERY_REQUIRED')
         const resourceIds = receipt.resourceIds ?? []
-        if (!Array.isArray(resourceIds) || resourceIds.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))) fail('CONFIG_RECOVERY_REQUIRED')
+        if (!Array.isArray(resourceIds) || resourceIds.length > 6 || new Set(resourceIds).size !== resourceIds.length || resourceIds.some(id => typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))) fail('CONFIG_RECOVERY_REQUIRED')
+        const client = receipt.clientId ?? row.agentId.slice('workbench-'.length)
+        if (receipt.library === true && row.agentId !== `workbench-${client}`) fail('CONFIG_RECOVERY_REQUIRED')
+        const restore = receipt.restore ?? []
+        if (!Array.isArray(restore) || restore.length > 6) fail('CONFIG_RECOVERY_REQUIRED')
+        const restored = restore.map(row => {
+          if (!row || typeof row !== 'object' || Array.isArray(row)
+            || typeof row.id !== 'string' || !/^[a-f0-9-]{36}$/.test(row.id)
+            || typeof row.clientId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(row.clientId)
+            || !['mcp', 'prompt'].includes(row.kind) || typeof row.name !== 'string' || typeof row.content !== 'string'
+            || receipt.library !== true || row.clientId !== client || !ownsResource(row)
+            || typeof row.enabled !== 'boolean') fail('CONFIG_RECOVERY_REQUIRED')
+          return structuredClone(row)
+        })
+        if (new Set(restored.map(item => item.id)).size !== restored.length
+          || new Set(restored.map(item => item.name)).size !== restored.length) fail('CONFIG_RECOVERY_REQUIRED')
         const clientId = typeof receipt.clientId === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(receipt.clientId) ? receipt.clientId : undefined
-        return { id: receipt.id, library: receipt.library === true, ...(clientId ? { clientId } : {}), resourceIds }
+        return { id: receipt.id, library: receipt.library === true, ...(clientId ? { clientId } : {}), resourceIds, ...(restored.length ? { restore: restored } : {}) }
       }))
     }
     loaded = true
   }
   async function persist() {
     await ctx.store?.write('state', 'agents.json', { schemaVersion: 1, agents: [...history].map(([agentId, receipts]) => ({ agentId,
-      receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.library && row.clientId ? { clientId: row.clientId } : {}), ...(row.library ? { resourceIds: row.resourceIds ?? [] } : {}) })) })) })
+      receipts: receipts.map(row => ({ id: row.id, library: Boolean(row.library), ...(row.library && row.clientId ? { clientId: row.clientId } : {}), ...(row.library ? { resourceIds: row.resourceIds ?? [], ...(Array.isArray(row.restore) && row.restore.length ? { restore: row.restore } : {}) } : {}) })) })) })
   }
   async function writerFor(target) {
     const paths = [...new Set(Object.values(target.configPaths))]
@@ -214,6 +231,14 @@ export function createAgentInstaller(ctx, { resolveTarget, bridge, workbench, li
         // to native mode (or is no longer AUTO/detected) can still be undone.
         const clientId = receipt.clientId ?? (agentId.startsWith('workbench-') ? agentId.slice('workbench-'.length) : '')
         if (!clientId) fail('CONFIG_RECOVERY_REQUIRED')
+        const current = library.list().resources
+        for (const item of current) {
+          const backup = receipt.restore?.find(row => row.id === item.id)
+          if (!backup && !receipt.resourceIds.includes(item.id)) continue
+          if (item.clientId !== clientId || !ownsResource(item)
+            || (backup && (backup.kind !== item.kind || backup.name !== item.name
+              || (!receipt.resourceIds.includes(item.id) && (backup.content !== item.content || backup.enabled !== item.enabled))))) fail('CONFIG_RECOVERY_REQUIRED')
+        }
         await library.rollbackAgentResources({ clientId, resourceIds: receipt.resourceIds, restore: receipt.restore ?? [] })
         continue
       }
