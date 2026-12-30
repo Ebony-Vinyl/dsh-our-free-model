@@ -217,7 +217,12 @@ assert.equal(JSON.parse(JSON.parse(body.run_context.base_render_context.render_c
 assert.deepEqual(body.run_context.capabilities.available_tool_list, [])
 assert.equal(body.history_id_list.length, 0)
 const vars = JSON.parse(body.run_context.base_render_context.render_context.variables)
-assert.equal(vars.input, prompt0)
+// The prompt must not be duplicated into render_context.variables: upstream
+// only reads input.user_message, and every extra copy eats into the ~1.6 MB
+// request-body limit (1,599,442 B passes, 1,608,817 B gets 4026). Keeping one
+// copy tripled the usable context (≈174k → ≈522k CJK characters).
+assert.equal(vars.input, undefined, 'variables.input must not duplicate the prompt')
+assert.equal(vars.raw_input, undefined, 'variables.raw_input must not duplicate the prompt')
 assert.equal(vars.unique_user_id, headers.get('x-device-id'))
 assert.equal(chunks.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'v5-ok')
 assert.equal(chunks.find(c => c.type === 'block-end' && c.block?.type === 'reasoning')?.block?.text, 'thinking')
@@ -728,7 +733,7 @@ for (const response of [
   assert.deepEqual(limited.calls, [])
 }
 
-const { buildAgentV5Body, declaredAgentV5Tools, estimateAgentV5Tokens } = await import('../vendor/channel-pack/src/trae-agent-v5.ts')
+const { buildAgentV5Body, declaredAgentV5Tools, estimateAgentV5Tokens, TRAE_AGENT_V5_INPUT_TOKEN_BUDGET } = await import('../vendor/channel-pack/src/trae-agent-v5.ts')
 const budgetTools = declaredAgentV5Tools([{ ...tool, description: '测'.repeat(60_000) }])
 const budgetBody = buildAgentV5Body({
   identity: { deviceId: 'fixture' }, model, system: 'important'.repeat(30_000),
@@ -737,7 +742,12 @@ const budgetBody = buildAgentV5Body({
 const trimmed = budgetBody.input.user_message.messages[0].text_content
 assert.ok(trimmed.startsWith('important'.repeat(30_000)))
 assert.match(trimmed, /end\n\n\[System note:/)
-assert.ok(estimateAgentV5Tokens(trimmed) + estimateAgentV5Tokens(JSON.stringify(budgetBody.run_context.capabilities)) <= 180_000)
+// The trimmed transcript must stay inside the upstream token ceiling
+// (measured: 106,009 local-estimate tokens pass, 108,009 get 4026).
+assert.ok(estimateAgentV5Tokens(trimmed) + estimateAgentV5Tokens(JSON.stringify(budgetBody.run_context.capabilities)) <= TRAE_AGENT_V5_INPUT_TOKEN_BUDGET)
+// The request body must stay inside the upstream byte ceiling
+// (measured: 1,599,442 B passes, 1,608,817 B get 4026).
+assert.ok(Buffer.byteLength(JSON.stringify(budgetBody), 'utf8') <= 1_600_000)
 
 // Actual cross-origin redirect with loopback fixtures only. A 307 would forward
 // X-Ide-Token, X-Cloudide-Token and the POST body if default fetch were used.

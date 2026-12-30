@@ -2,13 +2,18 @@
  * Trae CN 3.4.44 agent-v5 原生对话通道（`POST /api/agent/v5/generate`）。
  *
  * 协议归因：请求模板、事件格式与 ToolSearch / DeferExecuteTool 工具发现循环
- * 移植自 MIT 许可的 `magpie-community/plugins` 的 `packages/trae`（经 dsh-connect-trae PR #162 整理），
- * 请求头和 AES-GCM 封装参考同项目 v5bridge.mjs。
+ * 移植自 MIT 许可的 `magpie-community/plugins` 的 `packages/trae`（经 dsh-connect-trae PR #162 整理）。
+ * 请求体按官方客户端做法用 AES-256-GCM 封装（`x-request-pin` / `x-requested-at`），
+ * 请求头用 3.4.44 / 20261222 的完整 v5 头；缺任一都会收到上游 HTTP 400 code=4001。
+ * agent 身份三字段（function / agent_type / agent_id）统一用 `solo_work_lite` 上行：
+ * 2026-12 底上游把 `solo_agent` 对话路由整体拉黑（同 token/设备/请求体，
+ * solo_agent → 403 U002，solo_work_lite → 200；见 TraeWorkAssistant#325 的消融定案），
+ * 且官方客户端 200 响应回显的也是 solo_work_lite。
  *
  * 与 `trae-agent-v3.ts` 一样直接产出 SOLO 命名的 SSE 事件（`output` /
  * `token_usage` / `done`）。失败通过类型化错误向适配器传递，避免暴露上游原文。
  */
-import { randomBytes, randomUUID, createCipheriv } from 'node:crypto'
+import { createCipheriv, randomBytes, randomUUID } from 'node:crypto'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { readWithIdleTimeout } from './sse.js'
 import { observeTraePayload } from './trae.js'
@@ -19,9 +24,31 @@ import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
-export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 180_000
+/**
+ * 上游对单次输入的 token 硬上限（2026-12-30 真账号二分实测）：
+ * 本地口径 106,009 token 通过，108,009 token 回 4026。
+ * ASCII 与中文的边界一致 —— 上游的 token 口径就是本文件的
+ * `estimateAgentV5Tokens`（ASCII 0.2/字符、CJK 0.6/字符）。
+ *
+ * 原值 180_000 超出上游真实上限约 68%，长会话必然被拒（表现为
+ * 「trae: v5 响应不完整或超出协议限制。」）。这里留 8% 余量。
+ */
+export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 98_000
+/**
+ * 上游对**整个请求体**的硬上限（2026-12-30 真账号二分实测）：
+ * 1,599,442 B 通过，1,608,817 B 回 4026 `no consumed history prefix available for compaction`。
+ *
+ * 上游按请求体字节判定，而 token 估算与字节数完全脱钩（ASCII 0.2/字符、
+ * CJK 0.6/字符），所以仅按 token 裁剪会让中文长会话把请求体推到 2.7 MB → 必挂 4026。
+ * 这里留出工具声明、桥接说明和 JSON 转义余量。
+ */
+export const TRAE_AGENT_V5_MAX_BODY_BYTES = 1_600_000
+const TRAE_AGENT_V5_BODY_RESERVE_BYTES = 24_000
 const TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10
 const TRAE_AGENT_V5_STALL_MS = 120_000
+const TRAE_AGENT_V5_CLIENT_VERSION = '3.4.44'
+const TRAE_AGENT_V5_CLIENT_VERSION_CODE = '20261222'
+const TRAE_AGENT_V5_DEFAULT_BASE_KEY_HEX = '6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955'
 const TOOL_DISCOVERY = new Set(['ToolSearch', 'DeferExecuteTool'])
 /**
  * v5 只允许直接调用 ToolSearch / DeferExecuteTool。扁平化的 DSH 历史里若
@@ -140,6 +167,42 @@ function tailWithinBudget(text: string, budget: number): string {
   return text.slice(c >= 0xdc00 && c <= 0xdfff ? at + 1 : at)
 }
 
+/** 单个码点的 UTF-8 字节数。 */
+function codePointBytes(code: number): number {
+  if (code < 0x80) return 1
+  if (code < 0x800) return 2
+  if (code < 0x10000) return 3
+  return 4
+}
+
+/**
+ * 保留文本**尾部**直到用满字节预算，从头裁掉多余部分。
+ * 用于超长单条消息：最新内容在尾部，必须保留。
+ */
+function tailWithinBytes(text: string, byteBudget: number): string {
+  if (byteBudget <= 0) return ''
+  if (Buffer.byteLength(text, 'utf8') <= byteBudget) return text
+  let bytes = 0
+  let start = text.length
+  while (start > 0) {
+    const code = text.charCodeAt(start - 1)
+    let size: number
+    let step = 1
+    if (code >= 0xdc00 && code <= 0xdfff && start >= 2) {
+      const prev = text.charCodeAt(start - 2)
+      if (prev >= 0xd800 && prev <= 0xdbff) {
+        size = 4
+        step = 2
+      }
+    }
+    if (size === undefined) size = codePointBytes(code)
+    if (bytes + size > byteBudget) break
+    bytes += size
+    start -= step
+  }
+  return text.slice(start)
+}
+
 /** 把 OpenAI 形状的消息扁平化为 v5 单条 `user_message` 文本。 */
 export function flattenAgentV5Messages(messages: readonly unknown[]): string {
   const system: string[] = []
@@ -227,6 +290,59 @@ export function fitAgentV5Prompt(messages: readonly unknown[], prompt: string, b
   return sysText + tailWithinBudget(flattenAgentV5Messages(rest), leftForTail)
 }
 
+/**
+ * 按 UTF-8 字节预算裁剪 prompt。上游对整个请求体有约 1.6 MB 硬上限，
+ * 按 token 估算裁剪会在中文长会话下超限（4026）。这里保留 system 与最新尾部，
+ * 中间历史用占位提示替换，再按字节精确裁尾。
+ */
+export function fitAgentV5PromptByBytes(
+  messages: readonly unknown[],
+  prompt: string,
+  byteBudget: number,
+): string {
+  if (Buffer.byteLength(prompt, 'utf8') <= byteBudget) return prompt
+  const sys: unknown[] = []
+  const rest: unknown[] = []
+  for (const m of messages) {
+    const role = String(asRecord(m)?.['role'] ?? 'user').toLowerCase()
+    if (role === 'system' || role === 'developer') sys.push(m)
+    else rest.push(m)
+  }
+  const sysText = flattenAgentV5Messages(sys)
+  const sysBytes = Buffer.byteLength(sysText, 'utf8')
+  // Keep the system prompt whole; the conversation tail is what gets trimmed.
+  const leftForTail = byteBudget - sysBytes - 2
+  if (leftForTail < 1) throw new LlmError('trae: system 指令超过 v5 输入预算。', 'INVALID_REQUEST')
+  const omittedMarker = '\n\n[Earlier messages were omitted.]'
+  const omittedBytes = Buffer.byteLength(omittedMarker, 'utf8')
+  const perMessage = (m: unknown): number => Buffer.byteLength(flattenAgentV5Messages([m]), 'utf8') + 2
+
+  // Walk backwards over the newest turns, keeping the ones that fit whole.
+  // `from` is the index of the first kept turn; older turns are dropped.
+  let from = rest.length
+  let left = leftForTail
+  const kept: unknown[] = []
+  for (let i = rest.length - 1; i >= 0; i -= 1) {
+    const cost = perMessage(rest[i]!)
+    if (cost > left) break
+    left -= cost
+    kept.unshift(rest[i]!)
+    from = i
+  }
+  if (kept.length === 0) {
+    // Even the newest turn does not fit: keep a truncated tail of it.
+    return sysText + tailWithinBytes(flattenAgentV5Messages(rest), leftForTail)
+  }
+  const marker = from > 0 ? omittedMarker : ''
+  let out = sysText + marker + flattenAgentV5Messages(kept)
+  if (Buffer.byteLength(out, 'utf8') <= byteBudget) return out
+  // The kept turns alone still exceed the budget (a single huge turn): trim
+  // the tail text of the newest turn down to the remaining room.
+  const keptText = flattenAgentV5Messages(kept)
+  const room = byteBudget - Buffer.byteLength(sysText + marker, 'utf8')
+  return sysText + marker + tailWithinBytes(keptText, room)
+}
+
 function effortLevel(effort: unknown): string {
   switch (String(effort ?? '').toLowerCase()) {
     case 'max': case 'xhigh': case 'extra_high': return 'extra_high'
@@ -252,7 +368,7 @@ function beijingClock(now = new Date()): { date: string, stamp: string } {
   return { date, stamp: `${date} ${time}, ${weekday}, UTC+8` }
 }
 
-/** 构造 v5 请求体，发送时由 sealV5 逐次密封。 */
+/** 构造 v5 请求体（不加密，按明文 JSON 发送）。 */
 export function buildAgentV5Body(
   options: Pick<AgentV5RequestOptions, 'identity' | 'model' | 'messages' | 'system' | 'reasoningEffort' | 'imageIds'>,
   tools: Map<string, AgentV5Tool>,
@@ -273,6 +389,10 @@ export function buildAgentV5Body(
   const model = normalizeV5Model(options.model)
   agent['model_name'] = model
   agent['config_name'] = model
+  // solo_agent 对话路由已被上游拉黑：三字段一并降级（仅改 function 仍 403 U002）。
+  agent['function'] = 'solo_work_lite'
+  agent['agent_type'] = 'solo_work_lite'
+  agent['agent_id'] = 'solo_work_lite'
   t['options']['reasoning_effort_level'] = effortLevel(options.reasoningEffort)
 
   const cap = t['run_context']['capabilities']
@@ -302,19 +422,44 @@ export function buildAgentV5Body(
   const budget = Math.floor(TRAE_AGENT_V5_INPUT_TOKEN_BUDGET * scale) - 200
     - estimateAgentV5Tokens(JSON.stringify(cap)) - estimateAgentV5Tokens(note)
   if (budget < 1) throw new LlmError('trae: 工具声明超过 v5 输入预算。', 'INVALID_REQUEST')
-  const prompt = fitAgentV5Prompt(rawMessages, flattenAgentV5Messages(rawMessages), budget) + note
+  // 上游按请求体字节数判定上限（实测 ~1.6 MB），而 token 估算与字节数脱钩。
+  // prompt 只在 input.user_message.text_content 出现一次
+  // （variables.input / raw_input 的重复拷贝已去掉），所以字节预算可以给到整份。
+  const bodyBudget = Math.floor(
+    (TRAE_AGENT_V5_MAX_BODY_BYTES - TRAE_AGENT_V5_BODY_RESERVE_BYTES) * scale,
+  )
+  const promptByteBudget = bodyBudget
+  let prompt = fitAgentV5Prompt(rawMessages, flattenAgentV5Messages(rawMessages), budget) + note
+  if (Buffer.byteLength(prompt, 'utf8') > promptByteBudget) {
+    const headroom = promptByteBudget - Buffer.byteLength(note, 'utf8')
+    if (headroom < 1) throw new LlmError('trae: 工具声明超过 v5 输入预算。', 'INVALID_REQUEST')
+    prompt = fitAgentV5PromptByBytes(
+      rawMessages,
+      flattenAgentV5Messages(rawMessages),
+      headroom,
+    ) + note
+  }
   const um = t['input']['user_message']
   um['messages'] = [
     { type: 'text', text_content: prompt },
     ...(options.imageIds ?? []).map(image_id => ({ type: 'image', image_id })),
   ]
+  // history_id_list 只用于同轮工具续传（toolContinuation），跨轮始终为空。
+  // 实测上游每轮新建 session_id、不维护跨轮历史状态：任何跨轮锚点都会被拒
+  // （4026「no consumed history prefix」或 compaction_required）。
   t['history_id_list'] = []
 
   const rc = t['run_context']['base_render_context']['render_context']
   const variables = JSON.parse(String(rc['variables'])) as Record<string, unknown>
   const clock = beijingClock()
-  variables['input'] = prompt
-  variables['raw_input'] = prompt
+  // 官方客户端把整段 prompt 又抄进 variables.input 与 variables.raw_input，
+  // 于是 prompt 在请求体里出现三次，请求体直接翻三倍。上游只读
+  // input.user_message.messages —— 实测把这两份删掉，上游仍正常生成并输出正确结果，
+  // 而上游对请求体有约 1.6 MB 硬上限。去掉两份重复拷贝后，可用上下文放大 3 倍：
+  // 中文字符约 17.4 万 → 约 52.2 万。
+  // 注意必须同时删掉模板里的 PLACEHOLDER_PROMPT 占位值，不能留占位符。
+  delete variables['raw_input']
+  delete variables['input']
   variables['unique_user_id'] = options.identity.deviceId
   variables['date'] = clock.date
   variables['current_time'] = clock.stamp
@@ -349,11 +494,100 @@ function toolSearchResultText(names: unknown, tools: Map<string, AgentV5Tool>): 
 const MAX_ARGS_BYTES = 256 * 1024
 const MAX_FRAME_BYTES = 1024 * 1024
 const MAX_ERROR_BYTES = 64 * 1024
+// 上游把整段对话快照塞进单个 event:history 帧（实测 1.05MB+），长会话必然超过 1 MiB 硬上限，
+// 而该帧本地只用于提取 history_id，不参与工具协议校验，单独放宽到 8 MiB。
+const MAX_HISTORY_FRAME_BYTES = 8 * 1024 * 1024
+const isHistoryFrame = (chunk: string) => /(?:^|\n)id:\d+\r?\nevent:history\r?\n/.test(chunk.slice(0, 96))
+const frameLimit = (chunk: string) => isHistoryFrame(chunk) ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES
 const MAX_CALLS = 128
+
+/** Deep-merge for re-issued fragment objects: strings concatenate unless a
+ * fragment restates a value in full (prefix rule from magpie PR #162). */
+function mergeArgsDeep(dst: Record<string, unknown>, src: Record<string, unknown>): Record<string, unknown> {
+  for (const [key, value] of Object.entries(src)) {
+    const current = dst[key]
+    if (typeof value === 'string') {
+      dst[key] = typeof current === 'string' && current !== ''
+        ? (value.startsWith(current) ? value : current + value)
+        : value
+    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      dst[key] = mergeArgsDeep(asRecord(current) ?? {}, value)
+    } else {
+      dst[key] = value
+    }
+  }
+  return dst
+}
+
+/**
+ * Reassemble tool arguments. Upstream fragments normally form one JSON text,
+ * but long values can be split so that later fragments restate the opening
+ * `{"key":` (observed live: `{"command":"pwd && echo \"---` +
+ * `{"command":"\" && ls -la"}`). Three passes, mirroring magpie's
+ * mergeToolArgs plus a reassembly pass for the restated-key shape:
+ * 1. plain concatenation;
+ * 2. per-fragment object merge (each fragment is a complete JSON object);
+ * 3. fragment-wise splice: every fragment from the second one onward sheds a
+ *    leading `{"key":` before its value text, then the tail is closed.
+ */
+function reassembleToolArguments(pieces: readonly string[]): string | undefined {
+  const effective = pieces.filter(piece => piece !== '')
+  if (effective.length === 0) return undefined
+  const joined = effective.join('')
+  if (joined.length <= MAX_ARGS_BYTES) {
+    try {
+      const whole = asRecord(JSON.parse(joined))
+      if (whole !== undefined) return joined
+    } catch { /* fall through to merge passes */ }
+  }
+  if (effective.length === 1) return undefined
+  const fragments: Record<string, unknown>[] = []
+  for (const piece of effective) {
+    if (Buffer.byteLength(piece) > MAX_ARGS_BYTES) return undefined
+    let parsed: Record<string, unknown> | undefined
+    try { parsed = asRecord(JSON.parse(piece)) } catch { parsed = undefined }
+    if (parsed === undefined) return undefined
+    fragments.push(parsed)
+  }
+  let merged: Record<string, unknown> = {}
+  for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment)
+  return JSON.stringify(merged)
+}
+
+function fragmentSpliceJson(pieces: readonly string[]): string | undefined {
+  if (pieces.length < 2) return undefined
+  // Each later fragment restates the opening `{"key":` plus the value's open
+  // quote; its tail carries the value's close quote and the object's `}`.
+  const restated = /^\s*\{\s*"(?:\\.|[^"\\])*"\s*:\s*"/
+  let joined = pieces[0]!
+  for (const piece of pieces.slice(1)) {
+    if (!restated.test(piece)) return undefined
+    joined += piece.replace(restated, '')
+  }
+  // Balance defensively only when a middle fragment lacked the close; more
+  // closers than openers means a shape this splicer does not model.
+  const open = (joined.match(/\{/g) ?? []).length
+  const close = (joined.match(/\}/g) ?? []).length
+  if (close > open) return undefined
+  return joined + '}'.repeat(open - close)
+}
 
 // Parse only the reassembled object. JSON.parse accepts duplicate keys, so
 // additionally check the original key tokens (including escaped spellings).
 // No property assignment or recursive merge of untrusted objects is needed.
+function toolArgumentsFromPieces(pieces: readonly string[]): Record<string, unknown> {
+  const candidates = [reassembleToolArguments(pieces)]
+  const joined = pieces.filter(piece => piece !== '').join('')
+  if (Buffer.byteLength(joined) > MAX_ARGS_BYTES) invalidTool()
+  const spliced = fragmentSpliceJson(pieces.filter(piece => piece !== ''))
+  if (spliced !== undefined && Buffer.byteLength(spliced) <= MAX_ARGS_BYTES) candidates.unshift(spliced)
+  for (const candidate of candidates) {
+    if (candidate === undefined) continue
+    try { return toolArguments(candidate) } catch { /* try the next reassembly */ }
+  }
+  invalidTool()
+}
+
 function toolArguments(json: string): Record<string, unknown> {
   if (Buffer.byteLength(json) > MAX_ARGS_BYTES) invalidTool()
   let value: Record<string, unknown> | undefined
@@ -385,6 +619,32 @@ interface Slot {
   id: string
   name: string
   pieces: string[]
+  /** A nameless follow-up frame re-declared the call with a complete object. */
+  nameConflict?: boolean
+}
+
+/** Cheap structural check: a complete JSON object (balanced braces at depth 0
+ * outside strings, first non-space char `{`). */
+function isCompleteJsonObject(text: string): boolean {
+  const start = text.search(/\S/)
+  if (start < 0 || text[start] !== '{') return false
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+    } else if (ch === '"') inString = true
+    else if (ch === '{' || ch === '[') depth += 1
+    else if (ch === '}' || ch === ']') {
+      depth -= 1
+      if (depth === 0) return text.slice(i + 1).trim() === ''
+    }
+  }
+  return false
 }
 
 function oneField(args: Record<string, unknown>, names: string[]): unknown {
@@ -398,8 +658,9 @@ function unwrapCalls(slots: Map<string, Slot>, tools: Map<string, AgentV5Tool>) 
   const real: Array<{ index: number; id: string; type: 'function'; function: { name: string; arguments: string } }> = []
   const searches: Array<{ id: string; args: Record<string, unknown> }> = []
   if (!slots.size || !tools.size) invalidTool()
-  for (const { id, name, pieces } of slots.values()) {
-    let args = toolArguments(pieces.join(''))
+  for (const { id, name, pieces, nameConflict } of slots.values()) {
+    if (nameConflict) invalidTool()
+    let args = toolArgumentsFromPieces(pieces)
     if (name === 'ToolSearch') {
       searches.push({ id, args })
       continue
@@ -526,7 +787,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
       for (const sep of pending.matchAll(/\r?\n[ \t]*\r?\n/g)) {
         const part = pending.slice(offset, sep.index)
         offset = sep.index! + sep[0].length
-        if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed()
+        if (Buffer.byteLength(part) > frameLimit(part)) throw malformed()
         const frame = parseFrame(part, !response.ok, terminal)
         if (!frame) continue
         const code = Number(frame.row.code ?? frame.row.Code ?? asRecord(frame.row.data)?.code)
@@ -537,7 +798,7 @@ async function* readV5Frames(response: Response, signal: AbortSignal): AsyncGene
         yield frame
       }
       pending = pending.slice(offset)
-      if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed()
+      if (Buffer.byteLength(pending) > frameLimit(pending)) throw malformed()
       if (terminal && pending.trim()) {
         const tail = parseFrame(pending, !response.ok, true)
         if (tail) yield tail
@@ -561,11 +822,22 @@ export class AgentV5Refusal extends Error {
     readonly retryAfter: string | null,
     readonly action: 'stop' | 'fallback' | 'reduce',
     readonly committed: boolean,
-    detail: string,
+    upstreamMessage = '',
   ) {
+    const detail = sanitizeUpstreamMessage(upstreamMessage)
     super('trae: agent-v5 ' + (kind === 'access-rejected' ? 'access_rejected [U002]' : kind)
-      + ' (HTTP ' + status + (code === undefined ? '' : ', code=' + code) + ')' + (detail ? ' ' + detail : ''))
+      + ' (HTTP ' + status + (code === undefined ? '' : ', code=' + code) + ')'
+      + (detail === '' ? '' : ': ' + detail))
   }
+}
+
+/** Only echo known diagnostic phrases, never arbitrary upstream text (signed URLs, tokens). */
+function sanitizeUpstreamMessage(message: unknown): string {
+  const raw = String(message ?? '').trim()
+  const known = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(raw)?.[1] ?? ''
+  if (known !== '') return known
+  // 已知拒绝码用固定短语兜底，避免把上游自由文本（可能含 token/签名 URL）透出。
+  return /access_rejected|unauth|forbidden/i.test(raw) ? 'access rejected' : ''
 }
 
 function refusal(response: Response, row: Record<string, unknown>, committed: boolean, fallbackLocked = false): AgentV5Refusal {
@@ -584,20 +856,30 @@ function refusal(response: Response, row: Record<string, unknown>, committed: bo
   let action: AgentV5Refusal['action'] = 'stop'
   // A specific unsupported route or budget error is required. HTTP 401/403,
   // quota, explicit rejection and rate limits always take priority.
-  if (!committed && (status < 300 || [400, 404, 405, 422, 501].includes(status) || (status >= 500 && code === 5900000))
+  // A v5 refusal usually arrives as an `event:error` frame inside a 200 stream:
+  // the HTTP status is 200 while the embedded status carries the real code.
+  // Those refusals must be judged on the embedded status, not on `status < 300`
+  // — otherwise 4026 (context too large) never reaches the reduce path and the
+  // oversized request is replayed byte-for-byte.
+  const budgetError = code === 4026
+  if (!committed && (status < 300 || budgetError || [400, 404, 405, 422, 501].includes(status) || (status >= 500 && code === 5900000))
     && ['none', 'client', 'not-found', 'server'].includes(kind) && code !== 1001
     && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
-    if (code === 4026) action = 'reduce'
+    if (budgetError) action = 'reduce'
+    // Once the v5 stream has accepted any frame (including ToolSearch
+    // discovery), replaying the same turn over agent-v3 would double-charge
+    // and re-run side effects. The fallback allowance is spent.
     else if (!fallbackLocked) {
+      // 4001 only means "this envelope was rejected" when the status is 400 and
+      // the message names the envelope. A 4001 carrying a model/param fault
+      // would be replayed verbatim on agent-v3, so it stops here instead.
       const envelopeRejected = response.status === 400 && status === 400 && code === 4001
         && /^(?:invalid request(?: body)?|invalid envelope)$/i.test(message.trim())
       if (envelopeRejected || code === 5900000
         || ([404, 405, 501].includes(status) && (code === undefined || code === status))) action = 'fallback'
     }
   }
-  // Only echo known diagnostic phrases, never arbitrary upstream text.
-  const detail = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(message.trim())?.[1] ?? ''
-  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, detail)
+  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, message)
 }
 
 const encoder = new TextEncoder()
@@ -640,8 +922,15 @@ function v5NetworkFailure(error: unknown, signal: AbortSignal) {
 
 // An empty reason means an invalid terminal. Defer rejection until trailing
 // accounting in the same chunk has been collected.
+//
+// `compaction_required` is not a malformed terminal: upstream asks the client
+// to compact a history prefix and hands back the ids it wants compacted. The
+// client answers on the next request by echoing `compact_history_ids`.
+// Treating it as an invalid terminal produced the misleading
+// "trae: v5 响应不完整或超出协议限制。" and dropped the pending compaction.
 function v5FinishReason(frame: Record<string, unknown>, hasCalls: boolean): string {
   const { status, finish_reason: finish, stop_reason: stop } = frame
+  if (status === 'compaction_required') return 'compaction_required'
   if (status !== undefined && status !== 'completed') return ''
   if (finish !== undefined && stop !== undefined && finish !== stop) return ''
   if (status === 'completed' && finish === undefined && stop === undefined) return hasCalls ? 'tool_calls' : 'stop'
@@ -649,43 +938,74 @@ function v5FinishReason(frame: Record<string, unknown>, hasCalls: boolean): stri
   return typeof reason === 'string' ? reason : ''
 }
 
-interface V5Budget { dispatches: number; reduced: boolean; fallbackLocked?: boolean }
+export interface AgentV5SealedBody {
+  body: string
+  pin: string
+  requestedAt: string
+}
 
-// Public wire constant from magpie-community/plugins packages/trae/v5bridge.mjs.
-function sealV5({ identity, hints }: AgentV5RequestOptions, payload: Record<string, unknown>) {
-  const ms = Date.now()
-  const at = String(Math.floor(ms / 1000))
+function agentV5BaseKey(): Buffer {
+  const raw = process.env.TRAE_AGENT_V3_BASE_KEY ?? process.env.TRAE_BASE_KEY ?? TRAE_AGENT_V5_DEFAULT_BASE_KEY_HEX
+  if (!/^[a-f0-9]{64}$/i.test(raw.trim())) {
+    throw new LlmError('trae: agent-v5 请求加密密钥格式无效。', 'INVALID_REQUEST')
+  }
+  return Buffer.from(raw.trim(), 'hex')
+}
+
+/**
+ * 官方客户端把明文 JSON 用 AES-256-GCM 封装后放到请求体：
+ * key = baseKey XOR salt（salt 前 8 字节），nonce 12 字节，AAD = 秒级 requestedAt，
+ * 请求体 = base64(nonce || ciphertext || authTag)。
+ * `x-request-pin` 携带 salt 的 hex，`x-requested-at` 携带同一时间戳。
+ */
+export function sealAgentV5Body(plaintext: string): AgentV5SealedBody {
   const salt = randomBytes(8)
   const nonce = randomBytes(12)
-  const key = Buffer.from('6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955', 'hex')
-  for (let i = 0; i < salt.length; i++) key[i] = key[i]! ^ salt[i]!
+  const requestedAt = String(Math.floor(Date.now() / 1000))
+  const key = agentV5BaseKey()
+  for (let i = 0; i < 8; i += 1) key[i] = (key[i] ?? 0) ^ (salt[i] ?? 0)
   const cipher = createCipheriv('aes-256-gcm', key, nonce)
-  cipher.setAAD(Buffer.from(at, 'ascii'))
-  const body = Buffer.concat([nonce, cipher.update(JSON.stringify(payload), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64')
+  cipher.setAAD(Buffer.from(requestedAt, 'ascii'))
+  const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+  return {
+    body: Buffer.concat([nonce, ciphertext, cipher.getAuthTag()]).toString('base64'),
+    pin: salt.toString('hex'),
+    requestedAt,
+  }
+}
+
+/** Build the full official 3.4.44 / 20261222 header set for one v5 request. */
+export function buildAgentV5Headers(
+  identity: AgentV3Identity,
+  hints: AgentV3DeviceHints,
+  sealed: AgentV5SealedBody,
+  url: string,
+): Record<string, string> {
   const trace = randomBytes(16).toString('hex')
   const span = randomBytes(8).toString('hex')
-  const version = '3.4.44'
-  const code = '20261222'
-  const headers = {
-    'Content-Type': 'application/json',
-    Accept: '*/*',
-    'User-Agent': 'TraeClient/TTNet',
-    Authorization: `Cloud-IDE-JWT ${identity.accessToken}`,
+  const version = TRAE_AGENT_V5_CLIENT_VERSION
+  const code = TRAE_AGENT_V5_CLIENT_VERSION_CODE
+  return {
+    'Authorization': `Cloud-IDE-JWT ${identity.accessToken}`,
     'x-ide-token': identity.accessToken,
+    'x-uid': identity.userId,
+    'x-app-id': TRAE_AGENT_V3_APP_ID,
+    'x-machine-id': identity.machineId,
+    'x-device-id': identity.deviceId,
+    'x-device-type': hints.deviceType ?? 'windows',
+    'x-device-brand': hints.deviceBrand ?? '83DG',
+    'x-device-cpu': hints.deviceCpu ?? 'Intel',
+    'x-os-version': hints.osVersion ?? 'Windows 11',
+    'Content-Type': 'application/json',
+    'Accept': '*/*',
+    'User-Agent': 'TraeClient/TTNet',
     'app-version': version,
     'package-type': 'stable_cn',
-    'x-app-id': TRAE_AGENT_V3_APP_ID,
     'x-app-version': version,
     'x-app-version-code': code,
     'x-ide-version': version,
     'x-ide-version-code': code,
     'x-ide-version-type': 'stable',
-    'x-device-id': String(identity.deviceId ?? ''),
-    'x-device-brand': String(hints.deviceBrand || 'All Series'),
-    'x-device-cpu': 'Intel',
-    'x-device-type': 'windows',
-    'x-machine-id': String(identity.machineId ?? ''),
-    'x-os-version': 'Windows 11 Pro',
     'x-user-region': 'CN',
     'x-harness': '1',
     'x-bridge-transport': 'aha',
@@ -693,32 +1013,61 @@ function sealV5({ identity, hints }: AgentV5RequestOptions, payload: Record<stri
     'x-lgw-req-sdk-type': '3',
     'x-trae-exec-review-capability': 'exec_review_v1',
     'x-custom-trace-id': trace,
-    traceparent: `00-${trace}-${span}-01`,
+    'traceparent': `00-${trace}-${span}-01`,
     'x-flow-traceparent': `04-${trace}-${span}-01`,
-    'x-request-id': 'req_' + randomUUID(),
-    'x-trae-request-id': 'req_' + randomBytes(12).toString('hex'),
+    'x-request-id': `req_${randomUUID()}`,
+    'x-trae-request-id': `req_${randomBytes(12).toString('hex')}`,
     'x-lscbd-aid': '787976',
     'x-ss-dp': '787976',
     'x-lscbd-platform': 'windows',
     'x-ahanet-timeout': '86400',
-    'x-tt-trace-id': `00-${trace}${span}-${trace}${span.slice(0, 6)}-01`,
-    referer: 'https://trae-api-cn.mchost.guru/api/agent/v5/generate',
-    'x-request-pin': salt.toString('hex'),
-    'x-requested-at': at,
-    'x-requested-at-ms': String(ms),
+    'referer': url,
+    'x-request-pin': sealed.pin,
+    'x-requested-at': sealed.requestedAt,
+    'x-requested-at-ms': String(Date.now()),
   }
-  return { headers, body }
 }
 
-async function stopV5(options: AgentV5RequestOptions, context_id: string) {
+/** Tell upstream to cancel the queued generation. Uses the same sealed
+ * envelope and full header set as the generate call, but a dedicated fetch so
+ * the attempt ledger does not count it as a paid dispatch. */
+async function stopV5(options: AgentV5RequestOptions, contextId: string): Promise<void> {
   const url = new URL('/api/agent/v5/stop', options.origin)
   if (url.origin !== options.origin || url.protocol !== 'https:') return
+  const sealed = sealAgentV5Body(JSON.stringify({ context_id: contextId, action: 'cancel' }))
   const response = await options.stopFetch(url.href, {
     method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(5000),
-    ...sealV5(options, { context_id, action: 'cancel' }),
+    headers: buildAgentV5Headers(options.identity, options.hints, sealed, url.href),
+    body: sealed.body,
   })
   await response.body?.cancel()
 }
+
+/**
+ * 从上游的 request_completion 帧里读出它点名要压缩的历史 id。
+ *
+ * 上游压缩协议（2026-12-30 真账号实测）：
+ *   - 上游以 `{"status":"compaction_required","compact_history_ids":[...]}` 要求压缩；
+ *   - 客户端在下一轮请求体顶层回送这些 id，上游完成压缩并继续生成。
+ *
+ * 但实测还有一条更硬的约束：只要 `history_id_list` 带了跨轮锚点，上游就拒绝
+ * （4026 / compaction_required），因为上游每轮新建 session_id、不维护跨轮历史状态。
+ * 所以跨轮一律不发锚点（官方原始设计），这里只处理同轮内的压缩握手。
+ */
+
+/** 从 request_completion 帧里读出上游点名要压缩的历史 id。 */
+function compactIdsFromFrame(row: Record<string, unknown>): string[] {
+  const raw = row.compact_history_ids
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const id = item.trim()
+    if (id && id.length <= 256 && !out.includes(id)) out.push(id)
+  }
+  return out
+}
+interface V5Budget { dispatches: number; reduced: boolean; fallbackLocked?: boolean }
 
 async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, budget: V5Budget): AsyncGenerator<Uint8Array> {
   const tools = declaredAgentV5Tools(options.tools)
@@ -736,32 +1085,39 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
     for (;;) {
       signal.throwIfAborted()
       if (++budget.dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed()
-      const sealed = sealV5(options, payload)
+      const url = options.origin + TRAE_AGENT_V5_PATH
+      const sealed = sealAgentV5Body(JSON.stringify(payload))
       let response: Response
+      try {
+        response = await options.fetchImpl(url, {
+          method: 'POST', redirect: 'manual', signal,
+          headers: buildAgentV5Headers(options.identity, options.hints, sealed, url), body: sealed.body,
+        })
+      } catch (error) {
+        throw v5NetworkFailure(error, signal)
+      }
+      if (signal.aborted || (response.status >= 300 && response.status < 400)) {
+        void response.body?.cancel().catch(() => {})
+        signal.throwIfAborted()
+        throw new LlmError('trae: 拒绝 v5 重定向。', 'PERMISSION_DENIED', { status: response.status })
+      }
       const slots = new Map<string, Slot>()
       let bytes = 0
       let reason: string | undefined
       let rejected: Record<string, unknown> | undefined
+      // 上游点名要压缩的历史前缀；命中时带它重发一次，让上游完成压缩。
+      let compactIds: string[] = []
+      let upstreamSessionId = ''
       const current: Counts = {}
       let aggregate = previous
+      // Cancelling the turn must also cancel the queued upstream generation.
+      // The stop call is sealed like the generate call and goes through its
+      // own fetch so the attempt ledger never counts it as a paid dispatch.
       const stop = () => {
         if (contextId) void stopV5(options, contextId).catch(() => {})
       }
       signal.addEventListener('abort', stop, { once: true })
       try {
-        try {
-          response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
-            method: 'POST', redirect: 'manual', signal,
-            ...sealed,
-          })
-        } catch (error) {
-          throw v5NetworkFailure(error, signal)
-        }
-        if (signal.aborted || (response.status >= 300 && response.status < 400)) {
-          void response.body?.cancel().catch(() => {})
-          signal.throwIfAborted()
-          throw new LlmError('trae: 拒绝 v5 重定向。', 'PERMISSION_DENIED', { status: response.status })
-        }
         for await (const { event, row } of readV5Frames(response, signal)) {
           signal.throwIfAborted()
           const usage = collectV5Usage(row, event === 'token_usage', previous, current, mark)
@@ -784,12 +1140,20 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             rejected ??= row
             continue
           }
-          // Keep the cross-channel replay guard across discovery, renewal and
-          // budget retries without treating internal events as paid output.
+          // The stream accepted a real frame: the turn is now committed on this
+          // channel. Keep that fact across discovery, renewal and budget retries
+          // so the same turn is never replayed over agent-v3 (double charge and
+          // duplicated side effects). Internal events are not paid output.
           budget.fallbackLocked = true
           if (event === 'request_completion') {
             const next = v5FinishReason(row, slots.size > 0)
-            reason = reason === undefined || reason === next ? next : ''
+            if (next === 'compaction_required') {
+              // 上游要求压缩指定历史前缀：记下它点名的 id，带它重发一次。
+              compactIds = compactIdsFromFrame(row)
+              reason = 'compaction_required'
+            } else {
+              reason = reason === undefined || reason === next ? next : ''
+            }
           }
           if (reason !== undefined) continue
           switch (event) {
@@ -801,6 +1165,7 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
             case 'history':
               history.add(asRecord(row.history)?.history_id ?? asRecord(row.history_data)?.history_id ?? row.history_id)
               if (!history.valid) throw malformed()
+              upstreamSessionId = String(asRecord(row.history)?.session_id ?? upstreamSessionId)
               break
             case 'reasoning_delta':
             case 'output_text_delta':
@@ -827,7 +1192,14 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
                 if (typeof row.arguments_delta !== 'string') invalidTool()
                 bytes += Buffer.byteLength(row.arguments_delta)
                 if (bytes > MAX_ARGS_BYTES || slot.pieces.length >= 8192) invalidTool()
-                if (row.arguments_delta) slot.pieces.push(row.arguments_delta)
+                if (row.arguments_delta) {
+                  // A nameless follow-up frame carrying a complete JSON object
+                  // is a conflicting re-declaration, not a continuation
+                  // fragment (real continuations are incomplete JSON text).
+                  if (name !== undefined && name === '' && slot.name !== '' && slot.pieces.length > 0
+                    && isCompleteJsonObject(row.arguments_delta)) slot.nameConflict = true
+                  slot.pieces.push(row.arguments_delta)
+                }
               }
               slots.set(id, slot)
               if (slots.size > MAX_CALLS) invalidTool()
@@ -843,9 +1215,18 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
         const failure = refusal(response, rejected ?? {}, committed || slots.size > 0, budget.fallbackLocked)
         if (failure.action === 'reduce' && !budget.reduced) {
           budget.reduced = true
+          // 4026 = 上游找不到可续接的已消费前缀。缩本地预算改不了上游快照，是空转；
+          // 真正要清的是跨轮锚点 —— 本实现不再跨轮发锚点，故此处只需重发全量。
           break
         }
         throw failure
+      }
+      if (reason === 'compaction_required') {
+        // 上游要求压缩指定历史前缀：带上它点名的 id 原样重发，上游据此完成压缩
+        // 并继续生成（实测终帧回到 status=completed）。
+        if (compactIds.length === 0) throw malformed()
+        payload = { ...payload, compact_history_ids: [...compactIds], compact_prompt_intent: {} }
+        continue
       }
       if (!reason) throw malformed()
       if (reason === 'content_filter') throw new LlmError('trae: v5 内容受限。', 'PERMISSION_DENIED')

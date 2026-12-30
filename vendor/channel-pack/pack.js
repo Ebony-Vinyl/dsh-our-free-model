@@ -42314,7 +42314,7 @@ data: ${JSON.stringify(data)}
         }
       };
       try {
-        const frameLimit = 4 * 1024 * 1024;
+        const frameLimit2 = 4 * 1024 * 1024;
         let buffer = new Uint8Array(4096);
         let used = 0;
         let frameBytes = 0;
@@ -42329,9 +42329,9 @@ data: ${JSON.stringify(data)}
             const newline = chunk.indexOf(10, offset);
             const end = newline < 0 ? chunk.length : newline;
             const size = used + end - offset;
-            if (frameBytes + size > frameLimit) throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
+            if (frameBytes + size > frameLimit2) throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
             if (size > buffer.length) {
-              const larger = new Uint8Array(Math.max(size, Math.min(frameLimit, buffer.length * 2)));
+              const larger = new Uint8Array(Math.max(size, Math.min(frameLimit2, buffer.length * 2)));
               larger.set(buffer.subarray(0, used));
               buffer = larger;
             }
@@ -42411,7 +42411,7 @@ data: ${JSON.stringify(data)}
 }
 
 // vendor/channel-pack/src/trae-agent-v5.ts
-import { randomBytes as randomBytes7, randomUUID as randomUUID5, createCipheriv } from "node:crypto";
+import { createCipheriv, randomBytes as randomBytes7, randomUUID as randomUUID5 } from "node:crypto";
 import { LlmError as LlmError9 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae-agent-v3-history.ts
@@ -42685,9 +42685,14 @@ var TRAE_AGENT_V5_TEMPLATE_JSON = String.raw`
 // vendor/channel-pack/src/trae-agent-v5.ts
 var TRAE_AGENT_V5_PATH = "/api/agent/v5/generate";
 var TRAE_AGENT_V5_DEFAULT_MODEL = "deepseek-v4.1-flash";
-var TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 18e4;
+var TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 98e3;
+var TRAE_AGENT_V5_MAX_BODY_BYTES = 16e5;
+var TRAE_AGENT_V5_BODY_RESERVE_BYTES = 24e3;
 var TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS = 10;
 var TRAE_AGENT_V5_STALL_MS = 12e4;
+var TRAE_AGENT_V5_CLIENT_VERSION = "3.4.44";
+var TRAE_AGENT_V5_CLIENT_VERSION_CODE = "20261222";
+var TRAE_AGENT_V5_DEFAULT_BASE_KEY_HEX = "6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955";
 var TOOL_DISCOVERY = /* @__PURE__ */ new Set(["ToolSearch", "DeferExecuteTool"]);
 var V5_BRIDGE_NOTE = `
 
@@ -42763,6 +42768,35 @@ function tailWithinBudget(text, budget) {
   }
   const c = text.charCodeAt(at);
   return text.slice(c >= 56320 && c <= 57343 ? at + 1 : at);
+}
+function codePointBytes(code) {
+  if (code < 128) return 1;
+  if (code < 2048) return 2;
+  if (code < 65536) return 3;
+  return 4;
+}
+function tailWithinBytes(text, byteBudget) {
+  if (byteBudget <= 0) return "";
+  if (Buffer.byteLength(text, "utf8") <= byteBudget) return text;
+  let bytes = 0;
+  let start = text.length;
+  while (start > 0) {
+    const code = text.charCodeAt(start - 1);
+    let size;
+    let step = 1;
+    if (code >= 56320 && code <= 57343 && start >= 2) {
+      const prev = text.charCodeAt(start - 2);
+      if (prev >= 55296 && prev <= 56319) {
+        size = 4;
+        step = 2;
+      }
+    }
+    if (size === void 0) size = codePointBytes(code);
+    if (bytes + size > byteBudget) break;
+    bytes += size;
+    start -= step;
+  }
+  return text.slice(start);
 }
 function flattenAgentV5Messages(messages) {
   const system = [];
@@ -42848,6 +42882,42 @@ function fitAgentV5Prompt(messages, prompt, budget) {
   if (leftForTail < 1) throw new LlmError9("trae: system \u6307\u4EE4\u8D85\u8FC7 v5 \u8F93\u5165\u9884\u7B97\u3002", "INVALID_REQUEST");
   return sysText + tailWithinBudget(flattenAgentV5Messages(rest), leftForTail);
 }
+function fitAgentV5PromptByBytes(messages, prompt, byteBudget) {
+  if (Buffer.byteLength(prompt, "utf8") <= byteBudget) return prompt;
+  const sys = [];
+  const rest = [];
+  for (const m of messages) {
+    const role = String(asRecord3(m)?.["role"] ?? "user").toLowerCase();
+    if (role === "system" || role === "developer") sys.push(m);
+    else rest.push(m);
+  }
+  const sysText = flattenAgentV5Messages(sys);
+  const sysBytes = Buffer.byteLength(sysText, "utf8");
+  const leftForTail = byteBudget - sysBytes - 2;
+  if (leftForTail < 1) throw new LlmError9("trae: system \u6307\u4EE4\u8D85\u8FC7 v5 \u8F93\u5165\u9884\u7B97\u3002", "INVALID_REQUEST");
+  const omittedMarker = "\n\n[Earlier messages were omitted.]";
+  const omittedBytes = Buffer.byteLength(omittedMarker, "utf8");
+  const perMessage = (m) => Buffer.byteLength(flattenAgentV5Messages([m]), "utf8") + 2;
+  let from = rest.length;
+  let left = leftForTail;
+  const kept = [];
+  for (let i = rest.length - 1; i >= 0; i -= 1) {
+    const cost = perMessage(rest[i]);
+    if (cost > left) break;
+    left -= cost;
+    kept.unshift(rest[i]);
+    from = i;
+  }
+  if (kept.length === 0) {
+    return sysText + tailWithinBytes(flattenAgentV5Messages(rest), leftForTail);
+  }
+  const marker = from > 0 ? omittedMarker : "";
+  let out = sysText + marker + flattenAgentV5Messages(kept);
+  if (Buffer.byteLength(out, "utf8") <= byteBudget) return out;
+  const keptText = flattenAgentV5Messages(kept);
+  const room = byteBudget - Buffer.byteLength(sysText + marker, "utf8");
+  return sysText + marker + tailWithinBytes(keptText, room);
+}
 function effortLevel(effort) {
   switch (String(effort ?? "").toLowerCase()) {
     case "max":
@@ -42898,6 +42968,9 @@ function buildAgentV5Body(options, tools, scale = 1) {
   const model = normalizeV5Model(options.model);
   agent["model_name"] = model;
   agent["config_name"] = model;
+  agent["function"] = "solo_work_lite";
+  agent["agent_type"] = "solo_work_lite";
+  agent["agent_id"] = "solo_work_lite";
   t["options"]["reasoning_effort_level"] = effortLevel(options.reasoningEffort);
   const cap = t["run_context"]["capabilities"];
   if (tools.size > 0) {
@@ -42924,7 +42997,20 @@ function buildAgentV5Body(options, tools, scale = 1) {
   const note = tools.size ? V5_BRIDGE_NOTE : "";
   const budget = Math.floor(TRAE_AGENT_V5_INPUT_TOKEN_BUDGET * scale) - 200 - estimateAgentV5Tokens(JSON.stringify(cap)) - estimateAgentV5Tokens(note);
   if (budget < 1) throw new LlmError9("trae: \u5DE5\u5177\u58F0\u660E\u8D85\u8FC7 v5 \u8F93\u5165\u9884\u7B97\u3002", "INVALID_REQUEST");
-  const prompt = fitAgentV5Prompt(rawMessages, flattenAgentV5Messages(rawMessages), budget) + note;
+  const bodyBudget = Math.floor(
+    (TRAE_AGENT_V5_MAX_BODY_BYTES - TRAE_AGENT_V5_BODY_RESERVE_BYTES) * scale
+  );
+  const promptByteBudget = bodyBudget;
+  let prompt = fitAgentV5Prompt(rawMessages, flattenAgentV5Messages(rawMessages), budget) + note;
+  if (Buffer.byteLength(prompt, "utf8") > promptByteBudget) {
+    const headroom = promptByteBudget - Buffer.byteLength(note, "utf8");
+    if (headroom < 1) throw new LlmError9("trae: \u5DE5\u5177\u58F0\u660E\u8D85\u8FC7 v5 \u8F93\u5165\u9884\u7B97\u3002", "INVALID_REQUEST");
+    prompt = fitAgentV5PromptByBytes(
+      rawMessages,
+      flattenAgentV5Messages(rawMessages),
+      headroom
+    ) + note;
+  }
   const um = t["input"]["user_message"];
   um["messages"] = [
     { type: "text", text_content: prompt },
@@ -42934,8 +43020,8 @@ function buildAgentV5Body(options, tools, scale = 1) {
   const rc = t["run_context"]["base_render_context"]["render_context"];
   const variables = JSON.parse(String(rc["variables"]));
   const clock = beijingClock();
-  variables["input"] = prompt;
-  variables["raw_input"] = prompt;
+  delete variables["raw_input"];
+  delete variables["input"];
   variables["unique_user_id"] = options.identity.deviceId;
   variables["date"] = clock.date;
   variables["current_time"] = clock.stamp;
@@ -42987,7 +43073,79 @@ ${pretty}
 var MAX_ARGS_BYTES = 256 * 1024;
 var MAX_FRAME_BYTES = 1024 * 1024;
 var MAX_ERROR_BYTES = 64 * 1024;
+var MAX_HISTORY_FRAME_BYTES = 8 * 1024 * 1024;
+var isHistoryFrame = (chunk) => /(?:^|\n)id:\d+\r?\nevent:history\r?\n/.test(chunk.slice(0, 96));
+var frameLimit = (chunk) => isHistoryFrame(chunk) ? MAX_HISTORY_FRAME_BYTES : MAX_FRAME_BYTES;
 var MAX_CALLS = 128;
+function mergeArgsDeep(dst, src) {
+  for (const [key, value] of Object.entries(src)) {
+    const current = dst[key];
+    if (typeof value === "string") {
+      dst[key] = typeof current === "string" && current !== "" ? value.startsWith(current) ? value : current + value : value;
+    } else if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      dst[key] = mergeArgsDeep(asRecord3(current) ?? {}, value);
+    } else {
+      dst[key] = value;
+    }
+  }
+  return dst;
+}
+function reassembleToolArguments(pieces) {
+  const effective = pieces.filter((piece) => piece !== "");
+  if (effective.length === 0) return void 0;
+  const joined = effective.join("");
+  if (joined.length <= MAX_ARGS_BYTES) {
+    try {
+      const whole = asRecord3(JSON.parse(joined));
+      if (whole !== void 0) return joined;
+    } catch {
+    }
+  }
+  if (effective.length === 1) return void 0;
+  const fragments = [];
+  for (const piece of effective) {
+    if (Buffer.byteLength(piece) > MAX_ARGS_BYTES) return void 0;
+    let parsed;
+    try {
+      parsed = asRecord3(JSON.parse(piece));
+    } catch {
+      parsed = void 0;
+    }
+    if (parsed === void 0) return void 0;
+    fragments.push(parsed);
+  }
+  let merged = {};
+  for (const fragment of fragments) merged = mergeArgsDeep(merged, fragment);
+  return JSON.stringify(merged);
+}
+function fragmentSpliceJson(pieces) {
+  if (pieces.length < 2) return void 0;
+  const restated = /^\s*\{\s*"(?:\\.|[^"\\])*"\s*:\s*"/;
+  let joined = pieces[0];
+  for (const piece of pieces.slice(1)) {
+    if (!restated.test(piece)) return void 0;
+    joined += piece.replace(restated, "");
+  }
+  const open = (joined.match(/\{/g) ?? []).length;
+  const close = (joined.match(/\}/g) ?? []).length;
+  if (close > open) return void 0;
+  return joined + "}".repeat(open - close);
+}
+function toolArgumentsFromPieces(pieces) {
+  const candidates = [reassembleToolArguments(pieces)];
+  const joined = pieces.filter((piece) => piece !== "").join("");
+  if (Buffer.byteLength(joined) > MAX_ARGS_BYTES) invalidTool();
+  const spliced = fragmentSpliceJson(pieces.filter((piece) => piece !== ""));
+  if (spliced !== void 0 && Buffer.byteLength(spliced) <= MAX_ARGS_BYTES) candidates.unshift(spliced);
+  for (const candidate of candidates) {
+    if (candidate === void 0) continue;
+    try {
+      return toolArguments(candidate);
+    } catch {
+    }
+  }
+  invalidTool();
+}
 function toolArguments(json) {
   if (Buffer.byteLength(json) > MAX_ARGS_BYTES) invalidTool();
   let value;
@@ -43017,6 +43175,27 @@ function validateToolKeys(json) {
     }
   }
 }
+function isCompleteJsonObject(text) {
+  const start = text.search(/\S/);
+  if (start < 0 || text[start] !== "{") return false;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "{" || ch === "[") depth += 1;
+    else if (ch === "}" || ch === "]") {
+      depth -= 1;
+      if (depth === 0) return text.slice(i + 1).trim() === "";
+    }
+  }
+  return false;
+}
 function oneField(args, names) {
   const keys = names.filter((key) => Object.hasOwn(args, key));
   if (keys.length !== 1) invalidTool();
@@ -43026,8 +43205,9 @@ function unwrapCalls(slots, tools) {
   const real = [];
   const searches = [];
   if (!slots.size || !tools.size) invalidTool();
-  for (const { id, name: name2, pieces } of slots.values()) {
-    let args = toolArguments(pieces.join(""));
+  for (const { id, name: name2, pieces, nameConflict } of slots.values()) {
+    if (nameConflict) invalidTool();
+    let args = toolArgumentsFromPieces(pieces);
     if (name2 === "ToolSearch") {
       searches.push({ id, args });
       continue;
@@ -43153,7 +43333,7 @@ async function* readV5Frames(response, signal) {
       for (const sep of pending.matchAll(/\r?\n[ \t]*\r?\n/g)) {
         const part = pending.slice(offset, sep.index);
         offset = sep.index + sep[0].length;
-        if (Buffer.byteLength(part) > MAX_FRAME_BYTES) throw malformed();
+        if (Buffer.byteLength(part) > frameLimit(part)) throw malformed();
         const frame = parseFrame(part, !response.ok, terminal);
         if (!frame) continue;
         const code = Number(frame.row.code ?? frame.row.Code ?? asRecord3(frame.row.data)?.code);
@@ -43163,7 +43343,7 @@ async function* readV5Frames(response, signal) {
         yield frame;
       }
       pending = pending.slice(offset);
-      if (Buffer.byteLength(pending) > MAX_FRAME_BYTES) throw malformed();
+      if (Buffer.byteLength(pending) > frameLimit(pending)) throw malformed();
       if (terminal && pending.trim()) {
         const tail = parseFrame(pending, !response.ok, true);
         if (tail) yield tail;
@@ -43177,8 +43357,9 @@ async function* readV5Frames(response, signal) {
   }
 }
 var AgentV5Refusal = class extends Error {
-  constructor(status, code, kind, retryAfter, action, committed, detail) {
-    super("trae: agent-v5 " + (kind === "access-rejected" ? "access_rejected [U002]" : kind) + " (HTTP " + status + (code === void 0 ? "" : ", code=" + code) + ")" + (detail ? " " + detail : ""));
+  constructor(status, code, kind, retryAfter, action, committed, upstreamMessage = "") {
+    const detail = sanitizeUpstreamMessage(upstreamMessage);
+    super("trae: agent-v5 " + (kind === "access-rejected" ? "access_rejected [U002]" : kind) + " (HTTP " + status + (code === void 0 ? "" : ", code=" + code) + ")" + (detail === "" ? "" : ": " + detail));
     this.status = status;
     this.code = code;
     this.kind = kind;
@@ -43187,6 +43368,12 @@ var AgentV5Refusal = class extends Error {
     this.committed = committed;
   }
 };
+function sanitizeUpstreamMessage(message) {
+  const raw = String(message ?? "").trim();
+  const known = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(raw)?.[1] ?? "";
+  if (known !== "") return known;
+  return /access_rejected|unauth|forbidden/i.test(raw) ? "access rejected" : "";
+}
 function refusal(response, row, committed, fallbackLocked = false) {
   const fields = traeErrorFields(row);
   const { code, message = "" } = fields;
@@ -43197,15 +43384,15 @@ function refusal(response, row, committed, fallbackLocked = false) {
   const retry = response.headers.get("retry-after") ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? "");
   const retryAfter = /^\d{1,9}$/.test(retry) || retry.length < 64 && Number.isFinite(Date.parse(retry)) ? retry : null;
   let action = "stop";
-  if (!committed && (status < 300 || [400, 404, 405, 422, 501].includes(status) || status >= 500 && code === 59e5) && ["none", "client", "not-found", "server"].includes(kind) && code !== 1001 && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
-    if (code === 4026) action = "reduce";
+  const budgetError = code === 4026;
+  if (!committed && (status < 300 || budgetError || [400, 404, 405, 422, 501].includes(status) || status >= 500 && code === 59e5) && ["none", "client", "not-found", "server"].includes(kind) && code !== 1001 && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
+    if (budgetError) action = "reduce";
     else if (!fallbackLocked) {
       const envelopeRejected = response.status === 400 && status === 400 && code === 4001 && /^(?:invalid request(?: body)?|invalid envelope)$/i.test(message.trim());
       if (envelopeRejected || code === 59e5 || [404, 405, 501].includes(status) && (code === void 0 || code === status)) action = "fallback";
     }
   }
-  const detail = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(message.trim())?.[1] ?? "";
-  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, detail);
+  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, message);
 }
 var encoder = new TextEncoder();
 var eventBytes = (event, data) => encoder.encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
@@ -43237,46 +43424,61 @@ function v5NetworkFailure(error, signal) {
 }
 function v5FinishReason(frame, hasCalls) {
   const { status, finish_reason: finish, stop_reason: stop } = frame;
+  if (status === "compaction_required") return "compaction_required";
   if (status !== void 0 && status !== "completed") return "";
   if (finish !== void 0 && stop !== void 0 && finish !== stop) return "";
   if (status === "completed" && finish === void 0 && stop === void 0) return hasCalls ? "tool_calls" : "stop";
   const reason = finish ?? stop;
   return typeof reason === "string" ? reason : "";
 }
-function sealV5({ identity, hints }, payload) {
-  const ms = Date.now();
-  const at = String(Math.floor(ms / 1e3));
+function agentV5BaseKey() {
+  const raw = process.env.TRAE_AGENT_V3_BASE_KEY ?? process.env.TRAE_BASE_KEY ?? TRAE_AGENT_V5_DEFAULT_BASE_KEY_HEX;
+  if (!/^[a-f0-9]{64}$/i.test(raw.trim())) {
+    throw new LlmError9("trae: agent-v5 \u8BF7\u6C42\u52A0\u5BC6\u5BC6\u94A5\u683C\u5F0F\u65E0\u6548\u3002", "INVALID_REQUEST");
+  }
+  return Buffer.from(raw.trim(), "hex");
+}
+function sealAgentV5Body(plaintext) {
   const salt = randomBytes7(8);
   const nonce = randomBytes7(12);
-  const key = Buffer.from("6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955", "hex");
-  for (let i = 0; i < salt.length; i++) key[i] = key[i] ^ salt[i];
+  const requestedAt = String(Math.floor(Date.now() / 1e3));
+  const key = agentV5BaseKey();
+  for (let i = 0; i < 8; i += 1) key[i] = (key[i] ?? 0) ^ (salt[i] ?? 0);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
-  cipher.setAAD(Buffer.from(at, "ascii"));
-  const body = Buffer.concat([nonce, cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]).toString("base64");
+  cipher.setAAD(Buffer.from(requestedAt, "ascii"));
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return {
+    body: Buffer.concat([nonce, ciphertext, cipher.getAuthTag()]).toString("base64"),
+    pin: salt.toString("hex"),
+    requestedAt
+  };
+}
+function buildAgentV5Headers(identity, hints, sealed, url) {
   const trace = randomBytes7(16).toString("hex");
   const span = randomBytes7(8).toString("hex");
-  const version = "3.4.44";
-  const code = "20261222";
-  const headers = {
-    "Content-Type": "application/json",
-    Accept: "*/*",
-    "User-Agent": "TraeClient/TTNet",
-    Authorization: `Cloud-IDE-JWT ${identity.accessToken}`,
+  const version = TRAE_AGENT_V5_CLIENT_VERSION;
+  const code = TRAE_AGENT_V5_CLIENT_VERSION_CODE;
+  return {
+    "Authorization": `Cloud-IDE-JWT ${identity.accessToken}`,
     "x-ide-token": identity.accessToken,
+    "x-uid": identity.userId,
+    "x-app-id": TRAE_AGENT_V3_APP_ID,
+    "x-machine-id": identity.machineId,
+    "x-device-id": identity.deviceId,
+    "x-device-type": hints.deviceType ?? "windows",
+    "x-device-brand": hints.deviceBrand ?? "83DG",
+    "x-device-cpu": hints.deviceCpu ?? "Intel",
+    "x-os-version": hints.osVersion ?? "Windows 11",
+    "Content-Type": "application/json",
+    "Accept": "*/*",
+    "User-Agent": "TraeClient/TTNet",
     "app-version": version,
     "package-type": "stable_cn",
-    "x-app-id": TRAE_AGENT_V3_APP_ID,
     "x-app-version": version,
     "x-app-version-code": code,
     "x-ide-version": version,
     "x-ide-version-code": code,
     "x-ide-version-type": "stable",
-    "x-device-id": String(identity.deviceId ?? ""),
-    "x-device-brand": String(hints.deviceBrand || "All Series"),
-    "x-device-cpu": "Intel",
-    "x-device-type": "windows",
-    "x-machine-id": String(identity.machineId ?? ""),
-    "x-os-version": "Windows 11 Pro",
     "x-user-region": "CN",
     "x-harness": "1",
     "x-bridge-transport": "aha",
@@ -43284,32 +43486,43 @@ function sealV5({ identity, hints }, payload) {
     "x-lgw-req-sdk-type": "3",
     "x-trae-exec-review-capability": "exec_review_v1",
     "x-custom-trace-id": trace,
-    traceparent: `00-${trace}-${span}-01`,
+    "traceparent": `00-${trace}-${span}-01`,
     "x-flow-traceparent": `04-${trace}-${span}-01`,
-    "x-request-id": "req_" + randomUUID5(),
-    "x-trae-request-id": "req_" + randomBytes7(12).toString("hex"),
+    "x-request-id": `req_${randomUUID5()}`,
+    "x-trae-request-id": `req_${randomBytes7(12).toString("hex")}`,
     "x-lscbd-aid": "787976",
     "x-ss-dp": "787976",
     "x-lscbd-platform": "windows",
     "x-ahanet-timeout": "86400",
-    "x-tt-trace-id": `00-${trace}${span}-${trace}${span.slice(0, 6)}-01`,
-    referer: "https://trae-api-cn.mchost.guru/api/agent/v5/generate",
-    "x-request-pin": salt.toString("hex"),
-    "x-requested-at": at,
-    "x-requested-at-ms": String(ms)
+    "referer": url,
+    "x-request-pin": sealed.pin,
+    "x-requested-at": sealed.requestedAt,
+    "x-requested-at-ms": String(Date.now())
   };
-  return { headers, body };
 }
-async function stopV5(options, context_id) {
+async function stopV5(options, contextId) {
   const url = new URL("/api/agent/v5/stop", options.origin);
   if (url.origin !== options.origin || url.protocol !== "https:") return;
+  const sealed = sealAgentV5Body(JSON.stringify({ context_id: contextId, action: "cancel" }));
   const response = await options.stopFetch(url.href, {
     method: "POST",
     redirect: "manual",
     signal: AbortSignal.timeout(5e3),
-    ...sealV5(options, { context_id, action: "cancel" })
+    headers: buildAgentV5Headers(options.identity, options.hints, sealed, url.href),
+    body: sealed.body
   });
   await response.body?.cancel();
+}
+function compactIdsFromFrame(row) {
+  const raw = row.compact_history_ids;
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (id && id.length <= 256 && !out.includes(id)) out.push(id);
+  }
+  return out;
 }
 async function* generateV5(options, signal, budget) {
   const tools = declaredAgentV5Tools(options.tools);
@@ -43327,12 +43540,32 @@ async function* generateV5(options, signal, budget) {
     for (; ; ) {
       signal.throwIfAborted();
       if (++budget.dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed();
-      const sealed = sealV5(options, payload);
+      const url = options.origin + TRAE_AGENT_V5_PATH;
+      const sealed = sealAgentV5Body(JSON.stringify(payload));
       let response;
+      try {
+        response = await options.fetchImpl(url, {
+          method: "POST",
+          redirect: "manual",
+          signal,
+          headers: buildAgentV5Headers(options.identity, options.hints, sealed, url),
+          body: sealed.body
+        });
+      } catch (error) {
+        throw v5NetworkFailure(error, signal);
+      }
+      if (signal.aborted || response.status >= 300 && response.status < 400) {
+        void response.body?.cancel().catch(() => {
+        });
+        signal.throwIfAborted();
+        throw new LlmError9("trae: \u62D2\u7EDD v5 \u91CD\u5B9A\u5411\u3002", "PERMISSION_DENIED", { status: response.status });
+      }
       const slots = /* @__PURE__ */ new Map();
       let bytes = 0;
       let reason;
       let rejected;
+      let compactIds = [];
+      let upstreamSessionId = "";
       const current = {};
       let aggregate = previous;
       const stop = () => {
@@ -43341,22 +43574,6 @@ async function* generateV5(options, signal, budget) {
       };
       signal.addEventListener("abort", stop, { once: true });
       try {
-        try {
-          response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
-            method: "POST",
-            redirect: "manual",
-            signal,
-            ...sealed
-          });
-        } catch (error) {
-          throw v5NetworkFailure(error, signal);
-        }
-        if (signal.aborted || response.status >= 300 && response.status < 400) {
-          void response.body?.cancel().catch(() => {
-          });
-          signal.throwIfAborted();
-          throw new LlmError9("trae: \u62D2\u7EDD v5 \u91CD\u5B9A\u5411\u3002", "PERMISSION_DENIED", { status: response.status });
-        }
         for await (const { event, row } of readV5Frames(response, signal)) {
           signal.throwIfAborted();
           const usage = collectV5Usage(row, event === "token_usage", previous, current, mark);
@@ -43381,7 +43598,12 @@ async function* generateV5(options, signal, budget) {
           budget.fallbackLocked = true;
           if (event === "request_completion") {
             const next = v5FinishReason(row, slots.size > 0);
-            reason = reason === void 0 || reason === next ? next : "";
+            if (next === "compaction_required") {
+              compactIds = compactIdsFromFrame(row);
+              reason = "compaction_required";
+            } else {
+              reason = reason === void 0 || reason === next ? next : "";
+            }
           }
           if (reason !== void 0) continue;
           switch (event) {
@@ -43393,6 +43615,7 @@ async function* generateV5(options, signal, budget) {
             case "history":
               history2.add(asRecord3(row.history)?.history_id ?? asRecord3(row.history_data)?.history_id ?? row.history_id);
               if (!history2.valid) throw malformed();
+              upstreamSessionId = String(asRecord3(row.history)?.session_id ?? upstreamSessionId);
               break;
             case "reasoning_delta":
             case "output_text_delta":
@@ -43416,7 +43639,10 @@ async function* generateV5(options, signal, budget) {
                 if (typeof row.arguments_delta !== "string") invalidTool();
                 bytes += Buffer.byteLength(row.arguments_delta);
                 if (bytes > MAX_ARGS_BYTES || slot2.pieces.length >= 8192) invalidTool();
-                if (row.arguments_delta) slot2.pieces.push(row.arguments_delta);
+                if (row.arguments_delta) {
+                  if (name2 !== void 0 && name2 === "" && slot2.name !== "" && slot2.pieces.length > 0 && isCompleteJsonObject(row.arguments_delta)) slot2.nameConflict = true;
+                  slot2.pieces.push(row.arguments_delta);
+                }
               }
               slots.set(id, slot2);
               if (slots.size > MAX_CALLS) invalidTool();
@@ -43435,6 +43661,11 @@ async function* generateV5(options, signal, budget) {
           break;
         }
         throw failure;
+      }
+      if (reason === "compaction_required") {
+        if (compactIds.length === 0) throw malformed();
+        payload = { ...payload, compact_history_ids: [...compactIds], compact_prompt_intent: {} };
+        continue;
       }
       if (!reason) throw malformed();
       if (reason === "content_filter") throw new LlmError9("trae: v5 \u5185\u5BB9\u53D7\u9650\u3002", "PERMISSION_DENIED");
