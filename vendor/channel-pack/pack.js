@@ -39530,7 +39530,7 @@ function registerQoderLlm(ctx, options) {
 }
 
 // vendor/channel-pack/src/trae-adapter.ts
-import { createHash as createHash8, randomUUID as randomUUID5 } from "node:crypto";
+import { createHash as createHash8, randomUUID as randomUUID6 } from "node:crypto";
 import { LlmAdapter as LlmAdapter3, LlmError as LlmError10, ReasoningEffortId as ReasoningEffortId3 } from "@deepseek-ai/dsh-llm";
 import { ToolCallId as ToolCallId3 } from "@deepseek-ai/dsh-llm";
 
@@ -42411,7 +42411,7 @@ data: ${JSON.stringify(data)}
 }
 
 // vendor/channel-pack/src/trae-agent-v5.ts
-import { randomBytes as randomBytes7 } from "node:crypto";
+import { randomBytes as randomBytes7, randomUUID as randomUUID5, createCipheriv } from "node:crypto";
 import { LlmError as LlmError9 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/trae-agent-v3-history.ts
@@ -43177,8 +43177,8 @@ async function* readV5Frames(response, signal) {
   }
 }
 var AgentV5Refusal = class extends Error {
-  constructor(status, code, kind, retryAfter, action, committed) {
-    super("trae: agent-v5 " + (kind === "access-rejected" ? "access_rejected [U002]" : kind) + " (HTTP " + status + (code === void 0 ? "" : ", code=" + code) + ")");
+  constructor(status, code, kind, retryAfter, action, committed, detail) {
+    super("trae: agent-v5 " + (kind === "access-rejected" ? "access_rejected [U002]" : kind) + " (HTTP " + status + (code === void 0 ? "" : ", code=" + code) + ")" + (detail ? " " + detail : ""));
     this.status = status;
     this.code = code;
     this.kind = kind;
@@ -43187,7 +43187,7 @@ var AgentV5Refusal = class extends Error {
     this.committed = committed;
   }
 };
-function refusal(response, row, committed) {
+function refusal(response, row, committed, fallbackLocked = false) {
   const fields = traeErrorFields(row);
   const { code, message = "" } = fields;
   const nested = asRecord3(row.error) ?? asRecord3(asRecord3(row.ResponseMetadata)?.Error);
@@ -43199,9 +43199,13 @@ function refusal(response, row, committed) {
   let action = "stop";
   if (!committed && (status < 300 || [400, 404, 405, 422, 501].includes(status) || status >= 500 && code === 59e5) && ["none", "client", "not-found", "server"].includes(kind) && code !== 1001 && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
     if (code === 4026) action = "reduce";
-    else if (code === 59e5 || [404, 405, 501].includes(status) && (code === void 0 || code === status)) action = "fallback";
+    else if (!fallbackLocked) {
+      const envelopeRejected = response.status === 400 && status === 400 && code === 4001 && /^(?:invalid request(?: body)?|invalid envelope)$/i.test(message.trim());
+      if (envelopeRejected || code === 59e5 || [404, 405, 501].includes(status) && (code === void 0 || code === status)) action = "fallback";
+    }
   }
-  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed);
+  const detail = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(message.trim())?.[1] ?? "";
+  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, detail);
 }
 var encoder = new TextEncoder();
 var eventBytes = (event, data) => encoder.encode("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
@@ -43239,6 +43243,74 @@ function v5FinishReason(frame, hasCalls) {
   const reason = finish ?? stop;
   return typeof reason === "string" ? reason : "";
 }
+function sealV5({ identity, hints }, payload) {
+  const ms = Date.now();
+  const at = String(Math.floor(ms / 1e3));
+  const salt = randomBytes7(8);
+  const nonce = randomBytes7(12);
+  const key = Buffer.from("6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955", "hex");
+  for (let i = 0; i < salt.length; i++) key[i] = key[i] ^ salt[i];
+  const cipher = createCipheriv("aes-256-gcm", key, nonce);
+  cipher.setAAD(Buffer.from(at, "ascii"));
+  const body = Buffer.concat([nonce, cipher.update(JSON.stringify(payload), "utf8"), cipher.final(), cipher.getAuthTag()]).toString("base64");
+  const trace = randomBytes7(16).toString("hex");
+  const span = randomBytes7(8).toString("hex");
+  const version = "3.4.44";
+  const code = "20261222";
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "*/*",
+    "User-Agent": "TraeClient/TTNet",
+    Authorization: `Cloud-IDE-JWT ${identity.accessToken}`,
+    "x-ide-token": identity.accessToken,
+    "app-version": version,
+    "package-type": "stable_cn",
+    "x-app-id": TRAE_AGENT_V3_APP_ID,
+    "x-app-version": version,
+    "x-app-version-code": code,
+    "x-ide-version": version,
+    "x-ide-version-code": code,
+    "x-ide-version-type": "stable",
+    "x-device-id": String(identity.deviceId ?? ""),
+    "x-device-brand": String(hints.deviceBrand || "All Series"),
+    "x-device-cpu": "Intel",
+    "x-device-type": "windows",
+    "x-machine-id": String(identity.machineId ?? ""),
+    "x-os-version": "Windows 11 Pro",
+    "x-user-region": "CN",
+    "x-harness": "1",
+    "x-bridge-transport": "aha",
+    "x-agent-host-type": "0",
+    "x-lgw-req-sdk-type": "3",
+    "x-trae-exec-review-capability": "exec_review_v1",
+    "x-custom-trace-id": trace,
+    traceparent: `00-${trace}-${span}-01`,
+    "x-flow-traceparent": `04-${trace}-${span}-01`,
+    "x-request-id": "req_" + randomUUID5(),
+    "x-trae-request-id": "req_" + randomBytes7(12).toString("hex"),
+    "x-lscbd-aid": "787976",
+    "x-ss-dp": "787976",
+    "x-lscbd-platform": "windows",
+    "x-ahanet-timeout": "86400",
+    "x-tt-trace-id": `00-${trace}${span}-${trace}${span.slice(0, 6)}-01`,
+    referer: "https://trae-api-cn.mchost.guru/api/agent/v5/generate",
+    "x-request-pin": salt.toString("hex"),
+    "x-requested-at": at,
+    "x-requested-at-ms": String(ms)
+  };
+  return { headers, body };
+}
+async function stopV5(options, context_id) {
+  const url = new URL("/api/agent/v5/stop", options.origin);
+  if (url.origin !== options.origin || url.protocol !== "https:") return;
+  const response = await options.stopFetch(url.href, {
+    method: "POST",
+    redirect: "manual",
+    signal: AbortSignal.timeout(5e3),
+    ...sealV5(options, { context_id, action: "cancel" })
+  });
+  await response.body?.cancel();
+}
 async function* generateV5(options, signal, budget) {
   const tools = declaredAgentV5Tools(options.tools);
   let committed = false;
@@ -43255,100 +43327,109 @@ async function* generateV5(options, signal, budget) {
     for (; ; ) {
       signal.throwIfAborted();
       if (++budget.dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed();
-      const body = JSON.stringify(payload);
+      const sealed = sealV5(options, payload);
       let response;
-      try {
-        response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
-          method: "POST",
-          redirect: "manual",
-          signal,
-          headers: buildAgentV3Headers(options.identity, options.hints),
-          body
-        });
-      } catch (error) {
-        throw v5NetworkFailure(error, signal);
-      }
-      if (signal.aborted || response.status >= 300 && response.status < 400) {
-        void response.body?.cancel().catch(() => {
-        });
-        signal.throwIfAborted();
-        throw new LlmError9("trae: \u62D2\u7EDD v5 \u91CD\u5B9A\u5411\u3002", "PERMISSION_DENIED", { status: response.status });
-      }
       const slots = /* @__PURE__ */ new Map();
       let bytes = 0;
       let reason;
       let rejected;
       const current = {};
       let aggregate = previous;
-      for await (const { event, row } of readV5Frames(response, signal)) {
-        signal.throwIfAborted();
-        const usage = collectV5Usage(row, event === "token_usage", previous, current, mark);
-        if (usage) {
-          aggregate = usage;
-          yield eventBytes("token_usage", aggregate);
+      const stop = () => {
+        if (contextId) void stopV5(options, contextId).catch(() => {
+        });
+      };
+      signal.addEventListener("abort", stop, { once: true });
+      try {
+        try {
+          response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
+            method: "POST",
+            redirect: "manual",
+            signal,
+            ...sealed
+          });
+        } catch (error) {
+          throw v5NetworkFailure(error, signal);
         }
-        if (event === "token_usage" && !row.error && !row.code && !row.ResponseMetadata) continue;
-        const data = asRecord3(row.data);
-        const envelope = data && (data.error || data.code || data.Code) ? data : row;
-        const { code } = traeErrorFields(envelope);
-        if (event === "error" || envelope.error || asRecord3(envelope.ResponseMetadata)?.Error || code && code !== 200) {
-          if (row.delta || row.content || envelope.delta || envelope.content || event === "tool_call_delta") mark();
-          if (!rejected || refusal(response, rejected, committed).kind !== "access-rejected" && refusal(response, envelope, committed).action === "stop") rejected = envelope;
-          continue;
+        if (signal.aborted || response.status >= 300 && response.status < 400) {
+          void response.body?.cancel().catch(() => {
+          });
+          signal.throwIfAborted();
+          throw new LlmError9("trae: \u62D2\u7EDD v5 \u91CD\u5B9A\u5411\u3002", "PERMISSION_DENIED", { status: response.status });
         }
-        if (rejected || !response.ok) {
-          if (row.delta || event === "tool_call_delta") mark();
-          rejected ??= row;
-          continue;
-        }
-        if (event === "request_completion") {
-          const next = v5FinishReason(row, slots.size > 0);
-          reason = reason === void 0 || reason === next ? next : "";
-        }
-        if (reason !== void 0) continue;
-        switch (event) {
-          case "context_config":
-            if (typeof row.context_id !== "string" || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed();
-            if (contextId && contextId !== row.context_id) throw malformed();
-            contextId = row.context_id;
-            break;
-          case "history":
-            history2.add(asRecord3(row.history)?.history_id ?? asRecord3(row.history_data)?.history_id ?? row.history_id);
-            if (!history2.valid) throw malformed();
-            break;
-          case "reasoning_delta":
-          case "output_text_delta":
-            if (typeof row.delta !== "string") throw malformed();
-            if (row.delta) {
-              mark();
-              yield eventBytes("output", event === "reasoning_delta" ? { reasoning_content: row.delta } : { response: row.delta });
+        for await (const { event, row } of readV5Frames(response, signal)) {
+          signal.throwIfAborted();
+          const usage = collectV5Usage(row, event === "token_usage", previous, current, mark);
+          if (usage) {
+            aggregate = usage;
+            yield eventBytes("token_usage", aggregate);
+          }
+          if (event === "token_usage" && !row.error && !row.code && !row.ResponseMetadata) continue;
+          const data = asRecord3(row.data);
+          const envelope = data && (data.error || data.code || data.Code) ? data : row;
+          const { code } = traeErrorFields(envelope);
+          if (event === "error" || envelope.error || asRecord3(envelope.ResponseMetadata)?.Error || code && code !== 200) {
+            if (row.delta || row.content || envelope.delta || envelope.content || event === "tool_call_delta") mark();
+            if (!rejected || refusal(response, rejected, committed).kind !== "access-rejected" && refusal(response, envelope, committed).action === "stop") rejected = envelope;
+            continue;
+          }
+          if (rejected || !response.ok) {
+            if (row.delta || event === "tool_call_delta") mark();
+            rejected ??= row;
+            continue;
+          }
+          budget.fallbackLocked = true;
+          if (event === "request_completion") {
+            const next = v5FinishReason(row, slots.size > 0);
+            reason = reason === void 0 || reason === next ? next : "";
+          }
+          if (reason !== void 0) continue;
+          switch (event) {
+            case "context_config":
+              if (typeof row.context_id !== "string" || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed();
+              if (contextId && contextId !== row.context_id) throw malformed();
+              contextId = row.context_id;
+              break;
+            case "history":
+              history2.add(asRecord3(row.history)?.history_id ?? asRecord3(row.history_data)?.history_id ?? row.history_id);
+              if (!history2.valid) throw malformed();
+              break;
+            case "reasoning_delta":
+            case "output_text_delta":
+              if (typeof row.delta !== "string") throw malformed();
+              if (row.delta) {
+                mark();
+                yield eventBytes("output", event === "reasoning_delta" ? { reasoning_content: row.delta } : { response: row.delta });
+              }
+              break;
+            case "tool_call_delta": {
+              const id = row.tool_call_id ?? row.id;
+              if (typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size || row.id !== void 0 && row.id !== id || seenIds.has(id)) invalidTool();
+              const slot2 = slots.get(id) ?? { id, name: "", pieces: [] };
+              const name2 = row.tool_name;
+              if (name2 !== void 0 && name2 !== "") {
+                if (typeof name2 !== "string" || name2.length > 256 || slot2.name && slot2.name !== name2) invalidTool();
+                slot2.name = name2;
+                if (name2 !== "ToolSearch") mark();
+              }
+              if (row.arguments_delta !== void 0) {
+                if (typeof row.arguments_delta !== "string") invalidTool();
+                bytes += Buffer.byteLength(row.arguments_delta);
+                if (bytes > MAX_ARGS_BYTES || slot2.pieces.length >= 8192) invalidTool();
+                if (row.arguments_delta) slot2.pieces.push(row.arguments_delta);
+              }
+              slots.set(id, slot2);
+              if (slots.size > MAX_CALLS) invalidTool();
+              break;
             }
-            break;
-          case "tool_call_delta": {
-            const id = row.tool_call_id ?? row.id;
-            if (typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size || row.id !== void 0 && row.id !== id || seenIds.has(id)) invalidTool();
-            const slot2 = slots.get(id) ?? { id, name: "", pieces: [] };
-            const name2 = row.tool_name;
-            if (name2 !== void 0 && name2 !== "") {
-              if (typeof name2 !== "string" || name2.length > 256 || slot2.name && slot2.name !== name2) invalidTool();
-              slot2.name = name2;
-              if (name2 !== "ToolSearch") mark();
-            }
-            if (row.arguments_delta !== void 0) {
-              if (typeof row.arguments_delta !== "string") invalidTool();
-              bytes += Buffer.byteLength(row.arguments_delta);
-              if (bytes > MAX_ARGS_BYTES || slot2.pieces.length >= 8192) invalidTool();
-              if (row.arguments_delta) slot2.pieces.push(row.arguments_delta);
-            }
-            slots.set(id, slot2);
-            if (slots.size > MAX_CALLS) invalidTool();
-            break;
           }
         }
+      } finally {
+        signal.removeEventListener("abort", stop);
       }
       signal.throwIfAborted();
       if (rejected || !response.ok) {
-        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0);
+        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0, budget.fallbackLocked);
         if (failure.action === "reduce" && !budget.reduced) {
           budget.reduced = true;
           break;
@@ -44260,7 +44341,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     const shared = id.startsWith("forward:") || id.startsWith("standalone:");
     const active2 = this.activeBillingSessions.get(id) ?? 0;
     const singleTurn = shared || active2 > 0;
-    const sessionId = singleTurn ? randomUUID5() : id;
+    const sessionId = singleTurn ? randomUUID6() : id;
     const lease = shared ? void 0 : this.agentHistory.open(id, active2 > 0);
     this.activeBillingSessions.set(id, active2 + 1);
     try {
@@ -44789,6 +44870,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       }
       const budget = { dispatches: 0, reduced: false };
       const send = (active2) => runAgentV5({
+        stopFetch: (input, init) => this.fetchImpl(input, init),
         origin: this.product.agentHost,
         identity: { ...identity, accessToken: active2.access_token },
         hints,
@@ -46757,10 +46839,10 @@ import { LlmError as LlmError12 } from "@deepseek-ai/dsh-llm";
 import { credentialRef as credentialRef3 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/loomy-oauth.ts
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-sign.ts
-import { createHash as createHash9, createHmac, randomUUID as randomUUID6 } from "node:crypto";
+import { createHash as createHash9, createHmac, randomUUID as randomUUID7 } from "node:crypto";
 function loomyContentMd5(body) {
   if (body.length === 0) return "";
   return createHash9("md5").update(body, "utf8").digest("base64");
@@ -46802,7 +46884,7 @@ function buildLoomySigningString(options) {
 }
 function loomyAuthHeaders(options) {
   const date = (/* @__PURE__ */ new Date()).toUTCString();
-  const nonce = randomUUID6();
+  const nonce = randomUUID7();
   const contentType = options.contentType ?? "application/json";
   const body = options.body ?? "";
   const stringToSign = buildLoomySigningString({ ...options, contentType, body, date, nonce });
@@ -46830,7 +46912,7 @@ function buildLoomyAccountBody(product, param) {
       devid: "web",
       // ⚠️ 硬编码 macOS：客户端在 Windows 上发的也是这个值，照抄不要改。
       ua: "Loomy|Desktop|Electron|macOS",
-      traceid: randomUUID7().replace(/-/g, "")
+      traceid: randomUUID8().replace(/-/g, "")
     },
     param
   };
@@ -46963,7 +47045,7 @@ async function bindLoomySkip(rcode, product, fetcher = fetch) {
 
 // vendor/channel-pack/src/loomy-wechat-login.ts
 import { createServer } from "node:http";
-import { randomUUID as randomUUID8 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 
 // vendor/channel-pack/src/loomy-wechat.ts
 var LOOMY_WECHAT_APP_ID = "wx18d60be432287cf8";
@@ -47131,7 +47213,7 @@ async function startLoomyWechatLoginFlow(options) {
     settled = true;
     rejectResult(error);
   };
-  state.uuid = await fetchLoomyWechatUuid(randomUUID8(), fetcher);
+  state.uuid = await fetchLoomyWechatUuid(randomUUID9(), fetcher);
   const server = createServer((request, response) => {
     void handleRequest(request, response, {
       state,
@@ -48717,7 +48799,7 @@ function registerLoomyLlm(ctx, options) {
 import { LlmAdapter as LlmAdapter6, LlmError as LlmError14, ReasoningEffortId as ReasoningEffortId6 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/raccoon.ts
-import { createCipheriv, randomBytes as randomBytes8 } from "node:crypto";
+import { createCipheriv as createCipheriv2, randomBytes as randomBytes8 } from "node:crypto";
 var RACCOON_API_BASE = "https://xiaohuanxiong.com";
 var RACCOON_POINTS_PREFIX = "/api/web/points/v1";
 var RACCOON_DESKTOP_PREFIX = "/api/web/desktop/v1";
@@ -48762,7 +48844,7 @@ function isRaccoonRefreshable(credential) {
 function encryptRaccoonPhone(phone, iv) {
   const key = Buffer.from(RACCOON_PHONE_CIPHER_SECRET, "utf8");
   const nonce = iv ?? randomBytes8(16);
-  const cipher = createCipheriv("aes-128-cfb", key, nonce);
+  const cipher = createCipheriv2("aes-128-cfb", key, nonce);
   cipher.setAutoPadding(false);
   const ciphertext = Buffer.concat([cipher.update(Buffer.from(phone, "utf8")), cipher.final()]);
   return Buffer.concat([nonce, ciphertext]).toString("base64");
@@ -49247,9 +49329,9 @@ import { credentialRef as credentialRef4 } from "@deepseek-ai/dsh-credentials";
 
 // vendor/channel-pack/src/lobsterai-oauth.ts
 import { createServer as createServer2 } from "node:http";
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID10 } from "node:crypto";
 function createLobsteraiLoginSession(nowMs = Date.now()) {
-  return { uuid: randomUUID9(), firstKeyfrom: String(nowMs) };
+  return { uuid: randomUUID10(), firstKeyfrom: String(nowMs) };
 }
 function buildLobsteraiLoginUrl(port, state, product) {
   const redirectUri = `http://127.0.0.1:${port}${LOBSTERAI_CALLBACK_PATH}`;
@@ -49318,7 +49400,7 @@ async function startLobsteraiLoginFlow(options) {
   const fetcher = options.fetcher ?? fetch;
   const { product, clientVersion } = options;
   const session = createLobsteraiLoginSession();
-  const state = randomUUID9();
+  const state = randomUUID10();
   const lifetime = new AbortController();
   let closed = false;
   let exchanging = false;
@@ -56026,7 +56108,7 @@ var SerialQueue = class {
 };
 
 // vendor/channel-pack/src/zcode-login.ts
-import { randomBytes as randomBytes10, randomUUID as randomUUID10 } from "node:crypto";
+import { randomBytes as randomBytes10, randomUUID as randomUUID11 } from "node:crypto";
 var ZCODE_ORIGIN = "https://zcode.z.ai";
 var ZCODE_OAUTH_CLI_INIT_URL = `${ZCODE_ORIGIN}/api/v1/oauth/cli/init`;
 var zcodeOauthCliPollUrl = (flowId) => `${ZCODE_ORIGIN}/api/v1/oauth/cli/poll/${encodeURIComponent(flowId)}`;
@@ -56042,7 +56124,7 @@ function generateFlowSecret() {
   return randomBytes10(32).toString("hex");
 }
 function generateDeviceMid() {
-  return randomUUID10();
+  return randomUUID11();
 }
 async function startZcodeLogin(fetchImpl = fetch, options = {}) {
   if (options.signal?.aborted) throw new ZcodeLoginError("\u767B\u5F55\u5DF2\u53D6\u6D88", "cancelled");
@@ -61383,7 +61465,7 @@ function quotaRejectionHint(text) {
 }
 
 // vendor/channel-pack/src/trae-max-context.ts
-import { randomUUID as randomUUID11 } from "node:crypto";
+import { randomUUID as randomUUID12 } from "node:crypto";
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, renameSync as renameSync5, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "node:fs";
 import { dirname as dirname2, join as join6 } from "node:path";
 function maxContextFile(ctx) {
@@ -61404,7 +61486,7 @@ function readTraeMaxContext(ctx) {
 function writeTraeMaxContext(ctx, on) {
   const file = maxContextFile(ctx);
   mkdirSync5(dirname2(file), { recursive: true });
-  const tmp = `${file}.${randomUUID11()}.tmp`;
+  const tmp = `${file}.${randomUUID12()}.tmp`;
   try {
     writeFileSync6(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
     renameSync5(tmp, file);
@@ -61418,7 +61500,7 @@ function writeTraeMaxContext(ctx, on) {
 }
 
 // vendor/channel-pack/src/trae-agent-preference.ts
-import { randomUUID as randomUUID12 } from "node:crypto";
+import { randomUUID as randomUUID13 } from "node:crypto";
 import { mkdirSync as mkdirSync6, readFileSync as readFileSync7, renameSync as renameSync6, unlinkSync as unlinkSync3, writeFileSync as writeFileSync7 } from "node:fs";
 import { dirname as dirname3, join as join7 } from "node:path";
 var TRANSPORT_PREFERENCE = {
@@ -61444,7 +61526,7 @@ function readAgentPreference(ctx, transport) {
 function writeAgentPreference(ctx, transport, on) {
   const file = agentPreferenceFile(ctx, transport);
   mkdirSync6(dirname3(file), { recursive: true });
-  const tmp = `${file}.${randomUUID12()}.tmp`;
+  const tmp = `${file}.${randomUUID13()}.tmp`;
   try {
     writeFileSync7(tmp, JSON.stringify({ on }) + "\n", { encoding: "utf8", mode: 384, flag: "wx" });
     renameSync6(tmp, file);
@@ -62202,7 +62284,7 @@ async function fetchClineUsageLimits(credential, product, fetcher = fetch, optio
 }
 
 // vendor/channel-pack/src/lobsterai-credits.ts
-import { randomUUID as randomUUID13 } from "node:crypto";
+import { randomUUID as randomUUID14 } from "node:crypto";
 var LOBSTERAI_ACTIVITY_SLOT_PATH = "/api/client-activities/slot";
 var LOBSTERAI_ACTIVITY_CONTEXT_PATH = "/api/client-activities";
 var LOBSTERAI_PROFILE_SUMMARY_PATH = "/api/user/profile-summary";
@@ -62367,7 +62449,7 @@ async function claimLobsteraiDailyCheckin(credential, product, clientVersion, fe
     body: JSON.stringify({
       configRevision: slot2.configRevision,
       // 客户端幂等键（对齐 sigin.py:63 的 uuid4）：服务端据此去重。
-      idempotencyKey: randomUUID13(),
+      idempotencyKey: randomUUID14(),
       payload: {}
     })
   });
@@ -69064,7 +69146,7 @@ function reply(rpcId, result) {
 
 // vendor/channel-pack/src/openai-gateway/server.ts
 import { createServer as createServer6 } from "node:http";
-import { randomUUID as randomUUID17 } from "node:crypto";
+import { randomUUID as randomUUID18 } from "node:crypto";
 import { homedir as homedir4 } from "node:os";
 import { join as join12 } from "node:path";
 
@@ -69107,7 +69189,7 @@ function loadOrCreateApiKey(home, env = process.env) {
 }
 
 // vendor/channel-pack/src/openai-gateway/messages.ts
-import { randomUUID as randomUUID14 } from "node:crypto";
+import { randomUUID as randomUUID15 } from "node:crypto";
 import { createToolResultMessage, ReasoningEffortId as ReasoningEffortId11 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/images.ts
@@ -69296,7 +69378,7 @@ function gatewaySource() {
   return { kind: "plugin:dsh-openai-gateway" };
 }
 function createGatewayMessage(role, content, source) {
-  return { id: randomUUID14(), role, content, source };
+  return { id: randomUUID15(), role, content, source };
 }
 function createGatewayToolMessage(toolCallId, content, isError) {
   return createToolResultMessage({
@@ -69473,11 +69555,11 @@ function findCaseInsensitiveSuggestion(requested, catalog) {
 }
 
 // vendor/channel-pack/src/openai-gateway/responses.ts
-import { createHash as createHash13, randomUUID as randomUUID16 } from "node:crypto";
+import { createHash as createHash13, randomUUID as randomUUID17 } from "node:crypto";
 import { ReasoningEffortId as ReasoningEffortId12 } from "@deepseek-ai/dsh-llm";
 
 // vendor/channel-pack/src/openai-gateway/stream.ts
-import { randomUUID as randomUUID15 } from "node:crypto";
+import { randomUUID as randomUUID16 } from "node:crypto";
 
 // vendor/channel-pack/src/openai-gateway/usage.ts
 function count(value) {
@@ -69623,7 +69705,7 @@ function consumeChunk(state, chunk) {
       return void 0;
   }
 }
-async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID15()}`, model, suggest) {
+async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID16()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -69677,7 +69759,7 @@ async function* toOpenAiSse(chunks, requestId = `chatcmpl-${randomUUID15()}`, mo
     yield "data: [DONE]\n\n";
   }
 }
-async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID15()}`, model, suggest) {
+async function collectOpenAiCompletion(chunks, requestId = `chatcmpl-${randomUUID16()}`, model, suggest) {
   const state = { content: "", reasoning: "", tools: /* @__PURE__ */ new Map(), nextToolIndex: 0 };
   try {
     for await (const chunk of chunks) {
@@ -70013,7 +70095,7 @@ async function toResponsesGenerateOptions(body, signal, reasoningEffortOverride,
   };
 }
 function hexId() {
-  return randomUUID16().replaceAll("-", "");
+  return randomUUID17().replaceAll("-", "");
 }
 function itemId(kind) {
   if (kind === "reasoning") return `rs_${hexId()}`;
@@ -70706,7 +70788,7 @@ function createOpenAiGateway(options) {
       });
       const stream = options.llm.stream(markGatewayChannel(generate));
       const fullId = `${route.provider}/${route.model}`;
-      const responseId = `resp_${randomUUID17().replaceAll("-", "")}`;
+      const responseId = `resp_${randomUUID18().replaceAll("-", "")}`;
       if (body.stream === true) {
         writeSseHead(response);
         for await (const event of toResponsesSse(stream, responseId, fullId, body, makeSuggestion(fullId))) {
