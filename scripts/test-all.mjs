@@ -218,6 +218,8 @@ const suites = [
   ['channel-trae-probe-catalog', 'trae-probe-catalog-test.mjs', []],
   // agent-v3 任务传输（默认关闭，DSH_TRAE_AGENT_V3=1 或界面开关开启）。
   ['channel-trae-agent-v3', 'trae-agent-v3-test.mjs', []],
+  // agent-v3 的 prompt 预算必须留在上游实际拒绝线之下（#1509 的补充）。
+  ['channel-trae-agent-v3-body-limit', 'trae-agent-v3-body-limit-test.mjs', []],
   // 原生 agent-v5 传输（默认关闭，DSH_TRAE_AGENT_V5=1 或界面开关开启）。
   ['channel-trae-agent-v5', 'trae-agent-v5-test.mjs', []],
   // agent-v3 历史快照增量发送（实验性，默认关闭）。
