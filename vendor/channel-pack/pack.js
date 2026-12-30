@@ -42308,25 +42308,36 @@ data: ${JSON.stringify(data)}
         }
       };
       try {
-        let buffer = "";
+        const frameLimit = 4 * 1024 * 1024;
+        let buffer = new Uint8Array(4096);
+        let used = 0;
+        let frameBytes = 0;
         let currentEvent = "";
         let currentData = "";
-        let eof = false;
         for (; ; ) {
           if (closed) break;
           const read = await reader.read();
-          if (read.done) {
-            buffer += decoder.decode();
-            buffer += "\n\n";
-            eof = true;
-          } else {
-            buffer += decoder.decode(read.value, { stream: true });
-          }
-          let newline;
-          while ((newline = buffer.indexOf("\n")) !== -1) {
-            const line2 = buffer.slice(0, newline);
-            buffer = buffer.slice(newline + 1);
+          const chunk = read.done ? new Uint8Array([10, 10]) : read.value;
+          let offset = 0;
+          while (offset < chunk.length) {
+            const newline = chunk.indexOf(10, offset);
+            const end = newline < 0 ? chunk.length : newline;
+            const size = used + end - offset;
+            if (frameBytes + size > frameLimit) throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
+            if (size > buffer.length) {
+              const larger = new Uint8Array(Math.max(size, Math.min(frameLimit, buffer.length * 2)));
+              larger.set(buffer.subarray(0, used));
+              buffer = larger;
+            }
+            buffer.set(chunk.subarray(offset, end), used);
+            used = size;
+            if (newline < 0) break;
+            offset = newline + 1;
+            const line2 = decoder.decode(buffer.subarray(0, used));
+            frameBytes += used;
+            used = 0;
             if (line2.trim().length === 0) {
+              frameBytes = 0;
               if (currentEvent !== "" || currentData.trim() !== "") {
                 let raw;
                 try {
@@ -42337,24 +42348,23 @@ data: ${JSON.stringify(data)}
                 }
                 const name2 = currentEvent || "message";
                 currentEvent = "";
-                currentData = "";
                 if (raw !== void 0) dispatch(name2, raw);
               }
+              currentData = "";
               continue;
             }
             const trimmed = line2.trim();
             if (trimmed.startsWith("event:")) currentEvent = trimmed.slice(6).trim();
             else if (trimmed.startsWith("data:")) currentData += trimmed.slice(5);
-            if (currentData.length > 1048576 || currentEvent.length > 256) {
+            if (currentEvent.length > 256) {
               throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
             }
           }
-          if (Buffer.byteLength(buffer) > 1048576) throw new LlmError8("trae: agent-v3 frame too large", "STREAM_CUT");
-          if (terminal !== void 0 && buffer.trim() === "" && currentEvent === "" && currentData.trim() === "") {
+          if (terminal !== void 0 && used === 0 && currentEvent === "" && currentData.trim() === "") {
             settle2();
             break;
           }
-          if (eof) {
+          if (read.done) {
             settle2();
             break;
           }
