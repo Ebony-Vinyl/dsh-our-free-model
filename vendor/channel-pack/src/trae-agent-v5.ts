@@ -575,7 +575,9 @@ function refusal(response: Response, row: Record<string, unknown>, committed: bo
     ?? (Number.isInteger(Number(row.status)) ? row.status : undefined) ?? traeEmbeddedClientStatus(message) ?? code)
   const status = ![401, 403, 429].includes(response.status) && Number.isInteger(embedded) && embedded >= 400 && embedded < 600
     ? embedded : response.status
-  const kind = classifyTraeFields(status, fields)
+  // v5 另有短码和带诊断链接的拒绝格式，只在该协议内终止，不进入旧通道回退。
+  const kind = code === 4011 && /^(?:U002|access_rejected\s+\[U002\](?::.*)?)$/i.test(message.trim())
+    && ![413, 444].includes(status) ? 'access-rejected' : classifyTraeFields(status, fields)
   const retry = response.headers.get('retry-after') ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? '')
   const retryAfter = /^\d{1,9}$/.test(retry) || (retry.length < 64 && Number.isFinite(Date.parse(retry))) ? retry : null
   let action: AgentV5Refusal['action'] = 'stop'

@@ -191,4 +191,120 @@ try {
 assert.equal(refused, true, 'a refusal that survives the fallback still ends the turn')
 assert.equal(agentV3Calls, 1, 'the fallback is attempted once, not in a loop')
 
+const turn = {
+  provider: 'trae', model: 'deepseek-v4.1-flash',
+  messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+}
+const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+const stream = body => new Response(body, { headers: { 'content-type': 'text/event-stream' } })
+const denial = () => new Response(accessRejectedBody, { status: 403 })
+const legacy = '/api/agent/v3/llm_utils_chat'
+const create = '/api/agent/v3/create_agent_task'
+const commit = '/api/agent/v3/commit_toolcall_result'
+function fixture(reply, rotate = false, overrides = {}) {
+  const calls = [], holds = [], output = []
+  const instance = new TraeAdapter({
+    credentialRef: 'FIXTURE', resolveCredential: async () => credential, refresh: async () => {},
+    ...overrides,
+    accountPool: {
+      findAccountIdByCredential: async () => 'A',
+      updateModelRateLimit: async id => holds.push(id),
+      getAvailableAccount: async () => rotate ? {
+        entry: { id: 'B' }, credential: { ...credential, uid: '7300000000000000002', access_token: 'token-B' },
+      } : null,
+    },
+    fetchImpl: async (input, init) => {
+      const route = new URL(input).pathname
+      if (route.endsWith('/get_session_usage')) return Response.json({})
+      const auth = new Headers(init.headers).get('authorization')
+      calls.push({ route, auth, body: JSON.parse(init.body) })
+      return reply(route, auth, calls.length)
+    },
+  })
+  return { calls, holds, output, async run(options = turn) {
+    for await (const chunk of instance.stream(options)) output.push(chunk)
+  } }
+}
+
+const { classifyTraeFields } = await import('../vendor/channel-pack/src/trae-errors.ts')
+for (const [status, code, message, kind] of [
+  [403, 1005, 'access_rejected', 'hard-plan'], [401, 4011, 'U002', 'session-dead'],
+  [429, 4011, 'U002', 'soft-rate'], [403, 4011, 'U002', 'identity'],
+  [403, 4011, 'access_rejected', 'identity'], [403, undefined, 'access_rejected [U002]', 'client'],
+]) assert.equal(classifyTraeFields(status, { code, message }), kind)
+
+const refusedFrame = sse('error', JSON.parse(accessRejectedBody))
+for (const prefix of [sse('output', { response: 'first' }), sse('output', { reasoning_content: 'first' })]) {
+  const f = fixture(route => route === legacy ? stream(prefix + refusedFrame) : stream(agentV3Stream), true)
+  await assert.rejects(f.run(), { code: 'STREAM_CUT' })
+  assert.ok(f.output.some(c => c.text === 'first'))
+  assert.deepEqual(f.calls.map(c => c.route), [legacy])
+}
+for (const [status, code, expected] of [[403, 1005, 'PERMISSION_DENIED'], [401, 4011, 'AUTH'],
+  [429, 4011, 'RATE_LIMIT'], [413, 4011, 'INVALID_REQUEST'], [444, 4011, 'INVALID_REQUEST']]) {
+  const f = fixture(() => Response.json({ code, message: 'access_rejected [U002]' }, { status }))
+  await assert.rejects(f.run(), { code: expected })
+  assert.ok(f.calls.length && f.calls.every(c => c.route === legacy))
+}
+for (const [status, code] of [[429, 'RATE_LIMIT'], [503, 'SERVER'], [401, 'AUTH']]) {
+  for (const rotate of [false, true]) {
+    const f = fixture((route, auth) => route === legacy ? denial()
+      : auth === 'Cloud-IDE-JWT token-B' ? stream(agentV3Stream) : Response.json({ message: 'failed' }, { status }), rotate)
+    if (rotate) {
+      await f.run()
+      assert.deepEqual(f.calls.map(c => c.route), [legacy, create, create])
+      assert.equal(f.calls.at(-1).auth, 'Cloud-IDE-JWT token-B')
+      assert.ok(f.output.some(c => c.text === 'served by agent-v3'))
+    } else {
+      await assert.rejects(f.run(), { code, status })
+      assert.deepEqual(f.calls.map(c => c.route), [legacy, create])
+    }
+    assert.deepEqual(f.holds, status === 429 ? ['A'] : [])
+  }
+}
+{
+  const f = fixture(route => route === legacy ? stream(refusedFrame) : denial(), true)
+  await assert.rejects(f.run(), e => e.code === 'PERMISSION_DENIED' && /4011/.test(e.message))
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create])
+}
+{
+  const f = fixture(route => route === legacy ? denial() : stream(sse('thought', { thought: 'partial' }) + refusedFrame), true)
+  await assert.rejects(f.run(), { code: 'STREAM_CUT' })
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create])
+}
+{
+  const ids = ['one', 'two']
+  const tools = [{ name: 'weather', parameters: { type: 'object' } }]
+  const f = fixture(route => route === legacy ? denial() : route === commit ? stream(agentV3Stream) : stream(
+    sse('task_created', { task_id: 'task', agent_run_id: 'run' })
+    + ids.map(id => sse('tool_call', { toolcall_id: id, tool_name: 'client_weather', arguments: '{}' })).join('')
+    + sse('turn_completion', { task_completion: false })))
+  const options = { ...turn, sessionId: 'fallback-tools', tools }
+  await f.run(options)
+  assert.equal(f.output.at(-1).reason.kind, 'tool-calls')
+  await f.run({ ...options, messages: [...turn.messages,
+    { role: 'assistant', content: ids.map(id => ({ type: 'tool-call', id, name: 'weather', arguments: '{}' })) },
+    { role: 'user', content: ids.map(id => ({ type: 'tool-result', toolCallId: id, content: [{ type: 'text', text: id }] })) },
+  ] })
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create, legacy, commit])
+  const task = f.calls[1].body, result = f.calls.at(-1).body
+  assert.equal(task.mcp_tool_name.client[0], 'weather')
+  assert.equal(result.conversation_id, task.conversation_id)
+  assert.equal(result.task_id, 'task')
+  assert.deepEqual(result.toolcall_results.map(r => [r.toolcall_id, r.toolcall_resp, r.agent_run_id]), ids.map(id => [id, id, 'run']))
+}
+{
+  process.env.DSH_TRAE_REMOTE_SESSION = '1'
+  const remote = '/api/remote/v1/chat_sessions'
+  const f = fixture(route => route === remote ? new Response('', { status: 503 })
+    : route === legacy ? denial() : stream(agentV3Stream), false, {
+      modelForAccount: () => ({ id: 'remote-model', function: 'solo_agent' }),
+    })
+  await f.run({ ...turn, sessionId: 'remote-fallback' })
+  assert.deepEqual(f.calls.map(c => c.route), [remote, legacy, create])
+  assert.equal(f.calls[0].body.initial_message.model_name, 'remote-model')
+  assert.equal(f.calls.at(-1).body.model_name, 'remote-model')
+  assert.equal(f.calls.at(-1).body.config_name, 'remote-model')
+  assert.ok(f.calls.at(-1).body.session_id)
+}
 console.log('trae-agent-v3-fallback-test: all checks passed')
