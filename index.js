@@ -827,7 +827,23 @@ export function apply(ctx, config) {
     openAiModelRows: () => visibleModelRows(openAiMediaRows(publicModelRows(), state(), eacModels), eacAuth.cached(), state().catalog),
   }
   ctx.effect(() => () => accountChannelRuntime.dispose(), 'our-free-model: account channel bridge')
+  /**
+   * The route set the host currently holds, and whether this plugin is the
+   * one announcing a change right now.
+   *
+   * Both are shared with {@link emitTopology} below and with the
+   * `llm/adapters-updated` listener below, so they live here rather than next
+   * to either of them.
+   */
+  let announcedRoutes = null
+  let announcing = false
   ctx.on?.('llm/adapters-updated', () => {
+    // Our own announcement must not send us back to work: re-reading the
+    // account channels is the expensive half of a catalog rebuild, and the
+    // announcement that triggered it came from this plugin in the first place.
+    // A change announced by somebody else (the host, another plugin) still
+    // refreshes the channels, because then the rows may really be stale.
+    if (announcing) return
     void accountChannelRuntime.refresh().catch(error => logger.warn?.(`our-free-model: account catalog unavailable (${error?.message ?? error})`))
     void refreshNativeModelsForTraePreference().catch(error => logger.warn?.(`our-free-model: native TRAE model catalog refresh failed (${error.code ?? 'CATALOG_FAILED'})`))
   })
@@ -872,6 +888,10 @@ export function apply(ctx, config) {
   })
 
   ctx.on?.('loader/volatile-update', () => {
+    // A volatile update may have changed the membership under us, so the route
+    // set is replaced here rather than waiting for the next announcement.
+    // The host publishes `llm/adapters-updated` for the replace itself.
+    announcedRoutes = null
     registration.replace(routes())
   })
 
@@ -2247,12 +2267,66 @@ export function apply(ctx, config) {
   refreshUpdatePush = () => pushUpdate(false)
   if (!managed && releaseAnnouncements.pendingVersion !== '') void releaseAnnouncements.refresh()
 
+  /**
+   * Announce a catalog change to the host and to this plugin's own listeners.
+   *
+   * ## Why this is not a plain triple-emit
+   *
+   * The naive form — emit the event, emit it again, and replace the routes
+   * unconditionally — publishes **three** `llm/adapters-updated` events per
+   * call, because `registration.replace()` commits the route set and the host
+   * publishes the event itself when it does so.
+   *
+   * Every one of those events costs the host a full model-catalog rebuild: the
+   * host's `buildModelCatalog` has no cache, so it re-lists every provider and
+   * resolves the metadata of every model. This plugin also listens to the same
+   * event, and its listener re-reads the account channels — so our own
+   * announcement triggered the next round of the same work, which announced
+   * again. The picker then waited for several full catalog rebuilds per open.
+   *
+   * ## What this does instead
+   *
+   * - The route set is replaced **only when it actually changed**. The host
+   *   publishes the event for that replace, so the route change is announced
+   *   exactly once, by the host, on its own terms.
+   * - The remaining announcement is published **once** per call.
+   * - `announcing` lets this plugin's own listener recognise the echo of its
+   *   own announcement and skip the account-channel re-read. Without it the
+   *   chain "announce → re-read → announce" keeps feeding itself.
+   *
+   * The event still fires for every real change: a caller that changed the
+   * catalog calls this, and the membership (or the route set) differs.
+   */
   function emitTopology() {
-    // The composer refreshes on the host LLM service's own notification.
-    // `ctx.emit` from this plugin fiber is not that notification.
-    try { ctx.llm?.emitAdaptersUpdated?.() } catch { /* composition has no llm method */ }
-    try { ctx.emit?.('llm/adapters-updated') } catch { /* no listener surface */ }
-    registration.replace(routes())
+    if (disposed) return
+    const next = routes()
+    const previous = announcedRoutes
+    const routesChanged = previous === null
+      || previous.length !== next.length
+      || next.some((route, index) => previous[index] !== route)
+    // The whole announcement happens inside the guard, because the route
+    // replace publishes the event itself: a replace that ran outside the guard
+    // would reach this plugin's own listener as somebody else's news.
+    announcing = true
+    try {
+      if (routesChanged) {
+        announcedRoutes = next.slice()
+        registration.replace(next)
+        // The host published `llm/adapters-updated` for the replace, so that
+        // is the announcement for this change.
+        return
+      }
+      try { ctx.llm?.emitAdaptersUpdated?.() } catch { /* composition has no llm method */ }
+      // The host's own notification reaches every listener of the event, this
+      // plugin included, because it enumerates the same hooks. The plugin's
+      // own `ctx.emit` would publish the same event a second time, so it is
+      // only used when the host service has no such method.
+      if (typeof ctx.llm?.emitAdaptersUpdated !== 'function') {
+        try { ctx.emit?.('llm/adapters-updated') } catch { /* no listener surface */ }
+      }
+    } finally {
+      announcing = false
+    }
   }
 }
 
