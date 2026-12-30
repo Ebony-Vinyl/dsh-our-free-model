@@ -16,6 +16,8 @@ const usage = `Our Free Model 独立本地服务
   --help              显示帮助
 `
 
+let startupStage = 'START'
+
 async function main() {
   const options = {}
   for (let index = 2; index < process.argv.length; index++) {
@@ -40,6 +42,7 @@ async function main() {
     ...options,
     nativeCandidate: options.nativeCandidate === null ? null : 'auto',
     backgroundLocalHub: true,
+    onStartupStage: stage => { startupStage = stage },
   })
   let stopping = false
   const shutdown = () => {
@@ -59,6 +62,13 @@ async function main() {
 }
 
 main().catch(error => {
-  process.stderr.write(`启动失败：${error.code === 'EEXIST' ? '数据目录已有服务运行，或 service.lock 的归属无法确认；请先退出已有服务。Windows 和 Linux 会自动回收已确认进程退出的陈旧锁。' : error.message}\n`)
+  const lockConflict = startupStage === 'DATA_DIRECTORY_LOCK' && error?.code === 'EEXIST'
+  const code = typeof error?.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? `（${error.code}）` : ''
+  const message = lockConflict
+    ? '数据目录已有服务运行，或 service.lock 的归属无法确认；请先退出已有服务。Windows 和 Linux 会自动回收已确认进程退出的陈旧锁。'
+    : startupStage === 'SERVICE_STORAGE'
+      ? `无法打开或保存服务配置${code}，请检查数据目录权限、安全软件拦截、磁盘空间及配置文件是否损坏或被占用。`
+      : error.message
+  process.stderr.write(`启动失败：${message}\n`)
   process.exitCode = 1
 })

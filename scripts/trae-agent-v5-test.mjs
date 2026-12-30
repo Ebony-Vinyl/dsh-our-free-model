@@ -3,12 +3,13 @@
  * switch or `DSH_TRAE_AGENT_V5=1` enables it).
  *
  * Runs the real TraeAdapter against a fixture fetch, asserting the request
- * template, plaintext JSON body, SSE translation, ToolSearch/DeferExecuteTool
+ * template, AES-GCM body, SSE translation, ToolSearch/DeferExecuteTool
  * bridge, 4026 budget retry, and fallback to agent-v3 / no-retry on U002.
  *
  * Run alone: node scripts/trae-agent-v5-test.mjs
  */
 import assert from 'node:assert/strict'
+import { createDecipheriv } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -80,9 +81,39 @@ const textStream = sse([
   ['token_usage', { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 }],
   ['request_completion', { status: 'completed' }],
 ])
+const pins = new Set(), nonces = new Set()
+function decodeBody(pathname, init) {
+  if (!pathname.startsWith('/api/agent/v5/')) return JSON.parse(init.body)
+  const h = new Headers(init.headers)
+  for (const name of ['app-version', 'x-app-version', 'x-ide-version']) assert.equal(h.get(name), '3.4.44')
+  for (const name of ['x-app-version-code', 'x-ide-version-code']) assert.equal(h.get(name), '20261222')
+  assert.equal(h.get('user-agent'), 'TraeClient/TTNet')
+  assert.equal(h.get('package-type'), 'stable_cn')
+  assert.equal(h.get('x-user-region'), 'CN')
+  assert.equal(h.get('x-harness'), '1')
+  const at = h.get('x-requested-at')
+  assert.match(h.get('x-request-pin'), /^[a-f0-9]{16}$/)
+  assert.match(h.get('x-requested-at-ms'), /^\d{13}$/)
+  assert.equal(at, h.get('x-requested-at-ms').slice(0, -3))
+  const salt = Buffer.from(h.get('x-request-pin'), 'hex')
+  const key = Buffer.from('6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955', 'hex')
+  salt.forEach((v, i) => { key[i] ^= v })
+  const sealed = Buffer.from(init.body, 'base64')
+  assert.equal(sealed.toString('base64'), init.body)
+  const nonce = sealed.subarray(0, 12).toString('hex')
+  assert.ok(!pins.has(h.get('x-request-pin')), 'reused v5 salt')
+  assert.ok(!nonces.has(nonce), 'reused GCM nonce')
+  pins.add(h.get('x-request-pin'))
+  nonces.add(nonce)
+  const d = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12))
+  d.setAAD(Buffer.from(at, 'ascii'))
+  d.setAuthTag(sealed.subarray(-16))
+  return JSON.parse(Buffer.concat([d.update(sealed.subarray(12, -16)), d.final()]).toString())
+}
+
 const fetchImpl = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input))
-  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body
+  const body = init?.body === undefined ? undefined : typeof init.body === 'string' ? decodeBody(url.pathname, init) : init.body
   if (url.pathname.endsWith('/get_session_usage')) return Response.json({})
   requests.push({ path: url.pathname, headers: new Headers(init?.headers), body })
   if (url.pathname === '/api/agent/v3/create_agent_task') {
@@ -170,9 +201,8 @@ assert.equal(requests.length, 1)
 assert.equal(requests[0].path, '/api/agent/v5/generate', 'the v5 switch selects the native v5 transport')
 const headers = requests[0].headers
 assert.equal(headers.get('authorization'), 'Cloud-IDE-JWT fixture-token')
-assert.match(headers.get('x-helios'), /^1:ofm:agent$/)
-assert.match(headers.get('x-medusa'), /^m[0-9a-f]{16}$/)
-assert.equal(headers.get('x-request-pin'), null, 'v5 body is sent as plaintext JSON in this port')
+assert.equal(headers.get('x-helios'), null)
+assert.equal(headers.get('x-medusa'), null)
 const body = requests[0].body
 assert.equal(body.run_context.agent.model_name, model)
 assert.equal(body.run_context.agent.config_name, model)
@@ -310,7 +340,7 @@ async function scenario(responses, overrides = {}, product = {}, renewable = tru
     },
     fetchImpl: async (input, init) => {
       const pathname = new URL(input).pathname
-      const body = JSON.parse(init.body)
+      const body = decodeBody(pathname, init)
       if (pathname.endsWith('/get_session_usage')) { bills.push(body.session_id); return Response.json({}) }
       sent.push({ pathname, body, signal: init.signal, redirect: init.redirect, auth: new Headers(init.headers).get('authorization') })
       const next = responses[sent.length - 1]
@@ -503,7 +533,27 @@ for (const first of [['output_text_delta', { delta: 'visible' }], ['reasoning_de
   assert.deepEqual(result.calls, [])
   assert.ok(result.error)
 }
-for (const first of [Response.json({ code: 5900000 }, { status: 400 }), Response.json({ code: 5900000 }),
+const envelopeError = () => Response.json({ code: 4001, message: 'invalid request' }, { status: 400 })
+for (const message of ['invalid request: model is required', 'invalid request: temperature must be positive', '']) {
+  const result = await scenario([Response.json({ code: 4001, message }, { status: 400 }), v3ok])
+  assert.deepEqual(result.sent.map(r => r.pathname), [v5path])
+  assert.equal(result.error?.code, 'INVALID_REQUEST')
+}
+for (const agentV3 of [true, false]) {
+  for (const chain of [[search, envelopeError], [search, expired, envelopeError], [search, () => Response.json({ code: 5900000 }, { status: 500 })]]) {
+    const result = await scenario([...chain, v3ok], {}, { agentV3 })
+    assert.deepEqual(result.sent.map(r => r.pathname), chain.map(() => v5path))
+    assert.ok(result.error)
+  }
+}
+for (const message of ['invalid parameter', 'input too long', 'invalid request: invalid parameter', 'invalid request: U002']) {
+  const result = await scenario([Response.json({ code: 4001, message: message + ', token=secret https://internal.invalid' }, { status: 400 })])
+  assert.equal(result.sent.length, 1)
+  assert.match(result.error.message, /HTTP 400, code=4001.*(invalid request|invalid parameter|input too long)/)
+  assert.doesNotMatch(result.error.message, /secret|internal/)
+}
+for (const first of [Response.json({ code: 4001, message: 'invalid request' }, { status: 400 }),
+  Response.json({ code: 5900000 }, { status: 400 }), Response.json({ code: 5900000 }),
   jsonStream([['error', { code: 5900000 }]]), Response.json({ code: 5900000 }, { status: 500 })]) {
   const result = await scenario([first, v3ok])
   assert.ifError(result.error)
@@ -618,14 +668,19 @@ const bounded = async promise => {
 }
 for (const source of ['consumer', 'caller', 'loop']) {
   const abort = new AbortController()
-  const dispatched = []
+  const dispatched = [], stops = []
   let cancelled = 0
   const adapter = new TraeAdapter({
     credentialRef: 'fixture', product: { ...TRAE, agentV5: true }, resolveCredential: async () => credential,
     refresh: assert.fail,
     fetchImpl: async (_, init) => {
+      if (String(_).endsWith('/api/agent/v5/stop')) {
+        stops.push([_, init])
+        throw new Error('stop failure must be contained')
+      }
       dispatched.push(init.signal)
       return openBody(sse([
+        ...(source === 'caller' ? [['context_config', { context_id: 'queued' }]] : []),
         ['reasoning_delta', { delta: source === 'loop' ? 'repeating reasoning without progress\n'.repeat(200) : 'thinking' }],
         ['context_config', { context_id: 'queued' }], call('ToolSearch', '{}'), completion,
       ]), () => { cancelled++ })
@@ -644,6 +699,14 @@ for (const source of ['consumer', 'caller', 'loop']) {
       assert.equal(e.name, 'AbortError')
     }
   })())
+  assert.equal(stops.length, source === 'caller' ? 1 : 0)
+  if (stops.length) {
+    const [url, init] = stops[0]
+    assert.equal(url, TRAE.agentHost + '/api/agent/v5/stop')
+    assert.equal(init.redirect, 'manual')
+    assert.equal(init.signal.aborted, false)
+    assert.deepEqual(decodeBody(new URL(url).pathname, init), { context_id: 'queued', action: 'cancel' })
+  }
   assert.equal(dispatched.length, 1, source)
   assert.ok(dispatched[0].aborted, source)
   assert.equal(cancelled, 1, source)

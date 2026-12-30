@@ -255,6 +255,13 @@ assert.equal(requests.at(-1).body.mcp_tool_list[0].tools.length, 16, 'a tool-les
 assert.equal(requests.at(-1).body.mcp_tool_name.client.length, 16)
 
 // ── explicit access rejection (4011 + access_rejected [U002]) ──────────────
+//
+// A U002 refusal does not rotate the account: it says nothing about the
+// account, and every account of that provider is refused the same way.
+//
+// With agent-v3 enabled the turn already runs on agent-v3, so the refusal
+// ends the turn without another request: repeating it would only repeat the
+// refusal.
 mode = 'u002'
 const beforeU002 = requests.length
 await assert.rejects(
@@ -265,7 +272,12 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002 + 1, 'an explicit U002 denial stops without a retry')
+assert.equal(requests.length, beforeU002 + 1, 'a U002 denial on agent-v3 stops without a retry')
+assert.equal(
+  requests.at(-1).path,
+  '/api/agent/v3/create_agent_task',
+  'the refusal came from the agent-v3 route',
+)
 
 mode = 'u002-stream'
 const beforeU002Stream = requests.length
@@ -277,7 +289,7 @@ await assert.rejects(
     return true
   },
 )
-assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial stops without a retry')
+assert.equal(requests.length, beforeU002Stream + 1, 'an in-stream U002 denial on agent-v3 stops without a retry')
 
 // ── agent-v3 session_id 轮次上限（4000105）──────────────────────────────
 mode = 'text'
@@ -421,6 +433,36 @@ const terminalAndUsage = [
   '',
   '',
 ].join('\n')
+// #1498: a nested JSON echo can exceed 1 MiB even inside the prompt budget.
+{
+  const prompt = '\\'.repeat(460 * 1024)
+  const history = JSON.stringify({ history_data: { transcript: JSON.stringify(prompt), history_id: '历史号' } })
+  const wire = Buffer.from('event: history\r\ndata: ' + history + '\r\n\r\nevent: thought\ndata: {"thought":"继续"}\n\n' + terminalAndUsage)
+  assert.ok(wire.length > 1024 * 1024)
+  const split = wire.indexOf('历史号') + 1
+  for (const chunks of [[wire], [wire.subarray(0, split), wire.subarray(split)]]) {
+    const ids = []
+    const source = new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(chunk); c.close() } })
+    const output = await mod.translateAgentV3Response(new Response(source), {
+      conversationId: 'long', onHistory: id => ids.push(id),
+    }).text()
+    assert.deepEqual(ids, ['历史号'])
+    assert.match(output, /继续.*token_usage.*event: done/s)
+  }
+  for (const bytes of [Buffer.from('data:' + '界'.repeat(1500000) + '\n\n'),
+    Buffer.from(('data:' + 'x'.repeat(600000) + '\n').repeat(8)), Buffer.from('event:' + 'x'.repeat(257) + '\n')]) {
+    await assert.rejects(mod.translateAgentV3Response(new Response(bytes), { conversationId: 'oversize' }).text(),
+      { code: 'STREAM_CUT', message: /frame too large/ })
+  }
+  let pulls = 0, cancelled = false
+  const unbroken = new ReadableStream({
+    pull(c) { if (++pulls > 70) return c.error(Error('unbounded read')); c.enqueue(Buffer.alloc(65536, 97)) },
+    cancel() { cancelled = true },
+  })
+  await assert.rejects(mod.translateAgentV3Response(new Response(unbroken), { conversationId: 'no-lf' }).text(),
+    { code: 'STREAM_CUT', message: /frame too large/ })
+  assert.ok(cancelled && pulls <= 66)
+}
 const neverEndingSource = new ReadableStream({
   start(controller) {
     controller.enqueue(new TextEncoder().encode(terminalAndUsage))

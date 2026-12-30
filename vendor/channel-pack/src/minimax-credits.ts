@@ -33,7 +33,6 @@ import {
   type MinimaxProduct,
 } from './minimax-product.js'
 import {
-  MINIMAX_CHECKIN_QUERY,
   buildMinimaxSignedRequest,
   minimaxHeaders,
   type MinimaxCredential,
@@ -285,12 +284,13 @@ function unwrapEnvelopeData(payload: Record<string, unknown>): Record<string, un
 async function sendMinimaxRequest(
   url: string,
   headers: Headers,
-  init: { method: string; body?: string },
+  init: { method: string; body?: string; redirect?: RequestRedirect },
   fetcher: typeof fetch,
 ): Promise<EnvelopeResult> {
   try {
     const response = await fetcher(url, {
       method: init.method,
+      redirect: init.redirect,
       headers,
       ...init.body === undefined ? {} : { body: init.body },
       signal: AbortSignal.timeout(MINIMAX_REQUEST_TIMEOUT_MS),
@@ -419,7 +419,7 @@ async function resolveMinimaxUserId(
   return resolved ?? '0'
 }
 
-/** 发送带页面签名参数（桌面端查询 + x-timestamp/x-signature/yy）的账号 API 请求。 */
+/** 发送带页面签名参数（网页查询 + x-timestamp/x-signature/yy）的账号 API 请求。 */
 async function requestSignedMinimaxEnvelope(
   credential: MinimaxCredential,
   product: MinimaxProduct,
@@ -432,7 +432,6 @@ async function requestSignedMinimaxEnvelope(
     path: init.path,
     method: init.method,
     body: init.body,
-    query: MINIMAX_CHECKIN_QUERY,
     userId: init.userId,
     timezoneId: init.timezoneId,
   })
@@ -441,6 +440,8 @@ async function requestSignedMinimaxEnvelope(
     request.headers,
     {
       method: init.method,
+      // 签名绑定原始路径，不能向跳转目标重放。
+      redirect: 'manual',
       ...(request.body === undefined ? {} : { body: request.body }),
     },
     fetcher,

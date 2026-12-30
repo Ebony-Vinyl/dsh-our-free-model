@@ -288,9 +288,10 @@ try {
   }
   try {
     repairedStores.stats.flush()
-    check('a failed backup leaves the original file in place and keeps the repaired view in memory',
-      [fs.readFileSync(repairFile, 'utf8') === damagedBytes, repairedStores.stats.writeFailed, Object.keys(repairedStores.stats.get().days).length],
-      [true, true, 2])
+    check('a failed backup leaves the original file in place, keeps the repaired view in memory and preserves the error code',
+      [fs.readFileSync(repairFile, 'utf8') === damagedBytes, repairedStores.stats.writeFailed,
+        repairedStores.stats.writeErrorCode, Object.keys(repairedStores.stats.get().days).length],
+      [true, true, 'EACCES', 2])
   } finally {
     fs.copyFileSync = copyFileSync
   }
@@ -299,6 +300,7 @@ try {
     accountRef, ok: false, output: 0, failure: { code: 'STREAM_CUT', status: 429, message: providerText }, upstreamCode: 'RATE_LIMIT',
   }))
   repairedStores.stats.flush()
+  check('a successful flush clears the preserved write error code', repairedStores.stats.writeErrorCode, undefined)
   const backups = () => fs.readdirSync(repairDir).filter(file => file.startsWith('stats.json.corrupt-'))
   check('repair backs up the complete original before replacing it',
     backups().map(file => fs.readFileSync(path.join(repairDir, file), 'utf8')), [damagedBytes])

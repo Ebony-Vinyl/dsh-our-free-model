@@ -1,1 +1,0 @@
-import{l as i}from"./workbench-Dcd-glWY.js";import{M as o}from"./media-DyoNGdix.js";import"./index-C3x_Kadf.js";import"./events-CJJt-9dv.js";function p(t){return i.jsx(o,{...t,kind:"image"})}export{p as default};

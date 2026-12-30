@@ -1,7 +1,7 @@
 /**
  * Offline matrix against four real npm archives, never npm install.
  * node --test scripts/dsh-kernel-contract-test.mjs
- * Archives: .verify/dsh-kernel/dsh-llm-{0.2.2-rc.5,0.3.0-rc.1,0.4.0-alpha.1,0.4.0-rc.1}.tgz
+ * Archives: .verify/dsh-kernel/dsh-llm-{0.2.2-rc.5,0.3.0-rc.1,0.4.0-alpha.1,0.4.0-rc.1,0.4.0-rc.2,0.4.1-alpha.1}.tgz
  * Cordis effects/IPC and dsh-error are minimal host contracts; see architecture.md.
  */
 import assert from 'node:assert/strict'
@@ -25,6 +25,8 @@ const versions = {
   '0.3.0-rc.1': 'c613d628ee856e580518ddfd750849dea909c47fbc5c80416e5eeb24b586adae',
   '0.4.0-alpha.1': '031e2e4ce3ec168aad3f75a888e8984e6b3aea468db156d03ae216f5e7b38e4d',
   '0.4.0-rc.1': '69a4e858268bcc602545144f3fdebb0982248585beacabe36468e7b38b513b6e',
+  '0.4.0-rc.2': '05ee454f8e5671a4f18fa9017b5e6e46e7c6c37ce0bd17048fb0016ef4dd4875',
+  '0.4.1-alpha.1': '126eea85bd381ab29493220d431d7f98717f2edbbda47175ee2396f4bdbbc5f8',
 }
 const originalFetch = globalThis.fetch
 globalThis.fetch = async () => { throw new Error('kernel contract tests prohibit network access') }
@@ -94,9 +96,10 @@ test('peer metadata keeps legacy pins and accepts all supported kernel lines', (
     assert.ok(pkg.peerDependencies[key].includes('^0.2.2-rc.1'))
     assert.ok(pkg.peerDependencies[key].includes('^0.3.0-rc.1'))
     assert.ok(pkg.peerDependencies[key].includes('^0.4.0-alpha.1'))
+    assert.ok(pkg.peerDependencies[key].includes('^0.4.1-alpha.1'))
     assert.equal(lock.packages[''].peerDependencies[key], pkg.peerDependencies[key])
   }
-  for (const [name, range] of [['cordis', '^4.0.2'], ['schemastery', '^3.18.4']]) {
+  for (const [name, range] of [['cordis', '^4.0.2 || ^4.3.1-alpha.1'], ['schemastery', '^3.18.4 || ^3.21.1-alpha.1']]) {
     const key = `@deepseek-ai/${name}`
     assert.equal(pkg.peerDependencies[key], range)
     assert.equal(lock.packages[''].peerDependencies[key], range)
@@ -111,6 +114,8 @@ test('peer metadata keeps legacy pins and accepts all supported kernel lines', (
 })
 
 for (const version of Object.keys(versions)) {
+  const alpha = version === '0.4.1-alpha.1'
+  const namespaced = version.startsWith('0.4.0-rc.') || alpha
   const archive = `dsh-llm-${version}.tgz`
   const skip = fs.existsSync(path.join(archiveRoot, archive)) ? false : `missing ${archive}`
   test(`${version}: real package contracts and structural adapter lifecycle`, { skip }, async t => {
@@ -133,9 +138,9 @@ for (const version of Object.keys(versions)) {
       assert.equal(messages.extractTextContent([{ type: 'text', text: 'offline' }, { type: 'text', text: ' contract' }]), 'offline contract')
       assert.equal(typeof messages.uniqueRequestImageRefs, 'function')
     }
-    if (version === '0.4.0-rc.1') {
-      assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.3.0')
-      assert.equal(pkg.dependencies['@deepseek-ai/schemastery'], '~3.21.0')
+    if (namespaced) {
+      assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], alpha ? '~4.3.1-alpha.1' : '~4.3.0')
+      assert.equal(pkg.dependencies['@deepseek-ai/schemastery'], alpha ? '~3.21.1-alpha.1' : '~3.21.0')
       const types = fs.readFileSync(path.join(directory, pkg.exports['./types'].types), 'utf8')
       assert.match(types, /export type .*ContextFormed.*SystemMessage/)
       assert.match(types, /export type .*LlmCallConfig/)
@@ -197,11 +202,11 @@ for (const version of Object.keys(versions)) {
     process.env.DSH_OPENAI_GATEWAY_ENABLED = '0'
     process.env.QODER_MACHINE_TOKEN_PATH = path.join(home, 'fixture-machine-token.json')
     process.env.QODER_RUNTIME_INFO = path.join(home, 'missing-runtime.exe')
-    const host = createKernelHost({ LlmRuntime: kernel.LlmRuntime, home, plugin: true, namespaced: version === '0.4.0-rc.1' })
+    const host = createKernelHost({ LlmRuntime: kernel.LlmRuntime, home, plugin: true, namespaced })
     t.after(() => host.close())
     // Cordis 4.2.2-alpha.3 already used colons but lacked reflect.namespace.
     // Cover its published key here and the RC's delayed publication below.
-    const key = version.startsWith('0.4.0-') ? 'connection:authentication' : 'connection.authentication'
+    const key = version.startsWith('0.4.') ? 'connection:authentication' : 'connection.authentication'
     if (version === '0.4.0-alpha.1') host.mount(key, {})
     const { apply, inject } = await import('../index.js')
     assert.deepEqual(inject, ['llm'])

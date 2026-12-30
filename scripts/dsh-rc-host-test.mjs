@@ -15,13 +15,15 @@ import { callRoute, until } from './lib/fake-kernel.mjs'
 
 const require = createRequire(import.meta.url)
 test('DSH RC: app-boot, Cordis, late connection admission and channel lifecycle', async t => {
-  const version = '0.4.0-rc.1'
+  const version = require('@deepseek-ai/dsh-llm/package.json').version
+  assert.ok(['0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1'].includes(version))
+  const alpha = version === '0.4.1-alpha.1'
   assert.equal(getDshRuntimeVersion(), version)
   for (const name of ['llm', 'commands', 'credentials', 'client-connection']) {
     assert.equal(require(`@deepseek-ai/dsh-${name}/package.json`).version, version)
   }
-  assert.equal(require('@deepseek-ai/cordis/package.json').version, '4.3.0')
-  assert.equal(require('@deepseek-ai/schemastery/package.json').version, '3.21.0')
+  assert.equal(require('@deepseek-ai/cordis/package.json').version, alpha ? '4.3.1-alpha.1' : '4.3.0')
+  assert.equal(require('@deepseek-ai/schemastery/package.json').version, alpha ? '3.21.1-alpha.1' : '3.21.0')
   const manifest = require('../package.json')
   assert.equal(evaluatePluginCompatibility(manifest), undefined)
   assert.equal(evaluatePluginCompatibility({ ...manifest, engines: { dsh: '<0.3.0' } }).exempted, false)
@@ -43,7 +45,8 @@ test('DSH RC: app-boot, Cordis, late connection admission and channel lifecycle'
     enabled: false, magpieEnabled: false, forward: { enabled: false },
   }))
   const llm = new LlmRuntime(root)
-  const plugin = await root.plugin(await import('../index.js'), { distribution: 'managed' })
+  const use = (root.use ?? root.plugin).bind(root)
+  const plugin = await use(await import('../index.js'), { distribution: 'managed' })
   assert.equal(llm.listProviders().length, 2)
   const routes = new Map()
   root.provide('webServer', { register(route) {
@@ -51,7 +54,7 @@ test('DSH RC: app-boot, Cordis, late connection admission and channel lifecycle'
     routes.set(route.path, route)
     return () => { routes.delete(route.path) }
   } })
-  const browser = await root.plugin(connection, {})
+  const browser = await use(connection, {})
   const prefix = '/api/our-free-model'
   await until(() => routes.has(prefix) && routes.has(prefix + '/events') && !!root.get('connection'))
   const api = routes.get(prefix)
@@ -84,4 +87,43 @@ test('DSH RC: app-boot, Cordis, late connection admission and channel lifecycle'
   assert.deepEqual([...routes.keys()], ['/api'])
   await browser.dispose()
   assert.equal(routes.size, 0)
+})
+
+test('Cordis reload preserves raw config and rolls back a failed start', async t => {
+  const { pathToFileURL } = await import('node:url')
+  const { Loader } = await import('@deepseek-ai/cordis-plugin-loader')
+  const { selfReload } = await import('../src/reload.js')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-loader-')))
+  const root = new Context()
+  t.after(async () => {
+    try { await root.fiber.dispose() } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+  const file = path.join(dir, 'entry.mjs')
+  const entryUrl = pathToFileURL(file).href
+  const options = { entryUrl, packageUrl: pathToFileURL(dir).href, logger: {} }
+  const write = version => fs.writeFileSync(file, `
+    export const version = '${version}'
+    export function apply(ctx, config) {
+      if (version === 'bad') throw new Error('controlled failure')
+      ctx.get('capture')(ctx, version, config)
+    }
+  `)
+  let current
+  const starts = []
+  root.provide('capture', (ctx, version, config) => {
+    current = ctx
+    starts.push([version, config.marker])
+  })
+  write('old')
+  await (root.use ?? root.plugin).call(root, await import(entryUrl), { marker: 42 })
+  assert.match((await selfReload(current, options)).error, /no loader/)
+  new Loader(root)
+  write('new')
+  const result = await selfReload(current, options)
+  assert.equal(result.ok, true, result.error)
+  write('bad')
+  const rollback = await selfReload(current, options)
+  assert.equal(rollback.ok, false)
+  assert.equal(rollback.restored, true, rollback.error)
+  assert.deepEqual(starts, [['old', 42], ['new', 42], ['new', 42]])
 })

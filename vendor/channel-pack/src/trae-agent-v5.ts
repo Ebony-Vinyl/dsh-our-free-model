@@ -3,19 +3,18 @@
  *
  * 协议归因：请求模板、事件格式与 ToolSearch / DeferExecuteTool 工具发现循环
  * 移植自 MIT 许可的 `magpie-community/plugins` 的 `packages/trae`（经 dsh-connect-trae PR #162 整理），
- * 并复用本项目 `trae-agent-v3.ts` 的身份头与工具解包约定。请求体以明文 JSON
- * 发送（网关同时接受明文与官方客户端密文；实测 CN 网关明文返回 HTTP 200）。
+ * 请求头和 AES-GCM 封装参考同项目 v5bridge.mjs。
  *
  * 与 `trae-agent-v3.ts` 一样直接产出 SOLO 命名的 SSE 事件（`output` /
  * `token_usage` / `done`）。失败通过类型化错误向适配器传递，避免暴露上游原文。
  */
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID, createCipheriv } from 'node:crypto'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { readWithIdleTimeout } from './sse.js'
 import { observeTraePayload } from './trae.js'
 import { classifyTraeFields, traeErrorFields, traeEmbeddedClientStatus, type TraeErrorKind } from './trae-errors.js'
 import { AgentHistoryIds } from './trae-agent-v3-history.js'
-import { buildAgentV3Headers, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
+import { TRAE_AGENT_V3_APP_ID, type AgentV3DeviceHints, type AgentV3Identity } from './trae-agent-v3.js'
 import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
@@ -48,6 +47,7 @@ export interface AgentV5RequestOptions {
   identity: AgentV3Identity
   hints: AgentV3DeviceHints
   fetchImpl: typeof fetch
+  stopFetch: typeof fetch
   model: string
   messages: readonly Record<string, unknown>[]
   system?: string | undefined
@@ -252,7 +252,7 @@ function beijingClock(now = new Date()): { date: string, stamp: string } {
   return { date, stamp: `${date} ${time}, ${weekday}, UTC+8` }
 }
 
-/** 构造 v5 请求体（不加密，按明文 JSON 发送）。 */
+/** 构造 v5 请求体，发送时由 sealV5 逐次密封。 */
 export function buildAgentV5Body(
   options: Pick<AgentV5RequestOptions, 'identity' | 'model' | 'messages' | 'system' | 'reasoningEffort' | 'imageIds'>,
   tools: Map<string, AgentV5Tool>,
@@ -561,13 +561,14 @@ export class AgentV5Refusal extends Error {
     readonly retryAfter: string | null,
     readonly action: 'stop' | 'fallback' | 'reduce',
     readonly committed: boolean,
+    detail: string,
   ) {
     super('trae: agent-v5 ' + (kind === 'access-rejected' ? 'access_rejected [U002]' : kind)
-      + ' (HTTP ' + status + (code === undefined ? '' : ', code=' + code) + ')')
+      + ' (HTTP ' + status + (code === undefined ? '' : ', code=' + code) + ')' + (detail ? ' ' + detail : ''))
   }
 }
 
-function refusal(response: Response, row: Record<string, unknown>, committed: boolean): AgentV5Refusal {
+function refusal(response: Response, row: Record<string, unknown>, committed: boolean, fallbackLocked = false): AgentV5Refusal {
   const fields = traeErrorFields(row)
   const { code, message = '' } = fields
   const nested = asRecord(row.error) ?? asRecord(asRecord(row.ResponseMetadata)?.Error)
@@ -575,7 +576,9 @@ function refusal(response: Response, row: Record<string, unknown>, committed: bo
     ?? (Number.isInteger(Number(row.status)) ? row.status : undefined) ?? traeEmbeddedClientStatus(message) ?? code)
   const status = ![401, 403, 429].includes(response.status) && Number.isInteger(embedded) && embedded >= 400 && embedded < 600
     ? embedded : response.status
-  const kind = classifyTraeFields(status, fields)
+  // v5 另有短码和带诊断链接的拒绝格式，只在该协议内终止，不进入旧通道回退。
+  const kind = code === 4011 && /^(?:U002|access_rejected\s+\[U002\](?::.*)?)$/i.test(message.trim())
+    && ![413, 444].includes(status) ? 'access-rejected' : classifyTraeFields(status, fields)
   const retry = response.headers.get('retry-after') ?? String(nested?.retry_after ?? row.retry_after ?? row.retryAfter ?? '')
   const retryAfter = /^\d{1,9}$/.test(retry) || (retry.length < 64 && Number.isFinite(Date.parse(retry))) ? retry : null
   let action: AgentV5Refusal['action'] = 'stop'
@@ -585,9 +588,16 @@ function refusal(response: Response, row: Record<string, unknown>, committed: bo
     && ['none', 'client', 'not-found', 'server'].includes(kind) && code !== 1001
     && !/access_rejected|unauth|forbidden|invalid.token|quota|rate.limit|permission.denied/i.test(message)) {
     if (code === 4026) action = 'reduce'
-    else if (code === 5900000 || ([404, 405, 501].includes(status) && (code === undefined || code === status))) action = 'fallback'
+    else if (!fallbackLocked) {
+      const envelopeRejected = response.status === 400 && status === 400 && code === 4001
+        && /^(?:invalid request(?: body)?|invalid envelope)$/i.test(message.trim())
+      if (envelopeRejected || code === 5900000
+        || ([404, 405, 501].includes(status) && (code === undefined || code === status))) action = 'fallback'
+    }
   }
-  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed)
+  // Only echo known diagnostic phrases, never arbitrary upstream text.
+  const detail = /^(invalid request body|invalid request|invalid envelope|invalid parameter|input too long|context length exceeded)\b/i.exec(message.trim())?.[1] ?? ''
+  return new AgentV5Refusal(status, code, kind, retryAfter, action, committed, detail)
 }
 
 const encoder = new TextEncoder()
@@ -639,7 +649,76 @@ function v5FinishReason(frame: Record<string, unknown>, hasCalls: boolean): stri
   return typeof reason === 'string' ? reason : ''
 }
 
-interface V5Budget { dispatches: number; reduced: boolean }
+interface V5Budget { dispatches: number; reduced: boolean; fallbackLocked?: boolean }
+
+// Public wire constant from magpie-community/plugins packages/trae/v5bridge.mjs.
+function sealV5({ identity, hints }: AgentV5RequestOptions, payload: Record<string, unknown>) {
+  const ms = Date.now()
+  const at = String(Math.floor(ms / 1000))
+  const salt = randomBytes(8)
+  const nonce = randomBytes(12)
+  const key = Buffer.from('6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955', 'hex')
+  for (let i = 0; i < salt.length; i++) key[i] = key[i]! ^ salt[i]!
+  const cipher = createCipheriv('aes-256-gcm', key, nonce)
+  cipher.setAAD(Buffer.from(at, 'ascii'))
+  const body = Buffer.concat([nonce, cipher.update(JSON.stringify(payload), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64')
+  const trace = randomBytes(16).toString('hex')
+  const span = randomBytes(8).toString('hex')
+  const version = '3.4.44'
+  const code = '20261222'
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: '*/*',
+    'User-Agent': 'TraeClient/TTNet',
+    Authorization: `Cloud-IDE-JWT ${identity.accessToken}`,
+    'x-ide-token': identity.accessToken,
+    'app-version': version,
+    'package-type': 'stable_cn',
+    'x-app-id': TRAE_AGENT_V3_APP_ID,
+    'x-app-version': version,
+    'x-app-version-code': code,
+    'x-ide-version': version,
+    'x-ide-version-code': code,
+    'x-ide-version-type': 'stable',
+    'x-device-id': String(identity.deviceId ?? ''),
+    'x-device-brand': String(hints.deviceBrand || 'All Series'),
+    'x-device-cpu': 'Intel',
+    'x-device-type': 'windows',
+    'x-machine-id': String(identity.machineId ?? ''),
+    'x-os-version': 'Windows 11 Pro',
+    'x-user-region': 'CN',
+    'x-harness': '1',
+    'x-bridge-transport': 'aha',
+    'x-agent-host-type': '0',
+    'x-lgw-req-sdk-type': '3',
+    'x-trae-exec-review-capability': 'exec_review_v1',
+    'x-custom-trace-id': trace,
+    traceparent: `00-${trace}-${span}-01`,
+    'x-flow-traceparent': `04-${trace}-${span}-01`,
+    'x-request-id': 'req_' + randomUUID(),
+    'x-trae-request-id': 'req_' + randomBytes(12).toString('hex'),
+    'x-lscbd-aid': '787976',
+    'x-ss-dp': '787976',
+    'x-lscbd-platform': 'windows',
+    'x-ahanet-timeout': '86400',
+    'x-tt-trace-id': `00-${trace}${span}-${trace}${span.slice(0, 6)}-01`,
+    referer: 'https://trae-api-cn.mchost.guru/api/agent/v5/generate',
+    'x-request-pin': salt.toString('hex'),
+    'x-requested-at': at,
+    'x-requested-at-ms': String(ms),
+  }
+  return { headers, body }
+}
+
+async function stopV5(options: AgentV5RequestOptions, context_id: string) {
+  const url = new URL('/api/agent/v5/stop', options.origin)
+  if (url.origin !== options.origin || url.protocol !== 'https:') return
+  const response = await options.stopFetch(url.href, {
+    method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(5000),
+    ...sealV5(options, { context_id, action: 'cancel' }),
+  })
+  await response.body?.cancel()
+}
 
 async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, budget: V5Budget): AsyncGenerator<Uint8Array> {
   const tools = declaredAgentV5Tools(options.tools)
@@ -657,100 +736,111 @@ async function* generateV5(options: AgentV5RequestOptions, signal: AbortSignal, 
     for (;;) {
       signal.throwIfAborted()
       if (++budget.dispatches > TRAE_AGENT_V5_MAX_DISCOVERY_ROUNDS) throw malformed()
-      const body = JSON.stringify(payload)
+      const sealed = sealV5(options, payload)
       let response: Response
-      try {
-        response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
-          method: 'POST', redirect: 'manual', signal,
-          headers: buildAgentV3Headers(options.identity, options.hints), body,
-        })
-      } catch (error) {
-        throw v5NetworkFailure(error, signal)
-      }
-      if (signal.aborted || (response.status >= 300 && response.status < 400)) {
-        void response.body?.cancel().catch(() => {})
-        signal.throwIfAborted()
-        throw new LlmError('trae: 拒绝 v5 重定向。', 'PERMISSION_DENIED', { status: response.status })
-      }
       const slots = new Map<string, Slot>()
       let bytes = 0
       let reason: string | undefined
       let rejected: Record<string, unknown> | undefined
       const current: Counts = {}
       let aggregate = previous
-      for await (const { event, row } of readV5Frames(response, signal)) {
-        signal.throwIfAborted()
-        const usage = collectV5Usage(row, event === 'token_usage', previous, current, mark)
-        if (usage) {
-          aggregate = usage
-          yield eventBytes('token_usage', aggregate)
+      const stop = () => {
+        if (contextId) void stopV5(options, contextId).catch(() => {})
+      }
+      signal.addEventListener('abort', stop, { once: true })
+      try {
+        try {
+          response = await options.fetchImpl(options.origin + TRAE_AGENT_V5_PATH, {
+            method: 'POST', redirect: 'manual', signal,
+            ...sealed,
+          })
+        } catch (error) {
+          throw v5NetworkFailure(error, signal)
         }
-        if (event === 'token_usage' && !row.error && !row.code && !row.ResponseMetadata) continue
-        const data = asRecord(row.data)
-        const envelope = data && (data.error || data.code || data.Code) ? data : row
-        const { code } = traeErrorFields(envelope)
-        if (event === 'error' || envelope.error || asRecord(envelope.ResponseMetadata)?.Error || (code && code !== 200)) {
-          if (row.delta || row.content || envelope.delta || envelope.content || event === 'tool_call_delta') mark()
-          if (!rejected || (refusal(response, rejected, committed).kind !== 'access-rejected'
-            && refusal(response, envelope, committed).action === 'stop')) rejected = envelope
-          continue
+        if (signal.aborted || (response.status >= 300 && response.status < 400)) {
+          void response.body?.cancel().catch(() => {})
+          signal.throwIfAborted()
+          throw new LlmError('trae: 拒绝 v5 重定向。', 'PERMISSION_DENIED', { status: response.status })
         }
-        if (rejected || !response.ok) {
-          if (row.delta || event === 'tool_call_delta') mark()
-          rejected ??= row
-          continue
-        }
-        if (event === 'request_completion') {
-          const next = v5FinishReason(row, slots.size > 0)
-          reason = reason === undefined || reason === next ? next : ''
-        }
-        if (reason !== undefined) continue
-        switch (event) {
-          case 'context_config':
-            if (typeof row.context_id !== 'string' || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed()
-            if (contextId && contextId !== row.context_id) throw malformed()
-            contextId = row.context_id
-            break
-          case 'history':
-            history.add(asRecord(row.history)?.history_id ?? asRecord(row.history_data)?.history_id ?? row.history_id)
-            if (!history.valid) throw malformed()
-            break
-          case 'reasoning_delta':
-          case 'output_text_delta':
-            if (typeof row.delta !== 'string') throw malformed()
-            if (row.delta) {
-              mark()
-              yield eventBytes('output', event === 'reasoning_delta' ? { reasoning_content: row.delta } : { response: row.delta })
+        for await (const { event, row } of readV5Frames(response, signal)) {
+          signal.throwIfAborted()
+          const usage = collectV5Usage(row, event === 'token_usage', previous, current, mark)
+          if (usage) {
+            aggregate = usage
+            yield eventBytes('token_usage', aggregate)
+          }
+          if (event === 'token_usage' && !row.error && !row.code && !row.ResponseMetadata) continue
+          const data = asRecord(row.data)
+          const envelope = data && (data.error || data.code || data.Code) ? data : row
+          const { code } = traeErrorFields(envelope)
+          if (event === 'error' || envelope.error || asRecord(envelope.ResponseMetadata)?.Error || (code && code !== 200)) {
+            if (row.delta || row.content || envelope.delta || envelope.content || event === 'tool_call_delta') mark()
+            if (!rejected || (refusal(response, rejected, committed).kind !== 'access-rejected'
+              && refusal(response, envelope, committed).action === 'stop')) rejected = envelope
+            continue
+          }
+          if (rejected || !response.ok) {
+            if (row.delta || event === 'tool_call_delta') mark()
+            rejected ??= row
+            continue
+          }
+          // Keep the cross-channel replay guard across discovery, renewal and
+          // budget retries without treating internal events as paid output.
+          budget.fallbackLocked = true
+          if (event === 'request_completion') {
+            const next = v5FinishReason(row, slots.size > 0)
+            reason = reason === undefined || reason === next ? next : ''
+          }
+          if (reason !== undefined) continue
+          switch (event) {
+            case 'context_config':
+              if (typeof row.context_id !== 'string' || !row.context_id || Buffer.byteLength(row.context_id) > 512) throw malformed()
+              if (contextId && contextId !== row.context_id) throw malformed()
+              contextId = row.context_id
+              break
+            case 'history':
+              history.add(asRecord(row.history)?.history_id ?? asRecord(row.history_data)?.history_id ?? row.history_id)
+              if (!history.valid) throw malformed()
+              break
+            case 'reasoning_delta':
+            case 'output_text_delta':
+              if (typeof row.delta !== 'string') throw malformed()
+              if (row.delta) {
+                mark()
+                yield eventBytes('output', event === 'reasoning_delta' ? { reasoning_content: row.delta } : { response: row.delta })
+              }
+              break
+            case 'tool_call_delta': {
+              const id = row.tool_call_id ?? row.id
+              if (typeof id !== 'string' || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size
+                || (row.id !== undefined && row.id !== id) || seenIds.has(id)) invalidTool()
+              const slot = slots.get(id) ?? { id, name: '', pieces: [] as string[] }
+              const name = row.tool_name
+              if (name !== undefined && name !== '') {
+                if (typeof name !== 'string' || name.length > 256 || (slot.name && slot.name !== name)) invalidTool()
+                slot.name = name
+                // ToolSearch is internal, read-only discovery. Never replay a
+                // real/deferred call even if the server rejects the same round.
+                if (name !== 'ToolSearch') mark()
+              }
+              if (row.arguments_delta !== undefined) {
+                if (typeof row.arguments_delta !== 'string') invalidTool()
+                bytes += Buffer.byteLength(row.arguments_delta)
+                if (bytes > MAX_ARGS_BYTES || slot.pieces.length >= 8192) invalidTool()
+                if (row.arguments_delta) slot.pieces.push(row.arguments_delta)
+              }
+              slots.set(id, slot)
+              if (slots.size > MAX_CALLS) invalidTool()
+              break
             }
-            break
-          case 'tool_call_delta': {
-            const id = row.tool_call_id ?? row.id
-            if (typeof id !== 'string' || !id.trim() || id.trim() !== id || id.length > 256 || !tools.size
-              || (row.id !== undefined && row.id !== id) || seenIds.has(id)) invalidTool()
-            const slot = slots.get(id) ?? { id, name: '', pieces: [] as string[] }
-            const name = row.tool_name
-            if (name !== undefined && name !== '') {
-              if (typeof name !== 'string' || name.length > 256 || (slot.name && slot.name !== name)) invalidTool()
-              slot.name = name
-              // ToolSearch is internal, read-only discovery. Never replay a
-              // real/deferred call even if the server rejects the same round.
-              if (name !== 'ToolSearch') mark()
-            }
-            if (row.arguments_delta !== undefined) {
-              if (typeof row.arguments_delta !== 'string') invalidTool()
-              bytes += Buffer.byteLength(row.arguments_delta)
-              if (bytes > MAX_ARGS_BYTES || slot.pieces.length >= 8192) invalidTool()
-              if (row.arguments_delta) slot.pieces.push(row.arguments_delta)
-            }
-            slots.set(id, slot)
-            if (slots.size > MAX_CALLS) invalidTool()
-            break
           }
         }
+      } finally {
+        signal.removeEventListener('abort', stop)
       }
       signal.throwIfAborted()
       if (rejected || !response.ok) {
-        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0)
+        const failure = refusal(response, rejected ?? {}, committed || slots.size > 0, budget.fallbackLocked)
         if (failure.action === 'reduce' && !budget.reduced) {
           budget.reduced = true
           break

@@ -162,11 +162,13 @@ export function selfReload(ctx, options = {}) {
     try {
       const runtime = registry.get(previous)
       fibers = [...(runtime?.fibers ?? [])].map(fiber => {
-        const entry = fiber.entry?.fiber?.uid === fiber.uid ? fiber.entry : undefined
+        const id = fiber.id ?? fiber.uid
+        const owner = fiber.entry?.fiber
+        const entry = id != null && (owner?.id ?? owner?.uid) === id ? fiber.entry : undefined
         const plugin = typeof previous === 'function'
           ? { apply: previous, inject: { ...fiber.inject }, Config: runtime.Config, name: runtime.name }
           : previous
-        return { fiber, entry, plugin, config: entry === undefined ? fiber._config : entry.options.config }
+        return { fiber, entry, plugin, config: entry === undefined ? (fiber.rawConfig ?? fiber._config) : entry.options.config }
       })
     } catch (error) {
       // Nothing has been touched yet — the caches are purged below — so the
@@ -180,6 +182,9 @@ export function selfReload(ctx, options = {}) {
       return { ok: false, error: 'runtime has no live fibers', restored: false }
     }
 
+    const register = (registry, plugin, config) => typeof registry.use === 'function'
+      ? registry.use(plugin, config)
+      : registry.plugin(plugin, config)
     const internal = loader.internal
     const backup = purgeCaches(internal, packageUrl)
     if (backup.esm.size === 0) {
@@ -221,7 +226,7 @@ export function selfReload(ctx, options = {}) {
     try {
       const created = []
       for (const { fiber, entry, config } of fibers) {
-        const registered = fiber.parent.registry.plugin(replacement, config)
+        const registered = register(fiber.parent.registry, replacement, config)
         const fresh = registered.ctx.fiber
         if (entry !== undefined) {
           fresh.entry = entry
@@ -242,7 +247,7 @@ export function selfReload(ctx, options = {}) {
       try {
         const restored = []
         for (const { fiber, entry, plugin, config } of fibers) {
-          const registered = fiber.parent.registry.plugin(plugin, config)
+          const registered = register(fiber.parent.registry, plugin, config)
           const fresh = registered.ctx.fiber
           if (entry !== undefined) {
             fresh.entry = entry

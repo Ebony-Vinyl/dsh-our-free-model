@@ -29,6 +29,8 @@
 - 或把 bundle config / `settings.json` 的 `distribution` 设为 `managed`：应用内升级、版本公告与热重载停用，模型功能保留；
 - 或改成相对 `link:` 依赖（插件树放在 profile 内的真实目录），应用内升级恢复可用。
 
+若 pnpm 报 `ERR_PNPM_UNEXPECTED_STORE`，先按[安装说明](install.md#err_pnpm_unexpected_store)恢复该 profile 的 store 记录，再重试更新或移除。
+
 ## 已知限制
 
 - 锁文件只解析 lockfileVersion 9 的 importer 拼写；v6 的内联 `specifiers:` 不匹配。

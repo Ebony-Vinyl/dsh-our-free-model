@@ -120,8 +120,11 @@ try {
 
   check('a dead owner fiber rolls back the just-created route', () => {
     const llm = new FakeLlm()
-    const dead = { effect() { throw Object.assign(new Error('INACTIVE_EFFECT'), { code: 'INACTIVE_EFFECT' }) } }
-    assert.throws(() => registerAdapterIdempotent(llm, ['zcode'], adapter('dead-owner'), undefined, undefined, dead), /INACTIVE_EFFECT/)
+    for (const code of ['INACTIVE_EFFECT', 'NOT_LIVE', 'DISPOSED']) {
+      const error = Object.assign(new Error(code), { code, name: code === 'INACTIVE_EFFECT' ? 'CordisError' : 'FiberError' })
+      const dead = { effect() { throw error } }
+      assert.throws(() => registerAdapterIdempotent(llm, ['zcode'], adapter('dead-owner'), undefined, undefined, dead), e => e === error)
+    }
     assert.equal(llm.adapters.has('zcode'), false)
   })
 

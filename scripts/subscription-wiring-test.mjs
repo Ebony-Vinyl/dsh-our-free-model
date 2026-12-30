@@ -593,7 +593,9 @@ try {
     const handler = routes.find(route => route.kind === 'prefix').handler
     const route = (method, suffix, body) => callRoute(handler, method, `/api/our-free-model${suffix}`, body)
     assert.deepEqual((await route('GET', '/subscriptions')).json, { accounts: [] }, 'boot must not import real native credentials')
-    const beforeTopology = context.__captured.registrations.length
+    const notifications = () => context.__captured.registrations.length
+      + context.__captured.events.filter(event => event === 'emit:llm/adapters-updated').length
+    const beforeTopology = notifications()
     const secret = 'synthetic-private-subscription-key'
     const imported = await route('POST', '/subscriptions/import', {
       provider: 'api', label: 'Fixture', credentials: { apiKey: secret },
@@ -667,7 +669,7 @@ try {
     const removed = await route('POST', '/subscriptions/remove', { id: account.id })
     assert.deepEqual(removed.json, { accounts: [] })
     assert.ok(!(await adapter.listModels('our-free-model')).some(row => row.id === id || row.id === 'combo:sub-only'))
-    assert.ok(context.__captured.registrations.length >= beforeTopology + 4)
+    assert.ok(notifications() >= beforeTopology + 4)
     assert.ok(!context.__logs.join('\n').includes(secret))
     assert.ok(!context.__logs.join('\n').includes(nativePng.toString('base64')))
     const finalStats = (await route('GET', '/stats')).json
