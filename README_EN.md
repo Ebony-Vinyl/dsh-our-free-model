@@ -171,7 +171,7 @@ It defaults to `~/.our-free-model` and port 18900, has its own API key, and neve
 
 ### When installation fails
 
-`PROFILE_UPGRADE_REQUIRED`, `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`, a failing `git ls-remote`, or a profile owned by Electron: causes and fixes are in the [install notes](docs/install.md).
+`PROFILE_UPGRADE_REQUIRED`, `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`, `ERR_PNPM_UNEXPECTED_STORE`, a failing `git ls-remote`, or a profile owned by Electron: causes and fixes are in the [install notes](docs/install.md).
 
 ## Where the models come from
 
