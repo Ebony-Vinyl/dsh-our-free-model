@@ -525,7 +525,7 @@ export function registerAdapterIdempotent(
         'channel-pack: llm adapter registration',
       )
     } catch (error) {
-      // owner fiber 已失活（INACTIVE_EFFECT 等）：不能留下无属主的孤儿路由。
+      // owner fiber 已失活（FiberError('NOT_LIVE') / DISPOSED，旧版 INACTIVE_EFFECT）：不能留下无属主的孤儿路由。
       releaseRegistrationRecord(record, map)
       throw error
     }

@@ -457,7 +457,7 @@ async function upgradeFixture(outcome) {
       const successor = { version: nextVersion, apply() {} }
       ctx.fiber.runtime = { callback: plugin }
       ctx.fiber.await = disposeHost
-      ctx.fiber.parent = { registry: { plugin: replacement => {
+      ctx.fiber.parent = { registry: { use: replacement => {
         assert.equal(replacement, successor)
         installed = true
         return { ctx: { fiber: { await: async () => {} } } }

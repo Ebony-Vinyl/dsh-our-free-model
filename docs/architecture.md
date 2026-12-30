@@ -51,9 +51,10 @@ client.js 浏览器半身：手写 ModuleLoader bundle，无构建步骤
 
 ### 内核兼容矩阵（2026-12-28）
 
-离线契约覆盖 `@deepseek-ai/dsh-llm` **0.2.2-rc.5**、**0.3.0-rc.1**、**0.4.0-alpha.1** 和 **0.4.0-rc.1**。
+离线契约覆盖 `@deepseek-ai/dsh-llm` **0.2.2-rc.5**、**0.3.0-rc.1**、**0.4.0-alpha.1**、**0.4.0-rc.1**、**0.4.0-rc.2** 和 **0.4.1-alpha.1**。
 宿主提供成套内核依赖。`llm`、`commands`、`credentials` 已声明的 `^0.4.0-alpha.1` 范围包含 RC，
-Cordis `^4.0.2` 和 Schemastery `^3.18.4` 分别包含 4.3.0 和 3.21.0。根包与锁文件无须调整，
+Cordis `^4.0.2` 和 Schemastery `^3.18.4` 分别包含 4.3.0 和 3.21.0。npm 默认按预发布版本的主、次、补丁号匹配，
+根包与锁文件分别追加 `^0.4.1-alpha.1`、`^4.3.1-alpha.1` 和 `^3.21.1-alpha.1`。
 开发用 `dsh-llm-legacy` 及其 overrides 保留 0.1.5-rc.2。
 
 RC 的 `dsh-app-boot.evaluatePluginCompatibility()` 优先检查 `engines.dsh`，缺省时才检查
@@ -94,15 +95,26 @@ RC 的 `dsh-app-boot.evaluatePluginCompatibility()` 优先检查 `engines.dsh`�
 直读 `ctx.accountPool` 被 Cordis 拒绝。凭据仍由渠道适配器调用 scoped
 `ctx.credentials.resolve(credentialRef)`，不另建文件读取路径。
 
-离线复验：把四个按上方版本命名的 `dsh-llm-<版本>.tgz` 放在仓库 `.verify/dsh-kernel/`，执行
+| DSH | Cordis / Schemastery | 热重载和释放 | 启用子代理且手工列表为空 |
+| --- | --- | --- | --- |
+| 0.4.0-rc.2 | 4.3.0 / 3.21.0 | `registry.plugin`、`uid`，释放后为 null | 拒绝，即使有默认模型 |
+| 0.4.1-alpha.1 | 4.3.1-alpha.1 / 3.21.1-alpha.1 | 优先 `registry.use`、`id`、`isDisposed`，兼容旧 API | 缺省 `allowParentModel` 时拒绝，显式 true 或 false 都允许 |
+
+无匹配 loader 条目时按 `rawConfig ?? _config` 保留配置。两个缺失的标识不会匹配。
+Alpha 的默认路由与父路由由宿主在调用时合并，OFM 不写入手工列表。显式 false 且无默认模型时，
+宿主仍加入可用的父路由。释放时注册失败会清理路由并透传 NOT_LIVE、DISPOSED 或旧版 INACTIVE_EFFECT。
+
+离线复验：把六个按上方版本命名的 `dsh-llm-<版本>.tgz` 放在仓库 `.verify/dsh-kernel/`，执行
 `node --test scripts/dsh-kernel-contract-test.mjs`。脚本校验 SHA-256 后在该目录内临时
-解包并清理，不安装依赖、不联网；由于 CI 不携带这些 tarball，该矩阵不加入通用测试入口。缺包仅跳过对应版本，完整验证应为 9 项通过、0 项跳过。
+解包并清理，不安装依赖、不联网；由于 CI 不携带这些 tarball，该矩阵不加入通用测试入口。缺包仅跳过对应版本，完整验证应为 13 项通过、0 项跳过。
 本次输入摘要如下：
 
 - 0.2.2-rc.5：`3ec97fce9c4f53404277cedcc192c8dc0205c94fcb4d8a87672f44f1b56e13f7`
 - 0.3.0-rc.1：`c613d628ee856e580518ddfd750849dea909c47fbc5c80416e5eeb24b586adae`
 - 0.4.0-alpha.1：`031e2e4ce3ec168aad3f75a888e8984e6b3aea468db156d03ae216f5e7b38e4d`
 - 0.4.0-rc.1：`69a4e858268bcc602545144f3fdebb0982248585beacabe36468e7b38b513b6e`
+- 0.4.0-rc.2：`05ee454f8e5671a4f18fa9017b5e6e46e7c6c37ce0bd17048fb0016ef4dd4875`
+- 0.4.1-alpha.1：`126eea85bd381ab29493220d431d7f98717f2edbbda47175ee2396f4bdbbc5f8`
 
 验证边界：测试执行真实 LlmRuntime / LlmAdapter 方法、真实渠道 bundle，以及 message /
 assistant-stream 子路径模块；外部 `dsh-error` 错误基类使用最小 shim，Cordis 注入、effect
@@ -112,7 +124,7 @@ web 服务延迟挂载、账号池查询、TRAE 请求读取 `TRAE_ACCESS_TOKEN`
 当前产品入口及渠道包虽声明 `commands`，没有实际命令注册调用；测试的命令注册由显式
 fixture 消费者验证注入和清理，不能作为产品 slash command 验收。
 
-#### 真实 RC 宿主复验
+#### 真实 RC 和 Alpha 宿主复验
 
 在仓库根用 Bash 执行，临时导出已提交的插件。宿主依赖装在导出目录的上级，避免解析到开发依赖。
 安装需要访问 npm，测试使用独立 HOME 和空凭据，结束后删除临时目录。
@@ -127,9 +139,11 @@ fixture 消费者验证注入和清理，不能作为产品 slash command 验收
   cd "$work"
   export HOME="$PWD/home" DSH_HOME="$PWD/home/dsh" npm_config_cache="$PWD/cache"
   echo '{"private":true}' > package.json
+  # 复验 Alpha 时将下行改为 v=0.4.1-alpha.1 c=4.3.1-alpha.1 s=3.21.1-alpha.1
+  v=0.4.0-rc.2 c=4.3.0 s=3.21.0
   npm install --ignore-scripts --no-audit --no-fund --save-exact \
-    @deepseek-ai/{dsh-llm,dsh-app-boot,dsh-client-connection,dsh-commands,dsh-credentials,dsh-plugin-market-index}@0.4.0-rc.1 \
-    @deepseek-ai/cordis@4.3.0 @deepseek-ai/schemastery@3.21.0
+    @deepseek-ai/{dsh-llm,dsh-app-boot,dsh-client-connection,dsh-commands,dsh-credentials,dsh-plugin-market-index}@"$v" \
+    @deepseek-ai/cordis@"$c" @deepseek-ai/schemastery@"$s"
   node --test plugin/scripts/dsh-rc-host-test.mjs
   NODE_PATH="$PWD/node_modules" node plugin/scripts/dsh-market-index-test.mjs --require-validator
 )

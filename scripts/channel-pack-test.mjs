@@ -2724,7 +2724,11 @@ async function verifySourceRegressions({ ctx, adapters, call, creds }) {
 }
 
 async function verifyLoopResumeEvents() {
-  const { installLoopResume } = await import('../vendor/channel-pack/src/loop-recovery.ts')
+  const { installLoopResume, isFiberDisposed } = await import('../vendor/channel-pack/src/loop-recovery.ts')
+  assert.equal(isFiberDisposed({ isDisposed: true }), true)
+  assert.equal(isFiberDisposed({ uid: null }), true)
+  assert.equal(isFiberDisposed({ uid: 0 }), false)
+  assert.equal(isFiberDisposed(undefined), false)
   const savedFlag = process.env.DSH_REASONING_LOOP_AUTO_RESUME
   const savedMax = process.env.DSH_REASONING_LOOP_AUTO_RESUME_MAX
   process.env.DSH_REASONING_LOOP_AUTO_RESUME = '1'
@@ -2742,7 +2746,7 @@ async function verifyLoopResumeEvents() {
         ctx.on('api-session/status', (_id, running) => statuses.push(running))
         const forward = () => ctx.on('agent/status', ({ agent, status }) => ctx.emit('api-session/status', agent.id, status === 'running'))
         if (order === 'host-first') forward()
-        const fiber = ctx.plugin(scope => installLoopResume(scope))
+        const fiber = (ctx.use ?? ctx.plugin).call(ctx, scope => installLoopResume(scope))
         await new Promise(resolve => setImmediate(resolve))
         if (order === 'plugin-first') forward()
         const makeAgent = () => {
