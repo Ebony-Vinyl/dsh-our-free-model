@@ -93,7 +93,7 @@ test('Cordis reload preserves raw config and rolls back a failed start', async t
   const { pathToFileURL } = await import('node:url')
   const { Loader } = await import('@deepseek-ai/cordis-plugin-loader')
   const { selfReload } = await import('../src/reload.js')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-loader-'))
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ofm-loader-')))
   const root = new Context()
   t.after(async () => {
     try { await root.fiber.dispose() } finally { fs.rmSync(dir, { recursive: true, force: true }) }

@@ -60,7 +60,7 @@ try {
   const fixed = { provider: 'trae', model: 'auto' }
   for (const enabled of [true, false]) {
     for (const flag of [{}, { allowParentModel: undefined }, { allowParentModel: true }, { allowParentModel: false }]) {
-      for (const defaults of [{}, { defaultModel: fixed }]) {
+      for (const defaults of [{}, { defaultModel: undefined }, { defaultModel: fixed }]) {
         for (const allowedModels of [[], [fixed]]) {
           const input = { enabled, ...flag, ...defaults, allowedModels }
           const validate = () => validateSubagentAllowlistConfig(input)
@@ -72,6 +72,19 @@ try {
         }
       }
     }
+  }
+  for (const selection of [
+    {}, { allowParentModel: undefined, defaultModel: undefined },
+    { allowParentModel: false }, { defaultModel: fixed },
+    { allowParentModel: true, defaultModel: fixed },
+  ]) {
+    const current = { enabled: true, allowedModels: [fixed], ...selection }
+    const plan = buildSubagentAllowlistPlan({
+      inheritedConfig: { allowParentModel: true, defaultModel: { provider: 'other', model: 'lower' } },
+      overrideConfig: current,
+      discoveredRoutes: [],
+    })
+    assert.deepEqual(plan.config, JSON.parse(JSON.stringify(current)))
   }
   for (const allowParentModel of [null, 0, 'false']) {
     assert.throws(() => validateSubagentAllowlistConfig({ enabled: true, allowParentModel, allowedModels: [] }), /boolean/)

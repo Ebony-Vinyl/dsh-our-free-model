@@ -65016,9 +65016,11 @@ function readAllowedModels(raw, path2) {
   return raw.map((entry, index) => readRoute(entry, `${path2}[${index}]`));
 }
 function readConfig(raw, path2) {
-  if (isPlainRecord(raw) && Object.hasOwn(raw, "allowParentModel") && raw.allowParentModel === void 0) {
-    const { allowParentModel, ...rest } = raw;
-    raw = rest;
+  if (isPlainRecord(raw)) {
+    const normalized = { ...raw };
+    if (normalized.allowParentModel === void 0) delete normalized.allowParentModel;
+    if (normalized.defaultModel === void 0) delete normalized.defaultModel;
+    raw = normalized;
   }
   const cloned = cloneJsonValue(raw, path2);
   if (!isPlainRecord(cloned)) invalid(`${path2} must be an object`);
@@ -65064,7 +65066,9 @@ function buildSubagentAllowlistPlan(input) {
   const discovered = canonicalDiscoveredRoutes(input.discoveredRoutes);
   const mergedConfig = { ...inherited.config, ...override.config };
   delete mergedConfig.allowedModels;
-  if (!Object.hasOwn(override.config, "enabled")) delete mergedConfig.enabled;
+  for (const key of ["enabled", "allowParentModel", "defaultModel"]) {
+    if (!Object.hasOwn(override.config, key)) delete mergedConfig[key];
+  }
   const allowed = /* @__PURE__ */ new Map();
   for (const route of [...inherited.allowedModels, ...override.allowedModels]) {
     allowed.set(routeKey(route.provider, route.model), route);
