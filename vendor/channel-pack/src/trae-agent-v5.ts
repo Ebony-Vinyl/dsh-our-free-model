@@ -25,13 +25,15 @@ import { TRAE_AGENT_V5_TEMPLATE_JSON } from './trae-agent-v5-template.js'
 export const TRAE_AGENT_V5_PATH = '/api/agent/v5/generate'
 export const TRAE_AGENT_V5_DEFAULT_MODEL = 'deepseek-v4.1-flash'
 /**
- * 上游对单次输入的 token 硬上限（2026-12-30 真账号二分实测）：
- * 本地口径 106,009 token 通过，108,009 token 回 4026。
- * ASCII 与中文的边界一致 —— 上游的 token 口径就是本文件的
- * `estimateAgentV5Tokens`（ASCII 0.2/字符、CJK 0.6/字符）。
+ * 上游对单次输入的 token 硬上限 ≈ 182,000（2026-12-30 二分实测：
+ * 177,000 汉字 → prompt_tokens 181,755 通过；178,000 汉字 → 4026）。
+ *
+ * 本地 `estimateAgentV5Tokens` 只是近似（CJK 0.6/字符、ASCII 0.2/字符），
+ * 与上游真实 token 的比值实测 1.71（纯中文）~1.86（混合内容）。
+ * 98,000 × 1.86 ≈ 182,280，正好卡在上游硬顶前 —— 这条比值就是余量的来源。
  *
  * 原值 180_000 超出上游真实上限约 68%，长会话必然被拒（表现为
- * 「trae: v5 响应不完整或超出协议限制。」）。这里留 8% 余量。
+ * 「trae: v5 响应不完整或超出协议限制。」）。
  */
 export const TRAE_AGENT_V5_INPUT_TOKEN_BUDGET = 98_000
 /**
@@ -445,8 +447,9 @@ export function buildAgentV5Body(
     ...(options.imageIds ?? []).map(image_id => ({ type: 'image', image_id })),
   ]
   // history_id_list 只用于同轮工具续传（toolContinuation），跨轮始终为空。
-  // 实测上游每轮新建 session_id、不维护跨轮历史状态：任何跨轮锚点都会被拒
-  // （4026「no consumed history prefix」或 compaction_required）。
+  // 上游确实维护跨轮历史（带锚点能把历史拼进上下文、且照样计入 182K 上限），
+  // 但累计一越 182K 压缩握手就不收敛（2026-12-31 五轮实测，Issue #1499）。
+  // 跨轮带锚点只会更早撞上限，所以跨轮仍不发锚点。
   t['history_id_list'] = []
 
   const rc = t['run_context']['base_render_context']['render_context']
@@ -1050,8 +1053,9 @@ async function stopV5(options: AgentV5RequestOptions, contextId: string): Promis
  *   - 上游以 `{"status":"compaction_required","compact_history_ids":[...]}` 要求压缩；
  *   - 客户端在下一轮请求体顶层回送这些 id，上游完成压缩并继续生成。
  *
- * 但实测还有一条更硬的约束：只要 `history_id_list` 带了跨轮锚点，上游就拒绝
- * （4026 / compaction_required），因为上游每轮新建 session_id、不维护跨轮历史状态。
+ * 但实测还有一条更硬的约束：压缩握手只在「没有未消费锚点」时才收敛。
+ * 带跨轮锚点回送一律被拒（compaction_required / 4026）；空锚点回送虽能通过，
+ * 却把 prompt_tokens 打回单轮基线、历史丢失（2026-12-31 五轮实测）。
  * 所以跨轮一律不发锚点（官方原始设计），这里只处理同轮内的压缩握手。
  */
 
