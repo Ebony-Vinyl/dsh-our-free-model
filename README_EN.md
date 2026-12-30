@@ -293,7 +293,7 @@ Per-component provenance and credit records are in [acknowledgements](docs/ackno
 
 To join the Chinese-language QQ group, select **Community** in the desktop or standalone toolbar, or **About → Community** in the DSH plugin. You can also [ask questions on GitHub Discussions](https://github.com/Ebony-Vinyl/dsh-our-free-model/discussions).
 
-Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; follow [CONTRIBUTING.md](CONTRIBUTING.md#安全问题) and contact the maintainers privately.
+Check the [install notes](docs/install.md) and [known limitations](#known-limitations) before opening an issue. For security reports, do not open a public issue; see [SECURITY.md](SECURITY.md) for private reporting guidance.
 
 ## Contributors <img src="docs/images/rails/p-heart.svg" width="26" alt="" align="middle">
 
