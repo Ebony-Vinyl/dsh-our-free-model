@@ -20,7 +20,6 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
-import { discardResponseBody } from '../../../src/response-body.js'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { withCredentialWriteLock } from './credential-write-lock.js'
 import type { AccountPool } from './account-pool.js'
@@ -202,6 +201,8 @@ export class RaccoonAuth extends Service {
 
   /** 最近一次续期失败的原因（供 `status()` 暴露给 UI）。 */
   private lastRefreshError: string | undefined
+  /** 上次成功获取目录后已经告警过的 HTTP 状态和 200114 业务码。 */
+  private readonly catalogRefusalKeys = new Set<string>()
   // Adapted from magpie-community/plugins packages/raccoon/index.mjs
   // renewToken single-flight; see ./loomy-magpie-license.txt.
   private readonly renewing = new Map<string, { access: string; refresh: string | undefined; task: Promise<RaccoonCredential> }>()
@@ -551,14 +552,28 @@ export class RaccoonAuth extends Service {
         },
       )
       if (!response.ok) {
-        discardResponseBody(response)
+        const refusal = await describeRaccoonCatalogRefusal(response)
+        if (refusal !== undefined) this.warnCatalogRefusal(refusal)
         return []
       }
       const payload = await response.json() as unknown
-      return parseRaccoonModelCatalog(payload)
+      const inlineRefusal = describeRaccoonCatalogPayloadRefusal(payload, response.status)
+      if (inlineRefusal !== undefined) {
+        this.warnCatalogRefusal(inlineRefusal)
+        return []
+      }
+      const models = parseRaccoonModelCatalog(payload)
+      if (response.status === 200 && isValidRaccoonCatalogPayload(payload)) this.catalogRefusalKeys.clear()
+      return models
     } catch {
       return []
     }
+  }
+
+  private warnCatalogRefusal(refusal: { key: string; message: string }): void {
+    if (this.catalogRefusalKeys.has(refusal.key)) return
+    this.catalogRefusalKeys.add(refusal.key)
+    this.ctx.logger?.warn?.(refusal.message)
   }
 
   /** 取一个可用凭据（先账号池，再默认 ref）。 */
@@ -687,6 +702,47 @@ export class RaccoonAuth extends Service {
       }
     }
     return repaired
+  }
+}
+
+const RACCOON_NO_SERVICE_CODE = '200114'
+
+function isValidRaccoonCatalogPayload(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return false
+  const root = payload as Record<string, unknown>
+  if (root.code !== 0) return false
+  if (typeof root.data !== 'object' || root.data === null || Array.isArray(root.data)) return false
+  return Array.isArray((root.data as Record<string, unknown>).categories)
+}
+
+function describeRaccoonCatalogPayloadRefusal(
+  payload: unknown,
+  status: number,
+): { key: string; message: string } | undefined {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
+  const root = payload as Record<string, unknown>
+  const nested = typeof root.error === 'object' && root.error !== null && !Array.isArray(root.error)
+    ? root.error as Record<string, unknown>
+    : undefined
+  const matched = [root.code, nested?.code].some(
+    value => (typeof value === 'string' || typeof value === 'number') && String(value).trim() === RACCOON_NO_SERVICE_CODE,
+  )
+  if (!matched) return undefined
+  // 绝不拼接上游自由文本消息：仅记录固定 HTTP 状态、业务码与预定义中文说明，防止令牌/标识泄漏。
+  return {
+    key: `${status}:${RACCOON_NO_SERVICE_CODE}`,
+    message: `[raccoon] 模型目录被拒绝（HTTP ${status} [${RACCOON_NO_SERVICE_CODE}] 当前请求无权访问模型服务）；沿用旧数据或内置清单`,
+  }
+}
+
+async function describeRaccoonCatalogRefusal(
+  response: Response,
+): Promise<{ key: string; message: string } | undefined> {
+  const text = await response.text().catch(() => '')
+  try {
+    return describeRaccoonCatalogPayloadRefusal(JSON.parse(text) as unknown, response.status)
+  } catch {
+    return undefined
   }
 }
 

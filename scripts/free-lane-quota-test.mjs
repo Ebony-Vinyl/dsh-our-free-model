@@ -199,6 +199,18 @@ console.log('\n=== 8. Retry-After in HTTP-date form is honoured ===')
   runtime.clearLaneBreaker()
 }
 
+console.log('\n=== 9. missing Retry-After persists a window clamped to 30 minutes ===')
+{
+  const before = turns.length
+  script.push({ status: 429, body: { type: 'error', error: { type: 'FreeUsageLimitError', message: 'Free usage limit reached.' } } })
+  const missing = await turn()
+  check('the headerless 429 fails with quota', [missing.ok, missing.code], [false, CODE.quota])
+  check('exactly one request reached the wall', turns.length, before + 1)
+  const lane = stores.availability.get().lane
+  check('the persisted default window is clamped to 30 minutes', lane.retryAt - lane.at <= 30 * 60 * 1000 && lane.retryAt - lane.at >= 30 * 60 * 1000 - 1_000, true)
+  runtime.clearLaneBreaker()
+}
+
 server.close()
 stores.dispose()
 fs.rmSync(dataDir, { recursive: true, force: true })

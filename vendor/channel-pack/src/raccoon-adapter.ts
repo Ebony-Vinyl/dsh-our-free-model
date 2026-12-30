@@ -1,4 +1,9 @@
 import { cooldownMs } from '../../../src/account-health.js'
+import {
+  isRaccoonQuotaError,
+  normalizeRaccoonToolParameters,
+  raccoonHttpQuota,
+} from '../../../src/accounts/providers/raccoon/protocol.js'
 import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { checkQueuedResponse } from './model-queue.js'
@@ -82,15 +87,7 @@ function rateLimitCooldownFromError(error: LlmError): number {
   return cooldownMs('raccoon', 'rate_limit', error.failure?.providerRetryAfterMs)
 }
 
-function isQuotaError(data: Record<string, unknown>): boolean {
-  const error = typeof data.error === 'object' && data.error !== null
-    ? data.error as Record<string, unknown>
-    : data
-  return String(error.code ?? data.code) === '402'
-    || /积分不足|余额不足|insufficient[_\s]+(?:points|balance|credits)/i.test(
-      String(error.message ?? error.msg ?? ''),
-    )
-}
+const RACCOON_CREDITS_SHORT_NOTE = '（账号积分不足；目录标为免费的模型也可能需要账户有余额才会放行）'
 
 /**
  * 把 DSH 的档位 id 映射成请求体的 `extra_body.thinking` 字段。
@@ -455,7 +452,7 @@ export class RaccoonAdapter extends LlmAdapter {
               function: {
                 name: tool.name,
                 ...tool.description.length > 0 ? { description: tool.description } : {},
-                ...tool.parameters === undefined ? {} : { parameters: tool.parameters },
+                ...tool.parameters === undefined ? {} : { parameters: normalizeRaccoonToolParameters(tool.parameters) },
               },
             })),
           }
@@ -518,8 +515,7 @@ export class RaccoonAdapter extends LlmAdapter {
         if (!response.ok) {
           const errorText = await response.text().catch(() => '')
           throwIfAccountRestricted(errorText, response.status)
-          let quota = response.status === 402
-          try { quota ||= isQuotaError(JSON.parse(errorText)) } catch {}
+          const quota = raccoonHttpQuota(response.status, errorText)
           /**
            * 429 = 短时频率限制（不是当日额度耗尽）。
            *
@@ -529,12 +525,13 @@ export class RaccoonAdapter extends LlmAdapter {
            * 把它带成 `RATE_LIMIT` 后，下面的 catch 会给当前账号记短冷却并换号。
            * `Retry-After`（秒数或 HTTP 日期）是首选；没有就 60s，并夹到 15min。
            */
-          const retryAfterMs = !quota && response.status === 429
+          const retryAfterMs = response.status === 429
             ? rateLimitCooldownFromHeaders(response.headers)
             : undefined
+          const detail = errorDetail(errorText)
           throw new LlmError(
-            `raccoon: ${errorDetail(errorText)}`,
-            quota ? 'QUOTA_EXCEEDED' : httpErrorCode(response.status),
+            `raccoon: ${detail}${quota === 'credits-short' ? RACCOON_CREDITS_SHORT_NOTE : ''}`,
+            quota === undefined ? httpErrorCode(response.status) : 'QUOTA_EXCEEDED',
             {
               status: response.status,
               ...retryAfterMs === undefined ? {} : { providerRetryAfterMs: retryAfterMs },
@@ -545,7 +542,7 @@ export class RaccoonAdapter extends LlmAdapter {
           label: 'raccoon',
           firstTokenTimeoutMs: resolveFirstTokenTimeoutMs(),
           chunkTimeoutMs: resolveChunkTimeoutMs(),
-          isQuotaError,
+          isQuotaError: isRaccoonQuotaError,
           throwIfError: payload => throwIfAccountRestricted(payload, response.status),
           ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         })) {

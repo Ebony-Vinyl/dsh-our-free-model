@@ -268,7 +268,7 @@ var LANE_QUOTA_DEFAULT_MS = 6 * 60 * 60 * 1e3;
 var LANE_QUOTA_MAX_MS = 30 * 60 * 1e3;
 function laneWindowFor(retryAfterMs) {
   const asked = Number(retryAfterMs);
-  if (!Number.isFinite(asked) || asked <= 0) return LANE_QUOTA_DEFAULT_MS;
+  if (!Number.isFinite(asked) || asked <= 0) return Math.min(LANE_QUOTA_DEFAULT_MS, LANE_QUOTA_MAX_MS);
   return Math.min(Math.trunc(asked), LANE_QUOTA_MAX_MS);
 }
 function createRuntimeStores({ dataDir, logger = console }) {
