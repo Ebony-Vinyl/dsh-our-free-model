@@ -162,10 +162,10 @@ del "%DSH_HOME%\profiles\web\pnpm-lock.yaml"
 常见起因是先前安装用了 `--store-dir` 指向 `/tmp` 一类临时目录，重启或清理后该 store 已不存在；
 也可能是 pnpm 大版本或默认 store 路径发生了变化。
 
-先完全退出 DSH，确认出错的 profile。数据根目录以 DSH 实际使用的 `DSH_HOME` 为准，
-未设置时默认为 macOS 的 `~/.dsh` 或 Windows 的 `%USERPROFILE%\.dsh`。
-进入其下的 `profiles/<profile>`（桌面版通常为 `profiles/desktop`），核对
-`package.json`、`pnpm-lock.yaml` 和 `node_modules/.modules.yaml` 中的 `storeDir`。
+先记下 DSH 安装位置（Windows 可先在任务管理器或快捷方式中查看）并完全退出 DSH，确认出错的 profile。
+数据根目录以 DSH 实际使用的 `DSH_HOME` 为准，未设置时默认为 macOS / Linux 的 `~/.dsh` 或
+Windows 的 `%USERPROFILE%\.dsh`。进入其下的 `profiles/<profile>`（桌面版通常为 `profiles/desktop`），
+核对 `package.json`、`pnpm-lock.yaml` 和 `node_modules/.modules.yaml` 中的 `storeDir`。
 桌面应用独占 `desktop`，请使用该版本 DSH 自带的 Node 和 pnpm，不要改用全局 pnpm 或 `dsh plugin add`。
 
 - 若原 store 仍在且要继续使用，先用同一套 pnpm 运行 `store path --store-dir "<记录的路径>"`，
@@ -173,27 +173,26 @@ del "%DSH_HOME%\profiles\web\pnpm-lock.yaml"
   命令加上同一参数。这只影响本次命令。若插件管理器仍使用不同的 store，请按下面的方法重建。
 - 若原 store 已消失或要恢复默认值，先确认下方两个运行文件都在，保留清单、锁文件及
   `link:`、`file:` 指向的源目录或压缩包。若源文件缺失或位于 `node_modules` 内，先停止并恢复独立的源文件。
-  只把当前 profile 内的 `node_modules` 改名为一个未占用的备份名，再在同一目录按下面的方式安装。
+  只把当前 profile 内的 `node_modules` 改名为一个未占用的备份名（如 `node_modules.bak`），再在同一目录按下面的方式安装。
 
-**macOS** 在访达中打开上述 profile 目录，在该文件夹打开终端。按实际安装位置调整第一行。
+**macOS / Linux** 在终端进入目标 profile 目录（例如 `cd "${DSH_HOME:-$HOME/.dsh}/profiles/desktop"`，按实际 `DSH_HOME` 与 profile 名称调整；macOS 访达中也可按 `Command + Shift + G` 前往该隐藏目录）。按实际安装位置调整第一行的 `deps`（Linux 通常为 `<DSH 安装目录>/resources/runtime/primary-runtime/dependencies`）：
 
 ```sh
 deps="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies"
-test -f package.json && test -f pnpm-lock.yaml && "$deps/node/bin/node" "$deps/pnpm/bin/pnpm.mjs" install
+test -f package.json && test -f pnpm-lock.yaml && test ! -e node_modules && "$deps/node/bin/node" "$deps/pnpm/bin/pnpm.mjs" install
 ```
 
-**Windows** 在任务管理器中右键 DSH 主进程，选择“打开文件所在的位置”记下安装目录，再退出 DSH。
-在该安装目录的运行时资源中搜索 `node.exe` 与 pnpm 的 `bin\pnpm.mjs`，用“复制文件地址”取得完整路径。
-在上述 profile 文件夹的地址栏输入 `cmd` 并回车，把下面两个引号中的示例路径替换为实际路径后执行。
+**Windows** 确认完全退出 DSH 后，在已记下的安装目录的运行时资源（通常位于 `resources\runtime`）中搜索 `node.exe`（不要选 `node.cmd`）与 `pnpm.mjs`（选择 `pnpm\bin\pnpm.mjs`，不要选 `pnpm\dist\pnpm.mjs`），用「复制文件地址」取得两者的完整路径。在目标 profile 文件夹的地址栏输入 `cmd` 并回车，用实际路径替换下方两处占位路径后执行（「复制文件地址」已自带双引号，不要重复套双引号）：
 
 ```bat
-if exist package.json if exist pnpm-lock.yaml "完整路径\node.exe" "完整路径\pnpm.mjs" install
+if exist package.json if exist pnpm-lock.yaml if not exist node_modules "完整路径\node.exe" "完整路径\pnpm.mjs" install
 ```
 
 找不到内置运行文件时，请先向 DSH 维护者确认该版本的入口。安装失败时保持 DSH 关闭，
-将新生成的 `node_modules` 移开，把备份改回原名。安装成功后核对新 `storeDir`，重新打开 DSH，
-确认插件管理器能正常操作后再清理备份。为实际使用的 profile 安装插件时，请避免将
-`--store-dir` 指向会被定期清理的临时目录。无需删除账号、设置或 `~/.our-free-model`。
+将新生成的 `node_modules` 移开，把备份改回 `node_modules`。安装成功后核对
+`node_modules/.modules.yaml` 中的新 `storeDir`，重新打开 DSH，确认插件管理器能正常操作后再清理备份。
+为实际使用的 profile 安装插件时，请避免将 `--store-dir` 指向会被定期清理的临时目录。无需删除账号、设置、
+`<DSH_HOME>/our-free-model` 或 `~/.our-free-model`。
 
 ### `git ls-remote` 失败（插件市场自动安装）
 
