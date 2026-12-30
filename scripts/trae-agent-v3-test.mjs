@@ -421,6 +421,36 @@ const terminalAndUsage = [
   '',
   '',
 ].join('\n')
+// #1498: a nested JSON echo can exceed 1 MiB even inside the prompt budget.
+{
+  const prompt = '\\'.repeat(460 * 1024)
+  const history = JSON.stringify({ history_data: { transcript: JSON.stringify(prompt), history_id: '历史号' } })
+  const wire = Buffer.from('event: history\r\ndata: ' + history + '\r\n\r\nevent: thought\ndata: {"thought":"继续"}\n\n' + terminalAndUsage)
+  assert.ok(wire.length > 1024 * 1024)
+  const split = wire.indexOf('历史号') + 1
+  for (const chunks of [[wire], [wire.subarray(0, split), wire.subarray(split)]]) {
+    const ids = []
+    const source = new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(chunk); c.close() } })
+    const output = await mod.translateAgentV3Response(new Response(source), {
+      conversationId: 'long', onHistory: id => ids.push(id),
+    }).text()
+    assert.deepEqual(ids, ['历史号'])
+    assert.match(output, /继续.*token_usage.*event: done/s)
+  }
+  for (const bytes of [Buffer.from('data:' + '界'.repeat(1500000) + '\n\n'),
+    Buffer.from(('data:' + 'x'.repeat(600000) + '\n').repeat(8)), Buffer.from('event:' + 'x'.repeat(257) + '\n')]) {
+    await assert.rejects(mod.translateAgentV3Response(new Response(bytes), { conversationId: 'oversize' }).text(),
+      { code: 'STREAM_CUT', message: /frame too large/ })
+  }
+  let pulls = 0, cancelled = false
+  const unbroken = new ReadableStream({
+    pull(c) { if (++pulls > 70) return c.error(Error('unbounded read')); c.enqueue(Buffer.alloc(65536, 97)) },
+    cancel() { cancelled = true },
+  })
+  await assert.rejects(mod.translateAgentV3Response(new Response(unbroken), { conversationId: 'no-lf' }).text(),
+    { code: 'STREAM_CUT', message: /frame too large/ })
+  assert.ok(cancelled && pulls <= 66)
+}
 const neverEndingSource = new ReadableStream({
   start(controller) {
     controller.enqueue(new TextEncoder().encode(terminalAndUsage))
