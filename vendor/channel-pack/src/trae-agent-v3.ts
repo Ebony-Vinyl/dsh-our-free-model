@@ -456,12 +456,33 @@ function contentText(content: unknown): string {
 }
 
 /**
- * 上游对 create_agent_task 的 prompt 文本有约 500.8 KB 的 UTF-8 字节硬上限：
- * 超过即返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`，
- * 与 session_id / 账号无关（实测 500,797 B 通过、500,847 B 被拒）。这里留出余量，
- * 按 460 KiB 预算从最新消息往前保留，超出的旧消息折叠成省略标记。
+ * 上游对 `create_agent_task` 的 prompt 文本有硬上限，超过即返回 HTTP 403
+ * `{"code":4011,"message":"access_rejected [U002]"}`。
+ *
+ * ## 为什么是 100 KiB 而不是 460 KiB
+ *
+ * 这里的旧注释记录了约 500.8 KB 的实测上限。2026-12-30 重新实测，上限已经
+ * **收紧到约 120 KB**：
+ *
+ * ```text
+ * prompt 116,785 B -> 200 OK
+ * prompt 127,372 B -> 403 access_rejected [U002]
+ * ```
+ *
+ * 而且被拒的是 prompt 本身，不是请求体总量。把 prompt 固定成 55 字节、只把
+ * 工具声明撑到 967 KB 请求体，仍然返回 200：
+ *
+ * ```text
+ * prompt 55 B, body 989,922 B -> 200 OK
+ * ```
+ *
+ * 所以按 460 KiB 预算裁剪，长会话会稳定产出 403。这个拒绝文案与真正的权限
+ * 拒绝完全相同（`access_rejected [U002]`），因此用户看到的是「账号被拒」，
+ * 而真实原因是「这一轮太大」——重新登录、换号、刷新令牌都不会好转。
+ *
+ * 留出约 20% 余量，取 100 KiB。
  */
-export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024
+export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 100 * 1024
 
 const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
 const AGENT_V3_TRANSCRIPT_SEP = '\n\n'
