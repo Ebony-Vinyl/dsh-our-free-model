@@ -299,6 +299,20 @@ class TraeAgentV3SessionExhausted extends LlmError {
 }
 
 /**
+ * The legacy SOLO route refused the request with `access_rejected [U002]`.
+ *
+ * TRAE gates `create_agent_task` behind its own admission check, so the
+ * agent-v3 transport is not covered by whatever closed the legacy route. The
+ * adapter uses this signal to serve the turn through agent-v3 instead of
+ * ending the request with a bare 403.
+ */
+class TraeAccessRejected extends LlmError {
+  constructor(message: string) {
+    super(message, 'PERMISSION_DENIED', { status: 403 })
+  }
+}
+
+/**
  * 机器指纹轮换间隔（每 N 次请求换一代，仅在显式启用时生效）。
  *
  * 对齐 `Trae2api-cn/src/trae_client.py:220` 的 `max_uses = 3 + rand(0,2)`：
@@ -1592,18 +1606,37 @@ export class TraeAdapter extends LlmAdapter {
     // 传输格式（tool_calls / role:'tool' / 纯文本 content）。DSH 的
     // 原生 content 块（tool-call / tool-result / reasoning）不是 SOLO 认识的
     // 结构，原样下发会让模型看不到工具调用与工具结果（详见该函数注释）。
+    //
+    // `currentResults` collects the tool results the agent produced during this
+    // turn. The legacy SOLO route reports them inline, but agent-v3 reports
+    // them through a separate commit endpoint, so the array is what the
+    // agent-v3 transport reads the turn's tool history from.
+    //
+    // It stays optional: `undefined` means "this turn is not going through
+    // agent-v3", which is what keeps the agent-v3 transport off the default
+    // path. The fallback below allocates its own array when it arms.
     const currentResults: TraeToolResult[] | undefined = (this.agentV3Enabled || this.agentV5Enabled) ? [] : undefined
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults)
+
+    // The legacy SOLO route can be refused outright with
+    // `access_rejected [U002]`. agent-v3 posts to a different endpoint that
+    // has its own admission check, so it still serves the turn when the
+    // legacy route no longer does. Once the refusal is seen, the rest of the
+    // turn goes through agent-v3 instead of the route that just refused it.
+    let agentV3FallbackArmed = false
 
     // 沿用原有的重试条件。换号后重建该账号的请求体和通道头，附件只读一次。
     let dispatched!: TraeSendResult
     let sessionExhaustedRetried = false
     let skipV5 = false
+    // Shared across the attempts of one turn, so the fallback knows whether
+    // agent-v3 already served (or refused) this turn.
+    const transportState: { agentV3Used?: boolean; refusal?: unknown } = {}
     const sendFor = async (active: TraeCredential, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted()
       const route = routeForAccount(active)
       dispatched = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId,
-        legacy?.channel, currentResults, lease, sessionExhaustedRetried, skipV5)
+        legacy?.channel, currentResults, lease, sessionExhaustedRetried, skipV5, agentV3FallbackArmed, transportState)
       return dispatched.response
     }
     // 401、限流等可能换号，必须从成功返回流的那个账号构造账单请求。
@@ -1747,6 +1780,26 @@ export class TraeAdapter extends LlmAdapter {
           }
           throw new LlmError(`trae: ${errorDetail(text)}`, 'INVALID_REQUEST', { status: 400 })
         }
+        if (kind === 'access-rejected' && !agentV3FallbackArmed) {
+          // The route refused the request outright. agent-v3 posts to a
+          // different endpoint with its own admission check, so a turn the
+          // legacy route refused can still be served there. Nothing has been
+          // delivered yet, so retrying it there cannot duplicate any output.
+          //
+          // The refusal says nothing about the account, so no model rate
+          // limit is written for it.
+          //
+          // When agent-v3 is the route that refused, there is no other route
+          // to move to, and repeating it would only repeat the refusal.
+          if (transportState.agentV3Used === true) {
+            throw new TraeAccessRejected('trae: 上游明确拒绝访问（access_rejected [U002]）')
+          }
+          agentV3FallbackArmed = true
+          transportState.refusal = new TraeAccessRejected('trae: 上游明确拒绝访问（access_rejected [U002]）')
+          response = await sendFor(credential)
+          continue
+        }
+
         const hold = await recordRefusal(kind, fields)
 
         if (this.options.accountPool && shouldRotateTraeAccount(kind)) {
@@ -1771,7 +1824,7 @@ export class TraeAdapter extends LlmAdapter {
         }
 
         if (kind === 'access-rejected') {
-          throw new LlmError('trae: 上游明确拒绝访问（access_rejected [U002]）', 'PERMISSION_DENIED', { status })
+          throw new TraeAccessRejected('trae: 上游明确拒绝访问（access_rejected [U002]）')
         }
         if (kind === 'quota-exceeded') {
           throw new LlmError(
@@ -1836,6 +1889,23 @@ export class TraeAdapter extends LlmAdapter {
                   : status >= 500 ? 'SERVER' : 'INVALID_REQUEST'
           throw new LlmError(error.message, code, { status, ...rateLimitAdvice(hold) })
         }
+        if (error instanceof TraeAccessRejected) {
+          // The route refused the turn. Nothing was delivered, so serving the
+          // same turn through agent-v3 cannot duplicate output. agent-v3 posts
+          // to a different endpoint with its own admission check, so it still
+          // works when the legacy route does not.
+          //
+          // When agent-v3 is the route that refused, there is no other route
+          // to move to, and repeating it would only repeat the refusal.
+          if (transportState.agentV3Used === true) throw error
+          if (!agentV3FallbackArmed) {
+            agentV3FallbackArmed = true
+            transportState.refusal = error
+            response = await sendFor(credential)
+            continue
+          }
+          throw error
+        }
         if (error instanceof TraeSignInExpired) {
           credential = await renewRejected(credential, error)
           response = await sendFor(credential)
@@ -1894,6 +1964,8 @@ export class TraeAdapter extends LlmAdapter {
     lease?: AgentV3Lease,
     retryV3 = false,
     skipV5 = false,
+    forceAgentV3 = false,
+    transportState?: { agentV3Used?: boolean },
   ): Promise<TraeSendResult> {
     // #1460：官方 3.4.38 Agent 的 remote chat-session 传输。默认关闭；
     // 只有显式 DSH_TRAE_REMOTE_SESSION=1 且本轮是无工具/无图片的纯文本时
@@ -1945,15 +2017,34 @@ export class TraeAdapter extends LlmAdapter {
     const maxTokens = options.maxTokens !== undefined && Number.isFinite(options.maxTokens) && options.maxTokens > 0
       ? Math.min(options.maxTokens, modelMaxTokens) : modelMaxTokens
     const selectedChannel = route.meta?.function || legacyChannel
+    const agentV3Used = transportState?.agentV3Used === true
     if (currentResults && (!selectedChannel || selectedChannel === 'solo_agent')) {
       if (this.agentV5Enabled && !skipV5) {
         const sent = await this.sendAgentV5(credential, options, wireMessages, accountId)
         if (sent !== undefined) return sent
       }
       if (this.agentV3Enabled) {
+        if (transportState !== undefined) transportState.agentV3Used = true
         const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3)
         if (sent !== undefined) return sent
       }
+    }
+    if (forceAgentV3) {
+      // The legacy route refused this turn, so it is served by agent-v3
+      // instead. agent-v3 posts to a different endpoint with its own
+      // admission check, so it still works when the legacy route does not.
+      //
+      // When agent-v3 already served this turn, it is the transport that
+      // refused it. Repeating the request would only repeat the refusal, and
+      // falling back to the legacy route would ask the route that just
+      // refused. The turn ends with the original error instead.
+      if (agentV3Used) throw transportState?.refusal
+      if (transportState !== undefined) transportState.agentV3Used = true
+      const sent = await this.sendAgentV3(
+        credential, options, wireMessages, accountId, sessionId,
+        currentResults ? [...currentResults] : [], lease, retryV3,
+      )
+      if (sent !== undefined) return sent
     }
     openaiBody.max_tokens = maxTokens
     openaiBody.context_window_size = contextWindow
@@ -2659,7 +2750,7 @@ export class TraeAdapter extends LlmAdapter {
         if (!gotAnyContent && !hasConsumption()) throw new TraeAgentV3SessionExhausted(message)
         throw new LlmError(message, 'INVALID_REQUEST', { status: 400 })
       }
-      if (kind === 'access-rejected') throw new LlmError(message, 'PERMISSION_DENIED', { status: 403 })
+      if (kind === 'access-rejected') throw new TraeAccessRejected(message)
       if (kind === 'quota-exceeded') throw new LlmError(message, 'QUOTA_EXCEEDED')
       if (kind === 'hard-plan') throw new LlmError(message, 'PERMISSION_DENIED')
       if (kind === 'identity') throw new LlmError(message, 'STREAM_CUT')
