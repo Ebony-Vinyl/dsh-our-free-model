@@ -222,10 +222,10 @@ AGY/Grok CLI的helper仍明确NOT_READY：缺reviewed许可、平台可执行文
 
 | 字段 | 本轮记录 |
 |---|---|
-| 当前用户任务 | **【活跃断点 2026-12-31 00:45】** issue #1499 TRAE agent-v5 长上下文协议上限已修复并部署运行版（pack.js md5 `68996601`）。修复 commit `648a13b0` 在本地分支 `fix/1499-v5-fragments` + 安全分支 `backup/pr1516-longctx-fix`；**按用户要求已把 fork 分支推回 `67a2281e`，PR #1516 完全恢复原状（标题/body 未动）**，待用户决定是否再更新 PR 描述。证据见 `.verify/v5-context-limit-fix-20261231.md` |
+| 当前用户任务 | **【已结案 2026-12-31】** issue #1499 TRAE agent-v5 长上下文：单请求 182K token 是上游硬顶，1M 标称窗口在该协议下不可达（五轮排他实验，见 `工程控制/OFM-MARKET-01/HANDOFF-v5-1M-verify.md` §1.7）。修复 `648a13b0` + 注释修正 `2c357bc7`，已合上游 main 解冲突（`8626ebb7`）。逻辑三处（98K 预算、每轮新 conversation_id、跨轮空锚点）实测正确，保持不变 |
 | 本轮最后落盘（历史批） | **137 个 schema-3 包全部完成**（registry `IMPLEMENT` 全覆盖）：测试 + 产物 + 真实宿主加载 + 生产工厂解析。清单见 `.ofm-task-data/wave2/FINAL-137.md` |
 | 本轮最后落盘 | **137 个 schema-3 包全部完成**（registry `IMPLEMENT` 全覆盖）：测试 + 产物 + 真实宿主加载 + 生产工厂解析。清单见 `.ofm-task-data/wave2/FINAL-137.md` |
-| 后续首个实现动作 | ① 用户在长上下文会话复测 v5 通道（真账号已验证 30/60/90/120 万中文字全部 completed，无 4026）；② 决定 PR #1516 描述是否补上本次长上下文修复；③ v5 通道的 Doubao 模型映射在此账号下失效（上游 4023 model config not found），需确认是账号授权范围还是映射名过期 |
+| 后续首个实现动作 | ① 若要 1M 上下文，只能走客户端侧历史摘要压缩（每轮只发「摘要 + 最近窗口」，单请求稳在 182K 内）；② PR #1516 等上游 review；③ v5 通道 Doubao 模型映射在此账号下失效（上游 4023），需确认是账号授权范围还是映射名过期 |
 | 真实外部依赖 | 专用授权账号及同条件参考、Zen可用配额、正式统计服务、reviewed Magpie信任key/launcher/runtime、CLI许可/平台SHA与跨平台环境；不读取私人凭据 |
 | 本轮业务命令 | 每包四步：`check-packages --fixtures` → `build-packages --out artifacts` → `--check` → 真实宿主加载探针。全仓：入口图 **137/137 零违规**，**379** 个 worker 可达模块禁用模式零命中，真实加载 **137/137 OK**，生产工厂端到端解析 **136/136** |
 | 最近通知 | 已说明 137 包完成；已说明生产工厂登记、探针缺陷、Windows `-e` 传参缺陷、`middleware-reserve` 贡献类型错配、`page-agent-console` 的 VM 测试缺口 |
