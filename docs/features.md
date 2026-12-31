@@ -184,6 +184,8 @@ Key 只写入插件自己的 0600 `settings.json`，接口永不回显——页�
 
 ## 加入交流群
 
+[OFM技术交流\[15群\]](https://qm.qq.com/q/ljzhX4vqpy) · 群号 `1128351712` · [扫码入群](images/qq-group-1128351712.jpg)
+
 - 桌面版和独立版可点击顶栏的「交流群」图标，也可以按 ⌘K 或 Ctrl+K，输入 `QQ` 后按回车。[查看加群弹窗](images/community-desktop.png)
 - DSH 插件可打开「关于 → 交流群」，也可点击页脚的「交流群」。[查看插件页面](images/community-plugin.png)
 - 两端的「反馈与许愿」页都有「加群聊聊」入口，无需先登录 GitHub。
