@@ -81,7 +81,7 @@ CI 的首次运行可能需要维护者批准，`gh pr checks` 显示 no checks 
 
 ## 安全问题
 
-安全相关问题不要开公开 issue，也不要在群聊或任何公开处发布漏洞细节、凭据、token 或用户数据。请优先通过仓库 Security 页面的私密漏洞报告（Private vulnerability reporting）提交；如果该入口尚未开启，可先在 QQ 群里联系维护者，仅询问私密报告的提交方式。完整流程与报告要素见 [SECURITY.md](SECURITY.md)。
+安全相关问题不要开公开 issue。请通过仓库的 Security 页面私下报告，或在 QQ 群里先联系维护者。请在报告里说明影响范围、复现方式与你的判断依据。
 
 ## 许可证
 

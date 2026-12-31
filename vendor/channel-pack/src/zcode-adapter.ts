@@ -1,5 +1,4 @@
-import { dispatchAttempt, failAttempt, noteKind } from './account-health.js'
-import { readZcodeErrorBody } from '../../../src/accounts/providers/zcode/upstream-error.js'
+import { dispatchAttempt, noteKind } from './account-health.js'
 import { withQueueAccountRotation } from './queue-rotation.js'
 import { discardResponseBody } from '../../../src/response-body.js'
 import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
@@ -54,7 +53,6 @@ import { checkQueuedResponse, ModelQueuedError } from './model-queue.js'
  * 的旧结论，已被 `zcode-captcha.ts` 的 `CAPTCHA_PAGE_ORIGIN` 修正推翻，两者无关。
  */
 
-import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { EMPTY_RESPONSE_CODE, LlmAdapter, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -113,68 +111,13 @@ import type { CarrierOutcome } from './captcha-carrier.js'
 import {
   describeZcodeRequestShape,
   formatZcodeDiagnostic,
-  formatZcodeStartPlanSuspendedMessage,
   formatZcodeUnusualActivityMessage,
   hasZcodeUnusualActivity,
-  isZcodeStartPlanSuspended,
   isZcodeUnusualActivityCode,
   noteZcodeRequestFailed,
   noteZcodeRequestOk,
   noteZcodeRequestSent,
 } from './zcode-diagnostics.js'
-
-/** Start Plan 暂停后的进程内退避时长（24 小时，仅作用于 start-plan 且不落盘）。 */
-export const ZCODE_START_PLAN_SUSPEND_HOLD_MS = 24 * 60 * 60_000
-
-const startPlanSuspensions = new Map<string, { until: number; status: number }>()
-
-class ZcodeStartPlanSuspendedError extends LlmError {
-  constructor(status: number, untilMs?: number) {
-    super(`zcode: ${formatZcodeStartPlanSuspendedMessage({ status, untilMs })}`, 'PERMISSION', { status })
-  }
-}
-
-function startPlanHoldKey(jwt: string | undefined): string | undefined {
-  if (typeof jwt !== 'string' || jwt.length === 0) return undefined
-  return createHash('sha256').update(jwt).digest('hex').slice(0, 16)
-}
-
-function getStartPlanSuspension(jwt: string | undefined, nowMs: number): { until: number; status: number } | undefined {
-  const key = startPlanHoldKey(jwt)
-  if (key === undefined) return undefined
-  const entry = startPlanSuspensions.get(key)
-  if (entry === undefined) return undefined
-  if (nowMs >= entry.until) {
-    startPlanSuspensions.delete(key)
-    return undefined
-  }
-  return entry
-}
-
-function assertStartPlanAvailable(jwt: string | undefined, nowMs: number): void {
-  const hold = getStartPlanSuspension(jwt, nowMs)
-  if (hold !== undefined) throw new ZcodeStartPlanSuspendedError(hold.status, hold.until)
-}
-
-function noteStartPlanSuspension(jwt: string | undefined, status: number, nowMs: number): { until: number; status: number } | undefined {
-  const key = startPlanHoldKey(jwt)
-  if (key === undefined) return undefined
-  for (const [existingKey, existing] of startPlanSuspensions) {
-    if (nowMs >= existing.until) startPlanSuspensions.delete(existingKey)
-  }
-  if (!startPlanSuspensions.has(key) && startPlanSuspensions.size >= 100) {
-    const oldest = startPlanSuspensions.keys().next().value
-    if (oldest !== undefined) startPlanSuspensions.delete(oldest)
-  }
-  const entry = { until: nowMs + ZCODE_START_PLAN_SUSPEND_HOLD_MS, status }
-  startPlanSuspensions.set(key, entry)
-  return entry
-}
-
-/** 清空进程级 Start Plan 暂停记忆（仅供单测隔离使用）。 */
-export function resetZcodeStartPlanSuspensions(): void {
-  startPlanSuspensions.clear()
-}
 
 /** 本适配器注册的 provider 路由名（等价于 `ZCODE.id`）。 */
 export const PROVIDER = 'zcode'
@@ -1067,9 +1010,6 @@ export class ZcodeAdapter extends LlmAdapter {
           credential = await discoverCodingPlan(credential, this.fetchImpl, controller.signal)
         }
         const requestChannel = resolveChannelFor(credential, options.model)
-        if (requestChannel === 'start-plan') {
-          assertStartPlanAvailable(credential.zcode_jwt, this.nowImpl())
-        }
         const requestCredential = requestChannel === 'coding-plan'
           ? await resolveCodingPlanCredential(credential, this.fetchImpl, controller.signal)
           : credential
@@ -1119,9 +1059,6 @@ export class ZcodeAdapter extends LlmAdapter {
           userSignal: options.signal,
           timeoutMs,
           model: options.model,
-          channel: requestChannel,
-          suspensionJwt: credential.zcode_jwt,
-          accountId: activeAccountId,
         })
         /**
          * ⚠ 响应头耗时必须在**读首帧之前**取：否则会把读流的耗时算进「响应头」，
@@ -1149,8 +1086,7 @@ export class ZcodeAdapter extends LlmAdapter {
         noteZcodeRequestFailed(activeAccountId)
 
         // ① 额度用尽 / 无权益 → **换账号**（不是重试）
-        const quotaExhausted = isZcodeQuotaExhausted(response.status, text)
-        if (quotaExhausted) {
+        if (isZcodeQuotaExhausted(response.status, text)) {
           if (quotaRound < this.product.quotaSwitchMax) {
             const paidStillAvailable = requestChannel === 'start-plan'
               && describeChannels(credential).find(info => info.channel === 'coding-plan')?.available === true
@@ -1180,7 +1116,7 @@ export class ZcodeAdapter extends LlmAdapter {
         //   `captchaParam === undefined`（上游当下不索要验证）时换腿 ——
         //   带了 param 的那一发被拒属于另一类问题，走 ③ 的 3007 分支。
         if (
-          quotaExhausted && shouldFallbackToOtherChannel(response.status, text)
+          shouldFallbackToOtherChannel(response.status, text)
           && !switchedAccount
           && captchaParam === undefined
           && attempt < this.product.concurrencyRetryMax
@@ -1205,45 +1141,31 @@ export class ZcodeAdapter extends LlmAdapter {
             controller.signal.throwIfAborted()
             const otherRequest = buildChannelRequest(otherCredential, other, JSON.stringify(body))
             if (otherRequest.headers.Authorization) {
-              let otherResponse: Response | undefined
-              try {
-                otherResponse = await this.sendUpstream({
-                  url: otherRequest.url,
-                  headers: otherRequest.headers,
-                  body,
-                  signal: controller.signal,
-                  userSignal: options.signal,
-                  timeoutMs,
-                  model: options.model,
-                  channel: other,
-                  suspensionJwt: credential.zcode_jwt,
-                  accountId: activeAccountId,
-                })
-              } catch (otherError) {
-                if (!(otherError instanceof ZcodeStartPlanSuspendedError)) throw otherError
-                // 备用通道的暂停响应或本地拦截，都保留主通道的额度错误。
-                this.options.log?.(
-                  `zcode: 换 ${other} 收到暂停拒绝（HTTP ${otherError.status ?? 405}）⇒ 回到 ${current} 的错误处理`,
-                )
-              }
-              if (otherResponse?.ok) {
+              const otherResponse = await this.sendUpstream({
+                url: otherRequest.url,
+                headers: otherRequest.headers,
+                body,
+                signal: controller.signal,
+                userSignal: options.signal,
+                timeoutMs,
+                model: options.model,
+              })
+              if (otherResponse.ok) {
                 // 换腿成功 ⇒ 把它当作本轮的正式响应继续往下走（读流 / usage）
                 response = otherResponse
                 break
               }
-              if (otherResponse !== undefined) {
-                discardResponseBody(otherResponse)
-                // 换腿失败时保留原通道的错误。
-                this.options.log?.(
-                  `zcode: 换 ${other} 仍失败（HTTP ${otherResponse.status}）⇒ 回到 ${current} 的错误处理`,
-                )
-              }
+              discardResponseBody(otherResponse)
+              // 换腿失败时保留原通道的错误。
+              this.options.log?.(
+                `zcode: 换 ${other} 仍失败（HTTP ${otherResponse.status}）⇒ 回到 ${current} 的错误处理`,
+              )
             }
           }
         }
 
         // 没有其他账号，且另一通道不可用或回退失败时才返回原额度错误。
-        if (quotaExhausted) {
+        if (isZcodeQuotaExhausted(response.status, text)) {
           if (activeAccountId !== undefined && activeAccountId.length > 0 && this.options.accountPool !== undefined) {
             await this.options.accountPool.updateModelRateLimit(activeAccountId, options.model, nextUtc8DayStartMs())
           }
@@ -1326,7 +1248,7 @@ export class ZcodeAdapter extends LlmAdapter {
          * ⚠ 上面的 {@link noteZcodeRequestFailed} 已经把本次算作一次失败，
          * 故这里诊断到的「失败 N」含本次，这是有意的（用户看到的就是当次）。
          */
-        const diagnostic = readZcodeErrorBody(text).codes.has('3012')
+        const diagnostic = text.includes('3012')
           ? formatZcodeDiagnostic({
             accountId: activeAccountId,
             sentAt: upstreamStartedAt,
@@ -1444,49 +1366,21 @@ export class ZcodeAdapter extends LlmAdapter {
     userSignal: AbortSignal | undefined
     timeoutMs: number
     model: string
-    channel: ZcodeChannel
-    suspensionJwt?: string
-    accountId?: string
   }): Promise<Response> {
-    const { url, headers, body, signal, userSignal, timeoutMs, model, channel, suspensionJwt, accountId } = input
-    const checkSuspension = channel === 'start-plan'
-      ? () => assertStartPlanAvailable(suspensionJwt, this.nowImpl())
-      : undefined
+    const { url, headers, body, signal, userSignal, timeoutMs, model } = input
     try {
       return await this.gate.run(
         model,
-        async () => {
-          checkSuspension?.()
-          const res = await dispatchAttempt(() => this.fetchImpl(url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(body),
-            signal,
-          }), undefined, checkSuspension)
-          if (!res.ok) {
-            const errText = await res.text().catch(() => '')
-            if (isZcodeStartPlanSuspended(res.status, errText)) {
-              noteZcodeRequestFailed(accountId)
-              const hold = channel === 'start-plan'
-                ? noteStartPlanSuspension(suspensionJwt, res.status, this.nowImpl())
-                : undefined
-              const error = new ZcodeStartPlanSuspendedError(res.status, hold?.until)
-              failAttempt(error)
-              throw error
-            }
-            return new Response([204, 205, 304].includes(res.status) ? null : errText, {
-              status: res.status,
-              statusText: res.statusText,
-              headers: res.headers,
-            })
-          }
-          return res
-        },
+        async () => dispatchAttempt(() => this.fetchImpl(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          signal,
+        })),
         { signal },
       ).then(checkQueuedResponse)
     } catch (error) {
       if (error instanceof ModelQueuedError) throw error
-      if (error instanceof LlmError) throw error
       /**
        * ⚠ 用户中断（无论是等待闸门还是 fetch 本身）**必须原样上抛** ——
        * 让 harness 归为 aborted；把它翻译成 TIMEOUT/TRANSPORT 会让
@@ -1604,12 +1498,10 @@ export function isZcodeEmptyAcknowledgment(status: number, body: unknown): boole
     if (Array.isArray(value)) return value.some(hasResult)
     if (typeof value === 'object') {
       return Object.entries(value).some(([key, child]) => {
-        if (value === record) {
-          if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
-          if (['logid', 'log_id', 'logId'].includes(key)
-            && (typeof child === 'string' || typeof child === 'number')) return false
-          if (['msg', 'message'].includes(key) && typeof child === 'string') return false
-        }
+        if (['code', 'status', 'success', 'request_id', 'requestId', 'trace_id', 'traceId', 'timestamp'].includes(key)) return false
+        if (value === record && ['logid', 'log_id', 'logId'].includes(key)
+          && (typeof child === 'string' || typeof child === 'number')) return false
+        if (['msg', 'message'].includes(key) && typeof child === 'string') return false
         return hasResult(child)
       })
     }
@@ -1660,12 +1552,18 @@ export const ZCODE_CONCURRENCY_CODE = '3009'
  * 且**不切账号**（换账号也一样撞，白白标记掉一个可用账号）。
  */
 export function isZcodeConcurrencyLimited(status: number, body: string): boolean {
-  const { code, codes, messages } = readZcodeErrorBody(body)
-  // 少数情况下上游用 200/403 包裹 3009，其他并发信号仍要求 429。
-  if (codes.has(ZCODE_CONCURRENCY_CODE)) return true
-  if (status !== 429) return false
-  return code === 3008 || code === '3008' || code === 3010 || code === '3010'
-    || messages.some(message => /concurrency\s+limit/i.test(message))
+  if (status === 429) {
+    try {
+      const payload = JSON.parse(body) as { code?: unknown; error?: { code?: unknown } }
+      const code = String(payload?.code ?? payload?.error?.code ?? '')
+      if (code === '3008' || code === '3009' || code === '3010') return true
+    } catch { /* 仍按既有文案兜底 */ }
+  }
+  if (status !== 429) {
+    // 少数情况下上游用 200/403 包裹限流体，故正文命中同样认。
+    if (!body.includes(ZCODE_CONCURRENCY_CODE)) return false
+  }
+  return body.includes(ZCODE_CONCURRENCY_CODE) || /concurrency\s+limit/i.test(body)
 }
 
 /**
@@ -1680,13 +1578,13 @@ export function isZcodeConcurrencyLimited(status: number, body: string): boolean
  * 与 `qoder` 那次「把 rate_limit 当成 billing」是同一类错误）。
  */
 export function isZcodeQuotaExhausted(status: number, body: string): boolean {
-  const { codes, messages } = readZcodeErrorBody(body)
+  if (isZcodeConcurrencyLimited(status, body)) return false
+  if (body.includes('1113') || body.includes('余额不足')) return true
+  if (body.includes('1005')) return true
   // 文案兜底：`1005` 这个码值由服务端下发，若上游改用别的码值表达同一语义，
   // 只认码会漏判。关键词**必须窄** —— `quota`/`balance` 之类泛词会误伤
   // 模型正文里恰好讨论「额度」的内容（与 qoder 的 `looksLikeBillingError` 同因）。
-  const spent = codes.has('1113') || codes.has('1005')
-    || messages.some(message => /余额不足|exceed\s+quota\s+limit|quota\s+(?:has\s+been\s+)?exhausted/i.test(message))
-  return spent && !isZcodeConcurrencyLimited(status, body)
+  return /exceed\s+quota\s+limit|quota\s+(?:has\s+been\s+)?exhausted/i.test(body)
 }
 
 /**
@@ -1703,8 +1601,7 @@ export function isZcodeQuotaExhausted(status: number, body: string): boolean {
  */
 export function isZcodeCaptchaRejected(status: number, body: string): boolean {
   void status
-  const { codes, messages } = readZcodeErrorBody(body)
-  return codes.has('3007') || messages.some(message => /captcha\s+verify\s+failed/i.test(message))
+  return body.includes('3007') || /captcha\s+verify\s+failed/i.test(body)
 }
 
 /**
@@ -1804,29 +1701,24 @@ export function describeUpstreamError(
   }
   const suffix = typeof message === 'string' && message.length > 0 ? message : trimmed.slice(0, 200)
 
-  if (isZcodeStartPlanSuspended(status, trimmed)) {
-    return formatZcodeStartPlanSuspendedMessage({ status })
-  }
-
   /**
    * ⚠ 两个**限流/额度**码要单独说清，因为用户该做的事完全不同：
    * - `3009` 并发限流：**等一下再试**（我们已经退避重试过，仍失败说明窗口更长）
    * - `1005` 额度用尽：等额度重置或**换账号**（重试无意义）
    */
-  const { codes } = readZcodeErrorBody(trimmed)
-  if (codes.has('3009')) {
+  if (code === 3009 || trimmed.includes('3009')) {
     return (
       `上游并发限流（3009 model concurrency limit exceeded）——` +
       `已按退避重试仍未通过，请稍后重试。原始响应：${suffix}`
     )
   }
-  if (codes.has('1005')) {
+  if (code === 1005 || trimmed.includes('1005')) {
     return (
       `额度用尽（1005 exceed quota limit）——` +
       `该账号在这个模型上的免费额度已用完，请等待额度重置或更换账号。原始响应：${suffix}`
     )
   }
-  if (codes.has('3007')) {
+  if (code === 3007 || trimmed.includes('3007')) {
     return `阿里云 captcha 校验失败（3007）。请重试；若持续失败，检查浏览器是否可用。`
   }
   if (hasZcodeUnusualActivity(trimmed)) {
@@ -1844,7 +1736,7 @@ export function describeUpstreamError(
      */
     return formatZcodeUnusualActivityMessage({ diagnostic, rawResponse: suffix })
   }
-  if (codes.has('1002') || status === 401) {
+  if (code === 1002 || status === 401) {
     // ⚠ 必须指向 Channel Pack 而不是官方客户端：凭据只有插件自己会写
     //   （`~/.zcode/v2/credentials.json` 那条回退路已于 2026-10-05 删除），
     //   让用户「去官方客户端重新登录」会把他引到一个**完全无效**的操作上。
@@ -1887,12 +1779,10 @@ export function describeUpstreamError(
  */
 export function httpErrorCodeForZcode(status: number, body: string): string {
   const trimmed = body.trim()
-  if (isZcodeStartPlanSuspended(status, trimmed)) return 'PERMISSION'
-  const { codes, messages } = readZcodeErrorBody(trimmed)
-  if (codes.has('3007')) return 'RATE_LIMIT'
+  if (trimmed.includes('3007')) return 'RATE_LIMIT'
   if (hasZcodeUnusualActivity(trimmed)) return 'PERMISSION'
-  if (codes.has('1113') || messages.some(message => message.includes('余额不足'))) return 'QUOTA_EXCEEDED'
-  if (status === 401 || codes.has('1002')) return 'AUTH'
+  if (trimmed.includes('1113') || trimmed.includes('余额不足')) return 'QUOTA_EXCEEDED'
+  if (status === 401 || trimmed.includes('1002')) return 'AUTH'
   if (status === 429) return 'RATE_LIMIT'
   if (status >= 500) return 'SERVER'
   if (status === 400) return 'INVALID_REQUEST'

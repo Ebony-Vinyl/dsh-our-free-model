@@ -28,7 +28,7 @@ fn startup_failure(value: &serde_json::Value) -> String {
         "DATA_DIRECTORY_CREATE_FAILED" => "无法创建服务数据目录，请检查权限和磁盘空间",
         "DATA_DIRECTORY_IN_USE" => "数据目录已被服务占用，请先停止已有独立服务；不会删除它的锁文件",
         "DATA_DIRECTORY_LOCK_FAILED" => "无法锁定服务数据目录，请检查目录权限",
-        "SERVICE_STORAGE_FAILED" => "无法打开或保存服务配置，请检查数据目录权限、安全软件拦截、磁盘空间及配置文件是否损坏或被占用",
+        "SERVICE_STORAGE_FAILED" => "无法打开或保存服务配置",
         "RUNTIME_INIT_FAILED" => "服务运行环境初始化失败",
         "CHANNEL_INIT_FAILED" => "渠道初始化失败",
         "LOCAL_HUB_STORAGE_FAILED" => "无法打开 Local Hub 存储，请检查目录权限和占用情况",
@@ -42,9 +42,8 @@ fn startup_failure(value: &serde_json::Value) -> String {
     match cause {
         "ERR_MODULE_NOT_FOUND" | "MODULE_NOT_FOUND" | "ERR_DLOPEN_FAILED" | "ERR_UNKNOWN_FILE_EXTENSION"
         | "EACCES" | "EPERM" | "EBUSY" | "EEXIST" | "ENOENT" | "ENOTDIR" | "EISDIR" | "ENOSPC"
-        | "EROFS" | "EIO" | "EMFILE" | "ENFILE" | "EINVAL" | "EXDEV" | "UNKNOWN" | "EADDRINUSE"
-        | "EADDRNOTAVAIL" | "EAFNOSUPPORT" | "ETIMEDOUT" | "SETTINGS_WRITE_FAILED"
-        | "HELPER_STORAGE_UNSAFE" | "HELPER_STORAGE_FAILED" | "HELPER_RECOVERY_REQUIRED"
+        | "EROFS" | "EIO" | "EMFILE" | "ENFILE" | "EADDRINUSE" | "EADDRNOTAVAIL" | "EAFNOSUPPORT"
+        | "ETIMEDOUT" | "HELPER_STORAGE_UNSAFE" | "HELPER_STORAGE_FAILED" | "HELPER_RECOVERY_REQUIRED"
         | "HELPER_MANAGER_LOCKED" | "LH_STORAGE_UNSAFE" | "LH_STORAGE_FAILED" => {
             format!("{reason} [{code} / {cause}]")
         }
@@ -345,31 +344,6 @@ mod tests {
         assert!(fallback.contains("START_FAILED") && !fallback.contains("PRIVATE_SENTINEL"));
         failure["code"] = "DATA_DIRECTORY_IN_USE".into();
         assert!(ready_address(&failure, 42).unwrap_err().contains("已被服务占用"));
-    }
-
-    #[test]
-    fn service_storage_failure_keeps_known_causes_and_actionable_guidance() {
-        for cause in ["EINVAL", "EXDEV", "UNKNOWN", "SETTINGS_WRITE_FAILED"] {
-            let failure = serde_json::json!({
-                "protocol": "ofm-desktop-error/v1", "code": "SERVICE_STORAGE_FAILED",
-                "cause": cause, "message": "PRIVATE_SENTINEL"
-            });
-            let message = ready_address(&failure, 42).unwrap_err();
-            assert!(message.contains("SERVICE_STORAGE_FAILED"));
-            assert!(message.contains(cause));
-            assert!(message.contains("权限") && message.contains("安全软件"));
-            assert!(message.contains("损坏") && message.contains("占用"));
-            assert!(!message.contains("PRIVATE_SENTINEL"));
-        }
-        let failure = serde_json::json!({
-            "protocol": "ofm-desktop-error/v1", "code": "SERVICE_STORAGE_FAILED",
-            "cause": "PRIVATE_SENTINEL", "message": "PRIVATE_SENTINEL"
-        });
-        let message = ready_address(&failure, 42).unwrap_err();
-        assert!(message.contains("SERVICE_STORAGE_FAILED"));
-        assert!(message.contains("安全软件"));
-        assert!(!message.contains("PRIVATE_SENTINEL"));
-        assert!(!message.contains(" / "));
     }
 
     #[test]

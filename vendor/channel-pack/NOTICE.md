@@ -140,7 +140,7 @@ Sources:
 - https://github.com/magpie-community/plugins/tree/main/packages/trae (`v5bridge.mjs`, `v5template.json`)
 - https://github.com/dingminhua/dsh-connect-trae/pull/162 (agent-v5 integration)
 
-OFM adapts the request template, AES-256-GCM envelope, client headers, cancellation and tool discovery flow in
+OFM adapts the request template and tool discovery flow in
 `src/trae-agent-v5-template.ts` and `src/trae-agent-v5.ts`. Both upstream
 projects distribute their contributions under the MIT License below.
 
@@ -166,11 +166,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-TRAE CN agent task alignment (MIT)
-----------------------------------
-Reference: https://github.com/magpie-community/plugins/tree/main/packages/trae
-(@magpie-community/opencode-trae-auth 0.2.112, 0.2.114, 0.2.115, ebf26d18, 686b624c,
-7a13d87f, 816f954a). Adapted agentv3.mjs, index.mjs and v5bridge.mjs in
-src/trae-agent-v3.ts, src/trae-adapter.ts and src/trae-agent-v5.ts for the
-16-tool task shape, sealed requests, long inputs, refusal routing and account holds.

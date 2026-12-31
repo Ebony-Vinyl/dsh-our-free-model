@@ -42,9 +42,9 @@ function readInvitation({ size, path }) {
 
 test('shared group and local SVG encode the invitation decoded from the uploaded QR', () => {
   assert.ok(Object.isFrozen(COMMUNITY))
-  assert.equal(COMMUNITY.number, '1128351712')
-  assert.equal(COMMUNITY.name, 'OFM技术交流[15群]')
-  assert.equal(COMMUNITY.join, 'https://qm.qq.com/q/ljzhX4vqpy')
+  assert.match(COMMUNITY.number, /^\d+$/)
+  assert.match(COMMUNITY.name, /^OFM技术交流\[\d+群\]$/)
+  assert.match(COMMUNITY.join, /^https:\/\/qm\.qq\.com\/q\/[a-zA-Z0-9_-]+$/)
   assert.equal(COMMUNITY.discussions, 'https://github.com/Ebony-Vinyl/dsh-our-free-model/discussions')
   assert.equal(readInvitation(communityQr(buildQrMatrix)), COMMUNITY.join)
 })

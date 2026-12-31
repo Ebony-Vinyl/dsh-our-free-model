@@ -166,9 +166,7 @@ export async function verifyChannelCompatibility({ adapters, outletState, ctx })
         },
       })
       await assert.rejects(collect(trae.stream({ provider: 'trae', model: 'glm-5', messages: [text('user', 'hello')] })), error =>
-        message.includes('503') ? error.code === 'SERVER'
-          : message.includes('422') ? error.code === 'INVALID_REQUEST'
-            : error.code === 'CONTEXT_LENGTH' && error.status === 413)
+        error.code === (message.includes('503') ? 'SERVER' : 'INVALID_REQUEST'))
       assert.equal(requests, 1)
       assert.equal(refreshes, 0)
       assert.equal(rotations, 0)

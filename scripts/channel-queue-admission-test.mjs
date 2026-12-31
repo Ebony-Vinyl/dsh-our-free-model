@@ -95,131 +95,15 @@ const anthropicResponse = (ack = false) => new Response([
   'event: message_stop\ndata: {"type":"message_stop"}\n\n',
 ].join(''), { headers: { 'content-type': 'text/event-stream' } })
 
-async function verifyZcodeAdmission({
-  label, create, isAcknowledgment, isSuspended, testAccount, rejectionCode, activityCode,
-  captchaRejected, concurrencyLimited,
-}) {
+async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccount, rejectionCode, activityCode }) {
   for (const payload of [{ code: 0 }, { code: '0', data: null }, { code: 0, data: {}, msg: 'success' },
-    { code: 0, msg: '', logid: 'fixture-log' }, { code: 0, log_id: 'fixture-log' }, { code: 0, logId: 12345 },
     { code: 0, result: { route: null, content: [] }, request_id: 'fixture' }]) {
     assert.equal(isAcknowledgment(200, payload), true)
     assert.equal(isAcknowledgment(403, payload), false)
   }
   for (const payload of [{ code: 1005 }, { code: 0, data: { route: 'fixture-route' } },
-    { code: 0, logid: 'x', data: { logid: 'nested-result' } },
-    { code: 0, logid: 'x', data: { code: 1211, msg: 'model gone' } },
-    { code: 0, logid: 'x', data: { message: 'ok' } },
-    { code: 0, logid: 'x', data: { text: 'ok' } },
-    { code: 0, logid: 'x', data: { message: { content: 'ok' } } },
     { code: 0, content: [{ type: 'text', text: 'ok' }] }, { code: 0, message: { content: 'ok' } }]) {
     assert.equal(isAcknowledgment(200, payload), false)
-  }
-  {
-    const sent = [], marked = []
-    const adapter = create({ response: () => Response.json({ code: 0, msg: '', logid: 'fixture-1436-log' }), sent, marked })
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), { code: 'QUOTA_EXCEEDED' })
-    assert.deepEqual(sent, ['Bearer fixture-a'])
-    assert.deepEqual(marked, [])
-  }
-  for (const nested of [{ code: 1211, msg: 'model gone' }, { message: 'ok' }]) {
-    const sent = [], marked = []
-    const adapter = create({ response: () => Response.json({ code: 0, logid: 'x', data: nested }), sent, marked })
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), error => error.code !== 'QUOTA_EXCEEDED')
-    assert.deepEqual(sent, ['Bearer fixture-a'])
-    assert.deepEqual(marked, [])
-  }
-  const unsupported = 'Unsupported client. Please use the official ZCode client.'
-  if (isSuspended) {
-    const matrix = [
-      [{ code: 3012, msg: 'Start Plan suspended' }, true],
-      [{ code: 3012, msg: 'Your Start Plan has been suspended due to unusual activity.' }, true],
-      [{ error: { code: '3012', message: 'Your account has been suspended for misusing the Start Plan, such as proxying it to non-ZCode clients. Please contact support if you believe this is a mistake.' } }, true],
-      [{ code: '3012', msg: '你的start plan 因违规使用（例如将其代理到非zcode客户端）' }, true],
-      ['405 code 3012 你的start plan 因违规使用（例如将其代理到非zcode客户端）', true],
-      [{ code: 1211, msg: 'suspended' }, false],
-      [{ code: 3012, msg: unsupported, message: 'Start Plan suspended', logid: 'suspended' }, false],
-      [{ code: 3012, msg: 'Start Plan 已暂停' }, true],
-      [{ code: 3012, msg: 'unusual activity', suspended: false }, false],
-      [{ code: 3012, msg: 'Start Plan is not suspended' }, false],
-      [{ code: '3012-x', msg: 'Start Plan suspended' }, false],
-      [{ code: ' 3012 ', msg: 'Start Plan suspended' }, false],
-      [{ error: { code: ' 3012 ', message: 'Start Plan suspended' } }, false],
-      [{ data: { code: 3012, msg: 'Start Plan suspended' } }, false],
-      ...[
-        'Your Start Plan has never been suspended.',
-        'Start Plan is not currently suspended',
-        'Start Plan 没有被暂停',
-        'Your Start Plan may be suspended if you continue.',
-        'Start Plan is active. No misuse detected.',
-        'unusual activity logid=suspended',
-        'Start Plan suspended if you continue.',
-        'unsupported non-ZCode client',
-      ].map(msg => [{ code: 3012, msg }, false]),
-      ['<html>suspended "code":3012', false],
-      ['Method not allowed', false],
-    ]
-    for (const [body, expected] of matrix) {
-      const text = typeof body === 'string' ? body : JSON.stringify(body)
-      assert.equal(isSuspended(405, text), expected, `${label} suspension matrix mismatch for ${text}`)
-    }
-    console.log(`ok  ${label}: Z-R2-4 suspension matrix rejects negation, hypotheticals, metadata and padded codes`)
-  }
-  const suspendedPayloads = [
-    { code: 3012, msg: 'Your account has been suspended for misusing the Start Plan, such as proxying it to non-ZCode clients. logid=FAKELOG token=FAKEVALUE', logid: 'fixture-private' },
-    { code: 3012, message: 'Start Plan suspended logid=FAKELOG token=FAKEVALUE', logid: 'fixture-private' },
-    { error: { code: '3012', message: 'Your Start Plan has been suspended due to unusual activity. logid: FAKELOG access_token=FAKEVALUE' } },
-    { code: 3012, error: 'Start Plan suspended logid=FAKELOG token=FAKEVALUE' },
-    { code: '3012', msg: '你的start plan 因违规使用（例如将其代理到非zcode客户端）', logid: 'fixture-private' },
-    { code: 3012, msg: 'Start Plan 已暂停', logid: 'fixture-private' },
-    ...['trace1005abc', 'trace1113abc', 'trace3007abc', 'trace3009abc'].map(logid => ({
-      code: 3012, msg: 'Start Plan suspended', logid,
-    })),
-  ]
-  for (const body of suspendedPayloads) {
-    const sent = [], marked = []
-    const adapter = create({ response: () => Response.json(body, { status: 405 }), sent, marked })
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), error => {
-      assert.equal(error.status, 405)
-      assert.equal(error.code, activityCode)
-      assert.match(error.message, /Start Plan.*(?:暂停|suspended)/i)
-      assert.match(error.message, /Coding Plan/i)
-      assert.doesNotMatch(error.message, /30\s*分钟|unusual activity|logid|fixture-private|fixture-a|FAKELOG|FAKEVALUE/i)
-      return true
-    })
-    assert.deepEqual(sent, ['Bearer fixture-a'])
-    assert.deepEqual(marked, [])
-  }
-  {
-    const sent = [], marked = []
-    const adapter = create({
-      response: () => Response.json({ code: 3012, msg: unsupported, logid: 'suspended' }, { status: 405 }),
-      sent, marked,
-    })
-    const clientHint = /405.*3012.*(?:官方 ZCode 客户端|official ZCode client)/
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), error => {
-      assert.equal(error.status, 405)
-      assert.equal(error.code, rejectionCode)
-      assert.match(error.message, clientHint)
-      return true
-    })
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), { code: rejectionCode, status: 405 })
-    assert.deepEqual(sent, ['Bearer fixture-a', 'Bearer fixture-a'])
-    assert.deepEqual(marked, [])
-  }
-  for (const [status, body, expectedCode] of [
-    [405, { code: 1211, msg: '该模型已停用' }, 'SERVER'],
-    [405, '<html><title>suspended</title>edge block</html>', 'SERVER'],
-  ]) {
-    const sent = [], marked = []
-    const response = () => typeof body === 'string' ? new Response(body, { status }) : Response.json(body, { status })
-    const adapter = create({ response, sent, marked })
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.3', messages: [] })), error => {
-      assert.equal(error.code, expectedCode)
-      assert.doesNotMatch(error.message, /Start Plan.*(?:暂停|suspended)/i)
-      return true
-    })
-    assert.deepEqual(sent, ['Bearer fixture-a'])
-    assert.deepEqual(marked, [])
   }
   if (testAccount) {
     const ack = { code: 0, msg: '', logid: 'x' }
@@ -248,18 +132,12 @@ async function verifyZcodeAdmission({
     assert.equal(result.ok, false)
     assert.match(result.message, /^无法确认：.*准入未完成.*余额.*OFM.*官方 ZCode.*Coding Plan.*渠道/)
   }
+  const unsupported = 'Unsupported client. Please use the official ZCode client.'
   const clientHint = /405.*3012.*(?:官方 ZCode 客户端|official ZCode client)/
   for (const [status, body, code, message] of [
     [405, { code: 3012, msg: unsupported, logid: 'fixture-private' }, rejectionCode, clientHint],
-    ...['trace1005abc', 'trace1113abc', 'trace3007abc', 'trace3009abc'].map(logid =>
-      [405, { code: 3012, msg: unsupported, logid }, rejectionCode, clientHint]),
-    [405, { code: 3012, msg: unsupported, log_id: '1005', logId: 1113,
-      request_id: '3007', trace_id: 3009, data: { code: 1005 }, error: { trace_id: 1113 } }, rejectionCode, clientHint],
-    [405, { code: 3012, msg: unsupported, message: 'quota exhausted 1005', error: { code: 3009 } }, rejectionCode, clientHint],
     [405, { code: '3012', msg: unsupported }, rejectionCode, clientHint],
     [405, { code: 3012, msg: 'unusual activity' }, activityCode, /unusual activity/],
-    [405, { code: 3012, msg: 'unusual activity', logid: 'trace1005abc' }, activityCode, /unusual activity/],
-    [405, { code: 3012, msg: 'unusual activity logid=1113' }, activityCode, /unusual activity/],
     [405, { code: 3012, msg: 'unknown reason', logid: unsupported }, rejectionCode, /unknown reason/],
     [405, { code: 13012, msg: unsupported }, 'SERVER', /Unsupported client\./],
     [503, { code: 3012, msg: unsupported }, rejectionCode, /Unsupported client\./],
@@ -282,14 +160,6 @@ async function verifyZcodeAdmission({
     assert.deepEqual(sent, ['Bearer fixture-a'])
     assert.deepEqual(marked, [])
   }
-  for (const [signal, code] of [[captchaRejected, '3007'], [concurrencyLimited, '3009']]) {
-    const message = 'Upstream error (' + code + ')'
-    for (const body of [code, message, JSON.stringify({ message }), JSON.stringify({ error: { code } })]) {
-      assert.equal(signal(body), true, body)
-    }
-    assert.equal(signal(JSON.stringify({ trace_id: code, error: { logid: code } })), false)
-  }
-  console.log(`ok  ${label}: Z-R2-5 metadata rejection cases sent once and wrote zero quota locks`)
   console.log(`ok  ${label}: HTTP 405 client rejection, unchanged error codes, no log ID, retry or cooldown`)
   for (const response of [
     () => Response.json({ code: 0 }),
@@ -305,24 +175,12 @@ async function verifyZcodeAdmission({
     assert.deepEqual(sent, ['Bearer fixture-a'])
     assert.deepEqual(marked, [], 'an acknowledgment must not create a daily model lock')
   }
-  for (const body of [
-    { code: 1005, msg: 'exceed quota limit' },
-    { code: 1113, msg: '余额不足' },
-    { error: { code: '1005', message: 'limit reached' } },
-    { message: 'Upstream error (1113)' },
-    'upstream error code 1005',
-    'upstream error code 1113',
-  ]) {
+  for (const code of [1005, 1113]) {
     const sent = []
     const marked = []
     const adapter = create({
       sent, marked,
-      response: index => {
-        if (index !== 1) return anthropicResponse()
-        return typeof body === 'string'
-          ? new Response(body, { status: 429 })
-          : Response.json(body, { status: 429 })
-      },
+      response: index => index === 1 ? Response.json({ code, msg: code === 1005 ? 'exceed quota limit' : '余额不足' }, { status: 429 }) : anthropicResponse(),
     })
     assert.ok((await collect(adapter.stream({ model: 'GLM-5.3', messages: [] }))).some(chunk => chunk.text === 'ok'))
     assert.deepEqual(sent, ['Bearer fixture-a', 'Bearer fixture-b'])
@@ -402,206 +260,11 @@ function zcodePool(marked) {
   }
 }
 
-async function verifyZcodeStartPlanSuspensionHold(zcode) {
-  let nowMs = 1_800_000_000_000
-  const calls = []
-  let credential = { zcode_jwt: 'jwt-suspend-secret', device_mid: 'dev-1' }
-  const adapter = new zcode.ZcodeAdapter({
-    credentialRef: 'fixture',
-    resolveCredential: async () => credential,
-    now: () => nowMs,
-    gate: { run: async (_model, task) => task() },
-    fetchImpl: async (url, init) => {
-      calls.push({ url: String(url), auth: new Headers(init.headers).get('authorization') })
-      if (calls.length === 1) {
-        return Response.json({
-          code: 3012,
-          msg: 'Your account has been suspended for misusing the Start Plan. logid=FAKELOG token=FAKEVALUE',
-          logid: 'private-suspend-logid',
-        }, { status: 405 })
-      }
-      return anthropicResponse()
-    },
-  })
-  zcode.resetZcodeStartPlanSuspensions()
-  try {
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.4', messages: [] })), error => {
-      assert.equal(error.code, 'PERMISSION')
-      assert.equal(error.status, 405)
-      assert.doesNotMatch(error.message, /jwt-suspend-secret|private-suspend-logid|FAKELOG|FAKEVALUE|30\s*分钟|unusual activity/i)
-      assert.match(error.message, /Start Plan.*暂停.*Coding Plan/)
-      return true
-    })
-    assert.equal(calls.length, 1)
-    assert.doesNotMatch(
-      zcode.describeUpstreamError(405, JSON.stringify({ code: 3012, message: 'Start Plan suspended logid=FAKELOG token=FAKEVALUE' })),
-      /FAKELOG|FAKEVALUE/i,
-    )
-    // Repeated start-plan call stays off zcode.z.ai while suspended.
-    await assert.rejects(collect(adapter.stream({ model: 'GLM-5.4', messages: [] })), { code: 'PERMISSION', status: 405 })
-    assert.equal(calls.length, 1)
-    // Coding Plan on the same account is never blocked by a Start Plan suspension.
-    credential = { zcode_jwt: 'jwt-suspend-secret', device_mid: 'dev-1', coding_plan_key_zai: 'cp-key' }
-    assert.ok((await collect(adapter.stream({ model: 'GLM-5.3', messages: [] }))).some(chunk => chunk.text === 'ok'))
-    assert.equal(calls.length, 2)
-    assert.equal(calls[1].auth, 'Bearer cp-key')
-    // Re-signing in with a fresh JWT lifts the hold immediately.
-    credential = { zcode_jwt: 'jwt-fresh-after-appeal', device_mid: 'dev-1' }
-    assert.ok((await collect(adapter.stream({ model: 'GLM-5.4', messages: [] }))).some(chunk => chunk.text === 'ok'))
-    assert.equal(calls.length, 3)
-    // After 24h, the original JWT hold expires automatically.
-    credential = { zcode_jwt: 'jwt-suspend-secret', device_mid: 'dev-1' }
-    nowMs += zcode.ZCODE_START_PLAN_SUSPEND_HOLD_MS
-    assert.ok((await collect(adapter.stream({ model: 'GLM-5.4', messages: [] }))).some(chunk => chunk.text === 'ok'))
-    assert.equal(calls.length, 4)
-
-    // Bidirectional fallback: start -> coding -> (blocked start keeps QUOTA_EXCEEDED)
-    zcode.resetZcodeStartPlanSuspensions()
-    const dualCred = { zcode_jwt: 'jwt-dual', device_mid: 'dev-1', coding_plan_key_zai: 'cp-dual' }
-    let trace = []
-    const dual = new zcode.ZcodeAdapter({
-      credentialRef: 'fixture', resolveCredential: async () => dualCred, now: () => nowMs,
-      gate: { run: async (_model, task) => task() },
-      fetchImpl: async url => {
-        const coding = !String(url).includes('zcode.z.ai')
-        trace.push(coding ? 'coding' : 'start')
-        return coding
-          ? Response.json({ code: 1005 }, { status: 429 })
-          : Response.json({ code: 3012, msg: 'Start Plan suspended' }, { status: 405 })
-      },
-    })
-    await assert.rejects(collect(dual.stream({ model: 'GLM-5.4', messages: [] })), { code: 'PERMISSION', status: 405 })
-    await assert.rejects(collect(dual.stream({ model: 'GLM-5.3', messages: [] })), { code: 'QUOTA_EXCEEDED', status: 429 })
-    assert.deepEqual(trace, ['start', 'coding'])
-
-    // Reverse fallback: coding -> start (records hold) -> next start stays blocked locally
-    zcode.resetZcodeStartPlanSuspensions()
-    trace = []
-    await assert.rejects(collect(dual.stream({ model: 'GLM-5.3', messages: [] })), { code: 'QUOTA_EXCEEDED', status: 429 })
-    await assert.rejects(collect(dual.stream({ model: 'GLM-5.4', messages: [] })), { code: 'PERMISSION', status: 405 })
-    assert.deepEqual(trace, ['coding', 'start'])
-
-    zcode.resetZcodeStartPlanSuspensions()
-    const primaryQuotaTrace = []
-    const primaryQuota = new zcode.ZcodeAdapter({
-      credentialRef: 'fixture', resolveCredential: async () => dualCred,
-      fetchImpl: async url => {
-        const coding = !String(url).includes('zcode.z.ai')
-        primaryQuotaTrace.push(coding ? 'coding' : 'start')
-        if (coding) return Response.json({ code: 3012, msg: 'Start Plan suspended' }, { status: 405 })
-        if (primaryQuotaTrace.length === 1) return Response.json({ code: 1005 }, { status: 429 })
-        return anthropicResponse()
-      },
-    })
-    const runPrimary = () => collect(primaryQuota.stream({ model: 'GLM-5.4', messages: [] }))
-    await assert.rejects(runPrimary(), { code: 'QUOTA_EXCEEDED', status: 429 })
-    assert.deepEqual(primaryQuotaTrace, ['start', 'coding'])
-    assert.ok((await runPrimary()).some(chunk => chunk.text === 'ok'))
-    assert.deepEqual(primaryQuotaTrace, ['start', 'coding', 'start'])
-    console.log('ok  legacy ZCode: Z-R2-2 Start 429 remains QUOTA_EXCEEDED after a Coding suspension reply')
-
-    // Default serialized ModelGate: 3 concurrent calls send exactly once.
-    zcode.resetZcodeStartPlanSuspensions()
-    let gateHits = 0
-    const gated = new zcode.ZcodeAdapter({
-      credentialRef: 'fixture',
-      resolveCredential: async () => ({ zcode_jwt: 'jwt-gate', device_mid: 'dev-1' }),
-      now: () => nowMs,
-      fetchImpl: async () => {
-        gateHits += 1
-        await new Promise(resolve => setTimeout(resolve, 40))
-        return Response.json({ code: 3012, msg: 'Start Plan suspended' }, { status: 405 })
-      },
-    })
-    const results = await Promise.all([1, 2, 3].map(() =>
-      collect(gated.stream({ model: 'GLM-5.4', messages: [] })).catch(err => err.code)))
-    assert.deepEqual(results, ['PERMISSION', 'PERMISSION', 'PERMISSION'])
-    assert.equal(gateHits, 1)
-
-    // Queued request released after another instance arms suspension must not dispatch.
-    zcode.resetZcodeStartPlanSuspensions()
-    let qHits = 0, release, ready
-    const wait = new Promise(resolve => { release = resolve })
-    const started = new Promise(resolve => { ready = resolve })
-    const qCred = { zcode_jwt: 'jwt-queued', device_mid: 'dev-1' }
-    const queued = new zcode.ZcodeAdapter({
-      credentialRef: 'fixture', resolveCredential: async () => qCred, now: () => nowMs,
-      gate: { run: async (_model, task) => { ready(); await wait; return task() } },
-      fetchImpl: async () => { qHits += 1; return Response.json({ code: 3012, msg: 'Start Plan suspended' }, { status: 405 }) },
-    })
-    const fast = new zcode.ZcodeAdapter({
-      credentialRef: 'fixture', resolveCredential: async () => qCred, now: () => nowMs,
-      gate: { run: async (_model, task) => task() },
-      fetchImpl: async () => { qHits += 1; return Response.json({ code: 3012, msg: 'Start Plan suspended' }, { status: 405 }) },
-    })
-    const pending = collect(queued.stream({ model: 'GLM-5.4', messages: [] })).catch(err => err.code)
-    await started
-    await assert.rejects(collect(fast.stream({ model: 'GLM-5.4', messages: [] })), { code: 'PERMISSION' })
-    release()
-    assert.equal(await pending, 'PERMISSION')
-    assert.equal(qHits, 1)
-
-    console.log('ok  legacy ZCode: 24h in-memory Start Plan suspension hold, Coding Plan exempt, bidirectional fallback, gate & queue safe, re-login/expiry lift')
-  } finally {
-    zcode.resetZcodeStartPlanSuspensions()
-  }
-}
-
-async function verifyZcodeSuspensionDuringSpread(zcode) {
-  const { mock } = await import('node:test')
-  const { createAccountHealth } = await import('../src/account-health.js')
-  const { observeStream, noteAccount } = await import('../vendor/channel-pack/src/account-health.ts')
-  const { RateLimitSpread } = await import('../vendor/channel-pack/src/rate-limit-spread.ts')
-  const calls = [], samples = []
-  const health = createAccountHealth({ emit: sample => samples.push(sample) })
-  const input = { model: 'GLM-5.4', messages: [] }
-  const credential = { zcode_jwt: 'fixture-spread-suspension', device_mid: 'fixture' }
-  const makeAdapter = label => new zcode.ZcodeAdapter({
-    credentialRef: 'fixture', resolveCredential: async () => credential,
-    fetchImpl: async () => {
-      calls.push(label)
-      return Response.json({ code: 3012, msg: 'Start Plan suspended' }, { status: 405 })
-    },
-  })
-  const a = makeAdapter('A'), b = makeAdapter('B')
-  const run = (adapter, spread) => collect(observeStream(health, 'zcode', input.model, undefined, async function* () {
-    noteAccount('zcode', 'fixture-account')
-    yield* adapter.stream(input)
-  }, spread))
-  let enterDelay
-  const waiting = new Promise(resolve => { enterDelay = resolve })
-  const spread = new RateLimitSpread({ random: () => { enterDelay(); return 0.99 } })
-  spread.setConfig({ delay: true })
-  const permission = { code: 'PERMISSION', status: 405 }
-
-  zcode.resetZcodeStartPlanSuspensions()
-  mock.timers.enable({ apis: ['setTimeout'] })
-  try {
-    const aRejected = assert.rejects(run(a, spread), permission)
-    await waiting
-    assert.deepEqual(calls, [])
-    await assert.rejects(run(b), permission)
-    await assert.rejects(run(b), permission)
-    assert.deepEqual(calls, ['B'])
-    mock.timers.tick(99)
-    await aRejected
-    assert.deepEqual(calls, ['B'])
-    assert.deepEqual(samples.map(sample => [sample.kind, sample.cooldownUntil]), [['client', 0]])
-    console.log('ok  legacy ZCode: Z-R2-1 a 99 ms spread wait allowed only B to dispatch, zero local health failures')
-  } finally {
-    mock.timers.reset()
-    zcode.resetZcodeStartPlanSuspensions()
-  }
-}
-
 export async function verifyLegacyQueueAdmission() {
   const queue = await import('../vendor/channel-pack/src/queue-rotation.ts')
   const signals = await import('../vendor/channel-pack/src/model-queue.ts')
   const zcode = await import('../vendor/channel-pack/src/zcode-adapter.ts')
-  const diag = await import('../vendor/channel-pack/src/zcode-diagnostics.ts')
   await verifyZcodeHealth(queue, zcode)
-  await verifyZcodeSuspensionDuringSpread(zcode)
-  await verifyZcodeStartPlanSuspensionHold(zcode)
   await verifyQueueWaits({
     label: 'legacy queue',
     wrap: (options, create, timing) => queue.withQueueAccountRotation('fixture', options, create, timing),
@@ -610,12 +273,8 @@ export async function verifyLegacyQueueAdmission() {
   await verifyZcodeAdmission({
     testAccount: (await import('../vendor/channel-pack/src/account-probe.ts')).testAccount,
     label: 'legacy ZCode', isAcknowledgment: zcode.isZcodeEmptyAcknowledgment,
-    isSuspended: diag.isZcodeStartPlanSuspended,
-    captchaRejected: body => zcode.isZcodeCaptchaRejected(400, body),
-    concurrencyLimited: body => zcode.isZcodeConcurrencyLimited(429, body),
     rejectionCode: 'PERMISSION', activityCode: 'PERMISSION',
     create: ({ response, sent, marked }) => {
-      zcode.resetZcodeStartPlanSuspensions()
       const pool = zcodePool(marked)
       return new zcode.ZcodeAdapter({
         credentialRef: 'fixture', resolveCredential: async () => pool.rows[0].credential,
@@ -668,9 +327,6 @@ export async function verifyNativeQueueAdmission() {
   console.log('ok  native Qoder HTTP: body/header Retry-After 60s/180s/near 30min, 30min cap, queue status before sleep, second dispatch after wait')
   await verifyZcodeAdmission({
     label: 'native ZCode', isAcknowledgment: zcodeProduct.isEmptyAcknowledgment,
-    isSuspended: zcodeProduct.isStartPlanSuspended,
-    captchaRejected: zcodeProduct.isCaptchaRejected,
-    concurrencyLimited: zcodeProduct.isConcurrencyLimited,
     rejectionCode: 'SERVER', activityCode: 'PERMISSION_DENIED',
     create: ({ response, sent, marked }) => zcode.createZcodeAdapter({
       credentials: {}, credentialRef: ref => ref, accountPool: zcodePool(marked),

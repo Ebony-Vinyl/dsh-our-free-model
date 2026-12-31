@@ -13,7 +13,7 @@
   <br>
   <sub>JavaScript 周榜第 1 · 2026-10-05 至 10-11（截至 10-11）</sub>
 
-<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **[OFM技术交流\[15群\]](https://qm.qq.com/q/ljzhX4vqpy)** · 1128351712 · [扫码入群](docs/images/qq-group-1128351712.jpg)
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 6 群** · 756199839 · [扫码入群](docs/images/qq-group-756199839.png)
 
 </div>
 
@@ -141,7 +141,7 @@ EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经
 
 开发需要 Node `^22.19.0 || >=24.0.0`。提交前请读[贡献指南](CONTRIBUTING.md)，并完成[离线自查](docs/ofm-guide.md#提交前自查)。贡献者不需要发布私钥。
 
-使用问题可在仓库开 issue。安全问题请阅读 [SECURITY.md](SECURITY.md)，通过私密渠道报告，勿公开提交。
+使用问题可在仓库开 issue。安全问题请[私下联系维护者](CONTRIBUTING.md#安全问题)，勿公开提交。
 
 [文档索引](docs/README.md)　·　[实现结构](docs/architecture.md)　·　[发布手册](docs/RELEASING.md)
 
