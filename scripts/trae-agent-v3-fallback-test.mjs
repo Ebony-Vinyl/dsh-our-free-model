@@ -1,3 +1,4 @@
+import { readTask } from './trae-task-fixture.mjs'
 /**
  * Regression: a turn the legacy SOLO route refuses is served by agent-v3.
  *
@@ -148,7 +149,8 @@ assert.equal(agentV3Request.headers.get('authorization'), 'Cloud-IDE-JWT fixture
 // The admission gate TRAE added on 2026-12-26.
 assert.equal(agentV3Request.headers.get('x-helios'), '1:ofm:agent')
 assert.match(agentV3Request.headers.get('x-medusa') ?? '', /^m[0-9a-f]{8,}$/)
-const agentV3Body = JSON.parse(agentV3Request.body)
+const agentV3Body = readTask(agentV3Request)
+assert.ok(agentV3Request.headers.has('x-request-pin'))
 assert.equal(typeof agentV3Body.conversation_id, 'string')
 assert.ok(Array.isArray(agentV3Body.available_tool_list))
 assert.ok(agentV3Body.available_tool_list.length >= 10, 'the tool list clears the admission gate')
@@ -217,7 +219,7 @@ function fixture(reply, rotate = false, overrides = {}) {
       const route = new URL(input).pathname
       if (route.endsWith('/get_session_usage')) return Response.json({})
       const auth = new Headers(init.headers).get('authorization')
-      calls.push({ route, auth, body: JSON.parse(init.body) })
+      calls.push({ route, auth, body: readTask(init) })
       return reply(route, auth, calls.length)
     },
   })
@@ -292,7 +294,7 @@ for (const [status, code] of [[429, 'RATE_LIMIT'], [503, 'SERVER'], [401, 'AUTH'
     { role: 'assistant', content: ids.map(id => ({ type: 'tool-call', id, name: 'weather', arguments: '{}' })) },
     { role: 'user', content: ids.map(id => ({ type: 'tool-result', toolCallId: id, content: [{ type: 'text', text: id }] })) },
   ] })
-  assert.deepEqual(f.calls.map(c => c.route), [legacy, create, legacy, commit])
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create, commit])
   const task = f.calls[1].body, result = f.calls.at(-1).body
   assert.equal(task.mcp_tool_name.client[0], 'weather')
   assert.equal(result.conversation_id, task.conversation_id)
@@ -312,5 +314,39 @@ for (const [status, code] of [[429, 'RATE_LIMIT'], [503, 'SERVER'], [401, 'AUTH'
   assert.equal(f.calls.at(-1).body.model_name, 'remote-model')
   assert.equal(f.calls.at(-1).body.config_name, 'remote-model')
   assert.ok(f.calls.at(-1).body.session_id)
+}
+delete process.env.DSH_TRAE_REMOTE_SESSION
+for (const account of [{ enterprise_id: 'seat' }, { api_host: 'https://console.enterprise.trae.cn' }]) {
+  const f = fixture(denial, false, { resolveCredential: async () => ({ ...credential, ...account }) })
+  await assert.rejects(f.run(), { code: 'PERMISSION_DENIED' })
+  assert.deepEqual(f.calls.map(c => c.route), [legacy])
+}
+{
+  const now = Date.now
+  let clock = now(), uid = credential.uid
+  const f = fixture(route => route === legacy ? denial() : stream(agentV3Stream), false, {
+    resolveCredential: async () => ({ ...credential, uid }),
+  })
+  try {
+    Date.now = () => clock
+    await f.run()
+    clock += 3_599_999
+    await f.run()
+    uid = 'other'
+    await f.run()
+    uid = credential.uid
+    clock++
+    await f.run()
+    assert.deepEqual(f.calls.map(c => c.route), [legacy, create, create, legacy, create, legacy, create])
+  } finally { Date.now = now }
+}
+for (const size of [600_000, 600_001, 650_000]) {
+  const f = fixture(denial, true)
+  const text = 'x'.repeat(size - '## Conversation Transcript\n\nUser: '.length)
+  await assert.rejects(f.run({ ...turn, messages: [{ role: 'user', content: [{ type: 'text', text }] }] }),
+    size > 600_000 ? { code: 'CONTEXT_LENGTH', status: 400 } : { code: 'PERMISSION_DENIED' })
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create])
+  assert.equal(JSON.parse(f.calls[1].body.render_context.variables).input.length, size)
+  assert.deepEqual(f.holds, [])
 }
 console.log('trae-agent-v3-fallback-test: all checks passed')

@@ -32,9 +32,8 @@
  *
  * ## Scope / limits
  *
- * - The request body is sent as plain JSON. The official client encrypts it
- *   with AES-256-GCM, but the gateway accepts both (verified on the CN
- *   consumer gateway). No client key is embedded here.
+ * - Only create_agent_task shares v5's AES-256-GCM envelope. Uploads and
+ *   tool commits keep their existing request formats.
  * - Uses the plugin's own credential (the SOLO-scoped token) with the 15-digit
  *   device id / 64-hex machine id the adapter already derives — no dependency
  *   on the desktop client's login store.
@@ -47,7 +46,7 @@
  */
 
 import { LlmError } from '@deepseek-ai/dsh-llm'
-import { createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { traeUploadUrl } from './trae-product.js'
 import { traeErrorFields } from './trae-errors.js'
 
@@ -131,6 +130,27 @@ export function buildAgentV3Headers(identity: AgentV3Identity, hints: AgentV3Dev
     'X-Helios': '1:ofm:agent',
     'X-Medusa': `m${randomBytes(8).toString('hex')}`,
     'X-Uid': identity.userId,
+  }
+}
+
+export function sealAgentV3Task(body: Record<string, unknown>, identity: AgentV3Identity, hints: AgentV3DeviceHints) {
+  const sealed = sealTraeTask(body)
+  const trace = randomBytes(16).toString('hex')
+  const span = randomBytes(8).toString('hex')
+  return {
+    body: sealed.body,
+    headers: {
+      ...buildAgentV3Headers(identity, hints), ...sealed.headers,
+      'User-Agent': 'TraeClient/TTNet',
+      'x-plugin-channel': 'stable_cn', 'package-type': 'stable_cn',
+      'app-version': TRAE_AGENT_V3_IDE_VERSION, 'x-app-version': TRAE_AGENT_V3_IDE_VERSION,
+      'x-ide-version': TRAE_AGENT_V3_IDE_VERSION, 'x-ide-version-type': 'stable',
+      'x-harness': '1', 'x-bridge-transport': 'aha', 'x-user-region': 'CN',
+      'x-agent-host-type': '0', 'x-lgw-req-sdk-type': '3', 'request-traffic-type': 'prod',
+      'x-custom-trace-id': trace, traceparent: `00-${trace}-${span}-01`,
+      'x-flow-traceparent': `04-${trace}-${span}-01`,
+      'x-request-id': 'req_' + randomUUID(), 'x-trae-request-id': randomUUID(),
+    },
   }
 }
 
@@ -455,74 +475,28 @@ function contentText(content: unknown): string {
     .join('\n')
 }
 
-/**
- * 上游对 create_agent_task 的 prompt 文本有约 500.8 KB 的 UTF-8 字节硬上限：
- * 超过即返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`，
- * 与 session_id / 账号无关（实测 500,797 B 通过、500,847 B 被拒）。这里留出余量，
- * 按 460 KiB 预算从最新消息往前保留，超出的旧消息折叠成省略标记。
- */
-export const TRAE_AGENT_V3_PROMPT_MAX_BYTES = 460 * 1024
+// Shared v3/v5 wire format from magpie-community/plugins (MIT).
+export function sealTraeTask(payload: Record<string, unknown>) {
+  const ms = Date.now()
+  const at = String(Math.floor(ms / 1000))
+  const salt = randomBytes(8)
+  const nonce = randomBytes(12)
+  const key = Buffer.from('6195f24ca4d430f8a4833de7db8dac37d148a084e7464a351ffa68585c16b955', 'hex')
+  for (let i = 0; i < salt.length; i++) key[i] = key[i]! ^ salt[i]!
+  const cipher = createCipheriv('aes-256-gcm', key, nonce)
+  cipher.setAAD(Buffer.from(at, 'ascii'))
+  const body = Buffer.concat([nonce, cipher.update(JSON.stringify(payload), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64')
+  const headers = {
+    'x-request-pin': salt.toString('hex'),
+    'x-requested-at': at,
+    'x-requested-at-ms': String(ms),
+  }
+  return { headers, body }
+}
 
 const AGENT_V3_TRANSCRIPT_HEADER = '## Conversation Transcript\n\n'
-const AGENT_V3_TRANSCRIPT_SEP = '\n\n'
-const AGENT_V3_OMITTED_LINE = '[... {n} earlier message(s) omitted to stay under the upstream prompt size limit ...]'
-
-function utf8Bytes(text: string): number {
-  return Buffer.byteLength(text, 'utf8')
-}
-
-/** 按 UTF-8 字节截断，不切碎多字节字符。 */
-function truncateUtf8(text: string, maxBytes: number): string {
-  if (maxBytes <= 0) return ''
-  if (utf8Bytes(text) <= maxBytes) return text
-  let lo = 0
-  let hi = text.length
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if (utf8Bytes(text.slice(0, mid)) <= maxBytes) lo = mid
-    else hi = mid - 1
-  }
-  return text.slice(0, lo)
-}
-
-function omittedLine(count: number): string {
-  return AGENT_V3_OMITTED_LINE.replace('{n}', String(count))
-}
-
-/**
- * 把 transcript 各条压进 `maxBytes` 的 UTF-8 预算：从最新消息往前保留，
- * 被丢掉的旧消息用一行省略标记代替；最新一条本身就超预算时按字节截断它。
- */
-export function fitAgentV3Transcript(parts: readonly string[], maxBytes: number): string {
-  if (parts.length === 0) return ''
-  const sepBytes = utf8Bytes(AGENT_V3_TRANSCRIPT_SEP)
-  if (utf8Bytes(parts.join(AGENT_V3_TRANSCRIPT_SEP)) <= maxBytes) return parts.join(AGENT_V3_TRANSCRIPT_SEP)
-
-  const kept: string[] = []
-  let used = 0
-  for (let i = parts.length - 1; i >= 0; i -= 1) {
-    const part = parts[i]
-    const partBytes = utf8Bytes(part)
-    const omittedBefore = i
-    const markerBytes = omittedBefore > 0 ? utf8Bytes(omittedLine(omittedBefore)) + sepBytes : 0
-    const extra = partBytes + (kept.length > 0 ? sepBytes : 0)
-    if (used + extra + markerBytes > maxBytes) {
-      if (kept.length === 0) {
-        const room = maxBytes - markerBytes
-        const tail = truncateUtf8(part, room)
-        if (tail !== '') kept.unshift(tail)
-      }
-      break
-    }
-    kept.unshift(part)
-    used += extra
-  }
-
-  const omitted = parts.length - kept.length
-  const pieces = omitted > 0 ? [omittedLine(omitted), ...kept] : kept
-  const text = pieces.join(AGENT_V3_TRANSCRIPT_SEP)
-  return utf8Bytes(text) <= maxBytes ? text : truncateUtf8(text, maxBytes)
-}
+export const V3_PROMPT_SEEN = 600_000
+const V3_INPUT_MAX = 256 * 1024
 
 function formatTranscript(messages: readonly Record<string, any>[]): string[] {
   const formatted: string[] = []
@@ -581,10 +555,7 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     }
   }
   const systemPrompt = systemParts.join('\n\n')
-  const transcript = fitAgentV3Transcript(
-    formatTranscript(list),
-    Math.max(0, TRAE_AGENT_V3_PROMPT_MAX_BYTES - utf8Bytes(AGENT_V3_TRANSCRIPT_HEADER)),
-  )
+  const transcript = formatTranscript(list).join('\n\n')
   const prompt = options.historyIds?.length ? transcript : `${AGENT_V3_TRANSCRIPT_HEADER}${transcript}`
   const imageIds = Array.isArray(options.imageIds) ? options.imageIds : []
   const userMessages: Array<Record<string, unknown>> = [{ type: 'text', text_content: prompt }]
@@ -593,7 +564,14 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     userMessages.push({ type: 'image', image_id: imageId })
     queryItems.push({ type: 'image', data: { image_id: imageId } })
   }
-  const query = JSON.stringify(queryItems)
+  const userInput = { id: randomBytes(12).toString('hex'), messages: userMessages, query: JSON.stringify(queryItems) }
+  let raw = prompt
+  if (Buffer.byteLength(JSON.stringify(userInput)) > V3_INPUT_MAX) {
+    raw = prompt.slice(-1000).replace(/^[\udc00-\udfff]/, '')
+    userMessages[0]!.text_content = raw
+    queryItems[0] = { type: 'text', data: { content: raw } }
+    userInput.query = JSON.stringify(queryItems)
+  }
   const now = new Date()
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', weekday: 'long' }).format(now)
@@ -619,13 +597,13 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     enable_multi_agent_reader: false,
     sub_agents: null,
     parent_agent_instruction: null,
-    raw_input: prompt,
+    raw_input: raw,
     input: prompt,
-    user_input: prompt,
+    user_input: raw,
     doc_type: '',
     sandbox_mode_enabled: 'true',
   }
-  const specs = options.toolSpecs ?? { servers: [], names: {}, available: [], known: [] }
+  const specs = options.toolSpecs ?? buildAgentV3ToolSpecs([])
   const body: Record<string, unknown> = {
     agent_id: null,
     tunnel_id: null,
@@ -648,12 +626,8 @@ export function buildAgentV3Body(messages: unknown, model: string, options: Agen
     session_type: 'side_chat',
     permission_profile_id: 'auto_approval',
     extra: { auth_token: options.identity.accessToken, user_scope: 'marscode' },
-    query,
-    user_input: {
-      id: randomBytes(12).toString('hex'),
-      messages: userMessages,
-      query,
-    },
+    query: userInput.query,
+    user_input: userInput,
     history_id_list: Array.isArray(options.historyIds) ? [...options.historyIds] : [],
     missing_history: null,
     // 真实工具保留在列表里；不足门槛时补占位槽，并与 mcp_tool_list /

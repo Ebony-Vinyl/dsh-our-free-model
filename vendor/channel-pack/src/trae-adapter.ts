@@ -70,7 +70,8 @@ import { reportLedgerAccount } from './token-ledger.js'
 import {
   agentV3ConversationId,
   buildAgentV3Body,
-  buildAgentV3Headers,
+  sealAgentV3Task,
+  V3_PROMPT_SEEN,
   buildAgentV3ToolSpecs,
   collectAgentV3Images,
   commitAgentV3ToolCallResult,
@@ -82,11 +83,19 @@ import {
 import { AgentV5Refusal, runAgentV5 } from './trae-agent-v5.js'
 import { AgentV3History, planAgentV3Turn, type AgentV3Lease, type AgentV3Plan } from './trae-agent-v3-history.js'
 
+function personalTraeAccount(active: TraeCredential | undefined): boolean {
+  if (!active?.uid || active.enterprise_id?.trim()) return false
+  if (!active.api_host) return true
+  try { return !/^console\.enterprise\.trae\.(cn|ai)$/.test(new URL(active.api_host).hostname) }
+  catch { return false }
+}
+
 interface TraeSendResult {
   legacy?: boolean
   response: Response
   maxTokens: number
   billingSessionId?: string
+  promptLength?: number
   v3?: AgentV3Plan
   retryV5?: (renewed: TraeCredential) => Promise<Response>
 }
@@ -1109,6 +1118,7 @@ export class TraeAdapter extends LlmAdapter {
   private readonly limits: TraeLimitTracker
   private readonly activeBillingSessions = new Map<string, number>()
   // 适配器随宿主 profile 注册；不跨实例、profile 或账号记录共享历史、任务和计费轮换。
+  private readonly v3Until = new Map<string, number>()
   private readonly agentHistory = new AgentV3History()
 
   /**
@@ -1617,16 +1627,26 @@ export class TraeAdapter extends LlmAdapter {
     const currentResults: TraeToolResult[] = []
     const wireMessages = serializeTraeMessages(options.messages, imageUrls, currentResults)
 
-    // The legacy SOLO route can be refused outright with
+    // The legacy SOLO and v5 routes can be refused outright with
     // `access_rejected [U002]`. agent-v3 posts to a different endpoint that
     // has its own admission check, so it still serves the turn when the
     // legacy route no longer does. Once the refusal is seen, the rest of the
     // turn goes through agent-v3 instead of the route that just refused it.
     let legacyRefusal: TraeAccessRejected | undefined
     let delivered = false
-    const armFallback = (error: TraeAccessRejected) => {
+    let fallbackUsed = false
+    const holdKey = () => JSON.stringify([this.options.historyProfile?.(), currentAccountId, credential?.uid])
+    const checkTaskLength = (code?: number) => {
+      if (code === 4011 && (dispatched.promptLength ?? 0) > V3_PROMPT_SEEN) {
+        throw new LlmError('trae: context length exceeded，当前对话过长，请压缩后重试。', 'CONTEXT_LENGTH', { status: 400 })
+      }
+    }
+    const armFallback = (error: TraeAccessRejected, fromV5 = false) => {
       if (delivered) throw new LlmError(error.message, 'STREAM_CUT')
-      if (!dispatched.legacy || legacyRefusal) throw legacyRefusal ?? error
+      checkTaskLength(4011)
+      if (dispatched.v3) this.v3Until.delete(holdKey())
+      if ((!dispatched.legacy && !fromV5) || fallbackUsed || !personalTraeAccount(credential) || skipV5) throw legacyRefusal ?? error
+      fallbackUsed = true
       legacyRefusal = error
     }
 
@@ -1637,6 +1657,16 @@ export class TraeAdapter extends LlmAdapter {
     const sendFor = async (active: TraeCredential, first = false) => {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted()
       const route = routeForAccount(active)
+      if (legacyRefusal && !personalTraeAccount(active)) legacyRefusal = undefined
+      const until = this.v3Until.get(holdKey())
+      if (until !== undefined && until <= Date.now()) this.v3Until.delete(holdKey())
+      else if (until !== undefined && !legacyRefusal && personalTraeAccount(active)) {
+        const direct = await this.sendAgentV3(active, options, wireMessages, currentAccountId, billing?.sessionId, currentResults, lease, sessionExhaustedRetried, route.meta?.id)
+        if (direct) {
+          dispatched = direct
+          return direct.response
+        }
+      }
       dispatched = await this.send(active, options, wireMessages, route, currentAccountId, billing?.sessionId,
         legacy?.channel, currentResults, lease, sessionExhaustedRetried, skipV5, legacyRefusal)
       return dispatched.response
@@ -1749,6 +1779,7 @@ export class TraeAdapter extends LlmAdapter {
         throwIfModelQueued(text, response.headers)
         const fields = parseTraeErrorBody(text)
         const kind = classifyTraeFields(status, fields)
+        if (kind === 'identity' && (status === 403 || status === 200)) checkTaskLength(fields.code)
         if (kind === 'session-dead' || (status === 403 && kind === 'client')) {
           if (fields.code === 1001) {
             credential = await renewRejected(credential, new TraeSignInExpired())
@@ -1834,6 +1865,7 @@ export class TraeAdapter extends LlmAdapter {
           if (chunk.type === 'block-end') dispatched.v3?.block(chunk.block)
           if (chunk.type === 'finish') dispatched.v3?.accept(chunk.reason.kind)
           if (chunk.type === 'finish' && (chunk.reason.kind === 'stop' || chunk.reason.kind === 'tool-calls')) {
+            if (legacyRefusal && dispatched.promptLength) this.v3Until.set(holdKey(), Date.now() + 3_600_000)
             this.limits.answered(limitKey(), options.model)
           }
           delivered = true
@@ -1846,6 +1878,11 @@ export class TraeAdapter extends LlmAdapter {
       } catch (error) {
         if (error instanceof AgentV5Refusal) {
           checkTraeCancellation(signal)
+          if (error.action === 'agent-v3') {
+            armFallback(new TraeAccessRejected(error.message), true)
+            response = await sendFor(credential)
+            continue
+          }
           if (error.action === 'fallback' && !skipV5) {
             skipV5 = true
             response = await sendFor(credential)
@@ -1887,6 +1924,7 @@ export class TraeAdapter extends LlmAdapter {
         }
         if (error instanceof TraeRotatableStreamError) {
           if (options.signal?.aborted) throw error
+          if (error.kind === 'identity') checkTaskLength(error.fields.code)
           const hold = await recordRefusal(error.kind, error.fields)
           const next = rotateBudget > 0
             ? await this.options.accountPool?.getAvailableAccount(this.product.id, options.model, triedAccounts)
@@ -2001,7 +2039,7 @@ export class TraeAdapter extends LlmAdapter {
         const sent = await this.sendAgentV5(credential, options, wireMessages, accountId)
         if (sent !== undefined) return sent
       }
-      if (this.agentV3Enabled) {
+      if (this.agentV3Enabled && personalTraeAccount(credential)) {
         const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3)
         if (sent !== undefined) return sent
       }
@@ -2137,7 +2175,7 @@ export class TraeAdapter extends LlmAdapter {
         identity: { ...identity, accessToken: active.access_token },
         hints,
         fetchImpl: trackedFetch,
-        model: options.model,
+        model: options.model.replace(/#[^#]+$/, ''),
         messages: wireMessages,
         ...(options.system === undefined ? {} : { system: options.system }),
         ...(options.tools === undefined ? {} : { tools: options.tools }),
@@ -2173,6 +2211,7 @@ export class TraeAdapter extends LlmAdapter {
     retry: boolean,
     model = options.model,
   ): Promise<TraeSendResult | undefined> {
+    model = model.replace(/#[^#]+$/, '')
     const uid = typeof credential.uid === 'string' ? credential.uid.trim() : ''
     if (uid === '' || credential.access_token.length === 0) return undefined
 
@@ -2280,11 +2319,11 @@ export class TraeAdapter extends LlmAdapter {
         ...(options.system === undefined || plan.historyIds.length ? {} : { system: options.system }),
         ...(options.reasoningEffort === undefined ? {} : { reasoningEffort: String(options.reasoningEffort) }),
       })
-      return result(await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
-        method: 'POST', redirect: 'manual',
-        headers: buildAgentV3Headers(identity, hints),
-        body: JSON.stringify(body),
+      const sent = result(await trackedFetch(`${this.product.agentHost}${TRAE_AGENT_V3_CREATE_PATH}`, {
+        method: 'POST', redirect: 'manual', ...sealAgentV3Task(body, identity, hints),
       }))
+      sent.promptLength = JSON.parse((body.render_context as { variables: string }).variables).input.length
+      return sent
     } catch (error) {
       if (options.signal?.aborted) throw error
       if (isTransportError(error)) {
