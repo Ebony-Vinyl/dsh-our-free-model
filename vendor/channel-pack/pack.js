@@ -44154,10 +44154,10 @@ var TraeAdapter = class extends LlmAdapter3 {
   rememberV3(key, until) {
     const now = Date.now();
     if (until <= now) return;
-    for (const [id, expiry] of this.v3Until) if (expiry <= now) this.v3Until.delete(id);
+    for (const [id, record] of this.v3Until) if (record.until <= now) this.v3Until.delete(id);
     this.v3Until.delete(key);
     if (this.v3Until.size >= 256) this.v3Until.delete(this.v3Until.keys().next().value);
-    this.v3Until.set(key, until);
+    this.v3Until.set(key, { until });
   }
   get agentV3Enabled() {
     return this.product.agentV3 === true;
@@ -44412,6 +44412,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   async *streamTurn(options, billing, lease) {
+    const initialProfile = this.options.historyProfile?.();
     const { signal } = options;
     const cancelledAtEntry = signal?.aborted;
     if (this.options.accountPool || this.options.fetchRemoteModels) {
@@ -44508,7 +44509,13 @@ var TraeAdapter = class extends LlmAdapter3 {
     let legacyRefusal;
     let delivered = false;
     let fallbackUsed = false;
-    const holdKey = () => JSON.stringify([this.options.historyProfile?.(), currentAccountId, credential?.uid]);
+    const initialAccountId = currentAccountId;
+    const baseModel = agentModel(options.model, initialAccountId);
+    let holdKey;
+    let sticky;
+    const clearSticky = () => {
+      if (sticky && this.v3Until.get(holdKey) === sticky) this.v3Until.delete(holdKey);
+    };
     const checkTaskLength = (code) => {
       if (code === 4011 && (dispatched.promptLength ?? 0) > V3_PROMPT_SEEN) {
         throw new LlmError10("trae: context length exceeded\uFF0C\u5F53\u524D\u5BF9\u8BDD\u8FC7\u957F\uFF0C\u8BF7\u538B\u7F29\u540E\u91CD\u8BD5\u3002", "CONTEXT_LENGTH", { status: 400 });
@@ -44517,7 +44524,6 @@ var TraeAdapter = class extends LlmAdapter3 {
     const armFallback = (error, fromV5 = false) => {
       if (delivered) throw new LlmError10(error.message, "STREAM_CUT");
       checkTaskLength(4011);
-      if (dispatched.v3) this.v3Until.delete(holdKey());
       if (!error.exact || !this.allowsV3 || !dispatched.legacy && !fromV5 || fallbackUsed || !personalTraeAccount(credential) || skipV5) throw legacyRefusal ?? error;
       fallbackUsed = true;
       legacyRefusal = error;
@@ -44529,23 +44535,34 @@ var TraeAdapter = class extends LlmAdapter3 {
       if (!first || !cancelledAtEntry) signal?.throwIfAborted();
       const route = routeForAccount(active2);
       if (legacyRefusal && !personalTraeAccount(active2)) legacyRefusal = void 0;
-      const until = this.v3Until.get(holdKey());
-      if (until !== void 0 && (!this.allowsV3 || until <= Date.now())) this.v3Until.delete(holdKey());
-      else if (until !== void 0 && !legacyRefusal && personalTraeAccount(active2)) {
-        this.v3Until.delete(holdKey());
-        const direct = await this.sendAgentV3(active2, options, wireMessages, currentAccountId, billing?.sessionId, currentResults, lease, sessionExhaustedRetried, route.meta?.id);
-        if (direct) {
-          direct.stickyUntil = until;
-          dispatched = direct;
-          return direct.response;
+      holdKey = JSON.stringify([initialProfile, currentAccountId, active2.uid]);
+      sticky = this.v3Until.get(holdKey);
+      if (sticky && (!this.allowsV3 || sticky.until <= Date.now())) {
+        clearSticky();
+        sticky = void 0;
+      }
+      if (sticky && !legacyRefusal && personalTraeAccount(active2)) {
+        try {
+          const model = route.meta?.id ? agentModel(route.meta.id, initialAccountId) : baseModel;
+          const direct = await this.sendAgentV3(active2, options, wireMessages, currentAccountId, billing?.sessionId, currentResults, lease, sessionExhaustedRetried, model);
+          if (direct) {
+            dispatched = direct;
+            return direct.response;
+          }
+        } catch (error) {
+          clearSticky();
+          throw error;
         }
       }
+      sticky = void 0;
       dispatched = await this.send(
         active2,
         options,
         wireMessages,
         route,
         currentAccountId,
+        baseModel,
+        initialAccountId,
         billing?.sessionId,
         legacy?.channel,
         currentResults,
@@ -44630,6 +44647,7 @@ var TraeAdapter = class extends LlmAdapter3 {
     };
     for (; ; ) {
       if (!response.ok) {
+        clearSticky();
         const status = response.status;
         if (status >= 300 && status < 400) {
           void response.body?.cancel().catch(() => {
@@ -44725,8 +44743,8 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (chunk.type === "block-end") dispatched.v3?.block(chunk.block);
           if (chunk.type === "finish") dispatched.v3?.accept(chunk.reason.kind);
           if (chunk.type === "finish" && (chunk.reason.kind === "stop" || chunk.reason.kind === "tool-calls")) {
-            if (dispatched.stickyUntil) this.rememberV3(holdKey(), dispatched.stickyUntil);
-            else if (legacyRefusal && dispatched.promptLength) this.rememberV3(holdKey(), Date.now() + 36e5);
+            if (sticky && this.v3Until.get(holdKey) === sticky) this.rememberV3(holdKey, sticky.until);
+            else if (legacyRefusal && dispatched.promptLength) this.rememberV3(holdKey, Date.now() + 36e5);
             this.limits.answered(limitKey(), options.model);
           }
           delivered = true;
@@ -44736,6 +44754,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         checkTraeCancellation(signal);
         return;
       } catch (error) {
+        clearSticky();
         if (error instanceof AgentV5Refusal) {
           checkTraeCancellation(signal);
           if (error.action === "agent-v3") {
@@ -44814,10 +44833,10 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   /** 发起一次 chat 请求；网络失败映射为可重试的 TRANSPORT 错误。 */
-  async send(credential, options, wireMessages, route, accountId, sessionId, legacyChannel, currentResults, lease, retryV3 = false, skipV5 = false, legacyRefusal) {
+  async send(credential, options, wireMessages, route, accountId, baseModel, initialAccountId, sessionId, legacyChannel, currentResults, lease, retryV3 = false, skipV5 = false, legacyRefusal) {
     if (legacyRefusal) {
       if (!this.allowsV3 || !personalTraeAccount(credential)) throw legacyRefusal;
-      const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults ?? [], lease, retryV3, route.meta?.id);
+      const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults ?? [], lease, retryV3, route.meta?.id ? agentModel(route.meta.id, initialAccountId) : baseModel);
       if (!sent) throw legacyRefusal;
       return sent;
     }
@@ -44867,11 +44886,11 @@ var TraeAdapter = class extends LlmAdapter3 {
     const selectedChannel = route.meta?.function || legacyChannel;
     if (currentResults && (!selectedChannel || selectedChannel === "solo_agent")) {
       if (this.agentV5Enabled && !skipV5) {
-        const sent = await this.sendAgentV5(credential, options, wireMessages, accountId);
+        const sent = await this.sendAgentV5(credential, options, wireMessages, accountId, baseModel);
         if (sent !== void 0) return sent;
       }
       if (this.agentV3Enabled && this.allowsV3 && personalTraeAccount(credential)) {
-        const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3);
+        const sent = await this.sendAgentV3(credential, options, wireMessages, accountId, sessionId, currentResults, lease, retryV3, baseModel);
         if (sent !== void 0) return sent;
       }
     }
@@ -44927,7 +44946,7 @@ var TraeAdapter = class extends LlmAdapter3 {
    * `/api/agent/v5/generate`，返回已翻译为 SOLO SSE 的 Response；
    * 仅缺失必要身份时跳过。发出请求后的回退由 AgentV5Refusal 统一裁决。
    */
-  async sendAgentV5(credential, options, wireMessages, accountId) {
+  async sendAgentV5(credential, options, wireMessages, accountId, baseModel) {
     const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
     if (uid === "" || credential.access_token.length === 0) return void 0;
     const identity = {
@@ -44967,7 +44986,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         identity: { ...identity, accessToken: active2.access_token },
         hints,
         fetchImpl: trackedFetch,
-        model: agentModel(options.model, accountId),
+        model: baseModel,
         messages: wireMessages,
         ...options.system === void 0 ? {} : { system: options.system },
         ...options.tools === void 0 ? {} : { tools: options.tools },
@@ -44991,8 +45010,7 @@ var TraeAdapter = class extends LlmAdapter3 {
    * outside the `solo_agent` roster) so
    * the caller falls back to the existing `llm_utils_chat` route unchanged.
    */
-  async sendAgentV3(credential, options, wireMessages, accountId, sessionId, toolResults, lease, retry, model = options.model) {
-    model = agentModel(model, accountId);
+  async sendAgentV3(credential, options, wireMessages, accountId, sessionId, toolResults, lease, retry, model) {
     const uid = typeof credential.uid === "string" ? credential.uid.trim() : "";
     if (uid === "" || credential.access_token.length === 0) return void 0;
     const identity = {

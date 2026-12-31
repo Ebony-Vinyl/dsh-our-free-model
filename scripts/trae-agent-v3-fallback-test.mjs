@@ -387,4 +387,40 @@ for (const name of ['test#beta', 'test#A']) {
   await assert.rejects(f.run(), { code: 'CONTEXT_LENGTH', status: 413 })
   assert.deepEqual(f.holds, [])
 }
+{
+  const pending = Promise.withResolvers(), started = Promise.withResolvers()
+  const f = fixture((route, auth, n) => {
+    if (route === legacy) return denial()
+    if (n === 3) { started.resolve(); return pending.promise }
+    return stream(agentV3Stream)
+  })
+  await f.run()
+  const late = f.run({ ...turn, sessionId: 'late' })
+  await started.promise
+  await f.run({ ...turn, sessionId: 'concurrent' })
+  pending.resolve(denial())
+  await assert.rejects(late, { code: 'PERMISSION_DENIED' })
+  await f.run()
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create, create, create, create])
+}
+{
+  let profile = 'p1'
+  const f = fixture((route, auth, n) => {
+    if (n === 1) profile = 'p2'
+    return route === legacy ? denial() : stream(agentV3Stream)
+  }, false, { historyProfile: () => profile })
+  await f.run()
+  await f.run()
+  profile = 'p1'
+  await f.run()
+  assert.deepEqual(f.calls.map(c => c.route), [legacy, create, legacy, create, create])
+}
+for (const model of ['test#A', 'test#beta', 'test#B']) {
+  const f = fixture((route, auth) => route === legacy ? denial()
+    : auth === 'Cloud-IDE-JWT token-B' ? stream(agentV3Stream) : new Response('failed', { status: 503 }), true)
+  await f.run({ ...turn, model })
+  const expected = model === 'test#A' ? 'test' : model
+  assert.deepEqual(f.calls.slice(1).map(c => c.body.model_name), [expected, expected])
+  assert.equal(f.calls.at(-1).auth, 'Cloud-IDE-JWT token-B')
+}
 console.log('trae-agent-v3-fallback-test: all checks passed')
