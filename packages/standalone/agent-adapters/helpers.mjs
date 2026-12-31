@@ -56,14 +56,20 @@ function writeAtomic(file, text, mode = 0o600) {
 export function snapshotFile(file) {
   let info
   try { info = fs.lstatSync(file) } catch (error) {
-    if (error.code === 'ENOENT') return { path: file, existed: false, bytes: '', mode: 0o600 }
+    if (error.code === 'ENOENT') {
+      const snapshot = { path: file, existed: false, bytes: '' }
+      Object.defineProperty(snapshot, 'mode', { value: 0o600, enumerable: false })
+      return snapshot
+    }
     throw error
   }
   if (info.isSymbolicLink()) fail('ADAPTER_UNSAFE_PATH')
   if (!info.isFile()) fail('ADAPTER_UNSAFE_PATH')
   try {
     const bytes = fs.readFileSync(file)
-    return { path: file, existed: true, bytes: bytes.toString('base64'), mode: info.mode & 0o777 }
+    const snapshot = { path: file, existed: true, bytes: bytes.toString('base64') }
+    Object.defineProperty(snapshot, 'mode', { value: info.mode & 0o777, enumerable: false })
+    return snapshot
   } catch (error) { throw error }
 }
 

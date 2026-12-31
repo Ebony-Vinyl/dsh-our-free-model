@@ -600,14 +600,20 @@ function snapshotFile(file) {
   try {
     info = fs4.lstatSync(file);
   } catch (error) {
-    if (error.code === "ENOENT") return { path: file, existed: false, bytes: "", mode: 384 };
+    if (error.code === "ENOENT") {
+      const snapshot = { path: file, existed: false, bytes: "" };
+      Object.defineProperty(snapshot, "mode", { value: 384, enumerable: false });
+      return snapshot;
+    }
     throw error;
   }
   if (info.isSymbolicLink()) fail3("ADAPTER_UNSAFE_PATH");
   if (!info.isFile()) fail3("ADAPTER_UNSAFE_PATH");
   try {
     const bytes = fs4.readFileSync(file);
-    return { path: file, existed: true, bytes: bytes.toString("base64"), mode: info.mode & 511 };
+    const snapshot = { path: file, existed: true, bytes: bytes.toString("base64") };
+    Object.defineProperty(snapshot, "mode", { value: info.mode & 511, enumerable: false });
+    return snapshot;
   } catch (error) {
     throw error;
   }
