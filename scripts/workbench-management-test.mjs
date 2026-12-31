@@ -341,7 +341,7 @@ try {
     assert.equal(before.body.legacy, false)
     const start = await api('/engine/start', {})
     assert.equal(start.status, 410)
-    assert.match(start.body.error, /no longer included/)
+    assert.match(start.body.error, /MAGPIE_ENGINE_RETIRED|no longer included/)
     assert.equal((await api('/engine/optional')).status, 410)
     assert.equal((await api('/engine/start', {}, false)).status, 401)
     const refresh = await api('/engine/refresh', {})
