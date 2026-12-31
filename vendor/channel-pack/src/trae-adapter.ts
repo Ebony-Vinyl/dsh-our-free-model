@@ -251,6 +251,13 @@ export class TraeLimitTracker {
 
   answered(account: string, model: string): void { this.recent.delete(this.key(account, model)) }
 
+  /** 手动探测没有选号池，只复用同账号、同模型尚未结束的短冷却。 */
+  probeUntil(account: string, model: string): number | undefined {
+    const hold = this.recent.get(this.key(account, model))
+    if (hold && (hold.kind === 'identity' || hold.kind === 'soft-rate') && hold.until > Date.now()) return hold.until
+    return undefined
+  }
+
   /** 清除、覆盖或重启后不把旧记录套在新的限流标记上。 */
   lookup(account: string, model: string, until: number): TraeHold | undefined {
     const hold = this.recent.get(this.key(account, model))
@@ -312,6 +319,8 @@ const TRAE_MACHINE_ID_ROTATE_EVERY = 4
 export interface TraeAdapterOptions {
   historyProfile?: () => string | undefined
   limitTracker?: TraeLimitTracker
+  /** 只给无选号池的手动探测标识冷却记录，不参与凭据选择或轮换。 */
+  probeAccountId?: string
   credentialRef: CredentialRef
   wrapRegistered?: Parameters<typeof registerAdapterIdempotent>[4]
   /**
@@ -1673,7 +1682,7 @@ export class TraeAdapter extends LlmAdapter {
     // !gotAnyContent 把关，已吐出的内容永远不会被重放。
     let rotateBudget = TRAE_MAX_ROTATE - 1
     let emptyRetried = false
-    const limitKey = () => currentAccountId || (credential?.uid ? 'legacy:' + credential.uid : '')
+    const limitKey = () => currentAccountId || this.options.probeAccountId || (credential?.uid ? 'legacy:' + credential.uid : '')
     const quota4008 = new Set<string>()
     const recordRefusal = async (kind: TraeErrorKind, fields: TraeErrorFields): Promise<TraeHold | undefined> => {
       options.signal?.throwIfAborted()
@@ -1834,7 +1843,7 @@ export class TraeAdapter extends LlmAdapter {
               : status === 401 || error.code === 1001 ? 'AUTH'
                 : status === 403 ? 'PERMISSION_DENIED'
                   : status >= 500 ? 'SERVER' : 'INVALID_REQUEST'
-          throw new LlmError(error.message, code, { status, ...rateLimitAdvice(hold) })
+          throw new LlmError(limitMessage(error.message, hold), code, { status, ...rateLimitAdvice(hold) })
         }
         if (error instanceof TraeSignInExpired) {
           credential = await renewRejected(credential, error)

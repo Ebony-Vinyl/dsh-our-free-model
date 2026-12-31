@@ -156,6 +156,65 @@ await regression('candidate catalog', async () => {
   assert.match(result.tried[0].message, /目录中没有模型/)
   assert.equal(paths.length, 2)
 })
+await regression('TRAE 4011 stops the test and respects the retry deadline', async () => {
+  const originalNow = Date.now
+  const start = originalNow()
+  let now = start
+  Date.now = () => now
+  try {
+    for (const [seconds, refusal] of [
+      [135, () => Response.json({ code: 4011 }, { status: 401, headers: { 'Retry-After': '135' } })],
+      [60, () => new Response('event: error\ndata: {"code":4011,"message":"rate limit"}\n\n')],
+      [0, () => Response.json({ code: 4011 }, { status: 403, headers: { 'Retry-After': '0' } })],
+    ]) {
+      const isolated = { ...pool, updateModelRateLimit: assert.fail, clearModelRateLimits: assert.fail }
+      let chats = 0
+      const deps = { fetchImpl: async (url, init) => {
+        if (String(url).endsWith('/batch_get_detail_param')) return globalThis.fetch(url, init)
+        chats++
+        return refusal()
+      } }
+      const failed = await probe.testAccountCandidates(isolated, entry.id, ['absent', modelId, 'unused'], deps)
+      assert.equal(failed.ok, false)
+      assert.equal(failed.modelId, modelId)
+      assert.match(failed.message, /4011/)
+      assert.equal(failed.resetTimeMs, seconds ? now + seconds * 1000 : undefined)
+      assert.deepEqual(failed.tried.map(result => result.modelId), ['absent', modelId])
+      assert.equal(chats, 1)
+      if (seconds) {
+        now = failed.resetTimeMs - 1001
+        const again = await probe.testAccountCandidates(isolated, entry.id, [modelId], { fetchImpl: assert.fail })
+        assert.equal(again.resetTimeMs, failed.resetTimeMs)
+        assert.match(again.message, /2 秒后可重试/)
+        assert.deepEqual(again.tried, [])
+        now = failed.resetTimeMs
+      }
+      assert.equal((await probe.testAccountCandidates(isolated, entry.id, [modelId])).ok, true)
+    }
+  } finally { Date.now = originalNow }
+})
+await regression('TRAE retest only updates the refused model; explicit denial is never a cooldown', async () => {
+  for (const rejected of [false, true]) {
+    const writes = []
+    const marked = { ...pool,
+      findAccount: () => ({ ...entry, modelRateLimits: { [modelId]: 1, untouched: 2 } }),
+      clearModelRateLimits: assert.fail, updateModelRateLimit: async (...args) => writes.push(args),
+    }
+    const start = Date.now()
+    const deps = { fetchImpl: (url, init) => String(url).endsWith('/batch_get_detail_param')
+      ? globalThis.fetch(url, init)
+      : Response.json({ code: 4011, message: rejected ? 'access_rejected [U002]' : 'rate limit' },
+        { status: 403, headers: { 'Retry-After': '120' } }) }
+    const outcome = await probe.retestAccount(marked, entry.id, deps)
+    assert.equal(outcome.tested, 1)
+    assert.deepEqual(outcome.cleared, [])
+    assert.equal(writes.length, rejected ? 0 : 1)
+    if (!rejected) {
+      assert.deepEqual(writes[0].slice(0, 2), [entry.id, modelId])
+      assert.ok(writes[0][2] >= start + 120_000 && writes[0][2] <= Date.now() + 120_000)
+    } else assert.match(outcome.stillLimited[0].message, /U002/)
+  }
+})
 await regression('retest marks', async () => {
   paths.length = 0
   catalogMode = 'fail'

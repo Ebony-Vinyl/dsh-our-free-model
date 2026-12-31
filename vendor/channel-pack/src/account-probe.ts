@@ -8,7 +8,7 @@
  *
  * 两个动作，语义严格区分：
  *
- * - **重测（retest）**：对每个带限流标记的模型**真实发一次最小对话请求**。
+ * - **重测（retest）**：按标记逐个发最小对话请求。TRAE 遇到冷却或明确拒绝时停止。
  *   只有请求正常完成才清除该模型的标记；仍被拒绝（限流）则保留标记，并把
  *   原因回传给 UI。这样标记始终反映"最近一次实测结果"。
  * - **重置（reset）**：不做任何网络请求，直接清除标记。用于用户已知额度
@@ -31,7 +31,8 @@ import { LobsteraiAdapter } from './lobsterai-adapter.js'
 import { QoderAdapter } from './qoder-adapter.js'
 import { ClineAdapter } from './cline-adapter.js'
 import { ZcodeAdapter, ZcodeAdmissionError } from './zcode-adapter.js'
-import { TraeAdapter } from './trae-adapter.js'
+import { TraeAdapter, TraeLimitTracker } from './trae-adapter.js'
+import { isTraeAccessRejected } from './trae-errors.js'
 import { isRateLimited, parseRateLimitError } from './rate-limit.js'
 import { lobsteraiProductById } from './lobsterai-product.js'
 import { qoderProductById } from './qoder-product.js'
@@ -418,6 +419,8 @@ async function probeWithAdapter(
     }
     adapter = new TraeAdapter({
       credentialRef: ref,
+      probeAccountId: entry.id,
+      limitTracker: scope.traeLimits,
       resolveCredential: async () => credential as TraeCredential,
       refresh: async () => {},
       ...(fetchImpl === undefined ? {} : { fetchImpl }),
@@ -499,6 +502,19 @@ async function probeWithAdapter(
     return { modelId, ok: true, ms: Date.now() - startedAt }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (entry.provider === TRAE_PROVIDER_ID && error instanceof LlmError) {
+      // 这些结果不能靠接着探测其它候选模型来确认。明确拒绝和已产生输出也不能重放。
+      if (error.code === 'RATE_LIMIT') {
+        scope.stop = 'refused'
+        const until = scope.traeLimits?.probeUntil(entry.id, modelId)
+        return { modelId, ok: false, message: `仍受限：${message}`, ms: Date.now() - startedAt,
+          ...(until === undefined ? {} : { resetTimeMs: until }) }
+      }
+      if (error.code === 'STREAM_CUT' || isTraeAccessRejected({ message })) {
+        scope.stop = 'refused'
+        return { modelId, ok: false, message: `无法确认：${message}`, ms: Date.now() - startedAt }
+      }
+    }
     if (!(error instanceof ZcodeAdmissionError) && isRateLimitFailure(error)) {
 
       // 把它往后推。这里必须把它解析出来一并回传，否则调用方只能保留存储里的旧值，
@@ -517,17 +533,36 @@ async function probeWithAdapter(
   }
 }
 
-/** 每次测试或重测独享，包括失败结果，绝不跨 RPC 缓存。 */
+// 仅探测冷却跨 RPC 复用。和业务选号隔离，按宿主池分开，不保存凭据或目录。
+const traeProbeLimits = new WeakMap<ProbePool, TraeLimitTracker>()
+
+/** 每次测试或重测独享目录与停止原因。 */
 interface ProbeScope {
   total: AbortSignal
   identity?: string
   catalog?: Promise<TraeRemoteModel[]>
+  traeLimits?: TraeLimitTracker
+  stop?: 'refused' | 'cooling'
 }
 
 function makeDefaultProbe(pool: ProbePool, timeoutMs: number, fetchImpl?: typeof fetch,
   scope: ProbeScope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) },
   preferences: Pick<ProbeDeps, 'traeAgentV3' | 'traeAgentV5'> = {}) {
   return async (entry: ProviderAccountEntry, modelId: string): Promise<ProbeModelResult> => {
+    if (entry.provider === TRAE_PROVIDER_ID) {
+      scope.traeLimits = traeProbeLimits.get(pool)
+      if (!scope.traeLimits) {
+        scope.traeLimits = new TraeLimitTracker()
+        traeProbeLimits.set(pool, scope.traeLimits)
+      }
+      const until = scope.traeLimits.probeUntil(entry.id, modelId)
+      if (until !== undefined) {
+        scope.stop = 'cooling'
+        const seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000))
+        return { modelId, ok: false, resetTimeMs: until, ms: 0,
+          message: `仍受限：TRAE 模型 ${modelId} 正在冷却，${seconds} 秒后可重试。本次未发送请求。` }
+      }
+    }
     const credential = await pool.resolveCredentialForAccount(entry.id)
     if (credential === undefined) {
       return { modelId, ok: false, message: '无法确认：凭据不可用' }
@@ -537,8 +572,7 @@ function makeDefaultProbe(pool: ProbePool, timeoutMs: number, fetchImpl?: typeof
 }
 
 /**
- * 重测单个账号：对该账号每个带限流标记的模型发一次真实请求，
- * 正常返回的模型清除标记。
+ * 重测单个账号：只清除实测成功的标记，未探测的模型保持原状。
  */
 export async function retestAccount(
   pool: ProbePool,
@@ -554,17 +588,25 @@ export async function retestAccount(
   const result: ProbeAccountResult = {
     accountId,
     nickname: entry.nickname,
-    tested: modelIds.length,
+    tested: 0,
     cleared: [],
     stillLimited: [],
   }
   if (modelIds.length === 0) return result
 
-  const probe = deps.probe ?? makeDefaultProbe(pool, deps.timeoutMs ?? PROBE_TIMEOUT_MS, deps.fetchImpl, undefined, deps)
+  const timeoutMs = deps.timeoutMs ?? PROBE_TIMEOUT_MS
+  const scope: ProbeScope = { total: AbortSignal.timeout(Math.min(timeoutMs, PROBE_TOTAL_BUDGET_MS)) }
+  const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope, deps)
   for (const modelId of modelIds) {
     const outcome = await probe(entry, modelId)
+    if (scope.stop === 'cooling') {
+      result.error = outcome.message
+      break
+    }
+    result.tested++
     if (outcome.ok) result.cleared.push(modelId)
     else result.stillLimited.push(outcome)
+    if (scope.stop) break
   }
 
   // 只有实测通过的模型才清除标记；仍受限/无法确认的一律保留。
@@ -665,7 +707,7 @@ export function pickTestModels(
 /**
  * 「测试」单个账号，按候选链逐个试，**第一个成功即停**。
  *
- * 返回的 `value` 是**第一次**尝试的结果（全失败时也用它），`tried` 列出
+ * 优先返回成功或终止探测的拒绝原因，其余失败返回第一次结果。`tried` 列出
  * 实际试过的每一个，`ms` 是整条链的总耗时 —— 也就是用户实际等了多久。
  *
  * 预算：单次 20s，整条链 80s。客户端给这个 RPC 的超时是 90s，超出就会以
@@ -688,9 +730,11 @@ export async function testAccountCandidates(
     const timeoutMs = index === modelIds.length - 1 ? remaining : Math.min(remaining, PROBE_ATTEMPT_TIMEOUT_MS)
     const probe = deps.probe ?? makeDefaultProbe(pool, timeoutMs, deps.fetchImpl, scope, deps)
     const outcome = await testAccount(pool, accountId, modelId, { ...deps, probe })
-    tried.push({ modelId: outcome.modelId, ok: outcome.ok, ...outcome.message === undefined ? {} : { message: outcome.message } })
+    if (scope.stop !== 'cooling') {
+      tried.push({ modelId: outcome.modelId, ok: outcome.ok, ...outcome.message === undefined ? {} : { message: outcome.message } })
+    }
     value ??= outcome
-    if (outcome.ok) {
+    if (outcome.ok || scope.stop) {
       value = outcome
       break
     }
@@ -703,7 +747,7 @@ export async function testAccountCandidates(
 }
 
 /**
- * 「测试」单个账号：**无条件**真发一次请求，且不做任何存储写入。
+ * 「测试」单个账号：无需已有标记，不做存储写入。TRAE 探测冷却中直接报告剩余时间。
  *
  * ## 与 {@link retestAccount} 的区别（这是本函数存在的全部理由）
  *

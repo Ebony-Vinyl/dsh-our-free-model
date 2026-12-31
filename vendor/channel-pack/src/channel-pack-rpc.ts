@@ -2965,7 +2965,7 @@ if (provider === LOBSTERAI.id) {
         return { ok: true, value }
       }
 
-      // ── 限流标记：测试（**无条件**发一次真实请求）──
+      // ── 测试无需已有标记；TRAE 探测冷却中直接返回剩余时间。──
       //
       // ⚠️ 与 `account.retest` 的区别是**触发条件**，不是措辞：
       // `retestAccount` 只测那些已经有 `modelRateLimits` 标记的模型，没有标记时

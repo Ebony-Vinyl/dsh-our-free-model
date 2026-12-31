@@ -107,7 +107,7 @@ DSH 宿主没有提供加载器时，仍可查看插件状态。更新后请重�
 
 ZCode 余额仅表示账号权益。请在账号列表中点「测试」，确认所选模型能否在 OFM 中使用。
 
-TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号的数量和缓存状态。[签到、限流与输出上限](docs/features.md#账号渠道与-eac)
+TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号的数量和缓存状态。账号测试遇到 4011 限流时会停止尝试其他模型，请按提示等待后再测。[签到、限流与输出上限](docs/features.md#账号渠道与-eac)
 
 <img src="docs/images/rails/p-net.svg" width="21" alt="" align="middle"> **共用接口**　[本地网关](docs/features.md#本地网关)支持 OpenAI Chat Completions、Responses 和 Anthropic Messages。可以配置[自动降级](docs/features.md#路由)、[省 Token](docs/features.md#省-token)，在[看板](docs/features.md#看板与界面)查看用量、速度和首字延迟。
 

@@ -259,7 +259,7 @@ export interface ProbeModelResult {
 export interface ProbeAccountResult {
   accountId: string
   nickname?: string
-  /** 探测的模型数；0 表示该账号没有限流标记，无需重测。 */
+  /** 实际探测的模型数；无标记或 TRAE 探测仍在冷却时可能为 0。 */
   tested: number
   /** 确认恢复正常、标记已清除的模型。 */
   cleared: string[]
@@ -285,7 +285,7 @@ export interface RpcRetestResponse {
 }
 
 /**
- * 「测试」单个账号：**无条件**真发一次请求（不依赖是否存在限流标记）。
+ * 「测试」单个账号：无需限流标记。TRAE 探测仍在冷却时只返回剩余等待时间。
  *
  * 与 {@link RpcRetestAccountRequest} 的区别是**触发条件**：重测只测那些已经有
  * `modelRateLimits` 标记的模型（无标记即零请求），测试则不看标记、直接挑一个
