@@ -111,7 +111,7 @@ async function verifyZcodeAdmission({ label, create, isAcknowledgment, testAccou
       [() => Response.json(ack), 'QUOTA_EXCEEDED'],
       ...['成功', '操作成功', 'accepted', 'denied'].flatMap(text =>
         ['msg', 'message'].map(key => [() => Response.json({ code: 0, [key]: text }), 'QUOTA_EXCEEDED'])),
-      [() => Response.json({ code: 0, log_id: 'x' }), 'QUOTA_EXCEEDED'],
+      [() => Response.json({ code: 0, log_id: 'x' }), 'EMPTY_RESPONSE'],
       [() => Response.json({ code: 3012, msg: 'unusual activity' }, { status: 405 }), 'PERMISSION'],
       [() => new Response('event: message_stop\ndata: {"type":"message_stop"}\n\n',
         { headers: { 'content-type': 'text/event-stream' } }), 'EMPTY_RESPONSE'],
